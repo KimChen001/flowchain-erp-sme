@@ -74,7 +74,9 @@ test('on facts read without the open requests, the assistant keeps the read tool
 test('the open purchase requests are read only when asked for, so the existing facts stay as they are', async () => {
   const scenario = aiSkillScenario()
   const plain = await readAiSkillFacts(await loadAiSkillContext(scenario.ctx))
-  assert.deepEqual(Object.keys(plain.purchaseRequests), ['awaitingApproval'])
+  // Every request waiting, and those this reader may approve (product review
+  // 2026-11-20, item 8).
+  assert.deepEqual(Object.keys(plain.purchaseRequests), ['awaitingApproval', 'toApprove'])
   const { facts } = await v2()
   assert.deepEqual(facts.purchaseRequests.awaitingApproval, plain.purchaseRequests.awaitingApproval)
   assert.deepEqual(facts.purchaseRequests.open.map((row) => [row.id, row.status]), [['PR-001', 'submitted'], ['PR-002', 'draft']])
@@ -268,6 +270,8 @@ test('stock_projection also runs the weeks at the recorded shipping rate, apart 
   for (const [index, week] of result.atRecordedRate.entries()) {
     balance += week.incoming - 70
     assert.deepEqual([week.from, week.incoming, week.demand, week.endAvailable, week.short], [result.weeks[index].from, result.weeks[index].incoming, 70, balance, balance < 0])
+    // How many short, as a positive figure (2026-11-20: "-71 pcs" was copied).
+    assert.equal(week.shortBy, balance < 0 ? -balance : 0)
   }
   assert.equal(result.firstWeekShortAtRecordedRate, result.atRecordedRate.find((week) => week.short)?.from || null)
   const late = result.notPlacedInAWeek.incomingPastPromisedDate.reduce((sum, entry) => sum + entry.quantity, 0)
@@ -552,6 +556,30 @@ test('suggest_purchase_lines counts a draft request as cover and names what cove
   assert.ok(aiReadToolRefs((await run('suggest_purchase_lines')).result).some((ref) => ref.id === 'PR-002'))
 })
 
+// 2026-11-23 review: the stock row gives an order's id once per line, so an
+// order with two lines of the item was listed twice. Each order once, in
+// order, in stock_position and in what covers a suggested line; the stock
+// row itself (the inventory read model) is unchanged.
+test('stock_position and suggest_purchase_lines list an order with two lines of the item once', async () => {
+  // The covered case of the test above (a draft request with the submitted
+  // one and both open orders cover LDM-001), with a second line on PO-008.
+  const twoLines = (data) => {
+    highReorderPoint(data)
+    data.purchaseRequests[1].lines = [{ id: 'PRL-002', sku: 'LDM-001', itemId: 'ITEM-001', quantity: 60, unit: 'pcs' }]
+    const order = data.purchaseOrders.find((row) => row.id === 'PO-008')
+    order.lines.push({ ...order.lines[0], id: 'PO-008-L2', quantity: '5', orderedQuantity: '5' })
+  }
+  const { facts, run } = await v2({ change: twoLines })
+  const stockRow = facts.inventory.rows.find((row) => row.sku === 'LDM-001')
+  assert.ok(stockRow.purchaseOrderIds.filter((id) => id === 'PO-008').length >= 2, 'the read model still gives one id per line')
+  const [stock] = (await run('stock_position', { sku: 'LDM-001' })).result.rows
+  assert.deepEqual(stock.purchaseOrders, ['PO-001', 'PO-008'])
+  assert.deepEqual(stock.purchaseOrderDates.map((row) => row.orderNumber), ['PO-001', 'PO-008'])
+  const [row] = (await run('suggest_purchase_lines')).result.rows
+  assert.deepEqual(row.suggestedQuantity, { value: null, source: 'covered_by_open_orders' })
+  assert.deepEqual(row.covered.by.map((entry) => entry.label), ['PR-001', 'PR-002', 'PO-001', 'PO-008'])
+})
+
 test('suggest_purchase_lines warns when the stock runs short before the need-by date', async () => {
   const { run } = await v2({ change: (data) => { highReorderPoint(data); data.salesOrders[0].promisedDate = '2026-10-01' } })
   const [row] = (await run('suggest_purchase_lines')).result.rows
@@ -607,7 +635,10 @@ test('suggest_purchase_lines names as cover only the requests whose lines count 
 })
 
 test('suggest_purchase_lines reads the suppliers of the items it returns only', async () => {
-  const { scenario, run } = await v2({ supplierLinks: [link(), { id: 'ITEM-002::SUP-001', payload: { itemId: 'ITEM-002', supplierId: 'SUP-001', preferred: true, active: true, approved: true, leadTimeDays: 5 } }], change: (data) => { highReorderPoint(data); data.items[1].reorderPoint = 500; data.balances[1].reorderPoint = 500 } })
+  // The reorder list judges both items to order now (the fixture's reader
+  // sees only some warehouses, so the list itself would judge neither).
+  const reorderList = { read: async () => ({ rows: [{ sku: 'LDM-001', orderNow: true }, { sku: 'LDM-002', orderNow: true }] }) }
+  const { scenario, run } = await v2({ ctx: { aiReadServices: { reorderList } }, supplierLinks: [link(), { id: 'ITEM-002::SUP-001', payload: { itemId: 'ITEM-002', supplierId: 'SUP-001', preferred: true, active: true, approved: true, leadTimeDays: 5 } }], change: (data) => { highReorderPoint(data); data.items[1].reorderPoint = 500; data.balances[1].reorderPoint = 500 } })
   assert.equal((await run('suggest_purchase_lines')).result.total, 2)
   scenario.calls.prisma.length = 0
   const one = (await run('suggest_purchase_lines', { limit: 1 })).result
@@ -1050,4 +1081,47 @@ test('the reorder list and suggest_purchase_lines order up to the same level', a
     assert.equal(suggested.suggestedQuantity.value, own ? 175 : 122)
     assert.equal(suggested.lotSize, own ? 25 : null)
   }
+})
+
+// 2026-11-20 question set: "What should I reorder this week?" was answered
+// "due by 27 Nov" (today + 7), a date the list did not give. It gives the
+// last day of each window its counts use.
+test('reorder_list gives the last day of the 7- and 30-day windows it counts', async () => {
+  const scenario = aiSkillScenario()
+  const context = await loadAiSkillContext({ ...scenario.ctx, aiReadServices: { reorderList: { read: async () => ({ rows: [] }) } } })
+  const facts = await readAiSkillFacts(context)
+  const result = (await runAiReadTool('reorder_list', {}, { facts, context })).result
+  assert.deepEqual(result.dueWindowEnds, { within7Days: addCalendarDays(facts.today, 7), within30Days: addCalendarDays(facts.today, 30) })
+})
+
+// #431: a ranked summary beside the reorder list's page was tried twice and
+// dropped (mostUrgentNow by days of cover, then largestShortfallsNow by
+// shortfall): answers named its top 5 and stopped reading, and reorder-zh
+// fell from 1/2 to 0/5 and 0/3 on the 2026-11-21 live runs. The list gives
+// neither.
+test('reorder_list gives no ranked summary beside its page', async () => {
+  const scenario = aiSkillScenario()
+  const loaded = await loadAiSkillContext(scenario.ctx)
+  const today = (await readAiSkillFacts(loaded)).today
+  const rows = [['20000', 100, 112], ['20001', 53, 254], ['20002', 182, 247]].map(([sku, position, reorderPoint]) => ({ sku, itemName: `Item ${sku}`, unit: 'pcs', orderNow: true, orderByDate: today, position, reorderPoint, shortfall: reorderPoint - position, incoming: 0, demand: { averageDailyDemand: 5 }, supplier: { id: 'SUP-1', name: 'Supplier', leadTimeDays: 14 }, purchaseRequest: { quantity: reorderPoint - position + 20 } }))
+  const context = await loadAiSkillContext({ ...scenario.ctx, aiReadServices: { reorderList: { read: async () => ({ rows }) } } })
+  const list = (await runAiReadTool('reorder_list', { limit: 2 }, { facts: await readAiSkillFacts(context), context })).result
+  assert.equal(list.mostUrgentNow, undefined)
+  assert.equal(list.largestShortfallsNow, undefined)
+  // A page of the list's rows, by order-by day. The order within a day is the
+  // list's own (#445 puts the largest shortfall first), so it is not pinned.
+  assert.equal(list.rows.length, 2)
+  assert.ok(list.rows.every((row) => rows.some((entry) => entry.sku === row.sku)))
+  assert.ok(list.rows.every((row, index) => index === 0 || String(list.rows[index - 1].orderByDate) <= String(row.orderByDate)))
+})
+
+// 2026-11-20 question set: "the average daily demand for 22423 over the last
+// 90 days" got "the stock records don't hold one" from stock_position. One
+// item asked for carries its recorded daily demand.
+test('stock_position gives one item its recorded daily demand, and none for the whole list', async () => {
+  const { run } = await v2({ change: shipping, actor: everyWarehouse })
+  const one = (await run('stock_position', { sku: 'LDM-001' })).result
+  assert.deepEqual(one.recordedDemand, { averageDailyDemand: 10, windowDays: 90, shipmentDays: 18 })
+  const all = (await run('stock_position', {})).result
+  assert.equal(all.recordedDemand, undefined)
 })

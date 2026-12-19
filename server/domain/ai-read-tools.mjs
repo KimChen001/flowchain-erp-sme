@@ -5,6 +5,7 @@ import { runLateOrderImpact } from './ai-skill-late-order-impact.mjs'
 import { runSpendAnalysis } from './ai-skill-spend-analysis.mjs'
 import { aiSkillPrepareComparison, runSupplierComparison } from './ai-skill-supplier-comparison.mjs'
 import { AI_READ_SERVICE_TOOLS } from './ai-read-service-tools.mjs'
+import { latestSupplierReplyByOrder, supplierRepliesOfOrder } from './ai-assistant-v2-history-tools.mjs'
 import { AI_SKILL_RECENT_DAYS, aiSkillPurchaseOrderNotSent } from './ai-skill-signals.mjs'
 import { asideFor, decisionsSetAside } from './ai-decision-aside.mjs'
 import { SUPPLIER_TIER_NAMES } from '../../shared/supplier-tiers.mjs'
@@ -67,9 +68,14 @@ const ordersBySupplier = (rows) => {
 }
 const orderNumberOf = (facts, id) => array(facts.purchaseOrders?.index).find((row) => row.id === id)?.orderNumber || null
 const salesOrderNumberOf = (facts, id) => array(facts.salesOrders).find((row) => row.id === id)?.number || null
+// A stock row's purchase orders, each once, in order: the read model gives an
+// order's id once per line, so an order with two lines of the item came twice
+// (2026-11-23 review: LDM-001 read PO-001, PO-008, PO-008, three orders to
+// count where there are two).
+export const stockRowOrderIds = (row) => [...new Set(array(row?.purchaseOrderIds))]
 // The promised date of each open purchase order behind a stock row, from the
 // same order index as its number, so the model never calls the dates unrecorded.
-const orderDatesOf = (facts, ids) => array(ids).map((id) => array(facts.purchaseOrders?.index).find((row) => row.id === id)).filter(Boolean)
+const orderDatesOf = (facts, ids) => [...new Set(array(ids))].map((id) => array(facts.purchaseOrders?.index).find((row) => row.id === id)).filter(Boolean)
   .map((row) => ({ orderNumber: row.orderNumber, dueDate: row.dueDate || null, overdueDays: row.overdueDays || 0 }))
 
 // The amounts of some orders added up by currency, never across currencies;
@@ -104,7 +110,7 @@ const listPurchaseOrders = defineAiTool({
     limit: limitParam,
   },
   available: (facts) => Boolean(facts.purchaseOrders),
-  run(args, { facts }) {
+  async run(args, { facts, context }) {
     const status = args.status || 'open'
     let rows = status === 'pending_approval' ? array(facts.purchaseOrders.pendingApproval) : array(facts.purchaseOrders.index)
     if (status === 'open') rows = rows.filter((row) => row.isOpen)
@@ -123,11 +129,16 @@ const listPurchaseOrders = defineAiTool({
     }
     if (args.sku) rows = rows.filter((row) => array(row.skus).some((sku) => fold(sku) === fold(args.sku)))
     rows = [...rows].sort((a, b) => (b.overdueDays || 0) - (a.overdueDays || 0) || byDue(a, b))
+    const listed = aiToolList(rows.map((row) => ({ ...orderRow(row), itemNames: itemNamesOf(facts, row.skus) })), args.limit)
+    // The latest supplier reply on each order shown, when there is one: what
+    // the supplier said, as the order's card keeps it.
+    const replies = await latestSupplierReplyByOrder(context, rows.slice(0, listed.rows.length).map((row) => row.id)).catch(() => new Map())
+    listed.rows = listed.rows.map((row, index) => (replies.has(rows[index].id) ? { ...row, supplierReply: replies.get(rows[index].id) } : row))
     return {
       asOf: facts.asOf,
       workspace: { open: facts.purchaseOrders.open, overdue: facts.purchaseOrders.overdue, committedSpend: facts.purchaseOrders.committedSpend ?? null },
       amountTotal: rows.length ? orderAmounts(rows) : null,
-      ...aiToolList(rows.map((row) => ({ ...orderRow(row), itemNames: itemNamesOf(facts, row.skus) })), args.limit),
+      ...listed,
       bySupplier: ordersBySupplier(rows),
       ...partialOf(facts, ['purchase_orders']),
     }
@@ -140,9 +151,13 @@ const getPurchaseOrder = defineAiTool({
   parameters: { order: { type: 'string', description: 'The order number, for example PO-202611-0014.' } },
   required: ['order'],
   available: (facts) => Boolean(facts.purchaseOrders),
-  run(args, { facts }) {
+  async run(args, { facts, context }) {
     const row = aiToolPurchaseOrder(facts, args.order)
     if (!row) return { error: 'not_found' }
+    // What the supplier replied on this order, as its card and history keep
+    // it; an empty list says none is recorded (2026-11-20 live runs: the
+    // model read the order, never its history, for "What did Acme say?").
+    const replies = await supplierRepliesOfOrder(context, { id: row.id, order: row }).catch(() => null)
     // Every receipt read for the order (facts.receipts.byPo); facts read
     // without them give the rejected and unposted ones, as before.
     const byPo = facts.receipts?.byPo
@@ -157,6 +172,7 @@ const getPurchaseOrder = defineAiTool({
       receipts: receipts.filter((entry) => !seen.has(entry.id) && seen.add(entry.id)).map((entry) => ({ documentNumber: entry.documentNumber, arrived: entry.arrivedDay, postingStatus: entry.postingStatus, ...(entry.accepted !== undefined ? { accepted: entry.accepted } : {}), rejected: entry.rejected, unit: entry.unit, ...(entry.reversed ? { reversed: true } : {}), ref: aiToolRef('receiving_doc', entry.id, entry.documentNumber) })),
       ...partialOf(facts, ['purchase_orders', 'receipts']),
       invoiceDifferences: array(facts.invoices?.variances).filter((entry) => entry.poId === row.id).map((entry) => ({ invoiceNumber: entry.invoiceNumber, matchStatus: entry.matchStatus, variance: entry.variance, currency: entry.currency, ref: aiToolRef('supplier_invoice', entry.id, entry.invoiceNumber) })),
+      ...(replies ? { supplierReplies: replies.rows, ...(replies.more ? { moreSupplierReplies: true } : {}) } : {}),
     }
   },
 })
@@ -197,14 +213,23 @@ const stockPosition = defineAiTool({
     limit: limitParam,
   },
   available: (facts) => Boolean(facts.inventory),
-  run(args, { facts }) {
+  async run(args, { facts, context }) {
     const all = array(facts.inventory.rows)
     let rows = all
+    // One item asked for: its recorded daily demand too, the shipped rate
+    // the reorder list plans on (2026-11-20 question set: "the average daily
+    // demand for 22423" got "the stock records don't hold one"). Loaded on
+    // use: the assistant v2 tools import this module.
+    let demand = null
     if (args.sku) {
       const found = aiStockSku(facts, args.sku)
       if (found.error) return found
       rows = rows.filter((row) => fold(row.sku) === fold(found.sku))
       if (!rows.length) return { asOf: facts.asOf, sku: found.sku, noStockOrOrders: true }
+      if (rows.length === 1 && context?.prisma && context.actor) {
+        const { recordedDemandOfSku } = await import('./ai-assistant-v2-data-tools.mjs')
+        demand = await recordedDemandOfSku(context, facts, rows[0].sku).catch(() => null)
+      }
     }
     if (args.only === 'at_risk') rows = rows.filter((row) => array(facts.inventory.atRisk).includes(row.sku) || RISK_STATUSES.has(row.stockStatus))
     // The rows counts.belowSafetyStock counts, so the list and its count
@@ -218,13 +243,14 @@ const stockPosition = defineAiTool({
       asOf: facts.asOf,
       basis: STOCK_BASIS,
       counts: stockCounts(facts, all),
+      ...(demand ? { recordedDemand: demand } : {}),
       ...aiToolList(rows.map((row) => ({
         sku: row.sku, itemName: row.itemName, unit: row.unit, onHand: row.onHand, reserved: row.reserved, available: row.available,
         openSalesDemand: row.openSalesDemand, incomingOnPurchaseOrders: row.incomingApprovedPo, availableToPromise: row.availableToPromise,
         availableToPromiseWithoutOverdue: withoutOverdue(facts, row),
         shortage: row.shortage, safetyStock: row.safetyStock, reorderPoint: row.reorderPoint, status: row.stockStatus,
         belowSafetyStock: row.safetyStock !== null && row.safetyStock !== undefined && row.available !== null && row.available !== undefined ? row.available < row.safetyStock : null,
-        purchaseOrders: array(row.purchaseOrderIds).map((id) => orderNumberOf(facts, id)).filter(Boolean),
+        purchaseOrders: stockRowOrderIds(row).map((id) => orderNumberOf(facts, id)).filter(Boolean),
         purchaseOrderDates: orderDatesOf(facts, row.purchaseOrderIds),
         salesOrders: array(row.salesOrderIds).map((id) => salesOrderNumberOf(facts, id)).filter(Boolean),
         orderMinimum: row.orderMinimum ? { quantity: row.orderMinimum.quantity ?? null } : null,
@@ -250,11 +276,46 @@ const listSalesOrders = defineAiTool({
     rows = [...rows].sort((a, b) => (a.promisedDate || '9999').localeCompare(b.promisedDate || '9999') || text(a.number).localeCompare(text(b.number)))
     return {
       asOf: facts.asOf,
-      note: 'Only open sales orders with demand not yet shipped or reserved.',
-      ...aiToolList(rows.map((row) => ({ orderNumber: row.number, customer: row.customer, promisedDate: row.promisedDate, lines: array(row.lines).map((line) => ({ sku: line.sku, notShippedOrReserved: line.open })), ref: aiToolRef('sales_order', row.id, row.number) })), args.limit),
+      // Every open order still to ship some of its lines (2026-11-20: a
+      // reserved line read "0 not yet shipped or reserved" as nothing to ship).
+      note: 'Open sales orders still to ship. Per line: stillToShip (ordered less shipped), reserved (of it), notShippedOrReserved (still to reserve).',
+      ...(facts.salesOrdersNotRead ? { partial: { ordersNotRead: facts.salesOrdersNotRead } } : {}),
+      ...aiToolList(rows.map((row) => ({
+        orderNumber: row.number, customer: row.customer, promisedDate: row.promisedDate, status: row.status || null,
+        lines: array(row.lines).map((line) => ({ sku: line.sku, stillToShip: line.toShip ?? line.open, reserved: line.reserved ?? 0, notShippedOrReserved: line.open })),
+        ref: aiToolRef('sales_order', row.id, row.number),
+      })), args.limit),
     }
   },
 })
+
+const REVIEWED_READ = 500
+// The supplier invoice differences a person already reviewed at the match
+// (approved, accepted at the quantity received, or rejected), by invoice, with
+// the latest. The facts hold only the open ones, so "how many were reviewed,
+// and the latest?" was answered "none" (2026-11-20 question set). null when
+// the records cannot be read.
+async function reviewedDifferences(context) {
+  // As the match exceptions page reads them (operational-finance-read-service.mjs).
+  if (!context?.actor?.permissionCodes?.has?.('finance.three_way_match.read')) return null
+  if (typeof context?.prisma?.financeMatchException?.findMany !== 'function' || !context.tenantId) return null
+  const rows = await context.prisma.financeMatchException.findMany({
+    where: { tenantId: context.tenantId, status: { in: ['approved', 'rejected'] }, resolvedById: { not: null } },
+    select: { supplierInvoiceId: true, status: true, exceptionType: true, resolvedAt: true, supplierInvoice: { select: { invoiceNumber: true } } },
+    orderBy: [{ resolvedAt: 'desc' }, { id: 'asc' }],
+    take: REVIEWED_READ + 1,
+  }).catch(() => null)
+  if (!Array.isArray(rows)) return null
+  const read = rows.slice(0, REVIEWED_READ)
+  const invoices = new Set(read.map((row) => text(row.supplierInvoiceId)).filter(Boolean))
+  const [latest] = read
+  return {
+    invoices: invoices.size,
+    // More reviews than read: the count is of the latest ones only.
+    ...(rows.length > REVIEWED_READ ? { partial: { limit: REVIEWED_READ } } : {}),
+    ...(latest ? { latest: { invoice: text(latest.supplierInvoice?.invoiceNumber || latest.supplierInvoiceId), decision: text(latest.status), kind: text(latest.exceptionType) || null, reviewedOn: latest.resolvedAt instanceof Date ? latest.resolvedAt.toISOString().slice(0, 10) : text(latest.resolvedAt).slice(0, 10) || null, ref: aiToolRef('supplier_invoice', latest.supplierInvoiceId, text(latest.supplierInvoice?.invoiceNumber || latest.supplierInvoiceId)) } } : {}),
+  }
+}
 
 // The window of the receipts and invoices called recent, as the facts read them.
 const RECENT_DAYS = AI_SKILL_RECENT_DAYS
@@ -297,7 +358,10 @@ const listSupplierInvoices = defineAiTool({
   async run(args, { facts, context }) {
     const kind = args.kind || 'summary'
     const summary = { committedTotal: facts.invoices.committed ?? null, committedCount: facts.invoices.committedCount, match: facts.invoices.matchCounts, differences: array(facts.invoices.variances).length, recentWindowDays: RECENT_DAYS }
-    if (kind === 'summary') return { asOf: facts.asOf, summary, ...partialOf(facts, ['supplier_invoices']) }
+    if (kind === 'summary') {
+      const reviewed = await reviewedDifferences(context)
+      return { asOf: facts.asOf, summary: { ...summary, ...(reviewed ? { reviewedDifferences: reviewed } : {}) }, ...partialOf(facts, ['supplier_invoices']) }
+    }
     const rows = kind === 'differences' ? array(facts.invoices.variances) : array(facts.invoices.recent)
     // A held invoice set aside on Today (bill_exception; design audit
     // 2026-11-15, L5-09).

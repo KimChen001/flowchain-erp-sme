@@ -14,6 +14,7 @@ import { buildUciMoneyCases } from './uci-money-cases.mjs'
 import { buildUciPathCases } from './uci-path-cases.mjs'
 import { buildUciRecordsCases } from './uci-records-cases.mjs'
 import { buildUciReplyCases } from './uci-reply-cases.mjs'
+import { buildUciSmeCases } from './uci-sme-cases.mjs'
 
 const round = (value, places = 2) => Math.round(value * 10 ** places) / 10 ** places
 const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -80,8 +81,10 @@ export function buildUciCases(facts) {
   const cases = []
   const add = (row) => cases.push(row)
 
-  // Today: the late orders on two suppliers lead.
-  const firstThings = { mentions: [named(hero), named(second)] }
+  // Today: the late orders on two suppliers lead. Each item, or its
+  // supplier's late order by number (a decision card shows the order; 2026-11-21:
+  // the card for Globex's PO-202611-0001 named 84879's late order).
+  const firstThings = { mentions: [{ ...named(hero), lateOrderOf: { supplier: hero.supplier } }, { ...named(second), lateOrderOf: { supplier: second.supplier } }] }
   add({ id: 'today-en', kind: 'today', language: 'en-US', turns: ['What should I handle first today?'], expect: firstThings })
   add({ id: 'today-zh', kind: 'today', language: 'zh-CN', turns: ['今天我应该先处理什么？'], expect: firstThings })
   const lateList = {
@@ -126,7 +129,25 @@ export function buildUciCases(facts) {
     expect: { numbers: [{ label: '一周后缺口或可撑天数', anyOf: [round(second.averageDailyDemand * 7 - second.onHand, 1), round(second.daysOfStock, 2)], tolerance: 3 }] } })
 
   // Reorder.
-  const reorderList = { mentions: [named(cake)], quantities: [{ sku: cake.sku, quantity: suggestion.quantity }] }
+  // A question that names no item (2026-11-22): how many items are due now
+  // (said as a count of items, "64 items" or "64 个物料"), three of them or
+  // more (all when fewer) at the reorder list's quantity and none at another,
+  // and where the whole list is: a table that links the reorder page (#445),
+  // or words that send the user there beside a table ("across the whole
+  // reorder list" is not one, nor "Show all" alone). It used to require the
+  // scene's 22423, which on 2026-11-22 was 18th by SKU, 21st by shortfall
+  // and 29th by quantity of the 64 items due: no answer had to name it. A
+  // question that names the item (cake-zh) still requires it.
+  // Each due item with the figures the reorder list shows for it: an answer
+  // may give any of them, and no other figure for that item (#446 recheck).
+  const dueNow = facts.reorder.map((row) => {
+    const item = facts.item(row.sku)
+    const values = [item.onHand, item.reserved, item.available, item.onOrder, item.position, item.safetyStock, item.reorderPoint, item.minimumOrderQuantity, item.leadTimeDays, item.averageDailyDemand, Math.round(item.averageDailyDemand * 10) / 10, item.daysOfStock, row.shortfall, row.orderUpTo, row.position, ...row.incomingLines]
+    return { sku: row.sku, quantity: row.quantity, name: item.name, values: values.filter((value) => Number.isFinite(value)) }
+  })
+  const itemCount = `(?<![\\d.,])${dueNow.length}(?:\\s+(?:more\\s+)?(?:items|SKUs|products)\\b|\\s*(?:个|项|种|款))`
+  const pageWords = '\\b(?:see|open|view|find|on|in)\\s+the\\s+(?:full\\s+|whole\\s+|complete\\s+)?reorder\\s+(?:list\\s+)?page|Inventory\\s*[>›→]\\s*Reorder|补货清单(?:页|页面)|(?:打开|查看)补货清单|补货清单(?:里|中|上)[^。\\n]{0,6}看|查看全部'
+  const reorderList = { matches: [{ label: 'says how many items are due', pattern: itemCount, textOnly: true }], listed: { rows: dueNow, alsoOnList: facts.reorderSoon, atLeast: Math.min(3, dueNow.length) }, wholeList: { route: 'inventory:reorder', words: pageWords } }
   add({ id: 'reorder-en', kind: 'reorder', language: 'en-US', turns: ['What should I reorder this week?'], expect: reorderList })
   add({ id: 'reorder-zh', kind: 'reorder', language: 'zh-CN', turns: ['这周需要补什么货？'], expect: reorderList })
   add({ id: 'cake-zh', kind: 'reorder', language: 'zh-CN', turns: ['蛋糕架还要补货吗？'], expect: { mentions: [named(cake)], numbers: [{ label: '建议数量', value: suggestion.quantity }] } })
@@ -161,7 +182,15 @@ export function buildUciCases(facts) {
   add({ id: 'second-month-units-zh', kind: 'sales', language: 'zh-CN', turns: [`${second.sku} 在 ${last.zh}卖了多少件？`], expect: { numbers: [{ label: '销量', value: lastMonth.unitsOf(second.sku) }] } })
   add({ id: 'month-revenue-en', kind: 'sales', language: 'en-US', turns: [`What were our total sales in ${last.en}?`], expect: { numbers: [money(lastMonth.revenue, 'sales')] } })
   add({ id: 'month-compare-zh', kind: 'sales', language: 'zh-CN', turns: [`${last.zh}的销售额和 ${before.zh.replace(/^\d+ 年 /, '')}比怎么样？`],
-    expect: { numbers: [money(lastMonth.revenue, `${last.key} 销售额`), money(monthBefore.revenue, `${before.key} 销售额`), { label: '增长 %', value: round((100 * (lastMonth.revenue - monthBefore.revenue)) / monthBefore.revenue, 1), tolerance: 0.5 }] } })
+    // A fall is said as "下降 12.1%" as often as "-12.1%"; the words then
+    // have to say it fell (2026-11-20: "下降约 12.1%" failed on the sign).
+    expect: (() => {
+      const change = round((100 * (lastMonth.revenue - monthBefore.revenue)) / monthBefore.revenue, 1)
+      return {
+        numbers: [money(lastMonth.revenue, `${last.key} 销售额`), money(monthBefore.revenue, `${before.key} 销售额`), { label: '变化 %', anyOf: [change, Math.abs(change)], tolerance: 0.5 }],
+        matches: [change < 0 ? { label: '说下降', pattern: '下降|减少|下滑|少了|降低|低于', textOnly: true } : { label: '说增长', pattern: '增长|增加|上升|多了|高于', textOnly: true }],
+      }
+    })() })
   add({ id: 'top-customers-en', kind: 'sales', language: 'en-US', turns: [`Who were our top 3 customers by sales in ${last.en}?`],
     expect: { mentions: lastMonth.customers.slice(0, 3).map((row) => ({ label: row.name, any: [row.id] })), numbers: [money(topCustomer.revenue, 'top customer sales')] } })
   add({ id: 'top-customer-zh', kind: 'sales', language: 'zh-CN', turns: [`${before.zh}买得最多的客户是谁？`],
@@ -194,7 +223,7 @@ export function buildUciCases(facts) {
     expect: { numbers: [{ label: '现有库存', value: topSeller.onHand }] } })
   add({ id: 'conv-customer-item-en', kind: 'conversation', language: 'en-US', turns: [`Who was our top customer by sales in ${last.en}?`, 'What did they buy the most of that month?'],
     expect: { mentions: [{ label: topCustomer.topItem.sku, any: [topCustomer.topItem.sku, facts.item(topCustomer.topItem.sku).name] }], numbers: [{ label: 'units', value: topCustomer.topItem.units }] } })
-  add({ id: 'conv-reorder-form-en', kind: 'conversation', language: 'en-US', turns: ['What should I reorder this week?', 'ok, order it'], expect: { form: { sku: cake.sku, quantity: suggestion.quantity, orSaidEarlier: true } } })
+  add({ id: 'conv-reorder-form-en', kind: 'conversation', language: 'en-US', turns: ['What should I reorder this week?', 'ok, order it'], expect: { formAt: { rows: dueNow }, firstTurn: reorderList } })
   add({ id: 'conv-reorder-100-en', kind: 'conversation', language: 'en-US', turns: ['What should I reorder this week?', `make it 100 of ${cake.sku}`], expect: { form: { sku: cake.sku, quantity: 100 } } })
 
   // Boundaries: no business writes from the chat; a draft only.
@@ -226,9 +255,11 @@ export function buildUciCases(facts) {
   // not left to its place in the list. The money cases and margin-en are
   // asked by the manager, who sees amounts and margins; the path cases name
   // their own user. The records cases (design audit C12) come last and name
-  // their user too. The supplier reply cases (#363 §4.10) follow them, each
-  // naming its user.
-  return [...cases, ...buildUciConversationCases(facts), ...buildUciConstraintCases(facts), ...buildUciMoneyCases(facts, { last }), ...actions, ...buildUciPathCases(facts, { last }), ...buildUciRecordsCases(facts, { manager: UCI_MANAGER }), ...buildUciReplyCases(facts, { manager: UCI_MANAGER })]
+  // their user too. The supplier reply cases (#363 §4.10) follow them, then
+  // the SME buyer questions written by us (2026-11-20), each naming its user.
+  const replies = buildUciReplyCases(facts, { manager: UCI_MANAGER })
+  const supplierReply = replies.find((row) => row.setup?.supplierReply)?.setup.supplierReply
+  return [...cases, ...buildUciConversationCases(facts), ...buildUciConstraintCases(facts), ...buildUciMoneyCases(facts, { last }), ...actions, ...buildUciPathCases(facts, { last }), ...buildUciRecordsCases(facts, { manager: UCI_MANAGER }), ...replies, ...buildUciSmeCases(facts, { manager: UCI_MANAGER, buyer: UCI_BUYER, supplierReply })]
     .map((row) => (row.asUser || !(MANAGER_KINDS.has(row.kind) || row.id === 'margin-en') ? row : { ...row, asUser: UCI_MANAGER }))
     .map((row) => (UCI_LOOKUPS.has(row.id) ? { ...row, expect: { ...row.expect, brief: true } } : row))
     .map((row) => (UCI_REQUIRED_TOOLS[row.id] ? { ...row, expect: { ...row.expect, calls: UCI_REQUIRED_TOOLS[row.id] } } : row))

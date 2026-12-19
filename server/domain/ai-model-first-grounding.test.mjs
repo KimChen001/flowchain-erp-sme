@@ -24,6 +24,40 @@ const orders = {
   more: 3,
 }
 
+// 2026-11-22 probe reviews: the strict pass runs after the check as it was
+// and can only add problems. With strict off the check is exactly as before,
+// so the problems with it on hold every problem with it off.
+const strictSuperset = (answer, results, extra = {}) => {
+  const loose = kinds(check(answer, results, { ...extra, strict: false }))
+  const strict = kinds(check(answer, results, extra))
+  assert.deepEqual(loose.filter((row) => !strict.includes(row)), [], `strict dropped a problem: ${answer}`)
+  return strict.filter((row) => !loose.includes(row))
+}
+
+// (b) The masks that blank a record or a name leave spaces, so a month and
+// a number either side read as one date; today alone grounded it.
+test('strict pass (b): a date written across a record or a name is one the results hold, or a day they hold as a figure', () => {
+  const facts = { suppliers: [{ name: 'Acme Home Goods' }] }
+  const results = [{ rows: [{ orderNumber: 'PO-202610-0028', supplier: 'Acme Home Goods', promisedDate: '2026-10-14', remaining: 21, ref: { type: 'purchase_order', id: 'UCI-PO-329', label: 'PO-202610-0028' } }], total: 1, more: 0 }]
+  // Today (30 Oct) alone made these dates: the strict pass flags them.
+  assert.deepEqual(strictSuperset('Sales in October PO-202610-0028 30 units.', results, { facts }), ['date:October PO-202610-0028 30'])
+  assert.deepEqual(strictSuperset('10 月 PO-202610-0028 30 日到货。', results, { facts }), ['date:10 月 PO-202610-0028 30 日'])
+  // Kept: a date the results hold, written across a name; a day the results
+  // hold as a figure; dates written in one piece.
+  assert.deepEqual(strictSuperset('10 月 Acme Home Goods 14 日交货（PO-202610-0028）。', results, { facts }), [])
+  assert.deepEqual(strictSuperset('October PO-202610-0028 21 units remain.', results, { facts }), [])
+  assert.deepEqual(strictSuperset('PO-202610-0028 was promised for 14 Oct 2026.', results, { facts }), [])
+  assert.deepEqual(strictSuperset('PO-202610-0028 承诺交期 10 月 14 日。', results, { facts }), [])
+  // A date the check flags stays flagged as it was, never re-read as figures
+  // (the review's loosening lines: 21 and 11 are quantities, not days).
+  const held = [{ rows: [{ orderNumber: 'PO-202611-0009', supplier: 'Acme Home Goods', remaining: 21, ordered: 11, leadTimeDays: 21, promisedDate: '2026-11-30', ref: { type: 'purchase_order', id: 'UCI-PO-338', label: 'PO-202611-0009' } }] }]
+  for (const answer of ['11 月 Acme Home Goods 21 日交货。', 'Acme Home Goods delivers November PO-202611-0009 21.', 'Nov PO-202611-0009 21 units remain.', 'November Acme Home Goods 11–21', 'October 2026-11-30 21']) {
+    const loose = kinds(check(answer, held, { facts, strict: false, today: null }))
+    assert.ok(loose.some((row) => row.startsWith('date:')), answer)
+    strictSuperset(answer, held, { facts, today: null })
+  }
+})
+
 test('false positive fixed: a count a document passage writes as a word grounds the same count in figures', () => {
   const escalation = policy('Escalate when the supplier has not responded for two business days, or when a customer delivery within three business days is affected.')
   assert.deepEqual(kinds(check('政策规定，供应商两个工作日内未回复，或 3 个工作日内的客户交付受影响时，才需升级。', [escalation])), [])
@@ -502,4 +536,37 @@ test('slash dates are read in the workspace order', () => {
   const question = 'Can it arrive by 18/11/2026?'
   const [typed] = check('You asked for delivery by 18/11/2026.', [], { locale: 'en-GB', question }).problems
   assert.deepEqual([typed.kind, aiV2UserTypedDate(typed.value, question, { locale: 'en-GB' })], ['date', true])
+})
+
+
+// 2026-11-20 question set: the 10 of "2026 年 10—11 月" (price-2024-zh) was
+// read as a figure. A Chinese month range reads as both months, each
+// checked against the results.
+test('a Chinese month range is both months, each checked', () => {
+  const prices = [{ sku: '85123A', latest: { orderNumber: 'PO-202611-0009', unitPrice: 1.48, date: '2026-11-02' }, earlier: [{ orderNumber: 'PO-202610-0028', unitPrice: 1.48, date: '2026-10-31' }, { orderNumber: 'PO-202610-0026', unitPrice: 1.48, date: '2026-10-26' }] }]
+  const flags = (answer) => checkAiModelFirstGrounding({ answer: { title: '', answer, records: [] }, results: prices, question: '', today: '2026-11-20' }).problems.filter((row) => row.kind === 'number' || row.kind === 'date').map((row) => row.value)
+  assert.deepEqual(flags('记录中只有 2026 年 10—11 月的采购价，都是 £1.48。'), [])
+  assert.deepEqual(flags('10-11 月的单价是 £1.48。'), [])
+  // A month the results do not reach, at either end.
+  assert.deepEqual(flags('2026 年 3—4 月的价格是 £1.48。'), ['2026 年 3—4 月'])
+  assert.deepEqual(flags('2026 年 10—12 月的价格是 £1.48。'), ['2026 年 10—12 月'])
+})
+
+// #432 review: counts and month spans the results only seem to imply stay
+// flagged, as on main. A list's size is not a count of anything else, and a
+// period's length is not a lead time or a stock cover.
+test('counts and months the results do not state stay flagged (#432 review)', () => {
+  const flags = (answer, results) => checkAiModelFirstGrounding({ answer: { title: '', answer, records: [] }, results, question: '', today: '2026-11-20' }).problems.filter((row) => row.kind === 'number').map((row) => row.value)
+  // One sales order with 3 lines is not 3 orders, 3 customers or 3 笔订单.
+  const order = [{ rows: [{ orderNumber: 'SO-202611-0356', customer: 'Customer 15484', lines: [{ sku: '22966' }, { sku: '79321' }, { sku: '84077' }] }], total: 1, more: 0 }]
+  for (const answer of ['3 orders are still to ship.', '还有 3 笔订单待发货。', '3 customers are waiting.']) assert.deepEqual(flags(answer, order), ['3'], answer)
+  // A list cut at five, without a total, is not five of anything.
+  const closed = [{ closed: { rejected: 9, latest: [{ request: 'PR-1' }, { request: 'PR-2' }, { request: 'PR-3' }, { request: 'PR-4' }, { request: 'PR-5' }] } }]
+  assert.deepEqual(flags('5 requests were rejected.', closed), ['5'])
+  // A 90-day window grounds no month count.
+  const window = [{ from: '2026-08-22', to: '2026-11-20', rows: [] }]
+  for (const answer of ['Stock will last 4 months.', 'The lead time is 3 months.', '晚了 3 个月。']) assert.equal(flags(answer, window).length, 1, answer)
+  // price_history reads at most three lines, so "only 3 records" is not known.
+  const prices = [{ sku: '85123A', latest: { orderNumber: 'PO-202611-0009', unitPrice: 1.48 }, earlier: [{ orderNumber: 'PO-202610-0028', unitPrice: 1.48 }, { orderNumber: 'PO-202610-0026', unitPrice: 1.48 }] }]
+  assert.deepEqual(flags('价格记录只有 3 笔，都是 £1.48。', prices), ['3'])
 })

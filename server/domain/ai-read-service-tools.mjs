@@ -67,6 +67,34 @@ export function scopedBusiness(context) {
   return scoped.get(context)
 }
 
+// The reorder list as its page reads it, once per answer, for the "needs
+// attention" stock rows (product review 2026-11-20, item 8): the reorder
+// list decides "order now", as Today and the inventory pages do, counting
+// open purchase requests and draft orders. { rows, notJudged }, or null when
+// the reader may not read stock or the list cannot be read (the signals then
+// keep the stock record's own status).
+const reorderLists = new WeakMap()
+export function reorderListForSignals(facts, context) {
+  if (!facts?.inventory || !context?.actor || !can(context, 'inventory.balance.read')) return Promise.resolve(null)
+  if (!reorderLists.has(context)) {
+    reorderLists.set(context, (async () => {
+      try {
+        const { access, allocationContext, business } = await scopedBusiness(context)
+        const allocation = buildRuntimeInventoryAllocation(access.collections.inventoryItems ? allocationContext : business)
+        const list = await serviceOf(context, 'reorderList', createReorderListReadService).read({
+          tenantId: context.tenantId, warehouseIds: access.warehouseIds ?? null, today: facts.today, timeZone: facts.timezone,
+          allocationRows: allocation.availability, showPurchaseOrders: Boolean(access.collections.purchaseOrders), showPurchaseRequests: Boolean(access.collections.purchaseRequests),
+          truncatedSubjects: allocationTruncatedSubjects(allocationContext), forecastClient: null,
+        })
+        return { rows: array(list?.rows), notJudged: array(list?.notJudged) }
+      } catch {
+        return null
+      }
+    })())
+  }
+  return reorderLists.get(context)
+}
+
 const searchRecords = defineAiTool({
   name: 'search_records',
   description: 'Finds records by number or name across what the user may read: items, suppliers, customers, sales orders, purchase requests, RFQs, purchase orders and warehouses. Use it to find a record the question names before reading it.',
@@ -210,6 +238,10 @@ const reorderList = defineAiTool({
     return {
       asOf: facts.asOf, summary: list.summary && typeof list.summary === 'object' ? primitives(list.summary, Object.keys(list.summary)) : null, notJudged: array(list.notJudged).length, limitations: array(list.dataLimitations), counts,
       orderByRange: dated.length ? { earliest: dated[0], latest: dated.at(-1) } : null,
+      // The last day of the 7- and 30-day windows the counts use, so "due by
+      // 27 Nov" for "this week" is read, not worked out (2026-11-20 question
+      // set: reorder-en and reorder-zh flagged it in every run).
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(today) ? { dueWindowEnds: { within7Days: addCalendarDays(today, 7), within30Days: addCalendarDays(today, 30) } } : {}),
       forecastAvailable: Boolean(forecastClient),
       ...(args.forecast && list.forecast ? { forecast: primitives(list.forecast, ["status", "model", "error"]) } : {}),
       demandWindowDays: DEMAND_WINDOW_DAYS, dueWindowsInDays: [7, 30],

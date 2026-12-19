@@ -59,6 +59,19 @@ test('Chinese text gets full-width punctuation next to Chinese words, never betw
   assert.equal(tidy('不客气!'), '不客气！')
   assert.equal(tidy('影响哪些销售订单?'), '影响哪些销售订单？')
   assert.equal(tidy('时间 10:30,数量 1,000 件'), '时间 10:30，数量 1,000 件')
+  // A date's year is no quantity, and 只 starting a word (只是, 只有) is no
+  // unit (2026-11-20: "4 Dec 2026 只是…" was written "4 Dec 2,026").
+  assert.equal(tidy('4 Dec 2026 只是 Acme 给出的日期'), '4 Dec 2026 只是 Acme 给出的日期')
+  assert.equal(tidy('2026-12-04 只是回复里的日期'), 'Dec 4, 2026 只是回复里的日期')
+  assert.equal(tidy('还剩 3500 只，共 2026 只杯子'), '还剩 3,500 只，共 2,026 只杯子')
+  // After a month and day too, as an ISO date is written (#424 review).
+  assert.equal(tidy('Dec 4, 2026 包括两批货'), 'Dec 4, 2026 包括两批货')
+  assert.equal(tidy('Dec 4, 2026 个别行还没到'), 'Dec 4, 2026 个别行还没到')
+  assert.equal(tidy('2026-12-04 个别行还没到'), 'Dec 4, 2026 个别行还没到')
+  assert.equal(tidy('Dec 4th, 2026 件数未定'), 'Dec 4th, 2026 件数未定')
+  assert.equal(tidy('3500 只在仓库里'), '3,500 只在仓库里')
+  // A SKU before 只剩 (only … left) stays as written (2026-11-21 live run).
+  assert.equal(tidy('23308 只剩 4 天用量'), '23308 只剩 4 天用量')
   assert.equal(tidy('累计 19,120 美元,差异 200 USD。'), '累计 $19,120，差异 $200。')
   assert.equal(tidy('见 [指南](https://example.com/a) 和 ![图](a.png)'), '见 [指南](https://example.com/a) 和 ![图](a.png)')
   assert.equal(tidy('1) 第一步\n2) 第二步'), '1) 第一步\n2) 第二步')
@@ -79,6 +92,13 @@ test('a date the user typed is theirs, in any of the forms people type', () => {
   }
   assert.equal(aiV2UserTypedDate('Nov 21, 2026', 'by Nov 20'), false)
   assert.equal(aiV2UserTypedDate('Nov 20, 2026', 'How many are late?'), false)
+  // A month on its own, with its year where both give one (2026-11-20).
+  for (const [value, typed] of [['October 2026', 'What was our gross margin in October 2026?'], ['2026 年 10 月', '10月的毛利率是多少？'], ['October 2026', 'the margin in Oct 2026'], ['October 2026', 'the margin for 2026-10']]) {
+    assert.equal(aiV2UserTypedDate(value, typed), true, value)
+  }
+  for (const [value, typed] of [['November 2026', 'margin in October 2026?'], ['October 2025', 'margin in October 2026?'], ['May 2026', 'You may show me the margin'], ['2026 年 3 月', '过去 3 个月的毛利率？'], ['3 Oct 2026', 'margin in October 2026?']]) {
+    assert.equal(aiV2UserTypedDate(value, typed), false, value)
+  }
 })
 
 test('codes the results give alone get their words: a request\'s status, a signal type, a priority', () => {

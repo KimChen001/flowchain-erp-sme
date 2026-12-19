@@ -262,9 +262,13 @@ export function aiV2TextTidier({ language = 'en-US', formats = aiV2Formats(), re
     out = out.replace(AMOUNT_THEN_CODE, (whole, symbol, figure, word) => formats.money(amountOf(figure), CURRENCY_WORDS[word.toUpperCase()] || CURRENCY_WORDS[word], decimalsOf(figure)) || whole)
     out = out.replace(CODE_THEN_AMOUNT, (whole, word, figure) => formats.money(amountOf(figure), CURRENCY_WORDS[word.toUpperCase()], decimalsOf(figure)) || whole)
     // A large whole quantity with its unit, grouped as the cards group it.
+    // Not a date's year, after a month (Dec 2026, 4 Dec 2026) or a month and
+    // day (Dec 4, 2026, which an ISO date becomes above): "4 Dec 2026 只是…"
+    // was "4 Dec 2,026" (2026-11-20 question set). 只 starting a word (只是,
+    // 只有, 只能, 只要, 只需, 只剩) is no unit (2026-11-21: "23308 只剩 4 天" was "23,308").
     const stored = [...new Set(array(units()).map(text).filter((unit) => unit && unit.length <= 20))]
-    const unitWords = [...new Set([...UNIT_WORDS, ...stored])].sort((a, b) => b.length - a.length).map(escape)
-    out = out.replace(new RegExp(String.raw`(?<![\w.]|\d,)(\d{4,})(?=\s?(?:${unitWords.join('|')})(?![A-Za-z]))`, 'gu'), (whole) => formats.number(Number(whole)))
+    const unitWords = [...new Set([...UNIT_WORDS, ...stored])].sort((a, b) => b.length - a.length).map(escape).map((unit) => (unit === '只' ? String.raw`只(?![是有能要需剩])` : unit))
+    out = out.replace(new RegExp(String.raw`(?<![\w.]|\d,|\b${MONTH}\.?,?\s|\b${MONTH}\.?\s\d{1,2}(?:st|nd|rd|th)?,?\s)(\d{4,})(?=\s?(?:${unitWords.join('|')})(?![A-Za-z]))`, 'gu'), (whole) => formats.number(Number(whole)))
     // A stored unit after its quantity, in the answer's language and number
     // ("300 box" -> "300 boxes", "50 pcs" -> "50 件"); a Chinese unit word
     // runs into the Chinese after it ("50 件温度传感器"), also when the
@@ -405,13 +409,33 @@ function dayKeys(value, dayFirst = false) {
   return keys
 }
 
+// The months a text writes, as [month, year or null]: October 2026, Oct,
+// 2026-10, 2026 年 10 月, 10月 (not 3 个月, a count). "may" in lower case is
+// the verb, not the month.
+const MONTH_FORMS = [
+  [new RegExp(`\\b${MONTH}\\b\\.?(?:,?\\s+(\\d{4})(?!\\d))?`, 'gi'), (m) => (m[1] === 'may' ? [0, null] : [MONTHS[m[1].slice(0, 3).toLowerCase()], m[2] ? +m[2] : null])],
+  [/(?<!\d)(\d{4})-(\d{1,2})(?![\d-])/g, (m) => [+m[2], +m[1]]],
+  [/(?<![\d.])(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月(?!\s*\d)/g, (m) => [+m[2], m[1] ? +m[1] : null]],
+]
+function monthKeys(value) {
+  const source = text(value).normalize('NFKC')
+  return MONTH_FORMS.flatMap(([pattern, read]) => [...source.matchAll(pattern)].map((match) => read(match)).filter(([month]) => month >= 1 && month <= 12))
+}
+
 // Whether a date the check flagged is one the user typed in this conversation.
 // locale: the workspace's, for the order of a slash date (18/11 in en-GB).
+// A month on its own ("no margin figure for October 2026", when the user
+// asked about October 2026) is typed when the user wrote that month, and
+// the same year where both give one (2026-11-20 question set).
 export function aiV2UserTypedDate(value, userText, { locale = null } = {}) {
   const dayFirst = aiSlashDayFirst(locale)
-  const typed = dayKeys(userText, dayFirst)
-  if (!typed.size) return false
-  return [...dayKeys(value, dayFirst)].some((key) => typed.has(key))
+  const days = dayKeys(value, dayFirst)
+  if (days.size) {
+    const typed = dayKeys(userText, dayFirst)
+    return [...days].some((key) => typed.has(key))
+  }
+  const typed = monthKeys(userText)
+  return monthKeys(value).some(([month, year]) => typed.some(([typedMonth, typedYear]) => typedMonth === month && (!year || !typedYear || year === typedYear)))
 }
 
 // The words of a status, a signal type or a priority the results give as a

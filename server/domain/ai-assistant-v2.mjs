@@ -660,7 +660,7 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
     // order plan, Today's decisions) read the same business context, once
     // (design audit 2026-11-15, L5-15).
     if (facts.businessContext && context.routeContext && !context.routeContext.aiSkillBusinessContext) context.routeContext.aiSkillBusinessContext = facts.businessContext
-    const hidden = assistantV2Hidden(facts)
+    const hidden = assistantV2Hidden(facts, context)
     const partial = assistantV2Partial(facts)
     const restartTurns = earlier.length ? [] : assistantV2EarlierTurns(body.conversationContext)
     // The server kept no thread but the panel holds a conversation (a
@@ -1228,7 +1228,7 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
       const partId = `p${parts.length + 1}`
       let built
       try {
-        built = await tool.build(checked.args, { results: answerResults, facts, actor: context.actor, language, threadId, messageId, partId, userNamedSkus, agreeable, lastFormSkus, userText, question, prisma: context.prisma, tenantId: context.tenantId, workspaceCurrency: context.tenant?.currency || null, orderPlan: latestOrderPlan(thread.results) })
+        built = await tool.build(checked.args, { results: answerResults, earlierResults, conversation, facts, actor: context.actor, language, threadId, messageId, partId, userNamedSkus, agreeable, lastFormSkus, userText, question, prisma: context.prisma, tenantId: context.tenantId, workspaceCurrency: context.tenant?.currency || null, orderPlan: latestOrderPlan(thread.results) })
       } catch {
         return { ok: false, error: 'tool_failed' }
       }
@@ -1502,7 +1502,7 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
         // A calculation whose inputs come from no result or the user's words
         // is shown to the model but is no source for the answer's figures
         // (design audit 2026-11-15, L5-03).
-        const source = outcome.ok && (call.name !== 'calculate' || aiCalculationGrounded(call.input, { results: [...results, ...earlierResults], question: userText, conversation }))
+        const source = outcome.ok && (call.name !== 'calculate' || aiCalculationGrounded(call.input, { results: [...results, ...earlierResults], question: userText, conversation, output: outcome.result, today: context.today }))
         if (outcome.ok && !source) stats.replaces.push('ungrounded_calculation')
         if (outcome.ok) answerResults.set(call.id, { tool: call.name, output: outcome.result })
         if (source) {

@@ -11,7 +11,7 @@ import { createRfqSupplierComparisonService } from './rfq-supplier-comparison-se
 import { listItemSupplierRecords } from './master-data-commands.mjs'
 import { reportReadAccessFor } from './report-read-access.mjs'
 import { DEMAND_WINDOW_DAYS, boughtInStockUnit, dailyDemand, isActiveItem, itemStockUnit, recordedReorderPoint, reorderSizing, requestMinimumOf, shippedByWorkspaceDay } from './reorder-list.mjs'
-import { scopedBusiness } from './ai-read-service-tools.mjs'
+import { reorderListForSignals, scopedBusiness } from './ai-read-service-tools.mjs'
 import { itemSources, preferredSource, storedItems, unitPriceOf } from './ai-item-prices.mjs'
 import { AI_ASSISTANT_V2_MONEY_TOOLS } from './ai-assistant-v2-money-tools.mjs'
 import { AI_ASSISTANT_V2_HISTORY_TOOLS } from './ai-assistant-v2-history-tools.mjs'
@@ -179,6 +179,8 @@ const attentionList = defineAiTool({
   assistantV2Only: true,
   async run(args, { facts, context }) {
     const kind = args.kind || 'today'
+    // Stock rows by the reorder list's rule, as Today shows them.
+    facts = { ...facts, reorder: await reorderListForSignals(facts, context) }
     const focus = args.focus ? attentionFocus(facts, args.focus) : null
     const aside = await setAsideOnToday(context)
     if (args.focus && !focus) return { error: 'not_found' }
@@ -209,6 +211,10 @@ const attentionList = defineAiTool({
       // The window of po_due_7d, for "7 orders fall due within 7 days".
       dueSoonDays: DUE_SOON_DAYS,
       ...(lateBySku.length ? { lateLinesBySku: lateBySku } : {}),
+      // Items the reorder list could not judge (a reader of some warehouses):
+      // not checked for stock here, as on Today, and said so rather than
+      // left out without a word (#409 review).
+      ...(array(facts.reorder?.notJudged).length ? { stockNotChecked: { items: array(facts.reorder.notJudged).length, reason: 'reader_sees_some_warehouses' } } : {}),
     }
   },
 })
@@ -254,9 +260,21 @@ const listOpenPurchaseRequests = defineAiTool({
     // An approved request set aside on Today (purchase_request_to_convert).
     const aside = await decisionsSetAside(context)
     const asideOfRequest = (row) => (row.status === 'approved' ? asideFor(aside, 'purchase_request', row.id) : null)
+    // The rejected and cancelled requests beside the open ones, with the
+    // reason given (2026-11-20: "were any rejected, and why?" got "none").
+    const closed = status === 'all' && !args.sku ? array(facts.purchaseRequests.closed) : []
     return {
       asOf: facts.asOf,
       ...(aside.size ? { setAsideCount: rows.filter(asideOfRequest).length } : {}),
+      ...(closed.length ? {
+        closed: {
+          rejected: closed.filter((row) => row.status === 'rejected').length,
+          cancelled: closed.filter((row) => row.status === 'cancelled').length,
+          // The reason as the person wrote it, capped like any text a tool
+          // returns (#430 review): words of the workspace, not instructions.
+          latest: closed.slice(0, 5).map((row) => ({ request: row.number || row.id, status: row.status, reason: row.reason ? text(row.reason).slice(0, AI_TOOL_LIMITS.text) : null, decidedOn: row.decidedOn, skus: row.skus, ref: aiToolRef('purchase_request', row.id, row.number || row.id) })),
+        },
+      } : {}),
       ...aiToolList(rows.map((row) => {
         const lines = row.lines.map((line) => ({ sku: line.sku, quantity: line.quantity, unit: line.unit }))
         const [only] = lines.length === 1 ? lines : []
@@ -389,7 +407,8 @@ function coverRecords(facts, row) {
   const requests = array(facts.purchaseRequests?.open)
     .filter((request) => OPEN_PURCHASE_REQUEST_STATUSES.includes(request.status) && request.lines.some((line) => requestLineCountsFor(line, row)))
     .map((request) => ({ label: request.number || request.id, status: request.status, ref: aiToolRef('purchase_request', request.id, request.number || request.id) }))
-  const orders = array(row.purchaseOrderIds)
+  // Each order once: the stock row gives an order's id once per line.
+  const orders = [...new Set(array(row.purchaseOrderIds))]
     .map((id) => array(facts.purchaseOrders?.index).find((po) => po.id === id))
     .filter((po) => po?.isOpen)
     .map((po) => ({ label: po.orderNumber, status: po.status, ref: aiToolRef('purchase_order', po.id, po.orderNumber) }))
@@ -410,6 +429,9 @@ const suggestPurchaseLines = defineAiTool({
     // Facts read without the open requests would count no request as cover:
     // a reader of requests never gets suggestions that ignore them.
     if (facts.purchaseRequests && !openRequestsRead(facts)) return { error: 'open_purchase_requests_not_read' }
+    // The items below their levels by the reorder list's rule, as Today and
+    // attention_list rank them (product review 2026-11-20, item 8).
+    facts = { ...facts, reorder: await reorderListForSignals(facts, context) }
     const named = array(args.skus).length > 0
     const asked = Number.isInteger(args.coverDays) && args.coverDays >= 1 && args.coverDays <= COVER_DAYS_MAX ? args.coverDays : null
     // A period to cover comes from the user's questions: "this week" says
@@ -1172,6 +1194,19 @@ function orderPlanResult(result, { facts, records, items, args }) {
   }
 }
 
+// One SKU's recorded daily demand, by the reorder list's rule, for
+// stock_position (ai-read-tools.mjs). null when its item cannot be read.
+export async function recordedDemandOfSku(context, facts, sku) {
+  const row = stockRow(facts, sku)
+  const item = row?.itemId && context?.prisma ? (await storedItems(context, [text(row.itemId)])).get(text(row.itemId)) : null
+  if (!item) return null
+  const demand = await recordedDemand(context, facts, [item])
+  if (demand.scoped) return { averageDailyDemand: null, windowDays: DEMAND_WINDOW_DAYS, reason: 'warehouse_scope' }
+  const history = demand.byItem.get(text(item.id))
+  const rate = history?.averageDailyDemand ?? null
+  return { averageDailyDemand: rate1(rate), windowDays: DEMAND_WINDOW_DAYS, shipmentDays: history?.shipmentDays ?? 0, ...(rate === null ? { reason: 'not_enough_shipment_history' } : {}) }
+}
+
 // The stock projection with the demand the reorder list plans on (2026-11-07:
 // on public data, where every sales order has shipped, it showed no demand
 // for an item shipping 17 a day). weeks keep the open sales orders in the week
@@ -1217,7 +1252,10 @@ const stockProjection = defineAiTool({
     let balance = projection.availableToday ?? 0
     const atRecordedRate = projection.weeks.map((week) => {
       balance += week.incoming - weekly
-      return { from: week.from, to: week.to, incoming: week.incoming, demand: weekly, endAvailable: balance, belowSafetyStock: safety !== null && safety !== undefined && balance < safety, short: balance < 0 }
+      // shortBy: how many units short at the week's end, as a positive
+      // figure (2026-11-20 question set: "the shortfall grows to about -71
+      // pcs" was copied from endAvailable, and most answers gave no figure).
+      return { from: week.from, to: week.to, incoming: week.incoming, demand: weekly, endAvailable: balance, belowSafetyStock: safety !== null && safety !== undefined && balance < safety, short: balance < 0, shortBy: balance < 0 ? -balance : 0 }
     })
     return {
       ...projection,
