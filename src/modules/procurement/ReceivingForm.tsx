@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { RetryButton } from "../../components/ui/listLayout";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { FieldError, FormActionBar, FormHeader, FormLineCard, FormSection, RequiredMark, focusFirstInvalid, formGridClass, invalidProps, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
+import { tableBodyTextClass } from "../../components/ui/workbenchTable";
+import { typography } from "../../components/ui/typography";
 import { useI18n } from "../../i18n/I18n";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
@@ -297,15 +300,15 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
   if (state === "loading") return <Card className="flex items-center justify-center gap-2 py-16 text-sm" style={{ color: A.sub }}><Loader2 className="animate-spin" size={16} />{tr("loading")}</Card>;
   if (state === "error" || !po) return (
     <Card className="py-16 text-center" data-testid="receiving-form-error">
-      <div className="text-sm font-semibold">{tr("loadFailed")}</div>
-      <button type="button" onClick={() => void load()} className="mt-3 text-sm font-semibold text-blue-600">{tr("retry")}</button>
+      <div className="text-sm font-semibold" style={{ color: A.label }}>{tr("loadFailed")}</div>
+      <RetryButton onClick={() => void load()} label={tr("retry")} />
     </Card>
   );
 
   // The lines table's inputs keep a fixed width each, so the text columns
   // (SKU, quantities) get the room and never wrap; on a card they take the
   // card's width.
-  const cellInputClass = "rounded-lg border px-2 py-1.5 text-sm";
+  const cellInputClass = "rounded-lg border px-2 py-1.5 text-[13px] leading-5";
   // A message under a table input wraps instead of widening its column.
   const cellErrorClass = "max-w-40";
   // Each line's controls, drawn in the table or on a card. The names stay
@@ -429,9 +432,9 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
           </div>
         ) : (
           <div className="overflow-x-auto rounded-lg border" style={{ borderColor: A.border }}>
-            <table className="w-full min-w-[960px] text-left text-sm">
-              <thead className="bg-gray-50 text-xs" style={{ color: A.sub }}>
-                <tr>{["include", "sku", "item", "ordered", "received", "remaining", "accepted", "rejected", "rejectionReason", "location"].map((key) => <th key={key} className={`whitespace-nowrap px-3 py-2 font-medium${key === "accepted" ? " min-w-32" : key === "item" ? " min-w-28" : ""}`}>{tr(key)}{key === "accepted" ? <> <RequiredMark /></> : null}{key === "accepted" && prefill ? <span data-testid="receiving-prefill-accepted" className="block max-w-32 whitespace-normal text-[11px] font-normal" style={{ color: A.blue }}>{tr("acceptedHint")}</span> : null}</th>)}</tr>
+            <table className={`w-full min-w-[960px] text-left ${tableBodyTextClass}`}>
+              <thead className="bg-slate-50" style={{ color: A.gray1 }}>
+                <tr>{["include", "sku", "item", "ordered", "received", "remaining", "accepted", "rejected", "rejectionReason", "location"].map((key) => <th key={key} className={`whitespace-nowrap px-3 py-2 ${typography.tableHeader}${key === "accepted" ? " min-w-32" : key === "item" ? " min-w-28" : ""}`}>{tr(key)}{key === "accepted" ? <> <RequiredMark /></> : null}{key === "accepted" && prefill ? <span data-testid="receiving-prefill-accepted" className="block max-w-32 whitespace-normal text-[11px] font-normal" style={{ color: A.blue }}>{tr("acceptedHint")}</span> : null}</th>)}</tr>
               </thead>
               <tbody>
                 {lineViews.map((view) => (

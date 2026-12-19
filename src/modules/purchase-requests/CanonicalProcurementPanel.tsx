@@ -31,7 +31,7 @@ import { BackToListLink } from "../procurement/BackToListLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { EntityLink } from "../../components/business/EntityLink";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -1149,14 +1149,11 @@ export default function CanonicalProcurementPanel({
   if (loadError)
     return (
       <Card className="p-12 text-center">
-        <h1 className="text-base font-semibold">{copy("采购申请数据加载失败")}</h1>
+        <h1 className="text-sm font-semibold" style={{ color: A.label }}>{copy("采购申请数据加载失败")}</h1>
         <p className="mt-2 text-xs" style={{ color: A.sub }}>
           {copy(loadError)}
         </p>
-        <button
-          onClick={() => load().catch((error) => toast.error(errorText(error, LOAD_FAILED)))}
-          className="mt-3 text-sm text-blue-600"
-        >{copy("重试")}</button>
+        <RetryButton onClick={() => void load().catch((error) => toast.error(errorText(error, LOAD_FAILED)))} label={copy("重试")} />
       </Card>
     );
   const editingSelected = Boolean(selected && formOpen && editing?.id === selected.id);
@@ -1304,13 +1301,14 @@ export default function CanonicalProcurementPanel({
           {/* "—" until the requests load, as on the other lists (design audit U-15). */}
           <ActionableMetricCard label={statusLabel("draft")} value={count("draft")} description={tr("draftsNote")} to={statusLink("draft")} icon={FileText} color={A.gray1} />
           <ActionableMetricCard label={statusLabel("submitted")} value={count("submitted")} description={tr("awaitingApprovalNote")} to={statusLink("submitted")} icon={ClipboardCheck} color={A.orange} />
-          <ActionableMetricCard label={statusLabel("approved")} value={count("approved")} description={tr("readyForPoNote")} to={statusLink("approved")} icon={CheckCircle2} color={A.blue} />
-          <ActionableMetricCard label={statusLabel("converted")} value={count("converted")} description={tr("convertedNote")} to={statusLink("converted")} icon={Truck} color={A.purple} />
+          <ActionableMetricCard label={statusLabel("approved")} value={count("approved")} description={tr("readyForPoNote")} to={statusLink("approved")} icon={CheckCircle2} color={A.success} />
+          <ActionableMetricCard label={statusLabel("converted")} value={count("converted")} description={tr("convertedNote")} to={statusLink("converted")} icon={Truck} color={A.success} />
         </div>
 
         <ListSearchCard
           title={tr("searchTitle")}
           subtitle={tr("searchSubtitle")}
+          activeFilters={[filters.item, filters.requester, statusFilter].filter(Boolean).length}
           actions={<>
             <ResetButton onClick={resetFilters} />
             <RefreshButton onClick={reload} />
@@ -1336,7 +1334,7 @@ export default function CanonicalProcurementPanel({
         </ListSearchCard>
 
         {/* Total: the requests the filters match; shown: those on this page (design audit U-14). */}
-        <ListCard title={tr("listTitle")} total={loaded ? shownRows.length : undefined} shown={paged.pageRows.length} testId="purchase-request-list">
+        <ListCard title={tr("listTitle")} total={loaded ? shownRows.length : undefined} shown={paged.pageRows.length} all={loaded ? rows.length : undefined} testId="purchase-request-list">
           <div className={tableScrollClass}>
             <table className={`w-full min-w-[1100px] text-left ${tableBodyTextClass}`}>
               <thead>

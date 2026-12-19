@@ -4,7 +4,10 @@ import { toast } from "sonner";
 import { apiJson } from "../../../lib/api-client";
 import { useI18n } from "../../../i18n/I18n";
 import { procurementErrorCode, procurementErrorText } from "../../procurement/procurementErrors";
-import { listTableCardsRef } from "../../../components/ui/workbenchTable";
+import { listTableCardsRef, tableBodyTextClass, tdClass, tdNowrapClass, thClass } from "../../../components/ui/workbenchTable";
+import { listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../../components/ui/listLayout";
+import { A, Card, SectionHeader } from "../../../components/ui";
+import { fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../../components/ui/formLayout";
 
 // Promised dates of an approved or issued PO: each line's original promise,
 // its current date and the revisions between them. Before issue a date (such
@@ -75,29 +78,29 @@ export function PurchaseOrderPromiseDates({ poId, onChanged }: { poId: string; o
     }
   };
   return (
-    <section data-testid="po-promise-dates" className="rounded-xl border bg-white p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h3 className="text-sm font-semibold">{tr("title")}</h3><p className="text-[11px] text-slate-500">{tr("note")}</p>{po.status === "approved" && <p className="text-[11px] text-slate-500" data-testid="po-promise-not-issued">{tr("notIssuedNote")}</p>}</div>
-        {unchanged && !form && (
-          <button type="button" aria-expanded={!folded} data-testid="po-promise-toggle" className="h-8 rounded-lg px-2 text-xs font-medium text-blue-600 hover:bg-blue-50" onClick={() => setExpanded(!expanded)}>
-            {tr(folded ? "showLines" : "hideLines")}
-          </button>
-        )}
-      </div>
+    // A section of the order page like its others: the title above, the card below.
+    <section data-testid="po-promise-dates">
+      <SectionHeader title={tr("title")} right={unchanged && !form ? (
+        <button type="button" aria-expanded={!folded} data-testid="po-promise-toggle" className="h-8 rounded-lg px-2 text-xs font-medium text-blue-600 hover:bg-blue-50 max-sm:h-9" onClick={() => setExpanded(!expanded)}>
+          {tr(folded ? "showLines" : "hideLines")}
+        </button>
+      ) : undefined} />
+      <Card className="p-4">
+      <p className="text-xs" style={{ color: A.sub }}>{tr("note")}</p>{po.status === "approved" && <p className="text-xs" style={{ color: A.sub }} data-testid="po-promise-not-issued">{tr("notIssuedNote")}</p>}
       {unchanged && <p className="mt-2 text-xs text-slate-700" data-testid="po-promise-summary">{tr("allSame").replace("{n}", String(po.lines.length)).replace("{date}", day(firstDate))}</p>}
       {/* Below 640 px each line is a card (listTableCardsRef): the line on top,
           the original and current dates under it with their names, and the
           change button below at a full tap size. */}
       {!folded && <div className="mt-2 overflow-x-auto" ref={listTableCardsRef} data-testid="po-promise-table">
-        <table className="w-full min-w-[560px] text-xs">
-          <thead><tr>{[tr("line"), tr("original"), tr("current"), ""].map((header, index) => <th key={index} className="p-2 text-left text-slate-500" {...(index === 0 ? { "data-card-title": "" } : {})}>{header}</th>)}</tr></thead>
+        <table className={`w-full min-w-[560px] text-left ${tableBodyTextClass}`}>
+          <thead><tr style={listHeadRowStyle}>{[tr("line"), tr("original"), tr("current"), ""].map((header, index) => <th key={index} className={thClass} style={{ color: A.gray1 }} {...(index === 0 ? { "data-card-title": "" } : {})}>{header}</th>)}</tr></thead>
           <tbody>
-            {po.lines.map((line) => (
-              <tr key={line.id} className="border-t" data-testid={`po-promise-line-${line.id}`}>
-                <td className="p-2 font-medium">{line.sku}{line.itemName ? ` · ${line.itemName}` : ""}</td>
-                <td className="whitespace-nowrap p-2">{line.originalPromisedDate ? day(line.originalPromisedDate) : tr("notRecorded")}</td>
-                <td className="whitespace-nowrap p-2">{day(line.promisedDate)}</td>
-                <td className="p-2">{revisable && <button type="button" data-testid={`po-promise-change-${line.id}`} className="inline-flex h-8 items-center whitespace-nowrap rounded-lg px-2 text-xs font-medium text-blue-600 hover:bg-blue-50" onClick={() => setForm({ lineId: line.id, date: line.promisedDate || "", reason: "" })}>{tr("change")}</button>}</td>
+            {po.lines.map((line, index) => (
+              <tr key={line.id} className={listRowClass} style={listRowStyle(index, po.lines.length)} data-testid={`po-promise-line-${line.id}`}>
+                <td className={`${tdClass} font-medium`}>{line.sku}{line.itemName ? ` · ${line.itemName}` : ""}</td>
+                <td className={tdNowrapClass}>{line.originalPromisedDate ? day(line.originalPromisedDate) : tr("notRecorded")}</td>
+                <td className={tdNowrapClass}>{day(line.promisedDate)}</td>
+                <td className={tdNowrapClass}>{revisable && <button type="button" data-testid={`po-promise-change-${line.id}`} className="inline-flex h-8 items-center whitespace-nowrap rounded-lg px-2 text-xs font-medium text-blue-600 hover:bg-blue-50" onClick={() => setForm({ lineId: line.id, date: line.promisedDate || "", reason: "" })}>{tr("change")}</button>}</td>
               </tr>
             ))}
           </tbody>
@@ -105,9 +108,9 @@ export function PurchaseOrderPromiseDates({ poId, onChanged }: { poId: string; o
       </div>}
       {form && (
         <div className="mt-3 grid gap-2 rounded-lg bg-slate-50 p-3 md:grid-cols-[10rem_1fr_auto]" data-testid="po-promise-form">
-          <label className="text-[11px] font-medium text-slate-600">{tr("newDate")}<input aria-label={tr("newDate")} placeholder="YYYY-MM-DD" inputMode="numeric" maxLength={10} value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} className="mt-1 block h-8 w-full rounded border px-2" /></label>
-          <label className="text-[11px] font-medium text-slate-600">{tr("reason")}<input aria-label={tr("reason")} placeholder={tr("reasonPlaceholder")} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} className="mt-1 block h-8 w-full rounded border px-2" /></label>
-          <div className="flex items-end gap-2"><button type="button" disabled={busy} onClick={() => void submit()} className="h-8 rounded-lg bg-blue-600 px-3 text-xs font-semibold text-white disabled:opacity-50">{tr("save")}</button><button type="button" onClick={() => setForm(null)} className="h-8 rounded-lg border px-3 text-xs">{tr("cancel")}</button></div>
+          <label className={fieldLabelClass} style={fieldLabelStyle}>{tr("newDate")}<input aria-label={tr("newDate")} placeholder="YYYY-MM-DD" inputMode="numeric" maxLength={10} value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} style={fieldControlStyle} /></label>
+          <label className={fieldLabelClass} style={fieldLabelStyle}>{tr("reason")}<input aria-label={tr("reason")} placeholder={tr("reasonPlaceholder")} value={form.reason} onChange={(event) => setForm({ ...form, reason: event.target.value })} style={fieldControlStyle} /></label>
+          <div className="flex items-end gap-2"><button type="button" onClick={() => setForm(null)} className={listButtonClass.outline}>{tr("cancel")}</button><button type="button" disabled={busy} onClick={() => void submit()} className={listButtonClass.primary}>{tr("save")}</button></div>
         </div>
       )}
       <div className="mt-3">
@@ -120,6 +123,7 @@ export function PurchaseOrderPromiseDates({ poId, onChanged }: { poId: string; o
           </ul>
         ) : <p className="mt-1 text-[11px] text-slate-500">{tr("noHistory")}</p>}
       </div>
+      </Card>
     </section>
   );
 }

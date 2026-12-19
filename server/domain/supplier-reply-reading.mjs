@@ -12,7 +12,7 @@
 // when code computes it from its quote and the reply date; our own quoted
 // chase is removed before reading; invisible characters are stripped.
 import { PROMPT_INJECTION, aiInjectionDetected } from './ai-injection-guard.mjs'
-import { emailParts } from './supplier-reply-orders.mjs'
+import { emailParts, knownOrderSequenceWritten, otherOrderNumberWritten } from './supplier-reply-orders.mjs'
 import {
   SUPPLIER_REPLY_LIMITS, SUPPLIER_REPLY_PROMPT_VERSION, supplierReplyCheckSchema, supplierReplyReadingSchema,
 } from '../../shared/supplier-reply-contract.mjs'
@@ -170,7 +170,7 @@ export function cleanSupplierReply(value, { sent = [] } = {}) {
   // to the assistant hidden in one).
   const comments = []
   const visible = unhidden.replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) => { comments.push(comment); return '' }).replace(/[ 　]/g, ' ')
-  const lines = visible.split('\n')
+  const lines = openForwards(visible.split('\n'), comments)
   let cut = lines.length
   // Where the marker ends, when it is one after which the earlier message is
   // quoted with ">" (an inline reply may follow); null otherwise.
@@ -211,6 +211,57 @@ export function cleanSupplierReply(value, { sent = [] } = {}) {
   const earlier = lines.slice(cut).filter((_line, at) => !inline.has(at + cut))
   const hidden = [...dropped, ...earlier, ...comments].join('\n').trim()
   return { text: tidy, quoted: hidden || null, quotedTextHidden: Boolean(hidden), invisibleRemoved, inlineAnswers: answers.length, inline: answers, inlineFrom }
+}
+
+// Gmail's forward marker, and the header lines of a forwarded message.
+const FORWARD_MARK = /^\s*-{2,}\s*Forwarded message\s*-{2,}\s*$/i
+const MESSAGE_HEADER = /^\s*(?:From|Sent|Date|To|Cc|Bcc|Subject|Reply-To|发件人|发送时间|时间|日期|收件人|抄送|主题)\s*[:：]/i
+
+// Where the next earlier message begins, from line `from` on: the same
+// markers cleanSupplierReply cuts at.
+function threadStartFrom(lines, from) {
+  for (let at = from; at < lines.length; at += 1) {
+    const line = lines[at]
+    if (THREAD_START.some((pattern) => pattern.test(line))) return at
+    if (/^\s*On\b/i.test(line) && /^\s*wrote:\s*$/i.test(lines[at + 1] || '')) return at
+    if (HEADER_FROM.test(line) && lines.slice(at + 1, at + 5).some((next) => HEADER_NEXT.test(next))) return at
+  }
+  return lines.length
+}
+
+// A forwarded message is the supplier's text, not our quoted chase: what
+// follows Gmail's "Forwarded message" marker, or any other earlier-message
+// marker with nothing written above it (a reply always has text above its
+// quote; "On … wrote:" or 写道 alone is still a quote of our chase). The
+// marker, the forward's header lines and a signature written above it are
+// moved to setAside (shown with the hidden text, never read), so cleaning
+// goes on inside the forwarded message and still cuts the supplier's own
+// quote of our chase. At most three forwards inside one another are opened.
+// Enron-shape pilot, 2026-11-22: forwarded replies came out empty and were
+// refused as SUPPLIER_REPLY_EMPTY.
+function openForwards(lines, setAside) {
+  let opened = lines
+  let start = 0
+  for (let forwards = 0; forwards < 3; forwards += 1) {
+    const cut = threadStartFrom(opened, start)
+    if (cut === opened.length) break
+    const marker = opened[cut]
+    const above = opened.slice(start, cut)
+    const signatureAt = above.findIndex((line) => SIGNATURE.test(line))
+    const own = signatureAt < 0 ? above : above.slice(0, signatureAt)
+    const written = own.some((line) => line.trim() && !/^\s*>/.test(line))
+    const quoteOfOurs = /^\s*On\b/i.test(marker) || /(?:\bwrote:|写道\s*[:：])\s*$/i.test(marker)
+    if (!FORWARD_MARK.test(marker) && (written || quoteOfOurs)) break
+    // The header block (with blank lines and wrapped header lines) ends at
+    // the forwarded message's first other line.
+    let body = HEADER_FROM.test(marker) ? cut : cut + 1
+    while (body < opened.length && (MESSAGE_HEADER.test(opened[body]) || !opened[body].trim() || (/^\s/.test(opened[body]) && MESSAGE_HEADER.test(opened[body - 1])))) body += 1
+    const keepUntil = start + own.length
+    setAside.push(...above.slice(own.length), ...opened.slice(cut, body))
+    opened = [...opened.slice(0, keepUntil), '', ...opened.slice(body)]
+    start = keepUntil + 1
+  }
+  return opened
 }
 
 // Whether the reply holds text addressed to the system rather than to the
@@ -1153,13 +1204,34 @@ function quotePlace(parts, { order, quote, whole }) {
 //
 // On the several-order path the final gate runs last (severalOrdersFinalGate
 // below): nothing is proposed there, every line goes to the person, one read
-// from an answer inside the quoted email too. The one-order path is never
-// gated.
+// from an answer inside the quoted email too. On the one-order path, an email
+// that also writes another order's number in a form the numbering does not
+// see, or names another open order of the supplier by its sequence alone
+// (supplierOrders), is gated the same way (otherOrderNumberGate), an inline
+// answer too.
+//
+// The one-order path, in order (each step only for a line still undecided):
+//   1. checkLines: quote found, addressed to the system, unknown line (each
+//      dropped); then per line: not open, inline answer (an answer written
+//      inside our quoted chase is offered, never proposed), then the date
+//      checks (vague, relative, before the reply, too far, unchanged, ...).
+//   2. otherOrderNumberGate: when the cleaned text (with the inline answers
+//      and a forwarded message's body, which cleanSupplierReply now keeps)
+//      writes another order's number, or names another open order of the
+//      supplier by its sequence as a label, every line not dropped becomes
+//      needs_you other_order_number, an inline answer too.
+// Why this order: not_open first, as a closed line takes no date whatever
+// the email says. Inline before the date checks, as which text a date comes
+// from decides whether it may be proposed at all. The gate last, as it only
+// turns lines into questions: it has to see every line's final outcome to
+// stay add-only, and "which order is this for" is the question the person
+// must answer before any date on the card, so its issue replaces the others.
 export function checkReplyReading(args) {
-  return severalOrdersFinalGate(checkLines(args), args)
+  const checked = checkLines(args)
+  return onSeveralOrderPath(args) ? severalOrdersFinalGate(checked, args) : otherOrderNumberGate(checked, args)
 }
 
-// The check before the final gate, for the gate's own tests: the gate only
+// The check before the final gates, for the gates' own tests: a gate only
 // turns lines into questions for the person.
 export function checkReplyReadingBeforeGate(args) {
   return checkLines(args)
@@ -1296,6 +1368,14 @@ function checkLines({ order, text: reply, receivedOn, reading, emailRead = [], o
   return supplierReplyCheckSchema.parse({ state, replyKind: reading?.replyKind ?? null, lines: out.slice(0, SUPPLIER_REPLY_LIMITS.lines * 2), flags: flags.slice(0, SUPPLIER_REPLY_LIMITS.flags), reason, dropped })
 }
 
+// The several-order path: the email splits into parts, or is read on more
+// than one order.
+function onSeveralOrderPath({ order, text: reply, emailRead = [], orderNumbers = null }) {
+  const list = Array.isArray(orderNumbers) && orderNumbers.length > 0
+  const candidates = array(list ? orderNumbers : emailRead).map((number) => String(number ?? '').trim().toUpperCase())
+  return Boolean(emailParts(reply, order?.number, candidates)) || new Set(array(emailRead).map((number) => String(number ?? '').trim().toUpperCase())).size >= 2
+}
+
 // The final gate (fourth #449 review; coordinator, 11/22). On the
 // several-order path (the email split into parts, or read on more than one
 // order) nothing is proposed: four reviews each found new ways to write an
@@ -1305,10 +1385,7 @@ function checkLines({ order, text: reply, receivedOn, reading, emailRead = [], o
 // pick, no split dates, nothing confirmed, and nothing dropped as another
 // order's text. Lines dropped for other reasons (a quote not in the reply,
 // a line not on the order, a line with nothing left open) stay dropped.
-function severalOrdersFinalGate(result, { order, text: reply, emailRead = [], orderNumbers = null }) {
-  const list = Array.isArray(orderNumbers) && orderNumbers.length > 0
-  const candidates = array(list ? orderNumbers : emailRead).map((number) => String(number ?? '').trim().toUpperCase())
-  if (!emailParts(reply, order?.number, candidates) && new Set(array(emailRead).map((number) => String(number ?? '').trim().toUpperCase())).size < 2) return result
+function severalOrdersFinalGate(result, { order }) {
   const byRef = new Map(array(order?.lines).map((line) => [line.ref, line]))
   const open = SUPPLIER_REPLY_ORDER_STATES.includes(text(order?.status))
   // One row per line (fifth review): the line's row that was not dropped,
@@ -1342,4 +1419,30 @@ function severalOrdersFinalGate(result, { order, text: reply, emailRead = [], or
   }
   const state = lines.some((row) => row.outcome === 'needs_you') ? 'needs_you' : result.state
   return supplierReplyCheckSchema.parse({ ...result, state, lines, dropped })
+}
+
+// The one-order path's gate (the W02-type gap of the third #449 review;
+// coordinator, 11/23). An email read as about this order alone that also
+// writes another order's number in a form the numbering does not see ("PO
+// No. 202611-0014:", 订单号：202611-0014, PO号：0014; otherOrderNumberWritten)
+// may hold that order's dates, and nothing tells which of its lines are
+// this order's. So nothing is proposed: every line that was proposed,
+// confirmed or for the person goes to the person as other_order_number with
+// only its quote (no date, no day to pick, no split dates). Lines dropped
+// stay dropped. Like the several-order gate, it only adds holds.
+// supplierOrders: the supplier's orders with their status ({ number, status
+// }), which the service looks up when the email names an order by its
+// sequence alone ("Order 14", 订单14, "#14:"); such a mention counts when an
+// open order of the supplier other than this one has that sequence
+// (knownOrderSequenceWritten).
+function otherOrderNumberGate(result, { order, text: reply, supplierOrders = null }) {
+  if (!otherOrderNumberWritten(reply, order?.number) && !knownOrderSequenceWritten(reply, order?.number, supplierOrders, SUPPLIER_REPLY_ORDER_STATES)) return result
+  const byRef = new Map(array(order?.lines).map((line) => [line.ref, line]))
+  const lines = result.lines.map((row) => {
+    if (row.outcome === 'dropped') return row
+    const line = byRef.get(row.ref)
+    return { ...row, purchaseOrderLineId: line?.purchaseOrderLineId ?? row.purchaseOrderLineId, currentDate: line?.promisedDate || row.currentDate || null, outcome: 'needs_you', issue: 'other_order_number', proposedDate: null, readAs: null, readings: null, parts: null, inferred: false }
+  })
+  const state = lines.some((row) => row.outcome === 'needs_you') ? 'needs_you' : result.state
+  return supplierReplyCheckSchema.parse({ ...result, state, lines })
 }

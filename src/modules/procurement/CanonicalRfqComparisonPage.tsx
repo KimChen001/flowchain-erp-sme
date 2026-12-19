@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, CircleAlert, RefreshCw, Scale, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ArrowLeft, CheckCircle2, CircleAlert, Scale, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
-import { A, Card, Chip, useConfirm } from "../../components/ui";
+import { A, Card, useConfirm } from "../../components/ui";
+import { fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
+import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { listTableCardsRef, tableBodyTextClass, tableScrollClass, tdClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { typography } from "../../components/ui/typography";
 import { ApiError } from "../../lib/api-client";
 import { procurementApi } from "./procurementApi";
 import { useI18n } from "../../i18n/I18n";
+import { unitLabel } from "../../i18n/unitLabels";
 import { QuoteVsHistory, priceHistoryKey, usePriceHistory, usePriceFactText } from "./PriceHistoryFacts";
 import { usePriceHistoryCopy } from "./priceHistoryCopy";
 import { useDocumentNumber } from "../../lib/documentNumbers";
@@ -13,6 +18,8 @@ import { compareQuote } from "../../../shared/price-history.mjs";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
 import { rfqMoney, rfqQuantity } from "./rfqFormat";
 import { RfqNoOrderNote } from "./RfqNoOrderNote";
+import { backLinkClass } from "./BackToListLink";
+import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { procurementErrorText } from "./procurementErrors";
 import type {
   RfqAwardDecision,
@@ -122,7 +129,7 @@ const LIMITATION_LABELS: Record<string, readonly [string, string] | null> = {
 
 function eligibilityChip(eligibility: RfqComparisonEligibility, language: string) {
   const eligible = eligibility === "eligible";
-  return <Chip label={localLabel(ELIGIBILITY_LABELS, eligibility, language, eligibility)} color={eligible ? A.blue : A.sub} bg={eligible ? "#eff6ff" : "#f1f5f9"} />;
+  return <StatusChip label={localLabel(ELIGIBILITY_LABELS, eligibility, language, eligibility)} tone={eligible ? "info" : eligibility === "authority_missing" ? "warning" : "neutral"} />;
 }
 
 function Availability({ comparison }: { comparison: RfqSupplierComparison }) {
@@ -136,7 +143,7 @@ function Availability({ comparison }: { comparison: RfqSupplierComparison }) {
       <div className="flex items-start gap-3">
         {multiCurrency ? <TriangleAlert className="mt-0.5 text-amber-600" size={18} /> : <Scale className="mt-0.5 text-blue-600" size={18} />}
         <div>
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <h2 className="fc-section-title" style={{ color: A.label }}>{title}</h2>
           <p className="mt-1 text-xs" style={{ color: A.sub }}>{description}</p>
         </div>
       </div>
@@ -151,23 +158,23 @@ function ResponseSummary({ responses }: { responses: RfqComparisonResponse[] }) 
   return (
     <Card className="overflow-hidden" data-testid="rfq-comparison-responses">
       <div className="border-b p-4">
-        <h2 className="text-sm font-semibold">{tr("供应商响应摘要", "Supplier response summary")}</h2>
+        <h2 className="fc-section-title" style={{ color: A.label }}>{tr("供应商响应摘要", "Supplier response summary")}</h2>
         <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("供应商按编号排列，不按价格排序。", "Suppliers are listed by supplier ID, not by price.")}</p>
       </div>
       {responses.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单尚无报价记录。", "This RFQ has no quotation records.")}</div> : (
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1100px] text-left text-xs">
-            <thead className="bg-slate-50" style={{ color: A.sub }}><tr>{[tr("供应商", "Supplier"), tr("报价 / 报价修订", "Quotation / quote revision"), tr("状态", "Status"), tr("比较资格", "Eligibility"), tr("原币总额", "Original-currency total"), tr("提交时间", "Submitted"), tr("行项目覆盖", "Line coverage")].map((label) => <th className="p-3 font-medium" key={label}>{label}</th>)}</tr></thead>
-            <tbody>{responses.map((response) => {
+        <div className={tableScrollClass} ref={listTableCardsRef}>
+          <table className={`w-full min-w-[1100px] text-left ${tableBodyTextClass}`}>
+            <thead><tr style={listHeadRowStyle}>{[tr("供应商", "Supplier"), tr("报价 / 报价修订", "Quotation / quote revision"), tr("状态", "Status"), tr("比较资格", "Eligibility"), tr("原币总额", "Original-currency total"), tr("提交时间", "Submitted"), tr("行项目覆盖", "Line coverage")].map((label) => <th className={label === tr("原币总额", "Original-currency total") || label === tr("原币报价", "Original-currency quote") ? thRightClass : thClass} style={{ color: A.gray1 }} key={label}>{label}</th>)}</tr></thead>
+            <tbody>{responses.map((response, index) => {
               const revision = response.latestRevision;
-              return <tr className="border-t align-top" data-testid={`rfq-comparison-response-${response.supplierId}`} key={`${response.supplierId}:${response.quotationId}`}>
-                <td className="p-3"><div className="font-medium">{response.supplierName || tr("未提供名称", "Name not provided")}</div><div className="mt-1" style={{ color: A.sub }}>{response.supplierId}</div></td>
-                <td className="p-3"><div>{response.quotationId}</div><div className="mt-1" style={{ color: A.sub }}>{revision ? tr(`报价修订 ${revision.revisionNumber}`, `Quote revision ${revision.revisionNumber}`) : tr("缺少报价修订", "Quote revision missing")}</div></td>
-                <td className="p-3">{revision?.status ? localLabel(REVISION_STATUS_LABELS, revision.status, language, revision.statusRaw || tr("未知", "Unknown")) : tr("不可用", "Unavailable")}</td>
-                <td className={`p-3 ${response.comparisonEligibility === "eligible" ? "" : "bg-slate-50/70 text-slate-500"}`}>{eligibilityChip(response.comparisonEligibility, language)}{response.eligibilityReasons.length > 0 && <div className="mt-2 text-[11px]" style={{ color: A.sub }}>{response.eligibilityReasons.map((reason) => localLabel(ELIGIBILITY_REASON_LABELS, reason, language, reason)).join(" · ")}</div>}</td>
-                <td className="p-3 font-medium tabular-nums">{exactAmount(revision?.quotedAmount, revision?.currency)}</td>
-                <td className="p-3">{date(revision?.submittedAt)}</td>
-                <td className="p-3"><div>{response.coverage.matchedLineCount} / {response.coverage.requiredLineCount}</div><div className="mt-1" style={{ color: A.sub }}>{response.coverage.state === "complete" ? tr("完整覆盖", "Complete") : response.coverage.state === "not_applicable" ? tr("无目标行项目", "No target lines") : tr("覆盖不完整", "Incomplete")}</div></td>
+              return <tr className={`${listRowClass} align-top`} style={listRowStyle(index, responses.length)} data-testid={`rfq-comparison-response-${response.supplierId}`} key={`${response.supplierId}:${response.quotationId}`}>
+                <td className={tdClass}><div className="font-medium">{response.supplierName || tr("未提供名称", "Name not provided")}</div><div className="mt-1" style={{ color: A.sub }}>{response.supplierId}</div></td>
+                <td className={tdClass}><div>{response.quotationId}</div><div className="mt-1" style={{ color: A.sub }}>{revision ? tr(`报价修订 ${revision.revisionNumber}`, `Quote revision ${revision.revisionNumber}`) : tr("缺少报价修订", "Quote revision missing")}</div></td>
+                <td className={tdClass}>{revision?.status ? <StatusChip label={localLabel(REVISION_STATUS_LABELS, revision.status, language, revision.statusRaw || tr("未知", "Unknown"))} tone={statusToneOf(revision.status)} /> : tr("不可用", "Unavailable")}</td>
+                <td className={`px-4 py-3 ${response.comparisonEligibility === "eligible" ? "" : "bg-slate-50/70 text-slate-500"}`}>{eligibilityChip(response.comparisonEligibility, language)}{response.eligibilityReasons.length > 0 && <div className="mt-2 text-[11px]" style={{ color: A.sub }}>{response.eligibilityReasons.map((reason) => localLabel(ELIGIBILITY_REASON_LABELS, reason, language, reason)).join(" · ")}</div>}</td>
+                <td className="px-4 py-3 text-right font-medium tabular-nums">{exactAmount(revision?.quotedAmount, revision?.currency)}</td>
+                <td className={tdClass}>{date(revision?.submittedAt)}</td>
+                <td className={tdClass}><div>{response.coverage.matchedLineCount} / {response.coverage.requiredLineCount}</div><div className="mt-1" style={{ color: A.sub }}>{response.coverage.state === "complete" ? tr("完整覆盖", "Complete") : response.coverage.state === "not_applicable" ? tr("无目标行项目", "No target lines") : tr("覆盖不完整", "Incomplete")}</div></td>
               </tr>;
             })}</tbody>
           </table>
@@ -194,17 +201,17 @@ function LineMatrix({ comparison }: { comparison: RfqSupplierComparison }) {
   const history = usePriceHistory(comparison.lines.flatMap((line) => comparison.responses.map((response) => historyKeyOf(line, response))));
   return (
     <Card className="overflow-hidden" data-testid="rfq-comparison-line-matrix">
-      <div className="border-b p-4"><h2 className="text-sm font-semibold">{tr("行项目并列展示", "Line-by-line comparison")}</h2><p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("金额按报价记录显示，不重新计算。", "Amounts are shown as quoted, not recalculated.")}</p></div>
+      <div className="border-b p-4"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("行项目并列展示", "Line-by-line comparison")}</h2><p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("金额按报价记录显示，不重新计算。", "Amounts are shown as quoted, not recalculated.")}</p></div>
       {comparison.lines.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有行项目。", "This RFQ has no line items.")}</div> : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-max text-left text-xs">
-            <thead className="bg-slate-50" style={{ color: A.sub }}><tr><th className="sticky left-0 z-10 min-w-[260px] bg-slate-50 p-3 font-medium">{tr("询价单行项目", "RFQ line item")}</th>{comparison.responses.map((response) => <th className="min-w-[230px] p-3 font-medium" key={response.supplierId}><div>{response.supplierName || response.supplierId}</div><div className="mt-1 font-normal">{response.supplierId}</div><CopySupplierNote comparison={comparison} response={response} history={history} historyKeyOf={historyKeyOf} /></th>)}</tr></thead>
-            <tbody>{comparison.lines.map((line) => <tr className="border-t align-top" data-testid={`rfq-comparison-line-${line.rfqLineId}`} key={line.rfqLineId}>
-              <td className="sticky left-0 z-10 bg-white p-3"><div className="font-medium">{line.itemName || line.sku || line.itemId || line.rfqLineId}</div><div className="mt-1" style={{ color: A.sub }} title={line.rfqLineId}>{line.sku || "—"}</div><div className="mt-2 tabular-nums">{tr("需求", "Required")}: {quantity(line.requestedQuantity)} {line.unit || ""}</div></td>
+          <table className={`w-full min-w-max text-left ${tableBodyTextClass}`}>
+            <thead><tr style={listHeadRowStyle}><th className={`sticky left-0 z-10 min-w-[260px] bg-white px-4 py-3 ${typography.tableHeader}`} style={{ color: A.gray1 }}>{tr("询价单行项目", "RFQ line item")}</th>{comparison.responses.map((response) => <th className={`min-w-[230px] px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} key={response.supplierId}><div>{response.supplierName || response.supplierId}</div><div className="mt-1 font-normal">{response.supplierId}</div><CopySupplierNote comparison={comparison} response={response} history={history} historyKeyOf={historyKeyOf} /></th>)}</tr></thead>
+            <tbody>{comparison.lines.map((line, index) => <tr className={`${listRowClass} align-top`} style={listRowStyle(index, comparison.lines.length)} data-testid={`rfq-comparison-line-${line.rfqLineId}`} key={line.rfqLineId}>
+              <td className="sticky left-0 z-10 bg-white px-4 py-3"><div className="font-medium">{line.itemName || line.sku || line.itemId || line.rfqLineId}</div><div className="mt-1" style={{ color: A.sub }} title={line.rfqLineId}>{line.sku || "—"}</div><div className="mt-2 tabular-nums">{tr("需求", "Required")}: {quantity(line.requestedQuantity)} {unitLabel(line.unit, language, Number(line.requestedQuantity))}</div></td>
               {comparison.responses.map((response) => {
                 const quotedLine = quotedLineOf(response, line.rfqLineId);
                 const historyKey = historyKeyOf(line, response);
-                return <td className="p-3" data-testid={`rfq-comparison-cell-${line.rfqLineId}-${response.supplierId}`} key={response.supplierId}>{quotedLine ? <div className="space-y-1"><div>{tr("数量", "Quantity")}: <span className="tabular-nums">{quantity(quotedLine.quantity)}</span> {quotedLine.unit || ""}</div><div>{tr("单价", "Unit price")}: <span className="tabular-nums">{exactAmount(quotedLine.unitPrice, response.latestRevision?.currency)}</span></div><div>{tr("行金额", "Line total")}: <span className="tabular-nums">{exactAmount(quotedLine.amount, response.latestRevision?.currency)}</span></div><div style={{ color: A.sub }}>{tr("交期", "Delivery")}: {dateOnly(quotedLine.deliveryDate || response.latestRevision?.deliveryDate)}</div>{historyKey && <QuoteVsHistory unitPrice={quotedLine.unitPrice} history={history.histories.get(historyKey)} state={history.state} testId={`rfq-comparison-history-${line.rfqLineId}-${response.supplierId}`} />}</div> : <span style={{ color: A.sub }}>{tr("未覆盖", "Not covered")}</span>}</td>;
+                return <td className={tdClass} data-testid={`rfq-comparison-cell-${line.rfqLineId}-${response.supplierId}`} key={response.supplierId}>{quotedLine ? <div className="space-y-1"><div>{tr("数量", "Quantity")}: <span className="tabular-nums">{quantity(quotedLine.quantity)}</span> {unitLabel(quotedLine.unit, language, Number(quotedLine.quantity))}</div><div>{tr("单价", "Unit price")}: <span className="tabular-nums">{exactAmount(quotedLine.unitPrice, response.latestRevision?.currency)}</span></div><div>{tr("行金额", "Line total")}: <span className="tabular-nums">{exactAmount(quotedLine.amount, response.latestRevision?.currency)}</span></div><div style={{ color: A.sub }}>{tr("交期", "Delivery")}: {dateOnly(quotedLine.deliveryDate || response.latestRevision?.deliveryDate)}</div>{historyKey && <QuoteVsHistory unitPrice={quotedLine.unitPrice} history={history.histories.get(historyKey)} state={history.state} testId={`rfq-comparison-history-${line.rfqLineId}-${response.supplierId}`} />}</div> : <span style={{ color: A.sub }}>{tr("未覆盖", "Not covered")}</span>}</td>;
               })}
             </tr>)}</tbody>
           </table>
@@ -257,7 +264,7 @@ function CopySupplierNote({ comparison, response, history, historyKeyOf }: {
   };
   return (
     <div className="mt-2 font-normal">
-      <button type="button" className="rounded border px-2 py-1 text-[11px]" data-testid={`rfq-comparison-copy-note-${response.supplierId}`} data-note={note} onClick={() => void copyNote()}>{copy("copyNote")}</button>
+      <button type="button" className={rowActionClass.neutral} data-testid={`rfq-comparison-copy-note-${response.supplierId}`} data-note={note} onClick={() => void copyNote()}>{copy("copyNote")}</button>
       {status && <div className="mt-1 text-[11px]" role="status" style={{ color: A.sub }}>{copy(status === "copied" ? "noteCopied" : "noteCopyFailed")}</div>}
     </div>
   );
@@ -277,7 +284,7 @@ function AwardDecisionPanel({ comparison, award, canAward, onAward }: { comparis
   const selected = eligible.find((response) => response.supplierId === supplierId);
   const awardSupplier = comparison.responses.find((response) => response.supplierId === award?.supplierId);
 
-  if (award) return <Card className="border-emerald-200 bg-emerald-50 p-4" data-testid="rfq-award-decision"><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 text-emerald-700" size={18} /><div><h2 className="text-sm font-semibold">{tr("正式授标决定已记录", "Formal award decision recorded")}</h2><p className="mt-1 text-xs text-slate-700">{awardSupplier?.supplierName || award.supplierId} · {tr(`报价修订 ${award.quotationRevisionNumber}`, `Quote revision ${award.quotationRevisionNumber}`)} · {exactAmount(award.quotedAmount, award.currency)}</p><p className="mt-2 text-xs text-slate-600">{award.decisionReason}</p><p className="mt-2 text-[11px] text-slate-500">{tr("人工决定，不可修改", "Recorded by a person; cannot be changed")} · {date(award.decidedAt)}</p></div></div></Card>;
+  if (award) return <Card className="border-teal-200 bg-teal-50 p-4" data-testid="rfq-award-decision"><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 text-teal-700" size={18} /><div><h2 className="fc-section-title" style={{ color: A.label }}>{tr("正式授标决定已记录", "Formal award decision recorded")}</h2><p className="mt-1 text-xs text-slate-700">{awardSupplier?.supplierName || award.supplierId} · {tr(`报价修订 ${award.quotationRevisionNumber}`, `Quote revision ${award.quotationRevisionNumber}`)} · {exactAmount(award.quotedAmount, award.currency)}</p><p className="mt-2 text-xs text-slate-600">{award.decisionReason}</p><p className="mt-2 text-[11px] text-slate-500">{tr("人工决定，不可修改", "Recorded by a person; cannot be changed")} · {date(award.decidedAt)}</p></div></div></Card>;
 
   const unavailable = comparison.rfqStatus !== "collecting_quotes" || eligible.length === 0;
   const submit = async () => {
@@ -305,14 +312,14 @@ function AwardDecisionPanel({ comparison, award, canAward, onAward }: { comparis
     } finally { setBusy(false); }
   };
 
-  return <Card className="p-4" data-testid="rfq-award-decision"><div className="flex items-start gap-3"><ShieldCheck className="mt-0.5 text-blue-600" size={18} /><div className="min-w-0 flex-1"><h2 className="text-sm font-semibold">{tr("人工复核授标", "Reviewed award decision")}</h2><p className="mt-1 text-xs text-slate-500">{tr("选择一份符合条件的最新报价修订。系统不会排名或推荐供应商，也不会自动创建采购订单。", "Select one eligible latest quote revision. FlowChain does not rank or recommend suppliers, and it does not create a purchase order automatically.")}</p>
+  return <Card className="p-4" data-testid="rfq-award-decision"><div className="flex items-start gap-3"><ShieldCheck className="mt-0.5 text-blue-600" size={18} /><div className="min-w-0 flex-1"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("人工复核授标", "Reviewed award decision")}</h2><p className="mt-1 text-xs text-slate-500">{tr("选择一份符合条件的最新报价修订。系统不会排名或推荐供应商，也不会自动创建采购订单。", "Select one eligible latest quote revision. FlowChain does not rank or recommend suppliers, and it does not create a purchase order automatically.")}</p>
     {!canAward ? <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">{tr("当前角色可以查看比价，但没有记录正式授标决定的权限。", "Your role can review the comparison but cannot record a formal award decision.")}</p> : unavailable ? <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">{comparison.rfqStatus !== "collecting_quotes" ? tr("只有处于收集报价状态的询价单可以授标。", "An award can be recorded only while the RFQ is collecting quotes.") : tr("当前没有符合授标要求的完整报价。", "No complete eligible quotation is available for award.")}</p> : <div className="mt-4 space-y-3">
-      <fieldset className="space-y-2"><legend className="text-xs font-semibold">{tr("选择供应商报价", "Select supplier quotation")}</legend>{eligible.map((response) => <label key={response.supplierId} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-xs ${supplierId === response.supplierId ? "border-blue-500 bg-blue-50" : "border-slate-200"}`}><input className="mt-0.5" type="radio" name="rfq-award-supplier" value={response.supplierId} checked={supplierId === response.supplierId} onChange={() => { setSupplierId(response.supplierId); setReviewed(false); }} /><span><strong>{response.supplierName || response.supplierId}</strong><span className="mt-1 block text-slate-600">{tr(`报价修订 ${response.latestRevision?.revisionNumber ?? "—"}`, `Quote revision ${response.latestRevision?.revisionNumber ?? "—"}`)} · {exactAmount(response.latestRevision?.quotedAmount, response.latestRevision?.currency)}</span></span></label>)}</fieldset>
-      <label className="block text-xs font-semibold">{tr("决定理由", "Decision reason")}<textarea rows={3} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal" placeholder={tr("说明价格、交期、质量或业务判断依据", "Describe the price, lead time, quality, or business basis")}/></label>
+      <fieldset className="space-y-2"><legend className={fieldLabelClass} style={fieldLabelStyle}>{tr("选择供应商报价", "Select supplier quotation")}</legend>{eligible.map((response) => <label key={response.supplierId} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-xs ${supplierId === response.supplierId ? "border-blue-500 bg-blue-50" : "border-slate-200"}`}><input className="mt-0.5" type="radio" name="rfq-award-supplier" value={response.supplierId} checked={supplierId === response.supplierId} onChange={() => { setSupplierId(response.supplierId); setReviewed(false); }} /><span><strong>{response.supplierName || response.supplierId}</strong><span className="mt-1 block text-slate-600">{tr(`报价修订 ${response.latestRevision?.revisionNumber ?? "—"}`, `Quote revision ${response.latestRevision?.revisionNumber ?? "—"}`)} · {exactAmount(response.latestRevision?.quotedAmount, response.latestRevision?.currency)}</span></span></label>)}</fieldset>
+      <label className={fieldLabelClass} style={fieldLabelStyle}>{tr("决定理由", "Decision reason")}<textarea rows={3} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} className="font-normal" style={fieldControlStyle} placeholder={tr("说明价格、交期、质量或业务判断依据", "Describe the price, lead time, quality, or business basis")}/></label>
       <label className="flex items-start gap-2 text-xs"><input className="mt-0.5" type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} /><span>{tr("我已复核所选供应商、报价金额及具体报价修订，并理解授标记录不可修改。", "I reviewed the supplier, quoted amount, and quote revision, and understand that the award record cannot be changed.")}</span></label>
-      {error && <p className="rounded-lg bg-rose-50 p-2 text-xs text-rose-700" role="alert">{error}</p>}
+      {error && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700" role="alert">{error}</p>}
       {confirmDialog.element}
-      <button type="button" data-testid="record-rfq-award" disabled={busy || !selected || !reviewed || !reason.trim()} onClick={() => void submit()} className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">{busy ? tr("正在记录…", "Recording…") : tr("记录正式授标决定", "Record formal award decision")}</button>
+      <button type="button" data-testid="record-rfq-award" disabled={busy || !selected || !reviewed || !reason.trim()} onClick={() => void submit()} className={`${listButtonClass.primary} disabled:cursor-not-allowed`}>{busy ? tr("正在记录…", "Recording…") : tr("记录正式授标决定", "Record formal award decision")}</button>
     </div>}
   </div></div></Card>;
 }
@@ -333,16 +340,14 @@ function LoadedComparison({ comparison, award, canAward, onAward }: { comparison
   useDetailCrumb(tr("报价比较", "Quote comparison"));
   return (
     <div className="space-y-4" data-testid="canonical-rfq-comparison">
-      <Link className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline" to={`/app/procurement/rfq/${encodeURIComponent(comparison.rfqId)}`}><ArrowLeft size={13} />{tr(`返回 ${rfqNumber}`, `Back to ${rfqNumber}`)}</Link>
+      <Link className={backLinkClass} to={`/app/procurement/rfq/${encodeURIComponent(comparison.rfqId)}`}><ArrowLeft size={13} />{tr(`返回 ${rfqNumber}`, `Back to ${rfqNumber}`)}</Link>
       <RfqNoOrderNote />
       <Card className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0"><div className="text-xs font-semibold uppercase tracking-wide" style={{ color: A.sub }}>{tr("只读供应商报价比较", "Supplier quotation comparison")} · {rfqNumber}</div><h1 className="fc-page-title mt-1">{comparison.rfqTitle || rfqNumber}</h1><p className="mt-2 text-xs" style={{ color: A.sub }}>{tr("本页不排名、不推荐、不授标，也不创建采购订单。", "This page does not rank or recommend suppliers. A formal award requires a separate authorized human decision and does not create a purchase order.")}</p></div>
-          <div className="flex flex-wrap gap-2"><Chip label={tr("只读比较", "Read-only comparison")} color={A.blue} bg="#eff6ff" /><Chip label={localLabel(RFQ_STATUS_LABELS, comparison.rfqStatus || "", language, comparison.rfqStatusRaw || tr("状态未知", "Unknown status"))} color={A.sub} bg="#f1f5f9" /></div>
+          <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{comparison.rfqTitle || rfqNumber}</h1><StatusChip label={localLabel(RFQ_STATUS_LABELS, comparison.rfqStatus || "", language, comparison.rfqStatusRaw || tr("状态未知", "Unknown status"))} tone={statusToneOf(comparison.rfqStatus)} testId="rfq-comparison-status" /></div><div className="mt-1 text-xs" style={{ color: A.sub }}>{tr("只读供应商报价比较", "Supplier quotation comparison")} · <span className="font-semibold tabular-nums" style={{ color: A.blue }}>{rfqNumber}</span></div><p className="mt-2 text-xs" style={{ color: A.sub }}>{tr("本页不排名、不推荐、不授标，也不创建采购订单。", "This page does not rank or recommend suppliers. A formal award requires a separate authorized human decision and does not create a purchase order.")}</p></div>
+          <span className="inline-flex items-center gap-1 text-xs font-medium" style={{ color: A.sub }}><ShieldCheck size={13} aria-hidden="true" />{tr("只读比较", "Read-only comparison")}</span>
         </div>
-        <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {[[tr("询价单编号", "RFQ number"), rfqNumber], [tr("询价单币种", "RFQ currency"), comparison.rfqCurrency || "—"], [tr("有效报价", "Eligible quotations"), String(comparison.summary.eligibleResponseCount)], [tr("有报价修订的响应", "Responses with a quote revision"), String(comparison.summary.authoritativeResponseCount)], [tr("参与供应商", "Participating suppliers"), String(comparison.participationSummary.participantCount)], [tr("全部报价记录", "All quotation records"), String(comparison.summary.quotationCount)], [tr("显示顺序", "Display order"), tr("按供应商编号", "By supplier ID")], [tr("生成时间", "Generated at"), date(comparison.generatedAt)]].map(([label, value]) => <div className="rounded-lg bg-slate-50 p-3" key={label}><dt className="text-xs" style={{ color: A.sub }}>{label}</dt><dd className="mt-1 break-words text-sm font-medium">{value}</dd></div>)}
-        </dl>
+        <OverviewFieldGrid className="mt-5" fields={[[tr("询价单编号", "RFQ number"), rfqNumber], [tr("询价单币种", "RFQ currency"), comparison.rfqCurrency || "—"], [tr("有效报价", "Eligible quotations"), String(comparison.summary.eligibleResponseCount)], [tr("有报价修订的响应", "Responses with a quote revision"), String(comparison.summary.authoritativeResponseCount)], [tr("参与供应商", "Participating suppliers"), String(comparison.participationSummary.participantCount)], [tr("全部报价记录", "All quotation records"), String(comparison.summary.quotationCount)], [tr("显示顺序", "Display order"), tr("按供应商编号", "By supplier ID")], [tr("生成时间", "Generated at"), date(comparison.generatedAt)]].map(([label, value]) => ({ label, value }))} />
       </Card>
 
       <Availability comparison={comparison} />
@@ -351,7 +356,7 @@ function LoadedComparison({ comparison, award, canAward, onAward }: { comparison
       {(noParticipants || noQuotations || comparison.comparisonAvailability === "no_eligible_responses") && <Card className="p-4" data-testid="rfq-comparison-empty-context"><div className="flex items-start gap-2"><CircleAlert className="mt-0.5 text-slate-500" size={16} /><p className="text-xs" style={{ color: A.sub }}>{noParticipants ? tr("当前询价单尚无供应商参与记录。", "This RFQ has no supplier participation records.") : noQuotations ? tr("已有参与记录，但尚无报价。", "Suppliers are participating, but no quotations have been recorded.") : tr("现有报价均为草稿、不完整、已撤回、历史记录或缺少完整行项目覆盖。", "All current quotations are drafts, incomplete, withdrawn, historical, or missing complete line coverage.")}</p></div></Card>}
 
       <Card className="p-4" data-testid="rfq-comparison-participation-summary">
-        <h2 className="text-sm font-semibold">{tr("供应商参与摘要", "Supplier participation summary")}</h2>
+        <h2 className="fc-section-title" style={{ color: A.label }}>{tr("供应商参与摘要", "Supplier participation summary")}</h2>
         <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">{[[tr("参与总数", "Total"), comparison.participationSummary.participantCount], [tr("计划参与", "Planned"), comparison.participationSummary.plannedCount], [tr("内部邀请", "Invited"), comparison.participationSummary.invitedInternalCount], [tr("已记录响应", "Responses"), comparison.participationSummary.responseRecordedCount], [tr("尚无报价", "No quotation"), comparison.participationSummary.noResponseCount], [tr("已拒绝", "Declined"), comparison.participationSummary.declinedCount], [tr("已撤回", "Withdrawn"), comparison.participationSummary.withdrawnCount], [tr("已关闭", "Closed"), comparison.participationSummary.closedCount]].map(([label, value]) => <div className="rounded-lg bg-slate-50 p-3" key={label}><div className="text-[11px]" style={{ color: A.sub }}>{label}</div><div className="mt-1 text-lg font-semibold tabular-nums">{value}</div></div>)}</div>
       </Card>
 
@@ -359,18 +364,18 @@ function LoadedComparison({ comparison, award, canAward, onAward }: { comparison
       <LineMatrix comparison={comparison} />
 
       <Card className="overflow-hidden" data-testid="rfq-comparison-commercial-terms">
-        <div className="border-b p-4"><h2 className="text-sm font-semibold">{tr("商业条款", "Commercial terms")}</h2></div>
-        {comparison.responses.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前没有可展示的供应商商业条款。", "No supplier commercial terms are available.")}</div> : <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-xs"><thead className="bg-slate-50" style={{ color: A.sub }}><tr>{[tr("供应商", "Supplier"), tr("付款条款", "Payment terms"), tr("有效期", "Valid until"), tr("交付日期", "Delivery date"), tr("原币报价", "Original-currency quote"), tr("资格", "Eligibility")].map((label) => <th className="p-3 font-medium" key={label}>{label}</th>)}</tr></thead><tbody>{comparison.responses.map((response) => <tr className="border-t" key={response.supplierId}><td className="p-3 font-medium">{response.supplierName || response.supplierId}</td><td className="p-3">{response.latestRevision?.paymentTerms || "—"}</td><td className="p-3">{dateOnly(response.latestRevision?.validUntil)}</td><td className="p-3">{dateOnly(response.latestRevision?.deliveryDate)}</td><td className="p-3 tabular-nums">{exactAmount(response.latestRevision?.quotedAmount, response.latestRevision?.currency)}</td><td className="p-3">{localLabel(ELIGIBILITY_LABELS, response.comparisonEligibility, language, response.comparisonEligibility)}</td></tr>)}</tbody></table></div>}
+        <div className="border-b p-4"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("商业条款", "Commercial terms")}</h2></div>
+        {comparison.responses.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前没有可展示的供应商商业条款。", "No supplier commercial terms are available.")}</div> : <div className={tableScrollClass} ref={listTableCardsRef}><table className={`w-full min-w-[900px] text-left ${tableBodyTextClass}`}><thead><tr style={listHeadRowStyle}>{[tr("供应商", "Supplier"), tr("付款条款", "Payment terms"), tr("有效期", "Valid until"), tr("交付日期", "Delivery date"), tr("原币报价", "Original-currency quote"), tr("资格", "Eligibility")].map((label) => <th className={label === tr("原币总额", "Original-currency total") || label === tr("原币报价", "Original-currency quote") ? thRightClass : thClass} style={{ color: A.gray1 }} key={label}>{label}</th>)}</tr></thead><tbody>{comparison.responses.map((response, index) => <tr className={listRowClass} style={listRowStyle(index, comparison.responses.length)} key={response.supplierId}><td className="px-4 py-3 font-medium">{response.supplierName || response.supplierId}</td><td className={tdClass}>{response.latestRevision?.paymentTerms || "—"}</td><td className={tdClass}>{dateOnly(response.latestRevision?.validUntil)}</td><td className={tdClass}>{dateOnly(response.latestRevision?.deliveryDate)}</td><td className="px-4 py-3 text-right tabular-nums">{exactAmount(response.latestRevision?.quotedAmount, response.latestRevision?.currency)}</td><td className={tdClass}>{eligibilityChip(response.comparisonEligibility, language)}</td></tr>)}</tbody></table></div>}
       </Card>
 
       <Card className="p-4" data-testid="rfq-comparison-non-response">
-        <h2 className="text-sm font-semibold">{tr("已参与但尚无报价", "Participating without a quotation")}</h2>
+        <h2 className="fc-section-title" style={{ color: A.label }}>{tr("已参与但尚无报价", "Participating without a quotation")}</h2>
         <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("这些供应商已参与，但尚未录入报价。", "These suppliers are participating but have no quotation recorded yet.")}</p>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{comparison.nonResponseParticipants.map((participant) => <div className="rounded-lg border p-3 text-xs" data-testid={`rfq-comparison-non-response-${participant.supplierId}`} key={participant.supplierId}><div className="font-medium">{participant.supplierName || tr("未提供名称", "Name not provided")}</div><div className="mt-1" style={{ color: A.sub }}>{participant.supplierId}</div><div className="mt-2">{localLabel(PARTICIPATION_STATUS_LABELS, participant.status || "", language, participant.statusRaw || tr("状态不可识别", "Unrecognized status"))}</div><div className="mt-1" style={{ color: A.sub }}>{tr("内部邀请时间", "Internal invitation")}: {date(participant.invitedAt)}</div><div className="mt-1" style={{ color: A.sub }}>{tr("响应状态：尚无报价记录", "Response status: no quotation recorded")}</div></div>)}{comparison.nonResponseParticipants.length === 0 && <div className="rounded-lg bg-slate-50 p-4 text-xs" style={{ color: A.sub }}>{tr("每个参与的供应商都已有报价记录。", "Every participating supplier has a quotation record.")}</div>}</div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{comparison.nonResponseParticipants.map((participant) => <div className="rounded-lg border p-3 text-xs" data-testid={`rfq-comparison-non-response-${participant.supplierId}`} key={participant.supplierId}><div className="font-medium">{participant.supplierName || tr("未提供名称", "Name not provided")}</div><div className="mt-1" style={{ color: A.sub }}>{participant.supplierId}</div><div className="mt-2"><StatusChip label={localLabel(PARTICIPATION_STATUS_LABELS, participant.status || "", language, participant.statusRaw || tr("状态不可识别", "Unrecognized status"))} tone={statusToneOf(participant.status)} /></div><div className="mt-1" style={{ color: A.sub }}>{tr("内部邀请时间", "Internal invitation")}: {date(participant.invitedAt)}</div><div className="mt-1" style={{ color: A.sub }}>{tr("响应状态：尚无报价记录", "Response status: no quotation recorded")}</div></div>)}{comparison.nonResponseParticipants.length === 0 && <div className="rounded-lg bg-slate-50 p-4 text-xs" style={{ color: A.sub }}>{tr("每个参与的供应商都已有报价记录。", "Every participating supplier has a quotation record.")}</div>}</div>
       </Card>
 
       <Card className="p-4" data-testid="rfq-comparison-limitations">
-        <div className="flex items-center gap-2"><ShieldCheck size={16} className="text-blue-600" /><h2 className="text-sm font-semibold">{tr("关于此比较", "About this comparison")}</h2></div>
+        <div className="flex items-center gap-2"><ShieldCheck size={16} className="text-blue-600" /><h2 className="fc-section-title" style={{ color: A.label }}>{tr("关于此比较", "About this comparison")}</h2></div>
         <ul className="mt-3 space-y-2 text-xs" style={{ color: A.sub }}><li>· {tr("每份报价以最新的报价修订为准。", "Each quotation is read from its latest quote revision.")}</li><li>· {tr("不符合比较条件的报价仍会显示，但不参与比较。", "Quotations that are not eligible stay visible but are not compared.")}</li><li>· {tr("参与记录是内部采购记录，不代表邮件已送达、供应商已登录或已在线提交。", "Participation is an internal purchasing record; it does not show that an email was delivered or that the supplier signed in or submitted online.")}</li><li>· {tr("本页不排名、不推荐，也不转为采购订单；授标须由有权限的用户明确确认。", "This page does not rank or recommend suppliers or create purchase orders; an authorized user must confirm an award.")}</li>{serverNotes.map((note) => <li key={note}>· {note}</li>)}</ul>
       </Card>
 
@@ -413,5 +418,5 @@ export function CanonicalRfqComparisonPage({ documentId, effectivePermissionCode
     error: tr("供应商报价比较加载失败，请稍后重试。", "The supplier quotation comparison is temporarily unavailable. Try again later."),
     network: tr("无法连接到供应商报价比较服务，请检查网络后重试。", "The supplier quotation comparison service could not be reached. Check your connection and try again."),
   };
-  return <div className="space-y-4" data-testid="canonical-rfq-comparison-state"><Card className="p-8 text-center">{state === "loading" ? <div className="text-sm" style={{ color: A.sub }}>{tr("正在读取供应商报价比较…", "Loading supplier quotation comparison…")}</div> : <><TriangleAlert className="mx-auto text-amber-600" size={30} /><div className="mt-3 text-sm font-semibold">{messages[state]}</div>{state !== "malformed" && <button className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-blue-600" onClick={() => void load()} type="button"><RefreshCw size={15} />{tr("重试", "Retry")}</button>}</>}</Card><Link className="inline-flex items-center gap-2 text-sm font-semibold text-blue-600" to={documentId ? `/app/procurement/rfq/${encodeURIComponent(documentId)}` : "/app/procurement/rfq"}><ArrowLeft size={16} />{tr("返回询价单", "Back to RFQ")}</Link></div>;
+  return <div className="space-y-4" data-testid="canonical-rfq-comparison-state"><Link className={backLinkClass} to={documentId ? `/app/procurement/rfq/${encodeURIComponent(documentId)}` : "/app/procurement/rfq"}><ArrowLeft size={13} />{tr("返回询价单", "Back to RFQ")}</Link><Card className="py-16 text-center">{state === "loading" ? <div className="text-sm" style={{ color: A.sub }}>{tr("正在读取供应商报价比较…", "Loading supplier quotation comparison…")}</div> : <><div className="text-sm font-semibold" style={{ color: A.label }}>{messages[state]}</div>{state !== "malformed" && <RetryButton onClick={() => void load()} label={tr("重试", "Retry")} />}</>}</Card></div>;
 }

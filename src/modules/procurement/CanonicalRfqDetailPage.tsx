@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useState } from "react";
-import { Ban, ExternalLink, FilePlus2, Play, RefreshCw, Scale, TriangleAlert } from "lucide-react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Ban, ExternalLink, FilePlus2, Play, Scale, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 import { A, Card, useConfirm } from "../../components/ui";
-import { StatusChip, listHeadRowStyle, statusToneOf } from "../../components/ui/listLayout";
-import { thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { listTableCardsRef, tableBodyTextClass, tableScrollClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ApiError } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { listButtonClass } from "../../components/ui/listLayout";
 import { procurementApi } from "./procurementApi";
 import { RfqSupplierResponseDialog } from "./RfqSupplierResponseDialog";
 import { useI18n } from "../../i18n/I18n";
+import { unitLabel } from "../../i18n/unitLabels";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useDocumentNumber } from "../../lib/documentNumbers";
@@ -17,6 +18,7 @@ import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { DocumentNumber } from "../../lib/documentNumbers";
 import { BackToListLink } from "./BackToListLink";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
+import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { rfqMoney, rfqQuantity } from "./rfqFormat";
 import { RfqNoOrderNote } from "./RfqNoOrderNote";
 import type { ProcurementQuotationRevision, ProcurementRfqDocument, ProcurementRfqQuotation } from "./procurementTypes";
@@ -51,6 +53,18 @@ const PARTICIPATION_STATUS_LABELS: Labels = {
   withdrawn: ["已撤回", "Withdrawn"],
   closed: ["已关闭", "Closed"],
 };
+
+// A participant's two states as the list chips, in the shared tones. When the
+// response state says the same as the participation state (both "Response
+// recorded", both "Declined"), it is shown once.
+function ParticipantStates({ supplierId, participation, participationCode, response, responseCode }: { supplierId: string; participation: string; participationCode?: string | null; response: string; responseCode?: string | null }) {
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1" data-testid={`rfq-participant-states-${supplierId}`}>
+      <StatusChip label={participation} tone={statusToneOf(participationCode)} />
+      {response !== participation && <StatusChip label={response} tone={statusToneOf(responseCode)} />}
+    </div>
+  );
+}
 
 const RESPONSE_STATE_LABELS: Labels = {
   response_recorded: ["已记录响应", "Response recorded"],
@@ -147,7 +161,7 @@ function RelatedEvidence({ record }: { record: ProcurementRfqDocument }) {
     <Card className="p-4" data-testid="rfq-related-evidence">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold">{tr("相关记录", "Related records")}</h2>
+          <h2 className="fc-section-title" style={{ color: A.label }}>{tr("相关记录", "Related records")}</h2>
           <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("与此询价单直接关联的采购申请、采购订单和报价。", "Purchase requests, purchase orders and quotations linked to this RFQ.")}</p>
         </div>
         <ExternalLink size={16} style={{ color: A.sub }} />
@@ -190,22 +204,22 @@ function RevisionSummary({ revision, currency }: { revision: ProcurementQuotatio
       </div>
       {revision.lines.map((line) => (
         <div key={line.id} className="mt-1 text-[11px]" style={{ color: A.sub }} data-testid={`rfq-revision-line-${line.id}`}>
-          {line.sku || line.itemName || line.itemId || line.id} · {number(line.quantity, locale)} {line.unit || ""} · {money(line.unitPrice, revision.currency || currency, locale)}
+          {line.sku || line.itemName || line.itemId || line.id} · {number(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))} · {money(line.unitPrice, revision.currency || currency, locale)}
         </div>
       ))}
     </div>
   );
 }
 
-function QuotationRow({ quotation, currency }: { quotation: ProcurementRfqQuotation; currency: string }) {
+function QuotationRow({ quotation, currency, index, count }: { quotation: ProcurementRfqQuotation; currency: string; index: number; count: number }) {
   const { language, locale } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const hasAuthority = quotation.authorityState === "revision_authoritative";
   const { day, when } = useRfqDates();
   return (
-    <tr className="border-t align-top" data-testid={`rfq-quotation-${quotation.id}`}>
+    <tr className={`${listRowClass} align-top`} style={listRowStyle(index, count)} data-testid={`rfq-quotation-${quotation.id}`}>
       <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{quotation.id}</td>
-      <td className="px-4 py-3"><div>{quotation.supplierName || quotation.supplierId || tr("未提供", "Not provided")}</div>{quotation.lines.length > 0 && <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: A.sub }}>{quotation.lines.map((line) => <div key={line.id} data-testid={`rfq-quotation-line-${line.id}`}>{line.sku || line.itemName || line.itemId || line.id} · {number(line.quantity, locale)} {line.unit || ""} · <span className="whitespace-nowrap">{money(line.unitPrice, quotation.currency || currency, locale)}</span></div>)}</div>}</td>
+      <td className="px-4 py-3"><div>{quotation.supplierName || quotation.supplierId || tr("未提供", "Not provided")}</div>{quotation.lines.length > 0 && <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: A.sub }}>{quotation.lines.map((line) => <div key={line.id} data-testid={`rfq-quotation-line-${line.id}`}>{line.sku || line.itemName || line.itemId || line.id} · {number(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))} · <span className="whitespace-nowrap">{money(line.unitPrice, quotation.currency || currency, locale)}</span></div>)}</div>}</td>
       <td className="px-4 py-3">{hasAuthority ? <StatusChip label={statusLabel(quotation.status, QUOTATION_STATUS_LABELS, language)} tone={statusToneOf(quotation.status)} /> : <StatusChip label={tr("缺少报价修订", "Quote revision missing")} tone="warning" />}</td>
       <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums">{hasAuthority ? money(quotation.quotedAmount, quotation.currency || currency, locale) : tr("不可用", "Unavailable")}</td>
       <td className="px-4 py-3">{hasAuthority ? <><div className="whitespace-nowrap">{when(quotation.submittedAt)}</div><div className="mt-1 text-[11px]" style={{ color: A.sub }}>{tr("交期", "Delivery")}: <span className="whitespace-nowrap">{quotation.deliveryDate ? day(quotation.deliveryDate) : tr("未提供", "Not provided")}</span></div><div className="text-[11px]" style={{ color: A.sub }}>{tr("付款", "Payment")}: {quotation.paymentTerms || tr("未提供", "Not provided")} · {tr("有效期", "Valid until")}: <span className="whitespace-nowrap">{quotation.validity ? day(quotation.validity) : tr("未提供", "Not provided")}</span></div></> : <div style={{ color: A.sub }}>{tr("尚无可用的报价条款", "No quotation terms recorded")}</div>}</td>
@@ -231,6 +245,8 @@ function LoadedRfq({ record, canCompare, canCreate, canRevise, canTransition, no
   const [transitionError, setTransitionError] = useState("");
   const canOpen = canTransition && record.status === "draft";
   const canCancel = canTransition && CANCELLABLE_RFQ.includes(record.status || "");
+  // Comparing quotes is the next step while they are being collected.
+  const compareIsNext = !canOpen && (record.status === "open" || record.status === "collecting_quotes");
   const transition = async (action: "open" | "cancel") => {
     const number = record.number || record.id || "";
     const sure = action === "open"
@@ -274,35 +290,35 @@ function LoadedRfq({ record, canCompare, canCreate, canRevise, canTransition, no
     <div className="space-y-4" data-testid="canonical-rfq-detail">
       {confirmDialog.element}
       <BackToListLink list="rfq" />
-      {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-800" data-testid="rfq-response-notice">{notice}{record.status === "cancelled" && record.linkedPr ? <> <Link to={`/app/procurement/requests/${encodeURIComponent(record.linkedPr)}`} className="font-semibold underline" data-testid="rfq-request-link">{tr("打开采购申请", "Open the purchase request")}</Link></> : null}</div>}
+      {notice && <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-xs text-teal-800" data-testid="rfq-response-notice">{notice}{record.status === "cancelled" && record.linkedPr ? <> <Link to={`/app/procurement/requests/${encodeURIComponent(record.linkedPr)}`} className="font-semibold underline" data-testid="rfq-request-link">{tr("打开采购申请", "Open the purchase request")}</Link></> : null}</div>}
       {transitionError && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700" role="alert" data-testid="rfq-transition-error">{transitionError}</div>}
       <RfqNoOrderNote />
       <Card className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <div className="text-xs font-semibold uppercase tracking-wide" style={{ color: A.sub }}>RFQ · {rfqNumber}</div>
             {/* The status beside the title, as on every detail page (design audit U-17). */}
-            <div className="mt-1 flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h1 className="fc-page-title">{record.title || rfqNumber}</h1>
               <StatusChip label={statusLabel(record.status, RFQ_STATUS_LABELS, language)} tone={statusToneOf(record.status)} testId="rfq-status" />
             </div>
+            {/* What the record is, under its title, as DocumentShell writes it. */}
+            <div className="mt-1 text-xs" style={{ color: A.sub }}>{tr("询价单", "RFQ")} · <span className="font-semibold tabular-nums" style={{ color: A.blue }}>{rfqNumber}</span></div>
             {record.description && <p className="mt-2 text-sm" style={{ color: A.sub }}>{record.description}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {canOpen && <button type="button" disabled={busy !== null} onClick={() => void transition("open")} className={listButtonClass.primary} data-testid="rfq-open-button"><Play size={14} />{tr("开启询价", "Open RFQ")}</button>}
             {canCancel && <button type="button" disabled={busy !== null} onClick={() => void transition("cancel")} className={listButtonClass.danger} data-testid="rfq-cancel-button"><Ban size={14} />{tr("取消询价单", "Cancel RFQ")}</button>}
             {canCompare && <Link
-              className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-700"
+              className={compareIsNext ? listButtonClass.primary : listButtonClass.secondary}
               data-testid="rfq-comparison-link"
               to={`/app/procurement/rfq/${encodeURIComponent(record.id || "")}/comparison`}
             >
-              <Scale size={15} />{tr("比较供应商报价", "Compare supplier quotations")}
+              <Scale size={13} />{tr("比较供应商报价", "Compare supplier quotations")}
             </Link>}
           </div>
           {!responseWorkflowOpen && <span className="text-xs" style={{ color: A.sub }}>{tr("当前询价单状态不允许录入新的供应商响应。", "The current RFQ status does not allow new supplier responses.")}</span>}
         </div>
-        <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {[
+        <OverviewFieldGrid className="mt-5" fields={([
             [tr("询价单编号", "RFQ number"), rfqNumber],
             [tr("截止日期", "Due date"), day(record.dueDate)],
             [tr("币种", "Currency"), record.currency || "—"],
@@ -312,25 +328,19 @@ function LoadedRfq({ record, canCompare, canCreate, canRevise, canTransition, no
             [tr("更新时间", "Updated at"), when(record.updatedAt)],
             [tr("已记录响应", "Responses recorded"), `${record.suppliers.responseRecordedCount} / ${record.suppliers.participantCount}`],
             [tr("关联 PO", "Linked purchase order"), record.linkedPo ? <BusinessEntityLink entityType="purchase_order" entityId={record.linkedPo} number={orderNumber || undefined} /> : "—"],
-          ].map(([label, value]) => (
-            <div key={String(label)} className="rounded-lg bg-slate-50 p-3">
-              <dt className="text-xs" style={{ color: A.sub }}>{label}</dt>
-              <dd className="mt-1 text-sm font-medium break-words">{value}</dd>
-            </div>
-          ))}
-        </dl>
+          ] as Array<[string, ReactNode]>).map(([label, value]) => ({ label, value }))} />
       </Card>
 
       <Card className="overflow-hidden" data-testid="rfq-lines">
-        <div className="border-b p-4"><h2 className="text-sm font-semibold">{tr("询价单行项目", "RFQ line items")}</h2></div>
+        <div className="border-b p-4"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("询价单行项目", "RFQ line items")}</h2></div>
         {record.lines.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有行项目。", "This RFQ has no line items.")}</div> : (
-          <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-left text-xs">
-            <thead><tr style={listHeadRowStyle}>{([[tr("行", "Line")], [tr("物料 / SKU", "Item / SKU")], [tr("数量", "Quantity"), "right"], [tr("单位", "Unit")], [tr("目标 / 参考单价", "Target / reference unit price"), "right"], [tr("需求日期", "Need by")], [tr("交付地点", "Delivery location")]] as const).map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
-            <tbody>{record.lines.map((line, index) => <tr key={line.id} className="border-t align-top" data-testid={`rfq-line-${line.id}`}>
+          <div className={tableScrollClass} ref={listTableCardsRef}><table className={`w-full min-w-[760px] text-left ${tableBodyTextClass}`}>
+            <thead><tr style={listHeadRowStyle}>{([[tr("行", "Line")], [tr("物料 / SKU", "Item / SKU")], [tr("数量", "Quantity"), "right"], [tr("单位", "Unit")], [tr("目标 / 参考单价", "Target / reference unit price"), "right"], [tr("需求日期", "Need by")], [tr("交付地点", "Delivery location")]] as const).map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }} data-card-title={label === tr("物料 / SKU", "Item / SKU") ? "" : undefined}>{label}</th>)}</tr></thead>
+            <tbody>{record.lines.map((line, index) => <tr key={line.id} className={`${listRowClass} align-top`} style={listRowStyle(index, record.lines.length)} data-testid={`rfq-line-${line.id}`}>
               <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums" title={line.id}>{tr(`第 ${index + 1} 行`, `Line ${index + 1}`)}</td>
               <td className="px-4 py-3"><div>{line.itemName || "—"}</div><div className="mt-1" style={{ color: A.sub }}>{line.sku || line.itemId || "—"}</div></td>
               <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{number(line.quantity, locale)}</td>
-              <td className="px-4 py-3">{line.unit || "—"}</td>
+              <td className="px-4 py-3">{line.unit ? unitLabel(line.unit, language) : "—"}</td>
               <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{money(line.targetUnitPrice, record.currency, locale)}</td>
               <td className="whitespace-nowrap px-4 py-3">{line.requiredDate ? day(line.requiredDate) : "—"}</td>
               <td className="px-4 py-3">{warehouseName(line.deliveryLocation) || "—"}</td>
@@ -340,14 +350,14 @@ function LoadedRfq({ record, canCompare, canCreate, canRevise, canTransition, no
       </Card>
 
       <Card className="p-4" data-testid="rfq-suppliers">
-        <div className="flex items-center justify-between gap-3"><h2 className="text-sm font-semibold">{tr("内部参与记录", "Internal participation records")}</h2><span className="text-xs" style={{ color: A.sub }}>{tr(`${record.suppliers.invitedInternalCount} 家有内部邀请记录 · ${record.suppliers.responseRecordedCount} 家已记录响应 · ${record.suppliers.noResponseCount} 家尚无响应`, `${record.suppliers.invitedInternalCount} internally invited · ${record.suppliers.responseRecordedCount} responses recorded · ${record.suppliers.noResponseCount} awaiting response`)}</span></div>
+        <div className="flex items-center justify-between gap-3"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("内部参与记录", "Internal participation records")}</h2><span className="text-xs" style={{ color: A.sub }}>{tr(`${record.suppliers.invitedInternalCount} 家有内部邀请记录 · ${record.suppliers.responseRecordedCount} 家已记录响应 · ${record.suppliers.noResponseCount} 家尚无响应`, `${record.suppliers.invitedInternalCount} internally invited · ${record.suppliers.responseRecordedCount} responses recorded · ${record.suppliers.noResponseCount} awaiting response`)}</span></div>
         <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {record.suppliers.knownParticipants.map((supplier) => {
             const quotation = quotationFor(supplier.supplierId);
             const disabledByStatus = !responseWorkflowOpen || ["declined", "withdrawn", "closed"].includes(supplier.status || "");
             const actionLabel = quotation ? tr("新增报价修订", "Add quote revision") : tr("录入报价", "Record quotation");
             const allowed = quotation ? canRevise : canCreate;
-            return <div key={supplier.supplierId} className="rounded-lg border p-3 text-xs" data-testid={`rfq-participant-${supplier.supplierId}`}><div className="flex items-start justify-between gap-2"><div><div className="font-medium">{supplier.supplierName || tr("未提供名称", "Name not provided")}</div><div className="mt-1" style={{ color: A.sub }}>{statusLabel(supplier.status, PARTICIPATION_STATUS_LABELS, language)}</div></div>{!disabledByStatus && allowed && <button type="button" data-testid={`rfq-response-action-${supplier.supplierId}`} className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-blue-200 px-2 py-1 font-semibold text-blue-700" onClick={() => openEditor(supplier)}><FilePlus2 size={13} />{actionLabel}</button>}</div><div className="mt-1 font-medium">{statusLabel(supplier.responseState, RESPONSE_STATE_LABELS, language)}</div>{quotation && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>{tr("当前报价修订", "Current quote revision")}: {quotation.latestRevision?.revisionNumber || quotation.revisionNumber || "—"} · {tr("历史报价修订只读", "Earlier quote revisions are read-only")}</div>}</div>;
+            return <div key={supplier.supplierId} className="rounded-lg border p-3 text-xs" data-testid={`rfq-participant-${supplier.supplierId}`}><div className="flex items-start justify-between gap-2"><div><div className="font-medium">{supplier.supplierName || tr("未提供名称", "Name not provided")}</div><ParticipantStates supplierId={supplier.supplierId} participation={statusLabel(supplier.status, PARTICIPATION_STATUS_LABELS, language)} participationCode={supplier.status} response={statusLabel(supplier.responseState, RESPONSE_STATE_LABELS, language)} responseCode={supplier.responseState} /></div>{!disabledByStatus && allowed && <button type="button" data-testid={`rfq-response-action-${supplier.supplierId}`} className={`${rowActionClass.primary} shrink-0 gap-1`} onClick={() => openEditor(supplier)}><FilePlus2 size={13} />{actionLabel}</button>}</div>{quotation && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>{tr("当前报价修订", "Current quote revision")}: {quotation.latestRevision?.revisionNumber || quotation.revisionNumber || "—"} · {tr("历史报价修订只读", "Earlier quote revisions are read-only")}</div>}</div>;
           })}
           {record.suppliers.knownParticipants.length === 0 && <div className="rounded-lg bg-slate-50 p-4 text-xs" style={{ color: A.sub }}>{tr("当前询价单没有供应商参与记录。", "This RFQ has no supplier participation records.")}</div>}
         </div>
@@ -355,12 +365,12 @@ function LoadedRfq({ record, canCompare, canCreate, canRevise, canTransition, no
       </Card>
 
       <Card className="overflow-hidden" data-testid="rfq-quotations">
-        <div className="flex items-center justify-between gap-3 border-b p-4"><h2 className="text-sm font-semibold">{tr("供应商报价", "Supplier quotations")}</h2><span className="text-xs" style={{ color: A.sub }}>{tr(`${record.quotations.length} 条报价 · 以最新的报价修订为当前版本`, `${record.quotations.length} quotations · the latest quote revision is current`)}</span></div>
-        {record.quotations.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有报价记录。", "This RFQ has no quotation records.")}</div> : <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-left text-xs"><thead><tr style={listHeadRowStyle}>{([[tr("报价 ID", "Quotation ID")], [tr("供应商", "Supplier")], [tr("状态", "Status")], [tr("报价总额", "Quoted total"), "right"], [tr("提交时间", "Submitted at")], [tr("修订记录", "Revisions")]] as const).map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead><tbody>{record.quotations.map((quotation) => <QuotationRow key={quotation.id} quotation={quotation} currency={record.currency || ""} />)}</tbody></table></div>}
+        <div className="flex items-center justify-between gap-3 border-b p-4"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("供应商报价", "Supplier quotations")}</h2><span className="text-xs" style={{ color: A.sub }}>{tr(`${record.quotations.length} 条报价 · 以最新的报价修订为当前版本`, `${record.quotations.length} quotations · the latest quote revision is current`)}</span></div>
+        {record.quotations.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有报价记录。", "This RFQ has no quotation records.")}</div> : <div className={tableScrollClass} ref={listTableCardsRef}><table className={`w-full min-w-[960px] text-left ${tableBodyTextClass}`}><thead><tr style={listHeadRowStyle}>{([[tr("报价 ID", "Quotation ID")], [tr("供应商", "Supplier")], [tr("状态", "Status")], [tr("报价总额", "Quoted total"), "right"], [tr("提交时间", "Submitted at")], [tr("修订记录", "Revisions")]] as const).map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead><tbody>{record.quotations.map((quotation, index) => <QuotationRow key={quotation.id} quotation={quotation} currency={record.currency || ""} index={index} count={record.quotations.length} />)}</tbody></table></div>}
       </Card>
 
       <Card className="p-4" data-testid="rfq-data-limitations">
-        <div className="flex items-center gap-2"><TriangleAlert size={16} className="text-amber-600" /><h2 className="text-sm font-semibold">{tr("记录说明", "About these records")}</h2></div>
+        <div className="flex items-center gap-2"><TriangleAlert size={16} className="text-amber-600" /><h2 className="fc-section-title" style={{ color: A.label }}>{tr("记录说明", "About these records")}</h2></div>
         <ul className="mt-3 space-y-2 text-xs" style={{ color: A.sub }}>{record.limitations.map((limitation) => <li key={limitation}>· {LIMITATION_LABELS[limitation]?.[language === "en-US" ? 1 : 0] || limitation}</li>)}</ul>
       </Card>
 
@@ -417,11 +427,10 @@ export function CanonicalRfqDetailPage({ documentId, effectivePermissionCodes, a
   return (
     <div className="space-y-4" data-testid="canonical-rfq-detail-state">
       <BackToListLink list="rfq" />
-      <Card className="p-8 text-center">
+      <Card className="py-16 text-center">
         {state === "loading" ? <div className="text-sm" style={{ color: A.sub }}>{tr("正在读取询价单…", "Loading RFQ…")}</div> : <>
-          <TriangleAlert className="mx-auto text-amber-600" size={30} />
-          <div className="mt-3 text-sm font-semibold">{messages[state]}</div>
-          {state !== "malformed" && <button type="button" onClick={() => void load()} className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-blue-600"><RefreshCw size={15} />{tr("重试", "Retry")}</button>}
+          <div className="text-sm font-semibold" style={{ color: A.label }}>{messages[state]}</div>
+          {state !== "malformed" && <RetryButton onClick={() => void load()} label={tr("重试", "Retry")} />}
         </>}
       </Card>
     </div>

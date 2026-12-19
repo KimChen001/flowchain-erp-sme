@@ -6,7 +6,7 @@ import { useI18n } from "../../i18n/I18n";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { financeStatusTone, shownBillStatus, useFinanceStatusLabel } from "../finance/FinanceControls";
-import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 
 // A supplier's purchase records and open risks on its detail page
 // (docs/supplier-tiers-design.md §5, T3), from
@@ -39,14 +39,14 @@ const COPY: Record<string, [string, string]> = {
   amountsHidden: ["Amounts are hidden for your role.", "你的角色看不到金额。"],
   latest: ["The latest {shown} of {total} purchase orders.", "显示最近 {shown} 张，共 {total} 张采购订单。"],
   po: ["Purchase order", "采购订单"], date: ["Date", "日期"], status: ["Status", "状态"], promised: ["Promised", "承诺交期"], amount: ["Amount", "金额"],
-  overdueBy: ["{n} days overdue", "逾期 {n} 天"],
+  overdueBy: ["{n} days overdue", "逾期 {n} 天"], overdueByOne: ["1 day overdue", "逾期 1 天"],
   invoices: ["Supplier invoices", "采购发票"], invoice: ["Invoice", "发票"], match: ["Match", "匹配"],
   invoicesHidden: ["Supplier invoices are hidden for your role.", "你的角色看不到采购发票。"],
   noInvoices: ["No supplier invoices yet.", "暂无采购发票。"],
   moreInvoices: ["Showing the latest 20 invoices.", "仅显示最近 20 张发票。"],
   issuesHidden: ["Hidden for your role: you cannot read the records behind these signals.", "你的角色不可见：你无法查看这些信号对应的记录。"],
   order: ["Most overdue first, then the oldest open. The same order as the assistant.", "逾期最久的在前，其次是最早未结的，与 AI 助手的顺序一致。"],
-  po_overdue: ["Purchase order {n} days overdue", "采购订单逾期 {n} 天"],
+  po_overdue: ["Purchase order {n} days overdue", "采购订单逾期 {n} 天"], po_overdue_one: ["Purchase order 1 day overdue", "采购订单逾期 1 天"],
   grn_rejected_qty: ["Receipt with {qty} rejected", "收货拒收 {qty}"],
   invoice_variance: ["Invoice variance {amount}", "发票差异 {amount}"],
   invoice_variance_hidden: ["Invoice variance", "发票差异"],
@@ -107,7 +107,7 @@ export function useSupplierIssueText() {
   const f = useSupplierActivityFormat();
   return {
     issueText: (issue: Issue) => {
-      if (issue.type === "po_overdue") return t("po_overdue", { n: issue.data.days ?? issue.when.days ?? 0 });
+      if (issue.type === "po_overdue") { const days = issue.data.days ?? issue.when.days ?? 0; return days === 1 ? t("po_overdue_one") : t("po_overdue", { n: days }); }
       if (issue.type === "grn_rejected_qty") return t("grn_rejected_qty", { qty: `${f.number(issue.data.rejected)}${issue.data.unit ? ` ${issue.data.unit}` : ""}` });
       return issue.data.variance === null || issue.data.variance === undefined ? t("invoice_variance_hidden") : t("invoice_variance", { amount: f.money(issue.data.variance, issue.data.currency || null) });
     },
@@ -133,7 +133,7 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
   const status = (testId: string) => (loading && !data
     ? <Note testId={`${testId}-loading`}>{t("loading")}</Note>
     : error
-      ? <div role="alert" className="mt-2 flex items-center gap-2 text-xs" style={{ color: A.red }}>{t("loadFailed")}<button type="button" className="underline" onClick={reload}>{t("retry")}</button></div>
+      ? <div role="alert" className="mt-2 flex items-center gap-2 text-xs" style={{ color: A.danger }}>{t("loadFailed")}<button type="button" className="underline" onClick={reload}>{t("retry")}</button></div>
       : null);
   const orders = data?.purchaseOrders;
   const invoices = data?.invoices;
@@ -141,15 +141,15 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
   const issueDate = (issue: Issue) => (issue.when.date ? t(issue.when.kind === "open" ? "since" : "due", { date: f.day(issue.when.date) }) : "");
   return (
     <>
-      <Card className="p-5" data-testid="supplier-purchase-records">
-        <h2 className="text-sm font-semibold">{titles.orders}</h2>
+      <Card className="p-4 sm:p-5" data-testid="supplier-purchase-records">
+        <h2 className="fc-section-title" style={{ color: A.label }}>{titles.orders}</h2>
         {status("supplier-purchase-records")}
         {data && !orders ? <Note testId="supplier-orders-hidden">{t("ordersHidden")}</Note> : null}
         {orders && !orders.rows.length ? <div className="py-8 text-center text-xs" style={{ color: A.sub }}>{empty.orders}</div> : null}
         {orders && orders.rows.length ? (
-          <div className={`mt-3 ${tableScrollClass}`}>
+          <div className={`mt-3 ${tableScrollClass}`} ref={listTableCardsRef}>
             <table className={`w-full ${tableBodyTextClass}`}>
-              <thead><tr style={{ ...listHeadRowStyle, color: A.sub }}>
+              <thead><tr style={{ ...listHeadRowStyle, color: A.gray1 }}>
                 <th className={thClass}>{t("po")}</th><th className={thClass}>{t("date")}</th><th className={thClass}>{t("status")}</th><th className={thClass}>{t("promised")}</th>
                 {data?.visibility.orderAmounts ? <th className={thRightClass}>{t("amount")}</th> : null}
               </tr></thead>
@@ -159,7 +159,7 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
                     <td className={tdIdClass}><EntityLink kind="purchase_order" id={row.id} number={row.orderNumber} className={tableLinkClass} /></td>
                     <td className={tdNowrapClass}>{f.day(row.date)}</td>
                     <td className={tdNowrapClass}><Status code={row.status} label={f.status(row.status)} /></td>
-                    <td className={tdNowrapClass}>{f.day(row.promisedDate)}{row.overdueDays > 0 ? <span className="ml-2" style={{ color: A.red }}>{t("overdueBy", { n: row.overdueDays })}</span> : null}</td>
+                    <td className={tdNowrapClass}>{f.day(row.promisedDate)}{row.overdueDays > 0 ? <div className="mt-0.5"><StatusChip label={row.overdueDays === 1 ? t("overdueByOne") : t("overdueBy", { n: f.number(row.overdueDays) })} tone="danger" /></div> : null}</td>
                     {data?.visibility.orderAmounts ? <td className={tdNumericRightClass}>{f.money(row.amount, row.currency)}</td> : null}
                   </tr>
                 ))}
@@ -171,11 +171,11 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
         ) : null}
         {data ? (
           <div className="mt-4" data-testid="supplier-invoice-records">
-            <h3 className="text-xs font-semibold">{t("invoices")}</h3>
+            <h3 className="text-[13px] font-semibold leading-5" style={{ color: A.label }}>{t("invoices")}</h3>
             {!invoices ? <Note testId="supplier-invoices-hidden">{t("invoicesHidden")}</Note> : !invoices.rows.length ? <Note>{t("noInvoices")}</Note> : (
-              <div className={`mt-2 ${tableScrollClass}`}>
+              <div className={`mt-2 ${tableScrollClass}`} ref={listTableCardsRef}>
                 <table className={`w-full ${tableBodyTextClass}`}>
-                  <thead><tr style={{ ...listHeadRowStyle, color: A.sub }}>
+                  <thead><tr style={{ ...listHeadRowStyle, color: A.gray1 }}>
                     <th className={thClass}>{t("invoice")}</th><th className={thClass}>{t("date")}</th><th className={thClass}>{t("status")}</th><th className={thClass}>{t("match")}</th>
                     {data.visibility.invoiceAmounts ? <th className={thRightClass}>{t("amount")}</th> : null}
                   </tr></thead>
@@ -199,8 +199,8 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
           </div>
         ) : null}
       </Card>
-      <Card className="p-5" data-testid="supplier-risks">
-        <h2 className="text-sm font-semibold">{titles.risks}</h2>
+      <Card className="p-4 sm:p-5" data-testid="supplier-risks">
+        <h2 className="fc-section-title" style={{ color: A.label }}>{titles.risks}</h2>
         {status("supplier-risks")}
         {data && !issues ? <Note testId="supplier-risks-hidden">{t("issuesHidden")}</Note> : null}
         {issues && !issues.length ? <div className="py-8 text-center text-xs" style={{ color: A.sub }}>{empty.risks}</div> : null}

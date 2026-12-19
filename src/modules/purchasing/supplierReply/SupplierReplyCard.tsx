@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { A } from "../../../components/ui";
-import { listButtonClass } from "../../../components/ui/listLayout";
+import { StatusChip, listButtonClass, statusToneOf } from "../../../components/ui/listLayout";
 import { useI18n } from "../../../i18n/I18n";
 import { unitLabel } from "../../../i18n/unitLabels";
 import { apiJson } from "../../../lib/api-client";
@@ -12,7 +12,7 @@ import { procurementErrorCode, procurementErrorText } from "../../procurement/pr
 import { SUPPLIER_REPLY_EMAIL_ORDER_LIMIT } from "../../../../shared/supplier-reply-contract.mjs";
 import { SUPPLIER_REPLY_ERROR_TEXT, supplierReplyText, type SupplierReplyCopyKey } from "./supplierReplyCopy";
 import { SupplierReplyStockLine } from "./SupplierReplyStockLine";
-import { SUPPLIER_REPLY_NOTE_LIMIT, dismissReady, formStart, isOpenReply, isOutage, lineNow, markQuotes, needsManualForm, openQuestions, pickableReadings, proposalRecord, recordKey, recordLines, replyErrorKind } from "./supplierReplyLogic";
+import { EMAIL_ORDER_LINKED, SUPPLIER_REPLY_NOTE_LIMIT, dismissReady, formStart, isOpenReply, isOutage, lineNow, markQuotes, needsManualForm, openQuestions, pickableReadings, proposalRecord, recordKey, recordLines, replyErrorKind, severalOrdersOnce, shownIssue } from "./supplierReplyLogic";
 import type { SupplierReplyCardData, SupplierReplyDismissReason, SupplierReplyLine } from "./supplierReplyTypes";
 
 // One supplier reply on an order (docs/supplier-reply-dates-design.md §4.5–4.9):
@@ -21,10 +21,10 @@ import type { SupplierReplyCardData, SupplierReplyDismissReason, SupplierReplyLi
 // answers the supplier; recording writes promised dates only, as the person,
 // with the supplier's sentence as the reason (the server does that).
 
-const BUTTON = { primary: `${listButtonClass.primary} !text-[12px]`, secondary: `${listButtonClass.secondary} !text-[12px]` };
+const BUTTON = { primary: `${listButtonClass.primary} !text-[12px]`, secondary: `${listButtonClass.secondary} !text-[12px]`, outline: `${listButtonClass.outline} !text-[12px]` };
 const DISMISS_REASONS: SupplierReplyDismissReason[] = ["wrong_reading", "supplier_will_confirm", "other"];
 // A reading of an ambiguous date, on the grey form line: white, and blue once picked.
-const readingClass = (picked: boolean) => `inline-flex h-7 items-center rounded-lg border px-2 text-[12px] font-medium disabled:opacity-60 ${picked ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-100"}`;
+const readingClass = (picked: boolean) => `inline-flex h-7 max-sm:h-9 items-center rounded-lg border px-2 text-[12px] font-medium disabled:opacity-60 ${picked ? "border-blue-500 bg-blue-50 text-blue-700" : "border-slate-200 bg-white text-slate-800 hover:bg-slate-100"}`;
 
 export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, mayChange = false }: {
   card: SupplierReplyCardData;
@@ -154,12 +154,22 @@ export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, m
 
       {card.instructionsIgnored ? <p className="mt-2 rounded-md bg-amber-50 px-2 py-1 text-amber-800" role="note" data-testid="supplier-reply-instructions-ignored">{t("instructionsIgnored")}</p> : null}
 
-      {/* An email about several orders: this card reads only its own part. */}
+      {/* An email about several orders: this card reads only its own part.
+          While open, the note says the several-orders reason once
+          (severalOrdersOnce); once decided, it says what the card covered.
+          Each other order is a link where FlowChain found it, with its
+          state as a chip and the full sentence as its tooltip. */}
       {card.emailOrders?.length ? (
         <div className="mt-2 rounded-md bg-slate-50 px-2 py-1" role="note" data-testid="supplier-reply-email-orders">
-          <div>{t("emailOrders", { n: card.emailOrders.length, number: card.purchaseOrderNumber, limit: SUPPLIER_REPLY_EMAIL_ORDER_LIMIT })}</div>
-          <ul className="ml-4 list-disc" style={{ color: A.sub }}>
-            {card.emailOrders.filter((item) => item.status !== "this").map((item) => <li key={item.number} data-status={item.status}>{t(`emailOrder_${item.status}` as SupplierReplyCopyKey, { number: item.number, limit: SUPPLIER_REPLY_EMAIL_ORDER_LIMIT })}</li>)}
+          <div>{t(open ? "emailOrders" : "emailOrdersDone", { n: card.emailOrders.length, number: card.purchaseOrderNumber, limit: SUPPLIER_REPLY_EMAIL_ORDER_LIMIT })}</div>
+          {open && severalOrdersOnce(card) ? <div className="mt-0.5 text-amber-800" data-testid="supplier-reply-several-orders-once">{t("severalOrdersOnce")}</div> : null}
+          <ul className="mt-1 space-y-1">
+            {card.emailOrders.filter((item) => item.status !== "this").map((item) => (
+              <li key={item.number} className="flex flex-wrap items-center gap-1.5" data-status={item.status} title={t(`emailOrder_${item.status}` as SupplierReplyCopyKey, { number: item.number, limit: SUPPLIER_REPLY_EMAIL_ORDER_LIMIT })}>
+                {EMAIL_ORDER_LINKED.has(item.status) ? <Link className="font-medium text-blue-600 hover:underline" to={`/app/procurement/orders/${encodeURIComponent(item.number)}`} data-testid="supplier-reply-email-order-link">{item.number}</Link> : <span className="font-medium">{item.number}</span>}
+                <StatusChip label={t(`emailOrderChip_${item.status}` as SupplierReplyCopyKey, { limit: SUPPLIER_REPLY_EMAIL_ORDER_LIMIT })} tone={statusToneOf(item.status)} />
+              </li>
+            ))}
           </ul>
         </div>
       ) : null}
@@ -168,7 +178,7 @@ export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, m
       {open && isOutage(card) ? <p className="mt-2 rounded-md bg-slate-50 px-2 py-1" data-testid="supplier-reply-outage">{t(`outage_${card.readingStatus}` as SupplierReplyCopyKey)}</p> : null}
       {open && !isOutage(card) && card.state === "needs_you" ? <p className="mt-2 rounded-md bg-amber-50 px-2 py-1 text-amber-800" data-testid="supplier-reply-needs-you">{t("needsYou")}</p> : null}
       {card.state === "nothing_to_record" ? <p className="mt-2" style={{ color: A.sub }} data-testid="supplier-reply-nothing">{t("nothing")}</p> : null}
-      {card.state === "recorded" && card.decision ? <p className="mt-2 text-emerald-700" data-testid="supplier-reply-recorded">{card.decision.editedLines ? t("recordedEdited", { date: day(decidedDay), n: card.decision.editedLines }) : t("recorded", { date: day(decidedDay) })}</p> : null}
+      {card.state === "recorded" && card.decision ? <p className="mt-2 text-teal-700" data-testid="supplier-reply-recorded">{card.decision.editedLines ? t("recordedEdited", { date: day(decidedDay), n: card.decision.editedLines }) : t("recorded", { date: day(decidedDay) })}</p> : null}
       {card.state === "not_recorded" && card.decision ? <p className="mt-2" style={{ color: A.sub }} data-testid="supplier-reply-not-recorded">{t("notRecorded", { date: day(decidedDay), reason: card.decision.reason ? t(`dismiss_${card.decision.reason}` as SupplierReplyCopyKey) : "—" })}{card.decision.note ? ` ${card.decision.note}` : ""}</p> : null}
       {card.state === "superseded" ? <p className="mt-2" style={{ color: A.sub }} data-testid="supplier-reply-superseded">{t("superseded")}</p> : null}
       {open && card.notNowUntil ? <p className="mt-2" style={{ color: A.sub }} data-testid="supplier-reply-set-aside">{t("setAside", { date: day(card.notNowUntil) })}</p> : null}
@@ -202,7 +212,7 @@ export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, m
                   <div key={lineId} className="rounded-md bg-amber-50/60 p-2" data-testid="supplier-reply-question" data-line={lineId}>
                     <div className="font-medium">{lineName(line)} <span className="font-normal" style={{ color: A.sub }}>· {t("left", { qty: qty(line.remaining, line.unit) })}</span></div>
                     <div style={{ color: A.sub }}>{t("now")}: {nowCell(line)}</div>
-                    {line.issue && !pickableReadings(line) ? <div className="text-amber-800">{t(`issue_${line.issue}` as SupplierReplyCopyKey)}</div> : null}
+                    {shownIssue(card, line.issue) && !pickableReadings(line) ? <div className="text-amber-800 first-letter:uppercase" data-testid="supplier-reply-line-issue">{t(`issue_${line.issue}` as SupplierReplyCopyKey)}</div> : null}
                     {line.quote ? <div className="italic" style={{ color: A.gray1 }}>{t("vagueSaid", { quote: line.quote })}</div> : null}
                     {readingButtons(line, lineId)}
                     {lineExtras(line)}
@@ -210,7 +220,7 @@ export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, m
                       <div className="mt-1 flex flex-wrap items-center gap-3">
                         <label className="flex items-center gap-2 text-xs font-normal">
                           <span>{t("promisedDate")}</span>
-                          <input type="date" disabled={leave} aria-label={`${t("promisedDate")} · ${lineName(line)}`} className="rounded border bg-white px-1 py-0.5 text-xs" value={values[lineId] || ""} onChange={(event) => setValues({ ...values, [lineId]: event.target.value })} />
+                          <input type="date" disabled={leave} aria-label={`${t("promisedDate")} · ${lineName(line)}`} className="rounded border bg-white px-1 py-0.5 text-xs max-sm:min-h-9" value={values[lineId] || ""} onChange={(event) => setValues({ ...values, [lineId]: event.target.value })} />
                         </label>
                         <label className="flex items-center gap-1.5 text-xs font-normal">
                           <input type="checkbox" checked={leave} data-testid="supplier-reply-leave" onChange={(event) => setSkipped(event.target.checked ? new Set([...skipped, lineId]) : new Set([...skipped].filter((id) => id !== lineId)))} />
@@ -241,14 +251,14 @@ export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, m
                 <div key={lineId} className="rounded-md bg-slate-50 p-2" data-testid="supplier-reply-form-line" data-line={lineId}>
                   <div className="font-medium">{lineName(formLine)} <span className="font-normal" style={{ color: A.sub }}>· {t("left", { qty: qty(formLine.remaining, formLine.unit) })}</span></div>
                   <div style={{ color: A.sub }}>{t("now")}: {nowCell({ purchaseOrderLineId: lineId, currentDate: line ? line.currentDate : formLine.currentDate, overdueDays: formLine.overdueDays })}</div>
-                  {line?.issue && line.outcome === "needs_you" && !pickableReadings(line) ? <div className="text-amber-800">{t(`issue_${line.issue}` as SupplierReplyCopyKey)}</div> : null}
+                  {line && shownIssue(card, line.issue) && line.outcome === "needs_you" && !pickableReadings(line) ? <div className="text-amber-800 first-letter:uppercase" data-testid="supplier-reply-line-issue">{t(`issue_${line.issue}` as SupplierReplyCopyKey)}</div> : null}
                   {line?.quote ? <div className="italic" style={{ color: A.gray1 }} data-testid="supplier-reply-form-quote">{t("vagueSaid", { quote: line.quote })}</div> : null}
                   {line ? readingButtons(line, lineId) : null}
                   {lineExtras(line)}
                   {card.canDecide ? (
                     <label className="mt-1 flex items-center gap-2 text-xs font-normal">
                       <span>{t("promisedDate")}</span>
-                      <input type="date" aria-label={`${t("promisedDate")} · ${lineName(formLine)}`} className="rounded border bg-white px-1 py-0.5 text-xs" value={values[lineId] || ""} onChange={(event) => setValues({ ...values, [lineId]: event.target.value })} />
+                      <input type="date" aria-label={`${t("promisedDate")} · ${lineName(formLine)}`} className="rounded border bg-white px-1 py-0.5 text-xs max-sm:min-h-9" value={values[lineId] || ""} onChange={(event) => setValues({ ...values, [lineId]: event.target.value })} />
                     </label>
                   ) : null}
                 </div>
@@ -263,7 +273,7 @@ export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, m
       {open && droppedLines.length ? (
         <div className="mt-2" data-testid="supplier-reply-not-used">
           <span style={{ color: A.sub }}>{t("notUsed")}</span>
-          <ul className="ml-4 list-disc">{droppedLines.map((line, index) => <li key={index}>{lineName(line)}{line.issue ? ` — ${t(`issue_${line.issue}` as SupplierReplyCopyKey)}` : ""}{line.quote ? ` (“${line.quote}”)` : ""}</li>)}</ul>
+          <ul className="ml-4 list-disc">{droppedLines.map((line, index) => <li key={index}>{lineName(line)}{shownIssue(card, line.issue) ? ` — ${t(`issue_${line.issue}` as SupplierReplyCopyKey)}` : ""}{line.quote ? ` (“${line.quote}”)` : ""}</li>)}</ul>
         </div>
       ) : null}
       {card.flags.length ? (
@@ -301,13 +311,13 @@ export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, m
         <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-slate-50 p-2" data-testid="supplier-reply-dismiss-form">
           <label className="flex items-center gap-1">
             <span>{t("dismissReason")}</span>
-            <select className="rounded border px-1 py-0.5" value={reason} onChange={(event) => setReason(event.target.value as SupplierReplyDismissReason)}>
+            <select className="rounded border px-1 py-0.5 max-sm:min-h-9" value={reason} onChange={(event) => setReason(event.target.value as SupplierReplyDismissReason)}>
               {DISMISS_REASONS.map((code) => <option key={code} value={code}>{t(`dismiss_${code}` as SupplierReplyCopyKey)}</option>)}
             </select>
           </label>
-          <input className="min-w-48 flex-1 rounded border px-2 py-0.5" maxLength={SUPPLIER_REPLY_NOTE_LIMIT} aria-label={t("notePlaceholder")} placeholder={t("notePlaceholder")} value={note} onChange={(event) => setNote(event.target.value)} />
+          <input className="min-w-48 flex-1 rounded border px-2 py-0.5 max-sm:min-h-9" maxLength={SUPPLIER_REPLY_NOTE_LIMIT} aria-label={t("notePlaceholder")} placeholder={t("notePlaceholder")} value={note} onChange={(event) => setNote(event.target.value)} />
+          <button type="button" className={BUTTON.outline} onClick={() => setDismissing(false)}>{t("cancel")}</button>
           <button type="button" disabled={busy || !dismissReady(reason, note)} className={BUTTON.primary} data-testid="supplier-reply-dismiss-save" onClick={() => void dismiss()}>{t("save")}</button>
-          <button type="button" className={BUTTON.secondary} onClick={() => setDismissing(false)}>{t("cancel")}</button>
         </div>
       ) : null}
       {notice ? <p className="mt-2 rounded-md bg-amber-50 px-2 py-1 text-amber-800" role="status" data-testid="supplier-reply-notice">{notice}</p> : null}

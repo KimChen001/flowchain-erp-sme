@@ -3,12 +3,14 @@ import { CheckCircle2, Info } from "lucide-react";
 import { toast } from "sonner";
 import { A, Field } from "../../components/ui";
 import { FormActionBar, focusFirstInvalid } from "../../components/ui/formLayout";
-import { listTableCardsRef } from "../../components/ui/workbenchTable";
+import { listTableCardsRef, tableBodyTextClass } from "../../components/ui/workbenchTable";
+import { typography } from "../../components/ui/typography";
 import { useI18n } from "../../i18n/I18n";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { createSecureClientMutationId } from "../../lib/client-id";
-import { StatusChip, TwoStepAction, button, field } from "./FinanceControls";
+import { StatusChip, TwoStepAction, field } from "./FinanceControls";
+import { listButtonClass, listHeadRowStyle, listRowStyle } from "../../components/ui/listLayout";
 
 // Payments made or received outside FlowChain, recorded on a bill to pay or a
 // receivable (docs/bills-invoices-and-accounting-handoff.md, step 2). Each
@@ -276,7 +278,7 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
       </div>
       {after && (
         <div role="status" data-testid="payment-preview-result" className="flex gap-2 text-sm" style={{ color: A.sub }}>
-          <CheckCircle2 className="mt-0.5 shrink-0 text-emerald-600" size={16} />
+          <CheckCircle2 className="mt-0.5 shrink-0 text-teal-700" size={16} />
           {/* "Status: Paid"; in Chinese "状态：" takes no space before the chip. */}
           <span>{t("finance.paymentAfter", { outstanding: money(after.outstandingAmount, obligation.currency, locale) })}{language === "en-US" ? " " : ""}<StatusChip status={after.status} /></span>
         </div>
@@ -319,24 +321,24 @@ export function PaymentRecords({ kind, obligation, onDone }: {
       {payments.length ? (
         // Phones show each payment as a card (listTableCardsRef): the date first.
         <div className="overflow-x-auto" ref={listTableCardsRef}>
-          <table className="w-full min-w-[560px] text-sm">
+          <table className={`w-full min-w-[560px] ${tableBodyTextClass}`}>
             <thead>
-              <tr className="border-b text-left text-xs text-slate-500">
-                <th className="py-2">{t("finance.paymentDate")}</th>
-                <th className="py-2">{t("finance.paymentMethod")}</th>
-                <th className="py-2">{t("finance.paymentReference")}</th>
-                <th className="py-2">{t("finance.amount")}</th>
-                <th className="py-2">{t("finance.status")}</th>
+              <tr className="text-left" style={{ ...listHeadRowStyle, color: A.gray1 }}>
+                <th className={`py-2 pr-3 ${typography.tableHeader}`}>{t("finance.paymentDate")}</th>
+                <th className={`py-2 pr-3 ${typography.tableHeader}`}>{t("finance.paymentMethod")}</th>
+                <th className={`py-2 pr-3 ${typography.tableHeader}`}>{t("finance.paymentReference")}</th>
+                <th className={`py-2 pr-3 text-right ${typography.tableHeader}`}>{t("finance.amount")}</th>
+                <th className={`py-2 pr-3 ${typography.tableHeader}`}>{t("finance.status")}</th>
                 <th className="py-2" />
               </tr>
             </thead>
             <tbody>
-              {payments.map((payment) => (
-                <tr key={payment.id} data-testid="payment-row" className={`border-b border-slate-50 align-top ${payment.status === "voided" ? "text-slate-500" : ""}`}>
-                  <td className="py-2">{day(payment.paymentDate, locale)}</td>
-                  <td className="py-2">{METHOD_KEYS[payment.method] ? t(METHOD_KEYS[payment.method]) : payment.method}</td>
-                  <td className="py-2">{payment.reference || "—"}{payment.note && <div className="text-xs text-slate-500">{payment.note}</div>}</td>
-                  <td className={`py-2 ${payment.status === "voided" ? "line-through" : "font-medium"}`}>{money(payment.amount, payment.currency, locale)}</td>
+              {payments.map((payment, index) => (
+                <tr key={payment.id} data-testid="payment-row" style={listRowStyle(index, payments.length)} className={`align-top ${payment.status === "voided" ? "text-slate-500" : ""}`}>
+                  <td className="py-2 pr-3">{day(payment.paymentDate, locale)}</td>
+                  <td className="py-2 pr-3">{METHOD_KEYS[payment.method] ? t(METHOD_KEYS[payment.method]) : payment.method}</td>
+                  <td className="py-2 pr-3">{payment.reference || "—"}{payment.note && <div className="text-xs text-slate-500">{payment.note}</div>}</td>
+                  <td className={`py-2 pr-3 text-right tabular-nums ${payment.status === "voided" ? "line-through" : "font-medium"}`}>{money(payment.amount, payment.currency, locale)}</td>
                   <td className="py-2">
                     <StatusChip status={payment.status} />
                     {payment.voidReason && <div className="mt-1 text-xs text-slate-500">{payment.voidReason}</div>}
@@ -346,7 +348,7 @@ export function PaymentRecords({ kind, obligation, onDone }: {
                       <TwoStepAction
                         label={t("finance.action.void_payment")}
                         testId={`payment-void-${payment.id}`}
-                        tone="secondary"
+                        tone="danger"
                         previewUrl={`${base}/${encodeURIComponent(payment.id)}/void-preview`}
                         runUrl={`${base}/${encodeURIComponent(payment.id)}/void`}
                         payload={() => ({ expectedVersion: payment.version })}
@@ -364,7 +366,7 @@ export function PaymentRecords({ kind, obligation, onDone }: {
         <p className="text-xs text-slate-500" data-testid="payment-records-empty">{t(kind === "payable" ? "finance.noPaymentsMade" : "finance.noPaymentsReceived")}</p>
       )}
       {canRecord && !open && (
-        <button type="button" data-testid="payment-record" className={`${button} text-white`} style={{ background: A.blue }} onClick={() => setOpen(true)}>
+        <button type="button" data-testid="payment-record" className={listButtonClass.primary} onClick={() => setOpen(true)}>
           {t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}
         </button>
       )}

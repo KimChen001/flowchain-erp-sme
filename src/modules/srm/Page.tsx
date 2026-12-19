@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListSearchCard, PrimaryButton, RefreshButton, ResetButton, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RefreshButton, ResetButton, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass } from "../../components/ui/listLayout";
 import { EntityLink } from "../../components/business/EntityLink";
 import { useI18n } from "../../i18n/I18n";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
@@ -557,7 +557,7 @@ export default function SupplierMasterPage({
               <button
                 type="button"
                 onClick={() => void toggle(selected)}
-                className={listButtonClass.secondary}
+                className={selected.status === "active" ? listButtonClass.danger : listButtonClass.secondary}
               >
                 {copy(selected.status === "active" ? "Set inactive" : "Set active")}
               </button>
@@ -565,16 +565,16 @@ export default function SupplierMasterPage({
           )}
           </div>
         </Card>
-        <div role="tablist" aria-label={selected.supplierName} className="flex gap-1 border-b" style={{ borderColor: A.border }}>
+        <div role="tablist" aria-label={selected.supplierName} className="flex gap-1 overflow-x-auto border-b" style={{ borderColor: A.border }}>
           {(canReadContracts ? (["details", "performance", "contracts"] as const) : (["details", "performance"] as const)).map((tab) => (
             <button key={tab} type="button" role="tab" aria-selected={detailTab === tab} data-testid={`supplier-tab-${tab}`} onClick={() => setDetailTab(tab)}
-              className="px-4 py-2 text-xs font-semibold" style={{ color: detailTab === tab ? A.blue : A.gray1, borderBottom: detailTab === tab ? `2px solid ${A.blue}` : "2px solid transparent" }}>
+              className="shrink-0 whitespace-nowrap px-3 py-2 text-xs font-semibold max-sm:min-h-9" style={{ color: detailTab === tab ? A.blue : A.gray1, borderBottom: detailTab === tab ? `2px solid ${A.blue}` : "2px solid transparent" }}>
               {tab === "contracts" ? contractCopy("Contracts", language) : supplierPerformanceTabLabel(language, tab)}
             </button>
           ))}
         </div>
         {detailTab === "performance" ? <SupplierPerformancePanel supplierId={selected.id} /> : detailTab === "contracts" && canReadContracts ? <SupplierContractsPanel supplierId={selected.id} /> : <>
-        <Card className="p-5">
+        <Card className="p-4 sm:p-5">
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {([
               ["基本信息", [
@@ -606,13 +606,14 @@ export default function SupplierMasterPage({
               const recorded = facts.filter(([, value]) => String(value || "").trim());
               return (
                 <section key={copy(title)}>
-                  <h2 className="text-xs font-semibold">{copy(title)}</h2>
+                  <h2 className="text-[13px] font-semibold leading-5" style={{ color: A.label }}>{copy(title)}</h2>
                   {recorded.length ? (
-                    <dl className="mt-2 space-y-1 text-xs leading-5">
+                    // Each fact as the PO overview shows one: a grey label over a semibold value.
+                    <dl className="mt-2 space-y-2">
                       {recorded.map(([label, value]) => (
-                        <div key={label} className="flex flex-wrap gap-x-2">
-                          <dt style={{ color: A.sub }}>{copy(label)}</dt>
-                          <dd className="min-w-0 break-words">{value}</dd>
+                        <div key={label} className="min-w-0">
+                          <dt className="fc-caption font-medium" style={{ color: A.gray2 }}>{copy(label)}</dt>
+                          <dd className="mt-0.5 break-words text-xs font-semibold" style={{ color: A.label }}>{value}</dd>
                         </div>
                       ))}
                     </dl>
@@ -625,10 +626,11 @@ export default function SupplierMasterPage({
           </div>
         </Card>
         <SupplierTierPanel supplier={selected} canEdit={writes.suppliers} onChanged={async () => { await openDetail(selected.id); await load(); }} />
-        <Card className="p-5">
-          <h2 className="text-sm font-semibold">{copy("可供应物料")}</h2>
+        <Card className="p-4 sm:p-5">
+          <h2 className="fc-section-title" style={{ color: A.label }}>{copy("可供应物料")}</h2>
           {relationshipLimitation && <p role="alert" className="mt-2 text-xs text-amber-700">{copy("Supplied-item links are currently unavailable.")}</p>}
-          {writes.items && <div className="mt-3 grid items-start gap-2 md:grid-cols-[minmax(0,2fr)_auto_minmax(0,1fr)_auto]">
+          {writes.items && <div className="mt-3 grid items-end gap-2 md:grid-cols-[minmax(0,2fr)_auto_minmax(0,1fr)_auto]">
+            <Field label={copy("Item")}>
             <select
               aria-label={copy("Select item")}
               value={relationForm.itemId}
@@ -648,6 +650,7 @@ export default function SupplierMasterPage({
                   </option>
                 ))}
             </select>
+            </Field>
             <label className="inline-flex h-9 items-center gap-2 whitespace-nowrap text-xs">
               <input
                 type="checkbox"
@@ -662,6 +665,7 @@ export default function SupplierMasterPage({
               {copy("Preferred")}
             </label>
             <div>
+              <Field label={copy("Reference price")}>
               <input
                 aria-label={copy("参考价格")}
                 placeholder={copy("参考价格")}
@@ -674,7 +678,7 @@ export default function SupplierMasterPage({
                 }
                 style={inputStyle}
               />
-              {relationFormHistoryKey && <PriceHistoryFacts history={relationshipHistory.histories.get(relationFormHistoryKey)} state={relationshipHistory.state} testId="supplied-item-form-price-history" />}
+              </Field>
             </div>
             {/* Nothing to add until an item is picked; the button says so. */}
             <button
@@ -688,12 +692,14 @@ export default function SupplierMasterPage({
               <Plus size={13} />
               {copy("Add supplied item")}</button>
           </div>}
+          {/* The picked item's earlier prices, under the row so the row stays level. */}
+          {writes.items && relationFormHistoryKey && <div className="mt-2"><PriceHistoryFacts history={relationshipHistory.histories.get(relationFormHistoryKey)} state={relationshipHistory.state} testId="supplied-item-form-price-history" /></div>}
           {relationships.length === 0 ? (
             <div className="py-8 text-center text-xs" style={{ color: A.sub }}>
               {copy("暂无可供应物料")}</div>
           ) : (
             <div className="mt-3">
-            <div className={tableScrollClass}>
+            <div className={tableScrollClass} ref={listTableCardsRef}>
             <table className={`w-full ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
@@ -708,7 +714,7 @@ export default function SupplierMasterPage({
                     ["状态", false],
                     ...(writes.items ? [["操作", false]] : []),
                   ] as Array<[string, boolean]>).map(([h, numeric]) => (
-                    <th key={h} className={numeric ? thRightClass : thClass} style={{ color: A.sub }}>
+                    <th key={h} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>
                       {copy(h)}
                     </th>
                   ))}
@@ -723,8 +729,8 @@ export default function SupplierMasterPage({
                         {r.item?.sku || r.itemId} · {r.item?.itemName || ""}
                       </EntityLink>
                     </td>
-                    <td className={tdNowrapClass}>{copy(r.preferred ? "是" : "否")}</td>
-                    <td className={tdNowrapClass}>{copy(r.approved ? "是" : "否")}</td>
+                    <td className={tdNowrapClass}>{r.preferred ? <StatusChip label={copy("Preferred")} tone="info" /> : "—"}</td>
+                    <td className={tdNowrapClass}>{r.approved ? <StatusChip label={copy("Approved")} tone="success" /> : <StatusChip label={copy("Not approved")} tone="warning" />}</td>
                     <td className={tdNumericRightClass}>{r.leadTimeDays == null ? "—" : formatNumber(r.leadTimeDays)}</td>
                     <td className={tdNumericRightClass}>{r.minimumOrderQuantity == null ? "—" : formatNumber(r.minimumOrderQuantity)}</td>
                     <td className={tdNumericRightClass}>{r.referencePrice === null || r.referencePrice === undefined ? "—" : poPrice(String(r.referencePrice), r.currency)}</td>
@@ -759,7 +765,7 @@ export default function SupplierMasterPage({
                         </button>
                         <button
                           type="button"
-                          className={rowActionClass.neutral}
+                          className={r.active ? rowActionClass.danger : rowActionClass.neutral}
                           onClick={() => void toggleRelationship(r)}
                         >
                           {copy(r.active ? "Set inactive" : "Set active")}
@@ -864,13 +870,13 @@ export default function SupplierMasterPage({
           </Field>
       </ListSearchCard>
 
-      <Card>
-        <div className="flex flex-wrap items-end gap-3 px-5 pt-3" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
+      <ListCard title={copy("Supplier list")} total={error || (loading && rows.length === 0) ? undefined : sortedRows.length} shown={supplierPage.pageRows.length} testId="supplier-list">
+        <div className="flex flex-wrap items-end gap-3 px-4 pt-2 sm:px-5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
           <div role="tablist" aria-label={copy("Supplier list")} className="flex flex-wrap gap-1">
             {LIST_TABS.map((item) => (
               <button key={item.tab} type="button" role="tab" aria-selected={tab === item.tab} data-testid={`supplier-list-tab-${item.tab}`} onClick={() => setTab(item.tab)}
-                className="px-3 py-2 text-xs font-semibold" style={{ color: tab === item.tab ? A.blue : A.gray1, borderBottom: tab === item.tab ? `2px solid ${A.blue}` : "2px solid transparent" }}>
-                {copy(item.label)}{counts ? <span className="ml-1 font-normal tabular-nums" style={{ color: A.sub }}>{counts[item.count]}</span> : null}
+                className="px-3 py-2 text-xs font-semibold max-sm:min-h-9" style={{ color: tab === item.tab ? A.blue : A.gray1, borderBottom: tab === item.tab ? `2px solid ${A.blue}` : "2px solid transparent" }}>
+                {copy(item.label)}{counts ? <span className="ml-1 font-normal tabular-nums" style={{ color: A.sub }}>{formatNumber(counts[item.count])}</span> : null}
               </button>
             ))}
           </div>
@@ -886,29 +892,7 @@ export default function SupplierMasterPage({
             </label>
           </div>
         </div>
-        {error ? (
-          <div className="p-8 text-center">
-            <div className="text-sm text-red-700">{copy("供应商数据加载失败")}</div>
-            <button onClick={load} className="mt-3 text-xs text-blue-600">
-              {copy("重试")}
-            </button>
-          </div>
-        ) : loading && rows.length === 0 ? (
-          <div className="p-8 text-center text-xs">{copy("加载中")}</div>
-        ) : rows.length === 0 && filtersApplied ? (
-          <div className="py-14 text-center text-sm" style={{ color: A.sub }}>
-            {copy("没有符合筛选条件的供应商")}
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="py-14 text-center text-sm" style={{ color: A.sub }}>
-            {copy("暂无供应商")}
-            {writes.suppliers && <>
-              <br />
-              <span className="text-xs">{copy("点击“新增供应商”开始维护供应商资料。")}</span>
-            </>}
-          </div>
-        ) : (
-          <div className={tableScrollClass} ref={listTableCardsRef}>
+          <div className={tableScrollClass}>
             <table className={`w-full min-w-[1140px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
@@ -933,7 +917,11 @@ export default function SupplierMasterPage({
                 </tr>
               </thead>
               <tbody>
-                {supplierPage.pageRows.map((row, index) => (
+                {error ? <ListStateRow colSpan={writes.suppliers ? 11 : 10} state="error" title={copy("供应商数据加载失败")} onRetry={load} />
+                  : loading && rows.length === 0 ? <ListStateRow colSpan={writes.suppliers ? 11 : 10} state="loading" />
+                  : rows.length === 0 ? <ListStateRow colSpan={writes.suppliers ? 11 : 10} state="empty" title={copy(filtersApplied ? "没有符合筛选条件的供应商" : "暂无供应商")} detail={!filtersApplied && writes.suppliers ? copy("点击“新增供应商”开始维护供应商资料。") : undefined} />
+                  : null}
+                {!error && supplierPage.pageRows.map((row, index) => (
                   <tr key={row.id} className={listRowClass} style={listRowStyle(index, supplierPage.pageRows.length)}>
                     <td className={`${tdIdClass} sticky left-0 z-10 max-w-[240px] bg-white`}>
                       <EntityLink kind="supplier" id={row.id} className={tableLinkClass}>
@@ -957,7 +945,7 @@ export default function SupplierMasterPage({
                     {writes.suppliers && <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
                       <div className="flex items-center gap-1.5">
                         <button type="button" onClick={() => startEdit(row)} className={rowActionClass.primary}>{copy("编辑")}</button>
-                        <button type="button" onClick={() => void toggle(row)} className={rowActionClass.neutral}>
+                        <button type="button" onClick={() => void toggle(row)} className={row.status === "active" ? rowActionClass.danger : rowActionClass.neutral}>
                           {copy(row.status === "active" ? "Set inactive" : "Set active")}
                         </button>
                       </div>
@@ -967,9 +955,8 @@ export default function SupplierMasterPage({
               </tbody>
             </table>
           </div>
-        )}
         {!error && rows.length > 0 && <ListPager page={supplierPage.page} pageSize={SUPPLIER_PAGE_SIZE} total={sortedRows.length} onPage={supplierPage.setPage} testId="supplier-list-pager" />}
-      </Card>
+      </ListCard>
       {confirmDialog.element}
     </div>
   );
