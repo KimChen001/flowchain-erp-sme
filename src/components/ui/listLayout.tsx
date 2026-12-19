@@ -1,7 +1,6 @@
 import React, { useLayoutEffect, useRef, useState, useId } from "react";
 import { FileSpreadsheet, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { A, Card } from "./index";
-import { typography } from "./typography";
 import { listTableCardsRef } from "./workbenchTable";
 import { useI18n } from "../../i18n/I18n";
 
@@ -32,19 +31,35 @@ export function useListCopy() {
     COPY[key][language === "en-US" ? 0 : 1].replace(/\{(\w+)\}/g, (_, name) => typeof values[name] === "number" ? formatNumber(values[name] as number) : String(values[name] ?? ""));
 }
 
+// A back link at the top of a detail page ("← Back to purchase orders"):
+// 12 px blue, 36 px tall on a phone.
+export const backLinkClass = "inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9";
+
+// The type a <button> renders at: theme.css sets every button to 13 px on a
+// 20 px line outside the utility layers, so a 12 px class never reaches one.
+// A link drawn as a button (Compare, Edit draft, New) takes the same type, so
+// it sits level with the buttons beside it.
+const buttonType = "text-[13px] leading-5 font-medium tracking-normal";
+
 export const listButtonClass = {
   // 32 px on a desk, 36 px on a phone, for a finger.
-  secondary: `inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-50 px-3 max-sm:h-9 ${typography.denseButton} text-slate-900 hover:bg-slate-100`,
-  export: `inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-50 px-3 max-sm:h-9 ${typography.denseButton} text-blue-600 hover:bg-blue-100`,
-  primary: `inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 max-sm:h-9 ${typography.denseButton} text-white hover:bg-blue-700 disabled:opacity-60`,
+  secondary: `inline-flex h-8 items-center gap-1.5 rounded-lg bg-slate-50 px-3 max-sm:h-9 ${buttonType} text-slate-900 hover:bg-slate-100`,
+  export: `inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-50 px-3 max-sm:h-9 ${buttonType} text-blue-600 hover:bg-blue-100`,
+  // The secondary look on a grey box or on the page background, where the
+  // slate fill above has no visible edge: white with a light border.
+  outline: `inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 max-sm:h-9 ${buttonType} text-slate-900 hover:bg-slate-50 disabled:opacity-60`,
+  primary: `inline-flex h-8 items-center gap-1.5 rounded-lg bg-blue-600 px-3 max-sm:h-9 ${buttonType} text-white hover:bg-blue-700 disabled:opacity-60`,
   // Reject and cancel: one look on every detail page (design audit U-17).
-  danger: `inline-flex h-8 items-center gap-1.5 rounded-lg bg-red-50 px-3 max-sm:h-9 ${typography.denseButton} text-red-700 hover:bg-red-100 disabled:opacity-50`,
+  danger: `inline-flex h-8 items-center gap-1.5 rounded-lg bg-red-50 px-3 max-sm:h-9 ${buttonType} text-red-700 hover:bg-red-100 disabled:opacity-50`,
 };
 
 // Buttons inside a table row: the main one tinted, the others neutral. On a
 // phone the row is a card and these are thumb targets: at least 36 px tall,
 // with room between them (theme.css spaces the card's action row).
-const rowActionSize = "inline-flex items-center justify-center rounded-md px-2 py-1 text-[11px] font-medium max-sm:min-h-9 max-sm:px-3 max-sm:text-xs";
+// The type is the 13 px a <button> renders at (theme.css sets every button
+// so, outside the utility layers), so a row's links (View, Compare) read the
+// same size as its buttons beside them.
+const rowActionSize = "inline-flex items-center justify-center rounded-md px-2 py-1 text-[13px] leading-5 font-medium max-sm:min-h-9 max-sm:px-3";
 export const rowActionClass = {
   primary: `${rowActionSize} bg-blue-50 text-blue-600 hover:bg-blue-100`,
   neutral: `${rowActionSize} bg-slate-100 text-slate-700 hover:bg-slate-200`,
@@ -64,6 +79,14 @@ export function RefreshButton({ onClick }: { onClick: () => void }) {
 export function ExportButton({ onClick }: { onClick: () => void }) {
   const say = useListCopy();
   return <button type="button" onClick={onClick} className={listButtonClass.export}><FileSpreadsheet size={13} />{say("export")}</button>;
+}
+
+// Retry under a page that could not read its record: the secondary button
+// with the refresh icon, the same on every detail page. `label` keeps a
+// page's own wording of it.
+export function RetryButton({ onClick, label, className = "mt-4" }: { onClick: () => void; label?: string; className?: string }) {
+  const say = useListCopy();
+  return <button type="button" onClick={onClick} className={`${className} ${listButtonClass.secondary}`}><RefreshCw size={13} />{label ?? say("retry")}</button>;
 }
 
 export function PrimaryButton({ onClick, children, testId }: { onClick: () => void; children: React.ReactNode; testId?: string }) {
@@ -233,26 +256,42 @@ export function RowPopover({ summary, summaryClassName, panelClassName, closeOnC
 
 // A table row standing in for the rows: loading, a load error with Retry, or
 // nothing to show.
-export function ListStateRow({ colSpan, state, title, detail, onRetry }: {
-  colSpan: number;
+type ListState = {
   state: "loading" | "error" | "empty";
   title?: string;
   detail?: string;
   onRetry?: () => void;
-}) {
+  testId?: string;
+};
+
+function ListStateContent({ state, title, detail, onRetry }: ListState) {
   const say = useListCopy();
+  if (state === "loading") return <>{say("loading")}</>;
   return (
-    <tr>
+    <>
+      {title && <div className="font-semibold" style={{ color: A.label }}>{title}</div>}
+      {detail && <div className="mt-1 text-xs">{detail}</div>}
+      {state === "error" && onRetry && <button type="button" onClick={onRetry} className="mt-3 text-xs font-semibold text-blue-600">{say("retry")}</button>}
+    </>
+  );
+}
+
+export function ListStateRow({ colSpan, testId, ...content }: ListState & { colSpan: number }) {
+  return (
+    <tr data-testid={testId}>
       <td colSpan={colSpan} className="px-4 py-12 text-center text-sm" style={{ color: A.sub }}>
-        {state === "loading" ? say("loading") : (
-          <>
-            {title && <div className="font-semibold" style={{ color: A.label }}>{title}</div>}
-            {detail && <div className="mt-1 text-xs">{detail}</div>}
-            {state === "error" && onRetry && <button type="button" onClick={onRetry} className="mt-3 text-xs font-semibold text-blue-600">{say("retry")}</button>}
-          </>
-        )}
+        <ListStateContent {...content} />
       </td>
     </tr>
+  );
+}
+
+// The same states in a list card that draws no table until its rows arrive.
+export function ListStateBlock({ testId, ...content }: ListState) {
+  return (
+    <div className="px-4 py-12 text-center text-sm" style={{ color: A.sub }} role={content.state === "error" ? "alert" : undefined} data-testid={testId}>
+      <ListStateContent {...content} />
+    </div>
   );
 }
 

@@ -1,9 +1,8 @@
 import { useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
-import { A } from "../../components/ui";
-import { FieldError, RequiredMark, invalidProps } from "../../components/ui/formLayout";
-import { StatusChip as ToneChip, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { FieldError, RequiredMark, fieldLabelClass, fieldLabelStyle, invalidProps } from "../../components/ui/formLayout";
+import { StatusChip as ToneChip, listButtonClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
 import { useI18n } from "../../i18n/I18n";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { apiErrorText, knownCodeText } from "../../lib/apiErrorText";
@@ -17,7 +16,9 @@ type TranslationKey = Parameters<ReturnType<typeof useI18n>["t"]>[0];
 type Issue = { code?: string; message?: string; details?: unknown };
 type Plan = { allowed: boolean; blockingIssues?: Issue[] };
 
-export const field = "rounded-lg border border-slate-200 px-3 py-2 text-sm";
+// The finance pages' control, sized as the shared input (inputStyle): 13 px on
+// a 20 px line, 10 px across.
+export const field = "rounded-lg border border-slate-200 px-2.5 py-2 text-[13px] leading-5";
 export const button = "inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-50";
 export const message = (reason: unknown, fallback: string) => (reason instanceof Error ? reason.message : fallback);
 const STATUS_KEYS: Record<string, TranslationKey> = {
@@ -71,7 +72,7 @@ export const shownCustomerInvoiceStatus = (row: { status?: unknown; paymentStatu
 };
 
 export function Notice({ children, tone = "warning" }: { children: ReactNode; tone?: "warning" | "success" }) {
-  const colors = tone === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900";
+  const colors = tone === "success" ? "border-teal-200 bg-teal-50 text-teal-900" : "border-amber-200 bg-amber-50 text-amber-900";
   return (
     <div role={tone === "warning" ? "alert" : "status"} className={`flex gap-2 rounded-xl border p-3 text-sm ${colors}`}>
       {tone === "success" ? <CheckCircle2 className="mt-0.5 shrink-0" size={16} /> : <AlertTriangle className="mt-0.5 shrink-0" size={16} />}
@@ -112,7 +113,7 @@ export function TwoStepAction({ label, testId, previewUrl, runUrl, payload, reas
   label: string; testId: string; previewUrl: string; runUrl: string; payload: () => Record<string, unknown>;
   reasonLabel?: string; reasonMaxLength?: number; reasonRequired?: string; note?: ReactNode;
   afterRun?: (body: Record<string, unknown>) => Promise<void>;
-  onDone: () => void; tone?: "primary" | "secondary";
+  onDone: () => void; tone?: "primary" | "secondary" | "danger";
   issueText?: (code: string | undefined) => string | undefined;
   issueDetail?: (issue: Issue) => ReactNode;
   oneStep?: boolean;
@@ -192,7 +193,7 @@ export function TwoStepAction({ label, testId, previewUrl, runUrl, payload, reas
       setBusy(false);
     }
   };
-  if (!open) return <button type="button" data-testid={testId} data-one-step={oneStep && !reasonLabel ? "true" : undefined} disabled={busy} className={`${button} ${tone === "primary" ? "text-white" : "border border-slate-200"} disabled:opacity-50`} style={tone === "primary" ? { background: A.blue } : undefined} onClick={() => (oneStep && !reasonLabel ? void runAtOnce() : setOpen(true))}>{busy ? t("finance.working") : label}</button>;
+  if (!open) return <button type="button" data-testid={testId} data-one-step={oneStep && !reasonLabel ? "true" : undefined} disabled={busy} className={tone === "secondary" ? `${listButtonClass.secondary} disabled:opacity-50` : listButtonClass[tone]} onClick={() => (oneStep && !reasonLabel ? void runAtOnce() : setOpen(true))}>{busy ? t("finance.working") : label}</button>;
   const reasonErrorId = `${reasonId}-error`;
   return (
     <div className="w-full space-y-2 rounded-xl border border-slate-200 p-3" data-testid={`${testId}-panel`}>
@@ -201,7 +202,7 @@ export function TwoStepAction({ label, testId, previewUrl, runUrl, payload, reas
       {reasonLabel && (
         <div className="space-y-1">
           <div className="flex items-baseline gap-0.5">
-            <label htmlFor={reasonId} className="block text-xs">{reasonLabel}</label>
+            <label htmlFor={reasonId} className={fieldLabelClass} style={fieldLabelStyle}>{reasonLabel}</label>
             {reasonRequired && <RequiredMark />}
           </div>
           <input
@@ -219,9 +220,11 @@ export function TwoStepAction({ label, testId, previewUrl, runUrl, payload, reas
         </div>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" data-testid={`${testId}-preview`} className={`${button} border border-slate-200`} onClick={() => void preview()}><RefreshCw size={14} />{t("finance.preview")}</button>
-        <button type="button" data-testid={`${testId}-confirm`} className={`${button} text-white`} style={{ background: A.blue }} disabled={busy || Boolean(plan && !plan.allowed)} onClick={() => void confirm()}>{busy ? t("finance.working") : t("finance.confirm")}</button>
-        <button type="button" className={`${button} text-slate-600`} onClick={() => { setOpen(false); setPlan(null); setError(""); setReasonError(""); }}>{t("finance.close")}</button>
+        {/* Preview · Confirm · Close: the reason field's next stop is Preview, so
+            Enter there never closes the panel and loses the typed reason. */}
+        <button type="button" data-testid={`${testId}-preview`} className={listButtonClass.secondary} onClick={() => void preview()}><RefreshCw size={13} />{t("finance.preview")}</button>
+        <button type="button" data-testid={`${testId}-confirm`} className={`${tone === "danger" ? listButtonClass.danger : listButtonClass.primary} disabled:cursor-not-allowed`} disabled={busy || Boolean(plan && !plan.allowed)} onClick={() => void confirm()}>{busy ? t("finance.working") : t("finance.confirm")}</button>
+        <button type="button" className={listButtonClass.secondary} onClick={() => { setOpen(false); setPlan(null); setError(""); setReasonError(""); }}>{t("finance.close")}</button>
       </div>
       {plan && (plan.allowed ? <Notice tone="success">{t("finance.previewAllowed")}</Notice> : <Notice>{(plan.blockingIssues || []).map(describe).join(" · ")}</Notice>)}
       {plan && !plan.allowed && issueDetail && (plan.blockingIssues || []).map((issue, index) => <div key={`${issue.code}-${index}`}>{issueDetail(issue)}</div>)}

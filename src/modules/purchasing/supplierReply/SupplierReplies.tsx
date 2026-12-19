@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
-import { A } from "../../../components/ui";
+import { A, Card, SectionHeader } from "../../../components/ui";
 import { listButtonClass } from "../../../components/ui/listLayout";
 import { useI18n } from "../../../i18n/I18n";
 import { apiJson } from "../../../lib/api-client";
@@ -22,7 +22,7 @@ import type { SupplierReplyCardData } from "./supplierReplyTypes";
 // Pasting, recording and dismissing need procurement.purchase_order.revise;
 // without it a reader sees the cards but not their buttons.
 
-const BUTTON = { primary: `${listButtonClass.primary} !text-[12px]`, secondary: `${listButtonClass.secondary} !text-[12px]` };
+const BUTTON = { primary: `${listButtonClass.primary} !text-[12px]`, secondary: `${listButtonClass.secondary} !text-[12px]`, outline: `${listButtonClass.outline} !text-[12px]` };
 const PASTE_STATUSES = new Set(["issued", "partially_received"]);
 const REVISE = "procurement.purchase_order.revise";
 
@@ -42,7 +42,7 @@ export function SupplierReplies({ orderId, orderStatus, entry, onRecorded }: {
   // After dates were recorded, so the page reloads the order.
   onRecorded?: () => void;
 }) {
-  const { language, workspaceToday } = useI18n();
+  const { language, workspaceToday, formatNumber } = useI18n();
   const t = (key: SupplierReplyCopyKey, values?: Record<string, string | number>) => supplierReplyText(language, key, values);
   const permissions = usePermissionSet();
   const mayChange = Boolean(permissions?.has(REVISE));
@@ -126,15 +126,15 @@ export function SupplierReplies({ orderId, orderStatus, entry, onRecorded }: {
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-1.5 text-xs font-normal">
           <span>{t("receivedOn")}</span>
-          <input type="date" className="rounded border bg-white px-1 py-0.5" max={workspaceToday || undefined} value={receivedOn || workspaceToday} onChange={(event) => setReceivedOn(event.target.value)} data-testid="supplier-reply-received-on" />
+          <input type="date" className="rounded border bg-white px-1 py-0.5 max-sm:min-h-9" max={workspaceToday || undefined} value={receivedOn || workspaceToday} onChange={(event) => setReceivedOn(event.target.value)} data-testid="supplier-reply-received-on" />
         </label>
-        <span style={{ color: length > SUPPLIER_REPLY_PASTE_LIMIT ? A.red : A.sub }} data-testid="supplier-reply-count">{t("characters", { n: length.toLocaleString(), limit: SUPPLIER_REPLY_PASTE_LIMIT.toLocaleString() })}</span>
+        <span style={{ color: length > SUPPLIER_REPLY_PASTE_LIMIT ? A.danger : A.sub }} data-testid="supplier-reply-count">{t("characters", { n: formatNumber(length), limit: formatNumber(SUPPLIER_REPLY_PASTE_LIMIT) })}</span>
         <div className="ml-auto flex gap-2">
+          <button type="button" className={BUTTON.outline} onClick={() => (entry === "today" && current ? setPasteAgain(false) : setOpen(false))}>{t("cancel")}</button>
           <button type="button" disabled={busy || !text.trim() || length > SUPPLIER_REPLY_PASTE_LIMIT} className={BUTTON.primary} data-testid="supplier-reply-read" onClick={() => void paste()}>{busy ? t("reading") : t("read")}</button>
-          <button type="button" className={BUTTON.secondary} onClick={() => (entry === "today" && current ? setPasteAgain(false) : setOpen(false))}>{t("cancel")}</button>
         </div>
       </div>
-      {length > SUPPLIER_REPLY_PASTE_LIMIT ? <p style={{ color: A.red }} role="alert">{t("tooLong", { limit: SUPPLIER_REPLY_PASTE_LIMIT.toLocaleString() })}</p> : null}
+      {length > SUPPLIER_REPLY_PASTE_LIMIT ? <p style={{ color: A.danger }} role="alert">{t("tooLong", { limit: formatNumber(SUPPLIER_REPLY_PASTE_LIMIT) })}</p> : null}
     </div>
   ) : null;
 
@@ -161,14 +161,11 @@ export function SupplierReplies({ orderId, orderStatus, entry, onRecorded }: {
   const { featured, earlier } = featuredReplies(list);
   const latest = featured[0] || null;
   return (
-    <section className="rounded-xl border bg-white p-4" data-testid="supplier-replies">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold">{t("sectionTitle")}</h3>
-          <p className="text-[11px] text-slate-500">{t("sectionNote")}</p>
-        </div>
-        {canPaste && !open ? <button type="button" className={BUTTON.secondary} data-testid="supplier-reply-open" onClick={() => setOpen(true)}>{t("openFromOrder")}</button> : null}
-      </div>
+    // A section of the order page like its others: the title above, the card below.
+    <section data-testid="supplier-replies">
+      <SectionHeader title={t("sectionTitle")} right={canPaste && !open ? <button type="button" className={BUTTON.outline} data-testid="supplier-reply-open" onClick={() => setOpen(true)}>{t("openFromOrder")}</button> : undefined} />
+      <Card className="p-4">
+      <p className="text-xs" style={{ color: A.sub }}>{t("sectionNote")}</p>
       {pasteForm(latest || null)}
       {loadFailed ? <p className="mt-2 text-xs" style={{ color: A.sub }}>{t("loadFailed")}</p> : null}
       {replies && !list.length && !open ? <p className="mt-2 text-xs" style={{ color: A.sub }}>{t("none")}</p> : null}
@@ -181,6 +178,7 @@ export function SupplierReplies({ orderId, orderStatus, entry, onRecorded }: {
           {showEarlier ? <div className="mt-2 space-y-2">{earlier.map((card) => <SupplierReplyCard key={`${card.id}:${card.orderVersion}:${card.state}`} card={card} onChanged={changed} onRefused={refused(card.id)} notice={notices[card.id] || null} mayChange={mayChange} />)}</div> : null}
         </div>
       ) : null}
+      </Card>
     </section>
   );
 }

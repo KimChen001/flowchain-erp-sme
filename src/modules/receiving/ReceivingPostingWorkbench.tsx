@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
-import { AlertTriangle, ArrowRight, Link2, Loader2, Printer, ShieldCheck } from "lucide-react";
+import { ArrowRight, Link2, Loader2, Printer, ShieldCheck, X } from "lucide-react";
+import { RequiredMark, fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useRouteAvailability } from "../../app/routeAvailability";
-import { A, useConfirm } from "../../components/ui";
-import { StatusChip, listHeadRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { A, Card, useConfirm } from "../../components/ui";
+import { OverviewFieldGrid } from "../../components/document/DocumentShell";
+import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableMinSmClass, tableScrollClass, tdClass, tdIdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
@@ -134,6 +136,21 @@ const AUDIT_COPY: Record<string, Pair> = {
   receiving_reversed: ["Receipt {doc} reversed", "收货单 {doc} 已冲销"],
 };
 
+// The receipt page's cards, drawn as Card draws them (rounded-xl, the light
+// border and shadow of every other detail page).
+const CARD = "rounded-xl border bg-white";
+const cardStyle = { borderColor: A.border, boxShadow: "0 1px 2px rgba(15,23,42,0.04)" };
+const sectionTitleStyle = { color: A.label };
+
+// The receipt header's buttons: the one look of every detail page's actions
+// (listLayout.tsx; Cancel and Reverse as danger, design audit U-17).
+const HEADER_BUTTON = {
+  primary: listButtonClass.primary,
+  secondary: `${listButtonClass.secondary} disabled:opacity-50`,
+  danger: listButtonClass.danger,
+};
+
+// The post / reverse preview dialog's footer, sized like ConfirmDialog's.
 const BUTTON = {
   primary: "inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50",
   secondary: "inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50",
@@ -286,8 +303,8 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     } finally { setSaving(false); }
   }
 
-  if (loading) return <div className="flex min-h-[320px] items-center justify-center gap-2 text-sm" data-testid="receiving-loading"><Loader2 className="animate-spin" size={18} />{say("Loading receipt…", "正在读取收货单…")}</div>;
-  if (!detail) return <div className="space-y-3"><BackToListLink list="receiving" /><div className="rounded-xl border p-6" data-testid="receiving-error" title={errorCode}><AlertTriangle className="mb-2" color={A.red} />{error || say("This receipt is unavailable.", "该收货单暂时无法查看。")}<button className="ml-3 underline" onClick={() => void refresh()}>{say("Retry", "重试")}</button></div></div>;
+  if (loading) return <div className="space-y-3"><BackToListLink list="receiving" /><Card className="flex items-center justify-center gap-2 py-16 text-sm" style={{ color: A.sub }} data-testid="receiving-loading"><Loader2 className="animate-spin" size={16} />{say("Loading receipt…", "正在读取收货单…")}</Card></div>;
+  if (!detail) return <div className="space-y-3"><BackToListLink list="receiving" /><Card className="py-16 text-center" data-testid="receiving-error" title={errorCode}><div className="text-sm font-semibold" style={{ color: A.label }}>{error || say("This receipt is unavailable.", "该收货单暂时无法查看。")}</div><RetryButton onClick={() => void refresh()} label={say("Retry", "重试")} /></Card></div>;
 
   const unavailable = say("Unavailable", "不可用");
   // A disabled related-records button says why in the interface language.
@@ -447,44 +464,42 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     ["SKU", false], [say("Warehouse", "仓库"), false], [say("Location", "库位"), false], [say("Calculated from movements", "按库存移动计算"), true],
     [say("Recorded balance", "账面余额"), true], [say("Difference", "差异"), true], [say("Status", "状态"), false],
   ];
-  const actionButton = canOfferAction && <button data-testid="receiving-primary-action" onClick={() => void openPreview(operation)} className={operation === "post" ? BUTTON.primary : BUTTON.danger}>{operation === "post" ? say("Post receipt", "过账入库") : say("Reverse receipt", "冲销收货")}</button>;
+  const actionButton = canOfferAction && <button data-testid="receiving-primary-action" onClick={() => void openPreview(operation)} className={operation === "post" ? HEADER_BUTTON.primary : HEADER_BUTTON.danger}>{operation === "post" ? say("Post receipt", "过账入库") : say("Reverse receipt", "冲销收货")}</button>;
   return <div className="space-y-4" data-testid="receiving-workbench">
     <BackToListLink list="receiving" />
     {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert" title={errorCode}>{error}</div>}
-    <section className="rounded-2xl border bg-white p-5 shadow-sm">
+    <section className={`${CARD} p-5`} style={cardStyle}>
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div><div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{grn.documentNumber}</h1><StatusChip label={statusText(headerStatus)} tone={statusToneOf(headerStatus)} testId="receipt-status" /></div><p className="mt-1 text-sm text-gray-500">{grn.supplier?.name || say("Unknown supplier", "未知供应商")} · {say("Purchase order", "采购订单")} <a className="text-blue-600 underline" href={`/app/procurement/orders/${encodeURIComponent(detail.purchaseOrder.id)}`}><DocumentNumber type="purchase_order" id={detail.purchaseOrder.id} number={detail.purchaseOrder.number} /></a></p></div>
+        <div><div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{grn.documentNumber}</h1><StatusChip label={statusText(headerStatus)} tone={statusToneOf(headerStatus)} testId="receipt-status" /></div><p className="mt-1 text-xs" style={{ color: A.sub }}>{grn.supplier?.name || say("Unknown supplier", "未知供应商")} · {say("Purchase order", "采购订单")} <a className="font-semibold text-blue-600 hover:underline" href={`/app/procurement/orders/${encodeURIComponent(detail.purchaseOrder.id)}`}><DocumentNumber type="purchase_order" id={detail.purchaseOrder.id} number={detail.purchaseOrder.number} /></a></p></div>
         {/* The next step first (Submit for a draft, Post once submitted), then
             the other non-destructive actions; cancelling or reversing the
             receipt comes last, tinted red. */}
         <div className="flex flex-wrap items-center gap-2">
-          {detail.availableActions.canSubmit && <button data-testid="receiving-submit-draft" disabled={saving} onClick={() => void submitDraft()} className={BUTTON.primary}>{saving ? draftCopy("submitting") : draftCopy("submitDraft")}</button>}
+          {detail.availableActions.canSubmit && <button data-testid="receiving-submit-draft" disabled={saving} onClick={() => void submitDraft()} className={HEADER_BUTTON.primary}>{saving ? draftCopy("submitting") : draftCopy("submitDraft")}</button>}
           {operation === "post" && actionButton}
-          <button data-testid="receiving-print-sheet" aria-label={say(`Print receive sheet ${grn.documentNumber}`, `打印入库单 ${grn.documentNumber}`)} onClick={() => setPrinting(true)} className={BUTTON.secondary}><Printer size={14} />{say("Print receive sheet", "打印入库单")}</button>
-          {detail.availableActions.canEditDraft && <a data-testid="receiving-edit-draft" href={`/app/procurement/receiving/${encodeURIComponent(docId)}/edit`} className={BUTTON.secondary}>{draftCopy("editDraft")}</a>}
-          {detail.availableActions.canViewReversal && <button onClick={() => { const link = links.find((item) => item.label === 'Reversal'); if (link?.enabled) onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link' }); }} className={BUTTON.secondary}>{say("View reversal", "查看冲销")}</button>}
-          {restToReceive(detail) && <button type="button" data-testid="receiving-receive-rest" onClick={() => navigate(receiveRestPath(detail))} className={BUTTON.secondary}>{draftCopy("receiveRest")}</button>}
+          <button data-testid="receiving-print-sheet" aria-label={say(`Print receive sheet ${grn.documentNumber}`, `打印入库单 ${grn.documentNumber}`)} onClick={() => setPrinting(true)} className={HEADER_BUTTON.secondary}><Printer size={13} />{say("Print receive sheet", "打印入库单")}</button>
+          {detail.availableActions.canEditDraft && <a data-testid="receiving-edit-draft" href={`/app/procurement/receiving/${encodeURIComponent(docId)}/edit`} className={HEADER_BUTTON.secondary}>{draftCopy("editDraft")}</a>}
+          {detail.availableActions.canViewReversal && <button onClick={() => { const link = links.find((item) => item.label === 'Reversal'); if (link?.enabled) onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link' }); }} className={HEADER_BUTTON.secondary}>{say("View reversal", "查看冲销")}</button>}
+          {restToReceive(detail) && <button type="button" data-testid="receiving-receive-rest" onClick={() => navigate(receiveRestPath(detail))} className={HEADER_BUTTON.secondary}>{draftCopy("receiveRest")}</button>}
           {grn.postingStatus === 'posted' && <RecordBillAction receiptId={grn.id} />}
-          {detail.availableActions.canCancel && <button data-testid="receiving-cancel" disabled={saving} onClick={() => void cancelReceipt()} className={BUTTON.danger}>{draftCopy("cancelReceipt")}</button>}
+          {detail.availableActions.canCancel && <button data-testid="receiving-cancel" disabled={saving} onClick={() => void cancelReceipt()} className={HEADER_BUTTON.danger}>{draftCopy("cancelReceipt")}</button>}
           {operation === "reverse" && actionButton}
         </div>
       </div>
       {detail.availableActions.canSubmit && <div className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{draftCopy("draftNote")}</div>}
       {operation === "post" && canOfferAction && capability?.enabled && !detail.availableActions.canSubmit && <div className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800" data-testid="receiving-ready-note">{draftCopy("readyNote")}</div>}
       {!capability?.enabled && <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{say("Read-only. Receipt posting is turned off for this workspace; an administrator can turn it on.", "只读。当前工作区未开启收货过账，可由管理员开启。")}</div>}
-      <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-        {facts.map(([name, value]) => <div key={name} className="rounded-xl bg-gray-50 p-3"><div className="text-xs" style={{ color: A.sub }}>{name}</div><div className="mt-1 text-sm font-semibold">{value}</div></div>)}
-      </div>
+      <OverviewFieldGrid className="mt-5" fields={facts.map(([label, value]) => ({ label, value }))} />
       <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t pt-3" data-testid="receiving-summary">
         {summary.map(([name, value]) => <div key={name} className="flex items-center gap-2"><dt className="text-xs" style={{ color: A.sub }}>{name}</dt><dd className="text-sm font-semibold tabular-nums">{value}</dd></div>)}
       </dl>
     </section>
 
-    <section className="overflow-hidden rounded-2xl border bg-white">
-      <div className="border-b px-4 py-3 text-sm font-semibold">{say("Receiving lines", "收货明细")}</div>
+    <section className={`overflow-hidden ${CARD}`} style={cardStyle}>
+      <div className="border-b px-4 py-3"><h2 className="fc-section-title" style={sectionTitleStyle}>{say("Receiving lines", "收货明细")}</h2></div>
       <div className={tableScrollClass} ref={listTableCardsRef} data-testid="receiving-lines"><table className={tableMinSmClass}>
         <thead><tr style={listHeadRowStyle}>{lineColumns.map(([label, numeric]) => <th key={label} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }} data-card-title={label === itemColumn ? "" : undefined}>{label}</th>)}</tr></thead>
-        <tbody>{detail.lines.map((line) => <tr key={line.id} className="border-t">
+        <tbody>{detail.lines.map((line, index) => <tr key={line.id} className={listRowClass} style={listRowStyle(index, detail.lines.length)}>
           <td className={tdIdClass}>{line.sku}</td>
           <td className={tdNowrapClass}><div className="max-w-[320px] truncate max-sm:max-w-none max-sm:whitespace-normal max-sm:font-semibold" title={line.itemName}>{line.itemName}</div></td>
           <td className={tdNumericRightClass}>{qty(line.orderedQuantity)}</td>
@@ -504,17 +519,17 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
       </table></div>
     </section>
 
-    <section className="rounded-2xl border bg-white p-4"><div className="mb-3 flex items-center gap-2 text-sm font-semibold"><Link2 size={16} />{say("Related records", "关联记录")}</div><div className="flex flex-wrap gap-2">{links.map((link) => <button key={link.label} disabled={!link.enabled} title={link.enabled ? undefined : linkUnavailableText(link)} onClick={() => onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link', entityLabel: link.label })} className={`rounded-lg border px-3 py-1.5 text-sm ${link.enabled ? 'text-blue-700 hover:bg-blue-50' : 'text-gray-400'}`}>{LINK_COPY[link.label] ? sayPair(LINK_COPY[link.label]) : link.label} · {link.count}</button>)}</div></section>
+    <section className={`${CARD} p-4`} style={cardStyle}><h2 className="fc-section-title mb-3 flex items-center gap-2" style={sectionTitleStyle}><Link2 size={16} />{say("Related records", "关联记录")}</h2><div className="flex flex-wrap gap-2">{links.map((link) => <button key={link.label} disabled={!link.enabled} title={link.enabled ? undefined : linkUnavailableText(link)} onClick={() => onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link', entityLabel: link.label })} className={`${listButtonClass.secondary} disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-slate-50`}>{LINK_COPY[link.label] ? sayPair(LINK_COPY[link.label]) : link.label} · {link.count}</button>)}</div></section>
 
-    <section className="overflow-hidden rounded-2xl border bg-white" data-testid="receiving-reconciliation">
-      <div className="flex items-center gap-2 border-b px-4 py-3 text-sm font-semibold">{say("Inventory reconciliation", "库存核对")}{reconciliation && chip(reconciliation.status)}</div>
+    <section className={`overflow-hidden ${CARD}`} style={cardStyle} data-testid="receiving-reconciliation">
+      <div className="flex items-center gap-2 border-b px-4 py-3"><h2 className="fc-section-title" style={sectionTitleStyle}>{say("Inventory reconciliation", "库存核对")}</h2>{reconciliation && chip(reconciliation.status)}</div>
       {allBalancesMatch && <div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm${showReconciliation ? " border-b" : ""}`}>
         <span data-testid="receiving-reconciliation-summary">{matchedSummary}</span>
         <button type="button" data-testid="receiving-reconciliation-toggle" aria-expanded={showReconciliation} aria-controls={showReconciliation ? "receiving-reconciliation-table" : undefined} onClick={() => setShowReconciliation((open) => !open)} className="text-sm font-medium text-blue-600 hover:underline">{showReconciliation ? say("Hide details", "收起明细") : say("Show details", "显示明细")}</button>
       </div>}
-      {showReconciliationTable ? <div id="receiving-reconciliation-table" className={tableScrollClass}><table className={tableMinSmClass}>
+      {showReconciliationTable ? <div id="receiving-reconciliation-table" className={tableScrollClass} ref={listTableCardsRef}><table className={tableMinSmClass}>
         <thead><tr style={listHeadRowStyle}>{reconciliationColumns.map(([label, numeric]) => <th key={label} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
-        <tbody>{reconciliationEntries.map((entry) => <tr key={`${entry.sku}-${entry.warehouseId || ''}-${entry.locationKey}`} className="border-t">
+        <tbody>{reconciliationEntries.map((entry, index) => <tr key={`${entry.sku}-${entry.warehouseId || ''}-${entry.locationKey}`} className={listRowClass} style={listRowStyle(index, reconciliationEntries.length)}>
           <td className={tdIdClass}>{entry.sku}</td>
           <td className={tdClass}>{warehouseName(entry.warehouseId) || say("No warehouse", "未指定仓库")}</td>
           <td className={tdNowrapClass}>{recordedLocation(entry.sku, entry.locationKey)}</td>
@@ -523,29 +538,29 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
           <td className={`${tdNumericRightClass} ${entry.differenceQuantity != null && /[1-9]/.test(entry.differenceQuantity) ? 'text-red-700' : ''}`}>{qty(entry.differenceQuantity)}</td>
           <td className={tdNowrapClass}>{chip(entry.status)}</td>
         </tr>)}</tbody>
-      </table></div> : !reconciliationEntries.length && <div className="p-4 text-sm text-gray-500">{reconciliationReason}</div>}
+      </table></div> : !reconciliationEntries.length && <div className="p-4 text-sm text-slate-500">{reconciliationReason}</div>}
     </section>
 
-    <section id="evidence" className="rounded-2xl border bg-white p-4"><div className="mb-3 flex items-center gap-2 text-sm font-semibold"><ShieldCheck size={16} />{say("Evidence timeline", "证据时间线")}</div><div className="space-y-3">{shownEvents.length ? eventGroups.map((group) => {
-      const eventRow = (event: TimelineEvent) => <div key={event.id} className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-gray-500">{stamp(event.occurredAt)}</div><div><div className="text-sm font-medium">{eventLabel(event)}</div><div className="text-[11px] text-gray-500">{eventKind(event)}{event.actorName ? ` · ${event.actorName}` : ''}</div></div></div>;
+    <section id="evidence" className={`${CARD} p-4`} style={cardStyle}><h2 className="fc-section-title mb-3 flex items-center gap-2" style={sectionTitleStyle}><ShieldCheck size={16} />{say("Evidence timeline", "证据时间线")}</h2><div className="space-y-3">{shownEvents.length ? eventGroups.map((group) => {
+      const eventRow = (event: TimelineEvent) => <div key={event.id} className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(event.occurredAt)}</div><div><div className="text-sm font-medium">{eventLabel(event)}</div><div className="text-[11px] text-slate-500">{eventKind(event)}{event.actorName ? ` · ${event.actorName}` : ''}</div></div></div>;
       if (group.events.length <= EVENT_GROUP_AFTER) return group.events.map(eventRow);
       const first = group.events[0];
       const open = openEventGroups.has(group.key);
       return <div key={group.key} className="space-y-3" data-testid="evidence-event-group">
-        <div className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-gray-500">{stamp(first.occurredAt)}</div><div className="min-w-0 flex-1"><div className="text-sm font-medium">{eventGroupLabel(group.events)}</div><div className="text-[11px] text-gray-500">{eventKind(first)}{first.actorName ? ` · ${first.actorName}` : ''}</div></div><button type="button" aria-expanded={open} data-testid="evidence-event-group-toggle" onClick={() => toggleEventGroup(group.key)} className="h-7 shrink-0 self-start rounded-md px-2 text-xs font-medium text-blue-600 hover:bg-blue-50">{open ? say("Hide lines", "收起") : say("Show lines", "展开")}</button></div>
+        <div className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(first.occurredAt)}</div><div className="min-w-0 flex-1"><div className="text-sm font-medium">{eventGroupLabel(group.events)}</div><div className="text-[11px] text-slate-500">{eventKind(first)}{first.actorName ? ` · ${first.actorName}` : ''}</div></div><button type="button" aria-expanded={open} data-testid="evidence-event-group-toggle" onClick={() => toggleEventGroup(group.key)} className="h-7 shrink-0 self-start rounded-md px-2 text-xs font-medium text-blue-600 hover:bg-blue-50 max-sm:h-9">{open ? say("Hide lines", "收起") : say("Show lines", "展开")}</button></div>
         {open ? <div className="ml-4 space-y-3">{group.events.map(eventRow)}</div> : null}
       </div>;
-    }) : <div className="text-sm text-gray-500">{say("No evidence connected.", "暂无关联证据。")}</div>}</div></section>
+    }) : <div className="text-sm text-slate-500">{say("No evidence connected.", "暂无关联证据。")}</div>}</div></section>
     {notes.length > 0 && <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" data-testid="receiving-notes">{notes.join(' ')}</div>}
 
     {preview && <div className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" data-testid="impact-preview"><div className="fc-dialog-enter max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
-      <div className="flex items-start justify-between"><div><h2 className="text-lg font-semibold">{preview.operation === 'post' ? say('Review receipt posting', '复核收货过账') : say('Review receipt reversal', '复核收货冲销')}</h2><p className="text-sm text-gray-500">{say("Nothing is recorded until you confirm.", "确认前不会记录任何变更。")}</p></div><button aria-label={say("Close", "关闭")} onClick={() => setPreview(null)}>✕</button></div>
+      <div className="flex items-start justify-between"><div><h2 className="fc-modal-title" style={{ color: A.label }}>{preview.operation === 'post' ? say('Review receipt posting', '复核收货过账') : say('Review receipt reversal', '复核收货冲销')}</h2><p className="text-sm text-slate-500">{say("Nothing is recorded until you confirm.", "确认前不会记录任何变更。")}</p></div><button type="button" aria-label={say("Close", "关闭")} onClick={() => setPreview(null)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-gray-100 max-sm:h-9 max-sm:w-9" style={{ color: A.gray1 }}><X size={15} /></button></div>
       {preview.blockingIssues.map((issue, index) => <div key={`${issue.code}-${index}`} className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{issueText(issue)}</div>)}
       {preview.warnings.map((issue, index) => <div key={`${issue.code}-${index}`} className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{issueText(issue)}</div>)}
-      <h3 className="mt-5 font-semibold">{say("Inventory impact", "库存影响")}</h3>{preview.inventoryImpacts.map((impact, index) => <div key={index} className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg bg-gray-50 p-3 text-sm"><span>{impact.sku}<br/><small>{warehouseName(impact.warehouseId)} / {impact.location || say('No location', '未指定库位')}</small></span><ArrowRight size={16}/><span data-testid="balance-impact">{say("On hand", "在手")} {qty(impact.onHandBefore)} → {qty(impact.onHandAfter)}<br/>{say("Available", "可用")} {qty(impact.availableBefore)} → {qty(impact.availableAfter)}</span></div>)}
-      <h3 className="mt-5 font-semibold">{say("Purchase order impact", "采购订单影响")}</h3>{preview.purchaseOrderImpacts.map((impact, index) => <div key={index} className="mt-2 rounded-lg bg-gray-50 p-3 text-sm" title={impact.poLineId}>{poLineName(impact.poLineId)}: {qty(impact.receivedBefore)} → {qty(impact.receivedAfter)} · {say("Remaining", "剩余")} {qty(impact.remainingAfter)}</div>)}
+      <h3 className="fc-section-title mt-5" style={{ color: A.label }}>{say("Inventory impact", "库存影响")}</h3>{preview.inventoryImpacts.map((impact, index) => <div key={index} className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg bg-slate-50 p-3 text-sm"><span>{impact.sku}<br/><small>{warehouseName(impact.warehouseId)} / {impact.location || say('No location', '未指定库位')}</small></span><ArrowRight size={16}/><span data-testid="balance-impact">{say("On hand", "在手")} {qty(impact.onHandBefore)} → {qty(impact.onHandAfter)}<br/>{say("Available", "可用")} {qty(impact.availableBefore)} → {qty(impact.availableAfter)}</span></div>)}
+      <h3 className="fc-section-title mt-5" style={{ color: A.label }}>{say("Purchase order impact", "采购订单影响")}</h3>{preview.purchaseOrderImpacts.map((impact, index) => <div key={index} className="mt-2 rounded-lg bg-slate-50 p-3 text-sm" title={impact.poLineId}>{poLineName(impact.poLineId)}: {qty(impact.receivedBefore)} → {qty(impact.receivedAfter)} · {say("Remaining", "剩余")} {qty(impact.remainingAfter)}</div>)}
       <div className="mt-4 rounded-lg border p-3 text-sm">{say("PO fulfillment", "订单履约")} {statusText(preview.statusImpact.poFulfillmentBefore)} → {statusText(preview.statusImpact.poFulfillmentAfter)} · {say(`${preview.factsToCreate.inventoryMovementCount} inventory movement(s), ${preview.factsToCreate.auditEventCount} audit event(s)`, `${preview.factsToCreate.inventoryMovementCount} 条库存移动，${preview.factsToCreate.auditEventCount} 条审计记录`)}</div>
-      {preview.operation === 'reverse' && <label className="mt-4 block text-sm font-medium">{say("Reversal reason *", "冲销原因 *")}<textarea data-testid="reversal-reason" value={reason} onChange={(event) => setReason(event.target.value)} className="mt-1 w-full rounded-lg border p-2" rows={3}/></label>}
+      {preview.operation === 'reverse' && <label className={`mt-4 ${fieldLabelClass}`} style={fieldLabelStyle}><span className="inline-flex items-baseline gap-0.5">{say("Reversal reason", "冲销原因")}<RequiredMark /></span><textarea data-testid="reversal-reason" aria-required="true" value={reason} onChange={(event) => setReason(event.target.value)} style={fieldControlStyle} rows={3}/></label>}
       <div className="mt-5 flex justify-end gap-2"><button className={BUTTON.secondary} onClick={() => setPreview(null)}>{say("Cancel", "取消")}</button><button data-testid="confirm-receiving-action" disabled={!preview.allowed || saving || (preview.operation === 'reverse' && !reason.trim())} onClick={() => void confirm()} className={`inline-flex h-9 items-center rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40 ${preview.operation === 'reverse' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}>{saving ? say('Saving…', '正在保存…') : preview.operation === 'post' ? say('Confirm posting', '确认过账') : say('Confirm reversal', '确认冲销')}</button></div>
     </div></div>}
     {confirmDialog.element}

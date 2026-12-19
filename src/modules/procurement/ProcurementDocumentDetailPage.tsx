@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { RefreshCw } from "lucide-react";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { A, Card } from "../../components/ui";
-import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, tdClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { unitLabel } from "../../i18n/unitLabels";
 import { formatCalendarDay, formatInstantDay } from "../business-documents/documentFormat";
@@ -165,11 +165,13 @@ const LINE_STATUS: Record<string, { label: string; tone: StatusTone }> = {
 const MONEY_EPSILON = 0.005;
 const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
+// A header fact as the PO and request overviews show one (OverviewFields):
+// a grey label over a semibold value, no box.
 function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-lg bg-slate-50 p-3">
-      <dt className="text-xs" style={{ color: A.sub }}>{label}</dt>
-      <dd className="mt-1 text-sm font-medium">{children}</dd>
+    <div className="min-w-0">
+      <dt className="fc-caption font-medium" style={{ color: A.gray2 }}>{label}</dt>
+      <dd className="mt-1 break-words text-xs font-semibold" style={{ color: A.label }}>{children}</dd>
     </div>
   );
 }
@@ -210,7 +212,7 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
 
   return (
     <section className="mt-5" data-testid="three-way-match-lines">
-      <div className="text-sm font-semibold">{copy("Match by line")}</div>
+      <h2 className="fc-section-title" style={{ color: A.label }}>{copy("Match by line")}</h2>
       <p className="mt-1 text-xs" style={{ color: A.sub }}>
         {copy("Each invoice line against its purchase order line: the invoiced quantity at the PO price, and the quantity received. Amounts exclude tax.")}
       </p>
@@ -431,7 +433,7 @@ export function ProcurementDocumentDetailPage({
           <div className="py-16 text-center" data-testid="procurement-document-read-error">
             <div className="text-sm font-semibold">{copy("This document cannot be read right now. Try again.")}</div>
             <div className="mt-2 text-xs" style={{ color: A.sub }}>{copy("The service or network could not be reached. Try again in a moment.")}</div>
-            <button type="button" onClick={() => void load()} className="mt-3 text-sm font-semibold text-blue-600">{copy("Retry")}</button>
+            <RetryButton onClick={() => void load()} label={copy("Retry")} />
           </div>
         ) : !record ? (
           <div className="py-16 text-center" data-testid="procurement-document-read-error">
@@ -447,7 +449,7 @@ export function ProcurementDocumentDetailPage({
                   <h1 className="fc-page-title" style={{ color: A.label }} title={record.id || documentId} data-testid="procurement-document-heading">{heading}</h1>
                   {statusChip(status === "—" ? undefined : status)}
                 </div>
-                <p className="mt-1 text-sm" style={{ color: A.sub }}>{record.supplierName || copy("No linked supplier")}</p>
+                <p className="mt-1 text-xs" style={{ color: A.sub }}>{record.supplierName || copy("No linked supplier")}</p>
                 <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="procurement-document-note">{readOnlyNote}</p>
               </div>
               <button type="button" onClick={() => void load()} className={listButtonClass.secondary}>
@@ -456,7 +458,7 @@ export function ProcurementDocumentDetailPage({
               </button>
             </div>
 
-            <dl className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-4">
               <Fact label={copy("Supplier")}>
                 <BusinessEntityLink entityType="supplier" entityId={record.supplierId}>{record.supplierName || record.supplierId || "—"}</BusinessEntityLink>
               </Fact>
@@ -500,7 +502,7 @@ export function ProcurementDocumentDetailPage({
               </div>
             )}
             {varianceApproved && (
-              <div className="mt-4 rounded-lg bg-emerald-50 px-3 py-3 text-sm text-emerald-900" data-testid="three-way-match-variance-approved">
+              <div className="mt-4 rounded-lg bg-teal-50 px-3 py-3 text-sm text-teal-900" data-testid="three-way-match-variance-approved">
                 {invoiceNumber ? copy("Differences approved on {invoice}.", { invoice: invoiceNumber }) : copy("Differences approved on the supplier invoice.")}
               </div>
             )}

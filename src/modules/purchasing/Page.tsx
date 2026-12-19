@@ -31,7 +31,6 @@ import type { PurchaseOrder, PurchaseOrderLine, ReceivingDoc, SupplierInvoice } 
 import {
   A,
   Card,
-  Chip,
   DocumentHistoryPanel,
   Field,
   inputStyle,
@@ -76,7 +75,7 @@ import {
   listTableCardsRef,
 } from "../../components/ui/workbenchTable";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { BILLABLE_PO_STATUSES, PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderActionNotes, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
@@ -360,13 +359,13 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory }: { rows: PoEvid
     <Card className="overflow-hidden p-0">
       <div className={tableScrollClass} data-testid="po-line-cards" ref={listTableCardsRef}>
         <table className={`w-full min-w-[960px] ${tableBodyTextClass}`}>
-          <thead><tr>{headers.map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass}>{label}</th>)}</tr></thead>
+          <thead><tr style={listHeadRowStyle}>{headers.map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
           <tbody>
-            {rows.map((line) => {
+            {rows.map((line, index) => {
               const fmt = (value: number) => formatCurrencyAmount(value, line.currency || currency);
               const from = source(line);
               return (
-                <tr key={line.poLineId} className="border-t border-slate-100 align-top">
+                <tr key={line.poLineId} className={`${listRowClass} align-top`} style={listRowStyle(index, rows.length)}>
                   <td className={tdNowrapClass}><span className="font-semibold tabular-nums" style={{ color: A.blue }} title={line.poLineId} data-testid="po-line-name">{lineName(line.lineNumber)}</span></td>
                   <td className="min-w-[240px] max-w-[380px] px-4 py-3">
                     <div className="font-semibold" style={{ color: A.label }}>{line.sku} · {line.itemName}</div>
@@ -959,7 +958,7 @@ function SectionTitle({ title, right }: { title: string; right?: React.ReactNode
 }
 
 
-const STEP_COLORS: Record<TimelineStep["status"], string> = { done: A.green, current: A.blue, warning: A.orange, blocked: A.red, pending: A.gray3 };
+const STEP_COLORS: Record<TimelineStep["status"], string> = { done: A.success, current: A.blue, warning: A.orange, blocked: A.red, pending: A.gray3 };
 
 // The order's progress as equal-width steps: a dot on a line, its label and
 // note below, so long labels and dates wrap within their own step.
@@ -1616,7 +1615,7 @@ export default function PurchasingOrdersPage({
             <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} showNote={false} />
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
               {/* A bill can arrive before or after the goods; none once every line is invoiced. */}
-              {BILLABLE_PO_STATUSES.has(selectedPO.status) && !selectedPOFullyInvoiced && <span className="inline-flex [&_button]:h-8 [&_button]:py-0"><RecordBillAction purchaseOrderId={selectedPO.po} /></span>}
+              {BILLABLE_PO_STATUSES.has(selectedPO.status) && !selectedPOFullyInvoiced && <span className="inline-flex"><RecordBillAction purchaseOrderId={selectedPO.po} /></span>}
               {/* The PO as a document to print or save as PDF; the buyer sends it. */}
               {canOpenRoute("procurement:order-document") && (
                 <button
@@ -1641,7 +1640,7 @@ export default function PurchasingOrdersPage({
         <PoProgress steps={poTimeline(selectedPO, facts, day, orderWords)} />
 
         <div>
-          <SectionTitle title={say("PO line items", "采购订单明细行")} right={<Chip label={say(`${formatNumber(poLines.length)} ${poLines.length === 1 ? "line" : "lines"}`, `${formatNumber(poLines.length)} 行`)} color={A.blue} bg="#f0f6ff" />} />
+          <SectionTitle title={say("PO line items", "采购订单明细行")} right={<span className="text-xs" style={{ color: A.sub }}>{say(`${formatNumber(poLines.length)} ${poLines.length === 1 ? "line" : "lines"}`, `${formatNumber(poLines.length)} 行`)}</span>} />
           <PurchaseOrderLineCards
             rows={poLines}
             currency={selectedPO.currency}
@@ -1755,9 +1754,9 @@ export default function PurchasingOrdersPage({
   if (loadError) {
     return (
       <Card className="p-12 text-center" data-testid="po-error-state">
-        <div className="text-sm font-semibold">{copy("采购订单加载失败")}</div>
+        <div className="text-sm font-semibold" style={{ color: A.label }}>{copy("采购订单加载失败")}</div>
         <div className="mt-2 text-xs" style={{ color: A.sub }} title={procurementErrorCode(loadError.error)}>{procurementErrorText(loadError.error, language, ["Try again in a moment.", "请稍后重试。"])}</div>
-        <button type="button" onClick={() => loadWorkbench()} className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white">{copy("重试")}</button>
+        <RetryButton onClick={() => loadWorkbench()} label={copy("重试")} />
       </Card>
     );
   }
@@ -1781,12 +1780,13 @@ export default function PurchasingOrdersPage({
         <ActionableMetricCard label={copy("已承诺采购订单金额")} value={!summary ? "—" : committedHidden ? copy("受限") : committedValue.length === 0 ? formatCurrencyAmount(0, "") : committedValue.map((row) => formatCurrencyAmount(row.amount, row.currency)).join(" · ")} description={loading ? copy("加载中") : `${summary?.committedOrderCount ?? 0} ${copy("张已承诺订单（已批准、已下达或已收货）")}`} to="/app/procurement/orders" icon={FileText} color={A.blue} />
         <ActionableMetricCard label={copy("未结采购订单")} value={summary ? String(summary.openOrderCount) : "—"} description={copy("已承诺且仍有待收数量")} to="/app/procurement/orders?status=open" icon={Truck} color={A.orange} />
         <ActionableMetricCard label={copy("发票差异")} value={String(invoiceExceptions)} description={copy("采购与财务共同复核")} to="/app/procurement/bills?matchStatus=variance" icon={AlertCircle} color={A.red} />
-        <ActionableMetricCard label={copy("匹配复核")} value={String(matchExceptions)} description={copy("查看三单匹配异常")} to="/app/procurement/three-way-match?result=variance" icon={ShieldCheck} color={A.purple} />
+        <ActionableMetricCard label={copy("匹配复核")} value={String(matchExceptions)} description={copy("查看三单匹配异常")} to="/app/procurement/three-way-match?result=variance" icon={ShieldCheck} color={A.orange} />
       </div>
 
       <ListSearchCard
         title={copy("采购订单查询")}
         subtitle={say("Search POs, source PRs and RFQs, suppliers, receipts, invoices, and match status", "查询采购订单、来源采购申请和询价单、供应商、收货、发票和三单匹配状态")}
+        activeFilters={(["supplier", "skuOrItem", "status", "source", "owner", "etaFrom", "etaTo"] as const).filter((key) => filters[key] !== defaultPurchaseOrderWorkbenchFilters[key]).length}
         actions={<>
           <ResetButton onClick={resetFilters} />
           <RefreshButton onClick={() => loadWorkbench()} />
@@ -1850,7 +1850,7 @@ export default function PurchasingOrdersPage({
         </p>
       ) : null}
 
-      <ListCard title={copy("采购订单列表")} total={filtered.length} shown={paged.pageRows.length}>
+      <ListCard title={copy("采购订单列表")} total={filtered.length} shown={paged.pageRows.length} all={orders.length}>
         <div className={tableScrollClass}>
           {/* Fixed column widths that fit beside the sidebar at 1440px, so the
               pinned Actions column never covers the last data column. */}

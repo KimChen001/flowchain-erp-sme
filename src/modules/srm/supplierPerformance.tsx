@@ -1,8 +1,10 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Info, RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { A, Card } from "../../components/ui";
-import { listTableCardsRef } from "../../components/ui/workbenchTable";
+import { listTableCardsRef, tableBodyTextClass } from "../../components/ui/workbenchTable";
+import { typography } from "../../components/ui/typography";
+import { StatusChip, listButtonClass, listHeadRowStyle } from "../../components/ui/listLayout";
 import { EntityLink } from "../../components/business/EntityLink";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { useI18n } from "../../i18n/I18n";
@@ -200,7 +202,7 @@ function PeriodFilter({ from, to, graceDays, asOf, onChange, onReload, dates = t
     <div className="flex flex-wrap items-end gap-2" data-testid="supplier-performance-period">
       {dates && <div className="flex flex-wrap gap-1">
         {PRESETS.map(([key, days]) => (
-          <button key={key} type="button" onClick={() => onChange({ from: shiftDay(to || today, -(days - 1)), to: to || today, graceDays })} className="h-8 rounded-lg px-2.5 text-xs font-medium" style={{ background: A.gray6, color: A.blue }}>{tr(key)}</button>
+          <button key={key} type="button" onClick={() => onChange({ from: shiftDay(to || today, -(days - 1)), to: to || today, graceDays })} className={listButtonClass.secondary}>{tr(key)}</button>
         ))}
       </div>}
       {dates && (["from", "to"] as const).map((field) => (
@@ -215,7 +217,7 @@ function PeriodFilter({ from, to, graceDays, asOf, onChange, onReload, dates = t
           {[0, 1, 2, 3, 5, 7].map((value) => <option key={value} value={value}>{value}</option>)}
         </select>
       </label>
-      <button type="button" onClick={onReload} className="h-8 rounded-lg px-2.5 text-xs" style={{ background: A.gray6, color: A.blue }}><RefreshCw size={12} className="mr-1 inline" />{tr("refresh")}</button>
+      <button type="button" onClick={onReload} className={listButtonClass.secondary}><RefreshCw size={13} />{tr("refresh")}</button>
     </div>
   );
 }
@@ -223,13 +225,22 @@ function PeriodFilter({ from, to, graceDays, asOf, onChange, onReload, dates = t
 function Definition() {
   const tr = useCopy();
   const [open, setOpen] = useState(false);
+  const panel = useRef<HTMLSpanElement>(null);
+  // Inside the screen: shift left by what runs past the right edge.
+  useLayoutEffect(() => {
+    const node = panel.current;
+    if (!open || !node) return;
+    node.style.transform = "";
+    const overflow = node.getBoundingClientRect().right - (window.innerWidth - 8);
+    if (overflow > 0) node.style.transform = `translateX(-${Math.ceil(overflow)}px)`;
+  }, [open]);
   return (
     <span className="relative inline-flex">
       <button type="button" aria-label={tr("definitionTitle")} aria-expanded={open} data-testid="supplier-performance-definition-toggle" onClick={() => setOpen((value) => !value)} onBlur={() => setOpen(false)} className="rounded p-1 hover:bg-slate-100" title={tr("definitionTitle")}>
         <Info size={14} color={A.blue} />
       </button>
       {open && (
-        <span role="tooltip" data-testid="supplier-performance-definition" className="absolute left-0 top-7 z-20 w-[min(28rem,80vw)] rounded-lg border bg-white p-3 text-left text-[11px] leading-5 shadow-lg" style={{ color: A.label, borderColor: A.border }}>
+        <span ref={panel} role="tooltip" data-testid="supplier-performance-definition" className="absolute left-0 top-7 z-20 w-[min(28rem,80vw)] rounded-lg border bg-white p-3 text-left text-[11px] font-normal leading-5 shadow-lg" style={{ color: A.label, borderColor: A.border }}>
           <span className="mb-1 block font-semibold">{tr("definitionTitle")}</span>
           {tr("definition")}
         </span>
@@ -292,18 +303,18 @@ function Drilldown({ row, metric, onClose }: { row: SupplierScorecardRow; metric
     const orders = row.notSentPurchaseOrders || [];
     return (
       <div className="mt-3 rounded-lg border p-3" style={{ borderColor: A.border }} data-testid="supplier-performance-drilldown">
-        <div className="flex items-center justify-between"><h3 className="text-xs font-semibold">{heading}</h3><button type="button" onClick={onClose} className="text-xs" style={{ color: A.blue }}>{tr("close")}</button></div>
+        <div className="flex items-center justify-between"><h3 className="text-[13px] font-semibold leading-5" style={{ color: A.label }}>{heading}</h3><button type="button" onClick={onClose} className="text-xs" style={{ color: A.blue }}>{tr("close")}</button></div>
         <p className="mt-1 text-[11px]" style={{ color: A.sub }}>{tr("notSentNote")}</p>
         {orders.length ? (
-          <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[620px] text-xs"><thead><tr>{[tr("po"), tr("sku"), tr("original"), tr("current"), tr("ordered"), tr("amount")].map((header) => <th key={header} className="p-2 text-left" style={{ color: A.gray1 }}>{header}</th>)}</tr></thead>
+          <div className="mt-2 overflow-x-auto" ref={listTableCardsRef}><table className={`w-full min-w-[620px] ${tableBodyTextClass}`}><thead><tr style={{ ...listHeadRowStyle, color: A.gray1 }}>{[tr("po"), tr("sku"), tr("original"), tr("current"), tr("ordered"), tr("amount")].map((header) => <th key={header} className={`px-3 py-2 ${[tr("ordered"), tr("amount"), tr("variance"), tr("lateBy"), tr("received"), tr("rejected")].includes(header) ? "text-right" : "text-left"} ${typography.tableHeader}`} style={{ color: A.gray1 }}>{header}</th>)}</tr></thead>
             <tbody>{orders.map((order) => order.lines.map((line, index) => (
-              <tr key={line.purchaseOrderLineId} className="border-t" data-testid={`supplier-performance-not-sent-${line.purchaseOrderLineId}`}>
-                <td className="p-2">{index === 0 ? <EntityLink kind="purchase_order" id={order.purchaseOrderId} number={order.orderNumber} /> : null}</td>
-                <td className="p-2">{line.sku}{line.itemName ? ` · ${line.itemName}` : ""}</td>
-                <td className="p-2">{format.day(line.originalPromisedDate)}</td>
-                <td className="p-2">{format.day(line.currentPromisedDate)}</td>
-                <td className="p-2 tabular-nums">{format.number(line.orderedQuantity)} {line.unit}</td>
-                <td className="p-2 tabular-nums">{format.money(line.amount, line.currency)}</td>
+              <tr key={line.purchaseOrderLineId} style={{ borderTop: "0.5px solid rgba(0,0,0,0.04)" }} data-testid={`supplier-performance-not-sent-${line.purchaseOrderLineId}`}>
+                <td className="px-3 py-2">{index === 0 ? <EntityLink kind="purchase_order" id={order.purchaseOrderId} number={order.orderNumber} /> : null}</td>
+                <td className="px-3 py-2">{line.sku}{line.itemName ? ` · ${line.itemName}` : ""}</td>
+                <td className="px-3 py-2">{format.day(line.originalPromisedDate)}</td>
+                <td className="px-3 py-2">{format.day(line.currentPromisedDate)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{format.number(line.orderedQuantity)} {line.unit}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{format.money(line.amount, line.currency)}</td>
               </tr>
             )))}</tbody></table></div>
         ) : <p className="mt-2 text-xs" style={{ color: A.sub }}>{tr("noDrilldown")}</p>}
@@ -313,15 +324,15 @@ function Drilldown({ row, metric, onClose }: { row: SupplierScorecardRow; metric
   if (metric === "priceVariances") {
     return (
       <div className="mt-3 rounded-lg border p-3" style={{ borderColor: A.border }} data-testid="supplier-performance-drilldown">
-        <div className="flex items-center justify-between"><h3 className="text-xs font-semibold">{heading}</h3><button type="button" onClick={onClose} className="text-xs" style={{ color: A.blue }}>{tr("close")}</button></div>
+        <div className="flex items-center justify-between"><h3 className="text-[13px] font-semibold leading-5" style={{ color: A.label }}>{heading}</h3><button type="button" onClick={onClose} className="text-xs" style={{ color: A.blue }}>{tr("close")}</button></div>
         {row.invoices.length ? (
-          <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[520px] text-xs"><thead><tr>{[tr("invoice"), tr("invoiceDate"), tr("po"), tr("variance")].map((header) => <th key={header} className="p-2 text-left" style={{ color: A.gray1 }}>{header}</th>)}</tr></thead>
+          <div className="mt-2 overflow-x-auto" ref={listTableCardsRef}><table className={`w-full min-w-[520px] ${tableBodyTextClass}`}><thead><tr style={{ ...listHeadRowStyle, color: A.gray1 }}>{[tr("invoice"), tr("invoiceDate"), tr("po"), tr("variance")].map((header) => <th key={header} className={`px-3 py-2 ${[tr("ordered"), tr("amount"), tr("variance"), tr("lateBy"), tr("received"), tr("rejected")].includes(header) ? "text-right" : "text-left"} ${typography.tableHeader}`} style={{ color: A.gray1 }}>{header}</th>)}</tr></thead>
             <tbody>{row.invoices.map((invoice) => (
-              <tr key={invoice.supplierInvoiceId} className="border-t">
-                <td className="p-2"><EntityLink kind="supplier_invoice" id={invoice.supplierInvoiceId}>{invoice.invoiceNumber}</EntityLink></td>
-                <td className="p-2">{format.day(invoice.invoiceDate)}</td>
-                <td className="p-2">{invoice.purchaseOrderId ? <EntityLink kind="purchase_order" id={invoice.purchaseOrderId} /> : "—"}</td>
-                <td className="p-2 tabular-nums">{format.money(invoice.varianceAmount, invoice.currency)}</td>
+              <tr key={invoice.supplierInvoiceId} style={{ borderTop: "0.5px solid rgba(0,0,0,0.04)" }}>
+                <td className="px-3 py-2"><EntityLink kind="supplier_invoice" id={invoice.supplierInvoiceId}>{invoice.invoiceNumber}</EntityLink></td>
+                <td className="px-3 py-2">{format.day(invoice.invoiceDate)}</td>
+                <td className="px-3 py-2">{invoice.purchaseOrderId ? <EntityLink kind="purchase_order" id={invoice.purchaseOrderId} /> : "—"}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{format.money(invoice.varianceAmount, invoice.currency)}</td>
               </tr>
             ))}</tbody></table></div>
         ) : <p className="mt-2 text-xs" style={{ color: A.sub }}>{tr("noDrilldown")}</p>}
@@ -334,41 +345,41 @@ function Drilldown({ row, metric, onClose }: { row: SupplierScorecardRow; metric
   const otifText = (value: boolean | null | undefined) => value === null || value === undefined ? "—" : value ? tr("yes") : tr("no");
   return (
     <div className="mt-3 rounded-lg border p-3" style={{ borderColor: A.border }} data-testid="supplier-performance-drilldown">
-      <div className="flex items-center justify-between"><h3 className="text-xs font-semibold">{heading}</h3><button type="button" onClick={onClose} className="text-xs" style={{ color: A.blue }}>{tr("close")}</button></div>
+      <div className="flex items-center justify-between"><h3 className="text-[13px] font-semibold leading-5" style={{ color: A.label }}>{heading}</h3><button type="button" onClick={onClose} className="text-xs" style={{ color: A.blue }}>{tr("close")}</button></div>
       {deliveries.length ? (
-        <div className="mt-2 overflow-x-auto"><table className="w-full min-w-[860px] text-xs"><thead><tr>{[tr("po"), tr("sku"), tr("original"), tr("current"), tr("arrived"), tr("lateBy"), tr("result"), tr("received"), tr("rejected"), tr("fullOn"), tr("inFull"), tr("otifShort"), tr("amount")].map((header) => <th key={header} className="p-2 text-left" style={{ color: A.gray1 }}>{header}</th>)}</tr></thead>
+        <div className="mt-2 overflow-x-auto"><table className={`w-full min-w-[860px] ${tableBodyTextClass}`}><thead><tr style={{ ...listHeadRowStyle, color: A.gray1 }}>{[tr("po"), tr("sku"), tr("original"), tr("current"), tr("arrived"), tr("lateBy"), tr("result"), tr("received"), tr("rejected"), tr("fullOn"), tr("inFull"), tr("otifShort"), tr("amount")].map((header) => <th key={header} className={`px-3 py-2 ${[tr("ordered"), tr("amount"), tr("variance"), tr("lateBy"), tr("received"), tr("rejected")].includes(header) ? "text-right" : "text-left"} ${typography.tableHeader}`} style={{ color: A.gray1 }}>{header}</th>)}</tr></thead>
           <tbody>{deliveries.map((delivery) => (
             <Fragment key={delivery.obligationId}>
-              <tr className="border-t font-medium" style={{ background: A.gray6 }} data-testid={`supplier-performance-delivery-${delivery.obligationId}`}>
-                <td className="p-2"><EntityLink kind="purchase_order" id={delivery.purchaseOrderId} /></td>
-                <td className="p-2">{tr("delivery")} · {tr("deliveryLines", { n: delivery.lines.length })}</td>
-                <td className="p-2">{format.day(delivery.originalPromisedDate)}</td>
-                <td className="p-2">{delivery.revised && <span className="rounded bg-amber-50 px-1 text-[11px] text-amber-700">{tr("revised")}</span>}</td>
-                <td className="p-2">{format.day(delivery.lastFirstReceiptDay)}</td>
-                <td className="p-2 tabular-nums">{delivery.daysLate ? format.number(delivery.daysLate) : "—"}</td>
-                <td className="p-2">{result(delivery)}</td>
-                <td className="p-2" />
-                <td className="p-2" />
-                <td className="p-2">{format.day(delivery.fullDay)}</td>
-                <td className="p-2">{inFullText(delivery)}</td>
-                <td className="p-2">{otifText(delivery.otif)}</td>
-                <td className="p-2" />
+              <tr className="font-medium" style={{ background: A.gray6, borderTop: "0.5px solid rgba(0,0,0,0.04)" }} data-testid={`supplier-performance-delivery-${delivery.obligationId}`}>
+                <td className="px-3 py-2"><EntityLink kind="purchase_order" id={delivery.purchaseOrderId} /></td>
+                <td className="px-3 py-2">{tr("delivery")} · {tr("deliveryLines", { n: delivery.lines.length })}</td>
+                <td className="px-3 py-2">{format.day(delivery.originalPromisedDate)}</td>
+                <td className="px-3 py-2">{delivery.revised && <StatusChip label={tr("revised")} tone="warning" />}</td>
+                <td className="px-3 py-2">{format.day(delivery.lastFirstReceiptDay)}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{delivery.daysLate ? format.number(delivery.daysLate) : "—"}</td>
+                <td className="px-3 py-2">{result(delivery)}</td>
+                <td className="px-3 py-2" />
+                <td className="px-3 py-2" />
+                <td className="px-3 py-2">{format.day(delivery.fullDay)}</td>
+                <td className="px-3 py-2">{inFullText(delivery)}</td>
+                <td className="px-3 py-2">{otifText(delivery.otif)}</td>
+                <td className="px-3 py-2" />
               </tr>
               {delivery.lines.map((line) => (
-                <tr key={line.purchaseOrderLineId} className="border-t" style={{ color: A.gray1 }} data-testid={`supplier-performance-line-${line.purchaseOrderLineId}`}>
-                  <td className="p-2 pl-5" />
-                  <td className="p-2">{line.sku}{line.itemName ? ` · ${line.itemName}` : ""}</td>
-                  <td className="p-2">{format.day(line.originalPromisedDate)}</td>
-                  <td className="p-2">{format.day(line.currentPromisedDate)}{line.revised && <span className="ml-1 rounded bg-amber-50 px-1 text-[11px] text-amber-700">{tr("revised")}</span>}</td>
-                  <td className="p-2">{format.day(line.firstReceiptDay)}</td>
-                  <td className="p-2 tabular-nums">{line.daysLate ? format.number(line.daysLate) : "—"}</td>
-                  <td className="p-2">{result(line)}</td>
-                  <td className="p-2 tabular-nums">{format.number(line.acceptedQuantity)} / {format.number(line.orderedQuantity)} {line.unit}</td>
-                  <td className="p-2 tabular-nums">{format.number(line.rejectedQuantity)}</td>
-                  <td className="p-2">{format.day(line.fullDay)}</td>
-                  <td className="p-2">{inFullText(line)}</td>
-                  <td className="p-2">{otifText(line.otif)}</td>
-                  <td className="p-2 tabular-nums">{format.money(line.amount, line.currency)}</td>
+                <tr key={line.purchaseOrderLineId} style={{ color: A.gray1, borderTop: "0.5px solid rgba(0,0,0,0.04)" }} data-testid={`supplier-performance-line-${line.purchaseOrderLineId}`}>
+                  <td className="px-3 py-2 pl-5" />
+                  <td className="px-3 py-2">{line.sku}{line.itemName ? ` · ${line.itemName}` : ""}</td>
+                  <td className="px-3 py-2">{format.day(line.originalPromisedDate)}</td>
+                  <td className="px-3 py-2">{format.day(line.currentPromisedDate)}{line.revised && <span className="ml-1 inline-flex"><StatusChip label={tr("revised")} tone="warning" /></span>}</td>
+                  <td className="px-3 py-2">{format.day(line.firstReceiptDay)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{line.daysLate ? format.number(line.daysLate) : "—"}</td>
+                  <td className="px-3 py-2">{result(line)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{format.number(line.acceptedQuantity)} / {format.number(line.orderedQuantity)} {line.unit}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{format.number(line.rejectedQuantity)}</td>
+                  <td className="px-3 py-2">{format.day(line.fullDay)}</td>
+                  <td className="px-3 py-2">{inFullText(line)}</td>
+                  <td className="px-3 py-2">{otifText(line.otif)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{format.money(line.amount, line.currency)}</td>
                 </tr>
               ))}
             </Fragment>
@@ -467,16 +478,17 @@ function useUrlPeriod() {
 // The Performance tab of the supplier detail page.
 export function SupplierPerformancePanel({ supplierId }: { supplierId: string }) {
   const tr = useCopy();
+  const { locale } = useI18n();
   const [period, setPeriod] = usePeriod();
   const { data, error, loading, reload } = useSupplierScorecard({ supplierId, ...period });
   const row = data?.suppliers.find((item) => item.supplierId === supplierId);
   return (
-    <Card className="p-5" data-testid="supplier-performance-panel">
+    <Card className="p-4 sm:p-5" data-testid="supplier-performance-panel">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-1 text-sm font-semibold">{tr("title")}<Definition /></h2>
+          <h2 className="fc-section-title flex items-center gap-1" style={{ color: A.label }}>{tr("title")}<Definition /></h2>
           <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("subtitle")}{data?.rules.promiseBasis === "po_date" && <span data-testid="supplier-performance-basis"> {tr("basisNote")}</span>}</p>
-          {data && <p className="mt-1 text-[11px]" style={{ color: A.gray1 }} data-testid="supplier-performance-scope">{data.period.from} — {data.period.to} · {tr("graceDays")}: {data.rules.graceDays}</p>}
+          {data && <p className="mt-1 text-[11px]" style={{ color: A.gray1 }} data-testid="supplier-performance-scope">{formatCalendarDay(data.period.from, locale)} — {formatCalendarDay(data.period.to, locale)} · {tr("graceDays")}: {data.rules.graceDays}</p>}
         </div>
         <PeriodFilter from={period.from || data?.period.from || ""} to={period.to || data?.period.to || ""} graceDays={period.graceDays} asOf={data?.asOf} onChange={setPeriod} onReload={reload} />
       </div>
@@ -514,8 +526,8 @@ export function SupplierPerformanceTable({ datesFromPage = false }: { datesFromP
         : !data?.suppliers.length ? <p className="py-6 text-center text-xs" style={{ color: A.sub }}>{tr("noSuppliers")}</p>
         : (
           <div className="mt-3 overflow-x-auto" ref={listTableCardsRef}>
-            <table className="w-full min-w-[980px] text-xs">
-              <thead><tr>{[tr("supplier"), tr("lines"), tr("onTimeOriginal"), tr("onTimeCurrentFull"), tr("inFull"), tr("otifOriginal"), tr("otifCurrentFull"), tr("early"), tr("rejection"), tr("averageDelay"), tr("priceVariances"), ""].map((header, index) => <th key={`${header}-${index}`} className="p-2 text-left" style={{ color: A.gray1 }}>{header}</th>)}</tr></thead>
+            <table className={`w-full min-w-[980px] ${tableBodyTextClass}`}>
+              <thead><tr style={listHeadRowStyle}>{[tr("supplier"), tr("lines"), tr("onTimeOriginal"), tr("onTimeCurrentFull"), tr("inFull"), tr("otifOriginal"), tr("otifCurrentFull"), tr("early"), tr("rejection"), tr("averageDelay"), tr("priceVariances"), ""].map((header, index) => <th key={`${header}-${index}`} className={`p-2 text-left ${typography.tableHeader}`} style={{ color: A.gray1 }}>{header}</th>)}</tr></thead>
               <tbody>
                 {data.suppliers.map((row) => (
                   <Fragment key={row.supplierId}>

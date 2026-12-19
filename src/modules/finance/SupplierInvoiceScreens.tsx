@@ -4,24 +4,45 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { A, Card, Field, inputStyle, useConfirm } from "../../components/ui";
-import { FieldError, FormActionBar, FormHeader, FormSection, focusFirstInvalid, formGridClass, invalidProps, useFormCopy } from "../../components/ui/formLayout";
+import { FieldError, FormActionBar, FormHeader, FormSection, focusFirstInvalid, formGridClass, invalidProps, useFormCopy, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
-import { StatusChip as ToneChip, listButtonClass, type StatusTone } from "../../components/ui/listLayout";
-import { listTableCardsRef } from "../../components/ui/workbenchTable";
+import { StatusChip as ToneChip, listButtonClass, listHeadRowStyle, listRowStyle, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { listTableCardsRef, tableBodyTextClass } from "../../components/ui/workbenchTable";
+import { typography } from "../../components/ui/typography";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
-import { Notice, StatusChip, TwoStepAction, button, field, message, shownBillStatus } from "./FinanceControls";
+import { Notice, StatusChip, TwoStepAction, field, message, shownBillStatus } from "./FinanceControls";
 import { PaymentRecords } from "./PaymentRecords";
 import { addCalendarDays } from "../../lib/prefill";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { documentNumberFor, rememberDocumentNumbers, useDocumentNumber } from "../../lib/documentNumbers";
-import { BackToListLink } from "../procurement/BackToListLink";
+import { BackToListLink, backLinkClass } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
+import { knownCodeText } from "../../lib/apiErrorText";
+
+const REFUSALS: Record<string, readonly [string, string]> = {
+  FINANCE_VERSION_CONFLICT: ["This record was changed by someone else. Refresh and try again.", "该记录已被他人修改，请刷新后重试。"],
+  SUPPLIER_INVOICE_STATUS_INVALID: ["This supplier invoice's status does not allow this step. Refresh to see where it stands.", "当前状态的采购发票不能执行此操作，请刷新后查看。"],
+  SUPPLIER_INVOICE_HAS_CREDITS: ["A credit memo is recorded against this supplier invoice, so it cannot be cancelled.", "该采购发票已登记贷项通知单，不能取消。"],
+  SUPPLIER_INVOICE_RECEIPT_ALREADY_LINKED: ["This supplier invoice already names its receipt.", "该采购发票已关联收货单。"],
+  SUPPLIER_INVOICE_RECEIPT_NOT_POSTED: ["The receipt is not posted or was reversed.", "该收货单未过账或已冲销。"],
+  SUPPLIER_INVOICE_RECEIPT_OTHER_PO: ["The receipt belongs to another purchase order.", "该收货单属于其他采购订单。"],
+  SUPPLIER_INVOICE_RECEIPT_LINE_MISSING: ["The receipt has no goods for a line on this invoice.", "该收货单没有本发票某一行的货物。"],
+  SUPPLIER_INVOICE_RECEIPT_LINE_REJECTED: ["The receipt accepted none of a line on this invoice.", "该收货单对本发票某一行全部拒收。"],
+  SUPPLIER_INVOICE_RECEIPT_LINE_AMBIGUOUS: ["The receipt splits a line on this invoice, so it cannot be matched line by line.", "该收货单拆分了本发票的某一行，无法逐行对应。"],
+  SUPPLIER_INVOICE_RECEIPT_SHORT: ["A line invoices more than the receipt has left to invoice; the three-way match will show the difference.", "某一行的开票数量超过收货单剩余可开票数量，三单匹配会显示差异。"],
+  RECEIVING_DOCUMENT_NOT_FOUND: ["Choose a posted receipt of this purchase order.", "请选择该采购订单下已过账的收货单。"],
+};
+const issueText = (issue: { code?: string; message?: string }, language: string) => (language === "en-US" ? issue.message : (issue.code && REFUSALS[issue.code]?.[1]) || knownCodeText(issue.code, language) || issue.message) || "";
+
+// A header fact, as OverviewFields draws one (components/document/DocumentShell.tsx).
+const FACT_LABEL = "fc-caption font-medium";
+const FACT_VALUE = "mt-1 text-xs font-semibold";
 
 // The supplier invoice screens of the trial's procure-to-pay chain: enter an
 // invoice against a posted receipt, then submit, match, review exceptions,
@@ -392,7 +413,7 @@ export function NewSupplierInvoice() {
       setBusy(false);
     }
   };
-  if (!entry) return notice ? <Notice>{notice}</Notice> : <Card className="p-6">{t("common.loading")}</Card>;
+  if (!entry) return notice ? <Notice>{notice}</Notice> : <Card className="py-16 text-center text-sm" style={{ color: A.sub }}>{t("common.loading")}</Card>;
   const enabled = Boolean(entry.capabilities?.["supplier-invoice"]?.enabled);
   const shown = checked ? validation : noProblems();
   const problems: Problems = refused
@@ -415,7 +436,7 @@ export function NewSupplierInvoice() {
   const subtotal = fromUnits(billed.reduce((sum, line) => { const amount = amountOf(line); return amount === null ? sum : sum + toUnits(amount.toFixed(4)); }, 0n));
   const tax = fromUnits(billed.reduce((sum, line) => { const entered = (lines[line.id]?.tax || "").trim(); return DECIMAL.test(entered) ? sum + toUnits(entered) : sum; }, 0n));
   const quantityText = (value: string, unit: string | null) => `${formatNumber(Number(value))}${unit ? ` ${unitLabel(unit, language, Number(value))}` : ""}`;
-  const cellInputClass = "w-24 rounded-lg border px-2 py-1.5 text-sm tabular-nums";
+  const cellInputClass = "w-24 rounded-lg border px-2 py-1.5 text-[13px] leading-5 tabular-nums";
   const lineErrorId = (lineId: string, key: LineKey) => `supplier-invoice-${key}-${lineId}`;
   // How far a typed unit price is above the order's: a hint under the field,
   // never a refusal (the match raises the difference for review).
@@ -504,13 +525,13 @@ export function NewSupplierInvoice() {
             // Phones show each line as a card (listTableCardsRef): the item
             // first, then each figure and input with its column name.
             <div className="overflow-x-auto rounded-lg border" style={{ borderColor: A.border }} ref={listTableCardsRef}>
-              <table className="w-full min-w-[860px] text-left text-sm">
-                <thead className="bg-gray-50 text-xs" style={{ color: A.sub }}>
+              <table className={`w-full min-w-[860px] text-left ${tableBodyTextClass}`}>
+                <thead className="bg-slate-50" style={{ color: A.gray1 }}>
                   <tr>
                     {/* Figures read right-aligned; the inputs keep the left edge. */}
                     {[[tr("sku"), false], [tr("item"), false], ...basisHeads.map((head) => [head, true] as const), [t("finance.poPrice"), true], [t("finance.quantity"), false], [t("finance.unitPrice"), false], [t("finance.tax"), false], [tr("amount"), true]].map(([head, right]) => (
                       // The item name takes the spare width, so the input columns stay narrow.
-                      <th key={String(head)} className={`whitespace-nowrap px-3 py-2 font-medium${right ? " text-right" : ""}${head === tr("item") ? " w-full" : ""}`} {...(head === tr("item") ? { "data-card-title": "" } : {})}>{head}</th>
+                      <th key={String(head)} className={`whitespace-nowrap px-3 py-2 ${typography.tableHeader}${right ? " text-right" : ""}${head === tr("item") ? " w-full" : ""}`} {...(head === tr("item") ? { "data-card-title": "" } : {})}>{head}</th>
                     ))}
                   </tr>
                 </thead>
@@ -568,7 +589,7 @@ function LinkReceipt({ invoice, onDone }: { invoice: { id: string; version: numb
   const base = `/api/finance/supplier-invoices/${encodeURIComponent(invoice.id)}`;
   const body = () => ({ expectedVersion: invoice.version, receivingDocumentId: receiptId });
   if (!candidates.length) return <p className="text-xs text-slate-500" data-testid="link-receipt-none">{t("finance.noReceiptToLink", { po: poNumber })}</p>;
-  if (!open) return <button type="button" data-testid="link-receipt" className={`${button} text-white`} style={{ background: A.blue }} onClick={() => setOpen(true)}>{t("finance.action.link_receipt")}</button>;
+  if (!open) return <button type="button" data-testid="link-receipt" className={listButtonClass.secondary} onClick={() => setOpen(true)}>{t("finance.action.link_receipt")}</button>;
   const preview = async () => {
     setError("");
     try { setPlan(await apiJson<LinkPlan>(`${base}/link-receipt-preview`, { method: "POST", body: JSON.stringify(body()) })); } catch (reason) { setError(message(reason, t("finance.loadFailed"))); }
@@ -589,20 +610,20 @@ function LinkReceipt({ invoice, onDone }: { invoice: { id: string; version: numb
   };
   return (
     <div className="w-full space-y-2 rounded-xl border border-slate-200 p-3" data-testid="link-receipt-panel">
-      <label className="block text-xs">{t("finance.postedReceipt")}
-        <select data-testid="link-receipt-select" className={`${field} mt-1 w-full`} value={receiptId} onChange={(event) => { setReceiptId(event.target.value); setPlan(null); }}>
+      <label className={fieldLabelClass} style={fieldLabelStyle}>{t("finance.postedReceipt")}
+        <select data-testid="link-receipt-select" className={`${field} mt-1.5 w-full font-normal`} style={{ color: A.label }} value={receiptId} onChange={(event) => { setReceiptId(event.target.value); setPlan(null); }}>
           {candidates.map((row) => <option key={row.id} value={row.id}>{row.documentNumber || row.id}</option>)}
         </select>
       </label>
       <div className="flex flex-wrap gap-2">
-        <button type="button" data-testid="link-receipt-preview" className={`${button} border border-slate-200`} onClick={() => void preview()}><RefreshCw size={14} />{t("finance.preview")}</button>
-        <button type="button" data-testid="link-receipt-confirm" className={`${button} text-white`} style={{ background: A.blue }} disabled={!plan?.allowed || busy} onClick={() => void confirm()}>{t("finance.confirm")}</button>
-        <button type="button" className={`${button} text-slate-600`} onClick={() => { setOpen(false); setPlan(null); setError(""); }}>{t("finance.close")}</button>
+        <button type="button" data-testid="link-receipt-preview" className={listButtonClass.secondary} onClick={() => void preview()}><RefreshCw size={13} />{t("finance.preview")}</button>
+        <button type="button" data-testid="link-receipt-confirm" className={`${listButtonClass.primary} disabled:cursor-not-allowed`} disabled={!plan?.allowed || busy} onClick={() => void confirm()}>{t("finance.confirm")}</button>
+        <button type="button" className={listButtonClass.secondary} onClick={() => { setOpen(false); setPlan(null); setError(""); }}>{t("finance.close")}</button>
       </div>
       {plan && (plan.allowed
         ? <Notice tone="success">{t("finance.previewAllowed")}</Notice>
-        : <Notice>{(plan.blockingIssues || []).map((issue) => issue.message).join(" · ")}</Notice>)}
-      {plan?.allowed && Boolean(plan.warnings?.length) && <Notice>{(plan.warnings || []).map((issue) => issue.message).join(" · ")}</Notice>}
+        : <Notice>{(plan.blockingIssues || []).map((issue) => issueText(issue, language)).join(" · ")}</Notice>)}
+      {plan?.allowed && Boolean(plan.warnings?.length) && <Notice>{(plan.warnings || []).map((issue) => issueText(issue, language)).join(" · ")}</Notice>}
       {error && <div title={errorCode}><Notice>{error}</Notice></div>}
     </div>
   );
@@ -703,7 +724,7 @@ function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { i
   return (
     <Card className="space-y-3 p-5" data-testid="supplier-invoice-duplicates">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 className="font-semibold">{t("finance.duplicates.title")}</h3>
+        <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.duplicates.title")}</h2>
         <span className="text-xs text-slate-500" data-testid="duplicate-window">{t("finance.duplicates.window", { days: checks.windowDays })}</span>
       </div>
       {checks.notChecked.map((code) => <p key={code} className="text-xs text-amber-700" data-testid={`duplicate-not-checked-${code}`}>{notCheckedText[code] || code}</p>)}
@@ -959,7 +980,7 @@ function MatchCard({ invoice, onDone }: { invoice: any; onDone: () => void }) {
   const shownStatus = shownMatchStatus(match.status, exceptions);
   return (
     <Card className="space-y-3 p-5" data-testid="supplier-invoice-match" id="supplier-invoice-match">
-      <div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{t("finance.threeWayMatch")}</h3><StatusChip status={shownStatus} /></div>
+      <div className="flex items-center justify-between gap-2"><h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.threeWayMatch")}</h2><StatusChip status={shownStatus} /></div>
       {summary && <p className="text-sm text-slate-600" data-testid="supplier-invoice-match-summary">{summary}</p>}
       {followUpError && <Notice>{followUpError}</Notice>}
       {exceptions.map((entry) => {
@@ -1005,7 +1026,7 @@ function MatchCard({ invoice, onDone }: { invoice: any; onDone: () => void }) {
                 <TwoStepAction
                   label={say("Reject difference", "驳回差异")}
                   testId={`exception-reject-${entry.id}`}
-                  tone="secondary"
+                  tone="danger"
                   previewUrl={reviewUrl(entry, "review-preview")}
                   runUrl={reviewUrl(entry, "review")}
                   payload={() => ({ expectedVersion: entry.version, decision: "rejected" })}
@@ -1034,7 +1055,7 @@ function MatchCard({ invoice, onDone }: { invoice: any; onDone: () => void }) {
                 <TwoStepAction
                   label={say("Reject difference", "驳回差异")}
                   testId={`exception-reject-${entry.id}`}
-                  tone="secondary"
+                  tone="danger"
                   previewUrl={reviewUrl(entry, "review-preview")}
                   runUrl={reviewUrl(entry, "review")}
                   payload={() => ({ expectedVersion: entry.version, decision: "rejected" })}
@@ -1089,7 +1110,7 @@ function CancelSupplierInvoice({ base, version, number, onDone }: { base: string
     try {
       const plan = await apiJson<{ allowed: boolean; blockingIssues?: Array<{ code?: string; message?: string }> }>(`${base}/cancel-preview`, { method: "POST", body: JSON.stringify(body) });
       if (!plan.allowed) {
-        setError(plan.blockingIssues?.[0]?.message || t("finance.loadFailed"));
+        setError((plan.blockingIssues?.[0] && issueText(plan.blockingIssues[0], language)) || t("finance.loadFailed"));
         return;
       }
       await apiJson(`${base}/cancel`, { method: "POST", body: JSON.stringify({ ...body, idempotencyKey: createSecureClientMutationId("p2p") }) });
@@ -1165,19 +1186,19 @@ export function SupplierInvoiceDetail() {
       <div className="space-y-3">
       <BackToListLink list="bills" />
       <Card className="py-16 text-center" data-testid={testId}>
-        <div className="text-sm font-semibold">{text}</div>
-        <div className="mt-2 text-xs text-slate-500">{id}</div>
+        <div className="text-sm font-semibold" style={{ color: A.label }}>{text}</div>
+        <div className="mt-2 text-xs" style={{ color: A.sub }}>{id}</div>
         {/* Invoice numbers repeat between suppliers, so a typed number may not open one (design audit L1-24). */}
         {failure === "notFound" && <>
           <p className="mx-auto mt-3 max-w-md text-xs text-slate-500" data-testid="supplier-invoice-not-found-hint">{t("finance.billNotFoundHint")}</p>
           <Link to="/app/procurement/bills" className="mt-2 inline-block text-sm font-semibold text-blue-600 hover:underline">{t("finance.billListLink")}</Link>
         </>}
-        {failure === "error" && <button type="button" onClick={load} className="mt-3 text-sm font-semibold text-blue-600">{t("finance.retry")}</button>}
+        {failure === "error" && <RetryButton onClick={load} label={t("finance.retry")} />}
       </Card>
       </div>
     );
   }
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <Card className="py-16 text-center text-sm" style={{ color: A.sub }}>{t("common.loading")}</Card>;
   const base = `/api/finance/supplier-invoices/${encodeURIComponent(data.id)}`;
   const actions: string[] = Array.isArray(data.availableActions) ? data.availableActions : [];
   const version = { expectedVersion: data.version };
@@ -1213,7 +1234,7 @@ export function SupplierInvoiceDetail() {
   return (
     <div className="space-y-4" data-testid="supplier-invoice-detail">
       {fromPayables
-        ? <Link to={returnTo} data-testid="back-to-payables" className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"><ArrowLeft size={13} />{say("Back to payables", "返回应付款")}</Link>
+        ? <Link to={returnTo} data-testid="back-to-payables" className={backLinkClass}><ArrowLeft size={13} />{say("Back to payables", "返回应付款")}</Link>
         : <BackToListLink list="bills" />}
       {error && <Notice>{error}</Notice>}
       <Card className="p-5">
@@ -1228,16 +1249,17 @@ export function SupplierInvoiceDetail() {
                   : <StatusChip status={shownStatus} />}
               </span>
             </div>
-            <p className="mt-1 text-sm text-slate-500" data-testid="supplier-invoice-sources">
+            <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="supplier-invoice-sources">
               {data.supplierName || "—"}
               {" · "}{t("finance.purchaseOrder")} {data.relatedPoId ? <BusinessEntityLink entityType="purchase_order" entityId={data.relatedPoId} number={data.relatedPoNumber || data.poNumber} /> : "—"}
               {" · "}{t("finance.receipt")} {data.relatedGrnId ? <BusinessEntityLink entityType="receiving_doc" entityId={data.relatedGrnId}>{data.relatedGrnNumber || data.relatedGrnId}</BusinessEntityLink> : data.awaitingReceipt ? <span className="font-medium text-amber-700">{t("finance.awaitingReceipt")}</span> : "—"}
               {data.relatedPoId && <>{" · "}<BusinessEntityLink entityType="three_way_match" entityId={`MATCH-${data.id}`}>{t("finance.threeWayMatch")}</BusinessEntityLink></>}
             </p>
-            <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm" data-testid="supplier-invoice-facts">
-              <div><dt className="text-xs text-slate-500">{t("finance.invoiceDate")}</dt><dd className="font-medium tabular-nums" data-testid="supplier-invoice-date">{formatCalendarDay(data.invoiceDate, locale)}</dd></div>
-              <div><dt className="text-xs text-slate-500">{t("finance.dueDate")}</dt><dd className="font-medium tabular-nums" data-testid="supplier-invoice-due-date">{formatCalendarDay(data.dueDate, locale)}</dd></div>
-              <div><dt className="text-xs text-slate-500">{t("finance.currency")}</dt><dd className="font-medium" data-testid="supplier-invoice-currency-fact">{data.currency || "—"}</dd></div>
+            {/* The facts as the PO and request overviews show them: a grey label over a semibold value. */}
+            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3" data-testid="supplier-invoice-facts">
+              <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.invoiceDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-date">{formatCalendarDay(data.invoiceDate, locale)}</dd></div>
+              <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.dueDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-due-date">{formatCalendarDay(data.dueDate, locale)}</dd></div>
+              <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.currency")}</dt><dd className={FACT_VALUE} style={{ color: A.label }} data-testid="supplier-invoice-currency-fact">{data.currency || "—"}</dd></div>
             </dl>
           </div>
           <div className="text-right">
@@ -1266,21 +1288,21 @@ export function SupplierInvoiceDetail() {
       {data.duplicateChecks && <DuplicateChecks invoice={data} checks={data.duplicateChecks} canDismiss={actions.includes("dismiss_duplicate")} onDone={load} />}
 
       <Card className="p-5">
-        <h3 className="mb-3 font-semibold">{t("finance.lines")}</h3>
+        <h2 className="fc-section-title mb-3" style={{ color: A.label }}>{t("finance.lines")}</h2>
         {/* Phones show each line as a card (listTableCardsRef): the item first. */}
         <div className="overflow-x-auto" ref={listTableCardsRef}>
-          <table className="w-full min-w-[640px] text-sm" data-testid="supplier-invoice-lines-table">
-            <thead><tr className="border-b text-left text-xs text-slate-500"><th className="py-2 pr-3" data-card-title="">{say("Item", "物料")}</th><th className="py-2 pr-3">{t("finance.quantity")}</th><th className="py-2 pr-3">{t("finance.unitPrice")}</th><th className="py-2 pr-3">{t("finance.tax")}</th><th className="py-2">{t("finance.amount")}</th></tr></thead>
+          <table className={`w-full min-w-[640px] ${tableBodyTextClass}`} data-testid="supplier-invoice-lines-table">
+            <thead><tr className="text-left" style={{ ...listHeadRowStyle, color: A.gray1 }}><th className={`py-2 pr-3 ${typography.tableHeader}`} data-card-title="">{say("Item", "物料")}</th><th className={`py-2 pr-3 ${typography.tableHeader} text-right`}>{t("finance.quantity")}</th><th className={`py-2 pr-3 ${typography.tableHeader} text-right`}>{t("finance.unitPrice")}</th><th className={`py-2 pr-3 ${typography.tableHeader} text-right`}>{t("finance.tax")}</th><th className={`py-2 text-right ${typography.tableHeader}`}>{t("finance.amount")}</th></tr></thead>
             <tbody>
-              {(data.lines || []).map((line: any) => {
+              {(data.lines || []).map((line: any, index: number) => {
                 const quantity = Number.isFinite(Number(line.quantity)) && line.quantity !== null && line.quantity !== "" ? Number(line.quantity) : null;
                 return (
-                  <tr key={line.id} className="border-b border-slate-50">
+                  <tr key={line.id} style={listRowStyle(index, (data.lines || []).length)}>
                     <td className="py-2 pr-3">{line.sku} · {line.itemName}</td>
-                    <td className="py-2 pr-3 tabular-nums">{quantity === null ? "—" : `${formatNumber(quantity)}${line.unit ? ` ${unitLabel(line.unit, language, quantity)}` : ""}`}</td>
-                    <td className="py-2 pr-3 tabular-nums">{money(line.unitPrice, data.currency, locale)}</td>
-                    <td className="py-2 pr-3 tabular-nums">{money(line.enteredTaxAmount, data.currency, locale)}</td>
-                    <td className="py-2 tabular-nums">{money(line.totalAmount, data.currency, locale)}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{quantity === null ? "—" : `${formatNumber(quantity)}${line.unit ? ` ${unitLabel(line.unit, language, quantity)}` : ""}`}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{money(line.unitPrice, data.currency, locale)}</td>
+                    <td className="py-2 pr-3 text-right tabular-nums">{money(line.enteredTaxAmount, data.currency, locale)}</td>
+                    <td className="py-2 text-right tabular-nums">{money(line.totalAmount, data.currency, locale)}</td>
                   </tr>
                 );
               })}
@@ -1294,7 +1316,7 @@ export function SupplierInvoiceDetail() {
       {payable && (
         <Card className="space-y-3 p-5" data-testid="supplier-invoice-payable" id="supplier-invoice-payable">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-semibold">{t("finance.payables")} · {payable.obligationNumber || payable.id}</h3>
+            <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.payables")} · {payable.obligationNumber || payable.id}</h2>
             {/* The payable's total stays here; what is paid and still owed is under it. */}
             <div className="flex items-center gap-2" data-testid="supplier-invoice-payable-total"><strong>{money(payable.originalAmount ?? data.totalAmount, payable.currency, locale)}</strong><StatusChip status={payable.status} /></div>
           </div>

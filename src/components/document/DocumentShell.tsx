@@ -3,7 +3,7 @@ import React from "react";
 import { X } from "lucide-react";
 import { A, Card, Chip } from "../ui";
 import { StatusChip } from "../ui/listLayout";
-import { statusToneOf } from "../ui/statusTones";
+import { STATUS_TONE_COLORS, statusToneOf } from "../ui/statusTones";
 import { RelatedRecordsPanel } from "../navigation/RelatedRecordsPanel";
 import { resolveBusinessLinkedRecord, type BusinessLinkedRecord, type BusinessLinkedRecordInput } from "../../lib/businessLinks";
 import type { WorkflowContext } from "../../lib/workflowContext";
@@ -50,9 +50,9 @@ export type EvidenceRow = {
 };
 
 export function documentToneStyle(tone: DocumentTone = "neutral") {
-  if (tone === "success") return { color: A.green, bg: "#f0faf4" };
-  if (tone === "warning") return { color: A.orange, bg: "#fff8f0" };
-  if (tone === "danger") return { color: A.red, bg: "#fff1f0" };
+  if (tone === "success") return { color: A.success, bg: "#f0fdfa" };
+  if (tone === "warning") return { color: STATUS_TONE_COLORS.warning.color, bg: "#fff8f0" };
+  if (tone === "danger") return { color: A.danger, bg: "#fff1f0" };
   if (tone === "purple") return { color: A.purple, bg: "#faf3ff" };
   if (tone === "info") return { color: A.blue, bg: "#f0f6ff" };
   return { color: A.gray1, bg: A.gray6 };
@@ -128,20 +128,29 @@ export function DocumentShell({
 // The overview facts under a detail page's header card (the PO's, and the
 // purchase request's). Values may be chips, and long values and notes wrap
 // rather than being cut off.
-export type OverviewField = { label: string; value: React.ReactNode; helper?: React.ReactNode };
+export type OverviewField = { label: string; value: React.ReactNode; helper?: React.ReactNode; testId?: string };
 export function OverviewFields({ fields, testId = "po-overview" }: { fields: OverviewField[]; testId?: string }) {
   return (
     <Card className="p-4" data-testid={testId}>
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-4">
-        {fields.map((field) => (
-          <div key={field.label} className="min-w-0">
-            <dt className="fc-caption font-medium" style={{ color: A.gray2 }}>{field.label}</dt>
-            <dd className="mt-1 break-words text-xs font-semibold" style={{ color: A.label }}>{field.value || "—"}</dd>
-            {field.helper ? <dd className="fc-caption mt-0.5 leading-4" style={{ color: A.sub }}>{field.helper}</dd> : null}
-          </div>
-        ))}
-      </dl>
+      <OverviewFieldGrid fields={fields} />
     </Card>
+  );
+}
+
+// The same facts without their own card, for a header card that already
+// holds them (the RFQ, receipt and three-way match headers): a grey label
+// over a semibold value, two columns on a phone, four from 1024 px.
+export function OverviewFieldGrid({ fields, className = "", testId }: { fields: OverviewField[]; className?: string; testId?: string }) {
+  return (
+    <dl className={`grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-4 ${className}`} data-testid={testId}>
+      {fields.map((field) => (
+        <div key={field.label} className="min-w-0">
+          <dt className="fc-caption font-medium" style={{ color: A.gray2 }}>{field.label}</dt>
+          <dd className="mt-1 break-words text-xs font-semibold" style={{ color: A.label }} data-testid={field.testId}>{field.value || "—"}</dd>
+          {field.helper ? <dd className="fc-caption mt-0.5 leading-4" style={{ color: A.sub }}>{field.helper}</dd> : null}
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -243,7 +252,7 @@ export function DocumentTotals({ totals, columns = 4 }: { totals: DocumentTotal[
 export function DocumentStatusTimeline({ steps }: { steps: TimelineStep[] }) {
   const copy = useWorkspaceCopy();
   const colorFor = (status: TimelineStep["status"]) => {
-    if (status === "done") return A.green;
+    if (status === "done") return A.success;
     if (status === "current") return A.blue;
     if (status === "warning") return A.orange;
     if (status === "blocked") return A.red;
