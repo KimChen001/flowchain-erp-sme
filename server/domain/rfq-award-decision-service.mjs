@@ -6,6 +6,10 @@ import { isPrismaConcurrencyError } from "./prisma-concurrency-error.mjs";
 import { RFQ_STATUS, normalizeProcurementAuthorityStatus } from "./procurement-status-authority.mjs";
 import { rfqComparisonEligibility, rfqRevisionCoverage } from "./rfq-comparison-eligibility.mjs";
 import { exactRfqDecimalString } from "./rfq-commercial-decimal.mjs";
+import { readPriceHistoryLines } from "./price-history-read-service.mjs";
+import { DEFAULT_TENANT_TIMEZONE, instantCalendarDay } from "./tenant-calendar-day.mjs";
+import { compareQuote, priceHistoryForKey } from "../../shared/price-history.mjs";
+import { savingsAgainstLastPaid } from "../../shared/rfq-line-markers.mjs";
 
 export class RfqAwardDecisionError extends Error {
   constructor(code, message, status = 400, details) {
@@ -72,6 +76,57 @@ function replayExecution(row, requestHash) {
 
 // rfqNumber: the number the RFQ shows; RFQs created before numbering show
 // their id.
+// The savings record kept with the award: what buying at the awarded quote
+// saves (positive) or costs (negative) against the last price paid for each
+// item, by the rules the comparison page shows (same item, unit and currency,
+// the workspace's own issued POs; shared/price-history.mjs). Kept as it was
+// when the award was recorded: later POs do not change it.
+async function awardSavingsRecord(client, tenantId, { rfqId, quotationRevisionId }) {
+  const revision = await client.supplierQuotationRevision.findFirst({ where: { tenantId, id: quotationRevisionId }, include: { lines: true } });
+  if (!revision || !text(revision.currency)) return null;
+  const rfqLines = new Map((await client.rfqLine.findMany({ where: { tenantId, rfqId } })).map((line) => [line.id, line]));
+  const quoted = [...(revision.lines || [])].sort((left, right) => text(left.rfqLineId).localeCompare(text(right.rfqLineId)) || left.id.localeCompare(right.id)).map((line) => {
+    const rfqLine = rfqLines.get(line.rfqLineId) || {};
+    return {
+      rfqLineId: text(line.rfqLineId) || null,
+      itemId: text(line.itemId) || text(rfqLine.itemId),
+      unit: text(line.unit) || text(rfqLine.unit),
+      quantity: line.quantity === null || line.quantity === undefined ? null : exactRfqDecimalString(line.quantity),
+      unitPrice: line.unitPrice === null || line.unitPrice === undefined ? null : exactRfqDecimalString(line.unitPrice),
+    };
+  });
+  const itemIds = [...new Set(quoted.map((line) => line.itemId).filter(Boolean))];
+  const [historyLines, items, tenant] = await Promise.all([
+    readPriceHistoryLines(client, { tenantId, itemIds }),
+    client.item.findMany({ where: { tenantId, id: { in: itemIds } }, select: { id: true, unit: true } }),
+    client.tenant.findUnique({ where: { id: tenantId }, select: { timezone: true } }),
+  ]);
+  const timeZone = text(tenant?.timezone) || DEFAULT_TENANT_TIMEZONE;
+  const dayOf = (instant) => instantCalendarDay(instant, timeZone);
+  const itemUnits = new Map(items.map((item) => [item.id, text(item.unit)]));
+  const lines = quoted.map((line) => {
+    const history = line.itemId ? priceHistoryForKey(historyLines, { itemId: line.itemId, unit: line.unit, currency: revision.currency }, { dayOf, itemUnit: itemUnits.get(line.itemId) || "" }) : null;
+    const compared = compareQuote({ unitPrice: line.unitPrice, history });
+    const last = compared.status === "compared" ? compared.lastPo : null;
+    return {
+      rfqLineId: line.rfqLineId,
+      itemId: line.itemId || null,
+      quantity: line.quantity,
+      quotedUnitPrice: line.unitPrice,
+      lastPaidUnitPrice: last ? last.unitPrice : null,
+      lastPurchaseOrderId: last ? last.purchaseOrderId : null,
+      lastOrderNumber: last ? last.orderNumber : null,
+      lastPaidDate: last ? last.date : null,
+      comparison: compared.status,
+    };
+  });
+  const savings = savingsAgainstLastPaid(lines.map((line) => ({ quantity: line.quantity, unitPrice: line.quotedUnitPrice, lastPaidUnitPrice: line.lastPaidUnitPrice })));
+  return {
+    revisionId: revision.id,
+    record: { basis: "last_price_paid", currency: text(revision.currency), amount: savings.amount, comparedLineCount: savings.comparedLineCount, notComparedLineCount: savings.notComparedLineCount, lines },
+  };
+}
+
 function mapAward(row, rfq = null) {
   return {
     entityType: "RfqAwardDecision",
@@ -88,6 +143,8 @@ function mapAward(row, rfq = null) {
     decidedByActorId: row.decidedByActorId,
     decidedAt: row.decidedAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
+    // The savings record made at the award; null for awards recorded before it was kept.
+    savings: row.metadata?.savings || null,
   };
 }
 
@@ -138,6 +195,9 @@ export function createRfqAwardDecisionService({
     const executionWhere = { tenantId_commandType_idempotencyKey: { tenantId: initialActor.tenantId, commandType: COMMAND_TYPE, idempotencyKey } };
     const prior = replayExecution(await client.businessCommandExecution.findUnique({ where: executionWhere }), requestHash);
     if (prior) return prior;
+    // Read before the transaction, so the award does not lock purchase order
+    // history; used only if it was made for the revision the award records.
+    const savings = await awardSavingsRecord(client, initialActor.tenantId, payload);
 
     try {
       return await client.$transaction(async (tx) => {
@@ -201,7 +261,7 @@ export function createRfqAwardDecisionService({
           quotationId: payload.quotationId, quotationRevisionId: latest.id, quotationRevisionNumber: latest.revisionNumber,
           currency: latest.currency, quotedAmount, decisionReason: payload.decisionReason,
           decidedByActorId: actor.user.id, decidedAt,
-          metadata: { authority: "human_reviewed_exact_quotation_revision", eligibility: eligibility.state },
+          metadata: { authority: "human_reviewed_exact_quotation_revision", eligibility: eligibility.state, ...(savings && savings.revisionId === latest.id ? { savings: savings.record } : {}) },
         } });
         inject("after_award_create");
         const result = mapAward(award, rfq);
@@ -212,7 +272,8 @@ export function createRfqAwardDecisionService({
           summary: `Recorded reviewed RFQ Award Decision ${award.id}.`,
           metadata: { commandType: COMMAND_TYPE, awardDecisionId: award.id, rfqId: payload.rfqId, supplierId: payload.supplierId,
             quotationId: payload.quotationId, quotationRevisionId: latest.id, quotationRevisionNumber: latest.revisionNumber,
-            actorId: actor.user.id, decisionReason: payload.decisionReason, currency: latest.currency, quotedAmount, requestId: idempotencyKey },
+            actorId: actor.user.id, decisionReason: payload.decisionReason, currency: latest.currency, quotedAmount, requestId: idempotencyKey,
+            savingsAgainstLastPaid: award.metadata?.savings?.amount ?? null },
         } });
         inject("after_audit_create");
         await tx.domainChangeFeed.create({ data: {

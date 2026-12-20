@@ -278,6 +278,27 @@ export type RfqAwardDecision = {
   decidedAt: string;
   createdAt: string;
   idempotentReplay?: boolean;
+  // Kept when the award was recorded: against the last price paid per item.
+  // Null for awards recorded before it was kept.
+  savings?: RfqAwardSavings | null;
+};
+export type RfqAwardSavings = {
+  basis: "last_price_paid";
+  currency: string;
+  // Positive saves, negative costs more; null when no line had an earlier PO price.
+  amount: string | null;
+  comparedLineCount: number;
+  notComparedLineCount: number;
+  lines: {
+    rfqLineId: string | null;
+    itemId: string | null;
+    quantity: string | null;
+    quotedUnitPrice: string | null;
+    lastPaidUnitPrice: string | null;
+    lastPurchaseOrderId: string | null;
+    lastOrderNumber: string | null;
+    lastPaidDate: string | null;
+  }[];
 };
 export type RfqAwardDecisionInput = {
   supplierId: string;
