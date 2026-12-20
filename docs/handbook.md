@@ -320,6 +320,7 @@ assistant does not offer it:
 - A draft RFQ offers **Open RFQ**, which marks its suppliers invited and sends them nothing.
 - A draft or open one offers **Cancel RFQ**. Its quotes stay on record, and its purchase request can then be turned into a purchase order.
 - The quote comparison marks **Lowest price** and **Earliest delivery** on each line when two or more eligible quotes share one currency, and gives an invited supplier without a quote its own **No quote received** column. Choosing a quote that is not the lowest total asks you to say why, and the award shows what it saves or costs against the last price paid.
+- Each supplier card offers **Copy invitation** until the supplier quotes or the award is recorded. After the award, each supplier that quoted and was not chosen offers **Copy decline note**, which names no other supplier or price. You send both yourself; FlowChain sends nothing.
 
 **4. Issue.**
 1. On the approved order choose **Open PO document**, then **Print or save as PDF**. **Document language** changes the language of one print.
