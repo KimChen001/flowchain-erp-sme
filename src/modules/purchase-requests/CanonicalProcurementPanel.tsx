@@ -44,6 +44,7 @@ import { SupplierOverrideCount, SupplierOverrideFlag, SupplierOverrideReason, ha
 import { overrideNeeded, validateSupplierOverride } from "../../../shared/supplier-override-reasons.mjs";
 import { PriceHistoryFacts, formatUnitPrice, priceHistoryKey, usePriceHistory } from "../procurement/PriceHistoryFacts";
 import { procurementErrorText, type ErrorPair } from "../procurement/procurementErrors";
+import { CREATE_RFQ_PERMISSION, NewRfqDialog } from "../procurement/NewRfqDialog";
 
 // Fallback sentences for a failed request; a known error code or HTTP status
 // gets its own sentence (procurementErrors.ts), never the server's raw text.
@@ -291,6 +292,8 @@ const COPY = {
   approve: ["Approve", "批准"],
   submit: ["Submit", "提交"],
   createPurchaseOrder: ["Create purchase order", "生成采购订单"],
+  // Sourcing step 3: an approved request can go out for quotes instead.
+  requestQuotes: ["Request quotes", "发起询价"],
   approved: ["Approved {number}", "已批准 {number}"],
   // 驳回, as the PO and the language policy say (design audit U-04).
   rejected: ["Rejected {number}", "已驳回 {number}"],
@@ -455,6 +458,8 @@ export default function CanonicalProcurementPanel({
   const actionsFor = (pr: PR) => (REQUEST_ACTIONS_BY_STATUS[pr.status] || []).filter((action) => Boolean(permissions?.has(REQUEST_ACTION_PERMISSION[action])) && (!APPROVER_ACTIONS.has(action) || pr.canApprove === true));
   // The request an action is running on, so its buttons cannot be pressed twice.
   const [acting, setActing] = useState("");
+  // The request whose "Request quotes" dialog is open, if any.
+  const [quotesFor, setQuotesFor] = useState("");
   const actionLabel = (action: RequestAction) =>
     tr(action === "generate-purchase-orders" ? "createPurchaseOrder" : action);
   // The list shows first; the form opens from "New purchase request", Edit,
@@ -1170,6 +1175,21 @@ export default function CanonicalProcurementPanel({
     // main step first, as on a PO; a draft's Submit asks for approval as it is.
     const detailActions = [...actionsFor(selected)].sort((a, b) => Number(DETAIL_PRIMARY.has(b)) - Number(DETAIL_PRIMARY.has(a)));
     const busy = submitting || acting === selected.id;
+    // An approved request can go out for quotes (sourcing step 3), for those
+    // the server lets create an RFQ; the dialog says when one is already open.
+    const canRequestQuotes = selected.status === "approved" && Boolean(permissions?.has(CREATE_RFQ_PERMISSION));
+    const detailButton = (action: RequestAction) => (
+      <button
+        key={action}
+        type="button"
+        data-testid={action === "generate-purchase-orders" ? "pr-detail-create-po" : `pr-detail-${action}`}
+        disabled={busy}
+        onClick={() => runDetailAction(action)}
+        className={DETAIL_PRIMARY.has(action) ? listButtonClass.primary : DANGER_ACTIONS.has(action) ? listButtonClass.danger : listButtonClass.secondary}
+      >
+        {action === "submit" ? tr("submitForApproval") : actionLabel(action)}
+      </button>
+    );
     const runDetailAction = (action: RequestAction) => {
       if (action === "edit") return editFromDetail(selected);
       if (action === "submit") return void submitDraft(selected);
@@ -1188,20 +1208,12 @@ export default function CanonicalProcurementPanel({
           status={statusLabel(selected.status)}
           statusTone={statusToneOf(selected.status)}
           subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : ""].filter(Boolean).join(" · ")}</span>}
-          header={detailActions.length > 0 ? (
+          header={detailActions.length > 0 || canRequestQuotes ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="pr-detail-actions">
-              {detailActions.map((action) => (
-                <button
-                  key={action}
-                  type="button"
-                  data-testid={action === "generate-purchase-orders" ? "pr-detail-create-po" : `pr-detail-${action}`}
-                  disabled={busy}
-                  onClick={() => runDetailAction(action)}
-                  className={DETAIL_PRIMARY.has(action) ? listButtonClass.primary : DANGER_ACTIONS.has(action) ? listButtonClass.danger : listButtonClass.secondary}
-                >
-                  {action === "submit" ? tr("submitForApproval") : actionLabel(action)}
-                </button>
-              ))}
+              {/* The main step, then Request quotes, then the rest (Cancel request). */}
+              {detailActions.filter((action) => DETAIL_PRIMARY.has(action)).map(detailButton)}
+              {canRequestQuotes && <button type="button" data-testid="pr-detail-request-quotes" disabled={busy} onClick={() => setQuotesFor(selected.id)} className={listButtonClass.secondary}>{tr("requestQuotes")}</button>}
+              {detailActions.filter((action) => !DETAIL_PRIMARY.has(action)).map(detailButton)}
             </div>
           ) : undefined}
         >
@@ -1278,6 +1290,7 @@ export default function CanonicalProcurementPanel({
         </div>
         </DocumentShell>
         {confirmDialog.element}
+        {canRequestQuotes && quotesFor === selected.id && <NewRfqDialog request={selected} onClose={() => setQuotesFor("")} />}
       </div>
     );
   }

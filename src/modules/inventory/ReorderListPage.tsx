@@ -716,7 +716,10 @@ export default function ReorderListPage() {
             <Card>
               {/* The body holds the table and its pager, as ListCard's does: a new page scrolls back to the card's top. */}
               <div ref={listTableCardsRef}>
-                <div className="overflow-x-auto">
+                {/* relative: the screen-reader-only "Below suggestion" labels are
+                    absolutely positioned; without a positioned box here they sit
+                    against the page and widen it past the window. */}
+                <div className="relative overflow-x-auto">
                   <table className="w-full min-w-[1240px] text-xs">
                     <thead>
                       <tr style={{ borderBottom: `1px solid ${A.border}` }}>

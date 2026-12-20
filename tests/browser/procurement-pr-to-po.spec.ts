@@ -352,7 +352,8 @@ test('a line that skips the preferred supplier asks why, and the approver sees t
   await expect(page.getByTestId('withdraw-request-dialog')).toHaveCount(0)
   await page.getByTestId('pr-detail-approve').click()
   await expect(page.getByText(`Approved ${number}`)).toBeVisible()
-  await expect(page.getByTestId('pr-detail-actions').getByRole('button')).toHaveText(['Create purchase order', 'Cancel request'])
+  // Request quotes (sourcing step 3) sits between the main step and Cancel.
+  await expect(page.getByTestId('pr-detail-actions').getByRole('button')).toHaveText(['Create purchase order', 'Request quotes', 'Cancel request'])
   await page.getByTestId('pr-detail-create-po').click()
   await page.getByTestId('pr-convert-dialog').getByRole('button', { name: 'Create purchase order' }).click()
   await expect(page.getByText(new RegExp(`^Created PO-\\S+ from ${number}$`))).toBeVisible()

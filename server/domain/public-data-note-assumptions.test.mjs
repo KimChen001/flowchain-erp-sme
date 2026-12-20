@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { PUBLIC_DATA_PURCHASE_REQUEST_RULES, PUBLIC_DATA_OPEN_SALES_RULES, PUBLIC_DATA_SUPPLIER_INVOICE_RULES, PUBLIC_DATA_TIER_RULES, PUBLIC_DATA_WORKSPACE_ASSUMPTIONS, PUBLIC_DATA_WORKSPACE_EXTRACT_SCHEMA, buildPublicDataPlan, minimumOrderQuantity } from '../../scripts/public-data/plan.mjs'
+import { PUBLIC_DATA_PURCHASE_REQUEST_RULES, PUBLIC_DATA_OPEN_SALES_RULES, PUBLIC_DATA_RFQ_RULES, PUBLIC_DATA_SUPPLIER_INVOICE_RULES, PUBLIC_DATA_TIER_RULES, PUBLIC_DATA_WORKSPACE_ASSUMPTIONS, PUBLIC_DATA_WORKSPACE_EXTRACT_SCHEMA, buildPublicDataPlan, minimumOrderQuantity } from '../../scripts/public-data/plan.mjs'
 import { mergeOperationalSettings } from './workspace-settings-contract.mjs'
 
 // Design audit B7, rewritten for C12: the public data note's "What is
@@ -33,7 +33,7 @@ const placeholders = (value) => [...value.matchAll(/\{([a-zA-Z]+)\}/g)].map((mat
 // The lines B7 added or rewrote, and those C12 added.
 const NOTE_KEYS = [
   'groupData', 'm5Items', 'uciItems', 'weekdays', 'weekdaysKept', 'weekdayNames', 'dates', 'uciOpenSales',
-  'groupStock', 'm5Suppliers', 'uciSuppliers', 'tiers', 'deliveries', 'deliveriesExceptions', 'thresholds', 'lookAhead', 'belowSuggestion', 'history', 'requests', 'reviewDay', 'appRule',
+  'groupStock', 'm5Suppliers', 'uciSuppliers', 'tiers', 'deliveries', 'deliveriesExceptions', 'thresholds', 'lookAhead', 'belowSuggestion', 'history', 'requests', 'rfqs', 'reviewDay', 'appRule',
   'groupMoney', 'uciPurchasePrice', 'm5PurchasePrice', 'noTax', 'uciAssumed', 'uciSupplierInvoices', 'uciSupplierPayments', 'scene',
 ].map((key) => `publicData.${key}`)
 
@@ -83,6 +83,8 @@ test('the note states each assumption of the seed, in both languages', async () 
   // The history by the list's own rule; the opening stock; the after-the-fact raise.
   says('history', /an item due by the reorder list's own rule \(stock plus open orders at or below its reorder point, or above it by less than a day of demand\) was ordered up to its order-up-to level, at least its minimum order; opening stock was the calibration period's order-up-to level\..*more was bought after the fact/, /按补货清单自己的规则到了该订的商品（在库加在途不超过再订货点，或高出不到一天的需求），补到补货目标库存，至少一个最小订货量；期初库存是校准期的补货目标库存。.*事后补买/)
   says('requests', /two in each state \(draft, submitted, approved, converted to a purchase order, rejected, cancelled\), raised by the buyer in the last 14 days for items picked by a fixed hash, each for the item's minimum order; a second person approved or rejected them/, /每种状态各两张（草稿、已提交、已批准、已转采购订单、已驳回、已取消），由买手在最近 14 天内为按固定哈希挑选的商品提出，数量都是该商品的最小订货量；由第二个人批准或驳回/)
+  // RFQs (sourcing, 2026-12): one in each state, quotes by a fixed percent per supplier.
+  says('rfqs', /three, each from its own approved purchase request for a best seller's minimum order \(none of the items above\), inviting the item's own supplier and two others\. One is collecting quotes \(the item's supplier quoted and then revised lower, the second quoted once, the third has not quoted\), one was awarded to the lowest of three quotes and ordered, and one was cancelled by the buyer before any quote\. Quotes are the item's last purchase price moved by a fixed percent per supplier \(−4%, \+3%, \+7%\)/, /共三张，各来自一张已批准的采购申请，为不在上述采购申请中的畅销商品询最小订货量的价，邀请该商品自己的供应商和另外两家。一张正在收集报价（该商品的供应商报价后又改低了一次，第二家报了一次价，第三家尚未报价），一张按三家报价中的最低价授标并已下单，一张在收到报价前由买手取消。报价是该商品最近一次的采购价，按每家供应商的固定比例浮动（−4%、\+3%、\+7%）/)
   // Whole weeks (L14): the same history on any seed day.
   says('reviewDay', /Dates move by whole weeks, so reviews fall on the data's Mondays and every seed day gives the same history; the data's last days that would fall on or after the seed day \(at most six\) are left out/, /日期按整周平移，所以检查日落在数据里的周一，不论哪天灌数据，采购历史都一样；数据最后几天中会落在灌数据当天或之后的（最多 6 天）不收录/)
   // How the app reads the same figures (L3-16).
@@ -127,6 +129,10 @@ test('the note groups its lines and works out its figures from the note and the 
   // orders still being filled, two of each kind.
   assert.deepEqual({ ...PUBLIC_DATA_PURCHASE_REQUEST_RULES, states: [...PUBLIC_DATA_PURCHASE_REQUEST_RULES.states] }, { states: ['draft', 'submitted', 'approved', 'converted', 'rejected', 'cancelled'], perState: 2, withinDays: 14 })
   assert.deepEqual({ ...PUBLIC_DATA_OPEN_SALES_RULES }, { notReserved: 2, reserved: 2, partlyShipped: 2 })
+  // Three RFQs, three suppliers each, at -4%, +3% and +7%; shown only when the workspace has RFQs.
+  assert.deepEqual([...PUBLIC_DATA_RFQ_RULES.states], ['collecting', 'awarded', 'cancelled'])
+  assert.deepEqual(PUBLIC_DATA_RFQ_RULES.terms.map((row) => row.percent), [-4, 3, 7])
+  assert.ok(note.includes('{(note.counts.rfqs ?? 0) > 0 && <li data-testid="public-data-note-rfqs">{t("publicData.rfqs")}</li>}'))
   // The tolerance the note names is the app's default (design audit B2).
   const review = mergeOperationalSettings().review
   assert.deepEqual([review.pricePercentageTolerance, review.amountTolerance, review.priceAbsoluteTolerance], ['2.0000', '1.0000', '0.0000'])
