@@ -424,6 +424,31 @@ export function createRfqSupplierResponseCommandService({
           },
         });
 
+        // An open RFQ starts collecting quotes when its first quote is
+        // recorded (design audit L1-32): the award, and the order made from
+        // it, need that status. Versioned and put on the RFQ's timeline the
+        // way opening or cancelling an RFQ records the move.
+        let rfqStatusAfter = rfqStatus;
+        if (responseSubmittedAt && rfqStatus === RFQ_STATUS.OPEN) {
+          const rfqMetadata = jsonObject(rfq.metadata);
+          const rfqVersion = Number(rfqMetadata.version ?? 0);
+          await tx.rfq.update({
+            where: { id: rfq.id },
+            data: {
+              status: RFQ_STATUS.COLLECTING_QUOTES,
+              metadata: {
+                ...rfqMetadata,
+                version: rfqVersion + 1,
+                lastAction: "collect_quotes",
+                lastActorId: actor.user.id,
+                lastReason: null,
+                timeline: [...(Array.isArray(rfqMetadata.timeline) ? rfqMetadata.timeline : []), { action: "collect_quotes", actorId: actor.user.id, at: now().toISOString(), reason: null }],
+              },
+            },
+          });
+          rfqStatusAfter = RFQ_STATUS.COLLECTING_QUOTES;
+        }
+
         const result = {
           entityType: "SupplierQuotation",
           entityId: quotation.id,
@@ -434,6 +459,7 @@ export function createRfqSupplierResponseCommandService({
           revisionId,
           revisionNumber,
           status: revisionStatus,
+          rfqStatus: rfqStatusAfter,
           currency: payload.currency,
           quotedAmount,
           lineCount: calculatedLines.length,
@@ -456,7 +482,7 @@ export function createRfqSupplierResponseCommandService({
             entityType: "SupplierQuotation",
             entityId: quotation.id,
             summary: `${kind === "create" ? payload.submissionMode === "submitted" ? "Recorded" : "Started draft for" : "Revised"} internal supplier response ${quotation.id} at revision ${revisionNumber}.`,
-            metadata: { commandType, rfqId: payload.rfqId, supplierId: payload.supplierId, quotationId: quotation.id, revisionId, revisionNumber, submissionMode: payload.submissionMode, idempotencyKey, ...(suggestions ? { suggestions } : {}) },
+            metadata: { commandType, rfqId: payload.rfqId, supplierId: payload.supplierId, quotationId: quotation.id, revisionId, revisionNumber, submissionMode: payload.submissionMode, idempotencyKey, ...(rfqStatusAfter !== rfqStatus ? { rfqStatusFrom: rfqStatus, rfqStatusTo: rfqStatusAfter } : {}), ...(suggestions ? { suggestions } : {}) },
           },
         });
         await tx.domainChangeFeed.create({
