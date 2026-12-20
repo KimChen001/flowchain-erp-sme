@@ -709,7 +709,7 @@ function buildPoLineRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts, sour
       poLineId: line.poLineId,
       lineNumber: index + 1,
       currency: line.currency || po.currency,
-      sourcePrLine: po.sourceRequest ? sourceNumbers.request || po.sourceRequest : "无采购申请",
+      sourcePrLine: line.sourcePurchaseRequestNumber || (po.sourceRequest ? sourceNumbers.request || po.sourceRequest : "无采购申请"),
       sourceRfqLine: po.sourceRfq ? sourceNumbers.rfq || po.sourceRfq : "未经询价",
       sku: safeText(line.sku, po.sourceSku || "SKU 待补齐"),
       itemName: safeText(line.itemName, po.sourceName || "物料名称待补齐"),
@@ -1324,7 +1324,8 @@ export default function PurchasingOrdersPage({
     // them; the status as its chip words it (design audit U-03).
     exportRowsToCsv("purchase-order-evidence-export.csv", filtered.map((order) => ({
       [say("PO number", "采购订单号")]: purchaseOrderNumber(order),
-      [say("Source PR", "来源采购申请")]: order.sourceRequest ? order.prNumber || requestNumbers.get(order.sourceRequest) || order.sourceRequest : "",
+      // A combined order lists each of its requests.
+      [say("Source PR", "来源采购申请")]: (order.sourceRequestIds?.length ?? 0) > 1 ? (order.sourceRequestIds || []).map((id, index) => order.sourceRequestNumbers?.[index] || id).join(", ") : order.sourceRequest ? order.prNumber || requestNumbers.get(order.sourceRequest) || order.sourceRequest : "",
       [say("Source RFQ", "来源询价单")]: order.sourceRfq ? order.rfqNumber || rfqNumbers.get(order.sourceRfq) || order.sourceRfq : "",
       [say("Supplier", "供应商")]: order.supplier,
       [say("Status", "状态")]: statusCodeLabel(purchaseOrderStatusCode(order.status), language) || copy(order.status),
@@ -1412,8 +1413,14 @@ export default function PurchasingOrdersPage({
     const openInvoice = (invoiceNumber: string) => navigateWithReturn("procurement:bills", { entityType: "supplier_invoice", entityId: invoiceNumber }, invoiceNumber);
     // Links to the records this order came from or led to; the order's own
     // actions are the buttons below them.
+    // A combined order links each of its requests.
+    const combinedRequests = (selectedPO.sourceRequestIds || []).map((id, index) => ({ id, number: selectedPO.sourceRequestNumbers?.[index] || id }));
     const relatedLinks = [
-      ...(selectedPO.sourceRequest ? [{
+      ...(combinedRequests.length > 1 ? combinedRequests.map((entry) => ({
+        key: `source-pr-${entry.id}`,
+        label: `${say("Source PR", "来源采购申请")} ${entry.number}`,
+        onClick: () => navigateWithReturn("procurement:requests", { entityType: "purchase_request", entityId: entry.id }, entry.number),
+      })) : selectedPO.sourceRequest ? [{
         key: "source-pr",
         label: `${say("Source PR", "来源采购申请")} ${sourceRequestNumber}`,
         onClick: () => navigateWithReturn("procurement:requests", { entityType: "purchase_request", entityId: selectedPO.sourceRequest }, sourceRequestNumber),
@@ -1435,7 +1442,7 @@ export default function PurchasingOrdersPage({
     const nextAction = poActionText(nextActionForPo(selectedPO, facts), orderWords);
     const payment = paymentOf(selectedPO, facts);
     const overviewFields: OverviewField[] = [
-      { label: say("Source PR", "来源采购申请"), value: selectedPO.sourceRequest ? sourceRequestNumber : copy("未从采购申请创建") },
+      { label: combinedRequests.length > 1 ? say("Source PRs (combined)", "来源采购申请（合并）") : say("Source PR", "来源采购申请"), value: combinedRequests.length > 1 ? combinedRequests.map((entry) => entry.number).join(", ") : selectedPO.sourceRequest ? sourceRequestNumber : copy("未从采购申请创建") },
       // A PO need not come from a request or an RFQ: neither is a gap (owner, 2026-11-03).
       { label: copy("来源询价单"), value: selectedPO.sourceRfq ? sourceRfqNumber : copy(selectedPO.sourceRequest ? "未经询价，由采购申请创建" : "未经询价") },
       { label: supplierLabel, value: selectedPO.supplier },

@@ -61,6 +61,24 @@ type PurchaseOrderPreview = {
   issues: { code: string; message: string }[];
 };
 
+// POST /api/procurement/requests/combined-order-preview: the order (one per
+// delivery place) that two or more approved requests for one supplier make.
+type CombinedOrderPreview = {
+  requests: { id: string; number: string; status: string; version: number }[];
+  purchaseOrderStatus: string;
+  orders: (PurchaseOrderPreview["orders"][number] & {
+    lines: { sku: string | null; itemName: string | null; quantity: string; unit: string | null; purchaseRequestId: string; purchaseRequestNumber: string }[];
+  })[];
+  issues: { code: string; message: string; details?: { requestId?: string }[] }[];
+};
+// What the combine step's refusals say, by the request they name.
+const COMBINE_CODES: Record<string, ErrorPair> = {
+  COMBINED_ORDER_REQUEST_COUNT: ["Choose between 2 and 20 approved requests to combine.", "请选择 2 到 20 张已批准的申请进行合并。"],
+  COMBINED_ORDER_MIXED_SUPPLIERS: ["The requests name more than one supplier. Combine only requests for one supplier.", "所选申请涉及多个供应商，只能合并同一供应商的申请。"],
+  COMBINED_ORDER_MIXED_CURRENCIES: ["The requests use more than one currency. Combine only requests in one currency.", "所选申请使用多种币种，只能合并同一币种的申请。"],
+  INVALID_STATE_TRANSITION: ["This request is no longer approved.", "该申请已不是已批准状态。"],
+};
+
 type Item = {
   itemId: string;
   id?: string;
@@ -356,6 +374,17 @@ const COPY = {
   convertTitleMany: ["Create {count} purchase orders from {number}?", "从 {number} 生成 {count} 张采购订单？"],
   convertApproved: ["Each order starts approved, as the request was. Send it to the supplier, then mark it issued on its page.", "订单随申请一并批准；发给供应商后在订单页标记为已下达。"],
   convertDraft: ["Each order starts as a draft and goes for purchase order approval.", "每张订单以草稿开始，需经采购订单审批。"],
+  combineSelect: ["Select {number} to combine", "选择 {number} 进行合并"],
+  combineSelected: ["{count} approved requests selected", "已选 {count} 张已批准申请"],
+  combineHint: ["Select two or more approved requests for one supplier to put them on one purchase order.", "选择同一供应商的两张或以上已批准申请，合并为一张采购订单。"],
+  combineAction: ["Combine into one order", "合并为一张订单"],
+  combineClear: ["Clear selection", "清除选择"],
+  combineTitleOne: ["Combine {count} requests into one purchase order?", "将 {count} 张申请合并为一张采购订单？"],
+  combineTitleMany: ["Combine {count} requests into {orders} purchase orders?", "将 {count} 张申请合并为 {orders} 张采购订单？"],
+  combineBody: ["Lines stay as they are, each with its request number. One order per delivery place. Cancelling the order returns every request to approved.", "各行保持不变并保留申请编号；每个收货地点一张订单。取消订单后所有申请恢复为已批准。"],
+  combineApproved: ["The order starts approved, as the requests were. Send it to the supplier, then mark it issued on its page.", "订单随申请一并批准；发给供应商后在订单页标记为已下达。"],
+  combinedOne: ["Created {po} from {count} requests", "已从 {count} 张申请生成采购订单 {po}"],
+  combinedMany: ["Created {orders} purchase orders from {count} requests", "已从 {count} 张申请生成 {orders} 张采购订单"],
   lineOne: ["1 line", "1 行"],
   lineMany: ["{count} lines", "{count} 行"],
   previewFailed: ["The purchase orders this would create could not be read. Try again.", "无法读取将生成的采购订单，请重试。"],
@@ -458,6 +487,13 @@ export default function CanonicalProcurementPanel({
   const actionsFor = (pr: PR) => (REQUEST_ACTIONS_BY_STATUS[pr.status] || []).filter((action) => Boolean(permissions?.has(REQUEST_ACTION_PERMISSION[action])) && (!APPROVER_ACTIONS.has(action) || pr.canApprove === true));
   // The request an action is running on, so its buttons cannot be pressed twice.
   const [acting, setActing] = useState("");
+  // Combined order (sourcing step 6): approved requests (a cancelled order
+  // gives its requests back as approved; the server refuses any with a live one),
+  // for someone who may create purchase orders, can be ticked on the list.
+  const [combineIds, setCombineIds] = useState<string[]>([]);
+  const [combining, setCombining] = useState(false);
+  const combinable = (pr: PR) =>
+    pr.status === "approved" && Boolean(permissions?.has(REQUEST_ACTION_PERMISSION["generate-purchase-orders"]));
   // The request whose "Request quotes" dialog is open, if any.
   const [quotesFor, setQuotesFor] = useState("");
   const actionLabel = (action: RequestAction) =>
@@ -994,6 +1030,76 @@ export default function CanonicalProcurementPanel({
       testId: "pr-convert-dialog",
     });
   };
+  const combineErrorText = (error: unknown) => procurementErrorText(error, language, UPDATE_FAILED, COMBINE_CODES);
+  const combineIssueText = (issue: CombinedOrderPreview["issues"][number]) => {
+    const requestId = issue.details?.find((detail) => detail?.requestId)?.requestId;
+    const row = requestId ? rows.find((pr) => pr.id === requestId) : undefined;
+    const message = combineErrorText({ code: issue.code, status: 422 });
+    return row ? `${numberOf(row)}: ${message}` : message;
+  };
+  // Two or more approved requests for one supplier become one order (one per
+  // delivery place); the server's plan is shown first and nothing is made
+  // until it is confirmed.
+  const combineSelected = async (requestIds: string[]) => {
+    setCombining(true);
+    try {
+      const preview = await request<CombinedOrderPreview>("/api/procurement/requests/combined-order-preview", "POST", { requestIds });
+      if (preview.issues.length) {
+        toast.error(combineIssueText(preview.issues[0]));
+        return;
+      }
+      const orderCount = preview.orders.length;
+      const count = String(preview.requests.length);
+      const ok = await confirmDialog.confirm({
+        title: orderCount === 1 ? tr("combineTitleOne").replace("{count}", count) : tr("combineTitleMany").replace("{count}", count).replace("{orders}", String(orderCount)),
+        description: (
+          <div data-testid="pr-combine-preview">
+            <ul className="space-y-2">
+              {preview.orders.map((order, index) => (
+                <li key={index} data-testid="pr-combine-order">
+                  <div className="font-medium">
+                    {[order.supplierName || order.supplierId, order.currency, warehouseName(order.warehouseId) || order.warehouseId, order.lineCount === 1 ? tr("lineOne") : tr("lineMany").replace("{count}", String(order.lineCount)), amount(order.amount, order.currency)].filter(Boolean).join(" · ")}
+                  </div>
+                  <ul className="mt-1 space-y-0.5 text-xs">
+                    {order.lines.map((line, lineIndex) => (
+                      <li key={lineIndex} data-testid="pr-combine-line">
+                        {[line.purchaseRequestNumber, line.sku || line.itemName, [line.quantity, line.unit].filter(Boolean).join(" ")].filter(Boolean).join(" · ")}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs">{tr("combineBody")}</p>
+            <p className="mt-1 text-xs">{preview.purchaseOrderStatus === "approved" ? tr("combineApproved") : tr("convertDraft")}</p>
+          </div>
+        ),
+        confirmLabel: tr("combineAction"),
+        cancelLabel: tr("goBack"),
+        testId: "pr-combine-dialog",
+      });
+      if (!ok) return;
+      const result: { createdPurchaseOrders?: { id?: string; number?: string }[] } = await request("/api/procurement/requests/combined-order", "POST", {
+        requestIds: preview.requests.map((entry) => entry.id),
+        expectedVersions: Object.fromEntries(preview.requests.map((entry) => [entry.id, entry.version])),
+      });
+      const orders = result.createdPurchaseOrders || [];
+      rememberDocumentNumbers("purchase_order", orders, (po: { id?: string; number?: string }) => [po.id, po.number]);
+      toast.success(
+        orders.length > 1
+          ? tr("combinedMany").replace("{orders}", String(orders.length)).replace("{count}", count)
+          : tr("combinedOne").replace("{po}", orders[0]?.number || orders[0]?.id || "").replace("{count}", count),
+      );
+      setCombineIds([]);
+      if (orders[0]?.id) onNavigate?.("procurement:orders", { entityType: "purchase_order", entityId: orders[0].id });
+      await load();
+    } catch (e: any) {
+      toast.error(combineErrorText(e));
+      if (e instanceof ApiError && e.status === 409) await load().catch(() => undefined);
+    } finally {
+      setCombining(false);
+    }
+  };
   const act = async (pr: PR, action: string) => {
     try {
       if (action === "generate-purchase-orders" && !(await confirmConversion(pr))) return;
@@ -1131,6 +1237,9 @@ export default function CanonicalProcurementPanel({
     && (!filters.requester.trim() || contains(requesterOf(pr), filters.requester)),
   );
   const paged = usePagedRows(shownRows, PR_LIST_PAGE_SIZE, JSON.stringify([filters, statusFilter]));
+  const selectedIds = rows.filter((pr) => combineIds.includes(pr.id) && combinable(pr)).map((pr) => pr.id);
+  const anyCombinable = rows.some(combinable);
+  const toggleSelected = (id: string) => setCombineIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
   const resetFilters = () => {
     setFilters({ number: "", item: "", requester: "" });
     setStatusFilter("");
@@ -1348,6 +1457,21 @@ export default function CanonicalProcurementPanel({
 
         {/* Total: the requests the filters match; shown: those on this page (design audit U-14). */}
         <ListCard title={tr("listTitle")} total={loaded ? shownRows.length : undefined} shown={paged.pageRows.length} all={loaded ? rows.length : undefined} testId="purchase-request-list">
+          {anyCombinable && (
+            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs" style={{ color: A.sub }} data-testid="pr-combine-bar">
+              <span>{selectedIds.length ? tr("combineSelected").replace("{count}", String(selectedIds.length)) : tr("combineHint")}</span>
+              {selectedIds.length > 0 && (
+                <>
+                  <button type="button" className={listButtonClass.primary} disabled={selectedIds.length < 2 || combining} onClick={() => void combineSelected(selectedIds)} data-testid="pr-combine-action">
+                    {tr("combineAction")}
+                  </button>
+                  <button type="button" className={listButtonClass.secondary} onClick={() => setCombineIds([])} data-testid="pr-combine-clear">
+                    {tr("combineClear")}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <div className={tableScrollClass}>
             <table className={`w-full min-w-[1100px] text-left ${tableBodyTextClass}`}>
               <thead>
@@ -1373,6 +1497,16 @@ export default function CanonicalProcurementPanel({
                   return (
                     <tr key={pr.id} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
                       <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
+                        {combinable(pr) && (
+                          <input
+                            type="checkbox"
+                            className="mr-2 h-4 w-4 align-middle"
+                            checked={combineIds.includes(pr.id)}
+                            onChange={() => toggleSelected(pr.id)}
+                            aria-label={tr("combineSelect").replace("{number}", numberOf(pr))}
+                            data-testid={`pr-combine-select-${pr.id}`}
+                          />
+                        )}
                         <EntityLink kind="purchase_request" id={pr.id} number={numberOf(pr)} className={tableLinkClass} />
                         {pr.createdAt && <div className="text-[11px] font-normal" style={{ color: A.sub }}>{tr("created")} {dayText(pr.createdAt)}</div>}
                       </td>

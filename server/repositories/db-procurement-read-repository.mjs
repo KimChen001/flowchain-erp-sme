@@ -505,6 +505,10 @@ export function mapPurchaseOrder(record = {}) {
     receivingBaseStatus: text(record.receivingBaseStatus) || null,
     priority: text(record.priority),
     sourceRequest: text(record.sourceRequestId),
+    // A combined order: every request whose lines it carries, by number
+    // order; empty for an order made from one request.
+    sourceRequestIds: meta.procurementPath === 'combined' ? asArray(meta.sourceRequestIds).map((id) => text(id)).filter(Boolean) : [],
+    sourceRequestNumbers: meta.procurementPath === 'combined' ? asArray(meta.sourceRequestNumbers).map((number) => text(number)) : [],
     sourceRfq: text(record.sourceRfqId),
     sourceSku: text(line.sku || meta.sku),
     sourceName: text(line.itemName || meta.itemName),

@@ -36,7 +36,9 @@ test('a rejected PO no longer counts as the request\'s live order (L1-09 with it
   const service = read('server/services/procurement-request-command-service.mjs')
   assert.match(service, /status: \{ notIn: \[\.\.\.ENDED_PURCHASE_ORDER_STATUSES\] \}/)
   const po = read('server/domain/procurement-db-command-service.mjs')
-  assert.match(po, /const restoredRequest = action === "cancel" \|\| action === "reject" \? await restoreRequestDemand\(tx, actor, row, action, text\(input\.reason\)\) : null;/)
+  // Every request the PO names moves, so a combined order restores them all.
+  assert.match(po, /const restoredRequests = action === "cancel" \|\| action === "reject" \? await restoreRequestDemand\(tx, actor, row, action, text\(input\.reason\)\) : \[\];/)
+  assert.match(po, /purchaseOrder\.metadata\?\.sourceRequestIds/)
   assert.match(po, /status: \{ notIn: \[CANCELLED, PURCHASE_ORDER_STATUS\.REJECTED\] \}/)
   assert.match(po, /if \(!request \|\| request\.status !== PURCHASE_REQUEST_STATUS\.CONVERTED\) return null;/)
   assert.match(po, /action: "purchase_request_demand_restored", entityType: "PurchaseRequest"/)

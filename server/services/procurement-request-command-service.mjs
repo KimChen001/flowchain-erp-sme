@@ -850,6 +850,161 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
     };
   }
 
+  // One purchase order from several approved requests for one supplier
+  // (sourcing step 6, as Precoro, Procurify and Coupa offer). Lines from
+  // every request go to one PO per warehouse, each keeping the request it
+  // came from; lines are never merged. Every request is converted and linked
+  // to its order; cancelling or rejecting the order approves them all again
+  // (restoreRequestDemand in procurement-db-command-service.mjs).
+  const COMBINE_MIN = 2;
+  const COMBINE_MAX = 20;
+  const combinedIds = (input) => [...new Set((Array.isArray(input?.requestIds) ? input.requestIds : []).map(text).filter(Boolean))].sort();
+  const byNumber = (left, right) => numberOf(left).localeCompare(numberOf(right)) || left.id.localeCompare(right.id);
+
+  async function combinedOrderPlan(client, tenantId, rows, requestIds) {
+    const issues = [];
+    if (requestIds.length < COMBINE_MIN || requestIds.length > COMBINE_MAX) issues.push({ code: "COMBINED_ORDER_REQUEST_COUNT", message: `Choose between ${COMBINE_MIN} and ${COMBINE_MAX} purchase requests to combine.`, details: [{ field: "requestIds", count: requestIds.length }] });
+    const found = new Set(rows.map((row) => row.id));
+    const missing = requestIds.filter((id) => !found.has(id));
+    if (missing.length) issues.push({ code: "ENTITY_NOT_FOUND", message: `Purchase request ${missing[0]} was not found.`, details: missing.map((id) => ({ field: "requestIds", id })) });
+    const lines = [];
+    for (const row of rows) {
+      if (row.status !== PURCHASE_REQUEST_STATUS.APPROVED) issues.push({ code: "INVALID_STATE_TRANSITION", message: `Purchase request ${numberOf(row)} is not approved.`, details: [{ requestId: row.id, status: row.status }] });
+      const po = await client.purchaseOrder.findFirst({ where: { tenantId, status: { notIn: [...ENDED_PURCHASE_ORDER_STATUSES] }, OR: [{ sourceRequestId: row.id }, ...(row.linkedPoId ? [{ id: row.linkedPoId }] : [])] }, select: { id: true, number: true, metadata: true } });
+      if (po) issues.push({ code: "DOWNSTREAM_OBJECT_ALREADY_EXISTS", message: `Purchase order ${numberOf(po)} already exists for purchase request ${numberOf(row)}.`, details: [{ requestId: row.id, purchaseOrderId: po.id }] });
+      const rfq = await client.rfq.findFirst({ where: { tenantId, sourceRequestId: row.id, status: { notIn: INACTIVE_RFQ_STATUSES } }, select: { id: true, number: true } });
+      if (rfq) issues.push({ code: "DOWNSTREAM_OBJECT_ALREADY_EXISTS", message: `RFQ ${numberOf(rfq)} is still open for purchase request ${numberOf(row)}.`, details: [{ requestId: row.id, rfqId: rfq.id }] });
+      const plan = await purchaseOrderPlan(client, tenantId, row);
+      for (const issue of plan.issues) issues.push({ ...issue, message: `${numberOf(row)}: ${issue.message}` });
+      lines.push(...(row.lines || []).map((line) => ({ line, row })));
+    }
+    const supplierIds = [...new Set(lines.map(({ line }) => text(line.metadata?.supplierId)).filter(Boolean))];
+    if (supplierIds.length > 1) issues.push({ code: "COMBINED_ORDER_MIXED_SUPPLIERS", message: "The requests name more than one supplier. Combine only requests for one supplier.", details: supplierIds.map((supplierId) => ({ supplierId })) });
+    const currencies = [...new Set(lines.map(({ line }) => text(line.metadata?.currency)).filter(Boolean))];
+    if (currencies.length > 1) issues.push({ code: "COMBINED_ORDER_MIXED_CURRENCIES", message: "The requests use more than one currency. Combine only requests in one currency.", details: currencies.map((currency) => ({ currency })) });
+    const groups = new Map();
+    for (const entry of lines) {
+      const meta = entry.line.metadata || {};
+      const key = [meta.supplierId, meta.currency, meta.targetWarehouseId].join("::");
+      if (!groups.has(key)) groups.set(key, { supplierId: meta.supplierId, supplierName: text(meta.supplierSnapshot?.supplierName) || null, currency: meta.currency, warehouseId: meta.targetWarehouseId, lines: [] });
+      groups.get(key).lines.push(entry);
+    }
+    return { issues, groups };
+  }
+
+  async function previewCombinedPurchaseOrder(input = {}, context) {
+    const client = await db();
+    const actor = await actorFor(client, context, PURCHASE_REQUEST_PERMISSIONS.createPurchaseOrders);
+    const requestIds = combinedIds(input);
+    const rows = (await client.purchaseRequest.findMany({ where: { tenantId: actor.tenantId, id: { in: requestIds } }, include: { lines: { orderBy: { id: "asc" } } } })).sort(byNumber);
+    const plan = await combinedOrderPlan(client, actor.tenantId, rows, requestIds);
+    const tenant = await client.tenant.findUnique({ where: { id: actor.tenantId }, select: { operationalSettings: true } });
+    const approvedWithRequest = mergeOperationalSettings(tenant?.operationalSettings).review.approvedRequestApprovesPurchaseOrder !== false;
+    return {
+      requests: rows.map((row) => ({ id: row.id, number: numberOf(row), status: row.status, version: versionOf(row) })),
+      purchaseOrderStatus: approvedWithRequest ? PURCHASE_ORDER_STATUS.APPROVED : PURCHASE_ORDER_STATUS.DRAFT,
+      orders: [...plan.groups.values()].map((group) => ({
+        supplierId: group.supplierId,
+        supplierName: group.supplierName,
+        currency: group.currency,
+        warehouseId: group.warehouseId,
+        lineCount: group.lines.length,
+        lines: group.lines.map(({ line, row }) => ({ sku: text(line.sku) || null, itemName: text(line.itemName) || null, quantity: line.quantity === null ? "1.0000" : decimalText(line.quantity), unit: text(line.unit) || null, purchaseRequestId: row.id, purchaseRequestNumber: numberOf(row) })),
+        amount: receivingDecimalString(group.lines.reduce((sum, { line }) => sum + receivingDecimalUnits(String(line.amount ?? "0")), 0n)),
+      })),
+      issues: plan.issues.map(({ code, message, details }) => ({ code, message, details })),
+    };
+  }
+
+  async function createCombinedPurchaseOrder(input = {}, context) {
+    const requestIds = combinedIds(input);
+    const versions = input.expectedVersions && typeof input.expectedVersions === "object" ? input.expectedVersions : {};
+    const expectedVersions = Object.fromEntries(requestIds.map((id) => [id, expected(versions[id])]));
+    return runCommand({
+      context,
+      permission: PURCHASE_REQUEST_PERMISSIONS.createPurchaseOrders,
+      commandType: "purchase_request.create_combined_purchase_order",
+      idempotencyKey: input.idempotencyKey,
+      derivedKey: `purchase_request.create_combined_purchase_order:${requestIds.map((id) => `${id}@v${expectedVersions[id]}`).join(",")}`,
+      payload: { requestIds, expectedVersions },
+      attempts: 5,
+      execute: async (tx, actor, { idempotencyKey }) => {
+        // Locked in id order, so two combined orders never wait on each other.
+        const locked = [];
+        for (const id of requestIds) {
+          const row = await lockRequest(tx, actor.tenantId, id);
+          assertCurrentVersion(row, expectedVersions[id]);
+          locked.push(row);
+        }
+        const rows = locked.sort(byNumber);
+        const plan = await combinedOrderPlan(tx, actor.tenantId, rows, requestIds);
+        if (plan.issues.length) fail(plan.issues[0].code, plan.issues[0].message, 422, plan.issues[0].details);
+        await assertLinesInStockUnit(tx, actor.tenantId, rows.flatMap((row) => row.lines));
+        const tenant = await tx.tenant.findUnique({ where: { id: actor.tenantId }, select: { operationalSettings: true } });
+        const approvedWithRequest = mergeOperationalSettings(tenant?.operationalSettings).review.approvedRequestApprovesPurchaseOrder !== false;
+        const status = approvedWithRequest ? PURCHASE_ORDER_STATUS.APPROVED : PURCHASE_ORDER_STATUS.DRAFT;
+        // Each request's approval, and the latest of them: the order is
+        // approved once its last request was (what its document prints).
+        const approvals = rows.map((row) => {
+          const entry = [...(Array.isArray(row.metadata?.timeline) ? row.metadata.timeline : [])].reverse().find((item) => item?.action === "approve") || null;
+          return { purchaseRequestId: row.id, purchaseRequestNumber: numberOf(row), approvedBy: entry?.actorId || null, approvedAt: entry?.at || null };
+        });
+        const latest = approvals.filter((entry) => entry.approvedAt).sort((left, right) => String(right.approvedAt).localeCompare(String(left.approvedAt)))[0] || null;
+        const approvalTimeline = approvedWithRequest
+          ? [{ action: "approve", actorId: latest?.approvedBy || actor.user.id, at: latest?.approvedAt || serial(now()), reason: null, via: "approved_purchase_requests", purchaseRequestIds: rows.map((row) => row.id), requestApprovals: approvals, convertedBy: actor.user.id, convertedAt: serial(now()) }]
+          : [];
+        const requestNumbers = rows.map(numberOf);
+        const purchaseOrderIds = [];
+        const purchaseOrderNumbers = [];
+        const ordersOfRequest = new Map(rows.map((row) => [row.id, []]));
+        for (const group of plan.groups.values()) {
+          const poId = documentId("PO");
+          const poNumber = await nextNumber(tx, actor.tenantId, "purchase_order");
+          purchaseOrderIds.push(poId);
+          purchaseOrderNumbers.push(poNumber);
+          let total = 0n;
+          const lines = group.lines.map(({ line, row }) => {
+            const amount = receivingDecimalUnits(String(line.amount ?? "0"));
+            total += amount;
+            const quantity = line.quantity === null ? "1.0000" : decimalText(line.quantity);
+            const unitPrice = line.unitPrice === null ? receivingDecimalString(amount) : decimalText(line.unitPrice);
+            const supplierOverride = line.metadata?.supplierOverride || null;
+            return { id: idFactory(), itemId: line.itemId, sku: line.sku, itemName: line.itemName, orderedQuantity: quantity, receivedQuantity: "0.0000", unit: line.unit, unitPrice, amount: receivingDecimalString(amount), metadata: { sourcePurchaseRequestLineId: line.id, sourcePurchaseRequestId: row.id, sourcePurchaseRequestNumber: numberOf(row), targetWarehouseId: group.warehouseId, requestedDate: line.metadata?.needByDate || null, ...(supplierOverride ? { supplierOverride } : {}) } };
+          });
+          // Each order names only the requests whose lines it carries (by
+          // number), so cancelling it restores just those requests.
+          const groupRows = rows.filter((row) => group.lines.some((entry) => entry.row.id === row.id));
+          const groupRequestIds = groupRows.map((row) => row.id);
+          const groupNumbers = groupRows.map(numberOf);
+          const sourceRequest = groupRows[0];
+          for (const id of groupRequestIds) ordersOfRequest.get(id).push(poId);
+          const dates = group.lines.map(({ line }) => line.metadata?.needByDate).filter(Boolean).sort();
+          await tx.purchaseOrder.create({ data: {
+            id: poId, number: poNumber, tenantId: actor.tenantId, status, ...(approvedWithRequest ? { receivingBaseStatus: PURCHASE_ORDER_STATUS.APPROVED } : {}), supplierId: group.supplierId, supplierName: group.supplierName,
+            sourceRequestId: sourceRequest.id, expectedDate: dates[0] ? new Date(`${dates[0]}T00:00:00Z`) : sourceRequest.requiredDate,
+            amount: receivingDecimalString(total), currency: group.currency, owner: actor.user.name || actor.user.id, version: 0,
+            metadata: { orderNumber: poNumber, targetWarehouseId: group.warehouseId, procurementPath: "combined", sourceRequestIds: groupRequestIds, sourceRequestNumbers: groupNumbers, sourcePurchaseRequestVersions: Object.fromEntries(groupRows.map((row) => [row.id, versionOf(row)])), transmissionStatus: "not_sent", createdBy: actor.user.id, ...(approvedWithRequest ? { approvalTimeline } : {}) },
+            lines: { create: lines },
+          } });
+          const lineDates = lines.map((line, index) => ({ purchaseOrderLineId: line.id, promisedDate: group.lines[index].line.metadata?.promisedDate || group.lines[index].line.metadata?.needByDate || null })).filter((change) => change.promisedDate);
+          if (lineDates.length) {
+            await applyPromisedDateChanges(tx, { tenantId: actor.tenantId, purchaseOrder: await tx.purchaseOrder.findFirst({ where: { id: poId, tenantId: actor.tenantId }, include: { lines: true } }), changes: lineDates, actorId: actor.user.id, source: "procurement_request_command_service", at: now(), idFactory, bumpVersions: false });
+          }
+          await tx.auditLog.create({ data: { id: idFactory(), tenantId: actor.tenantId, actorId: actor.user.id, source: "procurement_request_command_service", module: "procurement", action: "purchase_order_created_from_prs", entityType: "PurchaseOrder", entityId: poId, summary: `Purchase order ${poNumber} created from purchase requests ${groupNumbers.join(", ")}.`, metadata: { purchaseRequestIds: groupRequestIds, purchaseRequestNumbers: groupNumbers, purchaseOrderNumber: poNumber, status } } });
+          if (approvedWithRequest) await tx.auditLog.create({ data: { id: idFactory(), tenantId: actor.tenantId, actorId: latest?.approvedBy || actor.user.id, source: "procurement_request_command_service", module: "procurement", action: "purchase_order_approved_with_request", entityType: "PurchaseOrder", entityId: poId, summary: `Purchase order ${poNumber} approved with purchase requests ${groupNumbers.join(", ")}.`, metadata: { purchaseRequestIds: groupRequestIds, requestApprovals: approvals.filter((entry) => groupRequestIds.includes(entry.purchaseRequestId)) } } });
+          await tx.domainChangeFeed.create({ data: { tenantId: actor.tenantId, entityType: "PurchaseOrder", entityId: poId, operation: "upsert", entityVersion: 0, actorId: actor.user.id, source: "procurement_request_command_service", requestId: idempotencyKey, payloadHash: hash({ id: poId, version: 0, status }), sensitivityGroups: ["procurement_prices", "finance_partner_snapshot"], moduleKey: "procurement", authorizationClass: "procurement.purchase_order.read", resourceTenantId: actor.tenantId } });
+        }
+        for (const row of rows) {
+          const linked = ordersOfRequest.get(row.id);
+          await tx.purchaseRequest.update({ where: { id: row.id }, data: sourcedRequest(row, actor, "create_purchase_orders", { status: PURCHASE_REQUEST_STATUS.CONVERTED, linkedPoId: linked[0], metadata: { procurementPath: "combined", linkedPurchaseOrderIds: linked, combinedWithRequestIds: rows.map((other) => other.id).filter((id) => id !== row.id) } }) });
+          await tx.auditLog.create({ data: { id: idFactory(), tenantId: actor.tenantId, actorId: actor.user.id, source: "procurement_request_command_service", module: "procurement", action: "purchase_request_combined_into_purchase_order", entityType: "PurchaseRequest", entityId: row.id, summary: `Purchase request ${numberOf(row)} ordered on ${linked.map((id) => purchaseOrderNumbers[purchaseOrderIds.indexOf(id)]).join(", ")} with ${requestNumbers.filter((number) => number !== numberOf(row)).join(", ")}.`, metadata: { purchaseOrderIds: linked, combinedWithRequestIds: rows.map((other) => other.id).filter((id) => id !== row.id), expectedVersion: expectedVersions[row.id] } } });
+        }
+        const orders = await tx.purchaseOrder.findMany({ where: { tenantId: actor.tenantId, id: { in: purchaseOrderIds } }, include: { lines: true }, orderBy: { id: "asc" } });
+        return { result: { purchaseRequestIds: rows.map((row) => row.id), createdPurchaseOrders: orders.map(mapPurchaseOrder) }, entityType: "PurchaseOrder", entityId: purchaseOrderIds[0], audit: { action: "purchase_requests_combined_into_purchase_order", summary: `Created ${purchaseOrderIds.length} ${approvedWithRequest ? "approved " : ""}purchase order(s) from purchase requests ${requestNumbers.join(", ")}: ${purchaseOrderNumbers.join(", ")}.`, metadata: { purchaseRequestIds: rows.map((row) => row.id), expectedVersions, purchaseOrderIds, purchaseOrderNumbers, approvedWithRequest } } };
+      },
+    });
+  }
+
   async function readPurchaseRequest(id, context) {
     const client = await db();
     const actor = await actorFor(client, context, PURCHASE_REQUEST_PERMISSIONS.read);
@@ -869,6 +1024,8 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
     transitionRfq,
     createPurchaseOrdersFromPurchaseRequest,
     previewPurchaseOrdersFromPurchaseRequest,
+    previewCombinedPurchaseOrder,
+    createCombinedPurchaseOrder,
     previewPurchaseOrderFromAward,
     createPurchaseOrderFromAward,
   };
