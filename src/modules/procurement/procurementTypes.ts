@@ -328,10 +328,39 @@ export type PurchaseRequestSummary = {
   id: string;
   number?: string;
   status: string;
+  // The version a command on the request checks (expectedVersion).
+  version?: number;
   totalAmount: number | null;
   defaultCurrency?: string;
   defaultNeedByDate?: string;
-  lines?: Array<{ itemNameSnapshot?: string; sku?: string | null; needByDate?: string; supplierSnapshot?: { supplierName?: string } | null }>;
+  // The latest RFQ made from the request; it stays after that RFQ is cancelled or closed.
+  linkedRfq?: string;
+  lines?: Array<{
+    lineId?: string;
+    itemId?: string | null;
+    itemNameSnapshot?: string;
+    sku?: string | null;
+    quantity?: number | string | null;
+    unitSnapshot?: string | null;
+    needByDate?: string;
+    supplierId?: string | null;
+    supplierSnapshot?: { supplierName?: string } | null;
+  }>;
+};
+// A purchase request as the New RFQ dialog reads it (sourcing step 3).
+export type RfqSourceRequest = Pick<PurchaseRequestSummary, "id" | "number" | "status" | "version" | "defaultNeedByDate" | "linkedRfq" | "lines">;
+// POST /api/procurement/requests/:id/rfqs: a draft RFQ with the request's
+// lines and the invited suppliers (planned until the RFQ is opened).
+export type CreateRfqFromRequestInput = {
+  expectedVersion: number;
+  invitedSupplierIds: string[];
+  dueDate: string;
+  title: string;
+  idempotencyKey: string;
+};
+export type CreateRfqFromRequestResult = {
+  rfq: { id: string; number?: string };
+  purchaseRequest?: { id: string; status?: string; version?: number };
 };
 export type PurchaseOrderLine = { sourcePurchaseRequestLineId: string; itemNameSnapshot: string; estimatedAmount: number };
 export type PurchaseOrder = { id: string; number?: string; status: string; transmissionStatus: string; totalAmount: number | null; currency?: string; supplier?: string; eta?: string; dueDay?: string | null; sourceName?: string; supplierId: string; supplierSnapshot?: { supplierName?: string }; targetWarehouseId?: string; sourcePrId?: string; sourcePurchaseRequestId?: string; lines: PurchaseOrderLine[] };

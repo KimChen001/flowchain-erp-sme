@@ -4,7 +4,7 @@ import { CalendarClock, FileSearch, Inbox, MessageSquareQuote } from "lucide-rea
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { procurementApi } from "./procurementApi";
@@ -15,6 +15,8 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { formatCalendarDay, todayInTimeZone } from "../../lib/format";
 import type { ProcurementDocument } from "./procurementTypes";
 import { RfqNoOrderNote } from "./RfqNoOrderNote";
+import { usePermissionSet } from "../../lib/usePermissionSet";
+import { CREATE_RFQ_PERMISSION, NewRfqDialog } from "./NewRfqDialog";
 
 // Rows to a page, as on the purchase order list (design audit U-14).
 const PAGE_SIZE = 50;
@@ -62,8 +64,11 @@ const COPY = {
   compare: ["Compare quotes", "比较报价"],
   fromRequest: ["From", "来源"],
   loadFailed: ["RFQ records could not be loaded", "询价单加载失败"],
-  empty: ["No RFQ records in this workspace", "当前工作区暂无询价单"],
-  emptyDetail: ["This page shows formal RFQs for the current workspace. Quotations are never generated for missing records.", "页面只展示当前工作区的正式询价单，没有记录时不会自动补入报价。"],
+  // Sourcing step 3: an RFQ starts from an approved purchase request.
+  newRfq: ["New RFQ", "新建询价单"],
+  empty: ["No RFQs in this workspace yet", "当前工作区还没有询价单"],
+  emptyDetail: ["Choose New RFQ to ask suppliers for quotes on an approved purchase request.", "选择“新建询价单”，为已批准的采购申请向供应商询价。"],
+  emptyDetailReadOnly: ["An RFQ starts from an approved purchase request.", "询价单从已批准的采购申请发起。"],
   noMatch: ["No RFQs match these filters", "没有符合筛选条件的询价单"],
 } as const;
 
@@ -74,6 +79,9 @@ export function RfqListPage() {
   const [rows, setRows] = useState<ProcurementDocument[]>([]);
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
   const [query, setQuery] = useState("");
+  // "New RFQ" for those the server lets create one (PURCHASE_REQUEST_PERMISSIONS.createRfq).
+  const canCreateRfq = Boolean(usePermissionSet()?.has(CREATE_RFQ_PERMISSION));
+  const [newRfqOpen, setNewRfqOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
   // Status, quotes and due live in the URL, so the metric cards can set them.
   const status = searchParams.get("status") || "";
@@ -155,6 +163,7 @@ export function RfqListPage() {
           <ResetButton onClick={reset} />
           <RefreshButton onClick={() => void load()} />
           <ExportButton onClick={() => void exportRfqs()} />
+          {canCreateRfq && <PrimaryButton onClick={() => setNewRfqOpen(true)} testId="rfq-new">{tr("newRfq")}</PrimaryButton>}
         </>}
       >
         <Field label={tr("search")}>
@@ -200,7 +209,16 @@ export function RfqListPage() {
               {state === "error" && <ListStateRow colSpan={7} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
               {state === "loaded" && shown.length === 0 && (
                 rows.length === 0
-                  ? <ListStateRow colSpan={7} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
+                  ? (
+                    // No RFQ yet: the way to start one (ListStateRow's look, with the button).
+                    <tr data-testid="rfq-list-empty">
+                      <td colSpan={7} className="px-4 py-12 text-center text-sm" style={{ color: A.sub }}>
+                        <div className="font-semibold" style={{ color: A.label }}>{tr("empty")}</div>
+                        <div className="mt-1 text-xs">{tr(canCreateRfq ? "emptyDetail" : "emptyDetailReadOnly")}</div>
+                        {canCreateRfq && <div className="mt-3 flex justify-center"><PrimaryButton onClick={() => setNewRfqOpen(true)} testId="rfq-empty-new">{tr("newRfq")}</PrimaryButton></div>}
+                      </td>
+                    </tr>
+                  )
                   : <ListStateRow colSpan={7} state="empty" title={tr("noMatch")} />
               )}
               {state === "loaded" && paged.pageRows.map((row, index) => {
@@ -241,6 +259,7 @@ export function RfqListPage() {
         </div>
         {state === "loaded" && <ListPager page={paged.page} pageSize={PAGE_SIZE} total={shown.length} onPage={paged.setPage} testId="rfq-list-pager" />}
       </ListCard>
+      {newRfqOpen && <NewRfqDialog onClose={() => setNewRfqOpen(false)} />}
     </div>
   );
 }
