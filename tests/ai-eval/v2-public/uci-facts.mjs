@@ -13,8 +13,9 @@
 // [{ itemKey, quantity }], receipts: [{ index, lines: [{ itemKey, quantity }]
 // }] }] }, payables { invoices, notYetInvoiced } (planSupplierInvoices in
 // plan.mjs), requests [{ state, itemKey, supplierKey, quantity, day, needBy
-// }] (planPurchaseRequests) and openSales [{ position, state, shipLines }]
-// (planOpenSales; design audit C12). Day index i is the seed day plus (i -
+// }] (planPurchaseRequests), rfqs [{ state, itemKey, quantity, award: { day,
+// supplierKey, delivery } | null }] (planRfqs) and openSales [{ position,
+// state, shipLines }] (planOpenSales; design audit C12). Day index i is the seed day plus (i -
 // days); the last day of the data is the day before the seed day.
 const DAY_MS = 86400000
 const round = (value, places = 2) => Math.round(value * 10 ** places) / 10 ** places
@@ -39,16 +40,25 @@ export function uciFacts(plan, { today = plan.seedDay } = {}) {
   const bySku = new Map(plan.items.map((item) => [item.sku, item]))
   const suppliers = new Map(plan.suppliers.map((supplier) => [supplier.key, supplier]))
   const customers = new Map(plan.customers.map((customer) => [customer.key, customer]))
-  // The weekly and scene orders, and the orders converted purchase requests
-  // became: issued the day they were raised, promised by their need-by day.
+  // The weekly and scene orders, the orders converted purchase requests
+  // became (issued the day they were raised, promised by their need-by day)
+  // and the order an awarded RFQ became (planRfqs: issued the award day,
+  // promised by the awarded quote's delivery day).
   const requests = plan.requests || []
+  const rfqs = plan.rfqs || []
   const orders = [
     ...plan.purchasing.orders,
     ...requests.filter((row) => row.state === 'converted').map((row) => ({ created: row.day, promised: row.needBy, supplierKey: row.supplierKey, status: 'issued', request: true, lines: [{ itemKey: row.itemKey, quantity: row.quantity }], receipts: [] })),
+    ...rfqs.filter((row) => row.award).map((row) => ({ created: row.award.day, promised: row.award.delivery, supplierKey: row.award.supplierKey, status: 'issued', request: true, rfq: true, lines: [{ itemKey: row.itemKey, quantity: row.quantity }], receipts: [] })),
   ]
   // Open purchase requests (draft, submitted, approved) count in the reorder
-  // list's position (design audit C2).
-  const requestedFor = (key) => sum(requests.filter((row) => ['draft', 'submitted', 'approved'].includes(row.state) && row.itemKey === key), (row) => row.quantity)
+  // list's position (design audit C2); an RFQ's request stays approved until
+  // its award is ordered (one collecting quotes, one cancelled).
+  const openRequests = [
+    ...requests.filter((row) => ['draft', 'submitted', 'approved'].includes(row.state)),
+    ...rfqs.filter((row) => !row.award).map((row) => ({ state: 'approved', itemKey: row.itemKey, quantity: row.quantity, rfq: true })),
+  ]
+  const requestedFor = (key) => sum(openRequests.filter((row) => row.itemKey === key), (row) => row.quantity)
   // UCI orders still being filled [assumed]: their lines not shipped are
   // still on hand, reserved (or backordered when the order is not reserved
   // yet), and are not shipped demand.
@@ -165,7 +175,7 @@ export function uciFacts(plan, { today = plan.seedDay } = {}) {
     // What the list shows beside the quantity: its position, each open
     // order's quantity still to come, each order waiting to be issued and
     // the open requests.
-    const incomingLines = [...open.map((order) => ordered(order, row.key) - received(order, row.key)), ...notIssued.map((order) => ordered(order, row.key)), ...requests.filter((request) => ['draft', 'submitted', 'approved'].includes(request.state) && request.itemKey === row.key).map((request) => request.quantity)].filter((value) => value > 0)
+    const incomingLines = [...open.map((order) => ordered(order, row.key) - received(order, row.key)), ...notIssued.map((order) => ordered(order, row.key)), ...openRequests.filter((request) => request.itemKey === row.key).map((request) => request.quantity)].filter((value) => value > 0)
     return [{ sku: row.sku, shortfall: Math.max(0, row.reorderPoint - position), orderUpTo: levelUnits / UNITS, quantity: Math.max(gap, row.minimumOrderQuantity), position, incomingLines }]
   })
   const belowSafetyStock = plan.items.filter((row) => onHandOf(row.key) < row.safetyStock).map((row) => row.sku)

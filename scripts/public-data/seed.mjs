@@ -21,6 +21,9 @@
 //   5b. the [assumed] purchase requests, through the request commands: the
 //      buyer raises them, a second person approves or rejects them, and the
 //      converted ones become issued purchase orders (seedPurchaseRequests);
+//   5c. the [assumed] RFQs, each from its own approved request, through the
+//      RFQ, supplier response, award and purchase order commands: one
+//      collecting quotes, one awarded and ordered, one cancelled (seedRfqs);
 //   6. UCI only: a customer invoice for each shipment, issued on its day, due
 //      30 days later and paid then [assumed], its receivable and, once paid,
 //      its payment record;
@@ -43,6 +46,7 @@ import { HISTORY_PERMISSIONS, scenarioActor, scenarioApprover, scenarioCalendar,
 import { PUBLIC_DATA_STOCK_UNIT, PUBLIC_DATA_TIER_RULES, publicDataPlanCounts } from './plan.mjs'
 import { PAYABLES_PERMISSIONS, seedSupplierInvoices } from './seed-payables.mjs'
 import { REQUEST_PERMISSIONS, REQUEST_REVIEW_PERMISSIONS, seedPurchaseRequests } from './seed-requests.mjs'
+import { RFQ_PERMISSIONS, seedRfqs } from './seed-rfqs.mjs'
 
 export const PUBLIC_DATA_NOTE_NAMESPACE = 'workspace.public-data'
 export const PUBLIC_DATA_NOTE_KEY = 'note'
@@ -310,17 +314,29 @@ export async function seedPublicData(prisma, env = process.env, { plan, log = ()
   // 5b. Purchase requests [assumed], raised by the buyer (the scene's, else
   // the first user who may) and decided by a second person (design audit C4).
   since = Date.now()
+  const sceneIdentity = sceneBuyer ? { authenticated: true, tenantId, userId: sceneBuyer.id, role: sceneBuyer.role, name: sceneBuyer.name, source: 'local_walkthrough_scenario' } : null
   let requests = null
   if (plan.requests?.length) {
-    const requester = sceneBuyer
-      ? { authenticated: true, tenantId, userId: sceneBuyer.id, role: sceneBuyer.role, name: sceneBuyer.name, source: 'local_walkthrough_scenario' }
-      : await scenarioActor(prisma, tenantId, REQUEST_PERMISSIONS, 'purchase requests')
+    const requester = sceneIdentity || await scenarioActor(prisma, tenantId, REQUEST_PERMISSIONS, 'purchase requests')
     requests = await seedPurchaseRequests(prisma, {
       plan, env: historyEnv, requester, approver: await scenarioApprover(prisma, tenantId, requester, REQUEST_REVIEW_PERMISSIONS), tenantId, calendar, warehouseId: warehouse.id,
       itemIdOf: (key) => items.get(key).id, supplierIdOf: supplierId, metadata, retrying,
     })
   }
   lap('purchaseRequests', since)
+
+  // 5c. RFQs [assumed], by the same buyer (or the first user who may record
+  // quotes and award), each request approved by a second person.
+  since = Date.now()
+  let rfqs = null
+  if (plan.rfqs?.length) {
+    const rfqBuyer = sceneIdentity || await scenarioActor(prisma, tenantId, RFQ_PERMISSIONS, 'RFQs')
+    rfqs = await seedRfqs(prisma, {
+      plan, env: historyEnv, buyer: rfqBuyer, approver: await scenarioApprover(prisma, tenantId, rfqBuyer, REQUEST_REVIEW_PERMISSIONS), tenantId, calendar, warehouseId: warehouse.id,
+      itemIdOf: (key) => items.get(key).id, supplierIdOf: supplierId, metadata, retrying,
+    })
+  }
+  lap('rfqs', since)
 
   // 6. UCI: customer invoices, issued on the shipment day, and receivables.
   since = Date.now()
@@ -436,7 +452,13 @@ export async function seedPublicData(prisma, env = process.env, { plan, log = ()
   }
 
   // 8. The workspace note.
-  const counts = { ...publicDataPlanCounts(plan), postedReceipts: posted, shippedOrders: shipped, customerInvoices: invoices, customerPayments, ...(requests ? { purchaseRequests: requests.requests } : {}), ...(payables ? { supplierInvoices: payables.invoices, supplierPayments: payables.paid } : {}) }
+  // Every RFQ has its own purchase request, counted with the others.
+  const counts = {
+    ...publicDataPlanCounts(plan), postedReceipts: posted, shippedOrders: shipped, customerInvoices: invoices, customerPayments,
+    ...(requests || rfqs ? { purchaseRequests: (requests?.requests || 0) + (rfqs?.purchaseRequests || 0) } : {}),
+    ...(rfqs ? { rfqs: rfqs.rfqs, rfqsCollecting: rfqs.byState.collecting || 0, rfqsAwarded: rfqs.byState.awarded || 0, rfqsCancelled: rfqs.byState.cancelled || 0 } : {}),
+    ...(payables ? { supplierInvoices: payables.invoices, supplierPayments: payables.paid } : {}),
+  }
   const note = {
     dataset: plan.dataset,
     sourceWindow: plan.sourceWindow,

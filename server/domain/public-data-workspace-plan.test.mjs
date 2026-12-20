@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  PUBLIC_DATA_PURCHASE_REQUEST_RULES, PUBLIC_DATA_SUPPLIER_INVOICE_RULES, PUBLIC_DATA_TIER_RULES, PUBLIC_DATA_WORKSPACE_ASSUMPTIONS, PUBLIC_DATA_WORKSPACE_EXTRACT_SCHEMA,
-  buildPublicDataPlan, itemThresholdSchedule, minimumOrderQuantity, planSupplierInvoices, publicDataDraw, publicDataPlanCounts, purchasePrice, readPublicDataExtract,
+  PUBLIC_DATA_PURCHASE_REQUEST_RULES, PUBLIC_DATA_RFQ_RULES, PUBLIC_DATA_SUPPLIER_INVOICE_RULES, PUBLIC_DATA_TIER_RULES, PUBLIC_DATA_WORKSPACE_ASSUMPTIONS, PUBLIC_DATA_WORKSPACE_EXTRACT_SCHEMA,
+  buildPublicDataPlan, itemThresholdSchedule, minimumOrderQuantity, planRfqs, planSupplierInvoices, publicDataDraw, publicDataPlanCounts, purchasePrice, readPublicDataExtract,
   simulatePurchasing, thresholdsAsOf, titleCase, wholeWeekCut,
 } from '../../scripts/public-data/plan.mjs'
 import { UCI_SCENE } from '../../scripts/public-data/scene.mjs'
@@ -299,8 +299,9 @@ test('the workspace note sends only its known fields', () => {
 // A synthetic UCI extract with the scene's products and four more in each of
 // their code families, every product bought daily in steady amounts; every
 // sixth day a second customer buys only products outside the scene.
-function sceneExtract(days = 140) {
-  const codes = ['85123A', '85099B', '85099C', '85099F', '85152', '84879', '84946', '84947', '84945', '84077', '22423', '22197']
+// extraCodes: more products, bought daily like the others.
+function sceneExtract(days = 140, extraCodes = []) {
+  const codes = ['85123A', '85099B', '85099C', '85099F', '85152', '84879', '84946', '84947', '84945', '84077', '22423', '22197', ...extraCodes]
   const sceneCodes = new Set(['85123A', '85152', '84879', '22423'])
   const first = Date.UTC(2011, 6, 23)
   const at = (index) => new Date(first + index * DAY_MS).toISOString().slice(0, 10)
@@ -411,6 +412,86 @@ test('purchase requests in every state, and orders still being filled, none of t
   const indexes = plan.openSales.map((row) => plan.salesOrders[row.position].index)
   assert.deepEqual(indexes, [...indexes].sort((a, b) => b - a))
   assert.equal(counts.salesOrdersOpen, 6)
+})
+
+test('RFQs: one collecting quotes, one awarded, one cancelled, for best sellers outside the scene and the requests', () => {
+  const rules = PUBLIC_DATA_RFQ_RULES
+  // Three more code families of five products, so suppliers outside the scene can be invited.
+  const extra = ['20', '21', '23'].flatMap((family) => Array.from({ length: 5 }, (_, n) => `${family}${String(n + 1).padStart(3, '0')}`))
+  const plan = buildPublicDataPlan(sceneExtract(140, extra), 'uci', { seedDay: '2026-11-10' })
+  const sceneSkus = new Set([UCI_SCENE.hero.sku, UCI_SCENE.second.sku, UCI_SCENE.reorder.sku, UCI_SCENE.approval.sku])
+  const itemOf = new Map(plan.items.map((item) => [item.key, item]))
+  const supplierOf = new Map(plan.suppliers.map((supplier) => [supplier.key, supplier]))
+  assert.deepEqual(plan.rfqs.map((row) => row.state), [...rules.states])
+  // The best sellers by units sold, none of the scene's or its suppliers', none on a request.
+  const requested = new Set(plan.requests.map((row) => row.itemKey))
+  const candidates = plan.items.filter((item) => !sceneSkus.has(item.sku) && !requested.has(item.key) && !supplierOf.get(item.supplierKey).scene)
+    .sort((a, b) => b.units - a.units || a.key.localeCompare(b.key))
+  assert.deepEqual(plan.rfqs.map((row) => row.itemKey), candidates.slice(0, 3).map((item) => item.key))
+  for (const rfq of plan.rfqs) {
+    const item = itemOf.get(rfq.itemKey)
+    // Three suppliers: the item's own first, then two others, never the scene's.
+    assert.equal(rfq.invited[0], item.supplierKey)
+    assert.equal(new Set(rfq.invited).size, 3)
+    for (const key of rfq.invited) assert.ok(!supplierOf.get(key).scene, key)
+    // Priced from the item's latest purchase order, for its minimum order.
+    const last = Math.max(...plan.purchasing.orders.filter((order) => order.lines.some((line) => line.itemKey === item.key)).map((order) => order.created))
+    assert.deepEqual([rfq.priceFrom, rfq.priceDay, rfq.unitPrice, rfq.quantity], ['last_purchase_order', last, plan.purchasePriceOf(item, last), item.minimumOrderQuantity])
+    assert.equal(rfq.needBy, plan.days + rules.needByDays)
+    assert.ok(rfq.raised < rfq.opened && rfq.opened < plan.days)
+    for (const quote of rfq.quotes) {
+      assert.equal(quote.supplierKey, rfq.invited[quote.position])
+      for (const revision of quote.revisions) {
+        // The last purchase price moved by the percent, in whole pence; delivered by the need-by date.
+        assert.equal(revision.unitPrice, Math.round((Math.round(rfq.unitPrice * 100) * (100 + revision.percent)) / 100) / 100)
+        assert.equal(revision.delivery, plan.days + rules.terms[quote.position].deliveryDays)
+        assert.ok(revision.delivery <= rfq.needBy)
+        assert.ok(revision.day > rfq.opened - 1 && revision.day < plan.days)
+      }
+    }
+  }
+  const [collecting, awarded, cancelled] = plan.rfqs
+  // Collecting: the item's supplier quoted above, then revised lower; the
+  // second supplier quoted once; the third has not quoted. Due after the seed day.
+  assert.deepEqual(collecting.quotes.map((quote) => [quote.supplierKey, quote.revisions.map((revision) => revision.percent)]), [[collecting.invited[0], [rules.firstQuotePercent, rules.terms[0].percent]], [collecting.invited[1], [rules.terms[1].percent]]])
+  assert.ok(collecting.quotes[0].revisions[1].unitPrice < collecting.quotes[0].revisions[0].unitPrice)
+  assert.ok(collecting.quotes[0].revisions[1].day > collecting.quotes[0].revisions[0].day)
+  assert.ok(collecting.due > plan.days)
+  assert.deepEqual([collecting.award, collecting.cancelled], [null, null])
+  // Awarded: three quotes, the lowest wins, after the last quote.
+  assert.equal(awarded.quotes.length, 3)
+  const lowest = Math.min(...awarded.quotes.map((quote) => quote.revisions.at(-1).unitPrice))
+  assert.deepEqual([awarded.award.supplierKey, awarded.award.unitPrice, awarded.award.delivery], [awarded.invited[0], lowest, plan.days + rules.terms[0].deliveryDays])
+  assert.ok(awarded.award.day > Math.max(...awarded.quotes.map((quote) => quote.revisions.at(-1).day)) && awarded.award.day < plan.days)
+  // Cancelled before any quote.
+  assert.deepEqual([cancelled.quotes, cancelled.award], [[], null])
+  assert.ok(cancelled.cancelled > cancelled.opened && cancelled.cancelled < plan.days)
+  // The same every time.
+  assert.deepEqual(buildPublicDataPlan(sceneExtract(140, extra), 'uci', { seedDay: '2026-11-10' }).rfqs, plan.rfqs)
+  // Each RFQ's request counts with the purchase requests, the awarded one's order with the orders.
+  const counts = publicDataPlanCounts(plan)
+  const converted = plan.requests.filter((row) => row.state === 'converted').length
+  assert.deepEqual([counts.rfqs, counts.rfqsCollecting, counts.rfqsAwarded, counts.rfqsCancelled], [3, 1, 1, 1])
+  assert.equal(counts.purchaseRequests, plan.requests.length + 3)
+  assert.equal(counts.purchaseOrders, plan.purchasing.orders.length + converted + 1)
+  // The scene's own extract leaves one supplier outside the scene: no RFQs.
+  assert.deepEqual(buildPublicDataPlan(sceneExtract(), 'uci', { seedDay: '2026-11-10' }).rfqs, [])
+})
+
+test('an RFQ invites suppliers of the item\'s category first, and is priced from the supplier terms when the item has no order', () => {
+  const item = (department, units) => ({ key: `${department}_001`, supplierKey: department, units, minimumOrderQuantity: 10, source: { category: department.split('_')[0] }, price: 4 })
+  const items = [item('FOODS_3', 900), item('HOBBIES_1', 800), item('FOODS_1', 20), item('FOODS_2', 10), item('HOBBIES_2', 5)]
+  const suppliers = ['FOODS_1', 'FOODS_2', 'FOODS_3', 'HOBBIES_1', 'HOBBIES_2'].map((key) => ({ key }))
+  const rfqs = planRfqs({ items, suppliers, days: 100, priceOf: (row) => row.price * 0.75 })
+  assert.deepEqual(rfqs.map((row) => row.itemKey), ['FOODS_3_001', 'HOBBIES_1_001', 'FOODS_1_001'])
+  assert.equal(rfqs[0].invited[0], 'FOODS_3')
+  assert.deepEqual(rfqs[0].invited.slice(1).sort(), ['FOODS_1', 'FOODS_2'])
+  assert.deepEqual(rfqs[1].invited.slice(0, 2), ['HOBBIES_1', 'HOBBIES_2'])
+  assert.deepEqual([rfqs[0].priceFrom, rfqs[0].priceDay, rfqs[0].unitPrice], ['supplier_terms', 99, 3])
+  // A scene supplier is never invited, and an item it supplies gets no RFQ.
+  const withScene = planRfqs({ items, suppliers: suppliers.map((row) => (row.key === 'HOBBIES_2' || row.key === 'FOODS_3' ? { ...row, scene: true } : row)), days: 100, priceOf: (row) => row.price })
+  assert.ok(withScene.every((row) => !row.invited.includes('HOBBIES_2') && !row.invited.includes('FOODS_3')))
+  assert.deepEqual(withScene.map((row) => row.itemKey), ['HOBBIES_1_001', 'FOODS_1_001', 'FOODS_2_001'])
 })
 
 test('supplier tiers follow spend before the tier day, and Acme keeps its scene tier', () => {
