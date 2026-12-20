@@ -79,6 +79,7 @@ jobs:
       - run: npm run test:db:ai-read-tools
       - run: npm run test:db:ai-document-chain
       - run: npm run test:db:rfq-award-purchase-order
+      - run: npm run test:db:public-data-rfqs
       - run: npm run test:db:report-truncation
       - run: npm run test:db:inventory-allocation
       - run: npm run test:db:allocation-inputs

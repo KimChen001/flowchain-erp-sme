@@ -10,7 +10,7 @@ export type PublicDataNote = {
   sourceWindow: { first: string; last: string };
   window: { first: string; last: string };
   shiftDays: number;
-  counts: Partial<Record<"items" | "suppliers" | "customers" | "salesOrders" | "salesOrderLines" | "purchaseOrders" | "openPurchaseOrders" | "customerInvoices" | "supplierInvoices" | "cancellations", number>>;
+  counts: Partial<Record<"items" | "suppliers" | "customers" | "salesOrders" | "salesOrderLines" | "purchaseOrders" | "openPurchaseOrders" | "customerInvoices" | "supplierInvoices" | "cancellations" | "rfqs", number>>;
   assumptions: Partial<Record<"leadTimeDays" | "reviewDays" | "holdingRatePercent" | "shortageToHolding" | "paymentTermsDays" | "purchasePricePercent" | "calibrationDays", number>> & {
     // UCI: the rules the supplier invoices and their payments follow.
     supplierInvoices?: Partial<Record<SupplierInvoiceRule, number>>;
@@ -144,6 +144,8 @@ export function PublicDataNoteBanner({ note, reopen }: { note: PublicDataNote; r
                 <li>{t("publicData.lookAhead", stockRules)}</li>
                 <li>{t("publicData.history", stockRules)}</li>
                 <li data-testid="public-data-note-requests">{t("publicData.requests")}</li>
+                {/* A workspace seeded before the RFQs (2026-12) has none. */}
+                {(note.counts.rfqs ?? 0) > 0 && <li data-testid="public-data-note-rfqs">{t("publicData.rfqs")}</li>}
                 <li>{join(t("publicData.reviewDay"), t("publicData.appRule"))}</li>
               </NoteGroup>
               <NoteGroup title={t("publicData.groupMoney")} testId="public-data-note-money">

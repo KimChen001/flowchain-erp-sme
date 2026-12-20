@@ -11,12 +11,13 @@
 //
 // [public data]  items, prices, customers, every sales order line and its day.
 // [assumed]      suppliers and their tiers, lead times, minimum orders, stock,
-//                purchase requests, purchase orders and receipts, purchase
-//                prices, payment terms, (UCI) the orders still being filled,
-//                and (UCI) supplier invoices, their differences, reviews and
-//                payments. Reorder points, order-up-to levels and safety
-//                stock come from the app's own rules over the days before
-//                they are set (design audit L14, W-01).
+//                purchase requests, RFQs and their quotes, purchase orders
+//                and receipts, purchase prices, payment terms, (UCI) the
+//                orders still being filled, and (UCI) supplier invoices,
+//                their differences, reviews and payments. Reorder points,
+//                order-up-to levels and safety stock come from the app's own
+//                rules over the days before they are set (design audit L14,
+//                W-01).
 //
 // Dates move by whole weeks so weekdays match the data and the last day of
 // the data is yesterday in the workspace timezone (the data's newest 0 to 6
@@ -123,6 +124,42 @@ export const PUBLIC_DATA_PURCHASE_REQUEST_RULES = Object.freeze({
   states: Object.freeze(['draft', 'submitted', 'approved', 'converted', 'rejected', 'cancelled']),
   perState: 2,
   withinDays: 14,
+})
+
+// RFQs [assumed] (sourcing; the public data has none): one in each state,
+// for the best sellers by units sold that are not the walkthrough scene's,
+// not supplied by its suppliers and not on a purchase request above. Each
+// comes from its own purchase request for the item's minimum order, raised
+// by the buyer, approved by a second person and needed needByDays after the
+// seed day, and invites three suppliers: the item's own and two others
+// (those that supply items of the same category first, then by a fixed
+// hash; never the scene's).
+//   collecting  the item's supplier quoted firstQuotePercent and then revised
+//               to its terms; the second supplier quoted once; the third has
+//               not quoted. Due a few days after the seed day.
+//   awarded     all three quoted; awarded to the lowest price, and the
+//               purchase order made from the award and issued the same day.
+//   cancelled   opened, then cancelled by the buyer with a reason before any
+//               quote came in.
+// A quote is the item's last purchase price (its latest purchase order's
+// price; the supplier terms' price when it has none) moved by its supplier's
+// terms percent and rounded to the penny or cent, delivered deliveryDays
+// after the seed day; terms are by invited supplier: the item's own, then
+// the two others. days: each step's day, counted from the seed day.
+export const PUBLIC_DATA_RFQ_RULES = Object.freeze({
+  states: Object.freeze(['collecting', 'awarded', 'cancelled']),
+  needByDays: 21,
+  terms: Object.freeze([
+    Object.freeze({ percent: -4, deliveryDays: 14 }),
+    Object.freeze({ percent: 3, deliveryDays: 10 }),
+    Object.freeze({ percent: 7, deliveryDays: 21 }),
+  ]),
+  firstQuotePercent: 5,
+  days: Object.freeze({
+    collecting: Object.freeze({ raised: -4, opened: -3, quoted: Object.freeze([-2, -2]), revised: -1, due: 4 }),
+    awarded: Object.freeze({ raised: -12, opened: -11, quoted: Object.freeze([-10, -9, -9]), due: -8, awarded: -7 }),
+    cancelled: Object.freeze({ raised: -9, opened: -8, cancelled: -6, due: 5 }),
+  }),
 })
 
 // UCI sales orders still being filled [assumed] (design audit L4-34 =
@@ -587,6 +624,7 @@ export function buildPublicDataPlan(extract, dataset, { seedDay, lastDays = null
     ? planSupplierInvoices({ orders: purchasing.orders, items, suppliers, days, termsDays: assumptions.paymentTermsDays, priceOf: purchasePriceOf })
     : null
   const requests = planPurchaseRequests({ items, days, excludeKeys: sceneKeys, priceOf: purchasePriceOf, leadTimeDays })
+  const rfqs = planRfqs({ items, suppliers, orders: purchasing.orders, days, excludeKeys: new Set([...sceneKeys, ...requests.map((row) => row.itemKey)]), priceOf: purchasePriceOf })
   const openSales = dataset === 'uci' ? planOpenSales({ salesOrders: base.salesOrders, excludeKeys: sceneKeys }) : []
   const tiers = planSupplierTiers({ suppliers, orders: purchasing.orders, items, priceOf: purchasePriceOf, days })
   for (const supplier of suppliers) {
@@ -619,6 +657,7 @@ export function buildPublicDataPlan(extract, dataset, { seedDay, lastDays = null
     purchasing,
     payables,
     requests,
+    rfqs,
     reviewIndexes,
     scene: sceneFacts,
     sources: dataset === 'm5' ? extract.m5.source : extract.uci.source,
@@ -766,6 +805,67 @@ export function planPurchaseRequests({ items, days, excludeKeys = new Set(), pri
   return requests.sort((a, b) => a.day - b.day || a.key.localeCompare(b.key))
 }
 
+// The RFQs [assumed] by PUBLIC_DATA_RFQ_RULES, one per state while items and
+// suppliers last: { key, state, itemKey, supplierKey (the item's own),
+// invited (supplier keys: the item's own, then the two others), quantity,
+// unitPrice (the last purchase price), priceFrom (last_purchase_order or
+// supplier_terms), priceDay, raised, opened, due, needBy, cancelled (day or
+// null), quotes [{ supplierKey, position, revisions: [{ day, percent,
+// unitPrice, delivery }] }], award ({ day, supplierKey, unitPrice, delivery }
+// or null) }; days are day indexes (days is the seed day). An item is left
+// out when fewer than three suppliers can be invited. excludeKeys: the
+// scene's and the purchase requests' items; a supplier marked scene is never
+// used.
+export function planRfqs({ items, suppliers, orders = [], days, excludeKeys = new Set(), priceOf, rules = PUBLIC_DATA_RFQ_RULES }) {
+  const usable = suppliers.filter((supplier) => !supplier.scene)
+  const usableKeys = new Set(usable.map((supplier) => supplier.key))
+  const groupOf = (item) => item.source?.category || item.category || ''
+  const groupsOf = new Map(usable.map((supplier) => [supplier.key, new Set(items.filter((item) => item.supplierKey === supplier.key).map(groupOf))]))
+  // The item's latest purchase order sets its last purchase price.
+  const lastOrderDay = new Map()
+  for (const order of orders) for (const line of order.lines) if ((lastOrderDay.get(line.itemKey) ?? -Infinity) < order.created) lastOrderDay.set(line.itemKey, order.created)
+  const invite = (item) => [item.supplierKey, ...usable
+    .filter((supplier) => supplier.key !== item.supplierKey)
+    .sort((a, b) => Number(!groupsOf.get(a.key).has(groupOf(item))) - Number(!groupsOf.get(b.key).has(groupOf(item)))
+      || publicDataDraw(`rfq-supplier|${item.key}|${a.key}`) - publicDataDraw(`rfq-supplier|${item.key}|${b.key}`) || String(a.key).localeCompare(String(b.key)))
+    .slice(0, rules.terms.length - 1)
+    .map((supplier) => supplier.key)]
+  const candidates = items
+    .filter((item) => !excludeKeys.has(item.key) && usableKeys.has(item.supplierKey))
+    .sort((a, b) => b.units - a.units || String(a.key).localeCompare(String(b.key)))
+    .map((item) => ({ item, invited: invite(item) }))
+    .filter((row) => row.invited.length === rules.terms.length)
+  const moved = (pricePence, percent) => Math.round((pricePence * (100 + percent)) / 100) / 100
+  return rules.states.flatMap((state, index) => {
+    const candidate = candidates[index]
+    if (!candidate) return []
+    const { item, invited } = candidate
+    const timeline = rules.days[state]
+    const at = (offset) => days + offset
+    const priceDay = lastOrderDay.get(item.key) ?? days - 1
+    const basePence = pence(priceOf(item, priceDay))
+    const quote = (position, day, percent) => ({ day: at(day), percent, unitPrice: moved(basePence, percent), delivery: at(rules.terms[position].deliveryDays) })
+    let quotes = []
+    if (state === 'collecting') {
+      quotes = [
+        { supplierKey: invited[0], position: 0, revisions: [quote(0, timeline.quoted[0], rules.firstQuotePercent), quote(0, timeline.revised, rules.terms[0].percent)] },
+        { supplierKey: invited[1], position: 1, revisions: [quote(1, timeline.quoted[1], rules.terms[1].percent)] },
+      ]
+    }
+    if (state === 'awarded') quotes = invited.map((supplierKey, position) => ({ supplierKey, position, revisions: [quote(position, timeline.quoted[position], rules.terms[position].percent)] }))
+    // The lowest last price wins; on a tie, the earlier invited supplier.
+    const lowest = quotes.map((row) => ({ row, last: row.revisions.at(-1) })).sort((a, b) => a.last.unitPrice - b.last.unitPrice || a.row.position - b.row.position)[0]
+    return [{
+      key: state, state, itemKey: item.key, supplierKey: item.supplierKey, invited, quantity: item.minimumOrderQuantity,
+      unitPrice: basePence / 100, priceFrom: lastOrderDay.has(item.key) ? 'last_purchase_order' : 'supplier_terms', priceDay,
+      raised: at(timeline.raised), opened: at(timeline.opened), due: at(timeline.due), needBy: at(rules.needByDays),
+      cancelled: state === 'cancelled' ? at(timeline.cancelled) : null,
+      quotes,
+      award: state === 'awarded' ? { day: at(timeline.awarded), supplierKey: lowest.row.supplierKey, unitPrice: lowest.last.unitPrice, delivery: lowest.last.delivery } : null,
+    }]
+  })
+}
+
 // The UCI orders still being filled [assumed] by PUBLIC_DATA_OPEN_SALES_RULES:
 // [{ position (in salesOrders), state (not_reserved, reserved,
 // partly_shipped), shipLines (line indexes shipped) }], newest first.
@@ -814,11 +914,15 @@ const orderedOf = (order) => order.lines.reduce((total, line) => total + line.qu
 const receivedOf = (order) => order.receipts.reduce((total, receipt) => total + receipt.lines.reduce((sum, line) => sum + line.quantity, 0), 0)
 
 // What the plan holds, for the seed's report and the workspace note. An
-// order closed short is not open; a converted purchase request's order is.
+// order closed short is not open; a converted purchase request's order is,
+// and so is an awarded RFQ's. Every RFQ has its own purchase request.
 export function publicDataPlanCounts(plan) {
   const invoices = plan.payables?.invoices || []
   const requests = plan.requests || []
   const requestStates = Object.fromEntries((PUBLIC_DATA_PURCHASE_REQUEST_RULES.states).map((state) => [state, requests.filter((row) => row.state === state).length]))
+  const rfqs = plan.rfqs || []
+  const rfqStates = Object.fromEntries(PUBLIC_DATA_RFQ_RULES.states.map((state) => [state, rfqs.filter((row) => row.state === state).length]))
+  const rfqOrders = rfqs.filter((row) => row.award).length
   return {
     items: plan.items.length,
     suppliers: plan.suppliers.length,
@@ -827,11 +931,15 @@ export function publicDataPlanCounts(plan) {
     salesOrderLines: plan.salesOrders.reduce((total, order) => total + order.lines.length, 0),
     salesOrdersOpen: (plan.openSales || []).length,
     unitsSold: plan.items.reduce((total, item) => total + item.units, 0),
-    purchaseOrders: plan.purchasing.orders.length + requestStates.converted,
-    purchaseOrderLines: plan.purchasing.orders.reduce((total, order) => total + order.lines.length, 0) + requestStates.converted,
-    openPurchaseOrders: plan.purchasing.orders.filter((order) => order.status === 'issued' && !order.closed && orderedOf(order) > receivedOf(order)).length + requestStates.converted,
+    purchaseOrders: plan.purchasing.orders.length + requestStates.converted + rfqOrders,
+    purchaseOrderLines: plan.purchasing.orders.reduce((total, order) => total + order.lines.length, 0) + requestStates.converted + rfqOrders,
+    openPurchaseOrders: plan.purchasing.orders.filter((order) => order.status === 'issued' && !order.closed && orderedOf(order) > receivedOf(order)).length + requestStates.converted + rfqOrders,
     closedShortPurchaseOrders: plan.purchasing.orders.filter((order) => order.closed).length,
-    purchaseRequests: requests.length,
+    purchaseRequests: requests.length + rfqs.length,
+    rfqs: rfqs.length,
+    rfqsCollecting: rfqStates.collecting,
+    rfqsAwarded: rfqStates.awarded,
+    rfqsCancelled: rfqStates.cancelled,
     raisedForDemandSpikes: plan.purchasing.raisedDays,
     cancellations: plan.cancellations.length,
     ...(plan.payables ? {
