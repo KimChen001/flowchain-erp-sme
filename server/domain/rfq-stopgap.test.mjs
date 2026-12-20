@@ -11,7 +11,8 @@ const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8
 // order, so the assistant no longer leads into one (ai-assistant-v2-ui-tools
 // tests), an RFQ can be opened and cancelled from its page, cancelling it lets
 // the request be ordered (tests/postgres/procurement-db-flow.test.mjs), and
-// the RFQ pages say so.
+// the RFQ pages say so. Since sourcing step 1 an awarded RFQ creates its own
+// purchase order (rfq-award-purchase-order-ui.test.mjs), and the note says that.
 
 // L1-32 = L12-01: the header counts were written once (responses 0) and read
 // as real values, so every RFQ showed no responses.
@@ -53,7 +54,7 @@ test('Today does not suggest ordering a request while its RFQ is open', () => {
   assert.deepEqual(kinds([{ id: 'RFQ-1', status: 'cancelled', linkedPr: 'PR-1' }, { id: 'RFQ-2', status: 'closed', linkedPr: 'PR-2' }]), ['PR-1', 'PR-2'])
 })
 
-test('the RFQ page has Open and Cancel, and the RFQ pages say an RFQ cannot become a purchase order yet', async () => {
+test('the RFQ page has Open and Cancel, and the RFQ pages say an awarded RFQ becomes its purchase order', async () => {
   const detail = await read('src/modules/procurement/CanonicalRfqDetailPage.tsx')
   assert.match(detail, /canOpen = canTransition && record\.status === "draft"/)
   assert.match(detail, /CANCELLABLE_RFQ = \["draft", "open", "collecting_quotes"\]/)
@@ -65,15 +66,17 @@ test('the RFQ page has Open and Cancel, and the RFQ pages say an RFQ cannot beco
     assert.match(await read(`src/modules/procurement/${page}.tsx`), /<RfqNoOrderNote \/>/, page)
   }
   const note = await read('src/modules/procurement/RfqNoOrderNote.tsx')
-  assert.match(note, /It cannot be turned into a purchase order yet/)
-  assert.match(note, /目前还不能直接转成采购订单/)
+  assert.match(note, /Once you record the award, create the purchase order from the RFQ, at the awarded quote's prices\./)
+  assert.match(note, /记录授标后，即可由询价单生成采购订单，价格按授标报价。/)
+  assert.doesNotMatch(note, /cannot be turned into a purchase order yet|目前还不能直接转成采购订单/)
   const list = await read('src/modules/procurement/RfqListPage.tsx')
   assert.match(list, /row\.status === "open" \|\| row\.status === "collecting_quotes"/)
 })
 
-test('the RFQ header has one primary step: Open for a draft, Compare while quotes are collected', async () => {
+test('the RFQ header has one primary step: Open for a draft, Compare while quotes are collected, Create purchase order once awarded', async () => {
   const detail = await read('src/modules/procurement/CanonicalRfqDetailPage.tsx')
-  assert.match(detail, /const compareIsNext = !canOpen && \(record\.status === "open" \|\| record\.status === "collecting_quotes"\)/)
+  assert.match(detail, /const compareIsNext = !canOpen && \(record\.status === "open" \|\| record\.status === "collecting_quotes"\) && !orderIsNext;/)
+  assert.match(detail, /const orderIsNext = rfqOrderReady\(record\.status, Boolean\(award\), canTransition\);/)
   assert.match(detail, /className=\{compareIsNext \? listButtonClass\.primary : listButtonClass\.secondary\}\n\s+data-testid="rfq-comparison-link"/)
   assert.match(detail, /className=\{listButtonClass\.primary\} data-testid="rfq-open-button"/)
   // Cancel stays the red tint, never the solid blue of the next step.

@@ -21,7 +21,8 @@ import { BusinessEntityLink } from "../../components/business/BusinessEntityLink
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { rfqMoney, rfqQuantity } from "./rfqFormat";
 import { RfqNoOrderNote } from "./RfqNoOrderNote";
-import type { ProcurementQuotationRevision, ProcurementRfqDocument, ProcurementRfqQuotation } from "./procurementTypes";
+import { RfqPurchaseOrderAction, rfqOrderReady } from "./RfqPurchaseOrderAction";
+import type { ProcurementQuotationRevision, ProcurementRfqDocument, ProcurementRfqQuotation, RfqAwardDecision } from "./procurementTypes";
 
 type ReadState = "loading" | "loaded" | "notFound" | "unauthenticated" | "forbidden" | "error" | "network" | "malformed";
 
@@ -234,7 +235,7 @@ function QuotationRow({ quotation, currency, index, count }: { quotation: Procur
 
 const CANCELLABLE_RFQ = ["draft", "open", "collecting_quotes"];
 
-function LoadedRfq({ record, canCompare, canCreate, canRevise, canTransition, notice, onReload, onSuccessReload, onTransitioned }: { record: ProcurementRfqDocument; canCompare: boolean; canCreate: boolean; canRevise: boolean; canTransition: boolean; notice: string | null; onReload: () => Promise<void>; onSuccessReload: () => Promise<void>; onTransitioned: (action: "open" | "cancel") => Promise<void> }) {
+function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransition, notice, onReload, onSuccessReload, onTransitioned }: { record: ProcurementRfqDocument; award: RfqAwardDecision | null; canCompare: boolean; canCreate: boolean; canRevise: boolean; canTransition: boolean; notice: string | null; onReload: () => Promise<void>; onSuccessReload: () => Promise<void>; onTransitioned: (action: "open" | "cancel") => Promise<void> }) {
   const { language, locale } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   // Open a draft RFQ, or cancel one that is not closed (design audit L1-01,
@@ -245,8 +246,11 @@ function LoadedRfq({ record, canCompare, canCreate, canRevise, canTransition, no
   const [transitionError, setTransitionError] = useState("");
   const canOpen = canTransition && record.status === "draft";
   const canCancel = canTransition && CANCELLABLE_RFQ.includes(record.status || "");
-  // Comparing quotes is the next step while they are being collected.
-  const compareIsNext = !canOpen && (record.status === "open" || record.status === "collecting_quotes");
+  // Comparing quotes is the next step while they are being collected; once
+  // the award is recorded, creating its purchase order is (sourcing step 1,
+  // the same permission as opening and cancelling).
+  const orderIsNext = rfqOrderReady(record.status, Boolean(award), canTransition);
+  const compareIsNext = !canOpen && (record.status === "open" || record.status === "collecting_quotes") && !orderIsNext;
   const transition = async (action: "open" | "cancel") => {
     const number = record.number || record.id || "";
     const sure = action === "open"
@@ -308,6 +312,7 @@ function LoadedRfq({ record, canCompare, canCreate, canRevise, canTransition, no
           <div className="flex flex-wrap items-center gap-2">
             {canOpen && <button type="button" disabled={busy !== null} onClick={() => void transition("open")} className={listButtonClass.primary} data-testid="rfq-open-button"><Play size={14} />{tr("开启询价", "Open RFQ")}</button>}
             {canCancel && <button type="button" disabled={busy !== null} onClick={() => void transition("cancel")} className={listButtonClass.danger} data-testid="rfq-cancel-button"><Ban size={14} />{tr("取消询价单", "Cancel RFQ")}</button>}
+            <RfqPurchaseOrderAction rfqId={record.id || ""} rfqNumber={rfqNumber} status={record.status} awarded={Boolean(award)} canCreate={canTransition} linkedPoId={record.linkedPo} linkedPoNumber={record.poNumber} />
             {canCompare && <Link
               className={compareIsNext ? listButtonClass.primary : listButtonClass.secondary}
               data-testid="rfq-comparison-link"
@@ -384,6 +389,9 @@ export function CanonicalRfqDetailPage({ documentId, effectivePermissionCodes, a
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const [record, setRecord] = useState<ProcurementRfqDocument | null>(null);
+  // The recorded award (GET .../award-decision, as the comparison page reads
+  // it), read while the RFQ collects quotes: it offers "Create purchase order".
+  const [award, setAward] = useState<RfqAwardDecision | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [state, setState] = useState<ReadState>(documentId.trim() ? "loading" : "malformed");
 
@@ -394,8 +402,13 @@ export function CanonicalRfqDetailPage({ documentId, effectivePermissionCodes, a
     }
     setState("loading");
     setRecord(null);
+    setAward(null);
     try {
-      setRecord(await procurementApi.getRfqDocument(documentId));
+      const loaded = await procurementApi.getRfqDocument(documentId);
+      setRecord(loaded);
+      if (loaded.status === "collecting_quotes") {
+        try { setAward(await procurementApi.getRfqAwardDecision(loaded.id || documentId)); } catch { setAward(null); }
+      }
       setState("loaded");
     } catch (error) {
       setState(failureState(error));
@@ -413,7 +426,7 @@ export function CanonicalRfqDetailPage({ documentId, effectivePermissionCodes, a
       : tr("询价单已取消，对应的采购申请现在可以生成采购订单。", "RFQ cancelled. Its purchase request can now be turned into a purchase order."));
     await load();
   };
-  if (state === "loaded" && record) return <LoadedRfq record={record} canCompare={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.prices.read")} canCreate={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_response.create")} canRevise={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_response.revise")} canTransition={canTransition} notice={successNotice} onReload={async () => { setSuccessNotice(null); await load(); }} onSuccessReload={async () => { setSuccessNotice(tr("报价已保存，已显示最新结果。", "Quotation saved. The latest result is shown.")); await load(); }} onTransitioned={transitioned} />;
+  if (state === "loaded" && record) return <LoadedRfq record={record} award={award} canCompare={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.prices.read")} canCreate={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_response.create")} canRevise={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_response.revise")} canTransition={canTransition} notice={successNotice} onReload={async () => { setSuccessNotice(null); await load(); }} onSuccessReload={async () => { setSuccessNotice(tr("报价已保存，已显示最新结果。", "Quotation saved. The latest result is shown.")); await load(); }} onTransitioned={transitioned} />;
 
   const messages: Record<Exclude<ReadState, "loading" | "loaded">, string> = {
     malformed: tr("询价单链接缺少有效编号。", "The RFQ link has no valid ID."),

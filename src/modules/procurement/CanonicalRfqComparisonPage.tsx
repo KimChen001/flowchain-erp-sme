@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, CheckCircle2, CircleAlert, Scale, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 import { A, Card, useConfirm } from "../../components/ui";
@@ -18,6 +18,7 @@ import { compareQuote } from "../../../shared/price-history.mjs";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
 import { rfqMoney, rfqQuantity } from "./rfqFormat";
 import { RfqNoOrderNote } from "./RfqNoOrderNote";
+import { RfqPurchaseOrderAction } from "./RfqPurchaseOrderAction";
 import { backLinkClass } from "./BackToListLink";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { procurementErrorText } from "./procurementErrors";
@@ -270,7 +271,7 @@ function CopySupplierNote({ comparison, response, history, historyKeyOf }: {
   );
 }
 
-function AwardDecisionPanel({ comparison, award, canAward, onAward }: { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; canAward: boolean; onAward: (award: RfqAwardDecision) => void }) {
+function AwardDecisionPanel({ comparison, award, canAward, onAward, orderAction }: { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; canAward: boolean; onAward: (award: RfqAwardDecision) => void; orderAction?: ReactNode }) {
   const { language } = useI18n();
   const tr = (zh: string, en: string) => language === "en-US" ? en : zh;
   const { date, exactAmount } = useComparisonFormat();
@@ -284,7 +285,7 @@ function AwardDecisionPanel({ comparison, award, canAward, onAward }: { comparis
   const selected = eligible.find((response) => response.supplierId === supplierId);
   const awardSupplier = comparison.responses.find((response) => response.supplierId === award?.supplierId);
 
-  if (award) return <Card className="border-teal-200 bg-teal-50 p-4" data-testid="rfq-award-decision"><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 text-teal-700" size={18} /><div><h2 className="fc-section-title" style={{ color: A.label }}>{tr("正式授标决定已记录", "Formal award decision recorded")}</h2><p className="mt-1 text-xs text-slate-700">{awardSupplier?.supplierName || award.supplierId} · {tr(`报价修订 ${award.quotationRevisionNumber}`, `Quote revision ${award.quotationRevisionNumber}`)} · {exactAmount(award.quotedAmount, award.currency)}</p><p className="mt-2 text-xs text-slate-600">{award.decisionReason}</p><p className="mt-2 text-[11px] text-slate-500">{tr("人工决定，不可修改", "Recorded by a person; cannot be changed")} · {date(award.decidedAt)}</p></div></div></Card>;
+  if (award) return <Card className="border-teal-200 bg-teal-50 p-4" data-testid="rfq-award-decision"><div className="flex flex-wrap items-start gap-3"><CheckCircle2 className="mt-0.5 text-teal-700" size={18} /><div className="min-w-0 flex-1"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("正式授标决定已记录", "Formal award decision recorded")}</h2><p className="mt-1 text-xs text-slate-700">{awardSupplier?.supplierName || award.supplierId} · {tr(`报价修订 ${award.quotationRevisionNumber}`, `Quote revision ${award.quotationRevisionNumber}`)} · {exactAmount(award.quotedAmount, award.currency)}</p><p className="mt-2 text-xs text-slate-600">{award.decisionReason}</p><p className="mt-2 text-[11px] text-slate-500">{tr("人工决定，不可修改", "Recorded by a person; cannot be changed")} · {date(award.decidedAt)}</p></div>{orderAction}</div></Card>;
 
   const unavailable = comparison.rfqStatus !== "collecting_quotes" || eligible.length === 0;
   const submit = async () => {
@@ -324,7 +325,7 @@ function AwardDecisionPanel({ comparison, award, canAward, onAward }: { comparis
   </div></div></Card>;
 }
 
-function LoadedComparison({ comparison, award, canAward, onAward }: { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; canAward: boolean; onAward: (award: RfqAwardDecision) => void }) {
+function LoadedComparison({ comparison, award, canAward, canCreateOrder, linkedPo, onAward }: { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; canAward: boolean; canCreateOrder: boolean; linkedPo: { id: string; number: string | null } | null; onAward: (award: RfqAwardDecision) => void }) {
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const { date, dateOnly, exactAmount } = useComparisonFormat();
@@ -344,14 +345,14 @@ function LoadedComparison({ comparison, award, canAward, onAward }: { comparison
       <RfqNoOrderNote />
       <Card className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{comparison.rfqTitle || rfqNumber}</h1><StatusChip label={localLabel(RFQ_STATUS_LABELS, comparison.rfqStatus || "", language, comparison.rfqStatusRaw || tr("状态未知", "Unknown status"))} tone={statusToneOf(comparison.rfqStatus)} testId="rfq-comparison-status" /></div><div className="mt-1 text-xs" style={{ color: A.sub }}>{tr("只读供应商报价比较", "Supplier quotation comparison")} · <span className="font-semibold tabular-nums" style={{ color: A.blue }}>{rfqNumber}</span></div><p className="mt-2 text-xs" style={{ color: A.sub }}>{tr("本页不排名、不推荐、不授标，也不创建采购订单。", "This page does not rank or recommend suppliers. A formal award requires a separate authorized human decision and does not create a purchase order.")}</p></div>
+          <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{comparison.rfqTitle || rfqNumber}</h1><StatusChip label={localLabel(RFQ_STATUS_LABELS, comparison.rfqStatus || "", language, comparison.rfqStatusRaw || tr("状态未知", "Unknown status"))} tone={statusToneOf(comparison.rfqStatus)} testId="rfq-comparison-status" /></div><div className="mt-1 text-xs" style={{ color: A.sub }}>{tr("只读供应商报价比较", "Supplier quotation comparison")} · <span className="font-semibold tabular-nums" style={{ color: A.blue }}>{rfqNumber}</span></div><p className="mt-2 text-xs" style={{ color: A.sub }}>{tr("本页不排名、不推荐供应商。正式授标须由有权限的人另行决定，授标本身不会生成采购订单。", "This page does not rank or recommend suppliers. A formal award requires a separate authorized human decision and does not create a purchase order.")}</p></div>
           <span className="inline-flex items-center gap-1 text-xs font-medium" style={{ color: A.sub }}><ShieldCheck size={13} aria-hidden="true" />{tr("只读比较", "Read-only comparison")}</span>
         </div>
         <OverviewFieldGrid className="mt-5" fields={[[tr("询价单编号", "RFQ number"), rfqNumber], [tr("询价单币种", "RFQ currency"), comparison.rfqCurrency || "—"], [tr("有效报价", "Eligible quotations"), String(comparison.summary.eligibleResponseCount)], [tr("有报价修订的响应", "Responses with a quote revision"), String(comparison.summary.authoritativeResponseCount)], [tr("参与供应商", "Participating suppliers"), String(comparison.participationSummary.participantCount)], [tr("全部报价记录", "All quotation records"), String(comparison.summary.quotationCount)], [tr("显示顺序", "Display order"), tr("按供应商编号", "By supplier ID")], [tr("生成时间", "Generated at"), date(comparison.generatedAt)]].map(([label, value]) => ({ label, value }))} />
       </Card>
 
       <Availability comparison={comparison} />
-      <AwardDecisionPanel comparison={comparison} award={award} canAward={canAward} onAward={onAward} />
+      <AwardDecisionPanel comparison={comparison} award={award} canAward={canAward} onAward={onAward} orderAction={<RfqPurchaseOrderAction rfqId={comparison.rfqId} rfqNumber={rfqNumber} status={comparison.rfqStatus} awarded={Boolean(award)} canCreate={canCreateOrder} linkedPoId={linkedPo?.id} linkedPoNumber={linkedPo?.number} linkClassName={listButtonClass.outline} />} />
 
       {(noParticipants || noQuotations || comparison.comparisonAvailability === "no_eligible_responses") && <Card className="p-4" data-testid="rfq-comparison-empty-context"><div className="flex items-start gap-2"><CircleAlert className="mt-0.5 text-slate-500" size={16} /><p className="text-xs" style={{ color: A.sub }}>{noParticipants ? tr("当前询价单尚无供应商参与记录。", "This RFQ has no supplier participation records.") : noQuotations ? tr("已有参与记录，但尚无报价。", "Suppliers are participating, but no quotations have been recorded.") : tr("现有报价均为草稿、不完整、已撤回、历史记录或缺少完整行项目覆盖。", "All current quotations are drafts, incomplete, withdrawn, historical, or missing complete line coverage.")}</p></div></Card>}
 
@@ -376,7 +377,7 @@ function LoadedComparison({ comparison, award, canAward, onAward }: { comparison
 
       <Card className="p-4" data-testid="rfq-comparison-limitations">
         <div className="flex items-center gap-2"><ShieldCheck size={16} className="text-blue-600" /><h2 className="fc-section-title" style={{ color: A.label }}>{tr("关于此比较", "About this comparison")}</h2></div>
-        <ul className="mt-3 space-y-2 text-xs" style={{ color: A.sub }}><li>· {tr("每份报价以最新的报价修订为准。", "Each quotation is read from its latest quote revision.")}</li><li>· {tr("不符合比较条件的报价仍会显示，但不参与比较。", "Quotations that are not eligible stay visible but are not compared.")}</li><li>· {tr("参与记录是内部采购记录，不代表邮件已送达、供应商已登录或已在线提交。", "Participation is an internal purchasing record; it does not show that an email was delivered or that the supplier signed in or submitted online.")}</li><li>· {tr("本页不排名、不推荐，也不转为采购订单；授标须由有权限的用户明确确认。", "This page does not rank or recommend suppliers or create purchase orders; an authorized user must confirm an award.")}</li>{serverNotes.map((note) => <li key={note}>· {note}</li>)}</ul>
+        <ul className="mt-3 space-y-2 text-xs" style={{ color: A.sub }}><li>· {tr("每份报价以最新的报价修订为准。", "Each quotation is read from its latest quote revision.")}</li><li>· {tr("不符合比较条件的报价仍会显示，但不参与比较。", "Quotations that are not eligible stay visible but are not compared.")}</li><li>· {tr("参与记录是内部采购记录，不代表邮件已送达、供应商已登录或已在线提交。", "Participation is an internal purchasing record; it does not show that an email was delivered or that the supplier signed in or submitted online.")}</li><li>· {tr("本页不排名、不推荐供应商；授标须由有权限的用户明确确认，采购订单也只在有人确认后才会生成。", "This page does not rank or recommend suppliers. An authorized user must confirm an award, and a purchase order is created only when someone confirms it.")}</li>{serverNotes.map((note) => <li key={note}>· {note}</li>)}</ul>
       </Card>
 
     </div>
@@ -388,6 +389,8 @@ export function CanonicalRfqComparisonPage({ documentId, effectivePermissionCode
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const [comparison, setComparison] = useState<RfqSupplierComparison | null>(null);
   const [award, setAward] = useState<RfqAwardDecision | null>(null);
+  // The purchase order a closed RFQ's award made, from the RFQ's own read.
+  const [linkedPo, setLinkedPo] = useState<{ id: string; number: string | null } | null>(null);
   const [state, setState] = useState<ReadState>(documentId.trim() ? "loading" : "malformed");
 
   const load = useCallback(async () => {
@@ -395,10 +398,19 @@ export function CanonicalRfqComparisonPage({ documentId, effectivePermissionCode
     setState("loading");
     setComparison(null);
     setAward(null);
+    setLinkedPo(null);
     try {
       const nextComparison = await procurementApi.getRfqSupplierComparison(documentId);
       setComparison(nextComparison);
-      try { setAward(await procurementApi.getRfqAwardDecision(documentId)); } catch { setAward(null); }
+      let nextAward: RfqAwardDecision | null = null;
+      try { nextAward = await procurementApi.getRfqAwardDecision(documentId); } catch { nextAward = null; }
+      setAward(nextAward);
+      if (nextAward && nextComparison.rfqStatus === "closed") {
+        try {
+          const record = await procurementApi.getRfqDocument(documentId);
+          setLinkedPo(record.linkedPo ? { id: record.linkedPo, number: record.poNumber || null } : null);
+        } catch { setLinkedPo(null); }
+      }
       setState("loaded");
     } catch (error) {
       setState(failureState(error));
@@ -407,7 +419,7 @@ export function CanonicalRfqComparisonPage({ documentId, effectivePermissionCode
 
   useEffect(() => { void load(); }, [load]);
 
-  if (state === "loaded" && comparison) return <LoadedComparison comparison={comparison} award={award} canAward={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_award.create")} onAward={setAward} />;
+  if (state === "loaded" && comparison) return <LoadedComparison comparison={comparison} award={award} canAward={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_award.create")} canCreateOrder={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.purchase_order.revise")} linkedPo={linkedPo} onAward={setAward} />;
 
   const messages: Record<Exclude<ReadState, "loading" | "loaded">, string> = {
     malformed: tr("询价单比较链接缺少有效编号。", "The RFQ comparison link has no valid ID."),

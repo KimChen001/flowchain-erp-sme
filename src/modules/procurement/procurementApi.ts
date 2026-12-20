@@ -1,6 +1,6 @@
 import { apiJson } from "../../lib/api-client";
 import type { PriceHistory } from "../../../shared/price-history.mjs";
-import type { ProcurementDocument, ProcurementDocumentType, ProcurementRfqDocument, PurchaseOrder, PurchaseRequestSummary, RfqAwardDecision, RfqAwardDecisionInput, RfqSupplierComparison, RfqSupplierResponseCommandInput, RfqSupplierResponseCommandResult } from "./procurementTypes";
+import type { ProcurementDocument, ProcurementDocumentType, ProcurementRfqDocument, PurchaseOrder, PurchaseRequestSummary, RfqAwardDecision, RfqAwardDecisionInput, RfqPurchaseOrderPreview, RfqPurchaseOrderResult, RfqSupplierComparison, RfqSupplierResponseCommandInput, RfqSupplierResponseCommandResult } from "./procurementTypes";
 
 // The price history of items on the workspace's own issued purchase orders:
 // one request for every item, unit and currency a page shows.
@@ -31,6 +31,19 @@ export const procurementApi = {
   createRfqAwardDecision: (rfqId: string, input: RfqAwardDecisionInput) =>
     apiJson<RfqAwardDecision>(
       `/api/procurement/rfqs/${encodeURIComponent(rfqId)}/award-decisions`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": input.idempotencyKey },
+        body: JSON.stringify(input),
+      },
+    ),
+  // The purchase order an RFQ's recorded award would make (nothing is
+  // created), then the order itself once the buyer confirms it.
+  previewRfqPurchaseOrder: (rfqId: string) =>
+    apiJson<RfqPurchaseOrderPreview>(`/api/procurement/rfqs/${encodeURIComponent(rfqId)}/purchase-order-preview`),
+  createRfqPurchaseOrder: (rfqId: string, input: { idempotencyKey: string }) =>
+    apiJson<RfqPurchaseOrderResult>(
+      `/api/procurement/rfqs/${encodeURIComponent(rfqId)}/purchase-order`,
       {
         method: "POST",
         headers: { "Idempotency-Key": input.idempotencyKey },
