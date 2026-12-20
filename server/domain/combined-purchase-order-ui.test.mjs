@@ -49,6 +49,8 @@ test('a combined order page names every request, and each line its own', () => {
   assert.match(page, /\.\.\.\(combinedRequests\.length > 1 \? combinedRequests\.map\(\(entry\) => \(\{\s*key: `source-pr-\$\{entry\.id\}`/)
   assert.match(page, /combinedRequests\.map\(\(entry\) => entry\.number\)\.join\(", "\)/)
   assert.match(page, /say\("Source PRs \(combined\)", "来源采购申请（合并）"\)/)
+  // The orders export lists them too.
+  assert.match(page, /\(order\.sourceRequestIds\?\.length \?\? 0\) > 1 \? \(order\.sourceRequestIds \|\| \[\]\)\.map\(\(id, index\) => order\.sourceRequestNumbers\?\.\[index\] \|\| id\)\.join\(", "\)/)
   const repository = readFileSync(new URL('../repositories/db-procurement-read-repository.mjs', import.meta.url), 'utf8')
   assert.match(repository, /sourceRequestIds: meta\.procurementPath === 'combined' \? asArray\(meta\.sourceRequestIds\)/)
 })

@@ -1324,7 +1324,8 @@ export default function PurchasingOrdersPage({
     // them; the status as its chip words it (design audit U-03).
     exportRowsToCsv("purchase-order-evidence-export.csv", filtered.map((order) => ({
       [say("PO number", "采购订单号")]: purchaseOrderNumber(order),
-      [say("Source PR", "来源采购申请")]: order.sourceRequest ? order.prNumber || requestNumbers.get(order.sourceRequest) || order.sourceRequest : "",
+      // A combined order lists each of its requests.
+      [say("Source PR", "来源采购申请")]: (order.sourceRequestIds?.length ?? 0) > 1 ? (order.sourceRequestIds || []).map((id, index) => order.sourceRequestNumbers?.[index] || id).join(", ") : order.sourceRequest ? order.prNumber || requestNumbers.get(order.sourceRequest) || order.sourceRequest : "",
       [say("Source RFQ", "来源询价单")]: order.sourceRfq ? order.rfqNumber || rfqNumbers.get(order.sourceRfq) || order.sourceRfq : "",
       [say("Supplier", "供应商")]: order.supplier,
       [say("Status", "状态")]: statusCodeLabel(purchaseOrderStatusCode(order.status), language) || copy(order.status),
