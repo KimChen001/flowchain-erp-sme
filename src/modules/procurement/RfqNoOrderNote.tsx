@@ -1,15 +1,17 @@
 import { A } from "../../components/ui";
 import { useI18n } from "../../i18n/I18n";
 
-// What an RFQ can and cannot do yet (design audit A7): it records and compares
-// quotes, but cannot become a purchase order. Shown on the RFQ list and here.
+// What an RFQ is for: it records supplier quotes so they can be compared, and
+// once the award is recorded its purchase order is created from it, at the
+// awarded quote's prices (sourcing step 1; design audit A7 said it could not
+// be yet). Shown on the RFQ list, detail and comparison pages.
+const NOTE = ["An RFQ records supplier quotes so you can compare them. Once you record the award, create the purchase order from the RFQ, at the awarded quote's prices.", "询价单用于记录供应商报价，便于比较。记录授标后，即可由询价单生成采购订单，价格按授标报价。"] as const;
+
 export function RfqNoOrderNote() {
   const { language } = useI18n();
   return (
     <p className="rounded-lg border px-4 py-3 text-xs leading-5" style={{ borderColor: A.border, background: A.gray6, color: A.sub }} data-testid="rfq-no-po-note">
-      {language === "en-US"
-        ? "An RFQ records supplier quotes so you can compare them. It cannot be turned into a purchase order yet: once you have chosen, cancel the RFQ and create the order from its purchase request, which uses the request's suppliers and prices."
-        : "询价单用于记录和比较供应商报价，目前还不能直接转成采购订单：选定后请取消询价单，再从对应的采购申请生成采购订单（订单沿用申请上的供应商和价格）。"}
+      {NOTE[language === "en-US" ? 0 : 1]}
     </p>
   );
 }

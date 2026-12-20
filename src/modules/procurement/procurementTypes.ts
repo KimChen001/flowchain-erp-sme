@@ -287,6 +287,43 @@ export type RfqAwardDecisionInput = {
   decisionReason: string;
   idempotencyKey: string;
 };
+// GET /api/procurement/rfqs/:id/purchase-order-preview: the order an RFQ's
+// award would make, read before anything is created. Amounts, prices and
+// quantities are exact decimal strings; the status is the one the order
+// starts in. Any issue means the order cannot be created.
+export type RfqPurchaseOrderPreviewLine = {
+  rfqLineId: string;
+  purchaseRequestLineId: string | null;
+  itemId: string | null;
+  sku: string | null;
+  itemName: string | null;
+  unit: string | null;
+  quantity: string;
+  unitPrice: string;
+  amount: string;
+  promisedDate: string | null;
+  needByDate: string | null;
+};
+export type RfqPurchaseOrderPreview = {
+  rfqId: string;
+  rfqNumber: string;
+  purchaseRequestId: string | null;
+  purchaseRequestNumber: string | null;
+  supplierId: string | null;
+  supplierName: string | null;
+  currency: string | null;
+  amount: string;
+  status: "approved" | "draft";
+  quotationRevisionNumber: number | null;
+  decisionReason: string | null;
+  orders: Array<{ warehouseId: string | null; lines: RfqPurchaseOrderPreviewLine[] }>;
+  issues: Array<{ code: string; message: string; details?: unknown[] }>;
+};
+// POST /api/procurement/rfqs/:id/purchase-order.
+export type RfqPurchaseOrderResult = {
+  createdPurchaseOrders: Array<{ id: string; number?: string }>;
+  idempotentReplay?: boolean;
+};
 export type PurchaseRequestSummary = {
   id: string;
   number?: string;

@@ -313,8 +313,9 @@ itself when its condition changes materially.
 - An order with a supplier invoice that is not cancelled cannot be cancelled. An order cannot be closed while one of its invoices has a match difference still to review.
 
 **Requests for quotes.** **Purchasing › RFQs & quotations** records and compares
-supplier quotes. An RFQ cannot be turned into a purchase order yet, and the
-assistant no longer offers one:
+supplier quotes. Once the award is recorded, **Create purchase order** shows the
+order at the awarded quote's prices and creates it when you confirm; the
+assistant does not offer it:
 - A draft RFQ offers **Open RFQ**, which marks its suppliers invited and sends them nothing.
 - A draft or open one offers **Cancel RFQ**. Its quotes stay on record, and its purchase request can then be turned into a purchase order.
 

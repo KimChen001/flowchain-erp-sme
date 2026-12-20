@@ -1,0 +1,143 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { backfillTenantAuthorization } from '../../server/auth/authorization-backfill.mjs'
+import { createRfqAwardDecisionService } from '../../server/domain/rfq-award-decision-service.mjs'
+import { createPrismaClient } from '../../server/persistence/prisma-client.mjs'
+import { createDbMasterDataRepository } from '../../server/repositories/db-master-data-repository.mjs'
+import { createProcurementRequestCommandService } from '../../server/services/procurement-request-command-service.mjs'
+
+// Sourcing step 1: an awarded RFQ becomes its purchase order. The buyer
+// reads the preview (awarded supplier, the RFQ's lines at the awarded quote's
+// prices, the status the order starts in), confirms, and the order is made
+// from the award; the RFQ closes with the order linked and the request is
+// converted. Nothing is created without the award.
+// Run with: node scripts/run-postgres-test-files.mjs tests/postgres/rfq-award-purchase-order.test.mjs
+
+const tenantId = 'tenant-rfq-award-po'
+const admin = { identity: { authenticated: true, tenantId, userId: 'ap-admin', role: 'admin', source: 'signed-session' } }
+const env = { ...process.env, FLOWCHAIN_PERSISTENCE_MODE: 'database' }
+const line = (overrides = {}) => ({
+  lineId: `ap-line-${Math.random()}`, sourceType: 'catalog_item', lineBasis: 'quantity',
+  itemId: 'AP-ITEM', sku: 'AP-SKU', itemNameSnapshot: 'Valve', unitSnapshot: 'EA',
+  supplierId: 'AP-HARBOR', quantity: 10, estimatedUnitPrice: 12.5, estimatedAmount: 125,
+  currency: 'USD', targetWarehouseId: 'AP-WH', needByDate: '2026-12-15', ...overrides,
+})
+
+let prisma
+let commands
+let awards
+test.before(async () => {
+  assert.ok(process.env.DATABASE_URL_TEST, 'Run through scripts/run-postgres-test-files.mjs against its disposable server.')
+  prisma = await createPrismaClient(process.env)
+  await prisma.tenant.create({ data: { id: tenantId, name: tenantId, countryCode: 'US', locale: 'en-US', currency: 'USD', timezone: 'America/New_York' } })
+  await prisma.user.create({ data: { id: 'ap-admin', tenantId, email: 'ap-admin@rfq-award-po.invalid', name: 'Pat Admin', role: 'admin' } })
+  await backfillTenantAuthorization(prisma, tenantId, { actorId: 'ap-admin' })
+  await prisma.warehouse.create({ data: { id: 'AP-WH', tenantId, code: 'AP-WH', name: 'Main', status: 'active' } })
+  await prisma.userWarehouseScope.create({ data: { id: 'ap-scope', tenantId, userId: 'ap-admin', warehouseId: 'AP-WH', accessLevel: 'operate' } })
+  await prisma.supplier.create({ data: { id: 'AP-HARBOR', tenantId, code: 'AP-HARBOR', name: 'Harbor Supply', status: 'active' } })
+  await prisma.supplier.create({ data: { id: 'AP-NORTH', tenantId, code: 'AP-NORTH', name: 'North Supply', status: 'active' } })
+  await prisma.item.create({ data: { id: 'AP-ITEM', tenantId, sku: 'AP-SKU', name: 'Valve', unit: 'EA', preferredSupplierId: 'AP-HARBOR', metadata: { defaultWarehouseId: 'AP-WH', purchasable: true } } })
+  commands = createProcurementRequestCommandService({ prisma, masterData: createDbMasterDataRepository({ env, prisma }), env, now: () => new Date('2026-12-01T15:00:00Z') })
+  awards = createRfqAwardDecisionService({ prisma, now: () => new Date('2026-12-02T15:00:00Z') })
+})
+test.after(async () => { await prisma?.$disconnect() })
+
+// An approved request, its RFQ collecting quotes, North Supply's quote at
+// `price` for 10, and (unless award is false) the award to that quote.
+async function rfqWithQuote(key, { award = true, price = '11.0000', delivery = '2026-12-10' } = {}) {
+  const pr = await commands.createPurchaseRequest({ idempotencyKey: `${key}-pr`, lines: [line()] }, admin)
+  await commands.transitionPurchaseRequest(pr.id, 'submit', { expectedVersion: 1 }, admin)
+  await commands.transitionPurchaseRequest(pr.id, 'approve', { expectedVersion: 2 }, admin)
+  const { rfq } = await commands.createRfqFromPurchaseRequest(pr.id, { expectedVersion: 3, invitedSupplierIds: ['AP-HARBOR', 'AP-NORTH'] }, admin)
+  await prisma.rfq.update({ where: { id: rfq.id }, data: { status: 'collecting_quotes' } })
+  const [rfqLine] = await prisma.rfqLine.findMany({ where: { rfqId: rfq.id } })
+  const amount = (Number(price) * 10).toFixed(4)
+  const quotationId = `${key}-quote`
+  const revisionId = `${key}-revision`
+  await prisma.supplierQuotation.create({ data: { id: quotationId, tenantId, rfqId: rfq.id, supplierId: 'AP-NORTH', status: 'submitted', currency: 'USD', quotedAmount: amount } })
+  await prisma.supplierQuotationRevision.create({ data: {
+    id: revisionId, tenantId, quotationId, revisionNumber: 1, status: 'submitted', currency: 'USD', quotedAmount: amount, source: 'test',
+    deliveryDate: new Date(`${delivery}T00:00:00Z`),
+    lines: { create: [{ id: `${key}-revision-line`, rfqLineId: rfqLine.id, quantity: '10.0000', unitPrice: price, amount }] },
+  } })
+  if (award) {
+    await awards.createAwardDecision(rfq.id, {
+      supplierId: 'AP-NORTH', quotationId, quotationRevisionId: revisionId, expectedQuotationRevisionNumber: 1,
+      decisionReason: 'Lower price, same lead time.', idempotencyKey: `${key}-award`,
+    }, admin)
+  }
+  return { pr, rfq }
+}
+
+test('the preview shows the awarded supplier, lines and prices, and creates nothing', async () => {
+  const { pr, rfq } = await rfqWithQuote('preview')
+  const before = await prisma.purchaseOrder.count({ where: { tenantId } })
+  const preview = await commands.previewPurchaseOrderFromAward(rfq.id, admin)
+  assert.deepEqual(preview.issues, [])
+  assert.equal(preview.rfqNumber, rfq.number)
+  assert.equal(preview.purchaseRequestNumber, pr.number)
+  assert.deepEqual([preview.supplierId, preview.supplierName, preview.currency, preview.amount, preview.status], ['AP-NORTH', 'North Supply', 'USD', '110.0000', 'approved'])
+  assert.equal(preview.decisionReason, 'Lower price, same lead time.')
+  assert.equal(preview.orders.length, 1)
+  const [orderLine] = preview.orders[0].lines
+  // The awarded quote's price, not the request's estimate; dated by the
+  // quote's delivery date, with the need-by date kept beside it.
+  assert.deepEqual([orderLine.sku, orderLine.quantity, orderLine.unitPrice, orderLine.amount, orderLine.promisedDate, orderLine.needByDate], ['AP-SKU', '10.0000', '11.0000', '110.0000', '2026-12-10', '2026-12-15'])
+  assert.equal(preview.orders[0].warehouseId, 'AP-WH')
+  // By number too.
+  assert.equal((await commands.previewPurchaseOrderFromAward(rfq.number, admin)).rfqId, rfq.id)
+  assert.equal(await prisma.purchaseOrder.count({ where: { tenantId } }), before)
+})
+
+test('confirming makes the order from the award, closes the RFQ and converts the request; a repeat is a replay', async () => {
+  const { pr, rfq } = await rfqWithQuote('order', { price: '9.5000' })
+  const result = await commands.createPurchaseOrderFromAward(rfq.id, {}, admin)
+  assert.equal(result.idempotentReplay, false)
+  assert.equal(result.createdPurchaseOrders.length, 1)
+  const [order] = result.createdPurchaseOrders
+  assert.match(order.number, /^PO-\d{6}-\d{4}$/)
+  const row = await prisma.purchaseOrder.findUnique({ where: { id: order.id }, include: { lines: true } })
+  assert.deepEqual([row.supplierId, row.supplierName, row.status, row.currency, String(row.amount)], ['AP-NORTH', 'North Supply', 'approved', 'USD', '95'])
+  assert.deepEqual([row.sourceRfqId, row.sourceRequestId, row.metadata.procurementPath, row.metadata.sourceRfqNumber], [rfq.id, pr.id, 'rfq', rfq.number])
+  assert.equal(row.lines.length, 1)
+  assert.deepEqual([String(row.lines[0].orderedQuantity), String(row.lines[0].unitPrice)], ['10', '9.5'])
+  assert.equal(row.expectedDate.toISOString().slice(0, 10), '2026-12-10')
+  // Approved with its request, as a request conversion is.
+  assert.equal(row.metadata.approvalTimeline[0].via, 'approved_purchase_request')
+  assert.equal(row.metadata.approvalTimeline[0].rfqId, rfq.id)
+
+  const closed = await prisma.rfq.findUnique({ where: { id: rfq.id } })
+  assert.deepEqual([closed.status, closed.linkedPoId, closed.awardedSupplier], ['closed', order.id, 'North Supply'])
+  assert.equal(result.rfq.status, 'closed')
+  const request = await prisma.purchaseRequest.findUnique({ where: { id: pr.id } })
+  assert.deepEqual([request.status, request.linkedPoId, request.metadata.procurementPath], ['converted', order.id, 'rfq'])
+
+  const audits = await prisma.auditLog.findMany({ where: { tenantId, action: { in: ['purchase_order_created_from_rfq_award', 'rfq_award_converted_to_purchase_order'] }, OR: [{ entityId: order.id }, { entityId: rfq.id }] } })
+  assert.deepEqual(audits.map((entry) => entry.action).sort(), ['purchase_order_created_from_rfq_award', 'rfq_award_converted_to_purchase_order'])
+  assert.match(audits.find((entry) => entry.action === 'rfq_award_converted_to_purchase_order').summary, new RegExp(`from the award of RFQ ${rfq.number}: ${order.number}\\.$`))
+
+  const again = await commands.createPurchaseOrderFromAward(rfq.id, {}, admin)
+  assert.equal(again.idempotentReplay, true)
+  assert.equal(await prisma.purchaseOrder.count({ where: { tenantId, sourceRfqId: rfq.id } }), 1)
+  // Once ordered, the preview names the order instead of offering another.
+  const after = await commands.previewPurchaseOrderFromAward(rfq.id, admin)
+  assert.equal(after.issues[0].code, 'DOWNSTREAM_OBJECT_ALREADY_EXISTS')
+  assert.match(after.issues[0].message, new RegExp(order.number))
+})
+
+test('without an award nothing is ordered', async () => {
+  const { rfq } = await rfqWithQuote('unawarded', { award: false })
+  const preview = await commands.previewPurchaseOrderFromAward(rfq.id, admin)
+  assert.deepEqual(preview.issues.map((entry) => entry.code), ['RFQ_NOT_AWARDED'])
+  assert.deepEqual(preview.orders, [])
+  await assert.rejects(commands.createPurchaseOrderFromAward(rfq.id, {}, admin), (error) => {
+    assert.deepEqual([error.code, error.status], ['RFQ_NOT_AWARDED', 409])
+    return true
+  })
+  assert.equal(await prisma.purchaseOrder.count({ where: { tenantId, sourceRfqId: rfq.id } }), 0)
+  assert.equal((await prisma.rfq.findUnique({ where: { id: rfq.id } })).status, 'collecting_quotes')
+})
+
+test('an unknown RFQ is not found', async () => {
+  await assert.rejects(commands.previewPurchaseOrderFromAward('RFQ-NOPE', admin), (error) => error.code === 'ENTITY_NOT_FOUND' && error.status === 404)
+})

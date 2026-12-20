@@ -183,5 +183,13 @@ export async function handleProcurementWorkflowRoute(ctx) {
   );
   if (req.method === "POST" && rfqAction)
     return respond(ctx, 200, async () => requestCommands(ctx).transitionRfq(decodeURIComponent(rfqAction[1]), rfqAction[2], await commandBody(ctx), ctx));
+  // An awarded RFQ's purchase order: what it would be, then the order itself
+  // once the buyer confirms (sourcing step 1).
+  const awardPreview = url.pathname.match(/^\/api\/procurement\/rfqs\/([^/]+)\/purchase-order-preview$/);
+  if (req.method === "GET" && awardPreview)
+    return respond(ctx, 200, async () => requestCommands(ctx).previewPurchaseOrderFromAward(decodeURIComponent(awardPreview[1]), ctx));
+  const awardOrder = url.pathname.match(/^\/api\/procurement\/rfqs\/([^/]+)\/purchase-order$/);
+  if (req.method === "POST" && awardOrder)
+    return respond(ctx, 201, async () => requestCommands(ctx).createPurchaseOrderFromAward(decodeURIComponent(awardOrder[1]), await commandBody(ctx), ctx));
   return false;
 }
