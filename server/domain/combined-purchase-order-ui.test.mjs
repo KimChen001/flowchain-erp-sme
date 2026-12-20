@@ -43,6 +43,16 @@ test('combining needs two or more requests, previews first and sends the preview
   assert.match(flow, /e instanceof ApiError && e\.status === 409\) await load\(\)/)
 })
 
+test('a combined order page names every request, and each line its own', () => {
+  const page = readFileSync(new URL('../../src/modules/purchasing/Page.tsx', import.meta.url), 'utf8')
+  assert.match(page, /sourcePrLine: line\.sourcePurchaseRequestNumber \|\| \(po\.sourceRequest \?/)
+  assert.match(page, /\.\.\.\(combinedRequests\.length > 1 \? combinedRequests\.map\(\(entry\) => \(\{\s*key: `source-pr-\$\{entry\.id\}`/)
+  assert.match(page, /combinedRequests\.map\(\(entry\) => entry\.number\)\.join\(", "\)/)
+  assert.match(page, /say\("Source PRs \(combined\)", "来源采购申请（合并）"\)/)
+  const repository = readFileSync(new URL('../repositories/db-procurement-read-repository.mjs', import.meta.url), 'utf8')
+  assert.match(repository, /sourceRequestIds: meta\.procurementPath === 'combined' \? asArray\(meta\.sourceRequestIds\)/)
+})
+
 test('the combine copy has English and Chinese, and each refusal names its request', () => {
   for (const key of ['combineSelect', 'combineSelected', 'combineHint', 'combineAction', 'combineClear', 'combineTitleOne', 'combineTitleMany', 'combineBody', 'combineApproved', 'combinedOne', 'combinedMany']) {
     const entry = panel.match(new RegExp(`\\n  ${key}: \\["([^"]+)", "([^"]+)"\\]`))

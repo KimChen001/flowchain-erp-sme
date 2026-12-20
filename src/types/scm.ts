@@ -62,6 +62,9 @@ export type ApprovalSnapshot = {
 
 export type PurchaseOrderLine = {
   poLineId: string;
+  // On a combined order: the request this line came from.
+  sourcePurchaseRequestId?: string;
+  sourcePurchaseRequestNumber?: string;
   poId?: string;
   itemId?: string;
   sku: string;
@@ -116,6 +119,9 @@ export type PurchaseOrder = {
   paid: boolean;
   source?: string;
   sourceRequest?: string;
+  // A combined order: each request on it (ids and numbers, same order).
+  sourceRequestIds?: string[];
+  sourceRequestNumbers?: string[];
   sourcePrId?: string;
   buyer?: string;
   sourceRfq?: string;

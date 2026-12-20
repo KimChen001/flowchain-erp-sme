@@ -174,6 +174,14 @@ test('two requests for one supplier become one order whose lines keep their requ
   assert.deepEqual(po.metadata.sourceRequestIds, [first, second])
   assert.deepEqual(po.lines.map((line) => [line.sku, line.metadata.sourcePurchaseRequestId]), [[tape.sku, second], [wrap.sku, first]])
   assert.equal(String(po.amount), '35')
+  // The orders list the purchase order page reads names every request on
+  // the order, and each line its own.
+  const listed = await api(tokens.managerA, 'GET', '/api/procurement/orders')
+  assert.equal(listed.status, 200, describe(listed))
+  const read = listed.body.find((row) => (row.po || row.id) === poId)
+  assert.deepEqual(read.sourceRequestIds, [first, second])
+  assert.deepEqual(read.sourceRequestNumbers, [(await requestRow(first)).number, (await requestRow(second)).number])
+  assert.deepEqual(read.lines.map((line) => [line.sku, line.sourcePurchaseRequestNumber]).sort(), [[tape.sku, (await requestRow(second)).number], [wrap.sku, (await requestRow(first)).number]])
 
   for (const id of [first, second]) {
     const row = await requestRow(id)
