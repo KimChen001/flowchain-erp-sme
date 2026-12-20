@@ -287,14 +287,80 @@ export type RfqAwardDecisionInput = {
   decisionReason: string;
   idempotencyKey: string;
 };
+// GET /api/procurement/rfqs/:id/purchase-order-preview: the order an RFQ's
+// award would make, read before anything is created. Amounts, prices and
+// quantities are exact decimal strings; the status is the one the order
+// starts in. Any issue means the order cannot be created.
+export type RfqPurchaseOrderPreviewLine = {
+  rfqLineId: string;
+  purchaseRequestLineId: string | null;
+  itemId: string | null;
+  sku: string | null;
+  itemName: string | null;
+  unit: string | null;
+  quantity: string;
+  unitPrice: string;
+  amount: string;
+  promisedDate: string | null;
+  needByDate: string | null;
+};
+export type RfqPurchaseOrderPreview = {
+  rfqId: string;
+  rfqNumber: string;
+  purchaseRequestId: string | null;
+  purchaseRequestNumber: string | null;
+  supplierId: string | null;
+  supplierName: string | null;
+  currency: string | null;
+  amount: string;
+  status: "approved" | "draft";
+  quotationRevisionNumber: number | null;
+  decisionReason: string | null;
+  orders: Array<{ warehouseId: string | null; lines: RfqPurchaseOrderPreviewLine[] }>;
+  issues: Array<{ code: string; message: string; details?: unknown[] }>;
+};
+// POST /api/procurement/rfqs/:id/purchase-order.
+export type RfqPurchaseOrderResult = {
+  createdPurchaseOrders: Array<{ id: string; number?: string }>;
+  idempotentReplay?: boolean;
+};
 export type PurchaseRequestSummary = {
   id: string;
   number?: string;
   status: string;
+  // The version a command on the request checks (expectedVersion).
+  version?: number;
   totalAmount: number | null;
   defaultCurrency?: string;
   defaultNeedByDate?: string;
-  lines?: Array<{ itemNameSnapshot?: string; sku?: string | null; needByDate?: string; supplierSnapshot?: { supplierName?: string } | null }>;
+  // The latest RFQ made from the request; it stays after that RFQ is cancelled or closed.
+  linkedRfq?: string;
+  lines?: Array<{
+    lineId?: string;
+    itemId?: string | null;
+    itemNameSnapshot?: string;
+    sku?: string | null;
+    quantity?: number | string | null;
+    unitSnapshot?: string | null;
+    needByDate?: string;
+    supplierId?: string | null;
+    supplierSnapshot?: { supplierName?: string } | null;
+  }>;
+};
+// A purchase request as the New RFQ dialog reads it (sourcing step 3).
+export type RfqSourceRequest = Pick<PurchaseRequestSummary, "id" | "number" | "status" | "version" | "defaultNeedByDate" | "linkedRfq" | "lines">;
+// POST /api/procurement/requests/:id/rfqs: a draft RFQ with the request's
+// lines and the invited suppliers (planned until the RFQ is opened).
+export type CreateRfqFromRequestInput = {
+  expectedVersion: number;
+  invitedSupplierIds: string[];
+  dueDate: string;
+  title: string;
+  idempotencyKey: string;
+};
+export type CreateRfqFromRequestResult = {
+  rfq: { id: string; number?: string };
+  purchaseRequest?: { id: string; status?: string; version?: number };
 };
 export type PurchaseOrderLine = { sourcePurchaseRequestLineId: string; itemNameSnapshot: string; estimatedAmount: number };
 export type PurchaseOrder = { id: string; number?: string; status: string; transmissionStatus: string; totalAmount: number | null; currency?: string; supplier?: string; eta?: string; dueDay?: string | null; sourceName?: string; supplierId: string; supplierSnapshot?: { supplierName?: string }; targetWarehouseId?: string; sourcePrId?: string; sourcePurchaseRequestId?: string; lines: PurchaseOrderLine[] };

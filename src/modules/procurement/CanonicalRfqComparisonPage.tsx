@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft, CheckCircle2, CircleAlert, Scale, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 import { A, Card, useConfirm } from "../../components/ui";
@@ -15,9 +15,11 @@ import { usePriceHistoryCopy } from "./priceHistoryCopy";
 import { useDocumentNumber } from "../../lib/documentNumbers";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { compareQuote } from "../../../shared/price-history.mjs";
+import { lowestQuotedTotal, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../../shared/rfq-line-markers.mjs";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
 import { rfqMoney, rfqQuantity } from "./rfqFormat";
 import { RfqNoOrderNote } from "./RfqNoOrderNote";
+import { RfqPurchaseOrderAction } from "./RfqPurchaseOrderAction";
 import { backLinkClass } from "./BackToListLink";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { procurementErrorText } from "./procurementErrors";
@@ -187,32 +189,52 @@ function ResponseSummary({ responses }: { responses: RfqComparisonResponse[] }) 
 const quotedLineOf = (response: RfqComparisonResponse, rfqLineId: string) =>
   response.latestRevision?.lines.find((candidate) => candidate.rfqLineId === rfqLineId && candidate.lineAuthorityState === "exact_target_rfq_line");
 
-function LineMatrix({ comparison }: { comparison: RfqSupplierComparison }) {
-  const { language } = useI18n();
-  const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
-  const { dateOnly, exactAmount, quantity } = useComparisonFormat();
-  // Each quoted price beside the item's own PO history in the same currency
-  // and unit, read once for every cell. Facts only: display order, colours and
-  // the ranking authority do not change.
+// Each quoted price beside the item's own PO history in the same currency
+// and unit, read once for every cell and shared with the award panel. Facts
+// only: display order and the ranking authority do not change.
+function useComparisonHistory(comparison: RfqSupplierComparison) {
   const historyKeyOf = (line: RfqComparisonLine, response: RfqComparisonResponse) => {
     const quoted = quotedLineOf(response, line.rfqLineId);
     return quoted ? priceHistoryKey({ itemId: quoted.itemId || line.itemId, unit: quoted.unit || line.unit, currency: response.latestRevision?.currency }) : "";
   };
   const history = usePriceHistory(comparison.lines.flatMap((line) => comparison.responses.map((response) => historyKeyOf(line, response))));
+  return { history, historyKeyOf };
+}
+type ComparisonHistory = ReturnType<typeof useComparisonHistory>;
+
+// A fact beside a quoted line, such as the lowest unit price on that line.
+function QuoteMarker({ label, testId }: { label: string; testId: string }) {
+  return <span className="ml-1.5 inline-flex rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700" data-testid={testId}>{label}</span>;
+}
+
+function LineMatrix({ comparison, priceHistory }: { comparison: RfqSupplierComparison; priceHistory: ComparisonHistory }) {
+  const { language } = useI18n();
+  const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
+  const { dateOnly, exactAmount, quantity } = useComparisonFormat();
+  const { history, historyKeyOf } = priceHistory;
+  // The lowest unit price and the earliest delivery on each line, among
+  // eligible quotes in one currency; ties share the marker.
+  const markers = rfqLineMarkers(comparison);
+  // Invited suppliers without a quote get their own column, so a missing
+  // quote reads as missing rather than as a supplier left out.
+  const noQuote = comparison.nonResponseParticipants;
+  const noQuoteLabel = (status: string | null) => status === "declined" ? tr("已拒绝报价", "Declined to quote") : status === "withdrawn" ? tr("已退出", "Withdrew") : tr("未收到报价", "No quote received");
   return (
     <Card className="overflow-hidden" data-testid="rfq-comparison-line-matrix">
-      <div className="border-b p-4"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("行项目并列展示", "Line-by-line comparison")}</h2><p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("金额按报价记录显示，不重新计算。", "Amounts are shown as quoted, not recalculated.")}</p></div>
+      <div className="border-b p-4"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("行项目并列展示", "Line-by-line comparison")}</h2><p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("金额按报价记录显示，不重新计算。", "Amounts are shown as quoted, not recalculated.")}{markers.size > 0 && <> {tr("“最低单价”和“最早交期”只在同币种的有效报价之间标出事实，不代表推荐。", "\u201cLowest price\u201d and \u201cEarliest delivery\u201d mark facts among eligible quotes in one currency; they are not a recommendation.")}</>}</p></div>
       {comparison.lines.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有行项目。", "This RFQ has no line items.")}</div> : (
         <div className="overflow-x-auto">
           <table className={`w-full min-w-max text-left ${tableBodyTextClass}`}>
-            <thead><tr style={listHeadRowStyle}><th className={`sticky left-0 z-10 min-w-[260px] bg-white px-4 py-3 ${typography.tableHeader}`} style={{ color: A.gray1 }}>{tr("询价单行项目", "RFQ line item")}</th>{comparison.responses.map((response) => <th className={`min-w-[230px] px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} key={response.supplierId}><div>{response.supplierName || response.supplierId}</div><div className="mt-1 font-normal">{response.supplierId}</div><CopySupplierNote comparison={comparison} response={response} history={history} historyKeyOf={historyKeyOf} /></th>)}</tr></thead>
+            <thead><tr style={listHeadRowStyle}><th className={`sticky left-0 z-10 min-w-[260px] bg-white px-4 py-3 ${typography.tableHeader}`} style={{ color: A.gray1 }}>{tr("询价单行项目", "RFQ line item")}</th>{comparison.responses.map((response) => <th className={`min-w-[230px] px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} key={response.supplierId}><div>{response.supplierName || response.supplierId}</div><div className="mt-1 font-normal">{response.supplierId}</div><CopySupplierNote comparison={comparison} response={response} history={history} historyKeyOf={historyKeyOf} /></th>)}{noQuote.map((participant) => <th className={`min-w-[180px] bg-slate-50 px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} data-testid={`rfq-comparison-no-quote-head-${participant.supplierId}`} key={`no-quote-${participant.supplierId}`}><div>{participant.supplierName || participant.supplierId}</div><div className="mt-1 font-normal">{participant.supplierId}</div><div className="mt-1 font-normal">{noQuoteLabel(participant.status)}</div></th>)}</tr></thead>
             <tbody>{comparison.lines.map((line, index) => <tr className={`${listRowClass} align-top`} style={listRowStyle(index, comparison.lines.length)} data-testid={`rfq-comparison-line-${line.rfqLineId}`} key={line.rfqLineId}>
               <td className="sticky left-0 z-10 bg-white px-4 py-3"><div className="font-medium">{line.itemName || line.sku || line.itemId || line.rfqLineId}</div><div className="mt-1" style={{ color: A.sub }} title={line.rfqLineId}>{line.sku || "—"}</div><div className="mt-2 tabular-nums">{tr("需求", "Required")}: {quantity(line.requestedQuantity)} {unitLabel(line.unit, language, Number(line.requestedQuantity))}</div></td>
               {comparison.responses.map((response) => {
                 const quotedLine = quotedLineOf(response, line.rfqLineId);
                 const historyKey = historyKeyOf(line, response);
-                return <td className={tdClass} data-testid={`rfq-comparison-cell-${line.rfqLineId}-${response.supplierId}`} key={response.supplierId}>{quotedLine ? <div className="space-y-1"><div>{tr("数量", "Quantity")}: <span className="tabular-nums">{quantity(quotedLine.quantity)}</span> {unitLabel(quotedLine.unit, language, Number(quotedLine.quantity))}</div><div>{tr("单价", "Unit price")}: <span className="tabular-nums">{exactAmount(quotedLine.unitPrice, response.latestRevision?.currency)}</span></div><div>{tr("行金额", "Line total")}: <span className="tabular-nums">{exactAmount(quotedLine.amount, response.latestRevision?.currency)}</span></div><div style={{ color: A.sub }}>{tr("交期", "Delivery")}: {dateOnly(quotedLine.deliveryDate || response.latestRevision?.deliveryDate)}</div>{historyKey && <QuoteVsHistory unitPrice={quotedLine.unitPrice} history={history.histories.get(historyKey)} state={history.state} testId={`rfq-comparison-history-${line.rfqLineId}-${response.supplierId}`} />}</div> : <span style={{ color: A.sub }}>{tr("未覆盖", "Not covered")}</span>}</td>;
+                const marks = markers.get(rfqMarkerKey(line.rfqLineId, response.supplierId));
+                return <td className={tdClass} data-testid={`rfq-comparison-cell-${line.rfqLineId}-${response.supplierId}`} key={response.supplierId}>{quotedLine ? <div className="space-y-1"><div>{tr("数量", "Quantity")}: <span className="tabular-nums">{quantity(quotedLine.quantity)}</span> {unitLabel(quotedLine.unit, language, Number(quotedLine.quantity))}</div><div>{tr("单价", "Unit price")}: <span className="tabular-nums">{exactAmount(quotedLine.unitPrice, response.latestRevision?.currency)}</span>{marks?.lowestPrice && <QuoteMarker label={tr("最低单价", "Lowest price")} testId={`rfq-comparison-lowest-${line.rfqLineId}-${response.supplierId}`} />}</div><div>{tr("行金额", "Line total")}: <span className="tabular-nums">{exactAmount(quotedLine.amount, response.latestRevision?.currency)}</span></div><div style={{ color: A.sub }}>{tr("交期", "Delivery")}: {dateOnly(quotedLine.deliveryDate || response.latestRevision?.deliveryDate)}{marks?.earliestDelivery && <QuoteMarker label={tr("最早交期", "Earliest delivery")} testId={`rfq-comparison-earliest-${line.rfqLineId}-${response.supplierId}`} />}</div>{historyKey && <QuoteVsHistory unitPrice={quotedLine.unitPrice} history={history.histories.get(historyKey)} state={history.state} testId={`rfq-comparison-history-${line.rfqLineId}-${response.supplierId}`} />}</div> : <span style={{ color: A.sub }}>{tr("未覆盖", "Not covered")}</span>}</td>;
               })}
+              {noQuote.map((participant) => <td className={`${tdClass} bg-slate-50/70`} data-testid={`rfq-comparison-no-quote-${line.rfqLineId}-${participant.supplierId}`} key={`no-quote-${participant.supplierId}`}><span style={{ color: A.sub }}>{noQuoteLabel(participant.status)}</span></td>)}
             </tr>)}</tbody>
           </table>
         </div>
@@ -270,7 +292,7 @@ function CopySupplierNote({ comparison, response, history, historyKeyOf }: {
   );
 }
 
-function AwardDecisionPanel({ comparison, award, canAward, onAward }: { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; canAward: boolean; onAward: (award: RfqAwardDecision) => void }) {
+function AwardDecisionPanel({ comparison, award, canAward, onAward, orderAction, priceHistory }: { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; canAward: boolean; onAward: (award: RfqAwardDecision) => void; orderAction?: ReactNode; priceHistory: ComparisonHistory }) {
   const { language } = useI18n();
   const tr = (zh: string, en: string) => language === "en-US" ? en : zh;
   const { date, exactAmount } = useComparisonFormat();
@@ -283,8 +305,34 @@ function AwardDecisionPanel({ comparison, award, canAward, onAward }: { comparis
   const confirmDialog = useConfirm();
   const selected = eligible.find((response) => response.supplierId === supplierId);
   const awardSupplier = comparison.responses.find((response) => response.supplierId === award?.supplierId);
+  // The lowest quoted total among eligible quotes in one currency, so a
+  // choice of another quote comes with its reason.
+  const lowestTotal = lowestQuotedTotal(comparison);
+  const lowestNames = (lowestTotal?.supplierIds || []).map((id) => comparison.responses.find((response) => response.supplierId === id)?.supplierName || id).join(", ");
+  // Savings against the last price paid: (last PO unit price - quoted unit
+  // price) x quoted quantity, on lines with an earlier PO in the same
+  // currency and unit.
+  const savingsLine = (response?: RfqComparisonResponse) => {
+    if (!response?.latestRevision || priceHistory.history.state !== "loaded") return null;
+    const savings = savingsAgainstLastPaid(comparison.lines.flatMap((line) => {
+      const quoted = quotedLineOf(response, line.rfqLineId);
+      if (!quoted) return [];
+      const key = priceHistory.historyKeyOf(line, response);
+      const result = key ? compareQuote({ unitPrice: quoted.unitPrice, history: priceHistory.history.histories.get(key) }) : null;
+      return [{ quantity: quoted.quantity, unitPrice: quoted.unitPrice, lastPaidUnitPrice: result?.status === "compared" ? result.lastPo.unitPrice : null }];
+    }));
+    const currency = response.latestRevision.currency;
+    const lines = savings.comparedLineCount + savings.notComparedLineCount;
+    const counted = tr(`（${savings.comparedLineCount}/${lines} 行有历史采购价）`, ` (${savings.comparedLineCount} of ${lines} lines have an earlier PO price)`);
+    let message: string;
+    if (!savings.amount) message = tr("没有可比较的历史采购价。", "No earlier PO price to compare with.");
+    else if (/^-?0\.0000$/.test(savings.amount)) message = tr(`与上次采购价相同${counted}。`, `Same as the last price paid${counted}.`);
+    else if (savings.amount.startsWith("-")) message = tr(`比上次采购价多花 ${exactAmount(savings.amount.slice(1), currency)}${counted}。`, `Costs ${exactAmount(savings.amount.slice(1), currency)} more than the last price paid${counted}.`);
+    else message = tr(`比上次采购价节省 ${exactAmount(savings.amount, currency)}${counted}。`, `Saves ${exactAmount(savings.amount, currency)} against the last price paid${counted}.`);
+    return <p className="mt-2 text-xs text-slate-700" data-testid="rfq-award-savings">{message}</p>;
+  };
 
-  if (award) return <Card className="border-teal-200 bg-teal-50 p-4" data-testid="rfq-award-decision"><div className="flex items-start gap-3"><CheckCircle2 className="mt-0.5 text-teal-700" size={18} /><div><h2 className="fc-section-title" style={{ color: A.label }}>{tr("正式授标决定已记录", "Formal award decision recorded")}</h2><p className="mt-1 text-xs text-slate-700">{awardSupplier?.supplierName || award.supplierId} · {tr(`报价修订 ${award.quotationRevisionNumber}`, `Quote revision ${award.quotationRevisionNumber}`)} · {exactAmount(award.quotedAmount, award.currency)}</p><p className="mt-2 text-xs text-slate-600">{award.decisionReason}</p><p className="mt-2 text-[11px] text-slate-500">{tr("人工决定，不可修改", "Recorded by a person; cannot be changed")} · {date(award.decidedAt)}</p></div></div></Card>;
+  if (award) return <Card className="border-teal-200 bg-teal-50 p-4" data-testid="rfq-award-decision"><div className="flex flex-wrap items-start gap-3"><CheckCircle2 className="mt-0.5 text-teal-700" size={18} /><div className="min-w-0 flex-1"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("正式授标决定已记录", "Formal award decision recorded")}</h2><p className="mt-1 text-xs text-slate-700">{awardSupplier?.supplierName || award.supplierId} · {tr(`报价修订 ${award.quotationRevisionNumber}`, `Quote revision ${award.quotationRevisionNumber}`)} · {exactAmount(award.quotedAmount, award.currency)}</p>{savingsLine(awardSupplier?.latestRevision?.revisionId === award.quotationRevisionId ? awardSupplier : undefined)}<p className="mt-2 text-xs text-slate-600">{award.decisionReason}</p><p className="mt-2 text-[11px] text-slate-500">{tr("人工决定，不可修改", "Recorded by a person; cannot be changed")} · {date(award.decidedAt)}</p></div>{orderAction}</div></Card>;
 
   const unavailable = comparison.rfqStatus !== "collecting_quotes" || eligible.length === 0;
   const submit = async () => {
@@ -315,6 +363,8 @@ function AwardDecisionPanel({ comparison, award, canAward, onAward }: { comparis
   return <Card className="p-4" data-testid="rfq-award-decision"><div className="flex items-start gap-3"><ShieldCheck className="mt-0.5 text-blue-600" size={18} /><div className="min-w-0 flex-1"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("人工复核授标", "Reviewed award decision")}</h2><p className="mt-1 text-xs text-slate-500">{tr("选择一份符合条件的最新报价修订。系统不会排名或推荐供应商，也不会自动创建采购订单。", "Select one eligible latest quote revision. FlowChain does not rank or recommend suppliers, and it does not create a purchase order automatically.")}</p>
     {!canAward ? <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">{tr("当前角色可以查看比价，但没有记录正式授标决定的权限。", "Your role can review the comparison but cannot record a formal award decision.")}</p> : unavailable ? <p className="mt-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-600">{comparison.rfqStatus !== "collecting_quotes" ? tr("只有处于收集报价状态的询价单可以授标。", "An award can be recorded only while the RFQ is collecting quotes.") : tr("当前没有符合授标要求的完整报价。", "No complete eligible quotation is available for award.")}</p> : <div className="mt-4 space-y-3">
       <fieldset className="space-y-2"><legend className={fieldLabelClass} style={fieldLabelStyle}>{tr("选择供应商报价", "Select supplier quotation")}</legend>{eligible.map((response) => <label key={response.supplierId} className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-xs ${supplierId === response.supplierId ? "border-blue-500 bg-blue-50" : "border-slate-200"}`}><input className="mt-0.5" type="radio" name="rfq-award-supplier" value={response.supplierId} checked={supplierId === response.supplierId} onChange={() => { setSupplierId(response.supplierId); setReviewed(false); }} /><span><strong>{response.supplierName || response.supplierId}</strong><span className="mt-1 block text-slate-600">{tr(`报价修订 ${response.latestRevision?.revisionNumber ?? "—"}`, `Quote revision ${response.latestRevision?.revisionNumber ?? "—"}`)} · {exactAmount(response.latestRevision?.quotedAmount, response.latestRevision?.currency)}</span></span></label>)}</fieldset>
+      {selected && lowestTotal && !lowestTotal.supplierIds.includes(selected.supplierId) && <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800" data-testid="rfq-award-not-lowest">{tr(`这不是最低报价总额：${lowestNames} 报价 ${exactAmount(lowestTotal.amount, lowestTotal.currency)}。请在理由中说明选择此报价的原因（如交期、质量或条款）。`, `This is not the lowest quoted total: ${lowestNames} quoted ${exactAmount(lowestTotal.amount, lowestTotal.currency)}. Say in the reason why you chose this quote (for example delivery, quality or terms).`)}</p>}
+      {selected && savingsLine(selected)}
       <label className={fieldLabelClass} style={fieldLabelStyle}>{tr("决定理由", "Decision reason")}<textarea rows={3} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} className="font-normal" style={fieldControlStyle} placeholder={tr("说明价格、交期、质量或业务判断依据", "Describe the price, lead time, quality, or business basis")}/></label>
       <label className="flex items-start gap-2 text-xs"><input className="mt-0.5" type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} /><span>{tr("我已复核所选供应商、报价金额及具体报价修订，并理解授标记录不可修改。", "I reviewed the supplier, quoted amount, and quote revision, and understand that the award record cannot be changed.")}</span></label>
       {error && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-700" role="alert">{error}</p>}
@@ -324,7 +374,7 @@ function AwardDecisionPanel({ comparison, award, canAward, onAward }: { comparis
   </div></div></Card>;
 }
 
-function LoadedComparison({ comparison, award, canAward, onAward }: { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; canAward: boolean; onAward: (award: RfqAwardDecision) => void }) {
+function LoadedComparison({ comparison, award, canAward, canCreateOrder, linkedPo, onAward }: { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; canAward: boolean; canCreateOrder: boolean; linkedPo: { id: string; number: string | null } | null; onAward: (award: RfqAwardDecision) => void }) {
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const { date, dateOnly, exactAmount } = useComparisonFormat();
@@ -338,20 +388,21 @@ function LoadedComparison({ comparison, award, canAward, onAward }: { comparison
   const rfqNumber = useDocumentNumber("rfq", comparison.rfqId, comparison.rfqNumber);
   // The breadcrumb names the page, not the last part of its address.
   useDetailCrumb(tr("报价比较", "Quote comparison"));
+  const priceHistory = useComparisonHistory(comparison);
   return (
     <div className="space-y-4" data-testid="canonical-rfq-comparison">
       <Link className={backLinkClass} to={`/app/procurement/rfq/${encodeURIComponent(comparison.rfqId)}`}><ArrowLeft size={13} />{tr(`返回 ${rfqNumber}`, `Back to ${rfqNumber}`)}</Link>
       <RfqNoOrderNote />
       <Card className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{comparison.rfqTitle || rfqNumber}</h1><StatusChip label={localLabel(RFQ_STATUS_LABELS, comparison.rfqStatus || "", language, comparison.rfqStatusRaw || tr("状态未知", "Unknown status"))} tone={statusToneOf(comparison.rfqStatus)} testId="rfq-comparison-status" /></div><div className="mt-1 text-xs" style={{ color: A.sub }}>{tr("只读供应商报价比较", "Supplier quotation comparison")} · <span className="font-semibold tabular-nums" style={{ color: A.blue }}>{rfqNumber}</span></div><p className="mt-2 text-xs" style={{ color: A.sub }}>{tr("本页不排名、不推荐、不授标，也不创建采购订单。", "This page does not rank or recommend suppliers. A formal award requires a separate authorized human decision and does not create a purchase order.")}</p></div>
+          <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{comparison.rfqTitle || rfqNumber}</h1><StatusChip label={localLabel(RFQ_STATUS_LABELS, comparison.rfqStatus || "", language, comparison.rfqStatusRaw || tr("状态未知", "Unknown status"))} tone={statusToneOf(comparison.rfqStatus)} testId="rfq-comparison-status" /></div><div className="mt-1 text-xs" style={{ color: A.sub }}>{tr("只读供应商报价比较", "Supplier quotation comparison")} · <span className="font-semibold tabular-nums" style={{ color: A.blue }}>{rfqNumber}</span></div><p className="mt-2 text-xs" style={{ color: A.sub }}>{tr("本页不排名、不推荐供应商。正式授标须由有权限的人另行决定，授标本身不会生成采购订单。", "This page does not rank or recommend suppliers. A formal award requires a separate authorized human decision and does not create a purchase order.")}</p></div>
           <span className="inline-flex items-center gap-1 text-xs font-medium" style={{ color: A.sub }}><ShieldCheck size={13} aria-hidden="true" />{tr("只读比较", "Read-only comparison")}</span>
         </div>
         <OverviewFieldGrid className="mt-5" fields={[[tr("询价单编号", "RFQ number"), rfqNumber], [tr("询价单币种", "RFQ currency"), comparison.rfqCurrency || "—"], [tr("有效报价", "Eligible quotations"), String(comparison.summary.eligibleResponseCount)], [tr("有报价修订的响应", "Responses with a quote revision"), String(comparison.summary.authoritativeResponseCount)], [tr("参与供应商", "Participating suppliers"), String(comparison.participationSummary.participantCount)], [tr("全部报价记录", "All quotation records"), String(comparison.summary.quotationCount)], [tr("显示顺序", "Display order"), tr("按供应商编号", "By supplier ID")], [tr("生成时间", "Generated at"), date(comparison.generatedAt)]].map(([label, value]) => ({ label, value }))} />
       </Card>
 
       <Availability comparison={comparison} />
-      <AwardDecisionPanel comparison={comparison} award={award} canAward={canAward} onAward={onAward} />
+      <AwardDecisionPanel comparison={comparison} award={award} canAward={canAward} onAward={onAward} priceHistory={priceHistory} orderAction={<RfqPurchaseOrderAction rfqId={comparison.rfqId} rfqNumber={rfqNumber} status={comparison.rfqStatus} awarded={Boolean(award)} canCreate={canCreateOrder} linkedPoId={linkedPo?.id} linkedPoNumber={linkedPo?.number} linkClassName={listButtonClass.outline} />} />
 
       {(noParticipants || noQuotations || comparison.comparisonAvailability === "no_eligible_responses") && <Card className="p-4" data-testid="rfq-comparison-empty-context"><div className="flex items-start gap-2"><CircleAlert className="mt-0.5 text-slate-500" size={16} /><p className="text-xs" style={{ color: A.sub }}>{noParticipants ? tr("当前询价单尚无供应商参与记录。", "This RFQ has no supplier participation records.") : noQuotations ? tr("已有参与记录，但尚无报价。", "Suppliers are participating, but no quotations have been recorded.") : tr("现有报价均为草稿、不完整、已撤回、历史记录或缺少完整行项目覆盖。", "All current quotations are drafts, incomplete, withdrawn, historical, or missing complete line coverage.")}</p></div></Card>}
 
@@ -361,7 +412,7 @@ function LoadedComparison({ comparison, award, canAward, onAward }: { comparison
       </Card>
 
       <ResponseSummary responses={comparison.responses} />
-      <LineMatrix comparison={comparison} />
+      <LineMatrix comparison={comparison} priceHistory={priceHistory} />
 
       <Card className="overflow-hidden" data-testid="rfq-comparison-commercial-terms">
         <div className="border-b p-4"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("商业条款", "Commercial terms")}</h2></div>
@@ -376,7 +427,7 @@ function LoadedComparison({ comparison, award, canAward, onAward }: { comparison
 
       <Card className="p-4" data-testid="rfq-comparison-limitations">
         <div className="flex items-center gap-2"><ShieldCheck size={16} className="text-blue-600" /><h2 className="fc-section-title" style={{ color: A.label }}>{tr("关于此比较", "About this comparison")}</h2></div>
-        <ul className="mt-3 space-y-2 text-xs" style={{ color: A.sub }}><li>· {tr("每份报价以最新的报价修订为准。", "Each quotation is read from its latest quote revision.")}</li><li>· {tr("不符合比较条件的报价仍会显示，但不参与比较。", "Quotations that are not eligible stay visible but are not compared.")}</li><li>· {tr("参与记录是内部采购记录，不代表邮件已送达、供应商已登录或已在线提交。", "Participation is an internal purchasing record; it does not show that an email was delivered or that the supplier signed in or submitted online.")}</li><li>· {tr("本页不排名、不推荐，也不转为采购订单；授标须由有权限的用户明确确认。", "This page does not rank or recommend suppliers or create purchase orders; an authorized user must confirm an award.")}</li>{serverNotes.map((note) => <li key={note}>· {note}</li>)}</ul>
+        <ul className="mt-3 space-y-2 text-xs" style={{ color: A.sub }}><li>· {tr("每份报价以最新的报价修订为准。", "Each quotation is read from its latest quote revision.")}</li><li>· {tr("不符合比较条件的报价仍会显示，但不参与比较。", "Quotations that are not eligible stay visible but are not compared.")}</li><li>· {tr("参与记录是内部采购记录，不代表邮件已送达、供应商已登录或已在线提交。", "Participation is an internal purchasing record; it does not show that an email was delivered or that the supplier signed in or submitted online.")}</li><li>· {tr("本页不排名、不推荐供应商；授标须由有权限的用户明确确认，采购订单也只在有人确认后才会生成。", "This page does not rank or recommend suppliers. An authorized user must confirm an award, and a purchase order is created only when someone confirms it.")}</li>{serverNotes.map((note) => <li key={note}>· {note}</li>)}</ul>
       </Card>
 
     </div>
@@ -388,6 +439,8 @@ export function CanonicalRfqComparisonPage({ documentId, effectivePermissionCode
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const [comparison, setComparison] = useState<RfqSupplierComparison | null>(null);
   const [award, setAward] = useState<RfqAwardDecision | null>(null);
+  // The purchase order a closed RFQ's award made, from the RFQ's own read.
+  const [linkedPo, setLinkedPo] = useState<{ id: string; number: string | null } | null>(null);
   const [state, setState] = useState<ReadState>(documentId.trim() ? "loading" : "malformed");
 
   const load = useCallback(async () => {
@@ -395,10 +448,19 @@ export function CanonicalRfqComparisonPage({ documentId, effectivePermissionCode
     setState("loading");
     setComparison(null);
     setAward(null);
+    setLinkedPo(null);
     try {
       const nextComparison = await procurementApi.getRfqSupplierComparison(documentId);
       setComparison(nextComparison);
-      try { setAward(await procurementApi.getRfqAwardDecision(documentId)); } catch { setAward(null); }
+      let nextAward: RfqAwardDecision | null = null;
+      try { nextAward = await procurementApi.getRfqAwardDecision(documentId); } catch { nextAward = null; }
+      setAward(nextAward);
+      if (nextAward && nextComparison.rfqStatus === "closed") {
+        try {
+          const record = await procurementApi.getRfqDocument(documentId);
+          setLinkedPo(record.linkedPo ? { id: record.linkedPo, number: record.poNumber || null } : null);
+        } catch { setLinkedPo(null); }
+      }
       setState("loaded");
     } catch (error) {
       setState(failureState(error));
@@ -407,7 +469,7 @@ export function CanonicalRfqComparisonPage({ documentId, effectivePermissionCode
 
   useEffect(() => { void load(); }, [load]);
 
-  if (state === "loaded" && comparison) return <LoadedComparison comparison={comparison} award={award} canAward={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_award.create")} onAward={setAward} />;
+  if (state === "loaded" && comparison) return <LoadedComparison comparison={comparison} award={award} canAward={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_award.create")} canCreateOrder={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.purchase_order.revise")} linkedPo={linkedPo} onAward={setAward} />;
 
   const messages: Record<Exclude<ReadState, "loading" | "loaded">, string> = {
     malformed: tr("询价单比较链接缺少有效编号。", "The RFQ comparison link has no valid ID."),

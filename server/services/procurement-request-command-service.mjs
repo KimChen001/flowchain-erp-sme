@@ -666,6 +666,155 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
     });
   }
 
+  // The purchase order an RFQ's award makes (sourcing step 1): the awarded
+  // supplier, the RFQ's lines at the awarded quotation revision's prices and
+  // quantities, one order per warehouse, each line dated by the quote's
+  // delivery date or else its need-by date. The preview and the command read
+  // the same plan; what would refuse it comes back as issues.
+  async function awardOrderPlan(client, tenantId, rfqId) {
+    const rfq = await client.rfq.findFirst({ where: { tenantId, OR: [{ id: text(rfqId) }, { number: text(rfqId) }] }, include: { lines: { orderBy: { id: "asc" } } } });
+    if (!rfq) fail("ENTITY_NOT_FOUND", "RFQ was not found.", 404);
+    const issues = [];
+    const issue = (code, message, details = []) => issues.push({ code, message, details });
+    const award = await client.rfqAwardDecision.findFirst({ where: { tenantId, rfqId: rfq.id } });
+    const linkedOrder = rfq.linkedPoId ? await client.purchaseOrder.findFirst({ where: { tenantId, id: rfq.linkedPoId }, select: { id: true, number: true, metadata: true, status: true } }) : null;
+    if (linkedOrder && !ENDED_PURCHASE_ORDER_STATUSES.includes(linkedOrder.status)) issue("DOWNSTREAM_OBJECT_ALREADY_EXISTS", `Purchase order ${numberOf(linkedOrder)} was already created from this RFQ.`, [{ entityId: linkedOrder.id }]);
+    else if (rfq.status !== RFQ_STATUS.COLLECTING_QUOTES) issue("INVALID_STATE_TRANSITION", `A ${rfq.status} RFQ cannot be ordered: only an RFQ collecting quotes, with an award, can.`, [{ currentStatus: rfq.status }]);
+    if (!award) issue("RFQ_NOT_AWARDED", "Record the award before creating the purchase order.");
+    const request = rfq.sourceRequestId ? await readRequest(client, tenantId, rfq.sourceRequestId) : null;
+    if (!request) issue("RFQ_SOURCE_REQUEST_MISSING", "This RFQ has no purchase request to order from.");
+    else if (request.status !== PURCHASE_REQUEST_STATUS.APPROVED && !linkedOrder) issue("INVALID_STATE_TRANSITION", `Purchase request ${numberOf(request)} is ${request.status}: only an approved request can be ordered.`, [{ currentStatus: request.status }]);
+    if (request && !linkedOrder) {
+      const other = await client.purchaseOrder.findFirst({ where: { tenantId, sourceRequestId: request.id, status: { notIn: [...ENDED_PURCHASE_ORDER_STATUSES] } }, select: { id: true, number: true, metadata: true } });
+      if (other) issue("DOWNSTREAM_OBJECT_ALREADY_EXISTS", `Purchase order ${numberOf(other)} already exists for purchase request ${numberOf(request)}.`, [{ entityId: other.id }]);
+    }
+    const [supplier, revision] = award ? await Promise.all([
+      client.supplier.findFirst({ where: { tenantId, id: award.supplierId }, select: { id: true, name: true, status: true } }),
+      client.supplierQuotationRevision.findFirst({ where: { tenantId, id: award.quotationRevisionId }, include: { lines: true } }),
+    ]) : [null, null];
+    if (award && (!supplier || text(supplier.status || "active").toLowerCase() !== "active")) issue("SUPPLIER_NOT_FOUND", "The awarded supplier is not an active supplier of this workspace.", [{ supplierId: award.supplierId }]);
+    const groups = new Map();
+    let total = 0n;
+    for (const line of award && revision ? rfq.lines : []) {
+      const quoted = revision.lines.find((entry) => entry.rfqLineId === line.id);
+      if (!quoted || quoted.unitPrice === null || quoted.unitPrice === undefined) {
+        issue("RFQ_LINE_NOT_QUOTED", `The awarded quote has no price for ${line.sku || line.itemName || line.id}.`, [{ rfqLineId: line.id }]);
+        continue;
+      }
+      const requestLine = request?.lines.find((entry) => entry.id === line.metadata?.sourcePurchaseRequestLineId) || null;
+      const quantityUnits = receivingDecimalUnits(String(quoted.quantity ?? line.quantity ?? "0"));
+      const priceUnits = receivingDecimalUnits(String(quoted.unitPrice));
+      const amountUnits = quoted.amount !== null && quoted.amount !== undefined ? receivingDecimalUnits(String(quoted.amount)) : (quantityUnits * priceUnits) / 10_000n;
+      total += amountUnits;
+      const warehouseId = text(line.metadata?.warehouseId || requestLine?.metadata?.targetWarehouseId) || null;
+      const deliveryDate = serial(quoted.deliveryDate || revision.deliveryDate)?.slice(0, 10) || null;
+      const needByDate = text(line.metadata?.requiredDate || requestLine?.metadata?.needByDate) || null;
+      const key = warehouseId || "";
+      if (!groups.has(key)) groups.set(key, { warehouseId, lines: [] });
+      groups.get(key).lines.push({
+        rfqLineId: line.id, purchaseRequestLineId: requestLine?.id || null, itemId: line.itemId, sku: line.sku, itemName: line.itemName, unit: line.unit,
+        quantity: receivingDecimalString(quantityUnits), unitPrice: receivingDecimalString(priceUnits), amount: receivingDecimalString(amountUnits),
+        promisedDate: deliveryDate, needByDate,
+      });
+    }
+    return { rfq, award, request, supplier, revision, linkedOrder, groups: [...groups.values()], total: receivingDecimalString(total), currency: award?.currency || rfq.currency, issues };
+  }
+
+  const planView = (plan, status) => ({
+    rfqId: plan.rfq.id, rfqNumber: numberOf(plan.rfq), purchaseRequestId: plan.request?.id || null, purchaseRequestNumber: plan.request ? numberOf(plan.request) : null,
+    supplierId: plan.award?.supplierId || null, supplierName: plan.supplier?.name || null, currency: plan.currency, amount: plan.total, status,
+    quotationRevisionNumber: plan.award?.quotationRevisionNumber ?? null, decisionReason: plan.award?.decisionReason || null,
+    orders: plan.groups.map((group) => ({ warehouseId: group.warehouseId, lines: group.lines })),
+    issues: plan.issues.map(({ code, message, details }) => ({ code, message, details })),
+  });
+
+  async function approvedRequestStatus(client, tenantId) {
+    const tenant = await client.tenant.findUnique({ where: { id: tenantId }, select: { operationalSettings: true } });
+    return mergeOperationalSettings(tenant?.operationalSettings).review.approvedRequestApprovesPurchaseOrder !== false;
+  }
+
+  // What "Create purchase order" on an awarded RFQ would make, read before
+  // anything is created: the supplier, lines, prices, amount and the status
+  // the order starts in, and what would refuse it.
+  async function previewPurchaseOrderFromAward(id, context) {
+    const client = await db();
+    const actor = await actorFor(client, context, PURCHASE_REQUEST_PERMISSIONS.createPurchaseOrders);
+    const plan = await awardOrderPlan(client, actor.tenantId, id);
+    const approvedWithRequest = await approvedRequestStatus(client, actor.tenantId);
+    return planView(plan, approvedWithRequest ? PURCHASE_ORDER_STATUS.APPROVED : PURCHASE_ORDER_STATUS.DRAFT);
+  }
+
+  // Creates the purchase order from the RFQ's award, once the buyer confirms
+  // the preview: the order is approved with its purchase request as a
+  // request conversion is (D3), the RFQ closes with the order linked, and the
+  // request is converted with procurementPath "rfq".
+  async function createPurchaseOrderFromAward(id, input = {}, context) {
+    return runCommand({
+      context,
+      permission: PURCHASE_REQUEST_PERMISSIONS.createPurchaseOrders,
+      commandType: "rfq.create_purchase_order",
+      idempotencyKey: input.idempotencyKey,
+      derivedKey: `rfq.create_purchase_order:${text(id)}`,
+      payload: { id: text(id) },
+      attempts: 5,
+      execute: async (tx, actor, { idempotencyKey }) => {
+        const found = await tx.rfq.findFirst({ where: { tenantId: actor.tenantId, OR: [{ id: text(id) }, { number: text(id) }] }, select: { id: true, sourceRequestId: true } });
+        if (!found) fail("ENTITY_NOT_FOUND", "RFQ was not found.", 404);
+        await tx.$queryRawUnsafe('SELECT "id" FROM "Rfq" WHERE "tenantId" = $1 AND "id" = $2 FOR UPDATE', actor.tenantId, found.id);
+        if (found.sourceRequestId) await lockRequest(tx, actor.tenantId, found.sourceRequestId);
+        const plan = await awardOrderPlan(tx, actor.tenantId, found.id);
+        if (plan.issues.length) fail(plan.issues[0].code, plan.issues[0].message, 409, plan.issues[0].details);
+        const { rfq, request: row, award, supplier } = plan;
+        await assertLinesInStockUnit(tx, actor.tenantId, plan.groups.flatMap((group) => group.lines));
+        const approvedWithRequest = await approvedRequestStatus(tx, actor.tenantId);
+        const requestApproval = [...(Array.isArray(row.metadata?.timeline) ? row.metadata.timeline : [])].reverse().find((entry) => entry?.action === "approve") || null;
+        const status = approvedWithRequest ? PURCHASE_ORDER_STATUS.APPROVED : PURCHASE_ORDER_STATUS.DRAFT;
+        const approvalTimeline = approvedWithRequest
+          ? [{ action: "approve", actorId: requestApproval?.actorId || actor.user.id, at: requestApproval?.at || serial(now()), reason: null, via: "approved_purchase_request", purchaseRequestId: row.id, requestApprovedBy: requestApproval?.actorId || null, requestApprovedAt: requestApproval?.at || null, convertedBy: actor.user.id, convertedAt: serial(now()), rfqId: rfq.id, awardDecisionId: award.id }]
+          : [];
+        const purchaseOrderIds = [];
+        const purchaseOrderNumbers = [];
+        for (const group of plan.groups) {
+          const poId = documentId("PO");
+          const poNumber = await nextNumber(tx, actor.tenantId, "purchase_order");
+          purchaseOrderIds.push(poId);
+          purchaseOrderNumbers.push(poNumber);
+          const total = group.lines.reduce((sum, line) => sum + receivingDecimalUnits(line.amount), 0n);
+          const lines = group.lines.map((line) => ({
+            id: idFactory(), itemId: line.itemId, sku: line.sku, itemName: line.itemName, orderedQuantity: line.quantity, receivedQuantity: "0.0000", unit: line.unit, unitPrice: line.unitPrice, amount: line.amount,
+            metadata: { sourcePurchaseRequestLineId: line.purchaseRequestLineId, sourceRfqLineId: line.rfqLineId, targetWarehouseId: group.warehouseId, requestedDate: line.needByDate },
+          }));
+          const dates = group.lines.map((line) => line.promisedDate || line.needByDate).filter(Boolean).sort();
+          await tx.purchaseOrder.create({ data: {
+            id: poId, number: poNumber, tenantId: actor.tenantId, status, ...(approvedWithRequest ? { receivingBaseStatus: PURCHASE_ORDER_STATUS.APPROVED } : {}), supplierId: award.supplierId, supplierName: supplier.name,
+            sourceRequestId: row.id, sourceRfqId: rfq.id, expectedDate: dates[0] ? new Date(`${dates[0]}T00:00:00Z`) : row.requiredDate,
+            amount: receivingDecimalString(total), currency: plan.currency, owner: actor.user.name || actor.user.id, version: 0,
+            metadata: { orderNumber: poNumber, targetWarehouseId: group.warehouseId, procurementPath: "rfq", transmissionStatus: "not_sent", createdBy: actor.user.id, sourcePurchaseRequestVersion: versionOf(row), sourceRfqNumber: numberOf(rfq), awardDecisionId: award.id, quotationRevisionId: award.quotationRevisionId, quotationRevisionNumber: award.quotationRevisionNumber, ...(approvedWithRequest ? { approvalTimeline } : {}) },
+            lines: { create: lines },
+          } });
+          // Each line's date is the quote's delivery date, or else its need-by
+          // date, set through the promise-date helper as a request conversion does.
+          const lineDates = lines.map((line, index) => ({ purchaseOrderLineId: line.id, promisedDate: group.lines[index].promisedDate || group.lines[index].needByDate || null })).filter((change) => change.promisedDate);
+          if (lineDates.length) {
+            await applyPromisedDateChanges(tx, { tenantId: actor.tenantId, purchaseOrder: await tx.purchaseOrder.findFirst({ where: { id: poId, tenantId: actor.tenantId }, include: { lines: true } }), changes: lineDates, actorId: actor.user.id, source: "procurement_request_command_service", at: now(), idFactory, bumpVersions: false });
+          }
+          await tx.auditLog.create({ data: { id: idFactory(), tenantId: actor.tenantId, actorId: actor.user.id, source: "procurement_request_command_service", module: "procurement", action: "purchase_order_created_from_rfq_award", entityType: "PurchaseOrder", entityId: poId, summary: `Purchase order ${poNumber} created from the award of RFQ ${numberOf(rfq)}.`, metadata: { rfqId: rfq.id, rfqNumber: numberOf(rfq), awardDecisionId: award.id, purchaseRequestId: row.id, purchaseRequestNumber: numberOf(row), purchaseOrderNumber: poNumber, status } } });
+          if (approvedWithRequest) await tx.auditLog.create({ data: { id: idFactory(), tenantId: actor.tenantId, actorId: requestApproval?.actorId || actor.user.id, source: "procurement_request_command_service", module: "procurement", action: "purchase_order_approved_with_request", entityType: "PurchaseOrder", entityId: poId, summary: `Purchase order ${poNumber} approved with purchase request ${numberOf(row)}.`, metadata: { purchaseRequestId: row.id, requestApprovedBy: requestApproval?.actorId || null, requestApprovedAt: requestApproval?.at || null } } });
+          await tx.domainChangeFeed.create({ data: { tenantId: actor.tenantId, entityType: "PurchaseOrder", entityId: poId, operation: "upsert", entityVersion: 0, actorId: actor.user.id, source: "procurement_request_command_service", requestId: idempotencyKey, payloadHash: hash({ id: poId, version: 0, status }), sensitivityGroups: ["procurement_prices", "finance_partner_snapshot"], moduleKey: "procurement", authorizationClass: "procurement.purchase_order.read", resourceTenantId: actor.tenantId } });
+        }
+        await tx.rfq.update({ where: { id: rfq.id }, data: {
+          status: RFQ_STATUS.CLOSED, linkedPoId: purchaseOrderIds[0], awardedSupplier: supplier.name, supplierId: award.supplierId,
+          metadata: { ...(rfq.metadata || {}), version: versionOf(rfq) + 1, lastAction: "create_purchase_order", lastActorId: actor.user.id, purchaseOrderIds, timeline: [...(rfq.metadata?.timeline || []), timelineEntry("create_purchase_order", actor)] },
+        } });
+        await tx.purchaseRequest.update({ where: { id: row.id }, data: sourcedRequest(row, actor, "create_purchase_orders", { status: PURCHASE_REQUEST_STATUS.CONVERTED, linkedPoId: purchaseOrderIds[0], metadata: { procurementPath: "rfq" } }) });
+        const orders = await tx.purchaseOrder.findMany({ where: { tenantId: actor.tenantId, id: { in: purchaseOrderIds } }, include: { lines: true }, orderBy: { id: "asc" } });
+        const closed = await tx.rfq.findUnique({ where: { id: rfq.id }, include: { lines: true } });
+        const purchaseRequest = mapPurchaseRequest(await readRequest(tx, actor.tenantId, row.id));
+        return { result: { rfq: mapRfq(closed), purchaseRequest, createdPurchaseOrders: orders.map(mapPurchaseOrder) }, entityType: "Rfq", entityId: rfq.id, audit: { action: "rfq_award_converted_to_purchase_order", summary: `Created ${purchaseOrderIds.length} ${approvedWithRequest ? "approved " : ""}purchase order(s) from the award of RFQ ${numberOf(rfq)}: ${purchaseOrderNumbers.join(", ")}.`, metadata: { rfqNumber: numberOf(rfq), awardDecisionId: award.id, purchaseRequestId: row.id, purchaseOrderIds, purchaseOrderNumbers, approvedWithRequest } } };
+      },
+    });
+  }
+
   // What "Create purchase order" would make, read before anything is
   // created: one PO per supplier, currency and warehouse with its lines and
   // amount, the status it starts in, and what would refuse it (design audit
@@ -877,5 +1026,7 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
     previewPurchaseOrdersFromPurchaseRequest,
     previewCombinedPurchaseOrder,
     createCombinedPurchaseOrder,
+    previewPurchaseOrderFromAward,
+    createPurchaseOrderFromAward,
   };
 }

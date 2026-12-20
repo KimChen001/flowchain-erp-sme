@@ -5,7 +5,7 @@
 // fields leave the server, and nothing else from the record.
 const DATASETS = new Set(['m5', 'uci'])
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/
-const COUNT_KEYS = ['items', 'suppliers', 'customers', 'salesOrders', 'salesOrderLines', 'purchaseOrders', 'openPurchaseOrders', 'customerInvoices', 'supplierInvoices', 'cancellations']
+const COUNT_KEYS = ['items', 'suppliers', 'customers', 'salesOrders', 'salesOrderLines', 'purchaseOrders', 'openPurchaseOrders', 'customerInvoices', 'supplierInvoices', 'cancellations', 'rfqs']
 const ASSUMPTION_KEYS = ['leadTimeDays', 'reviewDays', 'holdingRatePercent', 'shortageToHolding', 'paymentTermsDays', 'purchasePricePercent', 'calibrationDays']
 // The UCI supplier invoice rules (PUBLIC_DATA_SUPPLIER_INVOICE_RULES in
 // scripts/public-data/plan.mjs), whole numbers only.
