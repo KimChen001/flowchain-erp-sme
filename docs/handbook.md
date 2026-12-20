@@ -319,6 +319,7 @@ assistant does not offer it:
 - **New RFQ** on the list, or **Request quotes** on an approved request's page, starts one from an approved request with no open RFQ. Choose the request, tick the suppliers to invite (those on its lines and each item's preferred supplier start ticked; you can add others), and set the due date (7 days from today, or the need-by date if sooner). **Create RFQ** makes a draft RFQ with the request's lines.
 - A draft RFQ offers **Open RFQ**, which marks its suppliers invited and sends them nothing.
 - A draft or open one offers **Cancel RFQ**. Its quotes stay on record, and its purchase request can then be turned into a purchase order.
+- The quote comparison marks **Lowest price** and **Earliest delivery** on each line when two or more eligible quotes share one currency, and gives an invited supplier without a quote its own **No quote received** column. Choosing a quote that is not the lowest total asks you to say why, and the award shows what it saves or costs against the last price paid.
 
 **4. Issue.**
 1. On the approved order choose **Open PO document**, then **Print or save as PDF**. **Document language** changes the language of one print.
