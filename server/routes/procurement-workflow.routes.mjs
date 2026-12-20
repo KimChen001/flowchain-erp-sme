@@ -99,6 +99,12 @@ export async function handleProcurementWorkflowRoute(ctx) {
     return send(res, 200, kind ? withCanApprove(rows, kind, await readerApprovalStanding(ctx, [kind])) : rows) || true;
   };
   if (req.method === "GET" && url.pathname === "/api/procurement/requests") return list("purchaseRequests", "pr");
+  // One purchase order from several approved requests for one supplier
+  // (sourcing step 6): what it would make, then the order itself.
+  if (req.method === "POST" && url.pathname === "/api/procurement/requests/combined-order-preview")
+    return respond(ctx, 200, async () => requestCommands(ctx).previewCombinedPurchaseOrder(await commandBody(ctx), ctx));
+  if (req.method === "POST" && url.pathname === "/api/procurement/requests/combined-order")
+    return respond(ctx, 201, async () => requestCommands(ctx).createCombinedPurchaseOrder(await commandBody(ctx), ctx));
   const requestDetail = url.pathname.match(/^\/api\/procurement\/requests\/([^/]+)$/);
   if (req.method === "GET" && requestDetail)
     return respond(ctx, 200, async () => withCanApproveOne(maskProcurementRecord(await requestCommands(ctx).readPurchaseRequest(decodeURIComponent(requestDetail[1]), ctx), "pr", await procurementReadAccess(ctx)), "purchase_request", await readerApprovalStanding(ctx, ["purchase_request"])));

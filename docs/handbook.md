@@ -307,6 +307,7 @@ itself when its condition changes materially.
 **3. Purchase order.**
 - On an approved request choose **Create purchase order**. A dialog first lists the orders it will make, one per supplier, currency and warehouse, with their lines and amounts, and says whether they start approved or as drafts.
 - It refuses, and creates nothing, when a line has no price above 0 or its supplier is not active.
+- To put several approved requests for one supplier on one order, tick them on the **Purchase requests** list (2 to 20, one supplier and one currency) and choose **Combine into one order**. The dialog lists each line with its request number; there is one order per warehouse. Cancelling or rejecting the order gives every request on it back as approved.
 - With the default review policy the order is approved with the request. Otherwise it starts as a draft: **Submit for approval**, then **Approve**.
 - Other order actions are **Reject**, **Cancel PO** and **Close PO**, each asking why. Close PO ends an order whose remaining quantity will not come.
 - When every order made from a request is cancelled or rejected, the request is approved again, so it can be ordered again.

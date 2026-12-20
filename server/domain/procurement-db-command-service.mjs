@@ -274,8 +274,8 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
         const recordsPromises = action === "issue";
         const originalPromisesRecorded = recordsPromises ? await recordOriginalPromises(tx, { purchaseOrder: row }) : [];
         await tx.purchaseOrder.update({ where: { id: row.id }, data: { status: nextStatus, receivingBaseStatus, version: { increment: 1 }, ...(action === "issue" && !row.issuedAt ? { issuedAt } : {}), metadata: { ...(row.metadata || {}), ...issued, ...closed, approvalTimeline: timeline, lastApprovalAction: action, lastApprovalActorId: actor.user.id, lastApprovalReason: text(input.reason) || null, sourceDeviceId: text(input.sourceDeviceId) || null } } });
-        const restoredRequest = action === "cancel" || action === "reject" ? await restoreRequestDemand(tx, actor, row, action, text(input.reason)) : null;
-        return { action: `purchase_order_${action}`, summary: `${action} purchase order ${row.id}.`, metadata: { reason: text(input.reason) || null, sourceDeviceId: text(input.sourceDeviceId) || null, ...(recordsPromises ? { originalPromisesRecorded } : {}), ...(action === "close" ? { closedOpenQuantities } : {}), ...(restoredRequest ? { restoredPurchaseRequestId: restoredRequest } : {}), ...(selfApproval ? { selfApproval } : {}) } };
+        const restoredRequests = action === "cancel" || action === "reject" ? await restoreRequestDemand(tx, actor, row, action, text(input.reason)) : [];
+        return { action: `purchase_order_${action}`, summary: `${action} purchase order ${row.id}.`, metadata: { reason: text(input.reason) || null, sourceDeviceId: text(input.sourceDeviceId) || null, ...(recordsPromises ? { originalPromisesRecorded } : {}), ...(action === "close" ? { closedOpenQuantities } : {}), ...(restoredRequests.length ? { restoredPurchaseRequestId: restoredRequests[0], ...(restoredRequests.length > 1 ? { restoredPurchaseRequestIds: restoredRequests } : {}) } : {}), ...(selfApproval ? { selfApproval } : {}) } };
       },
     });
   }
@@ -301,15 +301,28 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
   // When the last PO made from a request is cancelled or rejected, the
   // request is approved again, so its demand is not lost and it can be
   // turned into a new PO (design audit L1-09). The request's own history
-  // says so, naming the PO. Returns the request's id when it moved.
+  // says so, naming the PO. A PO combined from several requests (sourcing
+  // step 6) names them all in metadata.sourceRequestIds, and each one moves.
+  // Returns the ids of the requests that moved.
   async function restoreRequestDemand(tx, actor, purchaseOrder, action, reason) {
-    const requestId = text(purchaseOrder.sourceRequestId);
-    if (!requestId) return null;
-    const live = await tx.purchaseOrder.count({ where: { tenantId: actor.tenantId, sourceRequestId: requestId, status: { notIn: [CANCELLED, PURCHASE_ORDER_STATUS.REJECTED] } } });
-    if (live > 0) return null;
+    const requestIds = [...new Set([text(purchaseOrder.sourceRequestId), ...(Array.isArray(purchaseOrder.metadata?.sourceRequestIds) ? purchaseOrder.metadata.sourceRequestIds.map(text) : [])].filter(Boolean))].sort();
+    const restored = [];
+    for (const requestId of requestIds) {
+      const moved = await restoreOneRequest(tx, actor, purchaseOrder, requestId, action, reason);
+      if (moved) restored.push(moved);
+    }
+    return restored;
+  }
+
+  async function restoreOneRequest(tx, actor, purchaseOrder, requestId, action, reason) {
     await tx.$queryRawUnsafe('SELECT "id" FROM "PurchaseRequest" WHERE "tenantId" = $1 AND "id" = $2 FOR UPDATE', actor.tenantId, requestId);
     const request = await tx.purchaseRequest.findFirst({ where: { id: requestId, tenantId: actor.tenantId } });
     if (!request || request.status !== PURCHASE_REQUEST_STATUS.CONVERTED) return null;
+    // Still ordered while any PO it made (as the source, or one of the POs a
+    // combined order made from it) is not cancelled or rejected.
+    const linkedIds = [...new Set([text(request.linkedPoId), ...(Array.isArray(request.metadata?.linkedPurchaseOrderIds) ? request.metadata.linkedPurchaseOrderIds.map(text) : [])].filter(Boolean))];
+    const live = await tx.purchaseOrder.count({ where: { tenantId: actor.tenantId, status: { notIn: [CANCELLED, PURCHASE_ORDER_STATUS.REJECTED] }, OR: [{ sourceRequestId: requestId }, ...(linkedIds.length ? [{ id: { in: linkedIds } }] : [])] } });
+    if (live > 0) return null;
     const at = serial(now());
     const number = text(purchaseOrder.number) || purchaseOrder.id;
     const version = Number(request.metadata?.version || 0) + 1;
