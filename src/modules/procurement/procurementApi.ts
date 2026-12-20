@@ -1,6 +1,6 @@
 import { apiJson } from "../../lib/api-client";
 import type { PriceHistory } from "../../../shared/price-history.mjs";
-import type { ProcurementDocument, ProcurementDocumentType, ProcurementRfqDocument, PurchaseOrder, PurchaseRequestSummary, RfqAwardDecision, RfqAwardDecisionInput, RfqPurchaseOrderPreview, RfqPurchaseOrderResult, RfqSupplierComparison, RfqSupplierResponseCommandInput, RfqSupplierResponseCommandResult } from "./procurementTypes";
+import type { CreateRfqFromRequestInput, CreateRfqFromRequestResult, ProcurementDocument, ProcurementDocumentType, ProcurementRfqDocument, PurchaseOrder, PurchaseRequestSummary, RfqAwardDecision, RfqAwardDecisionInput, RfqPurchaseOrderPreview, RfqPurchaseOrderResult, RfqSupplierComparison, RfqSupplierResponseCommandInput, RfqSupplierResponseCommandResult } from "./procurementTypes";
 
 // The price history of items on the workspace's own issued purchase orders:
 // one request for every item, unit and currency a page shows.
@@ -10,6 +10,17 @@ export const procurementApi = {
   priceHistory: (keys: string[], excludePurchaseOrderId?: string | null) =>
     apiJson<PriceHistoryResponse>(`/api/procurement/price-history?${[...keys.map((key) => `key=${encodeURIComponent(key)}`), ...(excludePurchaseOrderId ? [`excludePurchaseOrder=${encodeURIComponent(excludePurchaseOrderId)}`] : [])].join("&")}`),
   listRequests: () => apiJson<PurchaseRequestSummary[]>("/api/procurement/requests"),
+  // An approved purchase request becomes a draft RFQ with its lines and the
+  // invited suppliers (sourcing step 3); nothing is sent to the suppliers.
+  createRfqFromRequest: (requestId: string, input: CreateRfqFromRequestInput) =>
+    apiJson<CreateRfqFromRequestResult>(
+      `/api/procurement/requests/${encodeURIComponent(requestId)}/rfqs`,
+      {
+        method: "POST",
+        headers: { "Idempotency-Key": input.idempotencyKey },
+        body: JSON.stringify(input),
+      },
+    ),
   listOrders: () => apiJson<PurchaseOrder[]>("/api/procurement/orders"),
   listDocuments: (type: string) => apiJson<{ documents: ProcurementDocument[] }>(`/api/procurement/documents?type=${encodeURIComponent(type)}`).then((payload) => payload.documents || []),
   getDocument: (type: ProcurementDocumentType, id: string) =>

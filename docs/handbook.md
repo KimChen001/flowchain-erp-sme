@@ -316,6 +316,7 @@ itself when its condition changes materially.
 supplier quotes. Once the award is recorded, **Create purchase order** shows the
 order at the awarded quote's prices and creates it when you confirm; the
 assistant does not offer it:
+- **New RFQ** on the list, or **Request quotes** on an approved request's page, starts one from an approved request with no open RFQ. Choose the request, tick the suppliers to invite (those on its lines and each item's preferred supplier start ticked; you can add others), and set the due date (7 days from today, or the need-by date if sooner). **Create RFQ** makes a draft RFQ with the request's lines.
 - A draft RFQ offers **Open RFQ**, which marks its suppliers invited and sends them nothing.
 - A draft or open one offers **Cancel RFQ**. Its quotes stay on record, and its purchase request can then be turned into a purchase order.
 
