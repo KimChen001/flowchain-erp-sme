@@ -23,6 +23,7 @@ import { RfqPurchaseOrderAction } from "./RfqPurchaseOrderAction";
 import { backLinkClass } from "./BackToListLink";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { procurementErrorText } from "./procurementErrors";
+import { useSupplierScorecard, type SupplierScorecardRow } from "../srm/supplierPerformance";
 import type {
   RfqAwardDecision,
   RfqComparisonEligibility,
@@ -202,6 +203,23 @@ function useComparisonHistory(comparison: RfqSupplierComparison) {
 }
 type ComparisonHistory = ReturnType<typeof useComparisonHistory>;
 
+// Each quoting supplier's delivery record over the scorecard's default
+// period (the 90 days to today, no grace days), as the supplier page shows
+// it: on time and OTIF need 5 deliveries. Facts beside the quote; there is no
+// total score. A reader who cannot open the scorecard sees nothing here.
+function SupplierRecord({ row, tr }: { row?: SupplierScorecardRow; tr: Tr }) {
+  const percent = (rate: number | null) => (rate === null ? "—" : `${Math.round(rate * 100)}%`);
+  const text = !row || row.sampleStatus === "no_obligations"
+    ? tr("近 90 天无到期交货", "No deliveries due in the last 90 days")
+    : row.sampleStatus === "insufficient_sample"
+      ? tr(`近 90 天 ${row.sampleSize} 次交货，不足 5 次，不计比率`, `${row.sampleSize} deliveries due in the last 90 days: fewer than 5, no rate`)
+      : tr(
+          `准时 ${percent(row.metrics.onTime.rate)} · 准时足量 ${percent(row.metrics.otif.rate)}（近 90 天 ${row.sampleSize} 次交货）`,
+          `On time ${percent(row.metrics.onTime.rate)} · OTIF ${percent(row.metrics.otif.rate)} (${row.sampleSize} deliveries, last 90 days)`,
+        );
+  return <div className="mt-1 font-normal normal-case" style={{ color: A.sub }} data-testid="rfq-supplier-record">{text}</div>;
+}
+
 // A fact beside a quoted line, such as the lowest unit price on that line.
 function QuoteMarker({ label, testId }: { label: string; testId: string }) {
   return <span className="ml-1.5 inline-flex rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700" data-testid={testId}>{label}</span>;
@@ -212,6 +230,8 @@ function LineMatrix({ comparison, priceHistory }: { comparison: RfqSupplierCompa
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const { dateOnly, exactAmount, quantity } = useComparisonFormat();
   const { history, historyKeyOf } = priceHistory;
+  const scorecard = useSupplierScorecard({ from: "", to: "", graceDays: 0 });
+  const recordOf = (supplierId: string) => scorecard.data?.suppliers.find((row) => row.supplierId === supplierId);
   // The lowest unit price and the earliest delivery on each line, among
   // eligible quotes in one currency; ties share the marker.
   const markers = rfqLineMarkers(comparison);
@@ -225,7 +245,7 @@ function LineMatrix({ comparison, priceHistory }: { comparison: RfqSupplierCompa
       {comparison.lines.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有行项目。", "This RFQ has no line items.")}</div> : (
         <div className="overflow-x-auto">
           <table className={`w-full min-w-max text-left ${tableBodyTextClass}`}>
-            <thead><tr style={listHeadRowStyle}><th className={`sticky left-0 z-10 min-w-[260px] bg-white px-4 py-3 ${typography.tableHeader}`} style={{ color: A.gray1 }}>{tr("询价单行项目", "RFQ line item")}</th>{comparison.responses.map((response) => <th className={`min-w-[230px] px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} key={response.supplierId}><div>{response.supplierName || response.supplierId}</div><div className="mt-1 font-normal">{response.supplierId}</div><CopySupplierNote comparison={comparison} response={response} history={history} historyKeyOf={historyKeyOf} /></th>)}{noQuote.map((participant) => <th className={`min-w-[180px] bg-slate-50 px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} data-testid={`rfq-comparison-no-quote-head-${participant.supplierId}`} key={`no-quote-${participant.supplierId}`}><div>{participant.supplierName || participant.supplierId}</div><div className="mt-1 font-normal">{participant.supplierId}</div><div className="mt-1 font-normal">{noQuoteLabel(participant.status)}</div></th>)}</tr></thead>
+            <thead><tr style={listHeadRowStyle}><th className={`sticky left-0 z-10 min-w-[260px] bg-white px-4 py-3 ${typography.tableHeader}`} style={{ color: A.gray1 }}>{tr("询价单行项目", "RFQ line item")}</th>{comparison.responses.map((response) => <th className={`min-w-[230px] px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} key={response.supplierId}><div>{response.supplierName || response.supplierId}</div><div className="mt-1 font-normal">{response.supplierId}</div>{scorecard.data && <SupplierRecord row={recordOf(response.supplierId)} tr={tr} />}<CopySupplierNote comparison={comparison} response={response} history={history} historyKeyOf={historyKeyOf} /></th>)}{noQuote.map((participant) => <th className={`min-w-[180px] bg-slate-50 px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} data-testid={`rfq-comparison-no-quote-head-${participant.supplierId}`} key={`no-quote-${participant.supplierId}`}><div>{participant.supplierName || participant.supplierId}</div><div className="mt-1 font-normal">{participant.supplierId}</div><div className="mt-1 font-normal">{noQuoteLabel(participant.status)}</div></th>)}</tr></thead>
             <tbody>{comparison.lines.map((line, index) => <tr className={`${listRowClass} align-top`} style={listRowStyle(index, comparison.lines.length)} data-testid={`rfq-comparison-line-${line.rfqLineId}`} key={line.rfqLineId}>
               <td className="sticky left-0 z-10 bg-white px-4 py-3"><div className="font-medium">{line.itemName || line.sku || line.itemId || line.rfqLineId}</div><div className="mt-1" style={{ color: A.sub }} title={line.rfqLineId}>{line.sku || "—"}</div><div className="mt-2 tabular-nums">{tr("需求", "Required")}: {quantity(line.requestedQuantity)} {unitLabel(line.unit, language, Number(line.requestedQuantity))}</div></td>
               {comparison.responses.map((response) => {
