@@ -11,6 +11,7 @@ import { reportReadAccess, scopeBusinessContext, sendReadAccessError } from "../
 import { allocationTruncatedSubjects, createReorderListReadService } from "../domain/reorder-list-read-service.mjs";
 import { forecastClientFromEnv } from "../domain/reorder-point-forecast.mjs";
 import { readItemDemand } from "../domain/item-demand-forecast.mjs";
+import { readDemandOverview } from "../domain/item-demand-overview.mjs";
 import { readTenantTimezone } from "../domain/tenant-timezone.mjs";
 import { tenantCalendarDay } from "../domain/tenant-calendar-day.mjs";
 
@@ -279,6 +280,30 @@ export async function handleInventoryRoute(ctx) {
   // forecast page. Read only; without a service it still returns the weeks.
   // ?forecast=0 returns the weeks without asking the service (forecast: null),
   // so the page shows them while the model works.
+  // /api/inventory/demand: the page's overview before an item is chosen, every
+  // item sold in the last 52 weeks with its A/B/C class and demand pattern
+  // (item-demand-overview.mjs). Read only, and no forecast service call.
+  if (req.method === "GET" && url.pathname === "/api/inventory/demand") {
+    const env = ctx.env || process.env;
+    const injected = ctx.inventoryPrisma || ctx.outboundPrisma;
+    if (!injected && !env.DATABASE_URL) {
+      send(res, 409, { error: "Item demand requires database persistence.", code: "ITEM_DEMAND_NOT_AVAILABLE" });
+      return true;
+    }
+    const prisma = injected || (await getPrismaClient(env));
+    const timeZone = await readTenantTimezone(ctx);
+    const now = ctx.reorderListNow instanceof Date ? ctx.reorderListNow : new Date();
+    const overview = await readDemandOverview({
+      prisma,
+      tenantId: ctx.identity.tenantId,
+      warehouseIds: access?.warehouseIds ?? null,
+      today: tenantCalendarDay(now, timeZone),
+      timeZone,
+    });
+    send(res, 200, { ...overview, generatedAt: now.toISOString() });
+    return true;
+  }
+
   const demandMatch = /^\/api\/inventory\/demand\/([^/]+)$/.exec(url.pathname);
   if (req.method === "GET" && demandMatch) {
     const env = ctx.env || process.env;

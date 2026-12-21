@@ -10,6 +10,7 @@ import { EChart } from "../reports/charts/EChart";
 import { PALETTE } from "../reports/charts/chartOptions";
 import { useMediaQuery } from "../procurement/listPaging";
 import { useItemDemandCopy, type ItemDemandCopyKey } from "./itemDemandCopy";
+import ItemDemandOverview from "./ItemDemandOverview";
 
 // Demand & forecast (Inventory): one item's weekly shipments, the forecast
 // service's forecast for next week, and how its forecasts for recent weeks,
@@ -223,7 +224,7 @@ export default function ItemDemandPage() {
           {itemsFailed && <p className="mt-3 text-sm" style={{ color: A.danger }}>{t("itemsFailed")}</p>}
           {!itemsFailed && !items && <p className="mt-3 text-sm" style={{ color: A.sub }}>{t("loading")}</p>}
           {items && query.trim() && matches.total === 0 && <p className="mt-3 text-sm" style={{ color: A.sub }}>{t("noMatch", { q: query.trim() })}</p>}
-          {items && matches.shown.length > 0 && (
+          {items && query.trim() && matches.shown.length > 0 && (
             <ul className="mt-3 divide-y rounded-md border" style={{ borderColor: A.border }} data-testid="item-demand-matches">
               {matches.shown.map((item) => (
                 <li key={item.id}>
@@ -238,11 +239,13 @@ export default function ItemDemandPage() {
               ))}
             </ul>
           )}
-          {items && matches.total > matches.shown.length && (
+          {items && query.trim() && matches.total > matches.shown.length && (
             <p className="mt-2 text-xs" style={{ color: A.sub }}>{t("moreMatches", { shown: matches.shown.length, n: matches.total })}</p>
           )}
         </Card>
       )}
+
+      {!itemId && <ItemDemandOverview hidden={Boolean(query.trim())} onPick={(id) => setParams({ item: id, q: "" })} />}
 
       {itemId && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">

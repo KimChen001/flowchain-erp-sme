@@ -61,3 +61,22 @@ test('every line has an English and a Chinese text, and the reorder list links h
   assert.ok(reorderCopy.includes('demandLink: "Weekly demand",'))
   assert.ok(reorderCopy.includes('demandLink: "每周需求",'))
 })
+
+// The overview before an item is chosen (GET /api/inventory/demand,
+// item-demand-overview.mjs), borrowed from inventory planning tools: items by
+// sales value with their A/B/C class and demand pattern.
+test('without an item the page shows the overview; the catalog list answers a search', () => {
+  const overview = read('src/modules/inventory/ItemDemandOverview.tsx')
+  assert.ok(page.includes('{!itemId && <ItemDemandOverview hidden={Boolean(query.trim())} onPick={(id) => setParams({ item: id, q: "" })} />}'))
+  assert.ok(page.includes('{items && query.trim() && matches.shown.length > 0 && ('))
+  assert.ok(overview.includes('apiJson<Overview>("/api/inventory/demand")'))
+  assert.ok(overview.includes('<button onClick={() => onPick(row.itemId)} className="flex min-h-9'))
+  assert.ok(!/method: "(PATCH|POST|PUT|DELETE)"/.test(overview))
+  // Every pattern and A/B/C reason has a text in both languages.
+  for (const key of ['patternSmooth', 'patternErratic', 'patternIntermittent', 'patternLumpy', 'patternNew', 'abcMissingPrice', 'abcMixedCurrency', 'overviewTruncated']) {
+    assert.ok(overview.includes(`"${key}"`), key)
+    assert.equal(copy.split(`    ${key}: "`).length, 3, key)
+  }
+  // On a phone the two extra columns are left out.
+  assert.equal(overview.split('max-sm:hidden').length - 1, 4)
+})
