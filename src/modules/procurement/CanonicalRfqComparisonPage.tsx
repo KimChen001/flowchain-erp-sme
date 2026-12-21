@@ -168,12 +168,12 @@ function ResponseSummary({ responses }: { responses: RfqComparisonResponse[] }) 
       {responses.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单尚无报价记录。", "This RFQ has no quotation records.")}</div> : (
         <div className={tableScrollClass} ref={listTableCardsRef}>
           <table className={`w-full min-w-[1100px] text-left ${tableBodyTextClass}`}>
-            <thead><tr style={listHeadRowStyle}>{[tr("供应商", "Supplier"), tr("报价 / 报价修订", "Quotation / quote revision"), tr("状态", "Status"), tr("比较资格", "Eligibility"), tr("原币总额", "Original-currency total"), tr("提交时间", "Submitted"), tr("行项目覆盖", "Line coverage")].map((label) => <th className={label === tr("原币总额", "Original-currency total") || label === tr("原币报价", "Original-currency quote") ? thRightClass : thClass} style={{ color: A.gray1 }} key={label}>{label}</th>)}</tr></thead>
+            <thead><tr style={listHeadRowStyle}>{[tr("供应商", "Supplier"), tr("报价修订", "Quote revision"), tr("状态", "Status"), tr("比较资格", "Eligibility"), tr("原币总额", "Original-currency total"), tr("提交时间", "Submitted"), tr("行项目覆盖", "Line coverage")].map((label) => <th className={label === tr("原币总额", "Original-currency total") || label === tr("原币报价", "Original-currency quote") ? thRightClass : thClass} style={{ color: A.gray1 }} key={label}>{label}</th>)}</tr></thead>
             <tbody>{responses.map((response, index) => {
               const revision = response.latestRevision;
               return <tr className={`${listRowClass} align-top`} style={listRowStyle(index, responses.length)} data-testid={`rfq-comparison-response-${response.supplierId}`} key={`${response.supplierId}:${response.quotationId}`}>
                 <td className={tdClass}><div className="font-medium">{response.supplierName || tr("未提供名称", "Name not provided")}</div><div className="mt-1" style={{ color: A.sub }}>{response.supplierId}</div></td>
-                <td className={tdClass}><div>{response.quotationId}</div><div className="mt-1" style={{ color: A.sub }}>{revision ? tr(`报价修订 ${revision.revisionNumber}`, `Quote revision ${revision.revisionNumber}`) : tr("缺少报价修订", "Quote revision missing")}</div></td>
+                <td className={tdClass} data-testid={`rfq-comparison-revision-${response.supplierId}`}>{revision ? tr(`报价修订 ${revision.revisionNumber}`, `Quote revision ${revision.revisionNumber}`) : tr("缺少报价修订", "Quote revision missing")}</td>
                 <td className={tdClass}>{revision?.status ? <StatusChip label={localLabel(REVISION_STATUS_LABELS, revision.status, language, revision.statusRaw || tr("未知", "Unknown"))} tone={statusToneOf(revision.status)} /> : tr("不可用", "Unavailable")}</td>
                 <td className={`px-4 py-3 ${response.comparisonEligibility === "eligible" ? "" : "bg-slate-50/70 text-slate-500"}`}>{eligibilityChip(response.comparisonEligibility, language)}{response.eligibilityReasons.length > 0 && <div className="mt-2 text-[11px]" style={{ color: A.sub }}>{response.eligibilityReasons.map((reason) => localLabel(ELIGIBILITY_REASON_LABELS, reason, language, reason)).join(" · ")}</div>}</td>
                 <td className="px-4 py-3 text-right font-medium tabular-nums">{exactAmount(revision?.quotedAmount, revision?.currency)}</td>
@@ -336,7 +336,7 @@ function AwardDecisionPanel({ comparison, award, canAward, onAward, orderAction,
   // One sentence for a savings figure: saves, costs more, the same, or nothing to compare.
   const savingsText = (savings: { amount: string | null; comparedLineCount: number; notComparedLineCount: number }, currency?: string | null) => {
     const lines = savings.comparedLineCount + savings.notComparedLineCount;
-    const counted = tr(`（${savings.comparedLineCount}/${lines} 行有历史采购价）`, ` (${savings.comparedLineCount} of ${lines} lines have an earlier PO price)`);
+    const counted = tr(`（${savings.comparedLineCount}/${lines} 行有历史采购价）`, ` (${savings.comparedLineCount} of ${lines} ${lines === 1 ? "line has" : "lines have"} an earlier PO price)`);
     if (!savings.amount) return tr("没有可比较的历史采购价。", "No earlier PO price to compare with.");
     if (/^-?0\.0000$/.test(savings.amount)) return tr(`与上次采购价相同${counted}。`, `Same as the last price paid${counted}.`);
     if (savings.amount.startsWith("-")) return tr(`比上次采购价多花 ${exactAmount(savings.amount.slice(1), currency)}${counted}。`, `Costs ${exactAmount(savings.amount.slice(1), currency)} more than the last price paid${counted}.`);
