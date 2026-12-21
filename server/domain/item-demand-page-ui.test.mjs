@@ -55,7 +55,9 @@ test('every line has an English and a Chinese text, and the reorder list links h
   assert.ok(keys('en-US').length > 30)
   assert.deepEqual(keys('zh-CN'), keys('en-US'))
   assert.ok(reorder.includes('const demandHref = (itemId: string) => `/app/inventory/demand?item=${encodeURIComponent(itemId)}`;'))
-  assert.ok(reorder.includes('<Link to={demandHref(row.itemId)}'))
+  // The daily demand figure is the link, so the row keeps its height.
+  assert.equal(reorder.split('<Link to={demandHref(row.itemId)}').length - 1, 2)
+  assert.ok(reorder.includes('<span className="sr-only"> · {t("demandLink")}</span></Link>'))
   assert.ok(reorderCopy.includes('demandLink: "Weekly demand",'))
   assert.ok(reorderCopy.includes('demandLink: "每周需求",'))
 })
