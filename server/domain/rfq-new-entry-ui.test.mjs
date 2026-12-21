@@ -94,8 +94,8 @@ test('at least one supplier is needed; the request\'s and the preferred supplier
   // SUP-OLD and SUP-3 are inactive: the server would refuse them.
   const found = suggestedSuppliers(request, preferred, new Set(['SUP-1', 'SUP-2']))
   assert.deepEqual([...found.keys()], ['SUP-1', 'SUP-2'])
-  assert.deepEqual(found.get('SUP-1'), { onRequest: true, preferred: true, preferredFor: ['SKU-A'] })
-  assert.deepEqual(found.get('SUP-2'), { onRequest: false, preferred: true, preferredFor: ['SKU-B'] })
+  assert.deepEqual(found.get('SUP-1'), { onRequest: true, preferred: true, preferredFor: ['SKU-A'], orderedFor: [], lastOrder: null })
+  assert.deepEqual(found.get('SUP-2'), { onRequest: false, preferred: true, preferredFor: ['SKU-B'], orderedFor: [], lastOrder: null })
 })
 
 test('the due date starts 7 days from the workspace today, or at an earlier need-by date', () => {
@@ -121,4 +121,37 @@ test('an approved request\'s page offers Request quotes with the same dialog', (
   assert.match(requests, /\{canRequestQuotes && quotesFor === selected\.id && <NewRfqDialog request=\{selected\} onClose=\{\(\) => setQuotesFor\(""\)\} \/>\}/)
   // The dialog says when the request already has an open RFQ, and links it.
   assert.match(dialog, /data-testid="new-rfq-open-rfq-link"/)
+})
+
+// Borrowed from Fairmarkit: suggest the suppliers the items were bought from
+// before, from the workspace's own issued purchase orders
+// (GET /api/procurement/item-supplier-orders, one read per item), ticked
+// after the request's and preferred suppliers; the buyer unticks any.
+test('the suppliers each item was last ordered from are suggested after the others', () => {
+  const request = { id: 'PR-2', status: 'approved', lines: [{ itemId: 'ITEM-A', sku: 'SKU-A', supplierId: 'SUP-1' }, { itemId: 'ITEM-B', sku: 'SKU-B' }] }
+  const past = new Map([
+    ['ITEM-A', [
+      { supplierId: 'SUP-1', orderNumber: 'PO-9', day: '2026-11-02' },
+      { supplierId: 'SUP-4', orderNumber: 'PO-7', day: '2026-10-01' },
+      { supplierId: 'SUP-5', orderNumber: 'PO-3', day: '2026-06-01' },
+      { supplierId: 'SUP-6', orderNumber: 'PO-5', day: '2026-08-01' },
+      { supplierId: 'SUP-OLD', orderNumber: 'PO-8', day: '2026-10-20' },
+    ]],
+    ['ITEM-B', [{ supplierId: 'SUP-4', orderNumber: null, day: '2026-11-10' }]],
+  ])
+  const found = suggestedSuppliers(request, new Map(), new Set(['SUP-1', 'SUP-4', 'SUP-5', 'SUP-6']), past)
+  // SUP-OLD is inactive; of ITEM-A's other suppliers the latest three are kept (SUP-5 is the oldest).
+  assert.deepEqual([...found.keys()], ['SUP-1', 'SUP-4', 'SUP-6'])
+  assert.deepEqual(found.get('SUP-1'), { onRequest: true, preferred: false, preferredFor: [], orderedFor: ['SKU-A'], lastOrder: { supplierId: 'SUP-1', orderNumber: 'PO-9', day: '2026-11-02' } })
+  assert.deepEqual(found.get('SUP-4').orderedFor, ['SKU-A', 'SKU-B'])
+  assert.equal(found.get('SUP-4').lastOrder.day, '2026-11-10')
+  // Without past orders the suggestions are as before.
+  assert.deepEqual([...suggestedSuppliers(request, new Map(), new Set(['SUP-1', 'SUP-4'])).keys()], ['SUP-1'])
+})
+
+test('the dialog reads each item\'s past orders and adds those suppliers ticked', () => {
+  assert.match(dialog, /apiJson<\{ lastOrders\?: PastOrder\[\] \}>\(`\/api\/procurement\/item-supplier-orders\?itemId=\$\{encodeURIComponent\(itemId\)\}`\)/)
+  assert.match(dialog, /setTicked\(\(current\) => new Set\(\[\.\.\.current, \.\.\.added\]\)\);/)
+  assert.match(dialog, /orderedBefore: \["Ordered before for \{items\} \(last \{number\}, \{date\}\)", "曾为 \{items\} 下单（最近 \{number\}，\{date\}）"\]/)
+  assert.match(dialog, /data-testid="new-rfq-past-orders-loading">\{tr\("pastOrdersLoading"\)\}/)
 })

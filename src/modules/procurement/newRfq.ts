@@ -51,19 +51,29 @@ export function defaultRfqDueDate(today: string, request: RfqSourceRequest | nul
   return needBy < today ? today : needBy;
 }
 
-// Why a supplier is ticked: it is on one of the request's lines, or it is
-// the preferred supplier of a line's item (the SKUs or names of those items).
-export type SupplierSuggestion = { onRequest: boolean; preferred: boolean; preferredFor: string[] };
+// A supplier's last issued purchase order of an item, as
+// GET /api/procurement/item-supplier-orders gives it.
+export type PastOrder = { supplierId: string; orderNumber?: string | null; day: string };
+
+// At most this many suppliers per item from past orders, the latest first.
+export const PAST_SUPPLIERS_PER_ITEM = 3;
+
+// Why a supplier is ticked: it is on one of the request's lines, it is the
+// preferred supplier of a line's item, or a line's item was ordered from it
+// before (the SKUs or names of those items, and its latest such order).
+export type SupplierSuggestion = { onRequest: boolean; preferred: boolean; preferredFor: string[]; orderedFor: string[]; lastOrder: PastOrder | null };
 
 /**
  * The suppliers ticked to start with, in the order of the request's lines:
  * each active supplier on a line, and each line item's active preferred
- * supplier. The server refuses an inactive supplier, so none is suggested.
+ * supplier; then, once pastOrders is read, the active suppliers each line's
+ * item was last ordered from (up to PAST_SUPPLIERS_PER_ITEM per item, the
+ * latest first). The server refuses an inactive supplier, so none is suggested.
  */
-export function suggestedSuppliers(request: RfqSourceRequest, preferredByItem: ReadonlyMap<string, string>, activeIds: ReadonlySet<string>) {
+export function suggestedSuppliers(request: RfqSourceRequest, preferredByItem: ReadonlyMap<string, string>, activeIds: ReadonlySet<string>, pastOrders: ReadonlyMap<string, readonly PastOrder[]> = new Map()) {
   const found = new Map<string, SupplierSuggestion>();
   const entry = (id: string) => {
-    if (!found.has(id)) found.set(id, { onRequest: false, preferred: false, preferredFor: [] });
+    if (!found.has(id)) found.set(id, { onRequest: false, preferred: false, preferredFor: [], orderedFor: [], lastOrder: null });
     return found.get(id) as SupplierSuggestion;
   };
   for (const line of request.lines || []) {
@@ -75,6 +85,16 @@ export function suggestedSuppliers(request: RfqSourceRequest, preferredByItem: R
     suggestion.preferred = true;
     const what = String(line.sku || line.itemNameSnapshot || "").trim();
     if (what && !suggestion.preferredFor.includes(what)) suggestion.preferredFor.push(what);
+  }
+  for (const line of request.lines || []) {
+    const orders = line.itemId ? [...(pastOrders.get(line.itemId) || [])] : [];
+    const what = String(line.sku || line.itemNameSnapshot || "").trim();
+    const latest = orders.filter((order) => activeIds.has(order.supplierId)).sort((a, b) => b.day.localeCompare(a.day)).slice(0, PAST_SUPPLIERS_PER_ITEM);
+    for (const order of latest) {
+      const suggestion = entry(order.supplierId);
+      if (what && !suggestion.orderedFor.includes(what)) suggestion.orderedFor.push(what);
+      if (!suggestion.lastOrder || order.day > suggestion.lastOrder.day) suggestion.lastOrder = order;
+    }
   }
   return found;
 }
