@@ -125,6 +125,8 @@ import { PublicDataNoteBanner } from "./PublicDataNote";
 
 const ReportsPanel = React.lazy(() => import("../modules/reports/Page"));
 const UniversalIntakePanel = React.lazy(() => import("../modules/intake/Page"));
+// Loaded on its own: its chart library is large and most pages have no chart.
+const ItemDemandPage = React.lazy(() => import("../modules/inventory/ItemDemandPage"));
 
 type GlobalSearchResult = {
   id: string;
@@ -1082,6 +1084,7 @@ export default function FlowChainApp() {
     "outbound-workbench": <OutboundWorkbench />,
     "inventory-operations": <InventoryOperationsWorkbench />,
     "inventory-reorder": <ReorderListPage />,
+    "inventory-demand": <ItemDemandPage />,
     "returns-quarantine": <ReturnQuarantineWorkbench />,
     procurement: (
       <ProcurementPanel

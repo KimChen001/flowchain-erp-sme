@@ -33,7 +33,7 @@ export const routeClassificationIds: Record<RouteClassification, Set<string>> = 
     procurement:receiving-detail
     procurement:match-detail
     inventory inventory:stock inventory:movements inventory:warnings
-    inventory:reorder inventory:lots inventory:serials inventory:bins
+    inventory:reorder inventory:demand inventory:lots inventory:serials inventory:bins
     inventory:exceptions
     sales sales:orders sales:shipments sales:risks sales:evidence sales:order-detail
     sales:invoices sales:invoice-detail sales:invoice-document
@@ -343,7 +343,7 @@ mapPermission("procurement.prices.read", "procurement:rfq-comparison");
 mapPermission("returns.request.read", "procurement:returns");
 mapPermission(
   "inventory.balance.read",
-  "inventory inventory:stock inventory:movements inventory:warnings inventory:reorder inventory:lots inventory:serials inventory:bins inventory:exceptions inventory:operations",
+  "inventory inventory:stock inventory:movements inventory:warnings inventory:reorder inventory:demand inventory:lots inventory:serials inventory:bins inventory:exceptions inventory:operations",
 );
 mapPermission(
   "inventory.transfer.read",

@@ -10,6 +10,7 @@ import { getPrismaClient } from "../persistence/prisma-client.mjs";
 import { reportReadAccess, scopeBusinessContext, sendReadAccessError } from "../domain/report-read-access.mjs";
 import { allocationTruncatedSubjects, createReorderListReadService } from "../domain/reorder-list-read-service.mjs";
 import { forecastClientFromEnv } from "../domain/reorder-point-forecast.mjs";
+import { readItemDemand } from "../domain/item-demand-forecast.mjs";
 import { readTenantTimezone } from "../domain/tenant-timezone.mjs";
 import { tenantCalendarDay } from "../domain/tenant-calendar-day.mjs";
 
@@ -272,6 +273,44 @@ export async function handleInventoryRoute(ctx) {
   // suggestion (reorder-point-forecast.mjs) and returns only that, per item,
   // so the list itself never waits for the forecast service. It is there only
   // when FLOWCHAIN_FORECAST_URL is set; the list says so in forecastAvailable.
+  // /api/inventory/demand/:itemId: one item's weekly shipments and the
+  // forecast service's one-week-ahead forecasts, for next week and for each
+  // recent week as made before it (item-demand-forecast.mjs), for the Demand &
+  // forecast page. Read only; without a service it still returns the weeks.
+  // ?forecast=0 returns the weeks without asking the service (forecast: null),
+  // so the page shows them while the model works.
+  const demandMatch = /^\/api\/inventory\/demand\/([^/]+)$/.exec(url.pathname);
+  if (req.method === "GET" && demandMatch) {
+    const env = ctx.env || process.env;
+    const injected = ctx.inventoryPrisma || ctx.outboundPrisma;
+    if (!injected && !env.DATABASE_URL) {
+      send(res, 409, { error: "Item demand requires database persistence.", code: "ITEM_DEMAND_NOT_AVAILABLE" });
+      return true;
+    }
+    const prisma = injected || (await getPrismaClient(env));
+    const forecastClient = ctx.forecastClient !== undefined ? ctx.forecastClient : forecastClientFromEnv(env);
+    const timeZone = await readTenantTimezone(ctx);
+    const now = ctx.reorderListNow instanceof Date ? ctx.reorderListNow : new Date();
+    let itemId;
+    try { itemId = decodeURIComponent(demandMatch[1]); } catch { itemId = ""; }
+    const demand = itemId ? await readItemDemand({
+      prisma,
+      tenantId: ctx.identity.tenantId,
+      itemId,
+      warehouseIds: access?.warehouseIds ?? null,
+      today: tenantCalendarDay(now, timeZone),
+      timeZone,
+      forecastClient,
+      withForecast: url.searchParams.get("forecast") !== "0",
+    }) : null;
+    if (!demand) {
+      send(res, 404, { error: "No such item.", code: "ITEM_NOT_FOUND" });
+      return true;
+    }
+    send(res, 200, { ...demand, forecastConfigured: Boolean(forecastClient), generatedAt: now.toISOString() });
+    return true;
+  }
+
   const reorderForecast = url.pathname === "/api/inventory/reorder-list/forecast";
   if (req.method === "GET" && (url.pathname === "/api/inventory/reorder-list" || reorderForecast)) {
     const env = ctx.env || process.env;

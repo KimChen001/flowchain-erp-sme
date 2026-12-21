@@ -291,6 +291,7 @@ function AdoptSuggestionsDialog({ rows, t, onClose, onDone }: { rows: ReorderRow
 }
 
 const itemHref = (itemId: string) => `/app/master-data/items/${encodeURIComponent(itemId)}`;
+const demandHref = (itemId: string) => `/app/inventory/demand?item=${encodeURIComponent(itemId)}`;
 
 type Copy = ReturnType<typeof useReorderListCopy>;
 const NO_SUGGESTION: Record<string, ReorderListCopyKey> = {
@@ -805,11 +806,12 @@ export default function ReorderListPage() {
                             <td className={cell} data-testid="reorder-demand">
                               {row.demand.enough ? (
                                 <div className="max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-1.5" title={t.count("demandDays", row.demand.shipmentDays, { window: row.demand.windowDays })}>
-                                  <div className="whitespace-nowrap">{t("perDay", { value: withUnit(oneDecimal(row.demand.averageDailyDemand), row.unit, t.language) })}</div>
+                                  {/* The figure opens the item's weekly shipments and forecast (Demand & forecast) without adding a line to the row. */}
+                                  <div className="whitespace-nowrap"><Link to={demandHref(row.itemId)} style={{ color: A.blue }} data-testid={`reorder-demand-link-${row.sku}`}>{t("perDay", { value: withUnit(oneDecimal(row.demand.averageDailyDemand), row.unit, t.language) })}<span className="sr-only"> · {t("demandLink")}</span></Link></div>
                                   <div className={`${small} whitespace-nowrap`} style={{ color: A.sub }}>{t.count("demandDaysShort", row.demand.shipmentDays, { window: row.demand.windowDays })}</div>
                                 </div>
                               ) : (
-                                <div className={small} style={{ color: A.sub }}>{t.count("notEnoughHistory", row.demand.shipmentDays)}</div>
+                                <Link to={demandHref(row.itemId)} className={`${small} block underline decoration-dotted underline-offset-2`} style={{ color: A.sub }} data-testid={`reorder-demand-link-${row.sku}`}>{t.count("notEnoughHistory", row.demand.shipmentDays)}<span className="sr-only"> · {t("demandLink")}</span></Link>
                               )}
                             </td>
                             <td className={`${cell} whitespace-nowrap`}>{withUnit(row.shortfall, row.unit, t.language)}</td>

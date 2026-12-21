@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { backfillTenantAuthorization } from '../../server/auth/authorization-backfill.mjs'
+import { createPrismaClient } from '../../server/persistence/prisma-client.mjs'
+import { createDatabaseRepositoryRegistry } from '../../server/repositories/adapter-registry.mjs'
+import { handleInventoryRoute } from '../../server/routes/inventory.routes.mjs'
+import { addCalendarDays } from '../../shared/purchase-request-prefill.mjs'
+
+// One item's weekly shipments and forecasts over seeded records: ten posted
+// weekly shipments, a reversed one, a shipment of another item, a reader
+// limited to one warehouse and a reader without inventory access.
+// Run with: node scripts/run-postgres-test-files.mjs tests/postgres/item-demand.test.mjs
+
+const tenantId = 'tenant-item-demand'
+const users = {
+  admin: { id: 'id-admin', role: 'admin' },
+  east: { id: 'id-east', role: 'business-specialist' },
+  finance: { id: 'id-finance', role: 'finance-specialist' },
+}
+// Noon in New York on Oct 5: the workspace day is 2026-10-05, so the last
+// whole week ends on Oct 4.
+const NOW = new Date('2026-10-05T16:00:00Z')
+const weekEnd = (back) => addCalendarDays('2026-10-04', -7 * back)
+
+test('the demand page reads weekly shipments and one-week-ahead forecasts for an item', async () => {
+  assert.ok(process.env.DATABASE_URL_TEST, 'An isolated test database is required')
+  const env = { ...process.env, FLOWCHAIN_PERSISTENCE_MODE: 'database', NODE_ENV: 'test' }
+  const prisma = await createPrismaClient(env)
+  try {
+    await prisma.tenant.create({ data: { id: tenantId, name: tenantId, countryCode: 'US', locale: 'en-US', currency: 'USD', timezone: 'America/New_York' } })
+    for (const code of ['ID-EAST', 'ID-WEST']) await prisma.warehouse.create({ data: { id: code, tenantId, code, name: code, status: 'active' } })
+    for (const user of Object.values(users)) await prisma.user.create({ data: { ...user, tenantId, email: `${user.id}@item-demand.invalid`, name: user.id } })
+    await backfillTenantAuthorization(prisma, tenantId, { actorId: users.admin.id })
+    await prisma.userWarehouseScope.create({ data: { id: 'id-east-scope', tenantId, userId: users.east.id, warehouseId: 'ID-EAST', accessLevel: 'operate' } })
+    await prisma.item.createMany({ data: [
+      { id: 'ID-ITEM-A', tenantId, sku: 'ID-A', name: 'Valve', unit: 'pcs' },
+      { id: 'ID-ITEM-B', tenantId, sku: 'ID-B', name: 'Gasket', unit: 'pcs' },
+    ] })
+
+    const ship = async (n, day, quantity, { itemId = 'ID-ITEM-A', postingStatus = 'posted' } = {}) => {
+      await prisma.salesOrder.create({ data: { id: `ID-SO-${n}`, tenantId, orderNumber: `ID-SO-${n}`, customerName: 'Customer', workflowStatus: 'confirmed', currency: 'USD', lines: { create: [{ id: `ID-SOL-${n}`, itemId, sku: itemId, itemName: itemId, orderedQuantity: quantity, fulfilledQuantity: quantity, unit: 'pcs' }] } } })
+      await prisma.shipmentDocument.create({ data: { id: `ID-SHIP-${n}`, tenantId, shipmentNumber: `ID-SHIP-${n}`, salesOrderId: `ID-SO-${n}`, workflowStatus: 'ready', postingStatus, postedAt: new Date(`${day}T15:00:00Z`), reversedAt: postingStatus === 'reversed' ? new Date(`${day}T18:00:00Z`) : null, lines: { create: [{ id: `ID-SHIPL-${n}`, salesOrderLineId: `ID-SOL-${n}`, itemId, sku: itemId, requestedQuantity: quantity, postedQuantity: quantity, unit: 'pcs' }] } } })
+    }
+    // 11, 12, ... 20 pcs on the first day of each of the last ten weeks.
+    for (let n = 1; n <= 10; n += 1) await ship(n, addCalendarDays(weekEnd(10 - n), -6), 10 + n)
+    // A reversed 500 and 99 of another item in the last week are not its demand.
+    await ship(11, weekEnd(0), 500, { postingStatus: 'reversed' })
+    await ship(12, weekEnd(0), 99, { itemId: 'ID-ITEM-B' })
+
+    const repositories = createDatabaseRepositoryRegistry({ env, prisma })
+    const calls = []
+    // The median is the last week, the 5-in-6 level 3 more.
+    const forecastClient = { quantiles: async (series, q) => { calls.push(series.map((s) => s.length)); return { values: series.map((s) => s.at(-1) + (q === 0.5 ? 0 : 3)), model: 'test-model' } } }
+    const call = async (key, itemId = 'ID-ITEM-A', extra = {}, query = '') => {
+      let sent
+      const ctx = {
+        forecastClient, ...extra,
+        url: new URL(`http://local/api/inventory/demand/${encodeURIComponent(itemId)}${query}`), req: { method: 'GET', headers: {} }, res: {}, env, repositories, inventoryPrisma: prisma, reorderListNow: NOW,
+        identity: { authenticated: true, tenantId, userId: users[key].id, role: users[key].role, source: 'signed-session' },
+        send: (_res, status, payload) => { sent = { status, body: JSON.parse(JSON.stringify(payload ?? null)) } },
+      }
+      assert.equal(await handleInventoryRoute(ctx), true)
+      return sent
+    }
+
+    const admin = await call('admin')
+    assert.equal(admin.status, 200)
+    assert.equal(admin.body.today, '2026-10-05')
+    assert.deepEqual(admin.body.item, { itemId: 'ID-ITEM-A', sku: 'ID-A', name: 'Valve', unit: 'pcs' })
+    assert.equal(admin.body.forecastConfigured, true)
+    assert.equal(admin.body.historyWeeks, 10)
+    assert.deepEqual(admin.body.weeks.map((week) => week.shipped), [11, 12, 13, 14, 15, 16, 17, 18, 19, 20])
+    assert.deepEqual(admin.body.weeks.at(-1), { start: '2026-09-28', end: '2026-10-04', shipped: 20 })
+    // Weeks 9 and 10 have 8 weeks before them; next week uses all 10.
+    assert.deepEqual(calls[0], [8, 9, 10])
+    const forecast = admin.body.forecast
+    assert.equal(forecast.status, 'ok')
+    assert.equal(forecast.model, 'test-model')
+    assert.deepEqual(forecast.next, { start: '2026-10-05', end: '2026-10-11', median: 20, upper: 23 })
+    assert.deepEqual(forecast.backtest.map((row) => [row.actual, row.median, row.upper, row.naive]), [[19, 18, 21, 16.5], [20, 19, 22, 17.5]])
+    assert.deepEqual([forecast.summary.weeks, forecast.summary.coveredWeeks], [2, 2])
+
+    // ?forecast=0: the weeks at once, the service not asked.
+    const quick = await call('admin', 'ID-ITEM-A', {}, '?forecast=0')
+    assert.equal(quick.status, 200)
+    assert.equal(quick.body.weeks.length, 10)
+    assert.equal(quick.body.forecast, null)
+    assert.equal(quick.body.forecastConfigured, true)
+    assert.equal(calls.length, 2)
+
+    // Without a forecast service the weeks are still there, and so is the reason.
+    assert.deepEqual((await call('admin', 'ID-ITEM-A', { forecastClient: null }, '?forecast=0')).body.forecast, { status: 'unavailable', reason: 'not_configured' })
+    const plain = await call('admin', 'ID-ITEM-A', { forecastClient: null })
+    assert.equal(plain.status, 200)
+    assert.equal(plain.body.forecastConfigured, false)
+    assert.equal(plain.body.weeks.length, 10)
+    assert.deepEqual(plain.body.forecast, { status: 'unavailable', reason: 'not_configured' })
+
+    // Shipments are not split by warehouse, so a reader limited to some
+    // warehouses sees no history rather than the whole company's.
+    const east = await call('east')
+    assert.equal(east.status, 200)
+    assert.deepEqual(east.body.weeks, [])
+    assert.deepEqual(east.body.forecast, { status: 'unavailable', reason: 'warehouse_scope' })
+
+    assert.equal((await call('finance')).status, 403)
+    assert.equal((await call('admin', 'NO-SUCH-ITEM')).status, 404)
+    // Another tenant's item is not found either.
+    await prisma.tenant.create({ data: { id: 'tenant-item-demand-other', name: 'other', countryCode: 'US', locale: 'en-US', currency: 'USD', timezone: 'America/New_York' } })
+    await prisma.item.create({ data: { id: 'ID-OTHER', tenantId: 'tenant-item-demand-other', sku: 'OT-1', name: 'Other', unit: 'pcs' } })
+    assert.equal((await call('admin', 'ID-OTHER')).status, 404)
+  } finally {
+    await prisma.$disconnect()
+  }
+})
