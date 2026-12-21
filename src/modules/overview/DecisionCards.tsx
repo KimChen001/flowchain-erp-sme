@@ -281,7 +281,7 @@ function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, tod
   // Details. The body stays mounted, so an edited message survives closing it.
   const [open, setOpen] = useState(false);
   const toggle = (
-    <button type="button" className="flex shrink-0 items-center gap-0.5 text-xs font-medium text-blue-600" aria-expanded={open} onClick={() => setOpen((value) => !value)} data-testid="decision-details">
+    <button type="button" className="flex shrink-0 items-center gap-0.5 text-xs font-medium text-blue-600 max-sm:min-h-9" aria-expanded={open} onClick={() => setOpen((value) => !value)} data-testid="decision-details">
       {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
       {open ? t("hideDetails") : t("details")}
     </button>

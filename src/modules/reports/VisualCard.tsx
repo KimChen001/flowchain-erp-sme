@@ -118,7 +118,8 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
     download(fileName(title, "csv"), new Blob([String.fromCharCode(0xfeff), chartTableCsv(chartTable(chart, context))], { type: "text/csv;charset=utf-8" }));
     toast.success(copy("Chart data downloaded"), { description: title });
   };
-  const tool = "rounded-md p-1.5 transition hover:bg-slate-100 disabled:opacity-30";
+  // 36 px on a phone, like the rest of the app's row actions (12/21 Reports pass: they were 26 px).
+  const tool = "rounded-md p-1.5 transition hover:bg-slate-100 disabled:opacity-30 max-sm:inline-flex max-sm:h-9 max-sm:w-9 max-sm:items-center max-sm:justify-center";
   const toolbar = (inFocus: boolean) => <div className="flex shrink-0 items-center gap-0.5">
     <button type="button" className={tool} title={copy(mode === "chart" ? "Show data" : "Show chart")} aria-label={`${copy(mode === "chart" ? "Show data" : "Show chart")}: ${title}`} aria-pressed={mode === "table"} disabled={empty} onClick={() => setMode(mode === "chart" ? "table" : "chart")}>{mode === "chart" ? <Table2 size={14} color={A.gray1} /> : <BarChart3 size={14} color={A.gray1} />}</button>
     <button type="button" className={tool} title={copy("Download image")} aria-label={`${copy("Download image")}: ${title}`} disabled={empty || mode === "table"} onClick={downloadImage}><ImageDown size={14} color={A.gray1} /></button>
@@ -136,7 +137,7 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
   </div>;
   const footer = <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
     <div className="space-y-0.5">{partialNotes.map(note => <p key={note} className="text-[11px]" style={{ color: A.gray1 }} data-testid="visual-partial-note">{note}</p>)}{notes.map(note => <p key={note} className="text-[11px]" style={{ color: A.orange }}>{copy(note)}</p>)}{!notes.length && chart.crossFilter && chart.type !== "treemap" && <p className="text-[11px]" style={{ color: A.gray2 }}>{copy("Select the chart to filter this dashboard")}</p>}</div>
-    <button type="button" onClick={() => onDrill(chart.drilldownPath)} className="text-[11px] font-medium" style={{ color: A.blue }}>{copy("View business details")}</button>
+    <button type="button" onClick={() => onDrill(chart.drilldownPath)} className="text-[11px] font-medium max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" style={{ color: A.blue }}>{copy("View business details")}</button>
   </div>;
   return <>
     <Card className={`min-w-0 p-4 ${className}`} data-chart-title={title} data-chart-type={chart.type} data-chart-id={chart.id}>

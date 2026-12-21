@@ -22,6 +22,7 @@ import { useI18n } from "../../i18n/I18n";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { formatCalendarDay } from "../../lib/format";
 import { unitLabel } from "../../i18n/unitLabels";
+import { withUnitLabel } from "./reportUnitLabels";
 import { apiErrorView } from "../../lib/apiErrorText";
 export { formatMetric } from "./currencyFormatting.mjs";
 
@@ -257,7 +258,8 @@ export function BiDashboard({ view, onNavigate: _onNavigate, afterInsights }: { 
   const chartContext = useMemo<ChartContext>(() => ({
     copy,
     entityColor: (name) => supplierColors.size ? supplierColors.get(name) ?? OTHER_COLOR : undefined,
-    category: (chart, name) => isStatusChart(chart) ? reportStatusCopy(name, language) : copy(name),
+    // A name the server ends with its stock unit, "84077 (pcs)", shows the unit in the interface language.
+    category: (chart, name) => isStatusChart(chart) ? reportStatusCopy(name, language) : withUnitLabel(copy(name), chart.units, language),
     format: (value, unit, currencyCode) => value === null ? "—" : formatMetric(value, unit, currencyCode ?? report?.dataScope.currencyCode ?? null, { locale, language }),
     compact: (value, unit, currencyCode) => compactValue(value, unit, currencyCode ?? report?.dataScope.currencyCode ?? null, locale),
     ratio: (count, total) => language === "zh-CN" ? `${count} / ${total}` : `${count} of ${total}`,
