@@ -28,3 +28,9 @@ test('report tools and Today details are 36 px on a phone', () => {
   assert.ok(card.includes('className="text-[11px] font-medium max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" style={{ color: A.blue }}>{copy("View business details")}</button>'))
   assert.ok(today.includes('className="flex shrink-0 items-center gap-0.5 text-xs font-medium text-blue-600 max-sm:min-h-9" aria-expanded={open}'))
 })
+
+test("the receipt's show details toggle is 36 px on a phone", () => {
+  const receipt = read('src/modules/receiving/ReceivingPostingWorkbench.tsx')
+  const toggle = receipt.split('\n').find((line) => line.includes('data-testid="receiving-reconciliation-toggle"'))
+  assert.ok(toggle.includes('className="text-sm font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center"'))
+})
