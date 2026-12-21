@@ -34,3 +34,28 @@ test("the receipt's show details toggle is 36 px on a phone", () => {
   const toggle = receipt.split('\n').find((line) => line.includes('data-testid="receiving-reconciliation-toggle"'))
   assert.ok(toggle.includes('className="text-sm font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center"'))
 })
+
+// The assistant panel pass (12/21): the thumbs (24 px), the feedback form, the
+// "View in Reports" / "Show all" / "Back" text buttons, the purchase request
+// form's search results and remove button, and the knowledge library buttons
+// were 16–28 px on a phone. Desktop sizes stay as they were.
+test('assistant answer and knowledge buttons are 36 px on a phone', () => {
+  const dir = 'src/modules/ai-assistant'
+  const footer = read(`${dir}/v2/AnswerFooter.tsx`)
+  assert.ok(footer.includes('className="flex h-6 w-6 items-center justify-center rounded hover:bg-slate-100 max-sm:h-9 max-sm:w-9"'))
+  assert.ok(footer.includes('className="rounded-full border px-2.5 py-1 max-sm:min-h-9"'))
+  assert.ok(footer.includes('className="rounded-md px-3 py-1 font-medium text-white disabled:opacity-50 max-sm:min-h-9"'))
+  assert.ok(read(`${dir}/v2/parts/ChartPart.tsx`).includes('className="text-[13px] font-medium hover:underline max-sm:min-h-9"'))
+  assert.ok(read(`${dir}/v2/parts/DataTablePart.tsx`).includes('const linkClass = "text-[13px] font-medium hover:underline max-sm:min-h-9";'))
+  const form = read(`${dir}/v2/parts/PurchaseRequestFormPart.tsx`)
+  assert.ok(form.includes('const linkClass = "text-[13px] font-medium hover:underline disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-9";'))
+  assert.ok(form.includes('className="w-full rounded-md px-2 py-1 text-left hover:bg-blue-50 max-sm:min-h-9"'))
+  assert.ok(form.includes('className="p-0.5 max-sm:flex max-sm:h-9 max-sm:w-9 max-sm:items-center max-sm:justify-center"'))
+  const back = read(`${dir}/v2/parts/RecordActionsPart.tsx`).split('\n').find((line) => line.includes('data-testid="ai-v2-record-back"'))
+  assert.ok(back.includes('max-sm:min-h-9'))
+  const library = read(`${dir}/KnowledgeLibrary.tsx`)
+  const buttons = library.split('\n').filter((line) => line.includes('<button'))
+  assert.equal(buttons.length, 7)
+  // The import button is already 36 px (py-2).
+  for (const button of buttons) assert.ok(button.includes('max-sm:min-h-9') || button.includes('px-4 py-2 text-sm'), button)
+})

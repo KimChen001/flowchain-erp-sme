@@ -23,7 +23,7 @@ export function ChartPart({ props, language, onNavigate }: { props: ChartProps; 
       <Suspense fallback={<div role="status" className="flex items-center justify-center text-[13px]" style={{ height: HEIGHT, color: A.sub }}>{copy.t("ai.v2.chartLoading")}</div>}>
         <ChartCanvas props={props} language={copy.language} label={label} height={HEIGHT} />
       </Suspense>
-      {report ? <button type="button" data-testid="ai-v2-view-in-reports" onClick={() => onNavigate?.(report.moduleId, null, { returnTo: "ai", source: "ai", query: report.query })} className="text-[13px] font-medium hover:underline" style={{ color: A.blue }}>{copy.t("ai.v2.viewInReports")}</button> : null}
+      {report ? <button type="button" data-testid="ai-v2-view-in-reports" onClick={() => onNavigate?.(report.moduleId, null, { returnTo: "ai", source: "ai", query: report.query })} className="text-[13px] font-medium hover:underline max-sm:min-h-9" style={{ color: A.blue }}>{copy.t("ai.v2.viewInReports")}</button> : null}
     </figure>
   );
 }

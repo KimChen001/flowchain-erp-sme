@@ -287,7 +287,7 @@ const chipStyle = { background: "#F0FDFA", color: TEAL_TEXT };
 const Chip = ({ children, style = chipStyle, testId }: { children: ReactNode; style?: { background: string; color: string }; testId?: string }) =>
   <span data-testid={testId} className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium leading-4" style={style}>{children}</span>;
 const SourceChip = ({ children }: { children: ReactNode }) => <Chip testId="ai-v2-pr-source">{children}</Chip>;
-const linkClass = "text-[13px] font-medium hover:underline disabled:cursor-not-allowed disabled:opacity-50";
+const linkClass = "text-[13px] font-medium hover:underline disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-9";
 const inputClass = "w-full rounded-lg px-2 py-1.5 text-[13px]";
 const inputStyle = { border: `1px solid ${A.gray4}`, background: A.white, color: A.label };
 
@@ -325,7 +325,7 @@ function ItemSearch({ copy, exclude, onAdd }: { copy: PartCopy; exclude: Set<str
             : !matches.length ? <li style={{ color: A.sub }}>{copy.t("ai.v2.form.searchEmpty")}</li>
             : matches.map((item) => (
               <li key={item.itemId || item.id}>
-                <button type="button" onClick={() => { setQuery(""); onAdd(item); }} className="w-full rounded-md px-2 py-1 text-left hover:bg-blue-50">
+                <button type="button" onClick={() => { setQuery(""); onAdd(item); }} className="w-full rounded-md px-2 py-1 text-left hover:bg-blue-50 max-sm:min-h-9">
                   <span className="font-semibold" style={{ color: A.blue }}>{item.sku}</span> <span style={{ color: A.label }}>{item.itemName || item.name}</span>
                 </button>
               </li>
@@ -667,7 +667,7 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
                     </p>
                   ) : null}
                 </div>
-                {line.origin === "added" ? <button type="button" onClick={() => setLines((current) => current.filter((other) => other.key !== line.key))} aria-label={copy.t("ai.v2.form.remove", { sku: row.item.sku })} className="p-0.5" style={{ color: A.gray1 }}><X size={14} /></button> : null}
+                {line.origin === "added" ? <button type="button" onClick={() => setLines((current) => current.filter((other) => other.key !== line.key))} aria-label={copy.t("ai.v2.form.remove", { sku: row.item.sku })} className="p-0.5 max-sm:flex max-sm:h-9 max-sm:w-9 max-sm:items-center max-sm:justify-center" style={{ color: A.gray1 }}><X size={14} /></button> : null}
               </div>
               {line.checked ? (
                 <div data-testid="ai-v2-pr-line-fields" className="grid gap-2 pl-6">

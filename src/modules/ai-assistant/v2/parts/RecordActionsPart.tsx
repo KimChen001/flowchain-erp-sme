@@ -266,7 +266,7 @@ export function RecordActionsPart({ props, language, onNavigate, receipt = null,
             <button type="button" data-testid="ai-v2-record-confirm-button" data-primary="true" disabled={busy || (REASON_RECORD_ACTIONS.includes(confirming) && !reason.trim())} onClick={() => void take(confirming)} className="inline-flex min-h-9 items-center rounded-lg px-3 py-2 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" style={{ background: confirming === "reject" ? toneStyle("danger").color : A.blue }}>
               {busy ? copy.t("ai.v2.actions.working") : copy.t(`ai.v2.actions.confirmButton.${confirming}` as TranslationKey)}
             </button>
-            <button type="button" data-testid="ai-v2-record-back" disabled={busy} onClick={() => { setConfirming(null); setReason(""); setError(""); }} className="text-[13px] font-medium hover:underline disabled:opacity-50" style={{ color: A.blue }}>{copy.t("ai.v2.actions.back")}</button>
+            <button type="button" data-testid="ai-v2-record-back" disabled={busy} onClick={() => { setConfirming(null); setReason(""); setError(""); }} className="text-[13px] font-medium hover:underline disabled:opacity-50 max-sm:min-h-9" style={{ color: A.blue }}>{copy.t("ai.v2.actions.back")}</button>
           </div>
         </div>
       ) : actions.length ? (
