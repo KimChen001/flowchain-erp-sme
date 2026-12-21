@@ -83,3 +83,13 @@ export function savingsAgainstLastPaid(rows = []) {
   }
   return { amount: comparedLineCount ? decimalString(total) : null, comparedLineCount, notComparedLineCount }
 }
+
+// A quoted quantity below the minimum order quantity that the supplier's
+// price list records for the item (item-supplier link). False when either is
+// missing or the minimum is not above zero. A fact beside the quote, not a
+// reason to leave the quote out.
+export function belowRecordedMinimum(quotedQuantity, minimum) {
+  const quoted = decimalUnits(quotedQuantity)
+  const floor = decimalUnits(minimum)
+  return quoted !== null && floor !== null && floor > 0n && quoted < floor
+}
