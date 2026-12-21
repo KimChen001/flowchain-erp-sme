@@ -29,12 +29,20 @@ const RFQ_STATUS_LABELS: Record<string, readonly [string, string]> = {
   cancelled: ["Cancelled", "已取消"],
 };
 const OPEN_STATUSES = ["draft", "open", "collecting_quotes"];
+// Status groups the metric cards link to, so each card's list shows the RFQs
+// it counts: every open RFQ, and those taking quotes (open, or collecting
+// quotes once the first quote is recorded).
+const RFQ_STATUS_GROUPS: Record<string, readonly string[]> = {
+  active: OPEN_STATUSES,
+  taking_quotes: ["open", "collecting_quotes"],
+};
 
 const COPY = {
   open: ["Open RFQs", "未结询价单"],
   openNote: ["Draft, open or collecting quotes", "草稿、未结或正在收集报价"],
   collecting: ["Collecting quotes", "收集报价"],
   collectingNote: ["Opened, waiting for supplier quotes", "已开启，等待供应商报价"],
+  takingQuotes: ["Open or collecting quotes", "未结或收集报价中"],
   complete: ["All quotes in", "报价已收齐"],
   completeNote: ["Every invited supplier has responded", "所有受邀供应商均已回复"],
   dueSoon: ["Due in 7 days", "7 天内截止"],
@@ -119,7 +127,7 @@ export function RfqListPage() {
   const overdue = (row: ProcurementDocument) => isOpen(row) && Boolean(row.dueDate) && String(row.dueDate) < today;
   const needle = query.trim().toLowerCase();
   const shown = rows.filter((row) =>
-    (!status || row.status === status)
+    (!status || (RFQ_STATUS_GROUPS[status] ? RFQ_STATUS_GROUPS[status].includes(String(row.status || "")) : row.status === status))
     && (!quotes || (quotes === "complete" ? quotesIn(row) : !quotesIn(row)))
     && (!due || dueSoon(row))
     && (!needle || [row.number, row.id, row.title, row.itemName, row.category].some((value) => String(value || "").toLowerCase().includes(needle))),
@@ -146,10 +154,10 @@ export function RfqListPage() {
   return (
     <div className="space-y-5" data-testid="procurement-rfq-list">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <ActionableMetricCard label={tr("open")} value={value(rows.filter(isOpen).length)} description={tr("openNote")} to="/app/procurement/rfq" icon={FileSearch} color={A.blue} />
+        <ActionableMetricCard label={tr("open")} value={value(rows.filter(isOpen).length)} description={tr("openNote")} to="/app/procurement/rfq?status=active" icon={FileSearch} color={A.blue} />
         {/* Open RFQs take quotes as well; the first recorded quote moves one to collecting_quotes (design audit L1-32). */}
-        <ActionableMetricCard label={tr("collecting")} value={value(rows.filter((row) => row.status === "open" || row.status === "collecting_quotes").length)} description={tr("collectingNote")} to="/app/procurement/rfq?status=open" icon={Inbox} color={A.blue} />
-        <ActionableMetricCard label={tr("complete")} value={value(rows.filter((row) => isOpen(row) && quotesIn(row)).length)} description={tr("completeNote")} to="/app/procurement/rfq?quotes=complete" icon={MessageSquareQuote} color={A.orange} />
+        <ActionableMetricCard label={tr("collecting")} value={value(rows.filter((row) => row.status === "open" || row.status === "collecting_quotes").length)} description={tr("collectingNote")} to="/app/procurement/rfq?status=taking_quotes" icon={Inbox} color={A.blue} />
+        <ActionableMetricCard label={tr("complete")} value={value(rows.filter((row) => isOpen(row) && quotesIn(row)).length)} description={tr("completeNote")} to="/app/procurement/rfq?status=active&quotes=complete" icon={MessageSquareQuote} color={A.orange} />
         <ActionableMetricCard label={tr("dueSoon")} value={value(rows.filter(dueSoon).length)} description={tr("dueSoonNote")} to="/app/procurement/rfq?due=7" icon={CalendarClock} color={A.orange} />
       </div>
 
@@ -172,6 +180,8 @@ export function RfqListPage() {
         <Field label={tr("status")}>
           <select value={status} onChange={(event) => setParam("status", event.target.value)} style={inputStyle}>
             <option value="">{tr("allStatuses")}</option>
+            <option value="active">{tr("open")}</option>
+            <option value="taking_quotes">{tr("takingQuotes")}</option>
             {Object.keys(RFQ_STATUS_LABELS).map((code) => <option key={code} value={code}>{statusLabel(code)}</option>)}
           </select>
         </Field>
