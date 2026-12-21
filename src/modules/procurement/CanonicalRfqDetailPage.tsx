@@ -13,7 +13,6 @@ import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
-import { useDocumentNumber } from "../../lib/documentNumbers";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { DocumentNumber } from "../../lib/documentNumbers";
 import { BackToListLink } from "./BackToListLink";
@@ -179,7 +178,7 @@ function RelatedEvidence({ record }: { record: ProcurementRfqDocument }) {
           return (
             <div key={`${item.type}:${item.id}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
               <div>
-                <span className="font-medium">{item.type === "pr" ? <DocumentNumber type="purchase_request" id={item.id} number={item.label} /> : item.type === "po" ? <DocumentNumber type="purchase_order" id={item.id} number={item.label} /> : item.label}</span>
+                <span className="font-medium">{item.type === "pr" ? <DocumentNumber type="purchase_request" id={item.id} number={item.label} /> : item.type === "po" ? <DocumentNumber type="purchase_order" id={item.id} number={item.label} /> : item.type === "supplier_quotation" ? record.quotations.find((quotation) => quotation.id === item.id)?.supplierName || item.label : item.label}</span>
                 <span className="ml-2" style={{ color: A.sub }}>{RELATION_LABELS[item.relation]?.[language === "en-US" ? 1 : 0] || item.relation}</span>
               </div>
               {path ? <Link className="font-semibold text-blue-600" to={path}>{tr("打开记录", "Open record")}</Link> : <span style={{ color: A.sub }}>{item.relation === "canonical_record" ? tr("当前页面", "This page") : item.relation === "quotation" ? tr("在上方报价中查看", "Shown in the quotations above") : tr("暂无详情页", "No page to open")}</span>}
@@ -275,8 +274,6 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
   const warehouseName = useWarehouseNames();
   // Document numbers are shown; the ids stay in links and calls.
   const rfqNumber = record.number || record.id || "";
-  const requestNumber = useDocumentNumber("purchase_request", record.linkedPr, record.prNumber);
-  const orderNumber = useDocumentNumber("purchase_order", record.linkedPo, record.poNumber);
   // The breadcrumb names the RFQ by its number, not the id in the address.
   useDetailCrumb(rfqNumber);
   const [editor, setEditor] = useState<{ supplier: typeof record.suppliers.knownParticipants[number]; mode: "initial" | "append" } | null>(null);
@@ -332,18 +329,18 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
               <Scale size={13} />{tr("比较供应商报价", "Compare supplier quotations")}
             </Link>}
           </div>
-          {!responseWorkflowOpen && <span className="text-xs" style={{ color: A.sub }}>{tr("当前询价单状态不允许录入新的供应商响应。", "The current RFQ status does not allow new supplier responses.")}</span>}
+          {!responseWorkflowOpen && <span className="text-xs" style={{ color: A.sub }} data-testid="rfq-response-closed-note">{record.status === "draft" ? tr("打开询价单后才能录入供应商报价。", "Open the RFQ to record supplier quotes.") : tr("当前询价单状态不允许录入新的供应商响应。", "The current RFQ status does not allow new supplier responses.")}</span>}
         </div>
         <OverviewFieldGrid className="mt-5" fields={([
             [tr("询价单编号", "RFQ number"), rfqNumber],
             [tr("截止日期", "Due date"), day(record.dueDate)],
             [tr("币种", "Currency"), record.currency || "—"],
             // The request and order open from here (design audit U-18).
-            [tr("来源采购申请", "Source PR"), record.linkedPr ? <BusinessEntityLink entityType="purchase_request" entityId={record.linkedPr} number={requestNumber || undefined} /> : "—"],
+            [tr("来源采购申请", "Source PR"), record.linkedPr ? <BusinessEntityLink entityType="purchase_request" entityId={record.linkedPr} number={record.prNumber || undefined} /> : "—"],
             [tr("创建时间", "Created at"), when(record.createdAt)],
             [tr("更新时间", "Updated at"), when(record.updatedAt)],
             [tr("已记录响应", "Responses recorded"), `${record.suppliers.responseRecordedCount} / ${record.suppliers.participantCount}`],
-            [tr("关联 PO", "Linked purchase order"), record.linkedPo ? <BusinessEntityLink entityType="purchase_order" entityId={record.linkedPo} number={orderNumber || undefined} /> : "—"],
+            [tr("关联 PO", "Linked purchase order"), record.linkedPo ? <BusinessEntityLink entityType="purchase_order" entityId={record.linkedPo} number={record.poNumber || undefined} /> : "—"],
           ] as Array<[string, ReactNode]>).map(([label, value]) => ({ label, value }))} />
       </Card>
 

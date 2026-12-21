@@ -107,7 +107,9 @@ test('collecting quotes: the item\'s supplier revised lower, the second quoted o
   const spec = specOf('collecting')
   const rfq = await rfqFor('collecting')
   assert.equal(rfq.status, 'collecting_quotes')
-  assert.equal(rfq.metadata.collectingQuotesSetBySeed, true)
+  // The first quote moved it, through the supplier response command.
+  assert.equal(rfq.metadata.collectingQuotesSetBySeed, undefined)
+  assert.deepEqual(rfq.metadata.timeline.map((entry) => entry.action).filter((action) => action === 'collect_quotes'), ['collect_quotes'])
   assert.equal(rfq.dueDate.toISOString().slice(0, 10), isoDay(PUBLIC_DATA_RFQ_RULES.days.collecting.due))
   assert.equal(rfq.awardDecisions.length, 0)
   assert.equal(rfq.linkedPoId, null)

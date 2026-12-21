@@ -39,6 +39,13 @@ function clean(value: unknown) {
   return typeof value === "string" ? value.trim() : typeof value === "number" ? String(value) : "";
 }
 
+// A "number" that is only the document's id (a label filled with the id, or
+// an id shown while the number loads) is no number: the real one is looked up.
+function numberOf(key: string, number: unknown) {
+  const value = clean(number);
+  return value && value !== key ? value : "";
+}
+
 function notify() {
   if (notifyScheduled) return;
   notifyScheduled = true;
@@ -53,7 +60,7 @@ function notify() {
 /** Remembers a number the payload already carries, so it is not looked up. */
 export function rememberDocumentNumber(type: DocumentNumberType, id: unknown, number: unknown) {
   const key = clean(id);
-  const value = clean(number);
+  const value = numberOf(key, number);
   if (!key || !value) return;
   asked[type].add(key);
   if (known[type].get(key) === value) return;
@@ -75,7 +82,7 @@ export function rememberDocumentNumbers<T>(type: DocumentNumberType, rows: reado
  */
 export function documentNumberFor(type: DocumentNumberType, id: unknown, number?: unknown) {
   const key = clean(id);
-  return clean(number) || (key ? known[type].get(key) || key : "");
+  return numberOf(key, number) || (key ? known[type].get(key) || key : "");
 }
 
 async function lookUp(batch: Record<DocumentNumberType, string[]>) {
@@ -154,7 +161,7 @@ function getSnapshot() {
  */
 export function useDocumentNumber(type: DocumentNumberType | null | undefined, id: unknown, number?: unknown) {
   const key = clean(id);
-  const given = clean(number);
+  const given = numberOf(key, number);
   // Re-renders only when this document's number arrives, not on every lookup.
   const current = useSyncExternalStore(subscribe, () => (type && key ? documentNumberFor(type, key) : key), () => key);
   useEffect(() => {

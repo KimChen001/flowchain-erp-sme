@@ -385,6 +385,37 @@ test("real PostgreSQL RFQ Supplier Response command kernel", async (t) => {
       assert.equal(submittedRevision.submittedAt.toISOString(), submittedAt);
     });
 
+    // Design audit L1-32: nothing else moves an RFQ out of open, and the award
+    // and the order from it need collecting_quotes.
+    await t.test("the first submitted quote moves an open RFQ to collecting quotes; a draft does not", async () => {
+      await prisma.rfq.create({ data: {
+        id: "rfq-command-opened", tenantId, title: "Opened RFQ", status: "open", currency: "CNY",
+        metadata: { version: 2, timeline: [{ action: "open", actorId, at: "2026-07-28T09:00:00.000Z", reason: null }] },
+        lines: { create: { id: "rfq-command-opened-line", sku: "SKU-O", itemName: "Item O", quantity: "1.0000", unit: "EA" } },
+      } });
+      const lines = [{ rfqLineId: "rfq-command-opened-line", quantity: "1.0000", unitPrice: "2.0000" }];
+      const draft = await service.recordInitialResponse("rfq-command-opened", responseInput({ key: "opened-draft", supplierId: "supplier-command-draft", submissionMode: "draft", lines }), context);
+      assert.equal(draft.rfqStatus, "open");
+      let rfq = await prisma.rfq.findUnique({ where: { id: "rfq-command-opened" } });
+      assert.deepEqual([rfq.status, rfq.metadata.version], ["open", 2]);
+
+      const first = await service.recordInitialResponse("rfq-command-opened", responseInput({ key: "opened-first", supplierId: "supplier-command-main", lines }), context);
+      assert.equal(first.rfqStatus, "collecting_quotes");
+      rfq = await prisma.rfq.findUnique({ where: { id: "rfq-command-opened" } });
+      assert.deepEqual([rfq.status, rfq.metadata.version, rfq.metadata.lastAction, rfq.metadata.lastActorId], ["collecting_quotes", 3, "collect_quotes", actorId]);
+      assert.deepEqual(rfq.metadata.timeline.map((entry) => [entry.action, entry.at]), [["open", "2026-07-28T09:00:00.000Z"], ["collect_quotes", fixedNow.toISOString()]]);
+      const audit = await prisma.auditLog.findFirst({ where: { tenantId, entityId: first.quotationId, action: "supplier_response_recorded" } });
+      assert.deepEqual([audit.metadata.rfqStatusFrom, audit.metadata.rfqStatusTo], ["open", "collecting_quotes"]);
+
+      // A later quote leaves the RFQ where it is.
+      const second = await service.appendRevision("rfq-command-opened", "supplier-command-draft", responseInput({ key: "opened-second", supplierId: "supplier-command-draft", expectedVersion: 1, lines }), context);
+      assert.equal(second.rfqStatus, "collecting_quotes");
+      rfq = await prisma.rfq.findUnique({ where: { id: "rfq-command-opened" } });
+      assert.deepEqual([rfq.status, rfq.metadata.version, rfq.metadata.timeline.length], ["collecting_quotes", 3, 2]);
+      const secondAudit = await prisma.auditLog.findFirst({ where: { tenantId, entityId: second.quotationId, action: "supplier_quotation_revision_appended" } });
+      assert.equal(secondAudit.metadata.rfqStatusFrom, undefined);
+    });
+
     await t.test("pending command execution returns a stable in-progress conflict", async () => {
       const input = responseInput({ key: "draft-partial", supplierId: "supplier-command-draft", submissionMode: "draft", lines: [{ rfqLineId: "rfq-command-line-1", quantity: "1.0000", unitPrice: "0.1000" }] });
       const execution = await prisma.businessCommandExecution.findUnique({ where: { tenantId_commandType_idempotencyKey: { tenantId, commandType: "procurement.rfq_response.create", idempotencyKey: "draft-partial" } } });

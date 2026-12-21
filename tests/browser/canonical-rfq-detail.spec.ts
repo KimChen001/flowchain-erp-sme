@@ -92,7 +92,9 @@ test("PostgreSQL RFQ list opens the exact canonical detail and preserves browser
   const evidence = page.getByTestId("rfq-related-evidence");
   await expect(evidence).toContainText("LOCAL-DEMO-PR-001");
   await expect(evidence).toContainText("LOCAL-DEMO-PO-001");
-  await expect(evidence).toContainText("LOCAL-DEMO-QUOTE-001");
+  // A quotation is named by its supplier there, not by its id.
+  await expect(evidence).toContainText("Acme Components供应商报价");
+  await expect(evidence).not.toContainText("LOCAL-DEMO-QUOTE-001");
   await expect(evidence.getByRole("link", { name: "打开记录" })).toHaveCount(2);
 
   const limitations = page.getByTestId("rfq-data-limitations");

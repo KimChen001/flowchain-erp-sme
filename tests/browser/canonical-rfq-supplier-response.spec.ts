@@ -5,6 +5,8 @@ const SUPPLIER_A = "LOCAL-DEMO-SUP-001";
 const SUPPLIER_B = "LOCAL-DEMO-SUP-002";
 const LINE_1 = "LOCAL-DEMO-RFQL-001";
 const LINE_2 = "LOCAL-DEMO-RFQL-002";
+// The editor names a line by its position on the RFQ, not by its id.
+const lineName = (lineId: string) => `第 ${lineId === LINE_1 ? 1 : 2} 行`;
 const UNSAFE_SCALED_DECIMAL = "90071992547409.1234";
 const UNSAFE_SCALED_DECIMAL_WITH_SECOND_LINE = "90071992548434.1234";
 const detailPath = (id = RFQ_ID) => `/api/procurement/documents/rfq/${encodeURIComponent(id)}`;
@@ -33,10 +35,10 @@ function runtimeIssues(page: Page) {
 
 async function selectLine(page: Page, lineId: string, quantity: string, unitPrice: string) {
   const row = page.getByTestId(`rfq-response-editor-line-${lineId}`);
-  const checkbox = row.getByRole("checkbox", { name: `选择 ${lineId}` });
+  const checkbox = row.getByRole("checkbox", { name: `选择 ${lineName(lineId)}` });
   if (!(await checkbox.isChecked())) await checkbox.check();
-  await row.getByLabel(`报价数量 ${lineId}`).fill(quantity);
-  await row.getByLabel(`单价 ${lineId}`).fill(unitPrice);
+  await row.getByLabel(`报价数量 ${lineName(lineId)}`).fill(quantity);
+  await row.getByLabel(`单价 ${lineName(lineId)}`).fill(unitPrice);
 }
 
 async function quotationFor(page: Page, supplierName: string) {
@@ -59,7 +61,7 @@ test("the response editor shows the item's earlier PO prices beside the unit pri
   await page.getByTestId(`rfq-response-action-${SUPPLIER_B}`).click();
   const firstRow = page.getByTestId(`rfq-response-editor-line-${LINE_1}`);
   await expect(page.getByTestId(`rfq-response-price-history-${LINE_1}`)).toContainText("上次采购订单价 CN¥90.00 / 件 · PO-0031 · Sep 14, 2026 · Acme");
-  await expect(firstRow.getByLabel(`单价 ${LINE_1}`)).toHaveValue("");
+  await expect(firstRow.getByLabel(`单价 ${lineName(LINE_1)}`)).toHaveValue("");
   expect(historyKeys[0]).toContain(`LOCAL-DEMO-ITEM-001|pcs|CNY`);
 });
 
@@ -86,9 +88,9 @@ test("planned Supplier progresses draft to submitted revisions with one idempote
   // A first response starts from the RFQ's requested quantities, labelled as
   // such; prices are never prefilled.
   const firstRow = page.getByTestId(`rfq-response-editor-line-${LINE_1}`);
-  await expect(firstRow.getByLabel(`报价数量 ${LINE_1}`)).not.toHaveValue("");
+  await expect(firstRow.getByLabel(`报价数量 ${lineName(LINE_1)}`)).not.toHaveValue("");
   await expect(page.getByTestId(`rfq-response-prefill-quantity-${LINE_1}`)).toHaveText("来自询价单");
-  await expect(firstRow.getByLabel(`单价 ${LINE_1}`)).toHaveValue("");
+  await expect(firstRow.getByLabel(`单价 ${lineName(LINE_1)}`)).toHaveValue("");
   await selectLine(page, LINE_1, "10.0000", "12.3456");
 
   let firstAttempt = true;
@@ -138,12 +140,12 @@ test("submitted quotation preserves date-only values and surfaces a real stale-v
   const session = await login(page, request);
   await page.goto(`/app/procurement/rfq/${RFQ_ID}`);
   await page.getByTestId(`rfq-response-action-${SUPPLIER_A}`).click();
-  await expect(page.getByLabel(`报价数量 ${LINE_1}`)).toHaveValue(UNSAFE_SCALED_DECIMAL);
-  await expect(page.getByLabel(`单价 ${LINE_1}`)).toHaveValue("1.0000");
+  await expect(page.getByLabel(`报价数量 ${lineName(LINE_1)}`)).toHaveValue(UNSAFE_SCALED_DECIMAL);
+  await expect(page.getByLabel(`单价 ${lineName(LINE_1)}`)).toHaveValue("1.0000");
   await page.getByLabel("报价有效期").fill("2030-03-31");
   await page.getByLabel("整体交付日期").fill("2030-02-20");
   await selectLine(page, LINE_2, "25.0000", "41.0000");
-  await page.getByLabel(`行交期 ${LINE_2}`).fill("2030-02-18");
+  await page.getByLabel(`行交期 ${lineName(LINE_2)}`).fill("2030-02-18");
   await page.getByTestId("rfq-response-submit").click();
   const supplierARevision3 = await quotationFor(page, "Acme Components");
   await expect(supplierARevision3).toContainText("报价修订 3 · 当前版本");
@@ -167,7 +169,7 @@ test("submitted quotation preserves date-only values and surfaces a real stale-v
   await page.getByTestId(`rfq-response-action-${SUPPLIER_A}`).click();
   await expect(page.getByLabel("报价有效期")).toHaveValue("2030-03-31");
   await expect(page.getByLabel("整体交付日期")).toHaveValue("2030-02-20");
-  await expect(page.getByLabel(`行交期 ${LINE_2}`)).toHaveValue("2030-02-18");
+  await expect(page.getByLabel(`行交期 ${lineName(LINE_2)}`)).toHaveValue("2030-02-18");
   const concurrent = await request.post(appendPath(SUPPLIER_A), {
     headers: { Authorization: `Bearer ${session.token}`, "Idempotency-Key": globalThis.crypto.randomUUID() },
     data: {
@@ -182,7 +184,7 @@ test("submitted quotation preserves date-only values and surfaces a real stale-v
     },
   });
   expect(concurrent.status()).toBe(201);
-  await page.getByLabel(`单价 ${LINE_1}`).fill("96.0000");
+  await page.getByLabel(`单价 ${lineName(LINE_1)}`).fill("96.0000");
   await page.getByTestId("rfq-response-submit").click();
   await expect(page.getByTestId("rfq-response-error")).toContainText("报价已被其他操作更新，请重新加载最新版本后再继续。");
   await page.getByRole("button", { name: "重新加载" }).click();

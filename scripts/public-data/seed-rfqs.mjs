@@ -12,9 +12,8 @@
 //               (the RFQ closes, the request is converted) and issues it
 //   cancelled   raised, approved, turned into an RFQ and opened; then the
 //               buyer cancels it with a reason, before any quote
-// Nothing in FlowChain moves an RFQ from open to collecting quotes yet
-// (design audit L1-32), and the award needs that status: the seed sets it
-// itself when the first quote is recorded, and labels it.
+// Recording the first quote moves the RFQ from open to collecting quotes
+// (design audit L1-32), which the award needs.
 // The commands stamp the seed's own clock; each record is then dated by the
 // plan and labelled assumed, as the purchase requests are (seed-requests.mjs).
 // Quotation revisions and award decisions are append-only, so their own
@@ -43,27 +42,6 @@ const REASONS = Object.freeze({
 const RFQ_STATUS_OF = Object.freeze({ collecting: 'collecting_quotes', awarded: 'closed', cancelled: 'cancelled' })
 const REQUEST_STATUS_OF = Object.freeze({ collecting: 'approved', awarded: 'converted', cancelled: 'approved' })
 const round2 = (value) => Math.round(value * 100) / 100
-
-// The step FlowChain has no command for (design audit L1-32): an open RFQ
-// whose first quote is in starts collecting quotes. Versioned and recorded in
-// the RFQ's timeline the way transitionRfq records its moves.
-async function startCollectingQuotes(prisma, { tenantId, rfqId, at, actorId }) {
-  const row = await prisma.rfq.findFirstOrThrow({ where: { tenantId, id: rfqId } })
-  if (row.status !== 'open') throw new Error(`RFQ ${row.number || row.id} is ${row.status}, not open.`)
-  const meta = row.metadata || {}
-  const version = Number(meta.version ?? 0)
-  await prisma.rfq.update({
-    where: { id: row.id },
-    data: {
-      status: 'collecting_quotes',
-      metadata: {
-        ...meta, version: version + 1, lastAction: 'collect_quotes', lastActorId: actorId, lastReason: null, collectingQuotesSetBySeed: true,
-        timeline: [...(Array.isArray(meta.timeline) ? meta.timeline : []), { action: 'collect_quotes', actorId, at: at.toISOString(), reason: null }],
-      },
-    },
-  })
-  return version + 1
-}
 
 // buyer and approver: identities of the buyer (RFQ_PERMISSIONS) and of a
 // second person who may approve requests. itemIdOf(key) and
@@ -149,7 +127,9 @@ export async function seedRfqs(prisma, { plan, env, buyer, approver, tenantId, c
       quotations.set(quote.supplierKey, entry)
       if (!times.collecting) {
         times.collecting = quotedAt
-        rfqVersion = await startCollectingQuotes(prisma, { tenantId, rfqId: rfq.id, at: quotedAt, actorId: buyer.userId })
+        const moved = await prisma.rfq.findUniqueOrThrow({ where: { id: rfq.id }, select: { status: true, metadata: true } })
+        if (moved.status !== 'collecting_quotes') throw new Error(`RFQ ${spec.key} is ${moved.status} after its first quote, not collecting_quotes.`)
+        rfqVersion = Number(moved.metadata?.version ?? 0)
       }
     }
 
