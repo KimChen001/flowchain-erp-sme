@@ -291,6 +291,7 @@ function AdoptSuggestionsDialog({ rows, t, onClose, onDone }: { rows: ReorderRow
 }
 
 const itemHref = (itemId: string) => `/app/master-data/items/${encodeURIComponent(itemId)}`;
+const demandHref = (itemId: string) => `/app/inventory/demand?item=${encodeURIComponent(itemId)}`;
 
 type Copy = ReturnType<typeof useReorderListCopy>;
 const NO_SUGGESTION: Record<string, ReorderListCopyKey> = {
@@ -811,6 +812,8 @@ export default function ReorderListPage() {
                               ) : (
                                 <div className={small} style={{ color: A.sub }}>{t.count("notEnoughHistory", row.demand.shipmentDays)}</div>
                               )}
+                              {/* The item's weekly shipments and forecast on the Demand & forecast page. */}
+                              <Link to={demandHref(row.itemId)} className={`${small} max-sm:inline-flex max-sm:min-h-9 max-sm:items-center`} style={{ color: A.blue }} data-testid={`reorder-demand-link-${row.sku}`}>{t("demandLink")}</Link>
                             </td>
                             <td className={`${cell} whitespace-nowrap`}>{withUnit(row.shortfall, row.unit, t.language)}</td>
                             <td className={cell} data-testid="reorder-supplier">

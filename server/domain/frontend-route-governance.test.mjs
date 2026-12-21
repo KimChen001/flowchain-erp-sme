@@ -29,7 +29,7 @@ after(async () => {
 });
 
 test("frontend route manifest satisfies authority invariants", () => {
-  assert.equal(routes.length, 158);
+  assert.equal(routes.length, 159);
   assert.deepEqual(
     invariants.validateRouteManifest(routes, { permissionCatalog: permissionCodeSet }),
     [],
@@ -46,7 +46,7 @@ test("route classification is explicit, exhaustive, and fail closed", () => {
       (total, routeIds) => total + routeIds.size,
       0,
     ),
-    158,
+    159,
   );
   assert.throws(
     () =>
@@ -742,7 +742,7 @@ test("human-readable route authority matrix covers the executable manifest", () 
     assert.ok(matrix.includes(expected), route.id);
   }
   assert.match(matrix, /Default SME navigation/);
-  assert.match(matrix, /158\/158 frontend route stability audit/);
+  assert.match(matrix, /159\/159 frontend route stability audit/);
 });
 
 test("the assistant's no-answer links offer only pages each default role may open", async () => {
