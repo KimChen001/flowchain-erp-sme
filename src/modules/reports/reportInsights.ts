@@ -1,4 +1,5 @@
 import type { DashboardView, GovernedReport, MetricDefinition, ReportChart } from "./governedReports";
+import { unitLabel } from "../../i18n/unitLabels.ts";
 
 // Plain-language findings from the figures already on a dashboard: the same
 // KPIs, comparisons and visuals, restated as sentences. Nothing is computed
@@ -212,7 +213,7 @@ export function reportInsights(view: DashboardView, report: GovernedReport, { la
     const demandChart = chartById(report, "sales_open_demand");
     const demandUnit = demandChart?.units?.length === 1 ? demandChart.units[0] : "";
     const demand = demandUnit ? demandChart?.data?.[0] : undefined;
-    if (demandChart && demand) insights.push({ id: "demand", tone: "neutral", figure: format(num(demand.value), "number"), path: demandChart.drilldownPath, text: zh ? `${demand.name} 的未履约需求最多：${format(num(demand.value), "number")} ${demandUnit}。` : `${demand.name} has the most open demand: ${format(num(demand.value), "number")} ${demandUnit}.` });
+    if (demandChart && demand) insights.push({ id: "demand", tone: "neutral", figure: format(num(demand.value), "number"), path: demandChart.drilldownPath, text: zh ? `${category(demandChart, String(demand.name))} 的未履约需求最多：${format(num(demand.value), "number")} ${unitLabel(demandUnit, language, num(demand.value))}。` : `${category(demandChart, String(demand.name))} has the most open demand: ${format(num(demand.value), "number")} ${unitLabel(demandUnit, language, num(demand.value))}.` });
   }
 
   if (view === "inventory") {

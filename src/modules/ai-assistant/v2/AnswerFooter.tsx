@@ -94,7 +94,7 @@ export function AnswerFooter({ message, threadId, messageId, copy }: { message: 
               disabled={status === "sending"}
               onClick={() => thumb(value)}
               data-testid={`ai-feedback-${value}`}
-              className="flex h-6 w-6 items-center justify-center rounded hover:bg-slate-100"
+              className="flex h-6 w-6 items-center justify-center rounded hover:bg-slate-100 max-sm:h-9 max-sm:w-9"
             >
               {value === "up" ? <ThumbsUp size={13} style={iconStyle("up")} aria-hidden /> : <ThumbsDown size={13} style={iconStyle("down")} aria-hidden />}
             </button>
@@ -115,7 +115,7 @@ export function AnswerFooter({ message, threadId, messageId, copy }: { message: 
                   onClick={() => setReasons((current) => (on ? current.filter((value) => value !== reason) : [...current, reason]))}
                   data-testid="ai-feedback-reason"
                   data-reason={reason}
-                  className="rounded-full border px-2.5 py-1"
+                  className="rounded-full border px-2.5 py-1 max-sm:min-h-9"
                   style={on ? { background: "#EFF4FF", borderColor: A.blue, color: A.blue } : { background: A.white, borderColor: A.gray4, color: A.gray1 }}
                 >
                   {copy.t(`ai.v2.feedback.reason.${reason}` as TranslationKey)}
@@ -132,7 +132,7 @@ export function AnswerFooter({ message, threadId, messageId, copy }: { message: 
             className="w-full rounded-md border px-2 py-1"
             style={{ borderColor: A.gray4 }}
           />
-          <button type="button" disabled={status === "sending" || (!reasons.length && !note.trim())} onClick={() => void send("down", reasons, note.trim())} data-testid="ai-feedback-send" className="rounded-md px-3 py-1 font-medium text-white disabled:opacity-50" style={{ background: A.blue }}>
+          <button type="button" disabled={status === "sending" || (!reasons.length && !note.trim())} onClick={() => void send("down", reasons, note.trim())} data-testid="ai-feedback-send" className="rounded-md px-3 py-1 font-medium text-white disabled:opacity-50 max-sm:min-h-9" style={{ background: A.blue }}>
             {copy.t("ai.v2.feedback.send")}
           </button>
         </div>

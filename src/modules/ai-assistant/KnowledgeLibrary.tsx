@@ -18,7 +18,7 @@ function KnowledgeDocument({ id, chunkId, searched = false, onClose }: { id: str
   useEffect(() => { const listener = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); }; window.addEventListener('keydown', listener); return () => window.removeEventListener('keydown', listener); }, [onClose]);
   useEffect(() => { const controller = new AbortController(); apiJson<typeof document>(`${endpoint}/${encodeURIComponent(id)}`, { signal: controller.signal }).then(setDocument).catch(e => { if (!controller.signal.aborted) setError(apiErrorText(e, language, ['Could not load the source document. Try again.', '原文加载失败，请重试。'])); }); return () => controller.abort(); }, [id]);
   return <div role="dialog" aria-modal="true" aria-label={language === 'zh-CN' ? '引用原文' : 'Source document'} className="pointer-events-auto fixed inset-4 z-[90] overflow-auto rounded-xl border bg-white p-5 shadow-2xl sm:inset-12">
-    <button type="button" onClick={onClose} className="float-right rounded border px-3 py-1">{language === 'zh-CN' ? '关闭' : 'Close'}</button>
+    <button type="button" onClick={onClose} className="float-right rounded border px-3 py-1 max-sm:min-h-9">{language === 'zh-CN' ? '关闭' : 'Close'}</button>
     <h2 className="mb-4 text-lg font-semibold">{document?.title || (language === 'zh-CN' ? '读取来源' : 'Loading source')}</h2>
     {error && <p role="alert">{error}</p>}
     {document && chunkId && !document.chunks.some(chunk => chunk.id === chunkId) && <p role="status" className="mb-3 text-sm text-amber-800">{language === 'zh-CN' ? '原文已更新，原引用段落不再可用。' : 'The source has changed. The cited passage is no longer available.'}</p>}
@@ -68,12 +68,12 @@ export function KnowledgeLibrary({ onClose }: { onClose: () => void }) {
     finally { setBusy(false); }
   }
   return <div role="dialog" aria-modal="true" aria-label={zh ? '公司知识库' : 'Company knowledge library'} data-testid="knowledge-library" className="pointer-events-auto fixed inset-4 z-[80] overflow-auto rounded-xl border bg-white p-5 shadow-2xl sm:inset-12">
-    <button type="button" onClick={onClose} className="float-right rounded border px-3 py-1">{zh ? '关闭' : 'Close'}</button>
+    <button type="button" onClick={onClose} className="float-right rounded border px-3 py-1 max-sm:min-h-9">{zh ? '关闭' : 'Close'}</button>
     <h2 className="text-xl font-semibold">{zh ? '产品资料与公司知识库' : 'Product information & company knowledge'}</h2>
     <p className="my-3 text-sm text-slate-600">{zh ? '导入产品说明、术语表或公司手册。回答会引用当前工作区中你有权限阅读的资料。' : 'Import product guides, glossaries, or company handbooks. Answers cite documents you can read in this workspace.'}</p>
     {capabilities && <div data-testid="knowledge-readiness" className="mb-4 rounded-lg bg-slate-50 p-3 text-sm text-slate-700"><strong>{zh ? '检索状态' : 'Search readiness'}</strong><p className="mt-1">{capabilities.embeddingConfigured ? (zh ? '智能检索已设置，资料建立索引后即可按含义检索。' : 'Smart search is set up. Documents can be searched by meaning once they are indexed.') : (zh ? '当前按关键词检索。设置智能检索服务后，可按含义检索资料。' : 'Keyword search is on. Set up a smart search service to search documents by meaning.')}</p>{canManage && <p className="mt-1 text-xs text-slate-500">{capabilities.model || (zh ? '未选择模型' : 'No search model selected')} · {capabilities.vectorStorage === 'pgvector' ? (zh ? '索引保存在数据库中' : 'Index stored in the database') : (zh ? '索引保存在本服务器' : 'Index stored on this server')}</p>}</div>}
     {capabilities && <p data-testid="knowledge-generation-status" className="mb-3 text-sm text-slate-600">{capabilities.generationConfigured ? (zh ? `回答模型已配置：${capabilities.generationModel}。服务可用性以实际请求结果为准。` : `Answer model configured: ${capabilities.generationModel}. Availability depends on a successful request.`) : (zh ? '未配置回答模型，目前显示带引用的资料摘录。' : 'No answer model configured. Answers show cited document excerpts.')}</p>}
-    <button type="button" onClick={() => refresh().catch(e => setError(failed(e, LOAD_FAILED)))} className="mb-3 text-sm text-blue-700">{zh ? '刷新状态' : 'Refresh status'}</button>
+    <button type="button" onClick={() => refresh().catch(e => setError(failed(e, LOAD_FAILED)))} className="mb-3 text-sm text-blue-700 max-sm:min-h-9">{zh ? '刷新状态' : 'Refresh status'}</button>
     {error && <p role="alert" className="my-3 text-sm text-red-700">{error}</p>}
     {canManage && <div className="my-4 space-y-3 rounded-xl border p-4">
       <label className="block text-sm">{zh ? '标题' : 'Title'}<input data-testid="knowledge-title" value={title} maxLength={160} onChange={e => setTitle(e.target.value)} className="mt-1 block w-full rounded border p-2" /></label>
@@ -87,19 +87,19 @@ export function KnowledgeLibrary({ onClose }: { onClose: () => void }) {
       const ready = item.indexStatus === 'semantic';
       return <article key={item.id} data-testid="knowledge-document-row" className="rounded-lg border p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <button type="button" className="text-left text-sm font-semibold text-blue-700" onClick={() => setSource(item.id)}>{item.title}</button>
+          <button type="button" className="text-left text-sm font-semibold text-blue-700 max-sm:min-h-9" onClick={() => setSource(item.id)}>{item.title}</button>
           <span className={`rounded-full px-2 py-1 text-xs ${ready ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>{processing ? (zh ? '索引中' : 'Processing') : ready ? (zh ? '语义索引就绪' : 'Ready · semantic') : item.indexStatus === 'outdated' ? (zh ? '需重建索引' : 'Reindex required') : item.indexStatus === 'partial' ? (zh ? '部分索引' : 'Partial index') : (zh ? '关键词检索可用' : 'Keyword search available')}</span>
         </div>
         <p className="mt-2 text-xs text-slate-500">{item.indexedChunks || 0} / {item._count.chunks} {zh ? '个段落已向量化' : 'passages embedded'}{item.embeddingModel ? ` · ${item.embeddingModel} · ${item.embeddingDimensions}d` : ''}</p>
         {item.indexAttemptStatus === 'failed' && !processing && <p role="status" className="mt-2 text-xs text-amber-800">{failureText(item.indexAttemptError)}</p>}
         {canManage && <div className="mt-3 flex gap-4">
-          <button type="button" disabled={busy || processing} className="text-xs text-blue-700 disabled:opacity-50" onClick={async () => {
+          <button type="button" disabled={busy || processing} className="text-xs text-blue-700 disabled:opacity-50 max-sm:min-h-9" onClick={async () => {
             setBusy(true); setWorkingId(item.id); setError('');
             try { await apiJson(`${endpoint}/${encodeURIComponent(item.id)}/reindex`, { method: 'POST' }); }
             catch (e) { setError(failed(e, ['Could not index the document. Try again.', '建立索引失败，请重试。'])); }
             finally { await refresh().catch(() => {}); setBusy(false); setWorkingId(null); }
           }}>{processing ? (zh ? '索引中…' : 'Indexing…') : item.indexAttemptStatus === 'failed' ? (zh ? '重试索引' : 'Retry indexing') : (zh ? '重建索引' : 'Reindex')}</button>
-          <button type="button" disabled={busy || processing} className="text-xs text-slate-600 disabled:opacity-50" onClick={async () => {
+          <button type="button" disabled={busy || processing} className="text-xs text-slate-600 disabled:opacity-50 max-sm:min-h-9" onClick={async () => {
             setBusy(true); setError('');
             try { await apiJson(`${endpoint}/${encodeURIComponent(item.id)}`, { method: 'DELETE' }); await refresh(); }
             catch (e) { setError(failed(e, ['Could not archive the document. Try again.', '归档失败，请重试。'])); }

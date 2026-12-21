@@ -78,7 +78,7 @@ export function DataTablePart({ props, language, onNavigate }: { props: TablePro
   const cards = folded ? rows.slice(0, NARROW_ROWS) : rows;
   const [lead, ...rest] = props.columns;
   const cell = (row: Row, column: Column) => <Cell cell={row[column.code] ?? null} kind={column.kind} code={column.code} row={row} copy={copy} onNavigate={onNavigate} />;
-  const linkClass = "text-[13px] font-medium hover:underline";
+  const linkClass = "text-[13px] font-medium hover:underline max-sm:min-h-9";
   return (
     <section data-testid="ai-v2-table" lang={copy.language} className="@container space-y-2">
       {props.title ? <h4 className="text-[13px] font-semibold" style={{ color: A.label }}>{props.title}</h4> : null}
