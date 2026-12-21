@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { lowestQuotedTotal, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../shared/rfq-line-markers.mjs";
+import { belowRecordedMinimum, lowestQuotedTotal, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../shared/rfq-line-markers.mjs";
 
 const line = (rfqLineId, unitPrice, deliveryDate, extra = {}) => ({ rfqLineId, lineAuthorityState: "exact_target_rfq_line", unitPrice, deliveryDate, quantity: "10.0000", ...extra });
 const response = (supplierId, lines, { eligibility = "eligible", currency = "GBP", quotedAmount = null, deliveryDate = null } = {}) => ({
@@ -77,4 +77,14 @@ test("savings against the last price paid, on comparable lines only", () => {
   assert.deepEqual(savingsAgainstLastPaid([{ quantity: "4", unitPrice: "1", lastPaidUnitPrice: undefined }]), { amount: null, comparedLineCount: 0, notComparedLineCount: 1 });
   // Exact to the ten-thousandth: 3 x 0.3333 saved.
   assert.equal(savingsAgainstLastPaid([{ quantity: "3", unitPrice: "0.6667", lastPaidUnitPrice: "1.0000" }]).amount, "0.9999");
+});
+
+test("a quoted quantity below the price list's minimum order quantity", () => {
+  assert.equal(belowRecordedMinimum("50.0000", 60), true);
+  assert.equal(belowRecordedMinimum("60.0000", 60), false);
+  assert.equal(belowRecordedMinimum("75", "60"), false);
+  assert.equal(belowRecordedMinimum("59.9999", 60), true);
+  assert.equal(belowRecordedMinimum("50", null), false);
+  assert.equal(belowRecordedMinimum("50", 0), false);
+  assert.equal(belowRecordedMinimum(null, 60), false);
 });

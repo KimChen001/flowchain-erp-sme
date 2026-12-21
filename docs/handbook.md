@@ -323,6 +323,7 @@ assistant does not offer it:
 - The quote comparison marks **Lowest price** and **Earliest delivery** on each line when two or more eligible quotes share one currency, and gives an invited supplier without a quote its own **No quote received** column. Choosing a quote that is not the lowest total asks you to say why, and the award shows what it saves or costs against the last price paid.
 - That figure is kept with the award when it is recorded (**Recorded at award**), line by line with the order it was compared with, so later orders do not change it.
 - Under each quoting supplier the comparison shows its delivery record for the last 90 days, as its supplier page does: **On time** and **OTIF**, or why there is no rate (fewer than 5 deliveries due). There is no combined score.
+- Under each quoted line the comparison shows the supplier's **MOQ in price list** when its item-supplier price records one, and marks **Below MOQ** when the quote is for less in the same unit. The quote stays in the comparison either way.
 - Each supplier card offers **Copy invitation** until the supplier quotes or the award is recorded. After the award, each supplier that quoted and was not chosen offers **Copy decline note**, which names no other supplier or price. You send both yourself; FlowChain sends nothing.
 
 **4. Issue.**

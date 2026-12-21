@@ -15,7 +15,8 @@ import { usePriceHistoryCopy } from "./priceHistoryCopy";
 import { useDocumentNumber } from "../../lib/documentNumbers";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { compareQuote } from "../../../shared/price-history.mjs";
-import { lowestQuotedTotal, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../../shared/rfq-line-markers.mjs";
+import { belowRecordedMinimum, lowestQuotedTotal, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../../shared/rfq-line-markers.mjs";
+import { recordedMinimumKey, useRecordedMinimums } from "./rfqRecordedMinimums";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
 import { rfqMoney, rfqQuantity } from "./rfqFormat";
 import { RfqNoOrderNote } from "./RfqNoOrderNote";
@@ -226,6 +227,15 @@ function QuoteMarker({ label, testId }: { label: string; testId: string }) {
   return <span className="ml-1.5 inline-flex rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700" data-testid={testId}>{label}</span>;
 }
 
+// The supplier's minimum order quantity from its price list, under a quoted
+// line, marked when the quote is for less (same unit only). A fact beside
+// the quote: nothing is left out or scored for it.
+function RecordedMinimum({ minimum, quotedQuantity, sameUnit, quantity, tr, testId }: { minimum?: number; quotedQuantity: string | null; sameUnit: boolean; quantity: (value: string | null | undefined) => string; tr: Tr; testId: string }) {
+  if (!minimum) return null;
+  const below = sameUnit && belowRecordedMinimum(quotedQuantity, minimum);
+  return <div style={{ color: A.sub }} data-testid={testId}>{tr("价目表最小起订量", "MOQ in price list")}: <span className="tabular-nums">{quantity(String(minimum))}</span>{below && <span className="ml-1.5 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800" data-testid={`${testId}-below`}>{tr("低于起订量", "Below MOQ")}</span>}</div>;
+}
+
 function LineMatrix({ comparison, priceHistory }: { comparison: RfqSupplierComparison; priceHistory: ComparisonHistory }) {
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
@@ -236,6 +246,7 @@ function LineMatrix({ comparison, priceHistory }: { comparison: RfqSupplierCompa
   // The lowest unit price and the earliest delivery on each line, among
   // eligible quotes in one currency; ties share the marker.
   const markers = rfqLineMarkers(comparison);
+  const minimums = useRecordedMinimums(comparison.lines.flatMap((line) => [line.itemId, ...comparison.responses.map((response) => quotedLineOf(response, line.rfqLineId)?.itemId)]));
   // Invited suppliers without a quote get their own column, so a missing
   // quote reads as missing rather than as a supplier left out.
   const noQuote = comparison.nonResponseParticipants;
@@ -253,7 +264,7 @@ function LineMatrix({ comparison, priceHistory }: { comparison: RfqSupplierCompa
                 const quotedLine = quotedLineOf(response, line.rfqLineId);
                 const historyKey = historyKeyOf(line, response);
                 const marks = markers.get(rfqMarkerKey(line.rfqLineId, response.supplierId));
-                return <td className={tdClass} data-testid={`rfq-comparison-cell-${line.rfqLineId}-${response.supplierId}`} key={response.supplierId}>{quotedLine ? <div className="space-y-1"><div>{tr("数量", "Quantity")}: <span className="tabular-nums">{quantity(quotedLine.quantity)}</span> {unitLabel(quotedLine.unit, language, Number(quotedLine.quantity))}</div><div>{tr("单价", "Unit price")}: <span className="tabular-nums">{exactAmount(quotedLine.unitPrice, response.latestRevision?.currency)}</span>{marks?.lowestPrice && <QuoteMarker label={tr("最低单价", "Lowest price")} testId={`rfq-comparison-lowest-${line.rfqLineId}-${response.supplierId}`} />}</div><div>{tr("行金额", "Line total")}: <span className="tabular-nums">{exactAmount(quotedLine.amount, response.latestRevision?.currency)}</span></div><div style={{ color: A.sub }}>{tr("交期", "Delivery")}: {dateOnly(quotedLine.deliveryDate || response.latestRevision?.deliveryDate)}{marks?.earliestDelivery && <QuoteMarker label={tr("最早交期", "Earliest delivery")} testId={`rfq-comparison-earliest-${line.rfqLineId}-${response.supplierId}`} />}</div>{historyKey && <QuoteVsHistory unitPrice={quotedLine.unitPrice} history={history.histories.get(historyKey)} state={history.state} testId={`rfq-comparison-history-${line.rfqLineId}-${response.supplierId}`} />}</div> : <span style={{ color: A.sub }}>{tr("未覆盖", "Not covered")}</span>}</td>;
+                return <td className={tdClass} data-testid={`rfq-comparison-cell-${line.rfqLineId}-${response.supplierId}`} key={response.supplierId}>{quotedLine ? <div className="space-y-1"><div>{tr("数量", "Quantity")}: <span className="tabular-nums">{quantity(quotedLine.quantity)}</span> {unitLabel(quotedLine.unit, language, Number(quotedLine.quantity))}</div><div>{tr("单价", "Unit price")}: <span className="tabular-nums">{exactAmount(quotedLine.unitPrice, response.latestRevision?.currency)}</span>{marks?.lowestPrice && <QuoteMarker label={tr("最低单价", "Lowest price")} testId={`rfq-comparison-lowest-${line.rfqLineId}-${response.supplierId}`} />}</div><div>{tr("行金额", "Line total")}: <span className="tabular-nums">{exactAmount(quotedLine.amount, response.latestRevision?.currency)}</span></div><div style={{ color: A.sub }}>{tr("交期", "Delivery")}: {dateOnly(quotedLine.deliveryDate || response.latestRevision?.deliveryDate)}{marks?.earliestDelivery && <QuoteMarker label={tr("最早交期", "Earliest delivery")} testId={`rfq-comparison-earliest-${line.rfqLineId}-${response.supplierId}`} />}</div><RecordedMinimum minimum={minimums.get(recordedMinimumKey(quotedLine.itemId || line.itemId || "", response.supplierId))} quotedQuantity={quotedLine.quantity} sameUnit={!quotedLine.unit || !line.unit || quotedLine.unit === line.unit} quantity={quantity} tr={tr} testId={`rfq-comparison-moq-${line.rfqLineId}-${response.supplierId}`} />{historyKey && <QuoteVsHistory unitPrice={quotedLine.unitPrice} history={history.histories.get(historyKey)} state={history.state} testId={`rfq-comparison-history-${line.rfqLineId}-${response.supplierId}`} />}</div> : <span style={{ color: A.sub }}>{tr("未覆盖", "Not covered")}</span>}</td>;
               })}
               {noQuote.map((participant) => <td className={`${tdClass} bg-slate-50/70`} data-testid={`rfq-comparison-no-quote-${line.rfqLineId}-${participant.supplierId}`} key={`no-quote-${participant.supplierId}`}><span style={{ color: A.sub }}>{noQuoteLabel(participant.status)}</span></td>)}
             </tr>)}</tbody>
