@@ -26,6 +26,7 @@ import { procurementErrorText } from "./procurementErrors";
 import { useSupplierScorecard, type SupplierScorecardRow } from "../srm/supplierPerformance";
 import type {
   RfqAwardDecision,
+  RfqAwardSavings,
   RfqComparisonEligibility,
   RfqComparisonLine,
   RfqComparisonResponse,
@@ -332,6 +333,21 @@ function AwardDecisionPanel({ comparison, award, canAward, onAward, orderAction,
   // Savings against the last price paid: (last PO unit price - quoted unit
   // price) x quoted quantity, on lines with an earlier PO in the same
   // currency and unit.
+  // One sentence for a savings figure: saves, costs more, the same, or nothing to compare.
+  const savingsText = (savings: { amount: string | null; comparedLineCount: number; notComparedLineCount: number }, currency?: string | null) => {
+    const lines = savings.comparedLineCount + savings.notComparedLineCount;
+    const counted = tr(`（${savings.comparedLineCount}/${lines} 行有历史采购价）`, ` (${savings.comparedLineCount} of ${lines} lines have an earlier PO price)`);
+    if (!savings.amount) return tr("没有可比较的历史采购价。", "No earlier PO price to compare with.");
+    if (/^-?0\.0000$/.test(savings.amount)) return tr(`与上次采购价相同${counted}。`, `Same as the last price paid${counted}.`);
+    if (savings.amount.startsWith("-")) return tr(`比上次采购价多花 ${exactAmount(savings.amount.slice(1), currency)}${counted}。`, `Costs ${exactAmount(savings.amount.slice(1), currency)} more than the last price paid${counted}.`);
+    return tr(`比上次采购价节省 ${exactAmount(savings.amount, currency)}${counted}。`, `Saves ${exactAmount(savings.amount, currency)} against the last price paid${counted}.`);
+  };
+  // The savings record kept with the award, as it was on the day of the award.
+  const recordedSavings = (savings: RfqAwardSavings) => (
+    <p className="mt-2 text-xs text-slate-700" data-testid="rfq-award-savings-recorded">
+      {tr("授标时记录：", "Recorded at award: ")}{savingsText(savings, savings.currency)}
+    </p>
+  );
   const savingsLine = (response?: RfqComparisonResponse) => {
     if (!response?.latestRevision || priceHistory.history.state !== "loaded") return null;
     const savings = savingsAgainstLastPaid(comparison.lines.flatMap((line) => {
@@ -341,18 +357,10 @@ function AwardDecisionPanel({ comparison, award, canAward, onAward, orderAction,
       const result = key ? compareQuote({ unitPrice: quoted.unitPrice, history: priceHistory.history.histories.get(key) }) : null;
       return [{ quantity: quoted.quantity, unitPrice: quoted.unitPrice, lastPaidUnitPrice: result?.status === "compared" ? result.lastPo.unitPrice : null }];
     }));
-    const currency = response.latestRevision.currency;
-    const lines = savings.comparedLineCount + savings.notComparedLineCount;
-    const counted = tr(`（${savings.comparedLineCount}/${lines} 行有历史采购价）`, ` (${savings.comparedLineCount} of ${lines} lines have an earlier PO price)`);
-    let message: string;
-    if (!savings.amount) message = tr("没有可比较的历史采购价。", "No earlier PO price to compare with.");
-    else if (/^-?0\.0000$/.test(savings.amount)) message = tr(`与上次采购价相同${counted}。`, `Same as the last price paid${counted}.`);
-    else if (savings.amount.startsWith("-")) message = tr(`比上次采购价多花 ${exactAmount(savings.amount.slice(1), currency)}${counted}。`, `Costs ${exactAmount(savings.amount.slice(1), currency)} more than the last price paid${counted}.`);
-    else message = tr(`比上次采购价节省 ${exactAmount(savings.amount, currency)}${counted}。`, `Saves ${exactAmount(savings.amount, currency)} against the last price paid${counted}.`);
-    return <p className="mt-2 text-xs text-slate-700" data-testid="rfq-award-savings">{message}</p>;
+    return <p className="mt-2 text-xs text-slate-700" data-testid="rfq-award-savings">{savingsText(savings, response.latestRevision.currency)}</p>;
   };
 
-  if (award) return <Card className="border-teal-200 bg-teal-50 p-4" data-testid="rfq-award-decision"><div className="flex flex-wrap items-start gap-3"><CheckCircle2 className="mt-0.5 text-teal-700" size={18} /><div className="min-w-0 flex-1"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("正式授标决定已记录", "Formal award decision recorded")}</h2><p className="mt-1 text-xs text-slate-700">{awardSupplier?.supplierName || award.supplierId} · {tr(`报价修订 ${award.quotationRevisionNumber}`, `Quote revision ${award.quotationRevisionNumber}`)} · {exactAmount(award.quotedAmount, award.currency)}</p>{savingsLine(awardSupplier?.latestRevision?.revisionId === award.quotationRevisionId ? awardSupplier : undefined)}<p className="mt-2 text-xs text-slate-600">{award.decisionReason}</p><p className="mt-2 text-[11px] text-slate-500">{tr("人工决定，不可修改", "Recorded by a person; cannot be changed")} · {date(award.decidedAt)}</p></div>{orderAction}</div></Card>;
+  if (award) return <Card className="border-teal-200 bg-teal-50 p-4" data-testid="rfq-award-decision"><div className="flex flex-wrap items-start gap-3"><CheckCircle2 className="mt-0.5 text-teal-700" size={18} /><div className="min-w-0 flex-1"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("正式授标决定已记录", "Formal award decision recorded")}</h2><p className="mt-1 text-xs text-slate-700">{awardSupplier?.supplierName || award.supplierId} · {tr(`报价修订 ${award.quotationRevisionNumber}`, `Quote revision ${award.quotationRevisionNumber}`)} · {exactAmount(award.quotedAmount, award.currency)}</p>{award.savings ? recordedSavings(award.savings) : savingsLine(awardSupplier?.latestRevision?.revisionId === award.quotationRevisionId ? awardSupplier : undefined)}<p className="mt-2 text-xs text-slate-600">{award.decisionReason}</p><p className="mt-2 text-[11px] text-slate-500">{tr("人工决定，不可修改", "Recorded by a person; cannot be changed")} · {date(award.decidedAt)}</p></div>{orderAction}</div></Card>;
 
   const unavailable = comparison.rfqStatus !== "collecting_quotes" || eligible.length === 0;
   const submit = async () => {
