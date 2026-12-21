@@ -8,7 +8,8 @@ import { addCalendarDays } from '../../shared/purchase-request-prefill.mjs'
 
 // One item's weekly shipments and forecasts over seeded records: ten posted
 // weekly shipments, a reversed one, a shipment of another item, a reader
-// limited to one warehouse and a reader without inventory access.
+// limited to one warehouse and a reader without inventory access. Then the
+// overview of every item sold (GET /api/inventory/demand).
 // Run with: node scripts/run-postgres-test-files.mjs tests/postgres/item-demand.test.mjs
 
 const tenantId = 'tenant-item-demand'
@@ -38,7 +39,7 @@ test('the demand page reads weekly shipments and one-week-ahead forecasts for an
     ] })
 
     const ship = async (n, day, quantity, { itemId = 'ID-ITEM-A', postingStatus = 'posted' } = {}) => {
-      await prisma.salesOrder.create({ data: { id: `ID-SO-${n}`, tenantId, orderNumber: `ID-SO-${n}`, customerName: 'Customer', workflowStatus: 'confirmed', currency: 'USD', lines: { create: [{ id: `ID-SOL-${n}`, itemId, sku: itemId, itemName: itemId, orderedQuantity: quantity, fulfilledQuantity: quantity, unit: 'pcs' }] } } })
+      await prisma.salesOrder.create({ data: { id: `ID-SO-${n}`, tenantId, orderNumber: `ID-SO-${n}`, customerName: 'Customer', workflowStatus: 'confirmed', currency: 'USD', lines: { create: [{ id: `ID-SOL-${n}`, itemId, sku: itemId, itemName: itemId, orderedQuantity: quantity, fulfilledQuantity: quantity, unit: 'pcs', unitPrice: 4 }] } } })
       await prisma.shipmentDocument.create({ data: { id: `ID-SHIP-${n}`, tenantId, shipmentNumber: `ID-SHIP-${n}`, salesOrderId: `ID-SO-${n}`, workflowStatus: 'ready', postingStatus, postedAt: new Date(`${day}T15:00:00Z`), reversedAt: postingStatus === 'reversed' ? new Date(`${day}T18:00:00Z`) : null, lines: { create: [{ id: `ID-SHIPL-${n}`, salesOrderLineId: `ID-SOL-${n}`, itemId, sku: itemId, requestedQuantity: quantity, postedQuantity: quantity, unit: 'pcs' }] } } })
     }
     // 11, 12, ... 20 pcs on the first day of each of the last ten weeks.
@@ -55,7 +56,7 @@ test('the demand page reads weekly shipments and one-week-ahead forecasts for an
       let sent
       const ctx = {
         forecastClient, ...extra,
-        url: new URL(`http://local/api/inventory/demand/${encodeURIComponent(itemId)}${query}`), req: { method: 'GET', headers: {} }, res: {}, env, repositories, inventoryPrisma: prisma, reorderListNow: NOW,
+        url: new URL(itemId === null ? 'http://local/api/inventory/demand' : `http://local/api/inventory/demand/${encodeURIComponent(itemId)}${query}`), req: { method: 'GET', headers: {} }, res: {}, env, repositories, inventoryPrisma: prisma, reorderListNow: NOW,
         identity: { authenticated: true, tenantId, userId: users[key].id, role: users[key].role, source: 'signed-session' },
         send: (_res, status, payload) => { sent = { status, body: JSON.parse(JSON.stringify(payload ?? null)) } },
       }
@@ -109,6 +110,25 @@ test('the demand page reads weekly shipments and one-week-ahead forecasts for an
     await prisma.tenant.create({ data: { id: 'tenant-item-demand-other', name: 'other', countryCode: 'US', locale: 'en-US', currency: 'USD', timezone: 'America/New_York' } })
     await prisma.item.create({ data: { id: 'ID-OTHER', tenantId: 'tenant-item-demand-other', sku: 'OT-1', name: 'Other', unit: 'pcs' } })
     assert.equal((await call('admin', 'ID-OTHER')).status, 404)
+
+    // The overview: both items, by sales value at 4 USD a piece (A 155 pcs,
+    // B 99 pcs shipped yesterday), the reversed 500 left out, no service call.
+    const before = calls.length
+    const overview = await call('admin', null)
+    assert.equal(overview.status, 200)
+    assert.equal(overview.body.status, 'ok')
+    assert.equal(calls.length, before)
+    assert.deepEqual(overview.body.rows.map((row) => [row.itemId, row.recent, row.weeks, row.pattern, row.value, row.abc]), [
+      ['ID-ITEM-A', 155, 10, 'new', 620, 'A'],
+      ['ID-ITEM-B', 99, 1, 'new', 396, 'A'],
+    ])
+    assert.deepEqual(overview.body.abc, { status: 'ok', currency: 'USD', a: 2, b: 0, c: 0 })
+    // The other tenant's item is neither listed nor counted.
+    assert.equal(overview.body.itemsWithoutSales, 0)
+    const eastOverview = await call('east', null)
+    assert.equal(eastOverview.status, 200)
+    assert.deepEqual([eastOverview.body.status, eastOverview.body.reason, eastOverview.body.rows], ['unavailable', 'warehouse_scope', []])
+    assert.equal((await call('finance', null)).status, 403)
   } finally {
     await prisma.$disconnect()
   }
