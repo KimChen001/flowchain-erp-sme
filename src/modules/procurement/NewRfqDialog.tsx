@@ -11,7 +11,7 @@ import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { procurementApi } from "./procurementApi";
 import { procurementErrorText, type ErrorPair } from "./procurementErrors";
-import { defaultRfqDueDate, openRfqFor, requestNeedBy, requestsWaitingForQuotes, suggestedSuppliers, type SupplierSuggestion } from "./newRfq";
+import { defaultRfqDueDate, openRfqFor, requestNeedBy, requestsWaitingForQuotes, suggestedSuppliers, type PastOrder, type SupplierSuggestion } from "./newRfq";
 import type { ProcurementDocument, RfqSourceRequest } from "./procurementTypes";
 
 // Sourcing step 3: a clear way to start an RFQ. "New RFQ" on the RFQ list and
@@ -46,7 +46,10 @@ const COPY = {
   needBy: ["Need by", "需求日期"],
   lineSupplier: ["Supplier on the request", "申请中的供应商"],
   suppliers: ["Suppliers to invite", "邀请的供应商"],
-  suppliersHint: ["The suppliers on the request and each item's preferred supplier start ticked. Untick any, or add another active supplier.", "已勾选申请中的供应商和各物料的首选供应商；可以取消勾选，或添加其他启用的供应商。"],
+  suppliersHint: ["The suppliers on the request, each item's preferred supplier and the suppliers each item was last ordered from start ticked. Untick any, or add another active supplier.", "已勾选申请中的供应商、各物料的首选供应商，以及各物料最近下过单的供应商；可以取消勾选，或添加其他启用的供应商。"],
+  orderedBefore: ["Ordered before for {items} (last {number}, {date})", "曾为 {items} 下单（最近 {number}，{date}）"],
+  orderedBeforeNoNumber: ["Ordered before for {items} (last on {date})", "曾为 {items} 下单（最近 {date}）"],
+  pastOrdersLoading: ["Checking who these items were ordered from before…", "正在查看这些物料以前向哪些供应商下过单…"],
   onRequest: ["On the request", "申请中已选"],
   preferredFor: ["Preferred for {items}", "{items} 的首选供应商"],
   preferred: ["Preferred supplier", "首选供应商"],
@@ -128,6 +131,10 @@ export function NewRfqDialog({ request = null, onClose }: {
   // The suppliers shown, in order (suggested, then added), and those ticked.
   const [listed, setListed] = useState<string[]>([]);
   const [ticked, setTicked] = useState<Set<string>>(() => new Set());
+  // Each line item's past orders, per supplier, for the chosen request.
+  const [pastOrders, setPastOrders] = useState<{ requestId: string; byItem: Map<string, PastOrder[]> } | null>(null);
+  const listedRef = useRef<string[]>([]);
+  listedRef.current = listed;
   // null: the default due date for the chosen request.
   const [dueInput, setDueInput] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -146,6 +153,7 @@ export function NewRfqDialog({ request = null, onClose }: {
     const target = loaded.requests.find((row) => row.id === id) || null;
     const suggestions = target ? suggestedSuppliers(target, loaded.preferredByItem, new Set(loaded.suppliers.filter(isActive).map((supplier) => supplier.id))) : new Map();
     setChosenId(id);
+    setPastOrders(null);
     setListed([...suggestions.keys()]);
     setTicked(new Set(suggestions.keys()));
     setDueInput(null);
@@ -172,9 +180,35 @@ export function NewRfqDialog({ request = null, onClose }: {
   const chosen = value?.requests.find((row) => row.id === chosenId) || null;
   const openRfq = chosen && value ? openRfqFor(chosen, value.rfqs) : null;
   const blocked = chosen ? (chosen.status !== "approved" ? "notApproved" : openRfq ? "openRfq" : "") : "";
+  const pastByItem = pastOrders && chosen && pastOrders.requestId === chosen.id ? pastOrders.byItem : undefined;
   const suggestions: Map<string, SupplierSuggestion> = chosen && value
-    ? suggestedSuppliers(chosen, value.preferredByItem, new Set(activeSuppliers.map((supplier) => supplier.id)))
+    ? suggestedSuppliers(chosen, value.preferredByItem, new Set(activeSuppliers.map((supplier) => supplier.id)), pastByItem)
     : new Map();
+
+  // The suppliers each line's item was last ordered from (one read per item,
+  // as the purchase request form does), added ticked once they are known. A
+  // read that fails leaves the other suggestions as they are.
+  useEffect(() => {
+    if (!chosen || !value) return;
+    let live = true;
+    const itemIds = [...new Set((chosen.lines || []).map((line) => String(line.itemId || "").trim()).filter(Boolean))].slice(0, 20);
+    Promise.all(itemIds.map((itemId) => apiJson<{ lastOrders?: PastOrder[] }>(`/api/procurement/item-supplier-orders?itemId=${encodeURIComponent(itemId)}`)
+      .then((reply) => [itemId, reply.lastOrders || []] as [string, PastOrder[]])
+      .catch(() => null)))
+      .then((replies) => {
+        if (!live) return;
+        const byItem = new Map(replies.filter((reply): reply is [string, PastOrder[]] => reply !== null));
+        setPastOrders({ requestId: chosen.id, byItem });
+        const active = new Set(value.suppliers.filter(isActive).map((supplier) => supplier.id));
+        const added = [...suggestedSuppliers(chosen, value.preferredByItem, active, byItem).keys()].filter((id) => !listedRef.current.includes(id));
+        if (!added.length) return;
+        setListed((current) => [...current, ...added.filter((id) => !current.includes(id))]);
+        setTicked((current) => new Set([...current, ...added]));
+      });
+    return () => { live = false; };
+    // chosen and value follow chosenId and the loaded data.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosenId, data.state]);
   const invitedIds = listed.filter((id) => ticked.has(id));
   const today = workspaceToday;
   const dueDate = dueInput ?? defaultRfqDueDate(today, chosen);
@@ -197,6 +231,9 @@ export function NewRfqDialog({ request = null, onClose }: {
     const parts = [
       suggestion.onRequest ? tr("onRequest") : "",
       suggestion.preferred ? (suggestion.preferredFor.length ? fill(tr("preferredFor"), { items: suggestion.preferredFor.join(", ") }) : tr("preferred")) : "",
+      suggestion.lastOrder && suggestion.orderedFor.length
+        ? fill(tr(suggestion.lastOrder.orderNumber ? "orderedBefore" : "orderedBeforeNoNumber"), { items: suggestion.orderedFor.join(", "), number: suggestion.lastOrder.orderNumber || "", date: day(suggestion.lastOrder.day) })
+        : "",
     ].filter(Boolean);
     return parts.join(" · ");
   };
@@ -321,7 +358,8 @@ export function NewRfqDialog({ request = null, onClose }: {
                 {tr("suppliers")}<span aria-hidden="true" className="ml-0.5 text-blue-600">*</span>
               </legend>
               <p className="text-[12px] leading-[18px]" style={{ color: A.gray2 }}>{tr("suppliersHint")}</p>
-              {listed.length === 0 && <p className="text-xs" style={{ color: A.sub }} data-testid="new-rfq-no-suggestion">{tr("noSuggestion")}</p>}
+              {chosen && !pastByItem && <p className="text-xs" style={{ color: A.sub }} data-testid="new-rfq-past-orders-loading">{tr("pastOrdersLoading")}</p>}
+              {listed.length === 0 && pastByItem && <p className="text-xs" style={{ color: A.sub }} data-testid="new-rfq-no-suggestion">{tr("noSuggestion")}</p>}
               {listed.length > 0 && (
                 <ul className="divide-y divide-slate-100 rounded-lg border" style={{ borderColor: A.border }}>
                   {listed.map((id, index) => (
