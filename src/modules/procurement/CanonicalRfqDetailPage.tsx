@@ -329,7 +329,7 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
               <Scale size={13} />{tr("比较供应商报价", "Compare supplier quotations")}
             </Link>}
           </div>
-          {!responseWorkflowOpen && <span className="text-xs" style={{ color: A.sub }} data-testid="rfq-response-closed-note">{record.status === "draft" ? tr("打开询价单后才能录入供应商报价。", "Open the RFQ to record supplier quotes.") : tr("当前询价单状态不允许录入新的供应商响应。", "The current RFQ status does not allow new supplier responses.")}</span>}
+          {!responseWorkflowOpen && <span className="text-xs" style={{ color: A.sub }} data-testid="rfq-response-closed-note">{record.status === "draft" ? tr("打开询价单后才能录入供应商报价。", "Open the RFQ to record supplier quotes.") : record.status === "closed" ? tr("询价单已关闭，不再录入供应商报价。", "This RFQ is closed, so it takes no more supplier quotes.") : record.status === "cancelled" ? tr("询价单已取消，不再录入供应商报价。", "This RFQ was cancelled, so it takes no more supplier quotes.") : tr("当前询价单状态不允许录入新的供应商响应。", "The current RFQ status does not allow new supplier responses.")}</span>}
         </div>
         <OverviewFieldGrid className="mt-5" fields={([
             [tr("询价单编号", "RFQ number"), rfqNumber],

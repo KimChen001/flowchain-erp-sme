@@ -47,3 +47,8 @@ test('related records name a quotation by its supplier, not its id', () => {
 test('a draft RFQ says to open it before recording quotes', () => {
   assert.match(detail, /record\.status === "draft" \? tr\("打开询价单后才能录入供应商报价。", "Open the RFQ to record supplier quotes\."\)/)
 })
+
+test('a closed or cancelled RFQ says why it takes no more quotes', () => {
+  assert.ok(detail.includes('record.status === "closed" ? tr("询价单已关闭，不再录入供应商报价。", "This RFQ is closed, so it takes no more supplier quotes.")'))
+  assert.ok(detail.includes('record.status === "cancelled" ? tr("询价单已取消，不再录入供应商报价。", "This RFQ was cancelled, so it takes no more supplier quotes.")'))
+})
