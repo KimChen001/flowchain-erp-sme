@@ -256,14 +256,14 @@ test("the price list's MOQ shows under a quoted line and marks a quote for less"
   await login(page, request);
   const issues = collectRuntimeIssues(page);
   // Acme's price list asks for at least 60 of the item, Summit's for 40;
-  // both quote 50 pcs on the first line.
+  // both quote 50 pcs on the first line. This session reads English.
   await page.route("**/api/master-data/item-suppliers**", (route) => route.fulfill({ json: { rows: [
     { itemId: "LOCAL-DEMO-ITEM-001", supplierId: "LOCAL-DEMO-SUP-001", minimumOrderQuantity: 60 },
     { itemId: "LOCAL-DEMO-ITEM-001", supplierId: "LOCAL-DEMO-SUP-002", minimumOrderQuantity: 40 },
   ], total: 2, limit: 200, offset: 0, truncated: false } }));
   await page.goto(`/app/procurement/rfq/${encodeURIComponent(RFQ_ID)}/comparison`);
-  await expect(page.getByTestId("rfq-comparison-moq-LOCAL-DEMO-RFQL-001-LOCAL-DEMO-SUP-001")).toContainText("价目表最小起订量");
-  await expect(page.getByTestId("rfq-comparison-moq-LOCAL-DEMO-RFQL-001-LOCAL-DEMO-SUP-001-below")).toContainText("低于起订量");
+  await expect(page.getByTestId("rfq-comparison-moq-LOCAL-DEMO-RFQL-001-LOCAL-DEMO-SUP-001")).toContainText("MOQ in price list: 60");
+  await expect(page.getByTestId("rfq-comparison-moq-LOCAL-DEMO-RFQL-001-LOCAL-DEMO-SUP-001-below")).toContainText("Below MOQ");
   await expect(page.getByTestId("rfq-comparison-moq-LOCAL-DEMO-RFQL-001-LOCAL-DEMO-SUP-002")).toContainText("40");
   await expect(page.getByTestId("rfq-comparison-moq-LOCAL-DEMO-RFQL-001-LOCAL-DEMO-SUP-002-below")).toHaveCount(0);
   expect(issues).toEqual([]);
