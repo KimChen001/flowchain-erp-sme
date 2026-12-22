@@ -359,7 +359,7 @@ export function salesItem(facts, value) {
 }
 const salesSummary = defineAiTool({
   name: 'sales_summary',
-  description: 'Completed sales from customer invoices over a period: the total, and the largest customers or items, or each month, by invoiced amount with each one\'s share (and, for customers and items, a rank, 1 the largest, with runningAmount and runningSharePercent: the rows up to and including it together, so the top N together are the figures at rank N). rankBy quantity ranks items by units sold: for "sold the most units", "bought the most of", 卖得最多/买得最多 (a count of pieces, not money). Invoices dated in the period, not drafts or cancelled, before tax; credit notes are not subtracted. For "last month\'s sales", "our top customers this quarter" or "which products sold most".',
+  description: 'Completed sales from customer invoices over a period: the total, and the largest customers or items, or each month, by invoiced amount with each one\'s share (and, for customers and items, a rank, 1 the largest, with runningAmount and runningSharePercent: the rows up to and including it together, so the top N together are the figures at rank N).',
   parameters: {
     by: { type: 'string', enum: ['customer', 'item', 'month'], description: 'customer (default), item or month.' },
     period: { type: 'string', enum: SALES_PERIODS, description: 'Counted from the workspace day; last_12_months by default.' },
@@ -368,7 +368,7 @@ const salesSummary = defineAiTool({
     customer: { type: 'string', description: 'Only this customer (part of its name).' },
     sku: { type: 'string', description: 'Only this item: its SKU (or its name).' },
     unsold: { type: 'boolean', description: 'Instead of sales: the items with stock on hand that sold nothing in the period (no invoice line in any currency), most stock first. For "what has not sold in 30 days", 没卖出去的, slow movers.' },
-    rankBy: { type: 'string', enum: ['amount', 'quantity'], description: 'With by item: rank by invoiced amount (default) or by quantity sold ("the most of" an item is quantity).' },
+    rankBy: { type: 'string', enum: ['amount', 'quantity'], description: 'With by item: rank by invoiced amount (default) or by quantity, units sold: for "sold the most units", "bought the most of", 卖得最多/买得最多.' },
     currency: { type: 'string', pattern: '^[A-Z]{3}$', description: 'A currency code; the workspace currency by default.' },
     limit: limitParam,
   },
@@ -505,7 +505,7 @@ const listContracts = defineAiTool({
 
 const priceHistory = defineAiTool({
   name: 'price_history',
-  description: 'What the workspace paid for an item on purchase orders: the latest price with its order and day, earlier prices, the quantity-weighted average, and the last order with each supplier. In one currency and the item\'s unit; prices are hidden from users who may not see them.',
+  description: 'What the workspace paid for an item on purchase orders: the latest price with its order and day, earlier prices, the quantity-weighted average, and the last order with each supplier. In one currency and the item\'s unit.',
   parameters: {
     sku: { type: 'string', description: 'The item\'s SKU.' },
     supplier: { type: 'string', description: 'Only this supplier\'s prices.' },

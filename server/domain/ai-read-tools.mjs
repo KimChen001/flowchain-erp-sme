@@ -426,7 +426,7 @@ const listSuppliers = defineAiTool({
 
 const spendAnalysis = defineAiTool({
   name: 'spend_analysis',
-  description: 'Committed purchase spend, as the procurement dashboard counts it: by supplier with each one\'s share and ABC class (the largest suppliers only), by item for one supplier, or by month. For one supplier\'s spend ("how much with Acme this quarter?") pass supplier. Amounts are never added across currencies; without permission to see prices it gives order counts.',
+  description: 'Committed purchase spend, as the procurement dashboard counts it: by supplier with each one\'s share and ABC class (the largest suppliers only), by item for one supplier, or by month. For one supplier\'s spend ("how much with Acme this quarter?") pass supplier. Without permission to see prices it gives order counts.',
   parameters: {
     view: { type: 'string', enum: ['suppliers', 'trend'], description: 'suppliers (default), or trend for spend by month.' },
     period: periodParam,
@@ -462,7 +462,7 @@ const spendAnalysis = defineAiTool({
 
 const supplierPerformance = defineAiTool({
   name: 'supplier_performance',
-  description: 'Delivery performance from the supplier scorecard: on-time, in-full and on-time-in-full rates with their counts, rejection rate and average delay. Every figure counts only deliveries promised in the period and judges them against the original promised date, so its count of deliveries still undelivered past that date can differ from the orders overdue today; for those, use list_purchase_orders. A rate needs at least 5 deliveries in the period. The period is the last 90 days unless another is given. Name up to 5 suppliers to compare them, or none for the best or worst.',
+  description: 'Delivery performance from the supplier scorecard: on-time, in-full and on-time-in-full rates with their counts, rejection rate and average delay. Every figure counts only deliveries promised in the period and judges them against the original promised date, so its count of deliveries still undelivered past that date can differ from the orders overdue today; for those, use list_purchase_orders. Name up to 5 suppliers to compare them, or none for the best or worst.',
   parameters: {
     suppliers: { type: 'array', items: { type: 'string' }, maxItems: 5, description: 'Supplier names or codes.' },
     order: { type: 'string', enum: ['best', 'worst'], description: 'Without suppliers: best (default) or worst on-time-in-full first.' },

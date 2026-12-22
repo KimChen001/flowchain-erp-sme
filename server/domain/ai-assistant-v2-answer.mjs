@@ -87,6 +87,9 @@ const BASIS_SOURCES = Object.freeze({
   records_missing_data: 'items', setup_status: 'items', suggest_setup_records: 'items',
   workspace_summary: 'overview', attention_list: 'overview', decision_items: 'overview', decision_history: 'overview', search_records: 'overview',
 })
+// explain_change reads what its metric counts, which its result names.
+const CHANGE_SOURCES = Object.freeze({ purchase_spend: 'purchase_orders', sales: 'sales_orders', late_deliveries: 'receipts' })
+const changeSources = (results) => array(results).map((result) => CHANGE_SOURCES[result?.metric]).filter(Boolean)
 export const assistantV2ProgressSources = (names) => [...new Set(array(names).map((name) => PROGRESS_SOURCES[name] || TOOL_SOURCES[name] || 'records'))]
 
 // The page each kind of record opens. A document has none (the knowledge
@@ -151,7 +154,7 @@ export function presentAssistantV2Answer({ summary = '', records = [], refs = []
     // how many of its figures (records, names, dates, numbers) the check read
     // against the results, and how many it could not match (flagged).
     basis: {
-      sources: [...new Set(array(calls).filter((call) => call.status === 'ok').map((call) => BASIS_SOURCES[call.tool]).filter(Boolean))].map((source) => aiSkillText(`source.${source}`, language)),
+      sources: [...new Set([...array(calls).filter((call) => call.status === 'ok').map((call) => BASIS_SOURCES[call.tool]).filter(Boolean), ...changeSources(results)])].map((source) => aiSkillText(`source.${source}`, language)),
       asOf: facts?.asOf || null,
       figures: array(figures).reduce((total, row) => total + (Number(row?.figures) || 0), 0),
       flagged: array(figures).reduce((total, row) => total + (Number(row?.flagged) || 0), 0),

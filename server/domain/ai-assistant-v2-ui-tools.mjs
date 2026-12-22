@@ -191,20 +191,21 @@ const MONEY_COLUMNS = Object.freeze({
   supplier_payables: ['outstanding', 'owed', 'overdue', 'dueIn7Days', 'value'],
   cash_movements: ['receivedFromCustomers', 'paidToSuppliers', 'net'],
   gross_profit: ['revenue', 'cost', 'grossProfit'],
+  explain_change: ['amountNow', 'amountBefore', 'amountChange', 'unitPriceNow', 'unitPriceBefore', 'priceEffect', 'quantityEffect'],
 })
 const QUANTITY_COLUMNS = new Set([
   'ordered', 'received', 'remaining', 'onHand', 'reserved', 'available', 'openSalesDemand', 'incomingOnPurchaseOrders', 'availableToPromise', 'shortage',
   'safetyStock', 'reorderPoint', 'incoming', 'demand', 'endAvailable', 'quantity', 'rejected', 'stillToReceive', 'withoutTheseLines', 'additionalShortfall',
   'position', 'shortfall', 'minimumOrderQuantity', 'requestQuantity', 'orderedQuantity', 'averageDailyDemand', 'suggestedQuantity.value',
-  'expectedDemand', 'optimalQuantity', 'reorderListQuantity', 'planQuantity', 'openRequests',
+  'expectedDemand', 'optimalQuantity', 'reorderListQuantity', 'planQuantity', 'openRequests', 'quantityNow', 'quantityBefore',
   'details.remaining', 'details.available', 'details.demand', 'details.shortage', 'details.incoming', 'details.safety', 'details.reorder', 'details.covered', 'details.rejected', 'details.quantity',
 ])
 // A signal or record type (po_overdue, purchase_order) and a priority (high)
 // are codes too: the panel words them, never showing the code (2026-11-05).
-const STATUS_COLUMNS = new Set(['status', 'postingStatus', 'matchStatus', 'state', 'disputeStatus', 'severity', 'whenKind', 'suggestedQuantity.source', 'type', 'priority', 'details.priority', 'plan', 'reason'])
+const STATUS_COLUMNS = new Set(['status', 'postingStatus', 'matchStatus', 'state', 'disputeStatus', 'severity', 'whenKind', 'suggestedQuantity.source', 'type', 'priority', 'details.priority', 'plan', 'reason', 'part'])
 // Codes that name a kind of thing rather than a state (an order plan, why an
 // item gets its quantity): worded, never coloured.
-const NEUTRAL_CODE_COLUMNS = new Set(['type', 'plan', 'reason'])
+const NEUTRAL_CODE_COLUMNS = new Set(['type', 'plan', 'reason', 'part'])
 const PRIORITY_TONES = Object.freeze({ urgent: 'danger', high: 'warning', medium: 'info', normal: 'neutral', low: 'neutral' })
 // Closed records are late no more: their days overdue are not shown.
 const CLOSED_STATES = new Set(['cancelled', 'canceled', 'closed', 'fully_received', 'received', 'completed', 'rejected'])

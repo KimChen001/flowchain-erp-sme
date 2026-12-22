@@ -199,6 +199,21 @@ committed statuses, as the dashboard counts them).
 match exceptions by supplier and type, and SKUs that became short or stopped
 being short.
 
+**As built (2026-12-22, the assistant's `explain_change`):**
+- **The calculation** is in `server/domain/change-breakdown.mjs`, pure and shared,
+  so the "What changed" strip can use the same figures.
+- **It covers three figures:** committed spend (`committed-purchases.mjs`, equal to
+  the procurement report's), invoiced sales (customer invoices, equal to
+  `sales_summary`), and late deliveries by supplier.
+- **"New" and "stopped" are called "only in this period" and "only in the earlier
+  period".** Two periods cannot tell whether an item is new or discontinued.
+- **Two more parts keep the sum exact:** "not split" (a quantity is missing or the
+  units differ) and "not on the lines" (tax, charges, documents without lines).
+- **A period still running is compared with the same days** of the month before, and
+  whole months with as many whole months before.
+- **Not covered yet:** the Sales dashboard's sales order amount, which counts
+  orders, not invoices.
+
 ### 5.3 Where it shows
 
 - **On the dashboards,** a "What changed" strip above the visuals: at most three
@@ -221,7 +236,7 @@ being short.
 | --- | --- |
 | `metric_value` | A metric's value, coverage and limitations for a filter set and period |
 | `metric_breakdown` | The metric grouped by an allowed field (supplier, SKU, month, warehouse, status) |
-| `explain_change` | The §5 comparison and breakdown between two periods |
+| `explain_change` | The §5 comparison and breakdown between two periods (built 2026-12-22, see §5.2) |
 
 - **The grounding check applies unchanged:** every figure in the answer comes from a tool result or `calculate`.
 - **Typical questions:**

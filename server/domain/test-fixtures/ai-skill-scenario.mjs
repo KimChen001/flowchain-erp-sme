@@ -101,6 +101,27 @@ function records(seedDay) {
 
 const WRITE_METHODS = new Set(['create', 'createMany', 'createManyAndReturn', 'update', 'updateMany', 'upsert', 'delete', 'deleteMany', '$executeRaw', '$executeRawUnsafe', '$transaction'])
 
+// The customer invoices a where clause of explain_change's reads names, and
+// rows added up as Prisma's groupBy gives them.
+function invoicesWhere(data, where) {
+  if (where.tenantId !== AI_SKILL_TENANT) return []
+  return array(data.customerInvoices).filter((row) => !where.status.notIn.includes(row.status || 'approved')
+    && row.invoiceDate >= where.invoiceDate.gte && row.invoiceDate < where.invoiceDate.lt
+    && (!where.currency || where.currency.in.includes(row.currency))
+    && (!where.customerNameSnapshot || row.customerNameSnapshot.toLowerCase().includes(where.customerNameSnapshot.contains.toLowerCase())))
+}
+function addedUp(rows, by, sums) {
+  const groups = new Map()
+  for (const row of rows) {
+    const key = JSON.stringify(by.map((name) => row[name] ?? null))
+    const group = groups.get(key) || { ...Object.fromEntries(by.map((name) => [name, row[name] ?? null])), _sum: Object.fromEntries(sums.map((name) => [name, 0])), _count: { _all: 0 } }
+    for (const name of sums) group._sum[name] += Number(row[name]) || 0
+    group._count._all += 1
+    groups.set(key, group)
+  }
+  return [...groups.values()]
+}
+
 // A Prisma client that answers the skill reads for one tenant and throws on
 // any write. calls records [model, method, args] for every read.
 export function readOnlyPrisma(data, calls = [], tenant = { locale: 'en-US', currency: 'USD', timezone: 'America/New_York' }) {
@@ -117,7 +138,15 @@ export function readOnlyPrisma(data, calls = [], tenant = { locale: 'en-US', cur
     // The workspace's payment terms, for the setup card.
     paymentTerm: { findMany: ({ where }) => (where.tenantId === AI_SKILL_TENANT ? array(data.paymentTerms) : []) },
     // Customer invoices with their lines (none unless a test adds them).
-    customerInvoice: { findMany: ({ where }) => (where.tenantId === AI_SKILL_TENANT ? array(data.customerInvoices) : []) },
+    customerInvoice: {
+      findMany: ({ where }) => (where.tenantId === AI_SKILL_TENANT ? array(data.customerInvoices) : []),
+      groupBy: ({ by, where }) => addedUp(invoicesWhere(data, where), by, ['subtotalAmount']),
+    },
+    // Their lines, for one item, or added up by item (explain_change).
+    customerInvoiceLine: {
+      findMany: ({ where }) => invoicesWhere(data, where.customerInvoice).flatMap((invoice) => array(invoice.lines).filter((line) => where.OR.some((clause) => clause.itemId === line.itemId || String(clause.sku?.equals ?? '').toLowerCase() === String(line.sku).toLowerCase())).map((line) => ({ ...line, customerInvoice: { id: invoice.id, currency: invoice.currency, customerNameSnapshot: invoice.customerNameSnapshot } }))),
+      groupBy: ({ by, where }) => addedUp(invoicesWhere(data, where.customerInvoice).flatMap((invoice) => array(invoice.lines)), by, ['quantity', 'lineAmount']),
+    },
     rfqSupplierParticipation: { findMany: ({ where }) => data.participations.filter((row) => row.tenantId === where.tenantId && where.rfqId.in.includes(row.rfqId)) },
     rfqAwardDecision: { findMany: ({ where }) => data.awards.filter((row) => row.tenantId === where.tenantId && where.rfqId.in.includes(row.rfqId)) },
     // Item-supplier links (master-data-commands.mjs listItemSupplierRecords),

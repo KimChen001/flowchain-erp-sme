@@ -43,6 +43,8 @@ const ARGS = {
 }
 // The assistant evaluation's three fictional documents (tests/ai-eval/knowledge).
 const DOCUMENTS = ['product-guide.md', 'purchasing-policy.md', 'invoice-policy.md']
+const cents = (value) => Math.round(value * 100)
+const adds = (rows, rest) => cents(rows.reduce((sum, row) => sum + row.amountChange, 0) + (rest?.amountChange || 0))
 
 test('the read tools answer from the seeded workspace, each role reading only what it may', async () => {
   assert.ok(process.env.DATABASE_URL_TEST, 'An isolated test database is required')
@@ -123,6 +125,26 @@ test('the read tools answer from the seeded workspace, each role reading only wh
     assert.equal(tierOne.bySupplier.reduce((sum, row) => sum + row.orders, 0), expected.length)
     assert.ok(tierOne.bySupplier.every((row) => tierOneNames.includes(row.supplier)))
 
+    // explain_change: spend is the procurement report's committed spend for the
+    // same days, and the parts add up to the change.
+    const days = { from: '2026-09-01', to: '2026-09-29' }
+    const earlier = { from: '2026-08-01', to: '2026-08-29' }
+    const change = (args, who = admin) => runAiReadTool('explain_change', args, who)
+    const spend = (await change({ metric: 'purchase_spend', ...days })).result
+    for (const [range, amount] of [[days, spend.amountNow], [earlier, spend.amountBefore]]) {
+      const report = admin.facts.procurementReport({ from: range.from, to: range.to, currency: spend.currency })
+      assert.equal(cents(amount), cents(report.kpis.find((row) => row.id === 'purchase_order_amount')?.value ?? 0), JSON.stringify(range))
+    }
+    assert.ok(spend.amountNow > 0 && spend.parts.length > 0)
+    assert.equal(adds(spend.parts), cents(spend.amountChange))
+    assert.equal(adds(spend.items, spend.moreItems) + cents(spend.parts.find((row) => row.part === 'not_on_lines')?.amountChange || 0), cents(spend.amountChange))
+    // Late deliveries, from the real scorecard: each supplier's share of the change.
+    const late = await change({ metric: 'late_deliveries', ...days })
+    assert.equal(late.ok, true, JSON.stringify(late))
+    assert.equal(late.result.suppliers.reduce((sum, row) => sum + row.lateNow, 0), late.result.lateNow)
+    // A viewer sees no amounts, so no spend is explained.
+    assert.equal((await change({ metric: 'purchase_spend', ...days }, await contextFor('viewer'))).error, 'not_allowed')
+
     // A viewer reads the same records without prices or amounts.
     const viewer = await contextFor('viewer')
     const viewerPrices = await runAiReadTool('price_history', ARGS.price_history, viewer)
@@ -169,6 +191,75 @@ test('the read tools answer from the seeded workspace, each role reading only wh
     assert.equal(viewerHistory.rows[0].summary, 'Promised date moved')
     assert.equal('after' in viewerHistory.rows[0], false, 'a viewer has no audit.read_sensitive')
     assert.deepEqual(await history.run({ record: 'PO-020' }, finance), { error: 'not_found' })
+  } finally {
+    await prisma.$disconnect()
+  }
+})
+
+// explain_change has the database add up the sales; sales_summary adds up the
+// invoices themselves. Both must give the same totals, by the same rules, and
+// neither may count another workspace's invoices.
+const salesTenant = 'tenant-explain-change'
+const otherSalesTenant = 'tenant-explain-change-other'
+const INVOICES = [
+  // August: 10 at 20 for Harbor, and 3 at 7.3333 for Redwood.
+  { n: 1, day: '2026-08-01', customer: 'Harbor Supply Co', lines: [['CHG-1', 10, '20'], ['CHG-2', 3, '7.3333']] },
+  { n: 2, day: '2026-08-29', customer: 'Redwood Retail', lines: [['CHG-1', 4, '20']] },
+  { n: 3, day: '2026-08-30', customer: 'Redwood Retail', lines: [['CHG-1', 50, '20']] },
+  // September, one with an amount no line holds, and what does not count.
+  { n: 4, day: '2026-09-01', customer: 'Harbor Supply Co', lines: [['CHG-1', 12, '21.5']], extra: 15 },
+  { n: 5, day: '2026-09-29', customer: 'harbor supply co', lines: [['CHG-3', 2, '40']] },
+  { n: 6, day: '2026-09-10', customer: 'Harbor Supply Co', lines: [['CHG-1', 9, '20']], status: 'draft' },
+  { n: 7, day: '2026-09-11', customer: 'Harbor Supply Co', lines: [['CHG-1', 9, '20']], status: 'cancelled' },
+  { n: 8, day: '2026-09-12', customer: 'Harbor Supply Co', lines: [['CHG-1', 1, '30']], currency: 'EUR' },
+]
+
+async function seedInvoices(prisma, tenant, rows) {
+  const id = (name) => `${tenant}-${name}`
+  const skus = ['CHG-1', 'CHG-2', 'CHG-3']
+  await prisma.item.createMany({ data: skus.map((sku) => ({ id: id(sku), tenantId: tenant, sku, name: `Item ${sku}`, unit: 'pcs' })) })
+  await prisma.salesOrder.create({ data: { id: id('SO'), tenantId: tenant, orderNumber: id('SO'), customerName: 'Harbor Supply Co', currency: 'USD', workflowStatus: 'closed', lines: { create: skus.map((sku) => ({ id: id(`SOL-${sku}`), itemId: id(sku), sku, itemName: `Item ${sku}`, orderedQuantity: '100', unit: 'pcs' })) } } })
+  await prisma.shipmentDocument.create({ data: { id: id('SHIP'), tenantId: tenant, shipmentNumber: id('SHIP'), salesOrderId: id('SO'), lines: { create: skus.map((sku) => ({ id: id(`SHIPL-${sku}`), salesOrderLineId: id(`SOL-${sku}`), itemId: id(sku), sku, requestedQuantity: '100', unit: 'pcs' })) } } })
+  for (const row of rows) {
+    const lines = row.lines.map(([sku, quantity, unitPrice], index) => ({ id: id(`INVL-${row.n}-${index}`), lineNumber: index + 1, shipmentLineId: id(`SHIPL-${sku}`), salesOrderLineId: id(`SOL-${sku}`), itemId: id(sku), sku, itemName: `Item ${sku}`, quantity: String(quantity), unit: 'pcs', unitPrice, lineAmount: (quantity * Number(unitPrice)).toFixed(4), totalAmount: (quantity * Number(unitPrice)).toFixed(4) }))
+    const subtotalAmount = (lines.reduce((sum, line) => sum + Number(line.lineAmount), 0) + (row.extra || 0)).toFixed(4)
+    const invoiceDate = new Date(`${row.day}T00:00:00Z`)
+    await prisma.customerInvoice.create({ data: { id: id(`INV-${row.n}`), tenantId: tenant, invoiceNumber: id(`INV-${row.n}`), salesOrderId: id('SO'), shipmentId: id('SHIP'), customerNameSnapshot: row.customer, invoiceDate, dueDate: invoiceDate, subtotalAmount, totalAmount: subtotalAmount, currency: row.currency || 'USD', status: row.status || 'approved', lines: { create: lines } } })
+  }
+}
+
+test('explain_change adds up sales in the database as sales_summary adds up the invoices', async () => {
+  const prisma = await createPrismaClient(env)
+  try {
+    for (const tenant of [salesTenant, otherSalesTenant]) {
+      await prisma.tenant.create({ data: { id: tenant, name: tenant, countryCode: 'US', locale: 'en-US', currency: 'USD', timezone: 'America/New_York', defaultLanguage: 'en-US' } })
+      await prisma.user.create({ data: { id: `${tenant}-admin`, tenantId: tenant, email: `${tenant}@example.com`, name: 'Admin', role: 'admin' } })
+      await backfillTenantAuthorization(prisma, tenant, { actorId: `${tenant}-admin` })
+    }
+    await seedInvoices(prisma, salesTenant, INVOICES)
+    await seedInvoices(prisma, otherSalesTenant, [{ n: 1, day: '2026-09-05', customer: 'Harbor Supply Co', lines: [['CHG-1', 77, '99']] }])
+    const ctx = { repositories: createDatabaseRepositoryRegistry({ env, prisma }), identity: { authenticated: true, tenantId: salesTenant, userId: `${salesTenant}-admin`, role: 'admin', source: 'local_session' }, dataMode: 'user', env, db: {}, aiSkillPrisma: prisma, aiSkillNow: NOW }
+    const context = await loadAiSkillContext(ctx)
+    const reader = { context, facts: await readAiSkillFacts(context) }
+    const run = async (name, args) => {
+      const output = await runAiReadTool(name, args, reader)
+      assert.equal(output.ok, true, `${name} ${JSON.stringify(args)}: ${JSON.stringify(output)}`)
+      return output.result
+    }
+    const september = { from: '2026-09-01', to: '2026-09-30' }
+    for (const filter of [{}, { party: 'HARBOR' }, { sku: 'chg-1' }, { sku: 'CHG-1', party: 'redwood' }, { currency: 'EUR' }]) {
+      const result = await run('explain_change', { metric: 'sales', ...september, ...filter })
+      for (const [range, amount, documents] of [[result.period, result.amountNow, result.documentsNow], [result.comparedWith, result.amountBefore, result.documentsBefore]]) {
+        const summary = await run('sales_summary', { from: range.from, to: range.to, currency: result.currency, ...(filter.party ? { customer: filter.party } : {}), ...(filter.sku ? { sku: filter.sku } : {}) })
+        assert.deepEqual([cents(amount), documents], [cents(summary.amount), summary.invoices], JSON.stringify({ filter, range }))
+      }
+      assert.equal(adds(result.parts), cents(result.amountChange), JSON.stringify(filter))
+      assert.equal(adds(result.parties, result.moreParties), cents(result.amountChange), JSON.stringify(filter))
+    }
+    const whole = await run('explain_change', { metric: 'sales', ...september })
+    assert.deepEqual([whole.currency, whole.amountNow, whole.amountBefore, whole.documentsNow, whole.documentsBefore], ['USD', 353, 301.9999, 2, 2])
+    assert.deepEqual(Object.fromEntries(whole.parts.map((row) => [row.part, cents(row.amountChange)])), { price: 1800, quantity: -4000, only_now: 8000, only_before: -2200, not_on_lines: 1500 })
+    assert.deepEqual(whole.otherCurrencies, [{ currency: 'EUR', amountNow: 30, amountBefore: 0 }])
   } finally {
     await prisma.$disconnect()
   }
