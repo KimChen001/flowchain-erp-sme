@@ -7,6 +7,7 @@ import { ASSISTANT_V2_COST_LEDGER, createAssistantV2RateLimiter } from '../domai
 import { assistantV2PermissionFingerprint, createAssistantV2ThreadStore } from '../domain/ai-assistant-v2-threads.mjs'
 import { createAssistantV2TurnRecorder, deleteAssistantV2Conversation, listAssistantV2Conversations, readAssistantV2Conversation, saveAssistantV2Turn } from '../domain/ai-assistant-v2-conversations.mjs'
 import { aiInjectionDetected } from '../domain/ai-injection-guard.mjs'
+import { aboutReportInjected } from '../domain/ai-assistant-v2-about-report.mjs'
 import { readFirstRunSetup } from '../domain/first-run-setup.mjs'
 import { ITEM_SUPPLIER_NAMESPACE } from '../domain/master-data-commands.mjs'
 import { reportReadAccessFor } from '../domain/report-read-access.mjs'
@@ -94,9 +95,10 @@ export function validateAssistantV2Question(body = {}) {
   return { ok: true, status: 200 }
 }
 
-// The open record's fields go into the model's context as they are sent.
+// The open record's fields, and the report figure's title and filters, go into
+// the model's context as they are sent.
 const activeContextInjected = (active) => Boolean(active && typeof active === 'object')
-  && ['moduleId', 'entityType', 'entityId', 'entityLabel'].some((key) => aiInjectionDetected(active[key]))
+  && (['moduleId', 'entityType', 'entityId', 'entityLabel'].some((key) => aiInjectionDetected(active[key])) || aboutReportInjected(active))
 
 // Earlier turns from the client reach the model only when the server has no
 // thread for the conversation (new, expired, or busy), as plain context. A

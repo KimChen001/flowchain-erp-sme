@@ -15,6 +15,7 @@ import { assistantV2EarlierTurns, assistantV2Hidden, assistantV2Partial, assista
 import { anthropicMessagesUsage } from './ai-runtime-provider-specific-adapters-v2.mjs'
 import { aiCallCostMicros, aiUsagePrices, recordAiProviderCall } from './ai-usage-meter.mjs'
 import { aiUiSourceHandles, aiUiTableColumns } from './ai-assistant-v2-ui-tools.mjs'
+import { aboutReport } from './ai-assistant-v2-about-report.mjs'
 import { assistantAppButtonsLine, unknownAppButtons } from './ai-assistant-v2-app-buttons.mjs'
 
 // The assistant v2 loop (docs/ai-assistant-v2-design.md §3.3, §3.6, §3.7,
@@ -740,8 +741,10 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
     }
     const active = body.activeContext && typeof body.activeContext === 'object' ? body.activeContext : null
     const openRecord = active && (text(active.moduleId) || text(active.entityType)) ? { moduleId: clip(active.moduleId, 80) || null, entityType: clip(active.entityType, 40) || null, entityId: clip(active.entityId, 120) || null, ...(text(active.entityLabel) ? { label: clip(active.entityLabel, 80) } : {}) } : null
+    // The report figure the user asked from, with "Ask about this".
+    const about = aboutReport(active, { today: context.today })
     thread.messages.push(
-      { role: 'user', content: [{ type: 'text', text: `${CONTEXT_PREFIX}${JSON.stringify({ answerLanguage: language, today: context.today, workspace: { currency: context.tenant?.currency || null, timezone: context.tenant?.timezone || null }, ...(hidden ? { hiddenForRole: hidden } : {}), ...(partial ? { partialSources: partial } : {}), ...(openRecord ? { openRecord } : {}), ...(restartTurns.length ? { earlierTurns: restartTurns } : {}) })}` }] },
+      { role: 'user', content: [{ type: 'text', text: `${CONTEXT_PREFIX}${JSON.stringify({ answerLanguage: language, today: context.today, workspace: { currency: context.tenant?.currency || null, timezone: context.tenant?.timezone || null }, ...(hidden ? { hiddenForRole: hidden } : {}), ...(partial ? { partialSources: partial } : {}), ...(openRecord ? { openRecord } : {}), ...(about ? { aboutReport: about } : {}), ...(restartTurns.length ? { earlierTurns: restartTurns } : {}) })}` }] },
       { role: 'user', content: [{ type: 'text', text: question }] },
     )
 

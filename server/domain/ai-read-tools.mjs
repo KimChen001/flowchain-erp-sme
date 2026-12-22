@@ -8,6 +8,7 @@ import { AI_READ_SERVICE_TOOLS } from './ai-read-service-tools.mjs'
 import { latestSupplierReplyByOrder, supplierRepliesOfOrder } from './ai-assistant-v2-history-tools.mjs'
 import { AI_SKILL_RECENT_DAYS, aiSkillPurchaseOrderNotSent } from './ai-skill-signals.mjs'
 import { asideFor, decisionsSetAside } from './ai-decision-aside.mjs'
+import { isDay } from './change-breakdown.mjs'
 import { SUPPLIER_TIER_NAMES } from '../../shared/supplier-tiers.mjs'
 
 // The read tools of the model-first assistant (docs/ai-model-first-design.md
@@ -29,8 +30,12 @@ const round1 = (value) => (value === null || value === undefined ? null : Math.r
 // request carries it (2026-11-18: room for trace_document_chain).
 const limitParam = { type: 'integer', minimum: 1, maximum: AI_TOOL_LIMITS.maxRows, description: `${AI_TOOL_LIMITS.rows} by default.` }
 const PERIODS = ['all', 'this_month', 'last_month', 'this_quarter', 'last_quarter', 'this_year', 'last_year']
-const periodParam = { type: 'string', enum: PERIODS, description: 'Counted from the workspace day; all by default.' }
+const periodParam = { type: 'string', enum: PERIODS, description: 'Counted from the workspace day; all by default. Or from and to (YYYY-MM-DD).' }
+const dayParam = { type: 'string' }
 const periodOf = (value) => (value && value !== 'all' ? { kind: value } : null)
+// from and to, both included, take the place of a named period (12/22, "Ask
+// about this": a report's dates are rarely one of the names).
+const datesOf = (args, named) => (args.from || args.to ? (isDay(args.from) && isDay(args.to) && args.from <= args.to ? { kind: 'dates', from: args.from, to: args.to } : 'invalid') : named)
 // The scorecard's periods: its own last 90 days (the default, read as no
 // period), or a calendar one.
 const SCORECARD_PERIODS = ['last_90_days', ...PERIODS.filter((value) => value !== 'all')]
@@ -429,19 +434,21 @@ const spendAnalysis = defineAiTool({
   description: 'Committed purchase spend, as the procurement dashboard counts it: by supplier with each one\'s share and ABC class (the largest suppliers only), by item for one supplier, or by month. For one supplier\'s spend ("how much with Acme this quarter?") pass supplier. Without permission to see prices it gives order counts.',
   parameters: {
     view: { type: 'string', enum: ['suppliers', 'trend'], description: 'suppliers (default), or trend for spend by month.' },
-    period: periodParam,
+    period: periodParam, from: dayParam, to: dayParam,
     supplier: { type: 'string', description: 'One supplier: its spend by item.' },
     currency: { type: 'string', pattern: '^[A-Z]{3}$', description: 'A currency code such as USD.' },
   },
   available: (facts) => Boolean(facts.purchaseOrders) && typeof facts.procurementReport === 'function',
   run(args, { facts }) {
+    const period = datesOf(args, periodOf(args.period))
+    if (period === 'invalid') return { error: 'invalid_period' }
     let suppliers = []
     if (args.supplier) {
       const found = aiToolSupplier(facts, args.supplier)
       if (!found.supplier) return supplierError(found)
       suppliers = [found.supplier]
     }
-    const result = runSpendAnalysis(facts, { route: { signals: { spend: { mode: args.view === 'trend' ? 'trend' : 'suppliers', period: periodOf(args.period), currency: args.currency || null } }, entities: { suppliers } } })
+    const result = runSpendAnalysis(facts, { route: { signals: { spend: { mode: args.view === 'trend' ? 'trend' : 'suppliers', period, currency: args.currency || null } }, entities: { suppliers } } })
     if (result.hidden) return { error: 'not_allowed' }
     const spendRow = (row) => ({ name: row.name, amount: row.value, sharePercent: round1(row.share), rank: row.rank ?? null, spendClass: row.spendClass ?? null, ...(row.record ? { ref: aiToolRef('supplier', row.record.id, row.record.name) } : {}) })
     return {
@@ -469,17 +476,19 @@ const supplierPerformance = defineAiTool({
     // The scorecard's own window is the last 90 days (2026-11-09 on Flash: told
     // the period was "all", the model said the scorecard had no 90-day view
     // and gave a quarter instead).
-    period: { type: 'string', enum: SCORECARD_PERIODS, description: 'Counted from the workspace day; last_90_days (the scorecard\'s own window) by default.' },
+    period: { type: 'string', enum: SCORECARD_PERIODS, description: 'Counted from the workspace day; last_90_days (the scorecard\'s own window) by default. Or from and to.' }, from: dayParam, to: dayParam,
   },
   available: (facts) => typeof facts.supplierScorecard === 'function',
   async run(args, { facts }) {
+    const period = datesOf(args, scorecardPeriodOf(args.period))
+    if (period === 'invalid') return { error: 'invalid_period' }
     const named = []
     for (const query of array(args.suppliers)) {
       const found = aiToolSupplier(facts, query)
       if (!found.supplier) return supplierError(found)
       named.push(found.supplier)
     }
-    const route = await aiSkillPrepareComparison({ skillId: 'supplier_comparison', signals: { compare: { mode: args.order === 'worst' ? 'worst' : 'best', period: scorecardPeriodOf(args.period) } }, entities: { suppliers: named } }, facts)
+    const route = await aiSkillPrepareComparison({ skillId: 'supplier_comparison', signals: { compare: { mode: args.order === 'worst' ? 'worst' : 'best', period } }, entities: { suppliers: named } }, facts)
     const result = runSupplierComparison(facts, { route })
     if (result.unavailable) return { error: 'scorecard_unavailable' }
     if (result.hidden) return { error: 'not_allowed' }

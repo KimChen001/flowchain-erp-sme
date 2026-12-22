@@ -44,6 +44,8 @@ export function aiSkillSpendPeriod(period, today) {
   if (period.kind === 'this_year') return { from: day(year, 1, 1), to: today }
   if (period.kind === 'last_year') return { from: day(year - 1, 1, 1), to: day(year - 1, 12, 31) }
   if (period.kind === 'year' && Number.isInteger(period.year)) return { from: day(period.year, 1, 1), to: period.year === year ? today : day(period.year, 12, 31) }
+  // Two days the question gives, such as a report's own dates.
+  if (period.kind === 'dates') return { from: period.from, to: period.to }
   if (period.kind === 'last_days' && Number.isInteger(period.days) && period.days > 0) {
     const [y, m, d] = today.split('-').map(Number)
     return { from: day(y, m, d - Math.min(period.days, 3660) + 1), to: today }

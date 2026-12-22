@@ -94,6 +94,7 @@ import DataImportPage from "../modules/master-data/DataImportPage";
 import ItemSupplierPricesPage from "../modules/master-data/ItemSupplierPricesPage";
 import ContractsPage from "../modules/contracts/Page";
 import AiPanel, { type ActiveContext } from "../modules/ai-assistant/Panel";
+import type { AboutReport } from "../modules/ai-assistant/v2/aboutReport";
 // The records the assistant's panel can name as the page's record.
 const ASSISTANT_RECORD_TYPES = new Set(["supplier", "item", "rfq", "purchase_request", "purchase_order", "sales_order", "supplier_invoice", "receiving_doc"]);
 import SalesDemandPage from "../modules/sales/Page";
@@ -834,6 +835,14 @@ export default function FlowChainApp() {
     [searchGroups],
   );
 
+  // "Ask about this" on a report figure: the assistant opens with it. The
+  // effect below lets go of it once the user leaves Reports.
+  const askAboutReport = (report: AboutReport) => {
+    setAiActiveContext({ module: "reports", report });
+    setAiOpenSignal(Date.now());
+  };
+  const clearAskAbout = () => setAiActiveContext((current) => current?.report ? null : current);
+
   useEffect(() => {
     setAiActiveContext((current) => {
       const contextModule = current?.module;
@@ -1130,7 +1139,7 @@ export default function FlowChainApp() {
     ),
     "mobile-operations": <MobileOperationsPage initialView={activeView} />,
     reports: (
-      <ReportsPanel initialView={activeView as any} onNavigate={navigateTo} />
+      <ReportsPanel initialView={activeView as any} onNavigate={navigateTo} onAskAbout={askAboutReport} />
     ),
     "universal-intake": <UniversalIntakePanel />,
     "review-actions": <ReviewFirstActionWorkflowV2 onNavigate={navigateTo} />,
@@ -1937,6 +1946,7 @@ export default function FlowChainApp() {
             openSignal={aiOpenSignal}
             userName={user.name}
             onNavigate={navigateTo}
+            onClearAbout={clearAskAbout}
           />
         </RouteAvailabilityProvider>
       </PanelErrorBoundary>

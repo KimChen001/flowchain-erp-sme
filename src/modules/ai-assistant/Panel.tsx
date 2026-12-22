@@ -9,6 +9,8 @@ import type { CanonicalFocusTarget } from "../../lib/evidenceLinks";
 import { A } from "../../components/ui";
 import { fetchAiRuntimeReadiness, type AiRuntimeReadiness } from "./aiRuntimeGateway";
 import { AssistantV2Answer } from "./v2/AssistantV2Answer";
+import { AboutReportBar } from "./v2/AboutReportBar";
+import { aboutReportContext, aboutReportStarters, type AboutReport } from "./v2/aboutReport";
 import { emptyAssistantV2Message, finishAssistantV2Message, foldAssistantV2Event, type AssistantV2Message } from "./v2/foldEvents";
 import type { PrReceipt, RecordActionReceipt, SetupReceipt } from "./v2/parts/types";
 import { setupCreatedRecords } from "./v2/parts/SetupRecordsPart";
@@ -25,6 +27,8 @@ export type ActiveContext = {
   entityLabel?: string;
   view?: string;
   route?: string;
+  // The report figure the user chose "Ask about this" on.
+  report?: AboutReport;
 };
 
 // One message of the conversation: the user's question, or the assistant's
@@ -169,12 +173,14 @@ export default function FloatingAiAssistant({
   openSignal,
   userName,
   onNavigate,
+  onClearAbout,
 }: {
   moduleId: string;
   activeContext?: ActiveContext | null;
   openSignal?: number;
   userName?: string | null;
   onNavigate?: AiNavigate;
+  onClearAbout?: () => void;
 }) {
   const { language, locale } = useI18n();
   const zh = language === "zh-CN";
@@ -184,6 +190,8 @@ export default function FloatingAiAssistant({
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [input, setInput] = useState("");
+  // The figure the last question was asked about: its starters have done their job.
+  const [askedAbout, setAskedAbout] = useState<AboutReport | null>(null);
   const [asking, setAsking] = useState(false);
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -226,7 +234,11 @@ export default function FloatingAiAssistant({
   }
 
   useEffect(() => {
-    if (openSignal) setOpen(true);
+    if (!openSignal) return;
+    setOpen(true);
+    // Opened from a report or the header: show the conversation, not the saved list.
+    setHistoryOpen(false);
+    if (docked) inputRef.current?.focus();
   }, [openSignal]);
 
   useEffect(() => {
@@ -310,7 +322,8 @@ export default function FloatingAiAssistant({
   // The page's record goes with each question, so "this PO" can mean it; any
   // other question is about the whole workspace. The header names no record.
   const currentContext = cleanActiveContext(activeContext);
-  const inputPlaceholder = getAiInputPlaceholder(currentContext, language);
+  const about = activeContext?.report || null;
+  const inputPlaceholder = about ? translate(language, "ai.v2.about.placeholder") : getAiInputPlaceholder(currentContext, language);
   // Why the assistant cannot answer in this workspace, said before the first
   // question; the welcome cards are left out, since each would get the same notice.
   const notice = readiness && readiness.assistantV2 === false && readiness.notice ? readiness.notice : null;
@@ -319,9 +332,10 @@ export default function FloatingAiAssistant({
   const workspacePrompts = AI_EMPTY_STATE_PROMPT_CHIPS.map((item) => language === "zh-CN" ? item.zhPrompt : item.prompt);
   const recordPrompt = RECORD_EMPTY_PROMPT[currentContext?.entityType || ""]?.[language] || (currentContext ? null : MODULE_EMPTY_PROMPT[moduleId]?.[language]) || null;
   const setupStarters = !recordPrompt && readiness?.assistantV2 === true && Boolean(readiness.setup?.open && readiness.setup.firstStepsOpen);
-  const emptyPrompts = notice ? [] : setupStarters ? SETUP_STARTERS.map((key) => translate(language, key))
+  const aboutStarters = about && !notice ? aboutReportStarters(about, language) : [];
+  const emptyPrompts = notice ? [] : about ? aboutStarters : setupStarters ? SETUP_STARTERS.map((key) => translate(language, key))
     : recordPrompt ? [...workspacePrompts.slice(0, 3), recordPrompt] : workspacePrompts;
-  const emptyPromptIcons = setupStarters ? SETUP_STARTER_ICONS
+  const emptyPromptIcons = about ? [] : setupStarters ? SETUP_STARTER_ICONS
     : recordPrompt ? [...EMPTY_STATE_ICONS.slice(0, 3), MessageSquareText] : EMPTY_STATE_ICONS;
   // The longest question the assistant reads; pasted rows fit. Longer text
   // stays in the box, unsent.
@@ -350,6 +364,7 @@ export default function FloatingAiAssistant({
     reportedSetupRef.current = new Set();
     setActionReceipts({});
     reportedActionsRef.current = new Set();
+    onClearAbout?.();
     // The checklist may have moved on (records created in this conversation),
     // and AI may have been switched on or off.
     refreshReadiness();
@@ -453,6 +468,7 @@ export default function FloatingAiAssistant({
       if (requestSeqRef.current === requestId) setMessages((current) => current.map((item) => item.id === answerId ? { ...item, v2: next } : item));
     };
     setAsking(true);
+    setAskedAbout(about);
     setInput("");
     setHistoryOpen(false);
     setMessages((current) => [...current, { role: "user", content: message }, { role: "assistant", content: "", id: answerId, question: message, v2: answer }]);
@@ -461,7 +477,7 @@ export default function FloatingAiAssistant({
         threadId,
         message,
         // The record's number ("PO-202611-0015"), so an answer names it as the page does, never by its id.
-        activeContext: { moduleId, entityType: context?.entityType ?? null, entityId: context?.entityId ?? null, entityLabel: context?.entityLabel ? context.entityLabel.split(" · ")[0].trim() || null : null },
+        activeContext: { moduleId, entityType: context?.entityType ?? null, entityId: context?.entityId ?? null, entityLabel: context?.entityLabel ? context.entityLabel.split(" · ")[0].trim() || null : null, ...(about ? { report: aboutReportContext(about) } : {}) },
         answerLanguage: language,
         ...(formResults.length ? { formResults } : {}),
         ...(previousTurns.length ? { conversationContext: { previousTurns } } : {}),
@@ -556,7 +572,7 @@ export default function FloatingAiAssistant({
                 ) : null}
                 {notice && NOTICES_WITHOUT_ANSWERS.has(notice) ? <NoAssistantLinks onNavigate={minimizeAfterNavigate} /> : null}
                 {/* The decisions waiting on Today, with their buttons (docs/drafted-decisions-design.md §4.8). */}
-                <div className="mt-5"><TodayDecisionCards /></div>
+                {about ? null : <div className="mt-5"><TodayDecisionCards /></div>}
                 {emptyPrompts.length ? (
                   <div className="mt-5 grid grid-cols-2 gap-2.5">
                     {emptyPrompts.slice(0, 4).map((prompt, index) => {
@@ -568,7 +584,7 @@ export default function FloatingAiAssistant({
                           onClick={() => askAi(prompt)}
                           disabled={asking}
                           data-testid="ai-empty-prompt-chip"
-                          data-starter={setupStarters ? "setup" : "workspace"}
+                          data-starter={about ? "report" : setupStarters ? "setup" : "workspace"}
                           className="flex min-h-[92px] flex-col items-start gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-left transition-colors hover:border-blue-300 hover:bg-blue-50/40 disabled:cursor-not-allowed disabled:opacity-60"
                         >
                           <span className="flex h-7 w-7 items-center justify-center rounded-lg" style={{ background: "#EFF4FF" }}><Icon size={15} style={{ color: A.blue }} aria-hidden /></span>
@@ -625,6 +641,8 @@ export default function FloatingAiAssistant({
 
           {/* On a phone one row, the send button beside the text; docked, a taller box. */}
           <div className="shrink-0 px-3 pb-3 pt-2 lg:px-4 lg:pb-4">
+            {/* What "this" means, and in a conversation its starter questions (on the welcome they are the cards). */}
+            {about ? <AboutReportBar about={about} starters={messages.length > 0 && askedAbout !== about ? aboutStarters : []} disabled={asking} onAsk={askAi} onClear={onClearAbout} /> : null}
             <div className="flex items-end gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm transition focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100 lg:block lg:p-0">
               <textarea
                 ref={inputRef}

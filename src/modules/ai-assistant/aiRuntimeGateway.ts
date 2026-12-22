@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { apiJson } from "../../lib/api-client";
 
 // Why the assistant cannot answer in this workspace: AI is off for it, no
@@ -17,4 +18,17 @@ export type AiRuntimeReadiness = {
 
 export function fetchAiRuntimeReadiness() {
   return apiJson<AiRuntimeReadiness>("/api/ai-runtime/readiness");
+}
+
+// Whether the assistant answers this user, for a page that offers to ask it.
+// False until readiness says so, and when it could not be read.
+export function useAssistantOn(wanted: boolean) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!wanted) return;
+    let current = true;
+    fetchAiRuntimeReadiness().then((ready) => { if (current) setOn(ready.assistantV2 === true); }, () => undefined);
+    return () => { current = false; };
+  }, [wanted]);
+  return on;
 }

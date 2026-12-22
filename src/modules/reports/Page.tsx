@@ -3,12 +3,13 @@ import { ReportLibraryV2 } from "./ReportLibraryV2";
 import { OpenPurchaseOrdersPage } from "./OpenPurchaseOrdersPage";
 import { SupplierPerformanceTable } from "../srm/supplierPerformance";
 import type { DashboardView } from "./governedReports";
+import type { AboutReport } from "../ai-assistant/v2/aboutReport";
 import { Link, useSearchParams } from "react-router";
 import { useI18n } from "../../i18n/I18n";
 import { A } from "../../components/ui";
 
 type NavigateFn = (moduleId: string, focusTarget?: { entityType: string; entityId: string } | null, options?: { returnTo?: string; entityLabel?: string; source?: string; returnContext?: unknown }) => void;
-type ReportsPanelProps = { onNavigate?: NavigateFn; initialView?: DashboardView | "library" };
+type ReportsPanelProps = { onNavigate?: NavigateFn; onAskAbout?: (about: AboutReport) => void; initialView?: DashboardView | "library" };
 export const REPORT_DATA_SOURCE_LABEL = "API / 当前数据范围";
 
 // Procurement analytics has two views: the procurement dashboard (the
@@ -24,7 +25,7 @@ const SUB_TABS = [
 // opens that report.
 const ORDER_PARAMS = ["status", "scope", "overdue", "from", "to", "supplier", "currency", "search", "sort", "direction", "hiddenColumns"];
 
-export default function ReportsPanel({ onNavigate, initialView = "overview" }: ReportsPanelProps) {
+export default function ReportsPanel({ onNavigate, onAskAbout, initialView = "overview" }: ReportsPanelProps) {
   const [params] = useSearchParams();
   const { language } = useI18n();
   const openOrders = initialView === "procurement" && !params.has("savedView") && params.get("view") !== "analytics"
@@ -38,6 +39,6 @@ export default function ReportsPanel({ onNavigate, initialView = "overview" }: R
         return <Link key={tab.id} to={tab.to} aria-current={active ? "page" : undefined} className="-mb-px border-b-2 px-3 py-2 text-sm font-medium transition hover:text-blue-700" style={{ borderColor: active ? A.blue : "transparent", color: active ? A.blue : A.gray1 }}>{tab.label[language === "zh-CN" ? 1 : 0]}</Link>;
       })}
     </nav>}
-    {openOrders ? <OpenPurchaseOrdersPage /> : <BiDashboard view={initialView} onNavigate={onNavigate} afterInsights={initialView === "suppliers" ? <SupplierPerformanceTable datesFromPage /> : null} />}
+    {openOrders ? <OpenPurchaseOrdersPage /> : <BiDashboard view={initialView} onNavigate={onNavigate} onAskAbout={onAskAbout} afterInsights={initialView === "suppliers" ? <SupplierPerformanceTable datesFromPage /> : null} />}
   </div>;
 }

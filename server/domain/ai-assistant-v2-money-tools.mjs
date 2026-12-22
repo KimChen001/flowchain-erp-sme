@@ -45,7 +45,8 @@ const percent = (part, whole) => (Number(whole) > 0 ? Math.round((Number(part) /
 // The parameters stay short: every request carries them (2026-11-14: the
 // fixed part of a request had little room left at Sonnet 5.5 prices).
 const limitParam = { type: 'integer', minimum: 1, maximum: AI_TOOL_LIMITS.maxRows }
-const dayParam = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' }
+// salesRange checks the days (YYYY-MM-DD, in order).
+const dayParam = { type: 'string' }
 const periodParams = { period: { type: 'string', enum: SALES_PERIODS }, from: dayParam, to: dayParam }
 const can = (context, permission) => Boolean(context?.actor?.permissionCodes?.has?.(permission))
 const day = (value) => (value instanceof Date ? value.toISOString().slice(0, 10) : text(value).slice(0, 10)) || null

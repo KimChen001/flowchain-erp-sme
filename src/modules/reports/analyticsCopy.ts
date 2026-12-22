@@ -159,6 +159,7 @@ const chinese: Record<string, string> = {
   'Your role cannot view inventory.': '你的角色无权查看库存。', 'Your role cannot view these records.': '你的角色无权查看这些记录。',
   'Purchase and sales orders in range by order date, every status, drafts included.': '当前范围内的采购订单和销售订单，按订单日期统计，包含草稿在内的全部状态。',
   // Visual cards, insights and date ranges.
+  'Ask about this': '问问这项数据',
   'Focus mode': '聚焦模式', 'Close focus mode': '退出聚焦模式', 'Show data': '查看数据', 'Show chart': '查看图表', 'Download image': '下载图片', 'Download CSV': '下载 CSV',
   'Select a row to filter the dashboard.': '点击行可筛选当前看板。', 'Chart image downloaded': '图表图片已下载', 'Chart data downloaded': '图表数据已下载', 'Could not download the chart': '图表下载失败',
   'Select the chart to filter this dashboard': '点击图形可筛选当前看板', 'View business details': '查看业务明细',
