@@ -315,7 +315,7 @@ function metricTrend(id, all, money, partial = new Map()) {
 // a different subject.
 function currencySummary(rows, query) {
   const groups = new Map()
-  for (const row of rows) groups.set(row.currency, [...(groups.get(row.currency) || []), row])
+  for (const row of rows) { if (!groups.has(row.currency)) groups.set(row.currency, []); groups.get(row.currency).push(row) }
   const known = [...groups.keys()].filter(Boolean).sort()
   const unknown = groups.has('')
   const status = query.currency ? 'filtered_currency' : !rows.length ? 'no_currency_data' : known.length > 1 ? 'multi_currency_unconverted' : unknown ? 'currency_unknown' : 'single_currency'

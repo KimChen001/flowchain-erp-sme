@@ -5,10 +5,14 @@ import { receivingDecimalString, receivingDecimalUnits } from "../domain/receivi
 import { mapPurchaseRequest, mapRfq } from "./db-procurement-read-repository.mjs";
 import { isPurchaseOrderPending, isPurchaseOrderReceivable } from "../domain/procurement-status-authority.mjs";
 import { ALLOCATION_READ_LIMIT, findManyWithinLimit, requireTenantId } from "./repository-read-scope.mjs";
+import { PROCUREMENT_DOCUMENT_READ_LIMIT, readPurchaseOrders, readReceipts, readSupplierInvoices } from "./procurement-document-reads.mjs";
 import { procurementDocumentNumber } from "../../shared/document-numbering.mjs";
 
 const text = (value) => String(value ?? "").trim();
-const decimal = (value) => value === null || value === undefined ? null : receivingDecimalString(receivingDecimalUnits(value));
+// An amount with its four decimals. One read as text (procurement-document-reads.mjs)
+// has them already.
+const FOUR_DECIMALS = /^-?\d+\.\d{4}$/;
+const decimal = (value) => value === null || value === undefined ? null : typeof value === "string" && FOUR_DECIMALS.test(value) ? value : receivingDecimalString(receivingDecimalUnits(value));
 
 const mapLine = (line = {}) => ({
   id: line.id,
@@ -23,8 +27,8 @@ const mapLine = (line = {}) => ({
   unit: line.unit,
   unitPrice: decimal(line.unitPrice),
   amount: decimal(line.amount),
-  promisedDate: line.metadata?.promisedDate || null,
-  closedAt: line.metadata?.closedAt || null,
+  promisedDate: line.promisedDate || line.metadata?.promisedDate || null,
+  closedAt: line.closedAt || line.metadata?.closedAt || null,
   originalPromisedDate: line.originalPromisedDate?.toISOString?.().slice(0, 10) || null,
 });
 
@@ -60,16 +64,20 @@ const iso = value => value?.toISOString?.() || value || null;
 const mapReceipt = (row, poNumberOf = () => ({})) => ({ id: row.id, documentNumber: row.documentNumber, poId: row.poId, ...poNumberOf(row.poId), supplierId: row.supplierId, supplierName: row.supplierName, status: row.status, workflowStatus: row.workflowStatus, postingStatus: row.postingStatus, ...(isImportedHistory(row) ? { importedHistory: true } : {}), warehouseId: row.warehouseId, currency: row.currency, arrivedAt: iso(row.arrivedAt), postedAt: iso(row.postedAt), createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt), lines: row.lines.map(line => ({ id: line.id, purchaseOrderLineId: line.purchaseOrderLineId, itemId: line.itemId, sku: line.sku, itemName: line.itemName, acceptedQty: decimal(line.acceptedQty), rejectedQty: decimal(line.rejectedQty), unit: line.unit, warehouseId: line.warehouseId ?? null })) });
 const mapSupplierInvoice = (row, poNumberOf = () => ({})) => ({ id: row.id, invoiceNumber: row.invoiceNumber, supplierId: row.supplierId, supplierName: row.supplierName, poId: row.relatedPoId, ...poNumberOf(row.relatedPoId), receiptId: row.relatedGrnId, relatedPo: row.relatedPoId, relatedGrn: row.relatedGrnId, amount: decimal(row.amount), totalAmount: decimal(row.totalAmount), currency: row.currency, status: row.status, matchStatus: row.matchStatus, varianceAmount: decimal(row.varianceAmount), invoiceDate: iso(row.invoiceDate), dueDate: iso(row.dueDate), createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt), lines: row.lines.map(line => ({ id: line.id, purchaseOrderLineId: line.purchaseOrderLineId, receivingLineId: line.receivingLineId, itemId: line.itemId, sku: line.sku, itemName: line.itemName, quantity: decimal(line.quantity), unitPrice: decimal(line.unitPrice), amount: decimal(line.amount), unit: line.unit })) });
 
-// snapshot()'s reads: every procurement document, newest change first, at most
-// `limit` (500) of each kind, each kind that had more reported to onTruncated.
+// snapshot()'s reads, newest change first, each kind that had more than was
+// read reported to onTruncated: purchase requests and RFQs, at most 500 of
+// each, and every purchase order, receipt and supplier invoice
+// (procurement-document-reads.mjs, up to PROCUREMENT_DOCUMENT_READ_LIMIT).
 // Lines come in one order everywhere, by id as the single-document reads have
 // them: without it an edited line would move and "Line 1" would be another.
 const LINES_IN_ORDER = { lines: { orderBy: { id: "asc" } } };
 const snapshotQuery = (tenantId) => ({ where: { tenantId }, include: LINES_IN_ORDER, orderBy: [{ updatedAt: "desc" }] });
+const boundedBy = (filters, most) => Math.min(most, Math.max(1, Number(filters.limit || most)));
 const snapshotBounds = (filters) => {
-  const limit = Math.min(500, Math.max(1, Number(filters.limit || 500)));
+  const limit = boundedBy(filters, 500);
   return (subject) => ({ limit, subject, onTruncated: filters.onTruncated });
 };
+const documentBounds = (filters) => ({ limit: boundedBy(filters, PROCUREMENT_DOCUMENT_READ_LIMIT), onTruncated: filters.onTruncated });
 
 export function createDbProcurementRuntimeRepository({ prisma, env = process.env } = {}) {
   const client = async () => prisma || getPrismaClient(env);
@@ -113,9 +121,9 @@ export function createDbProcurementRuntimeRepository({ prisma, env = process.env
       const [requestRows, rfqRows, rows, receivingRows, invoiceRows] = await Promise.all([
         findManyWithinLimit(dbClient.purchaseRequest, query, bounded("purchase_requests")),
         findManyWithinLimit(dbClient.rfq, query, bounded("rfqs")),
-        findManyWithinLimit(dbClient.purchaseOrder, query, bounded("purchase_orders")),
-        findManyWithinLimit(dbClient.receivingDocument, query, bounded("receipts")),
-        findManyWithinLimit(dbClient.supplierInvoice, query, bounded("supplier_invoices")),
+        readPurchaseOrders(dbClient, tenantId, documentBounds(filters)),
+        readReceipts(dbClient, tenantId, documentBounds(filters)),
+        readSupplierInvoices(dbClient, tenantId, documentBounds(filters)),
       ]);
       // A receipt's or bill's purchase order number, when the order is among
       // the loaded rows.
@@ -134,7 +142,7 @@ export function createDbProcurementRuntimeRepository({ prisma, env = process.env
       return { purchaseRequests: requestRows.map(row => withInstant(mapPurchaseRequest(row), row)), rfqs: rfqRows.map(row => withInstant(mapRfq(row, quotations, participations), row)), supplierQuotations: [], purchaseOrders: rows.map(mapPo), receipts, receivingDocs: receipts, supplierInvoices, documentLinks: [], procurementFollowups: [] };
     },
     // The allocation model's incoming over every record (design audit
-    // 2026-11-15, L15), where snapshot() reads the latest 500 orders: every
+    // 2026-11-15, L15): every
     // committed purchase order (approved, issued or partially received, as
     // isPurchaseOrderReceivable reads the stored status) and every draft or
     // pending-approval one (isPurchaseOrderPending) with its lines, newest
@@ -177,11 +185,9 @@ export function createDbProcurementRuntimeRepository({ prisma, env = process.env
     async listReceiptsAndInvoices(filters = {}) {
       const tenantId = requireTenantId(filters);
       const dbClient = await client();
-      const query = snapshotQuery(tenantId);
-      const bounded = snapshotBounds(filters);
       const [receivingRows, invoiceRows] = await Promise.all([
-        findManyWithinLimit(dbClient.receivingDocument, query, bounded("receipts")),
-        findManyWithinLimit(dbClient.supplierInvoice, query, bounded("supplier_invoices")),
+        readReceipts(dbClient, tenantId, documentBounds(filters)),
+        readSupplierInvoices(dbClient, tenantId, documentBounds(filters)),
       ]);
       return { receipts: receivingRows.map(row => mapReceipt(row)), supplierInvoices: invoiceRows.map(row => mapSupplierInvoice(row)) };
     },

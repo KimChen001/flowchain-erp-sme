@@ -21,6 +21,13 @@ const env = {
 function untouchablePrisma(reads) {
   return new Proxy({}, {
     get(_target, model) {
+      // A read in SQL: the tenant is the first value of the statement.
+      if (model === '$queryRaw') {
+        return async (statement, tenantId) => {
+          reads.push({ model: '$queryRaw', method: statement.join('?'), args: { where: { tenantId } } })
+          return []
+        }
+      }
       return new Proxy({}, {
         get(_inner, method) {
           return async (args) => {

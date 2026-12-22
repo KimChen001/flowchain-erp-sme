@@ -16,8 +16,8 @@ async function call(repository, method, fallback = [], ...args) {
 // in the database (design audit 2026-11-15, L15): stock per SKU in the
 // reader's warehouses with every item, open demand per SKU, and every
 // committed purchase order. The context's lists stop at 500 balance rows, the
-// latest 500 orders of each kind and 200 items, which cut stock and incoming
-// once a workspace passed them. null when a repository cannot read them; the
+// latest 500 sales orders and 200 items, which cut stock and demand once a
+// workspace passed them. null when a repository cannot read them; the
 // model then uses the lists. truncatedSubjects names a read past its safety
 // bound (ALLOCATION_READ_LIMIT).
 async function readAllocationInputs(repositories, inventoryScope) {

@@ -1,11 +1,10 @@
 import { isOpenPurchaseOrder, purchaseOrderBusinessDate, purchaseOrderLineRemaining } from './open-purchase-order.mjs'
-import { DEFAULT_TENANT_TIMEZONE, tenantCalendarDay } from './tenant-calendar-day.mjs'
+import { DEFAULT_TENANT_TIMEZONE, isCalendarDay, tenantCalendarDay } from './tenant-calendar-day.mjs'
 const text = value => String(value ?? '').trim()
 const numeric = value => value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value)
 const day = value => {
   const candidate = text(value).slice(0, 10)
-  const parsed = new Date(`${candidate}T00:00:00Z`)
-  return /^\d{4}-\d{2}-\d{2}$/.test(candidate) && Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === candidate ? candidate : ''
+  return isCalendarDay(candidate) ? candidate : ''
 }
 const round = value => Math.round(value * 10000) / 10000
 const sumKnown = values => values.length && values.every(value => value !== null) ? round(values.reduce((a, b) => a + b, 0)) : null

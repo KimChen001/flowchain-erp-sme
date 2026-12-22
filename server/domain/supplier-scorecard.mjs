@@ -99,7 +99,7 @@ const quantity = (value) => {
 const round = (value, places = 4) => value === null || value === undefined ? null : Math.round(value * 10 ** places) / 10 ** places
 const DAY_MS = 86_400_000
 const dayNumber = (day) => Date.parse(`${day}T00:00:00Z`) / DAY_MS
-export const addDays = (day, days) => new Date(Date.parse(`${day}T12:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
+export const addDays = (day, days) => days === 0 ? day : new Date(Date.parse(`${day}T12:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10)
 export const daysBetween = (from, to) => dayNumber(to) - dayNumber(from)
 
 export function localDay(instant, timeZone = 'America/New_York') {

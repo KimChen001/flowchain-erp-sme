@@ -29,6 +29,10 @@ async function routeReports(ctx) {
     const salesOrderGroups = await salesOrderSummary(subject, context, access)
     return { context: salesOrderGroups ? { ...scoped, salesOrderGroups } : scoped, allocationContext: context, warehouseIds: access.warehouseIds, access }
   }
+  // A dashboard shows the first rows of its table and counts the rest. Every
+  // row goes only with a download (export: true, as the open purchase orders
+  // report has it): thousands of orders made each answer several megabytes.
+  const answer = ({ exportRows, ...report }, wanted) => send(res, 200, wanted ? { ...report, exportRows } : report)
   // The context reads the latest 500 sales orders. When there are more, the
   // sales figures of the overview and sales dashboards (order count, amounts,
   // months, customers, status and shipping) come from the database's totals
@@ -121,7 +125,7 @@ async function routeReports(ctx) {
 
   if (req.method === 'GET' && url.pathname === '/api/reports-analytics') {
     const reader = await readerContext('overview')
-    send(res, 200, buildRuntimeGovernedReport(reader.context, { subject: 'overview' }, await overviewOptions(reader, 'overview')))
+    answer(buildRuntimeGovernedReport(reader.context, { subject: 'overview' }, await overviewOptions(reader, 'overview')), url.searchParams.get('export') === 'true')
     return true
   }
 
@@ -133,15 +137,15 @@ async function routeReports(ctx) {
   if (req.method === 'POST' && url.pathname === '/api/reports/query') {
     const body = await readBody(req)
     const reader = await readerContext(body?.subject)
-    send(res, 200, buildRuntimeGovernedReport(reader.context, body, await overviewOptions(reader, body?.subject)))
+    answer(buildRuntimeGovernedReport(reader.context, body, await overviewOptions(reader, body?.subject)), body?.export === true)
     return true
   }
 
   const dashboardMatch = url.pathname.match(/^\/api\/reports\/(overview|procurement|sales|inventory|finance|suppliers)$/)
   if (req.method === 'GET' && dashboardMatch) {
-    const filters = Object.fromEntries(url.searchParams.entries())
+    const { export: everyRow, ...filters } = Object.fromEntries(url.searchParams.entries())
     const reader = await readerContext(dashboardMatch[1])
-    send(res, 200, buildRuntimeGovernedReport(reader.context, { subject: dashboardMatch[1], filters }, await overviewOptions(reader, dashboardMatch[1])))
+    answer(buildRuntimeGovernedReport(reader.context, { subject: dashboardMatch[1], filters }, await overviewOptions(reader, dashboardMatch[1])), everyRow === 'true')
     return true
   }
 

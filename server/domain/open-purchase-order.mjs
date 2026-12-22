@@ -1,5 +1,5 @@
 import { PURCHASE_ORDER_STATUS, isPurchaseOrderReceivable, normalizeProcurementAuthorityStatus } from './procurement-status-authority.mjs'
-import { DEFAULT_TENANT_TIMEZONE, instantCalendarDay } from './tenant-calendar-day.mjs'
+import { DEFAULT_TENANT_TIMEZONE, instantCalendarDay, isCalendarDay } from './tenant-calendar-day.mjs'
 
 // The single definition of an open purchase order in FlowChain reporting:
 // a purchase order that has been committed to the supplier and still has
@@ -29,8 +29,7 @@ const quantity = (value) => (
 // A calendar day in YYYY-MM-DD form, or '' when the value is not a real date.
 export function reportCalendarDay(value) {
   const candidate = String(value ?? '').trim().slice(0, 10)
-  const parsed = new Date(`${candidate}T00:00:00Z`)
-  return /^\d{4}-\d{2}-\d{2}$/.test(candidate) && Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === candidate ? candidate : ''
+  return isCalendarDay(candidate) ? candidate : ''
 }
 
 // The business date of a purchase order in every report: its order date, or

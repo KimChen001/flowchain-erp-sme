@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isPurchaseOrderLineClosed } from "./open-purchase-order.mjs";
 import { PURCHASE_ORDER_STATUS } from "./procurement-status-authority.mjs";
 import { receivingDecimalUnits } from "./receiving-transaction-policy.mjs";
+import { isCalendarDay } from "./tenant-calendar-day.mjs";
 
 // The one place that sets or changes a purchase order line's promised date.
 //
@@ -49,10 +50,8 @@ export const ISSUED_PURCHASE_ORDER_STATUSES = Object.freeze([
 export function promiseDay(value) {
   if (value === null || value === undefined || value === "") return null;
   if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.toISOString().slice(0, 10) : null;
-  const match = text(value).match(/^(\d{4}-\d{2}-\d{2})/);
-  if (!match) return null;
-  const parsed = new Date(`${match[1]}T12:00:00Z`);
-  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === match[1] ? match[1] : null;
+  const day = text(value).slice(0, 10);
+  return isCalendarDay(day) ? day : null;
 }
 
 export const promiseDateValue = (day) => new Date(`${day}T12:00:00Z`);
