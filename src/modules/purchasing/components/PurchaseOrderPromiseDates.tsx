@@ -16,7 +16,7 @@ import { fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../../co
 // After issue a change needs a reason; the server keeps the original promise
 // and records the revision.
 
-type PromiseLine = { id: string; sku: string | null; itemName: string | null; orderedQuantity: string | null; receivedQuantity: string | null; unit: string | null; promisedDate: string | null; originalPromisedDate: string | null };
+type PromiseLine = { id: string; sku: string | null; itemName: string | null; orderedQuantity: string | null; receivedQuantity: string | null; unit: string | null; promisedDate: string | null; originalPromisedDate: string | null; closedAt?: string | null };
 type PromiseRevision = { id: string; purchaseOrderLineId: string; previousDate: string | null; newDate: string; reason: string; createdAt: string };
 type PurchaseOrderPromises = { id: string; status: string; version: number; lines: PromiseLine[]; promiseRevisions: PromiseRevision[] };
 
@@ -100,7 +100,7 @@ export function PurchaseOrderPromiseDates({ poId, onChanged }: { poId: string; o
                 <td className={`${tdClass} font-medium`}>{line.sku}{line.itemName ? ` · ${line.itemName}` : ""}</td>
                 <td className={tdNowrapClass}>{line.originalPromisedDate ? day(line.originalPromisedDate) : tr("notRecorded")}</td>
                 <td className={tdNowrapClass}>{day(line.promisedDate)}</td>
-                <td className={tdNowrapClass}>{revisable && <button type="button" data-testid={`po-promise-change-${line.id}`} className="inline-flex h-8 items-center whitespace-nowrap rounded-lg px-2 text-xs font-medium text-blue-600 hover:bg-blue-50" onClick={() => setForm({ lineId: line.id, date: line.promisedDate || "", reason: "" })}>{tr("change")}</button>}</td>
+                <td className={tdNowrapClass}>{revisable && !line.closedAt && <button type="button" data-testid={`po-promise-change-${line.id}`} className="inline-flex h-8 items-center whitespace-nowrap rounded-lg px-2 text-xs font-medium text-blue-600 hover:bg-blue-50" onClick={() => setForm({ lineId: line.id, date: line.promisedDate || "", reason: "" })}>{tr("change")}</button>}</td>
               </tr>
             ))}
           </tbody>

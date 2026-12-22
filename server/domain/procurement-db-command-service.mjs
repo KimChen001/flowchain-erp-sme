@@ -5,6 +5,8 @@ import { getPrismaClient } from "../persistence/prisma-client.mjs";
 import { resolveProvisionedActor } from "./pilot-identity.mjs";
 import { PURCHASE_ORDER_STATUS, PURCHASE_REQUEST_STATUS } from "./procurement-status-authority.mjs";
 import { receivingDecimalString, receivingDecimalUnits } from "./receiving-transaction-policy.mjs";
+import { isPurchaseOrderLineClosed } from "./open-purchase-order.mjs";
+import { openLineUnits, planLineClose } from "./purchase-order-line-close.mjs";
 import { applyPromisedDateChanges, currentPromisedDay, isIssuedPurchaseOrder, promiseDay, recordOriginalPromises } from "./purchase-order-promise-dates.mjs";
 import { planPurchaseOrderDraftEdit } from "./purchase-order-draft-edit.mjs";
 import { DRAFT_EDIT_STEP, approvalAuthorIds, selfApprovalCheck, selfApprovalRefusal } from "./self-approval.mjs";
@@ -72,7 +74,11 @@ function mapLine(line = {}, includePrices = true, purchaseOrder = {}) {
     quantity: decimal(line.orderedQuantity),
     orderedQuantity: decimal(line.orderedQuantity),
     receivedQuantity: decimal(line.receivedQuantity),
-    remainingQuantity: decimalDifference(line.orderedQuantity, line.receivedQuantity),
+    // 0 once its remainder is closed, with when, why and how much.
+    remainingQuantity: isPurchaseOrderLineClosed(line) ? "0.0000" : decimalDifference(line.orderedQuantity, line.receivedQuantity),
+    closedAt: line.metadata?.closedAt || null,
+    closeReason: line.metadata?.closeReason || null,
+    closedOpenQuantity: line.metadata?.closedOpenQuantity || null,
     unit: line.unit,
     // The date the purchase request asked for (null when none was recorded).
     requestedDate: promiseDay(line.metadata?.requestedDate),
@@ -250,7 +256,7 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
         }
         // What was still open when the PO was closed, for the audit and the PO.
         const closedOpenQuantities = action === "close"
-          ? row.lines.map((line) => ({ purchaseOrderLineId: line.id, sku: line.sku, openQuantity: decimalDifference(line.orderedQuantity, line.receivedQuantity) })).filter((line) => receivingDecimalUnits(line.openQuantity) > 0n)
+          ? row.lines.map((line) => ({ purchaseOrderLineId: line.id, sku: line.sku, openQuantity: receivingDecimalString(openLineUnits(line)) })).filter((line) => receivingDecimalUnits(line.openQuantity) > 0n)
           : [];
         const closed = action === "close" ? { closedAt: serial(now()), closedById: actor.user.id, closeReason: text(input.reason), closedOpenQuantities } : {};
         const nextStatus = command.to;
@@ -289,7 +295,8 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
   // invoice's lines name the PO's lines, so an invoice is found either way.
   async function supplierInvoiceGuard(tx, actor, row, action) {
     const lineIds = row.lines.map((line) => line.id);
-    const ofThisOrder = { OR: [{ relatedPoId: row.id }, ...(lineIds.length ? [{ lines: { some: { purchaseOrderLineId: { in: lineIds } } } }] : [])] };
+    // Closing one line asks only about the invoices of that line (no order id).
+    const ofThisOrder = { OR: [...(row.id ? [{ relatedPoId: row.id }] : []), ...(lineIds.length ? [{ lines: { some: { purchaseOrderLineId: { in: lineIds } } } }] : [])] };
     if (action === "cancel") {
       const invoice = await tx.supplierInvoice.findFirst({ where: { tenantId: actor.tenantId, status: { not: "cancelled" }, ...ofThisOrder }, select: { id: true, invoiceNumber: true, status: true }, orderBy: { id: "asc" } });
       if (invoice) fail("PURCHASE_ORDER_HAS_SUPPLIER_INVOICES", `Supplier invoice ${invoice.invoiceNumber || invoice.id} is recorded against this purchase order, so it cannot be cancelled. Cancel the invoice first, or close the order once its invoices are resolved.`, 409, { supplierInvoiceId: invoice.id, invoiceStatus: invoice.status });
@@ -331,6 +338,37 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
     await tx.purchaseRequest.update({ where: { id: request.id }, data: { status: PURCHASE_REQUEST_STATUS.APPROVED, metadata: { ...(request.metadata || {}), version, lastAction: "demand_restored", lastActorId: actor.user.id, lastReason: reason || null, timeline: [...(Array.isArray(request.metadata?.timeline) ? request.metadata.timeline : []), entry] } } });
     await tx.auditLog.create({ data: { id: idFactory(), tenantId: actor.tenantId, actorId: actor.user.id, source: "procurement_db_command_service", module: "procurement", action: "purchase_request_demand_restored", entityType: "PurchaseRequest", entityId: request.id, summary: `Purchase request ${text(request.number) || request.id} is approved again: purchase order ${number} was ${action === "cancel" ? "cancelled" : "rejected"}.`, metadata: { purchaseOrderId: purchaseOrder.id, purchaseOrderNumber: number, purchaseOrderAction: action, from: PURCHASE_REQUEST_STATUS.CONVERTED, to: PURCHASE_REQUEST_STATUS.APPROVED, version, reason: reason || null } } });
     return request.id;
+  }
+
+  // Closes what is left of one line: the supplier will not send the rest,
+  // while other lines are still coming (step 4 of the order-changes design).
+  // It asks for the permission and the reason that Close PO asks for, and is
+  // held up by the same things on this line: a receipt still being prepared
+  // and an invoice difference nobody has reviewed. The order's status stays.
+  async function closePurchaseOrderLine(id, input = {}, context) {
+    const permission = "procurement.purchase_order.reject";
+    await actorFor(await db(), context, permission);
+    if (!text(input.idempotencyKey)) fail("IDEMPOTENCY_KEY_REQUIRED", "idempotencyKey is required.", 422);
+    const expectedVersion = version(input.expectedVersion);
+    const [lineId, reason] = [text(input.purchaseOrderLineId), text(input.reason)];
+    if (!reason) fail("PO_ACTION_REASON_REQUIRED", "A reason is required.", 422, [{ field: "reason" }]);
+    return runCommand({
+      id, commandType: "purchase_order.close_line", permission, input, context,
+      payload: { id: text(id), expectedVersion, purchaseOrderLineId: lineId, reason },
+      execute: async (tx, actor, row) => {
+        if (![ISSUED, PARTIALLY_RECEIVED].includes(row.status)) fail("PURCHASE_ORDER_WORKFLOW_CONFLICT", `Cannot close a line of a purchase order from ${row.status}.`, 409, { entityId: row.id, currentStatus: row.status, currentVersion: row.version });
+        const plan = planLineClose(row, lineId, { reason, actorId: actor.user.id, at: serial(now()) });
+        const openReceipt = await tx.receivingDocument.findFirst({ where: { tenantId: actor.tenantId, postingStatus: "unposted", workflowStatus: { not: "cancelled" }, lines: { some: { purchaseOrderLineId: lineId } } }, select: { id: true, documentNumber: true } });
+        if (openReceipt) fail("PURCHASE_ORDER_HAS_OPEN_RECEIPTS", `Cancel or post receipt ${openReceipt.documentNumber || openReceipt.id}, which is still being prepared for this line, first.`, 409, { receivingDocumentId: openReceipt.id });
+        await supplierInvoiceGuard(tx, actor, { id: null, lines: [{ id: lineId }] }, "close");
+        for (const change of [plan.line, ...plan.pins]) {
+          const written = await tx.purchaseOrderLine.updateMany({ where: { id: change.id, purchaseOrderId: row.id, version: change.version }, data: { metadata: change.metadata, version: { increment: 1 } } });
+          if (written.count !== 1) fail("SYNC_VERSION_CONFLICT", "A purchase order line changed concurrently.", 409, { entityId: change.id });
+        }
+        await tx.purchaseOrder.update({ where: { id: row.id }, data: { expectedDate: plan.expectedDate, version: { increment: 1 } } });
+        return { action: "purchase_order_line_closed", summary: `close_line purchase order ${row.id}.`, metadata: { purchaseOrderLineId: lineId, sku: plan.sku, closedOpenQuantity: plan.openQuantity, reason } };
+      },
+    });
   }
 
   // Changes promised dates on lines of an issued PO. Each changed line gets a
@@ -418,5 +456,6 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
     returnPurchaseOrderForRevision: (id, input, context) => executeAction(id, "return_for_revision", input, context),
     revisePromisedDates,
     editPurchaseOrderDraft,
+    closePurchaseOrderLine,
   };
 }

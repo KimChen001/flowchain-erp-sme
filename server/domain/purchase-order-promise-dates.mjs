@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isPurchaseOrderLineClosed } from "./open-purchase-order.mjs";
 import { PURCHASE_ORDER_STATUS } from "./procurement-status-authority.mjs";
 import { receivingDecimalUnits } from "./receiving-transaction-policy.mjs";
 
@@ -119,6 +120,7 @@ export async function applyPromisedDateChanges(tx, {
     if (!line) fail("PURCHASE_ORDER_LINE_NOT_FOUND", "The line is not on this purchase order.", 422, [{ field: `lines.${index}.purchaseOrderLineId` }]);
     if (seen.has(lineId)) fail("PROMISED_DATE_LINE_DUPLICATED", "Each line can change once per request.", 422, [{ field: `lines.${index}.purchaseOrderLineId` }]);
     seen.add(lineId);
+    if (isPurchaseOrderLineClosed(line)) fail("PURCHASE_ORDER_LINE_ALREADY_CLOSED", "What was left of this line is closed; it has no delivery to promise.", 409, [{ field: `lines.${index}.purchaseOrderLineId` }]);
     const day = promiseDay(change?.promisedDate);
     if (!day) fail("PROMISED_DATE_INVALID", "Enter the promised date as a calendar date.", 422, [{ field: `lines.${index}.promisedDate` }]);
     const previous = currentPromisedDay(line, purchaseOrder);
@@ -135,7 +137,8 @@ export async function applyPromisedDateChanges(tx, {
 
   const revisions = [];
   const originalPromisesRecorded = [];
-  const currentDays = new Map((purchaseOrder.lines || []).map((line) => [line.id, currentPromisedDay(line, purchaseOrder)]));
+  // A line whose remainder was closed no longer sets the order's date.
+  const currentDays = new Map((purchaseOrder.lines || []).filter((line) => !isPurchaseOrderLineClosed(line)).map((line) => [line.id, currentPromisedDay(line, purchaseOrder)]));
   for (const { line, previous, day } of planned) {
     const recordOriginal = issued && !line.originalPromisedDate;
     const updated = await tx.purchaseOrderLine.updateMany({

@@ -8,6 +8,7 @@ import { buildInventoryItems as buildInventoryReadItems } from './inventory-read
 import { buildSupplierEntityIndex } from './ai-supplier-operational-query.mjs'
 import { buildAiResponseContractV2 } from './ai-response-contract-v2.mjs'
 import { isPastDueOn, workspaceDueToday } from './due-day.mjs'
+import { isPurchaseOrderLineClosed } from './open-purchase-order.mjs'
 
 export const FORBIDDEN_OPERATIONS_ACTION_PATTERN = /自动批准|自动下单|正式创建\s*PO|下发\s*PO|发送\s*PO|发布\s*RFQ|邀请供应商|发送供应商邮件|提交收货|Receive Submit|Submit Receipt|修改库存|库存过账|Post Invoice|Approve Invoice|Mark as Paid|Payment execution|Export to Accounting|会计过账|付款|修改供应商主数据|修改付款条款|更新银行账户|更新税务信息|发布风险评级|自动黑名单|自动暂停供应商|合同签署/i
 export const FORBIDDEN_OPERATIONS_TECHNICAL_PATTERN = /JSON|dry-run|tenantId|userId|datasetId|writesDb|writesFiles|tool_result|provider|fallback|deterministic|mock|fake|demo|UAT|sample data|demo data|response_card|entityType|documentType|raw enum/i
@@ -253,7 +254,9 @@ function buildPoItems(data, documents, today) {
   return asArray(data.purchaseOrders).map((po) => {
     const id = rawPoId(po)
     if (!id) return null
-    const line = rawPoLine(po)
+    // The first line still open: nothing more arrives on a closed one.
+    const openLines = asArray(po.lines).filter((entry) => !isPurchaseOrderLineClosed(entry))
+    const line = rawPoLine(openLines.length ? { ...po, lines: openLines } : po)
     const unreceivedQty = Math.max(0, line.orderedQty - line.receivedQty)
     const doc = documents.find((item) => item.documentType === 'po' && item.id === id)
     if (!unreceivedQty || isClosed(doc?.status || po.status)) return null

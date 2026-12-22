@@ -48,7 +48,7 @@ const RECEIVE_STATUSES = new Set(["issued", "partially_received"]);
 // GET /api/procurement/receivable-orders (receiving-draft-command-service
 // listOrdersToReceive): issued or partially received orders with quantity to
 // receive, into the reader's warehouses, read with receiving.prepare.
-type OrderLine = { orderedQuantity?: string | number; receivedQuantity?: string | number; unit?: string | null; sku?: string | null; itemName?: string | null };
+type OrderLine = { orderedQuantity?: string | number; receivedQuantity?: string | number; closedAt?: string | null; unit?: string | null; sku?: string | null; itemName?: string | null };
 type Order = { id: string; number?: string; status: string; supplierName?: string | null; expectedDate?: string | null; lines?: OrderLine[] };
 type OrdersToReceive = { orders: Order[]; notIssued: number; truncated: boolean };
 // open is a total only when every open line uses one unit; otherwise null and
@@ -66,7 +66,7 @@ function receivableOf(order: Order): Receivable | null {
   const id = String(order.id || "").trim();
   if (!id || !RECEIVE_STATUSES.has(order.status)) return null;
   const lines = order.lines || [];
-  const openLines = lines.filter((line) => quantity(line.orderedQuantity) > quantity(line.receivedQuantity));
+  const openLines = lines.filter((line) => !line.closedAt && quantity(line.orderedQuantity) > quantity(line.receivedQuantity));
   const open = openLines.reduce((sum, line) => sum + quantity(line.orderedQuantity) - quantity(line.receivedQuantity), 0);
   if (open <= 0) return null;
   const units = [...new Set(openLines.map((line) => String(line.unit || "").trim()))];

@@ -313,6 +313,7 @@ itself when its condition changes materially.
 - An order waiting for approval offers **Return for changes** to anyone who may edit orders. It asks what needs to change and makes the order a draft again; the reason shows on the draft until it is submitted again. An approved or issued order cannot be edited.
 - Whoever edited an order cannot approve it, unless no one else may (section 10).
 - Other order actions are **Reject**, **Cancel PO** and **Close PO**, each asking why. Close PO ends an order whose remaining quantity will not come.
+- When only one line will not be finished and others are still coming, choose **Close remainder** under that line's status on an issued order. It asks why and takes the same permission as Close PO. The line shows what was closed and the reason, nothing more can be received on it, and the order is fully received once its other lines are. It waits for a receipt still being prepared for that line, and for an invoice difference on it still to review. The last line still to come is closed with Close PO.
 - When every order made from a request is cancelled or rejected, the request is approved again, so it can be ordered again.
 - An order with a supplier invoice that is not cancelled cannot be cancelled. An order cannot be closed while one of its invoices has a match difference still to review.
 

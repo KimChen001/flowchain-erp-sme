@@ -18,9 +18,9 @@ const userWith = (permissions, scopes = [{ warehouseId: 'WH-1', accessLevel: 'op
 const line = (ordered, received, extra = {}) => ({ sku: 'SKU-1', itemName: 'Valve', unit: 'pcs', orderedQuantity: String(ordered), receivedQuantity: String(received), unitPrice: '9.99', ...extra })
 const ORDERS = [
   { id: 'PO-ISSUED', number: 'PO-202611-0001', status: 'issued', supplierName: 'Acme', expectedDate: new Date('2026-11-25T12:00:00Z'), metadata: { targetWarehouseId: 'WH-1' }, lines: [line(10, 4)] },
-  { id: 'PO-PARTIAL', number: 'PO-202611-0002', status: 'partially_received', supplierName: 'Acme', expectedDate: new Date('2026-11-21T12:00:00Z'), metadata: { targetWarehouseId: 'WH-1' }, lines: [line(5, 5), line(3, 1, { sku: 'SKU-2' })] },
-  // Nothing left to receive.
-  { id: 'PO-DONE', number: 'PO-202611-0003', status: 'issued', supplierName: 'Acme', expectedDate: null, metadata: { targetWarehouseId: 'WH-1' }, lines: [line(2, 2)] },
+  { id: 'PO-PARTIAL', number: 'PO-202611-0002', status: 'partially_received', supplierName: 'Acme', expectedDate: new Date('2026-11-21T12:00:00Z'), metadata: { targetWarehouseId: 'WH-1' }, lines: [line(5, 5), line(3, 1, { sku: 'SKU-2' }), line(8, 2, { sku: 'SKU-3', metadata: { closedAt: '2026-11-20T09:00:00.000Z' } })] },
+  // Nothing left to receive: all of it arrived, or the rest of the line was closed.
+  { id: 'PO-DONE', number: 'PO-202611-0003', status: 'issued', supplierName: 'Acme', expectedDate: null, metadata: { targetWarehouseId: 'WH-1' }, lines: [line(2, 2), line(4, 1, { metadata: { closedAt: '2026-11-20T09:00:00.000Z' } })] },
   // Another warehouse the reader cannot operate.
   { id: 'PO-OTHER-WH', number: 'PO-202611-0004', status: 'issued', supplierName: 'Globex', expectedDate: null, metadata: { targetWarehouseId: 'WH-2' }, lines: [line(7, 0)] },
   // Approved, not issued: counted, not listed; one stored with a legacy status.
@@ -54,8 +54,9 @@ test('a receiver without purchase order access gets the issued orders with quant
   assert.deepEqual(result.orders[0], {
     id: 'PO-PARTIAL', number: 'PO-202611-0002', status: 'partially_received', supplierName: 'Acme', expectedDate: '2026-11-21',
     lines: [
-      { sku: 'SKU-1', itemName: 'Valve', unit: 'pcs', orderedQuantity: '5', receivedQuantity: '5' },
-      { sku: 'SKU-2', itemName: 'Valve', unit: 'pcs', orderedQuantity: '3', receivedQuantity: '1' },
+      { sku: 'SKU-1', itemName: 'Valve', unit: 'pcs', orderedQuantity: '5', receivedQuantity: '5', closedAt: null },
+      { sku: 'SKU-2', itemName: 'Valve', unit: 'pcs', orderedQuantity: '3', receivedQuantity: '1', closedAt: null },
+      { sku: 'SKU-3', itemName: 'Valve', unit: 'pcs', orderedQuantity: '8', receivedQuantity: '2', closedAt: '2026-11-20T09:00:00.000Z' },
     ],
   })
   // No price, amount or currency leaves.

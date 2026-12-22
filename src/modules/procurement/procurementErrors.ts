@@ -22,6 +22,10 @@ const PURCHASING_CODES: Record<string, ErrorPair> = {
   PURCHASE_ORDER_LINE_REQUIRED: ["An order needs at least one line. Cancel the order instead.", "订单至少需要保留一行。如不再需要，请取消订单。"],
   PURCHASE_ORDER_DRAFT_UNCHANGED: ["Nothing has changed.", "没有需要保存的修改。"],
   PURCHASE_ORDER_NOT_ISSUED: ["The purchase order has not been issued yet.", "该采购订单尚未下达。"],
+  // Closing what is left of one line.
+  PURCHASE_ORDER_LINE_ALREADY_CLOSED: ["What was left of this line is already closed.", "该行的剩余数量已关闭。"],
+  PURCHASE_ORDER_LINE_NOTHING_OPEN: ["Nothing is left to receive on this line.", "该行没有待收货的数量。"],
+  PURCHASE_ORDER_LAST_OPEN_LINE: ["This is the only line still to arrive. Close the purchase order instead.", "这是唯一还有待收数量的行，请直接关闭采购订单。"],
   PURCHASE_ORDER_PROMISE_CLOSED: ["Promised dates can no longer be changed on this order.", "该订单已不能修改承诺交期。"],
   PURCHASE_ORDER_LINE_ALREADY_RECEIVED: ["This line has been received in full, so its promised date cannot change.", "该行已全部收货，不能修改承诺交期。"],
   // Design audit C6: a reason to cancel, a price on every line, an active supplier.
