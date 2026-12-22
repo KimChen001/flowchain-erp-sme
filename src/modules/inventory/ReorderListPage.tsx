@@ -118,16 +118,17 @@ const SUBJECT_KEYS: Record<string, ReorderListCopyKey> = {
   inventory_items: "subjectStockBalances",
   sales_orders: "subjectSalesOrders",
 };
-const STOCK_COLUMNS = ["colOnHand", "colReserved", "colIncoming", "colRequested", "colBackorders", "colPosition"] as const;
-// Phones (below 640 px, the list card breakpoint in theme.css) draw the six
-// stock quantities as one block of two columns without a column label.
+// The six stock quantities are one block under a "Stock" column: label over
+// value in three columns in the table; label beside value in two on a phone
+// card (below 640 px, the list card breakpoint in theme.css), which has no
+// column label. As six columns they made the table about 1400 px wide, past
+// the 1320 px the page content takes at any window width, so the action
+// column sat out of view (UI self-check 12/22).
 const STOCK_BLOCK = "stock" as const;
 
-// Dense cells, so a row stays within about 90 px and the eleven columns fit a
-// 1440 px window: the four stock quantities are short numbers under one-word
-// headers and take the least room.
+// Dense cells, so a row stays within about 100 px and the eight columns fit
+// the 1320 px page content (1137 px beside the sidebar in a 1440 px window).
 const cell = "px-1.5 py-2";
-const stockCell = "px-1 py-2";
 const firstCell = "pl-3 pr-1.5 py-2";
 const lastCell = "pl-1.5 pr-3 py-2";
 const small = "text-[11px] leading-4";
@@ -541,8 +542,7 @@ export default function ReorderListPage() {
   const total = list?.scope.totalWarehouseCount ?? list?.scope.warehouseCount ?? 0;
   const scopeLabel = list?.scope.kind === "reader_warehouses" ? t.count("scopeReader", list.scope.warehouseCount ?? 0, { total }) : t("scopeAll");
   const truncated = (list?.truncatedSubjects || []).map((entry) => t(SUBJECT_KEYS[entry.subject] || "subjectOther"));
-  const stockColumns: readonly (ReorderListCopyKey | typeof STOCK_BLOCK)[] = phone ? [STOCK_BLOCK] : STOCK_COLUMNS;
-  const columns: (ReorderListCopyKey | typeof STOCK_BLOCK)[] = ["colOrderBy", "colItem", ...stockColumns, "colReorderPoint", "colDemand", "colShortfall", "colSupplier", "colAction"];
+  const columns: (ReorderListCopyKey | typeof STOCK_BLOCK)[] = ["colOrderBy", "colItem", STOCK_BLOCK, "colReorderPoint", "colDemand", "colShortfall", "colSupplier", "colAction"];
   // The review days and history the rule above the table states. A row whose
   // suggestion uses these, over the lead time its supplier cell prints, needs
   // no sentence of its own.
@@ -721,17 +721,17 @@ export default function ReorderListPage() {
                     absolutely positioned; without a positioned box here they sit
                     against the page and widen it past the window. */}
                 <div className="relative overflow-x-auto">
-                  <table className="w-full min-w-[1240px] text-xs">
+                  <table className="w-full min-w-[1080px] text-xs">
                     <thead>
                       <tr style={{ borderBottom: `1px solid ${A.border}` }}>
                         {columns.map((key, index) => (
-                          <th key={key} className={`${index === 0 ? firstCell : index === columns.length - 1 ? lastCell : (STOCK_COLUMNS as readonly string[]).includes(key) ? stockCell : cell} !py-2.5 text-left align-bottom`} data-card-title={key === "colItem" ? "" : undefined}>
+                          <th key={key} className={`${index === 0 ? firstCell : index === columns.length - 1 ? `${lastCell} sticky right-0 z-20 bg-white` : cell} !py-2.5 text-left align-bottom`} data-card-title={key === "colItem" ? "" : undefined}>
                             {index === 0 ? (
                               <label className="inline-flex items-center gap-1.5">
                                 <input type="checkbox" checked={pageAllSelected} onChange={(event) => toggle(pageIds, event.target.checked)} aria-label={t("selectPage")} data-testid="reorder-select-page" />
                                 {t(key as ReorderListCopyKey)}
                               </label>
-                            ) : key === STOCK_BLOCK ? null : t(key)}
+                            ) : key === STOCK_BLOCK ? (phone ? null : t("colStock")) : t(key)}
                           </th>
                         ))}
                       </tr>
@@ -759,7 +759,7 @@ export default function ReorderListPage() {
                                   {formatDay(row.orderByDate, locale)}
                                 </label>
                                 {row.orderNow ? (
-                                  <span className="mt-0.5 inline-block max-sm:mt-0"><Chip label={t("orderNow")} color={A.orange} bg="#fff4e8" /></span>
+                                  <span className="mt-0.5 block max-sm:mt-0"><Chip label={t("orderNow")} color={A.orange} bg="#fff4e8" /></span>
                                 ) : (
                                   <div className={small} style={{ color: A.sub }}>{row.daysUntilOrderBy === 0 ? t("today") : row.daysUntilOrderBy === 1 ? t("inOneDay") : t("inDays", { n: row.daysUntilOrderBy })}</div>
                                 )}
@@ -780,22 +780,17 @@ export default function ReorderListPage() {
                                 )}
                               </div>
                             </td>
-                            {phone ? (
-                              <td className={cell}>
-                                <dl className="grid grid-cols-2 gap-x-3 gap-y-0.5">
-                                  {stock.map(([key, value]) => (
-                                    <div key={key} className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-                                      <dt style={{ color: A.sub }}>{t(key)}</dt>
-                                      <dd className={key === "colPosition" ? "font-semibold" : undefined}>{withUnit(value, row.unit, t.language)}</dd>
-                                    </div>
-                                  ))}
-                                </dl>
-                              </td>
-                            ) : (
-                              stock.map(([key, value]) => (
-                                <td key={key} className={`${stockCell} whitespace-nowrap${key === "colPosition" ? " font-semibold" : ""}`}>{withUnit(value, row.unit, t.language)}</td>
-                              ))
-                            )}
+                            <td className={cell} data-testid="reorder-stock">
+                              {/* A phone card: label beside value, two columns. A table cell: label over value, three columns, so the row stays as tall as before. */}
+                              <dl className={phone ? "grid grid-cols-2 gap-x-3 gap-y-0.5" : "grid w-[13.5rem] grid-cols-3 gap-x-3 gap-y-1"}>
+                                {stock.map(([key, value]) => (
+                                  <div key={key} className={phone ? "flex min-w-0 flex-wrap items-baseline gap-x-1.5" : "min-w-0"}>
+                                    <dt className={phone ? undefined : small} style={{ color: A.sub }}>{t(key)}</dt>
+                                    <dd className={`whitespace-nowrap${key === "colPosition" ? " font-semibold" : ""}`}>{withUnit(value, row.unit, t.language)}</dd>
+                                  </div>
+                                ))}
+                              </dl>
+                            </td>
                             <td className={cell} data-testid="reorder-point">
                               {/* Recorded, then suggested: stacked in the table, on one line on a phone. */}
                               <div className="max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-1.5">
@@ -828,7 +823,8 @@ export default function ReorderListPage() {
                                 <span style={{ color: A.sub }}>{t("notRecorded")}</span>
                               )}
                             </td>
-                            <td className={lastCell}>
+                            {/* The action stays in view while the row scrolls sideways (theme.css marks the column off; phones let it scroll). */}
+                            <td className={`${lastCell} sticky right-0 z-10 bg-white`}>
                               <Link
                                 to={purchaseRequestHref(row, reason)}
                                 data-testid={`reorder-create-request-${row.sku}`}
