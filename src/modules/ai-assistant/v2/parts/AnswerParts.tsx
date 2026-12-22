@@ -10,6 +10,7 @@ import { usePartCopy, type Navigate } from "./partKit";
 import { PurchaseRequestFormPart } from "./PurchaseRequestFormPart";
 import { RecordActionsPart } from "./RecordActionsPart";
 import { ReorderPointsPart } from "./ReorderPointsPart";
+import { RfqInvitationsPart } from "./RfqInvitationsPart";
 import { RecordCardsPart } from "./RecordCardsPart";
 import { SetupRecordsPart } from "./SetupRecordsPart";
 import { SetupStepsPart } from "./SetupStepsPart";
@@ -65,6 +66,7 @@ const RENDERERS: Record<string, (part: Extract<AnswerPart, { type: "ui" }>, prop
   setup_form: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <SetupRecordsPart props={props} partId={part.id} language={context.language} onNavigate={context.onNavigate} receipt={context.setupReceipts?.[part.id] || null} onReceipt={context.onSetupReceipt ? (receipt) => context.onSetupReceipt?.(part.id, receipt) : undefined} />,
   record_actions: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RecordActionsPart props={props} language={context.language} onNavigate={context.onNavigate} receipt={context.actionReceipts?.[part.id] || null} onReceipt={context.onActionReceipt ? (receipt) => context.onActionReceipt?.(part.id, receipt) : undefined} />,
   reorder_points: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <ReorderPointsPart props={props} language={context.language} onNavigate={context.onNavigate} receipt={context.pointReceipts?.[part.id] || null} onReceipt={context.onPointReceipt ? (receipt) => context.onPointReceipt?.(part.id, receipt) : undefined} />,
+  rfq_invitations: (_part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RfqInvitationsPart props={props} language={context.language} onNavigate={context.onNavigate} />,
   // Today's decision cards, read from Today with their own buttons (show_decisions).
   decisions: (_part, props: { keys: string[]; more?: number }) => <TodayDecisionCards keys={props.keys} more={props.more || 0} />,
   // Next questions only under the latest answer.

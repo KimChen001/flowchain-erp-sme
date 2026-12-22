@@ -6,6 +6,17 @@
 const text = (value) => String(value ?? '').trim()
 const isChinese = (language) => text(language).toLowerCase().startsWith('zh')
 
+// The RFQ as a supplier reads it: its number once ("RFQ-202612-0001", never
+// "RFQ RFQ-…"), and its title unless that only repeats the number or names our
+// own purchase request, as the title of an RFQ made from one does.
+function rfqName(rfqNumber, title, chinese) {
+  const number = text(rfqNumber)
+  const name = text(title)
+  const shown = !name || name === number || /\bPR-/i.test(name) ? '' : chinese ? `（${name}）` : ` (${name})`
+  if (chinese) return `询价单 ${number}${shown || ' '}`
+  return `${/^RFQ\b/i.test(number) ? '' : 'RFQ '}${number}${shown}`
+}
+
 function invitationLine(line, chinese) {
   const label = text(line.label) || '—'
   const quantity = [text(line.quantity), text(line.unit)].filter(Boolean).join(' ')
@@ -17,15 +28,14 @@ function invitationLine(line, chinese) {
 export function rfqInvitationText({ language, supplierName, rfqNumber, title, dueDate, lines = [] } = {}) {
   const chinese = isChinese(language)
   const supplier = text(supplierName)
-  const number = text(rfqNumber)
-  const name = text(title)
+  const rfq = rfqName(rfqNumber, title, chinese)
   const due = text(dueDate)
   const items = lines.map((line) => invitationLine(line, chinese))
   if (chinese) {
     return [
       `${supplier || '您好'}${supplier ? '，您好：' : '：'}`,
       '',
-      `我们想就询价单 ${number}${name && name !== number ? `（${name}）` : ''}请您报价：`,
+      `我们想就${rfq}请您报价：`,
       ...items,
       '',
       `请${due ? `在 ${due} 前` : ''}回复单价、交货日期和付款条件。`,
@@ -36,7 +46,7 @@ export function rfqInvitationText({ language, supplierName, rfqNumber, title, du
   return [
     `Hello${supplier ? ` ${supplier}` : ''},`,
     '',
-    `We would like your quote for RFQ ${number}${name && name !== number ? ` (${name})` : ''}:`,
+    `We would like your quote for ${rfq}:`,
     ...items,
     '',
     `Please reply with your unit price, delivery date and payment terms${due ? ` by ${due}` : ''}.`,
@@ -48,13 +58,12 @@ export function rfqInvitationText({ language, supplierName, rfqNumber, title, du
 export function rfqDeclineText({ language, supplierName, rfqNumber, title } = {}) {
   const chinese = isChinese(language)
   const supplier = text(supplierName)
-  const number = text(rfqNumber)
-  const name = text(title)
+  const rfq = rfqName(rfqNumber, title, chinese)
   if (chinese) {
     return [
       `${supplier || '您好'}${supplier ? '，您好：' : '：'}`,
       '',
-      `感谢您为询价单 ${number}${name && name !== number ? `（${name}）` : ''}报价。本次我们选择了其他报价，今后有需要时会再联系您。`,
+      `感谢您为${rfq}报价。本次我们选择了其他报价，今后有需要时会再联系您。`,
       '',
       '谢谢。',
     ].join('\n')
@@ -62,7 +71,7 @@ export function rfqDeclineText({ language, supplierName, rfqNumber, title } = {}
   return [
     `Hello${supplier ? ` ${supplier}` : ''},`,
     '',
-    `Thank you for your quote for RFQ ${number}${name && name !== number ? ` (${name})` : ''}. This time we chose another quote. We will keep your offer in mind for future orders.`,
+    `Thank you for your quote for ${rfq}. This time we chose another quote. We will keep your offer in mind for future orders.`,
     '',
     'Thank you.',
   ].join('\n')

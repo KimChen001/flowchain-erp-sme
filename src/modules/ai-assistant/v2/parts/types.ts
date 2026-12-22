@@ -198,6 +198,16 @@ export type ReorderPointsProps = { cardId: string; rows: ReorderPointRow[] };
 export type ReorderPointSaved = { id: string; from: number | null; to: number; version: number; actionId: string };
 export type ReorderPointsReceipt = { saved: ReorderPointSaved[] };
 
+// The invitation card (rfq_invitations): what an RFQ asks for and the
+// suppliers asked who have not quoted.
+export type RfqInvitationsProps = {
+  ref: PartRef;
+  title: string | null;
+  dueDate: string | null;
+  lines: { label: string; quantity: number | null; unit: string | null; needBy: string | null }[];
+  suppliers: { id: string; name: string }[];
+};
+
 // What one row of a setup card came to: the record it created (an item also
 // with its supplier link, when it has a supplier), or why it failed.
 export type SetupRowResult =
