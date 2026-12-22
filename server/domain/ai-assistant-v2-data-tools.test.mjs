@@ -321,6 +321,28 @@ test('reorder_list counts and dates every row, narrows to a window and pages wit
   assert.match(missing.details.join(' '), /another language than the question/)
 })
 
+test('reorder_list names items with no reorder point, with the suggested one the page shows', async () => {
+  const scenario = aiSkillScenario()
+  const today = (await readAiSkillFacts(await loadAiSkillContext(scenario.ctx))).today
+  const asked = []
+  const suggestion = { suggestedReorderPoint: 40, coverDays: 21, leadTimeDays: 14, reviewDays: 7, shipmentDays: 30, historyDays: 90, recordedBelow: false }
+  const items = Array.from({ length: 12 }, (_, index) => ({ itemId: `IT-${index}`, sku: `NEW-${String(index).padStart(2, '0')}`, itemName: `New item ${index}`, unit: 'pcs', reorderPointSuggestion: suggestion }))
+  const reorderList = { read: async (query) => { asked.push(query.noReorderPointListed); return { rows: [{ sku: 'SKU-000', itemName: 'Listed', orderNow: true, orderByDate: today }], noReorderPoint: { count: items.length, items } } } }
+  const context = await loadAiSkillContext({ ...scenario.ctx, aiReadServices: { reorderList } })
+  const run = async (args) => runAiReadTool('reorder_list', args, { facts: await readAiSkillFacts(context), context })
+  // The whole list: the first ten, short.
+  const all = (await run({})).result
+  assert.equal(all.noReorderPointItems.length, 10)
+  assert.deepEqual(all.noReorderPointItems[0], { sku: 'NEW-00', itemName: 'New item 0', unit: 'pcs', suggestedReorderPoint: 40, ref: { type: 'item', id: 'IT-0', label: 'NEW-00' } })
+  // One item, looked for among all of them, with what the suggestion rests on.
+  const one = (await run({ sku: 'new-11' })).result
+  assert.deepEqual([one.rows.length, one.noReorderPointItems.map((item) => item.sku)], [0, ['NEW-11']])
+  assert.match(one.noReorderPointItems[0].reorderPointSuggestion.basis, /next 21 days/)
+  assert.deepEqual(asked, [undefined, Infinity])
+  // Not with an item that is listed, a supplier, a window or a later page.
+  for (const args of [{ sku: 'SKU-000' }, { due: 'now' }, { offset: 1 }]) assert.equal('noReorderPointItems' in (await run(args)).result, false, JSON.stringify(args))
+})
+
 test('the prompt keeps an answer to the rows it read, pages for more, and explains a questioned figure', () => {
   assert.match(ASSISTANT_V2_SYSTEM, /Say only what the rows you read show\. For the rest of a list, use the counts, totals and ranges the tool gives/)
   assert.match(ASSISTANT_V2_SYSTEM, /read the next page with offset/)

@@ -116,6 +116,14 @@ test('only open orders due within 7 days or overdue are listed, by the open purc
   assert.equal(byLabel.get('PO-NOT-SENT').detail.notIssued, true)
 })
 
+test('every item short for its sales orders is counted once, also one with nothing to reorder', () => {
+  const row = (sku, shortage) => ({ sku, itemId: `ITEM-${sku}`, itemName: sku, unit: 'EA', available: 5, openSalesDemand: 5 + shortage, shortage, incomingApprovedPo: 100, stockStatus: 'in_stock' })
+  const work = buildTodayWork({ allocationRows: [row('A', 3), row('B', 1), row('C', 0)], reorder: { rows: [], notJudged: [] } }, { now: MORNING, timeZone: NY })
+  assert.equal(work.items.length, 0)
+  assert.equal(work.itemsShort, 2)
+  assert.equal(buildTodayWork({}, { now: MORNING, timeZone: NY }).itemsShort, 0)
+})
+
 test('items at or below their reorder point are listed from the reorder list, labelled by the assistant signal', () => {
   const work = firstDay()
   const reorder = work.items.filter((item) => item.kind === 'reorder_now')

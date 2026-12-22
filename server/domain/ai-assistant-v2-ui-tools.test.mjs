@@ -1173,6 +1173,46 @@ test('adding to a form keeps a line of the latest form at the quantity the user 
   assert.notEqual([...other.lines, ...other.suggested].find((row) => row.item.sku === 'LDM-001').suggestedQuantity.value, 77)
 })
 
+// ---------------------------------------------------------------- RFQ invitations
+
+test('an RFQ\'s card is its invitation, for the suppliers who have not quoted', async () => {
+  const stored = (over = {}) => ({
+    id: 'RFQ-1', tenantId: TENANT, number: 'RFQ-202612-0001', title: 'Sensors', status: 'open', dueDate: new Date('2026-12-30T00:00:00Z'),
+    lines: [{ id: 'RL-1', sku: 'LDM-002', itemName: 'Temperature Sensor', quantity: '300', unit: 'pcs', metadata: { requiredDate: '2027-01-15' } }, { id: 'RL-2', sku: null, itemName: 'Bracket', quantity: null, unit: null, metadata: null }],
+    supplierParticipations: [['SUP-001', 'Acme Components', 'invited_internal'], ['SUP-005', 'Northstar Electronics', 'planned'], ['SUP-002', 'Quoted Ltd', 'response_recorded'], ['SUP-003', 'Declined Ltd', 'declined']].map(([supplierId, name, status]) => ({ supplierId, status, supplier: { name, email: 'sales@example.com' } })),
+    quotations: [{ supplierId: 'SUP-002' }], awardDecisions: [], ...over,
+  })
+  const card = async (over, { prisma, refs = [{ type: 'rfq', id: 'RFQ-1' }] } = {}) => {
+    const ws = await workspace()
+    ws.ctx.results.set('tu_rfqs', { tool: 'list_rfqs', output: { rows: [{ rfq: 'RFQ-202612-0001', ref: { type: 'rfq', id: 'RFQ-1', label: 'RFQ-202612-0001' } }] } })
+    const reads = []
+    ws.ctx.prisma = prisma || { rfq: { findFirst: async (query) => { reads.push(query.where); return over === null ? null : stored(over) } } }
+    return { reads, built: await tool('offer_record_actions').build({ source: 'list_rfqs#1', ref: refs[0] }, ws.ctx) }
+  }
+  const { built, reads } = await card({})
+  const props = assertPart(built, 'rfq_invitations')
+  assert.deepEqual(reads, [{ id: 'RFQ-1', tenantId: TENANT }])
+  assert.deepEqual(props, {
+    ref: { type: 'rfq', id: 'RFQ-1', label: 'RFQ-202612-0001' }, title: 'Sensors', dueDate: '2026-12-30',
+    lines: [{ label: 'LDM-002 · Temperature Sensor', quantity: 300, unit: 'pcs', needBy: '2027-01-15' }, { label: 'Bracket', quantity: null, unit: null, needBy: null }],
+    suppliers: [{ id: 'SUP-001', name: 'Acme Components' }, { id: 'SUP-005', name: 'Northstar Electronics' }],
+  })
+  // An RFQ from before numbers is named by its id, as its own page names it.
+  assert.equal(assertPart((await card({ number: null })).built, 'rfq_invitations').ref.label, 'RFQ-1')
+  // No address reaches the answer, so none reaches the model.
+  assert.doesNotMatch(JSON.stringify(built), /@/)
+  // Older rows hold the statuses under other names, read as the RFQ's page reads them.
+  for (const status of ['active', '草稿', 'Open']) assert.ok(assertPart((await card({ status })).built, 'rfq_invitations'), status)
+  const refused = [['SUP-001', 'Acme Components', '已拒绝'], ['SUP-005', 'Northstar Electronics', 'invited']].map(([supplierId, name, status]) => ({ supplierId, status, supplier: { name } }))
+  assert.deepEqual(assertPart((await card({ supplierParticipations: refused })).built, 'rfq_invitations').suppliers.map((supplier) => supplier.id), ['SUP-005'])
+  // Nobody is invited to a closed or awarded RFQ, or one everybody answered.
+  for (const over of [{ status: 'closed' }, { status: 'cancelled' }, { awardDecisions: [{ id: 'AW-1' }] }, { supplierParticipations: [] }, { quotations: ['SUP-001', 'SUP-002', 'SUP-005'].map((supplierId) => ({ supplierId })) }, { lines: [] }]) assertError((await card(over)).built, 'nothing_to_offer')
+  assertError((await card(null)).built, 'record_unavailable')
+  assertError((await card({}, { prisma: { rfq: { findFirst: async () => { throw new Error('down') } } } })).built, 'record_unavailable')
+  // Only an RFQ this answer read.
+  assert.ok((await card({}, { refs: [{ type: 'rfq', id: 'RFQ-9' }] })).built.error)
+})
+
 // ---------------------------------------------------------------- reorder points
 
 test('the reorder point card starts at the suggested value, or at one the user typed or calculate gave, from the item as stored', async () => {
@@ -1186,7 +1226,7 @@ test('the reorder point card starts at the suggested value, or at one the user t
   const { built } = await card()
   const props = assertPart(built, 'reorder_points')
   assert.equal(props.cardId, 'thr_7f2c:msg_19:p2')
-  assert.deepEqual(props.rows, [{ ref: { type: 'item', id: 'ITEM-001', label: 'LDM-001' }, name: 'Load Cell', unit: 'pcs', version: 4, recorded: 285, suggested: 310, value: 310 }])
+  assert.deepEqual(props.rows, [{ ref: { type: 'item', id: 'ITEM-001', label: 'LDM-001' }, name: 'Load Cell', unit: 'pcs', version: 4, recorded: 285, suggested: 310, value: 310, orderUpTo: null }])
   assert.deepEqual(built.refs, [{ type: 'item', id: 'ITEM-001', label: 'LDM-001' }])
   // A value the user typed, or the row's own forecast, fills the field; one nobody gave is refused.
   const typed = await card({ userText: 'Set the reorder point of LDM-001 to 1,250', items: [{ sku: 'LDM-001', value: 1250 }] })
@@ -1199,6 +1239,14 @@ test('the reorder point card starts at the suggested value, or at one the user t
   // Without a suggestion the field has none to start from.
   const none = await card({ suggested: null })
   assert.deepEqual(['suggested', 'value'].map((key) => assertPart(none.built, 'reorder_points').rows[0][key]), [null, null])
+  // An item with no recorded reorder point is not on the list, but has a suggested one there.
+  const unset = await workspace()
+  unset.ctx.results.set('tu_reorder', { tool: 'reorder_list', output: { rows: [], noReorderPointItems: [{ sku: 'LDM-009', suggestedReorderPoint: 40 }] } })
+  unset.ctx.prisma = { item: { findMany: async () => [{ id: 'ITEM-009', sku: 'LDM-009', name: 'New Cell', unit: 'pcs', reorderPoint: null, orderUpToLevel: '35', metadata: {} }] } }
+  const [row] = assertPart(await unset.build('suggest_reorder_points', { items: [{ sku: 'LDM-009' }] }), 'reorder_points').rows
+  assert.deepEqual([row.recorded, row.suggested, row.value, row.orderUpTo], [null, 40, 40, 35])
+  // A typed 0 is refused, never turned into the suggested value.
+  for (const value of [0, -5]) assertError((await card({ userText: `Set LDM-001 to ${value}`, items: [{ sku: 'LDM-001', value }] })).built, 'invalid_input')
   // Only items of this workspace, 1 to 10 of them, and only while they can be read.
   assertError((await card({ items: [{ sku: 'LDM-404' }] })).built, 'record_unavailable')
   assertError((await card({ items: [] })).built, 'invalid_input')

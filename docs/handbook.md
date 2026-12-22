@@ -324,7 +324,7 @@ assistant does not offer it:
 - That figure is kept with the award when it is recorded (**Recorded at award**), line by line with the order it was compared with, so later orders do not change it.
 - Under each quoting supplier the comparison shows its delivery record for the last 90 days, as its supplier page does: **On time** and **OTIF**, or why there is no rate (fewer than 5 deliveries due). There is no combined score.
 - Under each quoted line the comparison shows the supplier's **MOQ in price list** when its item-supplier price records one, and marks **Below MOQ** when the quote is for less in the same unit. The quote stays in the comparison either way.
-- Each supplier card offers **Copy invitation** until the supplier quotes or the award is recorded. After the award, each supplier that quoted and was not chosen offers **Copy decline note**, which names no other supplier or price. You send both yourself; FlowChain sends nothing.
+- Each supplier card offers **Copy invitation** until the supplier quotes or the award is recorded. After the award, each supplier that quoted and was not chosen offers **Copy decline note**, which names no other supplier or price. You send both yourself; FlowChain sends nothing. The assistant can show the invitation as a card (section 8).
 
 **4. Issue.**
 1. On the approved order choose **Open PO document**, then **Print or save as PDF**. **Document language** changes the language of one print.
@@ -578,6 +578,12 @@ own session.
 - Approve and Reject are not offered on your own request or order while someone else may approve it.
 - Every step except submitting needs a second **Confirm** click, and Reject needs a reason.
 - Mark as issued sends nothing to the supplier.
+
+**Invitation card.** Ask the assistant for the invitation of an RFQ ("write the
+invitation for RFQ-202612-0001"). The card holds the same text as **Copy
+invitation** on the RFQ's page, for each supplier who has not quoted:
+- pick the supplier and the language of the message, and edit the text;
+- **Copy invitation** copies it. You send it yourself; FlowChain sends and records nothing.
 
 **Reorder point card.** Ask the assistant to set a reorder point, or to use a
 suggested one, for up to 10 items.

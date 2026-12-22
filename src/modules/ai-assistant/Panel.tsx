@@ -203,6 +203,8 @@ export default function FloatingAiAssistant({
   // The figure the last question was asked about: its starters have done their job.
   const [askedAbout, setAskedAbout] = useState<AboutReport | null>(null);
   const [asking, setAsking] = useState(false);
+  // A page's question asked while an answer is being written: next in turn.
+  const [waitingQuestion, setWaitingQuestion] = useState("");
   const [messages, setMessages] = useState<AiChatMessage[]>([]);
   const scrollRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -255,15 +257,23 @@ export default function FloatingAiAssistant({
   }, [openSignal]);
 
   // Asked at once: the button is the question. While another answer is being
-  // written it waits in the box.
+  // written it waits for that one, unless that answer is to the same question
+  // (a second press). What the user is typing stays in the box.
   useEffect(() => {
     if (!pageQuestion) return;
     onPageQuestionTaken?.();
     setOpen(true);
     setHistoryOpen(false);
-    if (requestInFlightRef.current) setInput(pageQuestion.text);
-    else void askAi(pageQuestion.text);
+    if (requestInFlightRef.current) {
+      if (messages.filter((message) => message.role === "user").at(-1)?.content !== pageQuestion.text) setWaitingQuestion(pageQuestion.text);
+    }
+    else void askAi(pageQuestion.text, { keepInput: true });
   }, [pageQuestion]);
+  useEffect(() => {
+    if (asking || !waitingQuestion) return;
+    setWaitingQuestion("");
+    void askAi(waitingQuestion, { keepInput: true });
+  }, [asking, waitingQuestion]);
 
   useEffect(() => {
     if (open && !readinessRequestedRef.current) refreshReadiness();
@@ -385,6 +395,7 @@ export default function FloatingAiAssistant({
     setAsking(false);
     setMessages([]);
     setInput("");
+    setWaitingQuestion("");
     setThreadId(newThreadId());
     setFormReceipts({});
     reportedFormsRef.current = new Set();
@@ -481,7 +492,7 @@ export default function FloatingAiAssistant({
 
   // Every question, typed or from a card or chip, goes to the assistant as it
   // is written; its answer streams in as events.
-  async function askAi(text: string) {
+  async function askAi(text: string, { keepInput = false }: { keepInput?: boolean } = {}) {
     const message = text.trim();
     if (!message || requestInFlightRef.current) return;
     // Over the limit the question stays in the box with its count.
@@ -507,7 +518,7 @@ export default function FloatingAiAssistant({
     };
     setAsking(true);
     setAskedAbout(about);
-    setInput("");
+    if (!keepInput) setInput("");
     setHistoryOpen(false);
     setMessages((current) => [...current, { role: "user", content: message }, { role: "assistant", content: "", id: answerId, question: message, v2: answer }]);
     try {
@@ -688,6 +699,7 @@ export default function FloatingAiAssistant({
           <div className="shrink-0 px-3 pb-3 pt-2 lg:px-4 lg:pb-4">
             {/* What "this" means, and in a conversation its starter questions (on the welcome they are the cards). */}
             {about ? <AboutReportBar about={about} starters={messages.length > 0 && askedAbout !== about ? aboutStarters : []} disabled={asking} onAsk={askAi} onClear={onClearAbout} /> : null}
+            {waitingQuestion ? <p data-testid="ai-assistant-next" className="mb-1.5 truncate px-1 text-[12px]" style={{ color: A.sub }}>{translate(language, "ai.v2.page.next").replace("{question}", () => waitingQuestion)}</p> : null}
             <div className="flex items-end gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm transition focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100 lg:block lg:p-0">
               <textarea
                 ref={inputRef}

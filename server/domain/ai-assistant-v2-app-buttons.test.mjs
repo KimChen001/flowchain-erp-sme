@@ -52,6 +52,7 @@ function labelsOnScreen() {
     ['the request form in chat', copy.keys('ai.v2.form.').flatMap((key) => copy.pair(key)).map(withoutCount)],
     ['a request or order card in chat', card],
     ['a reorder point card in chat', copy.pair('ai.v2.point.save')],
+    ['an RFQ card in chat', copy.pair('ai.v2.invite.copy')],
     ['a purchase order\'s page', [...quoted('src/modules/purchasing/components/PurchaseOrderWorkflowActions.tsx'), ...quoted('src/modules/purchasing/components/PurchaseOrderPromiseDates.tsx')]],
     ['the receiving form', quoted('src/modules/procurement/ReceivingForm.tsx')],
     ['a decision card on Today', quoted('src/modules/overview/decisionCopy.ts')],

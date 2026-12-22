@@ -399,7 +399,8 @@ async function seedUsTrialSalesOrders(client) {
 // S4), on the walkthrough data: two more items fall below their stock levels,
 // and each item the form suggests has a preferred supplier with a reference
 // price and a lead time, so the in-chat form can create the request. TST-001
-// stays covered by the walkthrough's open request. No other phase sees it.
+// stays covered by the walkthrough's open request. An open RFQ is there for
+// the invitation card. No other phase sees it.
 async function seedAssistantV2Showcase(client) {
   for (const [sku, levels] of [["TST-002", { safetyStock: 1500, reorderPoint: 2000 }], ["TST-006", { safetyStock: 1200, reorderPoint: 1500 }]]) {
     await client.item.updateMany({ where: { tenantId, sku }, data: levels });
@@ -411,6 +412,23 @@ async function seedAssistantV2Showcase(client) {
     const values = { preferred: true, referencePrice, leadTimeDays, currency: "USD" };
     await saveItemSupplier(client, sku, link?.id ?? null, link ? { ...values, expectedVersion: Number(link.payload?.version || 1) } : { ...values, supplierId }, adminActorId, { tenantId });
   }
+  // An open RFQ two suppliers are still to be invited to; a third declined.
+  const asked = await client.item.findMany({ where: { tenantId, sku: { in: ["TST-002", "TST-006"] } }, orderBy: { sku: "asc" } });
+  await client.rfq.create({
+    data: {
+      id: "SHOWCASE-RFQ-001",
+      tenantId,
+      number: "RFQ-203001-0001",
+      title: "Spring sensor order",
+      status: "open",
+      supplierCount: 3,
+      dueDate: new Date("2030-01-10T00:00:00.000Z"),
+      currency: "USD",
+      metadata: { browserAcceptance: true },
+      lines: { create: asked.map((item, index) => ({ id: `SHOWCASE-RFQL-00${index + 1}`, itemId: item.id, sku: item.sku, itemName: item.name, quantity: 1200 * (index + 1), unit: "pcs", metadata: { browserAcceptance: true, ...(index ? {} : { requiredDate: "2030-02-15" }) } })) },
+    },
+  });
+  await client.rfqSupplierParticipation.createMany({ data: ["planned", "planned", "declined"].map((status, index) => ({ id: `SHOWCASE-RFQSP-00${index + 1}`, tenantId, rfqId: "SHOWCASE-RFQ-001", supplierId: `LOCAL-DEMO-SUP-00${index + 1}`, status, metadata: { browserAcceptance: true } })) });
 }
 
 async function cleanup() {

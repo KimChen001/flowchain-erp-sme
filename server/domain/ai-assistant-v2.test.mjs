@@ -177,6 +177,25 @@ test('the open page\'s notes reach the model once in the turn context, the answe
   assert.equal('openPage' in contextOf(plain.client.requests[0]), false)
 })
 
+test('the open page\'s notes are sent again once the turn that held them no longer fits', async () => {
+  const activeContext = { moduleId: 'inventory', entityType: null, entityId: null, page: 'reorder_list' }
+  const thread = { messages: [], results: new Map() }
+  await ask([[...say('It lists what to order.'), end()]], { question: 'What does this reorder list tell me?', thread, body: { activeContext } })
+  const notes = (request) => request.messages.filter((message) => JSON.stringify(message).includes('Stock position = on hand')).length
+  const big = 'x'.repeat(2400)
+  for (let turn = 0; turn < 100; turn += 1) {
+    thread.messages.push(
+      { role: 'user', content: [{ type: 'text', text: 'Which orders are open?' }] },
+      { role: 'assistant', content: [{ type: 'tool_use', id: `tu_${turn}`, name: 'list_purchase_orders', input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: `tu_${turn}`, content: big }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Here they are.' }] },
+    )
+  }
+  const later = await ask([[...say('Start with the first item.'), end()]], { question: 'What should I do first?', thread, body: { activeContext } })
+  assert.ok(later.audit.turnsLeftOut > 0)
+  assert.equal(notes(later.client.requests[0]), 1)
+})
+
 test('a data tool, then a UI tool on its result: the part shows where the model called it', async () => {
   const { events, body, audit, client, thread } = await ask([
     OVERDUE,
@@ -1131,7 +1150,7 @@ test('saying a reorder point was set is replaced; pointing to the card or to wha
     const { events } = await ask([[...say(claim), end()]], { question: 'Set the reorder point of LDM-001 to 310' })
     assert.deepEqual(ofType(events, 'replace').map((event) => event.code), ['unbacked_action_claim'], claim)
   }
-  for (const fine of ['I\'ve set the reorder point to 310 in the card below; save it if it looks right.', 'You can change the reorder point of LDM-001 to 310 in the card below.', '可以在下面的卡片里把 LDM-001 的再订货点改为 310。']) {
+  for (const fine of ['你已将 LDM-001 的再订货点设为 310。', '您刚刚把 LDM-001 的再订货点改为 310。', 'I\'ve set the reorder point to 310 in the card below; save it if it looks right.', 'You can change the reorder point of LDM-001 to 310 in the card below.', '可以在下面的卡片里把 LDM-001 的再订货点改为 310。']) {
     const { events } = await ask([[...say(fine), end()]], { question: 'Set the reorder point of LDM-001 to 310' })
     assert.equal(ofType(events, 'replace').length, 0, fine)
   }
@@ -1646,7 +1665,8 @@ test('a note of the user\'s step in a record card backs "you approved PR-001"; w
 
 test('the prompt offers the record card for the steps it takes, and keeps every other step in the app', () => {
   assert.match(ASSISTANT_V2_SYSTEM, /with a card from offer_record_actions: submit a draft request for approval, approve or reject a submitted request, turn an approved request into a purchase order, approve a purchase order or mark it issued/)
-  assert.match(ASSISTANT_V2_SYSTEM, /When an answer leads to one of these steps as the next one \("PR-0231 is approved and ready to order"\), offer the card the same way/)
+  assert.match(ASSISTANT_V2_SYSTEM, /When the user asks for one of these, or an answer leads to one as the next step \("PR-0231 is approved and ready to order"\), read the record with a data tool, then call offer_record_actions/)
+  assert.match(ASSISTANT_V2_SYSTEM, /An RFQ's invitation to quote is copied from its card \(offer_record_actions\) for the user to send/)
   assert.match(ASSISTANT_V2_SYSTEM, /Paying, sending or emailing, cancelling, withdrawing, deleting and every other step: explain that the user does it themselves in the app/)
   assert.match(ASSISTANT_V2_SYSTEM, /Never say a step is done before such a note; a card you just showed is not done/)
   assert.doesNotMatch(ASSISTANT_V2_SYSTEM, /When the user asks you to approve, pay, send, issue, cancel or delete something/)

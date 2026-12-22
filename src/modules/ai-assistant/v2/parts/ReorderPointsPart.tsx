@@ -146,7 +146,8 @@ export function ReorderPointsPart({ props, language, onNavigate, receipt = null,
                   value={state.text}
                   disabled={busy || !state.ticked}
                   onChange={(event) => update(row.ref.id, { text: event.target.value, error: "" })}
-                  onKeyDown={(event) => { if (event.key === "Enter") void save(); }}
+                  // With more rows Save is the button's: Enter in one field would save them all.
+                  onKeyDown={(event) => { if (event.key === "Enter" && !many) void save(); }}
                   className="min-h-9 w-24 rounded-lg px-2 py-1.5 text-[13px] tabular-nums disabled:opacity-50"
                   style={{ border: `1px solid ${A.gray4}`, background: A.white, color: A.label }}
                 />
@@ -154,6 +155,7 @@ export function ReorderPointsPart({ props, language, onNavigate, receipt = null,
                 {row.suggested !== null ? <span data-testid="ai-v2-reorder-point-suggested" className="whitespace-nowrap">{copy.t("ai.v2.point.suggested", { value: copy.number(row.suggested) })}</span> : null}
               </div>
             )}
+            {row.orderUpTo && (done ? done.to : positive(state.text) ?? 0) >= row.orderUpTo ? <p data-testid="ai-v2-reorder-point-level" className="text-[12px]" style={{ color: toneStyle("warning").color }}>{copy.t("ai.v2.point.level", { level: quantity(row.orderUpTo, unit) })}</p> : null}
             {state.error && !done ? <p role="alert" data-testid="ai-v2-reorder-point-error" style={{ color: toneStyle("danger").color }}>{state.error}</p> : null}
           </div>
         );

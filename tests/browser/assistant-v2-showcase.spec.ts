@@ -291,9 +291,6 @@ test("Stop ends a streaming answer and nothing more is spent on it", async ({ pa
   expect(await chineseLines(panel)).toEqual([]);
 });
 
-// "Ask about this" (docs/report-collaboration-design.md §5.2): a KPI or a chart
-// opens the assistant with the figure, its dates and filters; nothing is asked
-// until the user picks a question or types one.
 test("a reorder point is set from the chat only by the user's own click, and the next question reports it", async ({ page }) => {
   const session = await signIn(page);
   type Item = { id: string; sku: string; version?: number; reorderPoint?: number | string | null };
@@ -327,6 +324,90 @@ test("a reorder point is set from the chat only by the user's own click, and the
   }
 });
 
+test("beside the Reorder list, the page's question keeps a half-typed one, waits its turn, and a save keeps the ticked rows", async ({ page }) => {
+  const session = await signIn(page);
+  type Item = { id: string; sku: string; version?: number; reorderPoint?: number | string | null };
+  const item = async () => (await apiJson<{ items: Item[] }>(page.request, session, "/api/master-data/items")).items.find((row) => row.sku === "TST-001") as Item;
+  const before = await item();
+  const recorded = Number(before.reorderPoint);
+  const panel = await openAssistant(page, session);
+  await page.goto("/app/inventory/reorder");
+  const input = panel.getByTestId("ai-assistant-input");
+  if (!(await panel.isVisible())) await page.getByTestId("ai-assistant-toggle").click();
+  const tick = page.getByTestId("reorder-select-TST-002");
+  await tick.check();
+
+  // The button asks at once; what was being typed is still in the box.
+  await input.fill("Which of these");
+  await page.getByTestId("page-help-ask").click();
+  await expect(panel.getByTestId("ai-v2-message").last()).toContainText("Start with the first item.");
+  await expect(input).toHaveValue("Which of these");
+
+  // Pressed while an answer is being written, it is asked when that one ends.
+  await ask(panel, SLOW);
+  await page.getByTestId("page-help-ask").click();
+  await expect(panel.getByTestId("ai-assistant-next")).toHaveText("Next: What does this reorder list tell me, and what should I do first?");
+  await panel.getByTestId("ai-assistant-stop").click();
+  await expect(panel.getByTestId("ai-v2-message")).toHaveCount(3);
+  await expect(panel.getByTestId("ai-v2-message").last()).toContainText("Start with the first item.");
+  await expect(panel.getByTestId("ai-assistant-next")).toHaveCount(0);
+
+  try {
+    const answer = await ask(panel, "Set the reorder point of TST-001 to 77.");
+    await expect(answer).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+    const reread = page.waitForResponse((response) => response.url().endsWith("/api/inventory/reorder-list") && response.ok());
+    // One item: Enter saves it.
+    await answer.getByLabel(/^New reorder point of TST-001/).press("Enter");
+    await expect(answer.getByTestId("ai-v2-reorder-point-saved")).toContainText("77");
+    await reread;
+    await expect(tick).toBeChecked();
+  } finally {
+    const current = await item();
+    await page.request.patch(`/api/master-data/items/${encodeURIComponent(before.id)}`, { headers: auth(session), data: { reorderPoint: recorded || null, expectedVersion: current.version ?? 1 } });
+  }
+});
+
+test("an RFQ's invitation is copied from the chat, in the words of the RFQ's page", async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = window as unknown as { __copied: string[] };
+    state.__copied = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { state.__copied.push(text); } } });
+  });
+  const session = await signIn(page);
+  const panel = await openAssistant(page, session);
+  const answer = await ask(panel, "Write the invitation for the spring sensor RFQ.");
+  await expect(answer).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+  const card = answer.getByTestId("ai-v2-rfq-invitations");
+  const note = card.getByTestId("ai-v2-invite-text");
+  const picker = card.getByTestId("ai-v2-invite-supplier");
+  await expect(note).toHaveValue(/quote for RFQ-203001-0001 \(Spring sensor order\):/);
+  // Each supplier's note, by id, and the one the user changed.
+  const suppliers = await picker.locator("option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
+  expect(suppliers.length).toBeGreaterThan(1);
+  const notes: Record<string, string> = {};
+  for (const id of suppliers) {
+    await picker.selectOption(id);
+    notes[id] = await note.inputValue();
+  }
+  const last = suppliers[suppliers.length - 1];
+  await note.fill(`${notes[last]}\nBest regards`);
+  await picker.selectOption(suppliers[0]);
+  await expect(note).toHaveValue(notes[suppliers[0]]);
+  await picker.selectOption(last);
+  await card.getByTestId("ai-v2-invite-copy").click();
+  await expect(card.getByTestId("ai-v2-invite-status")).toHaveText("Copied. Send it to the supplier yourself.");
+  expect(await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)).toEqual([`${notes[last]}\nBest regards`]);
+  // The RFQ's own page offers the same notes to the same suppliers.
+  await page.goto("/app/procurement/rfq/SHOWCASE-RFQ-001");
+  const buttons = page.locator('[data-testid^="rfq-copy-invitation-"]');
+  await expect(buttons.first()).toBeVisible();
+  const onPage = Object.fromEntries(await buttons.evaluateAll((all) => all.map((button) => [(button.getAttribute("data-testid") || "").replace("rfq-copy-invitation-", ""), button.getAttribute("data-note") || ""])));
+  expect(onPage).toEqual(notes);
+});
+
+// "Ask about this" (docs/report-collaboration-design.md §5.2): a KPI or a chart
+// opens the assistant with the figure, its dates and filters; nothing is asked
+// until the user picks a question or types one.
 test("a report figure opens the assistant with its dates, and the question goes with it", async ({ page }) => {
   await signIn(page);
   const asked: Array<{ message: string; activeContext: { moduleId: string; report?: Record<string, string> } }> = [];

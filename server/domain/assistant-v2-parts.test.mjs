@@ -132,7 +132,7 @@ test('the protocol accepts the design example and every event type, and lists th
     assert.ok(result.success, `${line.slice(0, 60)}: ${result.success ? '' : JSON.stringify(result.error.issues)}`)
   }
   assert.deepEqual([...STREAM_EVENT_TYPES], ['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points'])
+  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations'])
   const envelope = { v: 2, seq: 3 }
   for (const event of [
     { ...envelope, type: 'flag', partId: 'p1', spans: [{ text: '600', kind: 'number', reason: 'not_in_tool_results' }] },
@@ -1055,6 +1055,12 @@ test('the reorder point card shows the recorded and suggested values with one Sa
   assert.match(zh, /当前 285</)
   assert.match(zh, /建议 310</)
   assert.match(zh, />保存再订货点</)
+  // The new point reaches the item's order-up-to level: said, as on the Reorder list.
+  const level = (orderUpTo, language = 'en-US') => client.pointCard({ props: pointProps([pointRow({ orderUpTo })]), language })
+  assert.match(level(310), /data-testid="ai-v2-reorder-point-level"[^>]*>The order-up-to level 310 pcs is not above the new point\./)
+  assert.match(level(300, 'zh-CN'), /补货目标库存 300[^<]*不高于新的再订货点/)
+  for (const fine of [311, null, undefined]) assert.doesNotMatch(level(fine), /ai-v2-reorder-point-level/)
+  assert.ok(safeParsePartProps('reorder_points', pointProps([pointRow({ orderUpTo: 310 })])).success)
   // Nothing to change: Save is off.
   assert.match(client.pointCard({ props: pointProps([pointRow({ suggested: 285, value: 285 })]), language: 'en-US' }), /data-testid="ai-v2-reorder-points-save" disabled=""/)
   // Already saved, shown again: what changed, and no Save.
@@ -1065,6 +1071,33 @@ test('the reorder point card shows the recorded and suggested values with one Sa
   const inactive = client.answer({ parts: [ui('p2', 'reorder_points', pointProps(), [ref('item', 'ITEM-001', 'LDM-001')])], language: 'en-US', inactive: true })
   assert.match(inactive, /ai-v2-inactive-card/)
   assert.doesNotMatch(inactive, /ai-v2-reorder-points"/)
+})
+
+test('the invitation card writes the RFQ page\'s note for each supplier, to edit and copy', async () => {
+  const props = {
+    ref: ref('rfq', 'RFQ-1', 'RFQ-202612-0001'), title: 'Sensors', dueDate: '2026-12-30',
+    lines: [{ label: 'LDM-002 · Temperature Sensor', quantity: 1300, unit: 'pcs', needBy: '2027-01-15' }],
+    suppliers: [{ id: 'SUP-001', name: 'Acme Components' }, { id: 'SUP-005', name: 'Northstar Electronics' }],
+  }
+  assert.ok(safeParsePartProps('rfq_invitations', props).success)
+  assert.ok(!safeParsePartProps('rfq_invitations', { ...props, suppliers: [] }).success)
+  const client = await loadClient()
+  const answer = (over = {}) => client.answer({ parts: [ui('p2', 'rfq_invitations', props, [props.ref])], language: 'en-US', ...over })
+  const card = answer()
+  assert.match(card, /Hello Acme Components,/)
+  assert.match(card, /quote for RFQ-202612-0001 \(Sensors\):/)
+  assert.match(card, /- LDM-002 · Temperature Sensor: 1,300 pcs, needed by Jan 15, 2027/)
+  assert.match(card, /payment terms by Dec 30, 2026\./)
+  assert.equal(count(card, /<option/g), 4)
+  assert.match(card, /data-testid="ai-v2-invite-copy"[^>]*>Copy invitation</)
+  assert.match(card, /FlowChain sends nothing; send it to the supplier yourself\./)
+  const zh = answer({ language: 'zh-CN' })
+  assert.match(zh, /Acme Components，您好：/)
+  assert.match(zh, /复制邀请邮件/)
+  // One supplier needs no picker, and a saved conversation's card no longer acts.
+  const one = client.answer({ parts: [ui('p2', 'rfq_invitations', { ...props, suppliers: props.suppliers.slice(0, 1) }, [props.ref])], language: 'en-US' })
+  assert.equal(count(one, /<option/g), 2)
+  assert.match(answer({ inactive: true }), /ai-v2-inactive-card/)
 })
 
 test('saving a reorder point sends the item\'s version, and an item changed since is read again, never overwritten', async () => {

@@ -1,10 +1,11 @@
-import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, RECORD_ACTION_TYPES, RECORD_EMPHASES, REORDER_POINT_ROWS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
+import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, RECORD_ACTION_TYPES, RECORD_EMPHASES, REORDER_POINT_ROWS, RFQ_INVITATION_LINES, RFQ_INVITATION_SUPPLIERS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
 import { RECORD_ACTION_RULES, recordActionsNow } from '../../shared/assistant-record-actions.mjs'
 import { PURCHASE_SUGGESTION_SOURCES, suggestNeedByDate } from '../../shared/purchase-suggestion.mjs'
 import { can } from '../auth/authorization-service.mjs'
 import { PURCHASE_REQUEST_PERMISSIONS } from '../services/procurement-request-command-service.mjs'
 import { PURCHASE_ORDER_COMMANDS } from './procurement-db-command-service.mjs'
 import { PURCHASE_ORDER_STATUS, PURCHASE_REQUEST_STATUS, RFQ_STATUS } from './procurement-workflow.mjs'
+import { RFQ_SUPPLIER_PARTICIPATION_STATUS, normalizeProcurementAuthorityStatus } from './procurement-status-authority.mjs'
 import { AI_READ_TOOL_COLUMNS } from './ai-read-tool-runner.mjs'
 import { aiSkillVisibility } from './ai-skill-registry.mjs'
 import { checkAiModelFirstGrounding } from './ai-model-first-grounding.mjs'
@@ -1423,9 +1424,49 @@ function nothingToOffer(type, status, label, { steps, downstream, poBlocked, own
   return fail('not_allowed', `${label} is ${status.replace(/_/g, ' ')}. This user cannot take its next step; it is for ${who}. Say who can, naming ${label} so its link shows; do not show a card.`)
 }
 
+// An RFQ's card is its invitation to quote, for the user to copy and send: the
+// lines and due date as stored, and the suppliers asked who have not quoted,
+// by the rule of the RFQ's own page (CanonicalRfqDetailPage invitationOpen).
+const RFQ_INVITING = new Set([RFQ_STATUS.DRAFT, RFQ_STATUS.OPEN, RFQ_STATUS.COLLECTING_QUOTES])
+const NOT_INVITED = new Set([RFQ_SUPPLIER_PARTICIPATION_STATUS.DECLINED, RFQ_SUPPLIER_PARTICIPATION_STATUS.WITHDRAWN, RFQ_SUPPLIER_PARTICIPATION_STATUS.CLOSED])
+const dayOf = (value) => (value instanceof Date ? value.toISOString() : text(value)).match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null
+
+// A status as the RFQ's page reads it: older rows hold "active" or 进行中.
+const rfqStatusOf = (kind, status) => { try { return normalizeProcurementAuthorityStatus(kind, status) } catch { return fold(status) } }
+
+async function rfqInvitations(ctx, ref) {
+  if (!allowedTo(ctx.actor, 'procurement.purchase_order.read')) return fail('not_allowed', 'This user cannot open RFQs. Say so; do not show a card.')
+  let row
+  try {
+    row = await ctx.prisma.rfq.findFirst({
+      where: { id: ref.id, tenantId: ctx.tenantId },
+      include: { lines: { orderBy: { id: 'asc' } }, supplierParticipations: { include: { supplier: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }, quotations: { select: { supplierId: true } }, awardDecisions: { select: { id: true }, take: 1 } },
+    })
+  } catch {
+    row = null
+  }
+  if (!row) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say its page has the invitations.`)
+  if (!RFQ_INVITING.has(rfqStatusOf('rfq', row.status)) || array(row.awardDecisions).length) return fail('nothing_to_offer', `${ref.label} takes no more quotes, so nobody is invited to it. Say so and link it; do not show a card.`)
+  const quoted = new Set(array(row.quotations).map((entry) => entry.supplierId))
+  const suppliers = array(row.supplierParticipations)
+    .filter((entry) => text(entry.supplier?.name) && !quoted.has(entry.supplierId) && !NOT_INVITED.has(rfqStatusOf('rfqSupplierParticipation', entry.status)))
+    .map((entry) => ({ id: entry.supplierId, name: text(entry.supplier.name).slice(0, 200) }))
+  if (!suppliers.length) return fail('nothing_to_offer', `No supplier of ${ref.label} is still to be invited: each has quoted, declined or withdrawn, or none was added. Say so and link it; do not show a card.`)
+  const lines = array(row.lines).map((line) => ({
+    label: [text(line.sku), text(line.itemName)].filter(Boolean).join(' · ').slice(0, 330) || text(line.itemId).slice(0, 330) || line.id,
+    quantity: decimalOf(line.quantity),
+    unit: text(line.unit).slice(0, 20) || null,
+    needBy: dayOf(metaOf(line).requiredDate ?? metaOf(line).requiredByDate),
+  }))
+  if (!lines.length || lines.length > RFQ_INVITATION_LINES || suppliers.length > RFQ_INVITATION_SUPPLIERS) return fail('nothing_to_offer', `The invitation of ${ref.label} is copied on its page. Link it; do not show a card.`)
+  // An RFQ from before numbers shows its id, as its page does.
+  const shown = { ...ref, label: text(row.number) || ref.id }
+  return part('rfq_invitations', { ref: shown, title: text(row.title).slice(0, 200) || null, dueDate: dayOf(row.dueDate), lines, suppliers }, [shown])
+}
+
 const offerRecordActions = defineUiTool({
   name: 'offer_record_actions',
-  description: 'Show a card for one purchase request or purchase order from a data tool result of this answer (source and its ref), with the steps this user may take on it now. The user takes each step with their own click and a confirm in the card. When there is nothing the user may do, the tool says who can.',
+  description: 'Show a card for one purchase request or purchase order from a data tool result of this answer (source and its ref), with the steps this user may take on it now, each with their own click and a confirm. For an RFQ the card is its invitation to quote, one per supplier who has not quoted, to edit, copy and send. When there is nothing the user may do, the tool says who can.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -1440,13 +1481,15 @@ const offerRecordActions = defineUiTool({
   async build(input, ctx) {
     const actor = ctx?.actor
     if (!mayTakeRecordSteps(actor)) return fail('not_allowed', 'This user\'s role can take no step on purchase requests or purchase orders. Say that a buyer submits and orders requests and a manager approves them, and link the record; do not show a card.')
-    if (!RECORD_ACTION_TYPES.includes(input.ref.type)) return fail('wrong_ref_type', `offer_record_actions takes a purchase_request or purchase_order ref; ${input.ref.type} is neither.`)
+    const invitation = input.ref.type === 'rfq'
+    if (!invitation && !RECORD_ACTION_TYPES.includes(input.ref.type)) return fail('wrong_ref_type', `offer_record_actions takes a purchase_request, purchase_order or rfq ref; ${input.ref.type} is none of them.`)
     const source = sourceOf(ctx, input.source)
     if (source.error) return source
     const found = pickRefs(source, [input.ref], input.source)
     if (found.error) return found
     const [{ ref }] = found.picked
     if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
+    if (invitation) return rfqInvitations(ctx, ref)
     let stored
     try {
       stored = await storedActionRecord(ctx, ref)
@@ -1547,9 +1590,11 @@ const suggestReorderPoints = defineUiTool({
     const missing = [...wanted].filter(([sku]) => !items.has(sku)).map(([, item]) => text(item.sku))
     if (missing.length) return fail('record_unavailable', `${missing.join(', ')}: no item has this SKU. Take SKUs from a data tool result.`)
     const results = ctx.results instanceof Map ? [...ctx.results.values()] : []
-    const listed = new Map(results.filter((entry) => entry?.tool === 'reorder_list').flatMap((entry) => array(entry.output?.rows)).map((row) => [fold(row?.sku), row]))
+    const listed = new Map(results.filter((entry) => entry?.tool === 'reorder_list').flatMap((entry) => [...array(entry.output?.noReorderPointItems), ...array(entry.output?.rows)]).map((row) => [fold(row?.sku), row]))
     const words = userWords(ctx.userText)
     const calculated = new Set(results.filter((entry) => entry?.tool === 'calculate').map((entry) => positiveOf(entry.output?.result)))
+    const low = [...wanted.values()].filter(({ value }) => isNumber(value) && value <= 0)
+    if (low.length) return fail('invalid_input', `${low.map((item) => text(item.sku)).join(', ')}: a reorder point set here is above 0. Say so and ask for the value; do not show a card.`)
     const made = [...wanted].filter(([sku, { value }]) => isNumber(value) && !words.number(value) && !calculated.has(value) && ![listed.get(sku)?.suggestedReorderPoint, listed.get(sku)?.forecastReorderPoint].some((suggested) => positiveOf(suggested) === value))
     if (made.length) return fail('not_typed', `${made.map(([, item]) => `${item.value} for ${item.sku}`).join(', ')}: not a value the user typed, a calculate result or a suggestion of this answer's reorder_list. Call reorder_list for the item, then leave value out: the field starts at the suggested one and the user edits it.`)
     const rows = [...wanted].map(([sku, { value }]) => {
@@ -1564,6 +1609,8 @@ const suggestReorderPoints = defineUiTool({
         recorded: positiveOf(item.reorderPoint),
         suggested,
         value: positiveOf(value) ?? suggested,
+        // The recorded order-up-to level: the card says when the new point reaches it.
+        orderUpTo: positiveOf(item.orderUpToLevel),
       }
     })
     return part('reorder_points', { cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`, rows }, rows.map((row) => row.ref))

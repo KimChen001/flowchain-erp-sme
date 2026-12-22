@@ -126,6 +126,8 @@ const suggestionFacts = (suggestion) => ({
 // The preferred supplier's lead time and minimum order come from the item's
 // supplier link (preferredSupplierFor in reorder-list.mjs), so they are read
 // from the row's supplier, never from the row itself.
+// How many items with no reorder point one result names: a card's worth.
+const NO_POINT_ITEMS = 10
 const reorderList = defineAiTool({
   name: 'reorder_list',
   description: 'The inventory page\'s reorder list: the items to order now or soon, by the day they must be ordered, then the largest shortfall, with the preferred supplier, its lead time and minimum order quantity, and the quantity it suggests, up to orderUpTo (orderUpToSource: recorded, or assumed as an app default). The stock position is on hand minus reserved, plus every open purchase order line (drafts included) and open purchase request, minus backorders (sales orders not reserved); a late line still counts and is marked late. safetyStock and belowSafetyStock judge each row on the stock available now (on hand less reserved). Flags name late lines and lines it could not count. counts gives, over every row of the list whatever SKU or supplier is asked, how many are to order now, due within 7 and within 30 days (order-now included), without an order-by date, and raised to the supplier minimum; orderByRange gives the earliest and latest order-by dates of every row: use them instead of counting or reading a range off the rows shown. Rows come a page at a time (shownFrom to shownTo of total); due narrows them and offset gives the next page. Two dates, never one for the other: orderByDate is the last day to place the order (最晚下单日); needByDate, on a row to order now, is when the goods would arrive if ordered today, today plus the lead time (需求日期); a row not due has none, so give it no need-by date. Filter by SKU or supplier. forecast: true adds the forecasting model\'s reorder point (forecastReorderPoint). Transfers between warehouses are not considered.',
@@ -152,19 +154,26 @@ const reorderList = defineAiTool({
       // shipments (design audit 2026-11-15, L5-25: the page showed it, the
       // assistant could not).
       forecastClient: args.forecast ? forecastClient : null,
+      // One item asked for is looked for among every item with no reorder point.
+      ...(args.sku ? { noReorderPointListed: Infinity } : {}),
     })
     let listed = array(list.rows)
     // The whole list, before any filter: its counts and order-by range
     // (2026-11-08: a SKU filter that matched nothing gave "0 to order now").
     const everyRow = listed
+    // Items with no recorded reorder point are not on the list; the page shows
+    // them under it with a suggested one, and so does this result.
+    let withoutPoint = args.supplier || args.offset || (args.due && args.due !== 'all') ? [] : array(list.noReorderPoint?.items)
     if (args.sku) {
       // By SKU or the item's name; an item it cannot find is said to be
       // missing, never an empty list ("蛋糕架" against English names).
       const onList = aiStockSku({ inventory: { rows: listed.map((row) => ({ sku: row.sku, itemName: row.itemName || row.name })) } }, args.sku)
-      const found = onList.error === 'not_found' ? aiStockSku(facts, args.sku) : onList
+      const inFacts = onList.error === 'not_found' ? aiStockSku(facts, args.sku) : onList
+      const found = inFacts.error === 'not_found' ? aiStockSku({ inventory: { rows: withoutPoint } }, args.sku) : inFacts
       if (found.error === 'not_found') return { error: 'not_found', details: ['No item has that SKU or name. Names are as the records write them, which may be in another language than the question.'] }
       if (found.error) return found
       listed = listed.filter((row) => fold(row.sku) === fold(found.sku))
+      withoutPoint = withoutPoint.filter((item) => fold(item.sku) === fold(found.sku))
     }
     if (args.supplier) {
       // Among the suppliers the user may read when the facts hold them;
@@ -247,6 +256,13 @@ const reorderList = defineAiTool({
       ...(/^\d{4}-\d{2}-\d{2}$/.test(today) ? { dueWindowEnds: { within7Days: addCalendarDays(today, 7), within30Days: addCalendarDays(today, 30) } } : {}),
       forecastAvailable: Boolean(forecastClient),
       ...(args.forecast && list.forecast ? { forecast: primitives(list.forecast, ["status", "model", "error"]) } : {}),
+      ...(withoutPoint.length ? { noReorderPointItems: withoutPoint.slice(0, NO_POINT_ITEMS).map((item) => ({
+        ...primitives(item, ['sku', 'itemName', 'unit']),
+        suggestedReorderPoint: item.reorderPointSuggestion?.suggestedReorderPoint ?? null,
+        // What it rests on only for the one item asked for: this list is short.
+        ...(args.sku && item.reorderPointSuggestion ? { reorderPointSuggestion: suggestionFacts(item.reorderPointSuggestion) } : {}),
+        ref: aiToolRef('item', item.itemId, item.sku),
+      })) } : {}),
       demandWindowDays: DEMAND_WINDOW_DAYS, dueWindowsInDays: [7, 30],
       ...page, total: windowed.length, shownFrom: page.rows.length ? offset + 1 : 0, shownTo: offset + page.rows.length, more: Math.max(0, windowed.length - offset - page.rows.length),
     }

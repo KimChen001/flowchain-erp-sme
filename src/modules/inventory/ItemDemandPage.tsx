@@ -155,6 +155,8 @@ export default function ItemDemandPage() {
     return { shown: found.slice(0, MATCHES_SHOWN), total: found.length };
   }, [items, query]);
 
+  // The demand of the item that is open: while the next one loads, demand is still the last one's.
+  const shown = demand && demand.item.itemId === itemId ? demand : null;
   const unit = demand?.item.unit || "";
   const withUnit = (value: number | null | undefined) => (value === null || value === undefined ? "—" : `${formatQuantity(tidy(value))}${unit ? ` ${unitLabel(unit, t.language, value)}` : ""}`);
   const forecast = demand?.forecast;
@@ -207,8 +209,9 @@ export default function ItemDemandPage() {
           <p className="py-2 text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}</p>
           <PageHelp
             page="demand"
-            item={demand?.item.itemId}
-            question={demand ? text("ai.v2.page.demand.askItem", { sku: demand.item.sku }) : undefined}
+            item={itemId || undefined}
+            question={shown ? text("ai.v2.page.demand.askItem", { sku: shown.item.sku }) : undefined}
+            waiting={Boolean(itemId) && !shown}
             testId="item-demand-method"
             notes={<p>{itemId
               ? t("method", { model: modelName(ok?.model) || t("modelFallback"), history: Math.floor((demand?.historyDays ?? 728) / 7), backtest: ok?.summary.weeks || 12 })

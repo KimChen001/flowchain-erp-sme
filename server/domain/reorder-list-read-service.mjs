@@ -57,7 +57,7 @@ const FORECAST_SHIPMENT_LINE_LIMIT = 200000
 
 export function createReorderListReadService({ prisma }) {
   return {
-    async read({ tenantId, warehouseIds = null, today, timeZone, allocationRows = [], showPurchaseOrders = true, showPurchaseRequests = showPurchaseOrders, truncatedSubjects = [], forecastClient = null }) {
+    async read({ tenantId, warehouseIds = null, today, timeZone, allocationRows = [], showPurchaseOrders = true, showPurchaseRequests = showPurchaseOrders, truncatedSubjects = [], forecastClient = null, noReorderPointListed }) {
       const scopedTenantId = requireTenantId({ tenantId })
       const truncated = new Map(truncatedSubjects.map((entry) => [entry.subject, entry]))
       const onTruncated = (entry) => truncated.set(entry.subject, entry)
@@ -112,6 +112,7 @@ export function createReorderListReadService({ prisma }) {
         scope: { warehouseIds: scopeIds, totalWarehouses: warehouses.length },
         showPurchaseOrders,
         showPurchaseRequests,
+        noReorderPointListed,
       }), shipmentLines)
       // A truncated long read would show a seasonal item as quieter than it
       // is, so the model is not asked then.

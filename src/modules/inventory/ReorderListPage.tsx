@@ -478,23 +478,28 @@ export default function ReorderListPage() {
       })
       .catch(() => setForecastState("unavailable"));
   };
-  const load = () => {
-    setState("loading");
-    setSelected(new Set());
+  // quiet: read again in place, keeping the rows ticked that are still listed.
+  const load = (quiet = false) => {
+    if (!quiet) {
+      setState("loading");
+      setSelected(new Set());
+    }
     apiJson<ReorderList>("/api/inventory/reorder-list")
       .then((payload) => {
         setList(payload);
+        if (quiet) setSelected((current) => new Set(payload.rows.filter((row) => current.has(row.itemId)).map((row) => row.itemId)));
         setState("ready");
         if (payload.forecastAvailable) loadForecasts();
         else setForecastState("off");
       })
-      .catch((error: any) => setState(error?.status === 409 || error?.code === "REORDER_LIST_NOT_AVAILABLE" ? "unavailable" : "error"));
+      .catch((error: any) => { if (!quiet) setState(error?.status === 409 || error?.code === "REORDER_LIST_NOT_AVAILABLE" ? "unavailable" : "error"); });
   };
-  useEffect(load, []);
+  useEffect(() => load(), []);
   // A reorder point saved in the assistant beside the page shows here too.
   useEffect(() => {
-    window.addEventListener(REORDER_POINT_SAVED_EVENT, load);
-    return () => window.removeEventListener(REORDER_POINT_SAVED_EVENT, load);
+    const reread = () => load(true);
+    window.addEventListener(REORDER_POINT_SAVED_EVENT, reread);
+    return () => window.removeEventListener(REORDER_POINT_SAVED_EVENT, reread);
   }, []);
   // The classes, once, beside the list: they come from a year of sales and
   // do not change when a reorder point is set. Without them the rows show
@@ -616,7 +621,7 @@ export default function ReorderListPage() {
           <p className="py-2 text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}</p>
           <PageHelp page="reorder_list" testId="reorder-list-method" notes={list ? method(list) : null} />
         </div>
-        <button onClick={load} aria-label={t("refresh")} className="rounded-md p-2" style={{ color: A.blue }}>
+        <button onClick={() => load()} aria-label={t("refresh")} className="rounded-md p-2" style={{ color: A.blue }}>
           <RefreshCw size={16} />
         </button>
       </div>

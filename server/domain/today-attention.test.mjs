@@ -18,8 +18,9 @@ test('the worst comes first, and only three are said', () => {
     owed('receivable_overdue', 100), owed('payable_overdue', 40.1), owed('payable_overdue', 0.2), row('purchase_order_overdue'), row('purchase_order_overdue'),
     row('reorder_now', { stockSignal: 'stock_shortage' }), row('reorder_now', { stockSignal: 'stock_below_safety' }),
   ]
-  assert.deepEqual(todayAttention({ rows }), [
-    { code: 'items_short', count: 1 },
+  // Today's own count: an item can be short with no reorder row.
+  assert.deepEqual(todayAttention({ rows, itemsShort: 3 }), [
+    { code: 'items_short', count: 3 },
     { code: 'orders_overdue', count: 2 },
     { code: 'payables_overdue', count: 2, amounts: [{ currency: 'USD', amount: 40.3 }] },
   ])

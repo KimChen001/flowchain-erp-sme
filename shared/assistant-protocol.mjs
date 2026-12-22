@@ -14,7 +14,7 @@ export const PROTOCOL_VERSION = 2
 export const PART_SCHEMA_VERSION = 1
 
 export const STREAM_EVENT_TYPES = Object.freeze(['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points'])
+export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations'])
 export const ANSWER_LANGUAGES = Object.freeze(['en-US', 'zh-CN'])
 export const PROGRESS_STEPS = Object.freeze(['reading', 'writing', 'checking'])
 export const TOOL_STATES = Object.freeze(['running', 'done', 'error'])
@@ -308,8 +308,22 @@ const reorderPointsProps = z.object({
     recorded: amount.positive().nullable(),
     suggested: amount.positive().nullable(),
     value: amount.positive().nullable(),
+    orderUpTo: amount.positive().nullable().optional(),
   })).min(1).max(REORDER_POINT_ROWS),
 }).refine((props) => new Set(props.rows.map((row) => row.ref.id)).size === props.rows.length, { message: 'an item twice', path: ['rows'] })
+
+// The invitation card (offer_record_actions on an RFQ): what the RFQ asks for,
+// as stored, and the suppliers asked who have not quoted. The card writes the
+// note from it for the user to copy; an address or a price is never here.
+export const RFQ_INVITATION_LINES = 100
+export const RFQ_INVITATION_SUPPLIERS = 50
+const rfqInvitationsProps = z.object({
+  ref: refSchema,
+  title: z.string().max(200).nullable(),
+  dueDate: day.nullable(),
+  lines: z.array(z.object({ label: z.string().min(1).max(330), quantity: amount.nullable(), unit: z.string().max(20).nullable(), needBy: day.nullable() })).min(1).max(RFQ_INVITATION_LINES),
+  suppliers: z.array(z.object({ id, name: label })).min(1).max(RFQ_INVITATION_SUPPLIERS),
+})
 
 export const partPropsSchemas = Object.freeze({
   table: tableProps,
@@ -325,6 +339,7 @@ export const partPropsSchemas = Object.freeze({
   record_actions: recordActionsProps,
   decisions: decisionsProps,
   reorder_points: reorderPointsProps,
+  rfq_invitations: rfqInvitationsProps,
 })
 
 const envelope = { v: z.literal(PROTOCOL_VERSION), seq: z.number().int().nonnegative() }
