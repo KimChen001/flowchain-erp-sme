@@ -241,3 +241,58 @@ test("Stop ends a streaming answer and nothing more is spent on it", async ({ pa
   await expect.poll(async () => (await latestAssistantAudit(page.request, session))?.status, { timeout: 10_000 }).toBe("cancelled");
   expect(await chineseLines(panel)).toEqual([]);
 });
+
+// "Ask about this" (docs/report-collaboration-design.md §5.2): a KPI or a chart
+// opens the assistant with the figure, its dates and filters; nothing is asked
+// until the user picks a question or types one.
+test("a report figure opens the assistant with its dates, and the question goes with it", async ({ page }) => {
+  await signIn(page);
+  const asked: Array<{ message: string; activeContext: { moduleId: string; report?: Record<string, string> } }> = [];
+  page.on("request", (request) => {
+    if (request.method() !== "POST") return;
+    const body = request.postDataJSON?.() as (typeof asked)[number] | null;
+    if (body?.activeContext && body.message) asked.push(body);
+  });
+  // Wide enough to hold the walkthrough's orders whatever day the test runs.
+  await page.goto("/app/reports/overview?from=2026-01-01&to=2027-12-31");
+  const kpi = page.getByTestId("report-kpi-purchase_order_amount");
+  await expect(kpi).toBeVisible();
+  await page.getByTestId("report-ask-purchase_order_amount").click();
+  // The tile's own click did not also open its report.
+  await expect(page).toHaveURL(/\/app\/reports\/overview\?/);
+
+  const panel = page.getByTestId("ai-assistant-panel");
+  const about = panel.getByTestId("ai-about-report");
+  await expect(about).toContainText("About Committed PO amount · Jan 1, 2026 — Dec 31, 2027");
+  await expect(panel.getByTestId("ai-assistant-input")).toHaveAttribute("placeholder", "Ask about this figure, or anything else…");
+  const starters = panel.getByTestId("ai-empty-prompt-chip");
+  await expect(starters).toHaveText(["Why did this change from the period before?", "Which suppliers are behind it?", "Which items did we spend the most on?"]);
+  expect(asked).toEqual([]);
+
+  await starters.nth(1).click();
+  const answer = panel.getByTestId("ai-v2-message").last();
+  await expect(answer).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+  await expect(answer.getByTestId("ai-v2-table")).toContainText("Committed spend by supplier");
+  expect(asked).toHaveLength(1);
+  expect(asked[0].activeContext.moduleId).toBe("reports");
+  // The figure and its scope, never its value.
+  expect(asked[0].activeContext.report).toEqual({ dashboard: "overview", figure: "purchase_order_amount", title: "Committed PO amount", from: "2026-01-01", to: "2027-12-31" });
+
+  // In the conversation another figure brings its own questions; a stock chart
+  // is as of today, whatever the report's dates.
+  await expect(panel.getByTestId("ai-about-starter")).toHaveCount(0);
+  await page.getByTestId("report-ask-overview_stock_status").click();
+  await expect(about).toContainText("About SKUs by stock status · As of today");
+  await expect(panel.getByTestId("ai-about-starter")).toHaveText(["Which items are running short?", "What should I order now?"]);
+  // A chart no tool of the assistant reads offers no button.
+  await expect(page.locator('[data-chart-id="overview_activity"]')).toBeVisible();
+  await expect(page.getByTestId("report-ask-overview_activity")).toHaveCount(0);
+  expect(await chineseLines(panel)).toEqual([]);
+
+  // Taken off, the next question is about the whole workspace again.
+  await panel.getByTestId("ai-about-clear").click();
+  await expect(about).toHaveCount(0);
+  await ask(panel, SLOW);
+  await expect.poll(() => asked.length).toBe(2);
+  expect(asked[1].activeContext.report).toBeUndefined();
+});

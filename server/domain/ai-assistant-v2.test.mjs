@@ -138,6 +138,20 @@ test('the open record reaches the model with its number, so an answer never name
   assert.equal(JSON.parse(plain.client.requests[0].messages[0].content[0].text.replace(/^[^{]*/, '')).openRecord.label, undefined)
 })
 
+test('a report figure the user asked from reaches the model in the turn context, and the fixed prompt stays the same', async () => {
+  const report = { dashboard: 'procurement', figure: 'purchase_order_amount', title: 'Committed PO amount', from: '2026-09-01', to: '2026-09-29' }
+  const { client } = await ask([[...say('Read with explain_change.'), end()]], { question: 'Why did this change?', body: { activeContext: { moduleId: 'reports', entityType: null, entityId: null, report } } })
+  const context = JSON.parse(client.requests[0].messages[0].content[0].text.replace(/^[^{]*/, ''))
+  assert.deepEqual(context.openRecord, { moduleId: 'reports', entityType: null, entityId: null })
+  assert.equal(context.aboutReport.figure, 'Committed PO amount')
+  assert.deepEqual(context.aboutReport.comparedWith, { from: '2026-08-03', to: '2026-08-31' })
+  assert.match(context.aboutReport.note, /explain_change/)
+  assert.equal(client.requests[0].system, ASSISTANT_V2_SYSTEM)
+  assert.ok(!ASSISTANT_V2_SYSTEM.includes('aboutReport'))
+  const plain = await ask([[...say('Two orders are overdue.'), end()]], { body: { activeContext: { moduleId: 'reports', entityType: null, entityId: null } } })
+  assert.equal('aboutReport' in JSON.parse(plain.client.requests[0].messages[0].content[0].text.replace(/^[^{]*/, '')), false)
+})
+
 test('a data tool, then a UI tool on its result: the part shows where the model called it', async () => {
   const { events, body, audit, client, thread } = await ask([
     OVERDUE,

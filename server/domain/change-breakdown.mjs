@@ -33,7 +33,7 @@ const dayOf = (year, month, date) => new Date(Date.UTC(year, month - 1, date)).t
 const lastDate = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate()
 const addDays = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
 const daysIn = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1
-const isDay = (value) => DAY.test(text(value)) && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && dayOf(...parts(value)) === value
+export const isDay = (value) => DAY.test(text(value)) && Number.isFinite(Date.parse(`${value}T00:00:00Z`)) && dayOf(...parts(value)) === value
 const period = (from, to) => ({ from, to, days: daysIn(from, to) })
 
 // The two periods compared: { now, before, basis } or { error }. A period

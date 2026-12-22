@@ -9,6 +9,7 @@ import { forecastClientFromEnv } from './reorder-point-forecast.mjs'
 import { addCalendarDays } from '../../shared/purchase-request-prefill.mjs'
 import { SUPPLIER_ISSUE_TYPES, createSupplierInsightsReadService } from './supplier-insights.mjs'
 import { aiSkillSpendPeriod } from './ai-skill-spend-analysis.mjs'
+import { isDay } from './change-breakdown.mjs'
 import { reportReadAccessFor, scopeBusinessContext } from './report-read-access.mjs'
 import { searchRuntimeBusinessContext } from './runtime-business-search.mjs'
 import { buildRuntimeInventoryAllocation } from './runtime-inventory-allocation-read-model.mjs'
@@ -341,7 +342,7 @@ const money2 = (value) => Math.round(value * 100) / 100
 const share = (part, whole) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : null)
 export const salesDay = (value) => (value instanceof Date ? value.toISOString() : text(value)).slice(0, 10)
 export function salesRange(args, today) {
-  if (args.from || args.to) return args.from && args.to && args.from <= args.to ? { from: args.from, to: args.to } : null
+  if (args.from || args.to) return isDay(args.from) && isDay(args.to) && args.from <= args.to ? { from: args.from, to: args.to } : null
   const period = args.period || 'last_12_months'
   return aiSkillSpendPeriod(SALES_DAYS[period] ? { kind: 'last_days', days: SALES_DAYS[period] } : { kind: period }, today)
 }
@@ -363,8 +364,8 @@ const salesSummary = defineAiTool({
   parameters: {
     by: { type: 'string', enum: ['customer', 'item', 'month'], description: 'customer (default), item or month.' },
     period: { type: 'string', enum: SALES_PERIODS, description: 'Counted from the workspace day; last_12_months by default.' },
-    from: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'A first day, with to, instead of period; the same day as to for one day\'s sales.' },
-    to: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'The last day, included.' },
+    from: { type: 'string', description: 'A first day (YYYY-MM-DD), with to, instead of period; the same day as to for one day\'s sales.' },
+    to: { type: 'string', description: 'The last day, included.' },
     customer: { type: 'string', description: 'Only this customer (part of its name).' },
     sku: { type: 'string', description: 'Only this item: its SKU (or its name).' },
     unsold: { type: 'boolean', description: 'Instead of sales: the items with stock on hand that sold nothing in the period (no invoice line in any currency), most stock first. For "what has not sold in 30 days", 没卖出去的, slow movers.' },

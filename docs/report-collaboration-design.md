@@ -245,6 +245,25 @@ being short.
   - "Is this bad?" is answered against a saved threshold if there is one, and otherwise says that no target is set.
 - **The answer ends with the same links** the finding would have (§7).
 
+**As built (2026-12-22):**
+- **The button** is on the KPI tiles and in the visuals' toolbar, where the assistant
+  answers this user. It opens the panel with a chip ("About Committed PO amount ·
+  Nov 1, 2026 — Nov 30, 2026") and two or three questions to start from. Nothing is
+  asked until the user picks one or types. The chip can be taken off, and it goes
+  when the user leaves Reports or starts a new conversation.
+- **The figure's topic** is listed once, in `shared/assistant-report-figures.mjs`. It
+  sets which figures have the button, the starter questions, and which tools the
+  model is told to read. Record activity by month has no button: no tool reads it.
+- **What is sent** is the figure's id, title, dates and filters
+  (`activeContext.report`), never its value. The server adds the days the report
+  compares with, and a note, to the turn's context message
+  (`ai-assistant-v2-about-report.mjs`), so the fixed prompt does not grow.
+- **No `metric_value` or `metric_breakdown` yet.** The existing tools read the
+  figures; `spend_analysis` and `supplier_performance` now take `from` and `to`, so
+  they answer for the report's exact days.
+- **Not covered yet:** sales order amounts and supplier invoice amounts have no
+  breakdown of a change. The note tells the model to say so.
+
 ### 6.2 A view from a sentence (later)
 
 - **What the user types:** "Show on-time deliveries by supplier for the last six months."

@@ -37,6 +37,22 @@
       { "type": "message_end", "stopReason": "end_turn", "usage": { "input_tokens": 6600, "output_tokens": 4, "cache_read_input_tokens": 2900 } }
     ]
   ],
+  "Which suppliers are behind it?": [
+    [
+      { "type": "tool_use_start", "id": "toolu_about_spend", "name": "spend_analysis" },
+      { "type": "tool_use_end", "id": "toolu_about_spend", "name": "spend_analysis", "input": { "from": "2026-01-01", "to": "2027-12-31" } },
+      { "type": "message_end", "stopReason": "tool_use", "usage": { "input_tokens": 3300, "output_tokens": 50, "cache_read_input_tokens": 2900 } }
+    ],
+    [
+      { "type": "text_delta", "text": "Here is the committed spend by supplier, the largest first." },
+      { "type": "tool_use_start", "id": "toolu_about_table", "name": "show_table" },
+      { "type": "tool_use_end", "id": "toolu_about_table", "name": "show_table", "input": { "source": "toolu_about_spend", "columns": ["name", "amount", "sharePercent"], "title": "Committed spend by supplier" } },
+      { "type": "message_end", "stopReason": "tool_use", "usage": { "input_tokens": 5200, "output_tokens": 90, "cache_read_input_tokens": 2900 } }
+    ],
+    [
+      { "type": "message_end", "stopReason": "end_turn", "usage": { "input_tokens": 5600, "output_tokens": 4, "cache_read_input_tokens": 2900 } }
+    ]
+  ],
   "Which purchase requests are waiting for approval?": [
     [
       { "type": "tool_use_start", "id": "toolu_pr_submitted", "name": "list_purchase_requests" },

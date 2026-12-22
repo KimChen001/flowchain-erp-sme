@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { useDialogFocus } from "../../components/ui/useDialogFocus";
 import type { ECElementEvent } from "echarts/core";
-import { BarChart3, Download, ImageDown, Maximize2, Table2, X } from "lucide-react";
+import { BarChart3, Download, ImageDown, Maximize2, Sparkles, Table2, X } from "lucide-react";
 import { toast } from "sonner";
 import { A, Card } from "../../components/ui";
 import type { ReportChart } from "./governedReports";
@@ -16,6 +16,8 @@ type VisualCardProps = {
   className?: string;
   onDrill: (path: string) => void;
   onCrossFilter: (key: string, value: string) => void;
+  // Opens the assistant on this visual; not given when it cannot answer about it.
+  onAsk?: () => void;
 };
 
 const LIMITATION_NOTES: Record<string, string> = {
@@ -83,7 +85,7 @@ function VisualBody({ chart, context, height, mode, chartRef, onCrossFilter }: {
 
 // One report visual: the chart, or its data as a table, with a focus view, PNG
 // and CSV downloads and a link to the business records behind it.
-export function VisualCard({ chart, context, className = "", onDrill, onCrossFilter }: VisualCardProps) {
+export function VisualCard({ chart, context, className = "", onDrill, onCrossFilter, onAsk }: VisualCardProps) {
   const { copy } = context;
   const [mode, setMode] = useState<"chart" | "table">("chart");
   const [focused, setFocused] = useState(false);
@@ -121,6 +123,7 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
   // 36 px on a phone, like the rest of the app's row actions (12/21 Reports pass: they were 26 px).
   const tool = "rounded-md p-1.5 transition hover:bg-slate-100 disabled:opacity-30 max-sm:inline-flex max-sm:h-9 max-sm:w-9 max-sm:items-center max-sm:justify-center";
   const toolbar = (inFocus: boolean) => <div className="flex shrink-0 items-center gap-0.5">
+    {onAsk && !inFocus && !empty && <button type="button" className={tool} title={copy("Ask about this")} aria-label={`${copy("Ask about this")}: ${title}`} data-testid={`report-ask-${chart.id}`} onClick={onAsk}><Sparkles size={14} color={A.blue} /></button>}
     <button type="button" className={tool} title={copy(mode === "chart" ? "Show data" : "Show chart")} aria-label={`${copy(mode === "chart" ? "Show data" : "Show chart")}: ${title}`} aria-pressed={mode === "table"} disabled={empty} onClick={() => setMode(mode === "chart" ? "table" : "chart")}>{mode === "chart" ? <Table2 size={14} color={A.gray1} /> : <BarChart3 size={14} color={A.gray1} />}</button>
     <button type="button" className={tool} title={copy("Download image")} aria-label={`${copy("Download image")}: ${title}`} disabled={empty || mode === "table"} onClick={downloadImage}><ImageDown size={14} color={A.gray1} /></button>
     <button type="button" className={tool} title={copy("Download CSV")} aria-label={`${copy("Download CSV")}: ${title}`} disabled={empty} onClick={downloadCsv}><Download size={14} color={A.gray1} /></button>

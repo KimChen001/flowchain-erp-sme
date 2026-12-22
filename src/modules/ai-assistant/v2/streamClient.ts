@@ -2,6 +2,7 @@ import { ApiError, apiErrorFrom, apiFetch } from "../../../lib/api-client";
 import { safeParseStreamLine } from "../../../../shared/assistant-protocol.mjs";
 import type { AnswerLanguage, FlagSpan, PartRef } from "./parts/types";
 import type { AssistantV2Turn } from "./previousTurns";
+import type { AboutReportContext } from "./aboutReport";
 
 // The assistant v2 request and its event stream (docs/ai-assistant-v2-design.md
 // §3.7). The client sends the question, its thread and the page; the server
@@ -9,7 +10,7 @@ import type { AssistantV2Turn } from "./previousTurns";
 // (previousTurns.ts), which the server reads only when it keeps no thread
 // for the conversation (design audit 2026-11-15, L5-07).
 
-export type AssistantV2ActiveContext = { moduleId: string; entityType: string | null; entityId: string | null; entityLabel?: string | null };
+export type AssistantV2ActiveContext = { moduleId: string; entityType: string | null; entityId: string | null; entityLabel?: string | null; report?: AboutReportContext };
 // A request an in-chat form created, the suppliers and items a setup card
 // created, or a step taken in a record card, reported once with the next
 // question; the server checks them before it adds a note to the thread.

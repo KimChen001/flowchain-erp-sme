@@ -92,6 +92,29 @@ test('an administrator is offered every read tool, and each answers with capped 
   assert.ok(aiReadToolRefs(spend.result).every((ref) => ref.type === 'supplier'))
 })
 
+test('spend and delivery performance read the exact days a report shows', async () => {
+  const facts = await factsFor()
+  const asked = []
+  const procurementReport = (options) => { asked.push(options); return facts.procurementReport(options) }
+  const read = (name, args, extra = {}) => runAiReadTool(name, args, { facts: { ...facts, procurementReport, ...extra } })
+  const spend = (await read('spend_analysis', { from: '2026-09-01', to: '2026-09-20' })).result
+  assert.deepEqual(spend.period, { from: '2026-09-01', to: '2026-09-20' })
+  assert.ok(JSON.stringify(asked).includes('"from":"2026-09-01","to":"2026-09-20"'), JSON.stringify(asked))
+  const cards = []
+  const supplierScorecard = async (options) => { cards.push(options); return { period: { from: '2026-09-01', to: '2026-09-20' }, suppliers: [] } }
+  await read('supplier_performance', { from: '2026-09-01', to: '2026-09-20' }, { supplierScorecard })
+  // The days win over a named period sent with them.
+  await read('supplier_performance', { from: '2026-09-01', to: '2026-09-20', period: 'last_year' }, { supplierScorecard })
+  assert.deepEqual(cards, [{ from: '2026-09-01', to: '2026-09-20' }, { from: '2026-09-01', to: '2026-09-20' }])
+  // Half a range, days out of order and days that do not exist are refused,
+  // never read as every date.
+  for (const args of [{ from: '2026-09-01' }, { to: '2026-09-20' }, { from: '2026-09-20', to: '2026-09-01' }, { from: '2026-02-30', to: '2026-09-01' }, { from: '01/09/2026', to: '20/09/2026' }]) {
+    assert.equal((await read('spend_analysis', args)).error, 'invalid_period', JSON.stringify(args))
+    assert.equal((await read('supplier_performance', args, { supplierScorecard })).error, 'invalid_period', JSON.stringify(args))
+  }
+  assert.equal(cards.length, 2)
+})
+
 test('arguments are checked against the schema before a tool runs', async () => {
   const facts = await factsFor()
   const bad = async (name, args) => (await runAiReadTool(name, args, { facts })).error
@@ -482,7 +505,7 @@ test('sales_summary totals customer invoices in a period by customer, item or mo
   // A named period is counted from the workspace day; to before from is refused.
   const lastMonth = (await runAiReadTool('sales_summary', { period: 'last_month' }, { facts, context })).result
   assert.ok(lastMonth.period.from.endsWith('-01') && lastMonth.period.to < String(facts.today || facts.asOf))
-  assert.equal((await runAiReadTool('sales_summary', { from: '2026-10-31', to: '2026-10-01' }, { facts, context })).error, 'invalid_period')
+  for (const args of [{ from: '2026-10-31', to: '2026-10-01' }, { from: '2026-02-30', to: '2026-10-01' }, { from: '1 October', to: '2026-10-31' }]) assert.equal((await runAiReadTool('sales_summary', args, { facts, context })).error, 'invalid_period', JSON.stringify(args))
   // Only for users who may read customer invoices.
   const tool = AI_READ_SERVICE_TOOLS.find((entry) => entry.name === 'sales_summary')
   assert.equal(tool.available(facts, context), true)
