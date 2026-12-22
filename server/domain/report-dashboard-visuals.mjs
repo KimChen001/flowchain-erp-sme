@@ -1,4 +1,4 @@
-import { isCommittedPurchaseOrder, isOpenPurchaseOrder, purchaseOrderBusinessDate, reportCalendarDay } from './open-purchase-order.mjs'
+import { isCommittedPurchaseOrder, isOpenPurchaseOrder, isPurchaseOrderLineClosed, purchaseOrderBusinessDate, reportCalendarDay } from './open-purchase-order.mjs'
 import { purchaseOrderDueDay } from './open-purchase-orders-report.mjs'
 import { ALL_PURCHASE_ORDERS, OVERVIEW_TABS, WITHHELD_RECORDS, WITHHELD_SUBJECT } from './business-overview.mjs'
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from './procurement-status-authority.mjs'
@@ -79,13 +79,27 @@ export function reportSupplierName(context) {
 // ordered quantity. The rest will never be delivered or billed, so it counts
 // what was received (design audit L9-07). receivedValue: the received
 // quantities at the line prices (or the line amount pro rata); null when a
-// line lacks its quantity or price.
+// line lacks its quantity or price. An order whose last open line arrived
+// after another line's remainder was closed is closed short as well.
+const isShortLine = line => {
+  const ordered = known(line.orderedQuantity ?? line.quantity), received = known(line.receivedQuantity)
+  return ordered === null || received === null || received < ordered
+}
 export function isClosedShortPurchaseOrder(row) {
-  if (text(row?.status).toLowerCase() !== 'closed') return false
-  return array(row.lines).some(line => {
-    const ordered = known(line.orderedQuantity ?? line.quantity), received = known(line.receivedQuantity)
-    return ordered === null || received === null || received < ordered
-  })
+  if (text(row?.status).toLowerCase() === 'closed') return array(row.lines).some(isShortLine)
+  return isCommittedPurchaseOrder(row) && !isOpenPurchaseOrder(row) && array(row?.lines).some(line => isPurchaseOrderLineClosed(line) && isShortLine(line))
+}
+// What an order is worth: its amount, or what was received of it once it is
+// closed short. An order still open leaves out the closed remainder of a line.
+// null when a quantity or price it needs is not known.
+export function purchaseOrderAgreedValue(row) {
+  if (isClosedShortPurchaseOrder(row)) return closedShortReceivedValue(row)
+  const total = known(row?.totalAmount ?? row?.amount)
+  const closed = array(row?.lines).filter(line => isPurchaseOrderLineClosed(line) && isShortLine(line))
+  if (total === null || !closed.length) return total
+  const received = closedShortReceivedValue({ lines: closed })
+  const ordered = closed.map(line => known(line.amount) ?? (known(line.orderedQuantity ?? line.quantity) === null || known(line.unitPrice) === null ? null : known(line.orderedQuantity ?? line.quantity) * known(line.unitPrice)))
+  return received === null || ordered.includes(null) ? null : money(total - ordered.reduce((sum, value) => sum + value, 0) + received)
 }
 export function closedShortReceivedValue(row) {
   const lines = array(row?.lines)
@@ -253,7 +267,7 @@ function purchaseOrderFacts(context, all, receiptsByPo, invoicesByPo, timeZone) 
     })
     const closedShort = isClosedShortPurchaseOrder(row)
     // Closed short: what was received of it (design audit L9-07).
-    const amount = closedShort ? closedShortReceivedValue(row) : known(row.totalAmount ?? row.amount)
+    const amount = purchaseOrderAgreedValue(row)
     const invoices = invoicesByPo.get(id) || []
     const open = isOpenPurchaseOrder(row)
     // "Fully received" is an order that got everything; an order closed short

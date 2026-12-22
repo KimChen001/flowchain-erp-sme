@@ -118,6 +118,10 @@ test('the next action follows what is left, in the order the work happens', () =
   // Issued, nothing received: receive; partly received: the rest.
   assert.equal(nextActionText(nextOpenAction({ receivable: true, lines: [line(24, 0, 0)], invoices: [] }), words()), 'Receive 24 pcs when they arrive')
   assert.equal(nextActionText(nextOpenAction({ receivable: true, lines: [line(24, 10, 0)], invoices: [] }), words()), 'Receive the remaining 14 pcs')
+  // A line whose remainder was closed is not waited for, and is invoiced up to what was received.
+  const shortLine = { ...line(10, 4, 4), closed: true }
+  assert.equal(nextActionText(nextOpenAction({ receivable: true, lines: [shortLine, line(5, 0, 0)], invoices: [] }), words()), 'Receive the remaining 5 pcs')
+  assert.equal(notInvoicedOf([shortLine]), null)
   // Lines in different units are counted as lines.
   assert.equal(nextActionText(nextOpenAction({ receivable: true, lines: [line(5, 0, 0, 'box'), line(3, 1, 0)], invoices: [] }), words()), 'Receive the rest of 2 lines')
   // A variance to decide comes first, a rejected one asks for a corrected invoice.

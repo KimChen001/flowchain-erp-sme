@@ -120,7 +120,8 @@ function invoicePaymentSummary(invoices: StoryInvoice[]): PaymentSummary {
 // earlier: the part received before the order was imported that no invoice
 // here names; its invoice may be in the system used before, so nothing here
 // waits for it.
-export type StoryLine = { ordered: number; accepted: number; invoiced: number; unit: string; earlier?: number };
+// closed: the rest of the line will not arrive, so only what was received counts.
+export type StoryLine = { ordered: number; accepted: number; invoiced: number; unit: string; closed?: boolean; earlier?: number };
 
 // A quantity left on some lines: one total when they share a unit, else the
 // number of lines.
@@ -135,10 +136,10 @@ function remainingOf(lines: StoryLine[], left: (line: StoryLine) => number): Rem
 }
 
 // What the order still has to invoice: on each line, what was ordered (what
-// was received, once the order is closed or cancelled) less what is invoiced.
+// was received, once the line or the order is closed, or it is cancelled) less what is invoiced.
 // Null when nothing is left, so the order is fully invoiced.
 export function notInvoicedOf(lines: StoryLine[], closed = false): Remaining | null {
-  return remainingOf(lines, (line) => (closed ? line.accepted : line.ordered) - (line.earlier || 0) - line.invoiced);
+  return remainingOf(lines, (line) => (closed || line.closed ? line.accepted : line.ordered) - (line.earlier || 0) - line.invoiced);
 }
 
 export type NextAction =
@@ -167,7 +168,7 @@ export function nextOpenAction({ receivable, lines, invoices, invoiceLinesKnown 
   const open = states.filter((entry) => entry.state === "open");
   if (open.length) return open.some((entry) => entry.invoice.quantityVariance) ? { kind: "review_quantity_variance" } : { kind: "review_invoice_variance" };
   if (states.some((entry) => entry.state === "rejected")) return { kind: "variance_rejected" };
-  const toReceive = receivable ? remainingOf(lines, (line) => line.ordered - line.accepted) : null;
+  const toReceive = receivable ? remainingOf(lines, (line) => (line.closed ? 0 : line.ordered - line.accepted)) : null;
   if (toReceive) return { kind: "receive", started: lines.some((line) => line.accepted > EPSILON), remaining: toReceive };
   const workflow = new Set(active.map((invoice) => invoice.workflowStatus || ""));
   if (workflow.has("draft")) return { kind: "submit_invoice" };

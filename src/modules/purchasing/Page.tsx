@@ -82,7 +82,9 @@ import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { BILLABLE_PO_STATUSES, PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderActionNotes, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
 import { RecordBillAction } from "../../components/business/BillingEntryActions";
+import { PurchaseOrderDraftEdit } from "./components/PurchaseOrderDraftEdit";
 import { PurchaseOrderPromiseDates } from "./components/PurchaseOrderPromiseDates";
+import { PurchaseOrderLineClose, closableLineIds } from "./components/PurchaseOrderLineClose";
 import { SupplierReplies } from "./supplierReply/SupplierReplies";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import {
@@ -180,6 +182,9 @@ type PoEvidenceRow = {
   uninvoicedQty: number;
   status: string;
   risk: string;
+  // The quantity that will not arrive because the line's remainder was closed, and why.
+  closedQty: number;
+  closeReason: string;
   supplierOverride?: PurchaseOrderLine["supplierOverride"];
 };
 
@@ -337,7 +342,7 @@ function useLineName() {
 // A second chip only when the line needs attention beyond its status: billed
 // before receipt, or received and not yet billed.
 const LINE_ATTENTION_RISKS = new Set(["已票未收风险", "已收未票风险"]);
-function PurchaseOrderLineCards({ rows, currency, priceHistory }: { rows: PoEvidenceRow[]; currency?: string; priceHistory?: (poLineId: string) => React.ReactNode }) {
+function PurchaseOrderLineCards({ rows, currency, priceHistory, closeAction }: { rows: PoEvidenceRow[]; currency?: string; priceHistory?: (poLineId: string) => React.ReactNode; closeAction?: (line: PoEvidenceRow, quantity: string) => React.ReactNode }) {
   const copy = useWorkspaceCopy();
   const say = useSay();
   const day = useCalendarDay();
@@ -380,6 +385,7 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory }: { rows: PoEvid
                   <td className={tdNumericRightClass}>
                     <div>{qty(line.receivedQty, line.unit)}</div>
                     {line.remainingQty > 0 && line.receivedQty > 0 ? <div className="text-[11px]" style={{ color: A.sub }}>{say(`${formatNumber(line.remainingQty)} to come`, `还差 ${formatNumber(line.remainingQty)}`)}</div> : null}
+                    {line.closedQty > 0 ? <div className="text-[11px]" style={{ color: A.sub }} data-testid="po-line-closed-remainder">{say(`${formatNumber(line.closedQty)} closed`, `已关闭 ${formatNumber(line.closedQty)}`)}</div> : null}
                   </td>
                   <td className={tdNumericRightClass}>{qty(line.invoicedQty, line.unit)}</td>
                   {/* Up to 4 decimals when the price has them, so quantity × price is the amount (fresh walk 11/18). */}
@@ -393,6 +399,8 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory }: { rows: PoEvid
                     <div className="flex flex-col items-start gap-1">
                       {statusChip(line.status)}
                       {LINE_ATTENTION_RISKS.has(line.risk) ? <StatusChip label={copy(line.risk)} tone={evidenceTone(line.risk)} /> : null}
+                      {line.closedQty > 0 && line.closeReason ? <div className="max-w-[120px] whitespace-normal break-words text-[11px]" style={{ color: A.sub }} data-testid="po-line-close-reason">{line.closeReason}</div> : null}
+                      {closeAction?.(line, qty(line.remainingQty, line.unit))}
                     </div>
                   </td>
                 </tr>
@@ -512,6 +520,7 @@ function storyLines(po: PurchaseOrder, facts: ProcurementRuntimeFacts): StoryLin
       + listQuantities.reduce((sum, quantities) => sum + toNumber(quantities[line.poLineId]), 0),
     unit: String(line.unit || po.unit || ""),
     earlier: earlierReceived(po, facts, line.poLineId),
+    closed: Boolean(line.closedAt),
   }));
 }
 
@@ -531,6 +540,9 @@ function receivedStatus(po: PurchaseOrder, facts: ProcurementRuntimeFacts) {
   const grns = grnsForPo(po.po, facts);
   if (grns.some((doc) => doc.status === "异常处理")) return "异常处理";
   if (totals.totalOrderedQty > 0 && totals.totalReceivedQty >= totals.totalOrderedQty) return "全部收货";
+  // Nothing left to arrive once the remainder of every short line is closed.
+  const lines = poLinesOf(po);
+  if (totals.totalReceivedQty > 0 && lines.some((line) => line.closedAt) && lines.every((line) => lineRemaining(line) <= 0)) return "全部收货";
   if (totals.totalReceivedQty > 0) return "部分收货";
   return "未收货";
 }
@@ -735,6 +747,8 @@ function buildPoLineRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts, sour
       status: cancelled ? "已取消" : notIssued ? String(po.status) : lineReceiptStatus(line.status, ordered, received),
       // No receipt risk before the order is issued: nothing is due yet.
       risk: cancelled ? "无需收货" : notIssued ? "" : remaining > 0 && invoiceQty > received ? "已票未收风险" : remaining > 0 ? "未收货风险" : invoiceQty < received ? "已收未票风险" : "低风险",
+      closedQty: line.closedAt ? Math.max(0, ordered - received) : 0,
+      closeReason: String(line.closeReason || ""),
       supplierOverride: line.supplierOverride || null,
     };
   });
@@ -1397,6 +1411,7 @@ export default function PurchasingOrdersPage({
     const fmt = (value: number | null) => formatCurrencyAmount(value, selectedPO.currency);
     const hideAmounts = amountsHidden(selectedPO);
     const poLines = buildPoLineRows(selectedPO, facts, { request: sourceRequestNumber, rfq: sourceRfqNumber }).map((row) => ({ ...row, warehouse: warehouseName(row.warehouse) }));
+    const closableLines = closableLineIds(String(selectedPO.status || ""), poLines);
     const grnRows = buildGrnRows(selectedPO, facts);
     const invoiceRows = buildInvoiceRows(selectedPO, facts);
     const matchRows = buildMatchRows(selectedPO, facts);
@@ -1405,7 +1420,7 @@ export default function PurchasingOrdersPage({
     const delayRisk = poDelayedRisk(
       selectedPO.eta,
       selectedPO.status,
-      selectedPOTotals.totalOrderedQty,
+      selectedPOTotals.totalOrderedQty - poLines.reduce((sum, line) => sum + line.closedQty, 0),
       selectedPOTotals.totalReceivedQty,
     );
     // A closed, cancelled or fully received order has nothing left to arrive.
@@ -1630,7 +1645,9 @@ export default function PurchasingOrdersPage({
               document and supplier invoice entry sit to the right. */}
           <div className="flex flex-wrap items-center gap-2">
             <PurchaseOrderReceiveAction poId={selectedPO.po} status={selectedPO.status} showNote={false} />
-            <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} showNote={false} />
+            <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} showNote={false}>
+              <PurchaseOrderDraftEdit poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} onChanged={loadWorkbench} />
+            </PurchaseOrderWorkflowActions>
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
               {/* A bill can arrive before or after the goods; none once every line is invoiced. */}
               {BILLABLE_PO_STATUSES.has(selectedPO.status) && !selectedPOFullyInvoiced && <span className="inline-flex"><RecordBillAction purchaseOrderId={selectedPO.po} /></span>}
@@ -1662,6 +1679,7 @@ export default function PurchasingOrdersPage({
           <PurchaseOrderLineCards
             rows={poLines}
             currency={selectedPO.currency}
+            closeAction={(line, quantity) => closableLines.has(line.poLineId) ? <PurchaseOrderLineClose poId={selectedPO.po} version={selectedPO.version} lineId={line.poLineId} item={line.sku} quantity={quantity} onChanged={loadWorkbench} /> : null}
             priceHistory={(poLineId) => poLineHistoryKeys.get(poLineId) ? (
               <div className="mt-1">
                 <PriceHistoryFacts history={poPriceHistory.histories.get(poLineHistoryKeys.get(poLineId) || "")} state={poPriceHistory.state} testId={`po-line-price-history-${poLineId}`} excludesThisOrder compact supplierId={selectedPO.supplierId} />

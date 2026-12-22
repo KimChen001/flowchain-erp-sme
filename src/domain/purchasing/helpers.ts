@@ -25,6 +25,8 @@ export function poLinesOf(po?: PurchaseOrder | null): PurchaseOrderLine[] {
       requiredDate: line.requiredDate,
       promisedDate: line.promisedDate || po.eta,
       status: line.status || "open",
+      closedAt: line.closedAt || null,
+      closeReason: line.closeReason || null,
       supplierOverride: line.supplierOverride || null,
     }));
   }
@@ -67,7 +69,9 @@ export function poTotals(po?: PurchaseOrder | null) {
   };
 }
 
+// Nothing more will arrive on a line whose remainder was closed.
 export function lineRemaining(line: PurchaseOrderLine) {
+  if (line.closedAt) return 0;
   return Math.max(0, toNumber(line.quantityOrdered) - toNumber(line.quantityReceived));
 }
 

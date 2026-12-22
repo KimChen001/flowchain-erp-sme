@@ -53,6 +53,8 @@ test('document events read in both languages with their numbers and reasons', ()
   const imported = { action: 'purchase_order_imported', summary: 'Purchase order PO-202611-0001 imported as an open order; its earlier number is 4500 A/12.' }
   assert.equal(auditSummaryText(imported, 'en-US'), imported.summary)
   assert.equal(auditSummaryText(imported, 'zh-CN'), '已导入未完成的采购订单 PO-202611-0001，原单号为 4500 A/12。')
+  assert.equal(auditSummaryText({ action: 'purchase_order_line_closed', summary: 'close_line purchase order PO-202611-0001.' }, 'en-US'), 'Closed what was left of a line on purchase order PO-202611-0001.')
+  assert.equal(auditSummaryText({ action: 'purchase_order_line_closed', summary: 'close_line purchase order PO-202611-0001.' }, 'zh-CN'), '已关闭采购订单 PO-202611-0001 中一行的剩余数量。')
   assert.equal(auditSummaryText({ summary: 'review settings updated.' }, 'en-US'), 'Settings updated: Review policies.')
   assert.equal(auditSummaryText({ summary: 'Warehouse WH-02 set inactive' }, 'zh-CN'), '仓库 WH-02 已设为停用')
   // An unknown summary keeps its recorded text, with codes read as words.
@@ -129,4 +131,10 @@ test('counted audit rows read without "(s)" in English', () => {
   assert.equal(auditSummaryText({ summary: 'Revised promised dates on 1 line(s) of purchase order PO-202611-0004.' }, 'en-US'), 'Revised the promised date on 1 line of purchase order PO-202611-0004.')
   assert.equal(auditSummaryText({ summary: 'Revised promised dates on 3 line(s) of purchase order PO-202611-0004.' }, 'zh-CN'), '已修改采购订单 PO-202611-0004 中 3 行的承诺交期。')
   assert.equal(auditSummaryText({ summary: 'Customer invoice draft created from posted shipment facts.' }, 'en-US'), 'Customer invoice draft created from the posted shipment.')
+})
+
+test('an edited draft order reads as a sentence, without the id the database gave it', () => {
+  assert.equal(auditSummaryText({ summary: 'edit_draft purchase order PO-202612-0001.' }, 'en-US'), 'Edited draft purchase order PO-202612-0001.')
+  assert.equal(auditSummaryText({ summary: 'edit_draft purchase order 3f2a7c1e-1111-4222-8333-944455556666.' }, 'en-US'), 'Edited draft purchase order.')
+  assert.equal(auditSummaryText({ summary: 'edit_draft purchase order 3f2a7c1e-1111-4222-8333-944455556666.' }, 'zh-CN'), '已修改草稿采购订单。')
 })

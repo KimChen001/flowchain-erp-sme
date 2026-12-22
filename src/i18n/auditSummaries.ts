@@ -98,8 +98,10 @@ const APPROVAL_EMAIL_DOCUMENTS: Record<string, Pair> = {
 };
 
 const PO_ACTIONS: Record<string, Pair> = {
+  edit_draft: ["Edited draft purchase order {n}.", "已修改草稿采购订单 {n}。"],
   submit: ["Submitted purchase order {n} for approval.", "已提交采购订单 {n} 审批。"], approve: ["Approved purchase order {n}.", "已批准采购订单 {n}。"],
   reject: ["Rejected purchase order {n}.", "已驳回采购订单 {n}。"], return_for_revision: ["Returned purchase order {n} for revision.", "已退回采购订单 {n} 修改。"],
+  close_line: ["Closed what was left of a line on purchase order {n}.", "已关闭采购订单 {n} 中一行的剩余数量。"],
   issue: ["Issued purchase order {n}.", "已下达采购订单 {n}。"], cancel: ["Cancelled purchase order {n}.", "已取消采购订单 {n}。"], close: ["Closed purchase order {n}.", "已关闭采购订单 {n}。"],
 };
 

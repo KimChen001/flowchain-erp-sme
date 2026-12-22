@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { useRouteAvailability } from "../../../app/routeAvailability";
@@ -13,7 +13,7 @@ import { procurementErrorCode, procurementErrorText } from "../../procurement/pr
 // (purchase request, supplier, item), 36 px tall on a phone.
 export const poSecondaryButtonClass = `${listButtonClass.secondary} disabled:opacity-50`;
 
-type WorkflowAction = "submit" | "approve" | "reject" | "issue" | "cancel" | "close";
+type WorkflowAction = "submit" | "approve" | "return-for-revision" | "reject" | "issue" | "cancel" | "close";
 // Rejecting or cancelling looks the same as on a purchase request (design audit U-17).
 const DANGER_ACTIONS = new Set<WorkflowAction>(["reject", "cancel"]);
 
@@ -21,7 +21,8 @@ const DANGER_ACTIONS = new Set<WorkflowAction>(["reject", "cancel"]);
 // the permission each needs. The server still checks both on every command.
 const ACTIONS_BY_STATUS: Record<string, WorkflowAction[]> = {
   draft: ["submit", "cancel"],
-  pending_approval: ["approve", "reject", "cancel"],
+  // Returned, the order is a draft again and can be edited.
+  pending_approval: ["approve", "return-for-revision", "reject", "cancel"],
   approved: ["issue", "cancel"],
   // Closing ends an order the supplier will not finish; received goods stay.
   issued: ["close"],
@@ -30,6 +31,7 @@ const ACTIONS_BY_STATUS: Record<string, WorkflowAction[]> = {
 const PERMISSION: Record<WorkflowAction, (status: string) => string> = {
   submit: () => "procurement.purchase_order.revise",
   approve: () => "procurement.purchase_order.approve",
+  "return-for-revision": () => "procurement.purchase_order.revise",
   reject: () => "procurement.purchase_order.reject",
   issue: () => "procurement.purchase_order.revise",
   cancel: (status) => (status === "draft" ? "procurement.purchase_order.revise" : "procurement.purchase_order.reject"),
@@ -40,6 +42,7 @@ const PERMISSION: Record<WorkflowAction, (status: string) => string> = {
 const COPY: Record<string, [string, string]> = {
   submit: ["Submit for approval", "提交审批"],
   approve: ["Approve", "批准"],
+  "return-for-revision": ["Return for changes", "退回修改"],
   reject: ["Reject", "驳回"],
   // "Issued" / 已下达, the PO status this sets; the next action and note use the same words.
   issue: ["Mark as issued", "标记为已下达"],
@@ -48,6 +51,9 @@ const COPY: Record<string, [string, string]> = {
   closeTitle: ["Close this purchase order?", "关闭该采购订单？"],
   closeBody: ["The remaining quantity will not be received. Goods already received stay in stock.", "剩余数量将不再收货；已收货物仍保留在库存中。"],
   closeReason: ["Why is it closed?", "关闭原因"],
+  "return-for-revisionTitle": ["Return this purchase order for changes?", "退回该采购订单进行修改？"],
+  "return-for-revisionBody": ["It becomes a draft again. Edit it and submit it again.", "订单将退回草稿，修改后可重新提交。"],
+  "return-for-revisionReason": ["What needs to change?", "需要修改什么？"],
   rejectTitle: ["Reject this purchase order?", "驳回该采购订单？"],
   rejectBody: ["The order will not be approved.", "该订单将不会被批准。"],
   rejectReason: ["Why is it rejected?", "驳回原因"],
@@ -59,6 +65,7 @@ const COPY: Record<string, [string, string]> = {
   // What was done, with the order's number ({po}), in the words of the status it now has.
   doneSubmit: ["Submitted {po} for approval", "已提交审批 {po}"],
   doneApprove: ["Approved {po}", "已批准 {po}"],
+  "doneReturn-for-revision": ["Returned {po} for changes", "已退回 {po} 修改"],
   doneReject: ["Rejected {po}", "已驳回 {po}"],
   doneIssue: ["Issued {po}", "已下达 {po}"],
   doneCancel: ["Cancelled {po}", "已取消 {po}"],
@@ -87,6 +94,7 @@ export function PurchaseOrderWorkflowActions({
   canApprove = false,
   onChanged,
   showNote = true,
+  children = null,
 }: {
   poId: string;
   // The number the order shows (PO-202611-0009), for the message after an action.
@@ -100,6 +108,8 @@ export function PurchaseOrderWorkflowActions({
   onChanged: () => void;
   // Off when the page shows the action notes on a line of their own.
   showNote?: boolean;
+  // Shown after the step that moves the order on, before the ones that end it.
+  children?: ReactNode;
 }) {
   const { language } = useI18n();
   const tr = (key: string) => COPY[key][language === "en-US" ? 0 : 1];
@@ -108,18 +118,18 @@ export function PurchaseOrderWorkflowActions({
   const confirmDialog = useConfirm();
 
   const actions = (ACTIONS_BY_STATUS[status] || []).filter((action) => permissions?.has(PERMISSION[action](status)) && ((action !== "approve" && action !== "reject") || canApprove));
-  if (!Number.isInteger(version) || !actions.length) return null;
+  if (!Number.isInteger(version) || !actions.length) return children;
 
   const run = async (action: WorkflowAction) => {
     let reason = "";
-    if (action === "reject" || action === "cancel" || action === "close") {
+    if (action === "return-for-revision" || action === "reject" || action === "cancel" || action === "close") {
       const answer = await confirmDialog.prompt({
         title: tr(`${action}Title`),
         description: tr(`${action}Body`),
         field: { label: tr(`${action}Reason`) },
         confirmLabel: tr(action),
         cancelLabel: tr("goBack"),
-        tone: "danger",
+        tone: action === "return-for-revision" ? "primary" : "danger",
       });
       if (answer === null || !answer) return;
       reason = answer;
@@ -147,20 +157,24 @@ export function PurchaseOrderWorkflowActions({
     }
   };
 
+  const button = (action: WorkflowAction) => (
+    <button
+      key={action}
+      type="button"
+      data-testid={`po-action-${action}`}
+      disabled={Boolean(busy)}
+      onClick={() => void run(action)}
+      className={PRIMARY_ACTIONS.has(action) ? listButtonClass.primary : DANGER_ACTIONS.has(action) ? listButtonClass.danger : poSecondaryButtonClass}
+    >
+      {tr(action)}
+    </button>
+  );
+
   return (
     <div data-testid="po-workflow-actions" className="flex flex-wrap items-center gap-2">
-      {actions.map((action) => (
-        <button
-          key={action}
-          type="button"
-          data-testid={`po-action-${action}`}
-          disabled={Boolean(busy)}
-          onClick={() => void run(action)}
-          className={PRIMARY_ACTIONS.has(action) ? listButtonClass.primary : DANGER_ACTIONS.has(action) ? listButtonClass.danger : poSecondaryButtonClass}
-        >
-          {tr(action)}
-        </button>
-      ))}
+      {actions.filter((action) => PRIMARY_ACTIONS.has(action)).map(button)}
+      {children}
+      {actions.filter((action) => !PRIMARY_ACTIONS.has(action)).map(button)}
       {showNote && actions.includes("issue") && <span className="text-[11px] text-slate-500">{tr("issueNote")}</span>}
       {confirmDialog.element}
     </div>

@@ -84,6 +84,9 @@ export type PurchaseOrderLine = {
   // Why the purchase request chose a supplier other than the item's preferred
   // one, carried from its line; null when none was needed.
   // missingReason: saved before a reason was asked; reasonCode is then null.
+  // When what was left of the line was closed, and why.
+  closedAt?: string | null;
+  closeReason?: string | null;
   supplierOverride?: { reasonCode: string | null; note?: string | null; missingReason?: boolean; preferredSupplierId?: string | null; preferredSupplierIds?: string[] | null; preferredSupplierName?: string | null } | null;
 };
 

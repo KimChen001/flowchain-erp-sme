@@ -6,7 +6,7 @@
 // snapshot, so a hidden price stays null with its restrictedFields.
 
 const ORDER_FIELDS = ['po', 'number', 'orderNumber', 'status', 'supplier', 'supplierId', 'currency', 'restrictedFields']
-const ORDER_LINE_FIELDS = ['poLineId', 'sku', 'itemName', 'unit', 'quantityOrdered', 'quantityReceived', 'unitPrice', 'currency']
+const ORDER_LINE_FIELDS = ['poLineId', 'sku', 'itemName', 'unit', 'quantityOrdered', 'quantityReceived', 'closedAt', 'unitPrice', 'currency']
 const RECEIPT_FIELDS = ['grn', 'documentNumber', 'po']
 const RECEIPT_LINE_FIELDS = ['poLineId']
 // A receipt imported with its order also says how much came in before the
@@ -48,7 +48,7 @@ export function purchaseOrderLinesProjection(snapshot = {}) {
 // field, its lines keep only those fields, and receipts and invoices come
 // without their lines (on the M5 walkthrough, 7.0 MB down to 1.7 MB).
 // The PO detail reads its own order from /api/purchase-orders-workbench/:id.
-const LIST_ORDER_LINE_FIELDS = ['poLineId', 'sku', 'itemName', 'unit', 'quantityOrdered', 'quantityReceived', 'unitPrice', 'currency', 'status']
+const LIST_ORDER_LINE_FIELDS = ['poLineId', 'sku', 'itemName', 'unit', 'quantityOrdered', 'quantityReceived', 'closedAt', 'unitPrice', 'currency', 'status']
 
 const withoutLines = ({ lines: _lines, ...record }) => record
 

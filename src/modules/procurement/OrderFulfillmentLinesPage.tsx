@@ -137,7 +137,7 @@ export function buildOrderFulfillmentLines(
         orderedQuantity: ordered,
         receivedQuantity: received,
         invoicedQuantity: invoiced,
-        remainingToReceive: Math.max(ordered - received, 0),
+        remainingToReceive: line.closedAt ? 0 : Math.max(ordered - received, 0),
         receivedNotInvoiced: Math.max(received - earlier - invoiced, 0),
         lineAmount: number(line.unitPrice) * ordered,
         currency: line.currency || order.currency || "",

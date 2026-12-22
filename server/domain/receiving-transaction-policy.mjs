@@ -5,6 +5,7 @@ import {
   isPurchaseOrderReceivable,
   isReceivingWorkflowPostable,
 } from './procurement-status-authority.mjs'
+import { isPurchaseOrderLineClosed } from './open-purchase-order.mjs'
 import { itemStockUnit, unitOtherThanStock } from './item-stock-unit.mjs'
 import { isQuarantineRecordMovement } from './inventory-operations-policy.mjs'
 import { sourceDocumentReturnHolds } from './return-source-holds.mjs'
@@ -90,18 +91,20 @@ export function availableRecordLedger(movements = []) {
 
 export function receivingFulfillmentStatus(lines = []) {
   if (!lines.length || lines.every((line) => receivingDecimalUnits(line.receivedQuantity) <= ZERO)) return 'not_received'
-  if (lines.every((line) => receivingDecimalUnits(line.receivedQuantity) >= receivingDecimalUnits(line.orderedQuantity))) return 'fully_received'
+  if (lines.every((line) => isPurchaseOrderLineClosed(line) || receivingDecimalUnits(line.receivedQuantity) >= receivingDecimalUnits(line.orderedQuantity))) return 'fully_received'
   return 'partially_received'
 }
 
 // A purchase order's status from its lines' received quantities, as a
-// receipt (and a supplier return for a replacement, L3-23) leaves them.
+// receipt (and a supplier return for a replacement, L3-23) leaves them. A line
+// whose remainder was closed has nothing left to receive.
 export function purchaseOrderReceiptStatus(lines, currentStatus, baseStatus) {
   const quantities = lines.map((line) => ({
     ordered: receivingDecimalUnits(line.orderedQuantity),
     received: receivingDecimalUnits(line.receivedQuantity),
+    closed: isPurchaseOrderLineClosed(line),
   }))
-  if (quantities.length && quantities.every((line) => line.received >= line.ordered)) return 'fully_received'
+  if (quantities.length && quantities.every((line) => line.closed || line.received >= line.ordered)) return 'fully_received'
   if (quantities.some((line) => line.received > ZERO)) return 'partially_received'
   return receivingText(baseStatus) || (['partially_received', 'fully_received'].includes(currentStatus) ? 'approved' : currentStatus)
 }

@@ -149,6 +149,17 @@ export async function handleProcurementWorkflowRoute(ctx) {
       const order = await purchaseOrderCommands(ctx).readPurchaseOrder(decodeURIComponent(orderDetail[1]), ctx, { includePrices: access.prices, includePartner: true });
       return access.prices ? order : { ...order, restrictedFields: ["amounts"] };
     });
+  // Editing a draft order's lines. The answer names the order and its version,
+  // never its prices: the page reads the order again.
+  if (req.method === "PATCH" && orderDetail) {
+    const id = decodeURIComponent(orderDetail[1]);
+    return respond(ctx, 200, async () => {
+      const body = await commandBody(ctx);
+      const idempotencyKey = body.idempotencyKey || `desktop.edit-draft:${id}:v${body.expectedVersion}:${createHash("sha256").update(JSON.stringify(body.lines || [])).digest("hex").slice(0, 16)}`;
+      const { purchaseOrder: _order, ...result } = await purchaseOrderCommands(ctx).editPurchaseOrderDraft(id, { ...body, idempotencyKey }, ctx);
+      return result;
+    });
+  }
   // The printable PO a person sends: read exactly as the detail above (same
   // permission, tenant and price masking), then built from what is recorded.
   // Without prices the document comes back marked not printable.
@@ -182,6 +193,18 @@ export async function handleProcurementWorkflowRoute(ctx) {
       const body = await commandBody(ctx);
       const idempotencyKey = body.idempotencyKey || `desktop.promised-dates:${id}:v${body.expectedVersion}:${createHash("sha256").update(JSON.stringify([body.lines || [], String(body.reason || "")])).digest("hex").slice(0, 16)}`;
       return purchaseOrderCommands(ctx).revisePromisedDates(id, { ...body, idempotencyKey }, ctx);
+    });
+  }
+  // Closing what is left of one line. The answer carries no prices: the page
+  // reads the order again.
+  const lineClose = url.pathname.match(/^\/api\/procurement\/orders\/([^/]+)\/lines\/([^/]+)\/close$/);
+  if (req.method === "POST" && lineClose) {
+    const [id, purchaseOrderLineId] = [decodeURIComponent(lineClose[1]), decodeURIComponent(lineClose[2])];
+    return respond(ctx, 200, async () => {
+      const body = await commandBody(ctx);
+      const idempotencyKey = body.idempotencyKey || `desktop.close-line:${id}:${purchaseOrderLineId}:v${body.expectedVersion}:${createHash("sha256").update(String(body.reason || "")).digest("hex").slice(0, 16)}`;
+      const { purchaseOrder: _order, ...result } = await purchaseOrderCommands(ctx).closePurchaseOrderLine(id, { ...body, purchaseOrderLineId, idempotencyKey }, ctx);
+      return result;
     });
   }
   const rfqAction = url.pathname.match(

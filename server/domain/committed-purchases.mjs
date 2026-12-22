@@ -1,6 +1,6 @@
-import { isCommittedPurchaseOrder, purchaseOrderBusinessDate } from './open-purchase-order.mjs'
+import { isCommittedPurchaseOrder, isPurchaseOrderLineClosed, purchaseOrderBusinessDate } from './open-purchase-order.mjs'
 import { reportCurrencyCode } from './report-currency.mjs'
-import { closedShortReceivedValue, isClosedShortPurchaseOrder } from './report-dashboard-visuals.mjs'
+import { isClosedShortPurchaseOrder, purchaseOrderAgreedValue } from './report-dashboard-visuals.mjs'
 
 // Every committed purchase order with its lines, as the reports count
 // committed spend: dated by its business date in the workspace timezone, at
@@ -35,8 +35,8 @@ export function committedPurchases(purchaseOrders, { supplierOf = () => '', time
       date: purchaseOrderBusinessDate(row, timeZone),
       supplierId: text(row.supplierId) || null, supplier: text(supplierOf(row)) || null,
       currency: reportCurrencyCode(row.currency || row.lines?.[0]?.currency) || null,
-      amount: closedShort ? closedShortReceivedValue(row) : known(row.totalAmount ?? row.amount),
-      lines: array(row.lines).map((line) => purchaseLine(line, closedShort)),
+      amount: purchaseOrderAgreedValue(row),
+      lines: array(row.lines).map((line) => purchaseLine(line, closedShort || isPurchaseOrderLineClosed(line))),
     }
   })
 }

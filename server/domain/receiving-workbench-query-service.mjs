@@ -13,6 +13,7 @@ import {
   receivingWorkflowStatus,
 } from './receiving-transaction-policy.mjs'
 import { assertWarehouseAccess, hasWarehouseAccess, resolveProvisionedActor } from './pilot-identity.mjs'
+import { isPurchaseOrderLineClosed } from './open-purchase-order.mjs'
 import { assertAuthorized, can } from '../auth/authorization-service.mjs'
 
 const ZERO = 0n
@@ -117,9 +118,10 @@ export function acceptedAroundByPoLine(grn = {}, receipts = []) {
 // received on the line before it (acceptedBefore, from earlier receipts only,
 // plus any received quantity no receipt accounts for) and what was still open
 // just after it. A receipt not posted, or reversed, counts nothing itself, so
-// it shows everything posted so far and what is open now.
-export function receiptLineProgress({ posted, ordered, currentReceived, acceptedBefore = ZERO, acceptedAfter = ZERO, documentAccepted = ZERO }) {
-  if (!posted) return { previous: currentReceived, remaining: ordered - currentReceived }
+// it shows everything posted so far and what is open now: nothing on a line
+// whose remainder was closed.
+export function receiptLineProgress({ posted, closed = false, ordered, currentReceived, acceptedBefore = ZERO, acceptedAfter = ZERO, documentAccepted = ZERO }) {
+  if (!posted) return { previous: currentReceived, remaining: closed ? ZERO : ordered - currentReceived }
   const unaccounted = currentReceived - acceptedBefore - acceptedAfter - documentAccepted
   const previous = acceptedBefore + (unaccounted > ZERO ? unaccounted : ZERO)
   return { previous, remaining: ordered - previous - documentAccepted }
@@ -139,6 +141,7 @@ function detailModel(aggregate, capabilities = {}, availableActions = {}) {
     const currentlyApplied = posted ? receivingDecimalUnits(line.acceptedQty) : ZERO
     const { previous, remaining } = receiptLineProgress({
       posted,
+      closed: isPurchaseOrderLineClosed(poLine),
       ordered: receivingDecimalUnits(poLine.orderedQuantity),
       currentReceived: receivingDecimalUnits(poLine.receivedQuantity),
       acceptedBefore: accepted.before.get(line.purchaseOrderLineId) || ZERO,
