@@ -15,8 +15,9 @@ export const AssistantPageContext = createContext<{ setPage: (page: AssistantOpe
 // A page that works figures out says how in the assistant, not in paragraphs
 // of its own (owner, 2026-12-22): one button, whose press asks. `notes` is the
 // method text, folded, for a workspace where the assistant does not answer.
-// `part`: the figures are one part of a page with more on it.
-export function PageHelp({ page, item, question, testId, notes, part = false }: { page: AssistantPage; item?: string; question?: string; testId: string; notes: ReactNode; part?: boolean }) {
+// `part`: the figures are one part of a page with more on it. `waiting`: what
+// the question is about is still loading, so there is nothing to ask yet.
+export function PageHelp({ page, item, question, testId, notes, part = false, waiting = false }: { page: AssistantPage; item?: string; question?: string; testId: string; notes: ReactNode; part?: boolean; waiting?: boolean }) {
   const { t } = useI18n();
   const assistant = useContext(AssistantPageContext);
   const ready = useAssistantReady(Boolean(assistant));
@@ -28,7 +29,7 @@ export function PageHelp({ page, item, question, testId, notes, part = false }: 
   }, [page, item, setPage]);
 
   const button = "inline-flex min-h-9 items-center gap-1.5 text-xs font-semibold";
-  if (assistant && ready === null) return null;
+  if (assistant && (ready === null || waiting)) return null;
   if (assistant && ready) {
     return (
       <button type="button" data-testid="page-help-ask" onClick={() => assistant.ask(question || t(`ai.v2.page.${page}.ask`))} className={button} style={{ color: A.blue }}>

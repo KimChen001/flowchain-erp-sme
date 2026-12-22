@@ -1055,6 +1055,12 @@ test('the reorder point card shows the recorded and suggested values with one Sa
   assert.match(zh, /当前 285</)
   assert.match(zh, /建议 310</)
   assert.match(zh, />保存再订货点</)
+  // The new point reaches the item's order-up-to level: said, as on the Reorder list.
+  const level = (orderUpTo, language = 'en-US') => client.pointCard({ props: pointProps([pointRow({ orderUpTo })]), language })
+  assert.match(level(310), /data-testid="ai-v2-reorder-point-level"[^>]*>The order-up-to level 310 pcs is not above the new point\./)
+  assert.match(level(300, 'zh-CN'), /补货目标库存 300[^<]*不高于新的再订货点/)
+  for (const fine of [311, null, undefined]) assert.doesNotMatch(level(fine), /ai-v2-reorder-point-level/)
+  assert.ok(safeParsePartProps('reorder_points', pointProps([pointRow({ orderUpTo: 310 })])).success)
   // Nothing to change: Save is off.
   assert.match(client.pointCard({ props: pointProps([pointRow({ suggested: 285, value: 285 })]), language: 'en-US' }), /data-testid="ai-v2-reorder-points-save" disabled=""/)
   // Already saved, shown again: what changed, and no Save.

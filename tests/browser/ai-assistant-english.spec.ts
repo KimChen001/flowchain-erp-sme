@@ -228,9 +228,10 @@ test("Explain this page opens the assistant and asks about the page", async ({ p
   await expect(panel.getByTestId("ai-message-user")).toHaveText("What does this reorder list tell me, and what should I do first?");
   await expect(panel.getByTestId("ai-progress-line")).toBeVisible();
   expect((await stream.bodies()).map((body) => body.activeContext.page)).toEqual(["reorder_list"]);
-  // While an answer is being written, a second press waits in the box.
+  // A second press while it is being answered asks nothing more.
   await explain.click();
-  await expect(panel.getByTestId("ai-assistant-input")).toHaveValue("What does this reorder list tell me, and what should I do first?");
+  await expect(panel.getByTestId("ai-assistant-next")).toHaveCount(0);
+  await expect(panel.getByTestId("ai-assistant-input")).toHaveValue("");
   await expect(panel.getByTestId("ai-message-user")).toHaveCount(1);
   // Another page has no such button.
   await page.goto("/app/inventory/warnings");

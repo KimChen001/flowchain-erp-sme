@@ -192,7 +192,7 @@ export type RecordActionReceipt = { type: RecordActionType; id: string; status: 
 
 // The reorder point card (reorder_points): items as stored, each with its
 // recorded and suggested reorder point and the value its field starts with.
-export type ReorderPointRow = { ref: PartRef; name: string; unit: string | null; version: number; recorded: number | null; suggested: number | null; value: number | null };
+export type ReorderPointRow = { ref: PartRef; name: string; unit: string | null; version: number; recorded: number | null; suggested: number | null; value: number | null; orderUpTo?: number | null };
 export type ReorderPointsProps = { cardId: string; rows: ReorderPointRow[] };
 // What the card saved, by item: from and to, and the item's version since.
 export type ReorderPointSaved = { id: string; from: number | null; to: number; version: number; actionId: string };

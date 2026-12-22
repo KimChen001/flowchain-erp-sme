@@ -5,7 +5,7 @@ import { can } from '../auth/authorization-service.mjs'
 import { PURCHASE_REQUEST_PERMISSIONS } from '../services/procurement-request-command-service.mjs'
 import { PURCHASE_ORDER_COMMANDS } from './procurement-db-command-service.mjs'
 import { PURCHASE_ORDER_STATUS, PURCHASE_REQUEST_STATUS, RFQ_STATUS } from './procurement-workflow.mjs'
-import { RFQ_SUPPLIER_PARTICIPATION_STATUS } from './procurement-status-authority.mjs'
+import { RFQ_SUPPLIER_PARTICIPATION_STATUS, normalizeProcurementAuthorityStatus } from './procurement-status-authority.mjs'
 import { AI_READ_TOOL_COLUMNS } from './ai-read-tool-runner.mjs'
 import { aiSkillVisibility } from './ai-skill-registry.mjs'
 import { checkAiModelFirstGrounding } from './ai-model-first-grounding.mjs'
@@ -1431,6 +1431,9 @@ const RFQ_INVITING = new Set([RFQ_STATUS.DRAFT, RFQ_STATUS.OPEN, RFQ_STATUS.COLL
 const NOT_INVITED = new Set([RFQ_SUPPLIER_PARTICIPATION_STATUS.DECLINED, RFQ_SUPPLIER_PARTICIPATION_STATUS.WITHDRAWN, RFQ_SUPPLIER_PARTICIPATION_STATUS.CLOSED])
 const dayOf = (value) => (value instanceof Date ? value.toISOString() : text(value)).match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null
 
+// A status as the RFQ's page reads it: older rows hold "active" or 进行中.
+const rfqStatusOf = (kind, status) => { try { return normalizeProcurementAuthorityStatus(kind, status) } catch { return fold(status) } }
+
 async function rfqInvitations(ctx, ref) {
   if (!allowedTo(ctx.actor, 'procurement.purchase_order.read')) return fail('not_allowed', 'This user cannot open RFQs. Say so; do not show a card.')
   let row
@@ -1443,10 +1446,10 @@ async function rfqInvitations(ctx, ref) {
     row = null
   }
   if (!row) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say its page has the invitations.`)
-  if (!RFQ_INVITING.has(fold(row.status)) || array(row.awardDecisions).length) return fail('nothing_to_offer', `${ref.label} takes no more quotes, so nobody is invited to it. Say so and link it; do not show a card.`)
+  if (!RFQ_INVITING.has(rfqStatusOf('rfq', row.status)) || array(row.awardDecisions).length) return fail('nothing_to_offer', `${ref.label} takes no more quotes, so nobody is invited to it. Say so and link it; do not show a card.`)
   const quoted = new Set(array(row.quotations).map((entry) => entry.supplierId))
   const suppliers = array(row.supplierParticipations)
-    .filter((entry) => text(entry.supplier?.name) && !quoted.has(entry.supplierId) && !NOT_INVITED.has(fold(entry.status)))
+    .filter((entry) => text(entry.supplier?.name) && !quoted.has(entry.supplierId) && !NOT_INVITED.has(rfqStatusOf('rfqSupplierParticipation', entry.status)))
     .map((entry) => ({ id: entry.supplierId, name: text(entry.supplier.name).slice(0, 200) }))
   if (!suppliers.length) return fail('nothing_to_offer', `No supplier of ${ref.label} is still to be invited: each has quoted, declined or withdrawn, or none was added. Say so and link it; do not show a card.`)
   const lines = array(row.lines).map((line) => ({
@@ -1587,9 +1590,11 @@ const suggestReorderPoints = defineUiTool({
     const missing = [...wanted].filter(([sku]) => !items.has(sku)).map(([, item]) => text(item.sku))
     if (missing.length) return fail('record_unavailable', `${missing.join(', ')}: no item has this SKU. Take SKUs from a data tool result.`)
     const results = ctx.results instanceof Map ? [...ctx.results.values()] : []
-    const listed = new Map(results.filter((entry) => entry?.tool === 'reorder_list').flatMap((entry) => array(entry.output?.rows)).map((row) => [fold(row?.sku), row]))
+    const listed = new Map(results.filter((entry) => entry?.tool === 'reorder_list').flatMap((entry) => [...array(entry.output?.noReorderPointItems), ...array(entry.output?.rows)]).map((row) => [fold(row?.sku), row]))
     const words = userWords(ctx.userText)
     const calculated = new Set(results.filter((entry) => entry?.tool === 'calculate').map((entry) => positiveOf(entry.output?.result)))
+    const low = [...wanted.values()].filter(({ value }) => isNumber(value) && value <= 0)
+    if (low.length) return fail('invalid_input', `${low.map((item) => text(item.sku)).join(', ')}: a reorder point set here is above 0. Say so and ask for the value; do not show a card.`)
     const made = [...wanted].filter(([sku, { value }]) => isNumber(value) && !words.number(value) && !calculated.has(value) && ![listed.get(sku)?.suggestedReorderPoint, listed.get(sku)?.forecastReorderPoint].some((suggested) => positiveOf(suggested) === value))
     if (made.length) return fail('not_typed', `${made.map(([, item]) => `${item.value} for ${item.sku}`).join(', ')}: not a value the user typed, a calculate result or a suggestion of this answer's reorder_list. Call reorder_list for the item, then leave value out: the field starts at the suggested one and the user edits it.`)
     const rows = [...wanted].map(([sku, { value }]) => {
@@ -1604,6 +1609,8 @@ const suggestReorderPoints = defineUiTool({
         recorded: positiveOf(item.reorderPoint),
         suggested,
         value: positiveOf(value) ?? suggested,
+        // The recorded order-up-to level: the card says when the new point reaches it.
+        orderUpTo: positiveOf(item.orderUpToLevel),
       }
     })
     return part('reorder_points', { cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`, rows }, rows.map((row) => row.ref))

@@ -514,6 +514,10 @@ export function buildTodayWork(sources = {}, { now = new Date(), timeZone = DEFA
     // Every row, for the decision items (server/services/decision-item-service.mjs);
     // the response carries only items.
     all: items,
+    // Items whose stock does not cover their open sales orders, by the signal
+    // attention_list counts: also one with no reorder row (no reorder point,
+    // or enough on order).
+    itemsShort: new Set(signals.filter((signal) => signal.type === 'stock_shortage').map((signal) => text(signal.data?.sku || signal.label))).size,
   }
 }
 

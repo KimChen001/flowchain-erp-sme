@@ -101,6 +101,12 @@
       { "type": "message_end", "stopReason": "end_turn", "usage": { "input_tokens": 4500, "output_tokens": 4, "cache_read_input_tokens": 2900 } }
     ]
   ],
+  "What does this reorder list tell me, and what should I do first?": [
+    [
+      { "type": "text_delta", "text": "The list shows what to order, soonest first. Start with the first item." },
+      { "type": "message_end", "stopReason": "end_turn", "usage": { "input_tokens": 3300, "output_tokens": 20, "cache_read_input_tokens": 2900 } }
+    ]
+  ],
   "Give me a summary of this week's purchasing.": [
     [
       { "type": "text_delta", "text": "Here is this week's purchasing so far. " },

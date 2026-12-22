@@ -324,6 +324,49 @@ test("a reorder point is set from the chat only by the user's own click, and the
   }
 });
 
+test("beside the Reorder list, the page's question keeps a half-typed one, waits its turn, and a save keeps the ticked rows", async ({ page }) => {
+  const session = await signIn(page);
+  type Item = { id: string; sku: string; version?: number; reorderPoint?: number | string | null };
+  const item = async () => (await apiJson<{ items: Item[] }>(page.request, session, "/api/master-data/items")).items.find((row) => row.sku === "TST-001") as Item;
+  const before = await item();
+  const recorded = Number(before.reorderPoint);
+  const panel = await openAssistant(page, session);
+  await page.goto("/app/inventory/reorder");
+  const input = panel.getByTestId("ai-assistant-input");
+  if (!(await panel.isVisible())) await page.getByTestId("ai-assistant-toggle").click();
+  const tick = page.getByTestId("reorder-select-TST-002");
+  await tick.check();
+
+  // The button asks at once; what was being typed is still in the box.
+  await input.fill("Which of these");
+  await page.getByTestId("page-help-ask").click();
+  await expect(panel.getByTestId("ai-v2-message").last()).toContainText("Start with the first item.");
+  await expect(input).toHaveValue("Which of these");
+
+  // Pressed while an answer is being written, it is asked when that one ends.
+  await ask(panel, SLOW);
+  await page.getByTestId("page-help-ask").click();
+  await expect(panel.getByTestId("ai-assistant-next")).toHaveText("Next: What does this reorder list tell me, and what should I do first?");
+  await panel.getByTestId("ai-assistant-stop").click();
+  await expect(panel.getByTestId("ai-v2-message")).toHaveCount(3);
+  await expect(panel.getByTestId("ai-v2-message").last()).toContainText("Start with the first item.");
+  await expect(panel.getByTestId("ai-assistant-next")).toHaveCount(0);
+
+  try {
+    const answer = await ask(panel, "Set the reorder point of TST-001 to 77.");
+    await expect(answer).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+    const reread = page.waitForResponse((response) => response.url().endsWith("/api/inventory/reorder-list") && response.ok());
+    // One item: Enter saves it.
+    await answer.getByLabel(/^New reorder point of TST-001/).press("Enter");
+    await expect(answer.getByTestId("ai-v2-reorder-point-saved")).toContainText("77");
+    await reread;
+    await expect(tick).toBeChecked();
+  } finally {
+    const current = await item();
+    await page.request.patch(`/api/master-data/items/${encodeURIComponent(before.id)}`, { headers: auth(session), data: { reorderPoint: recorded || null, expectedVersion: current.version ?? 1 } });
+  }
+});
+
 test("an RFQ's invitation is copied from the chat, in the words of the RFQ's page", async ({ page }) => {
   await page.addInitScript(() => {
     const state = window as unknown as { __copied: string[] };

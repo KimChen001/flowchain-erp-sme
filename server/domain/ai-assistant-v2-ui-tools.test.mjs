@@ -1201,6 +1201,10 @@ test('an RFQ\'s card is its invitation, for the suppliers who have not quoted', 
   assert.equal(assertPart((await card({ number: null })).built, 'rfq_invitations').ref.label, 'RFQ-1')
   // No address reaches the answer, so none reaches the model.
   assert.doesNotMatch(JSON.stringify(built), /@/)
+  // Older rows hold the statuses under other names, read as the RFQ's page reads them.
+  for (const status of ['active', '草稿', 'Open']) assert.ok(assertPart((await card({ status })).built, 'rfq_invitations'), status)
+  const refused = [['SUP-001', 'Acme Components', '已拒绝'], ['SUP-005', 'Northstar Electronics', 'invited']].map(([supplierId, name, status]) => ({ supplierId, status, supplier: { name } }))
+  assert.deepEqual(assertPart((await card({ supplierParticipations: refused })).built, 'rfq_invitations').suppliers.map((supplier) => supplier.id), ['SUP-005'])
   // Nobody is invited to a closed or awarded RFQ, or one everybody answered.
   for (const over of [{ status: 'closed' }, { status: 'cancelled' }, { awardDecisions: [{ id: 'AW-1' }] }, { supplierParticipations: [] }, { quotations: ['SUP-001', 'SUP-002', 'SUP-005'].map((supplierId) => ({ supplierId })) }, { lines: [] }]) assertError((await card(over)).built, 'nothing_to_offer')
   assertError((await card(null)).built, 'record_unavailable')
@@ -1222,7 +1226,7 @@ test('the reorder point card starts at the suggested value, or at one the user t
   const { built } = await card()
   const props = assertPart(built, 'reorder_points')
   assert.equal(props.cardId, 'thr_7f2c:msg_19:p2')
-  assert.deepEqual(props.rows, [{ ref: { type: 'item', id: 'ITEM-001', label: 'LDM-001' }, name: 'Load Cell', unit: 'pcs', version: 4, recorded: 285, suggested: 310, value: 310 }])
+  assert.deepEqual(props.rows, [{ ref: { type: 'item', id: 'ITEM-001', label: 'LDM-001' }, name: 'Load Cell', unit: 'pcs', version: 4, recorded: 285, suggested: 310, value: 310, orderUpTo: null }])
   assert.deepEqual(built.refs, [{ type: 'item', id: 'ITEM-001', label: 'LDM-001' }])
   // A value the user typed, or the row's own forecast, fills the field; one nobody gave is refused.
   const typed = await card({ userText: 'Set the reorder point of LDM-001 to 1,250', items: [{ sku: 'LDM-001', value: 1250 }] })
@@ -1235,6 +1239,14 @@ test('the reorder point card starts at the suggested value, or at one the user t
   // Without a suggestion the field has none to start from.
   const none = await card({ suggested: null })
   assert.deepEqual(['suggested', 'value'].map((key) => assertPart(none.built, 'reorder_points').rows[0][key]), [null, null])
+  // An item with no recorded reorder point is not on the list, but has a suggested one there.
+  const unset = await workspace()
+  unset.ctx.results.set('tu_reorder', { tool: 'reorder_list', output: { rows: [], noReorderPointItems: [{ sku: 'LDM-009', suggestedReorderPoint: 40 }] } })
+  unset.ctx.prisma = { item: { findMany: async () => [{ id: 'ITEM-009', sku: 'LDM-009', name: 'New Cell', unit: 'pcs', reorderPoint: null, orderUpToLevel: '35', metadata: {} }] } }
+  const [row] = assertPart(await unset.build('suggest_reorder_points', { items: [{ sku: 'LDM-009' }] }), 'reorder_points').rows
+  assert.deepEqual([row.recorded, row.suggested, row.value, row.orderUpTo], [null, 40, 40, 35])
+  // A typed 0 is refused, never turned into the suggested value.
+  for (const value of [0, -5]) assertError((await card({ userText: `Set LDM-001 to ${value}`, items: [{ sku: 'LDM-001', value }] })).built, 'invalid_input')
   // Only items of this workspace, 1 to 10 of them, and only while they can be read.
   assertError((await card({ items: [{ sku: 'LDM-404' }] })).built, 'record_unavailable')
   assertError((await card({ items: [] })).built, 'invalid_input')

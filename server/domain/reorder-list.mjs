@@ -394,7 +394,7 @@ export const NO_REORDER_POINT_LISTED = 50
 // purchaseRequestLines: lines of open purchase requests ({ itemId, sku,
 // quantity, unit, request: { id, number, status } }); their quantity is in the
 // position, their numbers shown only with showPurchaseRequests.
-export function buildReorderList({ allocationRows = [], items = [], shipmentLines = [], supplierLinks = [], suppliers = [], purchaseRequestLines = [], today, timeZone = DEFAULT_TENANT_TIMEZONE, scope = {}, showPurchaseOrders = true, showPurchaseRequests = showPurchaseOrders } = {}) {
+export function buildReorderList({ allocationRows = [], items = [], shipmentLines = [], supplierLinks = [], suppliers = [], purchaseRequestLines = [], today, timeZone = DEFAULT_TENANT_TIMEZONE, scope = {}, showPurchaseOrders = true, showPurchaseRequests = showPurchaseOrders, noReorderPointListed = NO_REORDER_POINT_LISTED } = {}) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(text(today))) throw new Error('A workspace calendar day is required.')
   const warehouseIds = Array.isArray(scope.warehouseIds) ? scope.warehouseIds : null
   const allocationBySku = new Map()
@@ -458,7 +458,7 @@ export function buildReorderList({ allocationRows = [], items = [], shipmentLine
     notJudged,
     // The items to set a reorder point on, each to link to its record: the
     // first NO_REORDER_POINT_LISTED by SKU.
-    noReorderPoint: { count: noReorderPoint, href: '/app/master-data/items', items: noReorderPointItems.slice(0, NO_REORDER_POINT_LISTED) },
+    noReorderPoint: { count: noReorderPoint, href: '/app/master-data/items', items: noReorderPointItems.slice(0, noReorderPointListed) },
     summary: {
       listed: listed.length,
       orderNow: listed.filter((row) => row.orderNow).length,

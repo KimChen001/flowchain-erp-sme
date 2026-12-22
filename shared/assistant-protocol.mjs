@@ -308,6 +308,7 @@ const reorderPointsProps = z.object({
     recorded: amount.positive().nullable(),
     suggested: amount.positive().nullable(),
     value: amount.positive().nullable(),
+    orderUpTo: amount.positive().nullable().optional(),
   })).min(1).max(REORDER_POINT_ROWS),
 }).refine((props) => new Set(props.rows.map((row) => row.ref.id)).size === props.rows.length, { message: 'an item twice', path: ['rows'] })
 

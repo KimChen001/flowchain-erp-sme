@@ -32,5 +32,5 @@ async function readPastDueTotals(ctx, reader, limitations) {
 
 /** What needs attention for this reader, from the rows Today just read. */
 export async function readTodayAttention(ctx, reader, limitations) {
-  return todayAttention({ rows: reader.work.all, pastDueTotals: await readPastDueTotals(ctx, reader, limitations) })
+  return todayAttention({ rows: reader.work.all, itemsShort: reader.work.itemsShort, pastDueTotals: await readPastDueTotals(ctx, reader, limitations) })
 }

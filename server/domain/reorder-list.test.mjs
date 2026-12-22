@@ -160,6 +160,7 @@ test('only a recorded reorder point is judged: none, 0 and safety stock alone ar
   assert.equal(many.noReorderPoint.count, NO_REORDER_POINT_LISTED + 5)
   assert.equal(many.noReorderPoint.items.length, NO_REORDER_POINT_LISTED)
   assert.equal(many.noReorderPoint.items[0].sku, 'N-000')
+  assert.equal(build({ noReorderPointListed: Infinity, items: Array.from({ length: NO_REORDER_POINT_LISTED + 5 }, (_, index) => item(`N-${String(index).padStart(3, '0')}`, { reorderPoint: null })) }).noReorderPoint.items.length, NO_REORDER_POINT_LISTED + 5)
 })
 
 test('incomplete stock is not judged', () => {

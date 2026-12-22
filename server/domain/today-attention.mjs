@@ -25,7 +25,8 @@ const byAmount = (a, b) => b.amount - a.amount || a.currency.localeCompare(b.cur
 // { count, amounts } or null } for a kind whose rows were cut at their limit,
 // so its count is the database's and never the limit; null when it could not
 // be read, and then nothing is said of it.
-export function todayAttention({ rows = [], pastDueTotals = {} } = {}) {
+// itemsShort: Today's count of items short for sales orders (today-work.mjs).
+export function todayAttention({ rows = [], itemsShort = 0, pastDueTotals = {} } = {}) {
   const of = (kind) => rows.filter((row) => row.kind === kind)
   const count = (code, found) => ({ code, count: found.length })
   const money = (code, kind) => {
@@ -33,7 +34,7 @@ export function todayAttention({ rows = [], pastDueTotals = {} } = {}) {
     return { code, count: totals?.count || 0, amounts: totals?.amounts ? [...totals.amounts].sort(byAmount) : null }
   }
   return [
-    count('items_short', of('reorder_now').filter((row) => row.detail?.stockSignal === 'stock_shortage')),
+    { code: 'items_short', count: itemsShort },
     count('orders_overdue', of('purchase_order_overdue')),
     money('payables_overdue', 'payable_overdue'),
     money('receivables_overdue', 'receivable_overdue'),

@@ -257,9 +257,10 @@ const SELF_CLAIMS = [
   new RegExp(String.raw`\b(?:I|we)(?:['’]ve|['’]d|\s+have|\s+had)?(?:\s+(?:just|already|now|also|then|(?:gone|went)\s+ahead\s+and))*\s+(?:created|added|saved|set\s+up|registered|imported|entered)\s+(?:(?:a|an|the|your|this|that|these|those|new|all|both|\d+)\s+)*(?:suppliers?|vendors?|items?|SKUs?|products?)\b(?![^.!?\n]{0,60}?\b(?:cards?|forms?)\b)`, 'i'),
   /(?:我|我们)(?:已经?|刚刚?)(?:为你|帮你|为您|帮您)?(?:创建|新建|添加|录入|导入|保存)了?[^。！？\n]{0,8}?(?:供应商|物料|SKU)(?![^。！？\n]{0,20}?(?:卡片|表单))/,
   // A reorder point: only the user saves one, in the reorder point card or on
-  // the item. "I've set the field to 125 in the card" is no claim.
+  // the item. "I've set the field to 125 in the card" is no claim, and "你已将…"
+  // says the user did, as the server's note told.
   /\b(?:I|we)(?:['’]ve|['’]d|\s+have|\s+had)?(?:\s+(?:just|already|now|also|then))*\s+(?:set|changed|updated|raised|lowered|increased|reduced|adjusted|saved)\s+(?:[^\s.!?]+\s+){0,4}?reorder\s+points?\b(?![^.!?\n]{0,80}?\b(?:cards?|fields?)\b)/i,
-  /(?:我|我们)?(?:已经?|刚刚?)(?:为你|帮你|为您|帮您)?(?:把|将)[^。！？\n]{0,30}?再订货点[^。！？\n]{0,10}?(?:改|设|调|更新|保存)(?![^。！？\n]{0,20}?(?:卡片|输入框))/,
+  /(?:(?:我|我们)|(?<![你您][^。！？，\n]{0,12}))(?:已经?|刚刚?)(?:为你|帮你|为您|帮您)?(?:把|将)[^。！？\n]{0,30}?再订货点[^。！？\n]{0,10}?(?:改|设|调|更新|保存)(?![^。！？\n]{0,20}?(?:卡片|输入框))/,
 ]
 // "Your request has been submitted" claims the step was done, unless the
 // sentence names the records and the tools returned each in a state that fits.
@@ -762,8 +763,11 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
     const openRecord = active && (text(active.moduleId) || text(active.entityType)) ? { moduleId: clip(active.moduleId, 80) || null, entityType: clip(active.entityType, 40) || null, entityId: clip(active.entityId, 120) || null, ...(text(active.entityLabel) ? { label: clip(active.entityLabel, 80) } : {}) } : null
     // The report figure the user asked from, with "Ask about this".
     const about = aboutReport(active, { today: context.today })
+    // held: the earlier messages this turn is sent with. The open page's notes
+    // are left out only when one of them has the notes.
+    const contextMessage = (held) => ({ role: 'user', content: [{ type: 'text', text: `${CONTEXT_PREFIX}${JSON.stringify({ answerLanguage: language, today: context.today, workspace: { currency: context.tenant?.currency || null, timezone: context.tenant?.timezone || null }, ...(hidden ? { hiddenForRole: hidden } : {}), ...(partial ? { partialSources: partial } : {}), ...(openRecord ? { openRecord } : {}), ...(about ? { aboutReport: about } : {}), ...(page ? { openPage: openPageTurn(page, pageData, held) } : {}), ...(restartTurns.length ? { earlierTurns: restartTurns } : {}) })}` }] })
     thread.messages.push(
-      { role: 'user', content: [{ type: 'text', text: `${CONTEXT_PREFIX}${JSON.stringify({ answerLanguage: language, today: context.today, workspace: { currency: context.tenant?.currency || null, timezone: context.tenant?.timezone || null }, ...(hidden ? { hiddenForRole: hidden } : {}), ...(partial ? { partialSources: partial } : {}), ...(openRecord ? { openRecord } : {}), ...(about ? { aboutReport: about } : {}), ...(page ? { openPage: openPageTurn(page, pageData, thread.messages) } : {}), ...(restartTurns.length ? { earlierTurns: restartTurns } : {}) })}` }] },
+      contextMessage(thread.messages),
       { role: 'user', content: [{ type: 'text', text: question }] },
     )
 
@@ -793,12 +797,23 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
     // the earlier turns about 700 tokens). Otherwise it is priced in full:
     // after a cold first call of a long thread, a second call would not fit.
     const baseTokens = tokensIn(ASSISTANT_V2_SYSTEM) + tokensIn(JSON.stringify(tools))
-    const sizes = thread.messages.map((message) => tokensIn(JSON.stringify(message)))
+    let sizes = []
     const turnStarts = [...thread.messages.keys()].filter((at) => at <= turnStart && (at === 0
       || (thread.messages[at].role === 'user' && !isToolResults(thread.messages[at]) && (thread.messages[at - 1].role === 'assistant' || isToolResults(thread.messages[at - 1])))))
     const promptCached = Number.isFinite(thread.promptCachedAt) && Date.now() - thread.promptCachedAt < limits.promptCacheMs
     const fits = (from) => aiCallCostMicros({ inputTokens: baseTokens + sizes.slice(from).reduce((sum, size) => sum + size, 0), outputTokens: limits.outputTokens, cacheReadTokens: promptCached ? baseTokens : 0 }, prices) <= budgetMicros / 2
-    const sendFrom = turnStarts.find(fits) ?? turnStarts.at(-1)
+    const firstFit = () => {
+      sizes = thread.messages.map((message) => tokensIn(JSON.stringify(message)))
+      return turnStarts.find(fits) ?? turnStarts.at(-1)
+    }
+    let sendFrom = firstFit()
+    // Earlier turns left out may be the ones with the page's notes: they are
+    // then sent again with this turn, which can only leave out more turns.
+    for (let checked = 0; page && checked !== sendFrom;) {
+      checked = sendFrom
+      thread.messages[turnStart] = contextMessage(thread.messages.slice(sendFrom, turnStart))
+      sendFrom = Math.max(sendFrom, firstFit())
+    }
     stats.turnsLeftOut = turnStarts.filter((at) => at < sendFrom).length
     const sent = () => (sendFrom ? thread.messages.slice(sendFrom) : thread.messages)
 
