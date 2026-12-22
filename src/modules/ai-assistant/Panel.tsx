@@ -10,6 +10,7 @@ import { A } from "../../components/ui";
 import { fetchAiRuntimeReadiness, type AiRuntimeReadiness } from "./aiRuntimeGateway";
 import { AssistantV2Answer } from "./v2/AssistantV2Answer";
 import { AboutReportBar } from "./v2/AboutReportBar";
+import { AttentionRows, type AttentionFact } from "./v2/AttentionRows";
 import { aboutReportContext, aboutReportStarters, type AboutReport } from "./v2/aboutReport";
 import { emptyAssistantV2Message, finishAssistantV2Message, foldAssistantV2Event, type AssistantV2Message } from "./v2/foldEvents";
 import type { PrReceipt, RecordActionReceipt, SetupReceipt } from "./v2/parts/types";
@@ -220,6 +221,8 @@ export default function FloatingAiAssistant({
   // as usual, and the server's answer says what it can.
   const [readiness, setReadiness] = useState<AiRuntimeReadiness | null>(null);
   const readinessRequestedRef = useRef(false);
+  // What Today's read says needs attention, for the welcome; null until read.
+  const [attention, setAttention] = useState<AttentionFact[] | null>(null);
   // The user's saved conversations (decision V2-12): the history view, the
   // list (null until read), and a delete waiting for its second click.
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -333,10 +336,15 @@ export default function FloatingAiAssistant({
   const recordPrompt = RECORD_EMPTY_PROMPT[currentContext?.entityType || ""]?.[language] || (currentContext ? null : MODULE_EMPTY_PROMPT[moduleId]?.[language]) || null;
   const setupStarters = !recordPrompt && readiness?.assistantV2 === true && Boolean(readiness.setup?.open && readiness.setup.firstStepsOpen);
   const aboutStarters = about && !notice ? aboutReportStarters(about, language) : [];
+  // The lines that say what needs attention stand in for the first two cards
+  // (what to handle first, overdue orders), so the welcome stays short. Their
+  // place is held while Today is read, so no card moves under the pointer.
+  const attentionShown = !about && !notice && !setupStarters && attention?.length !== 0;
+  const firstCard = attentionShown ? 2 : 0;
   const emptyPrompts = notice ? [] : about ? aboutStarters : setupStarters ? SETUP_STARTERS.map((key) => translate(language, key))
-    : recordPrompt ? [...workspacePrompts.slice(0, 3), recordPrompt] : workspacePrompts;
+    : (recordPrompt ? [...workspacePrompts.slice(0, 3), recordPrompt] : workspacePrompts).slice(firstCard);
   const emptyPromptIcons = about ? [] : setupStarters ? SETUP_STARTER_ICONS
-    : recordPrompt ? [...EMPTY_STATE_ICONS.slice(0, 3), MessageSquareText] : EMPTY_STATE_ICONS;
+    : (recordPrompt ? [...EMPTY_STATE_ICONS.slice(0, 3), MessageSquareText] : EMPTY_STATE_ICONS).slice(firstCard);
   // The longest question the assistant reads; pasted rows fit. Longer text
   // stays in the box, unsent.
   const questionLimit = QUESTION_LIMITS.assistantV2;
@@ -571,8 +579,13 @@ export default function FloatingAiAssistant({
                   </p>
                 ) : null}
                 {notice && NOTICES_WITHOUT_ANSWERS.has(notice) ? <NoAssistantLinks onNavigate={minimizeAfterNavigate} /> : null}
-                {/* The decisions waiting on Today, with their buttons (docs/drafted-decisions-design.md §4.8). */}
-                {about ? null : <div className="mt-5"><TodayDecisionCards /></div>}
+                {/* What needs attention (owner, 2026-12-22: said here, never as a card on a report), and
+                    the decisions waiting on Today, with their buttons (docs/drafted-decisions-design.md §4.8). */}
+                {about ? null : (
+                  <div className="mt-5">
+                    <TodayDecisionCards onAttention={setAttention} lead={attentionShown ? <AttentionRows facts={attention} disabled={asking} onAsk={askAi} /> : null} />
+                  </div>
+                )}
                 {emptyPrompts.length ? (
                   <div className="mt-5 grid grid-cols-2 gap-2.5">
                     {emptyPrompts.slice(0, 4).map((prompt, index) => {

@@ -1,5 +1,6 @@
 import { buildHomeOverview, createBusinessReadContextService, todayWorkOf } from './business-read-context-service.mjs'
 import { syncTodayDecisions } from './decision-item-service.mjs'
+import { readTodayAttention } from './today-attention-service.mjs'
 import { supplierEmailSettingOn } from './supplier-follow-up-email-service.mjs'
 import { can } from '../auth/authorization-service.mjs'
 import { DRAFTED_DECISION_KINDS, decisionPermissionOf } from '../domain/decision-items.mjs'
@@ -122,6 +123,6 @@ export async function todayDecisions(ctx, reader) {
 // GET /api/home/overview for the reader.
 export async function readHomeOverview(ctx) {
   const reader = await readTodayForReader(ctx)
-  const decisions = await todayDecisions(ctx, reader)
-  return buildHomeOverview(reader.context, { now: reader.now, timeZone: reader.timeZone, ...reader.read, hidden: reader.hidden, work: reader.work, decisions })
+  const [decisions, attention] = await Promise.all([todayDecisions(ctx, reader), readTodayAttention(ctx, reader, todayReadLimitations(reader))])
+  return { ...buildHomeOverview(reader.context, { now: reader.now, timeZone: reader.timeZone, ...reader.read, hidden: reader.hidden, work: reader.work, decisions }), attention }
 }
