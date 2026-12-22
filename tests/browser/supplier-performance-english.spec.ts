@@ -32,7 +32,7 @@ test("the supplier Performance tab shows on time against the date on the PO and 
   const panel = page.getByTestId("supplier-performance-panel");
   await expect(panel.getByRole("heading", { name: "Supplier performance" })).toBeVisible();
   // Until suppliers confirm dates, the measure names the date on the PO.
-  await expect(panel.getByTestId("supplier-performance-basis")).toContainText("Measured against the date on the PO, which may be the buyer's need date.");
+  await expect(panel.getByTestId("supplier-performance-basis")).toHaveText("It may be the buyer's need date, not one the supplier confirmed.");
   const onTime = panel.getByTestId("supplier-performance-on-time");
   await expect(onTime).toContainText("On time vs the date on the PO · vs current date");
   await expect(onTime).toContainText("66.7% · 100%");
@@ -42,13 +42,14 @@ test("the supplier Performance tab shows on time against the date on the PO and 
   await expect(otif).toContainText("OTIF vs the date on the PO · vs current date");
   await expect(otif).toContainText("50% · 83.3%");
   await expect(panel).toContainText("2 lines had their promised date revised after the PO was issued.");
-  await expect(panel.getByTestId("supplier-performance-on-time-interval")).toContainText("95% range");
 
   // The figure drills down to its deliveries and their lines: the re-promised
   // orders are marked.
   await onTime.click();
   const drilldown = panel.getByTestId("supplier-performance-drilldown");
   await expect(drilldown).toContainText("Deliveries behind On time vs the date on the PO");
+  // How sure the rate is shows with its deliveries, not under every figure.
+  await expect(drilldown.getByTestId("supplier-performance-range")).toHaveText(/^From 6 deliveries, the true rate is likely between [\d.]+% and [\d.]+% \(95% range\)\.$/);
   await panel.getByTestId("supplier-performance-lines").click();
   const revised = drilldown.getByTestId("supplier-performance-line-LOCAL-DEMO-PO-033-LINE-001");
   await expect(revised).toContainText("Revised");
@@ -61,7 +62,7 @@ test("the supplier Performance tab shows on time against the date on the PO and 
   await expect(drilldown.getByRole("heading", { name: "Not sent to supplier" })).toBeVisible();
   await expect(drilldown.getByTestId("supplier-performance-not-sent-LOCAL-DEMO-PO-023-LINE-001")).toContainText("TST-005");
 
-  // The definition explains the rule in plain English.
+  // Where the assistant does not answer, the definition unfolds on the page.
   await panel.getByTestId("supplier-performance-definition-toggle").click();
   await expect(panel.getByTestId("supplier-performance-definition")).toContainText("original promised date");
   await expect(panel.getByTestId("supplier-performance-definition")).toContainText("may be the buyer's need date");

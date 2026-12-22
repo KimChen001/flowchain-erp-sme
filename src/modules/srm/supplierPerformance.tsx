@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Info, RefreshCw } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { A, Card } from "../../components/ui";
 import { listTableCardsRef, tableBodyTextClass } from "../../components/ui/workbenchTable";
@@ -8,6 +8,7 @@ import { StatusChip, listButtonClass, listHeadRowStyle } from "../../components/
 import { EntityLink } from "../../components/business/EntityLink";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { useI18n } from "../../i18n/I18n";
+import { PageHelp } from "../ai-assistant/PageHelp";
 import { ReportDateInput } from "../reports/ReportDateInput";
 import { formatCalendarDay } from "../../lib/format";
 
@@ -65,8 +66,8 @@ const COPY: Record<string, [string, string]> = {
   performance: ["Performance", "绩效"],
   details: ["Details", "资料"],
   title: ["Supplier performance", "供应商绩效"],
-  subtitle: ["Each delivery (the lines of one PO due on one date) measured against the date first on the PO.", "按交付（同一采购订单、同一日期到期的各行）衡量，对照采购订单上最初的日期。"],
-  basisNote: ["Measured against the date on the PO, which may be the buyer's need date.", "按采购订单上的日期衡量，该日期可能是采购方的需求日期。"],
+  subtitle: ["How well deliveries kept to the date first on the PO.", "交付是否赶上采购订单上最初的日期。"],
+  basisNote: ["It may be the buyer's need date, not one the supplier confirmed.", "该日期可能是采购方的需求日期，供应商未必确认过。"],
   from: ["From", "开始日期"], to: ["To", "结束日期"], graceDays: ["Grace days", "宽限天数"],
   last30: ["Last 30 days", "最近 30 天"], last90: ["Last 90 days", "最近 90 天"], last180: ["Last 180 days", "最近 180 天"], last365: ["Last 12 months", "最近 12 个月"],
   refresh: ["Refresh", "刷新"], loading: ["Loading supplier performance…", "正在加载供应商绩效…"],
@@ -84,7 +85,7 @@ const COPY: Record<string, [string, string]> = {
   fewerSettled: ["Fewer than 5 settled deliveries", "已判定的交付少于 5 次"],
   waiting: ["No deliveries judged yet; {n} waiting for lines not yet due", "暂无已判定的交付；{n} 次交付仍有行未到期"],
   linesCount: ["{n} deliveries", "{n} 次交付"], linesCountOne: ["1 delivery", "1 次交付"], days: ["{n} days", "{n} 天"], daysOne: ["1 day", "1 天"], lateLines: ["{n} late", "迟到 {n} 次"],
-  interval: ["95% range {low}–{high}", "95% 区间 {low}–{high}"],
+  interval: ["From {n} deliveries, the true rate is likely between {low} and {high} (95% range).", "按 {n} 次交付估计，真实比率大致在 {low} 到 {high} 之间（95% 区间）。"],
   hidden: ["Hidden", "无权查看"], mixedUnits: ["Mixed units", "单位不同"], multipleSkus: ["Multiple SKUs", "多个 SKU"],
   rejectedLines: ["{count} of {of} receipt lines with a rejection", "{of} 个收货行中有 {count} 个有拒收"],
   withheld: ["{n} deliveries received in warehouses you cannot see are left out of every figure.", "有 {n} 次交付在你无权查看的仓库收货，未计入任何指标。"],
@@ -97,10 +98,9 @@ const COPY: Record<string, [string, string]> = {
   revisedNoteOne: ["1 line had its promised date revised after the PO was issued.", "有 1 个订单行在下达后修改过承诺交期。"],
   hiddenInvoices: ["Price variances are hidden: you cannot view supplier invoices.", "价格差异已隐藏：你没有查看采购发票的权限。"],
   warehouseScoped: ["Only receipts in your warehouses are counted.", "仅统计你有权限的仓库的收货。"],
-  definitionTitle: ["How these figures are calculated", "指标口径"],
   definition: [
-    "Each figure counts deliveries: the lines of one PO that share an original promised date, the date on the PO when it was issued to the supplier or first received. That date may be the buyer's need date rather than a date the supplier confirmed, and only POs the supplier actually got count: issued to the supplier, or with a posted receipt. A PO approved but not sent, with nothing received, is left out of every figure and listed as not sent to the supplier. A delivery counts when its original promised date falls in the period and every line has a posted receipt, or that date plus the grace days has passed; a delivery with a line not yet due and not received waits. A line ordered at zero, or closed with nothing received before it was due, is left out. A delivery past its original promised date plus the grace days with a line not received is overdue: late, not OTIF, and not in full yet. On time: every line's first receipt arrived by the original promised date plus the grace days; a partial first receipt counts. When the last line's first receipt is more than 3 days early, the delivery counts as early, not as a failure. In full: every line's accepted quantity eventually reached its ordered quantity. A delivery with a line still open with a shortfall is not in full yet; it is listed as pending and left out of the in-full rate until every line is fully received or closed. OTIF: every line's accepted quantity reached its ordered quantity by the original promised date plus the grace days; a delivery still short inside that window is undecided and left out of the OTIF rate. Rejection rate: rejected ÷ received quantity over the lines of these deliveries. When the lines are for more than one SKU or use different units, whose quantities cannot be added, it is the share of receipt lines (one PO line on one receipt) with a quantity rejected. Average delay: mean days from the original promised date to the last line's first receipt, over the late deliveries; for a line not received, to today, or to the day it was closed. Price variances: supplier invoices dated in the period with a price variance. \"vs current date\" repeats on time and OTIF against each line's current expected date, with the same grace days; a line not yet due against its current date counts as on time against it, and a line closed with nothing received counts as late. The current date moves when a supplier revises, so the gap shows how much the revisions hide. Fewer than 5 deliveries is an insufficient sample, and a rate whose own settled deliveries number fewer than 5 is not shown. Ranges are Wilson 95% intervals over deliveries.",
-    "统计单位是交付：同一采购订单中原始承诺交期相同的各行。原始承诺交期是采购订单下达给供应商或首次收货时订单上的日期，可能是采购方的需求日期，而非供应商确认的日期；只统计供应商实际收到的采购订单：已下达，或已有过账收货；已批准但未下达且没有收货的采购订单不计入任何指标，单独列为未下达。原始承诺交期在统计期内、且每一行都已过账收货或已超过该日期加宽限天数的交付计入统计；仍有行未到期且未收货的交付暂不判定。订购数量为 0 的行，以及到期前关闭且未收货的行不计入。超过原始承诺交期加宽限天数仍有行未收货的交付为逾期：记为迟到、非 OTIF，并列为尚未足量。准时：每一行第一次收货都在原始承诺交期加宽限天数之内到货，部分到货也算；最后一行的第一次收货提前超过 3 天记为过早到货，不算违约。足量：每一行累计合格收货最终达到订购数量；仍有行未收齐且未关闭的交付记为尚未足量，列为待定，在各行收齐或关闭前不计入足量率。OTIF：截至原始承诺交期加宽限天数，每一行累计合格收货都已达到订购数量；仍在该期限内且尚未收齐的交付暂不判定，不计入 OTIF。拒收率：这些交付各行的拒收数量 ÷ 收货数量。各行涉及多个 SKU 或单位不同、数量无法相加时，改为有拒收的收货行（一张收货单上的一个订单行）占全部收货行的比例。平均延迟：迟到交付从原始承诺交期到最后一行第一次收货的平均天数；有行未收货的算到今天，已关闭的算到关闭当天。价格差异：统计期内开具且存在价格差异的采购发票张数。“按当前日期”用每一行的当前预计交期和相同宽限天数重复准时和 OTIF 判断；按当前日期尚未到期的行视为准时，未收货即关闭的行视为迟到。供应商改期时当前日期会随之变化，两者的差距就是改期掩盖的延迟。少于 5 次交付为样本不足；某项指标自身已判定的交付少于 5 次时也不显示比率。区间为按交付计算的 Wilson 95% 置信区间。",
+    "Each figure counts deliveries: the lines of one PO that share an original promised date, the date on the PO when it was issued to the supplier or first received. That date may be the buyer's need date rather than a date the supplier confirmed, and only POs the supplier actually got count: issued to the supplier, or with a posted receipt. A PO approved but not sent, with nothing received, is left out of every figure and listed as not sent to the supplier. A delivery counts when its original promised date falls in the period and every line has a posted receipt, or that date plus the grace days has passed; a delivery with a line not yet due and not received waits. A line ordered at zero, or closed with nothing received before it was due, is left out. A delivery past its original promised date plus the grace days with a line not received is overdue: late, not OTIF, and not in full yet.\nOn time: every line's first receipt arrived by the original promised date plus the grace days; a partial first receipt counts. When the last line's first receipt is more than 3 days early, the delivery counts as early, not as a failure.\nIn full: every line's accepted quantity eventually reached its ordered quantity. A delivery with a line still open with a shortfall is not in full yet; it is listed as pending and left out of the in-full rate until every line is fully received or closed.\nOTIF: every line's accepted quantity reached its ordered quantity by the original promised date plus the grace days; a delivery still short inside that window is undecided and left out of the OTIF rate.\nRejection rate: rejected ÷ received quantity over the lines of these deliveries. When the lines are for more than one SKU or use different units, whose quantities cannot be added, it is the share of receipt lines (one PO line on one receipt) with a quantity rejected.\nAverage delay: mean days from the original promised date to the last line's first receipt, over the late deliveries; for a line not received, to today, or to the day it was closed.\nPrice variances: supplier invoices dated in the period with a price variance.\n\"vs current date\" repeats on time and OTIF against each line's current expected date, with the same grace days; a line not yet due against its current date counts as on time against it, and a line closed with nothing received counts as late. The current date moves when a supplier revises, so the gap shows how much the revisions hide.\nFewer than 5 deliveries is an insufficient sample, and a rate whose own settled deliveries number fewer than 5 is not shown. Ranges are Wilson 95% intervals over deliveries.",
+    "统计单位是交付：同一采购订单中原始承诺交期相同的各行。原始承诺交期是采购订单下达给供应商或首次收货时订单上的日期，可能是采购方的需求日期，而非供应商确认的日期；只统计供应商实际收到的采购订单：已下达，或已有过账收货；已批准但未下达且没有收货的采购订单不计入任何指标，单独列为未下达。原始承诺交期在统计期内、且每一行都已过账收货或已超过该日期加宽限天数的交付计入统计；仍有行未到期且未收货的交付暂不判定。订购数量为 0 的行，以及到期前关闭且未收货的行不计入。超过原始承诺交期加宽限天数仍有行未收货的交付为逾期：记为迟到、非 OTIF，并列为尚未足量。\n准时：每一行第一次收货都在原始承诺交期加宽限天数之内到货，部分到货也算；最后一行的第一次收货提前超过 3 天记为过早到货，不算违约。\n足量：每一行累计合格收货最终达到订购数量；仍有行未收齐且未关闭的交付记为尚未足量，列为待定，在各行收齐或关闭前不计入足量率。\nOTIF：截至原始承诺交期加宽限天数，每一行累计合格收货都已达到订购数量；仍在该期限内且尚未收齐的交付暂不判定，不计入 OTIF。\n拒收率：这些交付各行的拒收数量 ÷ 收货数量。各行涉及多个 SKU 或单位不同、数量无法相加时，改为有拒收的收货行（一张收货单上的一个订单行）占全部收货行的比例。\n平均延迟：迟到交付从原始承诺交期到最后一行第一次收货的平均天数；有行未收货的算到今天，已关闭的算到关闭当天。\n价格差异：统计期内开具且存在价格差异的采购发票张数。\n“按当前日期”用每一行的当前预计交期和相同宽限天数重复准时和 OTIF 判断；按当前日期尚未到期的行视为准时，未收货即关闭的行视为迟到。供应商改期时当前日期会随之变化，两者的差距就是改期掩盖的延迟。\n少于 5 次交付为样本不足；某项指标自身已判定的交付少于 5 次时也不显示比率。区间为按交付计算的 Wilson 95% 置信区间。",
   ],
   drilldown: ["Deliveries behind {metric}", "{metric} 对应的交付"], allLines: ["All deliveries", "全部交付"], close: ["Close", "关闭"],
   deliveryLines: ["{n} lines", "{n} 行"], deliveryLinesOne: ["1 line", "1 行"],
@@ -222,34 +222,26 @@ function PeriodFilter({ from, to, graceDays, asOf, onChange, onReload, dates = t
   );
 }
 
-function Definition() {
+// How the figures work out is the assistant's to explain (owner, 2026-12-22):
+// the page keeps one line, and unfolds the definition only where the
+// assistant does not answer.
+function Definition({ supplierName }: { supplierName?: string }) {
   const tr = useCopy();
-  const [open, setOpen] = useState(false);
-  const panel = useRef<HTMLSpanElement>(null);
-  // Inside the screen: shift left by what runs past the right edge.
-  useLayoutEffect(() => {
-    const node = panel.current;
-    if (!open || !node) return;
-    node.style.transform = "";
-    const overflow = node.getBoundingClientRect().right - (window.innerWidth - 8);
-    if (overflow > 0) node.style.transform = `translateX(-${Math.ceil(overflow)}px)`;
-  }, [open]);
+  const { t: text } = useI18n();
   return (
-    <span className="relative inline-flex">
-      <button type="button" aria-label={tr("definitionTitle")} aria-expanded={open} data-testid="supplier-performance-definition-toggle" onClick={() => setOpen((value) => !value)} onBlur={() => setOpen(false)} className="rounded p-1 hover:bg-slate-100" title={tr("definitionTitle")}>
-        <Info size={14} color={A.blue} />
-      </button>
-      {open && (
-        <span ref={panel} role="tooltip" data-testid="supplier-performance-definition" className="absolute left-0 top-7 z-20 w-[min(28rem,80vw)] rounded-lg border bg-white p-3 text-left text-[11px] font-normal leading-5 shadow-lg" style={{ color: A.label, borderColor: A.border }}>
-          <span className="mb-1 block font-semibold">{tr("definitionTitle")}</span>
-          {tr("definition")}
-        </span>
-      )}
-    </span>
+    <PageHelp
+      part
+      page="supplier_performance"
+      question={supplierName ? text("ai.v2.page.supplier_performance.askItem", { supplier: supplierName }) : undefined}
+      testId="supplier-performance-definition"
+      notes={tr("definition").split("\n").map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+    />
   );
 }
 
 type MetricKey = "onTime" | "onTimeCurrent" | "early" | "inFull" | "pending" | "otif" | "otifCurrent" | "rejection" | "averageDelay" | "priceVariances" | "notSent" | "all";
+const RATE_METRICS = ["onTime", "onTimeCurrent", "early", "inFull", "otif", "otifCurrent"] as const;
+type RateMetric = (typeof RATE_METRICS)[number];
 // The deliveries behind each figure; the result is the delivery's, not a line's.
 const DELIVERY_FILTERS: Record<Exclude<MetricKey, "priceVariances" | "notSent">, (delivery: ScorecardObligation) => boolean> = {
   all: () => true,
@@ -340,12 +332,15 @@ function Drilldown({ row, metric, onClose }: { row: SupplierScorecardRow; metric
     );
   }
   const deliveries = (row.obligations || []).filter(DELIVERY_FILTERS[metric]);
+  const rate = RATE_METRICS.includes(metric as RateMetric) && row.sampleStatus === "ok" ? row.metrics[metric as RateMetric] : null;
+  const range = rate?.rate !== null && rate?.interval ? tr("interval", { n: rate.of, low: format.percent(rate.interval.low), high: format.percent(rate.interval.high) }) : "";
   const result = (item: { onTime?: boolean; early?: boolean }) => item.onTime ? (item.early ? tr("resultEarly") : tr("resultOnTime")) : tr("resultLate");
   const inFullText = (item: { inFull?: boolean | null; inFullPending?: boolean }) => item.inFullPending ? tr("inFullNotYet") : item.inFull ? tr("inFullYes") : tr("inFullNo");
   const otifText = (value: boolean | null | undefined) => value === null || value === undefined ? "—" : value ? tr("yes") : tr("no");
   return (
     <div className="mt-3 rounded-lg border p-3" style={{ borderColor: A.border }} data-testid="supplier-performance-drilldown">
       <div className="flex items-center justify-between"><h3 className="text-[13px] font-semibold leading-5" style={{ color: A.label }}>{heading}</h3><button type="button" onClick={onClose} className="text-xs" style={{ color: A.blue }}>{tr("close")}</button></div>
+      {range && <p className="mt-1 text-[11px]" style={{ color: A.sub }} data-testid="supplier-performance-range">{range}</p>}
       {deliveries.length ? (
         <div className="mt-2 overflow-x-auto"><table className={`w-full min-w-[860px] ${tableBodyTextClass}`}><thead><tr style={{ ...listHeadRowStyle, color: A.gray1 }}>{[tr("po"), tr("sku"), tr("original"), tr("current"), tr("arrived"), tr("lateBy"), tr("result"), tr("received"), tr("rejected"), tr("fullOn"), tr("inFull"), tr("otifShort"), tr("amount")].map((header) => <th key={header} className={`px-3 py-2 ${[tr("ordered"), tr("amount"), tr("variance"), tr("lateBy"), tr("received"), tr("rejected")].includes(header) ? "text-right" : "text-left"} ${typography.tableHeader}`} style={{ color: A.gray1 }}>{header}</th>)}</tr></thead>
           <tbody>{deliveries.map((delivery) => (
@@ -387,10 +382,6 @@ function Drilldown({ row, metric, onClose }: { row: SupplierScorecardRow; metric
       ) : <p className="mt-2 text-xs" style={{ color: A.sub }}>{tr("noDrilldown")}</p>}
     </div>
   );
-}
-
-function intervalText(interval: Interval, sampleStatus: string, format: ReturnType<typeof useFormat>, tr: ReturnType<typeof useCopy>) {
-  return sampleStatus === "ok" && interval ? tr("interval", { low: format.percent(interval.low), high: format.percent(interval.high) }) : undefined;
 }
 
 function Notes({ row, limitations }: { row: SupplierScorecardRow; limitations: string[] }) {
@@ -440,7 +431,6 @@ function SupplierFigures({ row, limitations }: { row: SupplierScorecardRow; limi
         <Tile testId="supplier-performance-price-variances" label={tr("priceVariances")} value={m.priceVariances.visible ? format.number(m.priceVariances.count) : tr("hidden")} detail={m.priceVariances.amounts.map((item) => format.money(item.amount, item.currency)).join(" · ") || undefined} onClick={() => setMetric("priceVariances")} />
         <Tile testId="supplier-performance-lines" label={tr("lines")} value={format.number(row.sampleSize)} detail={[tr("deliveryLines", { n: format.number(row.lineCount) }), ...row.orderedValue.map((item) => format.money(item.amount, item.currency))].join(" · ")} onClick={() => setMetric("all")} />
       </div>
-      {status === "ok" && <p className="mt-2 text-[11px]" style={{ color: A.gray1 }} data-testid="supplier-performance-on-time-interval">{tr("onTimeOriginal")}: {intervalText(m.onTime.interval, status, format, tr)} · {tr("onTimeCurrent")}: {intervalText(m.onTimeCurrent.interval, status, format, tr)}<br />{tr("inFull")}: {intervalText(m.inFull.interval, status, format, tr) || tr("fewerSettled")} · {tr("otifOriginal")}: {intervalText(m.otif.interval, status, format, tr) || tr("fewerSettled")}</p>}
       <NotSentButton row={row} onOpen={() => setMetric("notSent")} />
       {metric && <Drilldown row={row} metric={metric} onClose={() => setMetric(null)} />}
       <Notes row={row} limitations={limitations} />
@@ -486,7 +476,7 @@ export function SupplierPerformancePanel({ supplierId }: { supplierId: string })
     <Card className="p-4 sm:p-5" data-testid="supplier-performance-panel">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="fc-section-title flex items-center gap-1" style={{ color: A.label }}>{tr("title")}<Definition /></h2>
+          <div className="flex flex-wrap items-center gap-x-4"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("title")}</h2><Definition supplierName={row?.supplierName} /></div>
           <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("subtitle")}{data?.rules.promiseBasis === "po_date" && <span data-testid="supplier-performance-basis"> {tr("basisNote")}</span>}</p>
           {data && <p className="mt-1 text-[11px]" style={{ color: A.gray1 }} data-testid="supplier-performance-scope">{formatCalendarDay(data.period.from, locale)} — {formatCalendarDay(data.period.to, locale)} · {tr("graceDays")}: {data.rules.graceDays}</p>}
         </div>
@@ -515,7 +505,7 @@ export function SupplierPerformanceTable({ datesFromPage = false }: { datesFromP
     <Card className="p-4" data-testid="supplier-performance-table">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="flex items-center gap-1 text-sm font-semibold">{tr("title")}<Definition /></h2>
+          <div className="flex flex-wrap items-center gap-x-4"><h2 className="text-sm font-semibold">{tr("title")}</h2><Definition /></div>
           <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("subtitle")}{data?.rules.promiseBasis === "po_date" && <span data-testid="supplier-performance-basis"> {tr("basisNote")}</span>}</p>
           {data && <p className="mt-1 text-[11px]" style={{ color: A.gray1 }}>{formatCalendarDay(data.period.from, locale)} — {formatCalendarDay(data.period.to, locale)} · {tr("graceDays")}: {data.rules.graceDays}</p>}
         </div>
@@ -543,7 +533,7 @@ export function SupplierPerformanceTable({ datesFromPage = false }: { datesFromP
                         <td className="p-2 tabular-nums">{cell(row, format.percent(row.metrics.early.rate))}</td>
                         <td className="p-2 tabular-nums">{rejectionText(row, format, tr)}</td>
                       </> : <td colSpan={7} className="p-2" style={{ color: A.gray2 }}>{tr("insufficient")}</td>}
-                      <td className="p-2 tabular-nums">{row.metrics.averageDelayDays.value === null ? "—" : tr("days", { n: format.number(row.metrics.averageDelayDays.value) })}</td>
+                      <td className="whitespace-nowrap p-2 tabular-nums">{row.metrics.averageDelayDays.value === null ? "—" : tr("days", { n: format.number(row.metrics.averageDelayDays.value) })}</td>
                       <td className="p-2 tabular-nums">{row.metrics.priceVariances.visible ? format.number(row.metrics.priceVariances.count) : tr("hidden")}</td>
                       <td className="whitespace-nowrap p-2"><button type="button" onClick={() => setOpen(open === row.supplierId ? null : row.supplierId)} style={{ color: A.blue }} aria-expanded={open === row.supplierId}>{tr("view")}</button></td>
                     </tr>

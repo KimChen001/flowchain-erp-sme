@@ -496,7 +496,7 @@ on the reorder list, is a card of its own.
 **Supplier performance** (in **Supplier analytics** and on a supplier's
 **Performance** tab):
 - **What is measured.** Deliveries against the date on the purchase order when it was issued to the supplier or first received, over the last 90 days by default. A delivery is the lines of one purchase order that share that date. Later changes move only the current date, which is shown beside it ("vs current date").
-- **The measures.** On time, in full, OTIF (on time and in full), early deliveries, and receipt lines with a rejection. **Grace days** sets the days of grace. Each figure opens the deliveries behind it.
+- **The measures.** On time, in full, OTIF (on time and in full), early deliveries, and receipt lines with a rejection. **Grace days** sets the days of grace. Each figure opens the deliveries behind it, with the range the true rate is likely to be in.
 - **Which orders count.** Only orders issued to the supplier, or with a posted receipt. Approved orders not yet sent are listed as **Not sent to supplier: {n}**.
 - **Small samples.** A supplier with fewer than five deliveries shows "Fewer than 5 deliveries" instead of a rate.
 - **In the research workspaces,** assumed suppliers deliver on time and in full, except in the UCI scene and UCI's short deliveries (section 4).
@@ -517,7 +517,7 @@ the language it prints in. Firefox and Safari print no page numbers.
 - Open it with the **AI assistant** button at the bottom right of every page. It is one assistant for the whole workspace, whichever page you are on.
 - On a wide screen it docks on the right and the page narrows; **Expand assistant** and **Collapse assistant** change its width. On a narrow screen it opens over the page, and on a phone it fills the screen. The × minimizes it, and **New conversation** starts again.
 - It knows the record of the page you are on, and uses it only when the question points to it ("this PO").
-- **Explain this page**, on **Reorder list** and **Demand & forecast**, opens the assistant and asks what the page tells you and what to do first. It knows how the page works its figures out, and can go on to prepare the purchase request. Where the assistant does not answer, the same place reads **How this is worked out** and opens the method on the page.
+- **Explain this page**, on **Reorder list** and **Demand & forecast**, and **Explain these figures**, on **Supplier performance**, open the assistant and ask what the page tells you and what to do first. The assistant knows how the page works its figures out, and can go on to the next step, such as the purchase request. Where the assistant does not answer, the same place reads **How this is worked out** and opens the method on the page.
 - It answers in the language of your question, English or Chinese. Dates and numbers keep the workspace's regional format in both languages, for example "18 Nov 2026" in UCI and "Nov 18, 2026" in M5.
 
 ### What it needs
@@ -614,7 +614,7 @@ them yourself, or from a Today card when supplier email is on.
 Each model call sends:
 - the conversation on your thread: your questions, the earlier answers, the tool calls and the tool results;
 - the records the assistant reads to answer. These are only records your role may see, with hidden amounts left out and no contact emails or phone numbers;
-- a context line: the answer language, the workspace's day, currency and time zone, the page's record, how the open page works its figures out (**Reorder list** and **Demand & forecast**, with what the second one shows you), what your role cannot see, and, when the server no longer had the conversation, up to three earlier questions and answers;
+- a context line: the answer language, the workspace's day, currency and time zone, the page's record, how the open page works its figures out (**Reorder list**, **Demand & forecast**, with what it shows you, and **Supplier performance**), what your role cannot see, and, when the server no longer had the conversation, up to three earlier questions and answers;
 - for questions about documents, the matching passages.
 
 FlowChain's own log keeps codes and counts per answer, never the words. One

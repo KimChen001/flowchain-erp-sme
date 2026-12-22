@@ -10,9 +10,10 @@ import { BACKTEST_WEEKS, MIN_FORECAST_WEEKS, NAIVE_WEEKS } from './item-demand-f
 import { ABC_SHARES, MIN_PATTERN_WEEKS, OVERVIEW_WEEKS, RECENT_WEEKS } from './item-demand-overview.mjs'
 import { DEMAND_WINDOW_DAYS, MIN_SHIPMENT_DAYS } from './reorder-list.mjs'
 import { SUGGESTION_REVIEW_DAYS } from './reorder-point-suggestion.mjs'
+import { SUPPLIER_SCORECARD_RULES as SCORECARD } from './supplier-scorecard.mjs'
 
 const percent = (share) => `${Math.round(share * 100)}%`
-const EXPLAIN = 'The user has this page open: "this", "these" and a question that names no subject mean it; any other question is not about it. "how" is how the page works, and you may state its numbers. To explain the page, write for someone new to it: what it tells them, one item as the example with its figures, and what to do first; four short sentences at most, with no formula and no term the page does not show unless they ask. '
+const EXPLAIN = 'The user has this page open: "this", "these" and a question that names no subject mean it; any other question is not about it. "how" is how the page works, and you may state its numbers. To explain the page, write for someone new to it: what it tells them, one example with its figures, and what to do first; four short sentences at most, with no formula and no term the page does not show unless they ask. '
 
 const PAGES = {
   reorder_list: {
@@ -38,6 +39,20 @@ const PAGES = {
       `An item's own view forecasts one week ahead and needs at least ${MIN_FORECAST_WEEKS} weeks of history. Each of its last ${BACKTEST_WEEKS} weeks was forecast from the weeks before it only, beside a ${NAIVE_WEEKS}-week average as the simple rule to beat. Forecast error = total of the differences / total shipped. The upper line would have been enough in about 5 of 6 weeks.`,
       'In Chinese the page writes the types 平稳, 量不稳, 间歇, 零星 and 新品.',
       'The page only shows: nothing on it changes a reorder point or orders anything.',
+    ],
+  },
+  supplier_performance: {
+    name: 'Supplier performance',
+    note: `${EXPLAIN}Read it with supplier_performance: the page opens on the last ${SCORECARD.periodDays} days, and the user may have changed the period, so say which dates your figures cover. On a supplier's record the page is that supplier's. Then offer the next step as a follow-up: the supplier's orders that are late now (list_purchase_orders).`,
+    how: [
+      'It counts deliveries: the lines of one PO due on one date. That date is the one on the PO when it was sent or first received, so it may be the buyer\'s need date, not one the supplier confirmed. A delivery belongs to the period its date falls in.',
+      'A delivery counts once every line has a posted receipt, or once its date has passed. A PO approved but not sent, with nothing received, is in no figure; the page lists it as "Not sent to supplier".',
+      `On time: the first receipt of every line came by that date plus the grace days (${SCORECARD.graceDays} unless changed); a partial receipt counts. Early: more than ${SCORECARD.earlyDays} days before it, still on time.`,
+      '"vs current date" measures against the date as it stands now. That date moves when the supplier revises it, so the gap between the two rates is what the revisions hide.',
+      'In full: the accepted quantity reached the ordered quantity in the end; a delivery still open and short waits. OTIF, on time and in full: it did so by the date.',
+      'Rejection rate: rejected / received quantity; for several items or units, the share of receipt lines with a rejection. Average delay: over the late deliveries only. Price variances: supplier invoices of the period with a price difference.',
+      `Under ${SCORECARD.minimumSample} deliveries no percentage is shown: too few to judge a supplier by.`,
+      'In Chinese the page writes 准时率, 足量率, OTIF, 过早到货, 拒收率 and 平均延迟.',
     ],
   },
 }
