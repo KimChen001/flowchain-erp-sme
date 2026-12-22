@@ -169,11 +169,45 @@ test("a typed question shows what the assistant reads, then its answer with a co
   expect(await chineseLines(panel)).toEqual([]);
   // A starter card is asked like a typed question: streamed, to the model.
   await newConversation(panel, "New conversation");
-  await panel.getByTestId("ai-empty-prompt-chip").filter({ hasText: "What should I handle first today?" }).click();
+  await panel.getByTestId("ai-empty-prompt-chip").first().click();
   await expect(panel.getByTestId("ai-progress-line")).toBeVisible();
   const accepts = await stream.accepts();
   expect(accepts).toHaveLength(2);
   for (const accept of accepts) expect(accept).toContain("application/x-ndjson");
+});
+
+// What needs attention is said in the assistant (owner, 2026-12-22), in a few
+// short lines; pressing one asks about it.
+test("the assistant opens with what needs attention, and a line asks about it", async ({ page }) => {
+  await signIn(page);
+  await withModel(page);
+  let attention: unknown[] = [
+    { code: "orders_overdue", count: 1 },
+    { code: "payables_overdue", count: 36, amounts: [{ currency: "USD", amount: 32903.49 }] },
+    { code: "receivables_overdue", count: 1559, amounts: [{ currency: "USD", amount: 10 }, { currency: "EUR", amount: 5 }] },
+  ];
+  await page.route("**/api/home/overview", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), attention } });
+  });
+  const panel = await openAssistant(page);
+  const lines = panel.getByTestId("ai-attention");
+  // One currency shows its amount; two are left to the answer.
+  await expect(lines).toHaveText(["1 purchase order overdue", "36 supplier invoices past due$32,903", "1,559 customer invoices past due"]);
+  // They stand in for the two cards that would ask the same.
+  await expect(panel.getByTestId("ai-empty-prompt-chip")).toHaveText(["Draft a purchase request", "What does our purchasing policy say?"]);
+  expect(await chineseLines(panel)).toEqual([]);
+  const stream = await streamAnswers(page);
+  await lines.nth(1).click();
+  await expect(panel.getByTestId("ai-message-user")).toHaveText("Which supplier invoices are past due, and which should we pay first?");
+  await expect(panel.getByTestId("ai-progress-line")).toBeVisible();
+  expect(await stream.accepts()).toHaveLength(1);
+
+  // Nothing needs attention: nothing is said, and the four cards are back.
+  attention = [];
+  await newConversation(panel, "New conversation");
+  await expect(panel.getByTestId("ai-empty-prompt-chip")).toHaveCount(4);
+  await expect(lines).toHaveCount(0);
 });
 
 test("the record chip of an answer opens the contract", async ({ page }) => {

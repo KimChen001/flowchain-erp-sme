@@ -314,6 +314,14 @@ being short.
 
 ### 8.2 Where and when it runs
 
+> **Changed 2026-12-22 (owner):** no "This week" card on a report page. What needs
+> attention is said in the assistant: its opening screen has at most three short
+> lines (items short of stock for sales orders, overdue purchase orders, supplier
+> and customer invoices past due), from Today's rows, and pressing one asks about
+> it in the conversation (`server/domain/today-attention.mjs`). What moved, and
+> why, is an answer there too (`explain_change`). Step 3 of §9 and decision R5
+> read with this change.
+
 - **In the app first:** a "This week" card on the Overview dashboard, computed when
   the page opens. It needs neither a model nor a scheduler, so it can ship early (§9, step 3).
 - **On a schedule later,** on PR #229's runner:
@@ -364,7 +372,7 @@ Each step is its own PR with green CI. Sizes are rough, in working days.
 | 0 | One metric registry: live definitions as the registry; labels into copy; coverage on every value; saved views mapped; older catalog removed; agreement test | 3–4 | — |
 | 1 | Period comparison on KPIs, in workspace days | 2–3 | 0 |
 | 2 | Breakdowns: spend price/quantity/new/stopped, late deliveries by supplier; the "What changed" strip | 4–5 | 1 |
-| 3 | "This week" card on the Overview, computed on open; the "Data to fix" line | 2–3 | 2 |
+| 3 | What needs attention, in the assistant's opening screen (changed 2026-12-22, §8.2; was a "This week" card on the Overview) | 1 | 2 |
 | 4 | "Ask about this": report context in the panel; `metric_value`, `metric_breakdown`, `explain_change`; eval cases in both languages | 3–4 | #227 and #228 merged; 0–2 |
 | 5 | The scheduled brief: Today row and A7 email | 2–3 | #229 step 2 (runner) |
 | 6 | Thresholds and alerts, with auto-quiet | 4–5 | #229 step 4 (hourly triggers); 5 |
@@ -425,7 +433,7 @@ starts with steps 0–1 in December, and steps 0–3 may move earlier when there
 | R2 | Comparison bases | The previous period of the same length and the same period last year, in workspace days; nothing shown without an earlier record or below a minimum sample |
 | R3 | First breakdowns | Committed spend (price, quantity, new, stopped) and late deliveries by supplier; the others later |
 | R4 | "Ask about this" | On every KPI and visual, only in workspaces with AI on; Show data stays for everyone |
-| R5 | The brief's form | The in-app "This week" card first, computed on open. The scheduled brief on #229's runner later, Monday 07:00 workspace time, email under A7 (counts, numbers, a link) |
+| R5 | The brief's form | What needs attention in the assistant's opening screen (changed 2026-12-22, §8.2; was a "This week" card on the Overview). The scheduled brief on #229's runner later, Monday 07:00 workspace time, email under A7 (counts, numbers, a link) |
 | R6 | Who gets the brief | Workspace administrators by default; others subscribe themselves; each person's brief uses their own permissions |
 | R7 | Ordering findings | A fixed section order, then the size of the change in its own unit or the date; no blended score |
 | R8 | Thresholds | Set by an administrator per metric; none by default; auto-quiet after 5 dismissals in a row |

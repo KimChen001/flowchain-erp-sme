@@ -19,6 +19,7 @@ import { followUpMessage, followUpSendErrorText, invoiceCorrectionMessage, useDe
 import { formatLocaleAmount } from "../../lib/format";
 import { useTodayRowFormat } from "./todayRowFormat";
 import { SupplierReplies } from "../purchasing/supplierReply/SupplierReplies";
+import type { AttentionFact } from "../ai-assistant/v2/AttentionRows";
 
 // The decision cards on Today (docs/drafted-decisions-design.md): for each row
 // the server prepared a next step for (GET /api/home/overview, decisions),
@@ -185,7 +186,7 @@ export function DecisionSection({ decisions, overdueOnly, ...rest }: Omit<Shared
   );
 }
 
-type Overview = { today: string; decisions?: TodayDecisions };
+type Overview = { today: string; decisions?: TodayDecisions; attention?: AttentionFact[] };
 
 // Today's decision cards inside an assistant answer (the decisions part of
 // assistant v2, show_decisions): the items the answer named, read from Today
@@ -193,18 +194,22 @@ type Overview = { today: string; decisions?: TodayDecisions };
 // Today. After a click the cards read Today again; an item no longer waiting
 // says how it was settled. Without keys (the assistant's welcome) it is one
 // line, "Waiting for your decision · 4", that opens the first `limit` items;
-// nothing when none waits.
-export function TodayDecisionCards({ keys: named, more: namedMore = 0, limit = 3 }: { keys?: string[]; more?: number; limit?: number }) {
+// nothing when none waits. The welcome's other lines (`lead`: what needs
+// attention, handed over by onAttention) share one box with it.
+export function TodayDecisionCards({ keys: named, more: namedMore = 0, limit = 3, lead = null, onAttention }: { keys?: string[]; more?: number; limit?: number; lead?: ReactNode; onAttention?: (facts: AttentionFact[]) => void }) {
   const t = useDecisionCopy();
   const [overview, setOverview] = useState<Overview | null>(null);
   const [failed, setFailed] = useState(false);
   const [welcomeOpen, setWelcomeOpen] = useState(false);
   const load = async () => {
     try {
-      setOverview(await apiJson<Overview>("/api/home/overview"));
+      const read = await apiJson<Overview>("/api/home/overview");
+      setOverview(read);
       setFailed(false);
+      onAttention?.(read.attention || []);
     } catch {
       setFailed(true);
+      onAttention?.([]);
     }
   };
   useEffect(() => { void load(); }, [(named || []).join("|")]);
@@ -220,21 +225,23 @@ export function TodayDecisionCards({ keys: named, more: namedMore = 0, limit = 3
   const shownNumber = useDocumentNumbers(shownRows.filter((row) => row.label === row.recordId).map((row) => [row.entityType, row.recordId] as const));
   const labelOf = (row: TodayRow) => (row.label === row.recordId ? shownNumber(row.entityType, row.recordId) || row.label : row.label);
   const status = useAsideStatus([...aside.values()], day);
-  if (welcome && (failed || !overview || !decisions?.available || !keys.length)) return null;
+  const box = "divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200";
+  if (welcome && (failed || !overview || !decisions?.available || !keys.length)) return lead ? <div className={box}>{lead}</div> : null;
   if (failed || (overview && !decisions?.available)) return <p className="text-xs" style={{ color: A.sub }} data-testid="ai-decisions-unavailable">{t("chatUnavailable")}</p>;
   if (!overview) return <p className="text-xs" style={{ color: A.sub }}>{t("chatLoading")}</p>;
   const shared: Shared = { canDecide: decisions?.canDecide === true, decideKinds: decisions?.canDecideKinds ?? null, today, day, dateText, tone, kindLabel, labelOf, onChanged: () => { void load(); } };
   const heading = welcome ? (
-    <button type="button" className="flex w-full items-center gap-1.5 rounded-lg border px-3 py-2 text-left text-[13px] font-semibold hover:bg-slate-50" style={{ color: A.label, borderColor: A.gray4 }} aria-expanded={welcomeOpen} onClick={() => setWelcomeOpen((value) => !value)} data-testid="ai-welcome-decisions-toggle">
-      <Sparkles size={14} style={{ color: "#2563eb" }} aria-hidden />
+    <button type="button" className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13px] leading-snug hover:bg-slate-50" style={{ color: A.label }} aria-expanded={welcomeOpen} onClick={() => setWelcomeOpen((value) => !value)} data-testid="ai-welcome-decisions-toggle">
+      <Sparkles size={15} className="shrink-0" style={{ color: "#2563eb" }} aria-hidden />
       <span className="flex-1">{t("welcomeTitle", { n: waiting.size })}</span>
       {welcomeOpen ? <ChevronDown size={14} style={{ color: A.gray1 }} aria-hidden /> : <ChevronRight size={14} style={{ color: A.gray1 }} aria-hidden />}
     </button>
   ) : null;
-  if (welcome && !welcomeOpen) return <div data-testid="ai-welcome-decisions">{heading}</div>;
+  const top = welcome ? <div className={box}>{lead}{heading}</div> : null;
+  if (welcome && !welcomeOpen) return <div data-testid="ai-welcome-decisions">{top}</div>;
   return (
     <div className="space-y-2" data-testid={welcome ? "ai-welcome-decisions" : "ai-decisions"}>
-      {heading}
+      {top}
       <ul className="space-y-2">
         {keys.map((key) => {
           const entry = waiting.get(key);
