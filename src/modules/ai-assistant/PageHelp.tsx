@@ -5,7 +5,7 @@ import { useI18n } from "../../i18n/I18n";
 import { useAssistantReady } from "./aiRuntimeGateway";
 
 // The pages the assistant can explain (server/domain/ai-assistant-v2-open-page.mjs).
-export type AssistantPage = "reorder_list" | "demand";
+export type AssistantPage = "reorder_list" | "demand" | "supplier_performance";
 // The open page, with the item open on it when it shows one.
 export type AssistantOpenPage = { page: AssistantPage; pageItem?: string };
 
@@ -15,7 +15,8 @@ export const AssistantPageContext = createContext<{ setPage: (page: AssistantOpe
 // A page that works figures out says how in the assistant, not in paragraphs
 // of its own (owner, 2026-12-22): one button, whose press asks. `notes` is the
 // method text, folded, for a workspace where the assistant does not answer.
-export function PageHelp({ page, item, question, testId, notes }: { page: AssistantPage; item?: string; question?: string; testId: string; notes: ReactNode }) {
+// `part`: the figures are one part of a page with more on it.
+export function PageHelp({ page, item, question, testId, notes, part = false }: { page: AssistantPage; item?: string; question?: string; testId: string; notes: ReactNode; part?: boolean }) {
   const { t } = useI18n();
   const assistant = useContext(AssistantPageContext);
   const ready = useAssistantReady(Boolean(assistant));
@@ -32,7 +33,7 @@ export function PageHelp({ page, item, question, testId, notes }: { page: Assist
     return (
       <button type="button" data-testid="page-help-ask" onClick={() => assistant.ask(question || t(`ai.v2.page.${page}.ask`))} className={button} style={{ color: A.blue }}>
         <Sparkles size={14} aria-hidden />
-        {t("ai.v2.page.explain")}
+        {t(part ? "ai.v2.page.explainPart" : "ai.v2.page.explain")}
       </button>
     );
   }

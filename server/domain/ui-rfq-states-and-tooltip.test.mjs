@@ -48,18 +48,13 @@ test("an RFQ participant's states are status chips in the shared tones", () => {
   ]) assert.ok(page.includes(pair), pair)
 })
 
-test('the supplier performance definition stays inside the screen on a phone', () => {
+test('the supplier performance page has no floating panel of method text', () => {
   const panel = read('src/modules/srm/supplierPerformance.tsx')
-  // Desktop is unchanged: it still opens 28rem wide below the icon.
-  assert.ok(panel.includes('<span ref={panel} role="tooltip" data-testid="supplier-performance-definition" className="absolute left-0 top-7 z-20 w-[min(28rem,80vw)] '))
-  // It sits inside the section heading, so its text is set back to normal
-  // weight; only its own title stays bold (the 11/22 shots showed it all semibold).
-  assert.ok(panel.includes('text-left text-[11px] font-normal leading-5 shadow-lg"'))
-  assert.ok(panel.includes('<span className="mb-1 block font-semibold">{tr("definitionTitle")}</span>'))
-  // Once open, it moves left by however much runs past the right edge, 8 px in.
-  assert.ok(panel.includes('const panel = useRef<HTMLSpanElement>(null);'))
-  assert.ok(panel.includes('useLayoutEffect(() => {'))
-  assert.ok(panel.includes('const overflow = node.getBoundingClientRect().right - (window.innerWidth - 8);'))
-  assert.ok(panel.includes('if (overflow > 0) node.style.transform = `translateX(-${Math.ceil(overflow)}px)`;'))
-  assert.ok(panel.includes('}, [open]);'))
+  // The assistant explains the figures (owner, 2026-12-22). Without it the
+  // definition unfolds in the page, so it cannot run past a phone's edge.
+  assert.doesNotMatch(panel, /role="tooltip"|useLayoutEffect|definitionTitle/)
+  assert.ok(panel.includes('testId="supplier-performance-definition"'))
+  // One measure to a paragraph, in both languages.
+  const definition = panel.match(/\n  definition: \[\n    "(.*)",\n    "(.*)",\n  \],/)
+  assert.deepEqual(definition.slice(1).map((text) => text.split('\\n').length), [9, 9])
 })
