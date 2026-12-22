@@ -9,6 +9,7 @@ import { createAssistantV2TurnRecorder, deleteAssistantV2Conversation, listAssis
 import { aiInjectionDetected } from '../domain/ai-injection-guard.mjs'
 import { aboutReportInjected } from '../domain/ai-assistant-v2-about-report.mjs'
 import { readFirstRunSetup } from '../domain/first-run-setup.mjs'
+import { itemStockUnit } from '../domain/item-stock-unit.mjs'
 import { ITEM_SUPPLIER_NAMESPACE } from '../domain/master-data-commands.mjs'
 import { reportReadAccessFor } from '../domain/report-read-access.mjs'
 import { loadAiSkillContext } from '../domain/ai-skill-context.mjs'
@@ -145,9 +146,11 @@ async function addFormNotes({ context, session, threadId, userId, formResults })
   let added = 0
   // A record card reports each step the user took in it ({ actionId, type,
   // id, action }); forms report what they created.
-  for (const entry of formResults.filter((row) => row && typeof row === 'object' && 'actionId' in row).slice(0, ACTION_RESULTS)) {
+  const taken = formResults.filter((row) => row && typeof row === 'object' && 'actionId' in row)
+  for (const entry of taken.filter((row) => row.type !== 'item').slice(0, ACTION_RESULTS)) {
     added += await addActionNote({ context, session, threadId, userId, entry })
   }
+  added += await addReorderPointNote({ context, session, threadId, userId, entries: taken.filter((row) => row.type === 'item').slice(0, REORDER_POINT_RESULTS) })
   for (const entry of formResults.filter((row) => !(row && typeof row === 'object' && 'actionId' in row)).slice(0, FORM_RESULTS)) {
     const formId = text(entry?.formId)
     // A setup card reports the suppliers and items it created instead.
@@ -301,6 +304,40 @@ async function addActionNote({ context, session, threadId, userId, entry }) {
     // An unreadable report adds no note; the answer goes on.
     return 0
   }
+}
+
+// The reorder points the user saved in a reorder point card
+// (suggest_reorder_points), as reported by the client, become one note: each
+// only when this user updated the item from the very version the card saved
+// (the audit row of saveItemMaster, which carries the new version) while a
+// thread can live. The value is the item's own as it stands now, never the
+// client's.
+const REORDER_POINT_RESULTS = 20
+async function addReorderPointNote({ context, session, threadId, userId, entries }) {
+  const confirmed = []
+  for (const entry of entries) {
+    const actionId = text(entry?.actionId)
+    const id = text(entry?.id)
+    const key = `action:${actionId}`
+    const version = Number(actionId.match(/:set_reorder_point:v(\d{1,9})$/)?.[1])
+    if (text(entry?.action) !== 'set_reorder_point' || !ACTION_ID.test(actionId) || !actionId.startsWith(`${threadId}:`) || !Number.isInteger(version) || !RECORD_ID.test(id) || !actionId.includes(`:${id}:`) || session.forms.has(key) || confirmed.some((row) => row.key === key)) continue
+    try {
+      const [item, audits] = await Promise.all([
+        context.prisma.item.findFirst({ where: { id, tenantId: context.tenantId }, select: { id: true, sku: true, unit: true, reorderPoint: true, metadata: true } }),
+        context.prisma.auditLog.findMany({ where: { tenantId: context.tenantId, entityType: 'item', entityId: id, action: 'update', actorId: userId, createdAt: { gte: new Date(Date.now() - SETUP_NOTE_WINDOW_MS) } }, select: { metadata: true }, orderBy: { createdAt: 'desc' }, take: 20 }),
+      ])
+      const point = Number(item?.reorderPoint)
+      if (!item || !(point > 0) || !(Array.isArray(audits) ? audits : []).some((row) => Number(row?.metadata?.version) === version + 1)) continue
+      confirmed.push({ key, id, words: `${noteName(item.sku) || item.id} (now ${point}${noteName(itemStockUnit(item)) ? ` ${noteName(itemStockUnit(item))}` : ''})` })
+    } catch {
+      // An unreadable item adds nothing to the note.
+    }
+  }
+  if (!confirmed.length) return 0
+  const form = { reorderPoints: true, records: confirmed.map(({ id }) => ({ type: 'item', id })) }
+  for (const row of confirmed.slice(1)) session.forms.set(row.key, form)
+  session.note(confirmed[0].key, form, { role: 'user', content: [{ type: 'text', text: `${SERVER_NOTE_PREFIX}, not the user's words: with a card of this chat the user set the reorder point of ${confirmed.map((row) => row.words).join(', ')}.` }] })
+  return confirmed.length
 }
 
 // The first-day checklist for the panel's empty state, as Today builds it

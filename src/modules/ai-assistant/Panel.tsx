@@ -14,7 +14,7 @@ import { AttentionRows, type AttentionFact } from "./v2/AttentionRows";
 import type { AssistantOpenPage } from "./PageHelp";
 import { aboutReportContext, aboutReportStarters, type AboutReport } from "./v2/aboutReport";
 import { emptyAssistantV2Message, finishAssistantV2Message, foldAssistantV2Event, type AssistantV2Message } from "./v2/foldEvents";
-import type { PrReceipt, RecordActionReceipt, SetupReceipt } from "./v2/parts/types";
+import type { PrReceipt, RecordActionReceipt, ReorderPointsReceipt, SetupReceipt } from "./v2/parts/types";
 import { setupCreatedRecords } from "./v2/parts/SetupRecordsPart";
 import { assistantV2Failure, newThreadId, streamAssistantV2, type AssistantV2FormResult } from "./v2/streamClient";
 import { previousTurnsOf } from "./v2/previousTurns";
@@ -224,6 +224,7 @@ export default function FloatingAiAssistant({
   // Record card receipts by card id, and the steps already reported.
   const [actionReceipts, setActionReceipts] = useState<Record<string, RecordActionReceipt>>({});
   const reportedActionsRef = useRef(new Set<string>());
+  const [pointReceipts, setPointReceipts] = useState<Record<string, ReorderPointsReceipt>>({});
   // What readiness last said: whether the assistant answers here (with the
   // first-day checklist), or why it cannot (a notice code, shown up front).
   // null until it is read, or when it could not be read: the panel then asks
@@ -391,6 +392,7 @@ export default function FloatingAiAssistant({
     setSetupReceipts({});
     reportedSetupRef.current = new Set();
     setActionReceipts({});
+    setPointReceipts({});
     reportedActionsRef.current = new Set();
     onClearAbout?.();
     // The checklist may have moved on (records created in this conversation),
@@ -467,6 +469,14 @@ export default function FloatingAiAssistant({
     for (const step of fresh) reportedActionsRef.current.add(step.actionId);
     if (fresh.length) pendingFormResultsRef.current = [...pendingFormResultsRef.current, ...fresh.map((step) => ({ actionId: step.actionId, type: receipt.type, id: receipt.id, action: step.action }))];
     setActionReceipts((current) => ({ ...current, [cardId]: receipt }));
+  }
+
+  // Each reorder point saved in a card, reported once, with the next question.
+  function recordPointReceipt(cardId: string, receipt: ReorderPointsReceipt) {
+    const fresh = receipt.saved.filter((row) => !reportedActionsRef.current.has(row.actionId));
+    for (const row of fresh) reportedActionsRef.current.add(row.actionId);
+    if (fresh.length) pendingFormResultsRef.current = [...pendingFormResultsRef.current, ...fresh.map((row) => ({ actionId: row.actionId, type: "item" as const, id: row.id, action: "set_reorder_point" }))];
+    setPointReceipts((current) => ({ ...current, [cardId]: receipt }));
   }
 
   // Every question, typed or from a card or chip, goes to the assistant as it
@@ -661,6 +671,8 @@ export default function FloatingAiAssistant({
                       onSetupReceipt={recordSetupReceipt}
                       actionReceipts={actionReceipts}
                       onActionReceipt={recordActionReceipt}
+                      pointReceipts={pointReceipts}
+                      onPointReceipt={recordPointReceipt}
                       onNavigate={minimizeAfterNavigate}
                       onFollowUp={askAi}
                       onRetry={message.question ? () => askAi(message.question || "") : undefined}

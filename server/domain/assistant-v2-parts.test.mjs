@@ -35,6 +35,9 @@ async function loadClient() {
     import { RecordActionsPart, cardActions, recordActionErrorText, runRecordAction } from './src/modules/ai-assistant/v2/parts/RecordActionsPart.tsx'
     export const recordCard = (props) => renderToStaticMarkup(createElement(RecordActionsPart, { onNavigate: navigate, ...props }))
     export { cardActions, recordActionErrorText, runRecordAction }
+    import { ReorderPointsPart, saveReorderPoint } from './src/modules/ai-assistant/v2/parts/ReorderPointsPart.tsx'
+    export const pointCard = (props) => renderToStaticMarkup(createElement(ReorderPointsPart, { onNavigate: navigate, ...props }))
+    export { saveReorderPoint }
   `
   const result = await build({
     stdin: { contents: entry, resolveDir: root, loader: 'tsx', sourcefile: 'assistant-v2-parts-entry.tsx' },
@@ -129,7 +132,7 @@ test('the protocol accepts the design example and every event type, and lists th
     assert.ok(result.success, `${line.slice(0, 60)}: ${result.success ? '' : JSON.stringify(result.error.issues)}`)
   }
   assert.deepEqual([...STREAM_EVENT_TYPES], ['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions'])
+  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points'])
   const envelope = { v: 2, seq: 3 }
   for (const event of [
     { ...envelope, type: 'flag', partId: 'p1', spans: [{ text: '600', kind: 'number', reason: 'not_in_tool_results' }] },
@@ -1024,4 +1027,53 @@ test('after a step the card offers what the new status allows, and shows what it
   // The answer renders the card in place.
   const answer = client.answer({ parts: [ui('p2', 'record_actions', props, [ref('purchase_request', 'PR-0231')])], language: 'en-US' })
   assert.match(answer, /data-part-id="p2" data-component="record_actions"[^]*data-testid="ai-v2-record-actions"/)
+})
+
+// ----------------------------------------------------------- reorder point card
+
+const pointRow = (over = {}) => ({ ref: ref('item', 'ITEM-001', 'LDM-001'), name: 'Load Cell', unit: 'pcs', version: 4, recorded: 285, suggested: 310, value: 310, ...over })
+const pointProps = (rows = [pointRow()]) => ({ cardId: 'thr_7f2c:msg_19:p2', rows })
+
+test('the reorder point card shows the recorded and suggested values with one Save, in both languages', async () => {
+  assert.ok(safeParsePartProps('reorder_points', pointProps()).success)
+  assert.ok(!safeParsePartProps('reorder_points', pointProps([])).success)
+  assert.ok(!safeParsePartProps('reorder_points', pointProps([pointRow(), pointRow()])).success)
+  assert.ok(!safeParsePartProps('reorder_points', pointProps([pointRow({ value: 0 })])).success)
+  const client = await loadClient()
+  const one = client.pointCard({ props: pointProps(), language: 'en-US' })
+  assert.match(one, /Now 285</)
+  assert.match(one, /data-testid="ai-v2-reorder-point-value"[^>]*aria-label="New reorder point of LDM-001 \(pcs\)"[^>]*value="310"/)
+  assert.match(one, /data-testid="ai-v2-reorder-point-suggested"[^>]*>Suggested 310</)
+  assert.match(one, /data-testid="ai-v2-reorder-points-save"[^>]*>Save reorder point</)
+  assert.doesNotMatch(one, /type="checkbox"/)
+  // Several items: each with its own tick, one Save for all that would change.
+  const two = pointProps([pointRow(), pointRow({ ref: ref('item', 'ITEM-002', 'LDM-002'), recorded: null, suggested: null, value: null, unit: null })])
+  const many = client.pointCard({ props: two, language: 'en-US' })
+  assert.equal(count(many, /type="checkbox"/g), 2)
+  assert.match(many, /Not set</)
+  const zh = client.pointCard({ props: pointProps(), language: 'zh-CN' })
+  assert.match(zh, /当前 285</)
+  assert.match(zh, /建议 310</)
+  assert.match(zh, />保存再订货点</)
+  // Nothing to change: Save is off.
+  assert.match(client.pointCard({ props: pointProps([pointRow({ suggested: 285, value: 285 })]), language: 'en-US' }), /data-testid="ai-v2-reorder-points-save" disabled=""/)
+  // Already saved, shown again: what changed, and no Save.
+  const saved = client.pointCard({ props: pointProps(), language: 'en-US', receipt: { saved: [{ id: 'ITEM-001', from: 285, to: 310, version: 5, actionId: 'x' }] } })
+  assert.match(saved, /data-testid="ai-v2-reorder-point-saved"[^>]*>285 → 310 pcs · Saved</)
+  assert.doesNotMatch(saved, /ai-v2-reorder-points-save"/)
+  // In a saved conversation the card no longer acts.
+  const inactive = client.answer({ parts: [ui('p2', 'reorder_points', pointProps(), [ref('item', 'ITEM-001', 'LDM-001')])], language: 'en-US', inactive: true })
+  assert.match(inactive, /ai-v2-inactive-card/)
+  assert.doesNotMatch(inactive, /ai-v2-reorder-points"/)
+})
+
+test('saving a reorder point sends the item\'s version, and an item changed since is read again, never overwritten', async () => {
+  const client = await loadClient()
+  const sent = []
+  const run = (answer, item = { version: 7, reorderPoint: 290 }) => client.saveReorderPoint({ id: 'ITEM 1', value: 310, version: 4, patch: async (url, body) => { sent.push([url, body]); if (answer instanceof Error) throw answer; return answer }, get: async (url) => { sent.push(url); return { item } } })
+  assert.deepEqual(await run({ item: { version: 5 } }), { status: 'saved', version: 5 })
+  assert.deepEqual(sent, [['/api/master-data/items/ITEM%201', { reorderPoint: 310, expectedVersion: 4 }]])
+  assert.deepEqual(await run(Object.assign(new Error('changed'), { code: 'VERSION_CONFLICT' })), { status: 'changed', version: 7, recorded: 290 })
+  assert.equal(sent.at(-1), '/api/master-data/items/ITEM%201')
+  assert.deepEqual(await run(Object.assign(new Error('no'), { code: 'PERMISSION_DENIED' })), { status: 'failed', code: 'PERMISSION_DENIED' })
 })

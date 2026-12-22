@@ -846,6 +846,27 @@ test('record card steps: one this user took with the card becomes a note; anothe
   assert.equal(noteTexts(client.requests[1]).length, 5)
 })
 
+test('reorder points this user saved with the card become one note, with the item\'s value as it stands now', async () => {
+  const saved = (entityId, version, extra = {}) => ({ tenantId: 'tenant-ai-skills', action: 'update', entityType: 'item', entityId, actorId: ME, createdAt: new Date(Date.now() - 60 * 1000), metadata: { version }, ...extra })
+  const item = (id, sku, reorderPoint) => ({ id, sku, unit: 'pcs', reorderPoint, metadata: {}, tenantId: 'tenant-ai-skills' })
+  const base = cardStepPrisma({ audits: [saved('ITEM-001', 5), saved('ITEM-002', 2), saved('ITEM-003', 9, { actorId: 'someone-else' }), saved('ITEM-004', 3)] })
+  const items = [item('ITEM-001', 'LDM-001', '310'), item('ITEM-002', 'LDM-002', '40.5'), item('ITEM-003', 'LDM-003', '9'), item('ITEM-004', 'LDM-004', '12')]
+  const prisma = (scenario) => { const inner = base(scenario); return new Proxy({}, { get: (_target, model) => (model === 'item' ? { ...inner.item, findFirst: async ({ where }) => items.find((row) => row.id === where.id && row.tenantId === where.tenantId) || null } : inner[model]) }) }
+  const client = createScriptedModelClient([[...say('Noted.'), end()], [...say('Again.'), end()]])
+  const { ask } = setup({ client, prisma })
+  const point = (id, version, thread = 'thr_points') => ({ actionId: `${thread}:msg_1:p2:${id}:set_reorder_point:v${version}`, type: 'item', id, action: 'set_reorder_point' })
+  const formResults = [
+    point('ITEM-001', 4), point('ITEM-002', 1),
+    // Another user's save, a version this user did not save, another thread's card, and an id the key does not name.
+    point('ITEM-003', 8), point('ITEM-004', 7), point('ITEM-001', 4, 'thr_other'), { ...point('ITEM-001', 4), id: 'ITEM-004' },
+  ]
+  await ask({ threadId: 'thr_points', message: 'What next?', formResults })
+  assert.deepEqual(noteTexts(client.requests[0]), ["Note from the server, not the user's words: with a card of this chat the user set the reorder point of LDM-001 (now 310 pcs), LDM-002 (now 40.5 pcs)."])
+  // Reported again: nothing more.
+  await ask({ threadId: 'thr_points', message: 'And now?', formResults })
+  assert.equal(noteTexts(client.requests[1]).length, 1)
+})
+
 test('a card step is noted only while its record is where the step leads', async () => {
   const prisma = cardStepPrisma({
     audits: [cardAudit('purchase_request_approve', 'PurchaseRequest', 'PR-0231', 'thr_moved:msg_1:p2:approve:v3')],

@@ -14,6 +14,7 @@ import { listTableCardsRef } from "../../components/ui/workbenchTable";
 import { PageHelp } from "../ai-assistant/PageHelp";
 import { ListPager, useMediaQuery, usePagedRows } from "../procurement/listPaging";
 import { useMasterDataWriteAccess } from "../master-data/writeAccess";
+import { REORDER_POINT_SAVED_EVENT } from "./reorderPointSaved";
 import { useReorderListCopy, type ReorderListCopyKey } from "./reorderListCopy";
 import { itemDemandText, type ItemDemandCopyKey } from "./itemDemandCopy";
 import { ABC_CLASSES, chosenClass, demandClasses, rowsOfClass, type DemandClasses, type DemandOverviewReply, type DemandPattern } from "./reorderDemandClass";
@@ -490,6 +491,11 @@ export default function ReorderListPage() {
       .catch((error: any) => setState(error?.status === 409 || error?.code === "REORDER_LIST_NOT_AVAILABLE" ? "unavailable" : "error"));
   };
   useEffect(load, []);
+  // A reorder point saved in the assistant beside the page shows here too.
+  useEffect(() => {
+    window.addEventListener(REORDER_POINT_SAVED_EVENT, load);
+    return () => window.removeEventListener(REORDER_POINT_SAVED_EVENT, load);
+  }, []);
   // The classes, once, beside the list: they come from a year of sales and
   // do not change when a reorder point is set. Without them the rows show
   // none and the filter is not offered.

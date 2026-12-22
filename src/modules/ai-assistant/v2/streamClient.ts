@@ -17,7 +17,7 @@ export type AssistantV2ActiveContext = { moduleId: string; entityType: string | 
 export type AssistantV2FormResult =
   | { formId: string; purchaseRequestId: string; addedSupplierLinks?: string[] }
   | { formId: string; created: { type: "supplier" | "item"; id: string }[] }
-  | { actionId: string; type: "purchase_request" | "purchase_order"; id: string; action: string };
+  | { actionId: string; type: "purchase_request" | "purchase_order" | "item"; id: string; action: string };
 export type AssistantV2Request = {
   threadId: string;
   message: string;

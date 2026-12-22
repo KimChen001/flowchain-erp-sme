@@ -14,7 +14,7 @@ export const PROTOCOL_VERSION = 2
 export const PART_SCHEMA_VERSION = 1
 
 export const STREAM_EVENT_TYPES = Object.freeze(['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions'])
+export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points'])
 export const ANSWER_LANGUAGES = Object.freeze(['en-US', 'zh-CN'])
 export const PROGRESS_STEPS = Object.freeze(['reading', 'writing', 'checking'])
 export const TOOL_STATES = Object.freeze(['running', 'done', 'error'])
@@ -292,6 +292,25 @@ const decisionsProps = z.object({
   more: z.number().int().nonnegative().optional(),
 })
 
+// The reorder point card (suggest_reorder_points): items as stored, each with
+// its recorded reorder point, the suggested one and the value its field starts
+// with (value): one the user typed, else the suggested one. The user saves the
+// card with their own click; version is the item's, so an item changed since
+// is read again instead of overwritten.
+export const REORDER_POINT_ROWS = 10
+const reorderPointsProps = z.object({
+  cardId: z.string().min(1).max(160),
+  rows: z.array(z.object({
+    ref: refSchema,
+    name: z.string().max(200),
+    unit: z.string().max(20).nullable(),
+    version: z.number().int().positive(),
+    recorded: amount.positive().nullable(),
+    suggested: amount.positive().nullable(),
+    value: amount.positive().nullable(),
+  })).min(1).max(REORDER_POINT_ROWS),
+}).refine((props) => new Set(props.rows.map((row) => row.ref.id)).size === props.rows.length, { message: 'an item twice', path: ['rows'] })
+
 export const partPropsSchemas = Object.freeze({
   table: tableProps,
   records: recordsProps,
@@ -305,6 +324,7 @@ export const partPropsSchemas = Object.freeze({
   setup_form: setupFormProps,
   record_actions: recordActionsProps,
   decisions: decisionsProps,
+  reorder_points: reorderPointsProps,
 })
 
 const envelope = { v: z.literal(PROTOCOL_VERSION), seq: z.number().int().nonnegative() }

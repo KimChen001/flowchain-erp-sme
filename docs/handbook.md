@@ -442,7 +442,7 @@ received**.
   - The quantity is rounded up to the item's **Lot size**, then raised to the supplier's minimum order. Both fields are on the item form.
 - **Suggested reorder point.**
   - It shows under the recorded value as **Suggested {value}**, in orange when the recorded value is more than 30 % below it. Section 9 says how it is worked out.
-  - **Set reorder point…** opens a dialog prefilled with the suggestion. **Set reorder point** saves it as an audited item update. Until then the list keeps using the recorded value.
+  - **Set reorder point…** opens a dialog prefilled with the suggestion. **Set reorder point** saves it as an audited item update. Until then the list keeps using the recorded value. The assistant can show the same step as a card (section 8).
 - **TimesFM.** When the workspace runs the local forecast service, a **TimesFM {value}** line under the suggestion gives the same quantity forecast by TimesFM 2.5, an open time-series model run on the same computer, from up to two years of shipments. The set dialog then offers **Use suggested** or **Use TimesFM**. Without the service there is no TimesFM line.
 - **Several rows at once.** Tick rows (or the rows on a page):
   - **Create one purchase request ({n} lines)** opens one prefilled request with a line per row, up to 50 lines.
@@ -578,6 +578,13 @@ own session.
 - Approve and Reject are not offered on your own request or order while someone else may approve it.
 - Every step except submitting needs a second **Confirm** click, and Reject needs a reason.
 - Mark as issued sends nothing to the supplier.
+
+**Reorder point card.** Ask the assistant to set a reorder point, or to use a
+suggested one, for up to 10 items.
+- Each item shows its recorded value ("Now 110") and a field that starts at the suggested value, or at the number you typed. Change it if you like.
+- **Save reorder point** saves it as an audited item update, as the Reorder list does; nothing changes before that click. An open Reorder list reads itself again.
+- An item someone changed in the meantime is shown again with its current value, never overwritten.
+- It needs a role that may edit items.
 
 **Decision cards.** The same cards as **Waiting for your decision** on Today
 (section 4), with the same buttons. The assistant's first screen shows them.

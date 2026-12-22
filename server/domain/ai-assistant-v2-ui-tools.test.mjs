@@ -60,7 +60,7 @@ function assertPart(built, component) {
 const assertError = (built, code) => assert.equal(built.error?.code, code, JSON.stringify(built))
 
 test('every UI tool follows the contract: kind ui, a closed input schema, frozen', () => {
-  assert.deepEqual(AI_ASSISTANT_V2_UI_TOOLS.map((entry) => entry.name), ['show_table', 'show_records', 'show_chart', 'show_kpis', 'offer_choices', 'suggest_purchase_request', 'show_setup_steps', 'suggest_setup_records', 'offer_record_actions', 'suggest_followups', 'show_decisions'])
+  assert.deepEqual(AI_ASSISTANT_V2_UI_TOOLS.map((entry) => entry.name), ['show_table', 'show_records', 'show_chart', 'show_kpis', 'offer_choices', 'suggest_purchase_request', 'show_setup_steps', 'suggest_setup_records', 'offer_record_actions', 'suggest_followups', 'show_decisions', 'suggest_reorder_points'])
   assert.ok(Object.isFrozen(AI_ASSISTANT_V2_UI_TOOLS))
   for (const entry of AI_ASSISTANT_V2_UI_TOOLS) {
     assert.ok(Object.isFrozen(entry))
@@ -1171,4 +1171,45 @@ test('adding to a form keeps a line of the latest form at the quantity the user 
   // A quantity nobody typed for an item of the latest form stays the server's suggestion.
   const other = assertPart(build('suggest_purchase_request', { source: 'toolu_lines', from: 'user_named', lines: [{ sku: 'LDM-001', quantity: 77 }, { sku: 'LDM-002', quantity: 30 }] }), 'pr_form')
   assert.notEqual([...other.lines, ...other.suggested].find((row) => row.item.sku === 'LDM-001').suggestedQuantity.value, 77)
+})
+
+// ---------------------------------------------------------------- reorder points
+
+test('the reorder point card starts at the suggested value, or at one the user typed or calculate gave, from the item as stored', async () => {
+  const stored = [{ id: 'ITEM-001', tenantId: 'tenant-ai-skills', sku: 'LDM-001', name: 'Load Cell', unit: 'pcs', reorderPoint: '285', metadata: { version: 4 } }]
+  const card = async ({ userText = '', items = [{ sku: 'ldm-001' }], suggested = 310, prisma = {} } = {}) => {
+    const ws = await workspace({ userText })
+    ws.ctx.results.set('tu_reorder', { tool: 'reorder_list', output: { rows: [{ sku: 'LDM-001', reorderPoint: 285, suggestedReorderPoint: suggested, forecastReorderPoint: 296 }] } })
+    ws.ctx.prisma = { item: { findMany: async ({ where }) => stored.filter((row) => row.tenantId === where.tenantId && where.OR.some(({ sku }) => sku.equals.toLowerCase() === row.sku.toLowerCase())) }, ...prisma }
+    return { ws, built: await ws.build('suggest_reorder_points', { items }) }
+  }
+  const { built } = await card()
+  const props = assertPart(built, 'reorder_points')
+  assert.equal(props.cardId, 'thr_7f2c:msg_19:p2')
+  assert.deepEqual(props.rows, [{ ref: { type: 'item', id: 'ITEM-001', label: 'LDM-001' }, name: 'Load Cell', unit: 'pcs', version: 4, recorded: 285, suggested: 310, value: 310 }])
+  assert.deepEqual(built.refs, [{ type: 'item', id: 'ITEM-001', label: 'LDM-001' }])
+  // A value the user typed, or the row's own forecast, fills the field; one nobody gave is refused.
+  const typed = await card({ userText: 'Set the reorder point of LDM-001 to 1,250', items: [{ sku: 'LDM-001', value: 1250 }] })
+  assert.equal(assertPart(typed.built, 'reorder_points').rows[0].value, 1250)
+  assert.equal(assertPart((await card({ items: [{ sku: 'LDM-001', value: 296 }] })).built, 'reorder_points').rows[0].value, 296)
+  const made = await card({ userText: 'Set a better reorder point for LDM-001', items: [{ sku: 'LDM-001', value: 400 }] })
+  assertError(made.built, 'not_typed')
+  made.ws.ctx.results.set('tu_calc', { tool: 'calculate', output: { result: 400, unit: 'pcs' } })
+  assert.equal(assertPart(await made.ws.build('suggest_reorder_points', { items: [{ sku: 'LDM-001', value: 400 }] }), 'reorder_points').rows[0].value, 400)
+  // Without a suggestion the field has none to start from.
+  const none = await card({ suggested: null })
+  assert.deepEqual(['suggested', 'value'].map((key) => assertPart(none.built, 'reorder_points').rows[0][key]), [null, null])
+  // Only items of this workspace, 1 to 10 of them, and only while they can be read.
+  assertError((await card({ items: [{ sku: 'LDM-404' }] })).built, 'record_unavailable')
+  assertError((await card({ items: [] })).built, 'invalid_input')
+  assertError((await card({ items: Array.from({ length: 11 }, (_, index) => ({ sku: `S-${index}` })) })).built, 'invalid_input')
+  assertError((await card({ prisma: { item: { findMany: async () => { throw new Error('down') } } } })).built, 'record_unavailable')
+})
+
+test('the reorder point card is offered only to a role that may edit items', async () => {
+  const viewer = await workspace({ roleKey: 'read-only-viewer' })
+  assert.ok(!aiUiToolsFor(viewer.ctx.actor).some((entry) => entry.name === 'suggest_reorder_points'))
+  assertError(await tool('suggest_reorder_points').build({ items: [{ sku: 'LDM-001' }] }, viewer.ctx), 'not_allowed')
+  const admin = await workspace()
+  assert.ok(aiUiToolsFor(admin.ctx.actor).some((entry) => entry.name === 'suggest_reorder_points'))
 })

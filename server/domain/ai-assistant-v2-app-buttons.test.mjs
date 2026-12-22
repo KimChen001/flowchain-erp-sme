@@ -13,6 +13,7 @@ test('a button an answer names is checked against the buttons the app has', () =
   assert.deepEqual(unknownAppButtons('open PO-202610-0023 and click **Close PO**; the **Change promised date** button needs a reason.'), [])
   assert.deepEqual(unknownAppButtons('在订单页面点击“修改承诺交期（Change promised date）”。'), [])
   assert.deepEqual(unknownAppButtons('On Today, use **Copy and mark chased** or click "Review and send".'), [])
+  assert.deepEqual(unknownAppButtons('核对后点击“保存再订货点”，两行时点击“保存 2 个再订货点”。 Or click **Save 2 reorder points**.'), [])
   assert.deepEqual(unknownAppButtons('Open PO-202610-0023 and click **Cancel order**.'), ['Cancel order'])
   assert.deepEqual(unknownAppButtons('需要使用系统里的“催货”或“改期”操作。'), ['改期'])
   assert.deepEqual(unknownAppButtons('点击“催货”按钮，再点“催货”。'), ['催货'])
@@ -50,6 +51,7 @@ function labelsOnScreen() {
   return new Map([
     ['the request form in chat', copy.keys('ai.v2.form.').flatMap((key) => copy.pair(key)).map(withoutCount)],
     ['a request or order card in chat', card],
+    ['a reorder point card in chat', copy.pair('ai.v2.point.save')],
     ['a purchase order\'s page', [...quoted('src/modules/purchasing/components/PurchaseOrderWorkflowActions.tsx'), ...quoted('src/modules/purchasing/components/PurchaseOrderPromiseDates.tsx')]],
     ['the receiving form', quoted('src/modules/procurement/ReceivingForm.tsx')],
     ['a decision card on Today', quoted('src/modules/overview/decisionCopy.ts')],
