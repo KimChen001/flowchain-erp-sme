@@ -6,7 +6,7 @@ import { useI18n } from "../../i18n/I18n";
 // never translated.
 const COPY = {
   "en-US": {
-    subtitle: "Which items sell and how steadily; for one item, its weekly shipments, the forecast for next week, and how the forecasts for recent weeks compared with what shipped. Read only: nothing here changes a reorder point or places an order.",
+    subtitle: "Which items sell, how steadily, and what is forecast for next week.",
     refresh: "Refresh",
     search: "Find an item by SKU or name",
     searchPlaceholder: "SKU or item name",
@@ -52,7 +52,6 @@ const COPY = {
     no: "No",
     weekRange: "{start} to {end}",
     noShipments: "No posted shipments of this item in the last two years.",
-    methodToggle: "How this is worked out",
     method: "A week runs to yesterday and the six days before it, in the workspace's time zone, counting only posted shipments in the item's stock unit, from the first shipment on. {model} forecasts one week ahead from up to {history} weeks of history. Each of the last {backtest} weeks was forecast from the weeks before it only, so the comparison shows how the forecast would have done. Forecast error = total of |forecast − shipped| ÷ total shipped. The 4-week average is the simple rule to beat. The upper line is the amount that would have been enough in about 5 of 6 weeks.",
     modelFallback: "The forecast service",
     reasonNotConfigured: "No forecast service runs in this workspace, so only the shipments are shown.",
@@ -83,11 +82,10 @@ const COPY = {
     overviewTruncated: "There are more shipment lines than can be read at once, so the overview is not shown. Search for an item above.",
     showMore: "Show {n} more",
     shownOf: "Showing {shown} of {n} items",
-    overviewMethodToggle: "How items are grouped",
     overviewMethod: "Weeks run to yesterday in the workspace's time zone and count posted shipments in the item's stock unit. Class: items are sorted by sales value (quantity shipped × sales order price) over the last {weeks} weeks; A until 80% of the total, B until 95%, C after. Demand, from the weeks since the item's first sale in the period: Steady sells in more than 3 of every 4 weeks (an average gap under 1.32 weeks) in similar amounts; Uneven sells as often, but the amounts vary a lot against their average (squared coefficient of variation 0.49 or more); Occasional sells in fewer weeks, in similar amounts; Sporadic sells in fewer weeks and the amounts vary a lot. The cut-offs are Syntetos and Boylan's. New: under {min} weeks since the first sale.",
   },
   "zh-CN": {
-    subtitle: "哪些物料在卖、卖得稳不稳；以及单个物料的每周发货量、下周预测，和近几周的预测与实际发货的对比。只读：此页不会修改再订货点，也不会下单。",
+    subtitle: "哪些物料在卖、卖得稳不稳，以及下周的预测。",
     refresh: "刷新",
     search: "按 SKU 或名称查找物料",
     searchPlaceholder: "SKU 或物料名称",
@@ -133,7 +131,6 @@ const COPY = {
     no: "否",
     weekRange: "{start} 至 {end}",
     noShipments: "近两年没有该物料的已过账发货记录。",
-    methodToggle: "计算方法",
     method: "每周为截至昨天的 7 天（按工作区时区），只计算以物料库存单位记录的已过账发货，从第一次发货起算。{model} 根据最多 {history} 周的历史预测下一周。近 {backtest} 周中的每一周都只用它之前的数据来预测，因此对比反映的是预测当时的表现。预测误差 = |预测 − 发货量| 之和 ÷ 发货量之和。4 周平均法是用来比较的简单规则。上限线是约 6 周中有 5 周够用的量。",
     modelFallback: "预测服务",
     reasonNotConfigured: "本工作区没有运行预测服务，只显示发货量。",
@@ -164,7 +161,6 @@ const COPY = {
     overviewTruncated: "发货行太多，无法一次读取，因此不显示总览。请在上方搜索物料。",
     showMore: "再显示 {n} 个",
     shownOf: "显示 {shown} / {n} 个物料",
-    overviewMethodToggle: "分组方法",
     overviewMethod: "每周截至昨天（按工作区时区），只计已过账、按物料库存单位的发货。分类：按近 {weeks} 周销售额（发货数量 × 销售订单单价）从高到低排列，累计占总额 80% 以内为 A 类，95% 以内为 B 类，其余为 C 类。需求类型从该物料在此期间第一次销售起计算：平稳 = 平均每 4 周有 3 周以上有销售（平均间隔小于 1.32 周），且每周销量相近；量不稳 = 同样常有销售，但销量相对平均值波动大（变异系数平方不小于 0.49）；间歇 = 有销售的周较少，销量相近；零星 = 有销售的周较少，且销量波动大。分界取自 Syntetos 和 Boylan。新品：首次销售不足 {min} 周。",
   },
 } as const;

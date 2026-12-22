@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
 import { A, Card } from "../../components/ui";
 import { apiJson } from "../../lib/api-client";
 import { formatQuantity } from "../../lib/format";
 import { unitLabel } from "../../i18n/unitLabels";
-import { useMediaQuery } from "../procurement/listPaging";
 import { useItemDemandCopy, type ItemDemandCopyKey } from "./itemDemandCopy";
 
 // The Demand & forecast page before an item is chosen: every item sold in the
@@ -40,7 +38,8 @@ type Overview =
   | { status: "unavailable"; reason: "warehouse_scope" | "history_truncated"; weeks: number; rows: [] };
 
 const PAGE = 50;
-const MIN_PATTERN_WEEKS = 13;
+export const MIN_PATTERN_WEEKS = 13;
+export const OVERVIEW_WEEKS = 52;
 const PATTERNS: Pattern[] = ["smooth", "erratic", "intermittent", "lumpy", "new"];
 const PATTERN_KEYS: Record<Pattern, ItemDemandCopyKey> = {
   smooth: "patternSmooth",
@@ -59,11 +58,9 @@ const signedPercent = (value: number | null) => {
 
 export default function ItemDemandOverview({ hidden, onPick }: { hidden: boolean; onPick: (itemId: string) => void }) {
   const t = useItemDemandCopy();
-  const phone = useMediaQuery("(max-width: 639.98px)");
   const [overview, setOverview] = useState<Overview | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error" | "unavailable">("loading");
   const [shown, setShown] = useState(PAGE);
-  const [methodOpen, setMethodOpen] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -76,7 +73,7 @@ export default function ItemDemandOverview({ hidden, onPick }: { hidden: boolean
   const withUnit = (value: number | null, unit: string | null) => (value === null ? "—" : `${formatQuantity(tidy(value))}${unit ? ` ${unitLabel(unit, t.language, value)}` : ""}`);
   const ok = overview?.status === "ok" ? overview : null;
   const classed = ok?.abc.status === "ok" ? ok.abc : null;
-  const weeks = overview?.weeks || 52;
+  const weeks = overview?.weeks || OVERVIEW_WEEKS;
   const recentWeeks = ok?.recentWeeks || 13;
   const rows = ok ? ok.rows.slice(0, shown) : [];
 
@@ -139,16 +136,6 @@ export default function ItemDemandOverview({ hidden, onPick }: { hidden: boolean
               </button>
             )}
             {ok.itemsWithoutSales > 0 && <span>{t("withoutSales", { n: ok.itemsWithoutSales })}</span>}
-          </div>
-          <div className="mt-2 text-xs leading-5" style={{ color: A.sub }}>
-            {phone && (
-              <button onClick={() => setMethodOpen((open) => !open)} className="inline-flex min-h-9 items-center gap-1" style={{ color: A.blue }} aria-expanded={methodOpen}>
-                {t("overviewMethodToggle")} <ChevronDown size={14} style={{ transform: methodOpen ? "rotate(180deg)" : undefined }} />
-              </button>
-            )}
-            {(!phone || methodOpen) && (
-              <p className="max-w-3xl" data-testid="item-demand-overview-method">{t("overviewMethod", { weeks, min: MIN_PATTERN_WEEKS })}</p>
-            )}
           </div>
         </>
       )}

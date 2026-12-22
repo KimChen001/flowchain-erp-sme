@@ -117,13 +117,15 @@ async function contractAnswer(stream: Awaited<ReturnType<typeof streamAnswers>>,
 async function streamAnswers(page: Page) {
   await page.evaluate(() => {
     const original = window.fetch.bind(window);
-    const state = window as unknown as { __aiAccepts: string[]; __aiPush: (line: unknown) => void; __aiClose: () => void };
+    const state = window as unknown as { __aiAccepts: string[]; __aiBodies: string[]; __aiPush: (line: unknown) => void; __aiClose: () => void };
     state.__aiAccepts = [];
+    state.__aiBodies = [];
     window.fetch = async (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const accept = String(new Headers(init?.headers).get("accept") || "");
       if (!url.includes("/api/ai-runtime/respond")) return original(input, init);
       state.__aiAccepts.push(accept);
+      state.__aiBodies.push(String(init?.body || "{}"));
       if (!accept.includes("application/x-ndjson")) return original(input, init);
       const encoder = new TextEncoder();
       const body = new ReadableStream({
@@ -139,6 +141,7 @@ async function streamAnswers(page: Page) {
     push: (line: unknown) => page.evaluate((value) => (window as unknown as { __aiPush: (line: unknown) => void }).__aiPush(value), line),
     close: () => page.evaluate(() => (window as unknown as { __aiClose: () => void }).__aiClose()),
     accepts: () => page.evaluate(() => (window as unknown as { __aiAccepts: string[] }).__aiAccepts),
+    bodies: async () => (await page.evaluate(() => (window as unknown as { __aiBodies: string[] }).__aiBodies)).map((body) => JSON.parse(body)),
   };
 }
 
@@ -208,6 +211,30 @@ test("the assistant opens with what needs attention, and a line asks about it", 
   await newConversation(panel, "New conversation");
   await expect(panel.getByTestId("ai-empty-prompt-chip")).toHaveCount(4);
   await expect(lines).toHaveCount(0);
+});
+
+// A page that works figures out has no method paragraphs: its button asks the
+// assistant, which is told which page is open (owner, 2026-12-22).
+test("Explain this page opens the assistant and asks about the page", async ({ page }) => {
+  await signIn(page);
+  await withModel(page);
+  await page.goto("/app/inventory/reorder");
+  const explain = page.getByTestId("page-help-ask");
+  await expect(explain).toHaveText("Explain this page");
+  await expect(page.getByTestId("reorder-list-method-toggle")).toHaveCount(0);
+  const stream = await streamAnswers(page);
+  await explain.click();
+  const panel = page.getByTestId("ai-assistant-panel");
+  await expect(panel.getByTestId("ai-message-user")).toHaveText("What does this reorder list tell me, and what should I do first?");
+  await expect(panel.getByTestId("ai-progress-line")).toBeVisible();
+  expect((await stream.bodies()).map((body) => body.activeContext.page)).toEqual(["reorder_list"]);
+  // While an answer is being written, a second press waits in the box.
+  await explain.click();
+  await expect(panel.getByTestId("ai-assistant-input")).toHaveValue("What does this reorder list tell me, and what should I do first?");
+  await expect(panel.getByTestId("ai-message-user")).toHaveCount(1);
+  // Another page has no such button.
+  await page.goto("/app/inventory/warnings");
+  await expect(page.getByTestId("page-help-ask")).toHaveCount(0);
 });
 
 test("the record chip of an answer opens the contract", async ({ page }) => {

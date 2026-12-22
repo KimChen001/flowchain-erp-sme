@@ -62,8 +62,15 @@ test("the reorder list ranks by order-by date and prints every input, in English
   const pageRoot = page.getByTestId("reorder-list-page");
   // The page's one title is the shell's h1; the list itself repeats no heading.
   await expect(page.getByRole("heading", { level: 1, name: "Reorder list" })).toBeVisible();
-  await expect(page.getByTestId("reorder-list-scope")).toContainText("All warehouses; transfers not considered");
+  // One plain line; the assistant explains the rest (owner, 2026-12-22). It
+  // is not set up here, so the method text stays folded behind its button.
+  await expect(pageRoot).toContainText("Items to order, the soonest first. Nothing is ordered until you submit a request.");
+  await expect(page.getByTestId("page-help-ask")).toHaveCount(0);
+  await expect(page.getByTestId("reorder-list-method")).toHaveCount(0);
+  await page.getByTestId("reorder-list-method-toggle").click();
+  await expect(page.getByTestId("reorder-list-method")).toContainText("All warehouses are taken together; transfers between them are not considered.");
   await expect(page.getByTestId("reorder-list-horizon")).toContainText("Every open purchase order line counts as incoming, whatever its due date");
+  await expect(page.getByTestId("reorder-list-scope")).toHaveCount(0);
   await expect(page.getByTestId("reorder-list-no-reorder-point")).toContainText("1 item has no reorder point and is not checked");
   // Each item without a reorder point links to its own record.
   await expect(page.getByTestId("reorder-list-no-reorder-point").getByRole("link", { name: "RL-B" })).toHaveAttribute("href", "/app/master-data/items/ITEM-B");
@@ -167,8 +174,8 @@ test("on a phone each row is a short card: the four stock quantities in one bloc
   expect(Math.abs((await recorded.boundingBox())!.y - (await suggested.boundingBox())!.y)).toBeLessThan(6);
   expect((await a.boundingBox())!.height).toBeLessThan(420);
   await expect(a.getByTestId("reorder-create-request-RL-A")).toBeVisible();
-  // The method text folds behind a toggle, so the first item shows on the
-  // first screen (UI review 7); the toggle opens it.
+  // The first item shows on the first screen (UI review 7); the method text
+  // opens from its button.
   await expect(page.getByTestId("reorder-list-method")).toHaveCount(0);
   const toggle = page.getByTestId("reorder-list-method-toggle");
   await expect(toggle).toHaveText("How this is worked out");
@@ -208,7 +215,8 @@ test("the request orders up to a level, an assumed level says so, and a search n
   const lines = [...shipmentLines, ...shipments("ITEM-C", 8, 9)];
   await open(page, "en-US", attachReorderPointSuggestions(buildReorderList({ ...listInput, shipmentLines: lines }), lines));
   const c = page.getByTestId("reorder-row-RL-C");
-  await expect(c.getByTestId("reorder-order-up-to-RL-C")).toContainText("Orders up to 25.6 pcs (assumed: reorder point + 7 days of demand)");
+  await expect(c.getByTestId("reorder-order-up-to-RL-C")).toHaveText("Orders up to 25.6 pcs (assumed)");
+  await expect(c.getByTestId("reorder-order-up-to-RL-C")).toHaveAttribute("title", "Orders up to 25.6 pcs (assumed: reorder point + 7 days of demand)");
   const href = new URL((await page.getByTestId("reorder-create-request-RL-C").getAttribute("href"))!, "http://local");
   expect(href.searchParams.get("quantity")).toBe("21");
   await expect(page.getByTestId("reorder-order-up-to-RL-A")).toHaveCount(0);
@@ -356,6 +364,7 @@ test("the reorder list is available in Chinese and says when nothing needs order
   await open(page, "zh-CN");
   await expect(page.getByRole("heading", { level: 1, name: "补货清单" })).toBeVisible();
   await expect(page.getByTestId("reorder-row-RL-C")).toContainText("立即下单");
+  await page.getByTestId("reorder-list-method-toggle").click();
   await expect(page.getByTestId("reorder-list-horizon")).toContainText("所有未到货的采购订单行都计入在途");
   // "库存位置（含在途）", never 头寸 (UI review 7).
   await expect(page.getByTestId("reorder-list-page")).toContainText("库存位置（含在途）= 在手 − 预留 + 在途");

@@ -10,7 +10,7 @@ import type { AboutReportContext } from "./aboutReport";
 // (previousTurns.ts), which the server reads only when it keeps no thread
 // for the conversation (design audit 2026-11-15, L5-07).
 
-export type AssistantV2ActiveContext = { moduleId: string; entityType: string | null; entityId: string | null; entityLabel?: string | null; report?: AboutReportContext };
+export type AssistantV2ActiveContext = { moduleId: string; entityType: string | null; entityId: string | null; entityLabel?: string | null; report?: AboutReportContext; page?: string; pageItem?: string };
 // A request an in-chat form created, the suppliers and items a setup card
 // created, or a step taken in a record card, reported once with the next
 // question; the server checks them before it adds a note to the thread.

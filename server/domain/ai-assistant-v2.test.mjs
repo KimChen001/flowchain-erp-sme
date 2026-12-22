@@ -152,6 +152,31 @@ test('a report figure the user asked from reaches the model in the turn context,
   assert.equal('aboutReport' in JSON.parse(plain.client.requests[0].messages[0].content[0].text.replace(/^[^{]*/, '')), false)
 })
 
+test('the open page\'s notes reach the model once in the turn context, the answer may state their numbers, and the fixed prompt stays the same', async () => {
+  const activeContext = { moduleId: 'inventory', entityType: null, entityId: null, page: 'reorder_list' }
+  const contextOf = (request, index = 0) => JSON.parse(request.messages.filter((message) => message.role === 'user' && /openPage|answerLanguage/.test(message.content[0].text || ''))[index].content[0].text.replace(/^[^{]*/, ''))
+  const thread = { messages: [], results: new Map() }
+  const question = 'What does this reorder list tell me?'
+  const words = 'Daily demand is what was shipped in the last 90 days, divided by 90.'
+  const first = await ask([[...say(words), end()]], { question, thread, body: { activeContext } })
+  const told = contextOf(first.client.requests[0]).openPage
+  assert.equal(told.name, 'Reorder list')
+  assert.ok(told.how.length > 3)
+  assert.equal(first.client.requests[0].system, ASSISTANT_V2_SYSTEM)
+  assert.ok(!ASSISTANT_V2_SYSTEM.includes('openPage'))
+  const unsupported = (events) => ofType(events, 'flag').flatMap((event) => event.spans).length + ofType(events, 'replace').length
+  assert.equal(unsupported(first.events), 0)
+  assert.ok(unsupported((await ask([[...say(words), end()]], { question, body: { activeContext: { ...activeContext, page: null } } })).events) > 0, 'the same figures without the page are not supported')
+  // The next turn on the page names it only: the notes are still in the conversation.
+  const second = await ask([[...say('Start with the first item.'), end()]], { question: 'What should I do first?', thread, body: { activeContext } })
+  const contexts = second.client.requests[0].messages.filter((message) => message.role === 'user' && message.content[0]?.text?.includes('"openPage"'))
+  assert.equal(contexts.length, 2)
+  assert.equal(second.client.requests[0].messages.filter((message) => JSON.stringify(message).includes('Stock position = on hand')).length, 1)
+  // Any other page sends nothing.
+  const plain = await ask([[...say('Two orders are overdue.'), end()]], { body: { activeContext: { ...activeContext, page: 'invoices' } } })
+  assert.equal('openPage' in contextOf(plain.client.requests[0]), false)
+})
+
 test('a data tool, then a UI tool on its result: the part shows where the model called it', async () => {
   const { events, body, audit, client, thread } = await ask([
     OVERDUE,

@@ -57,5 +57,6 @@ test('R137 every record page gives the assistant its record, and a page without 
   for (const phrase of ['这张供应商发票', '这张收货单']) assert.match(panelSource, new RegExp(phrase))
   assert.match(panelSource, /const MODULE_EMPTY_PROMPT/)
   assert.match(panelSource, /reports: \{ "en-US": "What stands out in our numbers this month\?", "zh-CN": "这个月的数据里有什么值得注意的？" \}/)
-  assert.match(panelSource, /\(currentContext \? null : MODULE_EMPTY_PROMPT\[moduleId\]\?\.\[language\]\)/)
+  // A page the assistant explains asks about itself, any other about its module.
+  assert.match(panelSource, /\(currentContext \? null : page \? translate\(language, `ai\.v2\.page\.\$\{page\.page\}\.ask`\) : MODULE_EMPTY_PROMPT\[moduleId\]\?\.\[language\]\)/)
 })

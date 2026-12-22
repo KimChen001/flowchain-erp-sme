@@ -11,6 +11,7 @@ import { fetchAiRuntimeReadiness, type AiRuntimeReadiness } from "./aiRuntimeGat
 import { AssistantV2Answer } from "./v2/AssistantV2Answer";
 import { AboutReportBar } from "./v2/AboutReportBar";
 import { AttentionRows, type AttentionFact } from "./v2/AttentionRows";
+import type { AssistantOpenPage } from "./PageHelp";
 import { aboutReportContext, aboutReportStarters, type AboutReport } from "./v2/aboutReport";
 import { emptyAssistantV2Message, finishAssistantV2Message, foldAssistantV2Event, type AssistantV2Message } from "./v2/foldEvents";
 import type { PrReceipt, RecordActionReceipt, SetupReceipt } from "./v2/parts/types";
@@ -172,6 +173,9 @@ export default function FloatingAiAssistant({
   moduleId,
   activeContext,
   openSignal,
+  page = null,
+  pageQuestion = null,
+  onPageQuestionTaken,
   userName,
   onNavigate,
   onClearAbout,
@@ -179,6 +183,11 @@ export default function FloatingAiAssistant({
   moduleId: string;
   activeContext?: ActiveContext | null;
   openSignal?: number;
+  // The open page, when the assistant can explain it, and the question its
+  // "Explain this page" button asked (a new object for each press).
+  page?: AssistantOpenPage | null;
+  pageQuestion?: { text: string } | null;
+  onPageQuestionTaken?: () => void;
   userName?: string | null;
   onNavigate?: AiNavigate;
   onClearAbout?: () => void;
@@ -243,6 +252,17 @@ export default function FloatingAiAssistant({
     setHistoryOpen(false);
     if (docked) inputRef.current?.focus();
   }, [openSignal]);
+
+  // Asked at once: the button is the question. While another answer is being
+  // written it waits in the box.
+  useEffect(() => {
+    if (!pageQuestion) return;
+    onPageQuestionTaken?.();
+    setOpen(true);
+    setHistoryOpen(false);
+    if (requestInFlightRef.current) setInput(pageQuestion.text);
+    else void askAi(pageQuestion.text);
+  }, [pageQuestion]);
 
   useEffect(() => {
     if (open && !readinessRequestedRef.current) refreshReadiness();
@@ -333,7 +353,7 @@ export default function FloatingAiAssistant({
   // The workspace cards on every page; on a PO or SKU page one question about
   // the record takes the last place, so the assistant never reads as a record bot.
   const workspacePrompts = AI_EMPTY_STATE_PROMPT_CHIPS.map((item) => language === "zh-CN" ? item.zhPrompt : item.prompt);
-  const recordPrompt = RECORD_EMPTY_PROMPT[currentContext?.entityType || ""]?.[language] || (currentContext ? null : MODULE_EMPTY_PROMPT[moduleId]?.[language]) || null;
+  const recordPrompt = RECORD_EMPTY_PROMPT[currentContext?.entityType || ""]?.[language] || (currentContext ? null : page ? translate(language, `ai.v2.page.${page.page}.ask`) : MODULE_EMPTY_PROMPT[moduleId]?.[language]) || null;
   const setupStarters = !recordPrompt && readiness?.assistantV2 === true && Boolean(readiness.setup?.open && readiness.setup.firstStepsOpen);
   const aboutStarters = about && !notice ? aboutReportStarters(about, language) : [];
   // The lines that say what needs attention stand in for the first two cards
@@ -485,7 +505,7 @@ export default function FloatingAiAssistant({
         threadId,
         message,
         // The record's number ("PO-202611-0015"), so an answer names it as the page does, never by its id.
-        activeContext: { moduleId, entityType: context?.entityType ?? null, entityId: context?.entityId ?? null, entityLabel: context?.entityLabel ? context.entityLabel.split(" · ")[0].trim() || null : null, ...(about ? { report: aboutReportContext(about) } : {}) },
+        activeContext: { moduleId, entityType: context?.entityType ?? null, entityId: context?.entityId ?? null, entityLabel: context?.entityLabel ? context.entityLabel.split(" · ")[0].trim() || null : null, ...(about ? { report: aboutReportContext(about) } : {}), ...(page || {}) },
         answerLanguage: language,
         ...(formResults.length ? { formResults } : {}),
         ...(previousTurns.length ? { conversationContext: { previousTurns } } : {}),

@@ -98,18 +98,20 @@ test("the RFQ note on a prefilled request points to a step that exists", () => {
   assert.match(chip, /ask the assistant to request quotes for it/);
 });
 
-test("the reorder list folds its method behind a toggle on phones and says 库存位置（含在途）", () => {
+test("the reorder list leaves its method to the assistant, folded where it does not answer, and says 库存位置（含在途）", () => {
   const page = read("src/modules/inventory/ReorderListPage.tsx");
-  assert.match(page, /const showMethod = !phone \|\| methodOpen;/);
-  assert.match(page, /data-testid="reorder-list-method-toggle"/);
-  assert.match(page, /aria-expanded=\{methodOpen\}/);
+  assert.match(page, /<PageHelp page="reorder_list" testId="reorder-list-method" notes=\{list \? method\(list\) : null\} \/>/);
+  const help = read("src/modules/ai-assistant/PageHelp.tsx");
+  assert.match(help, /data-testid=\{`\$\{testId\}-toggle`\} aria-expanded=\{open\}/);
+  assert.match(help, /\{open \? <div id=\{testId\} data-testid=\{testId\}/);
   // The prefilled reason words its units in the interface language.
   assert.match(page, /position: withUnit\(row\.position, row\.unit, t\.language\), reorderPoint: withUnit\(row\.reorderPoint, row\.unit, t\.language\)/);
   const copy = read("src/modules/inventory/reorderListCopy.ts");
   assert.doesNotMatch(copy, /头寸/);
   assert.match(copy, /reason: "补货清单：库存位置（含在途）\{position\}/);
-  assert.match(copy, /methodToggle: "How this is worked out"/);
-  assert.match(copy, /methodToggle: "计算方法"/);
+  const i18n = read("src/i18n/I18n.tsx");
+  assert.match(i18n, /"ai\.v2\.page\.method": "How this is worked out"/);
+  assert.match(i18n, /"ai\.v2\.page\.method": "这是怎么算的"/);
 });
 
 test("the reorder list's method note states the stock position the list computes (design audit C2)", () => {
