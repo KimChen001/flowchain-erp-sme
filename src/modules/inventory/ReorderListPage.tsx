@@ -781,12 +781,12 @@ export default function ReorderListPage() {
                               </div>
                             </td>
                             <td className={cell} data-testid="reorder-stock">
-                              {/* A phone card: label beside value, two columns. A table cell: label over value, three columns, so the row stays as tall as before. */}
-                              <dl className={phone ? "grid grid-cols-2 gap-x-3 gap-y-0.5" : "grid w-[13.5rem] grid-cols-3 gap-x-3 gap-y-1"}>
+                              {/* A phone card: label beside value, two columns. A table cell: label over value at 16 px lines, three columns, so a row without notes stays under 90 px. */}
+                              <dl className={phone ? "grid grid-cols-2 gap-x-3 gap-y-0.5" : "grid min-w-[12.5rem] grid-cols-[repeat(3,minmax(max-content,1fr))] gap-x-2 gap-y-0.5"}>
                                 {stock.map(([key, value]) => (
                                   <div key={key} className={phone ? "flex min-w-0 flex-wrap items-baseline gap-x-1.5" : "min-w-0"}>
                                     <dt className={phone ? undefined : small} style={{ color: A.sub }}>{t(key)}</dt>
-                                    <dd className={`whitespace-nowrap${key === "colPosition" ? " font-semibold" : ""}`}>{withUnit(value, row.unit, t.language)}</dd>
+                                    <dd className={`whitespace-nowrap${phone ? "" : " leading-4"}${key === "colPosition" ? " font-semibold" : ""}`}>{withUnit(value, row.unit, t.language)}</dd>
                                   </div>
                                 ))}
                               </dl>
