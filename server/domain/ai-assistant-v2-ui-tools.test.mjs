@@ -1173,7 +1173,7 @@ test('adding to a form keeps a line of the latest form at the quantity the user 
   assert.notEqual([...other.lines, ...other.suggested].find((row) => row.item.sku === 'LDM-001').suggestedQuantity.value, 77)
 })
 
-// ---------------------------------------------------------------- reorder points
+// ---------------------------------------------------------------- RFQ invitations
 
 test('an RFQ\'s card is its invitation, for the suppliers who have not quoted', async () => {
   const stored = (over = {}) => ({
@@ -1197,6 +1197,8 @@ test('an RFQ\'s card is its invitation, for the suppliers who have not quoted', 
     lines: [{ label: 'LDM-002 · Temperature Sensor', quantity: 300, unit: 'pcs', needBy: '2027-01-15' }, { label: 'Bracket', quantity: null, unit: null, needBy: null }],
     suppliers: [{ id: 'SUP-001', name: 'Acme Components' }, { id: 'SUP-005', name: 'Northstar Electronics' }],
   })
+  // An RFQ from before numbers is named by its id, as its own page names it.
+  assert.equal(assertPart((await card({ number: null })).built, 'rfq_invitations').ref.label, 'RFQ-1')
   // No address reaches the answer, so none reaches the model.
   assert.doesNotMatch(JSON.stringify(built), /@/)
   // Nobody is invited to a closed or awarded RFQ, or one everybody answered.
@@ -1206,6 +1208,8 @@ test('an RFQ\'s card is its invitation, for the suppliers who have not quoted', 
   // Only an RFQ this answer read.
   assert.ok((await card({}, { refs: [{ type: 'rfq', id: 'RFQ-9' }] })).built.error)
 })
+
+// ---------------------------------------------------------------- reorder points
 
 test('the reorder point card starts at the suggested value, or at one the user typed or calculate gave, from the item as stored', async () => {
   const stored = [{ id: 'ITEM-001', tenantId: 'tenant-ai-skills', sku: 'LDM-001', name: 'Load Cell', unit: 'pcs', reorderPoint: '285', metadata: { version: 4 } }]

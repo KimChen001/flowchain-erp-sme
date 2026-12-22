@@ -1456,7 +1456,8 @@ async function rfqInvitations(ctx, ref) {
     needBy: dayOf(metaOf(line).requiredDate ?? metaOf(line).requiredByDate),
   }))
   if (!lines.length || lines.length > RFQ_INVITATION_LINES || suppliers.length > RFQ_INVITATION_SUPPLIERS) return fail('nothing_to_offer', `The invitation of ${ref.label} is copied on its page. Link it; do not show a card.`)
-  const shown = { ...ref, label: text(row.number) || ref.label }
+  // An RFQ from before numbers shows its id, as its page does.
+  const shown = { ...ref, label: text(row.number) || ref.id }
   return part('rfq_invitations', { ref: shown, title: text(row.title).slice(0, 200) || null, dueDate: dayOf(row.dueDate), lines, suppliers }, [shown])
 }
 

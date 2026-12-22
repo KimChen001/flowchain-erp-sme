@@ -69,6 +69,22 @@
       { "type": "message_end", "stopReason": "end_turn", "usage": { "input_tokens": 7900, "output_tokens": 4, "cache_read_input_tokens": 2900 } }
     ]
   ],
+  "Write the invitation for the spring sensor RFQ.": [
+    [
+      { "type": "tool_use_start", "id": "toolu_inv_list", "name": "list_rfqs" },
+      { "type": "tool_use_end", "id": "toolu_inv_list", "name": "list_rfqs", "input": {} },
+      { "type": "message_end", "stopReason": "tool_use", "usage": { "input_tokens": 3300, "output_tokens": 40, "cache_read_input_tokens": 2900 } }
+    ],
+    [
+      { "type": "text_delta", "text": "Here is the invitation. Pick the supplier, change the wording if you like, then copy it from the card below." },
+      { "type": "tool_use_start", "id": "toolu_inv_card", "name": "offer_record_actions" },
+      { "type": "tool_use_end", "id": "toolu_inv_card", "name": "offer_record_actions", "input": { "source": "list_rfqs#1", "ref": { "type": "rfq", "id": "SHOWCASE-RFQ-001" } } },
+      { "type": "message_end", "stopReason": "tool_use", "usage": { "input_tokens": 4300, "output_tokens": 70, "cache_read_input_tokens": 2900 } }
+    ],
+    [
+      { "type": "message_end", "stopReason": "end_turn", "usage": { "input_tokens": 4500, "output_tokens": 4, "cache_read_input_tokens": 2900 } }
+    ]
+  ],
   "Set the reorder point of TST-001 to 77.": [
     [
       { "type": "tool_use_start", "id": "toolu_rop_list", "name": "reorder_list" },
