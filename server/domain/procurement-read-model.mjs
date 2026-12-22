@@ -1,4 +1,5 @@
 import { isPastDueOn, workspaceDueToday } from './due-day.mjs'
+import { isPurchaseOrderLineClosed } from './open-purchase-order.mjs'
 
 function asArray(value) {
   return Array.isArray(value) ? value : []
@@ -260,6 +261,9 @@ export function buildProcurementPurchaseOrders(data = {}) {
     const lines = asArray(po.lines)
     const orderedQuantity = toNumber(po.totalOrderedQty ?? po.items ?? po.recommendedQty, 0)
     const receivedQuantity = toNumber(po.totalReceivedQty ?? po.received, 0)
+    // What will not arrive because a line's remainder was closed is not open.
+    const closedQuantity = lines.filter(isPurchaseOrderLineClosed).reduce((sum, line) => sum + Math.max(0, toNumber(line.quantityOrdered ?? line.orderedQuantity, 0) - toNumber(line.quantityReceived ?? line.receivedQuantity, 0)), 0)
+    const openQuantity = roundQty(Math.max(0, orderedQuantity - receivedQuantity - closedQuantity))
     const linkedGrns = asArray(grnsByPo.get(id)).map((grn, grnIndex) => grnId(grn, grnIndex))
     return {
       type: 'purchase_order',
@@ -283,7 +287,8 @@ export function buildProcurementPurchaseOrders(data = {}) {
       currency: text(po.currency),
       orderedQuantity,
       receivedQuantity,
-      receivingStatus: receivedQuantity <= 0 ? '未收货' : receivedQuantity < orderedQuantity ? '部分收货' : '已收货',
+      openQuantity,
+      receivingStatus: receivedQuantity <= 0 ? '未收货' : openQuantity > 0 ? '部分收货' : '已收货',
       linkedGrns,
       relatedDocuments: compactRelatedDocuments([
         related('pr', po.sourceRequest || po.linkedPr, '', prNumber),
@@ -530,6 +535,7 @@ function matchPoLines(rawPo, rawGrns = []) {
       unit: text(line.unit || rawPo.unit),
       orderedQty,
       receivedQty,
+      closed: isPurchaseOrderLineClosed(line),
       unitPrice,
     }
   })
@@ -591,7 +597,7 @@ function buildThreeWayMatchLines(rawInvoice = {}, rawPo = null, rawGrns = []) {
       orderedQty: poLine ? poLine.orderedQty : null,
       receivedQty,
       invoicedQty,
-      receivingGapQty: poLine && poLine.orderedQty !== null ? roundQty(Math.max(0, poLine.orderedQty - (poLine.receivedQty ?? 0))) : null,
+      receivingGapQty: poLine && poLine.orderedQty !== null ? poLine.closed ? 0 : roundQty(Math.max(0, poLine.orderedQty - (poLine.receivedQty ?? 0))) : null,
       quantityVariance,
       poUnitPrice,
       invoiceUnitPrice: unitPrice === null ? null : roundMoney(unitPrice),

@@ -14,6 +14,7 @@ const lineKey = line => text(line.sku || line.itemId || line.id)
 const lineInTransit = line => purchaseOrderLineRemaining({
   orderedQuantity: line.orderedQuantity ?? line.quantityOrdered ?? line.orderedQty ?? line.quantity ?? line.qty,
   receivedQuantity: line.receivedQuantity ?? line.receivedQty,
+  closedAt: line.closedAt || line.metadata?.closedAt,
 })
 // The unit an item's stock is kept in, as recorded on the item master: from
 // the read context's itemUnits (every item a purchase order line names, read

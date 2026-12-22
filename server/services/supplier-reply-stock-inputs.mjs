@@ -74,7 +74,7 @@ export async function readSupplierReplyStockInputs({ prisma, tenantId, today, ti
       // promised date of its own falls back to it (reportCalendarDay).
       purchaseOrders: array(orders).map((po) => ({
         id: po.id, status: po.status, expectedDate: po.expectedDate?.toISOString?.() || po.expectedDate || null,
-        lines: array(po.lines).map((line) => ({ id: line.id, sku: line.sku, itemId: line.itemId, orderedQuantity: String(line.orderedQuantity ?? ''), receivedQuantity: String(line.receivedQuantity ?? ''), unit: line.unit, promisedDate: line.metadata?.promisedDate || null })),
+        lines: array(po.lines).map((line) => ({ id: line.id, sku: line.sku, itemId: line.itemId, orderedQuantity: String(line.orderedQuantity ?? ''), receivedQuantity: String(line.receivedQuantity ?? ''), unit: line.unit, promisedDate: line.metadata?.promisedDate || null, closedAt: line.metadata?.closedAt || null })),
       })),
       salesDemand,
       purchaseOrderKeys: [],

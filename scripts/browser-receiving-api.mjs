@@ -56,6 +56,11 @@ try {
   await prisma.receivingDocument.create({ data: { id: 'browser-grn', tenantId, documentNumber: 'GRN-BROWSER-001', poId: 'browser-po', supplierName: 'Browser Supplier', status: 'receiving', workflowStatus: 'approved', postingStatus: 'unposted', warehouseId: 'browser-warehouse', receiver: 'Receiving Browser Manager', arrivedAt: new Date(), currency: 'CNY', lines: { create: [{ id: 'browser-grn-line', purchaseOrderLineId: 'browser-po-line', itemId: 'browser-item', sku: 'BROWSER-SKU', itemName: 'Browser Item', acceptedQty: '4', rejectedQty: '0', unit: 'EA', warehouseId: 'browser-warehouse', location: 'A-01', locationKey: 'a-01' }] } } })
   // An issued PO for the desktop receive-and-post click-through.
   await prisma.purchaseOrder.create({ data: { id: 'browser-receive-po', tenantId, status: 'issued', receivingBaseStatus: 'issued', supplierId: 'browser-supplier', supplierName: 'Browser Packaging Supply', currency: 'USD', amount: '34', lines: { create: [{ id: 'browser-receive-po-line', itemId: 'browser-item', sku: 'BROWSER-SKU', itemName: 'Browser Item', orderedQuantity: '8', receivedQuantity: '0', unit: 'EA', unitPrice: '4.25', amount: '34' }] } } })
+  // A part-received PO where the rest of one line will not come.
+  await prisma.purchaseOrder.create({ data: { id: 'browser-line-close-po', number: 'PO-202612-0098', tenantId, status: 'partially_received', receivingBaseStatus: 'issued', supplierId: 'browser-supplier', supplierName: 'Browser Packaging Supply', currency: 'USD', amount: '150', expectedDate: new Date('2027-01-20T12:00:00Z'), lines: { create: [
+    { id: 'browser-line-close-1', itemId: 'browser-item', sku: 'BROWSER-SKU', itemName: 'Browser Item', orderedQuantity: '10', receivedQuantity: '4', unit: 'EA', unitPrice: '10', amount: '100' },
+    { id: 'browser-line-close-2', sku: 'BROWSER-LINER', itemName: 'Browser Liner', orderedQuantity: '5', receivedQuantity: '0', unit: 'EA', unitPrice: '10', amount: '50' },
+  ] } } })
   const { createScmServer } = await import('../server/scm-api.mjs')
   // Production mode refuses the email-only sign-in; the harness answers it
   // through a real email-link confirm so the browser specs keep working.

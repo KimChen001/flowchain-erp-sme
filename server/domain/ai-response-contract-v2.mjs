@@ -14,6 +14,7 @@ import {
 } from './inventory-read.mjs'
 import { buildSupplierEntityIndex } from './ai-supplier-operational-query.mjs'
 import { isPastDueOn, workspaceDueToday } from './due-day.mjs'
+import { isPurchaseOrderLineClosed } from './open-purchase-order.mjs'
 
 export const FORBIDDEN_AI_RESPONSE_V2_ACTION_PATTERN = /自动批准|自动下单|正式创建\s*PO|下发\s*PO|发送\s*PO|发布\s*RFQ|邀请供应商|发送供应商邮件|提交收货|Receive Submit|Submit Receipt|修改库存|库存过账|Post Invoice|Approve Invoice|Mark as Paid|Payment execution|Export to Accounting|会计过账|付款|修改供应商主数据|修改付款条款|更新银行账户|更新税务信息|发布风险评级|自动黑名单|自动暂停供应商|合同签署/i
 export const FORBIDDEN_AI_RESPONSE_V2_TECHNICAL_PATTERN = /JSON|dry-run|tenantId|userId|datasetId|writesDb|writesFiles|tool_result|provider|fallback|deterministic|mock|fake|demo|UAT|sample data|demo data|response_card|entityType|documentType|raw enum/i
@@ -196,12 +197,15 @@ function recordedLineQuantity(line = {}, keys = []) {
 
 function primaryPoLine(po = {}) {
   const line = asArray(po.lines)[0] || {}
+  const orderedQty = lineQuantity(line, ['quantityOrdered', 'orderedQty', 'quantity']) || toNumber(po.totalOrderedQty ?? po.items ?? po.quantity, 0)
+  const receivedQty = lineQuantity(line, ['quantityReceived', 'receivedQty', 'received']) || toNumber(po.totalReceivedQty ?? po.received, 0)
   return {
     poLineId: text(line.poLineId || line.lineId || line.id, `${text(po.po || po.id || 'PO')}-LINE-1`),
     sku: text(line.sku || po.sourceSku || po.sku),
     itemName: text(line.itemName || line.name || po.sourceName),
-    orderedQty: lineQuantity(line, ['quantityOrdered', 'orderedQty', 'quantity']) || toNumber(po.totalOrderedQty ?? po.items ?? po.quantity, 0),
-    receivedQty: lineQuantity(line, ['quantityReceived', 'receivedQty', 'received']) || toNumber(po.totalReceivedQty ?? po.received, 0),
+    orderedQty,
+    receivedQty,
+    openQty: isPurchaseOrderLineClosed(line) ? 0 : Math.max(0, orderedQty - receivedQty),
     invoicedQty: lineQuantity(line, ['quantityInvoiced', 'invoicedQty', 'approvedInvoicedQty', 'invoiced']) || toNumber(po.totalInvoicedQty ?? po.invoiced, 0),
     unit: text(line.unit || po.unit),
     unitPrice: toNumber(line.unitPrice ?? po.unitPrice, 0),
@@ -505,13 +509,16 @@ function supplierRiskRows(db = {}, models = {}) {
   }).sort((a, b) => (a.since && b.since ? a.since.localeCompare(b.since) : a.since ? -1 : b.since ? 1 : 0) || text(a.supplierName).localeCompare(text(b.supplierName)))
 }
 
+// Ordered, less received and less what was closed on a line.
+const openQuantityOf = (doc) => toNumber(doc.openQuantity, Math.max(0, toNumber(doc.orderedQuantity, 0) - toNumber(doc.receivedQuantity, 0)))
+
 function unreceivedPoRows(db = {}, models = {}) {
   return asArray(models.procurementDocuments)
-    .filter((doc) => doc.documentType === 'po' && !isTerminalStatus(doc.status) && toNumber(doc.orderedQuantity, 0) > toNumber(doc.receivedQuantity, 0))
+    .filter((doc) => doc.documentType === 'po' && !isTerminalStatus(doc.status) && openQuantityOf(doc) > 0)
     .map((po) => {
       const raw = rawPoById(db, po.id) || {}
       const line = primaryPoLine(raw)
-      const remaining = Math.max(0, toNumber(po.orderedQuantity, line.orderedQty) - toNumber(po.receivedQuantity, line.receivedQty))
+      const remaining = openQuantityOf(po)
       return {
         po,
         raw,
@@ -1007,7 +1014,7 @@ function buildPoPriorityContract(query, db, models, body) {
     scope: { module: 'procurement:orders', entityType: 'purchase_order', entityId: po.id },
     conclusion: {
       title: `${po.id} 优先级说明`,
-      summary: `${po.id} 优先，是因为 ETA ${po.expectedDate || '待确认'}、状态 ${po.status || '待复核'}、PO Line 未收数量 ${Math.max(0, line.orderedQty - line.receivedQty).toLocaleString()}；未到货明细和供应商剩余交期需要人工确认。`,
+      summary: `${po.id} 优先，是因为 ETA ${po.expectedDate || '待确认'}、状态 ${po.status || '待复核'}、PO Line 未收数量 ${line.openQty.toLocaleString()}；未到货明细和供应商剩余交期需要人工确认。`,
       severity: isPastDueOn(po.expectedDate || po.dueDate, models.today) ? 'risk' : 'warning',
       confidence: 'high',
     },

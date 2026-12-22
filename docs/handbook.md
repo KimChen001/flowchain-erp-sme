@@ -310,6 +310,7 @@ itself when its condition changes materially.
 - To put several approved requests for one supplier on one order, tick them on the **Purchase requests** list (2 to 20, one supplier and one currency) and choose **Combine into one order**. The dialog lists each line with its request number; there is one order per warehouse. Cancelling or rejecting the order gives every request on it back as approved.
 - With the default review policy the order is approved with the request. Otherwise it starts as a draft: **Submit for approval**, then **Approve**.
 - Other order actions are **Reject**, **Cancel PO** and **Close PO**, each asking why. Close PO ends an order whose remaining quantity will not come.
+- When only one line will not be finished and others are still coming, choose **Close remainder** under that line's status on an issued order. It asks why and takes the same permission as Close PO. The line shows what was closed and the reason, nothing more can be received on it, and the order is fully received once its other lines are. It waits for a receipt still being prepared for that line, and for an invoice difference on it still to review. The last line still to come is closed with Close PO.
 - When every order made from a request is cancelled or rejected, the request is approved again, so it can be ordered again.
 - An order with a supplier invoice that is not cancelled cannot be cancelled. An order cannot be closed while one of its invoices has a match difference still to review.
 

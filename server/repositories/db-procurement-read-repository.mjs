@@ -542,7 +542,7 @@ export function mapPurchaseOrder(record = {}) {
       promisedDate: isoDate(metadata(entry).promisedDate || record.expectedDate),
       // Null when the original promise was not recorded (lines issued before it was kept).
       originalPromisedDate: entry.originalPromisedDate ? isoDate(entry.originalPromisedDate) : null,
-      status: numberFrom(entry.receivedQuantity, 0) >= numberFrom(entry.orderedQuantity, 0) ? 'received' : 'open',
+      status: metadata(entry).closedAt ? 'closed' : numberFrom(entry.receivedQuantity, 0) >= numberFrom(entry.orderedQuantity, 0) ? 'received' : 'open',
     })),
     created: isoDate(record.createdAt),
     createdAt: isoDate(record.createdAt),

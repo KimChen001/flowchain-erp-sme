@@ -9,6 +9,7 @@ import { assertWarehouseAccess, hasWarehouseAccess, resolveProvisionedActor } fr
 import { isPrismaConcurrencyError } from './prisma-concurrency-error.mjs'
 import { ReceivingCommandError } from './receiving-posting-command-service.mjs'
 import { isPurchaseOrderReceivable, normalizeProcurementAuthorityStatus, PURCHASE_ORDER_STATUS, RECEIVABLE_PURCHASE_ORDER_INPUTS, RECEIVING_POSTING_STATUS, RECEIVING_WORKFLOW_STATUS } from './procurement-status-authority.mjs'
+import { isPurchaseOrderLineClosed } from './open-purchase-order.mjs'
 import { receivingDecimalString, receivingDecimalUnits } from './receiving-transaction-policy.mjs'
 
 // The receiving draft commands (create, revise, submit) that both the desktop
@@ -45,7 +46,8 @@ const decimal = (value) => receivingDecimalString(receivingDecimalUnits(value ||
 const quantityUnits = (value, label) => {
   try { return receivingDecimalUnits(value || 0) } catch (error) { fail('RECEIVING_VALIDATION_FAILED', `${label}: ${error.message}`, 422) }
 }
-const remainingUnits = (poLine) => quantityUnits(poLine.orderedQuantity, 'orderedQuantity') - quantityUnits(poLine.receivedQuantity, 'receivedQuantity')
+// Nothing is left to receive on a line whose remainder was closed.
+const remainingUnits = (poLine) => isPurchaseOrderLineClosed(poLine) ? 0n : quantityUnits(poLine.orderedQuantity, 'orderedQuantity') - quantityUnits(poLine.receivedQuantity, 'receivedQuantity')
 const expectedVersionOf = (value) => {
   const parsed = Number(value)
   if (value === undefined || value === null || value === '' || !Number.isInteger(parsed) || parsed < 0) fail('RECEIVING_VERSION_REQUIRED', 'expectedVersion must be a non-negative integer.', 422)
@@ -370,15 +372,15 @@ export function createReceivingDraftCommandService({ prisma, idFactory = randomU
     // Then the lines of the orders shown, in the same order.
     const rows = shown.length ? await prisma.purchaseOrder.findMany({
       where: { tenantId: actor.tenantId, id: { in: shown.map((row) => row.id) } },
-      select: { id: true, number: true, metadata: true, supplierName: true, expectedDate: true, lines: { select: { sku: true, itemName: true, unit: true, orderedQuantity: true, receivedQuantity: true } } },
+      select: { id: true, number: true, metadata: true, supplierName: true, expectedDate: true, lines: { select: { sku: true, itemName: true, unit: true, orderedQuantity: true, receivedQuantity: true, metadata: true } } },
     }) : []
     const byId = new Map(rows.map((po) => [po.id, po]))
-    const open = (line) => receivingDecimalUnits(line.orderedQuantity || 0) - receivingDecimalUnits(line.receivedQuantity || 0)
+    const open = (line) => isPurchaseOrderLineClosed(line) ? 0n : receivingDecimalUnits(line.orderedQuantity || 0) - receivingDecimalUnits(line.receivedQuantity || 0)
     const orders = shown.map(({ id, status }) => ({ po: byId.get(id), status })).filter(({ po }) => po && po.lines.some((line) => open(line) > 0n))
       .map(({ po, status }) => ({
         id: po.id, number: procurementDocumentNumber(po), status, supplierName: po.supplierName || null,
         expectedDate: po.expectedDate ? new Date(po.expectedDate).toISOString().slice(0, 10) : null,
-        lines: po.lines.map((line) => ({ sku: line.sku || null, itemName: line.itemName || null, unit: line.unit || null, orderedQuantity: text(line.orderedQuantity) || '0', receivedQuantity: text(line.receivedQuantity) || '0' })),
+        lines: po.lines.map((line) => ({ sku: line.sku || null, itemName: line.itemName || null, unit: line.unit || null, orderedQuantity: text(line.orderedQuantity) || '0', receivedQuantity: text(line.receivedQuantity) || '0', closedAt: line.metadata?.closedAt || null })),
       }))
     // Cut: more of the reader's orders to receive than are shown (no total
     // beyond the reader's scope is given).

@@ -43,9 +43,16 @@ export function purchaseOrderBusinessDate(purchaseOrder, timeZone = DEFAULT_TENA
   return reportCalendarDay(purchaseOrder?.orderDate) || instantCalendarDay(purchaseOrder?.createdAt, timeZone)
 }
 
+// A line whose remainder was closed (purchase-order-line-close.mjs): the rest
+// of it will not arrive. A stored line keeps it in its metadata; the reads
+// serve it as closedAt.
+export const isPurchaseOrderLineClosed = (line) => Boolean(line?.closedAt || line?.metadata?.closedAt)
+
 // Remaining quantity on one purchase order line, rounded to four decimals as the
-// quantity columns are stored. null when either quantity is unknown.
+// quantity columns are stored. null when either quantity is unknown; 0 on a
+// line whose remainder was closed.
 export function purchaseOrderLineRemaining(line) {
+  if (isPurchaseOrderLineClosed(line)) return 0
   const ordered = quantity(line?.orderedQuantity ?? line?.quantity)
   const received = quantity(line?.receivedQuantity)
   if (ordered === null || received === null) return null

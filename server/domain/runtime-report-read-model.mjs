@@ -1,10 +1,10 @@
 import { buildRuntimeInventoryAllocation, isInventoryRiskSku } from './runtime-inventory-allocation-read-model.mjs'
 import { allocationTruncatedSubjects } from './reorder-list-read-service.mjs'
 import { OVERVIEW_TABS, buildBusinessOverview } from './business-overview.mjs'
-import { isCommittedPurchaseOrder, isOpenPurchaseOrder, purchaseOrderBusinessDate, reportCalendarDay } from './open-purchase-order.mjs'
+import { isCommittedPurchaseOrder, isOpenPurchaseOrder, isPurchaseOrderLineClosed, purchaseOrderBusinessDate, reportCalendarDay } from './open-purchase-order.mjs'
 import { purchaseOrderReportLine } from './open-purchase-orders-report.mjs'
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from './procurement-status-authority.mjs'
-import { buildDashboardFacts, buildDashboardVisuals, closedShortReceivedValue, invoiceMatchOutcome, isClosedShortPurchaseOrder, partialMonths, reportSupplierName } from './report-dashboard-visuals.mjs'
+import { buildDashboardFacts, buildDashboardVisuals, invoiceMatchOutcome, isClosedShortPurchaseOrder, partialMonths, purchaseOrderAgreedValue, reportSupplierName } from './report-dashboard-visuals.mjs'
 import { inventoryStockSignals, stockSignalCounts } from '../../shared/inventory-stock-signals.mjs'
 import { reportCurrencyCode } from './report-currency.mjs'
 import { SUPPLIER_SCORECARD_RULES, addDays, daysBetween } from './supplier-scorecard.mjs'
@@ -222,7 +222,7 @@ function runtimeRows(context, inventory, timeZone) {
     // A supplier is named as the supplier master names it now, so a renamed
     // supplier is one row (design audit L9-15); an order closed short counts
     // what was received of it (L9-07).
-    purchase_orders: array(context.purchaseOrders).map(row => ({ id: text(row.id || row.po), number: text(row.number || row.orderNumber), date: purchaseOrderBusinessDate(row, timeZone), supplier: supplierOf(row), amount: isClosedShortPurchaseOrder(row) ? closedShortReceivedValue(row) : amountOf(row.totalAmount ?? row.amount), ...purchaseQuantity(row), status: text(row.status), isOpen: isOpenPurchaseOrder(row), currency: currencyCode(row.currency || row.lines?.[0]?.currency) })),
+    purchase_orders: array(context.purchaseOrders).map(row => ({ id: text(row.id || row.po), number: text(row.number || row.orderNumber), date: purchaseOrderBusinessDate(row, timeZone), supplier: supplierOf(row), amount: array(row.lines).some(isPurchaseOrderLineClosed) || isClosedShortPurchaseOrder(row) ? purchaseOrderAgreedValue(row) : amountOf(row.totalAmount ?? row.amount), ...purchaseQuantity(row), status: text(row.status), isOpen: isOpenPurchaseOrder(row), currency: currencyCode(row.currency || row.lines?.[0]?.currency) })),
     // id opens the record; number is what people call it (SO-1042, AV-5512).
     sales_orders: sales,
     // The sales figures (counts, amounts, months, customers, status and
