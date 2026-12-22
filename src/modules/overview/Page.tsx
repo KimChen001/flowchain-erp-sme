@@ -27,7 +27,7 @@ type Navigate = (moduleId: string, focus?: { entityType: string; entityId: strin
 type WorkKind =
   | "purchase_order_overdue" | "purchase_order_due" | "reorder_now" | "bill_exception" | "bill_to_approve" | "bill_to_match"
   | "bill_awaiting_receipt" | "customer_invoice_to_issue" | "receivable_overdue" | "payable_overdue" | "sales_order_to_reserve" | "sales_order_to_ship"
-  | "purchase_order_to_approve" | "purchase_request_to_approve" | "purchase_request_to_convert" | "draft_purchase_order"
+  | "purchase_order_to_approve" | "purchase_order_change_to_approve" | "purchase_request_to_approve" | "purchase_request_to_convert" | "draft_purchase_order"
   | "contract_notice_due" | "contract_ending" | "contract_past_end";
 type WorkItem = {
   id: string;
@@ -235,7 +235,8 @@ function RuntimeHomepage() {
         case "payable_overdue": return [d.outstanding === null || d.outstanding === undefined ? t("owedHidden") : t("owed", { amount: money(d.outstanding, d.currency) }), d.held ? t("paymentHeld") : null, supplier];
         case "sales_order_to_reserve": return [d.quantity === null || d.quantity === undefined ? t.count("linesToReserve", Number(d.lines) || 0) : t("toReserve", { qty: quantity(d.quantity, d.unit) }), customer];
         case "sales_order_to_ship": return [d.quantity === null || d.quantity === undefined ? t.count("linesToShip", Number(d.lines) || 0) : t("toShip", { qty: quantity(d.quantity, d.unit) }), customer];
-        case "purchase_order_to_approve": return [t("awaitingApproval"), supplier];
+        case "purchase_order_to_approve":
+        case "purchase_order_change_to_approve": return [t("awaitingApproval"), supplier];
         case "purchase_request_to_approve": return [amount === null ? null : t("requestAmount", { amount: money(d.amount, d.currency) })];
         case "purchase_request_to_convert": return [t("requestConvert")];
         case "draft_purchase_order": return [supplier];

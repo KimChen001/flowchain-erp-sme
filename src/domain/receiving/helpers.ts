@@ -13,6 +13,7 @@ export function grnLinesOf(grn?: ReceivingDoc | null): ReceivingDocLine[] {
       receivedQty: toNumber(line.receivedQty),
       acceptedQty: toNumber(line.acceptedQty),
       rejectedQty: toNumber(line.rejectedQty),
+      orderUnitPrice: line.orderUnitPrice ?? null,
       warehouseId: line.warehouseId || grn.warehouse || "",
       unit: line.unit || "件",
       status: line.status,

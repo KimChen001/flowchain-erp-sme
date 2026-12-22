@@ -129,6 +129,7 @@ jobs:
       - run: npm run test:db:role-backfill-once
       - run: npm run test:db:open-po-import
       - run: npm run test:db:po-line-close
+      - run: npm run test:db:po-revision
       - run: npm run test:db:po-close-receipt-cancel
       - run: npm run test:db:po-draft-edit
       - run: npm run test:db:business-documents

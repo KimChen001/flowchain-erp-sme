@@ -102,6 +102,12 @@ const PO_ACTIONS: Record<string, Pair> = {
   submit: ["Submitted purchase order {n} for approval.", "已提交采购订单 {n} 审批。"], approve: ["Approved purchase order {n}.", "已批准采购订单 {n}。"],
   reject: ["Rejected purchase order {n}.", "已驳回采购订单 {n}。"], return_for_revision: ["Returned purchase order {n} for revision.", "已退回采购订单 {n} 修改。"],
   close_line: ["Closed what was left of a line on purchase order {n}.", "已关闭采购订单 {n} 中一行的剩余数量。"],
+  revise: ["Changed purchase order {n}.", "已修改采购订单 {n}。"],
+  request_change: ["Asked to change purchase order {n}.", "已提交采购订单 {n} 的变更审批。"],
+  approve_change: ["Approved the change to purchase order {n}.", "已批准采购订单 {n} 的变更。"],
+  reject_change: ["Rejected the change to purchase order {n}.", "已驳回采购订单 {n} 的变更。"],
+  withdraw_change: ["Withdrew the change to purchase order {n}.", "已撤回采购订单 {n} 的变更。"],
+  send_change: ["Marked the changed purchase order {n} as sent to the supplier.", "已将变更后的采购订单 {n} 标记为已发给供应商。"],
   issue: ["Issued purchase order {n}.", "已下达采购订单 {n}。"], cancel: ["Cancelled purchase order {n}.", "已取消采购订单 {n}。"], close: ["Closed purchase order {n}.", "已关闭采购订单 {n}。"],
 };
 

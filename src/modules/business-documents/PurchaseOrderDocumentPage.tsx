@@ -10,6 +10,7 @@ import { ApiError, apiJson } from "../../lib/api-client";
 import { documentCopy } from "./documentCopy";
 import { formatAmount, formatCalendarDay, formatDecimal, formatInstantDay } from "./documentFormat";
 import { DocumentShell } from "./DocumentShell";
+import { changeSentences, type ChangeWords } from "../purchasing/orderChangeForm";
 
 type ReadState = "loading" | "loaded" | "notFound" | "forbidden" | "error";
 
@@ -24,6 +25,12 @@ function PurchaseOrderSheet({ doc, language }: { doc: PurchaseOrderDocument; lan
   const c = documentCopy(language);
   const { buyer, supplier, columns } = doc;
   const amount = (value: string | null) => formatAmount(value, doc.currency, locale);
+  const words: ChangeWords = {
+    english: language === "en-US",
+    quantity: (value, unit) => [formatDecimal(value, locale), unit].filter(Boolean).join(" "),
+    money: (value) => amount(value),
+    day: (value) => formatCalendarDay(value, locale),
+  };
   const supplierLines = [
     supplier.code && `${c("supplierCode")}: ${supplier.code}`,
     supplier.contactName && `${c("contact")}: ${supplier.contactName}`,
@@ -45,6 +52,7 @@ function PurchaseOrderSheet({ doc, language }: { doc: PurchaseOrderDocument; lan
           <h1 data-testid="po-document-title">{doc.title || c("purchaseOrder")}</h1>
           <dl>
             <dt>{c("poNumber")}</dt><dd data-testid="po-document-number">{dash(doc.number)}</dd>
+            {doc.revision && <><dt>{c("revision")}</dt><dd data-testid="po-document-revision">{c("revisionNumber", { number: String(doc.revision.number) })}</dd></>}
             {doc.earlierNumber && <><dt>{c("earlierNumber")}</dt><dd data-testid="po-document-earlier-number">{doc.earlierNumber}</dd></>}
             {doc.orderDate && <><dt>{c("orderDate")}</dt><dd data-testid="po-document-order-date">{formatCalendarDay(doc.orderDate, locale)}</dd></>}
             {/* The copy sent is printed before the PO is marked issued: it carries the recorded approval date. */}
@@ -75,6 +83,15 @@ function PurchaseOrderSheet({ doc, language }: { doc: PurchaseOrderDocument; lan
           </div>
         )}
       </section>
+      {/* What changed since the copy the supplier has; the lines are marked too. */}
+      {doc.revision?.changes.map((revision) => (
+        <section key={revision.number} className="business-document-changes" data-testid="po-document-changes">
+          <h2>{c("revisionChanges", { number: String(revision.number) })}</h2>
+          <ul>
+            {changeSentences(revision.changes, words).map((change) => <li key={change.key}><strong>{change.item}</strong>{language === "en-US" ? ": " : "："}{change.text}</li>)}
+          </ul>
+        </section>
+      ))}
       <table className="business-document-lines" data-testid="po-document-lines">
         <thead>
           <tr>
@@ -96,7 +113,10 @@ function PurchaseOrderSheet({ doc, language }: { doc: PurchaseOrderDocument; lan
               <td>{line.lineNo}</td>
               <td data-testid="po-document-line-sku">{dash(line.sku)}</td>
               {columns.supplierSku && <td data-testid="po-document-line-supplier-sku">{dash(line.supplierSku)}</td>}
-              <td>{dash(line.description)}</td>
+              <td>
+                {dash(line.description)}
+                {line.change && <div className="business-document-change-mark" data-testid="po-document-line-change">{c(line.change.kind === "added" ? "lineAdded" : "lineChanged", { number: String(line.change.revision) })}</div>}
+              </td>
               <td className="is-number" data-testid="po-document-line-quantity">{formatDecimal(line.quantity, locale)}</td>
               <td>{dash(line.unit)}</td>
               <td className="is-number" data-testid="po-document-line-unit-price">{amount(line.unitPrice)}</td>

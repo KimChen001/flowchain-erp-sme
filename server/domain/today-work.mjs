@@ -64,6 +64,7 @@ export const TODAY_WORK_KINDS = Object.freeze([
   'bill_awaiting_receipt',
   'customer_invoice_to_issue',
   'purchase_order_to_approve',
+  'purchase_order_change_to_approve',
   'purchase_request_to_approve',
   'purchase_request_to_convert',
   'draft_purchase_order',
@@ -385,7 +386,7 @@ function purchasingWork(purchaseRequests, purchaseOrders, rfqs) {
   })
   const orderRows = array(purchaseOrders).flatMap((po) => {
     const status = purchaseOrderStatus(po.status)
-    const kind = status === PURCHASE_ORDER_STATUS.DRAFT ? 'draft_purchase_order' : status === PURCHASE_ORDER_STATUS.PENDING_APPROVAL ? 'purchase_order_to_approve' : null
+    const kind = status === PURCHASE_ORDER_STATUS.DRAFT ? 'draft_purchase_order' : status === PURCHASE_ORDER_STATUS.PENDING_APPROVAL ? 'purchase_order_to_approve' : po.pendingChange ? 'purchase_order_change_to_approve' : null
     if (!kind) return []
     const id = text(po.id)
     return [row(kind, 'purchase_order', id, {
@@ -459,6 +460,7 @@ export function todayWorkResponseRows(items, { limit = TODAY_WORK_LIMIT, perKind
 export const APPROVAL_ROW_PERMISSIONS = Object.freeze({
   purchase_request_to_approve: 'procurement.purchase_request.approve',
   purchase_order_to_approve: 'procurement.purchase_order.approve',
+  purchase_order_change_to_approve: 'procurement.purchase_order.approve',
   bill_to_approve: 'finance.supplier_invoice.approve',
 })
 
@@ -485,6 +487,7 @@ export function buildTodayWork(sources = {}, { now = new Date(), timeZone = DEFA
   const authors = {
     purchase_request_to_approve: authorsBy(sources.purchaseRequests, (request) => [request.requesterId, request.requester]),
     purchase_order_to_approve: authorsBy(sources.purchaseOrders),
+    purchase_order_change_to_approve: new Map(array(sources.purchaseOrders).map((po) => [text(po.id), array(po.changeAuthorIds)])),
     bill_to_approve: authorsBy(sources.supplierInvoices),
   }
   const authorsOf = (id, kind) => authors[kind]?.get(text(id)) || []

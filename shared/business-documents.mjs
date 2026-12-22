@@ -485,6 +485,23 @@ function approvedInstant(order) {
   return approvals.length ? recorded(approvals[approvals.length - 1].at) : null
 }
 
+// The version of a changed order and what changed since the copy the supplier
+// has: the changes not sent yet, or the ones last sent, so a reprint reads the
+// same. A change made before the order was issued is in the first copy the
+// supplier gets, so it is numbered but not marked. Null when the order was
+// never changed after its approval.
+function orderRevision(order, issuedAt) {
+  const applied = (Array.isArray(order?.revisions) ? order.revisions : []).filter((revision) => revision?.status === 'applied' && revision.number)
+  if (!applied.length) return null
+  const issued = Date.parse(issuedAt || '')
+  // An order received or imported without an issue date is already with the supplier.
+  const supplierHadIt = applied.filter((revision) => Number.isFinite(issued) ? Date.parse(revision.effectiveAt) > issued : order.status !== 'approved')
+  const unsent = supplierHadIt.filter((revision) => !revision.sentAt)
+  const lastSent = supplierHadIt.map((revision) => revision.sentAt).filter(Boolean).sort().at(-1)
+  const marked = unsent.length ? unsent : supplierHadIt.filter((revision) => revision.sentAt === lastSent)
+  return { number: Math.max(...applied.map((revision) => revision.number)), changes: marked.map((revision) => ({ number: revision.number, changes: revision.changes })) }
+}
+
 // The purchase order as a document. `order` is the PO as the detail route
 // reads it (prices null without procurement.prices.read); `supplier` the
 // stored supplier row; `warehouse` the PO's delivery warehouse ({ id, code,
@@ -505,12 +522,19 @@ export function buildPurchaseOrderDocument({ order, supplier = null, warehouse =
   const skuByItem = new Map((supplierSkus || []).filter((link) => link?.active !== false && recorded(link?.itemId) && recorded(link?.supplierSku)).map((link) => [recorded(link.itemId), recorded(link.supplierSku)]))
   const currency = recorded(order?.currency)
   const columns = Object.fromEntries(PURCHASE_ORDER_COLUMNS.map((key) => [key, template?.columns?.[key] === true]))
+  const revision = orderRevision(order, recorded(order?.issuedAt) || recorded(meta.issuedAt))
+  // The last marked change of each line: added, or changed.
+  const lineChanges = new Map((revision?.changes || []).flatMap(({ number, changes }) => [
+    ...(changes?.lines || []).map((entry) => [entry.purchaseOrderLineId, { kind: 'changed', revision: number }]),
+    ...(changes?.added || []).map((entry) => [entry.purchaseOrderLineId, { kind: 'added', revision: number }]),
+  ]))
   return {
     kind: 'purchase_order',
     orderId: recorded(order?.id),
     number: recorded(order?.orderNumber) || recorded(order?.id),
     // An imported order: the number the supplier knows it by, and its day.
     earlierNumber: recorded(order?.importedNumber),
+    revision,
     orderDate: calendarDay(order?.orderDate),
     status,
     // The issue instant: the PO's own field where the read returns one, else
@@ -550,6 +574,7 @@ export function buildPurchaseOrderDocument({ order, supplier = null, warehouse =
       // Only the date the supplier's promise recorded on the line; never the
       // PO's expected date, which is the buyer's own.
       promisedDate: calendarDay(line.recordedPromisedDate),
+      change: lineChanges.get(recorded(line.id)) || null,
     })),
     // The amount recorded on the PO, in the PO's one currency.
     totals: [{ currency, amount: recorded(order?.totalAmount) }],

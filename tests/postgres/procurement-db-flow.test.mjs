@@ -500,10 +500,11 @@ test('step 3b: an approved PR becomes an approved PO (POST /api/procurement/requ
   const workbench = await api(tokens.managerA, 'GET', '/api/purchase-orders-workbench')
   const benchRow = workbench.body.purchaseOrders.find((row) => row.id === po.id)
   assert.deepEqual([benchRow?.po, benchRow?.number], [po.id, po.number])
-  // The PO detail reads only this order, by id or by its number, as the workbench shows it.
+  // The PO detail reads only this order, by id or by its number, as the
+  // workbench shows it, and also how many changes it has had.
   const single = await api(tokens.managerA, 'GET', `/api/purchase-orders-workbench/${encodeURIComponent(po.id)}`)
   assert.equal(single.status, 200, describe(single))
-  assert.deepEqual(single.body.purchaseOrder, benchRow)
+  assert.deepEqual(single.body.purchaseOrder, { ...benchRow, revisionCount: 0 })
   const singleByNumber = await api(tokens.managerA, 'GET', `/api/purchase-orders-workbench/${encodeURIComponent(po.number)}`)
   assert.deepEqual([singleByNumber.status, singleByNumber.body.purchaseOrder?.po], [200, po.id])
   const listView = await api(tokens.managerA, 'GET', '/api/purchase-orders-workbench?view=list')
@@ -926,9 +927,13 @@ test('a second tenant cannot see or change the first tenant\'s purchase orders a
   const ownOrder = await api(tokens.managerA, 'GET', `/api/purchase-orders-workbench/${approvedPoId}`)
   assert.equal(ownOrder.status, 200, describe(ownOrder))
   assert.equal(ownOrder.body.purchaseOrder.po, approvedPoId)
-  // The order's receipts, as the full workbench lists them for it.
+  // The order's receipts, as the full workbench lists them for it, and on
+  // each line the order's price when the goods were received.
   const ownWorkbench = await api(tokens.managerA, 'GET', '/api/purchase-orders-workbench')
-  assert.deepEqual(ownOrder.body.receivingDocs, ownWorkbench.body.receivingDocs.filter((doc) => doc.po === approvedPoId))
+  assert.deepEqual(
+    ownOrder.body.receivingDocs,
+    ownWorkbench.body.receivingDocs.filter((doc) => doc.po === approvedPoId).map((doc) => ({ ...doc, lines: doc.lines.map((line) => ({ ...line, orderUnitPrice: 12.5 })) })),
+  )
   assert.ok(ownOrder.body.receivingDocs.some((doc) => doc.grn === postedGrnId))
 
   const detail = await api(tokens.managerB, 'GET', `/api/mobile/purchase-orders/${pendingId}`)

@@ -1,5 +1,7 @@
 import { purchaseOrderDueDay } from '../domain/open-purchase-orders-report.mjs'
 import { approvalAuthorIds } from '../domain/self-approval.mjs'
+import { linesOnPurchaseOrder } from '../domain/open-purchase-order.mjs'
+import { priceInForceAt } from '../domain/purchase-order-revision.mjs'
 import { maskProcurementDocuments, maskProcurementSummary, readableProcurementRows, readableProcurementSnapshot } from '../domain/procurement-read-access.mjs'
 import {
   buildProcurementDocumentLinks,
@@ -469,7 +471,9 @@ function mapRfqDetail(record = {}, quotations = [], participations = []) {
   }
 }
 
-export function mapPurchaseOrder(record = {}) {
+export function mapPurchaseOrder(stored = {}) {
+  // A line a later change took off the order is not on it any more.
+  const record = { ...stored, lines: linesOnPurchaseOrder(stored.lines) }
   const line = firstLine(record)
   const meta = metadata(record)
   const ordered = lineQuantity(record.lines, 'orderedQuantity', numberFrom(meta.orderedQuantity, 0))
@@ -502,6 +506,13 @@ export function mapPurchaseOrder(record = {}) {
     totalReceivedQty: received,
     status: text(record.status, 'draft'),
     transmissionStatus: text(meta.transmissionStatus, record.status === 'draft' ? 'not_sent' : 'sent'),
+    // Changes after approval (purchase-order-revision.mjs): the number of the
+    // version in force (0: never changed), whether the supplier was sent it,
+    // and who asked for a change that is waiting for approval.
+    revisionNumber: numberFrom(meta.revisionNumber, 0),
+    revisionSent: meta.revisionNumber ? meta.revisionSent === true : null,
+    pendingChange: meta.pendingRevision ? { requestedAt: text(meta.pendingRevision.requestedAt) || null } : null,
+    changeAuthorIds: meta.pendingRevision ? [text(meta.pendingRevision.requestedById)] : [],
     // The instant the PO was issued to the supplier; null when it was not
     // recorded. Pages show it as a workspace day.
     issuedAt: record.issuedAt ? isoDateTime(record.issuedAt) : null,
@@ -951,7 +962,7 @@ async function loadPurchaseOrderWorkbench(client, { tenantId, id } = {}) {
     OR: [{ [field]: record.id }, ...(lineIds.length ? [{ lines: { some: { purchaseOrderLineId: { in: lineIds } } } }] : [])],
   })
   const newest = [{ createdAt: 'desc' }]
-  const [receivingDocuments, supplierInvoices, documentLinks, procurementFollowups, request, rfq] = await Promise.all([
+  const [receivingDocuments, supplierInvoices, documentLinks, procurementFollowups, request, rfq, revisions] = await Promise.all([
     client.receivingDocument.findMany({ where: forOrder('poId'), include: { lines: true }, orderBy: newest, take: ORDER_DOCUMENTS_LIMIT }),
     client.supplierInvoice.findMany({
       where: forOrder('relatedPoId'),
@@ -967,14 +978,24 @@ async function loadPurchaseOrderWorkbench(client, { tenantId, id } = {}) {
     client.procurementFollowup.findMany({ where: { tenantId: scoped, documentId: record.id }, orderBy: newest, take: ORDER_DOCUMENTS_LIMIT }),
     record.sourceRequestId ? client.purchaseRequest.findFirst({ where: { tenantId: scoped, id: record.sourceRequestId }, select: { id: true, number: true } }) : null,
     record.sourceRfqId ? client.rfq.findFirst({ where: { tenantId: scoped, id: record.sourceRfqId }, select: { id: true, number: true } }) : null,
+    // A client without the table (a test's) has no revisions.
+    client.purchaseOrderRevision?.findMany({ where: { tenantId: scoped, purchaseOrderId: record.id }, select: { status: true, effectiveAt: true, changes: true } }) ?? [],
   ])
   const poNumbers = numbersById([record])
+  // The order's price when each receipt was posted: a price changed later
+  // does not reprice goods already received (purchase-order-revision.mjs).
+  const orderLines = new Map(asArray(record.lines).map((line) => [line.id, line]))
+  const applied = revisions.filter((revision) => revision.status === 'applied')
+  const withOrderPrices = (doc, mapped) => ({ ...mapped, lines: mapped.lines.map((line) => {
+    const orderLine = orderLines.get(line.poLineId)
+    return orderLine ? { ...line, orderUnitPrice: numberFrom(priceInForceAt(orderLine, applied, doc.postedAt), null) } : line
+  }) })
   // The receipts loaded here are the order's own; an invoice naming another keeps its id.
   const grnNumbers = new Map(receivingDocuments.filter((doc) => text(doc.documentNumber)).map((doc) => [doc.id, text(doc.documentNumber)]))
   const isThisOrder = (type, documentId) => type === 'po' && documentId === record.id
   return {
-    purchaseOrders: [{ ...mapPurchaseOrder(record), ...withNumber('prNumber', numbersById(request ? [request] : []), record.sourceRequestId), ...withNumber('rfqNumber', numbersById(rfq ? [rfq] : []), record.sourceRfqId) }],
-    receivingDocs: receivingDocuments.map((doc) => ({ ...mapReceivingDocument(doc), ...withNumber('poNumber', poNumbers, doc.poId) })),
+    purchaseOrders: [{ ...mapPurchaseOrder(record), revisionCount: revisions.length, ...withNumber('prNumber', numbersById(request ? [request] : []), record.sourceRequestId), ...withNumber('rfqNumber', numbersById(rfq ? [rfq] : []), record.sourceRfqId) }],
+    receivingDocs: receivingDocuments.map((doc) => ({ ...withOrderPrices(doc, mapReceivingDocument(doc)), ...withNumber('poNumber', poNumbers, doc.poId) })),
     supplierInvoices: supplierInvoices.map((invoice) => ({ ...mapSupplierInvoice(invoice), ...withNumber('poNumber', poNumbers, invoice.relatedPoId), ...withNumber('grnNumber', grnNumbers, invoice.relatedGrnId), ...purchaseOrderInvoiceProgress(invoice) })),
     documentLinks: documentLinks.map(mapDocumentLink)
       .filter((link) => link.sourceType && link.sourceId && link.targetType && link.targetId)

@@ -12,6 +12,7 @@ import {
   creditedQuantities,
   proportionalTaxCap,
 } from "./return-credit-rules.mjs";
+import { appliedRevisionsByOrder, priceInForceAt } from "./purchase-order-revision.mjs";
 import { uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
 
 const SCALE = 10_000n;
@@ -204,6 +205,7 @@ export async function buildSupplierInvoicePlan({
     );
   const receivingById = new Map(receivingRows.map((row) => [row.id, row]));
   const poById = new Map(poRows.map((row) => [row.id, row]));
+  const revisionsByOrder = await appliedRevisionsByOrder(prisma, { tenantId, purchaseOrderIds: poRows.map((row) => row.purchaseOrderId) });
   const relatedPoIds = unique(poRows.map((row) => row.purchaseOrderId));
   const relatedGrnIds = unique(
     receivingRows.map((row) => row.receivingDocumentId),
@@ -508,7 +510,9 @@ export async function buildSupplierInvoicePlan({
           ? "0.0000"
           : decimalString(lineAmount + enteredTaxAmount),
       receivedQuantity: decimalString(decimalUnits(receiving.acceptedQty || 0)),
-      poUnitPrice: decimalString(decimalUnits(poLine.unitPrice || 0)),
+      // The price the goods were received at: a later price change on the
+      // order is not theirs (purchase-order-revision.mjs).
+      poUnitPrice: decimalString(decimalUnits(priceInForceAt(poLine, revisionsByOrder.get(poLine.purchaseOrderId), receivingDocument.postedAt) || 0)),
     });
   }
   const total = subtotal + tax;
@@ -736,6 +740,7 @@ export async function buildSupplierMatchPlan({
   ]);
   const receivingById = new Map(receivingRows.map((row) => [row.id, row]));
   const poById = new Map(poRows.map((row) => [row.id, row]));
+  const revisionsByOrder = await appliedRevisionsByOrder(prisma, { tenantId, purchaseOrderIds: poRows.map((row) => row.purchaseOrderId) });
   const sumBy = (rows, key, value) => {
     const totals = new Map();
     for (const row of rows)
@@ -823,7 +828,8 @@ export async function buildSupplierMatchPlan({
     const returns = returnsOfPoLine(poLine.id);
     const returnedNotCredited = returns?.uncredited || ZERO;
     const available = receivedQuantity - previouslyInvoiced - returnedNotCredited;
-    const poPrice = decimalUnits(poLine.unitPrice || 0);
+    // The order's price when these goods were received.
+    const poPrice = decimalUnits(priceInForceAt(poLine, revisionsByOrder.get(poLine.purchaseOrderId), receiving.receivingDocument.postedAt) || 0);
     const invoicePrice = decimalUnits(line.unitPrice || 0);
     const invoiceLineAmount = decimalUnits(line.lineAmount ?? line.amount ?? 0);
     const expectedAmount = multiply(invoiceQuantity, poPrice);

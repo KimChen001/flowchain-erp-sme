@@ -63,6 +63,7 @@ export const DECISION_KIND_AREA = Object.freeze({
   purchase_order_overdue: 'purchasing',
   purchase_order_due: 'purchasing',
   purchase_order_to_approve: 'purchasing',
+  purchase_order_change_to_approve: 'purchasing',
   purchase_request_to_approve: 'purchasing',
   purchase_request_to_convert: 'purchasing',
   draft_purchase_order: 'purchasing',

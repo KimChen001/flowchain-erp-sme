@@ -63,6 +63,26 @@ test('missing values are null, never a default currency, payment terms or contac
   assert.equal(build({ order: order({ status: 'issued', issuedAt: '2026-10-02T14:05:00.000Z', metadata: {} }) }).issuedAt, '2026-10-02T14:05:00.000Z')
 })
 
+test('an order changed after it was issued prints its version and marks what the supplier does not have yet', () => {
+  const change = (purchaseOrderLineId) => ({ lines: [{ purchaseOrderLineId, sku: 'VAL-10', quantity: { from: '10.0000', to: '12.0000' }, unitPrice: { from: '1', to: '1' } }], added: [], removed: [], warehouse: null })
+  const revision = (number, line, extra = {}) => ({ id: `R${number}`, number, status: 'applied', changes: change(line), effectiveAt: `2026-12-0${number}T10:00:00.000Z`, sentAt: null, ...extra })
+  const of = (revisions, extra = {}) => {
+    const document = build({ order: order({ status: 'issued', issuedAt: '2026-12-01T12:00:00.000Z', revisions, ...extra }) })
+    return [document.revision?.number, document.revision?.changes.map((entry) => entry.number), document.lines.map((line) => line.change && [line.change.kind, line.change.revision])]
+  }
+  assert.equal(build().revision, null)
+  assert.equal(build({ order: order({ revisions: [{ ...revision(1, 'L1'), number: null, status: 'pending' }] }) }).revision, null, 'a change waiting for approval is not in the order')
+  // Rev 1 was made before the order was issued: numbered, nothing to mark.
+  assert.deepEqual(of([revision(1, 'L1', { sentAt: '2026-12-01T12:00:00.000Z' })]), [1, [], [null, null]])
+  assert.deepEqual(of([revision(1, 'L1', { sentAt: '2026-12-01T12:00:00.000Z' }), revision(2, 'L2'), revision(3, 'L2')]), [3, [2, 3], [null, ['changed', 3]]])
+  // Sent: a reprint still marks the last changes sent, not the ones before.
+  assert.deepEqual(of([revision(2, 'L1', { sentAt: '2026-12-02T12:00:00.000Z' }), revision(3, 'L2', { sentAt: '2026-12-03T12:00:00.000Z' })]), [3, [3], [null, ['changed', 3]]])
+  // Received or imported without an issue date: the supplier has the order.
+  assert.deepEqual(of([revision(1, 'L1')], { status: 'partially_received', issuedAt: null }), [1, [1], [['changed', 1], null]])
+  const removed = { ...change('L1'), lines: [], added: [{ purchaseOrderLineId: 'L2', sku: 'HOSE-2' }], removed: [{ purchaseOrderLineId: 'GONE', sku: 'OLD' }] }
+  assert.deepEqual(of([revision(2, 'L1', { changes: removed })])[2], [null, ['added', 2]])
+})
+
 test('a supplier\'s tax and bank details are never part of the document', () => {
   const serialized = JSON.stringify(build())
   for (const secret of ['TAX-998877', '000111222333', 'Coastal Bank', 'CC-1', 'taxIdentificationNumber', 'bankAccount', 'creditCode']) assert.equal(serialized.includes(secret), false, secret)

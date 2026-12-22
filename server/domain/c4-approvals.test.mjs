@@ -102,7 +102,7 @@ test('Today shows an approval row only to someone who may give it (L11-12)', () 
   assert.equal(rowForApprover({ ...request, recordId: 'PR-2' }, approver(['procurement.purchase_request.approve']), requesterOf), true)
   // Other rows are not approvals.
   assert.equal(rowForApprover({ kind: 'purchase_request_to_convert', recordId: 'PR-1' }, approver([]), requesterOf), true)
-  assert.deepEqual(Object.keys(APPROVAL_ROW_PERMISSIONS).sort(), ['bill_to_approve', 'purchase_order_to_approve', 'purchase_request_to_approve'])
+  assert.deepEqual(Object.keys(APPROVAL_ROW_PERMISSIONS).sort(), ['bill_to_approve', 'purchase_order_change_to_approve', 'purchase_order_to_approve', 'purchase_request_to_approve'])
 
   const sources = { purchaseRequests: [
     { id: 'PR-1', number: 'PR-1', status: 'submitted', requesterId: 'U1', lines: [] },
