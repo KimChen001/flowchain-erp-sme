@@ -69,6 +69,22 @@
       { "type": "message_end", "stopReason": "end_turn", "usage": { "input_tokens": 7900, "output_tokens": 4, "cache_read_input_tokens": 2900 } }
     ]
   ],
+  "Set the reorder point of TST-001 to 77.": [
+    [
+      { "type": "tool_use_start", "id": "toolu_rop_list", "name": "reorder_list" },
+      { "type": "tool_use_end", "id": "toolu_rop_list", "name": "reorder_list", "input": { "sku": "TST-001" } },
+      { "type": "message_end", "stopReason": "tool_use", "usage": { "input_tokens": 3300, "output_tokens": 50, "cache_read_input_tokens": 2900 } }
+    ],
+    [
+      { "type": "text_delta", "text": "Check the new reorder point of TST-001 in the card below, then save it." },
+      { "type": "tool_use_start", "id": "toolu_rop_card", "name": "suggest_reorder_points" },
+      { "type": "tool_use_end", "id": "toolu_rop_card", "name": "suggest_reorder_points", "input": { "items": [{ "sku": "TST-001", "value": 77 }] } },
+      { "type": "message_end", "stopReason": "tool_use", "usage": { "input_tokens": 4300, "output_tokens": 70, "cache_read_input_tokens": 2900 } }
+    ],
+    [
+      { "type": "message_end", "stopReason": "end_turn", "usage": { "input_tokens": 4500, "output_tokens": 4, "cache_read_input_tokens": 2900 } }
+    ]
+  ],
   "Give me a summary of this week's purchasing.": [
     [
       { "type": "text_delta", "text": "Here is this week's purchasing so far. " },

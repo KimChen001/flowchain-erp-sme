@@ -17,13 +17,13 @@ const EXPLAIN = 'The user has this page open: "this", "these" and a question tha
 const PAGES = {
   reorder_list: {
     name: 'Reorder list',
-    note: `${EXPLAIN}Read it with reorder_list. Then offer to do the next step for them, as a follow-up: draft the purchase request for the items to order now (suggest_purchase_request), or write to the supplier of a late order.`,
+    note: `${EXPLAIN}Read it with reorder_list. Then offer to do the next step for them, as a follow-up: draft the purchase request for the items to order now (suggest_purchase_request), or set the suggested reorder points (suggest_reorder_points).`,
     how: [
       'Items with a recorded reorder point, the soonest order-by date first. "Order now": the stock position is at or below the reorder point. An item without a reorder point is not checked.',
       'Stock position = on hand - reserved + incoming + requested - backorders. Incoming is every open purchase order line, a late one too. Requested is purchase orders not yet approved and open purchase requests. Backorders are open sales demand no reservation covers.',
       `Daily demand = quantity shipped in the last ${DEMAND_WINDOW_DAYS} days / ${DEMAND_WINDOW_DAYS}, with at least ${MIN_SHIPMENT_DAYS} shipment days. Order by = today + whole days until the position reaches the reorder point.`,
       `The request orders up to the item's order-up-to level or, when none is recorded, the reorder point plus ${SUGGESTION_REVIEW_DAYS} days of demand (assumed), rounded up to the lot size and to the supplier's minimum.`,
-      `A suggested reorder point covers the lead time plus ${SUGGESTION_REVIEW_DAYS} days in 5 of 6 past stretches of the last ${DEMAND_WINDOW_DAYS} days; TimesFM is the same quantity from a forecasting model. Neither is used until someone sets it with the row's own button.`,
+      `A suggested reorder point covers the lead time plus ${SUGGESTION_REVIEW_DAYS} days in 5 of 6 past stretches of the last ${DEMAND_WINDOW_DAYS} days; TimesFM is the same quantity from a forecasting model. Neither is used until someone sets it, with the row's own button or in a card here.`,
       `Class A items make up the first ${percent(ABC_SHARES.a)} of sales value over ${OVERVIEW_WEEKS} weeks, B the next ${percent(ABC_SHARES.b - ABC_SHARES.a)}, C the last ${percent(1 - ABC_SHARES.b)}.`,
       'Only lines in the item\'s stock unit count. All warehouses are taken together; transfers between them are not considered.',
     ],

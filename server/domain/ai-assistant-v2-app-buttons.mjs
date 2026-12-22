@@ -7,6 +7,7 @@
 // these in step with the labels in the app's copy:
 //   the request form and record cards in chat   src/i18n/I18n.tsx (ai.v2.form.*, ai.v2.actions.button.*;
 //                                               the card shows only the steps of RECORD_ACTION_RULES)
+//   the reorder point card in chat              src/i18n/I18n.tsx (ai.v2.point.save, .saveMany)
 //   a purchase order's page                     src/modules/purchasing/components/PurchaseOrderWorkflowActions.tsx, PurchaseOrderPromiseDates.tsx
 //   the receiving form                          src/modules/procurement/ReceivingForm.tsx
 //   decision cards on Today                     src/modules/overview/decisionCopy.ts
@@ -16,6 +17,7 @@
 export const ASSISTANT_APP_BUTTONS = Object.freeze([
   { where: 'the request form in chat', buttons: [['Create draft request', '创建草稿申请'], ['Submit for approval', '提交审批'], ['Cancel draft', '取消草稿'], ['Cancel request', '取消申请'], ['Withdraw', '撤回']] },
   { where: 'a request or order card in chat', buttons: [['Approve', '批准'], ['Reject', '驳回'], ['Create purchase order', '生成采购订单'], ['Mark as issued', '标记为已下达']] },
+  { where: 'a reorder point card in chat', buttons: [['Save reorder point', '保存再订货点']] },
   { where: 'a purchase order\'s page', buttons: [['Submit for approval', '提交审批'], ['Approve', '批准'], ['Reject', '驳回'], ['Mark as issued', '标记为已下达'], ['Cancel PO', '取消采购订单'], ['Close PO', '关闭采购订单'], ['Change promised date', '修改承诺交期'], ['Save revision', '保存修改'], ['Receive', '收货']] },
   { where: 'the receiving form', buttons: [['Save draft', '保存草稿'], ['Save and submit', '保存并提交']] },
   { where: 'a decision card on Today', buttons: [['Review and create the request', '核对并创建申请'], ['Copy and mark chased', '复制并记为已催'], ['Review and send', '核对并发送'], ['Create the purchase orders', '生成采购订单'], ['Open the request', '打开申请'], ['Copy and mark contacted', '复制并记为已联系'], ['Open the invoice', '打开发票'], ['Check the receipt', '核对收货'], ['Not now', '以后再说'], ['Not needed', '不需要'], ['Reopen', '重新打开']] },
@@ -29,9 +31,11 @@ export const ASSISTANT_APP_BUTTONS = Object.freeze([
 export const assistantAppButtonsLine = () => `- The app's buttons, by place (English / 中文): ${ASSISTANT_APP_BUTTONS.map((group) => `${group.where}: ${group.buttons.map(([en, zh]) => `${en} / ${zh}`).join(', ')}`).join('; ')}. Name only these buttons, in answerLanguage exactly as written; describe any other step without a button name.`
 
 // A label as compared: NFKC, lower case, no quotes, stars or spaces, and no
-// count of lines after it ("Create draft request (2 lines)", 创建草稿申请（1 行）).
+// count of lines after it ("Create draft request (2 lines)", 创建草稿申请（1 行）)
+// or of items in it ("Save 2 reorder points", 保存 2 个再订货点).
 const normal = (label) => String(label ?? '').normalize('NFKC').toLowerCase()
   .replace(/\(\s*\d+\s*(?:lines?|行)\s*\)\s*$/u, '')
+  .replace(/\bsave\s+\d+\s+reorder\s+points\b/u, 'save reorder point').replace(/保存\s*\d+\s*个再订货点/u, '保存再订货点')
   .replace(/[\s"'“”‘’「」『』*_.,:;!?。，：；！？]+/gu, '')
 const KNOWN = new Set(ASSISTANT_APP_BUTTONS.flatMap((group) => group.buttons.flat()).map(normal))
 const known = (label) => {

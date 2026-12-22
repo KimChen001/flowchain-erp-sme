@@ -1,4 +1,4 @@
-import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, RECORD_ACTION_TYPES, RECORD_EMPHASES, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
+import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, RECORD_ACTION_TYPES, RECORD_EMPHASES, REORDER_POINT_ROWS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
 import { RECORD_ACTION_RULES, recordActionsNow } from '../../shared/assistant-record-actions.mjs'
 import { PURCHASE_SUGGESTION_SOURCES, suggestNeedByDate } from '../../shared/purchase-suggestion.mjs'
 import { can } from '../auth/authorization-service.mjs'
@@ -9,6 +9,7 @@ import { AI_READ_TOOL_COLUMNS } from './ai-read-tool-runner.mjs'
 import { aiSkillVisibility } from './ai-skill-registry.mjs'
 import { checkAiModelFirstGrounding } from './ai-model-first-grounding.mjs'
 import { aiSkillUnitLabel } from './ai-skill-copy.mjs'
+import { itemStockUnit } from './item-stock-unit.mjs'
 import { findPaymentTerm } from './standard-payment-terms.mjs'
 import { approvalAuthorIds, approverStanding, mayApprove } from './self-approval.mjs'
 
@@ -1424,12 +1425,12 @@ function nothingToOffer(type, status, label, { steps, downstream, poBlocked, own
 
 const offerRecordActions = defineUiTool({
   name: 'offer_record_actions',
-  description: 'Show a card for one purchase request or purchase order from a data tool result of this answer (source and its ref), with the steps this user may take on it now: submit a draft request for approval (its requester), approve or reject a submitted request, turn an approved request into a purchase order, approve a purchase order or mark it issued. The user takes each step with their own click and a confirm in the card; nothing happens until they do. The server reads the record as stored and offers only what the user\'s role and the record\'s status allow; when there is nothing the user may do, the tool says who can.',
+  description: 'Show a card for one purchase request or purchase order from a data tool result of this answer (source and its ref), with the steps this user may take on it now. The user takes each step with their own click and a confirm in the card. When there is nothing the user may do, the tool says who can.',
   inputSchema: {
     type: 'object',
     properties: {
       source: { ...sourceParam, description: 'The source of a data tool result of this answer that holds the record, for example list_purchase_requests#1.' },
-      ref: { ...refParam, description: 'The ref of the purchase request or purchase order in that result.' },
+      ref: refParam,
     },
     required: ['source', 'ref'],
     additionalProperties: false,
@@ -1506,6 +1507,69 @@ const offerRecordActions = defineUiTool({
   },
 })
 
+// --------------------------------------------------------------- reorder points
+
+// The reorder point card (suggest_reorder_points; owner 2026-12-22: the chat
+// explains, then helps with the step): up to REORDER_POINT_ROWS items, each
+// with a field the user may edit, saved with their own click through the item
+// update command the item and Reorder list pages use. The items are named by
+// SKU and read as stored (recorded value, unit, version); the suggested value
+// is this answer's reorder_list row. The model passes a value only when the
+// user typed it, calculate gave it, or the row suggests it; any other is
+// refused, so it never picks one itself. The schema is kept short: the fixed
+// prompt has little room left (ai-assistant-v2-earlier-turns.test.mjs).
+const maySetReorderPoints = (actor) => allowedTo(actor, 'master_data.item.manage')
+const positiveOf = (value) => { const number = decimalOf(value); return number !== null && number > 0 ? number : null }
+const suggestReorderPoints = defineUiTool({
+  name: 'suggest_reorder_points',
+  description: 'Show a card where the user changes items\' reorder points (再订货点), prefilled with the suggested ones, and saves with their own click. For setting one or agreeing to a suggested one; call reorder_list for them first.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      items: { type: 'array', items: { type: 'object', properties: { sku: { type: 'string' }, value: { type: 'number', description: 'Only one the user typed or calculate gave' } }, required: ['sku'], additionalProperties: false } },
+    },
+    required: ['items'],
+    additionalProperties: false,
+  },
+  available: maySetReorderPoints,
+  async build(input, ctx) {
+    if (!maySetReorderPoints(ctx?.actor)) return fail('not_allowed', 'This user\'s role cannot change items. Say that someone who may edit items sets the reorder point; do not show a card.')
+    const wanted = new Map(input.items.map((item) => [fold(item.sku), item]))
+    if (!wanted.size || wanted.size > REORDER_POINT_ROWS || wanted.has('')) return fail('invalid_input', `Pass 1 to ${REORDER_POINT_ROWS} items by SKU; for more, the Reorder list page sets them together.`)
+    if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', 'The items cannot be read just now; say the user can set the reorder point on the item\'s page.')
+    let stored
+    try {
+      stored = await ctx.prisma.item.findMany({ where: { tenantId: ctx.tenantId, OR: [...wanted.values()].map((item) => ({ sku: { equals: text(item.sku), mode: 'insensitive' } })) }, take: 50 })
+    } catch {
+      return fail('record_unavailable', 'The items cannot be read just now; say the user can set the reorder point on the item\'s page.')
+    }
+    const items = new Map(array(stored).map((item) => [fold(item.sku), item]))
+    const missing = [...wanted].filter(([sku]) => !items.has(sku)).map(([, item]) => text(item.sku))
+    if (missing.length) return fail('record_unavailable', `${missing.join(', ')}: no item has this SKU. Take SKUs from a data tool result.`)
+    const results = ctx.results instanceof Map ? [...ctx.results.values()] : []
+    const listed = new Map(results.filter((entry) => entry?.tool === 'reorder_list').flatMap((entry) => array(entry.output?.rows)).map((row) => [fold(row?.sku), row]))
+    const words = userWords(ctx.userText)
+    const calculated = new Set(results.filter((entry) => entry?.tool === 'calculate').map((entry) => positiveOf(entry.output?.result)))
+    const made = [...wanted].filter(([sku, { value }]) => isNumber(value) && !words.number(value) && !calculated.has(value) && ![listed.get(sku)?.suggestedReorderPoint, listed.get(sku)?.forecastReorderPoint].some((suggested) => positiveOf(suggested) === value))
+    if (made.length) return fail('not_typed', `${made.map(([, item]) => `${item.value} for ${item.sku}`).join(', ')}: not a value the user typed, a calculate result or a suggestion of this answer's reorder_list. Call reorder_list for the item, then leave value out: the field starts at the suggested one and the user edits it.`)
+    const rows = [...wanted].map(([sku, { value }]) => {
+      const item = items.get(sku)
+      const suggested = positiveOf(listed.get(sku)?.suggestedReorderPoint)
+      const version = Number(metaOf(item).version || 1)
+      return {
+        ref: { type: 'item', id: item.id, label: text(item.sku).slice(0, 200) },
+        name: text(item.name).slice(0, 200),
+        unit: text(itemStockUnit(item)).slice(0, 20) || null,
+        version: Number.isInteger(version) && version > 0 ? version : 1,
+        recorded: positiveOf(item.reorderPoint),
+        suggested,
+        value: positiveOf(value) ?? suggested,
+      }
+    })
+    return part('reorder_points', { cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`, rows }, rows.map((row) => row.ref))
+  },
+})
+
 const FOLLOWUP_LENGTH = 90
 const CJK_CHAR = /[㐀-鿿豈-﫿]/
 // More Chinese than English by weight: a Chinese character against about two
@@ -1563,7 +1627,7 @@ const suggestFollowups = defineUiTool({
   },
 })
 
-export const AI_ASSISTANT_V2_UI_TOOLS = Object.freeze([showTable, showRecords, showChart, showKpis, offerChoices, suggestPurchaseRequest, showSetupSteps, suggestSetupRecords, offerRecordActions, suggestFollowups, showDecisions])
+export const AI_ASSISTANT_V2_UI_TOOLS = Object.freeze([showTable, showRecords, showChart, showKpis, offerChoices, suggestPurchaseRequest, showSetupSteps, suggestSetupRecords, offerRecordActions, suggestFollowups, showDecisions, suggestReorderPoints])
 
 // The UI tools the model is offered for this user (design §4.1: the request
 // form is not offered to a user who may not create requests, nor the setup

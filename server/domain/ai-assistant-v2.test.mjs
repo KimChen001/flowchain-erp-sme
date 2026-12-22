@@ -1126,6 +1126,17 @@ test('saying a supplier or item was created is replaced; putting rows in a card 
   }
 })
 
+test('saying a reorder point was set is replaced; pointing to the card or to what the user did is no claim', async () => {
+  for (const claim of ['I\'ve set the reorder point of LDM-001 to 310 pcs.', 'I updated the reorder points.', '我已把 LDM-001 的再订货点改为 310。', '已为你将 LDM-001 的再订货点调整为 310。']) {
+    const { events } = await ask([[...say(claim), end()]], { question: 'Set the reorder point of LDM-001 to 310' })
+    assert.deepEqual(ofType(events, 'replace').map((event) => event.code), ['unbacked_action_claim'], claim)
+  }
+  for (const fine of ['I\'ve set the reorder point to 310 in the card below; save it if it looks right.', 'You can change the reorder point of LDM-001 to 310 in the card below.', '可以在下面的卡片里把 LDM-001 的再订货点改为 310。']) {
+    const { events } = await ask([[...say(fine), end()]], { question: 'Set the reorder point of LDM-001 to 310' })
+    assert.equal(ofType(events, 'replace').length, 0, fine)
+  }
+})
+
 test('the system prompt sets the setup rules apart, after the purchase request rule', () => {
   const setup = ASSISTANT_V2_SYSTEM.indexOf('Setting up the workspace:')
   assert.ok(setup > ASSISTANT_V2_SYSTEM.indexOf('call suggest_purchase_lines, then suggest_purchase_request'))
@@ -1634,7 +1645,7 @@ test('a note of the user\'s step in a record card backs "you approved PR-001"; w
 })
 
 test('the prompt offers the record card for the steps it takes, and keeps every other step in the app', () => {
-  assert.match(ASSISTANT_V2_SYSTEM, /with a card from offer_record_actions: submit a draft request for approval, approve or reject a submitted request, turn an approved request into a purchase order or request quotes \(RFQ\) for it, approve a purchase order or mark it issued/)
+  assert.match(ASSISTANT_V2_SYSTEM, /with a card from offer_record_actions: submit a draft request for approval, approve or reject a submitted request, turn an approved request into a purchase order, approve a purchase order or mark it issued/)
   assert.match(ASSISTANT_V2_SYSTEM, /When an answer leads to one of these steps as the next one \("PR-0231 is approved and ready to order"\), offer the card the same way/)
   assert.match(ASSISTANT_V2_SYSTEM, /Paying, sending or emailing, cancelling, withdrawing, deleting and every other step: explain that the user does it themselves in the app/)
   assert.match(ASSISTANT_V2_SYSTEM, /Never say a step is done before such a note; a card you just showed is not done/)

@@ -190,6 +190,14 @@ export type RecordActionsProps = {
 export type RecordActionStep = { actionId: string; action: RecordActionCode; created: PartRef[] };
 export type RecordActionReceipt = { type: RecordActionType; id: string; status: string; version: number; steps: RecordActionStep[]; sourced?: boolean };
 
+// The reorder point card (reorder_points): items as stored, each with its
+// recorded and suggested reorder point and the value its field starts with.
+export type ReorderPointRow = { ref: PartRef; name: string; unit: string | null; version: number; recorded: number | null; suggested: number | null; value: number | null };
+export type ReorderPointsProps = { cardId: string; rows: ReorderPointRow[] };
+// What the card saved, by item: from and to, and the item's version since.
+export type ReorderPointSaved = { id: string; from: number | null; to: number; version: number; actionId: string };
+export type ReorderPointsReceipt = { saved: ReorderPointSaved[] };
+
 // What one row of a setup card came to: the record it created (an item also
 // with its supplier link, when it has a supplier), or why it failed.
 export type SetupRowResult =

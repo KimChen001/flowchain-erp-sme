@@ -294,6 +294,39 @@ test("Stop ends a streaming answer and nothing more is spent on it", async ({ pa
 // "Ask about this" (docs/report-collaboration-design.md §5.2): a KPI or a chart
 // opens the assistant with the figure, its dates and filters; nothing is asked
 // until the user picks a question or types one.
+test("a reorder point is set from the chat only by the user's own click, and the next question reports it", async ({ page }) => {
+  const session = await signIn(page);
+  type Item = { id: string; sku: string; version?: number; reorderPoint?: number | string | null };
+  const item = async () => (await apiJson<{ items: Item[] }>(page.request, session, "/api/master-data/items")).items.find((row) => row.sku === "TST-001") as Item;
+  const before = await item();
+  const recorded = Number(before.reorderPoint);
+  expect(recorded).not.toBe(77);
+  const panel = await openAssistant(page, session);
+  const answer = await ask(panel, "Set the reorder point of TST-001 to 77.");
+  await expect(answer).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+  const card = answer.getByTestId("ai-v2-reorder-points");
+  const field = card.getByLabel(/^New reorder point of TST-001/);
+  // The number the user typed, beside the recorded one; nothing is saved yet.
+  await expect(field).toHaveValue("77");
+  expect(Number((await item()).reorderPoint)).toBe(recorded);
+  await field.fill("0");
+  await card.getByTestId("ai-v2-reorder-points-save").click();
+  await expect(card.getByRole("alert")).toHaveText("Enter a number above 0.");
+  await field.fill("78");
+  try {
+    await card.getByTestId("ai-v2-reorder-points-save").click();
+    await expect(card.getByTestId("ai-v2-reorder-point-saved")).toContainText("78");
+    await expect(card.getByTestId("ai-v2-reorder-points-save")).toHaveCount(0);
+    expect(Number((await item()).reorderPoint)).toBe(78);
+    // The next question carries the save, and the server confirms it.
+    await expect(await ask(panel, FOLLOW_UP)).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+    await expect.poll(async () => (await latestAssistantAudit(page.request, session))?.formNotes).toBe(1);
+  } finally {
+    const current = await item();
+    await page.request.patch(`/api/master-data/items/${encodeURIComponent(before.id)}`, { headers: auth(session), data: { reorderPoint: recorded || null, expectedVersion: current.version ?? 1 } });
+  }
+});
+
 test("a report figure opens the assistant with its dates, and the question goes with it", async ({ page }) => {
   await signIn(page);
   const asked: Array<{ message: string; activeContext: { moduleId: string; report?: Record<string, string> } }> = [];

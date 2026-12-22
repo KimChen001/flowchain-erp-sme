@@ -8,7 +8,7 @@ import { AnswerFooter } from "./AnswerFooter";
 import type { SavedAnswerNote } from "./conversations";
 import { NOTICES_WITHOUT_ANSWERS, NoAssistantLinks } from "./NoAssistantLinks";
 import { isRef, toneStyle, usePartCopy, type Navigate, type PartCopy } from "./parts/partKit";
-import type { PartRef, PrReceipt, RecordActionReceipt, SetupReceipt } from "./parts/types";
+import type { PartRef, PrReceipt, RecordActionReceipt, ReorderPointsReceipt, SetupReceipt } from "./parts/types";
 
 // The live line while an answer is read: the tool it runs, else what it
 // reads; the tool's name is shown only through its label.
@@ -40,6 +40,8 @@ export function AssistantV2Answer({
   onSetupReceipt,
   actionReceipts = {},
   onActionReceipt,
+  pointReceipts = {},
+  onPointReceipt,
   onNavigate,
   onFollowUp,
   onRetry,
@@ -57,6 +59,9 @@ export function AssistantV2Answer({
   // Record card receipts by card id, kept by the panel the same way.
   actionReceipts?: Record<string, RecordActionReceipt>;
   onActionReceipt?: (cardId: string, receipt: RecordActionReceipt) => void;
+  // Reorder point card receipts by card id, kept by the panel the same way.
+  pointReceipts?: Record<string, ReorderPointsReceipt>;
+  onPointReceipt?: (cardId: string, receipt: ReorderPointsReceipt) => void;
   onNavigate?: Navigate;
   onFollowUp?: (question: string) => void;
   onRetry?: () => void;
@@ -71,6 +76,8 @@ export function AssistantV2Answer({
   const partSetupReceipts = Object.fromEntries(Object.entries(setupFormIds).flatMap(([partId, formId]) => setupReceipts[formId] ? [[partId, setupReceipts[formId]]] : []));
   const cardIds = Object.fromEntries(parts.flatMap((part) => part.type === "ui" && part.component === "record_actions" ? [[part.id, formIdOf(part.props)]] : []));
   const partActionReceipts = Object.fromEntries(Object.entries(cardIds).flatMap(([partId, cardId]) => actionReceipts[cardId] ? [[partId, actionReceipts[cardId]]] : []));
+  const pointCardIds = Object.fromEntries(parts.flatMap((part) => part.type === "ui" && part.component === "reorder_points" ? [[part.id, formIdOf(part.props)]] : []));
+  const partPointReceipts = Object.fromEntries(Object.entries(pointCardIds).flatMap(([partId, cardId]) => pointReceipts[cardId] ? [[partId, pointReceipts[cardId]]] : []));
   const evidence = Array.isArray(message.body?.keyEvidence) ? (message.body.keyEvidence as unknown[]).filter(isRef) as PartRef[] : [];
   const errorKey = `ai.v2.answerError.${message.error?.code || "generic"}`;
   const showStatus = !message.done && (!parts.length || message.toolStatus?.tool?.state === "running");
@@ -93,6 +100,8 @@ export function AssistantV2Answer({
         onSetupReceipt={onSetupReceipt ? (partId, receipt) => { if (setupFormIds[partId]) onSetupReceipt(setupFormIds[partId], receipt); } : undefined}
         actionReceipts={partActionReceipts}
         onActionReceipt={onActionReceipt ? (partId, receipt) => { if (cardIds[partId]) onActionReceipt(cardIds[partId], receipt); } : undefined}
+        pointReceipts={partPointReceipts}
+        onPointReceipt={onPointReceipt ? (partId, receipt) => { if (pointCardIds[partId]) onPointReceipt(pointCardIds[partId], receipt); } : undefined}
         inactive={Boolean(saved)}
       />
       {/* What a saved answer no longer shows, and why. */}
