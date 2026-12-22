@@ -92,6 +92,12 @@ export const AI_READ_TOOL_COLUMNS = Object.freeze({
     '': ['currency', 'invoices', 'revenue', 'cost', 'grossProfit', 'grossMarginPercent'],
     rows: ['month', 'sku', 'itemName', 'quantity', 'unit', 'customer', 'revenue', 'cost', 'grossProfit', 'grossMarginPercent'],
   },
+  explain_change: {
+    parts: ['part', 'amountChange', 'itemCount'],
+    items: ['sku', 'itemName', 'part', 'amountNow', 'amountBefore', 'amountChange', 'quantityNow', 'quantityBefore', 'unit', 'unitPriceNow', 'unitPriceBefore', 'priceEffect', 'quantityEffect'],
+    parties: ['name', 'amountNow', 'amountBefore', 'amountChange', 'documentsNow', 'documentsBefore'],
+    suppliers: ['name', 'lateNow', 'lateBefore', 'lateChange', 'deliveriesNow', 'deliveriesBefore', 'onTimeNowPercent', 'onTimeBeforePercent', 'averageDelayNowDays', 'averageDelayBeforeDays'],
+  },
 })
 
 export function aiReadToolsFor(facts, context = null) {

@@ -13,6 +13,7 @@ import { reportReadAccessFor } from './report-read-access.mjs'
 import { DEMAND_WINDOW_DAYS, boughtInStockUnit, dailyDemand, isActiveItem, itemStockUnit, recordedReorderPoint, reorderSizing, requestMinimumOf, shippedByWorkspaceDay } from './reorder-list.mjs'
 import { reorderListForSignals, scopedBusiness } from './ai-read-service-tools.mjs'
 import { itemSources, preferredSource, storedItems, unitPriceOf } from './ai-item-prices.mjs'
+import { AI_ASSISTANT_V2_CHANGE_TOOLS } from './ai-assistant-v2-change-tools.mjs'
 import { AI_ASSISTANT_V2_MONEY_TOOLS } from './ai-assistant-v2-money-tools.mjs'
 import { AI_ASSISTANT_V2_HISTORY_TOOLS } from './ai-assistant-v2-history-tools.mjs'
 import { AI_ASSISTANT_V2_CHAIN_TOOLS } from './ai-assistant-v2-chain-tools.mjs'
@@ -751,7 +752,7 @@ export const DEFAULT_HOLDING_RATE_PERCENT = 25
 const EOQ_EXAMPLE_ORDER_COSTS = [25, 50, 100]
 const VALUE_ITEMS_MAX = 200
 const round = (value, places = 2) => (value === null || value === undefined || !Number.isFinite(value) ? null : Math.round(value * 10 ** places) / 10 ** places)
-const holdingRateParam = { type: 'number', minimum: 1, maximum: 100, description: `Yearly holding (carrying) cost as a percent of the item's value, when the user gives one; else ${DEFAULT_HOLDING_RATE_PERCENT} (a common planning value, returned as an assumption).` }
+const holdingRateParam = { type: 'number', minimum: 1, maximum: 100, description: `Yearly holding (carrying) cost as a percent of the item's value, when the user gives one; else ${DEFAULT_HOLDING_RATE_PERCENT}, returned as an assumption.` }
 const holdingAssumption = (args) => ({
   holdingRatePercent: args.holdingRatePercent ?? DEFAULT_HOLDING_RATE_PERCENT,
   holdingRateSource: args.holdingRatePercent === undefined || args.holdingRatePercent === null ? 'assumed_planning_value' : 'user',
@@ -1274,4 +1275,4 @@ const stockProjection = defineAiTool({
   },
 })
 
-export const AI_ASSISTANT_V2_TOOLS = Object.freeze([attentionList, recordsMissingData, suggestPurchaseLines, listOpenPurchaseRequests, setupStatus, itemSuppliers, rfqQuotes, orderQuantityCosts, inventoryValue, optimizeOrderPlan, stockProjection, decisionItemsTool, decisionHistoryTool, ...AI_ASSISTANT_V2_MONEY_TOOLS, ...AI_ASSISTANT_V2_HISTORY_TOOLS, ...AI_ASSISTANT_V2_CHAIN_TOOLS])
+export const AI_ASSISTANT_V2_TOOLS = Object.freeze([attentionList, recordsMissingData, suggestPurchaseLines, listOpenPurchaseRequests, setupStatus, itemSuppliers, rfqQuotes, orderQuantityCosts, inventoryValue, optimizeOrderPlan, stockProjection, decisionItemsTool, decisionHistoryTool, ...AI_ASSISTANT_V2_MONEY_TOOLS, ...AI_ASSISTANT_V2_HISTORY_TOOLS, ...AI_ASSISTANT_V2_CHAIN_TOOLS, ...AI_ASSISTANT_V2_CHANGE_TOOLS])

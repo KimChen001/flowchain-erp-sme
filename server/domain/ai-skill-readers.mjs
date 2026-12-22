@@ -3,6 +3,8 @@ import { reportReadAccessFor, scopeBusinessContext } from './report-read-access.
 import { buildOpenPurchaseOrdersReport, purchaseOrderReportLine } from './open-purchase-orders-report.mjs'
 import { isOpenPurchaseOrder } from './open-purchase-order.mjs'
 import { buildRuntimeGovernedReport } from './runtime-report-read-model.mjs'
+import { reportSupplierName } from './report-dashboard-visuals.mjs'
+import { committedPurchases } from './committed-purchases.mjs'
 import { createSupplierScorecardReadService } from './supplier-scorecard.mjs'
 import { buildRuntimeInventoryAllocation, isInventoryRiskSku } from './runtime-inventory-allocation-read-model.mjs'
 import { PURCHASE_ORDER_STATUS, RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES, normalizeProcurementAuthorityStatus } from './procurement-status-authority.mjs'
@@ -481,6 +483,15 @@ export async function readAiSkillFacts(skillContext, { openPurchaseRequests = fa
     Object.defineProperty(facts, 'procurementReport', {
       enumerable: false,
       value: (filters = {}) => buildRuntimeGovernedReport(business, { subject: 'procurement', filters }, { allocationContext, now, timeZone: tenant.timezone, warehouseIds: access.warehouseIds }),
+    })
+  }
+  // Every committed order with its lines, for what a change in spend is made
+  // of (explain_change), for a reader who may see the amounts. A function, for
+  // the same reasons as the report above.
+  if (visible.purchase_orders && visibility.amounts.purchase_order_amounts) {
+    Object.defineProperty(facts, 'committedPurchases', {
+      enumerable: false,
+      value: () => committedPurchases(reportRows, { supplierOf: reportSupplierName(business), timeZone: tenant.timezone }),
     })
   }
   // Overdue days count to the tenant's calendar day, as in the report itself.

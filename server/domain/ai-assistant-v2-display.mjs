@@ -91,11 +91,11 @@ export function aiV2Formats({ locale = 'en-US', timezone = 'America/New_York', u
 
 // The keys that hold an amount or a quantity in the data tools' results (as
 // the table builder reads them, ai-assistant-v2-ui-tools.mjs).
-const MONEY_KEYS = new Set(['amount', 'outstandingAmount', 'paidAmount', 'originalAmount', 'totalValue', 'difference', 'variance', 'unitPrice', 'referencePrice', 'spend', 'committed'])
+const MONEY_KEYS = new Set(['amount', 'outstandingAmount', 'paidAmount', 'originalAmount', 'totalValue', 'difference', 'variance', 'unitPrice', 'referencePrice', 'spend', 'committed', 'amountNow', 'amountBefore', 'amountChange', 'unitPriceNow', 'unitPriceBefore', 'priceEffect', 'quantityEffect'])
 const QUANTITY_KEYS = new Set([
   'ordered', 'received', 'remaining', 'onHand', 'reserved', 'available', 'openSalesDemand', 'incomingOnPurchaseOrders', 'availableToPromise', 'shortage',
   'safetyStock', 'reorderPoint', 'incoming', 'demand', 'endAvailable', 'quantity', 'rejected', 'stillToReceive', 'withoutTheseLines', 'additionalShortfall',
-  'position', 'shortfall', 'minimumOrderQuantity', 'requestQuantity', 'orderedQuantity', 'needs', 'notShippedOrReserved', 'open',
+  'position', 'shortfall', 'minimumOrderQuantity', 'requestQuantity', 'orderedQuantity', 'needs', 'notShippedOrReserved', 'open', 'quantityNow', 'quantityBefore',
 ])
 const SKIP_KEYS = new Set(['ref', 'asOf', 'source'])
 const currencyOf = (value) => (/^[A-Z]{3}$/.test(text(value)) ? text(value) : null)

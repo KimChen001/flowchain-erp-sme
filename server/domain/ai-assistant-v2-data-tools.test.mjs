@@ -831,6 +831,7 @@ test('every data tool declares its columns, and each declared column is in its r
       { obligationType: 'payable', paymentDate: new Date('2026-09-10T00:00:00Z'), amount: '600', currency: 'USD', status: 'recorded' },
     ]
     data.receipts[0].lines[0].purchaseOrderLineId = 'PO-001-L1'
+    data.purchaseOrders.find((row) => row.id === 'PO-008').lines[0].originalPromisedDate = '2026-09-27'
     // PO-001's change history (record_history).
     data.auditLogs = [{ entityType: 'purchase_order', entityId: 'PO-001', action: 'update', summary: 'Promised date moved to 2026-09-20', createdAt: new Date('2026-09-18T14:05:00Z'), actor: { name: 'Sam' }, metadata: {} }]
     // A posted shipment of SO-001 (list_shipments).
@@ -877,6 +878,8 @@ test('every data tool declares its columns, and each declared column is in its r
     list_shipments: [{ order: 'SO-001' }],
     record_history: [{ record: 'PO-001' }],
     trace_document_chain: [{ document: 'INV-001' }],
+    // PO-008 against PO-001, both for LDM-001; PO-008 was promised by 27 September.
+    explain_change: [{ metric: 'purchase_spend', from: '2026-09-10', to: '2026-09-20', compareFrom: '2026-09-01', compareTo: '2026-09-09' }, { metric: 'late_deliveries', from: '2026-09-01', to: '2026-09-29' }],
     gross_profit: [{ from: '2026-01-01', to: '2026-12-31' }, { by: 'month', from: '2026-01-01', to: '2026-12-31' }, { by: 'item', from: '2026-01-01', to: '2026-12-31' }, { by: 'customer', from: '2026-01-01', to: '2026-12-31' }],
   }
   // A nested column under a null value (a rate with too few deliveries) is
