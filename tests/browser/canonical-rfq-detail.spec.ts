@@ -97,12 +97,10 @@ test("PostgreSQL RFQ list opens the exact canonical detail and preserves browser
   await expect(evidence).not.toContainText("LOCAL-DEMO-QUOTE-001");
   await expect(evidence.getByRole("link", { name: "打开记录" })).toHaveCount(2);
 
-  const limitations = page.getByTestId("rfq-data-limitations");
-  await expect(limitations).toContainText("供应商参与情况是内部采购记录");
-  await expect(limitations).toContainText("不代表邮件已送达");
-  await expect(limitations).toContainText("修订号最大的版本");
-  await expect(limitations).toContainText("有权限的同事录入");
-  await expect(limitations).not.toContainText(/revisionNumber|isLatest|HTTP|invited_internal/);
+  // Nothing is wrong with this RFQ's records, so the page has no notes on them.
+  await expect(page.getByTestId("rfq-data-limitations")).toHaveCount(0);
+  await expect(page.getByTestId("rfq-invite-note")).toHaveText("FlowChain 不会给供应商发邮件：请复制邀请，自行发送。");
+  await expect(page.getByTestId("canonical-rfq-detail")).not.toContainText(/revisionNumber|isLatest|HTTP|invited_internal|内部采购记录/);
   await expectNoWriteActions(page);
 
   expect(documentRequests.filter((path) => path === "/api/procurement/documents?type=rfq")).toHaveLength(1);

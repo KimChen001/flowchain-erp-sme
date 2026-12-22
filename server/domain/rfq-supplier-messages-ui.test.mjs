@@ -20,8 +20,10 @@ test('the notes come from the shared helper', () => {
 
 test('an invitation only before any award, to a supplier without a quote that is still taking part', () => {
   assert.match(detail, /const invitationOpen = !award && \["draft", "open", "collecting_quotes"\]\.includes\(record\.status \|\| ""\)/)
-  assert.match(detail, /const invitable = invitationOpen && !quotation && !\["declined", "withdrawn", "closed"\]\.includes\(supplier\.status \|\| ""\)/)
+  assert.match(detail, /=> invitationOpen && !quotationFor\(supplier\.supplierId\) && !\["declined", "withdrawn", "closed"\]\.includes\(supplier\.status \|\| ""\)/)
   assert.match(detail, /tr\("复制邀请邮件", "Copy invitation"\)/)
+  // The page says who sends it, and only while there is one to send.
+  assert.match(detail, /\{toInvite && <p [^>]*data-testid="rfq-invite-note">\{tr\("[^"]+", "FlowChain does not email suppliers\. Copy each invitation and send it yourself\."\)/)
 })
 
 test('a decline note only after the award, to a supplier that quoted and was not chosen', () => {

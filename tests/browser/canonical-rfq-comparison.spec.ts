@@ -138,7 +138,7 @@ test("multi-currency comparison keeps every response visible without FX or ranki
 
   await page.goto("/app/procurement/rfq/LOCAL-DEMO-RFQ-COMPARISON-MIXED/comparison");
   await expect(page.getByTestId("rfq-comparison-availability")).toContainText("多币种，未折算");
-  await expect(page.getByTestId("canonical-rfq-comparison")).toContainText("报价币种不同，当前未进行汇率换算，因此总金额不能直接横向比较。");
+  await expect(page.getByTestId("canonical-rfq-comparison")).toContainText("报价币种不同且未换算，总额不能直接比较。");
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-001")).toContainText("可比较");
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-002")).toContainText("可比较");
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-003")).toContainText("尚未形成有效提交");
@@ -158,7 +158,7 @@ test("comparison renders empty, draft-only, single, and historical-only states",
   await login(page, request);
   for (const [id, availability, context] of [
     ["LOCAL-DEMO-RFQ EMPTY", "暂无可比较的有效报价", "尚无供应商参与记录"],
-    ["LOCAL-DEMO-RFQ-COMPARISON-NO-QUOTE", "暂无可比较的有效报价", "已参与但尚无报价"],
+    ["LOCAL-DEMO-RFQ-COMPARISON-NO-QUOTE", "暂无可比较的有效报价", "尚无报价的供应商"],
     ["LOCAL-DEMO-RFQ-COMPARISON-DRAFT", "暂无可比较的有效报价", "现有报价均为草稿"],
     ["LOCAL-DEMO-RFQ-COMPARISON-SINGLE", "当前只有 1 个有效报价", "Acme Components"],
     ["LOCAL-DEMO-RFQ-COMPARISON-HISTORICAL", "暂无可比较的有效报价", "历史报价"],
@@ -209,10 +209,10 @@ test("authorized user records an explicit reviewed award from the exact quotatio
   await expect(panel).toBeVisible();
   await panel.getByText("Acme Components").click();
   await panel.getByLabel(/Decision reason|决定理由/).fill("Best reviewed balance of price, lead time, and delivery risk.");
-  await panel.getByText(/I reviewed the supplier|我已复核所选供应商/).click();
+  await panel.getByText(/I reviewed the supplier|我已复核供应商/).click();
   await panel.getByTestId("record-rfq-award").click();
   await page.getByTestId("confirm-dialog-confirm").click();
-  await expect(panel).toContainText(/Formal award decision recorded|正式授标决定已记录/);
+  await expect(panel).toContainText(/Award recorded|已记录授标/);
   await expect(panel).toContainText("Acme Components");
   await expect(panel).toContainText("CN¥4,900.00");
 });
@@ -229,13 +229,13 @@ test("RFQ list and comparison use English when the user selects English", async 
   const detail = page.getByTestId("canonical-rfq-detail");
   await expect(detail).toContainText("Compare supplier quotations");
   await expect(detail).toContainText("RFQ line items");
-  await expect(detail).toContainText("Internal participation records");
+  await expect(detail.getByTestId("rfq-suppliers")).toContainText(/Suppliers\d+ invited · \d+ quoted · \d+ awaiting response/);
   await expect(detail).toContainText("Supplier quotations");
-  await expect(detail).toContainText("About these records");
-  await expect(detail).not.toContainText(/比较供应商报价|内部参与记录|供应商报价|记录说明/);
+  await expect(detail).not.toContainText("About these records");
+  await expect(detail).not.toContainText(/比较供应商报价|供应商报价|家已邀请|自行发送/);
   await detail.getByRole("button", { name: "Add quote revision" }).first().click();
   const editor = page.getByTestId("rfq-supplier-response-editor");
-  await expect(page.getByText(/Internal procurement record/)).toBeVisible();
+  await expect(page.getByText(/Saving adds a quote revision\./)).toBeVisible();
   await expect(editor).toContainText("Quoted quantity");
   await expect(page.getByRole("button", { name: "Record and submit quotation" })).toBeVisible();
   await expect(editor).not.toContainText(/新增报价|报价数量|记录并提交报价/);
@@ -248,7 +248,8 @@ test("RFQ list and comparison use English when the user selects English", async 
   const comparison = page.getByTestId("canonical-rfq-comparison");
   await expect(comparison).toContainText("Side-by-side comparison available");
   await expect(comparison).toContainText("Supplier response summary");
-  await expect(comparison).toContainText("About this comparison");
+  // The page has the facts and the award, no notes about itself.
+  await expect(comparison).not.toContainText(/About this comparison|does not rank|not a recommendation|Read-only/);
   await expect(comparison).not.toContainText(/供应商响应摘要|行项目并列展示|商业条款|关于此比较/);
 });
 

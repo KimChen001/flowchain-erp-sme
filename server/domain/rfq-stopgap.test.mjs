@@ -54,7 +54,7 @@ test('Today does not suggest ordering a request while its RFQ is open', () => {
   assert.deepEqual(kinds([{ id: 'RFQ-1', status: 'cancelled', linkedPr: 'PR-1' }, { id: 'RFQ-2', status: 'closed', linkedPr: 'PR-2' }]), ['PR-1', 'PR-2'])
 })
 
-test('the RFQ page has Open and Cancel, and the RFQ pages say an awarded RFQ becomes its purchase order', async () => {
+test('the RFQ page has Open and Cancel, and the RFQ list says an awarded RFQ becomes its purchase order', async () => {
   const detail = await read('src/modules/procurement/CanonicalRfqDetailPage.tsx')
   assert.match(detail, /canOpen = canTransition && record\.status === "draft"/)
   assert.match(detail, /CANCELLABLE_RFQ = \["draft", "open", "collecting_quotes"\]/)
@@ -62,8 +62,10 @@ test('the RFQ page has Open and Cancel, and the RFQ pages say an awarded RFQ bec
   assert.match(detail, /data-testid="rfq-open-button"/)
   assert.match(detail, /data-testid="rfq-cancel-button"/)
   assert.match(detail, /effectivePermissionCodes\.has\("procurement\.purchase_order\.revise"\)/)
-  for (const page of ['CanonicalRfqDetailPage', 'RfqListPage', 'CanonicalRfqComparisonPage']) {
-    assert.match(await read(`src/modules/procurement/${page}.tsx`), /<RfqNoOrderNote \/>/, page)
+  assert.match(await read('src/modules/procurement/RfqListPage.tsx'), /<RfqNoOrderNote \/>/)
+  // One RFQ's own pages show its records and steps, not how RFQs work.
+  for (const page of ['CanonicalRfqDetailPage', 'CanonicalRfqComparisonPage']) {
+    assert.doesNotMatch(await read(`src/modules/procurement/${page}.tsx`), /RfqNoOrderNote|internal purchasing record|内部采购记录/, page)
   }
   const note = await read('src/modules/procurement/RfqNoOrderNote.tsx')
   assert.match(note, /Once you record the award, create the purchase order from the RFQ, at the awarded quote's prices\./)
