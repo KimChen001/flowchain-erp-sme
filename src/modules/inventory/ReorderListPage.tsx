@@ -14,6 +14,8 @@ import { listTableCardsRef } from "../../components/ui/workbenchTable";
 import { ListPager, useMediaQuery, usePagedRows } from "../procurement/listPaging";
 import { useMasterDataWriteAccess } from "../master-data/writeAccess";
 import { useReorderListCopy, type ReorderListCopyKey } from "./reorderListCopy";
+import { itemDemandText, type ItemDemandCopyKey } from "./itemDemandCopy";
+import { ABC_CLASSES, chosenClass, demandClasses, rowsOfClass, type DemandClasses, type DemandOverviewReply, type DemandPattern } from "./reorderDemandClass";
 
 // The items to reorder, ranked by the day each one's stock position is
 // expected to reach its recorded reorder point (GET /api/inventory/reorder-list,
@@ -25,6 +27,9 @@ import { useReorderListCopy, type ReorderListCopyKey } from "./reorderListCopy";
 // changes it. Where the workspace runs the forecast service
 // (tools/forecast-service), a TimesFM line under it gives the model's figure
 // for the same days, loaded after the list; the confirm dialog offers either.
+// Beside each SKU, the item's A/B/C class and demand type from Demand &
+// forecast (reorderDemandClass.ts), loaded beside the list; a class filter
+// keeps the rows of one class without changing their order.
 
 type Flag = { code: string; orderNumber?: string | null; unit?: string; dueDay?: string; count?: number };
 type Supplier = { id: string; code: string; name: string; leadTimeDays: number | null; leadTimeFrom?: "supplier" | "item" | null; minimumOrderQuantity: number | null; moqFrom?: "supplier" | "item" | null; moqUnit: string | null };
@@ -106,6 +111,9 @@ type ForecastReply = { forecast: { status: "ok" | "unavailable" }; rows: { itemI
 // every row.
 const PAGE_SIZE = 50;
 const NO_SUPPLIER = "__none__";
+// Demand types and the reasons for no class, in the Demand & forecast page's own words.
+const PATTERN_KEYS: Record<DemandPattern, ItemDemandCopyKey> = { smooth: "patternSmooth", erratic: "patternErratic", intermittent: "patternIntermittent", lumpy: "patternLumpy", new: "patternNew" };
+const NO_CLASS_KEYS: Record<string, ItemDemandCopyKey> = { missing_price: "abcMissingPrice", mixed_currency: "abcMixedCurrency" };
 const NOT_CHECKED_SECTIONS: { reason: NotChecked["reason"]; title: ReorderListCopyKey; body: ReorderListCopyKey }[] = [
   { reason: "warehouse_scope", title: "checkScopeTitle", body: "checkScopeBody" },
   { reason: "stock_unit_not_recorded", title: "checkNoUnitTitle", body: "checkNoUnitBody" },
@@ -447,6 +455,7 @@ export default function ReorderListPage() {
   const [saved, setSaved] = useState("");
   const [forecasts, setForecasts] = useState<Record<string, Forecast>>({});
   const [forecastState, setForecastState] = useState<ForecastState>("off");
+  const [classes, setClasses] = useState<DemandClasses | null>(null);
   const canSetReorderPoint = useMasterDataWriteAccess().items;
   const phone = useMediaQuery("(max-width: 639.98px)");
   // On a phone the method text folds behind "How this is worked out", so the
@@ -456,6 +465,8 @@ export default function ReorderListPage() {
   const supplierFilter = searchParams.get("supplier") || "";
   // A search by SKU or item name (design audit L3-24), kept in the address.
   const query = searchParams.get("q") || "";
+  // One A/B/C class, kept in the address; it applies once the classes are in.
+  const classFilter = chosenClass(searchParams.get("class"), classes);
 
   // The list first; then, where the workspace has a forecast service, the
   // TimesFM line, so the list never waits for the model.
@@ -481,13 +492,29 @@ export default function ReorderListPage() {
       .catch((error: any) => setState(error?.status === 409 || error?.code === "REORDER_LIST_NOT_AVAILABLE" ? "unavailable" : "error"));
   };
   useEffect(load, []);
+  // The classes, once, beside the list: they come from a year of sales and
+  // do not change when a reorder point is set. Without them the rows show
+  // none and the filter is not offered.
+  useEffect(() => {
+    apiJson<DemandOverviewReply>("/api/inventory/demand").then((reply) => setClasses(demandClasses(reply))).catch(() => setClasses(null));
+  }, []);
+  const patternText = (itemId: string) => {
+    const pattern = classes?.byItem.get(itemId)?.pattern;
+    return pattern ? itemDemandText(t.language, PATTERN_KEYS[pattern]) : "";
+  };
+  // "Class A · Steady", "A 类 · 平稳"; only the demand type when items have no class.
+  const classText = (itemId: string) => {
+    const abc = classes?.byItem.get(itemId)?.abc;
+    return [abc ? t("classTag", { abc }) : "", patternText(itemId)].filter(Boolean).join(" · ");
+  };
 
   const rows = useMemo(() => {
     const all = list?.rows || [];
     const needle = query.trim().toLowerCase();
     const bySupplier = !supplierFilter ? all : supplierFilter === NO_SUPPLIER ? all.filter((row) => !row.supplier) : all.filter((row) => row.supplier?.id === supplierFilter);
-    return needle ? bySupplier.filter((row) => row.sku.toLowerCase().includes(needle) || (row.itemName || "").toLowerCase().includes(needle)) : bySupplier;
-  }, [list, supplierFilter, query]);
+    const byClass = rowsOfClass(bySupplier, classFilter, classes);
+    return needle ? byClass.filter((row) => row.sku.toLowerCase().includes(needle) || (row.itemName || "").toLowerCase().includes(needle)) : byClass;
+  }, [list, supplierFilter, query, classFilter, classes]);
   // Every row the search and supplier filter show, ranked as on the page,
   // with the figures the columns show; numbers stay numbers, dates days.
   const exportRows = () => void exportRowsToCsv("reorder-list-export.csv", rows.map((row) => ({
@@ -496,6 +523,8 @@ export default function ReorderListPage() {
     [t("orderNow")]: t(row.orderNow ? "exportYes" : "exportNo"),
     [t("exportSku")]: row.sku,
     [t("colItem")]: row.itemName,
+    ...(classes?.classed ? { [t("exportClass")]: classes.byItem.get(row.itemId)?.abc ?? "" } : {}),
+    ...(classes ? { [t("exportPattern")]: patternText(row.itemId) } : {}),
     [t("exportUnit")]: row.unit,
     [t("colOnHand")]: row.onHand,
     [t("colReserved")]: row.reserved,
@@ -510,7 +539,7 @@ export default function ReorderListPage() {
     [t("colSupplier")]: row.supplier ? `${row.supplier.name}${row.supplier.code ? ` (${row.supplier.code})` : ""}` : "",
   })), list?.timeZone);
   // One page of the ranked rows; a new supplier filter or search starts at page 1.
-  const { page, pageRows, setPage } = usePagedRows(rows, PAGE_SIZE, `${supplierFilter}|${query}`);
+  const { page, pageRows, setPage } = usePagedRows(rows, PAGE_SIZE, `${supplierFilter}|${query}|${classFilter}`);
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(searchParams);
@@ -519,6 +548,8 @@ export default function ReorderListPage() {
     setSearchParams(next, { replace: true });
   };
   const setSupplierFilter = (value: string) => setParam("supplier", value);
+  // Rows per class across the whole list, for the filter's options.
+  const classCounts = (abc: string) => (list?.rows || []).filter((row) => classes?.byItem.get(row.itemId)?.abc === abc).length;
   // An item with no reorder point opens the same dialog, as a row whose
   // recorded reorder point is none (L3-09).
   const noPointRow = (item: NoPointItem) => ({ ...item, unit: item.unit || "", reorderPoint: 0 }) as unknown as ReorderRow;
@@ -596,6 +627,13 @@ export default function ReorderListPage() {
                 )}
                 {list.rows.some((row) => row.reorderPointSuggestion) && (
                   <p style={{ color: A.sub }} data-testid="reorder-list-suggestion-rule">{t("suggestionRule", { review: ruleReviewDays, window: list.rule.windowDays })}</p>
+                )}
+                {classes && (
+                  <p style={{ color: A.sub }} data-testid="reorder-list-class-rule">
+                    {classes.classed
+                      ? t("classRule", { weeks: classes.weeks })
+                      : [t("patternRule", { weeks: classes.weeks }), classes.noClassReason && NO_CLASS_KEYS[classes.noClassReason] ? itemDemandText(t.language, NO_CLASS_KEYS[classes.noClassReason]) : ""].filter(Boolean).join(" ")}
+                  </p>
                 )}
                 {forecastState !== "off" && (
                   <p style={{ color: forecastState === "unavailable" ? A.orange : A.sub }} data-testid="reorder-list-forecast-rule">
@@ -680,6 +718,21 @@ export default function ReorderListPage() {
                 <option value={NO_SUPPLIER}>{t("noSupplier")}</option>
               </select>
             </label>
+            {classes?.classed && (
+              <label className="flex items-center gap-2 text-xs">
+                <span className="font-semibold">{t("classFilter")}</span>
+                <select
+                  data-testid="reorder-list-class-filter"
+                  value={classFilter}
+                  onChange={(event) => setParam("class", event.target.value)}
+                  className="rounded-md border px-2 py-1 max-sm:h-9"
+                  style={{ borderColor: A.border }}
+                >
+                  <option value="">{t("allClasses")}</option>
+                  {ABC_CLASSES.map((abc) => <option key={abc} value={abc}>{t("classOption", { abc, n: classCounts(abc) })}</option>)}
+                </select>
+              </label>
+            )}
             {/* The rows shown, in a spreadsheet, as on the other lists. */}
             <span data-testid="reorder-list-export"><ExportButton onClick={exportRows} /></span>
             </div>
@@ -768,7 +821,11 @@ export default function ReorderListPage() {
                             <td className={cell}>
                               {/* Wide enough for a late purchase order note on two lines. */}
                               <div className="sm:w-[12.5rem]">
-                                <div className="font-semibold">{row.sku}</div>
+                                {/* The SKU, then its class and demand type on the same line when there is room. */}
+                                <div className="flex flex-wrap items-baseline gap-x-1.5">
+                                  <span className="font-semibold">{row.sku}</span>
+                                  {classText(row.itemId) && <span className={`${small} whitespace-nowrap`} style={{ color: A.sub }} data-testid={`reorder-class-${row.sku}`}>{classText(row.itemId)}</span>}
+                                </div>
                                 <div className="text-[12px] leading-[18px]" style={{ color: A.sub }}>{row.itemName}</div>
                                 {row.flags.length > 0 && (
                                   <ul className={`mt-0.5 space-y-0.5 ${small}`} data-testid="reorder-flags">
