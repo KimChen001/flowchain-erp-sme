@@ -236,6 +236,8 @@ export default function FloatingAiAssistant({
   useEffect(() => {
     if (!openSignal) return;
     setOpen(true);
+    // Opened from a report or the header: show the conversation, not the saved list.
+    setHistoryOpen(false);
     if (docked) inputRef.current?.focus();
   }, [openSignal]);
 

@@ -330,7 +330,11 @@ test("a report figure opens the assistant with its dates, and the question goes 
   // In the conversation another figure brings its own questions; a stock chart
   // is as of today, whatever the report's dates.
   await expect(panel.getByTestId("ai-about-starter")).toHaveCount(0);
+  // Asked with the saved conversations open, it goes back to the conversation.
+  await panel.getByTestId("ai-history-toggle").click();
+  await expect(panel.getByTestId("ai-history-back")).toBeVisible();
   await page.getByTestId("report-ask-overview_stock_status").click();
+  await expect(panel.getByTestId("ai-history-back")).toHaveCount(0);
   await expect(about).toContainText("About SKUs by stock status · As of today");
   await expect(panel.getByTestId("ai-about-starter")).toHaveText(["Which items are running short?", "What should I order now?"]);
   // A chart no tool of the assistant reads offers no button.
