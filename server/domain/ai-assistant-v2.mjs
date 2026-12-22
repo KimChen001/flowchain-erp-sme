@@ -16,6 +16,8 @@ import { anthropicMessagesUsage } from './ai-runtime-provider-specific-adapters-
 import { aiCallCostMicros, aiUsagePrices, recordAiProviderCall } from './ai-usage-meter.mjs'
 import { aiUiSourceHandles, aiUiTableColumns } from './ai-assistant-v2-ui-tools.mjs'
 import { aboutReport } from './ai-assistant-v2-about-report.mjs'
+import { openPageFigures, openPageNotes, openPageTurn } from './ai-assistant-v2-open-page.mjs'
+import { openPageData } from './ai-assistant-v2-open-page-data.mjs'
 import { assistantAppButtonsLine, unknownAppButtons } from './ai-assistant-v2-app-buttons.mjs'
 
 // The assistant v2 loop (docs/ai-assistant-v2-design.md §3.3, §3.6, §3.7,
@@ -662,6 +664,19 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
     // order plan, Today's decisions) read the same business context, once
     // (design audit 2026-11-15, L5-15).
     if (facts.businessContext && context.routeContext && !context.routeContext.aiSkillBusinessContext) context.routeContext.aiSkillBusinessContext = facts.businessContext
+    // The page the user has open, when it is one the assistant explains, with
+    // what it shows where no tool reads that. Its figures and records count as
+    // given for this answer and the later ones, as a tool's result does.
+    const page = openPageNotes(body.activeContext)
+    const pageData = page ? await openPageData(body.activeContext, { facts, context }) : null
+    if (pageData) {
+      const key = `open_page:${pageData.item?.sku || page.name}`
+      thread.results.delete(key)
+      const kept = [...thread.results.keys()].filter((id) => id.startsWith('open_page:'))
+      for (const id of kept.slice(0, Math.max(0, kept.length - 3))) thread.results.delete(id)
+      thread.results.set(key, { tool: 'open_page', output: pageData })
+      earlierResults.push(pageData)
+    }
     const hidden = assistantV2Hidden(facts, context)
     const partial = assistantV2Partial(facts)
     const restartTurns = earlier.length ? [] : assistantV2EarlierTurns(body.conversationContext)
@@ -744,7 +759,7 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
     // The report figure the user asked from, with "Ask about this".
     const about = aboutReport(active, { today: context.today })
     thread.messages.push(
-      { role: 'user', content: [{ type: 'text', text: `${CONTEXT_PREFIX}${JSON.stringify({ answerLanguage: language, today: context.today, workspace: { currency: context.tenant?.currency || null, timezone: context.tenant?.timezone || null }, ...(hidden ? { hiddenForRole: hidden } : {}), ...(partial ? { partialSources: partial } : {}), ...(openRecord ? { openRecord } : {}), ...(about ? { aboutReport: about } : {}), ...(restartTurns.length ? { earlierTurns: restartTurns } : {}) })}` }] },
+      { role: 'user', content: [{ type: 'text', text: `${CONTEXT_PREFIX}${JSON.stringify({ answerLanguage: language, today: context.today, workspace: { currency: context.tenant?.currency || null, timezone: context.tenant?.timezone || null }, ...(hidden ? { hiddenForRole: hidden } : {}), ...(partial ? { partialSources: partial } : {}), ...(openRecord ? { openRecord } : {}), ...(about ? { aboutReport: about } : {}), ...(page ? { openPage: openPageTurn(page, pageData, thread.messages) } : {}), ...(restartTurns.length ? { earlierTurns: restartTurns } : {}) })}` }] },
       { role: 'user', content: [{ type: 'text', text: question }] },
     )
 
@@ -1062,7 +1077,7 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
       // The action-claim scan below still runs.
       let check
       try {
-        check = checkAiModelFirstGrounding({ answer: { title: '', answer: part.text, records: [] }, results: [...results, ...earlierResults], refs, question: userText, conversation, facts, today: context.today, locale: context.tenant?.locale || facts?.locale || null })
+        check = checkAiModelFirstGrounding({ answer: { title: '', answer: part.text, records: [] }, results: [...results, ...earlierResults, ...(page ? [openPageFigures(page)] : [])], refs, question: userText, conversation, facts, today: context.today, locale: context.tenant?.locale || facts?.locale || null })
       } catch {
         stats.checkFailures += 1
         check = { problems: [], checked: {}, failed: true }

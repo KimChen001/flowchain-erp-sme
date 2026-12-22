@@ -438,7 +438,7 @@ received**.
 - **Ranking.** Items are ranked by **Order by**: the day the stock position is expected to reach the item's recorded reorder point at its recent daily demand. **Order now** marks an item due today. Items without a reorder point are not checked; they are listed apart, each with a suggested value to set.
 - **How much.** A request orders up to a level, so the item leaves **Order now** once it is ordered:
   - the item's own **Order-up-to level** when it records one above the reorder point ("Orders up to {level}, the item's order-up-to level");
-  - otherwise the reorder point plus 7 days of average demand, shown as assumed ("Orders up to {level} (assumed: reorder point + 7 days of demand)"). This is an app default, changed on the item.
+  - otherwise the reorder point plus 7 days of average demand, shown as "Orders up to {level} (assumed)", with the rule in its tooltip. This is an app default, changed on the item.
   - The quantity is rounded up to the item's **Lot size**, then raised to the supplier's minimum order. Both fields are on the item form.
 - **Suggested reorder point.**
   - It shows under the recorded value as **Suggested {value}**, in orange when the recorded value is more than 30 % below it. Section 9 says how it is worked out.
@@ -517,6 +517,7 @@ the language it prints in. Firefox and Safari print no page numbers.
 - Open it with the **AI assistant** button at the bottom right of every page. It is one assistant for the whole workspace, whichever page you are on.
 - On a wide screen it docks on the right and the page narrows; **Expand assistant** and **Collapse assistant** change its width. On a narrow screen it opens over the page, and on a phone it fills the screen. The × minimizes it, and **New conversation** starts again.
 - It knows the record of the page you are on, and uses it only when the question points to it ("this PO").
+- **Explain this page**, on **Reorder list** and **Demand & forecast**, opens the assistant and asks what the page tells you and what to do first. It knows how the page works its figures out, and can go on to prepare the purchase request. Where the assistant does not answer, the same place reads **How this is worked out** and opens the method on the page.
 - It answers in the language of your question, English or Chinese. Dates and numbers keep the workspace's regional format in both languages, for example "18 Nov 2026" in UCI and "Nov 18, 2026" in M5.
 
 ### What it needs
@@ -606,7 +607,7 @@ them yourself, or from a Today card when supplier email is on.
 Each model call sends:
 - the conversation on your thread: your questions, the earlier answers, the tool calls and the tool results;
 - the records the assistant reads to answer. These are only records your role may see, with hidden amounts left out and no contact emails or phone numbers;
-- a context line: the answer language, the workspace's day, currency and time zone, the page's record, what your role cannot see, and, when the server no longer had the conversation, up to three earlier questions and answers;
+- a context line: the answer language, the workspace's day, currency and time zone, the page's record, how the open page works its figures out (**Reorder list** and **Demand & forecast**, with what the second one shows you), what your role cannot see, and, when the server no longer had the conversation, up to three earlier questions and answers;
 - for questions about documents, the matching passages.
 
 FlowChain's own log keeps codes and counts per answer, never the words. One

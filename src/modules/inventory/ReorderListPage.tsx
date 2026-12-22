@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ChevronDown, ClipboardList, RefreshCw } from "lucide-react";
+import { ClipboardList, RefreshCw } from "lucide-react";
 import { A, Card, Chip, Modal, inputStyle } from "../../components/ui";
 import { ExportButton, rowActionClass } from "../../components/ui/listLayout";
 import { exportRowsToCsv } from "../../lib/data-export";
@@ -11,6 +11,7 @@ import { formatQuantity } from "../../lib/format";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { listTableCardsRef } from "../../components/ui/workbenchTable";
+import { PageHelp } from "../ai-assistant/PageHelp";
 import { ListPager, useMediaQuery, usePagedRows } from "../procurement/listPaging";
 import { useMasterDataWriteAccess } from "../master-data/writeAccess";
 import { useReorderListCopy, type ReorderListCopyKey } from "./reorderListCopy";
@@ -459,10 +460,6 @@ export default function ReorderListPage() {
   const [classes, setClasses] = useState<DemandClasses | null>(null);
   const canSetReorderPoint = useMasterDataWriteAccess().items;
   const phone = useMediaQuery("(max-width: 639.98px)");
-  // On a phone the method text folds behind "How this is worked out", so the
-  // first item shows on the first screen; wider screens always show it.
-  const [methodOpen, setMethodOpen] = useState(false);
-  const showMethod = !phone || methodOpen;
   const supplierFilter = searchParams.get("supplier") || "";
   // A search by SKU or item name (design audit L3-24), kept in the address.
   const query = searchParams.get("q") || "";
@@ -571,7 +568,6 @@ export default function ReorderListPage() {
   const singleReason = (row: ReorderRow) => t("reason", { position: withUnit(row.position, row.unit, t.language), reorderPoint: withUnit(row.reorderPoint, row.unit, t.language), date: row.orderByDate });
   const batchReason = t("reasonMany", { n: selectedRows.length, date: selectedRows.map((row) => row.orderByDate).filter(Boolean).sort()[0] || "" });
   const total = list?.scope.totalWarehouseCount ?? list?.scope.warehouseCount ?? 0;
-  const scopeLabel = list?.scope.kind === "reader_warehouses" ? t.count("scopeReader", list.scope.warehouseCount ?? 0, { total }) : t("scopeAll");
   const truncated = (list?.truncatedSubjects || []).map((entry) => t(SUBJECT_KEYS[entry.subject] || "subjectOther"));
   const columns: (ReorderListCopyKey | typeof STOCK_BLOCK)[] = ["colOrderBy", "colItem", STOCK_BLOCK, "colReorderPoint", "colDemand", "colShortfall", "colSupplier", "colAction"];
   // The review days and history the rule above the table states. A row whose
@@ -583,11 +579,37 @@ export default function ReorderListPage() {
     return !suggestion || (suggestion.reviewDays === ruleReviewDays && suggestion.historyDays === list?.rule.windowDays && suggestion.leadTimeDays === row.supplier?.leadTimeDays);
   };
 
+  // How the figures are worked out, for a workspace without the assistant.
+  const method = (list: ReorderList) => (
+    <>
+      <p>{t("rule", { window: list.rule.windowDays, min: list.rule.minShipmentDays })}</p>
+      <p data-testid="reorder-list-horizon">{t("horizon")}</p>
+      <p>{t("units")}</p>
+      {list.rows.some((row) => row.orderUpTo) && (
+        <p data-testid="reorder-list-order-up-to-rule">{t("orderUpToRule", { days: list.rows.find((row) => row.orderUpTo)?.orderUpTo?.reviewDays ?? 7 })}</p>
+      )}
+      {list.rows.some((row) => row.reorderPointSuggestion) && (
+        <p data-testid="reorder-list-suggestion-rule">{t("suggestionRule", { review: ruleReviewDays, window: list.rule.windowDays })}</p>
+      )}
+      {classes && (
+        <p data-testid="reorder-list-class-rule">
+          {classes.classed
+            ? t("classRule", { weeks: classes.weeks })
+            : [t("patternRule", { weeks: classes.weeks }), classes.noClassReason && NO_CLASS_KEYS[classes.noClassReason] ? itemDemandText(t.language, NO_CLASS_KEYS[classes.noClassReason]) : ""].filter(Boolean).join(" ")}
+        </p>
+      )}
+      {forecastState === "ready" && <p data-testid="reorder-list-forecast-rule">{t("forecastRule", { review: ruleReviewDays, window: list.rule.windowDays })}</p>}
+    </>
+  );
+
   return (
     <div className="space-y-4" data-testid="reorder-list-page">
       <div className="flex items-start justify-between gap-4">
-        {/* The page title above already says "Reorder list"; this line explains it. */}
-        <p className="max-w-3xl text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}</p>
+        {/* How the list works is the assistant's to explain (owner, 2026-12-22); the method text folds here where it does not answer. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4">
+          <p className="py-2 text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}</p>
+          <PageHelp page="reorder_list" testId="reorder-list-method" notes={list ? method(list) : null} />
+        </div>
         <button onClick={load} aria-label={t("refresh")} className="rounded-md p-2" style={{ color: A.blue }}>
           <RefreshCw size={16} />
         </button>
@@ -599,94 +621,15 @@ export default function ReorderListPage() {
 
       {state === "ready" && list && (
         <>
-          <Card className="space-y-2 p-4 text-xs leading-5" data-testid="reorder-list-rules">
-            <div className="flex flex-wrap items-center gap-2">
-              <span data-testid="reorder-list-scope"><Chip label={scopeLabel} color={A.blue} bg="#eef5ff" /></span>
-              {phone && (
-                <button
-                  type="button"
-                  onClick={() => setMethodOpen((open) => !open)}
-                  aria-expanded={methodOpen}
-                  aria-controls="reorder-list-method"
-                  data-testid="reorder-list-method-toggle"
-                  className="inline-flex items-center gap-1 py-1 font-semibold max-sm:min-h-9"
-                  style={{ color: A.blue }}
-                >
-                  {t("methodToggle")}
-                  <ChevronDown size={14} aria-hidden className={methodOpen ? "rotate-180" : undefined} />
-                </button>
-              )}
+          {/* Only what is out of the ordinary: a list of some warehouses, a record not read, a forecast that did not answer, a change just saved. */}
+          {(list.scope.kind === "reader_warehouses" || saved || truncated.length > 0 || forecastState === "unavailable") && (
+            <div className="space-y-1 text-xs leading-5" data-testid="reorder-list-notices">
+              {list.scope.kind === "reader_warehouses" && <p data-testid="reorder-list-scope" style={{ color: A.orange }}>{t.count("scopeReader", list.scope.warehouseCount ?? 0, { total })}</p>}
+              {saved && <p data-testid="reorder-list-saved" style={{ color: A.green }}>{saved}</p>}
+              {truncated.length > 0 && <p data-testid="reorder-list-truncated" style={{ color: A.orange }}>{t("truncated", { subjects: truncated.join(", ") })}</p>}
+              {forecastState === "unavailable" && <p data-testid="reorder-list-forecast-unavailable" style={{ color: A.orange }}>{t("forecastUnavailable")}</p>}
             </div>
-            {showMethod && (
-              <div id="reorder-list-method" className="space-y-2" data-testid="reorder-list-method">
-                <p style={{ color: A.sub }}>{t("rule", { window: list.rule.windowDays, min: list.rule.minShipmentDays })}</p>
-                <p style={{ color: A.sub }} data-testid="reorder-list-horizon">{t("horizon")}</p>
-                <p style={{ color: A.sub }}>{t("units")}</p>
-                {list.rows.some((row) => row.orderUpTo) && (
-                  <p style={{ color: A.sub }} data-testid="reorder-list-order-up-to-rule">{t("orderUpToRule", { days: list.rows.find((row) => row.orderUpTo)?.orderUpTo?.reviewDays ?? 7 })}</p>
-                )}
-                {list.rows.some((row) => row.reorderPointSuggestion) && (
-                  <p style={{ color: A.sub }} data-testid="reorder-list-suggestion-rule">{t("suggestionRule", { review: ruleReviewDays, window: list.rule.windowDays })}</p>
-                )}
-                {classes && (
-                  <p style={{ color: A.sub }} data-testid="reorder-list-class-rule">
-                    {classes.classed
-                      ? t("classRule", { weeks: classes.weeks })
-                      : [t("patternRule", { weeks: classes.weeks }), classes.noClassReason && NO_CLASS_KEYS[classes.noClassReason] ? itemDemandText(t.language, NO_CLASS_KEYS[classes.noClassReason]) : ""].filter(Boolean).join(" ")}
-                  </p>
-                )}
-                {forecastState !== "off" && (
-                  <p style={{ color: forecastState === "unavailable" ? A.orange : A.sub }} data-testid="reorder-list-forecast-rule">
-                    {forecastState === "loading"
-                      ? t("forecastLoading")
-                      : forecastState === "unavailable"
-                        ? t("forecastUnavailable")
-                        : t("forecastRule", { review: ruleReviewDays, window: list.rule.windowDays })}
-                  </p>
-                )}
-              </div>
-            )}
-            {saved && <p data-testid="reorder-list-saved" style={{ color: A.green }}>{saved}</p>}
-            {truncated.length > 0 && (
-              <p data-testid="reorder-list-truncated" style={{ color: A.orange }}>{t("truncated", { subjects: truncated.join(", ") })}</p>
-            )}
-            {list.noReorderPoint.count > 0 && (
-              <div data-testid="reorder-list-no-reorder-point">
-                <p>{t.count("noReorderPoint", list.noReorderPoint.count)}</p>
-                <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                  {list.noReorderPoint.items.map((item) => {
-                    // A suggested reorder point to set from here (L3-09).
-                    const suggested = item.reorderPointSuggestion?.suggestedReorderPoint ?? null;
-                    return (
-                      <li key={item.itemId} className="max-sm:inline-flex max-sm:items-center max-sm:gap-1">
-                        <Link to={itemHref(item.itemId)} className="font-semibold max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" style={{ color: A.blue }}>{item.sku}</Link>
-                        {suggested !== null && suggested > 0 && (
-                          <span data-testid={`reorder-no-point-suggestion-${item.sku}`} style={{ color: A.sub }}>
-                            {" "}({t("noPointSuggested", { value: withUnit(suggested, item.unit || "", t.language) })}
-                            {canSetReorderPoint && (
-                              <>
-                                {" · "}
-                                <button type="button" onClick={() => setSetting(noPointRow(item))} data-testid={`reorder-set-point-${item.sku}`} className="font-medium hover:underline max-sm:min-h-9" style={{ color: A.blue }}>{t("setReorderPoint")}</button>
-                              </>
-                            )}
-                            )
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                  {list.noReorderPoint.count > list.noReorderPoint.items.length && (
-                    <li>
-                      <Link to={list.noReorderPoint.href} className="max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" style={{ color: A.blue }}>{t("noReorderPointMore", { n: list.noReorderPoint.count - list.noReorderPoint.items.length })}</Link>
-                    </li>
-                  )}
-                </ul>
-              </div>
-            )}
-            {list.summary.aboveReorderPointWithoutHistory > 0 && (
-              <p style={{ color: A.sub }}>{t.count("aboveWithoutHistory", list.summary.aboveReorderPointWithoutHistory)}</p>
-            )}
-          </Card>
+          )}
 
           {list.rows.length > 0 && (
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -889,10 +832,10 @@ export default function ReorderListPage() {
                               >
                                 {t("createRequest")}
                               </Link>
-                              {/* The level the request's quantity orders up to, and where it comes from (C3): an assumed level says so. */}
+                              {/* The level the request's quantity orders up to (C3): an assumed level says so, and where it comes from is in the tooltip. */}
                               {row.purchaseRequest.quantity !== null && row.orderUpTo?.level != null && (
-                                <div className={`mt-1 max-w-[9.25rem] ${small}`} style={{ color: A.sub }} data-testid={`reorder-order-up-to-${row.sku}`}>
-                                  {t(row.orderUpTo.source === "recorded" ? "orderUpToRecorded" : row.orderUpTo.source === "assumed" ? "orderUpToAssumed" : "orderUpToPoint", { level: withUnit(oneDecimal(row.orderUpTo.level), row.unit, t.language), days: row.orderUpTo.reviewDays })}
+                                <div className={`mt-1 max-w-[9.25rem] ${small}`} style={{ color: A.sub }} data-testid={`reorder-order-up-to-${row.sku}`} title={t(row.orderUpTo.source === "recorded" ? "orderUpToRecorded" : row.orderUpTo.source === "assumed" ? "orderUpToAssumed" : "orderUpToPoint", { level: withUnit(oneDecimal(row.orderUpTo.level), row.unit, t.language), days: row.orderUpTo.reviewDays })}>
+                                  {t(row.orderUpTo.source === "assumed" ? "orderUpToShortAssumed" : "orderUpToShort", { level: withUnit(oneDecimal(row.orderUpTo.level), row.unit, t.language) })}
                                   {row.lotSize ? `, ${t("inLots", { lot: withUnit(row.lotSize, row.unit, t.language) })}` : ""}
                                 </div>
                               )}
@@ -911,6 +854,48 @@ export default function ReorderListPage() {
                 </div>
                 <ListPager page={page} pageSize={PAGE_SIZE} total={rows.length} onPage={setPage} testId="reorder-list-pager" />
               </div>
+            </Card>
+          )}
+
+          {/* What the list leaves out, below it. */}
+          {(list.noReorderPoint.count > 0 || list.summary.aboveReorderPointWithoutHistory > 0) && (
+            <Card className="space-y-2 p-4 text-xs leading-5">
+              {list.noReorderPoint.count > 0 && (
+                <div data-testid="reorder-list-no-reorder-point">
+                  <p>{t.count("noReorderPoint", list.noReorderPoint.count)}</p>
+                  <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                    {list.noReorderPoint.items.map((item) => {
+                      // A suggested reorder point to set from here (L3-09).
+                      const suggested = item.reorderPointSuggestion?.suggestedReorderPoint ?? null;
+                      return (
+                        <li key={item.itemId} className="max-sm:inline-flex max-sm:items-center max-sm:gap-1">
+                          <Link to={itemHref(item.itemId)} className="font-semibold max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" style={{ color: A.blue }}>{item.sku}</Link>
+                          {suggested !== null && suggested > 0 && (
+                            <span data-testid={`reorder-no-point-suggestion-${item.sku}`} style={{ color: A.sub }}>
+                              {" "}({t("noPointSuggested", { value: withUnit(suggested, item.unit || "", t.language) })}
+                              {canSetReorderPoint && (
+                                <>
+                                  {" · "}
+                                  <button type="button" onClick={() => setSetting(noPointRow(item))} data-testid={`reorder-set-point-${item.sku}`} className="font-medium hover:underline max-sm:min-h-9" style={{ color: A.blue }}>{t("setReorderPoint")}</button>
+                                </>
+                              )}
+                              )
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
+                    {list.noReorderPoint.count > list.noReorderPoint.items.length && (
+                      <li>
+                        <Link to={list.noReorderPoint.href} className="max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" style={{ color: A.blue }}>{t("noReorderPointMore", { n: list.noReorderPoint.count - list.noReorderPoint.items.length })}</Link>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              )}
+              {list.summary.aboveReorderPointWithoutHistory > 0 && (
+                <p style={{ color: A.sub }}>{t.count("aboveWithoutHistory", list.summary.aboveReorderPointWithoutHistory)}</p>
+              )}
             </Card>
           )}
 

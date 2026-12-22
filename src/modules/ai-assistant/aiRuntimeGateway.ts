@@ -20,15 +20,17 @@ export function fetchAiRuntimeReadiness() {
   return apiJson<AiRuntimeReadiness>("/api/ai-runtime/readiness");
 }
 
-// Whether the assistant answers this user, for a page that offers to ask it.
-// False until readiness says so, and when it could not be read.
-export function useAssistantOn(wanted: boolean) {
-  const [on, setOn] = useState(false);
+// Whether the assistant answers this user, for a page that offers to ask it:
+// null until readiness is read, false when it could not be.
+export function useAssistantReady(wanted: boolean) {
+  const [ready, setReady] = useState<boolean | null>(null);
   useEffect(() => {
     if (!wanted) return;
     let current = true;
-    fetchAiRuntimeReadiness().then((ready) => { if (current) setOn(ready.assistantV2 === true); }, () => undefined);
+    fetchAiRuntimeReadiness().then((state) => { if (current) setReady(state.assistantV2 === true); }, () => { if (current) setReady(false); });
     return () => { current = false; };
   }, [wanted]);
-  return on;
+  return ready;
 }
+
+export const useAssistantOn = (wanted: boolean) => useAssistantReady(wanted) === true;

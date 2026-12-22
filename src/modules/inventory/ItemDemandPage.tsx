@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ChevronDown, RefreshCw } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import type { EChartsCoreOption } from "echarts/core";
 import { A, Card, inputStyle } from "../../components/ui";
 import { apiJson } from "../../lib/api-client";
 import { formatQuantity } from "../../lib/format";
+import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { EChart } from "../reports/charts/EChart";
 import { PALETTE } from "../reports/charts/chartOptions";
+import { PageHelp } from "../ai-assistant/PageHelp";
 import { useMediaQuery } from "../procurement/listPaging";
 import { useItemDemandCopy, type ItemDemandCopyKey } from "./itemDemandCopy";
-import ItemDemandOverview from "./ItemDemandOverview";
+import ItemDemandOverview, { MIN_PATTERN_WEEKS, OVERVIEW_WEEKS } from "./ItemDemandOverview";
 
 // Demand & forecast (Inventory): one item's weekly shipments, the forecast
 // service's forecast for next week, and how its forecasts for recent weeks,
@@ -66,6 +68,7 @@ const itemHref = (itemId: string) => `/app/master-data/items/${encodeURIComponen
 
 export default function ItemDemandPage() {
   const t = useItemDemandCopy();
+  const { t: text } = useI18n();
   const phone = useMediaQuery("(max-width: 639.98px)");
   const [searchParams, setSearchParams] = useSearchParams();
   const itemId = searchParams.get("item") || "";
@@ -76,7 +79,6 @@ export default function ItemDemandPage() {
   const [state, setState] = useState<"idle" | "loading" | "ready" | "error" | "unavailable" | "not_found">("idle");
   const [points, setPoints] = useState<ReorderPoints | null>(null);
   const [forecastLoading, setForecastLoading] = useState(false);
-  const [methodOpen, setMethodOpen] = useState(false);
   const [reload, setReload] = useState(0);
 
   const setParams = (changes: Record<string, string>) => {
@@ -201,7 +203,18 @@ export default function ItemDemandPage() {
   return (
     <div className="space-y-4" data-testid="item-demand-page">
       <div className="flex items-start justify-between gap-4">
-        <p className="max-w-3xl text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}</p>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4">
+          <p className="py-2 text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}</p>
+          <PageHelp
+            page="demand"
+            item={demand?.item.itemId}
+            question={demand ? text("ai.v2.page.demand.askItem", { sku: demand.item.sku }) : undefined}
+            testId="item-demand-method"
+            notes={<p>{itemId
+              ? t("method", { model: modelName(ok?.model) || t("modelFallback"), history: Math.floor((demand?.historyDays ?? 728) / 7), backtest: ok?.summary.weeks || 12 })
+              : t("overviewMethod", { weeks: OVERVIEW_WEEKS, min: MIN_PATTERN_WEEKS })}</p>}
+          />
+        </div>
         {itemId && (
           <button onClick={() => setReload((n) => n + 1)} aria-label={t("refresh")} title={t("refresh")} className="rounded-md p-2" style={{ color: A.blue }}>
             <RefreshCw size={16} />
@@ -326,19 +339,6 @@ export default function ItemDemandPage() {
               </div>
             </Card>
           )}
-
-          <div className="text-xs leading-5" style={{ color: A.sub }}>
-            {phone && (
-              <button onClick={() => setMethodOpen((open) => !open)} className="inline-flex min-h-9 items-center gap-1" style={{ color: A.blue }} aria-expanded={methodOpen}>
-                {t("methodToggle")} <ChevronDown size={14} style={{ transform: methodOpen ? "rotate(180deg)" : undefined }} />
-              </button>
-            )}
-            {(!phone || methodOpen) && (
-              <p className="max-w-3xl" data-testid="item-demand-method">
-                {t("method", { model: modelName(ok?.model) || t("modelFallback"), history: Math.floor(demand.historyDays / 7), backtest: ok?.summary.weeks || 12 })}
-              </p>
-            )}
-          </div>
         </>
       )}
     </div>
