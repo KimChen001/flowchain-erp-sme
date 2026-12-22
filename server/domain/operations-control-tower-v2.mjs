@@ -1,3 +1,4 @@
+import { importedReceivedQuantity, isImportedHistory } from './imported-history.mjs'
 import {
   buildProcurementDocuments,
   buildProcurementFollowups,
@@ -295,10 +296,12 @@ function buildReceivedNotInvoicedItems(data, documents) {
       const invoiceLine = asArray(invoice.lines)[0] || {}
       return sum + toNumber(invoiceLine.quantity ?? invoiceLine.invoiceQty ?? invoice.quantity, 0)
     }, 0)
-    const uninvoicedQty = Math.max(0, line.receivedQty - (line.invoicedQty || invoiceQty))
+    const grns = rawGrnsForPo(data, id)
+    const receivedQty = Math.max(0, line.receivedQty - importedReceivedQuantity(grns, line.id))
+    const uninvoicedQty = Math.max(0, receivedQty - (line.invoicedQty || invoiceQty))
     if (!uninvoicedQty) return null
     const exposure = uninvoicedQty * line.unitPrice
-    const grn = rawGrnsForPo(data, id)[0]
+    const grn = grns.find((row) => !isImportedHistory(row))
     const score = 48 + Math.min(35, exposure / 3000) + Math.min(12, uninvoicedQty)
     return actionItem({
       id: `received-not-invoiced-${id}`,
@@ -312,9 +315,9 @@ function buildReceivedNotInvoicedItems(data, documents) {
       moduleId: 'procurement:invoices',
       entityType: 'purchase_order',
       entityId: id,
-      reason: `PO Line ${line.id} 已收 ${line.receivedQty.toLocaleString()}，未开票数量 ${uninvoicedQty.toLocaleString()}，已收未票金额 ${money(exposure, line.currency)}。`,
+      reason: `PO Line ${line.id} 已收 ${receivedQty.toLocaleString()}，未开票数量 ${uninvoicedQty.toLocaleString()}，已收未票金额 ${money(exposure, line.currency)}。`,
       keyEvidence: [
-        evidence('po', id, `PO Line ${line.id} 已收 ${line.receivedQty.toLocaleString()}，未开票数量 ${uninvoicedQty.toLocaleString()}。`, { value: exposure }),
+        evidence('po', id, `PO Line ${line.id} 已收 ${receivedQty.toLocaleString()}，未开票数量 ${uninvoicedQty.toLocaleString()}。`, { value: exposure }),
         ...(grn ? [evidence('grn', rawGrnId(grn), `GRN Line 作为已收证据，当前 ${text(grn.status, '待复核')}。`, { status: grn.status })] : []),
       ],
       businessImpact: [impact('财务协同', '已收未票金额', 'warning', '用于协同可见性和应付复核，不形成会计分录。', [id])],

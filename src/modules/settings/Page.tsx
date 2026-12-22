@@ -50,7 +50,7 @@ const AUDIT_ACTIONS: Record<string, [string, string]> = {
   create: ['Created', '已创建'], tier_change: ['Supplier tier changed', '已更改供应商分级'], owner_change: ['Supplier owner changed', '已更改供应商负责人'],
   purchase_request_created: ['Purchase request created', '已创建采购申请'], purchase_request_updated: ['Purchase request updated', '已更新采购申请'],
   purchase_order_approve: ['Purchase order approved', '已批准采购订单'], purchase_order_issue: ['Purchase order issued', '已下达采购订单'],
-  purchase_order_promised_dates_revised: ['Promised dates revised', '已修改承诺交期'],
+  purchase_order_promised_dates_revised: ['Promised dates revised', '已修改承诺交期'], purchase_order_imported: ['Open purchase order imported', '已导入未完成的采购订单'],
   receiving_posted: ['Receipt posted', '收货单已过账'], receiving_reversed: ['Receipt reversed', '收货单已冲销'],
   supplier_invoice_created: ['Supplier invoice created', '已创建采购发票'], supplier_invoice_submitted: ['Supplier invoice submitted', '已提交采购发票'],
   supplier_invoice_matched: ['Supplier invoice matched', '采购发票已匹配'], supplier_invoice_approved: ['Supplier invoice approved', '已批准采购发票'],

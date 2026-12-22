@@ -221,9 +221,10 @@ records are skipped, never changed.
   administrator, Operations manager, Operations specialist or Procurement specialist.
 - Customers and opening stock need a Workspace administrator, Operations
   manager or Operations specialist. Opening stock also needs **Operate** access to each warehouse in the file.
+- Open purchase orders need a Workspace administrator or Operations manager, who may approve purchase orders.
 
-**Order and steps.** Import items, suppliers, customers, item suppliers, then
-opening stock. For each type:
+**Order and steps.** Import items, suppliers, customers, item suppliers, opening
+stock, then open purchase orders. For each type:
 1. **Download template**. Headers in English or Chinese are both accepted.
 2. Fill in your rows, keep the header row, and save as CSV (UTF-8) or XLSX.
 3. **Choose file**, then **Check file**. Nothing is saved yet. Each row shows whether it will be created, skipped because it exists, or refused for an error.
@@ -239,6 +240,7 @@ opening stock. For each type:
 | Customers | Customer code, Customer name | Contact, Email, Payment terms, Currency, Country, Credit status |
 | Item suppliers | SKU, Supplier code | Supplier SKU, Reference price, Currency, Minimum order quantity, Lead time (days), Preferred |
 | Opening stock | SKU, Warehouse code, Location, Quantity | Unit |
+| Open purchase orders | PO number, Supplier code, Order date, SKU, Ordered quantity, Unit price | Promised date, Received quantity, Received date, Currency (else the supplier's default), Warehouse code, Unit |
 
 The item import has no order-up-to level or lot size column; set those on the
 item form (section 6).
@@ -252,6 +254,15 @@ had payment terms keeps its own.
 2. A person checks each in **Inventory › Inventory operations › Inventory adjustments**: **Mark ready**, then **Post adjustment**, which shows each line's stock before and after, then **Post**.
 
 Only then does the quantity appear in the inventory balances. No cost is recorded.
+
+**Open purchase orders** are orders your suppliers already have and still owe
+you something on. Write one row for each line, and repeat the PO number, supplier
+and order date on every row of the order. Dates are written YYYY-MM-DD:
+- Each order gets a new FlowChain number in the month it was placed. The results list the earlier number next to the new one. The order's page shows the earlier number, and **PO number** on the order list finds either.
+- The order comes in as issued, or as partly received when the file says some of it arrived. An order with nothing left to come is refused.
+- What you had already received is recorded as a past receipt. It adds nothing to stock, because opening stock counts it, and it cannot be reversed. Receive the rest in the usual way.
+- An order is imported whole. If one of its rows has an error, none of its rows is imported.
+- Reports and price history date the order by its order date, not by the day of the import.
 
 ### Setting up from the chat
 
@@ -739,7 +750,7 @@ administrator gives each person **Read** or **Operate** access per warehouse, or
 
 **Not built yet.** These are designed and approved, and none is available:
 - **Changing an order.** A purchase order's quantities, prices and lines cannot change once it exists, and only a whole order can be closed. A sales order cannot be revised after confirmation or close its unshipped remainder.
-- **Importing past or open orders.**
+- **Importing past orders,** already finished. Open purchase orders can be imported (section 3).
 - **Reverse flows.** Returns and quarantine are built and tested but switched off. An approved supplier invoice cannot be reversed, an issued customer invoice cannot be cancelled, and there are no screens for credit notes, with or without a return.
 - **Report collaboration:** one set of metric definitions, change breakdowns, asking the assistant about a chart, a weekly brief and threshold alerts.
 

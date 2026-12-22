@@ -545,6 +545,11 @@ export function mapPurchaseOrder(record = {}) {
       status: numberFrom(entry.receivedQuantity, 0) >= numberFrom(entry.orderedQuantity, 0) ? 'received' : 'open',
     })),
     created: isoDate(record.createdAt),
+    // Only on an imported order: the day it was placed in the other system,
+    // and its number there.
+    orderDate: record.orderDate ? isoDate(record.orderDate) : null,
+    source: text(record.source) || null,
+    importedNumber: text(record.importedNumber) || null,
     createdAt: isoDate(record.createdAt),
     updatedAt: isoDate(record.updatedAt),
   }
@@ -587,7 +592,8 @@ function mapReceivingDocument(record = {}) {
     })),
     postedAt: isoDate(record.postedAt),
     postedBy: text(record.postedById),
-    inventoryApplied: text(record.postingStatus) === 'posted',
+    inventoryApplied: text(record.postingStatus) === 'posted' && meta.historical !== true,
+    ...(meta.historical === true ? { importedHistory: true } : {}),
     createdAt: isoDate(record.createdAt),
     updatedAt: isoDate(record.updatedAt),
   }

@@ -1,3 +1,4 @@
+import { isImportedHistory } from './imported-history.mjs'
 import { ReceivingCommandError } from './receiving-posting-command-service.mjs'
 import { procurementDocumentNumber } from '../../shared/document-numbering.mjs'
 import {
@@ -173,6 +174,7 @@ function detailModel(aggregate, capabilities = {}, availableActions = {}) {
       reversedAt: iso(grn.reversedAt), reversedById: grn.reversedById, reversalReason: grn.reversalReason,
       receiver: grn.receiver, supplier: supplier ? { id: supplier.id, code: supplier.code, name: supplier.name } : { id: grn.supplierId, name: grn.supplierName || po.supplierName || 'Unknown' },
       warehouse: warehouses.get(grn.warehouseId) || null, currency: grn.currency,
+      ...(isImportedHistory(grn) ? { importedHistory: true } : {}),
     },
     purchaseOrder: {
       id: po.id, number: procurementDocumentNumber(po), workflowStatus: workflowStatusOf(po), fulfillmentStatus: fulfillmentStatus(po.lines), version: po.version,

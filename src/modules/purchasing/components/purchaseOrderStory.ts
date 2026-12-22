@@ -117,7 +117,10 @@ function invoicePaymentSummary(invoices: StoryInvoice[]): PaymentSummary {
 }
 
 // One PO line: ordered, received (accepted) and invoiced on active invoices.
-export type StoryLine = { ordered: number; accepted: number; invoiced: number; unit: string };
+// earlier: the part received before the order was imported that no invoice
+// here names; its invoice may be in the system used before, so nothing here
+// waits for it.
+export type StoryLine = { ordered: number; accepted: number; invoiced: number; unit: string; earlier?: number };
 
 // A quantity left on some lines: one total when they share a unit, else the
 // number of lines.
@@ -135,7 +138,7 @@ function remainingOf(lines: StoryLine[], left: (line: StoryLine) => number): Rem
 // was received, once the order is closed or cancelled) less what is invoiced.
 // Null when nothing is left, so the order is fully invoiced.
 export function notInvoicedOf(lines: StoryLine[], closed = false): Remaining | null {
-  return remainingOf(lines, (line) => (closed ? line.accepted : line.ordered) - line.invoiced);
+  return remainingOf(lines, (line) => (closed ? line.accepted : line.ordered) - (line.earlier || 0) - line.invoiced);
 }
 
 export type NextAction =
@@ -170,7 +173,7 @@ export function nextOpenAction({ receivable, lines, invoices, invoiceLinesKnown 
   if (workflow.has("draft")) return { kind: "submit_invoice" };
   if (workflow.has("submitted")) return { kind: "match_invoice" };
   if (workflow.has("matched") || workflow.has("exception")) return { kind: "approve_invoice" };
-  const toInvoice = invoiceLinesKnown ? remainingOf(lines, (line) => line.accepted - line.invoiced) : null;
+  const toInvoice = invoiceLinesKnown ? remainingOf(lines, (line) => line.accepted - (line.earlier || 0) - line.invoiced) : null;
   if (toInvoice) return { kind: "invoice_rest", remaining: toInvoice };
   const payment = paymentSummary(active);
   if (payment.state === "unknown") return { kind: "check_payment" };

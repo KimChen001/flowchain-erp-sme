@@ -8,6 +8,8 @@ import type { DocumentLanguage } from "../../../shared/business-documents.mjs";
 const COPY = {
   purchaseOrder: ["Purchase Order", "采购订单"],
   poNumber: ["PO number", "采购订单号"],
+  earlierNumber: ["Earlier PO number", "原采购订单号"],
+  orderDate: ["Order date", "下单日期"],
   approvedOn: ["Approved on", "批准日期"],
   issueDate: ["Issue date", "下达日期"],
   expectedDelivery: ["Expected delivery", "预计交期"],

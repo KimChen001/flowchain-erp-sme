@@ -46,6 +46,7 @@ import {
   type TimelineStep,
 } from "../../components/document/DocumentShell";
 import { poDelayedRisk } from "../../domain/contextual-ai";
+import { earlierReceivedQuantity } from "../../domain/receiving/earlierReceived";
 import { grnLinesOf } from "../../domain/receiving/helpers";
 import { lineRemaining, lineStatusLabel, poLinesOf, poTotals, toNumber } from "../../domain/purchasing/helpers";
 import type { WorkflowContext } from "../../lib/workflowContext";
@@ -75,7 +76,8 @@ import {
   listTableCardsRef,
 } from "../../components/ui/workbenchTable";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { DataImportLink } from "../master-data/DataImportLink";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { BILLABLE_PO_STATUSES, PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderActionNotes, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
@@ -509,7 +511,13 @@ function storyLines(po: PurchaseOrder, facts: ProcurementRuntimeFacts): StoryLin
     invoiced: invoiceLines.filter((invoiceLine) => invoiceLineOnPoLine(invoiceLine, line, lines)).reduce((sum, invoiceLine) => sum + toNumber(invoiceLine.quantity), 0)
       + listQuantities.reduce((sum, quantities) => sum + toNumber(quantities[line.poLineId]), 0),
     unit: String(line.unit || po.unit || ""),
+    earlier: earlierReceived(po, facts, line.poLineId),
   }));
+}
+
+// StoryLine.earlier, on one line or on the whole order.
+function earlierReceived(po: PurchaseOrder, facts: ProcurementRuntimeFacts, poLineId?: string) {
+  return earlierReceivedQuantity(grnsForPo(po.po, facts), activeInvoicesForPo(po.po, facts), poLineId);
 }
 
 function grnsForPo(poId: string | undefined, facts: ProcurementRuntimeFacts) {
@@ -546,7 +554,7 @@ function matchStatus(po: PurchaseOrder, facts: ProcurementRuntimeFacts) {
   const grns = grnsForPo(po.po, facts);
   // An invoice is missing only once goods have arrived; before that (an order
   // awaiting approval, or issued and not received) there is nothing to match.
-  if (!invoices.length) return grns.length || poTotals(po).totalReceivedQty > 0 ? "缺少发票" : "尚无可匹配";
+  if (!invoices.length) return grns.some((grn) => !grn.importedHistory) || poTotals(po).totalReceivedQty - earlierReceived(po, facts) > MATCH_QTY_EPSILON ? "缺少发票" : "尚无可匹配";
   if (!grns.length || grns.some((doc) => doc.status === "待收货" || doc.status === "质检中")) return "缺少收货";
   const states = invoices.map((invoice) => ({ invoice, state: varianceStateOf(invoice) }));
   // A variance still waiting on a decision, by its type.
@@ -658,7 +666,7 @@ function poTimeline(po: PurchaseOrder, facts: ProcurementRuntimeFacts, day: (val
   // Brief: the invoice step beside it already says what is not invoiced.
   const paymentNote = paymentAmountsText(payment, words, { brief: true }) || paymentStateLabel(payment.state, words.language);
   const steps: Array<{ label: string; done: boolean; warning?: boolean; helper: React.ReactNode }> = [
-    { label: "下单", done: placed, helper: placed ? day(po.created) : poActionText(nextActionForPo(po, facts), words) },
+    { label: "下单", done: placed, helper: placed ? day(po.orderDate || po.created) : poActionText(nextActionForPo(po, facts), words) },
     { label: "收货", done: received, warning: receipt === "异常处理", helper: receipt },
     // "开票" / "Invoice": short enough for one line on a phone with five steps.
     { label: "开票", done: invoiced, warning: invoice === "发票差异", helper: invoice },
@@ -717,7 +725,7 @@ function buildPoLineRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts, sour
       unit: safeText(line.unit, po.unit || ""),
       unitPrice,
       lineAmount: poLineAmount(line, po),
-      warehouse: safeText(line.warehouseId || po.warehouseId, "目标仓库待补齐"),
+      warehouse: String(line.warehouseId || po.warehouseId || ""),
       requiredDate: safeText(line.requiredDate || po.eta, "需求日期待补齐"),
       promisedDate: safeText(line.promisedDate || po.eta, "预计到货待补齐"),
       receivedQty: received,
@@ -909,6 +917,7 @@ function buildMatchRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts): Matc
     const invoiceQty = invoiceLines.reduce((sum, row) => sum + row.quantity, 0);
     const invoiceAmount = invoiceLines.reduce((sum, row) => sum + row.invoiceAmount, 0);
     const expectedAmount = invoiceQty * line.unitPrice;
+    const earlier = earlierReceived(po, facts, line.poLineId);
     const invoiceIds = [...new Set(invoiceLines.map((row) => row.invoiceNumber))];
     const base = {
       poLineId: line.poLineId,
@@ -929,9 +938,10 @@ function buildMatchRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts): Matc
       priceVariance: invoiceLines.reduce((sum, row) => sum + (row.unitPrice - line.unitPrice) * row.quantity, 0),
       amountVariance: invoiceAmount - expectedAmount,
       receivingGap: Math.max(0, line.quantity - receivedQty),
-      invoiceGap: Math.max(0, receivedQty - invoiceQty),
+      invoiceGap: Math.max(0, receivedQty - earlier - invoiceQty),
     };
-    let status = matchStatusForLine(base);
+    // Everything received so far came in with the import: no invoice is missing.
+    let status = earlier > 0 && !invoiceLines.length && base.invoiceGap <= MATCH_QTY_EPSILON ? "尚无可匹配" : matchStatusForLine(base);
     // A variance on the line is settled once each invoice that carries one
     // had its exceptions approved; rejected, it waits on a corrected invoice.
     if (LINE_VARIANCE_STATUSES.has(status)) {
@@ -1372,7 +1382,8 @@ export default function PurchasingOrdersPage({
 
   // The day the PO was issued to the supplier, in the workspace timezone.
   // "Issue date not recorded" only for a PO that was issued; a PO not issued
-  // yet, or received straight from approval, says so instead.
+  // yet, or received straight from approval, says so instead. An imported order
+  // shows the day it was placed; FlowChain never issued it.
   const issueDateField = (po: PurchaseOrder) => {
     const day = instantDayInTimeZone(po.issuedAt, timezone);
     const value = day
@@ -1447,8 +1458,8 @@ export default function PurchasingOrdersPage({
       { label: copy("来源询价单"), value: selectedPO.sourceRfq ? sourceRfqNumber : copy(selectedPO.sourceRequest ? "未经询价，由采购申请创建" : "未经询价") },
       { label: supplierLabel, value: selectedPO.supplier },
       { label: copy("采购负责人"), value: selectedPO.owner },
-      { label: copy("创建日期"), value: day(selectedPO.created) },
-      { label: issued.label, value: day(issued.value) },
+      ...(selectedPO.importedNumber ? [{ label: say("Earlier number", "原单号"), value: selectedPO.importedNumber }, { label: say("Order date", "下单日期"), value: day(selectedPO.orderDate) }, { label: say("Imported", "导入日期"), value: day(selectedPO.created) }] : [{ label: copy("创建日期"), value: day(selectedPO.created) }]),
+      ...(selectedPO.importedNumber && !selectedPO.issuedAt ? [] : [{ label: issued.label, value: day(issued.value) }]),
       { label: copy("预计到货"), value: day(selectedPO.eta) },
       { label: copy("目标仓库"), value: poLines[0]?.warehouse || warehouseName(selectedPO.warehouseId) || copy("目标仓库待补齐") },
       { label: copy("订单金额"), value: fmt(poAmount(selectedPO)) },
@@ -1797,6 +1808,7 @@ export default function PurchasingOrdersPage({
         actions={<>
           <ResetButton onClick={resetFilters} />
           <RefreshButton onClick={() => loadWorkbench()} />
+          <DataImportLink type="open-purchase-orders" className={listButtonClass.secondary} />
           <ExportButton onClick={exportCsv} />
         </>}
       >

@@ -509,6 +509,9 @@ export function buildPurchaseOrderDocument({ order, supplier = null, warehouse =
     kind: 'purchase_order',
     orderId: recorded(order?.id),
     number: recorded(order?.orderNumber) || recorded(order?.id),
+    // An imported order: the number the supplier knows it by, and its day.
+    earlierNumber: recorded(order?.importedNumber),
+    orderDate: calendarDay(order?.orderDate),
     status,
     // The issue instant: the PO's own field where the read returns one, else
     // what the Issue action wrote to the metadata; null when never issued.

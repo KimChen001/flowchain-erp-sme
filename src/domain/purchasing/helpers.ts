@@ -21,7 +21,7 @@ export function poLinesOf(po?: PurchaseOrder | null): PurchaseOrderLine[] {
       unitPrice: toNumber(line.unitPrice, toNumber(po.unitPrice)),
       currency: line.currency || po.currency || "",
       supplierId: line.supplierId || po.supplierId || po.supplier,
-      warehouseId: line.warehouseId || po.warehouseId || "MAIN",
+      warehouseId: line.warehouseId || po.warehouseId || "",
       requiredDate: line.requiredDate,
       promisedDate: line.promisedDate || po.eta,
       status: line.status || "open",
@@ -44,7 +44,7 @@ export function poLinesOf(po?: PurchaseOrder | null): PurchaseOrderLine[] {
     unitPrice: toNumber(po.unitPrice, orderedQty > 0 ? toNumber(po.amount) / orderedQty : 0),
     currency: po.currency || "",
     supplierId: po.supplierId || po.supplier,
-    warehouseId: po.warehouseId || "MAIN",
+    warehouseId: po.warehouseId || "",
     promisedDate: po.eta,
     status: receivedQty >= orderedQty && orderedQty > 0 ? "received" : receivedQty > 0 ? "partially_received" : "open",
   }];

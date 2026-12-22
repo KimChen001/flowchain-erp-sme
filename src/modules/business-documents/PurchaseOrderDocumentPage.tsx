@@ -45,6 +45,8 @@ function PurchaseOrderSheet({ doc, language }: { doc: PurchaseOrderDocument; lan
           <h1 data-testid="po-document-title">{doc.title || c("purchaseOrder")}</h1>
           <dl>
             <dt>{c("poNumber")}</dt><dd data-testid="po-document-number">{dash(doc.number)}</dd>
+            {doc.earlierNumber && <><dt>{c("earlierNumber")}</dt><dd data-testid="po-document-earlier-number">{doc.earlierNumber}</dd></>}
+            {doc.orderDate && <><dt>{c("orderDate")}</dt><dd data-testid="po-document-order-date">{formatCalendarDay(doc.orderDate, locale)}</dd></>}
             {/* The copy sent is printed before the PO is marked issued: it carries the recorded approval date. */}
             {doc.approvedAt && <><dt>{c("approvedOn")}</dt><dd data-testid="po-document-approved-on">{formatInstantDay(doc.approvedAt, locale, timezone)}</dd></>}
             {doc.issuedAt && <><dt>{c("issueDate")}</dt><dd data-testid="po-document-issue-date">{formatInstantDay(doc.issuedAt, locale, timezone)}</dd></>}

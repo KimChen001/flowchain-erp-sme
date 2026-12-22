@@ -88,7 +88,7 @@ export const operationsEnglish: Record<string, string> = {
   '等待收货': 'Awaiting receipt', '等待发票': 'Awaiting invoice', '生成内部差异说明草稿': 'Draft an internal variance explanation',
   '来源确认': 'Source confirmation', '来源待补齐': 'Source missing', 'PO 已建立': 'PO created',
   '来源 PR Line 待补齐': 'Source PR line missing', '来源询价单行待补齐': 'Source RFQ line missing',
-  '件': 'pcs', '目标仓库待补齐': 'Destination warehouse missing', '需求日期待补齐': 'Need-by date missing',
+  '件': 'pcs', '目标仓库待补齐': 'Not recorded', '需求日期待补齐': 'Need-by date missing',
   '预计到货待补齐': 'Expected arrival missing', '已票未收风险': 'Invoiced before receipt', '未收货风险': 'Outstanding receipt',
   'PO Line 待补齐': 'PO line missing', 'Receiver 待补齐': 'Receiver missing', '质检异常': 'Quality exception',
   '通过': 'Passed', '等待发票匹配': 'Awaiting invoice matching', '关联 Invoice Line 待补齐': 'Linked invoice line missing',

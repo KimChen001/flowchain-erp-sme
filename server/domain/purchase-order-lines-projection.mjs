@@ -9,9 +9,12 @@ const ORDER_FIELDS = ['po', 'number', 'orderNumber', 'status', 'supplier', 'supp
 const ORDER_LINE_FIELDS = ['poLineId', 'sku', 'itemName', 'unit', 'quantityOrdered', 'quantityReceived', 'unitPrice', 'currency']
 const RECEIPT_FIELDS = ['grn', 'documentNumber', 'po']
 const RECEIPT_LINE_FIELDS = ['poLineId']
+// A receipt imported with its order also says how much came in before the
+// import, which waits for no supplier invoice here (earlierReceivedQuantity).
+const IMPORTED_RECEIPT_LINE_FIELDS = ['poLineId', 'acceptedQty']
 // invoiceNumber is the record id the read model keys on; supplierInvoiceNumber
 // is the supplier's own number (S21-7790), which the page shows.
-const INVOICE_FIELDS = ['id', 'invoiceNumber', 'supplierInvoiceNumber', 'relatedPo', 'restrictedFields']
+const INVOICE_FIELDS = ['id', 'invoiceNumber', 'supplierInvoiceNumber', 'relatedPo', 'relatedGrn', 'restrictedFields']
 const INVOICE_LINE_FIELDS = ['poLine', 'quantity', 'varianceAmount']
 
 function pick(record, fields) {
@@ -29,7 +32,9 @@ export function purchaseOrderLinesProjection(snapshot = {}) {
     purchaseOrders: (snapshot.purchaseOrders || []).map((order) => withLines(order, ORDER_FIELDS, ORDER_LINE_FIELDS)),
     // A receipt line counts only when it names its purchase order line.
     receivingDocs: (snapshot.receivingDocs || []).map((receipt) => {
-      const projected = withLines(receipt, RECEIPT_FIELDS, RECEIPT_LINE_FIELDS)
+      const projected = receipt.importedHistory
+        ? { ...withLines(receipt, RECEIPT_FIELDS, IMPORTED_RECEIPT_LINE_FIELDS), importedHistory: true }
+        : withLines(receipt, RECEIPT_FIELDS, RECEIPT_LINE_FIELDS)
       return { ...projected, lines: projected.lines.filter((line) => line.poLineId) }
     }),
     supplierInvoices: (snapshot.supplierInvoices || []).map((invoice) => withLines(invoice, INVOICE_FIELDS, INVOICE_LINE_FIELDS)),
@@ -53,7 +58,10 @@ export function purchaseOrderListProjection(snapshot = {}) {
       ...order,
       lines: (Array.isArray(order?.lines) ? order.lines : []).map((line) => pick(line, LIST_ORDER_LINE_FIELDS)),
     })),
-    receivingDocs: (snapshot.receivingDocs || []).map(withoutLines),
+    // A receipt imported with its order keeps its lines' quantities.
+    receivingDocs: (snapshot.receivingDocs || []).map((receipt) => receipt.importedHistory
+      ? { ...withoutLines(receipt), lines: (receipt.lines || []).map((line) => pick(line, IMPORTED_RECEIPT_LINE_FIELDS)) }
+      : withoutLines(receipt)),
     supplierInvoices: (snapshot.supplierInvoices || []).map(withoutLines),
     documentLinks: snapshot.documentLinks || [],
     procurementFollowups: snapshot.procurementFollowups || [],

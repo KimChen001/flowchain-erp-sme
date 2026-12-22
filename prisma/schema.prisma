@@ -1306,6 +1306,13 @@ model PurchaseOrder {
   // issue date was not recorded (POs issued before it was kept, or received
   // without being issued).
   issuedAt            DateTime?
+  // Set only on an order imported from another system: the day it was placed
+  // there (noon UTC, as promised dates are kept), how it got here
+  // ("open_po_import") and its number there. An order made in the app has
+  // none of them and is dated by createdAt.
+  orderDate           DateTime?
+  source              String?
+  importedNumber      String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
@@ -1314,6 +1321,7 @@ model PurchaseOrder {
   supplierReplies SupplierReply[]
 
   @@unique([tenantId, number])
+  @@unique([tenantId, importedNumber])
   @@index([tenantId, status])
   @@index([tenantId, expectedDate])
   @@index([tenantId, issuedAt])

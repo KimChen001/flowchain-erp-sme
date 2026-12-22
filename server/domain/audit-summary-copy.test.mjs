@@ -50,6 +50,9 @@ test('document events read in both languages with their numbers and reasons', ()
   assert.equal(auditSummaryText({ summary: 'Created purchase request PR-202611-0003.' }, 'zh-CN'), '已创建采购申请 PR-202611-0003。')
   assert.equal(auditSummaryText({ action: 'purchase_order_approve', summary: 'approve purchase order PO-202611-0001.' }, 'en-US'), 'Approved purchase order PO-202611-0001.')
   assert.equal(auditSummaryText({ action: 'purchase_order_issue', summary: 'issue purchase order PO-202611-0001.' }, 'zh-CN'), '已下达采购订单 PO-202611-0001。')
+  const imported = { action: 'purchase_order_imported', summary: 'Purchase order PO-202611-0001 imported as an open order; its earlier number is 4500 A/12.' }
+  assert.equal(auditSummaryText(imported, 'en-US'), imported.summary)
+  assert.equal(auditSummaryText(imported, 'zh-CN'), '已导入未完成的采购订单 PO-202611-0001，原单号为 4500 A/12。')
   assert.equal(auditSummaryText({ summary: 'review settings updated.' }, 'en-US'), 'Settings updated: Review policies.')
   assert.equal(auditSummaryText({ summary: 'Warehouse WH-02 set inactive' }, 'zh-CN'), '仓库 WH-02 已设为停用')
   // An unknown summary keeps its recorded text, with codes read as words.

@@ -128,6 +128,8 @@ declare module '../../../shared/business-documents.mjs' {
     kind: 'purchase_order';
     orderId: string | null;
     number: string | null;
+    earlierNumber: string | null;
+    orderDate: string | null;
     status: string | null;
     issuedAt: string | null;
     approvedAt: string | null;

@@ -1,0 +1,17 @@
+// A receipt that came in with an imported purchase order: goods received
+// before the workspace started. It moved no stock (opening stock counts it),
+// it cannot be reversed, and its supplier invoice may well be in the system
+// used before, so nothing may say that it waits for one here. A supplier
+// invoice that does come later can still be recorded against it.
+
+const list = (value) => Array.isArray(value) ? value : []
+const quantity = (value) => { const number = Number(value); return Number.isFinite(number) ? number : 0 }
+
+export const isImportedHistory = (receipt) => receipt?.importedHistory === true || receipt?.metadata?.historical === true
+
+// How much of one order line came in on imported receipts.
+export function importedReceivedQuantity(receipts, purchaseOrderLineId) {
+  return list(receipts).filter(isImportedHistory).flatMap((receipt) => list(receipt.lines))
+    .filter((line) => String(line.poLineId || line.purchaseOrderLineId || '') === String(purchaseOrderLineId || ''))
+    .reduce((sum, line) => sum + quantity(line.acceptedQty), 0)
+}

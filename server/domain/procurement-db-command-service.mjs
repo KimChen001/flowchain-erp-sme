@@ -116,6 +116,9 @@ function mapPurchaseOrder(row, { includePrices = true, includePartner = true } =
     sourceRequestId: row.sourceRequestId,
     sourceRfqId: row.sourceRfqId,
     expectedDate: serial(row.expectedDate),
+    // An imported order's number and day in the system it came from; else null.
+    importedNumber: row.importedNumber ?? null,
+    orderDate: serial(row.orderDate ?? null),
     // When the PO was issued to the supplier; null when it was not recorded.
     issuedAt: serial(row.issuedAt),
     receivingBaseStatus: row.receivingBaseStatus,

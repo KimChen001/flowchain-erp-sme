@@ -1,3 +1,4 @@
+import { importedReceivedQuantity, isImportedHistory } from './imported-history.mjs'
 import { withoutUnavailableProductLinks } from '../../shared/unavailable-product-routes.mjs'
 import {
   buildProcurementDocuments,
@@ -531,14 +532,15 @@ function receivedNotInvoicedRows(db = {}, models = {}) {
     .map((po) => {
       const raw = rawPoById(db, po.id) || {}
       const line = primaryPoLine(raw)
-      const grn = rawGrnsForPo(db, po.id)[0] || {}
+      const grns = rawGrnsForPo(db, po.id)
+      const grn = grns.find((row) => !isImportedHistory(row)) || {}
       const grnLine = primaryGrnLine(grn)
       const invoices = rawInvoicesForPo(db, po.id)
       const invoiceQty = invoices.reduce((sum, invoice) => {
         const invoiceLine = primaryInvoiceLine(invoice)
         return sum + (invoiceLine.quantity || toNumber(invoice.invoicedQty ?? invoice.quantity, 0))
       }, 0)
-      const receivedQty = line.receivedQty || toNumber(po.receivedQuantity, 0)
+      const receivedQty = Math.max(0, (line.receivedQty || toNumber(po.receivedQuantity, 0)) - importedReceivedQuantity(grns, line.poLineId))
       const uninvoicedQty = Math.max(0, receivedQty - (line.invoicedQty || invoiceQty))
       const unitPrice = line.unitPrice || (toNumber(po.amount, 0) && line.orderedQty ? toNumber(po.amount, 0) / line.orderedQty : 0)
       return {

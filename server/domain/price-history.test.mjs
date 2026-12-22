@@ -241,7 +241,7 @@ test('the read service asks once for every key, in the reader\'s workspace only'
   assert.match(queries[0].sql, /po\."tenantId" = \$1/)
   // An issued PO page sees only POs dated before it; the count of unit-less
   // lines is taken over all lines, before the 3-line cut.
-  assert.match(queries[0].sql, /NOT EXISTS \(SELECT 1 FROM bound WHERE COALESCE\(po\."issuedAt", po\."createdAt"\) >= bound\."before"\)/)
+  assert.match(queries[0].sql, /NOT EXISTS \(SELECT 1 FROM bound WHERE COALESCE\(po\."issuedAt", po\."orderDate", po\."createdAt"\) >= bound\."before"\)/)
   assert.match(queries[0].sql, /COUNT\(\*\) FILTER \(WHERE btrim\(COALESCE\(line\.unit, ''\)\) = ''\) OVER \(\s*PARTITION BY scope\."supplierId", line\."itemId", upper\(btrim\(po\.currency\)\)\s*\)/)
   assert.deepEqual(queries[0].params[5], ['', ''], 'every key reads any supplier unless it names one')
   assert.deepEqual(database.calls.find((call) => call.items).items.where, { tenantId: 'tenant-a', id: { in: ['ITEM-1', 'ITEM-2'] } })
