@@ -13,7 +13,7 @@ export function grnLinesOf(grn?: ReceivingDoc | null): ReceivingDocLine[] {
       receivedQty: toNumber(line.receivedQty),
       acceptedQty: toNumber(line.acceptedQty),
       rejectedQty: toNumber(line.rejectedQty),
-      warehouseId: line.warehouseId || grn.warehouse || "MAIN",
+      warehouseId: line.warehouseId || grn.warehouse || "",
       unit: line.unit || "件",
       status: line.status,
     }));
@@ -27,7 +27,7 @@ export function grnLinesOf(grn?: ReceivingDoc | null): ReceivingDocLine[] {
     receivedQty: toNumber(grn.passed) + toNumber(grn.failed) || toNumber(grn.items),
     acceptedQty: toNumber(grn.passed),
     rejectedQty: toNumber(grn.failed),
-    warehouseId: grn.warehouse || "MAIN",
+    warehouseId: grn.warehouse || "",
     unit: "件",
     status: grn.status,
   }];

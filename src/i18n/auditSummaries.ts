@@ -147,6 +147,7 @@ const RULES: Array<[RegExp, string | null, string]> = [
   [/^Created (\d+) purchase order\(s\) from purchase request (\S+): (.+)\.$/, "Created $1 purchase orders from purchase request $2: $3.", "已根据采购申请 $2 创建 $1 张采购订单：$3。"],
   [/^Revised promised dates on 1 line\(s\) of purchase order (\S+)\.$/, "Revised the promised date on 1 line of purchase order $1.", "已修改采购订单 $1 中 1 行的承诺交期。"],
   [/^Revised promised dates on (\d+) line\(s\) of purchase order (\S+)\.$/, "Revised promised dates on $1 lines of purchase order $2.", "已修改采购订单 $2 中 $1 行的承诺交期。"],
+  [/^Purchase order (\S+) imported as an open order; its earlier number is (.+)\.$/, null, "已导入未完成的采购订单 $1，原单号为 $2。"],
   [/^Recorded reviewed RFQ Award Decision \S+\.$/, "Recorded the reviewed award decision.", "已记录经复核的授标决定。"],
   [/^Created receiving draft (\S+)\.$/, "Created receipt draft $1.", "已创建收货单草稿 $1。"],
   [/^Revised receiving draft (\S+)\.$/, "Revised receipt draft $1.", "已修改收货单草稿 $1。"],

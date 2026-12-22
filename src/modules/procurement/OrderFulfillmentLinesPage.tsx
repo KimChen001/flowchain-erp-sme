@@ -11,6 +11,7 @@ import { POStatusPill } from "../purchasing/components/POStatusPill";
 import { apiJson } from "../../lib/api-client";
 import { useI18n } from "../../i18n/I18n";
 import { formatLocaleAmount } from "../../lib/format";
+import { earlierReceivedQuantity } from "../../domain/receiving/earlierReceived";
 import { unitLabel } from "../../i18n/unitLabels";
 import { procurementErrorText } from "./procurementErrors";
 import { ListPager, useMediaQuery, usePagedRows } from "./listPaging";
@@ -70,13 +71,15 @@ function fulfillmentStatus(input: {
   ordered: number;
   received: number;
   invoiced: number;
+  // Received before the order was imported: nothing here waits for its invoice.
+  earlier: number;
   variance: number;
 }) {
   if (input.received > input.ordered || input.invoiced > input.received)
     return "数量待复核" as const;
   if (input.received <= 0) return "待收货" as const;
   if (input.received < input.ordered) return "部分收货" as const;
-  if (input.invoiced < input.received) return "已收待票" as const;
+  if (input.invoiced < input.received - input.earlier) return "已收待票" as const;
   if (input.variance !== 0) return "发票差异" as const;
   return "已完成" as const;
 }
@@ -115,6 +118,7 @@ export function buildOrderFulfillmentLines(
         (sum, evidence) => sum + number(evidence.line.quantity),
         0,
       );
+      const earlier = earlierReceivedQuantity((receivingByPoLine.get(line.poLineId) || []).map((evidence) => evidence.document), payload.supplierInvoices || [], line.poLineId);
       const variance = invoiceEvidence.reduce(
         (sum, evidence) => sum + number(evidence.line.varianceAmount),
         0,
@@ -134,13 +138,13 @@ export function buildOrderFulfillmentLines(
         receivedQuantity: received,
         invoicedQuantity: invoiced,
         remainingToReceive: line.closedAt ? 0 : Math.max(ordered - received, 0),
-        receivedNotInvoiced: Math.max(received - invoiced, 0),
+        receivedNotInvoiced: Math.max(received - earlier - invoiced, 0),
         lineAmount: number(line.unitPrice) * ordered,
         currency: line.currency || order.currency || "",
         receivingEvidence: receivingByPoLine.get(line.poLineId) || [],
         invoiceEvidence,
         varianceAmount: variance,
-        status: fulfillmentStatus({ ordered, received, invoiced, variance }),
+        status: fulfillmentStatus({ ordered, received, invoiced, earlier, variance }),
       };
     }),
   );

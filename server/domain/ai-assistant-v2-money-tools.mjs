@@ -4,6 +4,7 @@ import { outstandingPayableWhere } from './operational-finance-read-service.mjs'
 import { financeFixed, financeUnits } from './operational-finance-policy.mjs'
 import { itemSources, preferredSource, storedItems, unitPriceOf } from './ai-item-prices.mjs'
 import { itemStockUnit } from './reorder-list.mjs'
+import { isImportedHistory } from './imported-history.mjs'
 import { procurementDocumentNumber } from '../../shared/document-numbering.mjs'
 import { addCalendarDays } from '../../shared/purchase-request-prefill.mjs'
 
@@ -78,7 +79,7 @@ function tally(rows, keyOf = (row) => row.currency) {
 const PAYABLES_BASIS = Object.freeze({
   owed: 'Approved supplier invoices not paid in full: what is still outstanding on each, whether its payment is held or not. An invoice held at the three-way match is not approved, so it is not owed yet; it is counted apart.',
   overdue: 'Owed invoices whose due date is before today (the workspace day).',
-  notInvoiced: 'Posted receipts of purchase orders that no supplier invoice covers yet (none is linked to the receipt or to its lines; cancelled invoices do not count), valued at the order price.',
+  notInvoiced: 'Posted receipts of purchase orders that no supplier invoice covers yet (none is linked to the receipt or to its lines; cancelled invoices do not count), valued at the order price. Receipts imported with an open purchase order are left out: their invoices may be in the system used before.',
 })
 
 // What is owed, from the payables still outstanding (outstandingPayableWhere,
@@ -110,11 +111,12 @@ const withoutAmount = ({ amount, ...row }) => row
 // (relatedGrnId) or one of its lines (receivingLineId). Valued at the order
 // line's price; a line without one is left out of the value and counted. A
 // receipt that accepted nothing (a delivery rejected in full, design audit
-// L1-14) has nothing to invoice and is left out.
+// L1-14) has nothing to invoice and is left out. So is one imported with its
+// order (imported-history.mjs).
 export function receiptsNotInvoiced(receipts, { linkedReceipts, linkedLines, orderLines, orders, amountsVisible = true, namesVisible = true }) {
   const rows = []
   for (const receipt of array(receipts)) {
-    if (linkedReceipts.has(text(receipt.id))) continue
+    if (isImportedHistory(receipt) || linkedReceipts.has(text(receipt.id))) continue
     const lines = array(receipt.lines)
     if (!lines.some((line) => Number(line.acceptedQty) > 0)) continue
     if (lines.some((line) => linkedLines.has(text(line.id)))) continue
@@ -145,7 +147,7 @@ async function readNotInvoiced(context, { amountsVisible, namesVisible }) {
   const { prisma, tenantId } = context
   const receipts = array(await prisma.receivingDocument.findMany({
     where: { tenantId, postingStatus: 'posted', poId: { not: null } },
-    select: { id: true, documentNumber: true, supplierName: true, poId: true, arrivedAt: true, createdAt: true, lines: { select: { id: true, purchaseOrderLineId: true, acceptedQty: true } } },
+    select: { id: true, documentNumber: true, supplierName: true, poId: true, arrivedAt: true, createdAt: true, metadata: true, lines: { select: { id: true, purchaseOrderLineId: true, acceptedQty: true } } },
     take: RECEIPTS_MAX,
   }))
   if (!receipts.length) return []

@@ -1,3 +1,4 @@
+import { isImportedHistory } from './imported-history.mjs'
 import {
   buildProcurementDocuments,
   buildProcurementSupplierInvoices,
@@ -300,7 +301,7 @@ function collectQuality({ docs, rfqs, purchaseOrders, receivingDocs, invoices, s
     }))
   }
 
-  const invoiceTarget = purchaseOrders.find((po) => receivingDocs.some((grn) => text(grn.po) === text(po.po)))
+  const invoiceTarget = purchaseOrders.find((po) => receivingDocs.some((grn) => !isImportedHistory(grn) && text(grn.po) === text(po.po)))
   if (!invoices.length && invoiceTarget) {
     issues.push(issue({
       id: `missing-invoice-line-${invoiceTarget.po}`,
@@ -407,7 +408,7 @@ function collectRelationshipGaps({ docs, rfqs, purchaseOrders, receivingDocs, in
   const prWithoutLink = docs.find((doc) => doc.type === 'purchase_request' && !doc.linkedRfq && !doc.linkedPo)
   const rfqWithoutPr = rfqs.find((rfq) => !hasValue(rfq.sourceRequest))
   const poWithoutGrn = purchaseOrders.find((po) => !receivingDocs.some((grn) => text(grn.po) === text(po.po)))
-  const grnWithoutInvoice = receivingDocs.find((grn) => !invoices.some((invoice) => text(invoice.grnId || invoice.grn) === text(grn.grn) || text(invoice.poId || invoice.po) === text(grn.po)))
+  const grnWithoutInvoice = receivingDocs.find((grn) => !isImportedHistory(grn) && !invoices.some((invoice) => text(invoice.grnId || invoice.grn) === text(grn.grn) || text(invoice.poId || invoice.po) === text(grn.po)))
   const supplierWithoutEvidence = suppliers.find((supplier) => !purchaseOrders.some((po) => text(po.supplier) === text(supplier.name)) && !rfqs.some((rfq) => text(rfq.bestSupplier) === text(supplier.name)))
   const skuWithoutEvidence = inventoryItems.find((item) => !docs.some((doc) => text(doc.sku) === text(item.sku)) && !purchaseOrders.some((po) => text(po.sourceSku) === text(item.sku)))
   return [

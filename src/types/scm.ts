@@ -107,6 +107,10 @@ export type PurchaseOrder = {
   rfqNumber?: string;
   supplier: string;
   created: string;
+  // Only on an order imported from another system: the day it was placed
+  // there and its number there.
+  orderDate?: string | null;
+  importedNumber?: string | null;
   // When the PO was issued to the supplier (an instant); null when not recorded.
   issuedAt?: string | null;
   // The status receiving started from: "approved" means received without being issued.
@@ -360,6 +364,8 @@ export type ReceivingDoc = {
   status: RecvStatus;
   warehouse: string;
   lines?: ReceivingDocLine[];
+  // Came in with an imported order: received before the workspace started.
+  importedHistory?: boolean;
   postedAt?: string;
   postedBy?: string;
   inventoryApplied?: boolean;

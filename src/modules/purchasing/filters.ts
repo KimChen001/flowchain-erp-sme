@@ -105,7 +105,7 @@ export function purchaseOrderMatchesWorkbenchFilters(
   openOrderIds?: ReadonlySet<string>,
 ) {
   // The PO filter finds an order by its document number or its id.
-  if (![order.number, order.orderNumber, order.po].some((value) => containsText(value, filters.poNumber))) return false;
+  if (![order.number, order.orderNumber, order.importedNumber, order.po].some((value) => containsText(value, filters.poNumber))) return false;
   if (!containsText(order.supplier, filters.supplier)) return false;
   if (!orderMatchesSkuOrItem(order, filters.skuOrItem)) return false;
   if (filters.status === "open") {

@@ -111,6 +111,7 @@ const AUDIT_ACTION_LABELS: Record<string, [string, string]> = {
   purchase_order_created_from_pr: ["Created from a purchase request", "由 PR 生成 PO"],
   purchase_order_approved_with_request: ["Approved with its purchase request", "随采购申请一并批准"],
   purchase_order_created_from_rfq: ["Created from an RFQ", "由询价单生成 PO"],
+  purchase_order_imported: ["Imported as an open order", "作为未完成订单导入"],
   purchase_order_approved: ["Approved", "批准订单"],
   purchase_order_rejected: ["Rejected", "驳回订单"],
   purchase_order_issued: ["Issued to the supplier", "下达给供应商"],

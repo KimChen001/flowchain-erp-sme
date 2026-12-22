@@ -50,7 +50,7 @@ const text = (value) => String(value ?? '').trim()
 
 const LINES_SQL = `
 WITH bound AS (
-  SELECT COALESCE(self."issuedAt", self."createdAt") AS "before"
+  SELECT COALESCE(self."issuedAt", self."orderDate", self."createdAt") AS "before"
   FROM "PurchaseOrder" AS self
   WHERE $5::text IS NOT NULL
     AND self.id = $5::text
@@ -75,7 +75,7 @@ counted AS (
     line."unitPrice"::text AS "unitPrice",
     line."orderedQuantity"::text AS "orderedQuantity",
     po."issuedAt" AS "issuedAt",
-    po."createdAt" AS "createdAt",
+    COALESCE(po."orderDate", po."createdAt") AS "createdAt",
     po.status AS status,
     po."receivingBaseStatus" AS "receivingBaseStatus",
     (COUNT(*) FILTER (WHERE btrim(COALESCE(line.unit, '')) = '') OVER (
@@ -83,7 +83,7 @@ counted AS (
     ))::int AS "unitNotRecordedCount",
     ROW_NUMBER() OVER (
       PARTITION BY scope."supplierId", line."itemId", lower(btrim(line.unit)), upper(btrim(po.currency))
-      ORDER BY COALESCE(po."issuedAt", po."createdAt") DESC, po.id ASC, line.id ASC
+      ORDER BY COALESCE(po."issuedAt", po."orderDate", po."createdAt") DESC, po.id ASC, line.id ASC
     ) AS position
   FROM scope
   JOIN "PurchaseOrderLine" AS line ON line."itemId" = scope."itemId"
@@ -93,7 +93,7 @@ counted AS (
     AND line."unitPrice" IS NOT NULL
     AND po.status = ANY($3::text[])
     AND ($5::text IS NULL OR po.id <> $5::text)
-    AND NOT EXISTS (SELECT 1 FROM bound WHERE COALESCE(po."issuedAt", po."createdAt") >= bound."before")
+    AND NOT EXISTS (SELECT 1 FROM bound WHERE COALESCE(po."issuedAt", po."orderDate", po."createdAt") >= bound."before")
 )
 SELECT "scopeSupplierId", "lineId", "purchaseOrderId", "orderNumber", "supplierId", "supplierName", "itemId", unit, currency, "unitPrice", "orderedQuantity", "issuedAt", "createdAt", status, "receivingBaseStatus", "unitNotRecordedCount"
 FROM counted
@@ -133,7 +133,7 @@ SELECT DISTINCT ON (po."supplierId")
   po.id AS "purchaseOrderId",
   COALESCE(po."number", po.metadata->>'orderNumber', po.id) AS "orderNumber",
   po."issuedAt" AS "issuedAt",
-  po."createdAt" AS "createdAt",
+  COALESCE(po."orderDate", po."createdAt") AS "createdAt",
   po.status AS status,
   po."receivingBaseStatus" AS "receivingBaseStatus"
 FROM "PurchaseOrder" AS po
@@ -141,7 +141,7 @@ WHERE po."tenantId" = $1
   AND po."supplierId" IS NOT NULL
   AND po.status = ANY($3::text[])
   AND EXISTS (SELECT 1 FROM "PurchaseOrderLine" AS line WHERE line."purchaseOrderId" = po.id AND line."itemId" = $2)
-ORDER BY po."supplierId" ASC, COALESCE(po."issuedAt", po."createdAt") DESC, po.id ASC`
+ORDER BY po."supplierId" ASC, COALESCE(po."issuedAt", po."orderDate", po."createdAt") DESC, po.id ASC`
 
 export async function readLastOrderBySupplier(prisma, { tenantId, itemId }) {
   const scopedTenantId = requireTenantId({ tenantId })

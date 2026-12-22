@@ -20,14 +20,14 @@ import { statusCodeLabel } from "../../i18n/statusLabels";
 import { RecordBillAction } from "../../components/business/BillingEntryActions";
 import PrintLayoutEditor from "../print-layout/PrintLayoutEditor";
 import { adaptReceivingDetailSheet } from "../print-layout/printDataAdapters";
-import { formatDecimal, formatInstantDay } from "../business-documents/documentFormat";
+import { formatCalendarDay, formatDecimal, formatInstantDay } from "../business-documents/documentFormat";
 import { DocumentNumber } from "../../lib/documentNumbers";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 
 type Capability = { enabled?: boolean; maturity?: string };
 type Detail = {
-  receivingDocument: { id: string; documentNumber: string; workflowStatus: string; postingStatus: string; qualityStatus: string; version: number; arrivedAt?: string | null; postedAt?: string | null; postedById?: string | null; reversedAt?: string | null; reversedById?: string | null; reversalReason?: string | null; receiver?: string | null; supplier?: { name?: string }; warehouse?: { id?: string; name?: string; code?: string } | null };
+  receivingDocument: { id: string; documentNumber: string; workflowStatus: string; postingStatus: string; qualityStatus: string; version: number; arrivedAt?: string | null; postedAt?: string | null; postedById?: string | null; reversedAt?: string | null; reversedById?: string | null; reversalReason?: string | null; receiver?: string | null; supplier?: { name?: string }; warehouse?: { id?: string; name?: string; code?: string } | null; importedHistory?: boolean };
   // number: the order's document number (shown); id: its internal id (links).
   purchaseOrder: { id: string; number?: string; workflowStatus: string; fulfillmentStatus: string };
   lines: Array<{ id: string; poLineId: string; sku: string; itemName: string; orderedQuantity: string; previouslyReceivedQuantity: string; documentAcceptedQuantity: string; currentlyAppliedQuantity: string; acceptedQuantity: string; rejectedQuantity: string; rejectionReason?: string | null; remainingReceivableQuantity: string; unit?: string; warehouse?: { id?: string; name?: string; code?: string } | null; location?: string; lotSerialCapability: { postingAvailable: boolean; message: string } }>;
@@ -92,6 +92,7 @@ const ERROR_COPY: Record<string, Pair> = {
 const ISSUE_COPY: Record<string, Pair> = {
   REVERSAL_REASON_REQUIRED_ON_CONFIRM: ["A reversal reason is required when confirming.", "确认冲销前请填写冲销原因。"],
   RECEIVING_REVERSAL_BLOCKED_BY_RETURN: ["A supplier return is based on this receipt, so it cannot be reversed. Cancel the return first, reversing its dispatch if it was posted.", "已有供应商退货基于此收货单，不能冲销。请先取消该退货；如退货已出库，先冲销其出库。"],
+  RECEIVING_IMPORTED_HISTORY: ["This receipt was imported with its purchase order and moved no stock, so it cannot be reversed.", "该收货单随采购订单一起导入，没有变动库存，因此不能冲销。"],
   RECEIVING_REVERSAL_BLOCKED_BY_INVOICE: ["A supplier invoice already claims this receipt, so it can no longer be reversed. To correct what was received, resolve it on that supplier invoice first; returning goods to a supplier is not available in FlowChain yet.", "已有采购发票关联此收货单，无法冲销。如需更正收货数量，请先在该采购发票上处理；FlowChain 暂不支持向供应商退货。"],
   RECEIVING_ALREADY_POSTED: ["This receipt has already been posted.", "该收货单已过账。"],
   RECEIVING_ALREADY_REVERSED: ["This receipt has already been reversed.", "该收货单已冲销。"],
@@ -424,19 +425,21 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   const facts: Array<[string, React.ReactNode]> = [
     ...statusFacts,
     [say("PO fulfillment", "订单履约"), chip(detail.purchaseOrder.fulfillmentStatus)],
-    [say("Warehouse", "仓库"), grn.warehouse?.name || unavailable],
+    [say("Warehouse", "仓库"), grn.warehouse?.name || (grn.importedHistory ? "—" : unavailable)],
     [say("Receiver", "收货人"), grn.receiver || "—"],
-    [say("Arrived", "到货时间"), stamp(grn.arrivedAt)],
-    [grn.postingStatus === "reversed" ? say("Reversed", "冲销时间") : say("Posted", "过账时间"), stamp(grn.reversedAt || grn.postedAt)],
+    // An imported receipt has the day it arrived, and no time or posting of its own.
+    ...(grn.importedHistory ? [[say("Received on", "收货日期"), grn.arrivedAt ? formatCalendarDay(String(grn.arrivedAt).slice(0, 10), locale) : "—"]] as Array<[string, React.ReactNode]> : [[say("Arrived", "到货时间"), stamp(grn.arrivedAt)],
+    [grn.postingStatus === "reversed" ? say("Reversed", "冲销时间") : say("Posted", "过账时间"), stamp(grn.reversedAt || grn.postedAt)]] as Array<[string, React.ReactNode]>),
   ];
   // One row of totals under the header facts; the posting status is already
   // among the header facts, so it is not repeated here.
   const summary: Array<[string, React.ReactNode]> = [
     [say("Total accepted", "合格总数"), qty(detail.postingSummary.acceptedQuantity)],
     [say("Total rejected", "拒收总数"), qty(detail.postingSummary.rejectedQuantity)],
-    [say("Movements", "库存移动"), totals.movement === undefined ? "—" : String(totals.movement)],
+    // One imported with its order moved no stock: there is nothing to count.
+    ...(grn.importedHistory ? [] : [[say("Movements", "库存移动"), totals.movement === undefined ? "—" : String(totals.movement)],
     [say("Affected balances", "影响的库存余额"), totals.balances === undefined ? "—" : String(totals.balances)],
-    [say("Reconciliation", "库存核对"), reconciliation ? chip(reconciliation.status) : unavailable],
+    [say("Reconciliation", "库存核对"), reconciliation ? chip(reconciliation.status) : unavailable]] as Array<[string, React.ReactNode]>),
   ];
   // The lines' warehouse column shows only when a line is stored somewhere
   // other than the receipt's warehouse, which the header already names.
@@ -488,6 +491,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
       </div>
       {detail.availableActions.canSubmit && <div className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{draftCopy("draftNote")}</div>}
       {operation === "post" && canOfferAction && capability?.enabled && !detail.availableActions.canSubmit && <div className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800" data-testid="receiving-ready-note">{draftCopy("readyNote")}</div>}
+      {grn.importedHistory && <p className="mt-4 text-sm" style={{ color: A.sub }} data-testid="receiving-imported-note">{say("Imported with its purchase order: received before this workspace started, so it adds nothing to stock.", "随采购订单导入：这批货在启用本工作区之前已收，不增加库存。")}</p>}
       {!capability?.enabled && <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{say("Read-only. Receipt posting is turned off for this workspace; an administrator can turn it on.", "只读。当前工作区未开启收货过账，可由管理员开启。")}</div>}
       <OverviewFieldGrid className="mt-5" fields={facts.map(([label, value]) => ({ label, value }))} />
       <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t pt-3" data-testid="receiving-summary">
@@ -521,7 +525,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
 
     <section className={`${CARD} p-4`} style={cardStyle}><h2 className="fc-section-title mb-3 flex items-center gap-2" style={sectionTitleStyle}><Link2 size={16} />{say("Related records", "关联记录")}</h2><div className="flex flex-wrap gap-2">{links.map((link) => <button key={link.label} disabled={!link.enabled} title={link.enabled ? undefined : linkUnavailableText(link)} onClick={() => onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link', entityLabel: link.label })} className={`${listButtonClass.secondary} disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-slate-50`}>{LINK_COPY[link.label] ? sayPair(LINK_COPY[link.label]) : link.label} · {link.count}</button>)}</div></section>
 
-    <section className={`overflow-hidden ${CARD}`} style={cardStyle} data-testid="receiving-reconciliation">
+    {!grn.importedHistory && <section className={`overflow-hidden ${CARD}`} style={cardStyle} data-testid="receiving-reconciliation">
       <div className="flex items-center gap-2 border-b px-4 py-3"><h2 className="fc-section-title" style={sectionTitleStyle}>{say("Inventory reconciliation", "库存核对")}</h2>{reconciliation && chip(reconciliation.status)}</div>
       {allBalancesMatch && <div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm${showReconciliation ? " border-b" : ""}`}>
         <span data-testid="receiving-reconciliation-summary">{matchedSummary}</span>
@@ -539,7 +543,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
           <td className={tdNowrapClass}>{chip(entry.status)}</td>
         </tr>)}</tbody>
       </table></div> : !reconciliationEntries.length && <div className="p-4 text-sm text-slate-500">{reconciliationReason}</div>}
-    </section>
+    </section>}
 
     <section id="evidence" className={`${CARD} p-4`} style={cardStyle}><h2 className="fc-section-title mb-3 flex items-center gap-2" style={sectionTitleStyle}><ShieldCheck size={16} />{say("Evidence timeline", "证据时间线")}</h2><div className="space-y-3">{shownEvents.length ? eventGroups.map((group) => {
       const eventRow = (event: TimelineEvent) => <div key={event.id} className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(event.occurredAt)}</div><div><div className="text-sm font-medium">{eventLabel(event)}</div><div className="text-[11px] text-slate-500">{eventKind(event)}{event.actorName ? ` · ${event.actorName}` : ''}</div></div></div>;

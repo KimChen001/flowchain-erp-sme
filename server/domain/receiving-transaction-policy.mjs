@@ -210,7 +210,10 @@ export async function buildReceivingPostingPlan({ prisma, tenantId, receivingDoc
 export async function buildReceivingReversalPlan({ prisma, tenantId, receivingDocument, purchaseOrder }) {
   const blockingIssues = []
   const warnings = [{ code: 'REVERSAL_REASON_REQUIRED_ON_CONFIRM', message: 'A reversal reason is required when confirming.' }]
-  if (receivingDocument.postingStatus === 'reversed') blockingIssues.push(issue('RECEIVING_ALREADY_REVERSED', 'Receiving document is already reversed.'))
+  // What was received before an order was imported moved no stock here, so
+  // there is nothing to take back (HI2).
+  if (receivingDocument.metadata?.historical === true) blockingIssues.push(issue('RECEIVING_IMPORTED_HISTORY', 'This receipt was imported with its purchase order and moved no stock, so it cannot be reversed.'))
+  else if (receivingDocument.postingStatus === 'reversed') blockingIssues.push(issue('RECEIVING_ALREADY_REVERSED', 'Receiving document is already reversed.'))
   else if (receivingDocument.postingStatus !== 'posted') blockingIssues.push(issue('RECEIVING_REVERSAL_NOT_SAFE', 'Only a posted receiving document can be reversed.'))
   const originalMovements = await prisma.inventoryMovement.findMany({ where: { tenantId, relatedGrnId: receivingDocument.id, movementType: 'receipt_posting' }, orderBy: { createdAt: 'asc' } })
   // A receipt that accepted nothing (rejected in full, L1-14) posted no
