@@ -3,7 +3,7 @@ import { TodayDecisionCards } from "../overview/DecisionCards";
 import { useDialogFocus } from "../../components/ui/useDialogFocus";
 import { translate, useI18n } from "../../i18n/I18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BookOpen, Clock3, FilePlus2, ListChecks, Maximize2, MessageSquareText, Minimize2, MoreHorizontal, Send, Square, SquarePen, Sparkles, Truck, Upload, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, BookOpen, Clock3, FilePlus2, History, ListChecks, Maximize2, MessageSquareText, Minimize2, MoreHorizontal, Send, Square, SquarePen, Sparkles, Truck, Upload, X, type LucideIcon } from "lucide-react";
 import { QUESTION_LIMITS } from "../../../shared/assistant-protocol.mjs";
 import type { CanonicalFocusTarget } from "../../lib/evidenceLinks";
 import { A } from "../../components/ui";
@@ -15,6 +15,8 @@ import { setupCreatedRecords } from "./v2/parts/SetupRecordsPart";
 import { assistantV2Failure, newThreadId, streamAssistantV2, type AssistantV2FormResult } from "./v2/streamClient";
 import { previousTurnsOf } from "./v2/previousTurns";
 import { NOTICES_WITHOUT_ANSWERS, NoAssistantLinks } from "./v2/NoAssistantLinks";
+import { ConversationList } from "./v2/ConversationList";
+import { deleteSavedConversation, fetchSavedConversation, fetchSavedConversations, restoredMessages, type SavedAnswerNote, type SavedConversationSummary } from "./v2/conversations";
 
 export type ActiveContext = {
   module?: string;
@@ -33,6 +35,8 @@ type AiChatMessage = {
   id?: string;
   question?: string;
   v2?: AssistantV2Message;
+  // An answer reopened from the saved conversations (decision V2-12).
+  saved?: SavedAnswerNote;
 };
 
 type AiNavigateOptions = {
@@ -208,6 +212,13 @@ export default function FloatingAiAssistant({
   // as usual, and the server's answer says what it can.
   const [readiness, setReadiness] = useState<AiRuntimeReadiness | null>(null);
   const readinessRequestedRef = useRef(false);
+  // The user's saved conversations (decision V2-12): the history view, the
+  // list (null until read), and a delete waiting for its second click.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [conversations, setConversations] = useState<SavedConversationSummary[] | null>(null);
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const [historyNote, setHistoryNote] = useState<"openFailed" | "deleteFailed" | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
   function refreshReadiness() {
     readinessRequestedRef.current = true;
@@ -221,6 +232,18 @@ export default function FloatingAiAssistant({
   useEffect(() => {
     if (open && !readinessRequestedRef.current) refreshReadiness();
   }, [open]);
+
+  function refreshConversations() {
+    setHistoryFailed(false);
+    void fetchSavedConversations().then((rows) => setConversations(rows), () => setHistoryFailed(true));
+  }
+
+  // The welcome screen offers the latest conversations: read when the panel
+  // opens on an empty conversation, and again after a new one is started.
+  const emptyConversation = messages.length === 0;
+  useEffect(() => {
+    if (open && emptyConversation) refreshConversations();
+  }, [open, emptyConversation]);
 
   const minimizeAssistant = () => setOpen(false);
   const restoreAssistant = () => setOpen(true);
@@ -332,6 +355,46 @@ export default function FloatingAiAssistant({
     refreshReadiness();
   }
 
+  function toggleHistory() {
+    setConfirmDelete(null);
+    setHistoryNote(null);
+    if (!historyOpen) refreshConversations();
+    setHistoryOpen((value) => !value);
+  }
+
+  // A saved conversation replaces the one shown, and the next question
+  // continues it: same thread id, its answers as earlier turns.
+  async function openConversation(target: string) {
+    setHistoryNote(null);
+    setConfirmDelete(null);
+    if (target === threadId && messages.length) {
+      setHistoryOpen(false);
+      return;
+    }
+    try {
+      const conversation = await fetchSavedConversation(target);
+      startNewConversation();
+      setThreadId(conversation.threadId);
+      setMessages(restoredMessages(conversation));
+      setHistoryOpen(false);
+    } catch {
+      setHistoryNote("openFailed");
+    }
+  }
+
+  async function removeConversation(target: string) {
+    setConfirmDelete(null);
+    setHistoryNote(null);
+    try {
+      await deleteSavedConversation(target);
+      setConversations((rows) => (rows || []).filter((row) => row.threadId !== target));
+      // The conversation on screen was this one: it starts over, empty.
+      if (target === threadId) startNewConversation();
+    } catch {
+      setHistoryNote("deleteFailed");
+    }
+  }
+
   function cancelRequest() {
     if (!abortRef.current) return;
     abortReasonRef.current = "stopped";
@@ -391,6 +454,7 @@ export default function FloatingAiAssistant({
     };
     setAsking(true);
     setInput("");
+    setHistoryOpen(false);
     setMessages((current) => [...current, { role: "user", content: message }, { role: "assistant", content: "", id: answerId, question: message, v2: answer }]);
     try {
       const events = streamAssistantV2({
@@ -441,7 +505,8 @@ export default function FloatingAiAssistant({
             <span className="mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg" style={{ background: "#EFF4FF" }}><Sparkles size={15} style={{ color: A.blue }} aria-hidden /></span>
             {/* A long first question wraps to a second line rather than being cut after a word. */}
             <h2 data-testid="ai-assistant-title" className="line-clamp-2 min-w-0 flex-1 break-words text-[14px] font-semibold leading-5" style={{ color: A.label }} title={panelTitle}>{panelTitle}</h2>
-            <HeaderButton label={zh ? "新对话" : "New conversation"} onClick={startNewConversation}><SquarePen size={16} /></HeaderButton>
+            <HeaderButton testId="ai-history-toggle" label={translate(language, "ai.v2.history.open")} expanded={historyOpen} onClick={toggleHistory}><History size={16} /></HeaderButton>
+            <HeaderButton label={zh ? "新对话" : "New conversation"} onClick={() => { setHistoryOpen(false); startNewConversation(); }}><SquarePen size={16} /></HeaderButton>
             <div className="relative">
               <HeaderButton testId="ai-more-menu" label={zh ? "更多" : "More"} expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}><MoreHorizontal size={16} /></HeaderButton>
               {menuOpen ? (
@@ -458,7 +523,29 @@ export default function FloatingAiAssistant({
           </header>
 
           <div ref={scrollRef} data-testid="ai-assistant-messages" className="min-h-0 flex-1 overflow-auto px-4 py-5">
-            {messages.length === 0 && (
+            {historyOpen ? (
+              <div data-testid="ai-history">
+                <button type="button" data-testid="ai-history-back" onClick={() => setHistoryOpen(false)} className="-ml-1 mb-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1.5 text-[13px] font-medium hover:bg-slate-50" style={{ color: A.blue }}>
+                  <ArrowLeft size={15} aria-hidden />
+                  {translate(language, "ai.v2.history.back")}
+                </button>
+                <h3 className="text-base font-semibold" style={{ color: A.label }}>{translate(language, "ai.v2.history.title")}</h3>
+                <p className="mb-3 mt-0.5 text-[12px]" style={{ color: A.gray1 }}>{translate(language, "ai.v2.history.kept")}</p>
+                {historyNote ? <p role="alert" data-testid="ai-history-note" className="mb-3 text-[13px]" style={{ color: "#B91C1C" }}>{translate(language, `ai.v2.history.${historyNote}` as const)}</p> : null}
+                <ConversationList
+                  conversations={conversations}
+                  failed={historyFailed}
+                  currentThreadId={messages.length ? threadId : ""}
+                  confirmDelete={confirmDelete}
+                  onOpen={openConversation}
+                  onAskDelete={setConfirmDelete}
+                  onCancelDelete={() => setConfirmDelete(null)}
+                  onDelete={removeConversation}
+                  onRetry={refreshConversations}
+                />
+              </div>
+            ) : null}
+            {!historyOpen && messages.length === 0 && (
               <div data-testid="ai-welcome">
                 <h3 className="text-xl font-semibold" style={{ color: A.label }}>{greeting}</h3>
                 <p data-testid="ai-runtime-boundary" className="mt-1.5 text-sm leading-relaxed" style={{ color: A.gray1 }}>{zh ? "采购、销售、库存、财务都可以问，也能帮你起草单据和邮件，你确认后才会提交。" : "Ask about purchasing, sales, inventory or finance. I can also draft documents and emails; nothing is submitted until you confirm."}</p>
@@ -491,9 +578,20 @@ export default function FloatingAiAssistant({
                     })}
                   </div>
                 ) : null}
+                {/* The latest saved conversations, to pick one up again. */}
+                {conversations?.length ? (
+                  <section data-testid="ai-history-welcome" className="mt-6">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <h4 className="text-[13px] font-semibold" style={{ color: A.label }}>{translate(language, "ai.v2.history.recent")}</h4>
+                      <button type="button" data-testid="ai-history-all" onClick={toggleHistory} className="min-h-9 text-[12px] font-medium" style={{ color: A.blue }}>{translate(language, "ai.v2.history.all")}</button>
+                    </div>
+                    {historyNote ? <p role="alert" data-testid="ai-history-note" className="mb-2 text-[13px]" style={{ color: "#B91C1C" }}>{translate(language, `ai.v2.history.${historyNote}` as const)}</p> : null}
+                    <ConversationList compact conversations={conversations} failed={historyFailed} currentThreadId="" onOpen={openConversation} />
+                  </section>
+                ) : null}
               </div>
             )}
-            {messages.length > 0 && (
+            {!historyOpen && messages.length > 0 && (
               <div className="space-y-6">
                 {messages.map((message, index) => message.role === "user" ? (
                   <div key={`${message.role}-${index}`} className="flex justify-end">
@@ -517,6 +615,7 @@ export default function FloatingAiAssistant({
                       onNavigate={minimizeAfterNavigate}
                       onFollowUp={askAi}
                       onRetry={message.question ? () => askAi(message.question || "") : undefined}
+                      saved={message.saved}
                     />
                   </div>
                 ) : null)}

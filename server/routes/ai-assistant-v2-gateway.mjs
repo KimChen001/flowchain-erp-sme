@@ -5,6 +5,7 @@ import { AI_ASSISTANT_V2_UI_TOOLS } from '../domain/ai-assistant-v2-ui-tools.mjs
 import { AssistantModelError } from '../domain/ai-assistant-v2-model/model-error.mjs'
 import { ASSISTANT_V2_COST_LEDGER, createAssistantV2RateLimiter } from '../domain/ai-assistant-v2-controls.mjs'
 import { assistantV2PermissionFingerprint, createAssistantV2ThreadStore } from '../domain/ai-assistant-v2-threads.mjs'
+import { createAssistantV2TurnRecorder, deleteAssistantV2Conversation, listAssistantV2Conversations, readAssistantV2Conversation, saveAssistantV2Turn } from '../domain/ai-assistant-v2-conversations.mjs'
 import { aiInjectionDetected } from '../domain/ai-injection-guard.mjs'
 import { readFirstRunSetup } from '../domain/first-run-setup.mjs'
 import { ITEM_SUPPLIER_NAMESPACE } from '../domain/master-data-commands.mjs'
@@ -63,6 +64,25 @@ export async function assistantV2StoredAnswer(ctx, { threadId, messageId } = {})
   } catch {
     return null
   }
+}
+
+// The user's saved conversations (ai-assistant-v2-conversations.mjs): the
+// list, one conversation with its turns, or deleting one. Keyed by the
+// server's actor, as the threads are; the permission fingerprint decides
+// which saved answers may still be shown. Returns { status, body }.
+export async function assistantV2Conversations(ctx, { action, threadId = null } = {}) {
+  const context = await loadAiSkillContext(ctx)
+  const userId = text(context.actor?.user?.id || context.actor?.userId || ctx.identity?.userId)
+  const prisma = ctx.aiAssistantV2ConversationPrisma || context.prisma
+  const owner = { tenantId: context.tenantId, userId }
+  const missing = { status: 404, body: { code: 'AI_CONVERSATION_NOT_FOUND', error: 'This conversation is not saved.' } }
+  if (action === 'list') return { status: 200, body: { conversations: await listAssistantV2Conversations(prisma, owner) } }
+  if (action === 'read') {
+    const conversation = await readAssistantV2Conversation(prisma, { ...owner, threadId, fingerprint: assistantV2PermissionFingerprint(context.actor) })
+    return conversation ? { status: 200, body: { conversation } } : missing
+  }
+  if (action === 'delete') return await deleteAssistantV2Conversation(prisma, { ...owner, threadId }) ? { status: 200, body: { ok: true } } : missing
+  return { status: 405, body: { code: 'METHOD_NOT_ALLOWED', error: 'Method not allowed.' } }
 }
 
 export function validateAssistantV2Question(body = {}) {
@@ -359,7 +379,10 @@ export async function answerWithAssistantV2Notice(ctx, body, code, { started = D
 export async function answerWithAssistantV2(ctx, body, { client, started = Date.now() } = {}) {
   const { res } = ctx
   const send = ctx.send
-  const emit = ctx.aiStreamEvent || null
+  // What is streamed is also recorded, so the answer can be kept as the
+  // server sent it (ai-assistant-v2-conversations.mjs).
+  const recorder = createAssistantV2TurnRecorder()
+  const emit = ctx.aiStreamEvent ? (event) => { recorder.push(event); ctx.aiStreamEvent(event) } : null
   const message = text(body.message || body.question)
   const language = body.answerLanguage
   const audit = (response, assistantV2, extra = {}) => recordAiSkillAudit(ctx, { response, facts: null, message, latencyMs: Date.now() - started, assistantV2, ...extra })
@@ -398,7 +421,19 @@ export async function answerWithAssistantV2(ctx, body, { client, started = Date.
   if (!reservation.ok) return handBack('over_cap', { status: 'fallback', reason: 'over_cap' })
 
   const threadId = THREAD_ID.test(text(body.threadId)) ? text(body.threadId) : `thr_${randomUUID().replace(/-/g, '').slice(0, 24)}`
-  const session = (ctx.aiAssistantV2Threads || THREADS).open({ tenantId: context.tenantId, userId, threadId, fingerprint: assistantV2PermissionFingerprint(context.actor) })
+  const fingerprint = assistantV2PermissionFingerprint(context.actor)
+  const session = (ctx.aiAssistantV2Threads || THREADS).open({ tenantId: context.tenantId, userId, threadId, fingerprint })
+  // The answered turn joins the user's saved conversations once its answer
+  // line went out. Best effort: a failure here never touches the answer.
+  const keep = async () => {
+    if (!emit || !recorder.finished()) return
+    try {
+      await saveAssistantV2Turn(ctx.aiAssistantV2ConversationPrisma || context.prisma, {
+        tenantId: context.tenantId, userId, threadId, fingerprint, question: message,
+        language: recorder.language() || language, messageId: recorder.messageId(), events: recorder.events(),
+      })
+    } catch { /* the conversation is not kept; the answer stands */ }
+  }
   // A client that goes away stops the answer: no further model call is made
   // or metered. The response's 'close' is used, not the request's: the
   // request closes as soon as its body has been read.
@@ -434,10 +469,12 @@ export async function answerWithAssistantV2(ctx, body, { client, started = Date.
         emit({ type: 'error', code: 'timeout', retryable: true })
         emit({ type: 'answer', status: 200, body: result.body })
       } else send(res, 200, result.body)
+      await keep()
       return { handled: true }
     }
     // A streaming client already has the answer line, which ended the stream.
     if (!emit) send(res, 200, result.body)
+    await keep()
     return { handled: true }
   } finally {
     clearTimeout(timer)
