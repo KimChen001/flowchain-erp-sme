@@ -12,14 +12,14 @@ import { readFileSync } from 'node:fs'
 const source = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
 const page = source('src/modules/procurement/CanonicalRfqComparisonPage.tsx')
 
-test('line markers come from the shared helper and say they are not a recommendation', () => {
+test('line markers come from the shared helper and the page says once that suppliers are not ordered by price', () => {
   assert.match(page, /from "\.\.\/\.\.\/\.\.\/shared\/rfq-line-markers\.mjs"/)
   assert.match(page, /const markers = rfqLineMarkers\(comparison\)/)
   assert.match(page, /tr\("最低单价", "Lowest price"\)/)
   assert.match(page, /tr\("最早交期", "Earliest delivery"\)/)
-  assert.match(page, /they are not a recommendation/)
-  // The server still says it does not rank.
-  assert.match(page, /This page does not rank or recommend suppliers\./)
+  // One plain line on the order, no disclaimers (owner, 2026-12-22).
+  assert.equal(page.match(/Suppliers are listed by supplier ID, not by price\./g).length, 1)
+  assert.doesNotMatch(page, /rank or recommend suppliers|not a recommendation|不推荐供应商|Read-only comparison/)
 })
 
 test('each invited supplier without a quote has a column with a plain label', () => {

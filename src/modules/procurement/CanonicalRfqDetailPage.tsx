@@ -19,7 +19,6 @@ import { BackToListLink } from "./BackToListLink";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { rfqMoney, rfqQuantity } from "./rfqFormat";
-import { RfqNoOrderNote } from "./RfqNoOrderNote";
 import { RfqPurchaseOrderAction, rfqOrderReady } from "./RfqPurchaseOrderAction";
 import { RfqSupplierMessageButton } from "./RfqSupplierMessageButton";
 import { rfqDeclineText, rfqInvitationText } from "../../../shared/rfq-supplier-messages.mjs";
@@ -89,14 +88,21 @@ const RELATION_LABELS: Labels = {
   quotation: ["供应商报价", "Supplier quotation"],
 };
 
-// The server's data limitation notes (keyed by its text) in plain business
-// language, [Chinese, English]. A note not listed is shown as sent.
+// The server's notes on how RFQs work, not on this RFQ's records. The page
+// leaves them out; what a buyer may ask is in the handbook the assistant
+// reads. The keys are the server's text (db-procurement-read-repository.mjs),
+// word for word.
+const NOTES_ON_HOW_RFQS_WORK: ReadonlySet<string> = new Set([
+  "当前读取 contract 没有 RFQ owner/requester 的独立权限字段。",
+  "RFQ Supplier Participation 仅表达内部采购参与事实；invited_internal 不证明邮件送达、Supplier Portal 身份或外部登录。",
+  "报价 latest authority 仅由最大 revisionNumber 决定；模型不维护 isLatest 标志或 current revision 指针。",
+  "Supplier Response 与 Append Revision HTTP 写入仅可通过内部授权命令内核；当前 RFQ 页面仍保持只读。",
+]);
+
+// The notes about this RFQ's own records, in plain business language,
+// [Chinese, English]. A note not listed is shown as sent.
 const LIMITATION_LABELS: Labels = {
   // The notes the read model adds for some RFQs only (design audit L16).
-  "当前读取 contract 没有 RFQ owner/requester 的独立权限字段。": [
-    "询价单没有单独的负责人或申请人权限。",
-    "The RFQ has no separate owner or requester permission.",
-  ],
   "RFQ 状态不是当前状态目录的 canonical 值，已按不可用状态返回。": [
     "该询价单的状态不是 FlowChain 当前使用的状态，按不可用显示。",
     "This RFQ's status is not one FlowChain uses now, so it shows as unavailable.",
@@ -108,19 +114,6 @@ const LIMITATION_LABELS: Labels = {
   "存在没有 Revision 的兼容报价聚合；其旧表头商业字段不是当前报价权威，已按不可用返回。": [
     "有报价没有修订记录，其价格不作为当前报价显示。",
     "A quote has no revision on record, so its prices are not shown as the current quote."
-  ],
-  "RFQ Supplier Participation 仅表达内部采购参与事实；invited_internal 不证明邮件送达、Supplier Portal 身份或外部登录。": [
-    "供应商参与情况是内部采购记录：记录了邀请，不代表邮件已送达，也不代表供应商已开通门户账号或已登录。",
-    "Supplier participation is an internal purchasing record. A recorded invitation does not mean an email was delivered or that the supplier has a portal account or has signed in.",
-  ],
-  "报价 latest authority 仅由最大 revisionNumber 决定；模型不维护 isLatest 标志或 current revision 指针。": [
-    "每份报价以修订号最大的版本为当前版本。",
-    "Each quotation's current version is the one with the highest revision number.",
-  ],
-  // The key is the server's text (db-procurement-read-repository.mjs), word for word.
-  "Supplier Response 与 Append Revision HTTP 写入仅可通过内部授权命令内核；当前 RFQ 页面仍保持只读。": [
-    "供应商响应和新的报价修订只能由有权限的同事录入；询价单本身在此页不能修改。",
-    "Supplier responses and new quotation revisions can only be recorded by colleagues with permission. The RFQ itself cannot be changed on this page.",
   ],
 };
 
@@ -288,6 +281,9 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
   const invitationFor = (supplierName: string) => rfqInvitationText({ language, supplierName, rfqNumber, title: record.title || "", dueDate: record.dueDate ? day(record.dueDate) : "", lines: invitationLines });
   const declineFor = (supplierName: string) => rfqDeclineText({ language, supplierName, rfqNumber, title: record.title || "" });
   const invitationOpen = !award && ["draft", "open", "collecting_quotes"].includes(record.status || "");
+  const invitableNow = (supplier: typeof record.suppliers.knownParticipants[number]) => invitationOpen && !quotationFor(supplier.supplierId) && !["declined", "withdrawn", "closed"].includes(supplier.status || "");
+  const toInvite = record.suppliers.knownParticipants.some(invitableNow);
+  const recordNotes = record.limitations.filter((note) => !NOTES_ON_HOW_RFQS_WORK.has(note));
   const openEditor = (supplier: typeof record.suppliers.knownParticipants[number]) => {
     const quotation = quotationFor(supplier.supplierId);
     if (!responseWorkflowOpen || ["declined", "withdrawn", "closed"].includes(supplier.status || "")) return;
@@ -304,7 +300,6 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
       <BackToListLink list="rfq" />
       {notice && <div className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-xs text-teal-800" data-testid="rfq-response-notice">{notice}{record.status === "cancelled" && record.linkedPr ? <> <Link to={`/app/procurement/requests/${encodeURIComponent(record.linkedPr)}`} className="font-semibold underline" data-testid="rfq-request-link">{tr("打开采购申请", "Open the purchase request")}</Link></> : null}</div>}
       {transitionError && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700" role="alert" data-testid="rfq-transition-error">{transitionError}</div>}
-      <RfqNoOrderNote />
       <Card className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
@@ -363,21 +358,21 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
       </Card>
 
       <Card className="p-4" data-testid="rfq-suppliers">
-        <div className="flex items-center justify-between gap-3"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("内部参与记录", "Internal participation records")}</h2><span className="text-xs" style={{ color: A.sub }}>{tr(`${record.suppliers.invitedInternalCount} 家有内部邀请记录 · ${record.suppliers.responseRecordedCount} 家已记录响应 · ${record.suppliers.noResponseCount} 家尚无响应`, `${record.suppliers.invitedInternalCount} internally invited · ${record.suppliers.responseRecordedCount} responses recorded · ${record.suppliers.noResponseCount} awaiting response`)}</span></div>
+        <div className="flex items-center justify-between gap-3"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("供应商", "Suppliers")}</h2><span className="text-xs" style={{ color: A.sub }}>{tr(`${record.suppliers.invitedInternalCount} 家已邀请 · ${record.suppliers.responseRecordedCount} 家已报价 · ${record.suppliers.noResponseCount} 家尚无响应`, `${record.suppliers.invitedInternalCount} invited · ${record.suppliers.responseRecordedCount} quoted · ${record.suppliers.noResponseCount} awaiting response`)}</span></div>
         <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
           {record.suppliers.knownParticipants.map((supplier) => {
             const quotation = quotationFor(supplier.supplierId);
             const disabledByStatus = !responseWorkflowOpen || ["declined", "withdrawn", "closed"].includes(supplier.status || "");
             const actionLabel = quotation ? tr("新增报价修订", "Add quote revision") : tr("录入报价", "Record quotation");
             const allowed = quotation ? canRevise : canCreate;
-            const invitable = invitationOpen && !quotation && !["declined", "withdrawn", "closed"].includes(supplier.status || "");
+            const invitable = invitableNow(supplier);
             const declinable = Boolean(award && quotation && award.supplierId !== supplier.supplierId);
             const supplierName = supplier.supplierName || "";
             return <div key={supplier.supplierId} className="rounded-lg border p-3 text-xs" data-testid={`rfq-participant-${supplier.supplierId}`}><div className="flex items-start justify-between gap-2"><div><div className="font-medium">{supplier.supplierName || tr("未提供名称", "Name not provided")}</div><ParticipantStates supplierId={supplier.supplierId} participation={statusLabel(supplier.status, PARTICIPATION_STATUS_LABELS, language)} participationCode={supplier.status} response={statusLabel(supplier.responseState, RESPONSE_STATE_LABELS, language)} responseCode={supplier.responseState} /></div>{!disabledByStatus && allowed && <button type="button" data-testid={`rfq-response-action-${supplier.supplierId}`} className={`${rowActionClass.primary} shrink-0 gap-1`} onClick={() => openEditor(supplier)}><FilePlus2 size={13} />{actionLabel}</button>}</div>{quotation && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>{tr("当前报价修订", "Current quote revision")}: {quotation.latestRevision?.revisionNumber || quotation.revisionNumber || "—"} · {tr("历史报价修订只读", "Earlier quote revisions are read-only")}</div>}{(invitable || declinable) && <div className="mt-2">{invitable && <RfqSupplierMessageButton label={tr("复制邀请邮件", "Copy invitation")} text={invitationFor(supplierName)} testId={`rfq-copy-invitation-${supplier.supplierId}`} />}{declinable && <RfqSupplierMessageButton label={tr("复制未中选通知", "Copy decline note")} text={declineFor(supplierName)} testId={`rfq-copy-decline-${supplier.supplierId}`} />}</div>}</div>;
           })}
           {record.suppliers.knownParticipants.length === 0 && <div className="rounded-lg bg-slate-50 p-4 text-xs" style={{ color: A.sub }}>{tr("当前询价单没有供应商参与记录。", "This RFQ has no supplier participation records.")}</div>}
         </div>
-        <p className="mt-3 text-xs" style={{ color: A.sub }}>{tr("参与状态是内部采购记录；记录的邀请时间不代表邮件已送达、供应商已开通门户账号或已在外部提交报价。", "Participation status is an internal purchasing record. A recorded invitation time does not mean an email was delivered, the supplier has a portal account, or a quotation was submitted outside FlowChain.")}</p>
+        {toInvite && <p className="mt-3 text-xs" style={{ color: A.sub }} data-testid="rfq-invite-note">{tr("FlowChain 不会给供应商发邮件：请复制邀请，自行发送。", "FlowChain does not email suppliers. Copy each invitation and send it yourself.")}</p>}
       </Card>
 
       <Card className="overflow-hidden" data-testid="rfq-quotations">
@@ -385,10 +380,10 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
         {record.quotations.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有报价记录。", "This RFQ has no quotation records.")}</div> : <div className={tableScrollClass} ref={listTableCardsRef}><table className={`w-full min-w-[960px] text-left ${tableBodyTextClass}`}><thead><tr style={listHeadRowStyle}>{([[tr("报价 ID", "Quotation ID")], [tr("供应商", "Supplier")], [tr("状态", "Status")], [tr("报价总额", "Quoted total"), "right"], [tr("提交时间", "Submitted at")], [tr("修订记录", "Revisions")]] as const).map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead><tbody>{record.quotations.map((quotation, index) => <QuotationRow key={quotation.id} quotation={quotation} currency={record.currency || ""} index={index} count={record.quotations.length} />)}</tbody></table></div>}
       </Card>
 
-      <Card className="p-4" data-testid="rfq-data-limitations">
+      {recordNotes.length > 0 && <Card className="p-4" data-testid="rfq-data-limitations">
         <div className="flex items-center gap-2"><TriangleAlert size={16} className="text-amber-600" /><h2 className="fc-section-title" style={{ color: A.label }}>{tr("记录说明", "About these records")}</h2></div>
-        <ul className="mt-3 space-y-2 text-xs" style={{ color: A.sub }}>{record.limitations.map((limitation) => <li key={limitation}>· {LIMITATION_LABELS[limitation]?.[language === "en-US" ? 1 : 0] || limitation}</li>)}</ul>
-      </Card>
+        <ul className="mt-3 space-y-2 text-xs" style={{ color: A.sub }}>{recordNotes.map((note) => <li key={note}>{LIMITATION_LABELS[note]?.[language === "en-US" ? 1 : 0] || note}</li>)}</ul>
+      </Card>}
 
       <RelatedEvidence record={record} />
       {editor && <RfqSupplierResponseDialog key={`${editor.mode}:${editor.supplier.supplierId}:${record.updatedAt || ""}`} open={Boolean(editor)} record={record} participant={editor.supplier} mode={editor.mode} canCreate={canCreate} canRevise={canRevise} onClose={() => setEditor(null)} onReload={onReload} onSuccess={onSuccessReload} />}
