@@ -33,7 +33,20 @@ type Context = {
   // What each record card's clicks did, by part id.
   actionReceipts?: Record<string, RecordActionReceipt>;
   onActionReceipt?: (partId: string, receipt: RecordActionReceipt) => void;
+  // A saved answer reopened from the conversation list: its forms and record
+  // cards were for that moment, so they no longer act (decision V2-12).
+  inactive?: boolean;
 };
+
+// A form or record card of a saved answer, in place of its buttons.
+function InactiveCard({ language }: { language?: string }) {
+  const copy = usePartCopy(language);
+  return (
+    <p data-testid="ai-v2-inactive-card" lang={copy.language} className="rounded-xl px-3 py-2.5 text-[13px] leading-relaxed" style={{ background: A.gray6, color: A.gray1, border: `1px dashed ${A.gray4}` }}>
+      {copy.t("ai.v2.saved.inactive")}
+    </p>
+  );
+}
 
 // One renderer per component. Props are checked against the protocol first,
 // so a part this client cannot read is left out rather than half drawn.
@@ -43,10 +56,10 @@ const RENDERERS: Record<string, (part: Extract<AnswerPart, { type: "ui" }>, prop
   chart: (_part, props, context) => <ChartPart props={props} language={context.language} onNavigate={context.onNavigate} />,
   kpis: (_part, props, context) => <KpiTilesPart props={props} language={context.language} onNavigate={context.onNavigate} />,
   choices: (_part, props, context) => <ChoicesPart props={props} language={context.language} onChoose={context.latest ? context.onChoose : undefined} />,
-  pr_form: (part, props, context) => <PurchaseRequestFormPart props={props} partId={part.id} threadId={context.threadId} messageId={context.messageId} language={context.language} onNavigate={context.onNavigate} receipt={context.receipts?.[part.id] || null} onReceipt={context.onReceipt ? (receipt) => context.onReceipt?.(part.id, receipt) : undefined} />,
+  pr_form: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <PurchaseRequestFormPart props={props} partId={part.id} threadId={context.threadId} messageId={context.messageId} language={context.language} onNavigate={context.onNavigate} receipt={context.receipts?.[part.id] || null} onReceipt={context.onReceipt ? (receipt) => context.onReceipt?.(part.id, receipt) : undefined} />,
   setup_steps: (_part, props, context) => <SetupStepsPart props={props} language={context.language} onNavigate={context.onNavigate} />,
-  setup_form: (part, props, context) => <SetupRecordsPart props={props} partId={part.id} language={context.language} onNavigate={context.onNavigate} receipt={context.setupReceipts?.[part.id] || null} onReceipt={context.onSetupReceipt ? (receipt) => context.onSetupReceipt?.(part.id, receipt) : undefined} />,
-  record_actions: (part, props, context) => <RecordActionsPart props={props} language={context.language} onNavigate={context.onNavigate} receipt={context.actionReceipts?.[part.id] || null} onReceipt={context.onActionReceipt ? (receipt) => context.onActionReceipt?.(part.id, receipt) : undefined} />,
+  setup_form: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <SetupRecordsPart props={props} partId={part.id} language={context.language} onNavigate={context.onNavigate} receipt={context.setupReceipts?.[part.id] || null} onReceipt={context.onSetupReceipt ? (receipt) => context.onSetupReceipt?.(part.id, receipt) : undefined} />,
+  record_actions: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RecordActionsPart props={props} language={context.language} onNavigate={context.onNavigate} receipt={context.actionReceipts?.[part.id] || null} onReceipt={context.onActionReceipt ? (receipt) => context.onActionReceipt?.(part.id, receipt) : undefined} />,
   // Today's decision cards, read from Today with their own buttons (show_decisions).
   decisions: (_part, props: { keys: string[]; more?: number }) => <TodayDecisionCards keys={props.keys} more={props.more || 0} />,
   // Next questions only under the latest answer.

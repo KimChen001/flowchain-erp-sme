@@ -5,7 +5,7 @@ import { scopeBusinessContext } from '../domain/report-read-access.mjs'
 import { aiRuntimeProgressStream } from './ai-runtime-stream.mjs'
 import { assistantV2Enabled, assistantV2ModelClient } from '../domain/ai-assistant-v2-controls.mjs'
 import { QUESTION_LIMITS } from '../../shared/assistant-protocol.mjs'
-import { answerWithAssistantV2, answerWithAssistantV2Notice, assistantV2SetupState, assistantV2StoredAnswer, validateAssistantV2Question } from './ai-assistant-v2-gateway.mjs'
+import { answerWithAssistantV2, answerWithAssistantV2Notice, assistantV2Conversations, assistantV2SetupState, assistantV2StoredAnswer, validateAssistantV2Question } from './ai-assistant-v2-gateway.mjs'
 import { readAssistantFeedback, recordAssistantFeedback } from '../domain/ai-assistant-v2-feedback.mjs'
 
 // Stable codes with an English message, or a Chinese one when the question
@@ -95,6 +95,39 @@ async function handleGatewayRequest(ctx) {
     // it, notice: why the assistant cannot answer here.
     const assistantV2 = assistantV2Enabled(ctx)
     send(res, 200, { assistantV2, ...(assistantV2 ? { setup: await assistantV2SetupState(ctx) } : { notice: assistantV2OffNotice(ctx) }) })
+    return true
+  }
+
+  // The user's saved conversations: GET the list, GET or DELETE one by its
+  // thread id (ai-assistant-v2-conversations.mjs). Only the user's own.
+  const conversationPath = url.pathname.match(/^\/api\/ai-runtime\/conversations(?:\/([^/]+))?$/)
+  if (conversationPath) {
+    if (!identity?.authenticated) {
+      send(res, 401, errorBody('AUTHENTICATION_REQUIRED'))
+      return true
+    }
+    if (!identity.tenantId) {
+      send(res, 403, errorBody('TENANT_CONTEXT_REQUIRED'))
+      return true
+    }
+    let threadId = null
+    try {
+      threadId = conversationPath[1] ? decodeURIComponent(conversationPath[1]) : null
+    } catch {
+      threadId = ''
+    }
+    const action = req.method === 'GET' ? (threadId === null ? 'list' : 'read') : req.method === 'DELETE' && threadId !== null ? 'delete' : null
+    if (!action) {
+      send(res, 405, { code: 'METHOD_NOT_ALLOWED', error: 'Method not allowed.' })
+      return true
+    }
+    try {
+      const result = await assistantV2Conversations(ctx, { action, threadId })
+      send(res, result.status, result.body)
+    } catch (error) {
+      if ([401, 403].includes(error.status) && ERRORS[error.code]) send(res, error.status, errorBody(error.code))
+      else send(res, 503, errorBody('AI_SKILL_UNAVAILABLE'))
+    }
     return true
   }
 

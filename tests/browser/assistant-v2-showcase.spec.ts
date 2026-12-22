@@ -225,6 +225,55 @@ async function runS4(page: Page, session: Session, panel: Locator, requestsBefor
   expect(await chineseLines(panel)).toEqual([]);
 }
 
+// Saved conversations (decision V2-12): an answer is kept as it was sent, so
+// after a new page load it opens from the welcome screen with its text and
+// table, a follow-up continues it, and deleting it asks once more.
+test("a conversation is saved: after a reload it opens from the list, continues, and can be deleted", async ({ page }) => {
+  const session = await signIn(page);
+  let panel = await openAssistant(page, session);
+  const first = await ask(panel, S2);
+  await expect(first).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+
+  // A new page load: the conversation is offered on the welcome screen.
+  panel = await openAssistant(page, session);
+  await expect(panel.getByTestId("ai-v2-message")).toHaveCount(0);
+  const recent = panel.getByTestId("ai-history-welcome");
+  await expect(recent.getByTestId("ai-history-item").first()).toContainText(S2);
+  await expect(recent.getByTestId("ai-history-item").first()).toContainText("1 question");
+  await recent.getByTestId("ai-history-open").first().click();
+
+  // The answer as it was sent: its text and table, finished.
+  const saved = panel.getByTestId("ai-v2-message");
+  await expect(saved).toHaveCount(1);
+  await expect(saved.first()).toHaveAttribute("data-done", "true");
+  await expect(saved.first().getByTestId("ai-v2-text")).toContainText("Precision Fastener Works is the furthest behind");
+  await expect(saved.first().getByTestId("ai-v2-table")).toContainText("Overdue purchase orders");
+  await expect(panel.getByTestId("ai-assistant-title")).toHaveText(S2);
+
+  // A follow-up continues the same saved conversation.
+  const next = await ask(panel, FOLLOW_UP);
+  await expect(next).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+  await panel.getByTestId("ai-history-toggle").click();
+  const list = panel.getByTestId("ai-history-list");
+  const item = list.getByTestId("ai-history-item").first();
+  await expect(item).toContainText(S2);
+  await expect(item).toContainText("2 questions");
+  await expect(item).toContainText("Open now");
+
+  // Delete asks once more; Keep leaves it, Delete removes it and the panel starts over.
+  const count = await list.getByTestId("ai-history-item").count();
+  await item.getByTestId("ai-history-delete").click();
+  await expect(item).toContainText("This cannot be undone");
+  await item.getByTestId("ai-history-delete-no").click();
+  await expect(list.getByTestId("ai-history-item")).toHaveCount(count);
+  await list.getByTestId("ai-history-item").first().getByTestId("ai-history-delete").click();
+  await list.getByTestId("ai-history-item").first().getByTestId("ai-history-delete-yes").click();
+  await expect(list.getByTestId("ai-history-item")).toHaveCount(count - 1);
+  await panel.getByTestId("ai-history-back").click();
+  await expect(panel.getByTestId("ai-v2-message")).toHaveCount(0);
+  expect(await chineseLines(panel)).toEqual([]);
+});
+
 test("Stop ends a streaming answer and nothing more is spent on it", async ({ page }) => {
   const session = await signIn(page);
   const panel = await openAssistant(page, session);
