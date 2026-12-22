@@ -277,7 +277,9 @@ export function NewRfqDialog({ request = null, onClose }: {
     }
   };
 
-  const columns: Array<[string, "right"?]> = [[tr("item")], [tr("quantity"), "right"], [tr("needBy")], [tr("lineSupplier")]];
+  // On a phone the need-by day and the requested supplier fold under the
+  // item (phoneHidden), so the lines fit the dialog without scrolling sideways.
+  const columns: Array<[string, "right" | undefined, boolean]> = [[tr("item"), undefined, false], [tr("quantity"), "right", false], [tr("needBy"), undefined, true], [tr("lineSupplier"), undefined, true]];
   const showForm = Boolean(value) && Boolean(chosen || (!request && waiting.length > 0));
   const empty = Boolean(value) && !request && waiting.length === 0 && !chosen;
   return (
@@ -313,7 +315,7 @@ export function NewRfqDialog({ request = null, onClose }: {
         {showForm && <>
           {!request && (
             <Field label={tr("request")} required>
-              <select value={chosenId} disabled={busy} onChange={(event) => value && startFrom(value, event.target.value)} style={inputStyle} data-testid="new-rfq-request">
+              <select value={chosenId} disabled={busy} onChange={(event) => value && startFrom(value, event.target.value)} style={inputStyle} className="max-sm:min-h-9" data-testid="new-rfq-request">
                 <option value="">{tr("chooseRequest")}</option>
                 {waiting.map((row) => <option key={row.id} value={row.id}>{requestLabel(row)}</option>)}
                 {chosen && !waiting.some((row) => row.id === chosen.id) && <option value={chosen.id}>{requestLabel(chosen)}</option>}
@@ -333,19 +335,22 @@ export function NewRfqDialog({ request = null, onClose }: {
             <div>
               <h3 className="mb-2 text-[13px] font-semibold" style={{ color: A.sub }}>{tr("lines")}</h3>
               <div className="overflow-x-auto rounded-lg border" style={{ borderColor: A.border }}>
-                <table className={`w-full min-w-[560px] text-left ${tableBodyTextClass}`} data-testid="new-rfq-lines">
-                  <thead><tr style={listHeadRowStyle}>{columns.map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
+                <table className={`w-full text-left sm:min-w-[560px] ${tableBodyTextClass}`} data-testid="new-rfq-lines">
+                  <thead><tr style={listHeadRowStyle}>{columns.map(([label, align, phoneHidden]) => <th key={label} className={`${align === "right" ? thRightClass : thClass}${phoneHidden ? " max-sm:hidden" : ""}`} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
                   <tbody>{(chosen.lines || []).map((line, index, lines) => {
                     const quantity = Number(line.quantity);
+                    const needBy = day(line.needByDate || chosen.defaultNeedByDate);
+                    const lineSupplier = line.supplierSnapshot?.supplierName || (line.supplierId ? supplierName(supplierById.get(line.supplierId), line.supplierId) : "—");
                     return (
                       <tr key={line.lineId || index} className={`${listRowClass} align-top`} style={listRowStyle(index, lines.length)} data-testid="new-rfq-line">
                         <td className={tdClass}>
                           <div className="font-medium" style={{ color: A.label }}>{line.itemNameSnapshot || line.sku || "—"}</div>
                           {line.sku && line.itemNameSnapshot && <div className="text-[11px]" style={{ color: A.sub }}>{line.sku}</div>}
+                          <div className="text-[11px] sm:hidden" style={{ color: A.sub }} data-testid="new-rfq-line-phone-detail">{`${tr("needBy")} ${needBy} · ${tr("lineSupplier")} ${lineSupplier}`}</div>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{line.quantity === null || line.quantity === undefined || line.quantity === "" || !Number.isFinite(quantity) ? "—" : formatNumber(quantity)}{line.unitSnapshot ? ` ${unitLabel(line.unitSnapshot, language, Number.isFinite(quantity) ? quantity : null)}` : ""}</td>
-                        <td className="whitespace-nowrap px-4 py-3">{day(line.needByDate || chosen.defaultNeedByDate)}</td>
-                        <td className={tdClass}>{line.supplierSnapshot?.supplierName || (line.supplierId ? supplierName(supplierById.get(line.supplierId), line.supplierId) : "—")}</td>
+                        <td className="whitespace-nowrap px-4 py-3 max-sm:hidden">{needBy}</td>
+                        <td className={`${tdClass} max-sm:hidden`}>{lineSupplier}</td>
                       </tr>
                     );
                   })}</tbody>
@@ -376,7 +381,7 @@ export function NewRfqDialog({ request = null, onClose }: {
               )}
               {addable.length > 0 && (
                 <Field label={tr("addSupplier")}>
-                  <select value="" disabled={busy} onChange={(event) => add(event.target.value)} style={inputStyle} data-testid="new-rfq-add-supplier">
+                  <select value="" disabled={busy} onChange={(event) => add(event.target.value)} style={inputStyle} className="max-sm:min-h-9" data-testid="new-rfq-add-supplier">
                     <option value="">{tr("addPlaceholder")}</option>
                     {addable.map((supplier) => <option key={supplier.id} value={supplier.id}>{[supplierName(supplier, supplier.id), supplier.supplierCode].filter(Boolean).join(" · ")}</option>)}
                   </select>
