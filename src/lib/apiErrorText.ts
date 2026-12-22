@@ -38,7 +38,7 @@ const CODES: Record<string, Pair> = {
   AUTHORIZATION_SELF_ASSIGNMENT: ["You cannot give yourself a role. Ask another administrator.", "不能给自己分配角色，请让其他管理员操作。"],
   AUTHORIZATION_ROLE_VERSION_CONFLICT: CHANGED,
   AUTHORIZATION_GRANT_EXCEEDS_OWN: ["You can only grant permissions you hold yourself.", "只能授予你自己拥有的权限。"],
-  SELF_APPROVAL_BLOCKED: ["You raised or submitted this, so someone else who may approve it has to approve it.", "这张单据是你提交的，需要由其他有审批权限的人来审批。"],
+  SELF_APPROVAL_BLOCKED: ["You raised, edited or submitted this, so someone else who may approve it has to approve it.", "这张单据由你创建、修改或提交，需要由其他有审批权限的人来审批。"],
 };
 
 const IN_USE: Pair = ["This code or number is already in use. Choose another.", "该编号已被使用，请换一个。"];

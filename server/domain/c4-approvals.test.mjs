@@ -53,7 +53,7 @@ test('a sole approver may approve their own document, and the approval says so',
   const refusal = selfApprovalRefusal('purchase request')
   assert.equal(refusal.code, SELF_APPROVAL_BLOCKED)
   assert.equal(refusal.status, 409)
-  assert.match(refusal.message, /^You raised or submitted this purchase request\. Someone else who may approve it has to approve it\.$/)
+  assert.match(refusal.message, /^You raised, edited or submitted this purchase request\. Someone else who may approve it has to approve it\.$/)
   assert.equal(lastActorOf([{ action: 'submit', actorId: 'A' }, { action: 'return_for_revision', actorId: 'B' }, { action: 'submit', actorId: 'C' }], 'submit'), 'C')
   assert.equal(lastActorOf(undefined, 'submit'), null)
 })
@@ -79,7 +79,7 @@ test('each first approval checks its own authors and permission, and audits a so
   assert.match(read('server/domain/operational-finance-command-service.mjs'), /if \(selfApproval\.blocked\) blockingIssues\.push\(selfApprovalRefusal\("supplier invoice"\)\);/)
   assert.match(read('server/domain/operational-finance-o2c-command-service.mjs'), /if \(check\.blocked\) blockingIssues\.push\(selfApprovalRefusal\("customer invoice"\)\);/)
   // The page says it in the reader's language; the phone does not call it a conflict.
-  assert.match(read('src/lib/apiErrorText.ts'), /SELF_APPROVAL_BLOCKED: \["You raised or submitted this, so someone else who may approve it has to approve it\.", "这张单据是你提交的，需要由其他有审批权限的人来审批。"\]/)
+  assert.match(read('src/lib/apiErrorText.ts'), /SELF_APPROVAL_BLOCKED: \["You raised, edited or submitted this, so someone else who may approve it has to approve it\.", "这张单据由你创建、修改或提交，需要由其他有审批权限的人来审批。"\]/)
   assert.match(read('src/modules/finance/FinanceControls.tsx'), /knownCodeText\(issue\.code, language\)/)
   assert.match(read('src/modules/mobile/MobileOperationsPage.tsx'), /caught\?\.code !== "SELF_APPROVAL_BLOCKED" && \(caught\?\.status === 409/)
   // The public-data seed approves bills as a second person (seed-history.mjs).
