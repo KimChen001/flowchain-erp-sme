@@ -39,6 +39,7 @@ const NOT_ROUTES = {
   'POST /api/inventory/transfers/:id': 'The POST branch needs an action after the id; without one it answers 404 INVENTORY_OPERATION_NOT_FOUND.',
   'POST /api/inventory/counts/:id': 'The POST branch needs an action after the id; without one it answers 404 INVENTORY_OPERATION_NOT_FOUND.',
   'POST /api/inventory/adjustments/:id': 'The POST branch needs an action after the id; without one it answers 404 INVENTORY_OPERATION_NOT_FOUND.',
+  'DELETE /api/ai-runtime/conversations': 'DELETE needs a thread id after the path; without one it answers 405.',
 }
 
 const CREDIT_DOCUMENTS = 'No screen creates, approves or cancels credit memos or credit notes yet (audit L2-02; planned for December steps 9-10).'

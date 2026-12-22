@@ -131,7 +131,8 @@ The model is chosen by environment (`FLOWCHAIN_AI_PROVIDER_MODEL`), never per qu
 - `permissionFingerprint` = sha256 of the actor's permission codes and warehouse scope. On any change the thread is dropped, so cached tool results never outlive a permission removal.
 - The client sends only `{threadId, message, activeContext, answerLanguage}`. Client-sent history and refs are never used for authorization.
 - After a restart the thread is gone. The server then accepts the client's `previousTurns` as plain context, as today.
-- A database store (`AiThread` / `AiThreadTurn` with a retention limit) is decision V2-12.
+- Saved conversations (decision V2-12, built): every finished streamed answer is also written to `AiConversation` / `AiConversationTurn` (`server/domain/ai-assistant-v2-conversations.mjs`). The rows hold the question, the answer events as they were sent, and the permission fingerprint. A conversation unused for 90 days is deleted, a user keeps at most 100, and a conversation keeps its last 60 turns. Only the owner can list, open or delete it (`GET/DELETE /api/ai-runtime/conversations[/:threadId]`).
+- Opening a saved conversation shows its answers again; it does not rebuild the in-memory thread. A later question in it continues under the same `threadId`; if the server no longer holds that thread, the restored answers go back as `previousTurns`. Saved forms and action cards are inactive. When the reader's permissions have changed since an answer was saved, that answer is not shown.
 
 ### 3.6 Tool registry
 
@@ -595,7 +596,7 @@ Use a buyer role in the showcase workspace unless a scenario says otherwise. If 
 | Docs and pinned tests say the assistant never creates a PR. | Rewrite in v2-4 with `npm test`. `不自动下单` stays true because the user creates the PR. |
 | Proposals forged through the client-writable `ActionDraft`. | New `AiActionProposal` table; `/save` forced to preview. |
 | Partial create-then-submit; replay conflict after master-data change. | Per-step keys and stored step results returned first. |
-| In-memory threads lost on restart or across instances. | Accept for the showcase; `previousTurns` fallback; database store is V2-12. |
+| In-memory threads lost on restart or across instances. | `previousTurns` fallback; saved conversations (V2-12) keep the answers themselves for 90 days. |
 | Removing rules leaves no answer without a model, and CI with nothing to assert. | Rules stay until P3; quick views; scripted CI lane; gate swap before deletions. |
 | Two PR form paths drift apart. | Both use `planPurchaseRequestPrefill` and the same commands; "Open full form" handoff. |
 | The banned showcase-word list (English and Chinese) in docs, src, server or tests fails the terminology test. | Use "showcase", "walkthrough" and "scripted provider". |
@@ -615,7 +616,7 @@ Use a buyer role in the showcase workspace unless a scenario says otherwise. If 
 - **V2-9 Grounding.** Options: (a) fix once, then flag (as agreed); (b) flag only in P1, adding fix-once in P3 if the flag rate stays above 2%. **Recommend (b).**
 - **V2-10 Proposal storage (P2).** Options: (a) `ActionDraft` payload (#151 A1); (b) a new `AiActionProposal` table. **Recommend (b).**
 - **V2-11 Cap enforcement and size.** Options: (a) keep today's behaviour (no cap outside production unless opt-in is required); (b) always read the cap when a database is present, plus the startup assertion; (c) (b) plus a per-workspace cap setting (new code) with a Haiku downgrade at 90%. **Recommend (b) now and (c) before trials.** Suggested trial cap is $60, subject to measured cost.
-- **V2-12 Conversation storage.** Options: (a) in memory, 2 h TTL; (b) database table, 7-day TTL, dropped on permission change. **Recommend (a) for P1-P2 and (b) if trials need history or run multiple instances.** Never use Anthropic server-held threads.
+- **V2-12 Conversation storage.** Options: (a) in memory, 2 h TTL; (b) database table, 7-day TTL, dropped on permission change. **Built in Dec 2026 as (a) plus a saved history:** the working thread stays in memory; the answers are kept in a table for 90 days (at most 100 conversations per user), and an answer saved under other permissions is hidden rather than dropped. Never use Anthropic server-held threads.
 - **V2-13 Model-on eval in CI.** Options: (a) local only; (b) a weekly plus dispatch workflow with an API-key secret, about $10-15 per run, judge `claude-opus-5-5`. **Recommend (b)** once the rubric lands. Per-PR CI stays on the scripted client.
 - **V2-14 Audit codes.** Options: (a) keep `ai_skill_answered`; (b) `assistant_answered` plus `assistant_action_*`, with old rows still readable. **Recommend (b) from P2**; P1 keeps the old code with a v2 block.
 - **V2-15 Undo and approver notice.** Options: (a) undo while the PR is still in the state the assistant left it, no cancellation email; (b) also email approvers on cancel. **Recommend (a) for P2**, then ask the first trial customer.

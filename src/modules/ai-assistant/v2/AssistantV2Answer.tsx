@@ -5,6 +5,7 @@ import { aiProgressLine } from "../presentation";
 import { answerPartsOf, type AssistantV2Message } from "./foldEvents";
 import { AnswerParts } from "./parts/AnswerParts";
 import { AnswerFooter } from "./AnswerFooter";
+import type { SavedAnswerNote } from "./conversations";
 import { NOTICES_WITHOUT_ANSWERS, NoAssistantLinks } from "./NoAssistantLinks";
 import { isRef, toneStyle, usePartCopy, type Navigate, type PartCopy } from "./parts/partKit";
 import type { PartRef, PrReceipt, RecordActionReceipt, SetupReceipt } from "./parts/types";
@@ -42,6 +43,7 @@ export function AssistantV2Answer({
   onNavigate,
   onFollowUp,
   onRetry,
+  saved,
 }: {
   message: AssistantV2Message;
   threadId: string;
@@ -58,6 +60,8 @@ export function AssistantV2Answer({
   onNavigate?: Navigate;
   onFollowUp?: (question: string) => void;
   onRetry?: () => void;
+  // A saved answer reopened from the conversation list (decision V2-12).
+  saved?: SavedAnswerNote;
 }) {
   const copy = usePartCopy(message.language);
   const parts = answerPartsOf(message);
@@ -89,7 +93,11 @@ export function AssistantV2Answer({
         onSetupReceipt={onSetupReceipt ? (partId, receipt) => { if (setupFormIds[partId]) onSetupReceipt(setupFormIds[partId], receipt); } : undefined}
         actionReceipts={partActionReceipts}
         onActionReceipt={onActionReceipt ? (partId, receipt) => { if (cardIds[partId]) onActionReceipt(cardIds[partId], receipt); } : undefined}
+        inactive={Boolean(saved)}
       />
+      {/* What a saved answer no longer shows, and why. */}
+      {saved?.accessChanged ? <p role="status" data-testid="ai-v2-saved-note" data-code="access_changed" className="rounded-lg px-3 py-2 text-[13px]" style={{ background: A.gray6, color: A.gray1 }}>{copy.t("ai.v2.saved.accessChanged")}</p> : null}
+      {saved?.trimmed ? <p role="status" data-testid="ai-v2-saved-note" data-code="trimmed" className="text-[12px]" style={{ color: A.gray1 }}>{copy.t("ai.v2.saved.trimmed")}</p> : null}
       {showStatus ? (
         <div data-testid="ai-progress-line" aria-live="polite" className="flex items-center gap-2 text-[13px]" style={{ color: A.gray1 }}>
           <Loader2 size={14} className="animate-spin" aria-hidden />
@@ -105,7 +113,7 @@ export function AssistantV2Answer({
           latest answer only, in that answer's language. */}
       {latest && message.notices.some((code) => NOTICES_WITHOUT_ANSWERS.has(code)) ? <NoAssistantLinks onNavigate={onNavigate} language={message.language} /> : null}
       {/* What the answer read and checked, and a thumbs up or down, once it is complete. */}
-      {message.done && !message.error && message.body ? <AnswerFooter message={message} threadId={message.threadId || threadId} messageId={message.messageId || fallbackMessageId} copy={copy} /> : null}
+      {message.done && !message.error && message.body && !saved?.accessChanged ? <AnswerFooter message={message} threadId={message.threadId || threadId} messageId={message.messageId || fallbackMessageId} copy={copy} /> : null}
       {message.error ? (
         <div role="alert" data-testid="ai-v2-error" data-code={message.error.code} className="space-y-2">
           <p className="text-[13px]" style={{ color: toneStyle("danger").color }}>

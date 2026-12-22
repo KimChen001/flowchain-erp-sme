@@ -123,6 +123,7 @@ model Tenant {
   documentNumberSequences               DocumentNumberSequence[]
   decisionItems                         DecisionItem[]
   supplierReplies                       SupplierReply[]
+  aiConversations                       AiConversation[]
 }
 
 enum IntakeSourceType {
@@ -3640,6 +3641,45 @@ model AiUsageMonthly {
   tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@id([tenantId, month])
+}
+
+// Assistant conversations a user kept (docs/ai-assistant-v2-design.md §3.5,
+// decision V2-12; server/domain/ai-assistant-v2-conversations.mjs). One row per
+// conversation of one user in one workspace, keyed by the panel's thread id.
+// Each turn keeps the question and the answer's events as the server sent
+// them, so the panel can show the conversation again after a reload or a
+// restart. A turn also keeps the permission fingerprint it was answered
+// under: when the user's access has changed since, its answer is not shown.
+model AiConversation {
+  id          String               @id
+  tenantId    String
+  userId      String
+  threadId    String
+  title       String
+  turnCount   Int                  @default(0)
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  turns       AiConversationTurn[]
+
+  @@unique([tenantId, userId, threadId])
+  @@index([tenantId, userId, updatedAt])
+}
+
+model AiConversationTurn {
+  id             String         @id
+  conversationId String
+  seq            Int
+  messageId      String
+  question       String
+  language       String
+  fingerprint    String
+  events         Json
+  trimmed        Boolean        @default(false)
+  createdAt      DateTime       @default(now())
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, seq])
 }
 
 // Document number sequences (shared/document-numbering.mjs): the last number
