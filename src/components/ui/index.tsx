@@ -85,6 +85,7 @@ const AUDIT_ACTION_LABELS: Record<string, [string, string]> = {
   purchase_order_approve: ["Approved", "已批准"],
   purchase_order_reject: ["Rejected", "已驳回"],
   purchase_order_return_for_revision: ["Returned for revision", "已退回修改"],
+  purchase_order_draft_edited: ["Draft edited", "已修改草稿"],
   purchase_order_line_closed: ["Line remainder closed", "已关闭行剩余数量"],
   purchase_order_issue: ["Issued to the supplier", "已下达给供应商"],
   purchase_order_cancel: ["Cancelled", "已取消"],

@@ -149,6 +149,17 @@ export async function handleProcurementWorkflowRoute(ctx) {
       const order = await purchaseOrderCommands(ctx).readPurchaseOrder(decodeURIComponent(orderDetail[1]), ctx, { includePrices: access.prices, includePartner: true });
       return access.prices ? order : { ...order, restrictedFields: ["amounts"] };
     });
+  // Editing a draft order's lines. The answer names the order and its version,
+  // never its prices: the page reads the order again.
+  if (req.method === "PATCH" && orderDetail) {
+    const id = decodeURIComponent(orderDetail[1]);
+    return respond(ctx, 200, async () => {
+      const body = await commandBody(ctx);
+      const idempotencyKey = body.idempotencyKey || `desktop.edit-draft:${id}:v${body.expectedVersion}:${createHash("sha256").update(JSON.stringify(body.lines || [])).digest("hex").slice(0, 16)}`;
+      const { purchaseOrder: _order, ...result } = await purchaseOrderCommands(ctx).editPurchaseOrderDraft(id, { ...body, idempotencyKey }, ctx);
+      return result;
+    });
+  }
   // The printable PO a person sends: read exactly as the detail above (same
   // permission, tenant and price masking), then built from what is recorded.
   // Without prices the document comes back marked not printable.

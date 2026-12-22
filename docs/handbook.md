@@ -309,6 +309,9 @@ itself when its condition changes materially.
 - It refuses, and creates nothing, when a line has no price above 0 or its supplier is not active.
 - To put several approved requests for one supplier on one order, tick them on the **Purchase requests** list (2 to 20, one supplier and one currency) and choose **Combine into one order**. The dialog lists each line with its request number; there is one order per warehouse. Cancelling or rejecting the order gives every request on it back as approved.
 - With the default review policy the order is approved with the request. Otherwise it starts as a draft: **Submit for approval**, then **Approve**.
+- A draft order offers **Edit order**: change each line's quantity, unit price (if you may see prices) and expected date, or take a line off. The dialog shows the new total before you choose **Save changes**. An order keeps at least one line, and items cannot be added to it. Taking a line off does not reopen its purchase request.
+- An order waiting for approval offers **Return for changes** to anyone who may edit orders. It asks what needs to change and makes the order a draft again; the reason shows on the draft until it is submitted again. An approved or issued order cannot be edited.
+- Whoever edited an order cannot approve it, unless no one else may (section 10).
 - Other order actions are **Reject**, **Cancel PO** and **Close PO**, each asking why. Close PO ends an order whose remaining quantity will not come.
 - When only one line will not be finished and others are still coming, choose **Close remainder** under that line's status on an issued order. It asks why and takes the same permission as Close PO. The line shows what was closed and the reason, nothing more can be received on it, and the order is fully received once its other lines are. It waits for a receipt still being prepared for that line, and for an invoice difference on it still to review. The last line still to come is closed with Close PO.
 - When every order made from a request is cancelled or rejected, the request is approved again, so it can be ordered again.
@@ -708,10 +711,10 @@ include it. Suppliers' bank details have a permission of their own, which only
 the administrator role holds in a new workspace.
 
 **No self-approval.** Whoever raised or submitted a purchase request, purchase
-order, supplier invoice, customer invoice or return cannot give it its first
-approval while someone else may:
+order, supplier invoice, customer invoice or return, or edited a draft purchase
+order, cannot give it its first approval while someone else may:
 - The pages offer **Approve** and **Reject** on requests and orders only to someone who may approve them.
-- An approval that would be your own is refused: "You raised or submitted this, so someone else who may approve it has to approve it."
+- An approval that would be your own is refused: "You raised, edited or submitted this, so someone else who may approve it has to approve it."
 - In a workspace where you are the only person who may approve, the approval goes through and the audit log marks it.
 - Inventory adjustments are not covered by this rule.
 

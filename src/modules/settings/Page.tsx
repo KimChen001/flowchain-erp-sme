@@ -51,6 +51,7 @@ const AUDIT_ACTIONS: Record<string, [string, string]> = {
   purchase_request_created: ['Purchase request created', '已创建采购申请'], purchase_request_updated: ['Purchase request updated', '已更新采购申请'],
   purchase_order_approve: ['Purchase order approved', '已批准采购订单'], purchase_order_issue: ['Purchase order issued', '已下达采购订单'],
   purchase_order_promised_dates_revised: ['Promised dates revised', '已修改承诺交期'],
+  purchase_order_draft_edited: ['Draft edited', '已修改草稿'],
   purchase_order_line_closed: ['Line remainder closed', '已关闭行剩余数量'],
   receiving_posted: ['Receipt posted', '收货单已过账'], receiving_reversed: ['Receipt reversed', '收货单已冲销'],
   supplier_invoice_created: ['Supplier invoice created', '已创建采购发票'], supplier_invoice_submitted: ['Supplier invoice submitted', '已提交采购发票'],

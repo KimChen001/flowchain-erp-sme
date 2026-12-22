@@ -15,6 +15,12 @@ const PURCHASING_CODES: Record<string, ErrorPair> = {
   PURCHASE_ORDER_VERSION_INVALID: ["This purchase order was changed elsewhere. Reload it and try again.", "该采购订单已在别处被更改，请重新加载后重试。"],
   PURCHASE_ORDER_NOT_FOUND: ["This purchase order is not available in this workspace.", "此工作区中找不到该采购订单。"],
   PURCHASE_ORDER_LINE_NOT_FOUND: ["This purchase order line no longer exists. Reload the order.", "该采购订单行已不存在，请重新加载订单。"],
+  // Editing a draft order (decision OC8).
+  PURCHASE_ORDER_NOT_DRAFT: ["Only a draft order can be edited. An order waiting for approval is returned for changes first.", "只有草稿订单可以修改。待审批的订单请先退回修改。"],
+  PURCHASE_ORDER_QUANTITY_INVALID: ["Enter a quantity above 0, with at most four decimal places.", "请输入大于 0 的数量，最多四位小数。"],
+  PURCHASE_ORDER_PRICE_INVALID: ["Enter a unit price above 0, with at most four decimal places.", "请输入大于 0 的单价，最多四位小数。"],
+  PURCHASE_ORDER_LINE_REQUIRED: ["An order needs at least one line. Cancel the order instead.", "订单至少需要保留一行。如不再需要，请取消订单。"],
+  PURCHASE_ORDER_DRAFT_UNCHANGED: ["Nothing has changed.", "没有需要保存的修改。"],
   PURCHASE_ORDER_NOT_ISSUED: ["The purchase order has not been issued yet.", "该采购订单尚未下达。"],
   // Closing what is left of one line.
   PURCHASE_ORDER_LINE_ALREADY_CLOSED: ["What was left of this line is already closed.", "该行的剩余数量已关闭。"],

@@ -58,7 +58,10 @@ const mapSupplierInvoice = (row, poNumberOf = () => ({})) => ({ id: row.id, invo
 
 // snapshot()'s reads: every procurement document, newest change first, at most
 // `limit` (500) of each kind, each kind that had more reported to onTruncated.
-const snapshotQuery = (tenantId) => ({ where: { tenantId }, include: { lines: true }, orderBy: [{ updatedAt: "desc" }] });
+// Lines come in one order everywhere, by id as the single-document reads have
+// them: without it an edited line would move and "Line 1" would be another.
+const LINES_IN_ORDER = { lines: { orderBy: { id: "asc" } } };
+const snapshotQuery = (tenantId) => ({ where: { tenantId }, include: LINES_IN_ORDER, orderBy: [{ updatedAt: "desc" }] });
 const snapshotBounds = (filters) => {
   const limit = Math.min(500, Math.max(1, Number(filters.limit || 500)));
   return (subject) => ({ limit, subject, onTruncated: filters.onTruncated });
@@ -78,7 +81,7 @@ export function createDbProcurementRuntimeRepository({ prisma, env = process.env
     async listForReport({ tenantId } = {}) {
       const scopedTenantId = requireTenantId({ tenantId });
       const dbClient = await client();
-      const rows = await dbClient.purchaseOrder.findMany({ where: { tenantId: scopedTenantId }, include: { lines: true }, orderBy: [{ id: 'asc' }] });
+      const rows = await dbClient.purchaseOrder.findMany({ where: { tenantId: scopedTenantId }, include: LINES_IN_ORDER, orderBy: [{ id: 'asc' }] });
       // Each order's supplier by its current name in Suppliers: the open
       // purchase orders report, Today and the assistant read these rows, so a
       // renamed supplier keeps its old orders under one name.
@@ -146,7 +149,7 @@ export function createDbProcurementRuntimeRepository({ prisma, env = process.env
       // order for the inventory position, design audit C2).
       const statuses = stored.map((row) => row.status).filter((status) => isPurchaseOrderReceivable(status) || isPurchaseOrderPending(status));
       const [rows, keys] = await Promise.all([
-        statuses.length ? findManyWithinLimit(dbClient.purchaseOrder, { where: { tenantId, status: { in: statuses } }, include: { lines: true }, orderBy: [{ updatedAt: "desc" }] }, bounded) : [],
+        statuses.length ? findManyWithinLimit(dbClient.purchaseOrder, { where: { tenantId, status: { in: statuses } }, include: LINES_IN_ORDER, orderBy: [{ updatedAt: "desc" }] }, bounded) : [],
         dbClient.$queryRaw`
           SELECT key FROM (
             SELECT trim(COALESCE(NULLIF(l.sku, ''), NULLIF(l."itemId", ''), l.id)) AS key,
