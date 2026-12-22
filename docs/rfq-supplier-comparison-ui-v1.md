@@ -20,11 +20,15 @@ Decimal amounts are rendered as exact backend strings with their original curren
 
 `validUntil` and `deliveryDate` are rendered as date-only `YYYY-MM-DD` facts without local timezone conversion. `submittedAt` and `generatedAt` remain UTC timestamps.
 
-When eligible responses use more than one currency, the page displays: “报价币种不同，当前未进行汇率换算，因此不能直接比较总金额。” No FX endpoint is called and no conversion is attempted.
+When eligible responses use more than one currency, the page displays: “报价币种不同且未换算，总额不能直接比较。” No FX endpoint is called and no conversion is attempted.
+
+## Order of the page
+
+Quotes by supplier (total, delivery, terms, coverage, eligibility, revision), then the line-by-line comparison, then suppliers without a quote, then the award. **Choose a quote** in the header goes to the award. Once the award is recorded it comes first. A banner shows only when something stands in the way of comparing: no eligible quote, only one, or more than one currency.
 
 ## Participation context
 
-The Participation summary and `尚无报价的供应商` section use the same authoritative snapshot as the comparison response. This section only contains suppliers with an authoritative Participation record and no SupplierQuotation aggregate. Suppliers with draft, incomplete, withdrawn, or otherwise non-eligible quotations remain in the quotation response matrix and are not synthetic non-response rows. The section shows internal participation states and internal invitation timestamps only. It does not claim email delivery, portal acceptance, supplier login, or external submission, and it does not create synthetic quotation rows.
+The number of suppliers in the header and the `尚无报价的供应商` section use the same authoritative snapshot as the comparison response. This section only contains suppliers with an authoritative Participation record and no SupplierQuotation aggregate. Suppliers with draft, incomplete, withdrawn, or otherwise non-eligible quotations remain in the quotation response matrix and are not synthetic non-response rows. The section shows internal participation states and internal invitation timestamps only. It does not claim email delivery, portal acceptance, supplier login, or external submission, and it does not create synthetic quotation rows.
 
 ## Failure states and non-goals
 
