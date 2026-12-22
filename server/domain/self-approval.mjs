@@ -65,17 +65,21 @@ export async function selfApprovalCheck(client, { tenantId, actorId, authorIds =
 export function selfApprovalRefusal(documentLabel) {
   return {
     code: SELF_APPROVAL_BLOCKED,
-    message: `You raised or submitted this ${documentLabel}. Someone else who may approve it has to approve it.`,
+    message: `You raised, edited or submitted this ${documentLabel}. Someone else who may approve it has to approve it.`,
     status: 409,
   };
 }
+
+// Whoever changed a draft order wrote part of what is approved.
+export const DRAFT_EDIT_STEP = "edit_draft";
+const actorsOf = (timeline, action) => (Array.isArray(timeline) ? timeline : []).filter((entry) => entry?.action === action).map((entry) => entry.actorId);
 
 // Each approval's permission and the authors of its document: the one table
 // both the approval commands and the reads take them from, so a page offers
 // Approve exactly when the command would accept it (canApprove).
 export const APPROVAL_KINDS = Object.freeze({
   purchase_request: Object.freeze({ permission: "procurement.purchase_request.approve", authors: (row) => [row?.requester, row?.metadata?.requesterId, lastActorOf(row?.metadata?.timeline, "submit")] }),
-  purchase_order: Object.freeze({ permission: "procurement.purchase_order.approve", authors: (row) => [row?.metadata?.createdBy, row?.metadata?.createdById, lastActorOf(row?.metadata?.approvalTimeline, "submit")] }),
+  purchase_order: Object.freeze({ permission: "procurement.purchase_order.approve", authors: (row) => [row?.metadata?.createdBy, row?.metadata?.createdById, lastActorOf(row?.metadata?.approvalTimeline, "submit"), ...actorsOf(row?.metadata?.approvalTimeline, DRAFT_EDIT_STEP)] }),
   supplier_invoice: Object.freeze({ permission: "finance.supplier_invoice.approve", authors: (row) => [row?.submittedById] }),
   customer_invoice: Object.freeze({ permission: "finance.customer_invoice.approve", authors: (row) => [row?.submittedById] }),
   return_authorization: Object.freeze({ permission: "returns.authorization.approve", authors: (row) => [row?.requestedById, row?.submittedById] }),

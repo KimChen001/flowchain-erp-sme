@@ -6,7 +6,8 @@ import { resolveProvisionedActor } from "./pilot-identity.mjs";
 import { PURCHASE_ORDER_STATUS, PURCHASE_REQUEST_STATUS } from "./procurement-status-authority.mjs";
 import { receivingDecimalString, receivingDecimalUnits } from "./receiving-transaction-policy.mjs";
 import { applyPromisedDateChanges, currentPromisedDay, isIssuedPurchaseOrder, promiseDay, recordOriginalPromises } from "./purchase-order-promise-dates.mjs";
-import { approvalAuthorIds, selfApprovalCheck, selfApprovalRefusal } from "./self-approval.mjs";
+import { planPurchaseOrderDraftEdit } from "./purchase-order-draft-edit.mjs";
+import { DRAFT_EDIT_STEP, approvalAuthorIds, selfApprovalCheck, selfApprovalRefusal } from "./self-approval.mjs";
 
 export class ProcurementCommandError extends Error {
   constructor(code, message, status = 400, details) {
@@ -369,6 +370,42 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
     });
   }
 
+  // Edits a draft's lines: quantity, unit price, expected date, or removing a
+  // line (decision OC8). The order then goes through approval as usual, and
+  // who edited it counts as one of its authors there. Changing a price needs
+  // the permission to see prices as well.
+  async function editPurchaseOrderDraft(id, input = {}, context) {
+    const permission = "procurement.purchase_order.revise";
+    await actorFor(await db(), context, permission);
+    if (!text(input.idempotencyKey)) fail("IDEMPOTENCY_KEY_REQUIRED", "idempotencyKey is required.", 422);
+    const expectedVersion = version(input.expectedVersion);
+    const optional = (value) => (value === undefined || value === null ? null : text(value));
+    const changes = (Array.isArray(input.lines) ? input.lines : []).map((line) => ({
+      purchaseOrderLineId: text(line?.purchaseOrderLineId), quantity: optional(line?.quantity), unitPrice: optional(line?.unitPrice), promisedDate: optional(line?.promisedDate), remove: line?.remove === true,
+    }));
+    return runCommand({
+      id,
+      commandType: "purchase_order.edit_draft",
+      permission,
+      input,
+      context,
+      payload: { id: text(id), expectedVersion, lines: changes },
+      execute: async (tx, actor, row) => {
+        if (row.status !== DRAFT) fail("PURCHASE_ORDER_NOT_DRAFT", "Only a draft purchase order can be edited.", 409, { entityId: row.id, currentStatus: row.status, currentVersion: row.version });
+        const plan = planPurchaseOrderDraftEdit(row, changes);
+        if (plan.pricesChanged) assertAuthorized({ actor, permission: "procurement.prices.read", tenantId: actor.tenantId });
+        for (const update of plan.updates) {
+          const written = await tx.purchaseOrderLine.updateMany({ where: { id: update.id, purchaseOrderId: row.id, version: update.version }, data: { ...update.data, version: { increment: 1 } } });
+          if (written.count !== 1) fail("SYNC_VERSION_CONFLICT", "A purchase order line changed concurrently.", 409, { entityId: update.id });
+        }
+        if (plan.removedLineIds.length) await tx.purchaseOrderLine.deleteMany({ where: { purchaseOrderId: row.id, id: { in: plan.removedLineIds } } });
+        const timeline = [...(Array.isArray(row.metadata?.approvalTimeline) ? row.metadata.approvalTimeline : []), { action: DRAFT_EDIT_STEP, actorId: actor.user.id, at: serial(now()), reason: null }];
+        await tx.purchaseOrder.update({ where: { id: row.id }, data: { ...plan.order, version: { increment: 1 }, metadata: { ...(row.metadata || {}), approvalTimeline: timeline } } });
+        return { action: "purchase_order_draft_edited", summary: `${DRAFT_EDIT_STEP} purchase order ${row.id}.`, metadata: plan.summary };
+      },
+    });
+  }
+
   return {
     readPurchaseOrder,
     listPurchaseOrdersForApproval,
@@ -380,5 +417,6 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
     rejectPurchaseOrder: (id, input, context) => executeAction(id, "reject", input, context),
     returnPurchaseOrderForRevision: (id, input, context) => executeAction(id, "return_for_revision", input, context),
     revisePromisedDates,
+    editPurchaseOrderDraft,
   };
 }

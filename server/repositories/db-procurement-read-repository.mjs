@@ -125,6 +125,10 @@ function documentWhere(tenantId, id) {
 
 // A purchase request, RFQ or purchase order opens by its id or by the number
 // it shows (PR-202611-0001); the id is tried first.
+// A purchase order's lines in the one order every page shows them, so "Line 1"
+// stays the same line after an edit.
+const ORDER_LINES = { lines: { orderBy: { id: 'asc' } } }
+
 async function findNumberedDocument(model, tenantId, id, include) {
   const byId = await model.findFirst({ where: documentWhere(tenantId, id), include })
   if (byId) return byId
@@ -726,7 +730,7 @@ async function readRfqDocument(client, { id, tenantId }) {
 }
 
 async function readPurchaseOrderDocument(client, { id, tenantId }) {
-  const record = await findNumberedDocument(client.purchaseOrder, tenantId, id, { lines: true })
+  const record = await findNumberedDocument(client.purchaseOrder, tenantId, id, ORDER_LINES)
   if (!record) return null
   const receivingDocuments = await client.receivingDocument.findMany({
     where: { tenantId, poId: record.id },
@@ -839,7 +843,7 @@ async function loadProcurementSnapshot(client, filters = {}) {
     client.purchaseRequest.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take }),
     client.rfq.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take }),
     client.supplierQuotation.findMany({ where, orderBy: [{ createdAt: 'desc' }], take }),
-    client.purchaseOrder.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take }),
+    client.purchaseOrder.findMany({ where, include: ORDER_LINES, orderBy: [{ createdAt: 'desc' }], take }),
     client.receivingDocument.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take }),
     client.supplierInvoice.findMany({ where, include: INVOICE_DOCUMENT_INCLUDE, orderBy: [{ createdAt: 'desc' }], take }),
     client.documentLink.findMany({ where, orderBy: [{ createdAt: 'desc' }], take }),
@@ -933,7 +937,7 @@ async function loadPurchaseOrderWorkbench(client, { tenantId, id } = {}) {
   const scoped = requireTenantId({ tenantId })
   const requestedId = text(id)
   if (!requestedId) return null
-  const record = await findNumberedDocument(client.purchaseOrder, scoped, requestedId, { lines: true })
+  const record = await findNumberedDocument(client.purchaseOrder, scoped, requestedId, ORDER_LINES)
   if (!record) return null
   const lineIds = asArray(record.lines).map((line) => text(line.id)).filter(Boolean)
   const forOrder = (field) => ({
