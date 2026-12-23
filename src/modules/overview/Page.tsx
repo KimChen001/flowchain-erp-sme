@@ -351,10 +351,7 @@ function RuntimeHomepage() {
 
       <Card className="p-5">
         <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-semibold">{t("workTitle")}</h2>
-            <p className="mt-0.5 text-xs" style={{ color: A.sub }}>{t("workNote")}</p>
-          </div>
+          <h2 className="text-sm font-semibold">{t("workTitle")}</h2>
           <button onClick={() => load()} aria-label={t("refresh")} title={t("refresh")} className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100"><RefreshCw size={15} /></button>
         </div>
         {state === "loading" ? (
@@ -444,10 +441,7 @@ function RuntimeHomepage() {
 
       <Card className="overflow-hidden">
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b p-5">
-          <div className="min-w-0">
-            <h2 className="text-sm font-semibold">{t("recentTitle")}</h2>
-            <p className="mt-1 text-xs" style={{ color: A.sub }}>{t("recentNote")}</p>
-          </div>
+          <h2 className="min-w-0 text-sm font-semibold">{t("recentTitle")}</h2>
           {/* How many documents changed today, and when the last change was. */}
           <div className="text-xs sm:text-right" data-testid="today-changes" title={today ? t("changesNote", { date: day(today) }) : undefined}>
             <div className="font-semibold" style={{ color: A.label }}>{overview ? t("changesCount", { n: overview.todayChanges ?? 0 }) : "—"}</div>

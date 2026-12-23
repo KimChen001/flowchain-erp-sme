@@ -46,7 +46,7 @@ const chinese: Record<string, string> = {
   'Purchase order status': '采购订单状态', 'Purchasing by supplier': '按供应商统计采购订单',
   'Needs attention': '需要关注', 'Open purchase orders': '未结采购订单', 'Short for sales orders': '销售订单缺货', 'Items to reorder': '待补货物料', 'Open reorder list': '打开补货清单',
   'Unfulfilled sales orders': '未履约销售订单', 'Review orders': '查看订单', 'Review inventory': '查看库存',
-  'Counts use the current filters, except Items to reorder, which is the reorder list as it stands today. Select a card to review the source records.': '数量基于当前筛选（“待补货物料”除外，它与今日的补货清单一致），点击卡片查看来源记录。',
+  "Items to reorder is today's list, whatever the filters.": '“待补货物料”按今日的补货清单计，不随筛选变化。',
   "Activity uses each order's order date, falling back to its creation date. Counts are orders, not revenue.": '活动按订单日期统计，缺失时使用创建日期。数量表示订单数，并非收入。',
   'Purchase order details': '采购订单明细', 'Sales order details': '销售订单明细', 'Inventory details': '库存明细', 'Invoice details': '发票明细', 'Supplier details': '供应商明细',
   'Showing': '显示', 'of': '共', 'records in the loaded scope': '条已加载范围内的记录',

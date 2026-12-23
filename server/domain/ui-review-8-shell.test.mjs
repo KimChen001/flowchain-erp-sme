@@ -121,3 +121,12 @@ test('close buttons and a record page trail are 36 px tall on a phone', async ()
   assert.match(await read('src/components/ui/index.tsx'), /aria-label=\{copy\("关闭"\)\}[^>]*max-sm:h-9 max-sm:w-9/)
   assert.match(await read('src/components/navigation/AppBreadcrumb.tsx'), /rounded max-sm:min-h-9/)
 })
+
+test('an icon beside wrapping text keeps its size, and the sidebar line leaves no single character over', async () => {
+  const theme = await read('src/styles/theme.css')
+  assert.match(theme, /svg\.lucide \{\s*flex-shrink: 0;\s*\}/)
+  const app = await read('src/app/FlowChainApp.tsx')
+  assert.ok(app.includes('<div className="fc-caption mt-1 break-keep [text-wrap:balance]"'))
+  assert.ok(app.includes(': PRODUCT_TAGLINE_SIDEBAR}'))
+  assert.ok((await read('src/lib/constants.ts')).includes('PRODUCT_TAGLINE.replace("与", "与\\u200b")'))
+})
