@@ -6,6 +6,7 @@ import { aiSkillPurchaseOrderNotSent } from './ai-skill-signals.mjs'
 import { invoiceExceptionDraft } from './invoice-exception-draft.mjs'
 import { buildOpenPurchaseOrdersReport, purchaseOrderReportLine } from './open-purchase-orders-report.mjs'
 import { billPaymentStatus, outstandingPayableWhere } from './operational-finance-read-service.mjs'
+import { OBLIGATION_STATE_SELECT, obligationPaymentState } from './obligation-status-policy.mjs'
 import { settledMatchStatus } from './procurement-read-model.mjs'
 import { normalizeProcurementAuthorityStatus, PURCHASE_ORDER_STATUS, PURCHASE_REQUEST_STATUS, RFQ_STATUS } from './procurement-status-authority.mjs'
 import { reportReadAccessFor } from './report-read-access.mjs'
@@ -315,7 +316,7 @@ function invoiceNode(entry, { payable, draft, amountsVisible, access, today }) {
   return present({
     type: 'supplier_invoice', number: entry.number,
     // As the bill list shows it: an approved bill by where its payment stands.
-    status: billPaymentStatus(row.status, payable?.status) || text(row.status) || null,
+    status: billPaymentStatus(row.status, obligationPaymentState(payable)) || text(row.status) || null,
     matchStatus: settledMatchStatus({ ...row, workflowStatus: row.status }, row.varianceAmount) || null,
     nextStep: billNextStep(row),
     supplier: text(row.supplierName) || null, invoiceDate: day(row.invoiceDate), dueDate: day(row.dueDate),
@@ -541,7 +542,7 @@ const traceDocumentChain = defineAiTool({
       try {
         const rows = array(await prisma.payableObligation.findMany({
           where: { tenantId: context.tenantId, supplierInvoiceId: { in: [...ids] } },
-          select: { supplierInvoiceId: true, obligationNumber: true, status: true, outstandingAmount: true, currency: true, dueDate: true },
+          select: { supplierInvoiceId: true, obligationNumber: true, ...OBLIGATION_STATE_SELECT, outstandingAmount: true, currency: true, dueDate: true },
         }))
         for (const row of rows) if (ids.has(text(row.supplierInvoiceId))) payables.set(text(row.supplierInvoiceId), { ...row, open: PAYABLE_OPEN.has(text(row.status)) && Number(row.outstandingAmount) > 0 })
       } catch { payables.clear(); unread.push('payables') }

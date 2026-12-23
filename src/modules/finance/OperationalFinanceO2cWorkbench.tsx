@@ -59,6 +59,7 @@ type Receivable = {
   currency: string;
   dueDate: string;
   status: string;
+  paymentStatus?: string | null;
   disputeStatus: string;
   externalSettlementReference?: string;
   settlementVerified: false;
@@ -198,8 +199,8 @@ const receivablePastDue = (row: { status: string; dueDate?: string | null }, tod
   receivableOpen(row) && Boolean(row.dueDate) && String(row.dueDate).slice(0, 10) < today;
 // A receivable nothing has been received on reads "To be paid", in the words
 // its invoice uses; past its due day, "Overdue".
-const receivableChip = (row: { status: string; dueDate?: string | null }, today: string) =>
-  receivablePastDue(row, today) && row.status === "open" ? "overdue" : row.status === "open" ? "to_be_paid" : row.status;
+const receivableChip = (row: { status: string; paymentStatus?: string | null; dueDate?: string | null }, today: string) =>
+  row.paymentStatus === "credited" ? "credited" : receivablePastDue(row, today) && row.status === "open" ? "overdue" : row.status === "open" ? "to_be_paid" : row.status;
 const PAST_DUE_COLOR = "#b91c1c";
 
 function Notice({ children, title, testId }: { children: ReactNode; title?: string; testId?: string }) {
@@ -581,7 +582,7 @@ function InvoiceList() {
         subtitle={tr("invoiceSearchSubtitle")}
         // Issued invoices also by where their payment stands: To be paid,
         // Partly paid, Paid (the server's payment states).
-        statuses={["draft", "submitted", "approved", "issued", "to_be_paid", "partially_settled", "settled", "cancelled"]}
+        statuses={["draft", "submitted", "approved", "issued", "to_be_paid", "partially_settled", "settled", "credited", "cancelled"]}
         currencies={data.currencies || data.items.map((row) => row.currency)}
         onRefresh={load}
         actions={(<>
@@ -680,7 +681,7 @@ function Receivables() {
       <Filters
         title={tr("receivableSearch")}
         subtitle={tr("receivableSearchSubtitle")}
-        statuses={["outstanding", "open", "overdue", "disputed", "partially_settled", "settled"]}
+        statuses={["outstanding", "open", "overdue", "disputed", "partially_settled", "settled", "credited"]}
         statusLabels={{ outstanding: tr("outstandingStatus"), open: tr("toBePaid") }}
         currencies={data.currencies || data.items.map((row) => row.currency)}
         onRefresh={load}
@@ -1523,7 +1524,7 @@ function InvoiceDetail() {
             <h3 className="font-semibold">{t("finance.receivables")} · {receivable.obligationNumber || receivable.id}</h3>
             <div className="flex items-center gap-2">
               <strong>{money(receivable.outstandingAmount, receivable.currency, locale)}</strong>
-              <span data-testid="customer-invoice-receivable-status"><StatusChip status={fullyCredited(receivable) ? "credited" : receivableChip(receivable, today)} /></span>
+              <span data-testid="customer-invoice-receivable-status"><StatusChip status={receivableChip(receivable, today)} /></span>
             </div>
           </div>
           <div className="text-xs" style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }} data-testid="customer-invoice-receivable-due">{t("finance.dueDate")} {formatCalendarDay(receivable.dueDate, locale)}</div>

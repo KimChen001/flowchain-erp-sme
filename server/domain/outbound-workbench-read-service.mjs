@@ -6,6 +6,7 @@ import {
 } from "./outbound-transaction-policy.mjs";
 import { SalesWorkbenchError } from "./sales-order-workbench-service.mjs";
 import { customerInvoicePaymentStatus } from "./operational-finance-o2c-read-service.mjs";
+import { OBLIGATION_STATE_SELECT, obligationPaymentState } from "./obligation-status-policy.mjs";
 import { lessReleasedGoods } from "./return-quantity-ledger.mjs";
 import { assertAuthorized, can } from "../auth/authorization-service.mjs";
 
@@ -591,7 +592,7 @@ async function orderInvoicing(prisma, actor, order, visibleShipments) {
           shipmentLineId: true,
           quantity: true,
           customerInvoice: {
-            select: { id: true, invoiceNumber: true, status: true, shipmentId: true, receivableObligation: { select: { status: true } } },
+            select: { id: true, invoiceNumber: true, status: true, shipmentId: true, receivableObligation: { select: OBLIGATION_STATE_SELECT } },
           },
         },
       }) })
@@ -610,7 +611,7 @@ async function orderInvoicing(prisma, actor, order, visibleShipments) {
         status: invoice.status,
         // Once issued, where its payment stands (to_be_paid,
         // partially_settled, settled), as the invoice pages show it.
-        paymentStatus: customerInvoicePaymentStatus(invoice.status, invoice.receivableObligation?.status),
+        paymentStatus: customerInvoicePaymentStatus(invoice.status, obligationPaymentState(invoice.receivableObligation)),
         shipmentId: invoice.shipmentId,
       });
     if (!holding.has(invoice.status)) continue;

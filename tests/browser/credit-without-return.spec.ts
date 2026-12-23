@@ -121,6 +121,9 @@ test("a supplier invoice is credited for a price error, then in full as a duplic
   await expect(page.getByTestId("supplier-invoice-status")).toHaveText("Credited");
   await expect(page.getByTestId("invoice-create-credit")).toHaveCount(0);
   await shot(page, "en-invoice-credited");
+  await page.goto("/app/procurement/bills?status=credited");
+  await expect(page.getByRole("row").filter({ hasText: "UI-BILL-REASON" })).toContainText("Credited");
+  await shot(page, "en-list-credited");
 
   // A link kept from before says why there is nothing left to do.
   await page.goto(`/app/finance/credits/new?invoice=${id}`);
@@ -176,6 +179,13 @@ test("a customer invoice cancelled by a credit note leaves its shipment to be in
   await expect(page.getByTestId("customer-invoice-status")).toHaveText("已全额贷记");
   await expect(page.getByTestId("invoice-create-credit")).toHaveCount(0);
   await shot(page, "zh-invoice-credited");
+  // The order says the same, and that its shipment is to be invoiced again.
+  await page.getByRole("link", { name: "SO-FIN-BROWSER-USD" }).first().click();
+  await expect(page).toHaveURL(/\/app\/sales\/orders\//);
+  await expect(page.getByRole("heading", { name: "SO-FIN-BROWSER-USD" })).toBeVisible();
+  await expect(page.getByText("已全额贷记").first()).toBeVisible();
+  await expect(page.getByText("开销售发票", { exact: true }).first()).toBeVisible();
+  await shot(page, "zh-order-credited");
 });
 
 test("someone without credit notes is offered none", async ({ page }) => {

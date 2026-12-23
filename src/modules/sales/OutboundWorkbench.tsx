@@ -72,7 +72,7 @@ import { ActionableMetricCard } from "../../components/cards/ActionableMetricCar
 import { ExportButton, ListCard, ListSearchCard, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from "./salesOrderStatus";
-import { reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
+import { nothingOwed, reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
 
 // The interface language for this render. OutboundWorkbench, the root of every
 // page here, sets it from the i18n context before its children render. The
@@ -634,6 +634,7 @@ const INVOICE_STATUS: Record<string, [string, string]> = {
   to_be_paid: ["To be paid", "待收款"],
   partially_settled: ["Partly paid", "部分付款"],
   settled: ["Paid", "已结清"],
+  credited: ["Credited", "已全额贷记"],
 };
 const invoiceStatus = (invoice: Pick<InvoiceRef, "status" | "paymentStatus">) => {
   const code = invoice.status === "issued" && invoice.paymentStatus ? invoice.paymentStatus : invoice.status;
@@ -2254,7 +2255,7 @@ function OrderDetail({ id }: { id: string }) {
     stageHint = salesOrderStageHint(data.order, stage);
   // The order's steps (design audit L7-42), each with a short note.
   const billing = (invoices || []).filter((invoice) => !["draft", "cancelled", "void", "voided"].includes(invoice.status)),
-    unpaid = billing.filter((invoice) => invoice.paymentStatus !== "settled").length,
+    unpaid = billing.filter((invoice) => !nothingOwed(invoice)).length,
     postedShipments = data.shipments.filter((shipment) => shipment.postingStatus === "posted").length;
   const progress = salesOrderProgress({ workflowStatus: data.order.workflowStatus, lines: data.lines, invoicing, invoices });
   const stepDone = (key: SalesProgressStep["key"]) => progress.find((step) => step.key === key)?.status === "done";

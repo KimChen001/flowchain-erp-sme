@@ -420,6 +420,9 @@ supplier's credit note for a reason:
 Goods credited as not received or as a duplicate can be invoiced again. Goods
 returned after a price correction are credited at the corrected price.
 
+An invoice that credit notes took off in full reads **Credited**, not **Paid**,
+on its page and in the lists, where it has a status filter of its own.
+
 **In the research workspaces:**
 - Both have the twelve assumed purchase requests (section 1). M5's purchasing side stops at receipts: it has no supplier invoices or payments.
 - UCI has one supplier invoice per posted receipt, dated up to 5 days after it and due 30 days after the invoice, made through the app's own commands, with three stated differences picked by a fixed hash:

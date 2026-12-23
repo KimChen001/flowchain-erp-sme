@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createOperationalFinanceO2cReadService } from './operational-finance-o2c-read-service.mjs'
+import { columns } from './test-fixtures/in-memory-prisma.mjs'
 import { billPaymentStatus, createOperationalFinanceReadService, pagedInGroups } from './operational-finance-read-service.mjs'
 
 // 2026-11-10 screenshot review: the receivables and customer invoice lists
@@ -28,11 +29,13 @@ const userWith = (permissions) => ({
 // finance reads use: equals, in, not, gt, lt, contains (insensitive), AND,
 // OR, NOT and a to-one relation's `is`. Relations are nested objects.
 const comparable = (value) => (value instanceof Date ? value.getTime() : typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value)
-function matchesField(value, condition) {
+function matchesField(value, condition, row) {
   if (condition === null || typeof condition !== 'object' || condition instanceof Date) return comparable(value) === comparable(condition)
   if ('is' in condition) return value ? matches(value, condition.is) : false
   return Object.entries(condition).every(([operator, operand]) => {
     if (operator === 'mode') return true
+    // A column of the same row (Prisma's field reference).
+    if (operator === 'equals') return comparable(value) === comparable(operand?.column ? row[operand.column] : operand)
     if (operator === 'in') return operand.includes(value)
     if (operator === 'not') return operand === null ? value !== null && value !== undefined : value !== null && value !== undefined && comparable(value) !== comparable(operand)
     if (operator === 'gt') return comparable(value) > comparable(operand)
@@ -46,12 +49,13 @@ function matches(row, where = {}) {
     if (key === 'AND') return condition.every((part) => matches(row, part))
     if (key === 'OR') return condition.some((part) => matches(row, part))
     if (key === 'NOT') return !(Array.isArray(condition) ? condition.some((part) => matches(row, part)) : matches(row, condition))
-    return matchesField(row[key], condition)
+    return matchesField(row[key], condition, row)
   })
 }
 function model(rows, calls, name) {
   const filtered = (where) => rows.filter((row) => matches(row, where))
   return {
+    fields: columns,
     count: async ({ where } = {}) => filtered(where).length,
     findMany: async ({ where, orderBy = [], skip = 0, take, distinct, select } = {}) => {
       calls.push([name, { where, orderBy, skip, take }])
@@ -232,12 +236,16 @@ test('the supplier invoice list shows and counts approved invoices by where thei
     bill('INV-E005', 'approved', null, '2026-11-05'),
     bill('INV-F006', 'exception', null, '2026-11-06'),
     bill('INV-G007', 'approved', 'cancelled', '2026-11-07'),
+    // Credit notes took off all of it, or only a part before the rest was paid.
+    { ...bill('INV-H008', 'approved', null, '2026-11-08'), payableObligation: { status: 'settled', originalAmount: '19.6000', approvedCreditAmount: '19.6000' } },
+    { ...bill('INV-I009', 'approved', null, '2026-11-09'), payableObligation: { status: 'settled', originalAmount: '19.6000', approvedCreditAmount: '4.0000' } },
   ]
   const calls = []
   const prisma = {
     tenant: { findUnique: async () => ({ timezone: 'Europe/London' }) },
     user: { findFirst: async () => structuredClone(userWith(PERMISSIONS)) },
     supplierInvoice: model(bills, calls, 'supplierInvoice'),
+    payableObligation: { fields: columns },
     financeMatchException: { groupBy: async () => [] },
   }
   const read = createOperationalFinanceReadService({ prisma, capabilities: { 'supplier-invoice': { enabled: true } }, now: () => NOW })
@@ -253,15 +261,17 @@ test('the supplier invoice list shows and counts approved invoices by where thei
     'INV-E005': ['approved', null],
     'INV-F006': ['exception', null],
     'INV-G007': ['approved', null],
+    'INV-H008': ['approved', 'credited'],
+    'INV-I009': ['approved', 'settled'],
   })
-  assert.deepEqual(result.counts, { submitted: 0, exception: 1, matched: 0, approved: 5, to_pay: 2, partially_settled: 1, settled: 1 })
+  assert.deepEqual(result.counts, { submitted: 0, exception: 1, matched: 0, approved: 7, to_pay: 2, partially_settled: 1, settled: 2 })
   // Each card's filter lists what it counts; "approved" is still every approved invoice.
-  for (const [status, numbers] of [['to_pay', ['INV-D004', 'INV-C003']], ['partially_settled', ['INV-B002']], ['settled', ['INV-A001']]]) {
+  for (const [status, numbers] of [['to_pay', ['INV-D004', 'INV-C003']], ['partially_settled', ['INV-B002']], ['settled', ['INV-I009', 'INV-A001']], ['credited', ['INV-H008']]]) {
     const filtered = await read.listSupplierInvoices({ status }, { identity })
     assert.deepEqual(filtered.items.map((row) => row.invoiceNumber), numbers, status)
     assert.equal(filtered.total, numbers.length, status)
   }
-  assert.equal((await read.listSupplierInvoices({ status: 'approved' }, { identity })).total, 5)
+  assert.equal((await read.listSupplierInvoices({ status: 'approved' }, { identity })).total, 7)
   assert.deepEqual((await read.listSupplierInvoices({ status: 'held' }, { identity })).items.map((row) => row.invoiceNumber), ['INV-D004'])
 })
 

@@ -205,7 +205,7 @@ test('an invoice shows where its payment stands, and an exception with every dif
   for (const [count, status] of [['to_pay', 'to_pay'], ['partially_settled', 'partially_settled'], ['settled', 'settled']])
     assert.match(list, new RegExp(`value=\\{count\\("${count}"\\)\\}[^\\n]*to="/app/procurement/bills\\?status=${status}"`))
   assert.doesNotMatch(list, /count\("approved"\)/)
-  assert.match(list, /invoice: \["draft", "submitted", "matched", "exception", "approved", "to_pay", "partially_settled", "settled", "cancelled"\]/)
+  assert.match(list, /invoice: \["draft", "submitted", "matched", "exception", "approved", "to_pay", "partially_settled", "settled", "credited", "cancelled"\]/)
   const screens = read('src/modules/finance/SupplierInvoiceScreens.tsx')
   assert.match(screens, /readyToApprove\s*\? <ToneChip label=\{say\("Variance approved, ready to approve", "差异已批准，待批准"\)\} tone="warning"/)
   // Without the match to read, the invoice's own match status decides.

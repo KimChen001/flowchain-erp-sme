@@ -77,9 +77,12 @@ export type SalesProgressFacts = {
   // steps then say nothing.
   invoicing: "nothing_shipped" | "not_invoiced" | "partly_invoiced" | "invoiced" | null;
   // The order's customer invoices: their status and, once issued, where
-  // their payment stands (to_be_paid, partially_settled, settled).
+  // their payment stands (to_be_paid, partially_settled, settled, credited).
   invoices: Array<{ status: string; paymentStatus?: string | null }> | null;
 };
+
+// Paid, or credited in full.
+export const nothingOwed = (invoice: { paymentStatus?: string | null }) => invoice.paymentStatus === "settled" || invoice.paymentStatus === "credited";
 
 export function salesOrderProgress(facts: SalesProgressFacts): SalesProgressStep[] {
   const cancelled = facts.workflowStatus === "cancelled",
@@ -90,7 +93,7 @@ export function salesOrderProgress(facts: SalesProgressFacts): SalesProgressStep
     invoiced = shipped && facts.invoicing === "invoiced",
     // Drafts and cancelled invoices bill nothing; every other invoice must be paid.
     billing = (facts.invoices || []).filter((invoice) => !["draft", "cancelled", "void", "voided"].includes(invoice.status)),
-    paid = invoiced && billing.length > 0 && billing.every((invoice) => invoice.paymentStatus === "settled");
+    paid = invoiced && billing.length > 0 && billing.every(nothingOwed);
   const done = [placed, reserved, shipped, invoiced, paid];
   const keys: SalesProgressStep["key"][] = ["ordered", "reserved", "shipped", "invoiced", "paid"];
   const current = cancelled ? -1 : done.findIndex((value) => !value);

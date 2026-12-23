@@ -186,7 +186,7 @@ test('the route exposes cancel and cancel-preview for customer invoices, and the
 })
 
 test('an issued customer invoice reads where its payment stands, from its receivable', () => {
-  assert.deepEqual(Object.keys(CUSTOMER_INVOICE_PAYMENT_STATUSES), ['to_be_paid', 'partially_settled', 'settled'])
+  assert.deepEqual(Object.keys(CUSTOMER_INVOICE_PAYMENT_STATUSES), ['to_be_paid', 'partially_settled', 'settled', 'credited'])
   assert.equal(customerInvoicePaymentStatus('issued', 'open'), 'to_be_paid')
   assert.equal(customerInvoicePaymentStatus('issued', 'overdue'), 'to_be_paid')
   assert.equal(customerInvoicePaymentStatus('issued', 'partially_settled'), 'partially_settled')
@@ -349,7 +349,7 @@ test('the invoice form and page: remaining quantities, the order by number, the 
   assert.match(source, /const nothingToDo = !actions\.length && !canOpenDocument && !nextOnReceivable && !paidInFull;/)
   assert.match(source, /\{nothingToDo && <span[^\n]*\{t\("finance\.noActions"\)\}/)
   // The list filters by payment state and the search follows typing through the router.
-  assert.match(source, /statuses=\{\["draft", "submitted", "approved", "issued", "to_be_paid", "partially_settled", "settled", "cancelled"\]\}/)
+  assert.match(source, /statuses=\{\["draft", "submitted", "approved", "issued", "to_be_paid", "partially_settled", "settled", "credited", "cancelled"\]\}/)
   assert.match(source, /window\.setTimeout\(\(\) => setQuery\(\{ search: search\.trim\(\) \}\), SEARCH_DELAY\)/)
   assert.doesNotMatch(source, /new PopStateEvent\("popstate"\)/)
   // The aging page says its title once.

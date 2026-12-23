@@ -109,8 +109,8 @@ test('a supplier\'s invoices read as the invoice list reads them: To pay, Partly
   const activity = read('src/modules/srm/supplierActivity.tsx')
   assert.match(activity, /const shown = shownBillStatus\(row\); return <StatusChip label=\{billStatusLabel\(shown\)\} tone=\{financeStatusTone\(shown\)\} \/>;/)
   const insights = read('server/domain/supplier-insights.mjs')
-  assert.match(insights, /payableObligation: \{ select: \{ status: true \} \}/)
-  assert.match(insights, /paymentStatus: billPaymentStatus\(row\.status, row\.payableObligation\?\.status\),/)
+  assert.match(insights, /payableObligation: \{ select: OBLIGATION_STATE_SELECT \}/)
+  assert.match(insights, /paymentStatus: billPaymentStatus\(row\.status, obligationPaymentState\(row\.payableObligation\)\),/)
   // The rule the invoice list uses.
   assert.equal(billPaymentStatus('approved', 'open'), null)
   assert.equal(billPaymentStatus('approved', 'approved'), 'to_pay')

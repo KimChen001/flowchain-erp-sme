@@ -96,6 +96,7 @@ const tokenKeys: Record<string, TranslationKey> = {
   export_ready: "finance.status.export_ready",
   partially_settled: "finance.status.partially_settled",
   settled: "finance.status.settled",
+  credited: "finance.status.credited",
   open: "finance.status.open",
   overdue: "finance.status.overdue",
   reviewed: "finance.status.reviewed",
@@ -555,8 +556,8 @@ const LIST_COPY = {
 // The statuses each list's filter offers, besides those on the page.
 const STATUS_OPTIONS: Record<string, string[]> = {
   // to_pay, partially_settled and settled: approved invoices by payment state.
-  invoice: ["draft", "submitted", "matched", "exception", "approved", "to_pay", "partially_settled", "settled", "cancelled"],
-  payable: ["outstanding", "overdue", "approved", "export_ready", "held", "partially_settled", "settled", "cancelled"],
+  invoice: ["draft", "submitted", "matched", "exception", "approved", "to_pay", "partially_settled", "settled", "credited", "cancelled"],
+  payable: ["outstanding", "overdue", "approved", "export_ready", "held", "partially_settled", "settled", "credited", "cancelled"],
   credit: [],
   match: [],
 };
@@ -890,6 +891,8 @@ function FinanceList({
                   const id = String(row.id || "");
                   const billId = String(row.supplierInvoiceId || "");
                   const rawStatus = statusOf(row);
+                  // "credited" when credit notes took off all of it.
+                  const shownStatus = String(row.paymentStatus || rawStatus);
                   const pastDue = PAYABLE_OPEN_STATUSES.includes(rawStatus) && Number(row.outstandingAmount ?? 1) !== 0 && Boolean(row.dueDate) && String(row.dueDate).slice(0, 10) < today;
                   const next = actionsOf(row);
                   return (
@@ -905,7 +908,7 @@ function FinanceList({
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.outstandingAmount, row.currency, locale)}</td>
                       <td className={tdNowrapClass}>
                         <div className="flex flex-wrap items-center gap-1">
-                          <StatusChip label={statusText(rawStatus)} tone={statusToneOf(rawStatus)} />
+                          <StatusChip label={statusText(shownStatus)} tone={statusToneOf(shownStatus)} />
                           {pastDue && <StatusChip label={statusText("overdue")} tone="danger" />}
                         </div>
                         {next.length > 0 && <div className="mt-1 hidden text-[11px] sm:block" style={{ color: A.sub }}>{tr("next")}{colon}{next.join(" · ")}</div>}

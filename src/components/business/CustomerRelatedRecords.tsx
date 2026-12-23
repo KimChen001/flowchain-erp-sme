@@ -122,6 +122,7 @@ const INVOICE_STATUS: Record<string, [string, string]> = {
   to_be_paid: ["To be paid", "待收款"],
   partially_settled: ["Partly paid", "部分付款"],
   settled: ["Paid", "已结清"],
+  credited: ["Credited", "已全额贷记"],
   disputed: ["Disputed", "有争议"],
   cancelled: ["Cancelled", "已取消"],
   voided: ["Void", "已作废"],

@@ -195,6 +195,42 @@ test('a credit larger than what is owed is refused, and a draft goes no further 
   assert.deepEqual([preview.allowed, codes(preview)], [false, ['CREDIT_INVOICE_NOT_OPEN']])
 })
 
+test('an invoice settled by credits alone reads credited, not paid, in every list and count', async () => {
+  const get = async (path, key = 'finance') => (await call(key, 'GET', path)).body
+  const states = async (path, column) => {
+    const read = async (status) => (await get(`${path}?pageSize=100&status=${status}`)).items.map((row) => row[column]).sort()
+    const listed = await get(`${path}?pageSize=100`)
+    return { credited: await read('credited'), settled: await read('settled'), counted: listed.counts.settled, rows: listed.items }
+  }
+  // One supplier invoice credited in full, one paid; the same for customers.
+  await receipt('K')
+  const credited = await approvedBill('K')
+  const bill = await start('supplier', credited)
+  await approve(bill, await credit(bill, 'duplicate'))
+  await receipt('L')
+  const paid = await approvedBill('L')
+  await prisma.payableObligation.update({ where: { supplierInvoiceId: paid }, data: { outstandingAmount: '0', status: 'settled' } })
+  const cancelled = await issuedSale('M')
+  const sale = await start('customer', cancelled)
+  await approve(sale, await credit(sale, 'cancel_invoice'))
+  const received = await issuedSale('N')
+  await prisma.receivableObligation.update({ where: { customerInvoiceId: received }, data: { outstandingAmount: '0', status: 'settled' } })
+
+  for (const [path, column, one, other] of [
+    [bills, 'id', credited, paid], ['/api/finance/payables', 'supplierInvoiceId', credited, paid],
+    [sales, 'id', cancelled, received], ['/api/finance/receivables', 'customerInvoiceId', cancelled, received],
+  ]) {
+    const found = await states(path, column)
+    assert.ok(found.credited.includes(one) && !found.credited.includes(other), `${path} credited`)
+    assert.ok(found.settled.includes(other) && !found.settled.includes(one), `${path} settled`)
+    assert.equal(found.counted, found.settled.length, `${path} counts what the filter lists`)
+    assert.deepEqual([one, other].map((id) => found.rows.find((row) => row[column] === id).paymentStatus), ['credited', 'settled'], path)
+  }
+  // A role that sees no amounts is told the same.
+  const hidden = await get(`${bills}/${credited}`, 'operations')
+  assert.deepEqual([hidden.paymentStatus, hidden.payable?.paymentStatus, hidden.payable?.originalAmount], ['credited', 'credited', null])
+})
+
 test('the reason is on record, and a role without credit notes cannot give one', async () => {
   await receipt('J')
   const id = await approvedBill('J')

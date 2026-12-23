@@ -179,9 +179,9 @@ export function InvoiceCredits({ kind, invoiceId, credits }: { kind: CreditKind;
   );
 }
 
-// Settled without a payment: credit notes took off all of it.
-export const fullyCredited = (row: { originalAmount?: string | number | null; approvedCreditAmount?: string | number | null } | null | undefined) =>
-  Number(row?.approvedCreditAmount) > 0 && Number(row?.approvedCreditAmount) === Number(row?.originalAmount);
+// Settled without a payment: credit notes took off all of it (the server's
+// obligationPaymentState, which a role that sees no amounts gets too).
+export const fullyCredited = (row: { paymentStatus?: string | null } | null | undefined) => row?.paymentStatus === "credited";
 
 // Among an invoice's actions: a credit without a return. The page shows it
 // while something is still owed on the invoice.
