@@ -38,6 +38,9 @@ async function loadClient() {
     import { ReorderPointsPart, saveReorderPoint } from './src/modules/ai-assistant/v2/parts/ReorderPointsPart.tsx'
     export const pointCard = (props) => renderToStaticMarkup(createElement(ReorderPointsPart, { onNavigate: navigate, ...props }))
     export { saveReorderPoint }
+    import { OrderChangePart, orderChangeActionId, orderChangeStart } from './src/modules/ai-assistant/v2/parts/OrderChangePart.tsx'
+    export const changeCard = (props) => renderToStaticMarkup(createElement(OrderChangePart, { onNavigate: navigate, ...props }))
+    export { orderChangeActionId, orderChangeStart }
   `
   const result = await build({
     stdin: { contents: entry, resolveDir: root, loader: 'tsx', sourcefile: 'assistant-v2-parts-entry.tsx' },
@@ -132,7 +135,7 @@ test('the protocol accepts the design example and every event type, and lists th
     assert.ok(result.success, `${line.slice(0, 60)}: ${result.success ? '' : JSON.stringify(result.error.issues)}`)
   }
   assert.deepEqual([...STREAM_EVENT_TYPES], ['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations'])
+  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change'])
   const envelope = { v: 2, seq: 3 }
   for (const event of [
     { ...envelope, type: 'flag', partId: 'p1', spans: [{ text: '600', kind: 'number', reason: 'not_in_tool_results' }] },
@@ -1109,4 +1112,51 @@ test('saving a reorder point sends the item\'s version, and an item changed sinc
   assert.deepEqual(await run(Object.assign(new Error('changed'), { code: 'VERSION_CONFLICT' })), { status: 'changed', version: 7, recorded: 290 })
   assert.equal(sent.at(-1), '/api/master-data/items/ITEM%201')
   assert.deepEqual(await run(Object.assign(new Error('no'), { code: 'PERMISSION_DENIED' })), { status: 'failed', code: 'PERMISSION_DENIED' })
+})
+
+// ----------------------------------------------------------- order change card
+
+const changeLine = (over = {}) => ({ lineId: 'L-1', itemId: null, sku: 'LDM-001', name: 'Load Cell', unit: 'pcs', quantity: { from: 40, to: 1250 }, unitPrice: null, ...over })
+const changeProps = (over = {}) => ({ cardId: 'thr_7f2c:msg_19:p2', ref: ref('purchase_order', 'PO-ID-1', 'PO-202612-0003'), party: 'Acme', currency: 'USD', lines: [changeLine()], promisedDate: null, approval: false, reason: null, ...over })
+const newChangeLine = changeLine({ lineId: null, itemId: 'I-NEW', sku: 'NEW-1', name: 'New item', unit: 'box', quantity: { from: null, to: 6 } })
+const removedChangeLine = changeLine({ lineId: 'L-2', sku: 'LDM-002', name: 'Bracket', quantity: { from: 40, to: null } })
+
+test('the order change card shows each line before and after with one button, in both languages', async () => {
+  const valid = (over) => safeParsePartProps('order_change', changeProps(over)).success
+  assert.ok(valid() && valid({ lines: [newChangeLine, removedChangeLine] }) && valid({ lines: [], promisedDate: { from: null, to: '2027-01-20' } }))
+  for (const bad of [{ lines: [] }, { ref: ref('rfq', 'RFQ-1') }, { lines: [changeLine({ lineId: null })] }, { lines: [changeLine({ itemId: 'I-1' })] }, { lines: [{ ...newChangeLine, quantity: { from: null, to: null } }] }]) assert.ok(!valid(bad), JSON.stringify(bad))
+  const client = await loadClient()
+  const props = changeProps({ approval: true, lines: [changeLine({ unitPrice: { from: 5, to: 4.5 } }), { ...newChangeLine, unitPrice: { from: null, to: 12 } }, removedChangeLine] })
+  const lines = (markup) => [...markup.matchAll(/data-testid="ai-v2-order-change-line"[^>]*>.*?<span class="tabular-nums"[^>]*>([^<]*)</g)].map((match) => match[1])
+  const en = client.changeCard({ props, language: 'en-US' })
+  assert.deepEqual(lines(en), ['40 → 1,250 pcs · $5.00 → $4.50', 'Add 6 boxes · $12.00', 'Remove (was 40 pcs)'])
+  assert.match(en, /data-testid="ai-v2-order-change-open"[^>]*>Check and save</)
+  assert.match(en, /data-testid="ai-v2-order-change-approval"/)
+  assert.match(en, /data-business-id="PO-ID-1"/)
+  assert.doesNotMatch(en, CJK)
+  const zh = client.changeCard({ props, language: 'zh-CN' })
+  assert.match(zh, />核对并保存</)
+  assert.match(zh, /40 → 1,250 件/)
+  const sales = client.changeCard({ props: changeProps({ ref: ref('sales_order', 'SO-1', 'SO-202612-0007'), lines: [], promisedDate: { from: '2027-01-10', to: '2027-01-20' } }), language: 'en-US' })
+  assert.match(sales, /data-testid="ai-v2-order-change-date"[^]*Jan 10, 2027 → Jan 20, 2027/)
+  assert.doesNotMatch(sales, /data-testid="ai-v2-order-change-approval"/)
+  // Saved already, when the answer is shown again: what happened, and no button.
+  for (const [waits, words] of [[false, 'Changed'], [true, 'Sent for approval']]) {
+    const saved = client.changeCard({ props, language: 'en-US', receipt: { type: 'purchase_order', id: 'PO-ID-1', waits, steps: [] } })
+    assert.match(saved, new RegExp(`data-testid="ai-v2-order-change-saved"[^>]*>[^<]*${words}`))
+    assert.doesNotMatch(saved, /ai-v2-order-change-open/)
+  }
+  const answer = client.answer({ parts: [ui('p2', 'order_change', props, [props.ref])], language: 'en-US' })
+  assert.match(answer, /data-part-id="p2" data-component="order_change"[^]*data-testid="ai-v2-order-change"/)
+})
+
+test('the change window starts with the card\'s lines, and the save is named by the card and the version', async () => {
+  const client = await loadClient()
+  assert.equal(client.orderChangeActionId('thr_7f2c:msg_19:p2', 4), 'thr_7f2c:msg_19:p2:change_order:v4')
+  const start = client.orderChangeStart(changeProps({ reason: 'More demand', promisedDate: { from: null, to: '2027-01-20' }, lines: [changeLine(), changeLine({ lineId: 'L-3', quantity: { from: 7, to: 7 }, unitPrice: { from: 5, to: 4.5 } }), removedChangeLine, newChangeLine] }))
+  assert.deepEqual(start, {
+    lines: { 'L-1': { quantity: '1250' }, 'L-3': { unitPrice: '4.5' }, 'L-2': { removed: true } },
+    added: [{ item: { id: 'I-NEW', sku: 'NEW-1', name: 'New item', unit: 'box' }, quantity: '6', unitPrice: '' }],
+    promisedDate: '2027-01-20', reason: 'More demand',
+  })
 })

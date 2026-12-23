@@ -71,6 +71,7 @@ import { useConfirm } from "../../components/ui/ConfirmDialog";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { ExportButton, ListCard, ListSearchCard, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
 import { changeSentences, type OrderChanges } from "./orderChange";
+import { ORDER_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { SalesOrderChangePanel } from "./SalesOrderChangePanel";
 import { SalesOrderClosePanel } from "./SalesOrderClosePanel";
 import { SALES_ORDER_CLOSE_REASONS } from "../../i18n/salesOrderCloseReasons";
@@ -1598,6 +1599,10 @@ function OrderDetail({ id }: { id: string }) {
   }, [id]);
   useEffect(() => {
     void refresh();
+    // A change saved in the assistant beside the page shows here too.
+    const reread = () => void refresh();
+    window.addEventListener(ORDER_CHANGED_EVENT, reread);
+    return () => window.removeEventListener(ORDER_CHANGED_EVENT, reread);
   }, [refresh]);
   const selectedLine = data?.lines.find((row) => row.id === selectedLineId),
     selectable = data?.availability

@@ -14,7 +14,7 @@ import { AttentionRows, type AttentionFact } from "./v2/AttentionRows";
 import type { AssistantOpenPage } from "./PageHelp";
 import { aboutReportContext, aboutReportStarters, type AboutReport } from "./v2/aboutReport";
 import { emptyAssistantV2Message, finishAssistantV2Message, foldAssistantV2Event, type AssistantV2Message } from "./v2/foldEvents";
-import type { PrReceipt, RecordActionReceipt, ReorderPointsReceipt, SetupReceipt } from "./v2/parts/types";
+import type { PrReceipt, CardReceipt, ReorderPointsReceipt, SetupReceipt } from "./v2/parts/types";
 import { setupCreatedRecords } from "./v2/parts/SetupRecordsPart";
 import { assistantV2Failure, newThreadId, streamAssistantV2, type AssistantV2FormResult } from "./v2/streamClient";
 import { previousTurnsOf } from "./v2/previousTurns";
@@ -224,7 +224,7 @@ export default function FloatingAiAssistant({
   const [setupReceipts, setSetupReceipts] = useState<Record<string, SetupReceipt>>({});
   const reportedSetupRef = useRef(new Set<string>());
   // Record card receipts by card id, and the steps already reported.
-  const [actionReceipts, setActionReceipts] = useState<Record<string, RecordActionReceipt>>({});
+  const [actionReceipts, setActionReceipts] = useState<Record<string, CardReceipt>>({});
   const reportedActionsRef = useRef(new Set<string>());
   const [pointReceipts, setPointReceipts] = useState<Record<string, ReorderPointsReceipt>>({});
   // What readiness last said: whether the assistant answers here (with the
@@ -474,8 +474,8 @@ export default function FloatingAiAssistant({
     setSetupReceipts((current) => ({ ...current, [formId]: receipt }));
   }
 
-  // Each step taken in a record card, reported once, with the next question.
-  function recordActionReceipt(cardId: string, receipt: RecordActionReceipt) {
+  // Each step taken in a record or order change card, reported once, with the next question.
+  function recordActionReceipt(cardId: string, receipt: CardReceipt) {
     const fresh = receipt.steps.filter((step) => !reportedActionsRef.current.has(step.actionId));
     for (const step of fresh) reportedActionsRef.current.add(step.actionId);
     if (fresh.length) pendingFormResultsRef.current = [...pendingFormResultsRef.current, ...fresh.map((step) => ({ actionId: step.actionId, type: receipt.type, id: receipt.id, action: step.action }))];

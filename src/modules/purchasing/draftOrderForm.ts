@@ -10,6 +10,20 @@ export type DraftLineFields = { quantity: string; unitPrice: string; promisedDat
 export type DraftFieldName = "quantity" | "unitPrice" | "promisedDate";
 export type DraftLineChange = { purchaseOrderLineId: string; quantity?: string; unitPrice?: string; promisedDate?: string; remove?: true };
 
+// What a "Change order" window opens with when the change was asked for in the
+// chat: by line id, the fields that differ; the new lines; the promised date
+// (a sales order's); and why, when the person said so.
+export type OrderChangeStart = {
+  lines: Record<string, { quantity?: string; unitPrice?: string; removed?: boolean }>;
+  added: Array<{ item: { id: string; sku: string; name: string; unit?: string | null }; quantity: string; unitPrice: string }>;
+  promisedDate?: string;
+  reason?: string;
+};
+
+/** The lines' fields with what the window was asked to start with; a line no longer on the order is left out. */
+export const startedLines = <Fields extends { quantity: string; unitPrice: string; removed: boolean }>(fields: Record<string, Fields>, start?: OrderChangeStart): Record<string, Fields> =>
+  Object.fromEntries(Object.entries(fields).map(([id, line]) => [id, { ...line, ...start?.lines[id] }]));
+
 const SCALE = 10_000n;
 const LIMIT = 10n ** 18n;
 

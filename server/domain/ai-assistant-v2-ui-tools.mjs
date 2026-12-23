@@ -1,4 +1,4 @@
-import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, RECORD_ACTION_TYPES, RECORD_EMPHASES, REORDER_POINT_ROWS, RFQ_INVITATION_LINES, RFQ_INVITATION_SUPPLIERS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
+import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, ORDER_CHANGE_ROWS, RECORD_ACTION_TYPES, RECORD_EMPHASES, REORDER_POINT_ROWS, RFQ_INVITATION_LINES, RFQ_INVITATION_SUPPLIERS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
 import { RECORD_ACTION_RULES, recordActionsNow } from '../../shared/assistant-record-actions.mjs'
 import { PURCHASE_SUGGESTION_SOURCES, suggestNeedByDate } from '../../shared/purchase-suggestion.mjs'
 import { can } from '../auth/authorization-service.mjs'
@@ -12,6 +12,8 @@ import { checkAiModelFirstGrounding } from './ai-model-first-grounding.mjs'
 import { aiSkillUnitLabel } from './ai-skill-copy.mjs'
 import { itemStockUnit } from './item-stock-unit.mjs'
 import { findPaymentTerm } from './standard-payment-terms.mjs'
+import { capabilityForEnvironment } from './capability-registry.mjs'
+import { OrderChangePreviewError, previewOrderChange } from './order-change-preview.mjs'
 import { approvalAuthorIds, approverStanding, mayApprove } from './self-approval.mjs'
 
 // The UI tools of assistant v2 (docs/ai-assistant-v2-design.md §3.6, §4, §4.1,
@@ -383,7 +385,7 @@ const showTable = defineUiTool({
       list: listParam,
       title: titleParam,
       sort: { type: 'object', properties: { column: { type: 'string', minLength: 1, maxLength: 64 }, direction: { type: 'string', enum: ['asc', 'desc'] } }, required: ['column'], additionalProperties: false, description: 'Sort by one column; the result\'s order by default.' },
-      limit: { type: 'integer', minimum: 1, maximum: 50, description: 'How many rows, 20 by default.' },
+      limit: { type: 'integer', minimum: 1, maximum: 50 },
     },
     required: ['source', 'columns'],
     additionalProperties: false,
@@ -516,7 +518,7 @@ const showRecords = defineUiTool({
     properties: {
       source: sourceParam,
       refs: { type: 'array', minItems: 1, maxItems: 6, items: refParam, description: 'Refs from the source result.' },
-      emphasis: { type: 'string', enum: [...RECORD_EMPHASES], description: 'overdue, pending or info.' },
+      emphasis: { type: 'string', enum: [...RECORD_EMPHASES] },
     },
     required: ['source', 'refs'],
     additionalProperties: false,
@@ -540,8 +542,8 @@ const showChart = defineUiTool({
     properties: {
       source: sourceParam,
       kind: { type: 'string', enum: [...CHART_KINDS] },
-      x: { type: 'string', minLength: 1, maxLength: 64, description: 'The column along the axis.' },
-      series: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 64 }, description: 'Number columns, all in one unit.' },
+      x: { type: 'string', minLength: 1, maxLength: 64 },
+      series: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 64 } },
       list: listParam,
       title: titleParam,
     },
@@ -603,7 +605,7 @@ const showKpis = defineUiTool({
     type: 'object',
     properties: {
       source: { ...sourceParam, description: 'The source of a workspace_summary result of this answer, for example workspace_summary#1.' },
-      keys: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', minLength: 1, maxLength: 64 }, description: 'Keys of the workspace_summary result.' },
+      keys: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', minLength: 1, maxLength: 64 } },
     },
     required: ['source', 'keys'],
     additionalProperties: false,
@@ -869,7 +871,7 @@ export function namesAnItem(question) {
 
 const suggestPurchaseRequest = defineUiTool({
   name: 'suggest_purchase_request',
-  description: 'Show the in-chat purchase request form from a suggest_purchase_lines result (source). from user_named: the items the user named in this question, listed in lines. from agreed: the items the user agreed to, named or proposed earlier in this conversation, listed in lines, or no lines for every item of the latest form. from suggestions: the suggested items (all, or those listed in lines), for the user to choose. Quantity, supplier and need-by date in a line are used only for an item the user named or agreed to, and only when the user gave or changed them; otherwise the server fills every value. A line may also carry an item\'s quantity from the latest optimize_order_plan decision, which the form shows as the best plan\'s: after that tool, pass each item\'s decided quantity. A quantity the user named below the item\'s minimum order (minimumOrderQuantity of its suggest_purchase_lines row, the preferred supplier\'s) starts at the minimum, and the form shows what they asked for: say so in one sentence. With another supplier the user named, their quantity stays. The result lists each line as the form shows it; describe those quantities. Named and agreed items are ticked (unless open orders already cover them); the user ticks the rest and creates the draft with their own click. A supplier the user named that is not yet an approved supplier of the item, but is an active supplier of the workspace, goes on the line when the user may add approved suppliers: when the user clicks Create, the form adds it as an approved supplier of the item, then creates the request. Pass unitPrice, currency and leadTimeDays only for such a supplier and only as the user typed them; the user can also enter them in the form.',
+  description: 'Show the in-chat purchase request form from a suggest_purchase_lines result (source). from user_named: the items the user named in this question, listed in lines. from agreed: the items the user agreed to, named or proposed earlier in this conversation, listed in lines, or no lines for every item of the latest form. from suggestions: the suggested items (all, or those listed in lines), for the user to choose. Quantity, supplier and need-by date in a line are used only for an item the user named or agreed to, and only when the user gave or changed them; otherwise the server fills every value. A line may also carry an item\'s quantity from the latest optimize_order_plan decision, which the form shows as the best plan\'s: after that tool, pass each item\'s decided quantity. A quantity the user named below the item\'s minimum order (minimumOrderQuantity of its suggest_purchase_lines row, the preferred supplier\'s) starts at the minimum, and the form shows what they asked for: say so in one sentence. With another supplier the user named, their quantity stays. The result lists each line as the form shows it; describe those quantities. Named and agreed items are ticked (unless open orders already cover them); the user ticks the rest and creates the draft with their own click.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -877,7 +879,6 @@ const suggestPurchaseRequest = defineUiTool({
       from: { type: 'string', enum: ['user_named', 'agreed', 'suggestions'] },
       lines: {
         type: 'array',
-        minItems: 0,
         maxItems: MAX_FORM_LINES,
         items: {
           type: 'object',
@@ -885,9 +886,9 @@ const suggestPurchaseRequest = defineUiTool({
             sku: { type: 'string', minLength: 1, maxLength: 120 },
             quantity: { type: 'number', exclusiveMinimum: 0, description: 'Only a quantity the user typed or changed, or the item\'s quantity in the latest optimize_order_plan decision.' },
             supplier: { type: 'string', minLength: 1, maxLength: 200, description: 'Only a supplier the user named: its name, code or id.' },
-            needByDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', minLength: 10, maxLength: 10, description: 'Only a date the user gave, YYYY-MM-DD.' },
+            needByDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Only a date the user gave, YYYY-MM-DD.' },
             unitPrice: { type: 'number', minimum: 0, maximum: 1000000000, description: 'Only a unit price the user typed for a supplier that is not yet approved for the item.' },
-            currency: { type: 'string', pattern: '^[A-Za-z]{3}$', minLength: 3, maxLength: 3, description: 'Only a currency the user gave with that price (code or sign), as a 3-letter code.' },
+            currency: { type: 'string', pattern: '^[A-Za-z]{3}$', description: 'Only a currency the user gave with that price (code or sign), as a 3-letter code.' },
             leadTimeDays: { type: 'integer', minimum: 0, maximum: 3650, description: 'Only a lead time in days the user typed for that supplier.' },
           },
           required: ['sku'],
@@ -1260,12 +1261,12 @@ function itemRows(input, records, cardSuppliers, workspaceCurrency) {
 const setupText = (max, description) => ({ type: 'string', minLength: 1, maxLength: max, description })
 const suggestSetupRecords = defineUiTool({
   name: 'suggest_setup_records',
-  description: `Show the setup card: new suppliers and/or new items the user described or pasted, for them to review, edit and create with their own click. Pass only values the user typed, as they wrote them, and leave out any field they did not give; the server checks every value against the user's words, and refuses a value that is not there. Up to ${SETUP_FORM_ROWS} rows in all. The server marks duplicates of existing records, missing units, unknown payment terms or suppliers and other problems on each row; the user fixes them in the card. A supplier with no code gets the next free code. An item's preferredSupplier is an existing supplier or one in the same card, by name or code; its referencePrice and leadTimeDays are that supplier's.`,
+  description: `Show the setup card: new suppliers and/or new items the user described or pasted, for them to review, edit and create. Pass only values the user typed; the server refuses any other. Up to ${SETUP_FORM_ROWS} rows in all. The server marks duplicates of existing records, missing units, unknown payment terms or suppliers and other problems on each row; the user fixes them in the card. A supplier with no code gets the next free code. An item's preferredSupplier is an existing supplier or one in the same card, by name or code; its referencePrice and leadTimeDays are that supplier's.`,
   inputSchema: {
     type: 'object',
     properties: {
       suppliers: {
-        type: 'array', minItems: 0, maxItems: SETUP_FORM_ROWS,
+        type: 'array', maxItems: SETUP_FORM_ROWS,
         items: {
           type: 'object',
           properties: {
@@ -1277,7 +1278,7 @@ const suggestSetupRecords = defineUiTool({
         },
       },
       items: {
-        type: 'array', minItems: 0, maxItems: SETUP_FORM_ROWS,
+        type: 'array', maxItems: SETUP_FORM_ROWS,
         items: {
           type: 'object',
           properties: {
@@ -1617,6 +1618,72 @@ const suggestReorderPoints = defineUiTool({
   },
 })
 
+// --------------------------------------------------------------- order changes
+
+// The order change card (suggest_order_change): what the user asked to change
+// on an approved purchase order or a confirmed sales order, worked out by the
+// rules the order's own "Change order" window saves with
+// (order-change-preview.mjs), so a change those rules refuse is explained
+// instead of offered. Its button opens that window filled in; the user checks,
+// says why and saves there. A quantity or price must be one the user typed or
+// calculate gave; removing a line needs none.
+const ORDER_CHANGE_PERMISSIONS = Object.freeze({ purchase_order: 'procurement.purchase_order.revise', sales_order: 'sales_order.revise' })
+const mayChangeOrder = (actor, type) => allowedTo(actor, ORDER_CHANGE_PERMISSIONS[type])
+const mayChangeOrders = (actor) => Object.keys(ORDER_CHANGE_PERMISSIONS).some((type) => mayChangeOrder(actor, type))
+const suggestOrderChange = defineUiTool({
+  name: 'suggest_order_change',
+  description: 'Show a card with a change to an approved purchase order or a confirmed sales order (改订单): new quantities, prices or lines, which the user checks and saves.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      order: { type: 'string' },
+      lines: { type: 'array', items: { type: 'object', properties: { sku: { type: 'string' }, quantity: { type: 'number', description: 'New total; 0 removes the line' }, unitPrice: { type: 'number' } }, required: ['sku'], additionalProperties: false } },
+      promisedDate: { type: 'string', description: 'Sales orders only, YYYY-MM-DD' },
+      reason: { type: 'string', description: 'Only as the user gave it' },
+    },
+    required: ['order'],
+    additionalProperties: false,
+  },
+  available: mayChangeOrders,
+  async build(input, ctx) {
+    const actor = ctx?.actor
+    if (!mayChangeOrders(actor)) return fail('not_allowed', 'This user\'s role cannot change orders. Say that a buyer or manager does it on the order\'s page; do not show a card.')
+    const lines = array(input.lines).map((line) => ({ ...line, sku: text(line.sku) }))
+    const promisedDate = text(input.promisedDate) || undefined
+    if (lines.length > ORDER_CHANGE_ROWS || lines.some((line) => !line.sku) || new Set(lines.map((line) => fold(line.sku))).size !== lines.length) return fail('invalid_input', `Pass each SKU once, up to ${ORDER_CHANGE_ROWS} of them.`)
+    if (lines.some((line) => !isNumber(line.quantity) && !isNumber(line.unitPrice))) return fail('invalid_input', 'Pass the new quantity or unit price of each line. If the user did not say it, ask for it; do not show a card.')
+    if (lines.some((line) => line.quantity < 0 || line.unitPrice < 0)) return fail('invalid_input', 'A quantity or price is never negative. Pass the new total, from calculate when the user gave a difference.')
+    if (promisedDate && !isDay(promisedDate)) return fail('invalid_input', 'promisedDate must be a real day, YYYY-MM-DD.')
+    const words = userWords(ctx.userText)
+    const calculated = new Set((ctx.results instanceof Map ? [...ctx.results.values()] : []).filter((entry) => entry?.tool === 'calculate').map((entry) => decimalOf(entry.output?.result)))
+    const made = lines.flatMap(({ sku, quantity, unitPrice }) => [quantity || undefined, unitPrice].filter((value) => isNumber(value) && !words.number(value) && !calculated.has(value)).map((value) => `${value} for ${sku}`))
+    if (made.length) return fail('not_typed', `${made.join(', ')}: not a value the user typed or a calculate result. Use calculate for a difference ("10 more"), or ask the user; never choose one.`)
+    if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order".')
+    let change
+    try {
+      change = await previewOrderChange(ctx.prisma, { tenantId: ctx.tenantId, order: input.order, lines, promisedDate, mayChange: (type) => mayChangeOrder(actor, type) })
+    } catch (error) {
+      if (error instanceof OrderChangePreviewError) return fail('cannot_change', `${error.message} Tell the user that in plain words; do not show a card.`)
+      return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order".')
+    }
+    const pair = (value) => (value ? { from: decimalOf(value.from), to: decimalOf(value.to) } : null)
+    const purchase = change.type === 'purchase_order'
+    if (!purchase && !capabilityForEnvironment('sales-order-lifecycle', ctx.env || process.env)?.enabled) return fail('cannot_change', 'Changing sales orders is switched off in this workspace. Say so; do not show a card.')
+    if (purchase && change.lines.some((line) => line.unitPrice) && !aiSkillVisibility(actor).amounts.purchase_order_amounts) return fail('not_allowed', 'This user\'s role cannot see purchase prices, so it cannot change them. Say so.')
+    const ref = { type: change.type, id: change.order.id, label: change.number.slice(0, 200) }
+    return part('order_change', {
+      cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`,
+      ref,
+      party: text(purchase ? change.order.supplierName : change.order.customerName).slice(0, 200) || null,
+      currency: currencyCode(text(change.order.currency).toUpperCase()) || ctx.workspaceCurrency,
+      lines: change.lines.map((line) => ({ lineId: line.lineId, itemId: line.itemId, sku: (text(line.sku) || text(line.name)).slice(0, 120), name: text(line.name).slice(0, 200), unit: text(line.unit).slice(0, 20) || null, quantity: pair(line.quantity), unitPrice: pair(line.unitPrice) })),
+      promisedDate: change.promisedDate,
+      approval: change.approval,
+      reason: text(input.reason) && words.text(input.reason) ? text(input.reason).slice(0, 500) : null,
+    }, [ref])
+  },
+})
+
 const FOLLOWUP_LENGTH = 90
 const CJK_CHAR = /[㐀-鿿豈-﫿]/
 // More Chinese than English by weight: a Chinese character against about two
@@ -1629,7 +1696,7 @@ const mostlyChinese = (value) => {
 
 const suggestFollowups = defineUiTool({
   name: 'suggest_followups',
-  description: `Offer 1 to 3 short next steps the user might ask or tell you next, about their own records (an action before a question about a concept), in the answer's language, each at most ${FOLLOWUP_LENGTH} characters. A chip is sent as the user's message the moment it is clicked, so each is a complete request that makes sense as it is, never the start of a sentence for the user to finish ("Here are my suppliers:"). Only when the answer has a clear next step, and not when it asks the user something. Never a claim that something was done.`,
+  description: `Offer 1 to 3 short next steps the user might ask or tell you next, about their own records (an action before a question about a concept), in the answer's language, each at most ${FOLLOWUP_LENGTH} characters. A chip is sent as the user's message the moment it is clicked, so each is a complete request that makes sense as it is, never the start of a sentence for the user to finish ("Here are my suppliers:"). Never a claim that something was done.`,
   inputSchema: {
     type: 'object',
     properties: { questions: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', minLength: 1, maxLength: 400 } } },
@@ -1674,7 +1741,7 @@ const suggestFollowups = defineUiTool({
   },
 })
 
-export const AI_ASSISTANT_V2_UI_TOOLS = Object.freeze([showTable, showRecords, showChart, showKpis, offerChoices, suggestPurchaseRequest, showSetupSteps, suggestSetupRecords, offerRecordActions, suggestFollowups, showDecisions, suggestReorderPoints])
+export const AI_ASSISTANT_V2_UI_TOOLS = Object.freeze([showTable, showRecords, showChart, showKpis, offerChoices, suggestPurchaseRequest, showSetupSteps, suggestSetupRecords, offerRecordActions, suggestFollowups, showDecisions, suggestReorderPoints, suggestOrderChange])
 
 // The UI tools the model is offered for this user (design §4.1: the request
 // form is not offered to a user who may not create requests, nor the setup

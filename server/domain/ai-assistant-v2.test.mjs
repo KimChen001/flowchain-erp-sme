@@ -1156,6 +1156,31 @@ test('saying a reorder point was set is replaced; pointing to the card or to wha
   }
 })
 
+// 2026-12-23: a sales order's card was dropped, its line id (LOCAL-DEMO-SOL-001)
+// being shaped like a record number no result held.
+test('an order change card is shown whatever ids its order and lines have, and the answer says whether it needs approval', async () => {
+  const props = {
+    cardId: 'thr_test:msg_1:p2', ref: { type: 'purchase_order', id: 'PO-404', label: 'PO-404' }, party: 'Acme', currency: 'USD', promisedDate: null, approval: true, reason: null,
+    lines: [{ lineId: 'PO-404-LINE-001', itemId: null, sku: 'LDM-001', name: 'Load Cell', unit: 'pcs', quantity: { from: 40, to: 50 }, unitPrice: null }],
+  }
+  const card = { name: 'suggest_order_change', kind: 'ui', description: 'Shows a change to an order.', inputSchema: { type: 'object', properties: {}, required: [], additionalProperties: false }, build: () => ({ component: 'order_change', props, refs: [props.ref] }) }
+  const { events, client } = await ask([[...say('Check the change in the card below.'), ...call('tu_change', 'suggest_order_change', {}), end()], [end()]], { question: 'Make that 50', uiTools: [card] })
+  assertProtocol(events)
+  assert.deepEqual(ofType(events, 'ui').map((event) => event.props), [props])
+  assert.deepEqual(JSON.parse(lastToolResults(client.requests[1])[0].content), { shown: 'order_change', partId: 'p2', needsApproval: true })
+})
+
+test('saying an order was changed is replaced; pointing to the card or to what the user did is no claim', async () => {
+  for (const claim of ['I\'ve updated PO-001 to 50 pcs.', 'I changed the order.', 'I have just revised the sales order.', '我已把订单 PO-001 的数量改为 50。', '已为你修改订单 PO-001。']) {
+    const { events } = await ask([[...say(claim), end()]], { question: 'Change PO-001 to 50 pcs' })
+    assert.deepEqual(ofType(events, 'replace').map((event) => event.code), ['unbacked_action_claim'], claim)
+  }
+  for (const fine of ['You changed PO-001: 40 to 50 pcs.', '你已把订单 PO-001 的数量改为 50。', 'I\'ve put the change to PO-001 in the card below; check it and save.', 'I\'ve updated the order in the card below.', '可以在下面的卡片里修改订单 PO-001。', 'The supplier changed the order date.']) {
+    const { events } = await ask([[...say(fine), end()]], { question: 'Change PO-001 to 50 pcs' })
+    assert.equal(ofType(events, 'replace').length, 0, fine)
+  }
+})
+
 test('the system prompt sets the setup rules apart, after the purchase request rule', () => {
   const setup = ASSISTANT_V2_SYSTEM.indexOf('Setting up the workspace:')
   assert.ok(setup > ASSISTANT_V2_SYSTEM.indexOf('call suggest_purchase_lines, then suggest_purchase_request'))

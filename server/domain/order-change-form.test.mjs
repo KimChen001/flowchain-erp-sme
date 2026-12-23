@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { planPurchaseOrderRevision } from "./purchase-order-revision.mjs";
-import { draftFields } from "../../src/modules/purchasing/draftOrderForm.ts";
+import { draftFields, startedLines } from "../../src/modules/purchasing/draftOrderForm.ts";
 import { changeLineErrors, changeRequest, changeSentences, changedTotal, needsApproval, newLineErrors } from "../../src/modules/purchasing/orderChangeForm.ts";
 
 const line = (id, extra = {}) => ({ id, itemId: `I-${id}`, sku: id, itemName: `Item ${id}`, unit: "EA", orderedQuantity: "10.0000", receivedQuantity: "0.0000", unitPrice: "3.3333", amount: "33.3330", promisedDate: "2027-01-20", metadata: {}, ...extra });
@@ -43,4 +43,11 @@ test("a recorded change reads as one sentence per line, in both languages", () =
   // A reader without prices sees that a price changed, not the price.
   const hidden = { ...changes, lines: [{ ...changes.lines[0], quantity: { from: "10", to: "10" }, unitPrice: null }], added: [{ ...changes.added[0], unitPrice: null }], removed: [], warehouse: null };
   assert.deepEqual(read(hidden, true), ["a: unit price changed", "N: new line, 3 BOX, expected 2027-01-05"]);
+});
+
+test("a change asked for in the chat fills only the fields it names; a line gone since is left out", () => {
+  const plain = Object.fromEntries(lines.map((entry) => [entry.id, draftFields(entry)]));
+  assert.deepEqual(startedLines(plain), plain);
+  const started = startedLines(plain, { lines: { a: { quantity: "12" }, b: { removed: true }, gone: { quantity: "5" } }, added: [] });
+  assert.deepEqual(started, { ...plain, a: { ...plain.a, quantity: "12" }, b: { ...plain.b, removed: true } });
 });

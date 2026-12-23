@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { backfillTenantAuthorization } from '../../server/auth/authorization-backfill.mjs'
+import { previewOrderChange } from '../../server/domain/order-change-preview.mjs'
 import { buildSupplierMatchPlan } from '../../server/domain/operational-finance-policy.mjs'
 import { createDbProcurementCommandService } from '../../server/domain/procurement-db-command-service.mjs'
 import { createReceivingDraftCommandService } from '../../server/domain/receiving-draft-command-service.mjs'
@@ -57,6 +58,10 @@ test('an issued order changes through numbered revisions', async () => {
     row = await read()
     assert.deepEqual([row.status, row.metadata.revisionSent, Boolean(row.revisions[0].sentAt)], ['issued', true, true])
 
+    // What the assistant offers for the same words is what the save asks for, and nothing is written yet.
+    const offered = await previewOrderChange(prisma, { tenantId, order: 'RV-PO', lines: [{ sku: 'rv-a', quantity: 12 }, { sku: 'RV-C', quantity: 3, unitPrice: 2 }] })
+    assert.deepEqual([offered.approval, offered.lines.map((line) => [line.lineId, line.itemId, line.quantity])], [true, [['RV-L1', null, { from: '10.0000', to: '12.0000' }], [null, 'RV-C', { from: null, to: '3.0000' }]]])
+    assert.deepEqual([(await read()).version, (await read()).revisions.length], [row.version, 1])
     // A higher quantity and a new line wait; the order stays as it was.
     const asked = await revise({ lines: [{ purchaseOrderLineId: 'RV-L1', quantity: '12' }], addedLines: [{ itemId: 'RV-C', quantity: '3', unitPrice: '2', promisedDate: '2027-01-05' }] })
     assert.deepEqual([asked.revisionStatus, asked.revisionNumber], ['pending', null])

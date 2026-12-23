@@ -766,7 +766,7 @@ test('readiness carries the first-day checklist with v2 on, so the panel can off
 // The stored side of record card steps: audit rows as the procurement
 // commands write them, and the records, each in its workspace.
 const ME = 'workspace-administrator-user'
-function cardStepPrisma({ audits = [], requests = [], orders = [], rfqs = [] }) {
+function cardStepPrisma({ audits = [], requests = [], orders = [], rfqs = [], salesOrders = [] }) {
   const inScope = (row, where) => row.tenantId === where.tenantId
   const reads = []
   return (scenario) => {
@@ -775,7 +775,7 @@ function cardStepPrisma({ audits = [], requests = [], orders = [], rfqs = [] }) 
       auditLog: {
         findMany: async ({ where }) => {
           reads.push(where)
-          return audits.filter((row) => inScope(row, where) && row.action === where.action && row.entityType === where.entityType && row.actorId === where.actorId
+          return audits.filter((row) => inScope(row, where) && (where.action?.in || [where.action]).includes(row.action) && row.entityType === where.entityType && row.actorId === where.actorId
             && row.createdAt >= where.createdAt.gte && (!where.entityId || row.entityId === where.entityId))
         },
       },
@@ -784,6 +784,7 @@ function cardStepPrisma({ audits = [], requests = [], orders = [], rfqs = [] }) 
         findFirst: async ({ where }) => orders.find((row) => inScope(row, where) && row.id === where.id) || null,
         findMany: async ({ where }) => (where.id?.in ? orders.filter((row) => inScope(row, where) && where.id.in.includes(row.id)) : base.purchaseOrder.findMany({ where })),
       },
+      salesOrder: { findFirst: async ({ where }) => salesOrders.find((row) => inScope(row, where) && row.id === where.id) || null },
       rfq: { findFirst: async ({ where }) => rfqs.find((row) => inScope(row, where) && row.id === where.id && row.sourceRequestId === where.sourceRequestId) || null },
     }
     return Object.assign(new Proxy({}, { get: (_target, model) => extra[model] || base[model] }), { reads })
@@ -844,6 +845,37 @@ test('record card steps: one this user took with the card becomes a note; anothe
   // Reported again with the next question, or for a step its key does not name: nothing more.
   await ask({ threadId: 'thr_cards', message: 'And now?', formResults: [step('thr_cards:msg_1:p2:approve:v3', 'purchase_request', 'PR-0231', 'approve'), step('thr_cards:msg_1:p2:approve:v3', 'purchase_request', 'PR-0231', 'reject'), step('thr_cards:msg_1:p2:cancel:v3', 'purchase_request', 'PR-0231', 'cancel')] })
   assert.equal(noteTexts(client.requests[1]).length, 5)
+})
+
+test('a change the user saved from an order change card becomes a note of what was saved, or of the approval it waits for', async () => {
+  const pair = (from, to) => ({ from, to })
+  const revised = { lines: [{ sku: 'LDM-001', quantity: pair('40.0000', '50.0000'), unitPrice: pair('5.0000', '5.0000') }], added: [{ sku: 'NEW-1', quantity: '6.0000' }], removed: [{ sku: 'LDM-002', quantity: '3.0000' }], warehouse: null }
+  const prisma = cardStepPrisma({
+    audits: [
+      cardAudit('purchase_order_revised', 'PurchaseOrder', 'PO-ID-1', 'thr_change:msg_1:p2:change_order:v4', { metadata: { changes: revised } }),
+      cardAudit('purchase_order_change_requested', 'PurchaseOrder', 'PO-ID-2', 'thr_change:msg_1:p3:change_order:v1', { metadata: { changes: { lines: [{ sku: 'LDM-003', quantity: pair('10', '10'), unitPrice: pair('5.0000', '5.5000') }], added: [], removed: [] } } }),
+      cardAudit('sales_order_changed', 'SalesOrder', 'SO-ID-1', 'thr_change:msg_1:p4:change_order:v2', { metadata: { changes: { lines: [], added: [], removed: [], promisedDate: pair('2027-01-10', '2027-01-20') } } }),
+      cardAudit('sales_order_changed', 'SalesOrder', 'SO-ID-2', 'thr_change:msg_1:p5:change_order:v2', { actorId: 'someone-else' }),
+    ],
+    orders: [{ id: 'PO-ID-1', number: 'PO-202612-0003', tenantId: 'tenant-ai-skills', status: 'issued', metadata: {} }, { id: 'PO-ID-2', number: 'PO-202612-0004', tenantId: 'tenant-ai-skills', status: 'approved', metadata: {} }],
+    salesOrders: ['1', '2'].map((n) => ({ id: `SO-ID-${n}`, orderNumber: `SO-202612-000${n}`, workflowStatus: 'confirmed', tenantId: 'tenant-ai-skills' })),
+  })
+  const client = createScriptedModelClient([[...say('Noted.'), end()], [...say('Again.'), end()]])
+  const { ask } = setup({ client, prisma })
+  const saved = (part, version, type, id) => ({ actionId: `thr_change:msg_1:${part}:change_order:v${version}`, type, id, action: 'change_order' })
+  const formResults = [
+    saved('p2', 4, 'purchase_order', 'PO-ID-1'), saved('p3', 1, 'purchase_order', 'PO-ID-2'), saved('p4', 2, 'sales_order', 'SO-ID-1'),
+    // Another user's save, a version nobody saved, and another order under the card's key.
+    saved('p5', 2, 'sales_order', 'SO-ID-2'), saved('p2', 5, 'purchase_order', 'PO-ID-1'), saved('p4', 2, 'sales_order', 'SO-ID-2'),
+  ]
+  await ask({ threadId: 'thr_change', message: 'What next?', formResults })
+  assert.deepEqual(noteTexts(client.requests[0]), [
+    "Note from the server, not the user's words: with card thr_change:msg_1:p2 the user changed PO-202612-0003: LDM-001 quantity 40 to 50; NEW-1 added, 6; LDM-002 removed (status now: issued).",
+    "Note from the server, not the user's words: with card thr_change:msg_1:p3 the user asked for a change of PO-202612-0004: LDM-003 unit price 5 to 5.5 (status now: approved); the change waits for approval and the order stays as it was until then.",
+    "Note from the server, not the user's words: with card thr_change:msg_1:p4 the user changed SO-202612-0001: promised date 2027-01-20 (status now: confirmed).",
+  ])
+  await ask({ threadId: 'thr_change', message: 'And now?', formResults })
+  assert.equal(noteTexts(client.requests[1]).length, 3)
 })
 
 test('reorder points this user saved with the card become one note, with the item\'s value as it stands now', async () => {

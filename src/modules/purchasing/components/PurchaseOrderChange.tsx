@@ -11,7 +11,7 @@ import { focusFirstInvalid } from "../../../components/ui/formLayout";
 import { listButtonClass } from "../../../components/ui/listLayout";
 import { procurementErrorCode, procurementErrorText } from "../../procurement/procurementErrors";
 import { ItemPicker, type PickerItem } from "../../sales/ItemPicker";
-import { draftFields, draftLineAmount, typed, type DraftFieldName, type DraftLineFields } from "../draftOrderForm";
+import { draftFields, draftLineAmount, startedLines, typed, type DraftFieldName, type DraftLineFields, type OrderChangeStart } from "../draftOrderForm";
 import { changeLineErrors, changeRequest, changeable, changedTotal, needsApproval, newLineAmount, newLineErrors, type ChangeFields, type ChangeOrderLine, type NewLineFieldName, type NewLineFields } from "../orderChangeForm";
 
 // "Change order" on an approved or issued order (decisions OC1 to OC5,
@@ -72,12 +72,23 @@ export function PurchaseOrderChange({ poId, number, status, changePending, onCha
   return (
     <>
       <button type="button" data-testid="po-change" onClick={() => setOpen(true)} className={listButtonClass.secondary}>{tr("change")}</button>
-      {open && <ChangeDialog poId={poId} number={number} onClose={() => setOpen(false)} onChanged={onChanged} />}
+      {open && <PurchaseOrderChangeDialog poId={poId} number={number} onClose={() => setOpen(false)} onChanged={onChanged} />}
     </>
   );
 }
 
-function ChangeDialog({ poId, number, onClose, onChanged }: { poId: string; number: string; onClose: () => void; onChanged: () => void }) {
+// start, keyFor and onSaved are the assistant's (OrderChangeWindow): what the
+// dialog opens with, the save's idempotency key and what was saved. onChanged
+// then runs only when the order had changed elsewhere.
+export function PurchaseOrderChangeDialog({ poId, number, start, keyFor, onClose, onSaved, onChanged }: {
+  poId: string;
+  number: string;
+  start?: OrderChangeStart;
+  keyFor?: (version: number) => string;
+  onClose: () => void;
+  onSaved?: (result: { version: number; waits: boolean }) => void;
+  onChanged: () => void;
+}) {
   const { language, formatNumber } = useI18n();
   const tr = (key: string, values: Record<string, string> = {}) => Object.entries(values).reduce((text, [name, value]) => text.replace(`{${name}}`, value), COPY[key][language === "en-US" ? 0 : 1]);
   // The order as it was when the dialog opened: what is typed is typed
@@ -85,20 +96,24 @@ function ChangeDialog({ poId, number, onClose, onChanged }: { poId: string; numb
   const [order, setOrder] = useState<Order | null>(null);
   const [warehouses, setWarehouses] = useState<WarehouseOption[]>([]);
   const [fields, setFields] = useState<ChangeFields | null>(null);
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(start?.reason || "");
   const [checked, setChecked] = useState(false);
   const [message, setMessage] = useState("");
   // What the server refused, beside the line it names.
   const [refused, setRefused] = useState<{ line: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const form = useRef<HTMLDivElement>(null);
-  const added = useRef(0);
+  const added = useRef(start?.added.length || 0);
   useEffect(() => {
     let alive = true;
     apiJson<Order>(`/api/procurement/orders/${encodeURIComponent(poId)}`).then((row) => {
       if (!alive) return;
       setOrder(row);
-      setFields({ lines: Object.fromEntries(row.lines.map((line) => [line.id, draftFields(line)])), added: [], warehouseId: row.metadata?.targetWarehouseId || "" });
+      setFields({
+        lines: startedLines(Object.fromEntries(row.lines.map((line) => [line.id, draftFields(line)])), start),
+        added: (start?.added || []).map((line, index) => ({ key: `new-${index + 1}`, ...line, promisedDate: "" })),
+        warehouseId: row.metadata?.targetWarehouseId || "",
+      });
     }).catch((error) => { if (alive) { toast.error(procurementErrorText(error, language, ["The order could not be read. Try again.", "订单读取失败，请重试。"])); onClose(); } });
     apiJson<{ options?: WarehouseOption[] }>("/api/master-data/warehouses/select").then((reply) => { if (alive) setWarehouses(reply.options || []); }).catch(() => undefined);
     return () => { alive = false; };
@@ -137,10 +152,11 @@ function ChangeDialog({ poId, number, onClose, onChanged }: { poId: string; numb
     }
     setBusy(true);
     try {
-      const result = await apiJson<{ revisionStatus?: string }>(`/api/procurement/orders/${encodeURIComponent(poId)}/revisions`, { method: "POST", body: JSON.stringify({ expectedVersion: order.version, reason: reason.trim(), ...request }) });
+      const result = await apiJson<{ revisionStatus?: string }>(`/api/procurement/orders/${encodeURIComponent(poId)}/revisions`, { method: "POST", body: JSON.stringify({ expectedVersion: order.version, reason: reason.trim(), ...request, ...(keyFor ? { idempotencyKey: keyFor(order.version) } : {}) }) });
       toast.success(tr(result.revisionStatus === "pending" ? "asked" : "saved", { po: number }));
       onClose();
-      onChanged();
+      if (onSaved) onSaved({ version: order.version, waits: result.revisionStatus === "pending" });
+      else onChanged();
     } catch (error) {
       if (error instanceof ApiError && STALE_CODES.has(error.code || "")) {
         toast.error(tr("changed"));
@@ -256,7 +272,7 @@ function ChangeDialog({ poId, number, onClose, onChanged }: { poId: string; numb
         {!pricesHidden && (
           <div className="mt-4 flex items-baseline justify-between text-[13px] font-semibold tabular-nums" data-testid="po-change-total">
             <span>{tr("total")}</span>
-            <span>{total !== null && total !== order.totalAmount ? <><span className="mr-2 font-normal" style={{ color: A.sub }}>{money(order.totalAmount)} →</span>{money(total)}</> : money(total ?? order.totalAmount)}</span>
+            <span>{total !== order.totalAmount && order.totalAmount !== null ? <><span className="mr-2 font-normal" style={{ color: A.sub }}>{money(order.totalAmount)} →</span>{total === null ? "—" : money(total)}</> : money(total)}</span>
           </div>
         )}
       </div>
