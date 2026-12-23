@@ -9,6 +9,7 @@
 //     but for the listed reason an order's rest was closed for
 // Kept free of React so it can be unit tested (server/domain/outbound-timeline-text.test.mjs).
 import { closeReasonInLanguage } from "../../i18n/salesOrderCloseReasons.ts";
+import type { OrderChanges } from "./orderChange.ts";
 import { quantityWithUnit } from "./salesOrderFacts.ts";
 
 export type TimelineRow = {
@@ -30,6 +31,8 @@ export type TimelineLookup = {
   warehouse?: (id: string) => string | undefined;
   // The unit an SKU is ordered in.
   unitForSku?: (sku: string) => string | null | undefined;
+  // A recorded change to the order, one sentence for each line changed.
+  change?: (changes: OrderChanges) => string[];
 };
 
 // The server writes this when a movement has no warehouse.

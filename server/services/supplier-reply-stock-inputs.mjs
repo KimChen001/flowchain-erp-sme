@@ -42,7 +42,8 @@ export async function readSupplierReplyStockInputs({ prisma, tenantId, today, ti
     salesOrdersVisible
       ? prisma.salesOrderLine.findMany({
         // Open orders still to ship, as countOrdersWithOpenDemand counts them.
-        where: { sku: { in: keys }, salesOrder: { tenantId, workflowStatus: { notIn: [...NO_OPEN_DEMAND_ORDER_STATUSES] }, fulfillmentStatus: { not: 'fully_fulfilled' } } },
+        // A line removed from its order is kept with quantity 0.
+        where: { sku: { in: keys }, orderedQuantity: { gt: 0 }, salesOrder: { tenantId, workflowStatus: { notIn: [...NO_OPEN_DEMAND_ORDER_STATUSES] }, fulfillmentStatus: { not: 'fully_fulfilled' } } },
         select: { sku: true, orderedQuantity: true, fulfilledQuantity: true, reservedQuantity: true, salesOrder: { select: { id: true, promisedDate: true } } },
       })
       : null,

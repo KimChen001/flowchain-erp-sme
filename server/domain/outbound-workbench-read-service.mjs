@@ -5,6 +5,7 @@ import {
   SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES,
 } from "./outbound-transaction-policy.mjs";
 import { closedLineQuantity, remainderCloseIssues, reopenIssue, salesOrderCloseKind } from "./sales-order-close.mjs";
+import { currentSalesOrderLines, salesOrderRevisionIssue } from "./sales-order-revision.mjs";
 import { SalesWorkbenchError } from "./sales-order-workbench-service.mjs";
 import { customerInvoicePaymentStatus } from "./operational-finance-o2c-read-service.mjs";
 import { assertAuthorized, can } from "../auth/authorization-service.mjs";
@@ -330,6 +331,7 @@ export const OUTBOUND_AUDIT_TITLES = Object.freeze({
   sales_order_cancelled: "销售订单已取消",
   sales_order_remainder_closed: "销售订单剩余数量已关闭",
   sales_order_reopened: "销售订单已重新打开",
+  sales_order_changed: "销售订单已修改",
 });
 
 export function outboundAuditTimelineText(row, { orderNumber = "", shipmentNumbers = new Map() } = {}) {
@@ -476,6 +478,7 @@ async function evidence(
     "sales_order_cancelled",
     "sales_order_remainder_closed",
     "sales_order_reopened",
+    "sales_order_changed",
   ]);
   const visibleReservationIds = new Set(reservationIds);
   const visibleAudits = audits.filter((row) => {
@@ -507,6 +510,8 @@ async function evidence(
     ...visibleAudits.map((row) => stamped(clock.audit(row), row.createdAt, {
       eventType: row.action,
       ...outboundAuditTimelineText(row, { orderNumber: order.orderNumber, shipmentNumbers }),
+      // What a change to the order changed, for the page to say in words.
+      ...(row.action === "sales_order_changed" && row.metadata?.changes ? { changes: row.metadata.changes } : {}),
       actor: row.actor ? { id: row.actor.id, name: row.actor.name } : null,
       entityType: row.entityType,
       entityId: row.entityId,
@@ -664,7 +669,8 @@ export function createOutboundWorkbenchReadService({
     });
     if (!order)
       fail("SALES_ORDER_NOT_FOUND", "Sales order was not found.", 404);
-    return { actor, order };
+    // A line removed from the order is in its history, not on the order.
+    return { actor, order: { ...order, lines: currentSalesOrderLines(order.lines) } };
   }
   async function orderWorkbench(id, context) {
     const { actor, order } = await loadOrder(id, context),
@@ -740,6 +746,8 @@ export function createOutboundWorkbenchReadService({
         permission(actor, "sales_order.cancel") &&
         ["draft", "confirmed", "on_hold"].includes(order.workflowStatus) &&
         !order.shipments.some((shipment) => shipment.postingStatus === "posted"),
+      // Quantities, prices, lines and the promised date (sales-order-revision.mjs).
+      canChange: lifecycleEnabled && permission(actor, "sales_order.revise") && salesOrderRevisionIssue(order) === null,
       // An order that shipped in part can be closed for the rest, and opened
       // again (sales-order-close.mjs).
       canCloseRemainder: lifecycleEnabled && permission(actor, "sales_order.cancel") && remainderCloseIssues(order).length === 0,

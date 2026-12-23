@@ -1,4 +1,5 @@
 import { NO_OPEN_DEMAND_ORDER_STATUSES } from '../domain/sales-order-close.mjs'
+import { currentSalesOrderLines } from '../domain/sales-order-revision.mjs'
 import { escapeLikePattern } from '../persistence/like-pattern.mjs'
 import { getPrismaClient } from '../persistence/prisma-client.mjs'
 import { validateDatabasePersistenceConfig } from '../persistence/persistence-config.mjs'
@@ -129,7 +130,8 @@ const ORDER_STATUS_FILTERS = Object.freeze({
 export const SALES_ORDER_STATUS_CODES = Object.freeze(Object.keys(ORDER_STATUS_FILTERS))
 
 function mapOrder(row = {}) {
-  const lines = Array.isArray(row.lines) ? row.lines : []
+  // A line removed from the order is kept with quantity 0 and is not on it.
+  const lines = currentSalesOrderLines(row.lines)
   const orderedQty = sum(lines, 'orderedQuantity')
   const reservedQty = sum(lines, 'reservedQuantity')
   const fulfilledQty = sum(lines, 'fulfilledQuantity')
@@ -238,7 +240,7 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
     ] })
     if (text(filters.status)) and.push({ workflowStatus: text(filters.status) })
     const sku = text(filters.sku)
-    if (sku) and.push({ lines: { some: { OR: [{ sku }, { itemId: sku }] } } })
+    if (sku) and.push({ lines: { some: { orderedQuantity: { gt: 0 }, OR: [{ sku }, { itemId: sku }] } } })
     const risk = salesOrderRiskWhere(filters.risk)
     if (risk) and.push(risk)
     const orderStatus = text(filters.orderStatus)
@@ -326,7 +328,7 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
           COALESCE(l."reservedQuantity", 0) AS reserved,
           row_number() OVER (ORDER BY o."updatedAt" DESC, o.id ASC, l.id ASC NULLS FIRST) AS position
         FROM "SalesOrder" o
-        LEFT JOIN "SalesOrderLine" l ON l."salesOrderId" = o.id
+        LEFT JOIN "SalesOrderLine" l ON l."salesOrderId" = o.id AND l."orderedQuantity" > 0
         WHERE o."tenantId" = ${tenantId}
       ), orders AS (
         SELECT sku, "orderId", min(position) AS position,
@@ -388,7 +390,7 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
           bool_and(l."orderedQuantity" > 0 AND l."fulfilledQuantity" >= l."orderedQuantity") AS shipped_in_full
         FROM "SalesOrderLine" l
         JOIN "SalesOrder" o ON o.id = l."salesOrderId"
-        WHERE o."tenantId" = ${tenantId}
+        WHERE o."tenantId" = ${tenantId} AND l."orderedQuantity" > 0
         GROUP BY l."salesOrderId"
       ), orders AS (
         SELECT

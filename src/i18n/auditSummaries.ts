@@ -128,7 +128,7 @@ const DOCUMENT_EVENTS: Record<string, Pair> = {
   "posted to quarantine": ["posted to quarantine", "已过账至隔离区"], "posted with zero tenant net inventory change": ["posted; total stock is unchanged", "已过账，库存总量不变"],
   "posted": ["posted", "已过账"], "reversed": ["reversed", "已冲销"], "cancelled": ["cancelled", "已取消"],
   "confirm completed": ["confirmed", "已确认"], "hold completed": ["put on hold", "已暂停"], "resume completed": ["resumed", "已恢复"],
-  "reopened": ["reopened", "已重新打开"],
+  "reopened": ["reopened", "已重新打开"], "changed": ["changed", "已修改"],
 };
 const DOCUMENT_PATTERN = new RegExp(`^(${Object.keys(DOCUMENTS).join("|")}) (\\S+) (${Object.keys(DOCUMENT_EVENTS).sort((a, b) => b.length - a.length).join("|")})(?:: (.+?))?\\.?$`);
 
