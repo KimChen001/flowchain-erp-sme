@@ -5,10 +5,11 @@ import { getPrismaClient } from "../persistence/prisma-client.mjs";
 import { resolveProvisionedActor } from "./pilot-identity.mjs";
 import { PURCHASE_ORDER_STATUS, PURCHASE_REQUEST_STATUS } from "./procurement-status-authority.mjs";
 import { receivingDecimalString, receivingDecimalUnits } from "./receiving-transaction-policy.mjs";
-import { isPurchaseOrderLineClosed } from "./open-purchase-order.mjs";
+import { isPurchaseOrderLineClosed, linesOnPurchaseOrder } from "./open-purchase-order.mjs";
 import { openLineUnits, planLineClose } from "./purchase-order-line-close.mjs";
 import { applyPromisedDateChanges, currentPromisedDay, isIssuedPurchaseOrder, promiseDay, recordOriginalPromises } from "./purchase-order-promise-dates.mjs";
 import { planPurchaseOrderDraftEdit } from "./purchase-order-draft-edit.mjs";
+import { REVISABLE_PURCHASE_ORDER_STATUSES, planPurchaseOrderRevision, purchaseOrderRevisionWrites, recheckPurchaseOrderRevision } from "./purchase-order-revision.mjs";
 import { DRAFT_EDIT_STEP, approvalAuthorIds, selfApprovalCheck, selfApprovalRefusal } from "./self-approval.mjs";
 
 export class ProcurementCommandError extends Error {
@@ -108,7 +109,34 @@ const mapPromiseRevision = (row) => ({
   createdAt: serial(row.createdAt),
 });
 
-function mapPurchaseOrder(row, { includePrices = true, includePartner = true } = {}) {
+// A change to the order as a page shows it. Without prices its money is left
+// out: unit prices, line amounts and the order amounts.
+function mapRevision(row, includePrices, names = new Map()) {
+  const changes = row.changes || {};
+  const priced = (entry) => (includePrices ? entry : { ...entry, unitPrice: null, amount: null });
+  return {
+    id: row.id,
+    number: row.number,
+    status: row.status,
+    reason: row.reason,
+    approvalRequired: row.approvalRequired,
+    changes: { lines: (changes.lines || []).map(priced), added: (changes.added || []).map(priced), removed: (changes.removed || []).map(priced), warehouse: changes.warehouse || null },
+    amountBefore: includePrices ? decimal(row.amountBefore) : null,
+    amountAfter: includePrices ? decimal(row.amountAfter) : null,
+    requestedById: row.requestedById,
+    requestedByName: names.get(row.requestedById) || null,
+    requestedAt: serial(row.requestedAt),
+    decidedById: row.decidedById,
+    decidedByName: names.get(row.decidedById) || null,
+    decidedAt: serial(row.decidedAt),
+    decisionNote: row.decisionNote,
+    effectiveAt: serial(row.effectiveAt),
+    sentAt: serial(row.sentAt),
+  };
+}
+
+function mapPurchaseOrder(row, { includePrices = true, includePartner = true, names } = {}) {
+  const lines = linesOnPurchaseOrder(row.lines);
   return {
     id: row.id,
     // The number people see; orderNumber is the same for older readers.
@@ -130,15 +158,17 @@ function mapPurchaseOrder(row, { includePrices = true, includePartner = true } =
     issuedAt: serial(row.issuedAt),
     receivingBaseStatus: row.receivingBaseStatus,
     version: row.version,
-    lines: (row.lines || []).map((line) => mapLine(line, includePrices, row)),
-    promiseRevisions: (row.lines || []).flatMap((line) => line.promiseRevisions || []).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).map(mapPromiseRevision),
+    lines: lines.map((line) => mapLine(line, includePrices, row)),
+    // Changes made after approval, oldest first (purchase-order-revision.mjs).
+    revisions: (row.revisions || []).map((revision) => mapRevision(revision, includePrices, names)),
+    promiseRevisions: lines.flatMap((line) => line.promiseRevisions || []).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id)).map(mapPromiseRevision),
     approvalTimeline: Array.isArray(row.metadata?.approvalTimeline) ? row.metadata.approvalTimeline : [],
     metadata: row.metadata || {},
     updatedAt: serial(row.updatedAt),
   };
 }
 
-const LINES_WITH_REVISIONS = { lines: { orderBy: { id: "asc" }, include: { promiseRevisions: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } } } };
+const LINES_WITH_REVISIONS = { revisions: { orderBy: [{ requestedAt: "asc" }, { id: "asc" }] }, lines: { orderBy: { id: "asc" }, include: { promiseRevisions: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] } } } };
 
 export function createDbProcurementCommandService({ prisma, env = process.env, idFactory = randomUUID, now = () => new Date(), faultInjection } = {}) {
   const db = async () => prisma || getPrismaClient(env);
@@ -160,7 +190,15 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
     const row = await client.purchaseOrder.findFirst({ where: { id: text(id), tenantId: actor.tenantId }, include: LINES_WITH_REVISIONS })
       || await client.purchaseOrder.findFirst({ where: { number: text(id), tenantId: actor.tenantId }, include: LINES_WITH_REVISIONS });
     if (!row) fail("PURCHASE_ORDER_NOT_FOUND", "Purchase order was not found.", 404);
-    return mapPurchaseOrder(row, options);
+    return mapPurchaseOrder(row, { ...options, names: await revisionNames(client, actor.tenantId, row.revisions) });
+  }
+
+  // The names of the people on an order's changes, for the page.
+  async function revisionNames(client, tenantId, revisions = []) {
+    const ids = [...new Set(revisions.flatMap((revision) => [revision.requestedById, revision.decidedById]).filter(Boolean))];
+    if (!ids.length) return new Map();
+    const users = await client.user.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, name: true, email: true } });
+    return new Map(users.map((user) => [user.id, user.name || user.email]));
   }
 
   async function listPurchaseOrdersForApproval(context, options = {}) {
@@ -252,6 +290,7 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
           selfApproval = check.auditFlag;
         }
         if (action === "cancel" || action === "close") {
+          refusePendingRevision(row, action === "cancel" ? "cancelling" : "closing");
           // A receipt still being prepared against the PO would become unpostable.
           const openReceipt = await tx.receivingDocument.findFirst({ where: { tenantId: actor.tenantId, poId: row.id, postingStatus: "unposted", workflowStatus: { not: "cancelled" } }, select: { id: true, documentNumber: true } });
           if (openReceipt) fail("PURCHASE_ORDER_HAS_OPEN_RECEIPTS", `Cancel or post receipt ${openReceipt.documentNumber || openReceipt.id}, which is still being prepared for this purchase order, first.`, 409, { receivingDocumentId: openReceipt.id });
@@ -283,7 +322,9 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
         // (receiving-posting-command-service.mjs). A line that has one keeps it.
         const recordsPromises = action === "issue";
         const originalPromisesRecorded = recordsPromises ? await recordOriginalPromises(tx, { purchaseOrder: row }) : [];
-        await tx.purchaseOrder.update({ where: { id: row.id }, data: { status: nextStatus, receivingBaseStatus, version: { increment: 1 }, ...(action === "issue" && !row.issuedAt ? { issuedAt } : {}), metadata: { ...(row.metadata || {}), ...issued, ...closed, approvalTimeline: timeline, lastApprovalAction: action, lastApprovalActorId: actor.user.id, lastApprovalReason: text(input.reason) || null, sourceDeviceId: text(input.sourceDeviceId) || null } } });
+        // The supplier gets the order as it is now: every earlier change with it.
+        if (action === "issue" && row.metadata?.revisionNumber) await markRevisionsSent(tx, actor, row);
+        await tx.purchaseOrder.update({ where: { id: row.id }, data: { status: nextStatus, receivingBaseStatus, version: { increment: 1 }, ...(action === "issue" && !row.issuedAt ? { issuedAt } : {}), metadata: { ...(row.metadata || {}), ...issued, ...(action === "issue" && row.metadata?.revisionNumber ? { revisionSent: true } : {}), ...closed, approvalTimeline: timeline, lastApprovalAction: action, lastApprovalActorId: actor.user.id, lastApprovalReason: text(input.reason) || null, sourceDeviceId: text(input.sourceDeviceId) || null } } });
         const restoredRequests = action === "cancel" || action === "reject" ? await restoreRequestDemand(tx, actor, row, action, text(input.reason)) : [];
         return { action: `purchase_order_${action}`, summary: `${action} purchase order ${row.id}.`, metadata: { reason: text(input.reason) || null, sourceDeviceId: text(input.sourceDeviceId) || null, ...(recordsPromises ? { originalPromisesRecorded } : {}), ...(action === "close" ? { closedOpenQuantities } : {}), ...(restoredRequests.length ? { restoredPurchaseRequestId: restoredRequests[0], ...(restoredRequests.length > 1 ? { restoredPurchaseRequestIds: restoredRequests } : {}) } : {}), ...(selfApproval ? { selfApproval } : {}) } };
       },
@@ -360,6 +401,7 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
       payload: { id: text(id), expectedVersion, purchaseOrderLineId: lineId, reason },
       execute: async (tx, actor, row) => {
         if (![ISSUED, PARTIALLY_RECEIVED].includes(row.status)) fail("PURCHASE_ORDER_WORKFLOW_CONFLICT", `Cannot close a line of a purchase order from ${row.status}.`, 409, { entityId: row.id, currentStatus: row.status, currentVersion: row.version });
+        if (row.metadata?.pendingRevision?.lineIds?.includes(lineId)) refusePendingRevision(row, "closing this line of");
         const plan = planLineClose(row, lineId, { reason, actorId: actor.user.id, at: serial(now()) });
         const openReceipt = await tx.receivingDocument.findFirst({ where: { tenantId: actor.tenantId, postingStatus: "unposted", workflowStatus: { not: "cancelled" }, lines: { some: { purchaseOrderLineId: lineId } } }, select: { id: true, documentNumber: true } });
         if (openReceipt) fail("PURCHASE_ORDER_HAS_OPEN_RECEIPTS", `Cancel or post receipt ${openReceipt.documentNumber || openReceipt.id}, which is still being prepared for this line, first.`, 409, { receivingDocumentId: openReceipt.id });
@@ -447,9 +489,169 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
     });
   }
 
+  // While a change waits for approval the order goes on as it is, but it is
+  // not ended or its waiting line closed under the approver.
+  function refusePendingRevision(row, doing) {
+    if (!row.metadata?.pendingRevision) return;
+    fail("PURCHASE_ORDER_REVISION_PENDING", `A change to this purchase order is waiting for approval. Approve, reject or withdraw it before ${doing} the order.`, 409, { entityId: row.id, revisionId: row.metadata.pendingRevision.id });
+  }
+
+  const markRevisionsSent = (tx, actor, row) => tx.purchaseOrderRevision.updateMany({ where: { tenantId: actor.tenantId, purchaseOrderId: row.id, status: "applied", sentAt: null }, data: { sentAt: now(), sentById: actor.user.id } });
+
+  // What the change rules check besides the order itself: what invoices claim
+  // on its lines, receipts still being prepared, and the items and warehouses
+  // a change names.
+  async function revisionFacts(tx, actor, row, input) {
+    const lineIds = row.lines.map((line) => line.id);
+    const itemIds = [...new Set((input.addedLines || []).map((line) => text(line?.itemId)).filter(Boolean))];
+    const warehouseIds = [...new Set([text(input.warehouseId), text(row.metadata?.targetWarehouseId)].filter(Boolean))];
+    const [invoiceLines, receiptLines, items, warehouses] = await Promise.all([
+      tx.supplierInvoiceLine.findMany({ where: { purchaseOrderLineId: { in: lineIds }, supplierInvoice: { tenantId: actor.tenantId, status: { not: "cancelled" } } }, select: { purchaseOrderLineId: true, quantity: true } }),
+      tx.receivingLine.findMany({ where: { purchaseOrderLineId: { in: lineIds }, receivingDocument: { tenantId: actor.tenantId, postingStatus: "unposted", workflowStatus: { not: "cancelled" } } }, select: { purchaseOrderLineId: true, receivingDocument: { select: { id: true, documentNumber: true } } } }),
+      itemIds.length ? tx.item.findMany({ where: { tenantId: actor.tenantId, id: { in: itemIds }, status: "active" }, select: { id: true, sku: true, name: true, unit: true } }) : [],
+      warehouseIds.length ? tx.warehouse.findMany({ where: { tenantId: actor.tenantId, id: { in: warehouseIds } }, select: { id: true, code: true, name: true, status: true } }) : [],
+    ]);
+    const invoiced = new Map();
+    for (const line of invoiceLines) invoiced.set(line.purchaseOrderLineId, (invoiced.get(line.purchaseOrderLineId) || 0n) + receivingDecimalUnits(line.quantity || 0));
+    return {
+      invoiced,
+      openReceipts: new Map(receiptLines.map((line) => [line.purchaseOrderLineId, line.receivingDocument.documentNumber || line.receivingDocument.id])),
+      items: new Map(items.map((item) => [item.id, item])),
+      // The warehouse it leaves keeps its name even when it is no longer active.
+      warehouses: new Map(warehouses.filter((warehouse) => warehouse.status === "active" || warehouse.id !== text(input.warehouseId)).map((warehouse) => [warehouse.id, warehouse])),
+    };
+  }
+
+  // Writes a change that takes effect now, with the next number. The caller
+  // has the order locked. Returns the number.
+  async function applyRevision(tx, actor, row, { id: revisionId, changes, amount, reason, record }) {
+    const at = now();
+    const last = await tx.purchaseOrderRevision.findFirst({ where: { purchaseOrderId: row.id, status: "applied" }, orderBy: { number: "desc" }, select: { number: true } });
+    const number = (last?.number || 0) + 1;
+    const writes = purchaseOrderRevisionWrites(row, { id: revisionId, number, changes, amount }, { at, actorId: actor.user.id, reason });
+    await record({ number, at });
+    for (const update of writes.updates) {
+      const written = await tx.purchaseOrderLine.updateMany({ where: { id: update.id, purchaseOrderId: row.id, version: update.version }, data: { ...update.data, version: { increment: 1 } } });
+      if (written.count !== 1) fail("SYNC_VERSION_CONFLICT", "A purchase order line changed concurrently.", 409, { entityId: update.id });
+    }
+    for (const line of writes.added) await tx.purchaseOrderLine.create({ data: { ...line, purchaseOrderId: row.id } });
+    const { pendingRevision: _decided, ...metadata } = row.metadata || {};
+    await tx.purchaseOrder.update({ where: { id: row.id }, data: { ...writes.order, version: { increment: 1 }, metadata: { ...metadata, ...writes.metadata } } });
+    return { number, status: writes.order.status };
+  }
+
+  // Asks for a change to an approved or issued order. One that raises it
+  // waits for approval and leaves the order as it is; any other applies at
+  // once (decisions OC1 and OC2). Prices need the permission to see them.
+  async function revisePurchaseOrder(id, input = {}, context) {
+    const permission = "procurement.purchase_order.revise";
+    await actorFor(await db(), context, permission);
+    if (!text(input.idempotencyKey)) fail("IDEMPOTENCY_KEY_REQUIRED", "idempotencyKey is required.", 422);
+    const expectedVersion = version(input.expectedVersion);
+    const reason = text(input.reason);
+    if (!reason) fail("PO_ACTION_REASON_REQUIRED", "A reason is required.", 422, [{ field: "reason" }]);
+    const optional = (value) => (value === undefined || value === null ? null : text(value));
+    const request = {
+      lines: (Array.isArray(input.lines) ? input.lines : []).map((line) => ({ purchaseOrderLineId: text(line?.purchaseOrderLineId), quantity: optional(line?.quantity), unitPrice: optional(line?.unitPrice), remove: line?.remove === true })),
+      addedLines: (Array.isArray(input.addedLines) ? input.addedLines : []).map((line) => ({ itemId: text(line?.itemId), quantity: optional(line?.quantity), unitPrice: optional(line?.unitPrice), promisedDate: optional(line?.promisedDate) })),
+      warehouseId: optional(input.warehouseId),
+    };
+    return runCommand({
+      id, commandType: "purchase_order.revise", permission, input, context,
+      payload: { id: text(id), expectedVersion, reason, ...request },
+      execute: async (tx, actor, row) => {
+        if (!REVISABLE_PURCHASE_ORDER_STATUSES.includes(row.status)) fail("PURCHASE_ORDER_WORKFLOW_CONFLICT", `Cannot change a purchase order from ${row.status}.`, 409, { entityId: row.id, currentStatus: row.status, currentVersion: row.version });
+        refusePendingRevision(row, "changing");
+        const plan = planPurchaseOrderRevision(row, request, await revisionFacts(tx, actor, row, request), { lineIdFactory: idFactory });
+        if (plan.pricesTouched) assertAuthorized({ actor, permission: "procurement.prices.read", tenantId: actor.tenantId });
+        const revisionId = idFactory();
+        const asked = { id: revisionId, tenantId: actor.tenantId, purchaseOrderId: row.id, reason, changes: plan.changes, approvalRequired: plan.approvalRequired, amountBefore: plan.amount.from, amountAfter: plan.amount.to, requestedById: actor.user.id };
+        const metadata = { revisionId, changes: plan.changes, amount: plan.amount, reason };
+        if (plan.approvalRequired) {
+          const requestedAt = now();
+          await tx.purchaseOrderRevision.create({ data: { ...asked, status: "pending", requestedAt } });
+          const lineIds = [...plan.changes.lines, ...plan.changes.removed].map((line) => line.purchaseOrderLineId);
+          await tx.purchaseOrder.update({ where: { id: row.id }, data: { version: { increment: 1 }, metadata: { ...(row.metadata || {}), pendingRevision: { id: revisionId, requestedById: actor.user.id, requestedAt: serial(requestedAt), lineIds } } } });
+          return { action: "purchase_order_change_requested", summary: `request_change purchase order ${row.id}.`, metadata, result: { revisionId, revisionStatus: "pending", revisionNumber: null } };
+        }
+        const { number } = await applyRevision(tx, actor, row, { id: revisionId, changes: plan.changes, amount: plan.amount, reason, record: ({ number, at }) => tx.purchaseOrderRevision.create({ data: { ...asked, status: "applied", number, requestedAt: at, effectiveAt: at } }) });
+        return { action: "purchase_order_revised", summary: `revise purchase order ${row.id}.`, metadata: { ...metadata, revisionNumber: number }, result: { revisionId, revisionStatus: "applied", revisionNumber: number } };
+      },
+    });
+  }
+
+  // Decides a waiting change. Approving needs the approve permission and,
+  // unless no one else may, someone other than who asked (OC3); the change
+  // then takes effect if the order still allows it. Rejecting needs a reason.
+  // Whoever asked can withdraw it.
+  const REVISION_DECISIONS = {
+    approve: { permission: "procurement.purchase_order.approve", action: "purchase_order_change_approved", summary: "approve_change" },
+    reject: { permission: "procurement.purchase_order.reject", action: "purchase_order_change_rejected", summary: "reject_change", status: "rejected", reasonRequired: true },
+    withdraw: { permission: "procurement.purchase_order.revise", action: "purchase_order_change_withdrawn", summary: "withdraw_change", status: "withdrawn" },
+  };
+  async function decideRevision(id, revisionId, decision, input = {}, context) {
+    const rule = REVISION_DECISIONS[decision];
+    await actorFor(await db(), context, rule.permission);
+    if (!text(input.idempotencyKey)) fail("IDEMPOTENCY_KEY_REQUIRED", "idempotencyKey is required.", 422);
+    const expectedVersion = version(input.expectedVersion);
+    const reason = text(input.reason);
+    if (rule.reasonRequired && !reason) fail("PO_ACTION_REASON_REQUIRED", "A reason is required.", 422, [{ field: "reason" }]);
+    return runCommand({
+      id, commandType: `purchase_order.${decision}_revision`, permission: rule.permission, input, context,
+      payload: { id: text(id), revisionId: text(revisionId), expectedVersion, reason },
+      execute: async (tx, actor, row) => {
+        const revision = await tx.purchaseOrderRevision.findFirst({ where: { id: text(revisionId), tenantId: actor.tenantId, purchaseOrderId: row.id } });
+        if (!revision) fail("PURCHASE_ORDER_REVISION_NOT_FOUND", "The change was not found on this purchase order.", 404);
+        if (revision.status !== "pending") fail("PURCHASE_ORDER_REVISION_DECIDED", "This change was already decided.", 409, { revisionId: revision.id, revisionStatus: revision.status });
+        const decided = { decidedById: actor.user.id, decidedAt: now(), decisionNote: reason || null };
+        const metadata = { revisionId: revision.id, changes: revision.changes, amount: { from: decimal(revision.amountBefore), to: decimal(revision.amountAfter) }, reason: reason || null };
+        if (decision !== "approve") {
+          if (decision === "withdraw" && revision.requestedById !== actor.user.id) fail("PURCHASE_ORDER_REVISION_NOT_YOURS", "Only the person who asked for this change can withdraw it. Someone who approves orders can reject it.", 403);
+          await tx.purchaseOrderRevision.update({ where: { id: revision.id }, data: { status: rule.status, ...decided } });
+          const { pendingRevision: _decided, ...rest } = row.metadata || {};
+          await tx.purchaseOrder.update({ where: { id: row.id }, data: { version: { increment: 1 }, metadata: rest } });
+          return { action: rule.action, summary: `${rule.summary} purchase order ${row.id}.`, metadata, result: { revisionId: revision.id, revisionStatus: rule.status, revisionNumber: null } };
+        }
+        const check = await selfApprovalCheck(tx, { tenantId: actor.tenantId, actorId: actor.user.id, authorIds: [revision.requestedById], permissionCode: rule.permission });
+        if (check.blocked) fail("SELF_APPROVAL_BLOCKED", "You asked for this change. Someone else who may approve it has to approve it.", 409, { entityId: row.id });
+        // Everything may have been received while the change waited; a closed
+        // or cancelled order cannot have a waiting change.
+        if (![...REVISABLE_PURCHASE_ORDER_STATUSES, PURCHASE_ORDER_STATUS.FULLY_RECEIVED].includes(row.status)) fail("PURCHASE_ORDER_WORKFLOW_CONFLICT", `Cannot change a purchase order from ${row.status}.`, 409, { entityId: row.id, currentStatus: row.status, currentVersion: row.version });
+        const plan = recheckPurchaseOrderRevision(row, revision, await revisionFacts(tx, actor, row, { addedLines: revision.changes.added, warehouseId: revision.changes.warehouse?.to?.id }));
+        const { number } = await applyRevision(tx, actor, row, { id: revision.id, changes: revision.changes, amount: plan.amount, reason: revision.reason, record: ({ number, at }) => tx.purchaseOrderRevision.update({ where: { id: revision.id }, data: { status: "applied", number, effectiveAt: at, ...decided } }) });
+        return { action: rule.action, summary: `${rule.summary} purchase order ${row.id}.`, metadata: { ...metadata, revisionNumber: number, ...(check.auditFlag ? { selfApproval: check.auditFlag } : {}) }, result: { revisionId: revision.id, revisionStatus: "applied", revisionNumber: number } };
+      },
+    });
+  }
+
+  // The buyer sent the supplier the order as it is now (OC5): FlowChain sends
+  // nothing itself. Marks every change not yet sent.
+  async function markRevisionSent(id, input = {}, context) {
+    const permission = "procurement.purchase_order.revise";
+    await actorFor(await db(), context, permission);
+    if (!text(input.idempotencyKey)) fail("IDEMPOTENCY_KEY_REQUIRED", "idempotencyKey is required.", 422);
+    const expectedVersion = version(input.expectedVersion);
+    return runCommand({
+      id, commandType: "purchase_order.mark_revision_sent", permission, input, context,
+      payload: { id: text(id), expectedVersion },
+      execute: async (tx, actor, row) => {
+        if (row.status === APPROVED) fail("PURCHASE_ORDER_NOT_ISSUED", "This order was not issued yet. Issue it to the supplier instead.", 409, { entityId: row.id, currentStatus: row.status });
+        const sent = await markRevisionsSent(tx, actor, row);
+        if (!sent.count) fail("PURCHASE_ORDER_REVISION_ALREADY_SENT", "The supplier already has the latest version of this order.", 409, { entityId: row.id });
+        await tx.purchaseOrder.update({ where: { id: row.id }, data: { version: { increment: 1 }, metadata: { ...(row.metadata || {}), revisionSent: true } } });
+        return { action: "purchase_order_revision_sent", summary: `send_change purchase order ${row.id}.`, metadata: { revisionNumber: row.metadata?.revisionNumber || null } };
+      },
+    });
+  }
+
   return {
     readPurchaseOrder,
     listPurchaseOrdersForApproval,
+    revisePurchaseOrder,
+    approvePurchaseOrderRevision: (id, revisionId, input, context) => decideRevision(id, revisionId, "approve", input, context),
+    rejectPurchaseOrderRevision: (id, revisionId, input, context) => decideRevision(id, revisionId, "reject", input, context),
+    withdrawPurchaseOrderRevision: (id, revisionId, input, context) => decideRevision(id, revisionId, "withdraw", input, context),
+    markPurchaseOrderRevisionSent: markRevisionSent,
     submitPurchaseOrder: (id, input, context) => executeAction(id, "submit", input, context),
     approvePurchaseOrder: (id, input, context) => executeAction(id, "approve", input, context),
     issuePurchaseOrder: (id, input, context) => executeAction(id, "issue", input, context),

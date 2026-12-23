@@ -4,9 +4,11 @@ import http from 'node:http'
 import { createScmServer } from '../../server/bootstrap/scm-server.mjs'
 import { createPrismaClient, disconnectPrismaClient } from '../../server/persistence/prisma-client.mjs'
 
-// Reports read at most 500 documents of each kind and 200 suppliers and items.
-// A workspace just over each limit must be told that its totals are partial;
-// one exactly at each limit must not.
+// Reports read every purchase order, receipt and supplier invoice (HI7: they
+// used to stop at the 500 changed last, so a year of imported history would
+// have pushed the current orders out), at most 500 sales orders, purchase
+// requests and RFQs, and 200 suppliers and items. A workspace just over a
+// limit must be told that its totals are partial; one exactly at it must not.
 const overTenant = 'tenant-report-truncation-over'
 const exactTenant = 'tenant-report-truncation-exact'
 const range = (count) => Array.from({ length: count }, (_, index) => String(index + 1).padStart(4, '0'))
@@ -68,11 +70,8 @@ test('reports say which subjects were cut off at the read limit', async () => {
     await seedTenant(prisma, overTenant, { documents: 501, masterData: 201 })
     await seedTenant(prisma, exactTenant, { documents: 500, masterData: 200 })
     const expected = bySubject([
-      { subject: 'purchase_orders', limit: 500 },
       { subject: 'purchase_requests', limit: 500 },
       { subject: 'rfqs', limit: 500 },
-      { subject: 'receipts', limit: 500 },
-      { subject: 'supplier_invoices', limit: 500 },
       { subject: 'sales_orders', limit: 500 },
       { subject: 'suppliers', limit: 200 },
       { subject: 'items', limit: 200 },
@@ -82,12 +81,12 @@ test('reports say which subjects were cut off at the read limit', async () => {
       const context = await asTenant(overTenant, 'GET', '/api/business/read-context')
       assert.equal(context.status, 200)
       assert.deepEqual(bySubject(context.payload.truncatedSubjects), expected)
-      // The limits themselves are unchanged: the extra row is not returned.
-      assert.equal(context.payload.purchaseOrders.length, 500)
+      assert.equal(context.payload.purchaseOrders.length, 501)
+      assert.equal(context.payload.receipts.length, 501)
+      assert.equal(context.payload.supplierInvoices.length, 501)
+      // A row past a limit is not returned.
       assert.equal(context.payload.purchaseRequests.length, 500)
       assert.equal(context.payload.rfqs.length, 500)
-      assert.equal(context.payload.receipts.length, 500)
-      assert.equal(context.payload.supplierInvoices.length, 500)
       assert.equal(context.payload.salesOrders.length, 500)
       assert.equal(context.payload.suppliers.length, 200)
       assert.equal(context.payload.items.length, 200)
@@ -102,12 +101,11 @@ test('reports say which subjects were cut off at the read limit', async () => {
       // and the overview does not name items.
       const salesCut = { subject: 'sales_orders', limit: 500 }
       const named = {
-        // The overview reads no receipts since round 8 (one figure per area).
-        overview: [{ subject: 'purchase_orders', limit: 500 }, { subject: 'supplier_invoices', limit: 500 }, salesCut],
-        procurement: [{ subject: 'purchase_orders', limit: 500 }, { subject: 'receipts', limit: 500 }, { subject: 'supplier_invoices', limit: 500 }],
+        overview: [salesCut],
+        procurement: [],
         sales: [{ ...salesCut, figuresComplete: true, openDemandComplete: false, total: 501 }],
-        finance: [{ subject: 'supplier_invoices', limit: 500 }],
-        suppliers: [{ subject: 'purchase_orders', limit: 500 }, { subject: 'receipts', limit: 500 }, { subject: 'supplier_invoices', limit: 500 }, { subject: 'suppliers', limit: 200 }],
+        finance: [],
+        suppliers: [{ subject: 'suppliers', limit: 200 }],
         inventory: [],
       }
       for (const [subject, subjects] of Object.entries(named)) {
@@ -117,10 +115,14 @@ test('reports say which subjects were cut off at the read limit', async () => {
       }
       const dashboard = await asTenant(overTenant, 'GET', '/api/reports/procurement')
       assert.deepEqual(bySubject(dashboard.payload.truncatedSubjects), bySubject(named.procurement))
+      assert.equal(dashboard.payload.totalRecords, 501)
+      assert.equal(dashboard.payload.kpis.find((item) => item.id === 'open_po_count').currentValue, 501)
+      const download = await asTenant(overTenant, 'GET', '/api/reports/procurement?export=true')
+      assert.equal(new Set(download.payload.exportRows.map((row) => row.id)).size, 501)
 
       // The sales figures count all 501 orders, by month too, while the
       // table lists the 500 read.
-      const sales = await asTenant(overTenant, 'POST', '/api/reports/query', { subject: 'sales', filters: {} })
+      const sales = await asTenant(overTenant, 'POST', '/api/reports/query', { subject: 'sales', filters: {}, export: true })
       assert.equal(sales.payload.kpis.find((item) => item.id === 'sales_order_count').currentValue, 501)
       assert.equal(sales.payload.totalRecords, 501)
       assert.equal(sales.payload.charts.find((item) => item.id === 'sales_order_trend').data.reduce((total, row) => total + row['Sales orders'], 0), 501)

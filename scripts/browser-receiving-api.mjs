@@ -68,6 +68,15 @@ try {
     { id: 'browser-line-close-1', itemId: 'browser-item', sku: 'BROWSER-SKU', itemName: 'Browser Item', orderedQuantity: '10', receivedQuantity: '4', unit: 'EA', unitPrice: '10', amount: '100' },
     { id: 'browser-line-close-2', sku: 'BROWSER-LINER', itemName: 'Browser Liner', orderedQuantity: '5', receivedQuantity: '0', unit: 'EA', unitPrice: '10', amount: '50' },
   ] } } })
+  // An issued PO that a buyer changes and Kim approves (order revisions).
+  await prisma.user.create({ data: { id: 'browser-buyer', tenantId, email: 'buyer@example.com', name: 'Bea Buyer', role: 'buyer', jobTitle: 'Buyer' } })
+  await prisma.userWarehouseScope.create({ data: { id: randomUUID(), tenantId, userId: 'browser-buyer', warehouseId: 'browser-warehouse', accessLevel: 'operate' } })
+  await prisma.item.create({ data: { id: 'browser-crate', tenantId, sku: 'BROWSER-CRATE', name: 'Browser Crate', unit: 'EA' } })
+  await prisma.item.create({ data: { id: 'browser-lid', tenantId, sku: 'BROWSER-LID', name: 'Browser Lid', unit: 'EA' } })
+  await prisma.purchaseOrder.create({ data: { id: 'browser-change-po', number: 'PO-202612-0097', tenantId, status: 'partially_received', receivingBaseStatus: 'issued', issuedAt: new Date('2026-12-01T15:00:00Z'), supplierId: 'browser-supplier', supplierName: 'Browser Packaging Supply', currency: 'USD', amount: '150', expectedDate: new Date('2027-01-20T12:00:00Z'), metadata: { targetWarehouseId: 'browser-warehouse' }, lines: { create: [
+    { id: 'browser-change-1', itemId: 'browser-crate', sku: 'BROWSER-CRATE', itemName: 'Browser Crate', orderedQuantity: '10', receivedQuantity: '4', unit: 'EA', unitPrice: '10', amount: '100' },
+    { id: 'browser-change-2', sku: 'BROWSER-STRAP', itemName: 'Browser Strap', orderedQuantity: '5', receivedQuantity: '0', unit: 'EA', unitPrice: '10', amount: '50' },
+  ] } } })
   const { createScmServer } = await import('../server/scm-api.mjs')
   // Production mode refuses the email-only sign-in; the harness answers it
   // through a real email-link confirm so the browser specs keep working.

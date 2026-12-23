@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { importChunks } from '../../src/modules/master-data/importChunks.ts'
-import { checkOpenOrderRow, checkOpenOrders, importDay } from './open-purchase-order-import.mjs'
+import { checkOpenOrderRow, checkOpenOrders, historyStart, importDay } from './open-purchase-order-import.mjs'
 
 const lookups = (extra = {}) => ({
   suppliersByCode: new Map([['S1', { id: 's1', code: 'S1', name: 'Acme', status: 'active', metadata: { defaultCurrency: 'USD' } }], ['S2', { id: 's2', code: 'S2', name: 'Globex', status: 'active', metadata: {} }], ['OLD', { id: 's3', code: 'OLD', status: 'inactive', metadata: { defaultCurrency: 'USD' } }]]),
@@ -13,7 +13,7 @@ const lookups = (extra = {}) => ({
 })
 const values = (more = {}) => ({ orderNumber: '4501', supplierCode: 'S1', orderDate: '2026-11-03', sku: 'A', quantity: '10', unitPrice: '2.5', promisedDate: '2026-12-30', ...more })
 const check = (rows, options, found = lookups()) => {
-  const entries = rows.map((more, index) => ({ row: { rowNumber: index + 2, values: values(more) }, ...checkOpenOrderRow(values(more), found) }))
+  const entries = rows.map((more, index) => ({ row: { rowNumber: index + 2, values: values(more) }, ...checkOpenOrderRow(values(more), found, options) }))
   checkOpenOrders(entries, options)
   return entries
 }
@@ -54,6 +54,21 @@ test('an order is taken whole: its lines agree, and one bad line holds the other
   assert.deepEqual(codes(check([{}, {}])), [[':DUPLICATE_ROW'], [':DUPLICATE_ROW']])
   // A finished line is fine while another one is still to come.
   assert.deepEqual(codes(check([{ receivedQuantity: '10', receivedDate: '2026-12-01' }, { sku: 'B' }])), [[], []])
+})
+
+test('history takes finished orders of the last 24 months, and leaves open ones to the open order import', () => {
+  const history = (rows) => codes(check(rows, { history: true, today: '2026-12-22' }))
+  const done = { orderDate: '2025-03-04', promisedDate: '2025-03-20', receivedQuantity: '10', receivedDate: '2025-03-18' }
+  assert.deepEqual(history([done]), [[]])
+  assert.equal(historyStart('2026-12-22'), '2024-12-22')
+  assert.deepEqual(history([{ ...done, orderDate: '2024-12-22' }, { ...done, orderNumber: '4502', orderDate: '2024-12-21' }]), [[], ['orderDate:DATE_TOO_OLD']])
+  // A supplier, item or warehouse retired since is still what was ordered.
+  assert.deepEqual(history([{ ...done, supplierCode: 'OLD' }]), [[]])
+  // Less came and the day has passed, or no day was ever given: finished.
+  assert.deepEqual(history([{ ...done, receivedQuantity: '4' }, { ...done, sku: 'B', receivedQuantity: '', receivedDate: '' }]), [[], []])
+  assert.deepEqual(history([{ ...done, receivedQuantity: '4', promisedDate: '' }]), [[]])
+  assert.deepEqual(history([{ ...done, receivedQuantity: '4', promisedDate: '2026-12-22' }]), [['promisedDate:ORDER_STILL_OPEN']])
+  assert.deepEqual(history([{ ...done, receivedQuantity: '', receivedDate: '' }]), [['receivedQuantity:ORDER_NOT_RECEIVED']])
 })
 
 test('a line cut off from an order this file already made is an error, not a skip', () => {

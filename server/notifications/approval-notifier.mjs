@@ -48,6 +48,15 @@ const DOCUMENTS = Object.freeze({
       return row?.status === PURCHASE_ORDER_STATUS.PENDING_APPROVAL ? { id: row.id, number: procurementDocumentNumber(row), warehouseIds: [] } : null;
     },
   },
+  // A change to an order waits on the order itself.
+  purchase_order_change: {
+    permission: "procurement.purchase_order.approve",
+    path: (id) => `/app/procurement/orders/${encodeURIComponent(id)}`,
+    async load(prisma, { tenantId, documentId }) {
+      const row = documentId ? await prisma.purchaseOrder.findFirst({ where: { id: documentId, tenantId }, select: { id: true, number: true, metadata: true } }) : null;
+      return row?.metadata?.pendingRevision ? { id: row.id, number: procurementDocumentNumber(row), warehouseIds: [] } : null;
+    },
+  },
   // A bill can be approved once it is matched, or once every match exception
   // on it is approved: the approve command's own rule.
   supplier_invoice: {

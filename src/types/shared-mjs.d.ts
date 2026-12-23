@@ -129,6 +129,9 @@ declare module '../../../shared/business-documents.mjs' {
     orderId: string | null;
     number: string | null;
     earlierNumber: string | null;
+    // The version of an order changed after its approval, and what changed
+    // since the copy the supplier has (server/domain/purchase-order-revision.mjs).
+    revision: { number: number; changes: Array<{ number: number; changes: import('../modules/purchasing/orderChangeForm').RecordedChanges }> } | null;
     orderDate: string | null;
     status: string | null;
     issuedAt: string | null;
@@ -141,7 +144,7 @@ declare module '../../../shared/business-documents.mjs' {
     shipTo: { code: string | null; name: string | null };
     paymentTerms: string | null;
     currency: string | null;
-    lines: Array<{ lineNo: number; sku: string | null; supplierSku: string | null; description: string | null; quantity: string | null; unit: string | null; unitPrice: string | null; amount: string | null; requestedDate: string | null; promisedDate: string | null }>;
+    lines: Array<{ lineNo: number; sku: string | null; supplierSku: string | null; description: string | null; quantity: string | null; unit: string | null; unitPrice: string | null; amount: string | null; requestedDate: string | null; promisedDate: string | null; change: { kind: 'changed' | 'added'; revision: number } | null }>;
     totals: Array<{ currency: string | null; amount: string | null }>;
     title: string | null;
     columns: PurchaseOrderColumns;

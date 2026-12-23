@@ -1,5 +1,5 @@
 import { PURCHASE_ORDER_STATUS, isPurchaseOrderReceivable, normalizeProcurementAuthorityStatus } from './procurement-status-authority.mjs'
-import { DEFAULT_TENANT_TIMEZONE, instantCalendarDay } from './tenant-calendar-day.mjs'
+import { DEFAULT_TENANT_TIMEZONE, instantCalendarDay, isCalendarDay } from './tenant-calendar-day.mjs'
 
 // The single definition of an open purchase order in FlowChain reporting:
 // a purchase order that has been committed to the supplier and still has
@@ -29,8 +29,7 @@ const quantity = (value) => (
 // A calendar day in YYYY-MM-DD form, or '' when the value is not a real date.
 export function reportCalendarDay(value) {
   const candidate = String(value ?? '').trim().slice(0, 10)
-  const parsed = new Date(`${candidate}T00:00:00Z`)
-  return /^\d{4}-\d{2}-\d{2}$/.test(candidate) && Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === candidate ? candidate : ''
+  return isCalendarDay(candidate) ? candidate : ''
 }
 
 // The business date of a purchase order in every report: its order date, or
@@ -47,6 +46,21 @@ export function purchaseOrderBusinessDate(purchaseOrder, timeZone = DEFAULT_TENA
 // of it will not arrive. A stored line keeps it in its metadata; the reads
 // serve it as closedAt.
 export const isPurchaseOrderLineClosed = (line) => Boolean(line?.closedAt || line?.metadata?.closedAt)
+
+// A line taken off an approved or issued order (purchase-order-revision.mjs).
+// Its row stays, with an ordered quantity of 0, because its promise history
+// names it; the order's reads leave it out.
+export const isPurchaseOrderLineRemoved = (line) => Boolean(line?.metadata?.removedAt)
+
+// The lines an order reads as: without those taken off it, and with those
+// added later after the ones it started with, in the order they were added,
+// so a line keeps its number on the version the supplier is sent next.
+export function linesOnPurchaseOrder(lines) {
+  const added = (line) => [Number(line?.metadata?.addedInRevision) || 0, Number(line?.metadata?.addedPosition) || 0]
+  return (Array.isArray(lines) ? lines : [])
+    .filter((line) => !isPurchaseOrderLineRemoved(line))
+    .sort((left, right) => { const [a, b] = [added(left), added(right)]; return a[0] - b[0] || a[1] - b[1] })
+}
 
 // Remaining quantity on one purchase order line, rounded to four decimals as the
 // quantity columns are stored. null when either quantity is unknown; 0 on a

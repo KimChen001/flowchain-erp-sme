@@ -10,6 +10,12 @@ const COPY = {
   poNumber: ["PO number", "采购订单号"],
   earlierNumber: ["Earlier PO number", "原采购订单号"],
   orderDate: ["Order date", "下单日期"],
+  // An order changed after it was sent: its version and what changed.
+  revision: ["Revision", "版本"],
+  revisionNumber: ["Rev {number}", "第 {number} 版"],
+  revisionChanges: ["Changes in Rev {number}", "第 {number} 版变更内容"],
+  lineChanged: ["Changed in Rev {number}", "第 {number} 版修改"],
+  lineAdded: ["New in Rev {number}", "第 {number} 版新增"],
   approvedOn: ["Approved on", "批准日期"],
   issueDate: ["Issue date", "下达日期"],
   expectedDelivery: ["Expected delivery", "预计交期"],

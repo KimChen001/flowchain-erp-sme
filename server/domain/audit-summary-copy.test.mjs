@@ -55,6 +55,17 @@ test('document events read in both languages with their numbers and reasons', ()
   assert.equal(auditSummaryText(imported, 'zh-CN'), '已导入未完成的采购订单 PO-202611-0001，原单号为 4500 A/12。')
   assert.equal(auditSummaryText({ action: 'purchase_order_line_closed', summary: 'close_line purchase order PO-202611-0001.' }, 'en-US'), 'Closed what was left of a line on purchase order PO-202611-0001.')
   assert.equal(auditSummaryText({ action: 'purchase_order_line_closed', summary: 'close_line purchase order PO-202611-0001.' }, 'zh-CN'), '已关闭采购订单 PO-202611-0001 中一行的剩余数量。')
+  for (const [verb, english, chinese] of [
+    ['revise', 'Changed purchase order PO-202611-0001.', '已修改采购订单 PO-202611-0001。'],
+    ['request_change', 'Asked to change purchase order PO-202611-0001.', '已提交采购订单 PO-202611-0001 的变更审批。'],
+    ['approve_change', 'Approved the change to purchase order PO-202611-0001.', '已批准采购订单 PO-202611-0001 的变更。'],
+    ['reject_change', 'Rejected the change to purchase order PO-202611-0001.', '已驳回采购订单 PO-202611-0001 的变更。'],
+    ['withdraw_change', 'Withdrew the change to purchase order PO-202611-0001.', '已撤回采购订单 PO-202611-0001 的变更。'],
+    ['send_change', 'Marked the changed purchase order PO-202611-0001 as sent to the supplier.', '已将变更后的采购订单 PO-202611-0001 标记为已发给供应商。'],
+  ]) {
+    assert.equal(auditSummaryText({ summary: `${verb} purchase order PO-202611-0001.` }, 'en-US'), english)
+    assert.equal(auditSummaryText({ summary: `${verb} purchase order PO-202611-0001.` }, 'zh-CN'), chinese)
+  }
   assert.equal(auditSummaryText({ summary: 'review settings updated.' }, 'en-US'), 'Settings updated: Review policies.')
   assert.equal(auditSummaryText({ summary: 'Warehouse WH-02 set inactive' }, 'zh-CN'), '仓库 WH-02 已设为停用')
   // An unknown summary keeps its recorded text, with codes read as words.

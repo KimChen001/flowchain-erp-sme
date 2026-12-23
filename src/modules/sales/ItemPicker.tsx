@@ -12,6 +12,12 @@ import { apiJson } from "../../lib/api-client";
 export type PickerItem = { id: string; sku: string; name: string; unit?: string | null };
 type ItemSearch = { items: PickerItem[]; itemsMore?: boolean };
 
+// The active items a sales order can hold: the first ones, or those the text matches.
+function searchSalesItems(text: string) {
+  const params = new URLSearchParams({ view: "items", ...(text ? { itemQuery: text } : {}) });
+  return apiJson<ItemSearch>(`/api/sales/order-entry-data?${params.toString()}`);
+}
+
 // The pause after typing before the server is asked.
 const DEBOUNCE_MS = 200;
 
@@ -23,6 +29,8 @@ export function ItemPicker({
   ariaLabel,
   required = false,
   error,
+  search = searchSalesItems,
+  testId = "sales-order-item-picker",
 }: {
   value: string;
   // Items the form already knows (the draft's own and those chosen here), for
@@ -33,6 +41,10 @@ export function ItemPicker({
   ariaLabel: string;
   required?: boolean;
   error?: string;
+  // Another list to search (a purchase order's items). The same function on
+  // every render: a new one asks again.
+  search?: (text: string) => Promise<ItemSearch>;
+  testId?: string;
 }) {
   const { language } = useI18n();
   const say = (english: string, chinese: string) => (language === "en-US" ? english : chinese);
@@ -56,13 +68,12 @@ export function ItemPicker({
     const ask = ++asked.current;
     setState("loading");
     const timer = window.setTimeout(() => {
-      const params = new URLSearchParams({ view: "items", ...(text ? { itemQuery: text } : {}) });
-      apiJson<ItemSearch>(`/api/sales/order-entry-data?${params.toString()}`)
+      search(text)
         .then((answer) => { if (ask === asked.current) { setFound(answer); setActive(0); setState("idle"); } })
         .catch(() => { if (ask === asked.current) setState("error"); });
     }, text ? DEBOUNCE_MS : 0);
     return () => window.clearTimeout(timer);
-  }, [open, query]);
+  }, [open, query, search]);
 
   const shown = found?.items ?? [];
   const choose = (item: PickerItem) => {
@@ -78,7 +89,7 @@ export function ItemPicker({
   };
   const optionId = (index: number) => `${listId}-option-${index}`;
   return (
-    <div className="relative" data-testid="sales-order-item-picker">
+    <div className="relative" data-testid={testId}>
       <Field label={label} required={required} error={error}>
         <input
           role="combobox"

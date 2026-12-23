@@ -21,6 +21,13 @@ const env = {
 function untouchablePrisma(reads) {
   return new Proxy({}, {
     get(_target, model) {
+      // A read in SQL: the tenant is the first value of the statement.
+      if (model === '$queryRaw') {
+        return async (statement, tenantId) => {
+          reads.push({ model: '$queryRaw', method: statement.join('?'), args: { where: { tenantId } } })
+          return []
+        }
+      }
       return new Proxy({}, {
         get(_inner, method) {
           return async (args) => {
@@ -92,7 +99,8 @@ test('database read repositories scope every query to the tenant they are given'
   await createDbSalesOrderReadRepository({ env, prisma }).listOrders(scope)
   await createDbAuditLogRepository({ env, prisma }).listAuditEntries(scope)
   assert.ok(reads.length > 10)
-  for (const read of reads) assert.equal(read.args?.where?.tenantId, 'tenant-signed-in', `${read.model}.${read.method}`)
+  // The workspace's own row (its timezone) is found by its id.
+  for (const read of reads) assert.equal(read.model === 'tenant' ? read.args?.where?.id : read.args?.where?.tenantId, 'tenant-signed-in', `${read.model}.${read.method}`)
 })
 
 test('a tenant-less repository read that escapes a route is answered as 403, not 500', async () => {

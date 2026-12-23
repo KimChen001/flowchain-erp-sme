@@ -6,13 +6,30 @@
 // regard to case, spacing or full-width brackets, in either language, because
 // the master data export follows the interface language.
 
-export const DATA_IMPORT_TYPES = Object.freeze(['items', 'suppliers', 'customers', 'item-suppliers', 'opening-stock', 'open-purchase-orders'])
+export const DATA_IMPORT_TYPES = Object.freeze(['items', 'suppliers', 'customers', 'item-suppliers', 'opening-stock', 'open-purchase-orders', 'purchase-order-history'])
 
 const column = (key, en, zh, { required = false, example = '', aliases = [] } = {}) =>
   Object.freeze({ key, en, zh, required, example, aliases: Object.freeze(aliases) })
 
 const statusAliases = ['启用状态']
 const currencyAliases = ['货币']
+
+// One row per line of an order from the system used before: still out with a
+// supplier, or finished.
+const orderColumns = (examples = {}) => Object.freeze([
+  column('orderNumber', 'PO number', '采购订单号', { required: true, example: '4500012345', aliases: ['po_number', 'po no', 'po', 'purchase order', 'purchase order number', 'order number', '订单号', '采购单号'] }),
+  column('supplierCode', 'Supplier code', '供应商编号', { required: true, example: 'SUP-001', aliases: ['supplier_code', 'vendor_code', '供应商编码', '供应商代码'] }),
+  column('orderDate', 'Order date', '下单日期', { required: true, example: '2026-11-03', aliases: ['order_date', 'po date', '订单日期', '采购日期'] }),
+  column('currency', 'Currency', '币种', { example: 'USD', aliases: currencyAliases }),
+  column('sku', 'SKU', 'SKU', { required: true, example: 'VALVE-100', aliases: ['item_code', '物料编码', '商品编码'] }),
+  column('quantity', 'Ordered quantity', '订购数量', { required: true, example: '100', aliases: ['quantity', 'qty', 'ordered', 'order quantity', '数量', '订单数量'] }),
+  column('unit', 'Unit', '单位', { example: 'EA', aliases: ['uom', '基本单位'] }),
+  column('unitPrice', 'Unit price', '单价', { required: true, example: '12.50', aliases: ['unit_price', 'price', '价格'] }),
+  column('promisedDate', 'Promised date', '承诺交期', { example: '2026-12-18', aliases: ['promised_date', 'due date', 'delivery date', 'expected date', '交期', '预计到货'] }),
+  column('receivedQuantity', 'Received quantity', '已收数量', { required: Boolean(examples.receivedQuantity), example: examples.receivedQuantity || '40', aliases: ['received_quantity', 'received', 'received qty', '收货数量'] }),
+  column('receivedDate', 'Received date', '收货日期', { required: Boolean(examples.receivedQuantity), example: '2026-12-01', aliases: ['received_date', 'receipt date', '到货日期'] }),
+  column('warehouseCode', 'Warehouse code', '仓库编码', { example: 'MAIN', aliases: ['warehouse_code', 'warehouse', '仓库'] }),
+])
 
 export const DATA_IMPORT_COLUMNS = Object.freeze({
   // The item labels are the item export's headers (src/modules/master-data/export.ts),
@@ -73,21 +90,8 @@ export const DATA_IMPORT_COLUMNS = Object.freeze({
     column('quantity', 'Quantity', '数量', { required: true, example: '25', aliases: ['qty', '期初数量'] }),
     column('unit', 'Unit', '单位', { example: 'EA', aliases: ['uom', '基本单位'] }),
   ]),
-  // One row per line of an order still out with a supplier.
-  'open-purchase-orders': Object.freeze([
-    column('orderNumber', 'PO number', '采购订单号', { required: true, example: '4500012345', aliases: ['po_number', 'po no', 'po', 'purchase order', 'purchase order number', 'order number', '订单号', '采购单号'] }),
-    column('supplierCode', 'Supplier code', '供应商编号', { required: true, example: 'SUP-001', aliases: ['supplier_code', 'vendor_code', '供应商编码', '供应商代码'] }),
-    column('orderDate', 'Order date', '下单日期', { required: true, example: '2026-11-03', aliases: ['order_date', 'po date', '订单日期', '采购日期'] }),
-    column('currency', 'Currency', '币种', { example: 'USD', aliases: currencyAliases }),
-    column('sku', 'SKU', 'SKU', { required: true, example: 'VALVE-100', aliases: ['item_code', '物料编码', '商品编码'] }),
-    column('quantity', 'Ordered quantity', '订购数量', { required: true, example: '100', aliases: ['quantity', 'qty', 'ordered', 'order quantity', '数量', '订单数量'] }),
-    column('unit', 'Unit', '单位', { example: 'EA', aliases: ['uom', '基本单位'] }),
-    column('unitPrice', 'Unit price', '单价', { required: true, example: '12.50', aliases: ['unit_price', 'price', '价格'] }),
-    column('promisedDate', 'Promised date', '承诺交期', { example: '2026-12-18', aliases: ['promised_date', 'due date', 'delivery date', 'expected date', '交期', '预计到货'] }),
-    column('receivedQuantity', 'Received quantity', '已收数量', { example: '40', aliases: ['received_quantity', 'received', 'received qty', '收货数量'] }),
-    column('receivedDate', 'Received date', '收货日期', { example: '2026-12-01', aliases: ['received_date', 'receipt date', '到货日期'] }),
-    column('warehouseCode', 'Warehouse code', '仓库编码', { example: 'MAIN', aliases: ['warehouse_code', 'warehouse', '仓库'] }),
-  ]),
+  'open-purchase-orders': orderColumns(),
+  'purchase-order-history': orderColumns({ receivedQuantity: '100' }),
 })
 
 // Item export columns that the import does not read. They are listed as

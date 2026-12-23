@@ -310,7 +310,7 @@ workspace is skipped.
 | Reorder list coverage | Unchanged: only receivable POs count, so open-PO imports count and history does not |
 | Analytics (spend, price history, on-time, sales) | Include history, with a "includes imported history" note on the dashboard |
 | The assistant | Cites imported records as "imported history" |
-| Report reads | Change from "newest 500 per subject" to date-bounded reads before history ships (decision HI7) |
+| Report reads | Change from "newest 500 per subject" to date-bounded reads before history ships (decision HI7). Built 2026-12-22 as reads of every purchase order, receipt and supplier invoice (up to 10,000 of each): the dashboards open on all dates, so a date bound would not have helped them, and one direct read of every record costs about what the newest 500 did |
 
 ### 3.5 Undo
 
@@ -319,6 +319,11 @@ workspace is skipped.
 - **Removal deletes:** the batch's POs, lines, historical receipts and sales
   orders, and only those.
 - **Removal is audited.**
+- **As built for purchase orders:** a batch is one file (`DataImportBatch`). A
+  supplier invoice, a further receipt, a supplier reply, an attachment, a
+  promised date change, a stock movement or a return on any of its orders
+  refuses the removal and names the orders. After a removal the same file can
+  be imported again, as a new batch.
 
 ## 4. C. Reverse flows
 

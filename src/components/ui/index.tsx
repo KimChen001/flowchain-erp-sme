@@ -5,7 +5,7 @@ import { useDialogFocus } from "./useDialogFocus";
 import { readableOn } from "./contrast";
 export { contrastRatio, readableOn } from "./contrast";
 import { ArrowDownRight, ArrowLeft, ArrowUpRight, ChevronDown, History, Home, List, X } from "lucide-react";
-import { apiJson } from "../../lib/api-client";
+import { ApiError, apiJson } from "../../lib/api-client";
 import type { AuditEntry } from "../../types/scm";
 import { A } from "./tokens";
 import { typography } from "./typography";
@@ -87,6 +87,12 @@ const AUDIT_ACTION_LABELS: Record<string, [string, string]> = {
   purchase_order_return_for_revision: ["Returned for revision", "已退回修改"],
   purchase_order_draft_edited: ["Draft edited", "已修改草稿"],
   purchase_order_line_closed: ["Line remainder closed", "已关闭行剩余数量"],
+  purchase_order_revised: ["Order changed", "已修改订单"],
+  purchase_order_change_requested: ["Change sent for approval", "变更已提交审批"],
+  purchase_order_change_approved: ["Change approved", "已批准变更"],
+  purchase_order_change_rejected: ["Change rejected", "已驳回变更"],
+  purchase_order_change_withdrawn: ["Change withdrawn", "已撤回变更"],
+  purchase_order_revision_sent: ["Revision sent to the supplier", "修订版已发给供应商"],
   purchase_order_issue: ["Issued to the supplier", "已下达给供应商"],
   purchase_order_cancel: ["Cancelled", "已取消"],
   purchase_order_close: ["Closed", "已关闭"],
@@ -192,6 +198,8 @@ export function DocumentHistoryPanel({
   const { formatDateTime, language } = useI18n();
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(false);
+  // Why there is nothing to show, when it is not that nothing happened.
+  const [problem, setProblem] = useState<"" | "refused" | "failed">("");
   const [openDetailId, setOpenDetailId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -203,8 +211,8 @@ export function DocumentHistoryPanel({
     setLoading(true);
     const params = new URLSearchParams({ entityType: String(entityType), entityId, limit: "20" });
     apiJson<AuditEntry[]>(`/api/audit-log?${params.toString()}`)
-      .then((data) => { if (alive) setEntries(data); })
-      .catch(() => { if (alive) setEntries([]); })
+      .then((data) => { if (alive) { setEntries(data); setProblem(""); } })
+      .catch((error) => { if (alive) { setEntries([]); setProblem(error instanceof ApiError && error.status === 403 ? "refused" : "failed"); } })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [entityType, entityId, refreshKey]);
@@ -217,11 +225,13 @@ export function DocumentHistoryPanel({
         <div className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: A.label }}>
           <History size={12} /> {copy(title)}
         </div>
-        <span className="fc-caption" style={{ color: A.gray2 }}>{loading ? copy("加载中") : `${entries.length} ${copy("条记录")}`}</span>
+        <span className="fc-caption" style={{ color: A.gray2 }}>{loading ? copy("加载中") : problem ? "" : `${entries.length} ${copy("条记录")}`}</span>
       </div>
       {entries.length === 0 ? (
         <div className="fc-caption leading-4" style={{ color: A.sub }}>
-          {copy(emptyText)}
+          {problem === "refused" ? pairText(["Your role cannot see this history.", "你的角色无权查看此历史记录。"], language)
+            : problem ? pairText(["The history could not be loaded. Refresh to try again.", "历史记录加载失败，请刷新重试。"], language)
+            : copy(emptyText)}
         </div>
       ) : (
         <div className="space-y-2">

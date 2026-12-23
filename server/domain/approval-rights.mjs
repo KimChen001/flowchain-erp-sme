@@ -35,6 +35,9 @@ export function withCanApprove(rows, kind, standing) {
 
 export function withCanApproveOne(row, kind, standing) {
   if (!row || typeof row !== 'object') return row
-  const { approvalAuthorIds: authors, ...rest } = row
-  return { ...rest, canApprove: text(row.status) === AWAITING[kind] && mayApprove(standing, kind, Array.isArray(authors) ? authors : []) }
+  const { approvalAuthorIds: authors, changeAuthorIds, ...rest } = row
+  // A change waiting on an order is approved by someone other than who asked
+  // for it (purchase-order-revision.mjs).
+  const change = kind === 'purchase_order' && row.pendingChange ? { canApproveChange: mayApprove(standing, kind, Array.isArray(changeAuthorIds) ? changeAuthorIds : []) } : {}
+  return { ...rest, ...change, canApprove: text(row.status) === AWAITING[kind] && mayApprove(standing, kind, Array.isArray(authors) ? authors : []) }
 }

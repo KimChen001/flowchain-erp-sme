@@ -20,7 +20,8 @@ import {
   saveItemMaster,
   saveItemSupplier,
 } from './master-data-commands.mjs'
-import { OPEN_ORDER_IMPORT_TYPE, checkOpenOrderRow, checkOpenOrders, createImportedOpenOrder } from './open-purchase-order-import.mjs'
+import { claimHistoryBatch, countIntoBatch, listHistoryBatches, removeHistoryBatch } from './data-import-batches.mjs'
+import { OPEN_ORDER_IMPORT_TYPE, ORDER_HISTORY_IMPORT_TYPE, checkOpenOrderRow, checkOpenOrders, createImportedOpenOrder, isOrderImport } from './open-purchase-order-import.mjs'
 import { hasWarehouseAccess, resolveProvisionedActor } from './pilot-identity.mjs'
 import { findPaymentTerm } from './standard-payment-terms.mjs'
 import { parseCsvArtifact, parseXlsxArtifact } from './structured-intake-parser.mjs'
@@ -29,7 +30,8 @@ import { instantCalendarDay } from './tenant-calendar-day.mjs'
 
 // CSV and XLSX import of items, suppliers, customers, item suppliers and
 // opening stock through the manual-entry commands, and of purchase orders
-// already out with suppliers (open-purchase-order-import.mjs).
+// already out with suppliers or finished in the system used before
+// (open-purchase-order-import.mjs).
 //
 //   preview  parses the file, matches the headers, loads the existing keys and
 //            lookups of the whole file (one query each, in the session's
@@ -51,6 +53,8 @@ export const DATA_IMPORT_CHUNK_SIZE = 200
 export const DATA_IMPORT_MAX_COLUMNS = 50
 const DEFAULT_MAX_FILE_BYTES = 2 * 1024 * 1024
 const DEFAULT_MAX_ROWS = 2000
+// Two years of order lines (HI7).
+const DEFAULT_MAX_HISTORY_ROWS = 10000
 // An XLSX file unpacks to at most this many times its size; a plain export
 // of 2,000 rows stays well inside it.
 const MAX_UNPACKED_RATIO = 8
@@ -83,20 +87,24 @@ export const DATA_IMPORT_PERMISSIONS = Object.freeze({
   suppliers: 'master_data.supplier.manage',
   customers: 'master_data.customer.manage',
   'opening-stock': 'inventory.adjustment.create',
-  // An imported order arrives issued, so it takes the right to approve one.
+  // An imported order arrives issued or finished, so it takes the right to
+  // approve one.
   [OPEN_ORDER_IMPORT_TYPE]: 'procurement.purchase_order.approve',
+  [ORDER_HISTORY_IMPORT_TYPE]: 'procurement.purchase_order.approve',
 })
 
-export function dataImportLimits(env = process.env) {
+export function dataImportLimits(env = process.env, type = '') {
   return {
     maxFileBytes: positiveInteger(env.FLOWCHAIN_DATA_IMPORT_MAX_FILE_BYTES, DEFAULT_MAX_FILE_BYTES),
-    maxRows: positiveInteger(env.FLOWCHAIN_DATA_IMPORT_MAX_ROWS, DEFAULT_MAX_ROWS),
+    maxRows: type === ORDER_HISTORY_IMPORT_TYPE
+      ? positiveInteger(env.FLOWCHAIN_DATA_IMPORT_MAX_HISTORY_ROWS, DEFAULT_MAX_HISTORY_ROWS)
+      : positiveInteger(env.FLOWCHAIN_DATA_IMPORT_MAX_ROWS, DEFAULT_MAX_ROWS),
     maxColumns: DATA_IMPORT_MAX_COLUMNS,
   }
 }
 
 export function assertDataImportType(type) {
-  if (!DATA_IMPORT_TYPES.includes(type)) fail('DATA_IMPORT_TYPE_UNSUPPORTED', 'Choose items, suppliers, customers, item suppliers, opening stock or open purchase orders.', 404)
+  if (!DATA_IMPORT_TYPES.includes(type)) fail('DATA_IMPORT_TYPE_UNSUPPORTED', 'Choose items, suppliers, customers, item suppliers, opening stock, open purchase orders or purchase order history.', 404)
   return type
 }
 
@@ -209,6 +217,7 @@ const COMMAND_FIELDS = {
   'item-suppliers': { supplierId: 'supplierCode' },
   'opening-stock': {},
   [OPEN_ORDER_IMPORT_TYPE]: {},
+  [ORDER_HISTORY_IMPORT_TYPE]: {},
 }
 const toColumnIssues = (type, issues) => issues.map((row) => ({ ...row, field: COMMAND_FIELDS[type][row.field] || row.field }))
 
@@ -221,7 +230,7 @@ function keyFor(type, values, lookups) {
   if (type === 'suppliers') return text(values.supplierCode)
   if (type === 'customers') return text(values.code)
   if (type === 'item-suppliers') return text(values.sku) && text(values.supplierCode) ? `${text(values.sku)} · ${text(values.supplierCode)}` : ''
-  if (type === OPEN_ORDER_IMPORT_TYPE) return text(values.orderNumber) && text(values.sku) ? `${text(values.orderNumber)} · ${text(values.sku)}` : text(values.orderNumber)
+  if (isOrderImport(type)) return text(values.orderNumber) && text(values.sku) ? `${text(values.orderNumber)} · ${text(values.sku)}` : text(values.orderNumber)
   const warehouse = lookups?.warehousesByCode?.get(text(values.warehouseCode))
   return text(values.sku) && text(values.warehouseCode) && text(values.location)
     ? `${text(values.sku)} · ${warehouse?.code || text(values.warehouseCode)} · ${locationKey(values.location)}`
@@ -407,6 +416,7 @@ const CHECKS = {
   'item-suppliers': checkItemSupplier,
   'opening-stock': checkOpeningStock,
   [OPEN_ORDER_IMPORT_TYPE]: checkOpenOrderRow,
+  [ORDER_HISTORY_IMPORT_TYPE]: (values, lookups) => checkOpenOrderRow(values, lookups, { history: true }),
 }
 
 // ---------------------------------------------------------------- service
@@ -420,7 +430,6 @@ export function createDataImportService({
   commands = {},
 } = {}) {
   if (!prisma) throw new Error('prisma is required')
-  const limits = dataImportLimits(env)
   const run = {
     saveItemMaster, saveSupplierMaster, saveCustomerMaster, saveItemSupplier,
     createInventoryAdjustment: (input, context) => createInventoryOperationsCommandService({ prisma, env }).createAdjustment(input, context),
@@ -450,12 +459,12 @@ export function createDataImportService({
       itemSupplierKeys: new Map(), preferredSuppliersByItemId: new Map(), warehousesByCode: new Map(), balancesByKey: new Map(), openingDraftsByKey: new Map(),
       workspaceCurrency: null, ordersByImportedNumber: new Map(), today: '',
     }
-    const skus = ['items', 'item-suppliers', 'opening-stock', OPEN_ORDER_IMPORT_TYPE].includes(type) ? distinct('sku') : []
+    const skus = ['items', 'item-suppliers', 'opening-stock'].includes(type) || isOrderImport(type) ? distinct('sku') : []
     if (skus.length) {
       const items = await prisma.item.findMany({ where: { tenantId, sku: { in: skus } }, select: { id: true, sku: true, name: true, unit: true, status: true, preferredSupplierId: true } })
       for (const item of items) lookups.itemsBySku.set(item.sku, item)
     }
-    const supplierCodes = ['suppliers', 'item-suppliers', OPEN_ORDER_IMPORT_TYPE].includes(type) ? distinct('supplierCode') : []
+    const supplierCodes = ['suppliers', 'item-suppliers'].includes(type) || isOrderImport(type) ? distinct('supplierCode') : []
     if (supplierCodes.length) {
       const suppliers = await prisma.supplier.findMany({ where: { tenantId, code: { in: supplierCodes } }, select: { id: true, code: true, name: true, status: true, metadata: true } })
       for (const supplier of suppliers) lookups.suppliersByCode.set(supplier.code, supplier)
@@ -515,7 +524,7 @@ export function createDataImportService({
         for (const [itemId, ids] of preferredIds) lookups.preferredSuppliersByItemId.set(itemId, [...ids].map((id) => ({ id, code: text(known.get(id)?.code) || id })))
       }
     }
-    if (type === OPEN_ORDER_IMPORT_TYPE) {
+    if (isOrderImport(type)) {
       const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { timezone: true } })
       lookups.today = instantCalendarDay(now(), tenant?.timezone || undefined)
       const codes = distinct('warehouseCode')
@@ -574,11 +583,11 @@ export function createDataImportService({
       const result = CHECKS[type](row.values, lookups, actor)
       return { row, key: keyFor(type, row.values, lookups), ...result }
     })
-    if (type === OPEN_ORDER_IMPORT_TYPE) checkOpenOrders(checked, { fileSha256 })
+    if (isOrderImport(type)) checkOpenOrders(checked, { fileSha256, history: type === ORDER_HISTORY_IMPORT_TYPE, today: lookups.today })
     // An order can carry an item on more than one line, so its rows are
     // compared by checkOpenOrders instead.
     const counts = new Map()
-    for (const entry of type === OPEN_ORDER_IMPORT_TYPE ? [] : checked) if (entry.key) counts.set(entry.key, (counts.get(entry.key) || 0) + 1)
+    for (const entry of isOrderImport(type) ? [] : checked) if (entry.key) counts.set(entry.key, (counts.get(entry.key) || 0) + 1)
     for (const entry of checked) {
       if (entry.key && counts.get(entry.key) > 1) entry.issues.push(issue('', 'DUPLICATE_ROW', 'Another row in this file has the same key. Keep one of them.'))
     }
@@ -622,7 +631,7 @@ export function createDataImportService({
   async function preview(type, body = {}, context) {
     assertDataImportType(type)
     const { actor, tenantId } = await authorize(type, context)
-    const parsed = await parseDataImportFile(body, limits)
+    const parsed = await parseDataImportFile(body, dataImportLimits(env, type))
     const { rows, ignoredColumns, columns } = rowsFromFile(type, parsed)
     const lookups = await loadLookups(type, rows, tenantId, actor)
     const checked = checkRows(type, rows, lookups, actor, parsed.fileSha256)
@@ -670,7 +679,9 @@ export function createDataImportService({
     const fileSha256 = text(body?.fileSha256).toLowerCase()
     if (!/^[a-f0-9]{64}$/.test(fileSha256)) fail('DATA_IMPORT_FILE_REQUIRED', 'Check the file again before importing.', 422)
     const chunkIndex = Number(body?.chunkIndex)
-    if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex > Math.ceil(limits.maxRows / DATA_IMPORT_CHUNK_SIZE)) fail('DATA_IMPORT_CHUNK_INVALID', 'The import chunk is not valid.', 422)
+    // Orders are never split, so the chunks of large ones are not full; two
+    // neighbouring chunks always hold more than one full one.
+    if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex > 2 * Math.ceil(dataImportLimits(env, type).maxRows / DATA_IMPORT_CHUNK_SIZE)) fail('DATA_IMPORT_CHUNK_INVALID', 'The import chunk is not valid.', 422)
     const keys = new Set(dataImportColumns(type).map((entry) => entry.key))
     if (!Array.isArray(body?.rows) || !body.rows.length || body.rows.length > DATA_IMPORT_CHUNK_SIZE) fail('DATA_IMPORT_CHUNK_INVALID', `Send between 1 and ${DATA_IMPORT_CHUNK_SIZE} rows at a time.`, 422)
     const seen = new Set()
@@ -687,7 +698,7 @@ export function createDataImportService({
       }
       return { rowNumber, values }
     })
-    return { fileSha256, chunkIndex, rows }
+    return { fileSha256, chunkIndex, rows, fileName: text(body?.fileName) }
   }
 
   // Claims the chunk's execution row, or returns the stored result of a
@@ -784,7 +795,7 @@ export function createDataImportService({
   }
 
   // Each order in its own transaction, whole or not at all.
-  async function runOpenOrders(entries, { fileSha256, tenantId, actor }) {
+  async function runOrders(entries, { fileSha256, tenantId, actor, batchId = null }) {
     const results = new Map()
     const orders = new Map()
     for (const entry of entries) {
@@ -794,7 +805,11 @@ export function createDataImportService({
     for (const rows of orders.values()) {
       let outcome
       try {
-        const document = await prisma.$transaction((tx) => createImportedOpenOrder(tx, rows, { tenantId, actor, fileSha256, idFactory }))
+        const { document } = await prisma.$transaction(async (tx) => {
+          const created = await createImportedOpenOrder(tx, rows, { tenantId, actor, fileSha256, batchId, idFactory })
+          if (batchId) await countIntoBatch(tx, batchId, created)
+          return created
+        })
         outcome = { outcome: 'created', document }
       } catch (error) {
         // Someone imported the same PO number a moment ago.
@@ -810,7 +825,7 @@ export function createDataImportService({
   async function commit(type, body = {}, context) {
     assertDataImportType(type)
     const { actor, identity, tenantId, actorId } = await authorize(type, context)
-    const { fileSha256, chunkIndex, rows } = validateCommitBody(type, body)
+    const { fileSha256, chunkIndex, rows, fileName } = validateCommitBody(type, body)
     const rowsHash = sha256(JSON.stringify(rows.map((row) => [row.rowNumber, Object.keys(row.values).sort().map((key) => [key, row.values[key]])])))
     const commandType = commandTypeFor(type)
     const idempotencyKey = sha256(`${type}|${fileSha256}|${chunkIndex}|${rowsHash}`)
@@ -840,8 +855,9 @@ export function createDataImportService({
       const toCreate = checked.filter((entry) => entry.action === 'create')
       if (type === 'opening-stock') {
         for (const [rowNumber, outcome] of await runOpeningStock(toCreate, { fileSha256, executionId: execution.id, identity })) outcomes.set(rowNumber, outcome)
-      } else if (type === OPEN_ORDER_IMPORT_TYPE) {
-        for (const [rowNumber, outcome] of await runOpenOrders(toCreate, { fileSha256, tenantId, actor })) outcomes.set(rowNumber, outcome)
+      } else if (isOrderImport(type)) {
+        const batch = type === ORDER_HISTORY_IMPORT_TYPE && toCreate.length ? await claimHistoryBatch(prisma, { tenantId, fileSha256, fileName, actor, now: now(), idFactory }) : null
+        for (const [rowNumber, outcome] of await runOrders(toCreate, { fileSha256, tenantId, actor, batchId: batch?.id })) outcomes.set(rowNumber, outcome)
       } else {
         for (const entry of toCreate) outcomes.set(entry.row.rowNumber, await runMasterDataRow(type, entry, actorId, scope))
       }
@@ -855,7 +871,7 @@ export function createDataImportService({
           id: idFactory(),
           tenantId,
           source: 'data-import',
-          module: type === 'opening-stock' ? 'inventory' : type === OPEN_ORDER_IMPORT_TYPE ? 'procurement' : 'master-data',
+          module: type === 'opening-stock' ? 'inventory' : isOrderImport(type) ? 'procurement' : 'master-data',
           action: 'data_import_chunk_committed',
           entityType: 'data_import',
           entityId: fileSha256,
@@ -878,5 +894,21 @@ export function createDataImportService({
     }
   }
 
-  return { preview, commit, limits }
+  // The files of order history, and taking one out again.
+  async function batches(context) {
+    const { tenantId } = await authorize(ORDER_HISTORY_IMPORT_TYPE, context)
+    return listHistoryBatches(prisma, { tenantId, now: now() })
+  }
+
+  async function removeBatch(id, context) {
+    const { actor, tenantId } = await authorize(ORDER_HISTORY_IMPORT_TYPE, context)
+    try {
+      return await removeHistoryBatch(prisma, id, { tenantId, actor, now: now(), idFactory })
+    } catch (error) {
+      if (error?.dataImportBatch) fail(error.code, error.message, error.status, error.details)
+      throw error
+    }
+  }
+
+  return { preview, commit, batches, removeBatch }
 }

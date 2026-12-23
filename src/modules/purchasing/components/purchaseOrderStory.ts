@@ -153,7 +153,8 @@ export type NextAction =
   | { kind: "invoice_rest"; remaining: Remaining }
   | { kind: "pay"; open: number | null }
   | { kind: "check_payment" }
-  | { kind: "done" };
+  | { kind: "done" }
+  | { kind: "done_before_import" };
 
 // The next action for an order the supplier has, from what is left, in the
 // order the work happens: a variance waiting on a decision first, then goods
@@ -179,6 +180,9 @@ export function nextOpenAction({ receivable, lines, invoices, invoiceLinesKnown 
   const payment = paymentSummary(active);
   if (payment.state === "unknown") return { kind: "check_payment" };
   if (payment.state === "outstanding" || payment.state === "partly_paid") return { kind: "pay", open: payment.open };
+  // Received before the import and not invoiced here: nothing in FlowChain
+  // says that it was invoiced or paid.
+  if (!active.length && lines.some((line) => line.earlier)) return { kind: "done_before_import" };
   return { kind: "done" };
 }
 
@@ -228,6 +232,8 @@ export function nextActionText(action: NextAction, words: StoryWords): string {
         : pick([`Awaiting payment: ${words.money(action.open)} outstanding`, `等待付款：未付 ${words.money(action.open)}`]);
     case "done":
       return pick(["Nothing left to do: received, invoiced and paid", "已全部完成：已收货、已开票并已付款"]);
+    case "done_before_import":
+      return pick(["Nothing left to do: finished before it was imported", "无需处理：该订单在导入前已完成"]);
   }
 }
 

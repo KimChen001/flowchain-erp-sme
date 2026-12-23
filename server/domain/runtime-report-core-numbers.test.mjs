@@ -34,6 +34,15 @@ test('purchase order amount counts only committed orders', () => {
   assert.equal(report.totalRecords, 8)
 })
 
+test('a dashboard that counts imported order history says so, and only then', () => {
+  const history = po('PO-OLD', 'closed', 100, { createdAt: '2026-12-22T12:00:00.000Z', orderDate: '2025-03-04T00:00:00.000Z', metadata: { procurementPath: 'history_import' } })
+  const noted = (subject, filters) => buildRuntimeGovernedReport(context({ purchaseOrders: [history, po('PO-NEW', 'issued', 300)] }), { subject, filters }).warnings.includes('order_history_included')
+  assert.deepEqual(['overview', 'procurement'].map(subject => noted(subject)), [true, true])
+  assert.deepEqual(['sales', 'finance', 'inventory'].map(subject => noted(subject)), [false, false, false])
+  assert.equal(noted('procurement', { from: '2026-09-01', to: '2026-09-30' }), false)
+  assert.equal(noted('procurement', { from: '2025-03-01', to: '2025-03-31' }), true)
+})
+
 test('committed purchase orders follow the shared status vocabulary and its aliases', () => {
   for (const status of ['approved', 'issued', 'partially_received', 'fully_received', 'open', 'completed', '已下发']) assert.equal(isCommittedPurchaseOrder({ status }), true, status)
   for (const status of ['draft', 'pending_approval', 'rejected', 'cancelled', '', 'unknown']) assert.equal(isCommittedPurchaseOrder({ status }), false, status)

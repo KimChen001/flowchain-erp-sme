@@ -5,6 +5,7 @@ import { financeFixed, financeUnits } from './operational-finance-policy.mjs'
 import { itemSources, preferredSource, storedItems, unitPriceOf } from './ai-item-prices.mjs'
 import { itemStockUnit } from './reorder-list.mjs'
 import { isImportedHistory } from './imported-history.mjs'
+import { appliedRevisionsByOrder, priceInForceAt } from './purchase-order-revision.mjs'
 import { procurementDocumentNumber } from '../../shared/document-numbering.mjs'
 import { addCalendarDays } from '../../shared/purchase-request-prefill.mjs'
 
@@ -113,7 +114,7 @@ const withoutAmount = ({ amount, ...row }) => row
 // receipt that accepted nothing (a delivery rejected in full, design audit
 // L1-14) has nothing to invoice and is left out. So is one imported with its
 // order (imported-history.mjs).
-export function receiptsNotInvoiced(receipts, { linkedReceipts, linkedLines, orderLines, orders, amountsVisible = true, namesVisible = true }) {
+export function receiptsNotInvoiced(receipts, { linkedReceipts, linkedLines, orderLines, orders, revisions = new Map(), amountsVisible = true, namesVisible = true }) {
   const rows = []
   for (const receipt of array(receipts)) {
     if (isImportedHistory(receipt) || linkedReceipts.has(text(receipt.id))) continue
@@ -123,7 +124,9 @@ export function receiptsNotInvoiced(receipts, { linkedReceipts, linkedLines, ord
     let value = 0n
     let unpriced = 0
     for (const line of lines) {
-      const price = orderLines.get(text(line.purchaseOrderLineId))
+      const orderLine = orderLines.get(text(line.purchaseOrderLineId))
+      // At the order's price when the goods were received.
+      const price = orderLine && typeof orderLine === 'object' ? priceInForceAt(orderLine, revisions.get(text(receipt.poId)), receipt.postedAt) : orderLine
       if (price === undefined || price === null) unpriced += 1
       else value += times(line.acceptedQty, price)
     }
@@ -147,7 +150,7 @@ async function readNotInvoiced(context, { amountsVisible, namesVisible }) {
   const { prisma, tenantId } = context
   const receipts = array(await prisma.receivingDocument.findMany({
     where: { tenantId, postingStatus: 'posted', poId: { not: null } },
-    select: { id: true, documentNumber: true, supplierName: true, poId: true, arrivedAt: true, createdAt: true, metadata: true, lines: { select: { id: true, purchaseOrderLineId: true, acceptedQty: true } } },
+    select: { id: true, documentNumber: true, supplierName: true, poId: true, postedAt: true, arrivedAt: true, createdAt: true, metadata: true, lines: { select: { id: true, purchaseOrderLineId: true, acceptedQty: true } } },
     take: RECEIPTS_MAX,
   }))
   if (!receipts.length) return []
@@ -160,14 +163,15 @@ async function readNotInvoiced(context, { amountsVisible, namesVisible }) {
   const open = receipts.filter((receipt) => !linkedReceipts.has(text(receipt.id)) && !array(receipt.lines).some((line) => linkedLines.has(text(line.id))))
   const orderIds = [...new Set(open.map((receipt) => text(receipt.poId)).filter(Boolean))]
   const lineIds = [...new Set(open.flatMap((receipt) => array(receipt.lines).map((line) => text(line.purchaseOrderLineId))).filter(Boolean))]
-  const [orders, lines] = await Promise.all([
+  const [orders, lines, revisions] = await Promise.all([
     orderIds.length ? prisma.purchaseOrder.findMany({ where: { tenantId, id: { in: orderIds } }, select: { id: true, number: true, metadata: true, supplierName: true, currency: true } }) : [],
     lineIds.length ? prisma.purchaseOrderLine.findMany({ where: { id: { in: lineIds }, purchaseOrder: { tenantId } }, select: { id: true, unitPrice: true } }) : [],
+    appliedRevisionsByOrder(prisma, { tenantId, purchaseOrderIds: orderIds }),
   ])
   return receiptsNotInvoiced(open, {
-    linkedReceipts, linkedLines, amountsVisible, namesVisible,
+    linkedReceipts, linkedLines, amountsVisible, namesVisible, revisions,
     orders: new Map(array(orders).map((row) => [text(row.id), row])),
-    orderLines: new Map(array(lines).map((row) => [text(row.id), row.unitPrice === null || row.unitPrice === undefined ? null : String(row.unitPrice)])),
+    orderLines: new Map(array(lines).map((row) => [text(row.id), { id: row.id, unitPrice: row.unitPrice === null || row.unitPrice === undefined ? null : String(row.unitPrice) }])),
   })
 }
 

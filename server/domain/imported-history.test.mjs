@@ -29,7 +29,7 @@ test('what came in before the import waits for no invoice, unless one here is fo
   assert.equal(notInvoicedOf([{ ...line, earlier: 4 }]), null)
   assert.equal(notInvoicedOf([line]).quantity, 4)
   assert.equal(nextOpenAction({ receivable: false, lines: [{ ...line, invoiced: 0, earlier: 4 }], invoices: [] }).remaining.quantity, 6)
-  assert.equal(nextOpenAction({ receivable: false, lines: [{ ...line, invoiced: 0, earlier: 10 }], invoices: [] }).kind, 'done')
+  assert.equal(nextOpenAction({ receivable: false, lines: [{ ...line, invoiced: 0, earlier: 10 }], invoices: [] }).kind, 'done_before_import')
 })
 
 test('the assistant and the work list leave it out of received, not invoiced', () => {
