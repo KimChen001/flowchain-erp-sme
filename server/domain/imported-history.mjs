@@ -7,6 +7,10 @@
 const list = (value) => Array.isArray(value) ? value : []
 const quantity = (value) => { const number = Number(value); return Number.isFinite(number) ? number : 0 }
 
+// A finished order imported from the system used before.
+export const ORDER_HISTORY_SOURCE = 'history_import'
+export const isImportedOrderHistory = (order) => order?.metadata?.procurementPath === ORDER_HISTORY_SOURCE
+
 export const isImportedHistory = (receipt) => receipt?.importedHistory === true || receipt?.metadata?.historical === true
 
 // How much of one order line came in on imported receipts.

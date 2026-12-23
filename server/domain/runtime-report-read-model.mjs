@@ -5,6 +5,7 @@ import { isCommittedPurchaseOrder, isOpenPurchaseOrder, isPurchaseOrderLineClose
 import { purchaseOrderReportLine } from './open-purchase-orders-report.mjs'
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from './procurement-status-authority.mjs'
 import { buildDashboardFacts, buildDashboardVisuals, invoiceMatchOutcome, isClosedShortPurchaseOrder, partialMonths, purchaseOrderAgreedValue, reportSupplierName } from './report-dashboard-visuals.mjs'
+import { isImportedOrderHistory } from './imported-history.mjs'
 import { inventoryStockSignals, stockSignalCounts } from '../../shared/inventory-stock-signals.mjs'
 import { reportCurrencyCode } from './report-currency.mjs'
 import { SUPPLIER_SCORECARD_RULES, addDays, daysBetween } from './supplier-scorecard.mjs'
@@ -559,7 +560,8 @@ export function buildRuntimeGovernedReport(context, input = {}, options = {}) {
   const earlier = comparisonRange ? buildRuntimeGovernedReport(context, { ...input, comparison: 'none', measures: metricIds, filters: { ...(input.filters || {}), from: comparisonRange.from, to: comparisonRange.to } }, { ...options, kpisOnly: true }).kpis : []
   const kpis = metricIds.map(id => metric(id, all, inventory, query, primaryKey, facts, restriction, partial)).map(item => comparisonRange ? compareKpi(item, earlier.find(entry => entry.id === item.id), comparisonRange) : item)
   const moneyLimitations = ['multi_currency_unconverted', 'currency_missing_or_invalid', 'amount_missing', 'amount_restricted', 'subject_restricted']
-  const limitations = [...new Set([...array(context.dataLimitations), ...inventory.dataLimitations, ...(inventory.availability.length && inventory.availability.some(row => row.onHand === null) ? ['inventory_on_hand_incomplete'] : []), ...scopeMoney.limitations, ...kpis.flatMap(item => item.limitations.filter(code => moneyLimitations.includes(code)))])].filter(code => noteApplies(code, query.subject))
+  const importedHistory = currencySubject === 'purchase_orders' ? new Set(array(context.purchaseOrders).filter(isImportedOrderHistory).map(row => text(row.id || row.po))) : new Set()
+  const limitations = [...new Set([...(all.purchase_orders.some(row => importedHistory.has(row.id)) ? ['order_history_included'] : []), ...array(context.dataLimitations), ...inventory.dataLimitations, ...(inventory.availability.length && inventory.availability.some(row => row.onHand === null) ? ['inventory_on_hand_incomplete'] : []), ...scopeMoney.limitations, ...kpis.flatMap(item => item.limitations.filter(code => moneyLimitations.includes(code)))])].filter(code => noteApplies(code, query.subject))
   const distinct = values => [...new Set(values.map(text).filter(Boolean))]
   // A sales dashboard counts every order its groups cover, not only the
   // orders read for the table.

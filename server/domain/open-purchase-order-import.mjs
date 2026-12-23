@@ -1,24 +1,35 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { allocateDocumentNumber } from './document-numbering.mjs'
+import { ORDER_HISTORY_SOURCE } from './imported-history.mjs'
 import { PURCHASE_ORDER_STATUS } from './procurement-status-authority.mjs'
 import { promiseDateValue } from './purchase-order-promise-dates.mjs'
 import { receivingDecimalString, receivingDecimalUnits } from './receiving-transaction-policy.mjs'
 
-// Purchase orders already out with suppliers when a workspace starts (order
-// changes and history import design, 3.2 and HI5). One row of the file is one
-// line of an order; the rows of one PO number become one order, created whole
-// or not at all.
+// Purchase orders from the system used before (order changes and history import
+// design, 3.2): the ones still out with suppliers when a workspace starts
+// (HI5), and the finished ones of up to 24 months back (HI1), which prices,
+// spend and on-time figures count. One row of the file is one line of an
+// order; the rows of one PO number become one order, created whole or not at
+// all.
 //
 //   - The order gets a FlowChain number in the month it was placed (owner
 //     2026-11-04) and keeps its number from the other system beside it, which
 //     is what stops it being imported twice.
-//   - It arrives issued. The file's promised date is the original promise.
+//   - An open order arrives issued; a finished one fully received, or closed
+//     on the day of its last receipt when less came than was ordered. The
+//     file's promised date is the original promise.
 //   - What was received before is kept as one posted receipt per date, marked
 //     historical: it moves no stock, because that stock is in the opening
-//     stock. The rest is received in the usual way.
+//     stock. The rest of an open order is received in the usual way.
+//   - A finished order carries the file it came in with, which can be removed
+//     again as a whole (data-import-batches.mjs), and the day of its last
+//     receipt as its last change, so it never shows as work done today.
 
 export const OPEN_ORDER_IMPORT_TYPE = 'open-purchase-orders'
 export const OPEN_ORDER_SOURCE = 'open_po_import'
+export const ORDER_HISTORY_IMPORT_TYPE = 'purchase-order-history'
+export const ORDER_HISTORY_MONTHS = 24
+export const isOrderImport = (type) => type === OPEN_ORDER_IMPORT_TYPE || type === ORDER_HISTORY_IMPORT_TYPE
 export const OPEN_ORDER_MAX_LINES = 200
 const NUMBER_MAX_LENGTH = 60
 const ZERO = 0n
@@ -72,9 +83,13 @@ function unitsCell(values, key, issues, { required = false, positive = false } =
   return units
 }
 
+// The first day order history may start: 24 months before the workspace day.
+export const historyStart = (today) => `${String(Number(today.slice(0, 4)) - ORDER_HISTORY_MONTHS / 12).padStart(4, '0')}${today.slice(4)}`
+
 // One row on its own. lookups: itemsBySku, suppliersByCode, warehousesByCode,
-// ordersByImportedNumber, today (the workspace day).
-export function checkOpenOrderRow(values, lookups) {
+// ordersByImportedNumber, today (the workspace day). The supplier, item and
+// warehouse of a finished order may have been retired since.
+export function checkOpenOrderRow(values, lookups, { history = false } = {}) {
   const issues = []
   const orderNumber = text(values.orderNumber)
   if (!orderNumber) issues.push(issue('orderNumber', 'ORDER_NUMBER_REQUIRED', 'Enter the PO number.'))
@@ -82,11 +97,11 @@ export function checkOpenOrderRow(values, lookups) {
   const supplier = lookups.suppliersByCode.get(text(values.supplierCode)) || null
   if (!text(values.supplierCode)) issues.push(issue('supplierCode', 'CODE_REQUIRED', 'Enter a supplier code.'))
   else if (!supplier) issues.push(issue('supplierCode', 'SUPPLIER_NOT_FOUND', 'No supplier has this code. Import or create the supplier first.'))
-  else if (text(supplier.status || 'active') !== 'active') issues.push(issue('supplierCode', 'SUPPLIER_INACTIVE', 'This supplier is not active.'))
+  else if (!history && text(supplier.status || 'active') !== 'active') issues.push(issue('supplierCode', 'SUPPLIER_INACTIVE', 'This supplier is not active.'))
   const item = lookups.itemsBySku.get(text(values.sku)) || null
   if (!text(values.sku)) issues.push(issue('sku', 'SKU_REQUIRED', 'Enter a SKU.'))
   else if (!item) issues.push(issue('sku', 'ITEM_NOT_FOUND', 'No item has this SKU. Import or create the item first.'))
-  else if (text(item.status || 'active') !== 'active') issues.push(issue('sku', 'ITEM_INACTIVE', 'This item is not active.'))
+  else if (!history && text(item.status || 'active') !== 'active') issues.push(issue('sku', 'ITEM_INACTIVE', 'This item is not active.'))
   // Stock is kept in the item's own unit, so a line in another one would be
   // received as the wrong quantity.
   const unit = text(values.unit)
@@ -98,8 +113,9 @@ export function checkOpenOrderRow(values, lookups) {
   const warehouseCode = text(values.warehouseCode)
   const warehouse = warehouseCode ? lookups.warehousesByCode.get(warehouseCode) || null : null
   if (warehouseCode && !warehouse) issues.push(issue('warehouseCode', 'WAREHOUSE_NOT_FOUND', 'No warehouse has this code.'))
-  else if (warehouse && text(warehouse.status || 'active') !== 'active') issues.push(issue('warehouseCode', 'WAREHOUSE_INACTIVE', 'This warehouse is not active.'))
+  else if (!history && warehouse && text(warehouse.status || 'active') !== 'active') issues.push(issue('warehouseCode', 'WAREHOUSE_INACTIVE', 'This warehouse is not active.'))
   const orderDate = dayCell(values, 'orderDate', issues, { required: true, today: lookups.today })
+  if (history && orderDate && orderDate < historyStart(lookups.today)) issues.push(issue('orderDate', 'DATE_TOO_OLD', `Order history goes back ${ORDER_HISTORY_MONTHS} months. Leave older orders out.`, { months: ORDER_HISTORY_MONTHS }))
   const promisedDate = dayCell(values, 'promisedDate', issues)
   if (orderDate && promisedDate && promisedDate < orderDate) issues.push(issue('promisedDate', 'DATE_BEFORE_ORDER', 'This date is before the order date.'))
   const ordered = unitsCell(values, 'quantity', issues, { required: true, positive: true })
@@ -134,10 +150,11 @@ const ORDER_FIELDS = [
 ]
 
 // The rows of one PO number as one order: one supplier, date, currency and
-// warehouse, something still to come, and no row with a problem. Adds issues
-// to the entries of checkOpenOrderRow in place. fileSha256 (at commit) tells a
-// row this file still has to import from one that is already in.
-export function checkOpenOrders(entries, { fileSha256 = '' } = {}) {
+// warehouse, and no row with a problem. An open order has something still to
+// come; a finished one had something received and waits for nothing. Adds
+// issues to the entries of checkOpenOrderRow in place. fileSha256 (at commit)
+// tells a row this file still has to import from one that is already in.
+export function checkOpenOrders(entries, { fileSha256 = '', history = false, today = '' } = {}) {
   const orders = new Map()
   for (const entry of entries) {
     const number = entry.input?.orderNumber
@@ -162,13 +179,21 @@ export function checkOpenOrders(entries, { fileSha256 = '' } = {}) {
       if (row.input.item) lines.set(key, [...(lines.get(key) || []), row])
     }
     for (const same of lines.values()) if (same.length > 1) for (const row of same) row.issues.push(issue('', 'DUPLICATE_ROW', 'Another row in this file has the same key. Keep one of them.'))
-    if (rows.every((row) => row.input.ordered !== null && row.input.received >= row.input.ordered)) for (const row of rows) row.issues.push(issue('receivedQuantity', 'ORDER_NOT_OPEN', 'Everything on this PO was received, so it is not open.'))
+    if (history) {
+      if (rows.every((row) => row.input.received === ZERO)) for (const row of rows) row.issues.push(issue('receivedQuantity', 'ORDER_NOT_RECEIVED', 'Nothing on this PO was received. If it is still open, import it under Open purchase orders.'))
+      else for (const row of rows) if (row.input.ordered !== null && row.input.received < row.input.ordered && row.input.promisedDate >= today && row.input.promisedDate) row.issues.push(issue('promisedDate', 'ORDER_STILL_OPEN', 'Part of this PO is still to come. Import it under Open purchase orders.'))
+    } else if (rows.every((row) => row.input.ordered !== null && row.input.received >= row.input.ordered)) for (const row of rows) row.issues.push(issue('receivedQuantity', 'ORDER_NOT_OPEN', 'Everything on this PO was received, so it is not open.'))
     if (rows.some((row) => row.issues.length)) for (const row of rows) if (!row.issues.length) row.issues.push(issue('orderNumber', 'ORDER_HAS_ERRORS', 'Another line of this PO has a problem. A PO is imported whole.'))
   }
 }
 
-// Writes one order from its checked rows, inside tx.
-export async function createImportedOpenOrder(tx, rows, { tenantId, actor, fileSha256, idFactory = randomUUID }) {
+// Writes one order from its checked rows, inside tx. batchId, the file it came
+// in with, makes it a finished order.
+export async function createImportedOpenOrder(tx, rows, { tenantId, actor, fileSha256, batchId = null, idFactory = randomUUID }) {
+  const history = Boolean(batchId)
+  const source = history ? ORDER_HISTORY_SOURCE : OPEN_ORDER_SOURCE
+  const lastDay = rows.map((row) => row.input.receivedDate).filter(Boolean).sort().at(-1) || ''
+  const closedAt = history ? promiseDateValue(lastDay).toISOString() : null
   const { orderNumber, supplier, warehouse, currency, orderDate } = rows[0].input
   const actorId = actor.user.id
   const id = idFactory()
@@ -189,17 +214,23 @@ export async function createImportedOpenOrder(tx, rows, { tenantId, actor, fileS
       id: idFactory(), itemId: item.id, sku: item.sku, itemName: item.name, unit: item.unit,
       orderedQuantity: receivingDecimalString(ordered), receivedQuantity: receivingDecimalString(received), unitPrice: receivingDecimalString(unitPrice), amount: receivingDecimalString(amount),
       ...(promisedDate ? { originalPromisedDate: promiseDateValue(promisedDate) } : {}),
-      metadata: { targetWarehouseId, ...(promisedDate ? { promisedDate } : {}), importRow: row.row.rowNumber },
+      metadata: { targetWarehouseId, ...(promisedDate ? { promisedDate } : {}), ...(history && received < ordered ? { closedAt } : {}), importRow: row.row.rowNumber },
     }
   })
   const stillOpen = rows.filter((row) => row.input.received < row.input.ordered)
-  const due = stillOpen.map((row) => row.input.promisedDate).filter(Boolean).sort()[0]
-  const status = rows.some((row) => row.input.received > ZERO) ? PURCHASE_ORDER_STATUS.PARTIALLY_RECEIVED : PURCHASE_ORDER_STATUS.ISSUED
+  const due = (history ? rows : stillOpen).map((row) => row.input.promisedDate).filter(Boolean).sort()[0]
+  const status = history ? (stillOpen.length ? PURCHASE_ORDER_STATUS.CLOSED : PURCHASE_ORDER_STATUS.FULLY_RECEIVED)
+    : rows.some((row) => row.input.received > ZERO) ? PURCHASE_ORDER_STATUS.PARTIALLY_RECEIVED : PURCHASE_ORDER_STATUS.ISSUED
+  const closed = history && stillOpen.length ? {
+    closedAt,
+    closedOpenQuantities: rows.flatMap((row, index) => row.input.received < row.input.ordered ? [{ purchaseOrderLineId: lines[index].id, sku: lines[index].sku, openQuantity: receivingDecimalString(row.input.ordered - row.input.received) }] : []),
+  } : {}
   await tx.purchaseOrder.create({ data: {
     id, number, tenantId, status, receivingBaseStatus: PURCHASE_ORDER_STATUS.ISSUED, supplierId: supplier.id, supplierName: supplier.name,
-    orderDate: placedAt, source: OPEN_ORDER_SOURCE, importedNumber: orderNumber, expectedDate: due ? promiseDateValue(due) : null,
+    ...(history ? { importBatchId: batchId, updatedAt: promiseDateValue(lastDay) } : {}),
+    orderDate: placedAt, source, importedNumber: orderNumber, expectedDate: due ? promiseDateValue(due) : null,
     amount: receivingDecimalString(total), currency, owner: actor.user.name || actorId, version: 0,
-    metadata: { orderNumber: number, targetWarehouseId, procurementPath: OPEN_ORDER_SOURCE, transmissionStatus: 'issued_outside_flowchain', createdBy: actorId, import: imported },
+    metadata: { orderNumber: number, targetWarehouseId, procurementPath: source, transmissionStatus: 'issued_outside_flowchain', createdBy: actorId, ...closed, import: imported },
     lines: { create: lines },
   } })
   const receipts = new Map()
@@ -219,11 +250,12 @@ export async function createImportedOpenOrder(tx, rows, { tenantId, actor, fileS
     await tx.receivingDocument.create({ data: {
       id: idFactory(), tenantId, documentNumber, poId: id, supplierId: supplier.id, supplierName: supplier.name, currency,
       status: 'receiving', workflowStatus: 'approved', postingStatus: 'posted', postedAt: arrivedAt, postedById: actorId, arrivedAt, warehouseId: targetWarehouseId,
-      metadata: { historical: true, source: OPEN_ORDER_SOURCE, import: { fileSha256, originalOrderNumber: orderNumber } },
+      ...(history ? { updatedAt: arrivedAt } : {}),
+      metadata: { historical: true, source, import: { fileSha256, originalOrderNumber: orderNumber } },
       lines: { create: received.map(({ row, line }) => ({ id: idFactory(), purchaseOrderLineId: line.id, itemId: line.itemId, sku: line.sku, itemName: line.itemName, unit: line.unit, acceptedQty: receivingDecimalString(row.input.received), rejectedQty: '0.0000', warehouseId: targetWarehouseId, metadata: { historical: true } })) },
     } })
   }
-  await tx.auditLog.create({ data: { id: idFactory(), tenantId, actorId, source: 'data-import', module: 'procurement', action: 'purchase_order_imported', entityType: 'PurchaseOrder', entityId: id, summary: `Purchase order ${number} imported as an open order; its earlier number is ${orderNumber}.`, metadata: { ...imported, purchaseOrderNumber: number, status, receiptNumbers } } })
+  await tx.auditLog.create({ data: { id: idFactory(), tenantId, actorId, source: 'data-import', module: 'procurement', action: 'purchase_order_imported', entityType: 'PurchaseOrder', entityId: id, summary: `Purchase order ${number} imported as ${history ? 'order history' : 'an open order'}; its earlier number is ${orderNumber}.`, metadata: { ...imported, purchaseOrderNumber: number, status, receiptNumbers } } })
   await tx.domainChangeFeed.create({ data: { tenantId, entityType: 'PurchaseOrder', entityId: id, operation: 'upsert', entityVersion: 0, actorId, source: 'data-import', requestId: fileSha256, payloadHash: createHash('sha256').update(JSON.stringify({ id, version: 0, status })).digest('hex'), sensitivityGroups: ['procurement_prices', 'finance_partner_snapshot'], moduleKey: 'procurement', authorizationClass: 'procurement.purchase_order.read', resourceTenantId: tenantId } })
-  return { type: 'purchase_order', id, number }
+  return { document: { type: 'purchase_order', id, number }, lines: lines.length, receipts: receiptNumbers.length }
 }
