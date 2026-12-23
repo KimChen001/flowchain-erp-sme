@@ -1,5 +1,6 @@
 import { isImportedHistory } from "../domain/imported-history.mjs";
 import { linesOnPurchaseOrder } from "../domain/open-purchase-order.mjs";
+import { escapeLikePattern } from "../persistence/like-pattern.mjs";
 import { getPrismaClient } from "../persistence/prisma-client.mjs";
 import { createDbProcurementCommandService } from "../domain/procurement-db-command-service.mjs";
 import { receivingDecimalString, receivingDecimalUnits } from "../domain/receiving-transaction-policy.mjs";
@@ -144,6 +145,18 @@ export function createDbProcurementRuntimeRepository({ prisma, env = process.env
       const timeZone = await readClientTimezone(dbClient, tenantId);
       const withInstant = (mapped, row) => ({ ...mapped, updatedAtInstant: iso(row.updatedAt) });
       return { purchaseRequests: requestRows.map(row => withInstant(mapPurchaseRequest(row, { timeZone }), row)), rfqs: rfqRows.map(row => withInstant(mapRfq(row, quotations, participations, { timeZone }), row)), supplierQuotations: [], purchaseOrders: rows.map(mapPo), receipts, receivingDocs: receipts, supplierInvoices, documentLinks: [], procurementFollowups: [] };
+    },
+    // Purchase requests and RFQs whose number, id or (for an RFQ) title holds
+    // q, newest change first, as the search lists them: a search beyond the
+    // latest ones snapshot() reads. The RFQs carry no supplier counts.
+    async searchRequestsAndRfqs({ tenantId: tenant, q = "", limit = 50 } = {}) {
+      const tenantId = requireTenantId({ tenantId: tenant });
+      const contains = escapeLikePattern(text(q));
+      if (!contains) return { purchaseRequests: [], rfqs: [] };
+      const dbClient = await client();
+      const matching = (fields) => ({ ...snapshotQuery(tenantId), where: { tenantId, OR: fields.map(field => ({ [field]: { contains, mode: "insensitive" } })) }, take: limit });
+      const [requests, rfqs, timeZone] = await Promise.all([dbClient.purchaseRequest.findMany(matching(["number", "id"])), dbClient.rfq.findMany(matching(["number", "id", "title"])), readClientTimezone(dbClient, tenantId)]);
+      return { purchaseRequests: requests.map(row => mapPurchaseRequest(row, { timeZone })), rfqs: rfqs.map(row => mapRfq(row, [], [], { timeZone })) };
     },
     // The allocation model's incoming over every record (design audit
     // 2026-11-15, L15): every
