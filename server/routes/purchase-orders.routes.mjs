@@ -11,7 +11,7 @@ export async function handlePurchaseOrdersRoute(ctx) {
     if (!repositories?.procurementRead?.snapshot) return send(res, 503, { code: 'FLOWCHAIN_POSTGRESQL_READ_MODEL_UNAVAILABLE', message: 'The PostgreSQL procurement read model is unavailable.' }) || true
     const access = await procurementReadAccess(ctx)
     if (!canReadProcurementDocument('po', access)) return send(res, 403, { code: 'PERMISSION_DENIED', message: 'Your role cannot view purchase orders.', details: [] }) || true
-    const snapshot = maskProcurementSnapshot(await repositories.procurementRead.snapshot({ tenantId: identity.tenantId }), access)
+    const snapshot = maskProcurementSnapshot(await repositories.procurementRead.snapshot({ tenantId: identity.tenantId, only: ['purchaseOrders'] }), access)
     return send(res, 200, withCanApprove(snapshot.purchaseOrders, 'purchase_order', await readerApprovalStanding(ctx, ['purchase_order']))) || true
   }
 
@@ -20,7 +20,7 @@ export async function handlePurchaseOrdersRoute(ctx) {
     if (!repositories?.procurementRead?.snapshot) return send(res, 503, { code: 'FLOWCHAIN_POSTGRESQL_READ_MODEL_UNAVAILABLE', message: 'The PostgreSQL procurement read model is unavailable.' }) || true
     const access = await procurementReadAccess(ctx)
     if (!canReadProcurementDocument('po', access)) return send(res, 403, { code: 'PERMISSION_DENIED', message: 'Your role cannot view purchase orders.', details: [] }) || true
-    const loaded = await repositories.procurementRead.snapshot({ tenantId: identity.tenantId })
+    const loaded = await repositories.procurementRead.snapshot({ tenantId: identity.tenantId, only: ['purchaseOrders', 'receivingDocs', 'supplierInvoices', 'documentLinks', 'procurementFollowups'] })
     const snapshot = maskProcurementSnapshot(loaded, access)
     // The Order lines page reads only the line fields.
     if (url.searchParams.get('view') === 'lines') return send(res, 200, purchaseOrderLinesProjection(snapshot)) || true

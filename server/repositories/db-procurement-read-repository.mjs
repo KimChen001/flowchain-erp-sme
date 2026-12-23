@@ -27,6 +27,7 @@ import { getPrismaClient } from '../persistence/prisma-client.mjs'
 import { validateDatabasePersistenceConfig } from '../persistence/persistence-config.mjs'
 import { requireTenantId } from './repository-read-scope.mjs'
 import { procurementDocumentNumber } from '../../shared/document-numbering.mjs'
+import { PROCUREMENT_DOCUMENT_READ_LIMIT } from './procurement-document-reads.mjs'
 
 function requireDatabaseConfig(env = process.env) {
   return validateDatabasePersistenceConfig(env)
@@ -106,8 +107,11 @@ function tenantWhere(filters = {}) {
   return { tenantId: requireTenantId(filters) }
 }
 
-function safeLimit(value, fallback = 500) {
-  return Math.min(500, Math.max(1, Number(value || fallback)))
+// The lists read every document, up to the bound the reports read them with.
+// They stopped at the 500 created last and did not say so: with a longer
+// past, or imported history, orders still open were not on the page.
+function safeLimit(value) {
+  return Math.min(PROCUREMENT_DOCUMENT_READ_LIMIT, Math.max(1, Number(value || PROCUREMENT_DOCUMENT_READ_LIMIT)))
 }
 
 function decodeDocumentId(value) {
@@ -152,6 +156,18 @@ function numbersById(rows = []) {
 const withNumber = (field, numbers, id) => {
   const value = numbers.get(text(id))
   return value ? { [field]: value } : {}
+}
+
+// The numbers of the requests, RFQs or orders these ids name: from the rows
+// already loaded, and one query in the workspace for the ones that are not.
+async function numbersFor(model, tenantId, loaded = [], ids = []) {
+  const numbers = numbersById(loaded)
+  const missing = [...new Set(ids.map((id) => text(id)).filter((id) => id && !numbers.has(id)))]
+  if (missing.length) {
+    const rows = await model.findMany({ where: { tenantId, id: { in: missing } }, select: { id: true, number: true } })
+    for (const row of rows) numbers.set(row.id, procurementDocumentNumber(row))
+  }
+  return numbers
 }
 
 // The GRN number of each receipt the invoices name (GRN-202611-0009), by id:
@@ -851,9 +867,14 @@ export async function getDirectProcurementDocument(client, type, id, tenantId) {
   return reader(client, { id: requestedId, tenantId, timeZone: await readClientTimezone(client, tenantId) })
 }
 
+// only: the collections the caller serves (purchaseRequests, rfqs,
+// purchaseOrders, receivingDocs, supplierInvoices, documentLinks,
+// procurementFollowups); the others come back empty and are not read. Without
+// it every collection is read.
 async function loadProcurementSnapshot(client, filters = {}) {
   const where = tenantWhere(filters)
   const take = safeLimit(filters.limit)
+  const read = (collection, rows) => (!filters.only || filters.only.includes(collection) ? rows() : [])
   const [
     purchaseRequests,
     rfqs,
@@ -865,14 +886,14 @@ async function loadProcurementSnapshot(client, filters = {}) {
     procurementFollowups,
     timeZone,
   ] = await Promise.all([
-    client.purchaseRequest.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take }),
-    client.rfq.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take }),
-    client.supplierQuotation.findMany({ where, orderBy: [{ createdAt: 'desc' }], take }),
-    client.purchaseOrder.findMany({ where, include: ORDER_LINES, orderBy: [{ createdAt: 'desc' }], take }),
-    client.receivingDocument.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take }),
-    client.supplierInvoice.findMany({ where, include: INVOICE_DOCUMENT_INCLUDE, orderBy: [{ createdAt: 'desc' }], take }),
-    client.documentLink.findMany({ where, orderBy: [{ createdAt: 'desc' }], take }),
-    client.procurementFollowup.findMany({ where, orderBy: [{ createdAt: 'desc' }], take }),
+    read('purchaseRequests', () => client.purchaseRequest.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take })),
+    read('rfqs', () => client.rfq.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take })),
+    read('rfqs', () => client.supplierQuotation.findMany({ where, orderBy: [{ createdAt: 'desc' }], take })),
+    read('purchaseOrders', () => client.purchaseOrder.findMany({ where, include: ORDER_LINES, orderBy: [{ createdAt: 'desc' }], take })),
+    read('receivingDocs', () => client.receivingDocument.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take })),
+    read('supplierInvoices', () => client.supplierInvoice.findMany({ where, include: INVOICE_DOCUMENT_INCLUDE, orderBy: [{ createdAt: 'desc' }], take })),
+    read('documentLinks', () => client.documentLink.findMany({ where, orderBy: [{ createdAt: 'desc' }], take })),
+    read('procurementFollowups', () => client.procurementFollowup.findMany({ where, orderBy: [{ createdAt: 'desc' }], take })),
     readClientTimezone(client, where.tenantId),
   ])
 
@@ -881,17 +902,18 @@ async function loadProcurementSnapshot(client, filters = {}) {
   const requesters = requesterIds.length && typeof client.user?.findMany === 'function'
     ? new Map((await client.user.findMany({ where: { ...where, id: { in: requesterIds } }, select: { id: true, name: true } })).map((user) => [user.id, text(user.name)]))
     : new Map()
-  // References to a request, RFQ or order carry its number when it is among
-  // the loaded rows (prNumber, rfqNumber, poNumber); otherwise the page looks
-  // it up (GET /api/procurement/document-numbers).
+  // References to a request, RFQ or order carry its number (prNumber,
+  // rfqNumber, poNumber), whether or not that document was read here.
   // Who was invited to each listed RFQ and who responded (rfqSupplierCounts).
   const rfqParticipations = rfqs.length && typeof client.rfqSupplierParticipation?.findMany === 'function'
     ? await client.rfqSupplierParticipation.findMany({ where: { ...where, rfqId: { in: rfqs.map((rfq) => rfq.id) } }, select: { rfqId: true, supplierId: true, status: true } })
     : []
-  const prNumbers = numbersById(purchaseRequests)
-  const rfqNumbers = numbersById(rfqs)
-  const poNumbers = numbersById(purchaseOrders)
-  const grnNumbers = await receiptNumbersFor(client, where.tenantId, supplierInvoices, receivingDocuments)
+  const [prNumbers, rfqNumbers, poNumbers, grnNumbers] = await Promise.all([
+    numbersFor(client.purchaseRequest, where.tenantId, purchaseRequests, [...rfqs, ...purchaseOrders].map((row) => row.sourceRequestId)),
+    numbersFor(client.rfq, where.tenantId, rfqs, [...purchaseRequests.map((row) => row.linkedRfqId), ...purchaseOrders.map((row) => row.sourceRfqId)]),
+    numbersFor(client.purchaseOrder, where.tenantId, purchaseOrders, [...[...purchaseRequests, ...rfqs].map((row) => row.linkedPoId), ...receivingDocuments.map((row) => row.poId), ...supplierInvoices.map((row) => row.relatedPoId)]),
+    receiptNumbersFor(client, where.tenantId, supplierInvoices, receivingDocuments),
+  ])
   return {
     purchaseRequests: purchaseRequests.map((record) => ({ ...withRequesterName(mapPurchaseRequest(record, { timeZone }), requesters), ...withNumber('rfqNumber', rfqNumbers, record.linkedRfqId), ...withNumber('poNumber', poNumbers, record.linkedPoId) })),
     rfqs: rfqs.map((rfq) => ({ ...mapRfq(rfq, supplierQuotations, rfqParticipations, { timeZone }), ...withNumber('prNumber', prNumbers, rfq.sourceRequestId), ...withNumber('poNumber', poNumbers, rfq.linkedPoId) })),
