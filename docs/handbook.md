@@ -538,6 +538,7 @@ the language it prints in. Firefox and Safari print no page numbers.
 
 - Open it with the **AI assistant** button at the bottom right of every page. It is one assistant for the whole workspace, whichever page you are on.
 - On a wide screen it docks on the right and the page narrows; **Expand assistant** and **Collapse assistant** change its width. On a narrow screen it opens over the page, and on a phone it fills the screen. The × minimizes it, and **New conversation** starts again.
+- **Conversation history** opens an earlier conversation, or deletes one. They are kept for 90 days after they were last used, and only you can open them.
 - It knows the record of the page you are on, and uses it only when the question points to it ("this PO").
 - **Explain this page**, on **Reorder list** and **Demand & forecast**, and **Explain these figures**, on **Supplier performance**, open the assistant and ask what the page tells you and what to do first. The assistant knows how the page works its figures out, and can go on to the next step, such as the purchase request. Where the assistant does not answer, the same place reads **How this is worked out** and opens the method on the page.
 - It answers in the language of your question, English or Chinese. Dates and numbers keep the workspace's regional format in both languages, for example "18 Nov 2026" in UCI and "Nov 18, 2026" in M5.
@@ -563,7 +564,7 @@ Other limits:
 - a question is at most 8,000 characters;
 - 30 questions per person per 10 minutes;
 - an answer may cost at most $0.20 of model use;
-- a conversation is kept for 2 hours or 20 turns. When the server no longer has it, the answer works from your last few questions and answers, and says so.
+- the assistant remembers a conversation for 2 hours or 20 turns. After that, the answer works from your last few questions and answers, and says so.
 
 ### What it can answer
 
@@ -645,8 +646,9 @@ Each model call sends:
 - a context line: the answer language, the workspace's day, currency and time zone, the page's record, how the open page works its figures out (**Reorder list**, **Demand & forecast**, with what it shows you, and **Supplier performance**), what your role cannot see, and, when the server no longer had the conversation, up to three earlier questions and answers;
 - for questions about documents, the matching passages.
 
-FlowChain's own log keeps codes and counts per answer, never the words. One
-exception is local: the walkthrough also writes the question, the answer and
+Your questions and the answers are kept in the workspace for 90 days, for
+**Conversation history**. The audit log keeps codes and counts per answer,
+never the words. One exception is local: the walkthrough also writes the question, the answer and
 any note of a rated answer to a file in its data folder, so a marked answer can
 become an evaluation case. Details are in
 [AI workspace access](ai-workspace-access.md).

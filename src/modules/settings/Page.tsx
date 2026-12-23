@@ -89,9 +89,9 @@ const splitRoles = (value: string) => value.split(/[、,，]\s*/).map((role) => 
 const sectionDescriptions: Record<View, { en: string; zh: string }> = {
   company: { en: 'Basic information for this workspace.', zh: '维护当前业务空间的基础信息。' },
   roles: { en: 'Manage members, roles and whether they are active.', zh: '管理访问成员、角色和启用状态。' },
-  numbering: { en: 'Each document FlowChain issues is numbered prefix-year-month-sequence when it is saved. Set the prefixes here.', zh: 'FlowChain 开出的每张单据在保存时按“前缀-年月-流水号”自动编号。可在此设置前缀。' },
-  review: { en: 'Purchase order approval, supplier follow-up email and invoice matching tolerances are in effect. The other review settings are not in effect yet.', zh: '采购订单审批、供应商催货邮件和发票匹配容差已生效；其他复核设置尚未生效。' },
-  ai: { en: 'Set each AI capability to allowed, allowed after review, or not allowed.', zh: '按能力设置允许、复核或禁止等级。' },
+  numbering: { en: 'Documents are numbered when saved: prefix-year-month-sequence. A new prefix applies to new documents.', zh: '单据保存时自动编号：前缀-年月-流水号。新前缀只用于之后的单据。' },
+  review: { en: 'Approvals, supplier emails and invoice matching.', zh: '审批、供应商邮件和发票匹配。' },
+  ai: { en: 'The assistant and the AI features of this workspace.', zh: '本工作区的助手和 AI 功能。' },
   audit: { en: 'Search recorded settings and business audit entries.', zh: '检索真实设置与业务审计记录。' },
 };
 
@@ -145,9 +145,6 @@ function Numbering({ value, onChange, timezone }: { value: SettingsRuntime['numb
   const prefixes = value.rules.map(rule => rule.prefix.toUpperCase());
   const byRule = new Map<string, (typeof DOCUMENT_NUMBER_TYPES)[number]>(DOCUMENT_NUMBER_TYPES.map(entry => [entry.ruleId, entry]));
   return <div className="space-y-3" data-testid="settings-numbering-rules">
-    <div role="note" className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-900">
-      {say('Numbers are assigned by FlowChain when a document is saved and cannot be edited. The sequence restarts each month (workspace time) and grows past four digits when needed. Existing documents keep their numbers; a changed prefix applies to new documents. Supplier invoices keep the supplier\'s own invoice number.', '单据保存时由 FlowChain 自动编号，不能手动修改。流水号每月（按工作区时间）重新开始，超过四位时自动增加位数。已有单据保留原编号；修改前缀只影响之后新建的单据。采购发票沿用供应商自己的发票号。')}
-    </div>
     <div className="overflow-x-auto rounded-xl border border-slate-200">
       <table className="w-full min-w-[640px] text-left text-sm">
         <thead><tr className="border-b border-slate-100 text-xs" style={{ color: A.gray1 }}>
