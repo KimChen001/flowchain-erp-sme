@@ -1,3 +1,4 @@
+import { NO_OPEN_DEMAND_ORDER_STATUSES } from '../domain/sales-order-close.mjs'
 import { escapeLikePattern } from '../persistence/like-pattern.mjs'
 import { getPrismaClient } from '../persistence/prisma-client.mjs'
 import { validateDatabasePersistenceConfig } from '../persistence/persistence-config.mjs'
@@ -29,12 +30,24 @@ const totalAmount = (lines) => {
   return amounts.length && amounts.every((value) => value !== null) ? Math.round(amounts.reduce((total, value) => total + value, 0) * 10000) / 10000 : null
 }
 
+// What a sales report counts of an order as listOrders returns it: its total,
+// or once it is closed the part of it that shipped, as a purchase order closed
+// short counts what was received (summarizeOrdersForReport totals the same).
+export function salesOrderReportAmount(order = {}) {
+  if (text(order.workflowStatus) !== 'closed' || !Array.isArray(order.lines) || !order.lines.length) return order.totalAmount ?? order.amount
+  return totalAmount(order.lines.map((line) => {
+    const value = amount(line.amount), ordered = number(line.orderedQuantity)
+    return { amount: value === null || !(ordered > 0) ? value : value * Math.min(number(line.fulfilledQuantity), ordered) / ordered }
+  }))
+}
+
 const STATUS_LABELS = Object.freeze({
   draft: '草稿',
   confirmed: '已确认',
   on_hold: '已暂停',
   cancelled: '已取消',
   fulfilled: '已完成',
+  closed: '已关闭',
   partially_fulfilled: '部分履约',
   ready_to_ship: '可发货',
   partially_allocated: '部分分配',
@@ -44,6 +57,8 @@ const STATUS_LABELS = Object.freeze({
 function statusFor(row, orderedQty, reservedQty, fulfilledQty, shortageQty) {
   if (row.workflowStatus === 'cancelled') return 'cancelled'
   if (row.fulfillmentStatus === 'fulfilled' || (orderedQty > 0 && fulfilledQty >= orderedQty)) return 'fulfilled'
+  // Shipped in part and closed: the rest will not ship (sales-order-close.mjs).
+  if (row.workflowStatus === 'closed') return 'closed'
   if (fulfilledQty > 0) return 'partially_fulfilled'
   if (shortageQty > 0) return 'shortage_risk'
   if (orderedQty > 0 && reservedQty >= orderedQty) return 'ready_to_ship'
@@ -52,16 +67,14 @@ function statusFor(row, orderedQty, reservedQty, fulfilledQty, shortageQty) {
 }
 
 function riskFor(row, status, shortageQty) {
-  if (status === 'cancelled' || status === 'fulfilled') return 'low'
+  if (status === 'cancelled' || status === 'fulfilled' || status === 'closed') return 'low'
   if (row.workflowStatus === 'on_hold') return 'blocked'
   if (shortageQty > 0) return 'high'
   return 'low'
 }
 
-const OPEN_DEMAND_EXCLUDED_STATUSES = ['draft', 'cancelled', 'canceled']
-
 // The same rule on an order as listOrders returns it.
-export const orderHasOpenDemand = (order) => !OPEN_DEMAND_EXCLUDED_STATUSES.includes(text(order?.workflowStatus)) && text(order?.fulfillmentStatus) !== 'fully_fulfilled'
+export const orderHasOpenDemand = (order) => !NO_OPEN_DEMAND_ORDER_STATUSES.includes(text(order?.workflowStatus)) && text(order?.fulfillmentStatus) !== 'fully_fulfilled'
 
 // The orders behind each delivery figure, as database filters, so a count and
 // the list it opens are the same orders. The outbound policy keeps an order's
@@ -72,14 +85,16 @@ export const orderHasOpenDemand = (order) => !OPEN_DEMAND_EXCLUDED_STATUSES.incl
 // mapOrder works out from the line quantities.
 const HAS_LINES = Object.freeze({ lines: { some: {} } })
 const NOT_CANCELLED = Object.freeze({ workflowStatus: { not: 'cancelled' } })
+// Neither cancelled nor closed: what is left of the order is still to ship.
+const NOT_ENDED = Object.freeze({ workflowStatus: { notIn: ['cancelled', 'closed'] } })
 const NOT_SHIPPED_IN_FULL = Object.freeze({ fulfillmentStatus: { not: 'fully_fulfilled' } })
 export const SALES_ORDER_DEMAND_FILTERS = Object.freeze({
   // On hold and not shipped in full: risk "blocked".
   blocked: { workflowStatus: 'on_hold', ...NOT_SHIPPED_IN_FULL },
   // Open, not on hold, with a line not yet reserved or shipped: risk "high".
-  high: { workflowStatus: { notIn: ['cancelled', 'on_hold'] }, ...NOT_SHIPPED_IN_FULL, reservationStatus: { not: 'fully_reserved' }, ...HAS_LINES },
+  high: { workflowStatus: { notIn: ['cancelled', 'closed', 'on_hold'] }, ...NOT_SHIPPED_IN_FULL, reservationStatus: { not: 'fully_reserved' }, ...HAS_LINES },
   // Every order still short of stock, on hold or not (shortageQty > 0).
-  shortage: { ...NOT_CANCELLED, ...NOT_SHIPPED_IN_FULL, reservationStatus: { not: 'fully_reserved' }, ...HAS_LINES },
+  shortage: { ...NOT_ENDED, ...NOT_SHIPPED_IN_FULL, reservationStatus: { not: 'fully_reserved' }, ...HAS_LINES },
   // Stock reserved on at least one line (reservedQty > 0).
   reserved: { reservationStatus: { not: 'not_reserved' } },
 })
@@ -102,9 +117,10 @@ export function salesOrderRiskWhere(risk) {
 const ORDER_STATUS_FILTERS = Object.freeze({
   cancelled: { workflowStatus: 'cancelled' },
   fulfilled: { ...NOT_CANCELLED, fulfillmentStatus: 'fully_fulfilled', ...HAS_LINES },
-  partially_fulfilled: { ...NOT_CANCELLED, fulfillmentStatus: 'partially_fulfilled' },
-  shortage_risk: { ...NOT_CANCELLED, fulfillmentStatus: 'not_fulfilled', reservationStatus: { not: 'fully_reserved' }, ...HAS_LINES },
-  ready_to_ship: { ...NOT_CANCELLED, fulfillmentStatus: 'not_fulfilled', reservationStatus: 'fully_reserved', ...HAS_LINES },
+  closed: { workflowStatus: 'closed', ...NOT_SHIPPED_IN_FULL },
+  partially_fulfilled: { ...NOT_ENDED, fulfillmentStatus: 'partially_fulfilled' },
+  shortage_risk: { ...NOT_ENDED, fulfillmentStatus: 'not_fulfilled', reservationStatus: { not: 'fully_reserved' }, ...HAS_LINES },
+  ready_to_ship: { ...NOT_ENDED, fulfillmentStatus: 'not_fulfilled', reservationStatus: 'fully_reserved', ...HAS_LINES },
   // Only an order without lines keeps its workflow status as its status.
   draft: { workflowStatus: 'draft', lines: { none: {} } },
   confirmed: { workflowStatus: 'confirmed', lines: { none: {} } },
@@ -117,8 +133,8 @@ function mapOrder(row = {}) {
   const orderedQty = sum(lines, 'orderedQuantity')
   const reservedQty = sum(lines, 'reservedQuantity')
   const fulfilledQty = sum(lines, 'fulfilledQuantity')
-  // A cancelled order will not be delivered, so it is short of nothing.
-  const shortageQty = row.workflowStatus === 'cancelled' ? 0 : Math.max(0, orderedQty - reservedQty - fulfilledQty)
+  // Nothing more ships on a cancelled or closed order, so it is short of nothing.
+  const shortageQty = ['cancelled', 'closed'].includes(row.workflowStatus) ? 0 : Math.max(0, orderedQty - reservedQty - fulfilledQty)
   const status = statusFor(row, orderedQty, reservedQty, fulfilledQty, shortageQty)
   const deliveryRiskLevel = riskFor(row, status, shortageQty)
   const firstLine = lines[0] || {}
@@ -278,20 +294,20 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
     }
   }
 
-  // Orders that may still need stock: neither draft nor cancelled, and not
+  // Orders that may still need stock: not draft, cancelled or closed, and not
   // fully fulfilled (orderHasOpenDemand, below). The business read context
   // compares it with the orders it read, so a list that reads only the most
   // recent orders knows whether an older one could still hold open demand.
   async function countOrdersWithOpenDemand(filters = {}) {
     const db = await client()
-    return db.salesOrder.count({ where: { tenantId: requireTenantId(filters), workflowStatus: { notIn: OPEN_DEMAND_EXCLUDED_STATUSES }, fulfillmentStatus: { not: 'fully_fulfilled' } } })
+    return db.salesOrder.count({ where: { tenantId: requireTenantId(filters), workflowStatus: { notIn: [...NO_OPEN_DEMAND_ORDER_STATUSES] }, fulfillmentStatus: { not: 'fully_fulfilled' } } })
   }
 
   // Open demand per SKU over every order of the workspace, for the allocation
   // model (salesDemandBySku in runtime-inventory-allocation-read-model.mjs
   // gives the same figures from listed orders): the database adds up each
   // SKU's lines, where listOrders reads the latest 500 orders. A line counts
-  // only on an order that is not draft or cancelled. An order without lines
+  // only on an order that is not draft, cancelled or closed. An order without lines
   // stands for one line of nothing under its own id, as mapOrder lists it.
   // SKUs come in the order they first appear on listOrders' orders, and each
   // SKU's orders still to ship some of it in that order. More than
@@ -304,7 +320,7 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
       WITH lines AS (
         SELECT o.id AS "orderId",
           CASE WHEN l.id IS NULL THEN trim(o.id) WHEN l.sku = '' THEN trim(l."itemId") ELSE trim(l.sku) END AS sku,
-          trim(o."workflowStatus") NOT IN ('draft', 'cancelled', 'canceled') AS open,
+          trim(o."workflowStatus") NOT IN ('draft', 'cancelled', 'canceled', 'closed') AS open,
           COALESCE(l."orderedQuantity", 0) AS ordered,
           COALESCE(l."fulfilledQuantity", 0) AS fulfilled,
           COALESCE(l."reservedQuantity", 0) AS reserved,
@@ -351,7 +367,8 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
   // the status the report shows (statusFor, with a draft or cancelled order
   // kept as such) and its shipping progress, and totals each group's orders
   // and amounts. An order's amount is its lines' total only while every line
-  // has one, as mapOrder reads it; orders without an amount are a group of
+  // has one, as mapOrder reads it (a closed order counts what shipped of it,
+  // salesOrderReportAmount); orders without an amount are a group of
   // their own, so a total is never made from part of them. Only the reports
   // read this.
   async function summarizeOrdersForReport(filters = {}) {
@@ -363,7 +380,7 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
         SELECT l."salesOrderId" AS id,
           count(*) AS line_count,
           count(l.amount) AS amount_count,
-          sum(l.amount) AS amount,
+          sum(CASE WHEN o."workflowStatus" = 'closed' AND l."orderedQuantity" > 0 THEN l.amount * LEAST(l."fulfilledQuantity", l."orderedQuantity") / l."orderedQuantity" ELSE l.amount END) AS amount,
           sum(l."orderedQuantity") AS ordered,
           sum(l."reservedQuantity") AS reserved,
           sum(l."fulfilledQuantity") AS fulfilled,
@@ -381,6 +398,7 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
           CASE
             WHEN o."workflowStatus" IN ('draft', 'cancelled', 'canceled') THEN o."workflowStatus"
             WHEN o."fulfillmentStatus" = 'fulfilled' OR (COALESCE(ls.ordered, 0) > 0 AND COALESCE(ls.fulfilled, 0) >= ls.ordered) THEN 'fulfilled'
+            WHEN o."workflowStatus" = 'closed' THEN 'closed'
             WHEN COALESCE(ls.fulfilled, 0) > 0 THEN 'partially_fulfilled'
             WHEN COALESCE(ls.ordered, 0) - COALESCE(ls.reserved, 0) - COALESCE(ls.fulfilled, 0) > 0 THEN 'shortage_risk'
             WHEN COALESCE(ls.ordered, 0) > 0 AND COALESCE(ls.reserved, 0) >= ls.ordered THEN 'ready_to_ship'

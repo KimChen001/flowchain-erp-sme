@@ -1,3 +1,4 @@
+import { SALES_ORDER_CLOSE_REASONS } from "./salesOrderCloseReasons.ts";
 import { statusCodeLabel } from "./statusLabels.ts";
 
 // Audit rows keep the summary the server wrote, in English, with the record
@@ -127,6 +128,7 @@ const DOCUMENT_EVENTS: Record<string, Pair> = {
   "posted to quarantine": ["posted to quarantine", "已过账至隔离区"], "posted with zero tenant net inventory change": ["posted; total stock is unchanged", "已过账，库存总量不变"],
   "posted": ["posted", "已过账"], "reversed": ["reversed", "已冲销"], "cancelled": ["cancelled", "已取消"],
   "confirm completed": ["confirmed", "已确认"], "hold completed": ["put on hold", "已暂停"], "resume completed": ["resumed", "已恢复"],
+  "reopened": ["reopened", "已重新打开"],
 };
 const DOCUMENT_PATTERN = new RegExp(`^(${Object.keys(DOCUMENTS).join("|")}) (\\S+) (${Object.keys(DOCUMENT_EVENTS).sort((a, b) => b.length - a.length).join("|")})(?:: (.+?))?\\.?$`);
 
@@ -159,6 +161,7 @@ const RULES: Array<[RegExp, string | null, string]> = [
   [/^Revised receiving draft (\S+)\.$/, "Revised receipt draft $1.", "已修改收货单草稿 $1。"],
   [/^Submitted receiving (\S+)\.$/, "Submitted receipt $1.", "已提交收货单 $1。"],
   [/^Cancelled receipt (\S+)\.$/, null, "已取消收货单 $1。"],
+  ...Object.values(SALES_ORDER_CLOSE_REASONS).map(([english, chinese]): [RegExp, string | null, string] => [new RegExp(`^Sales order (\\S+) closed with quantity not shipped: ${english}(: .+)?$`), null, `已关闭销售订单 $1 的剩余数量：${chinese}$2`]),
   [/^Inventory reserved for sales order (\S+)\.$/, null, "已为销售订单 $1 预留库存。"],
   [/^Inventory reservation released: (.+)$/, null, "已释放库存预留：$1"],
   [/^Return request (\S+) authorized as (\S+)\.$/, null, "退货申请 $1 已授权，退货授权为 $2。"],

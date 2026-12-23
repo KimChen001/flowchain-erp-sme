@@ -4,6 +4,7 @@ import {
   outboundDecimalUnits as units,
   SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES,
 } from "./outbound-transaction-policy.mjs";
+import { closedLineQuantity, remainderCloseIssues, reopenIssue, salesOrderCloseKind } from "./sales-order-close.mjs";
 import { SalesWorkbenchError } from "./sales-order-workbench-service.mjs";
 import { customerInvoicePaymentStatus } from "./operational-finance-o2c-read-service.mjs";
 import { assertAuthorized, can } from "../auth/authorization-service.mjs";
@@ -40,6 +41,10 @@ function orderHeader(order) {
     version: order.version,
     createdAt: iso(order.createdAt),
     updatedAt: iso(order.updatedAt),
+    // Why the rest was closed, for an order closed with some of it not shipped.
+    remainderClose: salesOrderCloseKind(order) === "remainder"
+      ? { reasonCode: text(order.metadata?.closeReason), note: text(order.metadata?.closeNote), closedAt: iso(order.metadata?.closedAt) }
+      : null,
   };
 }
 function lineModel(line, visibleReservations, partialScope) {
@@ -53,6 +58,9 @@ function lineModel(line, visibleReservations, partialScope) {
   const fulfilled = partialScope
     ? scoped.reduce((sum, row) => sum + units(row.consumedQuantity), 0n)
     : units(line.fulfilledQuantity);
+  // What was still open when the order was closed will not ship.
+  const closedQuantity = closedLineQuantity(line);
+  const wanted = ordered - units(closedQuantity ?? 0);
   return {
     id: line.id,
     itemId: line.itemId,
@@ -63,8 +71,9 @@ function lineModel(line, visibleReservations, partialScope) {
     fulfilledQuantity: fixed(fulfilled),
     remainingToReserve: partialScope
       ? null
-      : fixed(ordered - reserved - fulfilled),
-    remainingToFulfill: partialScope ? null : fixed(ordered - fulfilled),
+      : fixed(wanted - reserved - fulfilled),
+    remainingToFulfill: partialScope ? null : fixed(wanted - fulfilled),
+    closedQuantity,
     quantityScope: partialScope ? "visible_warehouses_only" : "full",
     unit: line.unit,
     // A line without a price cannot be invoiced, so the page shows it.
@@ -319,6 +328,8 @@ export const OUTBOUND_AUDIT_TITLES = Object.freeze({
   hold_sales_order: "销售订单已暂停",
   resume_sales_order: "销售订单已恢复",
   sales_order_cancelled: "销售订单已取消",
+  sales_order_remainder_closed: "销售订单剩余数量已关闭",
+  sales_order_reopened: "销售订单已重新打开",
 });
 
 export function outboundAuditTimelineText(row, { orderNumber = "", shipmentNumbers = new Map() } = {}) {
@@ -461,6 +472,10 @@ async function evidence(
     "confirm_sales_order",
     "hold_sales_order",
     "resume_sales_order",
+    // An order ended or opened again, whether or not stock was reserved for it.
+    "sales_order_cancelled",
+    "sales_order_remainder_closed",
+    "sales_order_reopened",
   ]);
   const visibleReservationIds = new Set(reservationIds);
   const visibleAudits = audits.filter((row) => {
@@ -725,6 +740,10 @@ export function createOutboundWorkbenchReadService({
         permission(actor, "sales_order.cancel") &&
         ["draft", "confirmed", "on_hold"].includes(order.workflowStatus) &&
         !order.shipments.some((shipment) => shipment.postingStatus === "posted"),
+      // An order that shipped in part can be closed for the rest, and opened
+      // again (sales-order-close.mjs).
+      canCloseRemainder: lifecycleEnabled && permission(actor, "sales_order.cancel") && remainderCloseIssues(order).length === 0,
+      canReopen: lifecycleEnabled && permission(actor, "sales_order.cancel") && reopenIssue(order) === null,
       canReserve:
         reservationEnabled &&
         permission(actor, "shipment.prepare") &&
@@ -1032,7 +1051,9 @@ export function createOutboundWorkbenchReadService({
         capabilities.shipmentReversal?.enabled === true &&
         permission(actor, "shipment.reverse") &&
         operate &&
-        shipment.postingStatus === "posted",
+        shipment.postingStatus === "posted" &&
+        // Reopen an order closed for the rest before taking its shipment back.
+        salesOrderCloseKind(shipment.salesOrder) !== "remainder",
       blockingReasonCodes: [],
       primaryAction: null,
     };
@@ -1049,6 +1070,8 @@ export function createOutboundWorkbenchReadService({
       shipment.postingStatus === "unposted"
     )
       availableActions.blockingReasonCodes.push("SALES_ORDER_ON_HOLD");
+    if (shipment.postingStatus === "posted" && salesOrderCloseKind(shipment.salesOrder) === "remainder")
+      availableActions.blockingReasonCodes.push("SALES_ORDER_REMAINDER_CLOSED");
     if (!mutable)
       availableActions.blockingReasonCodes.push("PERMISSION_DENIED");
     if (!operate)
