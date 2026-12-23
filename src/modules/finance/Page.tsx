@@ -6,6 +6,7 @@ import OperationalFinanceO2cWorkbench, {
 import OperationalFinanceP2pWorkbench from "./OperationalFinanceP2pWorkbench";
 import InternalSettlementWorkbench from "./InternalSettlementWorkbench";
 import BankReconciliationWorkbench from "./BankReconciliationWorkbench";
+import { CreditDetail, NewCredit } from "./CreditScreens";
 import { NewSupplierInvoice, SupplierInvoiceDetail } from "./SupplierInvoiceScreens";
 
 export type FinanceTab =
@@ -21,6 +22,10 @@ export type FinanceTab =
   | "match"
   | "supplier-invoice-new"
   | "supplier-invoice-detail"
+  | "supplier-credit-new"
+  | "supplier-credit-detail"
+  | "customer-credit-new"
+  | "customer-credit-detail"
   | O2cView;
 
 const fallbackCopy = [
@@ -34,6 +39,8 @@ export default function FinanceWorkbench({ initialView = "invoices" }: { initial
     return <OperationalFinanceO2cWorkbench view={initialView as O2cView} />;
   if (initialView === "supplier-invoice-new") return <NewSupplierInvoice />;
   if (initialView === "supplier-invoice-detail") return <SupplierInvoiceDetail />;
+  if (initialView === "supplier-credit-new" || initialView === "customer-credit-new") return <NewCredit kind={initialView === "supplier-credit-new" ? "supplier" : "customer"} />;
+  if (initialView === "supplier-credit-detail" || initialView === "customer-credit-detail") return <CreditDetail kind={initialView === "supplier-credit-detail" ? "supplier" : "customer"} />;
   if (["overview", "invoices", "payables", "credits", "match"].includes(initialView))
     return <OperationalFinanceP2pWorkbench view={initialView as "overview" | "invoices" | "payables" | "credits" | "match"} />;
   if (initialView === "reconciliation") return <InternalSettlementWorkbench view="cashbook" />;

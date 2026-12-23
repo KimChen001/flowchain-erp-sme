@@ -238,6 +238,9 @@ function normalizedCreditMemoInput(input = {}) {
       pricingSource: text(line.pricingSource) || "original_invoice",
       unitPrice: text(line.unitPrice),
       enteredTaxAmount: text(line.enteredTaxAmount || "0"),
+      // Only when the tax follows the bill's, so a request without it keeps
+      // the fingerprint it had.
+      ...(text(line.taxSource) ? { taxSource: text(line.taxSource) } : {}),
     })),
   };
 }

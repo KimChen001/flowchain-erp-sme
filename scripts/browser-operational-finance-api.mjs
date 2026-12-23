@@ -333,6 +333,9 @@ async function seed() {
   if (process.env.PLAYWRIGHT_MOBILE_SYNC_CONTROLS === "true") {
     await prisma.warehouse.create({ data: { id: "finance-browser-warehouse-b", tenantId, code: "FIN-BROWSER-WH-B", name: "Finance Browser Warehouse B" } });
   }
+  // Returns move stock, so the people who carry them out need the warehouse.
+  if (process.env.FLOWCHAIN_ENABLE_DB_RETURNS_QUARANTINE === "true")
+    await prisma.userWarehouseScope.createMany({ data: ["manager@example.com", "specialist@example.com"].map((email) => ({ id: `finance-returns-scope-${email}`, tenantId, userId: actorId(email), warehouseId, accessLevel: "operate" })) });
   if (process.env.PLAYWRIGHT_MOBILE_OPERATIONS_DB === "true") {
     await prisma.userWarehouseScope.createMany({ data: [
       { id: "mobile-browser-warehouse-scope", tenantId, userId: actorId("mobile@example.com"), warehouseId, accessLevel: "operate" },

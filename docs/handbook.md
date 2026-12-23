@@ -182,7 +182,7 @@ QC-01 "Quality check".
 - The server assigns the number when the document is saved; nobody types it.
 - The sequence restarts each month in workspace time and grows past four digits when needed.
 - The prefixes are PR, RFQ, PO, GRN, SO, DN, CI, CT, TR, CC and ADJ, and for returns RR (the return), RA (its approval) and RP (its stock movement).
-- Supplier invoices keep the supplier's own number. Credit notes are not numbered yet: their row (CM) is marked not in effect.
+- Supplier invoices keep the supplier's own number. A customer credit note gets a CM number; a supplier credit note keeps the supplier's own.
 - Only the prefix can be changed (1–8 letters or digits), by an administrator.
 - The page lists **Document**, **Prefix**, **Format this month** and **Status**.
 
@@ -501,7 +501,16 @@ approval of its own, then moves them to available stock.
 - One return can be carried out in parts. **Close the rest** ends an approval whose remainder will not move.
 - A posted stock movement of a return can be reversed with a reason.
 - A supplier invoice is matched against what was received less what went back, and a customer invoice cannot bill goods the customer returned.
-- There is no screen yet to raise the credit note for a return (section 11).
+
+**Credit note for a return.** Once the goods have gone back and they are on an
+approved invoice, the return page and the invoice page both offer **Create
+credit note**:
+1. The lines are the returned goods, at the price they were invoiced at with their share of the invoiced tax. Credit less by changing the **Credit quantity**.
+2. For a supplier return enter the number on the supplier's credit note. FlowChain numbers a customer credit note itself.
+3. **Save draft**, then **Approve** (section 10). Approving takes the credit off what is owed on the invoice; no money moves. A draft can be cancelled with a reason, and the goods can then be credited again.
+
+A credit larger than what is still owed on the invoice cannot be approved:
+record the refund in your accounting system. Replacement goods are not credited.
 
 A reorder point covers the whole item. If you can see only some warehouses, the
 list does not check items against it, and says so. You see and change stock
@@ -801,13 +810,12 @@ administrator gives each person **Read** or **Operate** access per warehouse, or
 - **Menus & modules** under System administration changed nothing and was removed the same day.
 
 **Hidden or preview only:**
-- **Supplier credit notes.** They come only from supplier returns, and no page can raise one yet, so their card and tab under Payables & receivables are hidden.
 - **Review queue** and **Data intake** are previews. They are not in the menu, and a direct link shows "Capability unavailable".
 - **Lots, serial numbers and inventory exceptions.** Nothing records them yet, so their lists have no tab and the item form hides their switches.
 
 **Not built yet.** These are designed and approved, and none is available:
 - **Changing a sales order.** It cannot be revised after confirmation or close its unshipped remainder.
-- **Reverse flows.** An issued customer invoice, or a supplier invoice that is paid or credited, can be corrected only by a credit note, and no screen raises one yet, with or without a return. Goods in quarantine cannot be scrapped.
+- **Reverse flows.** An issued customer invoice, or a supplier invoice that is paid or credited, can be corrected only by a credit note, and a credit note needs a return: a price error or a goodwill credit cannot be recorded yet. Goods in quarantine cannot be scrapped.
 - **Report collaboration:** one set of metric definitions, change breakdowns, asking the assistant about a chart, a weekly brief and threshold alerts.
 
 The designs are in

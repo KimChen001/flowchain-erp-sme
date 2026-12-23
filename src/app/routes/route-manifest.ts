@@ -58,6 +58,8 @@ export const routeClassificationIds: Record<RouteClassification, Set<string>> = 
     finance finance:overview finance:payables
     finance:receivables finance:aging
     finance:customer-credit-notes finance:credits
+    finance:credit-new finance:customer-credit-note-new
+    finance:customer-credit-note-detail
     finance:bank-statements finance:bank-reconciliation
     finance:match-detail
     finance:credit-memo-detail
@@ -284,10 +286,13 @@ mapCapability("three-way-match", "finance:match-detail");
 mapCapability("payable-obligation", "finance:payables");
 mapCapability("customer-invoice", "sales:invoice-new");
 mapCapability("receivable-obligation", "finance:receivables finance:aging");
-mapCapability("customer-credit-note", "finance:customer-credit-notes");
+mapCapability(
+  "customer-credit-note",
+  "finance:customer-credit-notes finance:customer-credit-note-new finance:customer-credit-note-detail",
+);
 mapCapability(
   "supplier-credit-memo",
-  "finance:credits finance:credit-memo-detail",
+  "finance:credits finance:credit-new finance:credit-memo-detail",
 );
 mapCapability(
   "cashbook",
@@ -385,10 +390,13 @@ mapPermission(
   "sales:invoices sales:invoice-new sales:invoice-detail sales:invoice-document",
 );
 mapPermission("finance.receivable.read", "finance:receivables finance:aging");
-mapPermission("finance.customer_credit.read", "finance:customer-credit-notes");
+mapPermission(
+  "finance.customer_credit.read",
+  "finance:customer-credit-notes finance:customer-credit-note-new finance:customer-credit-note-detail",
+);
 mapPermission(
   "finance.supplier_credit.read",
-  "finance:credits finance:credit-memo-detail",
+  "finance:credits finance:credit-new finance:credit-memo-detail",
 );
 mapPermission(
   "finance.cashbook.read",

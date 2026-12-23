@@ -1177,12 +1177,6 @@ export async function buildSupplierCreditMemoPlan({
           "Credit amount must use original invoice price or an explicitly reviewed manual price.",
         ),
       );
-    const enteredTax = units(
-      requested.enteredTaxAmount || "0",
-      blockingIssues,
-      `Credit memo line ${index + 1} entered tax`,
-      { nonNegative: true },
-    );
     // Tax follows the bill line's tax in proportion to the quantity credited.
     const taxCap =
       quantity === null
@@ -1192,6 +1186,15 @@ export async function buildSupplierCreditMemoPlan({
             quantity,
             decimalUnits(invoiceLine.quantity || 0),
           );
+    // "original_invoice": the bill's own tax for that quantity.
+    const enteredTax = text(requested.taxSource) === "original_invoice"
+      ? taxCap ?? ZERO
+      : units(
+          requested.enteredTaxAmount || "0",
+          blockingIssues,
+          `Credit memo line ${index + 1} entered tax`,
+          { nonNegative: true },
+        );
     if (enteredTax !== null && taxCap !== null && enteredTax > taxCap)
       blockingIssues.push(
         issue(
