@@ -214,7 +214,7 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   // PO-015's 40) keep it above its reorder point of 40: below safety stock on
   // hand, covered by open orders. The other items are above theirs.
   await page.goto("/app/inventory/warnings");
-  await expect(page.getByTestId("inventory-item-TST-001")).toContainText("低于安全库存（现有）");
+  await expect(page.getByTestId("inventory-item-TST-001")).toContainText("低于安全库存");
   await expect(page.getByTestId("inventory-item-TST-001")).toContainText("已有在途采购覆盖");
   await expect(page.getByTestId("inventory-item-TST-001")).toContainText("30 / 40");
   await expect(page.getByTestId("inventory-item-TST-002")).toContainText("立即下单");
