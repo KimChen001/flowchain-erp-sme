@@ -48,7 +48,8 @@ import { useI18n } from "../../i18n/I18n";
 //    of the page's scroll area. The app's main area already keeps its bottom
 //    padding clear of the assistant button, so the bar sits just above that
 //    button with no offset of its own, and the form adds no bottom padding
-//    either. Buttons sit on
+//    either. The strip under a stuck bar takes the page colour, so the form
+//    does not show through below it (src/styles/forms.css). Buttons sit on
 //    the right in a fixed order: Cancel · Save draft · Submit, the primary
 //    (blue) action last. A form with one save action shows Cancel · Save.
 //    The clicked button says "Saving…" and the others wait.
@@ -228,7 +229,7 @@ export function FormActionBar({ onCancel, draft, submit, message, messageTestId,
   );
   return (
     // Above a line table's header (z 31, theme.css), below an open picker (35).
-    <div className="sticky bottom-0 z-[32] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-white p-3 shadow-sm max-sm:pr-16 sm:px-4" style={{ borderColor: A.border }} data-testid={testId}>
+    <div className="form-action-bar sticky bottom-0 z-[32] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-white p-3 shadow-sm max-sm:pr-16 sm:px-4" style={{ borderColor: A.border, "--form-action-bar-page": A.bg } as React.CSSProperties} data-testid={testId}>
       {message && (
         <div role="alert" className="flex min-w-0 flex-1 basis-60 items-start gap-1.5 text-xs leading-5 text-red-700" data-testid={messageTestId}>
           <AlertCircle size={14} className="mt-[3px] shrink-0" aria-hidden="true" />

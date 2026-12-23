@@ -1396,9 +1396,10 @@ export default function FlowChainApp() {
 
       {/* Main column */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Topbar */}
+        {/* Topbar. Above a table's sticky header (z 31, theme.css), which
+            would otherwise cover the menus that open from here. */}
         <header
-          className="h-12 flex items-center justify-between px-3 sm:px-6 shrink-0 bg-white"
+          className="relative z-[35] h-12 flex items-center justify-between px-3 sm:px-6 shrink-0 bg-white"
           style={{
             borderBottom: `1px solid ${A.border}`,
           }}
