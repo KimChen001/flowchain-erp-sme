@@ -107,7 +107,7 @@ test('a recent approved supplier invoice shows Paid, Partly paid or To pay from 
   // Today reads the payables of approved invoices only, for a reader of supplier invoices.
   const service = readFileSync(new URL('./today-work-read-service.mjs', import.meta.url), 'utf8')
   assert.match(service, /access\.collections\.supplierInvoices\s*\?[\s\S]*?row\?\.status === 'approved'/)
-  assert.match(service, /prisma\.payableObligation\.findMany\(\{ where: \{ tenantId, supplierInvoiceId: \{ in: approvedBills \} \}, select: \{ supplierInvoiceId: true, status: true \} \}\)/)
+  assert.match(service, /prisma\.payableObligation\.findMany\(\{ where: \{ tenantId, supplierInvoiceId: \{ in: approvedBills \} \}, select: \{ supplierInvoiceId: true, \.\.\.OBLIGATION_STATE_SELECT \} \}\)/)
 })
 
 test('recent RFQs link to the RFQ detail route, which is /app/procurement/rfq/:id', () => {

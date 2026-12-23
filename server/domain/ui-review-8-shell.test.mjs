@@ -109,8 +109,8 @@ test("a customer's issued invoices read where their payment stands, as on the in
 
 test("an order's invoices read where their payment stands too", async () => {
   const read_ = await read('server/domain/outbound-workbench-read-service.mjs')
-  assert.ok(read_.includes('paymentStatus: customerInvoicePaymentStatus(invoice.status, invoice.receivableObligation?.status),'))
-  assert.ok(read_.includes('select: { id: true, invoiceNumber: true, status: true, shipmentId: true, receivableObligation: { select: { status: true } } },'))
+  assert.ok(read_.includes('paymentStatus: customerInvoicePaymentStatus(invoice.status, obligationPaymentState(invoice.receivableObligation)),'))
+  assert.ok(read_.includes('select: { id: true, invoiceNumber: true, status: true, shipmentId: true, receivableObligation: { select: OBLIGATION_STATE_SELECT } },'))
   const page = await read('src/modules/sales/OutboundWorkbench.tsx')
   assert.ok(page.includes('const code = invoice.status === "issued" && invoice.paymentStatus ? invoice.paymentStatus : invoice.status;'))
   assert.ok(page.includes('<span className="text-xs text-slate-500">{invoiceStatus(invoice)}</span>'))

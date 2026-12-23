@@ -37,6 +37,7 @@ const STATUS_KEYS: Record<string, TranslationKey> = {
   disputed: "finance.status.disputed",
   partially_settled: "finance.status.partially_settled",
   settled: "finance.status.settled",
+  credited: "finance.status.credited",
   recorded: "finance.status.recorded",
   voided: "finance.status.voided",
   variance_approved: "finance.status.variance_approved",

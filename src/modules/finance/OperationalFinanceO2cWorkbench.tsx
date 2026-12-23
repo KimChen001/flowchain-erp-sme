@@ -9,7 +9,8 @@ import { fetchAllListRows } from "../../lib/listExport";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { apiErrorView, type ApiErrorView } from "../../lib/apiErrorText";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
-import { InvoiceCredits, creditPath } from "./CreditScreens";
+import { CreateInvoiceCredit, InvoiceCredits, creditPath, fullyCredited } from "./CreditScreens";
+import { creditReasonText } from "./creditReasons";
 import { StatusChip, TwoStepAction, shownCustomerInvoiceStatus, useFinanceStatusLabel } from "./FinanceControls";
 import { PaymentRecords } from "./PaymentRecords";
 import { useI18n } from "../../i18n/I18n";
@@ -58,6 +59,7 @@ type Receivable = {
   currency: string;
   dueDate: string;
   status: string;
+  paymentStatus?: string | null;
   disputeStatus: string;
   externalSettlementReference?: string;
   settlementVerified: false;
@@ -68,6 +70,7 @@ type CreditNote = {
   creditNoteNumber: string;
   customerInvoiceNumber?: string;
   returnPostingNumber?: string;
+  reasonCode?: string | null;
   customerName: string;
   totalAmount: string;
   currency: string;
@@ -196,8 +199,8 @@ const receivablePastDue = (row: { status: string; dueDate?: string | null }, tod
   receivableOpen(row) && Boolean(row.dueDate) && String(row.dueDate).slice(0, 10) < today;
 // A receivable nothing has been received on reads "To be paid", in the words
 // its invoice uses; past its due day, "Overdue".
-const receivableChip = (row: { status: string; dueDate?: string | null }, today: string) =>
-  receivablePastDue(row, today) && row.status === "open" ? "overdue" : row.status === "open" ? "to_be_paid" : row.status;
+const receivableChip = (row: { status: string; paymentStatus?: string | null; dueDate?: string | null }, today: string) =>
+  row.paymentStatus === "credited" ? "credited" : receivablePastDue(row, today) && row.status === "open" ? "overdue" : row.status === "open" ? "to_be_paid" : row.status;
 const PAST_DUE_COLOR = "#b91c1c";
 
 function Notice({ children, title, testId }: { children: ReactNode; title?: string; testId?: string }) {
@@ -251,7 +254,7 @@ const LIST_COPY = {
   dueDate: ["Due date", "到期日"],
   amount: ["Amount", "金额"],
   outstanding: ["Outstanding", "未收金额"],
-  returnPosting: ["Return posting", "退货过账"],
+  returnPosting: ["Return or reason", "退货或原因"],
   invoice: ["Invoice", "发票"],
   item: ["Item", "物料"],
   actions: ["Actions", "操作"],
@@ -310,6 +313,7 @@ const DETAIL_COPY = {
   paymentVoided: ["Payment voided · {amount}", "收款已作废 · {amount}"],
   nextPayment: ["Next: record the payment received", "下一步：登记收款"],
   paidInFull: ["Paid in full. Nothing else to do.", "已全额收款，无需其他操作。"],
+  fullyCredited: ["Fully credited. Nothing else to do.", "已全额贷记，无需其他操作。"],
   cancelDraft: ["Cancel draft", "取消草稿"],
   cancelInvoice: ["Cancel invoice", "取消发票"],
   cancelTitle: ["Cancel {number}?", "取消 {number}？"],
@@ -578,7 +582,7 @@ function InvoiceList() {
         subtitle={tr("invoiceSearchSubtitle")}
         // Issued invoices also by where their payment stands: To be paid,
         // Partly paid, Paid (the server's payment states).
-        statuses={["draft", "submitted", "approved", "issued", "to_be_paid", "partially_settled", "settled", "cancelled"]}
+        statuses={["draft", "submitted", "approved", "issued", "to_be_paid", "partially_settled", "settled", "credited", "cancelled"]}
         currencies={data.currencies || data.items.map((row) => row.currency)}
         onRefresh={load}
         actions={(<>
@@ -677,7 +681,7 @@ function Receivables() {
       <Filters
         title={tr("receivableSearch")}
         subtitle={tr("receivableSearchSubtitle")}
-        statuses={["outstanding", "open", "overdue", "disputed", "partially_settled", "settled"]}
+        statuses={["outstanding", "open", "overdue", "disputed", "partially_settled", "settled", "credited"]}
         statusLabels={{ outstanding: tr("outstandingStatus"), open: tr("toBePaid") }}
         currencies={data.currencies || data.items.map((row) => row.currency)}
         onRefresh={load}
@@ -806,7 +810,7 @@ function Aging() {
 }
 
 function CreditNotes() {
-  const { t, locale } = useI18n();
+  const { t, locale, language } = useI18n();
   const tr = useListCopyO2c();
   const { data, error, load } = useFinanceList<CreditNote>("/api/finance/customer-credit-notes");
   if (error) return <Notice title={error.code}>{error.message}</Notice>;
@@ -843,7 +847,7 @@ function CreditNotes() {
                   <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}><Link className="font-semibold text-blue-600 hover:underline" to={creditPath("customer", row.id)}>{row.creditNoteNumber}</Link></td>
                   <td className={tdNowrapClass} style={{ color: A.sub }}>{row.customerInvoiceNumber || "—"}</td>
                   <td className={`${tdNameClass} max-w-[220px] truncate`} title={row.customerName}>{row.customerName}</td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }}>{row.returnPostingNumber || "—"}</td>
+                  <td className={tdNowrapClass} style={{ color: A.sub }}>{row.returnPostingNumber || (row.reasonCode ? creditReasonText("customer", row.reasonCode, language) : "—")}</td>
                   <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</td>
                   <td className={tdNowrapClass}><StatusChip status={row.status} /></td>
                 </tr>
@@ -1408,7 +1412,7 @@ function InvoiceDetail() {
           <div className="min-w-0">
             <h1 className="fc-page-title" style={{ color: A.label }}>{data.invoiceNumber}</h1>
             <div className="mt-2 flex flex-wrap items-center gap-1.5" data-testid="customer-invoice-status">
-              <StatusChip status={shownStatus} />
+              <StatusChip status={fullyCredited(receivable) ? "credited" : shownStatus} />
               {pastDue && <StatusChip status="overdue" />}
             </div>
           </div>
@@ -1424,11 +1428,12 @@ function InvoiceDetail() {
                 {data.status === "draft" ? say("cancelDraft") : say("cancelInvoice")}
               </button>
             )}
+            {receivable && !["cancelled", "settled"].includes(receivable.status) && <CreateInvoiceCredit kind="customer" invoiceId={data.id} />}
             {steps.includes("submit") && <TwoStepAction label={t("finance.action.submit")} testId="customer-invoice-submit" oneStep previewUrl={`${base}/submit-preview`} runUrl={`${base}/submit`} payload={version} onDone={done("toastSubmitted")} />}
             {steps.includes("approve") && <TwoStepAction label={t("finance.action.approve")} testId="customer-invoice-approve" oneStep previewUrl={`${base}/approve-preview`} runUrl={`${base}/approve`} payload={version} onDone={done("toastApproved")} />}
             {steps.includes("issue") && <TwoStepAction label={t("finance.action.issue")} testId="customer-invoice-issue" oneStep previewUrl={`${base}/issue-preview`} runUrl={`${base}/issue`} payload={version} onDone={done("toastIssued")} />}
             {nextOnReceivable && <a href="#customer-invoice-receivable" onClick={goToPayment} className={`${listButtonClass.primary}`} data-testid="customer-invoice-next">{say("nextPayment")}</a>}
-            {paidInFull && <span className="text-xs text-slate-500" data-testid="customer-invoice-no-actions">{say("paidInFull")}</span>}
+            {paidInFull && <span className="text-xs text-slate-500" data-testid="customer-invoice-no-actions">{say(fullyCredited(receivable) ? "fullyCredited" : "paidInFull")}</span>}
             {nothingToDo && <span className="text-xs text-slate-500" data-testid="customer-invoice-no-actions">{t("finance.noActions")}</span>}
           </div>
         </div>

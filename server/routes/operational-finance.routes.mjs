@@ -284,12 +284,12 @@ export async function handleOperationalFinanceRoute(ctx) {
       return true;
     }
     // What a posted return can be credited for: ?return=<return posting id>.
-    // Which returns an invoice can be credited for: ?supplierInvoice=<id> or
+    // What an invoice can be credited for, with or without a return: ?supplierInvoice=<id> or
     // ?customerInvoice=<id>.
     if (ctx.req.method === "GET" && path === "/api/finance/credit-entry") {
       const kind = ["supplier", "customer"].find((side) => ctx.url.searchParams.get(`${side}Invoice`));
       if (kind) {
-        ctx.send(ctx.res, 200, await creditRead.returnsToCredit(kind, ctx.url.searchParams.get(`${kind}Invoice`), ctx));
+        ctx.send(ctx.res, 200, await creditRead.invoiceCreditEntry(kind, ctx.url.searchParams.get(`${kind}Invoice`), ctx));
         return true;
       }
       ctx.send(ctx.res, 200, await creditRead.creditEntry(ctx.url.searchParams.get("return"), ctx));

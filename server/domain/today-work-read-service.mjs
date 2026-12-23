@@ -3,6 +3,7 @@ import { readContractWork } from './contract-read-service.mjs'
 import { firstRunSetupOptions, readFirstRunSetupCounts } from './first-run-setup.mjs'
 import { overdueReceivableWhere } from './operational-finance-o2c-read-service.mjs'
 import { overduePayableWhere } from './operational-finance-read-service.mjs'
+import { OBLIGATION_STATE_SELECT, obligationPaymentState } from './obligation-status-policy.mjs'
 import { allocationTruncatedSubjects, createReorderListReadService } from './reorder-list-read-service.mjs'
 import { buildRuntimeInventoryAllocation } from './runtime-inventory-allocation-read-model.mjs'
 import { billNextStep } from './today-work.mjs'
@@ -123,13 +124,13 @@ function customerInvoiceRow(row, access) {
     // The receivable's status, so Recent documents shows an issued invoice
     // as To be paid, Partly paid or Paid (customerInvoicePaymentStatus in
     // business-read-context-service.mjs reads row.receivableStatus).
-    receivableStatus: row.receivableObligation?.status ?? null,
+    receivableStatus: obligationPaymentState(row.receivableObligation),
     createdAt: iso(row.createdAt),
     updatedAt: iso(row.updatedAt),
   }
 }
 
-const CUSTOMER_INVOICE_SELECT = { id: true, invoiceNumber: true, customerNameSnapshot: true, invoiceDate: true, totalAmount: true, currency: true, status: true, createdAt: true, updatedAt: true, receivableObligation: { select: { status: true } } }
+const CUSTOMER_INVOICE_SELECT = { id: true, invoiceNumber: true, customerNameSnapshot: true, invoiceDate: true, totalAmount: true, currency: true, status: true, createdAt: true, updatedAt: true, receivableObligation: { select: OBLIGATION_STATE_SELECT } }
 
 export async function readTodayWorkSources(ctx, { access, rawContext, now, today, timeZone }) {
   const tenantId = ctx.identity?.tenantId
@@ -254,8 +255,8 @@ export async function readTodayWorkSources(ctx, { access, rawContext, now, today
   if (approvedBills.length) {
     reads.push((async () => {
       try {
-        const rows = await prisma.payableObligation.findMany({ where: { tenantId, supplierInvoiceId: { in: approvedBills } }, select: { supplierInvoiceId: true, status: true } })
-        sources.billPayableStatuses = Object.fromEntries(rows.map((row) => [row.supplierInvoiceId, row.status]))
+        const rows = await prisma.payableObligation.findMany({ where: { tenantId, supplierInvoiceId: { in: approvedBills } }, select: { supplierInvoiceId: true, ...OBLIGATION_STATE_SELECT } })
+        sources.billPayableStatuses = Object.fromEntries(rows.map((row) => [row.supplierInvoiceId, obligationPaymentState(row)]))
       } catch { /* shown as approved */ }
     })())
   }

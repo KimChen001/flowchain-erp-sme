@@ -10,10 +10,10 @@ import {
 import {
   CREDIT_HOLDING_STATUSES,
   creditedQuantities,
-  proportionalTaxCap,
+  lineCreditRest,
 } from "./return-credit-rules.mjs";
 import { appliedRevisionsByOrder, priceInForceAt } from "./purchase-order-revision.mjs";
-import { uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
+import { lessReleasedGoods, uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
 
 const SCALE = 10_000n;
 const ZERO = 0n;
@@ -272,8 +272,9 @@ export async function buildSupplierInvoicePlan({
   // bill from a receipt is checked on its purchase-order lines as well: what
   // every bill claims there, waiting for its receipt or not, cannot pass what
   // the line's posted receipts brought in (design audit L2-07).
+  const claimed = async (rows) => lessReleasedGoods({ prisma, tenantId, sourceDocumentType: "ReceivingDocument", lines: await rows });
   const previousPoRows = consumingStatuses.length
-    ? await prisma.supplierInvoiceLine.findMany({
+    ? await claimed(prisma.supplierInvoiceLine.findMany({
         where: {
           purchaseOrderLineId: { in: poLineIds },
           ...(currentInvoiceId
@@ -284,8 +285,8 @@ export async function buildSupplierInvoicePlan({
             status: { in: consumingStatuses },
           },
         },
-        select: { purchaseOrderLineId: true, quantity: true },
-      })
+        select: { id: true, purchaseOrderLineId: true, quantity: true },
+      }))
     : [];
   const previousByPoLine = new Map();
   for (const row of previousPoRows)
@@ -295,7 +296,7 @@ export async function buildSupplierInvoicePlan({
         decimalUnits(row.quantity || 0),
     );
   const previousRows = receivingIds.length && consumingStatuses.length
-    ? await prisma.supplierInvoiceLine.findMany({
+    ? await claimed(prisma.supplierInvoiceLine.findMany({
         where: {
           receivingLineId: { in: receivingIds },
           ...(currentInvoiceId
@@ -306,8 +307,8 @@ export async function buildSupplierInvoicePlan({
             status: { in: consumingStatuses },
           },
         },
-        select: { receivingLineId: true, quantity: true },
-      })
+        select: { id: true, receivingLineId: true, quantity: true },
+      }))
     : [];
   const previousByReceiving = new Map();
   for (const row of previousRows)
@@ -764,7 +765,8 @@ export async function buildSupplierMatchPlan({
       include: { purchaseOrder: true },
     }),
     // What other invoices claim on the same purchase-order lines, whichever
-    // receipt they name (design audit L2-07).
+    // receipt they name (design audit L2-07), less goods credited as a
+    // duplicate or as never received.
     prisma.supplierInvoiceLine.findMany({
       where: {
         purchaseOrderLineId: { in: poLineIds },
@@ -774,8 +776,8 @@ export async function buildSupplierMatchPlan({
           status: { in: MATCH_CLAIMING_STATUSES },
         },
       },
-      select: { purchaseOrderLineId: true, quantity: true },
-    }),
+      select: { id: true, purchaseOrderLineId: true, quantity: true },
+    }).then((rows) => lessReleasedGoods({ prisma, tenantId, sourceDocumentType: "ReceivingDocument", lines: rows })),
     // Every posted receipt line of those purchase-order lines.
     prisma.receivingLine.findMany({
       where: {
@@ -1082,6 +1084,8 @@ export async function buildSupplierCreditMemoPlan({
       supplierInvoiceLineId: true,
       returnPostingLineId: true,
       quantity: true,
+      lineAmount: true,
+      enteredTaxAmount: true,
     },
   });
   // Lines of this credit count against each other as well.
@@ -1151,7 +1155,9 @@ export async function buildSupplierCreditMemoPlan({
       credited.byReturnLine.set(postingLine.id, onReturnLine + quantity);
       credited.byInvoiceLine.set(invoiceLine.id, onInvoiceLine + quantity);
     }
-    const originalPrice = decimalUnits(invoiceLine.unitPrice || 0);
+    // The bill's price, or less after a credit that lowered it.
+    const rest = lineCreditRest(invoiceLine, priorCredits.filter((row) => row.supplierInvoiceLineId === invoiceLine.id), decimalUnits);
+    const originalPrice = rest.unitPrice;
     const pricingSource = text(requested.pricingSource) || "original_invoice";
     let unitPrice = originalPrice;
     if (pricingSource === "manual_reviewed") {
@@ -1181,11 +1187,7 @@ export async function buildSupplierCreditMemoPlan({
     const taxCap =
       quantity === null
         ? null
-        : proportionalTaxCap(
-            decimalUnits(invoiceLine.enteredTaxAmount || 0),
-            quantity,
-            decimalUnits(invoiceLine.quantity || 0),
-          );
+        : rest.taxFor(quantity, multiply(quantity, unitPrice || ZERO));
     // "original_invoice": the bill's own tax for that quantity.
     const enteredTax = text(requested.taxSource) === "original_invoice"
       ? taxCap ?? ZERO

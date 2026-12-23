@@ -4,6 +4,7 @@ import { assertAuthorized, can } from '../auth/authorization-service.mjs'
 import { escapeLikePattern } from '../persistence/like-pattern.mjs'
 import { outboundRequestHash } from './outbound-posting-command-service.mjs'
 import { outboundDecimalString as fixed, outboundDecimalUnits as units, SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES } from './outbound-transaction-policy.mjs'
+import { lessReleasedGoods } from './return-quantity-ledger.mjs'
 import { CUSTOMER_NAMESPACE, customerCreditStatus } from './master-data-commands.mjs'
 import { allocateDocumentNumber } from './document-numbering.mjs'
 import { SALES_ORDER_DEMAND_FILTERS, salesOrderRiskWhere } from '../repositories/db-sales-order-read-repository.mjs'
@@ -246,17 +247,18 @@ export function createSalesOrderReadService({ prisma, lifecycleCapability = { en
   }
   // How much of each listed order's shipped goods is invoiced, for the list's
   // invoicing column: the quantities on customer invoices that hold their
-  // shipment (submitted, approved, issued or disputed; a draft does not), as
+  // shipment (submitted, approved, issued or disputed; a draft does not, nor
+  // an invoice that a credit note cancelled), as
   // operational finance counts them. Read only, and only for a reader who may
   // read customer invoices; null for anyone else.
   async function invoicedQuantities(actor, rows) {
     if (!can({ actor, permission: 'finance.customer_invoice.read', tenantId: actor.tenantId })) return null
     const byOrder = new Map()
     if (!rows.length) return byOrder
-    const lines = await prisma.customerInvoiceLine.findMany({
+    const lines = await lessReleasedGoods({ prisma, tenantId: actor.tenantId, sourceDocumentType: 'ShipmentDocument', lines: await prisma.customerInvoiceLine.findMany({
       where: { customerInvoice: { tenantId: actor.tenantId, salesOrderId: { in: rows.map((row) => row.id) }, status: { in: [...SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES] } } },
-      select: { quantity: true, customerInvoice: { select: { salesOrderId: true } } },
-    })
+      select: { id: true, quantity: true, customerInvoice: { select: { salesOrderId: true } } },
+    }) })
     for (const line of lines) {
       const orderId = line.customerInvoice?.salesOrderId
       if (orderId) byOrder.set(orderId, (byOrder.get(orderId) || 0n) + units(line.quantity))

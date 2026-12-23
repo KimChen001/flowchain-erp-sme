@@ -6,9 +6,9 @@ import { SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES } from "./outbound-transacti
 import {
   CREDIT_HOLDING_STATUSES,
   creditedQuantities,
-  proportionalTaxCap,
+  lineCreditRest,
 } from "./return-credit-rules.mjs";
-import { uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
+import { lessReleasedGoods, uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
 
 // A customer credit note may name an invoice that was approved, issued or is
 // disputed: one approved before it is issued is taken off the receivable when
@@ -140,8 +140,9 @@ export async function buildCustomerInvoicePlan({
         409,
       ),
     );
+  // Goods on an invoice that a credit note cancelled are open again.
   const previous = consumeExisting
-    ? await prisma.customerInvoiceLine.findMany({
+    ? await lessReleasedGoods({ prisma, tenantId, sourceDocumentType: "ShipmentDocument", lines: await prisma.customerInvoiceLine.findMany({
         where: {
           shipmentLineId: { in: lineIds },
           ...(currentInvoiceId
@@ -152,8 +153,8 @@ export async function buildCustomerInvoicePlan({
             status: { in: [...SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES] },
           },
         },
-        select: { shipmentLineId: true, quantity: true },
-      })
+        select: { id: true, shipmentLineId: true, quantity: true },
+      }) })
     : [];
   const previousByLine = new Map();
   for (const row of previous)
@@ -401,6 +402,8 @@ export async function buildCustomerCreditNotePlan({
       customerInvoiceLineId: true,
       returnPostingLineId: true,
       quantity: true,
+      lineAmount: true,
+      enteredTaxAmount: true,
     },
   });
   // Lines of this credit count against each other as well.
@@ -471,7 +474,9 @@ export async function buildCustomerCreditNotePlan({
       credited.byInvoiceLine.set(invoiceLine.id, onInvoiceLine + quantity);
     }
     const pricingSource = text(row.pricingSource) || "original_invoice";
-    const originalPrice = units(invoiceLine.unitPrice);
+    // The invoice's price, or less after a credit that lowered it.
+    const rest = lineCreditRest(invoiceLine, prior.filter((entry) => entry.customerInvoiceLineId === invoiceLine.id), units);
+    const originalPrice = rest.unitPrice;
     let unitPrice = originalPrice;
     if (pricingSource === "manual_reviewed") {
       unitPrice = decimal(
@@ -499,11 +504,7 @@ export async function buildCustomerCreditNotePlan({
     const taxCap =
       quantity === null
         ? null
-        : proportionalTaxCap(
-            units(invoiceLine.enteredTaxAmount || 0),
-            quantity,
-            units(invoiceLine.quantity),
-          );
+        : rest.taxFor(quantity, multiply(quantity, unitPrice || ZERO));
     // "original_invoice": the invoice's own tax for that quantity.
     const enteredTax = text(row.taxSource) === "original_invoice"
       ? taxCap ?? ZERO

@@ -3,12 +3,13 @@ import { approvalAuthorIds, approverStanding, mayApprove } from "./self-approval
 import { procurementDocumentNumber } from "../../shared/document-numbering.mjs";
 import { can } from "../auth/authorization-service.mjs";
 import { paymentRecordsView } from "./payment-record-command-service.mjs";
+import { OBLIGATION_STATE_SELECT, obligationPaymentState, obligationStateWhere } from "./obligation-status-policy.mjs";
 import { approvalReversalFacts, approvalReversalIssues, awaitingReceipt, financeFixed, financeUnits, matchRuleOf } from "./operational-finance-policy.mjs";
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from "./procurement-status-authority.mjs";
 import { escapeLikePattern } from "../persistence/like-pattern.mjs";
 import { invoiceDayKey, isDuplicateReviewClosed, loadDuplicateChecks, workspaceTimezone } from "./supplier-invoice-duplicates.mjs";
 import { DEFAULT_TENANT_TIMEZONE, tenantCalendarDay } from "./tenant-calendar-day.mjs";
-import { uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
+import { lessReleasedGoods, uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
 
 export class OperationalFinanceReadError extends Error {
   constructor(code, message, status = 400, details) {
@@ -45,7 +46,8 @@ const PAYABLE_PAYMENT_STATUSES = ["approved", "export_ready", "partially_settled
 const PAYABLE_OPEN_STATUSES = ["approved", "export_ready", "held", "partially_settled"];
 
 // Where an approved supplier invoice stands with its payment, from its
-// payable: to pay (nothing paid yet, held or not), partly paid, or paid. The
+// payable: to pay (nothing paid yet, held or not), partly paid, paid, or
+// credited (credit notes took off all of it: obligationPaymentState). The
 // supplier invoice list and Today show it in place of "Approved"; the stored
 // invoice status stays "approved". An invoice that is not approved, or has
 // no payable (a seeded or imported one), or whose payable was cancelled has
@@ -55,6 +57,7 @@ export const BILL_PAYMENT_STATUSES = Object.freeze({
   to_pay: Object.freeze(["approved", "export_ready", "held"]),
   partially_settled: Object.freeze(["partially_settled"]),
   settled: Object.freeze(["settled"]),
+  credited: Object.freeze(["credited"]),
 });
 // Holding a payable stores "held" on its bill too, so a held bill is an
 // approved bill whose payable is on hold: still to pay. The list keeps
@@ -65,7 +68,7 @@ export function billPaymentStatus(invoiceStatus, payableStatus) {
   return Object.keys(BILL_PAYMENT_STATUSES).find((state) => BILL_PAYMENT_STATUSES[state].includes(text(payableStatus))) || null;
 }
 // The invoices in one payment state, for the list's status filter and cards.
-const billPaymentWhere = (state) => ({ status: { in: [...APPROVED_BILL_STATUSES] }, payableObligation: { is: { status: { in: [...BILL_PAYMENT_STATUSES[state]] } } } });
+const billPaymentWhere = (state, fields) => ({ status: { in: [...APPROVED_BILL_STATUSES] }, payableObligation: { is: ["settled", "credited"].includes(state) ? obligationStateWhere(state, fields) : { status: { in: [...BILL_PAYMENT_STATUSES[state]] } } } });
 
 export function outstandingPayableWhere() {
   return { status: { in: PAYABLE_OPEN_STATUSES }, outstandingAmount: { gt: 0 } };
@@ -232,7 +235,7 @@ function invoiceSummary(row, actor, capabilities, standing = null) {
     currency: row.currency,
     status: row.status,
     // Once approved: to_pay, partially_settled or settled (billPaymentStatus).
-    paymentStatus: billPaymentStatus(row.status, row.payableObligation?.status),
+    paymentStatus: billPaymentStatus(row.status, obligationPaymentState(row.payableObligation)),
     matchStatus: row.matchStatus,
     varianceAmount: decimal(row.varianceAmount),
     awaitingReceipt: awaitingReceipt(row),
@@ -256,6 +259,7 @@ function payableSummary(row, actor, capabilities) {
     supplierInvoiceId: row.supplierInvoiceId,
     supplierInvoiceNumber: row.supplierInvoice?.invoiceNumber,
     supplierName: row.supplierInvoice?.supplierName,
+    paymentStatus: obligationPaymentState(row),
     originalAmount: decimal(row.originalAmount),
     outstandingAmount: decimal(row.outstandingAmount),
     approvedCreditAmount: decimal(row.approvedCreditAmount),
@@ -288,6 +292,8 @@ function creditMemoSummary(row, actor, capabilities) {
     supplierInvoiceNumber: row.supplierInvoice?.invoiceNumber,
     returnPostingId: row.returnPostingId,
     returnPostingNumber: row.returnPosting?.postingNumber,
+    // Why it was given, on a credit without a return.
+    reasonCode: row.reasonCode || null,
     supplierName: row.supplierNameSnapshot,
     subtotalAmount: decimal(row.subtotalAmount),
     enteredTaxAmount: decimal(row.enteredTaxAmount),
@@ -342,7 +348,7 @@ export function createOperationalFinanceReadService({
     const where = {
       tenantId: current.tenantId,
       ...whereAll(
-        BILL_PAYMENT_STATUSES[status] ? billPaymentWhere(status) : status ? { status } : {},
+        BILL_PAYMENT_STATUSES[status] ? billPaymentWhere(status, prisma.payableObligation.fields) : status ? { status } : {},
         text(query.currency) ? { currency: text(query.currency).toUpperCase() } : {},
         // The supplier filter names a supplier the list showed, so only a
         // role that sees supplier names filters by one.
@@ -367,7 +373,7 @@ export function createOperationalFinanceReadService({
       prisma.supplierInvoice.findMany({
         where,
         // The payable's status alone, for the payment state.
-        include: { payableObligation: { select: { status: true } } },
+        include: { payableObligation: { select: OBLIGATION_STATE_SELECT } },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         skip,
         take: pageSize,
@@ -380,7 +386,7 @@ export function createOperationalFinanceReadService({
       countStatus("approved"),
       countWhere(billPaymentWhere("to_pay")),
       countWhere(billPaymentWhere("partially_settled")),
-      countWhere(billPaymentWhere("settled")),
+      countWhere(billPaymentWhere("settled", prisma.payableObligation.fields)),
       partnerVisible
         ? prisma.supplierInvoice.findMany({ where: { tenantId: current.tenantId, supplierName: { not: null } }, distinct: ["supplierName"], select: { supplierName: true }, orderBy: { supplierName: "asc" }, take: 500 })
         : [],
@@ -765,7 +771,7 @@ export function createOperationalFinanceReadService({
       ? overduePayableWhere(asOf, timezone)
       : status === "outstanding"
         ? outstandingPayableWhere()
-        : status ? { status } : {};
+        : status ? obligationStateWhere(status, prisma.payableObligation.fields) : {};
     const where = {
       tenantId: current.tenantId,
       ...whereAll(
@@ -812,7 +818,7 @@ export function createOperationalFinanceReadService({
       count(outstandingPayableWhere()),
       count(overduePayableWhere(asOf, timezone)),
       count({ status: "held" }),
-      count({ status: "settled" }),
+      count(obligationStateWhere("settled", prisma.payableObligation.fields)),
     ]);
     return {
       items: rows.map((row) => payableSummary(row, current, capabilities)),
@@ -960,13 +966,14 @@ export function createOperationalFinanceReadService({
       suppliers.push(...await prisma.supplier.findMany({ where: { tenantId: current.tenantId, id: { in: supplierIdsAsked } }, select: { id: true, code: true, name: true, metadata: true } }));
     // What other bills already claim on each order line, so a bill recorded
     // before the goods arrive starts at what is left to bill.
-    const billedRows = await prisma.supplierInvoiceLine.findMany({
+    // Goods credited as a duplicate or as never received are no longer claimed.
+    const billedRows = await lessReleasedGoods({ prisma, tenantId: current.tenantId, sourceDocumentType: "ReceivingDocument", lines: await prisma.supplierInvoiceLine.findMany({
       where: {
         purchaseOrderLineId: { in: purchaseOrders.flatMap((row) => row.lines.map((line) => line.id)) },
         supplierInvoice: { tenantId: current.tenantId, status: { in: [...RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES] } },
       },
-      select: { purchaseOrderLineId: true, quantity: true },
-    });
+      select: { id: true, purchaseOrderLineId: true, quantity: true },
+    }) });
     // Goods sent back to the supplier and not yet credited are no longer
     // received for billing: three-way matching expects the receipt less them
     // (L2-06), so the bill form starts there too.
