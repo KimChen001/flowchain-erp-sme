@@ -47,7 +47,7 @@ type ListTab = ReferenceTableTab | "customers" | "print-templates";
 // sentence says where for everyone.
 const SETTINGS_SIGNPOSTS: Partial<Record<ListTab, { text: string; link: string; to: string; routeId: string }>> = {
   warehouses: { text: "Warehouses and their locations are added and edited in Settings › Warehouses & access.", link: "Open Warehouses & access", to: "/app/settings/warehouse-access", routeId: "settings:warehouse-access" },
-  "print-templates": { text: "These are the built-in print layouts. To change what prints (the letterhead, document titles, columns and the notes on each document), use Settings › Company & workspace › Documents.", link: "Open document settings", to: "/app/settings/company", routeId: "settings:company" },
+  "print-templates": { text: "To change what prints, use Settings › Company & workspace › Documents.", link: "Open document settings", to: "/app/settings/company", routeId: "settings:company" },
 };
 // The search and list card copy of each reference list.
 const VIEWS: Record<ListTab, { search: string; hint: string; placeholder: string; list: string; statusLabel: string; allStatuses: string; empty: string }> = {

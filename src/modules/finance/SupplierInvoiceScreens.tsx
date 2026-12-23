@@ -138,7 +138,7 @@ export const firstUnbilledReceipt = <R extends { lines: Array<{ purchaseOrderLin
 // The entry form follows the form standard (components/ui/formLayout.tsx).
 // English source copy with its Chinese translation.
 const FORM_COPY: Record<string, [string, string]> = {
-  intro: ["Record the supplier’s invoice against a posted receipt, or against an open purchase order before the goods arrive. It is saved as a draft; submit it from its page.", "按已过账的收货单录入供应商发票；货物未到时，也可以先按采购订单录入。保存为草稿后，在发票页面提交。"],
+  intro: ["Choose the posted receipt, or the purchase order if the goods have not arrived yet.", "选择已过账的收货单；货物未到时，选择采购订单。"],
   details: ["Invoice details", "发票信息"],
   lines: ["Lines to invoice", "开票明细"],
   linesIntroReceipt: ["Each quantity starts at what was received. Clear a quantity to leave that line off this invoice.", "数量默认为已收数量。清空某行的数量，该行就不计入本张发票。"],

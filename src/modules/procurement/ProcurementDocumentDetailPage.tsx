@@ -33,8 +33,7 @@ function readFailureState(error: unknown): Exclude<ReadState, "loading" | "loade
 // English source copy with its Chinese translation.
 const zh: Record<string, string> = {
   "Supplier invoice details": "采购发票详情", "Three-way match details": "三单匹配详情",
-  "Read-only view of this workspace's purchasing records. Approval, matching and posting are not available here.": "只读查看当前工作区的采购单据，此处不能审批、匹配或过账。",
-  "Read-only: this page compares the purchase order, receipt and supplier invoice. Variances are resolved on the supplier invoice.": "只读：本页比对采购订单、收货单和采购发票。差异在采购发票上处理。",
+  "Read only.": "只读。",
   "Refresh": "刷新", "Loading…": "正在读取…", "Retry": "重试",
   "This document was not found in the current workspace, or you cannot see it.": "当前工作区未找到该单据，或你无权查看。",
   "Document number: {id}": "单据编号：{id}",
@@ -54,7 +53,7 @@ const zh: Record<string, string> = {
   "The linked three-way match cannot be read right now. Refresh to try again.": "关联三单匹配加载失败，可刷新后重试。",
   // The line-by-line match.
   "Match by line": "按行匹配",
-  "Each invoice line against its purchase order line: the invoiced quantity at the PO price, and the quantity received. Amounts exclude tax.": "逐行对照发票行与采购订单行：开票数量按订单单价计算，并与已收数量核对。金额不含税。",
+  "Invoiced against the PO price and the quantity received, before tax.": "开票金额对照订单单价和已收数量，不含税。",
   "PO line / item": "采购订单行 / 物料", "Ordered": "订购", "Received": "已收", "Invoiced": "开票",
   "PO price": "订单单价", "Invoice price": "发票单价", "Expected": "应开金额", "Invoiced (net)": "发票金额（不含税）", "Variance": "差异",
   "Invoice line": "发票行",
@@ -66,7 +65,7 @@ const zh: Record<string, string> = {
   "Still to receive on the purchase order: {qty}": "采购订单仍待收货：{qty}", "Ordered but not received yet; not a match variance.": "已订购但尚未收货，不计入匹配差异。",
   "One or more invoice lines differ from the purchase order price or the quantity received. Review the variance before proceeding.": "有发票行与采购订单单价或已收数量不一致，请复核差异后再处理。",
   "The variance recorded on the invoice is {amount}; the lines above add up to a different amount.": "发票上记录的差异金额为 {amount}，与上方各行合计不一致。",
-  "Line detail is not available for this match, so only the recorded invoice amount and variance are shown. The purchase order total is not compared with the invoice.": "该匹配暂无行明细，因此仅显示发票记录的金额和差异，不将采购订单总额与发票比较。",
+  "This match has no line detail, so only the invoice amount and variance are shown.": "该匹配没有行明细，仅显示发票金额和差异。",
   "Amounts are hidden for your role.": "你的角色无法查看金额。",
   // The page heading and the way to the invoice, where a variance is resolved.
   "Three-way match · {invoice}": "三单匹配 · {invoice}", "Supplier invoice · {invoice}": "采购发票 · {invoice}",
@@ -214,7 +213,7 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
     <section className="mt-5" data-testid="three-way-match-lines">
       <h2 className="fc-section-title" style={{ color: A.label }}>{copy("Match by line")}</h2>
       <p className="mt-1 text-xs" style={{ color: A.sub }}>
-        {copy("Each invoice line against its purchase order line: the invoiced quantity at the PO price, and the quantity received. Amounts exclude tax.")}
+        {copy("Invoiced against the PO price and the quantity received, before tax.")}
       </p>
       {/* On a phone each invoice line is a card (listTableCardsRef), not a table to scroll sideways. */}
       <div ref={listTableCardsRef} className={`mt-3 rounded-lg border ${tableScrollClass}`}>
@@ -363,9 +362,7 @@ export function ProcurementDocumentDetailPage({
   }, [load]);
 
   const isInvoice = kind === "invoice";
-  const readOnlyNote = isInvoice
-    ? copy("Read-only view of this workspace's purchasing records. Approval, matching and posting are not available here.")
-    : copy("Read-only: this page compares the purchase order, receipt and supplier invoice. Variances are resolved on the supplier invoice.");
+  const readOnlyNote = copy("Read only.");
   const status = record?.matchStatus || record?.invoiceStatus || record?.status || "—";
   const poId = record?.relatedPo || record?.poId || record?.po;
   const grnId = record?.relatedGrn || record?.grnId;
@@ -513,7 +510,7 @@ export function ProcurementDocumentDetailPage({
               <LineMatch match={match} invoiceTotal={invoiceTotal} currency={match.currency || record.currency} copy={copy} locale={locale} />
             ) : match ? (
               <div className="mt-4 rounded-lg bg-slate-50 px-3 py-3 text-xs" style={{ color: A.sub }} data-testid="three-way-match-no-lines">
-                {copy("Line detail is not available for this match, so only the recorded invoice amount and variance are shown. The purchase order total is not compared with the invoice.")}
+                {copy("This match has no line detail, so only the invoice amount and variance are shown.")}
               </div>
             ) : null}
             {varianceDisagrees && (
