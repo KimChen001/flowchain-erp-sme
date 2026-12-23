@@ -8,6 +8,8 @@ import {
   filterInventoryRows,
   getInventoryItemBySku,
 } from '../domain/inventory-read.mjs'
+import { instantCalendarDay } from '../domain/tenant-calendar-day.mjs'
+import { readClientTimezone } from '../domain/tenant-timezone.mjs'
 import { getPrismaClient } from '../persistence/prisma-client.mjs'
 import { validateDatabasePersistenceConfig } from '../persistence/persistence-config.mjs'
 import { mapItem, recordedItemUnit } from './db-master-data-repository.mjs'
@@ -58,7 +60,8 @@ function safeLimit(value, fallback = 500) {
   return Math.min(500, Math.max(1, Number(value || fallback)))
 }
 
-function mapBalance(record = {}) {
+// Change and movement times are instants, so they show the workspace's day.
+function mapBalance(record = {}, timeZone) {
   const meta = metadata(record)
   return {
     sku: text(record.sku),
@@ -81,11 +84,11 @@ function mapBalance(record = {}) {
     riskLevel: text(record.riskLevel || meta.riskLevel),
     riskReason: text(meta.riskReason || record.riskLevel),
     unit: text(record.unit || meta.unit || meta.uom),
-    updatedAt: isoDate(record.updatedAt),
+    updatedAt: instantCalendarDay(record.updatedAt, timeZone),
   }
 }
 
-function mapItemWithoutBalance(record = {}) {
+function mapItemWithoutBalance(record = {}, timeZone) {
   const meta = metadata(record)
   return {
     sku: text(record.sku),
@@ -106,7 +109,7 @@ function mapItemWithoutBalance(record = {}) {
     riskLevel: text(meta.riskLevel),
     riskReason: text(meta.riskReason),
     unit: text(record.unit || meta.unit || meta.uom),
-    updatedAt: isoDate(record.updatedAt),
+    updatedAt: instantCalendarDay(record.updatedAt, timeZone),
   }
 }
 
@@ -126,7 +129,7 @@ function mapLot(record = {}) {
   }
 }
 
-function mapSerial(record = {}) {
+function mapSerial(record = {}, timeZone) {
   return {
     serialId: text(record.id),
     sku: text(record.sku),
@@ -136,16 +139,16 @@ function mapSerial(record = {}) {
     status: text(record.status, 'in_stock'),
     owner: text(record.owner),
     sourceDocument: text(record.sourceDocument),
-    updatedAt: isoDate(record.updatedAt),
+    updatedAt: instantCalendarDay(record.updatedAt, timeZone),
   }
 }
 
-function mapMovement(record = {}) {
+function mapMovement(record = {}, timeZone) {
   return {
     movementId: text(record.id),
     movementType: text(record.movementType),
     movementLabel: text(record.movementLabel || record.movementType),
-    date: isoDate(record.movementDate || record.createdAt),
+    date: instantCalendarDay(record.movementDate || record.createdAt, timeZone),
     sku: text(record.sku),
     itemName: text(record.itemName),
     warehouse: text(record.warehouseId),
@@ -197,7 +200,7 @@ async function loadInventorySnapshot(client, filters = {}) {
   const inScope = warehouseIds ? { ...where, warehouseId: { in: warehouseIds } } : where
   const take = safeLimit(filters.limit)
   const bounded = { limit: take, subject: 'inventory_items', onTruncated: filters.onTruncated }
-  const [items, balances, lots, serials, movements, exceptions, stockedSkus] = await Promise.all([
+  const [items, balances, lots, serials, movements, exceptions, stockedSkus, timeZone] = await Promise.all([
     findManyWithinLimit(client.item, { where, orderBy: [{ sku: 'asc' }] }, bounded),
     findManyWithinLimit(client.inventoryBalance, { where: inScope, orderBy: [{ sku: 'asc' }] }, bounded),
     client.inventoryLot.findMany({ where: inScope, orderBy: [{ updatedAt: 'desc' }], take }),
@@ -205,16 +208,17 @@ async function loadInventorySnapshot(client, filters = {}) {
     client.inventoryMovement.findMany({ where: inScope, orderBy: [{ movementDate: 'desc' }, { createdAt: 'desc' }], take }),
     client.inventoryException.findMany({ where: inScope, orderBy: [{ updatedAt: 'desc' }], take }),
     warehouseIds ? client.inventoryBalance.findMany({ where, select: { sku: true }, distinct: ['sku'] }) : null,
+    readClientTimezone(client, where.tenantId),
   ])
   const balanceSkus = new Set((stockedSkus || balances).map((item) => text(item.sku).toLowerCase()).filter(Boolean))
   return {
     products: [
-      ...balances.map(mapBalance),
-      ...items.filter((item) => !balanceSkus.has(text(item.sku).toLowerCase())).map(mapItemWithoutBalance),
+      ...balances.map((record) => mapBalance(record, timeZone)),
+      ...items.filter((item) => !balanceSkus.has(text(item.sku).toLowerCase())).map((record) => mapItemWithoutBalance(record, timeZone)),
     ],
     inventoryLots: lots.map(mapLot),
-    inventorySerials: serials.map(mapSerial),
-    inventoryMovements: movements.map(mapMovement),
+    inventorySerials: serials.map((record) => mapSerial(record, timeZone)),
+    inventoryMovements: movements.map((record) => mapMovement(record, timeZone)),
     inventoryExceptions: exceptions.map(mapException),
   }
 }
@@ -283,7 +287,7 @@ async function loadAllocationStock(client, filters = {}) {
     inventoryItems: buildInventoryItems({
       products: [
         ...totals.slice(0, limit).map(mapStockTotal),
-        ...items.filter((item) => !stockedSkus.has(text(item.sku).toLowerCase())).map(mapItemWithoutBalance),
+        ...items.filter((item) => !stockedSkus.has(text(item.sku).toLowerCase())).map((record) => mapItemWithoutBalance(record)),
       ],
     }),
     items: items.map(mapItem),

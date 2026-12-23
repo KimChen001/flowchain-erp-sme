@@ -19,6 +19,8 @@ import {
   normalizeProcurementDocumentType,
 } from '../domain/procurement-read-model.mjs'
 import { normalizeProcurementAuthorityStatus } from '../domain/procurement-status-authority.mjs'
+import { instantCalendarDay } from '../domain/tenant-calendar-day.mjs'
+import { readClientTimezone } from '../domain/tenant-timezone.mjs'
 import { exactRfqDecimalString } from '../domain/rfq-commercial-decimal.mjs'
 import { escapeLikePattern } from '../persistence/like-pattern.mjs'
 import { getPrismaClient } from '../persistence/prisma-client.mjs'
@@ -58,6 +60,11 @@ function nullableNumber(value) {
   return Number.isFinite(parsed) ? parsed : null
 }
 
+// isoDate is for a date-only field (a required, promised, due or invoice
+// date, stored at 00:00 or 12:00 UTC). A creation, change, arrival or posting
+// time is an instant: its day is the workspace's (instantCalendarDay), so an
+// order made at 8 PM in New York does not show tomorrow's date. The mappers
+// take { timeZone }, and use the default timezone without it.
 function isoDate(value) {
   if (!value) return ''
   const date = value instanceof Date ? value : new Date(value)
@@ -167,7 +174,7 @@ function withRequesterName(request, names) {
   return name ? { ...request, requesterName: name } : request
 }
 
-export function mapPurchaseRequest(record = {}) {
+export function mapPurchaseRequest(record = {}, { timeZone } = {}) {
   const line = firstLine(record)
   const meta = metadata(record)
   const lines = asArray(record.lines).map((entry) => {
@@ -240,8 +247,8 @@ export function mapPurchaseRequest(record = {}) {
     linkedPo: text(record.linkedPoId),
     source: text(record.source),
     reason: text(record.reason || meta.reason),
-    createdAt: isoDate(record.createdAt),
-    updatedAt: isoDate(record.updatedAt),
+    createdAt: instantCalendarDay(record.createdAt, timeZone),
+    updatedAt: instantCalendarDay(record.updatedAt, timeZone),
   }
 }
 
@@ -259,7 +266,7 @@ export function rfqSupplierCounts(record = {}, quotations = [], participations =
   return { suppliers: invited.length, quoted: responded }
 }
 
-export function mapRfq(record = {}, quotations = [], participations = []) {
+export function mapRfq(record = {}, quotations = [], participations = [], { timeZone } = {}) {
   const line = firstLine(record)
   const meta = metadata(record)
   const counts = rfqSupplierCounts(record, quotations, participations)
@@ -285,13 +292,13 @@ export function mapRfq(record = {}, quotations = [], participations = []) {
     quantity: numberFrom(line.quantity, numberFrom(meta.quantity, 0)),
     unit: text(line.unit || meta.unit),
     currency: text(record.currency),
-    createdAt: isoDate(record.createdAt),
-    updatedAt: isoDate(record.updatedAt),
+    createdAt: instantCalendarDay(record.createdAt, timeZone),
+    updatedAt: instantCalendarDay(record.updatedAt, timeZone),
   }
 }
 
-function mapRfqDetail(record = {}, quotations = [], participations = []) {
-  const base = buildProcurementRfqs({ rfqs: [mapRfq(record, quotations, participations)] })[0] || null
+function mapRfqDetail(record = {}, quotations = [], participations = [], { timeZone } = {}) {
+  const base = buildProcurementRfqs({ rfqs: [mapRfq(record, quotations, participations, { timeZone })] })[0] || null
   if (!base) return null
 
   const recordMeta = metadata(record)
@@ -471,7 +478,7 @@ function mapRfqDetail(record = {}, quotations = [], participations = []) {
   }
 }
 
-export function mapPurchaseOrder(stored = {}) {
+export function mapPurchaseOrder(stored = {}, { timeZone } = {}) {
   // A line a later change took off the order is not on it any more.
   const record = { ...stored, lines: linesOnPurchaseOrder(stored.lines) }
   const line = firstLine(record)
@@ -559,18 +566,18 @@ export function mapPurchaseOrder(stored = {}) {
       originalPromisedDate: entry.originalPromisedDate ? isoDate(entry.originalPromisedDate) : null,
       status: metadata(entry).closedAt ? 'closed' : numberFrom(entry.receivedQuantity, 0) >= numberFrom(entry.orderedQuantity, 0) ? 'received' : 'open',
     })),
-    created: isoDate(record.createdAt),
+    created: instantCalendarDay(record.createdAt, timeZone),
     // Only on an imported order: the day it was placed in the other system,
     // and its number there.
     orderDate: record.orderDate ? isoDate(record.orderDate) : null,
     source: text(record.source) || null,
     importedNumber: text(record.importedNumber) || null,
-    createdAt: isoDate(record.createdAt),
-    updatedAt: isoDate(record.updatedAt),
+    createdAt: instantCalendarDay(record.createdAt, timeZone),
+    updatedAt: instantCalendarDay(record.updatedAt, timeZone),
   }
 }
 
-function mapReceivingDocument(record = {}) {
+function mapReceivingDocument(record = {}, { timeZone } = {}) {
   const meta = metadata(record)
   return {
     grn: record.id,
@@ -581,7 +588,7 @@ function mapReceivingDocument(record = {}) {
     status: text(record.status, 'receiving'),
     workflowStatus: text(record.workflowStatus),
     postingStatus: text(record.postingStatus),
-    arrived: isoDate(record.arrivedAt || record.createdAt),
+    arrived: instantCalendarDay(record.arrivedAt || record.createdAt, timeZone),
     receiver: text(record.receiver),
     warehouse: text(record.warehouseId || meta.warehouse),
     items: lineQuantity(record.lines, 'acceptedQty', 0) + lineQuantity(record.lines, 'rejectedQty', 0),
@@ -605,16 +612,16 @@ function mapReceivingDocument(record = {}) {
       location: text(entry.location),
       status: numberFrom(entry.rejectedQty, 0) > 0 ? 'exception' : 'received',
     })),
-    postedAt: isoDate(record.postedAt),
+    postedAt: instantCalendarDay(record.postedAt, timeZone),
     postedBy: text(record.postedById),
     inventoryApplied: text(record.postingStatus) === 'posted' && meta.historical !== true,
     ...(meta.historical === true ? { importedHistory: true } : {}),
-    createdAt: isoDate(record.createdAt),
-    updatedAt: isoDate(record.updatedAt),
+    createdAt: instantCalendarDay(record.createdAt, timeZone),
+    updatedAt: instantCalendarDay(record.updatedAt, timeZone),
   }
 }
 
-function mapSupplierInvoice(record = {}) {
+function mapSupplierInvoice(record = {}, { timeZone } = {}) {
   const meta = metadata(record)
   const varianceAmount = numberFrom(record.varianceAmount, 0)
   // A stored variance type is returned as stored. Without one, return a stable
@@ -649,7 +656,7 @@ function mapSupplierInvoice(record = {}) {
     matchStatus,
     varianceType,
     varianceAmount,
-    receivedDate: isoDate(record.createdAt),
+    receivedDate: instantCalendarDay(record.createdAt, timeZone),
     paymentTerms: text(meta.paymentTerms),
     owner: text(meta.owner),
     apOwner: text(meta.apOwner),
@@ -682,8 +689,8 @@ function mapSupplierInvoice(record = {}) {
         varianceAmount: lineVarianceAmount,
       }
     }),
-    createdAt: isoDate(record.createdAt),
-    updatedAt: isoDate(record.updatedAt),
+    createdAt: instantCalendarDay(record.createdAt, timeZone),
+    updatedAt: instantCalendarDay(record.updatedAt, timeZone),
   }
 }
 
@@ -718,13 +725,13 @@ function mapFollowup(record = {}) {
   }
 }
 
-async function readPurchaseRequestDocument(client, { id, tenantId }) {
+async function readPurchaseRequestDocument(client, { id, tenantId, timeZone }) {
   const record = await findNumberedDocument(client.purchaseRequest, tenantId, id, { lines: true })
   if (!record) return null
-  return buildProcurementPurchaseRequests({ purchaseRequests: [mapPurchaseRequest(record)] })[0] || null
+  return buildProcurementPurchaseRequests({ purchaseRequests: [mapPurchaseRequest(record, { timeZone })] })[0] || null
 }
 
-async function readRfqDocument(client, { id, tenantId }) {
+async function readRfqDocument(client, { id, tenantId, timeZone }) {
   const record = await findNumberedDocument(client.rfq, tenantId, id, { lines: true })
   if (!record) return null
   const quotations = await client.supplierQuotation.findMany({
@@ -743,10 +750,10 @@ async function readRfqDocument(client, { id, tenantId }) {
     include: { supplier: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   })
-  return mapRfqDetail(record, quotations, participations)
+  return mapRfqDetail(record, quotations, participations, { timeZone })
 }
 
-async function readPurchaseOrderDocument(client, { id, tenantId }) {
+async function readPurchaseOrderDocument(client, { id, tenantId, timeZone }) {
   const record = await findNumberedDocument(client.purchaseOrder, tenantId, id, ORDER_LINES)
   if (!record) return null
   const receivingDocuments = await client.receivingDocument.findMany({
@@ -754,12 +761,12 @@ async function readPurchaseOrderDocument(client, { id, tenantId }) {
     select: { id: true, poId: true },
   })
   return buildProcurementPurchaseOrders({
-    purchaseOrders: [mapPurchaseOrder(record)],
+    purchaseOrders: [mapPurchaseOrder(record, { timeZone })],
     receivingDocs: receivingDocuments.map((row) => ({ grn: row.id, po: row.poId })),
   })[0] || null
 }
 
-async function readReceivingDocument(client, { id, tenantId }) {
+async function readReceivingDocument(client, { id, tenantId, timeZone }) {
   const record = await client.receivingDocument.findFirst({
     where: documentWhere(tenantId, id),
     include: { lines: true },
@@ -770,7 +777,7 @@ async function readReceivingDocument(client, { id, tenantId }) {
     select: { id: true, relatedGrnId: true },
   })
   return buildProcurementReceivingDocs({
-    receivingDocs: [mapReceivingDocument(record)],
+    receivingDocs: [mapReceivingDocument(record, { timeZone })],
     supplierInvoices: supplierInvoices.map((row) => ({ invoiceNumber: row.id, relatedGrn: row.relatedGrnId })),
   })[0] || null
 }
@@ -779,20 +786,20 @@ async function readReceivingDocument(client, { id, tenantId }) {
 // in procurement-read-model.mjs): its own workflow status and how its match
 // exceptions were decided, as counts.
 const INVOICE_DOCUMENT_INCLUDE = Object.freeze({ lines: true, matchExceptions: { select: { status: true } } })
-function mapInvoiceWithDecisions(record = {}) {
-  return { ...mapSupplierInvoice(record), workflowStatus: text(record.status), matchExceptions: matchExceptionCounts(record) }
+function mapInvoiceWithDecisions(record = {}, options = {}) {
+  return { ...mapSupplierInvoice(record, options), workflowStatus: text(record.status), matchExceptions: matchExceptionCounts(record) }
 }
 
-async function readSupplierInvoiceDocument(client, { id, tenantId }) {
+async function readSupplierInvoiceDocument(client, { id, tenantId, timeZone }) {
   const record = await client.supplierInvoice.findFirst({
     where: documentWhere(tenantId, id),
     include: INVOICE_DOCUMENT_INCLUDE,
   })
   if (!record) return null
-  return buildProcurementSupplierInvoices({ supplierInvoices: [mapInvoiceWithDecisions(record)] })[0] || null
+  return buildProcurementSupplierInvoices({ supplierInvoices: [mapInvoiceWithDecisions(record, { timeZone })] })[0] || null
 }
 
-async function readThreeWayMatchDocument(client, { id, tenantId }) {
+async function readThreeWayMatchDocument(client, { id, tenantId, timeZone }) {
   const matchId = id.match(/^MATCH-(.+)$/i)
   if (!matchId?.[1]) return null
   const invoice = await client.supplierInvoice.findFirst({
@@ -818,9 +825,9 @@ async function readThreeWayMatchDocument(client, { id, tenantId }) {
 
   // The receipt read here gives the match its GRN number (documentNumber).
   return buildProcurementThreeWayMatches({
-    supplierInvoices: [mapInvoiceWithDecisions(invoice)],
-    purchaseOrders: purchaseOrder ? [mapPurchaseOrder(purchaseOrder)] : [],
-    receivingDocs: receivingDocument ? [mapReceivingDocument(receivingDocument)] : [],
+    supplierInvoices: [mapInvoiceWithDecisions(invoice, { timeZone })],
+    purchaseOrders: purchaseOrder ? [mapPurchaseOrder(purchaseOrder, { timeZone })] : [],
+    receivingDocs: receivingDocument ? [mapReceivingDocument(receivingDocument, { timeZone })] : [],
   })[0] || null
 }
 
@@ -841,7 +848,7 @@ export async function getDirectProcurementDocument(client, type, id, tenantId) {
   if (!reader) return null
   const requestedId = decodeDocumentId(id)
   if (!requestedId) return null
-  return reader(client, { id: requestedId, tenantId })
+  return reader(client, { id: requestedId, tenantId, timeZone: await readClientTimezone(client, tenantId) })
 }
 
 async function loadProcurementSnapshot(client, filters = {}) {
@@ -856,6 +863,7 @@ async function loadProcurementSnapshot(client, filters = {}) {
     supplierInvoices,
     documentLinks,
     procurementFollowups,
+    timeZone,
   ] = await Promise.all([
     client.purchaseRequest.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take }),
     client.rfq.findMany({ where, include: { lines: true }, orderBy: [{ createdAt: 'desc' }], take }),
@@ -865,6 +873,7 @@ async function loadProcurementSnapshot(client, filters = {}) {
     client.supplierInvoice.findMany({ where, include: INVOICE_DOCUMENT_INCLUDE, orderBy: [{ createdAt: 'desc' }], take }),
     client.documentLink.findMany({ where, orderBy: [{ createdAt: 'desc' }], take }),
     client.procurementFollowup.findMany({ where, orderBy: [{ createdAt: 'desc' }], take }),
+    readClientTimezone(client, where.tenantId),
   ])
 
   // The requesters' names, so the request list shows a person, not a user id.
@@ -884,17 +893,17 @@ async function loadProcurementSnapshot(client, filters = {}) {
   const poNumbers = numbersById(purchaseOrders)
   const grnNumbers = await receiptNumbersFor(client, where.tenantId, supplierInvoices, receivingDocuments)
   return {
-    purchaseRequests: purchaseRequests.map((record) => ({ ...withRequesterName(mapPurchaseRequest(record), requesters), ...withNumber('rfqNumber', rfqNumbers, record.linkedRfqId), ...withNumber('poNumber', poNumbers, record.linkedPoId) })),
-    rfqs: rfqs.map((rfq) => ({ ...mapRfq(rfq, supplierQuotations, rfqParticipations), ...withNumber('prNumber', prNumbers, rfq.sourceRequestId), ...withNumber('poNumber', poNumbers, rfq.linkedPoId) })),
-    purchaseOrders: purchaseOrders.map((record) => ({ ...mapPurchaseOrder(record), ...withNumber('prNumber', prNumbers, record.sourceRequestId), ...withNumber('rfqNumber', rfqNumbers, record.sourceRfqId) })),
-    receivingDocs: receivingDocuments.map((record) => ({ ...mapReceivingDocument(record), ...withNumber('poNumber', poNumbers, record.poId) })),
+    purchaseRequests: purchaseRequests.map((record) => ({ ...withRequesterName(mapPurchaseRequest(record, { timeZone }), requesters), ...withNumber('rfqNumber', rfqNumbers, record.linkedRfqId), ...withNumber('poNumber', poNumbers, record.linkedPoId) })),
+    rfqs: rfqs.map((rfq) => ({ ...mapRfq(rfq, supplierQuotations, rfqParticipations, { timeZone }), ...withNumber('prNumber', prNumbers, rfq.sourceRequestId), ...withNumber('poNumber', poNumbers, rfq.linkedPoId) })),
+    purchaseOrders: purchaseOrders.map((record) => ({ ...mapPurchaseOrder(record, { timeZone }), ...withNumber('prNumber', prNumbers, record.sourceRequestId), ...withNumber('rfqNumber', rfqNumbers, record.sourceRfqId) })),
+    receivingDocs: receivingDocuments.map((record) => ({ ...mapReceivingDocument(record, { timeZone }), ...withNumber('poNumber', poNumbers, record.poId) })),
     // workflowStatus and poLineQuantities: the invoice's own status and the
     // quantity it invoices on each PO line, which the PO list (whose read
     // leaves invoice lines out) uses to tell an approved invoice from an open
     // variance and a partly invoiced order from a fully invoiced one.
     // matchExceptions: how its match exceptions were decided, so a variance
     // already decided reads variance_approved (settledMatchStatus).
-    supplierInvoices: supplierInvoices.map((record) => ({ ...mapInvoiceWithDecisions(record), ...withNumber('poNumber', poNumbers, record.relatedPoId), ...withNumber('grnNumber', grnNumbers, record.relatedGrnId), poLineQuantities: invoicedQuantitiesByPoLine(record) })),
+    supplierInvoices: supplierInvoices.map((record) => ({ ...mapInvoiceWithDecisions(record, { timeZone }), ...withNumber('poNumber', poNumbers, record.relatedPoId), ...withNumber('grnNumber', grnNumbers, record.relatedGrnId), poLineQuantities: invoicedQuantitiesByPoLine(record) })),
     documentLinks: documentLinks.map(mapDocumentLink).filter((link) => link.sourceType && link.sourceId && link.targetType && link.targetId),
     procurementFollowups: procurementFollowups.map(mapFollowup).filter((item) => item.id && item.documentType && item.documentId),
   }
@@ -962,7 +971,7 @@ async function loadPurchaseOrderWorkbench(client, { tenantId, id } = {}) {
     OR: [{ [field]: record.id }, ...(lineIds.length ? [{ lines: { some: { purchaseOrderLineId: { in: lineIds } } } }] : [])],
   })
   const newest = [{ createdAt: 'desc' }]
-  const [receivingDocuments, supplierInvoices, documentLinks, procurementFollowups, request, rfq, revisions] = await Promise.all([
+  const [receivingDocuments, supplierInvoices, documentLinks, procurementFollowups, request, rfq, revisions, timeZone] = await Promise.all([
     client.receivingDocument.findMany({ where: forOrder('poId'), include: { lines: true }, orderBy: newest, take: ORDER_DOCUMENTS_LIMIT }),
     client.supplierInvoice.findMany({
       where: forOrder('relatedPoId'),
@@ -980,6 +989,7 @@ async function loadPurchaseOrderWorkbench(client, { tenantId, id } = {}) {
     record.sourceRfqId ? client.rfq.findFirst({ where: { tenantId: scoped, id: record.sourceRfqId }, select: { id: true, number: true } }) : null,
     // A client without the table (a test's) has no revisions.
     client.purchaseOrderRevision?.findMany({ where: { tenantId: scoped, purchaseOrderId: record.id }, select: { status: true, effectiveAt: true, changes: true } }) ?? [],
+    readClientTimezone(client, scoped),
   ])
   const poNumbers = numbersById([record])
   // The order's price when each receipt was posted: a price changed later
@@ -994,9 +1004,9 @@ async function loadPurchaseOrderWorkbench(client, { tenantId, id } = {}) {
   const grnNumbers = new Map(receivingDocuments.filter((doc) => text(doc.documentNumber)).map((doc) => [doc.id, text(doc.documentNumber)]))
   const isThisOrder = (type, documentId) => type === 'po' && documentId === record.id
   return {
-    purchaseOrders: [{ ...mapPurchaseOrder(record), revisionCount: revisions.length, ...withNumber('prNumber', numbersById(request ? [request] : []), record.sourceRequestId), ...withNumber('rfqNumber', numbersById(rfq ? [rfq] : []), record.sourceRfqId) }],
-    receivingDocs: receivingDocuments.map((doc) => ({ ...withOrderPrices(doc, mapReceivingDocument(doc)), ...withNumber('poNumber', poNumbers, doc.poId) })),
-    supplierInvoices: supplierInvoices.map((invoice) => ({ ...mapSupplierInvoice(invoice), ...withNumber('poNumber', poNumbers, invoice.relatedPoId), ...withNumber('grnNumber', grnNumbers, invoice.relatedGrnId), ...purchaseOrderInvoiceProgress(invoice) })),
+    purchaseOrders: [{ ...mapPurchaseOrder(record, { timeZone }), revisionCount: revisions.length, ...withNumber('prNumber', numbersById(request ? [request] : []), record.sourceRequestId), ...withNumber('rfqNumber', numbersById(rfq ? [rfq] : []), record.sourceRfqId) }],
+    receivingDocs: receivingDocuments.map((doc) => ({ ...withOrderPrices(doc, mapReceivingDocument(doc, { timeZone })), ...withNumber('poNumber', poNumbers, doc.poId) })),
+    supplierInvoices: supplierInvoices.map((invoice) => ({ ...mapSupplierInvoice(invoice, { timeZone }), ...withNumber('poNumber', poNumbers, invoice.relatedPoId), ...withNumber('grnNumber', grnNumbers, invoice.relatedGrnId), ...purchaseOrderInvoiceProgress(invoice) })),
     documentLinks: documentLinks.map(mapDocumentLink)
       .filter((link) => link.sourceType && link.sourceId && link.targetType && link.targetId)
       .filter((link) => isThisOrder(link.sourceType, link.sourceId) || isThisOrder(link.targetType, link.targetId)),

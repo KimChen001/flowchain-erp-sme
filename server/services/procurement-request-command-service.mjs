@@ -23,6 +23,7 @@ import { isPrismaConcurrencyError } from "../domain/prisma-concurrency-error.mjs
 import { procurementDocumentNumber } from "../../shared/document-numbering.mjs";
 import { sanitizeSuggestionTrail } from "../../shared/prefill-suggestions.mjs";
 import { mapPurchaseOrder, mapPurchaseRequest, mapRfq } from "../repositories/db-procurement-read-repository.mjs";
+import { readClientTimezone } from "../domain/tenant-timezone.mjs";
 import { approvalAuthorIds, selfApprovalCheck, selfApprovalRefusal } from "../domain/self-approval.mjs";
 
 // Requests have their own codes since design audit C4 (L1-07 = L4-11), so a
@@ -1012,7 +1013,7 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
     const row = await readRequest(client, actor.tenantId, id)
       || await client.purchaseRequest.findFirst({ where: { tenantId: actor.tenantId, number: text(id) }, include: { lines: { orderBy: { id: "asc" } } } });
     if (!row) fail("ENTITY_NOT_FOUND", "Purchase request was not found.", 404);
-    return mapPurchaseRequest(row);
+    return mapPurchaseRequest(row, { timeZone: await readClientTimezone(client, actor.tenantId) });
   }
 
   return {
