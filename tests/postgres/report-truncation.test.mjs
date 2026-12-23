@@ -8,8 +8,8 @@ import { createDbSalesOrderReadRepository } from '../../server/repositories/db-s
 // Reports read every purchase order, receipt and supplier invoice (HI7: they
 // used to stop at the 500 changed last, so a year of imported history would
 // have pushed the current orders out), the latest 500 sales orders with every
-// older one still open, at most 500 purchase requests and RFQs, and 200
-// suppliers and items. A workspace just over a
+// older one still open, the same for purchase requests and RFQs, every
+// supplier, and 200 items. A workspace just over a
 // limit must be told that its totals are partial; one exactly at it must not.
 const overTenant = 'tenant-report-truncation-over'
 const exactTenant = 'tenant-report-truncation-exact'
@@ -72,10 +72,9 @@ test('reports say which subjects were cut off at the read limit', async () => {
     await seedTenant(prisma, overTenant, { documents: 501, masterData: 201 })
     await seedTenant(prisma, exactTenant, { documents: 500, masterData: 200 })
     const expected = bySubject([
-      { subject: 'purchase_requests', limit: 500 },
-      { subject: 'rfqs', limit: 500 },
+      { subject: 'purchase_requests', limit: 500, openComplete: true },
+      { subject: 'rfqs', limit: 500, openComplete: true },
       { subject: 'sales_orders', limit: 500, openDemandComplete: true },
-      { subject: 'suppliers', limit: 200 },
       { subject: 'items', limit: 200 },
     ])
 
@@ -86,13 +85,15 @@ test('reports say which subjects were cut off at the read limit', async () => {
       assert.equal(context.payload.purchaseOrders.length, 501)
       assert.equal(context.payload.receipts.length, 501)
       assert.equal(context.payload.supplierInvoices.length, 501)
-      // A row past a limit is not returned.
-      assert.equal(context.payload.purchaseRequests.length, 500)
-      assert.equal(context.payload.rfqs.length, 500)
+      // The request and the RFQ past the latest 500 are still open, so they
+      // are read as well.
+      assert.equal(new Set(context.payload.purchaseRequests.map((row) => row.id)).size, 501)
+      assert.equal(new Set(context.payload.rfqs.map((row) => row.id)).size, 501)
       // The sales order past it is still open, so it is read as well.
       assert.equal(context.payload.salesOrders.length, 501)
       assert.equal(new Set(context.payload.salesOrders.map((row) => row.id)).size, 501)
-      assert.equal(context.payload.suppliers.length, 200)
+      assert.equal(context.payload.suppliers.length, 201)
+      // A row past a limit is not returned.
       assert.equal(context.payload.items.length, 200)
 
       // Each dashboard names only the cut subjects its figures read. Every
@@ -108,7 +109,7 @@ test('reports say which subjects were cut off at the read limit', async () => {
         procurement: [],
         sales: [],
         finance: [],
-        suppliers: [{ subject: 'suppliers', limit: 200 }],
+        suppliers: [],
         inventory: [],
       }
       for (const [subject, subjects] of Object.entries(named)) {
