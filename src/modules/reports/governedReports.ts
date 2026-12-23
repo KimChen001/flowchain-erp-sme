@@ -29,9 +29,9 @@ export type ReportColumnDefinition = { key: string; label: string; type: string;
 export type GovernedReport = {
   totalRecords?: number;
   /** Subjects the server read only up to a row limit whose cut changes this dashboard; totals over them may be low.
-   * figuresComplete: the figures still count every record (total of them); only the table and download are cut.
-   * olderOpenOrders: how many sales orders still open follow the latest ones in the table and download. */
-  truncatedSubjects?: Array<{ subject: string; limit: number; figuresComplete?: boolean; openDemandComplete?: boolean; total?: number; olderOpenOrders?: number }>;
+   * figuresComplete: the figures still count every record (total of them), except open demand when
+   * openDemandComplete is false; listComplete: the table and download list every record too. */
+  truncatedSubjects?: Array<{ subject: string; limit: number; figuresComplete?: boolean; openDemandComplete?: boolean; listComplete?: boolean; total?: number }>;
   attention?: Array<{ id: string; label: string; count: number; path: string; action: string }>;
   /** The overview's two stock signals, as the inventory pages count them; the position figures are null when the reorder list cannot judge. */
   stockSignals?: { needsReplenishment: number | null; belowSafetyOnHand: number; coveredByOpenOrders: number | null };

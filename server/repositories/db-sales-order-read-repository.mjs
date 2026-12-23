@@ -262,16 +262,22 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
   async function listOrdersWithOpenDemand({ exceptIds = [], limit = ALLOCATION_READ_LIMIT, onTruncated, ...filters } = {}) {
     const tenantId = requireTenantId(filters)
     const db = await client()
-    const orderBy = [{ updatedAt: 'desc' }, { id: 'asc' }]
     const notShipped = await db.salesOrder.findMany({
       where: { tenantId, fulfillmentStatus: { not: 'fully_fulfilled' }, id: { notIn: exceptIds } },
       select: { id: true, workflowStatus: true, fulfillmentStatus: true },
-      orderBy,
+      orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
     })
     const open = notShipped.filter(orderHasOpenDemand).map((row) => row.id)
     if (open.length > limit && typeof onTruncated === 'function') onTruncated({ subject: 'sales_orders', limit })
-    if (!open.length) return []
-    const rows = await db.salesOrder.findMany({ where: { tenantId, id: { in: open.slice(0, limit) } }, include: { lines: { orderBy: { id: 'asc' } } }, orderBy })
+    return listOrdersByIds({ tenantId, ids: open.slice(0, limit) })
+  }
+
+  // The named orders of the workspace, most recently updated first.
+  async function listOrdersByIds({ ids = [], ...filters } = {}) {
+    const tenantId = requireTenantId(filters)
+    if (!ids.length) return []
+    const db = await client()
+    const rows = await db.salesOrder.findMany({ where: { tenantId, id: { in: ids } }, include: { lines: { orderBy: { id: 'asc' } } }, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }] })
     return rows.map(mapOrder)
   }
 
@@ -399,6 +405,7 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
           to_char((o."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') AS day,
           o.currency,
           o."customerName" AS customer,
+          o.id,
           CASE
             WHEN o."workflowStatus" IN ('draft', 'cancelled', 'canceled') THEN o."workflowStatus"
             WHEN o."fulfillmentStatus" = 'fulfilled' OR (COALESCE(ls.ordered, 0) > 0 AND COALESCE(ls.fulfilled, 0) >= ls.ordered) THEN 'fulfilled'
@@ -419,6 +426,7 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
       SELECT day, currency, customer, status, reserved, shipped, shipped_in_full,
         amount IS NULL AS amount_missing,
         count(*)::int AS orders,
+        array_agg(id ORDER BY id DESC) AS order_ids,
         sum(amount)::text AS amount
       FROM orders
       GROUP BY day, currency, customer, status, reserved, shipped, shipped_in_full, amount IS NULL`
@@ -433,6 +441,8 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
       reserved: Boolean(row.reserved),
       shipped: Boolean(row.shipped),
       shippedInFull: Boolean(row.shipped_in_full),
+      // The group's orders, so the report's table can read the ones it lists.
+      ...(Array.isArray(row.order_ids) ? { orderIds: row.order_ids } : {}),
     })).filter((row) => row.count > 0)
   }
 
@@ -443,6 +453,7 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
     countOrders,
     countOrdersWithOpenDemand,
     listOrdersWithOpenDemand,
+    listOrdersByIds,
     summarizeDemandBySku,
     summarizeOrdersForReport,
     // One order by its id or its number, however old it is.

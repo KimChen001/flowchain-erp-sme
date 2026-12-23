@@ -48,7 +48,7 @@ test('open orders older than the latest ones are read too', async () => {
   const context = await contextWith({ read: [shipped('SO-3'), open('SO-2')], openTotal: 3, older: [open('SO-1'), open('SO-0')], asked })
   const entry = context.truncatedSubjects.find((row) => row.subject === 'sales_orders')
   assert.deepEqual(context.salesOrders.map((row) => row.id), ['SO-3', 'SO-2', 'SO-1', 'SO-0'])
-  assert.deepEqual(entry, { subject: 'sales_orders', limit: 2, openDemandComplete: true, olderOpenOrders: 2 })
+  assert.deepEqual(entry, { subject: 'sales_orders', limit: 2, openDemandComplete: true })
   assert.deepEqual(asked.map(({ tenantId, exceptIds, limit }) => ({ tenantId, exceptIds, limit })), [{ tenantId: 'tenant-a', exceptIds: ['SO-3', 'SO-2'], limit: OLDER_OPEN_ORDERS_MAX }])
   assert.deepEqual(stockTruncatedSubjects(context.truncatedSubjects), [])
 })
@@ -58,7 +58,6 @@ test('older open orders are not read when every open one is among the latest', a
   const context = await contextWith({ read: [shipped('SO-3'), open('SO-2')], openTotal: 1, older: [open('SO-1')], asked })
   assert.deepEqual(asked, [])
   assert.equal(context.salesOrders.length, 2)
-  assert.equal(context.truncatedSubjects[0].olderOpenOrders, undefined)
 })
 
 test('too many older open orders leave the list and its warning as they were', async () => {

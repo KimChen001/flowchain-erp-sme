@@ -24,26 +24,33 @@ const COPY = {
   en: {
     heading: "Not every record is included", incomplete: "Totals may be incomplete.",
     listedHeading: "The table lists the latest records",
-    // The figures count every order; only the table and download are cut.
-    salesComplete: (total: string, limit: string, older: string) => `The figures count all ${total} sales orders. The details table and the download list the latest ${limit}${older ? ` and the older ones still open (${older})` : ""}.`,
-    salesDemand: (limit: string) => `Open demand counts only those ${limit} orders.`,
+    // The figures count every order; what is cut is named after them.
+    salesComplete: (total: string) => `The figures count all ${total} sales orders.`,
+    salesListed: "The details table and the download leave out older orders.",
+    salesDemand: (limit: string) => `Open demand counts only the latest ${limit} orders.`,
   },
   zh: {
     heading: "部分记录未纳入报表", incomplete: "合计可能不完整。",
     listedHeading: "明细表仅列出最新记录",
-    salesComplete: (total: string, limit: string, older: string) => `各项数据统计了全部 ${total} 张销售订单；明细表和导出仅列出最新的 ${limit} 张${older ? `，以及更早但仍未完成的 ${older} 张` : ""}。`,
-    salesDemand: (limit: string) => `未履约需求仅统计这 ${limit} 张订单。`,
+    salesComplete: (total: string) => `各项数据统计了全部 ${total} 张销售订单。`,
+    salesListed: "明细表和导出不含较早的订单。",
+    salesDemand: (limit: string) => `未履约需求仅统计最新的 ${limit} 张订单。`,
   },
 };
 
 const sentence = (entry: Entry, key: "en" | "zh", count: Intl.NumberFormat) => {
   const limit = count.format(entry.limit);
   if (entry.subject === "sales_orders" && entry.figuresComplete && Number.isFinite(entry.total)) {
-    const older = entry.olderOpenOrders ? count.format(entry.olderOpenOrders) : "";
-    return [COPY[key].salesComplete(count.format(Number(entry.total)), limit, older), entry.openDemandComplete === false ? COPY[key].salesDemand(limit) : ""].filter(Boolean).join(" ");
+    return [COPY[key].salesComplete(count.format(Number(entry.total))), entry.listComplete ? "" : COPY[key].salesListed, entry.openDemandComplete === false ? COPY[key].salesDemand(limit) : ""].filter(Boolean).join(" ");
   }
   return `${(SUBJECT_COPY[entry.subject] || OTHER_SUBJECT)[key](limit)} ${COPY[key].incomplete}`;
 };
+
+// What was cut, one sentence per subject; a downloaded workbook says it too.
+export function truncationSentences(subjects: GovernedReport["truncatedSubjects"], language: string, locale: string) {
+  const count = new Intl.NumberFormat(locale);
+  return (subjects || []).map(entry => sentence(entry, language === "zh-CN" ? "zh" : "en", count));
+}
 
 export function ReportTruncationNotice({ subjects, language, locale }: { subjects: GovernedReport["truncatedSubjects"]; language: string; locale: string }) {
   if (!subjects?.length) return null;

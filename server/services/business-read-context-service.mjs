@@ -95,17 +95,13 @@ export function createBusinessReadContextService({ repositories = {}, dataMode =
       const itemUnits = lineKeys.length ? await call(masterData, 'listRecordedItemUnits', [], { ...scope, keys: lineKeys }) : []
       // The most recent sales orders are read, and every older one that can
       // still need stock. The orders left out are then history: the truncation
-      // stays reported, marked so stock views need not warn, with how many
-      // older open orders follow the latest ones.
+      // stays reported, marked so stock views need not warn.
       let salesOrders = array(latestSalesOrders)
       const salesTruncation = truncated.get('sales_orders')
       if (salesTruncation) {
         const older = await readOlderOpenOrders(repositories.salesOrders, salesOrders, scope)
         if (older.complete) salesTruncation.openDemandComplete = true
-        if (older.orders.length) {
-          salesTruncation.olderOpenOrders = older.orders.length
-          salesOrders = [...salesOrders, ...older.orders]
-        }
+        salesOrders = [...salesOrders, ...older.orders]
       }
       const dataLimitations = []
       if (!repositories.procurementRuntime) dataLimitations.push('procurement_runtime_unavailable')

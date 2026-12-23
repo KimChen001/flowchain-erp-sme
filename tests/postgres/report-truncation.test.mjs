@@ -74,7 +74,7 @@ test('reports say which subjects were cut off at the read limit', async () => {
     const expected = bySubject([
       { subject: 'purchase_requests', limit: 500 },
       { subject: 'rfqs', limit: 500 },
-      { subject: 'sales_orders', limit: 500, openDemandComplete: true, olderOpenOrders: 1 },
+      { subject: 'sales_orders', limit: 500, openDemandComplete: true },
       { subject: 'suppliers', limit: 200 },
       { subject: 'items', limit: 200 },
     ])
@@ -97,16 +97,16 @@ test('reports say which subjects were cut off at the read limit', async () => {
 
       // Each dashboard names only the cut subjects its figures read. Every
       // sales order still open was read, so the overview's unfulfilled orders
-      // card counts them all: it names nothing. The sales dashboard's own
-      // figures count every order from the database's totals; its table and
-      // download list the latest 500 and the older ones still open. Stock
-      // figures come from the allocation's reads over every record, which
-      // were not cut, as the reorder list says: the inventory dashboard names
-      // nothing, and the overview does not name items.
+      // card counts them all: it names nothing. Nor does the sales
+      // dashboard: its figures count every order from the database's totals,
+      // and its table and download read their own orders. Stock figures come
+      // from the allocation's reads over every record, which were not cut, as
+      // the reorder list says: the inventory dashboard names nothing, and the
+      // overview does not name items.
       const named = {
         overview: [],
         procurement: [],
-        sales: [{ subject: 'sales_orders', limit: 500, figuresComplete: true, openDemandComplete: true, total: 501, olderOpenOrders: 1 }],
+        sales: [],
         finance: [],
         suppliers: [{ subject: 'suppliers', limit: 200 }],
         inventory: [],
@@ -123,8 +123,8 @@ test('reports say which subjects were cut off at the read limit', async () => {
       const download = await asTenant(overTenant, 'GET', '/api/reports/procurement?export=true')
       assert.equal(new Set(download.payload.exportRows.map((row) => row.id)).size, 501)
 
-      // The sales figures count all 501 orders, by month too, and the table
-      // lists the 500 latest with the open one after them.
+      // The sales figures count all 501 orders, by month too, and the
+      // download lists them all.
       const sales = await asTenant(overTenant, 'POST', '/api/reports/query', { subject: 'sales', filters: {}, export: true })
       assert.equal(sales.payload.kpis.find((item) => item.id === 'sales_order_count').currentValue, 501)
       assert.equal(sales.payload.totalRecords, 501)
@@ -170,6 +170,39 @@ test('the open orders left out of a list are read without the shipped, draft and
     const read = await repository.listOrdersWithOpenDemand({ tenantId, exceptIds: [`${tenantId}-SO-1`], limit: 2, onTruncated: (entry) => cut.push(entry) })
     assert.deepEqual([numbers(read), cut], [['SO-3', 'SO-6'], [{ subject: 'sales_orders', limit: 2 }]])
     await assert.rejects(() => repository.listOrdersWithOpenDemand({}), { code: 'TENANT_CONTEXT_REQUIRED' })
+  } finally {
+    await disconnectPrismaClient()
+    await prisma.$disconnect()
+  }
+})
+
+test('the sales table and download find orders older than the latest 500', async () => {
+  const prisma = await createPrismaClient(process.env)
+  const tenantId = 'tenant-older-sales'
+  try {
+    await prisma.tenant.create({ data: { id: tenantId, name: tenantId } })
+    await prisma.item.create({ data: { id: `${tenantId}-ITEM-1`, tenantId, sku: 'SKU-1', name: 'Item 1', unit: 'EA' } })
+    const at = (day) => new Date(`${day}T12:00:00Z`)
+    const order = (n, customerName, day, changed = day) => ({ id: `${tenantId}-SO-${n}`, tenantId, orderNumber: `SO-${n}`, customerName, workflowStatus: 'confirmed', fulfillmentStatus: 'fully_fulfilled', currency: 'USD', createdAt: at(day), updatedAt: at(changed) })
+    // 500 old orders changed last, one newer order changed before them, and
+    // one customer's orders among the oldest changes.
+    const rows = [...range(500).map((n) => order(n, 'Bulk customer', '2025-03-10', '2026-06-01')), order('NEW', 'Bulk customer', '2026-05-20'), order('EARLY-1', 'Early customer', '2025-01-05'), order('EARLY-2', 'Early customer', '2025-02-05')]
+    await prisma.salesOrder.createMany({ data: rows })
+    await prisma.salesOrderLine.createMany({ data: rows.map((row) => ({ id: `${row.id}-L1`, salesOrderId: row.id, itemId: `${tenantId}-ITEM-1`, sku: 'SKU-1', itemName: 'Item 1', orderedQuantity: '2.0000', fulfilledQuantity: '2.0000', amount: '5.0000', unit: 'EA' })) })
+    await withServer(async (asTenant) => {
+      const sales = async (filters, extra = {}) => (await asTenant(tenantId, 'POST', '/api/reports/query', { subject: 'sales', filters, ...extra })).payload
+      const all = await sales({})
+      assert.deepEqual([all.totalRecords, all.details.length, all.details[0].number, all.truncatedSubjects], [503, 50, 'SO-NEW', []])
+      const early = await sales({ customer: 'Early customer' })
+      assert.equal(early.totalRecords, 2)
+      assert.deepEqual(early.details.map((row) => [row.number, row.date, row.customer, row.quantity, row.fulfilled, row.amount, row.status]), [['SO-EARLY-2', '2025-02-05', 'Early customer', 2, 2, 5, 'fulfilled'], ['SO-EARLY-1', '2025-01-05', 'Early customer', 2, 2, 5, 'fulfilled']])
+      const january = await sales({ from: '2025-01-01', to: '2025-01-31' })
+      assert.deepEqual([january.totalRecords, january.details.map((row) => row.number)], [1, ['SO-EARLY-1']])
+      const download = await sales({}, { export: true })
+      assert.equal(new Set(download.exportRows.map((row) => row.id)).size, 503)
+      const page = await asTenant(tenantId, 'GET', '/api/reports/sales?customer=Early%20customer&export=true')
+      assert.deepEqual(page.payload.exportRows.map((row) => row.number), ['SO-EARLY-2', 'SO-EARLY-1'])
+    })
   } finally {
     await disconnectPrismaClient()
     await prisma.$disconnect()
