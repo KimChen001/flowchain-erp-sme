@@ -1,4 +1,5 @@
 import { isImportedHistory } from "../domain/imported-history.mjs";
+import { linesOnPurchaseOrder } from "../domain/open-purchase-order.mjs";
 import { getPrismaClient } from "../persistence/prisma-client.mjs";
 import { createDbProcurementCommandService } from "../domain/procurement-db-command-service.mjs";
 import { receivingDecimalString, receivingDecimalUnits } from "../domain/receiving-transaction-policy.mjs";
@@ -49,7 +50,7 @@ const mapPo = (row = {}) => ({
   createdAt: row.createdAt?.toISOString?.() || row.createdAt || null,
   updatedAt: row.updatedAt?.toISOString?.() || row.updatedAt || null,
   version: row.version,
-  lines: (row.lines || []).map(mapLine),
+  lines: linesOnPurchaseOrder(row.lines).map(mapLine),
   auditTrailIds: Array.isArray(row.metadata?.approvalTimeline) ? row.metadata.approvalTimeline : [],
   metadata: row.metadata || {},
 });

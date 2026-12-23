@@ -16,6 +16,9 @@
 .business-document-lines th, .business-document-lines td { padding: 5px 6px; border-bottom: 1px solid #d1d5db; text-align: left; vertical-align: top; }
 .business-document-lines th { font-size: 11px; font-weight: 700; color: #374151; border-bottom: 1.5px solid #111827; }
 .business-document-lines .is-number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.business-document-changes { margin: 0 0 10px; }
+.business-document-changes ul { margin: 0; padding: 0; list-style: none; }
+.business-document-change-mark { color: #4b5563; font-size: 11px; font-weight: 600; }
 .business-document-totals { display: flex; justify-content: flex-end; margin-top: 10px; }
 .business-document-totals dl { display: grid; grid-template-columns: auto auto; gap: 4px 18px; margin: 0; padding-top: 6px; border-top: 2px solid #111827; }
 .business-document-totals dt { font-weight: 700; }

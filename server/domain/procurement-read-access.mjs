@@ -40,7 +40,7 @@ const MONEY_KEYS = new Set([
   'unitPrice', 'estimatedUnitPrice', 'amount', 'estimatedAmount', 'totalAmount', 'subtotal', 'taxAmount', 'tax', 'total',
   'lineAmount', 'lineSubtotal', 'lineTotal', 'bestPrice', 'amountSummary', 'varianceAmount', 'lineVarianceAmount', 'price',
   'budget', 'budgetAmount', 'invoiceAmount', 'poAmount', 'receivedAmount', 'matchedAmount', 'openAmount', 'invoiceTotal',
-  'poUnitPrice', 'invoiceUnitPrice', 'priceVariance', 'amountVariance',
+  'poUnitPrice', 'orderUnitPrice', 'invoiceUnitPrice', 'priceVariance', 'amountVariance',
   // The three-way match line amounts and their totals.
   'expectedAmount', 'invoiceLineAmount', 'invoiceNetAmount', 'quantityVarianceAmount', 'lineVarianceTotal',
 ])

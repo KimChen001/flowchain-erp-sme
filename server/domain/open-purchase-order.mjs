@@ -48,6 +48,21 @@ export function purchaseOrderBusinessDate(purchaseOrder, timeZone = DEFAULT_TENA
 // serve it as closedAt.
 export const isPurchaseOrderLineClosed = (line) => Boolean(line?.closedAt || line?.metadata?.closedAt)
 
+// A line taken off an approved or issued order (purchase-order-revision.mjs).
+// Its row stays, with an ordered quantity of 0, because its promise history
+// names it; the order's reads leave it out.
+export const isPurchaseOrderLineRemoved = (line) => Boolean(line?.metadata?.removedAt)
+
+// The lines an order reads as: without those taken off it, and with those
+// added later after the ones it started with, in the order they were added,
+// so a line keeps its number on the version the supplier is sent next.
+export function linesOnPurchaseOrder(lines) {
+  const added = (line) => [Number(line?.metadata?.addedInRevision) || 0, Number(line?.metadata?.addedPosition) || 0]
+  return (Array.isArray(lines) ? lines : [])
+    .filter((line) => !isPurchaseOrderLineRemoved(line))
+    .sort((left, right) => { const [a, b] = [added(left), added(right)]; return a[0] - b[0] || a[1] - b[1] })
+}
+
 // Remaining quantity on one purchase order line, rounded to four decimals as the
 // quantity columns are stored. null when either quantity is unknown; 0 on a
 // line whose remainder was closed.

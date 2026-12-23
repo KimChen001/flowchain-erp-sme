@@ -2,6 +2,7 @@ import { canReadProcurementDocument, maskProcurementRecord, maskProcurementSnaps
 import { readerApprovalStanding, withCanApprove, withCanApproveOne } from "../domain/approval-rights.mjs";
 const denied = (send, res) => send(res, 403, { code: "PERMISSION_DENIED", message: "Your role cannot view these procurement records.", details: [] }) || true;
 import { createHash } from "node:crypto";
+import { mayApprove } from "../domain/self-approval.mjs";
 import { createProcurementRequestCommandService } from "../services/procurement-request-command-service.mjs";
 import { PROCUREMENT_PATH_POLICY, recommendProcurementPath } from "../domain/procurement-workflow.mjs";
 import { notifyApprovalWaiting } from "../notifications/approval-notifier.mjs";
@@ -82,6 +83,15 @@ async function documentNumbers(ctx) {
   return send(res, 200, { numbers: { ...empty, ...Object.fromEntries(Object.keys(readable).map((type) => [type, found[type] || {}])) } }) || true;
 }
 
+// Whether this reader may approve or withdraw the change waiting on an order:
+// the page offers a step only then. The commands still decide.
+async function withRevisionStanding(ctx, order) {
+  const waiting = order.revisions?.find((revision) => revision.status === "pending");
+  if (!waiting) return order;
+  const standing = await readerApprovalStanding(ctx, ["purchase_order"]);
+  return { ...order, canApproveRevision: mayApprove(standing, "purchase_order", [waiting.requestedById]), canWithdrawRevision: Boolean(standing?.userId) && standing.userId === waiting.requestedById };
+}
+
 export async function handleProcurementWorkflowRoute(ctx) {
   const { req, res, url, send } = ctx;
   if (!url.pathname.startsWith("/api/procurement/")) return false;
@@ -147,7 +157,8 @@ export async function handleProcurementWorkflowRoute(ctx) {
     return respond(ctx, 200, async () => {
       const access = await procurementReadAccess(ctx);
       const order = await purchaseOrderCommands(ctx).readPurchaseOrder(decodeURIComponent(orderDetail[1]), ctx, { includePrices: access.prices, includePartner: true });
-      return access.prices ? order : { ...order, restrictedFields: ["amounts"] };
+      const withStanding = await withRevisionStanding(ctx, order);
+      return access.prices ? withStanding : { ...withStanding, restrictedFields: ["amounts"] };
     });
   // Editing a draft order's lines. The answer names the order and its version,
   // never its prices: the page reads the order again.
@@ -193,6 +204,39 @@ export async function handleProcurementWorkflowRoute(ctx) {
       const body = await commandBody(ctx);
       const idempotencyKey = body.idempotencyKey || `desktop.promised-dates:${id}:v${body.expectedVersion}:${createHash("sha256").update(JSON.stringify([body.lines || [], String(body.reason || "")])).digest("hex").slice(0, 16)}`;
       return purchaseOrderCommands(ctx).revisePromisedDates(id, { ...body, idempotencyKey }, ctx);
+    });
+  }
+  // Changing an approved or issued order (purchase-order-revision.mjs). A
+  // change that raises it waits for approval, and its approvers are emailed.
+  // The answers carry no prices: the page reads the order again.
+  const orderRevisions = url.pathname.match(/^\/api\/procurement\/orders\/([^/]+)\/revisions$/);
+  if (req.method === "POST" && orderRevisions) {
+    const id = decodeURIComponent(orderRevisions[1]);
+    return respond(ctx, 200, async () => {
+      const body = await commandBody(ctx);
+      const idempotencyKey = body.idempotencyKey || `desktop.revise:${id}:v${body.expectedVersion}:${createHash("sha256").update(JSON.stringify([body.lines || [], body.addedLines || [], body.warehouseId || "", String(body.reason || "")])).digest("hex").slice(0, 16)}`;
+      const { purchaseOrder: _order, ...result } = await purchaseOrderCommands(ctx).revisePurchaseOrder(id, { ...body, idempotencyKey }, ctx);
+      return result;
+    }, (result) => result?.revisionStatus === "pending" && notifyApprovalWaiting(ctx, result, { documentType: "purchase_order_change", documentId: result.entityId }));
+  }
+  const revisionDecision = url.pathname.match(/^\/api\/procurement\/orders\/([^/]+)\/revisions\/([^/]+)\/(approve|reject|withdraw)$/);
+  if (req.method === "POST" && revisionDecision) {
+    const [id, revisionId, decision] = [decodeURIComponent(revisionDecision[1]), decodeURIComponent(revisionDecision[2]), revisionDecision[3]];
+    const command = { approve: "approvePurchaseOrderRevision", reject: "rejectPurchaseOrderRevision", withdraw: "withdrawPurchaseOrderRevision" }[decision];
+    return respond(ctx, 200, async () => {
+      const body = await commandBody(ctx);
+      const idempotencyKey = body.idempotencyKey || `desktop.${decision}-revision:${revisionId}:v${body.expectedVersion}:${createHash("sha256").update(String(body.reason || "")).digest("hex").slice(0, 16)}`;
+      const { purchaseOrder: _order, ...result } = await purchaseOrderCommands(ctx)[command](id, revisionId, { ...body, idempotencyKey }, ctx);
+      return result;
+    });
+  }
+  const revisionSent = url.pathname.match(/^\/api\/procurement\/orders\/([^/]+)\/revisions-sent$/);
+  if (req.method === "POST" && revisionSent) {
+    const id = decodeURIComponent(revisionSent[1]);
+    return respond(ctx, 200, async () => {
+      const body = await commandBody(ctx);
+      const { purchaseOrder: _order, ...result } = await purchaseOrderCommands(ctx).markPurchaseOrderRevisionSent(id, { ...body, idempotencyKey: body.idempotencyKey || `desktop.revision-sent:${id}:v${body.expectedVersion}` }, ctx);
+      return result;
     });
   }
   // Closing what is left of one line. The answer carries no prices: the page

@@ -1,6 +1,6 @@
 import { assertAuthorized, can } from '../auth/authorization-service.mjs'
 import { resolveProvisionedActor } from './pilot-identity.mjs'
-import { isCommittedPurchaseOrder } from './open-purchase-order.mjs'
+import { isCommittedPurchaseOrder, isPurchaseOrderLineRemoved } from './open-purchase-order.mjs'
 import { PURCHASE_ORDER_STATUS, normalizeProcurementAuthorityStatus } from './procurement-status-authority.mjs'
 import { currentPromisedDay, promiseDay } from './purchase-order-promise-dates.mjs'
 
@@ -437,7 +437,7 @@ export function summarizeScorecardLines({ lines = [], invoices = [], lineAmounts
 // lines promised in the period (the original promise, else the current date),
 // or null when none is.
 function notSentPurchaseOrder(purchaseOrder, { inPeriod, lineAmounts }) {
-  const lines = (purchaseOrder.lines || []).map((line) => {
+  const lines = (purchaseOrder.lines || []).filter((line) => !isPurchaseOrderLineRemoved(line)).map((line) => {
     const originalPromisedDate = promiseDay(line.originalPromisedDate)
     return {
       purchaseOrderLineId: line.id,
@@ -530,6 +530,8 @@ export function buildSupplierScorecard({
       continue
     }
     for (const line of purchaseOrder.lines || []) {
+      // The buyer took it off the order: nothing the supplier still owed.
+      if (isPurchaseOrderLineRemoved(line)) continue
       const evaluated = evaluatePromiseLine({ line, purchaseOrder, receipts: receiptLines.get(line.id) || [], asOfDay, graceDays, earlyDays, timeZone })
       const withMoney = { ...evaluated, currency: text(purchaseOrder.currency) || null, amount: visibility.lineAmounts ? round(quantity(line.amount), 2) : null }
       // Received in part where the reader cannot see: counted, not judged.
