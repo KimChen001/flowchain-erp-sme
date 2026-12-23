@@ -29,8 +29,9 @@ import { QUANTITY_SCALE, shippedUnitsPerDay } from './reorder-point-suggestion.m
 // workspace time zone, posted shipments in the stock unit, as on the item
 // page; an item's own weeks start with the week of its first sale in them.
 // No overview, with a reason, when the reader sees only some warehouses
-// (shipments are read for the whole workspace) or the shipment read was cut
-// short (a partial year would misclass items).
+// (shipments are read for the whole workspace) or the items read were cut
+// short. The database adds the shipments up by item, week and price, so a year
+// of them is read whole however many there are.
 
 export const OVERVIEW_WEEKS = 52
 export const RECENT_WEEKS = 13
@@ -39,7 +40,6 @@ export const ADI_CUTOFF = 1.32
 export const CV2_CUTOFF = 0.49
 export const ABC_SHARES = Object.freeze({ a: 0.8, b: 0.95 })
 export const OVERVIEW_ITEM_LIMIT = 10000
-export const OVERVIEW_SHIPMENT_LINE_LIMIT = 200000
 export const DEMAND_PATTERNS = Object.freeze({ smooth: 'smooth', erratic: 'erratic', intermittent: 'intermittent', lumpy: 'lumpy', new: 'new' })
 export const ABC_REASONS = Object.freeze({ noSales: 'no_sales', missingPrice: 'missing_price', mixedCurrency: 'mixed_currency' })
 
@@ -75,7 +75,9 @@ export function abcClasses(values) {
 }
 
 // items: { id, sku, name, unit }; lines: { itemId, unit, quantity, postedAt,
-// unitPrice, currency }. Pure, for the read below and its tests.
+// unitPrice, currency }, each a shipment line or several of one item, week,
+// price and currency added together (postedAt is any moment of that week).
+// Pure, for the read below and its tests.
 export function buildDemandOverview({ items = [], lines = [], today, timeZone }) {
   const days = OVERVIEW_WEEKS * WEEK_DAYS
   const byItem = new Map()
@@ -158,28 +160,37 @@ export async function readDemandOverview({ prisma, tenantId, warehouseIds = null
   if (limited) return { ...base, reason: ITEM_DEMAND_REASONS.warehouseScope }
   const truncated = new Set()
   const onTruncated = (entry) => truncated.add(entry.subject)
-  const from = new Date(`${addCalendarDays(today, -OVERVIEW_WEEKS * WEEK_DAYS - 1)}T00:00:00Z`)
-  const to = new Date(`${addCalendarDays(today, 1)}T12:00:00Z`)
+  const from = `${addCalendarDays(today, -OVERVIEW_WEEKS * WEEK_DAYS - 1)} 00:00:00`
+  const to = `${addCalendarDays(today, 1)} 12:00:00`
   const [items, rows] = await Promise.all([
     findManyWithinLimit(prisma.item, {
       where: { tenantId: scopedTenantId },
       select: { id: true, sku: true, name: true, unit: true },
       orderBy: [{ sku: 'asc' }],
     }, { limit: OVERVIEW_ITEM_LIMIT, subject: 'items', onTruncated }),
-    findManyWithinLimit(prisma.shipmentLine, {
-      where: { shipment: { tenantId: scopedTenantId, postingStatus: 'posted', postedAt: { gte: from, lt: to } } },
-      select: { id: true, itemId: true, unit: true, postedQuantity: true, shipment: { select: { postedAt: true } }, salesOrderLine: { select: { unitPrice: true, salesOrder: { select: { currency: true } } } } },
-      orderBy: [{ id: 'asc' }],
-    }, { limit: OVERVIEW_SHIPMENT_LINE_LIMIT, subject: 'shipment_lines', onTruncated }),
+    // Weeks are counted back from yesterday in the workspace time zone, as
+    // buildDemandOverview counts them; today is a week of its own.
+    prisma.$queryRaw`
+      SELECT l."itemId" AS "itemId", l.unit, o."unitPrice" AS "unitPrice", so.currency,
+        sum(l."postedQuantity") AS quantity,
+        min(s."postedAt") AS "postedAt"
+      FROM "ShipmentDocument" s
+      JOIN "ShipmentLine" l ON l."shipmentId" = s.id
+      JOIN "SalesOrderLine" o ON o.id = l."salesOrderLineId"
+      JOIN "SalesOrder" so ON so.id = o."salesOrderId"
+      WHERE s."tenantId" = ${scopedTenantId} AND s."postingStatus" = 'posted'
+        AND s."postedAt" >= CAST(${from} AS timestamp) AND s."postedAt" < CAST(${to} AS timestamp)
+      GROUP BY l."itemId", l.unit, o."unitPrice", so.currency,
+        floor((CAST(${today} AS date) - CAST((s."postedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone} AS date) - 1) / 7.0)`,
   ])
   if (truncated.size) return { ...base, reason: ITEM_DEMAND_REASONS.truncated, truncated: [...truncated] }
   const lines = rows.map((line) => ({
     itemId: line.itemId,
     unit: line.unit,
-    quantity: Number(line.postedQuantity),
-    postedAt: line.shipment?.postedAt?.toISOString?.() || null,
-    unitPrice: line.salesOrderLine?.unitPrice ?? null,
-    currency: line.salesOrderLine?.salesOrder?.currency || null,
+    quantity: Number(line.quantity),
+    postedAt: line.postedAt?.toISOString?.() || null,
+    unitPrice: line.unitPrice ?? null,
+    currency: line.currency || null,
   }))
   return { status: 'ok', ...buildDemandOverview({ items, lines, today, timeZone }) }
 }

@@ -213,6 +213,13 @@ export function readOnlyPrisma(data, calls = [], tenant = { locale: 'en-US', cur
     get(_target, model) {
       if (typeof model !== 'string') return undefined
       if (WRITE_METHODS.has(model)) return () => { throw new Error(`write attempted: ${model}`) }
+      // The demand overview's shipments, added up by week in the database
+      // (item-demand-overview.mjs); its first value is the workspace.
+      if (model === '$queryRaw') return async (sql, ...values) => {
+        if (!sql.join('').includes('FROM "ShipmentDocument"')) throw new Error('Only the demand overview reads with SQL here.')
+        calls.push([model, 'read', values])
+        return values[0] !== AI_SKILL_TENANT ? [] : array(data.shipmentLines).map((line) => ({ itemId: line.itemId, unit: line.unit, quantity: line.postedQuantity, postedAt: line.shipment.postedAt, unitPrice: line.salesOrderLine?.unitPrice ?? null, currency: line.salesOrderLine?.salesOrder?.currency || null }))
+      }
       return new Proxy({}, {
         get(_inner, method) {
           if (typeof method !== 'string') return undefined

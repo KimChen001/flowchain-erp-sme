@@ -23,6 +23,7 @@ const weekly = (itemId, amounts, unitPrice = 2) => amounts.map((quantity, index)
   salesOrderLine: { unitPrice, salesOrder: { currency: 'GBP' } },
 }))
 const repeat = (value, n) => Array.from({ length: n }, () => value)
+const weeklySums = (lines) => lines.map(({ itemId, unit, postedQuantity, shipment, salesOrderLine }) => ({ itemId, unit, quantity: postedQuantity, postedAt: shipment.postedAt, unitPrice: salesOrderLine.unitPrice, currency: salesOrderLine.salesOrder.currency }))
 const LINES = [...weekly('i-a', [...repeat(20, 17), ...repeat(10, 13)], 5), ...weekly('i-b', [...repeat(4, 17), ...repeat(6, 13)])]
 
 function reader({ roleKey = 'workspace-administrator', warehouseIds, forecastClient = null, lines = LINES, calls = [], fail = false } = {}) {
@@ -37,7 +38,9 @@ function reader({ roleKey = 'workspace-administrator', warehouseIds, forecastCli
       prisma: {
         warehouse: { findMany: read('warehouse', () => [{ id: 'w-1' }, { id: 'w-2' }]) },
         item: { findMany: read('items', () => ITEMS), findFirst: read('item', ({ where }) => ITEMS.find((item) => item.id === where.id) || null) },
+        // The item page reads its lines, the overview their weekly sums.
         shipmentLine: { findMany: read('lines', ({ where }) => lines.filter((line) => !where.itemId || where.itemId === line.itemId)) },
+        $queryRaw: (_sql, ...values) => read('sums', () => weeklySums(lines))({ where: values }),
       },
     },
   }
