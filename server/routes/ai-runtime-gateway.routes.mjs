@@ -1,5 +1,6 @@
 import { withAiWorkspaceAccess } from '../domain/ai-workspace-access.mjs'
 import { handleKnowledgeRoute } from './ai-knowledge.routes.mjs'
+import { standingInstructionsOn } from './automation-rules.routes.mjs'
 import { aiSkillQuestionLanguage } from '../domain/ai-skill-copy.mjs'
 import { scopeBusinessContext } from '../domain/report-read-access.mjs'
 import { aiRuntimeProgressStream } from './ai-runtime-stream.mjs'
@@ -92,9 +93,11 @@ async function handleGatewayRequest(ctx) {
     // assistantV2: whether this user's questions go to assistant v2, so the
     // panel streams them; with it, setup: the first-day checklist's state, so
     // the panel's empty state offers setup starters while it is open. Without
-    // it, notice: why the assistant cannot answer here.
+    // it, notice: why the assistant cannot answer here. standingInstructions:
+    // this server runs them, so the panel lists the user's own; they need no
+    // model, so it says so with the assistant off too.
     const assistantV2 = assistantV2Enabled(ctx)
-    send(res, 200, { assistantV2, ...(assistantV2 ? { setup: await assistantV2SetupState(ctx) } : { notice: assistantV2OffNotice(ctx) }) })
+    send(res, 200, { assistantV2, ...(assistantV2 ? { setup: await assistantV2SetupState(ctx) } : { notice: assistantV2OffNotice(ctx) }), ...(standingInstructionsOn(ctx.env || process.env) ? { standingInstructions: true } : {}) })
     return true
   }
 

@@ -164,6 +164,8 @@ type PR = {
   linkedPurchaseOrderIds?: string[];
   // Older requests recorded a name here rather than a user id.
   requester?: string;
+  // "automation": a standing instruction of the requester drafted it.
+  source?: string;
   createdAt?: string;
 };
 // The number people read; the id stays in links and calls.
@@ -320,6 +322,7 @@ const COPY = {
   createdOrder: ["Created {po} from {number}", "已从 {number} 生成采购订单 {po}"],
   createdOrders: ["Created {count} purchase orders from {number}", "已从 {number} 生成 {count} 张采购订单"],
   createdOn: ["Created", "创建日期"],
+  byInstruction: ["Drafted by a standing instruction", "由定时任务起草"],
   deliverTo: ["Deliver to", "交付地点"],
   searchTitle: ["Purchase request search", "采购申请查询"],
   searchSubtitle: ["Search requests by number, item, requester and status.", "按申请编号、物料、申请人和状态查询采购申请。"],
@@ -1316,7 +1319,7 @@ export default function CanonicalProcurementPanel({
           moduleLabel={tr("moduleLabel")}
           status={statusLabel(selected.status)}
           statusTone={statusToneOf(selected.status)}
-          subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : ""].filter(Boolean).join(" · ")}</span>}
+          subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : "", selected.source === "automation" ? tr("byInstruction") : ""].filter(Boolean).join(" · ")}</span>}
           header={detailActions.length > 0 || canRequestQuotes ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="pr-detail-actions">
               {/* The main step, then Request quotes, then the rest (Cancel request). */}

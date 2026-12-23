@@ -251,6 +251,32 @@ test('a rule belongs to its owner, an administrator may switch it off, and a wor
   await assert.rejects(service.switch(rule.id, { on: true, fingerprint }, as(people.owner)), refused('AUTOMATION_RULE_LIMIT'))
 })
 
+test('the list says when a rule runs next and which of its drafts still wait for a person', async () => {
+  const { id, people, as, service, setUp, requests } = await workspace('list')
+  const { rule } = await setUp()
+  // NOW is Wednesday 23 December 2026 in New York.
+  assert.deepEqual([rule.nextRunOn, rule.waitingDrafts, rule.lastRun], ['2026-12-28', { count: 0, documents: [] }, null])
+  const read = async (person = people.owner) => (await service.list(as(person))).rules[0]
+  const run = await service.runNow(rule.id, click(), as(people.owner))
+  const after = await read()
+  assert.equal(after.lastRun.id, run.id)
+  assert.equal(after.waitingDrafts.count, 2)
+  assert.deepEqual(after.waitingDrafts.documents.map((entry) => entry.supplierName).sort(), ['Acme Supply', 'Bolt Parts'])
+  assert.match(after.waitingDrafts.documents[0].number, /^PR-\d{6}-\d{4}$/)
+  // A later run with nothing to add does not hide the drafts that wait.
+  await service.runNow(rule.id, click(), as(people.owner))
+  assert.equal((await read()).waitingDrafts.count, 2)
+
+  // Submitted or cancelled, a draft no longer waits; a colleague's own draft never counted.
+  const [first] = await requests()
+  await prisma.purchaseRequest.update({ where: { id: first.id }, data: { status: 'submitted' } })
+  await prisma.purchaseRequest.create({ data: { id: id('by-hand'), tenantId: first.tenantId, status: 'draft', requester: people.owner.id, source: 'manual' } })
+  assert.equal((await read()).waitingDrafts.count, 1)
+  const off = await service.switch(rule.id, { on: false }, as(people.owner))
+  assert.deepEqual([off.state, off.nextRunOn, off.waitingDrafts.count], ['off', null, 1])
+  assert.equal((await read(people.admin)).mine, false)
+})
+
 test('the routes answer only where standing instructions are switched on, and nobody can claim to be one', async () => {
   const { tenantId, id, people, as, requests } = await workspace('routes')
   const keep = { FLOWCHAIN_DEFAULT_TENANT_ID: process.env.FLOWCHAIN_DEFAULT_TENANT_ID, FLOWCHAIN_STANDING_INSTRUCTIONS: process.env.FLOWCHAIN_STANDING_INSTRUCTIONS }

@@ -290,10 +290,22 @@ costs at most an hour of delay, which is enough for purchasing work.
 ### 4.9 As built (2026-12-23)
 
 Built: the rule and run tables, the Reorder drafts template, the dry run and a
-run its owner asks for (`server/services/automation-service.mjs`), and the timer
-that starts the due ones (`server/services/automation-timer.mjs`). All of it is
-off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`. The list with its chat
-line, and setting one up by chat, follow in that order.
+run its owner asks for (`server/services/automation-service.mjs`), the timer
+that starts the due ones (`server/services/automation-timer.mjs`), and the list
+in the assistant (`src/modules/ai-assistant/v2/StandingInstructions.tsx`). All of
+it is off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`. Setting one up by
+chat comes next.
+
+The list, under More in the assistant:
+
+- What each does, when it runs next, how the last run went, the drafts nobody
+  has submitted or cancelled yet, and what was left out with its reason.
+- Run now and Switch on first show what it would do from today's records; the
+  second click does it. Switch off is one click.
+- When the assistant opens it says in one line that drafts are ready to check,
+  that the last run did not finish, or that a rule paused itself. The line is
+  read from how things stand, so it goes when they are dealt with. Only the
+  rule's owner gets it.
 
 The timer, as §4.4 option A: once a minute, in the web process, by the
 workspace's own clock.
@@ -314,7 +326,7 @@ What differs from the sections above:
 | --- | --- | --- | --- |
 | §4.2, §4.6 | The dry run is over the last period ("last Monday") | It runs on today's records | Past stock positions are not kept, so last Monday's list cannot be worked out again |
 | §4.6 | An administrator may raise the limits up to a workspace maximum | An owner may lower them; nobody can raise them yet | No maximum has been set |
-| §4.6 | A switch per workspace | Per rule and per server | The workspace switch comes with the list |
+| §4.6 | A switch per workspace | Per rule and per server | An administrator sees every rule in the list and can switch each off; there are at most 20 |
 | §4.7 | A Today row per run | A line in the owner's chat | Owner, 2026-12-22: findings belong in the chat, not in cards on pages |
 | §4.8 | The rule and run in `originEvidence` | In the request's `metadata.automation` | A purchase request has no `originEvidence` field |
 

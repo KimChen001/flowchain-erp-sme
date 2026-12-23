@@ -50,7 +50,7 @@ const EXPORT_HIDDEN = 'FlowChain has no export yet, so the supplier invoice page
 const INTAKE_STEP ='The intake page pastes or uploads, maps, normalizes, validates, reviews and excludes records; it has no control for this step yet.'
 const MOBILE_SYNC = 'Offline mobile sync protocol; its client is not in this repository, and the route and Postgres tests drive it.'
 
-const STANDING_INSTRUCTIONS = 'Off unless FLOWCHAIN_STANDING_INSTRUCTIONS is true; the list and the chat that set them up come next (docs/ai-onboarding-and-automation-design.md §4.9).'
+const STANDING_INSTRUCTIONS = 'Off unless FLOWCHAIN_STANDING_INSTRUCTIONS is true; the chat that sets them up comes next (docs/ai-onboarding-and-automation-design.md §4.9).'
 const RETURN_PREVIEW = 'The return pages send the command itself and show what the server refuses; the preview stays for other API clients.'
 
 // Write routes with no caller in the app, each with the reason.
@@ -135,12 +135,9 @@ const NO_APP_CALLER = {
   'POST /api/report-views/:id/share': 'The reports page saves, updates, clones and deletes views; it has no share action.',
   'DELETE /api/attachments/:id': 'No screen deletes an attachment by id; contract files use DELETE /api/contracts/:id/attachments/:id.',
 
-  // Standing instructions: the runner first, its screens next.
+  // Standing instructions: the assistant lists, switches and runs them; setting one up comes next.
   'POST /api/automation-rules': STANDING_INSTRUCTIONS,
-  'POST /api/automation-rules/preview': STANDING_INSTRUCTIONS,
   'PUT /api/automation-rules/:id': STANDING_INSTRUCTIONS,
-  'POST /api/automation-rules/:id/switch': STANDING_INSTRUCTIONS,
-  'POST /api/automation-rules/:id/run': STANDING_INSTRUCTIONS,
 
   // Older and retired routes.
   'POST /api/inventory/items': 'Answers 501: balances change only through transfers, counts and adjustments.',

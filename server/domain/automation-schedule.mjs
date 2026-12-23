@@ -45,6 +45,14 @@ export function duePeriod({ trigger, switchedOnAt }, { now, timeZone }) {
   return `${day} ${trigger.time}` > `${since.day} ${since.time}` ? day : null
 }
 
+// The day a rule that is on runs next, for its owner to read. A period that is
+// due and not yet started is duePeriod's, not this one's.
+export function nextPeriod(trigger, { now, timeZone }) {
+  const clock = workspaceClock(now, timeZone)
+  const day = clock.time < trigger.time ? clock.day : addCalendarDays(clock.day, 1)
+  return trigger.frequency === 'weekly' ? addCalendarDays(day, (trigger.weekday - isoWeekday(day) + 7) % 7) : day
+}
+
 // Whether the timer should start (or start again) the run of a due period.
 // run: the period's run so far, or none. A run still marked running belongs to
 // a process at work, which holds the workspace's lock, or to one that died.

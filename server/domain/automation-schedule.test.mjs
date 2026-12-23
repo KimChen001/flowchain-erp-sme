@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { AUTOMATION_RETRY_MS, AUTOMATION_RUN_TRIES, duePeriod, runWanted, workspaceClock } from './automation-schedule.mjs'
+import { AUTOMATION_RETRY_MS, AUTOMATION_RUN_TRIES, duePeriod, nextPeriod, runWanted, workspaceClock } from './automation-schedule.mjs'
 
 // When a standing instruction is due, by the workspace's own clock
 // (docs/ai-onboarding-and-automation-design.md §4.4).
@@ -34,6 +34,17 @@ test('a period before the rule was switched on or changed was never asked for', 
   assert.equal(due(monday8, '2026-12-28T13:00:30Z', { since: '2026-12-28T13:00:10Z' }), null, 'switched on in the very minute')
   assert.equal(due(monday8, '2026-12-28T13:00:00Z', { since: '2026-12-28T12:59:00Z' }), '2026-12-28')
   assert.equal(due(daily('08:00'), '2026-12-28T12:00:00Z', { since: '2026-12-28T02:00:00Z' }), null)
+})
+
+test('the next run is the first of its days still to come', () => {
+  const next = (trigger, now) => nextPeriod(trigger, { now: at(now), timeZone: NEW_YORK })
+  // Monday 28 December 2026, 07:59 and 08:00 in New York.
+  assert.equal(next(monday8, '2026-12-28T12:59:00Z'), '2026-12-28')
+  assert.equal(next(monday8, '2026-12-28T13:00:00Z'), '2027-01-04')
+  assert.equal(next(monday8, '2026-12-23T15:00:00Z'), '2026-12-28')
+  assert.equal(next(daily('08:00'), '2026-12-31T13:00:00Z'), '2027-01-01')
+  // Still Sunday in New York, already Monday in UTC.
+  assert.equal(next(monday8, '2026-12-28T03:00:00Z'), '2026-12-28')
 })
 
 test('a change of clocks neither skips a day nor runs it twice', () => {
