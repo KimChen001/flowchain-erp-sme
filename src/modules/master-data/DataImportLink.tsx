@@ -5,7 +5,7 @@ import { Upload } from "lucide-react";
 import { apiJson, AUTH_TOKEN_KEY } from "../../lib/api-client";
 import { useDataImportCopy } from "./dataImportCopy";
 
-export type DataImportType = "items" | "suppliers" | "customers" | "item-suppliers" | "opening-stock" | "open-purchase-orders";
+export type DataImportType = "items" | "suppliers" | "customers" | "item-suppliers" | "opening-stock" | "open-purchase-orders" | "purchase-order-history";
 
 // The permission of the manual form for each record type; the server checks
 // it again on every request.
@@ -16,6 +16,7 @@ export const DATA_IMPORT_PERMISSION: Record<DataImportType, string> = {
   customers: "master_data.customer.manage",
   "opening-stock": "inventory.adjustment.create",
   "open-purchase-orders": "procurement.purchase_order.approve",
+  "purchase-order-history": "procurement.purchase_order.approve",
 };
 
 type Access = { enabled: boolean; permissions: Set<string> };

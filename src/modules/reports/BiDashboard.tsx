@@ -82,6 +82,7 @@ const FILTER_VALUE_LABELS: Record<string, string> = { matched: "已匹配", vari
 // Customer-facing wording; a code without a label gets the general note.
 const LIMITATION_FALLBACK = "Some figures may be incomplete for this range.";
 const LIMITATION_LABELS: Record<string, string> = {
+  order_history_included: "Includes purchase orders imported from the system you used before.",
   warehouse_runtime_not_connected: "Warehouse locations are not shown in this report.",
   bin_runtime_not_connected: "Storage bins are not shown in this report.",
   inventory_scoped_to_reader_warehouses: "Inventory figures cover the warehouses your role can see.",

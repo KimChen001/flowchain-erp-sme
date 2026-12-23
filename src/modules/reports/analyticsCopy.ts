@@ -169,6 +169,7 @@ const chinese: Record<string, string> = {
   'As of today': '截至今天', 'No figure for the previous period': '上期无可比数据',
   'Inventory figures cover the warehouses your role can see.': '库存数据仅包含你的角色可查看的仓库。',
   'From': '自', 'Through': '截至', 'Risk': '风险', 'Could not load': '加载失败',
+  'Includes purchase orders imported from the system you used before.': '包含从原系统导入的历史采购订单。',
   'Warehouse locations are not shown in this report.': '本报表不显示仓库库位。', 'Storage bins are not shown in this report.': '本报表不显示库位明细。',
   'Some figures may be incomplete for this range.': '部分数据可能不完整。',
   'No business records in this range. Adjust the filters or add business data.': '当前范围暂无业务记录，可调整筛选或录入业务数据。',

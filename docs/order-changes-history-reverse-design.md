@@ -319,6 +319,11 @@ workspace is skipped.
 - **Removal deletes:** the batch's POs, lines, historical receipts and sales
   orders, and only those.
 - **Removal is audited.**
+- **As built for purchase orders:** a batch is one file (`DataImportBatch`). A
+  supplier invoice, a further receipt, a supplier reply, an attachment, a
+  promised date change, a stock movement or a return on any of its orders
+  refuses the removal and names the orders. After a removal the same file can
+  be imported again, as a new batch.
 
 ## 4. C. Reverse flows
 

@@ -8,7 +8,9 @@ import { bodyLimitForFile } from "../utils/http.mjs";
 // CSV import through the manual-entry commands:
 //   GET  /api/data-import/templates/:type?language=en-US|zh-CN
 //   POST /api/data-import/:type/preview   { fileName, contentBase64, sheetName?, encoding? }
-//   POST /api/data-import/:type/commit    { fileSha256, chunkIndex, rows }
+//   POST /api/data-import/:type/commit    { fileSha256, fileName, chunkIndex, rows }
+//   GET  /api/data-import/batches              the files of order history
+//   POST /api/data-import/batches/:id/remove   takes one out again
 // The workspace is always the session's; nothing in the body chooses it.
 // Universal Intake (/api/intake/*) and the retired /api/imports* stay as they are.
 
@@ -54,13 +56,20 @@ export async function handleDataImportRoute(ctx) {
       res.end(dataImportTemplateCsv(type, language));
       return true;
     }
+    const batch = url.pathname.match(/^\/api\/data-import\/batches(?:\/([^/]+)\/remove)?$/);
+    if (batch && req.method === (batch[1] ? "POST" : "GET")) {
+      const service = createDataImportService({ prisma: ctx.dataImportPrisma || (await getPrismaClient(env)), env });
+      const context = { identity: ctx.identity };
+      send(res, 200, batch[1] ? await service.removeBatch(decodeURIComponent(batch[1]), context) : await service.batches(context));
+      return true;
+    }
     const action = url.pathname.match(/^\/api\/data-import\/([^/]+)\/(preview|commit)$/);
     if (!action || req.method !== "POST") {
       send(res, 404, { code: "DATA_IMPORT_ROUTE_NOT_FOUND", message: "Data import route was not found." });
       return true;
     }
     const type = assertDataImportType(decodeURIComponent(action[1]));
-    const limits = dataImportLimits(env);
+    const limits = dataImportLimits(env, type);
     const body = await readBoundedJson(req, bodyLimitForFile(limits.maxFileBytes));
     const prisma = ctx.dataImportPrisma || (await getPrismaClient(env));
     const service = createDataImportService({ prisma, env });

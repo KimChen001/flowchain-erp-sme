@@ -87,6 +87,7 @@ model Tenant {
   signInLinks                           WorkspaceSignInLink[]
   warehouseLocations                    WarehouseLocation[]
   importBatches                         ImportBatch[]
+  dataImportBatches                     DataImportBatch[]
   importIssues                          ImportIssue[]
   salesOrders                           SalesOrder[]
   inventoryReservations                 InventoryReservation[]
@@ -1282,6 +1283,36 @@ model RfqAwardDecision {
   @@index([tenantId, decidedAt])
 }
 
+/// One imported file of purchase order history, kept so that the whole file can
+/// be taken out again (server/domain/data-import-batches.mjs). The older
+/// ImportBatch belongs to retired imports.
+model DataImportBatch {
+  id            String    @id
+  tenantId      String
+  importType    String
+  fileName      String?
+  fileSha256    String
+  // "active" or "removed". activeKey names the file while it is active, so a
+  // file has one active batch however its parts are sent; null once removed,
+  // so the file can be imported again.
+  state         String    @default("active")
+  activeKey     String?   @unique
+  orders        Int       @default(0)
+  lines         Int       @default(0)
+  receipts      Int       @default(0)
+  createdById   String
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  removedAt     DateTime?
+  removedById   String?
+  removedByName String?
+
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purchaseOrders PurchaseOrder[]
+
+  @@index([tenantId, importType, createdAt])
+}
+
 model PurchaseOrder {
   id                  String    @id
   tenantId            String
@@ -1309,21 +1340,25 @@ model PurchaseOrder {
   issuedAt            DateTime?
   // Set only on an order imported from another system: the day it was placed
   // there (noon UTC, as promised dates are kept), how it got here
-  // ("open_po_import") and its number there. An order made in the app has
-  // none of them and is dated by createdAt.
+  // ("open_po_import" or "history_import"), its number there and, for order
+  // history, the file it came in with. An order made in the app has none of
+  // them and is dated by createdAt.
   orderDate           DateTime?
   source              String?
   importedNumber      String?
+  importBatchId       String?
   createdAt           DateTime  @default(now())
   updatedAt           DateTime  @updatedAt
 
   tenant          Tenant              @relation(fields: [tenantId], references: [id])
+  importBatch     DataImportBatch?    @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
   lines           PurchaseOrderLine[]
   supplierReplies SupplierReply[]
   revisions       PurchaseOrderRevision[]
 
   @@unique([tenantId, number])
   @@unique([tenantId, importedNumber])
+  @@index([importBatchId])
   @@index([tenantId, status])
   @@index([tenantId, expectedDate])
   @@index([tenantId, issuedAt])
