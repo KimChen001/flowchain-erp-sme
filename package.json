@@ -153,7 +153,7 @@
     "db:migrate:deploy": "prisma migrate deploy",
     "db:studio": "prisma studio",
     "test:db:finance-read-permissions": "node scripts/run-postgres-test-files.mjs tests/postgres/finance-read-permissions.test.mjs",
-    "test:db:payment-records": "node scripts/run-postgres-test-files.mjs tests/postgres/payment-records.test.mjs tests/postgres/invoice-undo.test.mjs",
+    "test:db:payment-records": "node scripts/run-postgres-test-files.mjs tests/postgres/payment-records.test.mjs && node scripts/run-postgres-test-files.mjs tests/postgres/invoice-undo.test.mjs",
     "test:db:bill-before-receipt": "node scripts/run-postgres-test-files.mjs tests/postgres/bill-before-receipt.test.mjs",
     "test:db:three-way-match-rules": "node scripts/run-postgres-test-files.mjs tests/postgres/three-way-match-rules.test.mjs",
     "test:db:supplier-invoice-duplicates": "node scripts/run-postgres-test-files.mjs tests/postgres/supplier-invoice-duplicates.test.mjs",
