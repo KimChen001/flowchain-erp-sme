@@ -20,17 +20,22 @@ function run(specs, extraEnv = {}) {
   });
 }
 
-// CI runs the phases in two groups on separate runners, chosen with
-// PRODUCT_RECOVERY_GROUP: "shell" is the phases named here, "walkthrough" is
-// every other phase, so a new phase lands in walkthrough unless it is added
-// here. Without the variable every phase runs, as locally.
-const SHELL_PHASES = new Set(["shell and routing", "email link sign-in", "outbound read states"]);
+// CI runs the phases in groups on separate runners, chosen with
+// PRODUCT_RECOVERY_GROUP: "shell" and "assistant" are the phases named here,
+// "walkthrough" is every other phase, so a new phase lands in walkthrough
+// unless it is added here. Without the variable every phase runs, as locally.
+const NAMED_GROUPS = {
+  shell: ["shell and routing", "email link sign-in", "outbound read states"],
+  assistant: ["supplier performance", "supplier replies", "supplier reply stock", "po document", "reorder list", "english assistant", "assistant v2 showcase"],
+};
+const GROUPS = ["walkthrough", ...Object.keys(NAMED_GROUPS)];
+const groupOf = (name) => Object.keys(NAMED_GROUPS).find((key) => NAMED_GROUPS[key].includes(name)) || "walkthrough";
 const group = process.env.PRODUCT_RECOVERY_GROUP || "";
-if (group && !["walkthrough", "shell"].includes(group)) {
-  console.error(`PRODUCT_RECOVERY_GROUP must be "walkthrough" or "shell", not "${group}".`);
+if (group && !GROUPS.includes(group)) {
+  console.error(`PRODUCT_RECOVERY_GROUP must be one of ${GROUPS.join(", ")}, not "${group}".`);
   process.exit(2);
 }
-const selected = (name) => !group || (group === "shell") === SHELL_PHASES.has(name);
+const selected = (name) => !group || groupOf(name) === group;
 
 // Every phase runs even when an earlier one fails, so one failure cannot hide
 // another; the runner exits with the first failing phase's code.

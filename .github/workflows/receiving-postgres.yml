@@ -207,7 +207,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [walkthrough, shell, operations]
+        shard: [walkthrough, assistant, shell, operations]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -226,6 +226,10 @@ jobs:
         if: ${{ matrix.shard == 'walkthrough' && !cancelled() && steps.browser-setup.outcome == 'success' }}
         env:
           PRODUCT_RECOVERY_GROUP: walkthrough
+      - run: npm run test:browser:product-recovery
+        if: ${{ matrix.shard == 'assistant' && !cancelled() && steps.browser-setup.outcome == 'success' }}
+        env:
+          PRODUCT_RECOVERY_GROUP: assistant
       - run: npm run test:browser:english
         if: ${{ matrix.shard == 'walkthrough' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:product-recovery
