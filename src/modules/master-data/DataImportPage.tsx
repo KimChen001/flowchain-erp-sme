@@ -280,7 +280,7 @@ export default function DataImportPage() {
       <div>
         <h2 className="fc-section-title" style={{ color: A.label }}>{copy("Import a file")}</h2>
         <p className="mt-1 text-xs" style={{ color: A.sub }}>{copy("Create records from a CSV or XLSX file. Existing records are skipped, never changed.")}</p>
-        <p className="mt-0.5 text-xs" style={{ color: A.sub }}>{copy("Import in this order: items, suppliers, customers, item suppliers, opening stock, then purchase orders.")}</p>
+        <p className="mt-0.5 text-xs" style={{ color: A.sub }}>{copy("Import in this order: items, suppliers, customers, item suppliers, opening stock, then orders.")}</p>
       </div>
 
       <div role="tablist" aria-label={copy("Import data")} className="flex flex-wrap gap-1 border-b" style={{ borderColor: A.border }}>

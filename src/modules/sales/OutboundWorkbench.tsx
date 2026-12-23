@@ -529,6 +529,7 @@ const codeMessages: Record<string, string> = {
   "SALES_ORDER_INVALID_STATE": "当前订单状态不允许此操作。",
   "SALES_ORDER_REMAINDER_CLOSED": "订单的剩余数量已关闭。如需冲销此发货，请先重新打开订单。",
   "SALES_ORDER_ITEM_INVALID": "订单物料与当前工作区基础资料不一致。",
+  "SALES_ORDER_IMPORTED_HISTORY": "该订单已在原系统中完成，不能在此更改。请新建订单。",
 };
 const Section = ({
   title,
@@ -2658,7 +2659,9 @@ function OrderDetail({ id }: { id: string }) {
           )}
         </dl>
       </section>
-      <SalesOrderProgress steps={progress} notes={progressNotes} />
+      {/* An imported order was reserved, invoiced and paid in the other system,
+          if at all: the header already says all that is known here. */}
+      {!data.order.importedHistory && <SalesOrderProgress steps={progress} notes={progressNotes} />}
       {shortLines.length > 0 && (
         <div role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" data-testid="sales-order-shortage">
           <p className="font-semibold">

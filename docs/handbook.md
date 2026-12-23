@@ -221,17 +221,18 @@ records are skipped, never changed.
   administrator, Operations manager, Operations specialist or Procurement specialist.
 - Customers and opening stock need a Workspace administrator, Operations
   manager or Operations specialist. Opening stock also needs **Operate** access to each warehouse in the file.
-- Open purchase orders need a Workspace administrator or Operations manager, who may approve purchase orders.
+- Open purchase orders and purchase order history need a Workspace administrator or Operations manager, who may approve purchase orders.
+- Sales order history needs a Workspace administrator, Operations manager or Operations specialist, who may confirm sales orders.
 
 **Order and steps.** Import items, suppliers, customers, item suppliers, opening
-stock, then open purchase orders. For each type:
+stock, then orders. For each type:
 1. **Download template**. Headers in English or Chinese are both accepted.
 2. Fill in your rows, keep the header row, and save as CSV (UTF-8) or XLSX.
 3. **Choose file**, then **Check file**. Nothing is saved yet. Each row shows whether it will be created, skipped because it exists, or refused for an error.
 4. **Import {n} rows**. Rows with errors are never imported.
 5. **Download results** keeps a copy of what happened to each row.
 
-**Limits:** 2 MB, 2,000 rows and 50 columns per file.
+**Limits:** 2 MB, 2,000 rows (10,000 for order history) and 50 columns per file.
 
 | File | Required columns | Useful optional columns |
 | --- | --- | --- |
@@ -241,6 +242,8 @@ stock, then open purchase orders. For each type:
 | Item suppliers | SKU, Supplier code | Supplier SKU, Reference price, Currency, Minimum order quantity, Lead time (days), Preferred |
 | Opening stock | SKU, Warehouse code, Location, Quantity | Unit |
 | Open purchase orders | PO number, Supplier code, Order date, SKU, Ordered quantity, Unit price | Promised date, Received quantity, Received date, Currency (else the supplier's default), Warehouse code, Unit |
+| Purchase order history | PO number, Supplier code, Order date, SKU, Ordered quantity, Unit price, Received quantity, Received date | Promised date, Currency, Warehouse code, Unit |
+| Sales order history | Sales order number, Customer code, Order date, SKU, Ordered quantity, Unit price, Shipped quantity, Shipped date | Promised date, Currency (else the customer's), Unit |
 
 The item import has no order-up-to level or lot size column; set those on the
 item form (section 6).
@@ -263,6 +266,13 @@ and order date on every row of the order. Dates are written YYYY-MM-DD:
 - What you had already received is recorded as a past receipt. It adds nothing to stock, because opening stock counts it, and it cannot be reversed. Receive the rest in the usual way.
 - An order is imported whole. If one of its rows has an error, none of its rows is imported.
 - Reports and price history date the order by its order date, not by the day of the import.
+
+**Purchase order history** and **sales order history** are orders finished in
+the last 24 months, written the same way, one row for each line:
+- They count in reports. Past purchases also count in price history and supplier performance; past sales count in demand, by the day they shipped, so the reorder list, the forecast and the assistant have something to work from on the first day. Those pages say **Includes imported sales history.**
+- They move no stock and create no invoices. They arrive closed, and cannot be reopened or changed.
+- An order that still has something to come, or on which nothing was received or shipped, is refused.
+- **Imported files** on the same page lists each file. **Remove** takes a whole file out again within 30 days, unless something recorded since, such as an invoice, belongs to one of its orders.
 
 ### Setting up from the chat
 

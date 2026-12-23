@@ -15,7 +15,7 @@ const chinese: Record<string, string> = {
   Customers: "客户",
   "Item suppliers": "物料供应商",
   "Opening stock": "期初库存",
-  "Import in this order: items, suppliers, customers, item suppliers, opening stock, then purchase orders.": "请按以下顺序导入：物料、供应商、客户、物料供应商、期初库存，最后是采购订单。",
+  "Import in this order: items, suppliers, customers, item suppliers, opening stock, then orders.": "请按以下顺序导入：物料、供应商、客户、物料供应商、期初库存，最后是订单。",
   "Open purchase orders": "未完成的采购订单",
   "Import open orders": "导入未完成订单",
   "Import past orders": "导入历史订单",
