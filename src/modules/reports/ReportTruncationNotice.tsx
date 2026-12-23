@@ -25,13 +25,13 @@ const COPY = {
     heading: "Not every record is included", incomplete: "Totals may be incomplete.",
     listedHeading: "The table lists the latest records",
     // The figures count every order; only the table and download are cut.
-    salesComplete: (total: string, limit: string) => `The figures count all ${total} sales orders. The details table and the download list the latest ${limit}.`,
+    salesComplete: (total: string, limit: string, older: string) => `The figures count all ${total} sales orders. The details table and the download list the latest ${limit}${older ? ` and the older ones still open (${older})` : ""}.`,
     salesDemand: (limit: string) => `Open demand counts only those ${limit} orders.`,
   },
   zh: {
     heading: "部分记录未纳入报表", incomplete: "合计可能不完整。",
     listedHeading: "明细表仅列出最新记录",
-    salesComplete: (total: string, limit: string) => `各项数据统计了全部 ${total} 张销售订单；明细表和导出仅列出最新的 ${limit} 张。`,
+    salesComplete: (total: string, limit: string, older: string) => `各项数据统计了全部 ${total} 张销售订单；明细表和导出仅列出最新的 ${limit} 张${older ? `，以及更早但仍未完成的 ${older} 张` : ""}。`,
     salesDemand: (limit: string) => `未履约需求仅统计这 ${limit} 张订单。`,
   },
 };
@@ -39,7 +39,8 @@ const COPY = {
 const sentence = (entry: Entry, key: "en" | "zh", count: Intl.NumberFormat) => {
   const limit = count.format(entry.limit);
   if (entry.subject === "sales_orders" && entry.figuresComplete && Number.isFinite(entry.total)) {
-    return [COPY[key].salesComplete(count.format(Number(entry.total)), limit), entry.openDemandComplete === false ? COPY[key].salesDemand(limit) : ""].filter(Boolean).join(" ");
+    const older = entry.olderOpenOrders ? count.format(entry.olderOpenOrders) : "";
+    return [COPY[key].salesComplete(count.format(Number(entry.total)), limit, older), entry.openDemandComplete === false ? COPY[key].salesDemand(limit) : ""].filter(Boolean).join(" ");
   }
   return `${(SUBJECT_COPY[entry.subject] || OTHER_SUBJECT)[key](limit)} ${COPY[key].incomplete}`;
 };

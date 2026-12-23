@@ -54,6 +54,26 @@ test('a truncated report says which records are missing in Chinese', async ({ pa
   await expect(notice).toContainText('仅显示按名称排序的前 200 个供应商。 合计可能不完整。')
 })
 
+// The open orders older than the latest ones are in the table as well.
+test('the sales notice names the older open orders the table also lists', async ({ page }) => {
+  for (const language of ['en-US', 'zh-CN'] as const) {
+    await page.unrouteAll()
+    await login(page, language)
+    await page.route('**/api/reports/query', async route => {
+      const response = await route.fetch()
+      const payload = await response.json()
+      payload.truncatedSubjects = [{ subject: 'sales_orders', limit: 500, figuresComplete: true, openDemandComplete: true, total: 3548, olderOpenOrders: 12 }]
+      await route.fulfill({ response, json: payload })
+    })
+    await page.goto('/app/reports/sales')
+    const notice = page.getByTestId('reports-truncation-notice')
+    await expect(notice).toHaveAttribute('data-figures-complete', 'true')
+    await expect(notice).toContainText(language === 'en-US'
+      ? 'The details table and the download list the latest 500 and the older ones still open (12).'
+      : '明细表和导出仅列出最新的 500 张，以及更早但仍未完成的 12 张。')
+  }
+})
+
 // When the server counted every sales order from its totals, only the table
 // and the download are cut, and the notice says just that. A customer list
 // cut is named in words of its own.

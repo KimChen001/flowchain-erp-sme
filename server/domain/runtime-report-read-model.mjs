@@ -439,7 +439,8 @@ const STOCK_ONLY_SUBJECTS = {
 // (salesOrderGroups) and every order with open demand was read
 // (openDemandComplete): the overview and inventory then need no note, and the
 // sales dashboard says only that its table and download list the latest
-// orders (figuresComplete, with the number of orders, total).
+// orders (figuresComplete, with the number of orders, total) and the older
+// ones still open (olderOpenOrders).
 // allocationSource is the context the allocation model was built from.
 function dashboardTruncation(context, subject, allOrders, allocationSource = context) {
   const groupsComplete = Array.isArray(context.salesOrderGroups)
@@ -453,7 +454,8 @@ function dashboardTruncation(context, subject, allOrders, allocationSource = con
       const openDemandComplete = entry.openDemandComplete === true
       if (subject === 'inventory') return openDemandComplete ? [] : [base]
       if (subject === 'overview') return groupsComplete && openDemandComplete ? [] : [base]
-      return groupsComplete ? [{ ...base, figuresComplete: true, openDemandComplete, total: allOrders }] : [base]
+      const older = Number(entry.olderOpenOrders) > 0 ? { olderOpenOrders: Number(entry.olderOpenOrders) } : {}
+      return groupsComplete ? [{ ...base, figuresComplete: true, openDemandComplete, total: allOrders, ...older }] : [base]
     })
   // A subject named for a capped list is named once, at that list's limit.
   const stock = fromAllocation

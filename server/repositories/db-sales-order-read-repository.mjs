@@ -254,6 +254,27 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
     return db.salesOrder.count({ where })
   }
 
+  // The open orders (countOrdersWithOpenDemand) outside those already read
+  // (exceptIds), most recently updated first: what a list of the latest orders
+  // left out. Their statuses are read first and judged by orderHasOpenDemand,
+  // so both always mean the same orders. More than `limit` is reported to
+  // onTruncated.
+  async function listOrdersWithOpenDemand({ exceptIds = [], limit = ALLOCATION_READ_LIMIT, onTruncated, ...filters } = {}) {
+    const tenantId = requireTenantId(filters)
+    const db = await client()
+    const orderBy = [{ updatedAt: 'desc' }, { id: 'asc' }]
+    const notShipped = await db.salesOrder.findMany({
+      where: { tenantId, fulfillmentStatus: { not: 'fully_fulfilled' }, id: { notIn: exceptIds } },
+      select: { id: true, workflowStatus: true, fulfillmentStatus: true },
+      orderBy,
+    })
+    const open = notShipped.filter(orderHasOpenDemand).map((row) => row.id)
+    if (open.length > limit && typeof onTruncated === 'function') onTruncated({ subject: 'sales_orders', limit })
+    if (!open.length) return []
+    const rows = await db.salesOrder.findMany({ where: { tenantId, id: { in: open.slice(0, limit) } }, include: { lines: { orderBy: { id: 'asc' } } }, orderBy })
+    return rows.map(mapOrder)
+  }
+
   // The delivery figures over every order the filters select, not only the
   // orders a list returns: counts and line sums in the database.
   async function getSummary(filters = {}) {
@@ -421,6 +442,7 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
     listOrders,
     countOrders,
     countOrdersWithOpenDemand,
+    listOrdersWithOpenDemand,
     summarizeDemandBySku,
     summarizeOrdersForReport,
     // One order by its id or its number, however old it is.

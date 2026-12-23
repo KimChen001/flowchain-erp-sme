@@ -52,6 +52,9 @@ test('sales figures count every order from the database totals while the table l
   // The notice says the figures are whole and only the table is cut; the
   // customer list cut changes no figure, so it is not named.
   assert.deepEqual(report.truncatedSubjects, [{ subject: 'sales_orders', limit: 2, figuresComplete: true, openDemandComplete: true, total: 1000 }])
+  // Older orders still open are named when they follow the latest ones.
+  const withOlder = buildRuntimeGovernedReport({ ...data, truncatedSubjects: [{ ...truncatedSales, olderOpenOrders: 1 }] }, { subject: 'sales' }, { now, timeZone: 'Europe/London' })
+  assert.deepEqual(withOlder.truncatedSubjects, [{ subject: 'sales_orders', limit: 2, figuresComplete: true, openDemandComplete: true, total: 1000, olderOpenOrders: 1 }])
   // Filters still apply to the totals.
   const filtered = buildRuntimeGovernedReport(data, { subject: 'sales', filters: { from: '2026-10-01', customer: 'Customer 2' } }, { now, timeZone: 'Europe/London' })
   assert.equal(kpi(filtered, 'sales_order_count').currentValue, 399)
