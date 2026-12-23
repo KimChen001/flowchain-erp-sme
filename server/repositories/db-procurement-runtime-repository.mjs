@@ -3,6 +3,7 @@ import { getPrismaClient } from "../persistence/prisma-client.mjs";
 import { createDbProcurementCommandService } from "../domain/procurement-db-command-service.mjs";
 import { receivingDecimalString, receivingDecimalUnits } from "../domain/receiving-transaction-policy.mjs";
 import { mapPurchaseRequest, mapRfq } from "./db-procurement-read-repository.mjs";
+import { readClientTimezone } from "../domain/tenant-timezone.mjs";
 import { isPurchaseOrderPending, isPurchaseOrderReceivable } from "../domain/procurement-status-authority.mjs";
 import { ALLOCATION_READ_LIMIT, findManyWithinLimit, requireTenantId } from "./repository-read-scope.mjs";
 import { procurementDocumentNumber } from "../../shared/document-numbering.mjs";
@@ -128,10 +129,12 @@ export function createDbProcurementRuntimeRepository({ prisma, env = process.env
       const rfqIds = rfqRows.map(row => row.id);
       const quotations = rfqRows.length ? await dbClient.supplierQuotation.findMany({ where: { tenantId, rfqId: { in: rfqIds } }, select: { rfqId: true, supplierId: true } }) : [];
       const participations = rfqRows.length && typeof dbClient.rfqSupplierParticipation?.findMany === "function" ? await dbClient.rfqSupplierParticipation.findMany({ where: { tenantId, rfqId: { in: rfqIds } }, select: { rfqId: true, supplierId: true, status: true } }) : [];
-      // Purchase requests and RFQs carry their update day; the instant is kept
+      // Purchase requests and RFQs carry their update day, in the workspace's
+      // timezone; the instant is kept
       // beside it, so the home page orders and dates them like other documents.
+      const timeZone = await readClientTimezone(dbClient, tenantId);
       const withInstant = (mapped, row) => ({ ...mapped, updatedAtInstant: iso(row.updatedAt) });
-      return { purchaseRequests: requestRows.map(row => withInstant(mapPurchaseRequest(row), row)), rfqs: rfqRows.map(row => withInstant(mapRfq(row, quotations, participations), row)), supplierQuotations: [], purchaseOrders: rows.map(mapPo), receipts, receivingDocs: receipts, supplierInvoices, documentLinks: [], procurementFollowups: [] };
+      return { purchaseRequests: requestRows.map(row => withInstant(mapPurchaseRequest(row, { timeZone }), row)), rfqs: rfqRows.map(row => withInstant(mapRfq(row, quotations, participations, { timeZone }), row)), supplierQuotations: [], purchaseOrders: rows.map(mapPo), receipts, receivingDocs: receipts, supplierInvoices, documentLinks: [], procurementFollowups: [] };
     },
     // The allocation model's incoming over every record (design audit
     // 2026-11-15, L15), where snapshot() reads the latest 500 orders: every

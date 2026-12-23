@@ -67,10 +67,10 @@ test('finding 3: the match list, its counters, follow-ups and the summary no lon
 test('finding 3: every read of a supplier invoice carries its workflow status and decided exceptions', () => {
   const repository = read('server/repositories/db-procurement-read-repository.mjs')
   assert.match(repository, /const INVOICE_DOCUMENT_INCLUDE = Object\.freeze\(\{ lines: true, matchExceptions: \{ select: \{ status: true \} \} \}\)/)
-  assert.match(repository, /return \{ \.\.\.mapSupplierInvoice\(record\), workflowStatus: text\(record\.status\), matchExceptions: matchExceptionCounts\(record\) \}/)
+  assert.match(repository, /return \{ \.\.\.mapSupplierInvoice\(record, options\), workflowStatus: text\(record\.status\), matchExceptions: matchExceptionCounts\(record\) \}/)
   // The snapshot (lists), the invoice and the match reads.
   assert.equal((repository.match(/include: INVOICE_DOCUMENT_INCLUDE/g) || []).length, 3)
-  assert.match(repository, /supplierInvoices: \[mapInvoiceWithDecisions\(invoice\)\]/)
+  assert.match(repository, /supplierInvoices: \[mapInvoiceWithDecisions\(invoice, \{ timeZone \}\)\]/)
 })
 
 const units = (value) => receivingDecimalUnits(String(value))

@@ -16,6 +16,7 @@ import { listItemSupplierRecords } from './master-data-commands.mjs'
 import { OPEN_PURCHASE_REQUEST_STATUSES } from '../../shared/purchase-suggestion.mjs'
 import { can } from '../auth/authorization-service.mjs'
 import { APPROVAL_KINDS, approverStanding, mayApprove } from './self-approval.mjs'
+import { instantCalendarDay } from './tenant-calendar-day.mjs'
 
 // Open sales orders outside the business context's latest orders, read by id
 // for the chat's list of orders still to ship.
@@ -58,13 +59,13 @@ export async function readsEveryWarehouse(prisma, tenantId, warehouseIds) {
 // its record (metadata.lastReason, written by the reject and cancel commands,
 // which need a reason), by id. Read here for the assistant only: the shared
 // request mapper and its routes are unchanged (#430 review).
-async function closedRequestReasons(prisma, tenantId, ids) {
+async function closedRequestReasons(prisma, tenantId, ids, timeZone) {
   if (!ids.length || typeof prisma?.purchaseRequest?.findMany !== 'function') return new Map()
   const rows = await prisma.purchaseRequest.findMany({ where: { tenantId, id: { in: ids } }, select: { id: true, metadata: true } }).catch(() => [])
   return new Map(array(rows).map((row) => {
     const meta = row.metadata && typeof row.metadata === 'object' ? row.metadata : {}
     const last = array(meta.timeline).at(-1)
-    return [text(row.id), { reason: text(meta.lastReason) || null, decidedOn: text(last?.at).slice(0, 10) || null }]
+    return [text(row.id), { reason: text(meta.lastReason) || null, decidedOn: instantDay(last?.at, timeZone) }]
   }))
 }
 
@@ -88,11 +89,15 @@ async function closedRequestReasons(prisma, tenantId, ids) {
 const array = (value) => Array.isArray(value) ? value : []
 const text = (value) => String(value ?? '').trim()
 const amount = (value) => value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value)
-// A stored date as its YYYY-MM-DD day, or null.
+// A stored date as its YYYY-MM-DD day, or null. Only for a date-only field: an
+// arrival, decision or creation time is an instant, read with instantDay.
 const dayOf = (value) => {
   const raw = value instanceof Date ? (Number.isNaN(value.getTime()) ? '' : value.toISOString()) : text(value)
   return /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : null
 }
+// The workspace's day of an instant, or null: a delivery at 8 PM in New York
+// arrived today, not tomorrow (which isRecent would leave out).
+const instantDay = (value, timeZone) => instantCalendarDay(value, timeZone) || null
 // Within the last AI_SKILL_RECENT_DAYS days of the report day, today included.
 const isRecent = (day, asOf) => {
   if (!day || !asOf) return false
@@ -316,19 +321,19 @@ function openInvoiceDifference(row) {
 // Committed supplier invoices with an open difference from the order or
 // receipt (facts.invoices.variances); the supplier only with the partner
 // snapshot.
-function invoiceVariances(committed, visibility) {
+function invoiceVariances(committed, visibility, timeZone) {
   return committed
     .filter(openInvoiceDifference)
-    .map((row) => ({ id: text(row.id), invoiceNumber: text(row.invoiceNumber || row.id), supplierId: visibility.partner ? text(row.supplierId) : '', supplier: visibility.partner ? text(row.supplierName || row.supplierId) : null, poId: text(row.poId || row.relatedPo) || null, status: text(row.status), matchStatus: text(row.matchStatus) || null, variance: visibility.amounts.invoice_amounts ? amount(row.varianceAmount) : null, currency: text(row.currency) || null, invoiceDate: dayOf(row.invoiceDate || row.createdAt) }))
+    .map((row) => ({ id: text(row.id), invoiceNumber: text(row.invoiceNumber || row.id), supplierId: visibility.partner ? text(row.supplierId) : '', supplier: visibility.partner ? text(row.supplierName || row.supplierId) : null, poId: text(row.poId || row.relatedPo) || null, status: text(row.status), matchStatus: text(row.matchStatus) || null, variance: visibility.amounts.invoice_amounts ? amount(row.varianceAmount) : null, currency: text(row.currency) || null, invoiceDate: (dayOf(row.invoiceDate) || instantDay(row.createdAt, timeZone)) }))
 }
 
 // Receipts with rejected quantities on an open purchase order, receipts not
 // yet posted, and receipts of the last AI_SKILL_RECENT_DAYS days (facts.receipts).
-function receiptFacts(receiptRows, reportRows, asOf) {
+function receiptFacts(receiptRows, reportRows, asOf, timeZone) {
   const openPoIds = new Set(reportRows.filter(isOpenPurchaseOrder).map((po) => text(po.id)))
   const receipts = array(receiptRows).map((row) => ({
     id: text(row.id), documentNumber: text(row.documentNumber || row.id), poId: text(row.poId) || null, supplierId: text(row.supplierId) || null, supplier: text(row.supplierName || row.supplierId),
-    postingStatus: text(row.postingStatus) || null, arrivedDay: dayOf(row.arrivedAt),
+    postingStatus: text(row.postingStatus) || null, arrivedDay: instantDay(row.arrivedAt, timeZone),
     rejected: array(row.lines).reduce((sum, line) => sum + (amount(line.rejectedQty) ?? 0), 0),
     unit: [...new Set(array(row.lines).map((line) => text(line.unit)).filter(Boolean))].join('/') || null,
     poOpen: openPoIds.has(text(row.poId)),
@@ -346,7 +351,7 @@ function receiptFacts(receiptRows, reportRows, asOf) {
 // from the receipts read (2026-11-09 on Flash: "When did we last receive
 // 85123A?" had no receipt lines to read). Reversed ones are left out. read is
 // how many receipts that is.
-function latestReceiptFacts(receiptRows) {
+function latestReceiptFacts(receiptRows, timeZone) {
   const bySku = {}
   for (const row of array(receiptRows)) {
     if (row.reversedAt || text(row.postingStatus) === 'reversed') continue
@@ -354,24 +359,24 @@ function latestReceiptFacts(receiptRows) {
       const sku = text(line.sku)
       const accepted = amount(line.acceptedQty) ?? 0
       if (!sku || accepted <= 0) continue
-      ;(bySku[sku] ||= []).push({ id: text(row.id), documentNumber: text(row.documentNumber || row.id), poId: text(row.poId) || null, supplier: text(row.supplierName || row.supplierId) || null, arrivedDay: dayOf(row.arrivedAt), accepted, rejected: amount(line.rejectedQty) ?? 0, unit: text(line.unit) || null, postingStatus: text(row.postingStatus) || null })
+      ;(bySku[sku] ||= []).push({ id: text(row.id), documentNumber: text(row.documentNumber || row.id), poId: text(row.poId) || null, supplier: text(row.supplierName || row.supplierId) || null, arrivedDay: instantDay(row.arrivedAt, timeZone), accepted, rejected: amount(line.rejectedQty) ?? 0, unit: text(line.unit) || null, postingStatus: text(row.postingStatus) || null })
     }
   }
   for (const sku of Object.keys(bySku)) bySku[sku] = bySku[sku].sort((a, b) => text(b.arrivedDay).localeCompare(text(a.arrivedDay)) || b.documentNumber.localeCompare(a.documentNumber)).slice(0, LATEST_RECEIPTS)
-  return { latestBySku: bySku, read: array(receiptRows).length, byPo: receiptsByOrder(receiptRows) }
+  return { latestBySku: bySku, read: array(receiptRows).length, byPo: receiptsByOrder(receiptRows, timeZone) }
 }
 
 // Every receipt read, by its purchase order, oldest first: what each delivery
 // accepted and rejected (design audit 2026-11-15, L5-04: one order's receipts
 // were only the rejected and the unposted ones).
-function receiptsByOrder(receiptRows) {
+function receiptsByOrder(receiptRows, timeZone) {
   const byPo = {}
   for (const row of array(receiptRows)) {
     const poId = text(row.poId)
     if (!poId) continue
     const lines = array(row.lines)
     ;(byPo[poId] ||= []).push({
-      id: text(row.id), documentNumber: text(row.documentNumber || row.id), arrivedDay: dayOf(row.arrivedAt), postingStatus: text(row.postingStatus) || null,
+      id: text(row.id), documentNumber: text(row.documentNumber || row.id), arrivedDay: instantDay(row.arrivedAt, timeZone), postingStatus: text(row.postingStatus) || null,
       reversed: Boolean(row.reversedAt) || text(row.postingStatus) === 'reversed',
       accepted: lines.reduce((sum, line) => sum + (amount(line.acceptedQty) ?? 0), 0), rejected: lines.reduce((sum, line) => sum + (amount(line.rejectedQty) ?? 0), 0),
       unit: [...new Set(lines.map((line) => text(line.unit)).filter(Boolean))].join('/') || null,
@@ -412,8 +417,8 @@ export async function readAiSkillSupplierIssueFacts(skillContext, { purchaseOrde
   const openReport = buildOpenPurchaseOrdersReport(reportRows, { export: 'true' }, now, { timeZone: tenant.timezone })
   const facts = { tenantId, timezone: tenant.timezone, today, asOf: openReport.asOf, visibility, purchaseOrders: null, invoices: null, receipts: null }
   if (visible.purchase_orders) facts.purchaseOrders = { rows: openPurchaseOrderRows(openReport, purchaseOrderLines(reportRows, visibility), visibility) }
-  if (visible.supplier_invoices) facts.invoices = { variances: invoiceVariances(committedInvoicesOf(business.supplierInvoices), visibility) }
-  if (visible.receipts) facts.receipts = receiptFacts(business.receipts, reportRows, facts.asOf)
+  if (visible.supplier_invoices) facts.invoices = { variances: invoiceVariances(committedInvoicesOf(business.supplierInvoices), visibility, tenant.timezone) }
+  if (visible.receipts) facts.receipts = receiptFacts(business.receipts, reportRows, facts.asOf, tenant.timezone)
   return facts
 }
 
@@ -511,7 +516,7 @@ export async function readAiSkillFacts(skillContext, { openPurchaseRequests = fa
     // whom, as the supplier page shows them (2026-11-09 on Flash: "Acme 是几级
     // 供应商？为什么？" was answered "the records do not say why").
     const tierBasis = (row) => (tierOf(row.tier) && text(row.tierReason)
-      ? { tierReason: text(row.tierReason), tierSetOn: row.tierSetAt ? new Date(row.tierSetAt).toISOString().slice(0, 10) : null, tierSetBy: text(row.tierSetBy?.name) || null }
+      ? { tierReason: text(row.tierReason), tierSetOn: instantDay(row.tierSetAt, tenant.timezone), tierSetBy: text(row.tierSetBy?.name) || null }
       : {})
     facts.suppliers = array(business.suppliers).map((row) => ({
       id: text(row.id || row.supplierId), code: text(row.supplierCode || row.code) || null, name: text(row.name || row.supplierName), tier: tierOf(row.tier), ...tierBasis(row),
@@ -618,12 +623,12 @@ export async function readAiSkillFacts(skillContext, { openPurchaseRequests = fa
       committed: visibility.amounts.invoice_amounts ? kpiMoney(kpi(finance, 'invoice_amount')) : null,
       committedCount: committed.length,
       matchCounts: committed.reduce((counts, row) => { counts[aiSkillInvoiceMatch(row)] += 1; return counts }, { matched: 0, exception: 0, pending: 0 }),
-      variances: invoiceVariances(committed, visibility),
+      variances: invoiceVariances(committed, visibility, tenant.timezone),
       // Invoices dated in the last AI_SKILL_RECENT_DAYS days, for recent
       // supplier activity. Without the partner snapshot they name no supplier.
       recent: array(business.supplierInvoices)
-        .filter((row) => !UNCOMMITTED_INVOICE_STATUSES.has(text(row.status).toLowerCase()) && isRecent(dayOf(row.invoiceDate || row.createdAt), facts.asOf))
-        .map((row) => ({ id: text(row.id), invoiceNumber: text(row.invoiceNumber || row.id), supplierId: visibility.partner ? text(row.supplierId) : '', invoiceDate: dayOf(row.invoiceDate || row.createdAt) })),
+        .filter((row) => !UNCOMMITTED_INVOICE_STATUSES.has(text(row.status).toLowerCase()) && isRecent((dayOf(row.invoiceDate) || instantDay(row.createdAt, tenant.timezone)), facts.asOf))
+        .map((row) => ({ id: text(row.id), invoiceNumber: text(row.invoiceNumber || row.id), supplierId: visibility.partner ? text(row.supplierId) : '', invoiceDate: (dayOf(row.invoiceDate) || instantDay(row.createdAt, tenant.timezone)) })),
     }
   }
 
@@ -655,7 +660,7 @@ export async function readAiSkillFacts(skillContext, { openPurchaseRequests = fa
       // has none, so "were any rejected, and why?" was answered "none"
       // (2026-11-20 question set).
       const closedRows = array(business.purchaseRequests).filter((row) => ['rejected', 'cancelled'].includes(text(row.status)))
-      const reasons = await closedRequestReasons(prisma, tenantId, closedRows.map((row) => text(row.id)).filter(Boolean))
+      const reasons = await closedRequestReasons(prisma, tenantId, closedRows.map((row) => text(row.id)).filter(Boolean), tenant.timezone)
       facts.purchaseRequests.closed = closedRows.map((row) => ({
         id: text(row.id), number: text(row.number || row.id), status: text(row.status), reason: reasons.get(text(row.id))?.reason ?? null, decidedOn: reasons.get(text(row.id))?.decidedOn ?? null,
         skus: [...new Set(array(row.lines).map((line) => text(line.sku)).filter(Boolean))],
@@ -675,7 +680,7 @@ export async function readAiSkillFacts(skillContext, { openPurchaseRequests = fa
     }
   }
 
-  if (visible.receipts) facts.receipts = { ...receiptFacts(business.receipts, reportRows, facts.asOf), ...latestReceiptFacts(business.receipts) }
+  if (visible.receipts) facts.receipts = { ...receiptFacts(business.receipts, reportRows, facts.asOf, tenant.timezone), ...latestReceiptFacts(business.receipts, tenant.timezone) }
 
   const { records, checked } = recordsNeedingData({ reportRows, openReport, business, raw, visible, visibility, tenantId })
   facts.records = records
