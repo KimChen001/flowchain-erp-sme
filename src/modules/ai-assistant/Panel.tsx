@@ -3,7 +3,7 @@ import { TodayDecisionCards } from "../overview/DecisionCards";
 import { useDialogFocus } from "../../components/ui/useDialogFocus";
 import { translate, useI18n } from "../../i18n/I18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, BookOpen, Clock3, FilePlus2, History, ListChecks, Maximize2, MessageSquareText, Minimize2, MoreHorizontal, Send, Square, SquarePen, Sparkles, Truck, Upload, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, BookOpen, CalendarClock, Clock3, FilePlus2, History, ListChecks, Maximize2, MessageSquareText, Minimize2, MoreHorizontal, Send, Square, SquarePen, Sparkles, Truck, Upload, X, type LucideIcon } from "lucide-react";
 import { QUESTION_LIMITS } from "../../../shared/assistant-protocol.mjs";
 import type { CanonicalFocusTarget } from "../../lib/evidenceLinks";
 import { A } from "../../components/ui";
@@ -20,6 +20,8 @@ import { assistantV2Failure, newThreadId, streamAssistantV2, type AssistantV2For
 import { previousTurnsOf } from "./v2/previousTurns";
 import { NOTICES_WITHOUT_ANSWERS, NoAssistantLinks } from "./v2/NoAssistantLinks";
 import { ConversationList } from "./v2/ConversationList";
+import { InstructionNewsRows, StandingInstructions } from "./v2/StandingInstructions";
+import { fetchStandingInstructions, instructionNews, type StandingInstruction } from "./v2/instructionsClient";
 import { deleteSavedConversation, fetchSavedConversation, fetchSavedConversations, restoredMessages, type SavedAnswerNote, type SavedConversationSummary } from "./v2/conversations";
 
 export type ActiveContext = {
@@ -242,6 +244,16 @@ export default function FloatingAiAssistant({
   const [historyFailed, setHistoryFailed] = useState(false);
   const [historyNote, setHistoryNote] = useState<"openFailed" | "deleteFailed" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  // The user's standing instructions, where this server runs them: the list
+  // view, and what the last runs left for them, said on the welcome.
+  const [instructionsOpen, setInstructionsOpen] = useState(false);
+  const [instructions, setInstructions] = useState<StandingInstruction[] | null>(null);
+  const [instructionsFailed, setInstructionsFailed] = useState(false);
+
+  function showConversation() {
+    setHistoryOpen(false);
+    setInstructionsOpen(false);
+  }
 
   function refreshReadiness() {
     readinessRequestedRef.current = true;
@@ -251,8 +263,8 @@ export default function FloatingAiAssistant({
   useEffect(() => {
     if (!openSignal) return;
     setOpen(true);
-    // Opened from a report or the header: show the conversation, not the saved list.
-    setHistoryOpen(false);
+    // Opened from a report or the header: show the conversation, not a list.
+    showConversation();
     if (docked) inputRef.current?.focus();
   }, [openSignal]);
 
@@ -263,7 +275,7 @@ export default function FloatingAiAssistant({
     if (!pageQuestion) return;
     onPageQuestionTaken?.();
     setOpen(true);
-    setHistoryOpen(false);
+    showConversation();
     if (requestInFlightRef.current) {
       if (messages.filter((message) => message.role === "user").at(-1)?.content !== pageQuestion.text) setWaitingQuestion(pageQuestion.text);
     }
@@ -290,6 +302,19 @@ export default function FloatingAiAssistant({
   useEffect(() => {
     if (open && emptyConversation) refreshConversations();
   }, [open, emptyConversation]);
+
+  async function refreshInstructions() {
+    try {
+      setInstructions(await fetchStandingInstructions());
+      setInstructionsFailed(false);
+    } catch {
+      setInstructionsFailed(true);
+    }
+  }
+  const instructionsHere = readiness?.standingInstructions === true;
+  useEffect(() => {
+    if (open && emptyConversation && instructionsHere) void refreshInstructions();
+  }, [open, emptyConversation, instructionsHere]);
 
   const minimizeAssistant = () => setOpen(false);
   const restoreAssistant = () => setOpen(true);
@@ -372,6 +397,15 @@ export default function FloatingAiAssistant({
   // place is held while Today is read, so no card moves under the pointer.
   const attentionShown = !about && !notice && !setupStarters && attention?.length !== 0;
   const firstCard = attentionShown ? 2 : 0;
+  const news = instructionsHere ? instructionNews(instructions) : [];
+  const welcomeLines = news.length || attentionShown ? (
+    <>
+      <InstructionNewsRows news={news} onOpen={openInstructions} />
+      {attentionShown ? <AttentionRows facts={attention} disabled={asking} onAsk={askAi} /> : null}
+    </>
+  ) : null;
+  // A list (saved conversations or standing instructions) in the conversation's place.
+  const listOpen = historyOpen || instructionsOpen;
   const emptyPrompts = notice ? [] : about ? aboutStarters : setupStarters ? SETUP_STARTERS.map((key) => translate(language, key))
     : (recordPrompt ? [...workspacePrompts.slice(0, 3), recordPrompt] : workspacePrompts).slice(firstCard);
   const emptyPromptIcons = about ? [] : setupStarters ? SETUP_STARTER_ICONS
@@ -414,8 +448,16 @@ export default function FloatingAiAssistant({
   function toggleHistory() {
     setConfirmDelete(null);
     setHistoryNote(null);
+    setInstructionsOpen(false);
     if (!historyOpen) refreshConversations();
     setHistoryOpen((value) => !value);
+  }
+
+  function openInstructions() {
+    setMenuOpen(false);
+    setHistoryOpen(false);
+    setInstructionsOpen(true);
+    void refreshInstructions();
   }
 
   // A saved conversation replaces the one shown, and the next question
@@ -519,7 +561,7 @@ export default function FloatingAiAssistant({
     setAsking(true);
     setAskedAbout(about);
     if (!keepInput) setInput("");
-    setHistoryOpen(false);
+    showConversation();
     setMessages((current) => [...current, { role: "user", content: message }, { role: "assistant", content: "", id: answerId, question: message, v2: answer }]);
     try {
       const events = streamAssistantV2({
@@ -571,7 +613,7 @@ export default function FloatingAiAssistant({
             {/* A long first question wraps to a second line rather than being cut after a word. */}
             <h2 data-testid="ai-assistant-title" className="line-clamp-2 min-w-0 flex-1 break-words text-[14px] font-semibold leading-5" style={{ color: A.label }} title={panelTitle}>{panelTitle}</h2>
             <HeaderButton testId="ai-history-toggle" label={translate(language, "ai.v2.history.open")} expanded={historyOpen} onClick={toggleHistory}><History size={16} /></HeaderButton>
-            <HeaderButton label={zh ? "新对话" : "New conversation"} onClick={() => { setHistoryOpen(false); startNewConversation(); }}><SquarePen size={16} /></HeaderButton>
+            <HeaderButton label={zh ? "新对话" : "New conversation"} onClick={() => { showConversation(); startNewConversation(); }}><SquarePen size={16} /></HeaderButton>
             <div className="relative">
               <HeaderButton testId="ai-more-menu" label={zh ? "更多" : "More"} expanded={menuOpen} onClick={() => setMenuOpen((value) => !value)}><MoreHorizontal size={16} /></HeaderButton>
               {menuOpen ? (
@@ -580,6 +622,12 @@ export default function FloatingAiAssistant({
                     <BookOpen size={15} style={{ color: A.gray1 }} aria-hidden />
                     {zh ? "管理资料" : "Knowledge library"}
                   </button>
+                  {instructionsHere ? (
+                    <button type="button" role="menuitem" data-testid="ai-standing-instructions" onClick={openInstructions} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-50" style={{ color: A.label }}>
+                      <CalendarClock size={15} style={{ color: A.gray1 }} aria-hidden />
+                      {translate(language, "ai.v2.instructions.open")}
+                    </button>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -610,7 +658,18 @@ export default function FloatingAiAssistant({
                 />
               </div>
             ) : null}
-            {!historyOpen && messages.length === 0 && (
+            {instructionsOpen ? (
+              <div data-testid="ai-instructions">
+                <button type="button" data-testid="ai-instructions-back" onClick={() => { setInstructionsOpen(false); void refreshInstructions(); }} className="-ml-1 mb-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1.5 text-[13px] font-medium hover:bg-slate-50" style={{ color: A.blue }}>
+                  <ArrowLeft size={15} aria-hidden />
+                  {translate(language, "ai.v2.history.back")}
+                </button>
+                <h3 className="text-base font-semibold" style={{ color: A.label }}>{translate(language, "ai.v2.instructions.title")}</h3>
+                <p className="mb-3 mt-0.5 text-[12px]" style={{ color: A.gray1 }}>{translate(language, "ai.v2.instructions.kept")}</p>
+                <StandingInstructions rules={instructions} failed={instructionsFailed} onChanged={refreshInstructions} onNavigate={minimizeAfterNavigate} />
+              </div>
+            ) : null}
+            {!listOpen && messages.length === 0 && (
               <div data-testid="ai-welcome">
                 <h3 className="text-xl font-semibold" style={{ color: A.label }}>{greeting}</h3>
                 <p data-testid="ai-runtime-boundary" className="mt-1.5 text-sm leading-relaxed" style={{ color: A.gray1 }}>{zh ? "采购、销售、库存、财务都可以问，也能帮你起草单据和邮件，你确认后才会提交。" : "Ask about purchasing, sales, inventory or finance. I can also draft documents and emails; nothing is submitted until you confirm."}</p>
@@ -624,7 +683,7 @@ export default function FloatingAiAssistant({
                     the decisions waiting on Today, with their buttons (docs/drafted-decisions-design.md §4.8). */}
                 {about ? null : (
                   <div className="mt-5">
-                    <TodayDecisionCards onAttention={setAttention} lead={attentionShown ? <AttentionRows facts={attention} disabled={asking} onAsk={askAi} /> : null} />
+                    <TodayDecisionCards onAttention={setAttention} lead={welcomeLines} />
                   </div>
                 )}
                 {emptyPrompts.length ? (
@@ -661,7 +720,7 @@ export default function FloatingAiAssistant({
                 ) : null}
               </div>
             )}
-            {!historyOpen && messages.length > 0 && (
+            {!listOpen && messages.length > 0 && (
               <div className="space-y-6">
                 {messages.map((message, index) => message.role === "user" ? (
                   <div key={`${message.role}-${index}`} className="flex justify-end">

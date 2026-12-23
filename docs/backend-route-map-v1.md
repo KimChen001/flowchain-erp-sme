@@ -40,7 +40,7 @@ Off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`: every route then answers
 
 | Method | Path | Class | Source | Mutation | Notes |
 |---|---|---|---|---|---|
-| `GET` | `/api/automation-rules` | Read | `AutomationRule`, last `AutomationRun` | None | The instructions, their state and last run. |
+| `GET` | `/api/automation-rules` | Read | `AutomationRule`, last `AutomationRun`, draft purchase requests with `source` `automation` | None | The instructions, their state, next and last run, and the drafts still waiting. |
 | `POST` | `/api/automation-rules/preview` | Preview | reorder list, approved suppliers | None | What the instruction would draft now, and the fingerprint the next three routes ask for. |
 | `POST` | `/api/automation-rules` | Write | `AutomationRule` | Creates one, switched on; audit | At most 20 on or paused per workspace. |
 | `PUT` | `/api/automation-rules/:id` | Write | `AutomationRule` | Next version; audit | Owner only, with `expectedVersion`. |

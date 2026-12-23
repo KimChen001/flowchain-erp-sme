@@ -17,7 +17,7 @@ import {
   planAutomationRequests,
   stillSetAside,
 } from '../domain/automation-rules.mjs'
-import { AUTOMATION_RUN_TRIES } from '../domain/automation-schedule.mjs'
+import { AUTOMATION_RUN_TRIES, nextPeriod } from '../domain/automation-schedule.mjs'
 import { resolveProvisionedActor } from '../domain/pilot-identity.mjs'
 import { canonicalPurchaseRequestLines, tenantScopedProcurementMasterData } from '../domain/procurement-workflow.mjs'
 import { allocationTruncatedSubjects, createReorderListReadService } from '../domain/reorder-list-read-service.mjs'
@@ -46,6 +46,9 @@ import { createBusinessReadContextService } from './business-read-context-servic
 
 const RUN_TIMEOUT_MS = 120_000
 const READ_AT_ONCE = 5
+// Drafts of every rule read for the list, and how many of one rule it names.
+const WAITING_READ = 500
+const WAITING_NAMED = 10
 const ADMIN_PERMISSION = 'settings.workspace.manage'
 
 const array = (value) => (Array.isArray(value) ? value : [])
@@ -210,7 +213,7 @@ export function createAutomationService({ prisma, repositories, now = () => new 
     startedAt: run.startedAt.toISOString(),
     finishedAt: run.finishedAt?.toISOString() || null,
   })
-  const ruleView = (rule, { actor, lastRun = null, ownerName = null } = {}) => ({
+  const ruleView = (rule, { actor, lastRun = null, ownerName = null, waiting = [], nextRunOn = null } = {}) => ({
     id: rule.id,
     ...specOf(rule),
     state: rule.state,
@@ -222,6 +225,9 @@ export function createAutomationService({ prisma, repositories, now = () => new 
     switchedOnAt: rule.switchedOnAt.toISOString(),
     createdAt: rule.createdAt.toISOString(),
     lastRun: runView(lastRun, { prices: holds(actor, 'procurement.prices.read') }),
+    // Its drafts nobody has submitted or cancelled yet, from any run.
+    waitingDrafts: { count: waiting.length, documents: waiting.slice(0, WAITING_NAMED) },
+    nextRunOn,
   })
 
   // A rule its reader may see: their own, or any for an administrator. Others
@@ -233,7 +239,14 @@ export function createAutomationService({ prisma, repositories, now = () => new 
   }
   // It runs with its owner's permissions, so only the owner says what it does.
   const assertOwner = (rule, actor) => { if (rule.ownerId !== actor.user.id) fail(403, 'AUTOMATION_OWNER_ONLY', 'Only the person who set this up can do this. You can switch it off.') }
-  const viewOf = (rule, actor) => ruleView(rule, { actor, ownerName: rule.owner?.name || null })
+  // One rule as the list shows it.
+  async function viewOf(rule, actor) {
+    const [lastRun, standing] = await Promise.all([
+      prisma.automationRun.findFirst({ where: { ruleId: rule.id }, orderBy: [{ startedAt: 'desc' }] }),
+      standingOf(actor.tenantId, [rule]),
+    ])
+    return ruleView(rule, { actor, lastRun, ownerName: rule.owner?.name || null, ...standing(rule) })
+  }
 
   // One run at a time per workspace. The lock belongs to a transaction, so
   // PostgreSQL lets it go when the process that holds it dies. The work goes
@@ -256,6 +269,27 @@ export function createAutomationService({ prisma, repositories, now = () => new 
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     })
     return rows.map((row) => ({ id: row.id, number: row.number || row.id, supplierId: row.supplierId, supplierName: row.supplierName, amount: row.amount === null ? null : Number(row.amount), currency: row.currency, lines: row._count.lines }))
+  }
+
+  // The drafts each rule left that still wait for a person, newest first, and
+  // the day each rule that is on runs next. For the list only.
+  async function standingOf(tenantId, rules) {
+    if (!rules.length) return () => ({})
+    const [rows, timeZone] = await Promise.all([
+      prisma.purchaseRequest.findMany({
+        where: { tenantId, source: 'automation', status: 'draft' },
+        select: { id: true, number: true, supplierName: true, metadata: true },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        take: WAITING_READ,
+      }),
+      readClientTimezone(prisma, tenantId),
+    ])
+    const waiting = new Map(rules.map((rule) => [rule.id, []]))
+    for (const row of rows) waiting.get(text(row.metadata?.automation?.ruleId))?.push({ id: row.id, number: row.number || row.id, supplierName: row.supplierName })
+    return (rule) => ({
+      waiting: waiting.get(rule.id),
+      nextRunOn: rule.state === AUTOMATION_RULE_STATES.on ? nextPeriod(rule.trigger, { now: now(), timeZone }) : null,
+    })
   }
 
   async function lastDraftsCancelled(rule) {
@@ -317,7 +351,8 @@ export function createAutomationService({ prisma, repositories, now = () => new 
       const rules = await prisma.automationRule.findMany({ where: { tenantId: actor.tenantId, ...(holds(actor, ADMIN_PERMISSION) ? {} : { ownerId: actor.user.id }) }, include: { owner: { select: { name: true } } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
       const runs = rules.length ? await prisma.automationRun.findMany({ where: { ruleId: { in: rules.map((rule) => rule.id) } }, orderBy: [{ ruleId: 'asc' }, { startedAt: 'desc' }], distinct: ['ruleId'] }) : []
       const last = new Map(runs.map((run) => [run.ruleId, run]))
-      return { rules: rules.map((rule) => ruleView(rule, { actor, lastRun: last.get(rule.id), ownerName: rule.owner?.name || null })), limits: AUTOMATION_LIMITS, maxRules: AUTOMATION_RULES_PER_WORKSPACE, canInstruct: !missingPermissions(actor).length }
+      const standing = await standingOf(actor.tenantId, rules)
+      return { rules: rules.map((rule) => ruleView(rule, { actor, lastRun: last.get(rule.id), ownerName: rule.owner?.name || null, ...standing(rule) })), limits: AUTOMATION_LIMITS, maxRules: AUTOMATION_RULES_PER_WORKSPACE, canInstruct: !missingPermissions(actor).length }
     },
 
     async create(input, context) {

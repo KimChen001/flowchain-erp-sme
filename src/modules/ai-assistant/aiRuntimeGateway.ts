@@ -12,6 +12,8 @@ export type AiRuntimeReadiness = {
   // With the assistant on: the first-day checklist, as Today shows it; null
   // when it could not be read.
   setup?: { open: boolean; firstStepsOpen: boolean } | null;
+  // This server runs standing instructions, so the panel lists the user's own.
+  standingInstructions?: boolean;
   // With the assistant off: why, as a notice code the panel words.
   notice?: AiRuntimeReadinessNotice;
 };

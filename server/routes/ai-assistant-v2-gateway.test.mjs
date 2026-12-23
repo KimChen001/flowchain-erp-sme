@@ -342,6 +342,14 @@ test('readiness says whether v2 answers this user', async () => {
   assert.equal(assistantV2Enabled({ env: V2, identity: { authenticated: true, tenantId: 't' }, aiWorkspaceAccessStatus: 'off', aiAssistantV2ModelClient: {} }), false, 'access off')
 })
 
+test('readiness names standing instructions only where the server runs them, with or without the assistant', async () => {
+  const { readiness } = setup({ client: createScriptedModelClient(OVERDUE) })
+  assert.equal('standingInstructions' in (await readiness()).payload, false)
+  assert.equal((await readiness({ env: { ...V2, FLOWCHAIN_STANDING_INSTRUCTIONS: 'true' } })).payload.standingInstructions, true)
+  const off = (await readiness({ env: { FLOWCHAIN_STANDING_INSTRUCTIONS: 'true' } })).payload
+  assert.deepEqual([off.assistantV2, off.standingInstructions], [false, true])
+})
+
 test('form results: a request this user created from the form becomes a note; another user\'s, or another form\'s, is ignored', async () => {
   const requests = {
     'PR-0231': { id: 'PR-0231', status: 'draft', requester: 'workspace-administrator-user' },
