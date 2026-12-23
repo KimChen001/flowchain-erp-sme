@@ -34,6 +34,20 @@
 |---|---|---|---|---|---|
 | `GET` | `/api/today-cockpit` | Read | Today Cockpit read model | None | Aggregates procurement and inventory read models. |
 
+## Standing Instructions
+
+Off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`: every route then answers `404`. Nothing starts a run by itself yet. Each route needs `procurement.purchase_request.create`, `inventory.balance.read` and `procurement.prices.read`, except reading and switching off. A reader sees their own; `settings.workspace.manage` sees every one and may switch it off.
+
+| Method | Path | Class | Source | Mutation | Notes |
+|---|---|---|---|---|---|
+| `GET` | `/api/automation-rules` | Read | `AutomationRule`, last `AutomationRun` | None | The instructions, their state and last run. |
+| `POST` | `/api/automation-rules/preview` | Preview | reorder list, approved suppliers | None | What the instruction would draft now, and the fingerprint the next three routes ask for. |
+| `POST` | `/api/automation-rules` | Write | `AutomationRule` | Creates one, switched on; audit | At most 20 on or paused per workspace. |
+| `PUT` | `/api/automation-rules/:id` | Write | `AutomationRule` | Next version; audit | Owner only, with `expectedVersion`. |
+| `POST` | `/api/automation-rules/:id/switch` | Write | `AutomationRule` | On or off; audit | On is the owner's, and needs a new dry run. |
+| `POST` | `/api/automation-rules/:id/run` | Write | reorder list | Draft purchase requests with `source` `automation`, one `AutomationRun`; audit | Owner only. The same `requestKey` is the same run. |
+| `GET` | `/api/automation-rules/:id/runs` | Read | `AutomationRun` | None | The last 30 runs. |
+
 ## Sales Demand Read APIs
 
 | Method | Path | Class | Source | Mutation | Notes |
