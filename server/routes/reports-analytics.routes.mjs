@@ -1,9 +1,10 @@
-import { buildRuntimeGovernedReport, getRuntimeReportCatalog } from '../domain/runtime-report-read-model.mjs'
+import { buildRuntimeGovernedReport, getRuntimeReportCatalog, reportSalesOrderIds } from '../domain/runtime-report-read-model.mjs'
 import { readBusinessContext } from '../services/runtime-business-read-service.mjs'
 import { buildOpenPurchaseOrdersReport } from '../domain/open-purchase-orders-report.mjs'
 import { readTenantTimezone } from '../domain/tenant-timezone.mjs'
 import { createSupplierScorecardReadService } from '../domain/supplier-scorecard.mjs'
 import { getPrismaClient } from '../persistence/prisma-client.mjs'
+import { ALLOCATION_READ_LIMIT } from '../repositories/repository-read-scope.mjs'
 import { reportReadAccess, scopeBusinessContext, sendReadAccessError } from '../domain/report-read-access.mjs'
 import { allocationTruncatedSubjects, createReorderListReadService } from '../domain/reorder-list-read-service.mjs'
 import { buildRuntimeInventoryAllocation } from '../domain/runtime-inventory-allocation-read-model.mjs'
@@ -22,12 +23,13 @@ async function routeReports(ctx) {
   // unscoped context for each SKU's reserved and available quantity.
   // Inventory is read in the reader's warehouses only, so availability counts
   // every order's demand against the stock the reader may see.
-  const readerContext = async (subject) => {
+  const readerContext = async (subject, input = {}, everyRow = false) => {
     const access = await reportReadAccess(ctx)
     const context = await readBusinessContext(ctx, { warehouseIds: access.warehouseIds })
     const scoped = scopeBusinessContext(context, access)
     const salesOrderGroups = await salesOrderSummary(subject, context, access)
-    return { context: salesOrderGroups ? { ...scoped, salesOrderGroups } : scoped, allocationContext: context, warehouseIds: access.warehouseIds, access }
+    const details = salesOrderGroups && subject === 'sales' ? await salesOrderDetails(salesOrderGroups, input, everyRow, access) : null
+    return { context: salesOrderGroups ? { ...scoped, salesOrderGroups, ...details } : scoped, allocationContext: context, warehouseIds: access.warehouseIds, access }
   }
   // A dashboard shows the first rows of its table and counts the rest. Every
   // row goes only with a download (export: true, as the open purchase orders
@@ -36,10 +38,9 @@ async function routeReports(ctx) {
   // The context reads the latest 500 sales orders. When there are more, the
   // sales figures of the overview and sales dashboards (order count, amounts,
   // months, customers, status and shipping) come from the database's totals
-  // over every order instead (summarizeOrdersForReport), so they are true; the
-  // detail rows and the download stay the orders read. Left out when the
-  // reader cannot read sales orders, or the totals cannot be read: the
-  // dashboard then counts the orders read and says they were cut off.
+  // over every order instead (summarizeOrdersForReport), so they are true. Left
+  // out when the reader cannot read sales orders, or the totals cannot be
+  // read: the dashboard then counts the orders read and says they were cut off.
   const salesOrderSummary = async (subject, context, access) => {
     const dashboard = DASHBOARD_SUBJECTS.has(subject) ? subject : 'overview'
     if (!['overview', 'sales'].includes(dashboard) || !access.collections.salesOrders || !ctx.identity?.tenantId) return null
@@ -49,6 +50,21 @@ async function routeReports(ctx) {
     try {
       const groups = await repository.summarizeOrdersForReport({ tenantId: ctx.identity.tenantId, timeZone: await readTenantTimezone(ctx) })
       return Array.isArray(groups) ? groups : null
+    } catch {
+      return null
+    }
+  }
+  // The orders the sales dashboard's table lists, read for it: a customer's or
+  // a month's orders were missing from the table when they were not among the
+  // latest 500. A download reads every one, up to ALLOCATION_READ_LIMIT.
+  // Without them the table lists the orders read, and the notice says so.
+  const salesOrderDetails = async (groups, input, everyRow, access) => {
+    const repository = ctx.repositories.salesOrders
+    if (typeof repository.listOrdersByIds !== 'function' || !groups.every((group) => Array.isArray(group.orderIds))) return null
+    const ids = reportSalesOrderIds(groups, input, { everyRow })
+    try {
+      const orders = await repository.listOrdersByIds({ tenantId: ctx.identity.tenantId, ids: ids.slice(0, ALLOCATION_READ_LIMIT) })
+      return { salesOrderDetails: scopeBusinessContext({ salesOrders: orders }, access).salesOrders, salesOrderDetailsWhole: ids.length <= ALLOCATION_READ_LIMIT }
     } catch {
       return null
     }
@@ -136,7 +152,7 @@ async function routeReports(ctx) {
 
   if (req.method === 'POST' && url.pathname === '/api/reports/query') {
     const body = await readBody(req)
-    const reader = await readerContext(body?.subject)
+    const reader = await readerContext(body?.subject, body, body?.export === true)
     answer(buildRuntimeGovernedReport(reader.context, body, await overviewOptions(reader, body?.subject)), body?.export === true)
     return true
   }
@@ -144,7 +160,7 @@ async function routeReports(ctx) {
   const dashboardMatch = url.pathname.match(/^\/api\/reports\/(overview|procurement|sales|inventory|finance|suppliers)$/)
   if (req.method === 'GET' && dashboardMatch) {
     const { export: everyRow, ...filters } = Object.fromEntries(url.searchParams.entries())
-    const reader = await readerContext(dashboardMatch[1])
+    const reader = await readerContext(dashboardMatch[1], { subject: dashboardMatch[1], filters }, everyRow === 'true')
     answer(buildRuntimeGovernedReport(reader.context, { subject: dashboardMatch[1], filters }, await overviewOptions(reader, dashboardMatch[1])), everyRow === 'true')
     return true
   }

@@ -437,9 +437,11 @@ const STOCK_ONLY_SUBJECTS = {
 // Sales orders are read newest first, up to a limit. Their figures are still
 // whole when the context carries the database's totals over every order
 // (salesOrderGroups) and every order with open demand was read
-// (openDemandComplete): the overview and inventory then need no note, and the
-// sales dashboard says only that its table and download list the latest
-// orders (figuresComplete, with the number of orders, total).
+// (openDemandComplete): the overview and inventory then need no note, nor
+// does the sales dashboard when its table's orders were read for it
+// (salesOrderDetails). Otherwise it says that the figures count every order
+// (figuresComplete, with their number, total) and what does not:
+// the table (listComplete false) or open demand (openDemandComplete false).
 // allocationSource is the context the allocation model was built from.
 function dashboardTruncation(context, subject, allOrders, allocationSource = context) {
   const groupsComplete = Array.isArray(context.salesOrderGroups)
@@ -453,7 +455,9 @@ function dashboardTruncation(context, subject, allOrders, allocationSource = con
       const openDemandComplete = entry.openDemandComplete === true
       if (subject === 'inventory') return openDemandComplete ? [] : [base]
       if (subject === 'overview') return groupsComplete && openDemandComplete ? [] : [base]
-      return groupsComplete ? [{ ...base, figuresComplete: true, openDemandComplete, total: allOrders }] : [base]
+      if (!groupsComplete) return [base]
+      const listComplete = Array.isArray(context.salesOrderDetails) && context.salesOrderDetailsWhole !== false
+      return listComplete && openDemandComplete ? [] : [{ ...base, figuresComplete: true, openDemandComplete, listComplete, total: allOrders }]
     })
   // A subject named for a capped list is named once, at that list's limit.
   const stock = fromAllocation
@@ -494,6 +498,18 @@ function overviewStockSignals(inventory, reorder) {
   }
 }
 
+const reportQuery = (input) => ({ subject: dashboardMetrics[input.subject] ? input.subject : 'overview', from: text(input.filters?.from || ''), to: text(input.filters?.to || ''), supplier: text(input.filters?.supplier || ''), customer: text(input.filters?.customer || ''), currency: currencyCode(input.filters?.currency), status: text(input.filters?.status || ''), stock: REPORT_DRILL_FILTERS.stock.includes(text(input.filters?.stock)) ? text(input.filters?.stock) : '', match: REPORT_DRILL_FILTERS.match.includes(text(input.filters?.match)) ? text(input.filters?.match) : '', limit: Math.max(1, Math.min(200, number(input.limit || 50))) })
+
+// The sales orders a sales report's table lists, from the database's totals
+// (salesOrderGroups, each naming its orders): the newest by business date
+// under the report's filters, or every one for a download.
+export function reportSalesOrderIds(salesOrderGroups, input = {}, { everyRow = false } = {}) {
+  const query = reportQuery(input)
+  const groups = array(salesOrderGroups).map(row => ({ date: reportCalendarDay(row.date), customer: text(row.customer), currency: currencyCode(row.currency), status: text(row.status), orderIds: array(row.orderIds) }))
+  const ids = filtered(groups, query, applicableFilters('sales_order_groups', 'sales_orders')).sort(byBusinessDate).flatMap(row => row.orderIds)
+  return everyRow ? ids : ids.slice(0, query.limit)
+}
+
 export function buildRuntimeGovernedReport(context, input = {}, options = {}) {
   const restriction = { subjects: new Set(array(context.restrictedSubjects)), amounts: context.restrictedAmounts || {} }
   const allocationSource = options.allocationContext && !restriction.subjects.has('inventory_balances') ? options.allocationContext : context
@@ -503,7 +519,7 @@ export function buildRuntimeGovernedReport(context, input = {}, options = {}) {
   inventory.itemUnits = array(allocationSource.allocationInputs?.itemUnits)
   inventory.units = inventoryUnits(context, allocationSource.allocationInputs)
   if (inventory.units.length > 1) inventory.dataLimitations.push('inventory_units_mixed')
-  const query = { subject: dashboardMetrics[input.subject] ? input.subject : 'overview', from: text(input.filters?.from || ''), to: text(input.filters?.to || ''), supplier: text(input.filters?.supplier || ''), customer: text(input.filters?.customer || ''), currency: currencyCode(input.filters?.currency), status: text(input.filters?.status || ''), stock: REPORT_DRILL_FILTERS.stock.includes(text(input.filters?.stock)) ? text(input.filters?.stock) : '', match: REPORT_DRILL_FILTERS.match.includes(text(input.filters?.match)) ? text(input.filters?.match) : '', limit: Math.max(1, Math.min(200, number(input.limit || 50))) }
+  const query = reportQuery(input)
   const timeZone = options.timeZone || DEFAULT_TENANT_TIMEZONE
   const today = tenantCalendarDay(options.now instanceof Date && Number.isFinite(options.now.getTime()) ? options.now : new Date(), timeZone)
   // The supplier dashboard shares its page with the supplier scorecard, so it
@@ -523,7 +539,12 @@ export function buildRuntimeGovernedReport(context, input = {}, options = {}) {
   const unscopedMoney = currencySummary(currencySubject ? all[currencySubject].filter(committed[currencySubject]) : [], query)
   const scopeMoney = currencySubject && restriction.amounts[filterSubject(currencySubject)] ? { ...unscopedMoney, total: null, currencyAmounts: unscopedMoney.currencyAmounts.map(group => ({ ...group, amount: null })), limitations: ['amount_restricted'] } : unscopedMoney
   const aggregationStatus = scopeMoney.currencyAggregationStatus
-  const listed = DATED_SUBJECTS.has(primaryKey) ? [...all[primaryKey]].sort(byBusinessDate) : all[primaryKey]
+  // The sales table lists the orders read for it (salesOrderDetails, the ones
+  // reportSalesOrderIds names) when the context's list stops at the latest.
+  const tableRows = primaryKey === 'sales_orders' && Array.isArray(context.salesOrderDetails)
+    ? filtered(runtimeRows({ ...context, salesOrders: context.salesOrderDetails, salesOrderGroups: [], purchaseOrders: [], supplierInvoices: [] }, inventory, timeZone).sales_orders, query, applicableFilters('sales_orders', primaryKey))
+    : all[primaryKey]
+  const listed = DATED_SUBJECTS.has(primaryKey) ? [...tableRows].sort(byBusinessDate) : tableRows
   const details = listed.slice(0, query.limit)
   // Months the range or today cuts short: drawn as such, left out of sparklines.
   const partial = partialMonths({ today, from: query.from, to: query.to })

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { buildRuntimeGovernedReport } from './runtime-report-read-model.mjs'
+import { buildRuntimeGovernedReport, reportSalesOrderIds } from './runtime-report-read-model.mjs'
 import { partialMonths } from './report-dashboard-visuals.mjs'
 import { buildOpenPurchaseOrdersReport } from './open-purchase-orders-report.mjs'
 import { createDbSalesOrderReadRepository } from '../repositories/db-sales-order-read-repository.mjs'
@@ -51,12 +51,31 @@ test('sales figures count every order from the database totals while the table l
   assert.equal(report.totalRecords, 1000)
   // The notice says the figures are whole and only the table is cut; the
   // customer list cut changes no figure, so it is not named.
-  assert.deepEqual(report.truncatedSubjects, [{ subject: 'sales_orders', limit: 2, figuresComplete: true, openDemandComplete: true, total: 1000 }])
+  assert.deepEqual(report.truncatedSubjects, [{ subject: 'sales_orders', limit: 2, figuresComplete: true, openDemandComplete: true, listComplete: false, total: 1000 }])
   // Filters still apply to the totals.
   const filtered = buildRuntimeGovernedReport(data, { subject: 'sales', filters: { from: '2026-10-01', customer: 'Customer 2' } }, { now, timeZone: 'Europe/London' })
   assert.equal(kpi(filtered, 'sales_order_count').currentValue, 399)
   // The customer filter offers every customer on an order.
   assert.deepEqual(report.dataScope.filterOptions.customers, ['Customer 1', 'Customer 2'])
+})
+
+test('the sales table lists the orders read for it, by the filters of the figures', () => {
+  const named = groups.map((row, index) => ({ ...row, orderIds: [['SO-0001', 'SO-0009'], ['SO-0002'], ['SO-0003']][index] }))
+  assert.deepEqual(reportSalesOrderIds(named, { subject: 'sales' }), ['SO-0003', 'SO-0002', 'SO-0001', 'SO-0009'])
+  assert.deepEqual(reportSalesOrderIds(named, { subject: 'sales', limit: 2 }), ['SO-0003', 'SO-0002'])
+  assert.deepEqual(reportSalesOrderIds(named, { subject: 'sales', limit: 2 }, { everyRow: true }).length, 4)
+  assert.deepEqual(reportSalesOrderIds(named, { subject: 'sales', filters: { customer: 'Customer 1', to: '2025-12-31' } }), ['SO-0001', 'SO-0009'])
+  const old = order('SO-0001', '2025-11-08', 'Customer 1', 10)
+  const data = context({ salesOrders: latest, salesOrderGroups: named, salesOrderDetails: [...latest, old], truncatedSubjects: [truncatedSales] })
+  const report = buildRuntimeGovernedReport(data, { subject: 'sales' }, { now, timeZone: 'Europe/London' })
+  assert.deepEqual(report.details.map(row => [row.id, row.date, row.customer, row.amount]), [['SO-0003', '2026-11-06', 'Customer 2', 30], ['SO-0002', '2026-10-20', 'Customer 1', 20], ['SO-0001', '2025-11-08', 'Customer 1', 10]])
+  assert.equal(report.totalRecords, 1000)
+  // Nothing is left out, so there is nothing to say.
+  assert.deepEqual(report.truncatedSubjects, [])
+  // Open demand left out, or a download past its bound, is still said.
+  const cut = (extra) => buildRuntimeGovernedReport({ ...data, ...extra }, { subject: 'sales' }, { now, timeZone: 'Europe/London' }).truncatedSubjects.map(row => [row.openDemandComplete, row.listComplete])
+  assert.deepEqual(cut({ truncatedSubjects: [{ subject: 'sales_orders', limit: 2 }] }), [[false, true]])
+  assert.deepEqual(cut({ salesOrderDetailsWhole: false }), [[true, false]])
 })
 
 test('without the database totals, sales figures count the orders read and the notice says they are cut', () => {
@@ -153,7 +172,7 @@ test('the overdue supplier chart shows five suppliers and says what the rest hol
 test('summarizeOrdersForReport groups every order in the database by day, currency, customer and status', async () => {
   let query = null
   const prisma = { $queryRaw: async (strings, ...values) => { query = { sql: strings.join('?'), values }; return [
-    { day: '2026-11-06', currency: 'GBP', customer: 'Customer 2', status: 'fulfilled', reserved: false, shipped: true, shipped_in_full: true, amount_missing: false, orders: 399, amount: '3990.1250' },
+    { day: '2026-11-06', currency: 'GBP', customer: 'Customer 2', status: 'fulfilled', reserved: false, shipped: true, shipped_in_full: true, amount_missing: false, orders: 399, amount: '3990.1250', order_ids: ['SO-0003'] },
     { day: '2026-11-06', currency: 'GBP', customer: '', status: 'fulfilled', reserved: false, shipped: true, shipped_in_full: true, amount_missing: true, orders: 2, amount: null },
   ] } }
   const repository = createDbSalesOrderReadRepository({ env: { DATABASE_URL: 'postgresql://flowchain:test@127.0.0.1:5432/flowchain_test' }, prisma })
@@ -162,7 +181,7 @@ test('summarizeOrdersForReport groups every order in the database by day, curren
   assert.match(query.sql, /AT TIME ZONE/)
   assert.match(query.sql, /GROUP BY day, currency, customer, status/)
   assert.deepEqual(rows, [
-    { date: '2026-11-06', currency: 'GBP', customer: 'Customer 2', status: 'fulfilled', count: 399, amount: 3990.125, reserved: false, shipped: true, shippedInFull: true },
+    { date: '2026-11-06', currency: 'GBP', customer: 'Customer 2', status: 'fulfilled', count: 399, amount: 3990.125, reserved: false, shipped: true, shippedInFull: true, orderIds: ['SO-0003'] },
     { date: '2026-11-06', currency: 'GBP', customer: '未命名客户', status: 'fulfilled', count: 2, amount: null, reserved: false, shipped: true, shippedInFull: true },
   ])
   await assert.rejects(() => repository.summarizeOrdersForReport({}), { code: 'TENANT_CONTEXT_REQUIRED' })
@@ -193,6 +212,32 @@ test('the sales dashboard route reads the database totals only when the sales or
   assert.equal(kpi(whole.response.payload, 'sales_order_count').currentValue, 2)
   const finance = await run({ truncated: true, subject: 'finance' })
   assert.equal(finance.summaries, 0)
+  // The table's orders are read by the filters: 50 for the page, every one for
+  // a download. When they cannot be read, the table keeps the orders read.
+  const listed = async (body, listOrdersByIds) => {
+    let response = null
+    const asked = []
+    const many = [{ ...groups[2], orderIds: Array.from({ length: 60 }, (_, index) => `SO-NEW-${index}`) }, { ...groups[0], orderIds: ['SO-0001'] }]
+    const repositories = {
+      salesOrders: {
+        listOrders: async ({ onTruncated }) => { onTruncated({ subject: 'sales_orders', limit: 2 }); return latest },
+        countOrdersWithOpenDemand: async () => 0,
+        summarizeOrdersForReport: async () => many,
+        listOrdersByIds: async ({ tenantId, ids }) => { asked.push([tenantId, ids.length, ids.at(-1)]); return listOrdersByIds(ids) },
+      },
+      procurementRuntime: { snapshot: async () => ({}) },
+    }
+    await handleReportsAnalyticsRoute({ req: { method: 'POST' }, res: {}, url: new URL('http://localhost/api/reports/query'), identity: { tenantId: 'tenant-a' }, tenantTimezone: 'Europe/London', reportNow: now, reportReadAccess: fullReportAccess, repositories, readBody: async () => body, send: (_res, status, payload) => { response = { status, payload } } })
+    return { asked, payload: response.payload }
+  }
+  const old = () => [order('SO-0001', '2025-11-08', 'Customer 1', 10)]
+  assert.deepEqual((await listed({ subject: 'sales', filters: {} }, old)).asked, [['tenant-a', 50, 'SO-NEW-49']])
+  assert.deepEqual((await listed({ subject: 'sales', filters: {}, export: true }, old)).asked, [['tenant-a', 61, 'SO-0001']])
+  const customer = await listed({ subject: 'sales', filters: { customer: 'Customer 1' } }, old)
+  assert.deepEqual([customer.asked, customer.payload.details.map(row => row.id), customer.payload.truncatedSubjects], [[['tenant-a', 1, 'SO-0001']], ['SO-0001'], []])
+  assert.equal('orderIds' in customer.payload.details[0], false)
+  const failed = await listed({ subject: 'sales', filters: {} }, () => { throw new Error('unavailable') })
+  assert.deepEqual([failed.payload.details.map(row => row.id), failed.payload.truncatedSubjects.map(row => row.listComplete)], [['SO-0003', 'SO-0002'], [false]])
 })
 
 test('Today shows a shipped sales order with the status the sales report shows', () => {
