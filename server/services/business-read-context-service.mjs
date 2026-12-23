@@ -1,4 +1,5 @@
 import { DEFAULT_TENANT_TIMEZONE } from '../domain/tenant-calendar-day.mjs'
+import { MASTER_DATA_LIST_LIMIT } from '../repositories/db-master-data-repository.mjs'
 import { orderHasOpenDemand } from '../repositories/db-sales-order-read-repository.mjs'
 import { buildFirstRunChecklist, buildTodayWork, countDocumentsUpdatedToday } from '../domain/today-work.mjs'
 import { billPaymentStatus } from '../domain/operational-finance-read-service.mjs'
@@ -71,8 +72,9 @@ export function createBusinessReadContextService({ repositories = {}, dataMode =
       const masterData = repositories.masterData
       // Repositories read a bounded number of rows and report each subject
       // that had more, so reports can say their totals may be incomplete.
+      // openComplete: every open one was read, and only finished ones were not.
       const truncated = new Map()
-      const onTruncated = ({ subject, limit }) => { if (subject) truncated.set(subject, { subject, limit }) }
+      const onTruncated = ({ subject, limit, openComplete }) => { if (subject) truncated.set(subject, { subject, limit, ...(openComplete ? { openComplete } : {}) }) }
       const scope = { tenantId: options.tenantId, onTruncated }
       // Inventory follows the reader's warehouse scope when one is given.
       const warehouseScoped = Array.isArray(options.warehouseIds)
@@ -80,7 +82,7 @@ export function createBusinessReadContextService({ repositories = {}, dataMode =
       const itemMethod = typeof masterData?.listManagedItems === 'function' ? 'listManagedItems' : 'listItems'
       const [items, suppliers, customers, itemSupplierRelationships, inventoryItems, latestSalesOrders, procurement, allocationInputs] = await Promise.all([
         call(masterData, itemMethod, [], scope),
-        call(masterData, 'listSuppliers', [], scope),
+        call(masterData, 'listSuppliers', [], { ...scope, limit: MASTER_DATA_LIST_LIMIT }),
         call(masterData, 'listCustomers', [], scope),
         call(masterData, 'listAllItemSupplierRelationships', [], scope),
         call(repositories.inventoryRuntime, 'listItems', [], inventoryScope),
