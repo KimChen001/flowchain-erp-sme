@@ -18,10 +18,19 @@ test('report runtime loads tenant-scoped requests, RFQs, receipts and invoice am
     purchaseRequest: [{ id: 'PR', status: 'submitted', currency: 'USD', amount: 40, lines: [] }],
     rfq: [{ id: 'RFQ', title: 'Widgets', status: 'active', sourceRequestId: 'PR', lines: [] }],
     supplierQuotation: [{ rfqId: 'RFQ' }, { rfqId: 'RFQ' }],
-    purchaseOrder: [{ id: 'PO', status: 'fully_received', currency: 'USD', amount: 120, lines: [] }],
-    receivingDocument: [{ id: 'GRN', poId: 'PO', status: 'received', postingStatus: 'unposted', lines: [] }],
-    supplierInvoice: [{ id: 'INV', relatedPoId: 'PO', relatedGrnId: 'GRN', totalAmount: '120.50', currency: 'USD', status: 'submitted', lines: [] }],
   }).map(([key, rows]) => [key, { findMany: async query => { queries.push(query); return rows; } }]));
+  // Purchase orders, receipts and supplier invoices are read in SQL.
+  const stored = {
+    '"PurchaseOrder"': [{ id: 'PO', status: 'fully_received', currency: 'USD', amount: '120.0000' }],
+    '"ReceivingDocument"': [{ id: 'GRN', poId: 'PO', status: 'received', postingStatus: 'unposted' }],
+    '"SupplierInvoice"': [{ id: 'INV', relatedPoId: 'PO', relatedGrnId: 'GRN', totalAmount: '120.5000', currency: 'USD', status: 'submitted' }],
+  };
+  prisma.$queryRaw = async (statement, tenantId) => {
+    const table = Object.keys(stored).find(name => statement.join('?').includes(`FROM ${name} `));
+    if (!table) return [];
+    queries.push({ where: { tenantId } });
+    return stored[table];
+  };
   const procurementRuntime = createDbProcurementRuntimeRepository({ prisma });
   const context = await createBusinessReadContextService({ repositories: { procurementRuntime } }).read({ tenantId: 'tenant-a' });
   assert.equal(queries.length, 6);

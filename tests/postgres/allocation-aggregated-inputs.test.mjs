@@ -78,7 +78,7 @@ test('with 501 balance rows no item is stock_incomplete and every balance is cou
     assert.equal(allocation.summary.stockStatusCounts.unknown, 0)
 
     // The inventory report's mixed-units note sees item 501's unit too.
-    const inventoryReport = await caller(prisma, tenantId, admin, handleReportsAnalyticsRoute)('/api/reports/inventory')
+    const inventoryReport = await caller(prisma, tenantId, admin, handleReportsAnalyticsRoute)('/api/reports/inventory?export=true')
     assert.ok(inventoryReport.limitations.includes('inventory_units_mixed'), JSON.stringify(inventoryReport.limitations))
     assert.equal(inventoryReport.exportRows.find((entry) => entry.id === 'A-0501')?.unit, 'kg')
 
@@ -143,15 +143,15 @@ test('the 501st open purchase order counts toward incoming, and a late one is fl
     assert.deepEqual(list.truncatedSubjects, [])
 
     // The inventory report counts the same 501 orders in transit and, like the
-    // reorder list, names no cut: its stock figures read every order, not the
-    // latest 500. The overview still names purchase orders at 500: its order
-    // amount, open orders card and table count the orders read.
+    // reorder list, names no cut: its stock figures read every order. So do
+    // the overview's order amount, open orders card and table.
     const report = caller(prisma, tenantId, admin, handleReportsAnalyticsRoute)
     const inventory = await report('/api/reports/inventory')
     assert.equal(inventory.details.find((entry) => entry.id === 'C-1').availableToPromise, 501)
     assert.deepEqual(inventory.truncatedSubjects, [])
     const overview = await report('/api/reports/overview')
-    assert.deepEqual(overview.truncatedSubjects, [{ subject: 'purchase_orders', limit: 500 }])
+    assert.deepEqual(overview.truncatedSubjects, [])
+    assert.equal(overview.attention.find((entry) => entry.id === 'open_orders').count, 501)
   } finally {
     await prisma.$disconnect()
   }

@@ -117,7 +117,7 @@ test('reports and the business read context return only the signed-in workspace 
     const contextB = await request(port, 'GET', '/api/business/read-context', { headers: headersB })
     assert.equal(contextB.status, 200)
     assertOnlyTenant(contextB.payload, 'B')
-    const procurementB = await request(port, 'POST', '/api/reports/query', { headers: headersB, body: { subject: 'procurement', filters: {} } })
+    const procurementB = await request(port, 'POST', '/api/reports/query', { headers: headersB, body: { subject: 'procurement', filters: {}, export: true } })
     assert.deepEqual(procurementB.payload.exportRows.map((row) => row.id), ['PO-B'])
 
     // The home overview is built from the same context, so it lists the

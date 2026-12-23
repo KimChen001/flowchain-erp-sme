@@ -592,7 +592,7 @@ export async function readAiSkillFacts(skillContext, { openPurchaseRequests = fa
       const open = new Set(rows.flatMap((row) => row.salesOrderIds))
       const count = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0)
       // The orders still to ship come from the demand over every order; the
-      // business context lists only the latest 500 by last change. An open
+      // business context lists only the latest 500 sales orders. An open
       // order nobody touched since it was entered (not reserved yet) fell
       // outside them, and the chat said it did not exist (2026-11-20 question
       // set: two of six orders still to ship were missing). Those are read by

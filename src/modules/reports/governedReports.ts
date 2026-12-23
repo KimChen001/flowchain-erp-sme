@@ -38,13 +38,15 @@ export type GovernedReport = {
   restrictedSubjects?: string[];
   query: Record<string, unknown>; generatedAt: string; dataScope: { label: string; company: string | null; currencyCode: string | null; currencyLabel: string; currencies: string[]; currencyAggregationStatus: CurrencyAggregationStatus; currencyAmounts: CurrencyAmount[]; fxConverted: boolean; from: string; to: string; activeFilterCount: number; sourceLabel: string; completenessLabel: string; /** Records each figure was read from, by source. */ recordCounts?: Partial<Record<"purchase_orders" | "sales_orders" | "supplier_invoices" | "inventory_balances" | "suppliers", number>>; filterOptions: { companies: string[]; warehouses: string[]; suppliers: string[]; customers: string[]; categories: string[]; currencies: string[] } };
   kpis: MetricDefinition[]; charts: ReportChart[]; rankings: ReportChart[]; details: Record<string, unknown>[]; columnDefinitions: ReportColumnDefinition[]; warnings: string[]; limitations: string[];
-  drilldowns: Array<{ metricId: string; path: string }>; exportRows: Record<string, unknown>[]; metricDefinitions: Omit<MetricDefinition, "value">[];
+  drilldowns: Array<{ metricId: string; path: string }>; /** Every row of the table; only in the answer to a download. */ exportRows?: Record<string, unknown>[]; metricDefinitions: Omit<MetricDefinition, "value">[];
 };
 export type SavedReportView = { viewId: string; name: string; description: string; ownerId: string; ownerName: string; subject: string; sourceRoute: string; columns: string[]; columnOrder?: string[]; filters: Record<string, string>; sorting: unknown[]; grouping: string[]; measures: string[]; visualization: string; comparison?: string; hiddenCharts?: string[]; chartOrder?: string[]; topN?: number; dateRange?: { from: string; to: string }; visibility: "private" | "team"; isDefault: boolean; createdAt: string; updatedAt: string; lastOpenedAt: string; version: number };
 
-export function fetchGovernedReport(view: DashboardView, filters: Record<string, string>) {
+// everyRow asks for the rows of a download too (exportRows), not only the first
+// 50 the table shows.
+export function fetchGovernedReport(view: DashboardView, filters: Record<string, string>, { everyRow = false } = {}) {
   const topN = filters.topN ? Number(filters.topN) : undefined;
-  return apiJson<GovernedReport>("/api/reports/query", { method: "POST", body: JSON.stringify({ subject: view, filters, measures: (filters.measures || "").split(",").filter(Boolean), comparison: filters.comparison, ...(topN ? { topN } : {}), limit: 50 }) });
+  return apiJson<GovernedReport>("/api/reports/query", { method: "POST", body: JSON.stringify({ subject: view, filters, measures: (filters.measures || "").split(",").filter(Boolean), comparison: filters.comparison, ...(topN ? { topN } : {}), ...(everyRow ? { export: true } : {}), limit: 50 }) });
 }
 // The signed-in person as the saved-view API sees them. canManageTeamViews
 // means they may also edit and delete team views they do not own.

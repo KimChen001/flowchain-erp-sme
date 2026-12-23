@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
+import * as XLSX from 'xlsx'
 
 async function login(page: Page, language: 'en-US' | 'zh-CN') {
   const response = await page.request.post('/api/auth/login', { data: { email: 'manager@example.com', name: 'Ignored', company: 'Ignored' } })
@@ -76,4 +78,36 @@ test('sales figures over every order say only the table is cut, in English and C
       await expect(notice).toContainText('仅显示按名称排序的前 200 个客户。')
     }
   }
+})
+
+// The page asks for the rows its table shows; every row is read when the
+// workbook is downloaded, by the same filters.
+test('the workbook holds every row while the page loads only the first ones', async ({ page }) => {
+  await login(page, 'en-US')
+  const rows = Array.from({ length: 120 }, (_, index) => ({ id: `PO-EVERY-${String(index + 1).padStart(3, '0')}`, status: 'issued', currency: 'USD', amount: 10 }))
+  const asked: Array<{ export?: boolean; filters: Record<string, string> }> = []
+  await page.route('**/api/reports/query', async route => {
+    const body = route.request().postDataJSON()
+    asked.push(body)
+    const response = await route.fetch()
+    const payload = await response.json()
+    // The server sends every row only when asked to.
+    expect('exportRows' in payload).toBe(body.export === true)
+    payload.columnDefinitions = [{ key: 'id', label: 'PO', type: 'text', subject: 'purchase_orders' }, { key: 'amount', label: 'Amount', type: 'currency', subject: 'purchase_orders' }]
+    payload.details = rows.slice(0, 50)
+    payload.totalRecords = rows.length
+    if (body.export) payload.exportRows = rows
+    await route.fulfill({ response, json: payload })
+  })
+  await page.goto('/app/reports/procurement?view=analytics&currency=USD')
+  await expect(page.getByTestId('bi-dashboard')).toContainText('PO-EVERY-015')
+  await expect(page.getByTestId('bi-dashboard')).not.toContainText('PO-EVERY-016')
+  expect(asked.some(body => body.export)).toBe(false)
+  const downloaded = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const workbook = XLSX.read(await readFile((await (await downloaded).path())!), { type: 'buffer' })
+  expect(asked.at(-1)).toMatchObject({ export: true, filters: { currency: 'USD' } })
+  const detail = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets['Detail data'])
+  expect(detail).toHaveLength(120)
+  expect(detail.at(-1)).toMatchObject({ PO: 'PO-EVERY-120' })
 })
