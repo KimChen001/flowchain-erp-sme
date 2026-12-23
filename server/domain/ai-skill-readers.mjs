@@ -9,6 +9,7 @@ import { createSupplierScorecardReadService } from './supplier-scorecard.mjs'
 import { buildRuntimeInventoryAllocation, isInventoryRiskSku } from './runtime-inventory-allocation-read-model.mjs'
 import { PURCHASE_ORDER_STATUS, RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES, normalizeProcurementAuthorityStatus } from './procurement-status-authority.mjs'
 import { classifyBusinessRecord } from './ai-business-record-validity.mjs'
+import { isImportedHistory, isImportedOrderHistory } from './imported-history.mjs'
 import { aiSkillVisibility } from './ai-skill-registry.mjs'
 import { AI_SKILL_RECENT_DAYS, aiSkillDaysBetween } from './ai-skill-signals.mjs'
 import { itemStockUnit, preferredSupplierFor, requestMinimumOf } from './reorder-list.mjs'
@@ -16,7 +17,6 @@ import { listItemSupplierRecords } from './master-data-commands.mjs'
 import { OPEN_PURCHASE_REQUEST_STATUSES } from '../../shared/purchase-suggestion.mjs'
 import { can } from '../auth/authorization-service.mjs'
 import { APPROVAL_KINDS, approverStanding, mayApprove } from './self-approval.mjs'
-import { isImportedHistory, isImportedOrderHistory } from './imported-history.mjs'
 
 // Open sales orders outside the business context's latest orders, read by id
 // for the chat's list of orders still to ship.
