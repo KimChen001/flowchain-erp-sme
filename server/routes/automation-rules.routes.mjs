@@ -12,7 +12,8 @@ import { createAutomationService } from '../services/automation-service.mjs'
 //   GET  /api/automation-rules/<id>/runs
 //
 // Off unless FLOWCHAIN_STANDING_INSTRUCTIONS is "true": the routes then answer
-// 404 and nothing runs. It is also the switch that stops every run (§4.6).
+// 404 and the server starts no timer (automation-timer.mjs). It is also the
+// switch that stops every run (§4.6).
 
 const NOT_FOUND = { code: 'AUTOMATION_RULE_NOT_FOUND', error: 'Standing instruction not found.' }
 

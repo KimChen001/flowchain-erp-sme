@@ -13,6 +13,9 @@ function closeHttpServer(server) {
 export function createServerLifecycle({
   server,
   disconnect = disconnectPrismaClient,
+  // Stops what the server does by itself (the standing instructions' timer),
+  // after the last request and before the database is closed.
+  stopWork = null,
   logger = console,
   shutdownTimeoutMs = 10_000,
 } = {}) {
@@ -38,6 +41,21 @@ export function createServerLifecycle({
         ]);
       } catch (error) {
         httpError = error;
+      }
+      if (stopWork) {
+        // Work that takes longer is cut off; it must be able to go on at the
+        // next start.
+        let workTimeout;
+        await Promise.race([
+          Promise.resolve().then(stopWork).catch(() => log.warn?.("[lifecycle] background work did not stop cleanly")),
+          new Promise((resolve) => {
+            workTimeout = setTimeout(() => {
+              log.warn?.("[lifecycle] background work did not stop in time");
+              resolve();
+            }, shutdownTimeoutMs);
+          }),
+        ]);
+        clearTimeout(workTimeout);
       }
       await disconnect();
       if (httpError) throw httpError;

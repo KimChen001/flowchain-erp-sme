@@ -17,6 +17,7 @@ import {
   planAutomationRequests,
   stillSetAside,
 } from '../domain/automation-rules.mjs'
+import { AUTOMATION_RUN_TRIES } from '../domain/automation-schedule.mjs'
 import { resolveProvisionedActor } from '../domain/pilot-identity.mjs'
 import { canonicalPurchaseRequestLines, tenantScopedProcurementMasterData } from '../domain/procurement-workflow.mjs'
 import { allocationTruncatedSubjects, createReorderListReadService } from '../domain/reorder-list-read-service.mjs'
@@ -41,7 +42,7 @@ import { createBusinessReadContextService } from './business-read-context-servic
 //
 // A run reads and writes as the rule's owner, with the permissions the owner
 // has at that moment; it writes only through the purchase request command, and
-// only drafts. Nothing here starts a run by itself: there is no timer yet.
+// only drafts. What starts the due ones is automation-timer.mjs.
 
 const RUN_TIMEOUT_MS = 120_000
 const READ_AT_ONCE = 5
@@ -333,7 +334,9 @@ export function createAutomationService({ prisma, repositories, now = () => new 
       return viewOf(rule, actor)
     },
 
-    // A change makes the next version; the runs keep the one they used.
+    // A change makes the next version; the runs keep the one they used. It
+    // counts from now, so moving a rule from Friday to Monday on a Tuesday
+    // does not make up the Monday before.
     async update(id, input, context) {
       const actor = await actorOf(context)
       const rule = await readRule(actor, id)
@@ -343,7 +346,7 @@ export function createAutomationService({ prisma, repositories, now = () => new 
       assertPreviewed(spec, actor, input?.fingerprint)
       const sourceText = input?.sourceText === undefined ? rule.sourceText : text(input.sourceText).slice(0, AUTOMATION_SENTENCE_MAX) || null
       await prisma.$transaction(async (tx) => {
-        const { count } = await tx.automationRule.updateMany({ where: { id: rule.id, version: Number(input?.expectedVersion) || 0 }, data: { ...spec, sourceText, version: { increment: 1 } } })
+        const { count } = await tx.automationRule.updateMany({ where: { id: rule.id, version: Number(input?.expectedVersion) || 0 }, data: { ...spec, sourceText, switchedOnAt: now(), version: { increment: 1 } } })
         if (!count) fail(409, 'AUTOMATION_RULE_CHANGED', 'This instruction was changed somewhere else. Reload it and try again.', { currentVersion: rule.version })
         await audit(tx, { tenantId: actor.tenantId, actorId: actor.user.id, action: 'automation_rule_changed', entityType: 'AutomationRule', entityId: rule.id, summary: 'Changed a standing instruction.', metadata: { version: rule.version + 1, before: specOf(rule), after: spec } })
       })
@@ -393,7 +396,7 @@ export function createAutomationService({ prisma, repositories, now = () => new 
 
     // One run of a rule for one period. A period that is done stays as it is;
     // a failed one, or one whose process died, is tried again and keeps the
-    // drafts it already made.
+    // drafts it already made, up to AUTOMATION_RUN_TRIES times.
     async runForPeriod({ tenantId, ruleId, periodKey }) {
       return withRunLock(tenantId, async () => {
         const rule = await prisma.automationRule.findFirst({ where: { id: ruleId, tenantId } })
@@ -402,6 +405,12 @@ export function createAutomationService({ prisma, repositories, now = () => new 
         const earlier = await prisma.automationRun.findUnique({ where })
         if (earlier && [AUTOMATION_RUN_STATES.done, AUTOMATION_RUN_STATES.skipped].includes(earlier.state)) return { ...runView(earlier), alreadyRun: true }
         if (rule.state !== AUTOMATION_RULE_STATES.on) fail(409, 'AUTOMATION_RULE_NOT_ON', 'This instruction is not switched on.')
+        if (earlier && earlier.attempts >= AUTOMATION_RUN_TRIES) {
+          // Holding the lock, a run still marked running is one whose process
+          // died, each time it was tried.
+          if (earlier.state === AUTOMATION_RUN_STATES.failed) return { ...runView(earlier), alreadyRun: true }
+          return service.finish(rule, earlier, { error: new AutomationError(500, 'AUTOMATION_RUN_INTERRUPTED', 'The run stopped before it finished, every time it was tried.') })
+        }
         const run = earlier
           ? await prisma.automationRun.update({ where, data: { state: AUTOMATION_RUN_STATES.running, attempts: { increment: 1 }, ruleVersion: rule.version, errorCode: null, finishedAt: null } })
           : await prisma.automationRun.create({ data: { id: idFactory(), tenantId, ruleId, ruleVersion: rule.version, periodKey, startedAt: now() } })

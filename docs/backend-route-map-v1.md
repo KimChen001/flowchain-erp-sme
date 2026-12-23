@@ -36,7 +36,7 @@
 
 ## Standing Instructions
 
-Off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`: every route then answers `404`. Nothing starts a run by itself yet. Each route needs `procurement.purchase_request.create`, `inventory.balance.read` and `procurement.prices.read`, except reading and switching off. A reader sees their own; `settings.workspace.manage` sees every one and may switch it off.
+Off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`: every route then answers `404` and no timer runs. Where it is on, the server looks once a minute for the ones that are due. Each route needs `procurement.purchase_request.create`, `inventory.balance.read` and `procurement.prices.read`, except reading and switching off. A reader sees their own; `settings.workspace.manage` sees every one and may switch it off.
 
 | Method | Path | Class | Source | Mutation | Notes |
 |---|---|---|---|---|---|
