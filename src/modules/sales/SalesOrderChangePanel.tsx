@@ -8,7 +8,7 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { formatLocaleAmount } from "../../lib/format";
-import { typed } from "../purchasing/draftOrderForm";
+import { startedLines, typed, type OrderChangeStart } from "../purchasing/draftOrderForm";
 import { ItemPicker } from "./ItemPicker";
 import { changeRequest, lineAmount, lineProblems, newLineProblems, nothingLeftToShip, orderFields, orderTotal, refusalText, releasedByChange, type LineFields, type LineProblem, type NewLine, type OrderLine } from "./orderChange";
 import { quantityWithUnit } from "./salesOrderFacts";
@@ -25,12 +25,17 @@ const PROBLEMS: Record<LineProblem, [string, string]> = {
   belowShipped: ["At least {n}: that much has shipped.", "不能少于已发货的 {n}。"],
 };
 
-export function SalesOrderChangePanel({ order: opened, lines: openedLines, errorText, onClose, onSaved, onStale }: {
+// start and keyFor are the assistant's (OrderChangeWindow): what the dialog
+// opens with, and the save's idempotency key.
+export function SalesOrderChangePanel({ order: opened, lines: openedLines, start, keyFor, errorText, onClose, onSaved, onStale }: {
   order: { id: string; orderNumber: string; version: number; currency: string; promisedDate?: string | null };
   lines: OrderLine[];
+  start?: OrderChangeStart;
+  keyFor?: (version: number) => string;
   errorText: (error: unknown) => string;
   onClose: () => void;
-  onSaved: () => void;
+  // The version of the order it was saved against.
+  onSaved: (version: number) => void;
   // The order changed elsewhere: the page reads it again and says so.
   onStale: (error: unknown) => void;
 }) {
@@ -41,19 +46,23 @@ export function SalesOrderChangePanel({ order: opened, lines: openedLines, error
   // against this version, and saved against it.
   const [{ order, lines }] = useState({ order: opened, lines: openedLines });
   const promisedNow = String(order.promisedDate || "").slice(0, 10);
-  const [fields, setFields] = useState(() => orderFields(lines, promisedNow));
-  const [reason, setReason] = useState("");
+  const [fields, setFields] = useState(() => {
+    const now = orderFields(lines, promisedNow);
+    return { lines: startedLines(now.lines, start), added: (start?.added || []).map((line, index): NewLine => ({ key: `new-${index + 1}`, ...line })), promisedDate: start?.promisedDate || now.promisedDate };
+  });
+  const [reason, setReason] = useState(start?.reason || "");
   const [checked, setChecked] = useState(false);
   const [message, setMessage] = useState("");
   // What the server refused, under the line it names or at the end.
   const [refused, setRefused] = useState<{ line: string; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [intentKey, setIntentKey] = useState(() => createSecureClientMutationId("outbound"));
+  const [ownKey, setOwnKey] = useState(() => createSecureClientMutationId("outbound"));
+  const intentKey = keyFor ? keyFor(order.version) : ownKey;
   const form = useRef<HTMLDivElement>(null);
-  const count = useRef(0);
+  const count = useRef(start?.added.length || 0);
   const chosenItems = useMemo(() => fields.added.flatMap((line) => (line.item ? [line.item] : [])), [fields.added]);
 
-  const touch = () => { setMessage(""); setRefused(null); setIntentKey(createSecureClientMutationId("outbound")); };
+  const touch = () => { setMessage(""); setRefused(null); setOwnKey(createSecureClientMutationId("outbound")); };
   const change = (id: string, patch: Partial<LineFields>) => { touch(); setFields((all) => ({ ...all, lines: { ...all.lines, [id]: { ...all.lines[id], ...patch } } })); };
   const changeNew = (key: string, patch: Partial<NewLine>) => { touch(); setFields((all) => ({ ...all, added: all.added.map((line) => (line.key === key ? { ...line, ...patch } : line)) })); };
   const addLine = () => { touch(); count.current += 1; const key = `new-${count.current}`; setFields((all) => ({ ...all, added: [...all.added, { key, item: null, quantity: "", unitPrice: "" }] })); };
@@ -78,7 +87,7 @@ export function SalesOrderChangePanel({ order: opened, lines: openedLines, error
     setBusy(true);
     try {
       await apiJson(`/api/sales/orders/${encodeURIComponent(order.id)}/changes`, { method: "POST", body: JSON.stringify({ expectedOrderVersion: order.version, reason: reason.trim(), ...request, idempotencyKey: intentKey }) });
-      onSaved();
+      onSaved(order.version);
     } catch (cause) {
       const known = cause instanceof ApiError ? refusalText(cause, "", english) : null;
       if (cause instanceof ApiError && cause.status === 409 && !known) { onStale(cause); return; }

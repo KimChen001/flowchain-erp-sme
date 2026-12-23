@@ -7,6 +7,7 @@ import {
   createOutboundPostingCommandService,
   outboundRequestHash,
 } from "./outbound-posting-command-service.mjs";
+import { previewOrderChange } from "./order-change-preview.mjs";
 import { createOutboundQueryService } from "./outbound-query-service.mjs";
 import {
   buildSalesOrderReservationPlan,
@@ -2696,6 +2697,15 @@ if (!realPostgres) {
     await refused(quantity("6"), "SALES_ORDER_REVISION_UNCHANGED");
     await refused({ ...quantity("5"), expectedOrderVersion: 0 }, "SALES_ORDER_VERSION_CONFLICT");
     assert.deepEqual(await balance(), ["8.0000", "4.0000", "4.0000"]);
+
+    // What the assistant offers for the same words is what the save writes, and nothing is written yet.
+    const { orderNumber, version, lines: [{ sku }] } = await read();
+    const another = await prisma.item.create({ data: { id: randomUUID(), tenantId: ids.tenantId, sku: `ADD-${randomUUID().slice(0, 8)}`, name: "Another item", unit: "pcs", status: "active" } });
+    const asked = (lines, extra = {}) => previewOrderChange(prisma, { tenantId: ids.tenantId, order: orderNumber.toLowerCase(), lines, ...extra });
+    const offered = await asked([{ sku: sku.toLowerCase(), quantity: 4 }, { sku: another.sku, quantity: 2 }], { promisedDate: "2027-02-01" });
+    assert.deepEqual([offered.type, offered.lines.map((line) => [line.lineId, line.itemId, line.quantity]), offered.promisedDate.to], ["sales_order", [[ids.salesOrderLineId, null, { from: "6.0000", to: "4.0000" }], [null, another.id, { from: null, to: "2.0000" }]], "2027-02-01"]);
+    await assert.rejects(asked([{ sku, quantity: 1 }]), (error) => error.code === "SALES_ORDER_QUANTITY_BELOW_SHIPPED");
+    assert.equal((await read()).version, version);
 
     const input = { salesOrderId: ids.salesOrderId, expectedOrderVersion: (await read()).version, reason: "Customer needs fewer", ...quantity("4"), promisedDate: "2027-02-01", idempotencyKey: `change-${randomUUID()}` };
     const lowered = await command().changeSalesOrder(input, who);

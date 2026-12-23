@@ -8,7 +8,7 @@ import { AnswerFooter } from "./AnswerFooter";
 import type { SavedAnswerNote } from "./conversations";
 import { NOTICES_WITHOUT_ANSWERS, NoAssistantLinks } from "./NoAssistantLinks";
 import { isRef, toneStyle, usePartCopy, type Navigate, type PartCopy } from "./parts/partKit";
-import type { PartRef, PrReceipt, RecordActionReceipt, ReorderPointsReceipt, SetupReceipt } from "./parts/types";
+import type { PartRef, PrReceipt, CardReceipt, ReorderPointsReceipt, SetupReceipt } from "./parts/types";
 
 // The live line while an answer is read: the tool it runs, else what it
 // reads; the tool's name is shown only through its label.
@@ -57,8 +57,8 @@ export function AssistantV2Answer({
   setupReceipts?: Record<string, SetupReceipt>;
   onSetupReceipt?: (formId: string, receipt: SetupReceipt) => void;
   // Record card receipts by card id, kept by the panel the same way.
-  actionReceipts?: Record<string, RecordActionReceipt>;
-  onActionReceipt?: (cardId: string, receipt: RecordActionReceipt) => void;
+  actionReceipts?: Record<string, CardReceipt>;
+  onActionReceipt?: (cardId: string, receipt: CardReceipt) => void;
   // Reorder point card receipts by card id, kept by the panel the same way.
   pointReceipts?: Record<string, ReorderPointsReceipt>;
   onPointReceipt?: (cardId: string, receipt: ReorderPointsReceipt) => void;
@@ -74,7 +74,7 @@ export function AssistantV2Answer({
   const partReceipts = Object.fromEntries(Object.entries(formIds).flatMap(([partId, formId]) => receipts[formId] ? [[partId, receipts[formId]]] : []));
   const setupFormIds = Object.fromEntries(parts.flatMap((part) => part.type === "ui" && part.component === "setup_form" ? [[part.id, formIdOf(part.props)]] : []));
   const partSetupReceipts = Object.fromEntries(Object.entries(setupFormIds).flatMap(([partId, formId]) => setupReceipts[formId] ? [[partId, setupReceipts[formId]]] : []));
-  const cardIds = Object.fromEntries(parts.flatMap((part) => part.type === "ui" && part.component === "record_actions" ? [[part.id, formIdOf(part.props)]] : []));
+  const cardIds = Object.fromEntries(parts.flatMap((part) => part.type === "ui" && (part.component === "record_actions" || part.component === "order_change") ? [[part.id, formIdOf(part.props)]] : []));
   const partActionReceipts = Object.fromEntries(Object.entries(cardIds).flatMap(([partId, cardId]) => actionReceipts[cardId] ? [[partId, actionReceipts[cardId]]] : []));
   const pointCardIds = Object.fromEntries(parts.flatMap((part) => part.type === "ui" && part.component === "reorder_points" ? [[part.id, formIdOf(part.props)]] : []));
   const partPointReceipts = Object.fromEntries(Object.entries(pointCardIds).flatMap(([partId, cardId]) => pointReceipts[cardId] ? [[partId, pointReceipts[cardId]]] : []));

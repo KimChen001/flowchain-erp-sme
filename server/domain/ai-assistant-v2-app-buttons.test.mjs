@@ -50,10 +50,10 @@ function labelsOnScreen() {
   const card = Object.entries(RECORD_ACTION_RULES).flatMap(([type, steps]) => Object.keys(steps).flatMap((step) => copy.pair(`ai.v2.actions.button.${type}.${step}`)))
   return new Map([
     ['the request form in chat', copy.keys('ai.v2.form.').flatMap((key) => copy.pair(key)).map(withoutCount)],
-    ['a request or order card in chat', card],
+    ['a request or order card in chat', [...card, ...copy.pair('ai.v2.change.open')]],
     ['a reorder point card in chat', copy.pair('ai.v2.point.save')],
     ['an RFQ card in chat', copy.pair('ai.v2.invite.copy')],
-    ['a purchase order\'s page', [...quoted('src/modules/purchasing/components/PurchaseOrderWorkflowActions.tsx'), ...quoted('src/modules/purchasing/components/PurchaseOrderPromiseDates.tsx')]],
+    ['a purchase order\'s page', [...quoted('src/modules/purchasing/components/PurchaseOrderWorkflowActions.tsx'), ...quoted('src/modules/purchasing/components/PurchaseOrderPromiseDates.tsx'), ...quoted('src/modules/purchasing/components/PurchaseOrderChange.tsx')]],
     ['the receiving form', quoted('src/modules/procurement/ReceivingForm.tsx')],
     ['a decision card on Today', quoted('src/modules/overview/decisionCopy.ts')],
     ['a supplier invoice\'s page', [...quoted('src/modules/finance/SupplierInvoiceScreens.tsx'), ...copy.keys('finance.action.').flatMap((key) => copy.pair(key))]],

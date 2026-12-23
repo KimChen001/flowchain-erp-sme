@@ -231,12 +231,37 @@ const RECORD_STEPS = Object.freeze({
   purchase_order: Object.freeze({
     approve: { audit: 'purchase_order_approve', entityType: 'PurchaseOrder', statuses: ['approved', 'issued', 'partially_received', 'fully_received', 'closed'] },
     issue: { audit: 'purchase_order_issue', entityType: 'PurchaseOrder', statuses: ['issued', 'partially_received', 'fully_received', 'closed'] },
+    // Saved in the order's Change order window, opened from an order change
+    // card (suggest_order_change); a bigger order waits for approval.
+    change_order: { audit: { in: ['purchase_order_revised', 'purchase_order_change_requested'] }, entityType: 'PurchaseOrder', statuses: ['approved', 'issued', 'partially_received', 'fully_received', 'closed'] },
+  }),
+  sales_order: Object.freeze({
+    change_order: { audit: 'sales_order_changed', entityType: 'SalesOrder', statuses: ['confirmed', 'on_hold', 'closed', 'cancelled'] },
   }),
 })
 const ACTION_ID = /^[\w:-]{1,200}$/
 const ACTION_RESULTS = 10
 const statusCode = (value) => (STATUS.test(text(value).toLowerCase()) ? text(value).toLowerCase() : 'unknown')
-const orderNumber = (row) => noteName(row?.metadata?.orderNumber) || text(row?.id)
+const orderNumber = (row) => noteName(row?.number) || noteName(row?.metadata?.orderNumber) || text(row?.id)
+
+// What a saved change did, from the command's own audit row (the user may
+// have edited it in the window): ": LDM-001 quantity 40 to 50".
+const CHANGE_WORDS = 6
+function changeWords(changes) {
+  const list = (value) => (Array.isArray(value) ? value : [])
+  const plain = (value) => String(Number(value))
+  const name = (line) => noteName(line?.sku) || noteName(line?.itemName) || 'a line'
+  const said = [
+    ...list(changes?.lines).map((line) => [name(line),
+      ...(line.quantity && line.quantity.from !== line.quantity.to ? [`quantity ${plain(line.quantity.from)} to ${plain(line.quantity.to)}`] : []),
+      ...(line.unitPrice && line.unitPrice.to !== null && line.unitPrice.from !== line.unitPrice.to ? [`unit price ${line.unitPrice.from === null ? '' : `${plain(line.unitPrice.from)} `}to ${plain(line.unitPrice.to)}`] : [])].join(' ')),
+    ...list(changes?.added).map((line) => `${name(line)} added, ${plain(line.quantity)}`),
+    ...list(changes?.removed).map((line) => `${name(line)} removed`),
+    ...(changes?.promisedDate ? [`promised date ${changes.promisedDate.to || 'cleared'}`] : []),
+    ...(changes?.warehouse ? ['its warehouse'] : []),
+  ]
+  return said.length ? `: ${said.slice(0, CHANGE_WORDS).join('; ')}${said.length > CHANGE_WORDS ? ` and ${said.length - CHANGE_WORDS} more` : ''}` : ''
+}
 
 // A step the user took in a record card, as reported by the client, becomes
 // a note in the thread only when the server can confirm it: the command's
@@ -259,7 +284,7 @@ async function addActionNote({ context, session, threadId, userId, entry }) {
     const { prisma, tenantId } = context
     const audits = await prisma.auditLog.findMany({
       where: { tenantId, action: step.audit, entityType: step.entityType, actorId: userId, createdAt: { gte: new Date(Date.now() - SETUP_NOTE_WINDOW_MS) }, ...(step.entityType === 'Rfq' ? {} : { entityId: id }) },
-      select: { entityId: true, actorId: true, metadata: true, createdAt: true },
+      select: { entityId: true, actorId: true, action: true, metadata: true, createdAt: true },
       orderBy: { createdAt: 'desc' },
       take: 50,
     })
@@ -272,11 +297,17 @@ async function addActionNote({ context, session, threadId, userId, entry }) {
     let words
     let record
     let created = []
-    if (type === 'purchase_order') {
-      const order = await prisma.purchaseOrder.findFirst({ where: { id, tenantId: context.tenantId }, select: { id: true, status: true, metadata: true } })
+    if (type === 'sales_order') {
+      const order = await prisma.salesOrder.findFirst({ where: { id, tenantId }, select: { orderNumber: true, workflowStatus: true } })
+      if (!order || !step.statuses.includes(statusCode(order.workflowStatus))) return 0
+      record = { number: text(order.orderNumber), status: statusCode(order.workflowStatus) }
+      words = `changed ${record.number}${changeWords(audit.metadata?.changes)} (status now: ${record.status})`
+    } else if (type === 'purchase_order') {
+      const order = await prisma.purchaseOrder.findFirst({ where: { id, tenantId: context.tenantId }, select: { id: true, number: true, status: true, metadata: true } })
       if (!order || !step.statuses.includes(statusCode(order.status))) return 0
       record = { number: orderNumber(order), status: statusCode(order.status) }
-      words = action === 'approve'
+      words = action === 'change_order' ? `${text(audit.action) === 'purchase_order_revised' ? 'changed' : 'asked for a change of'} ${record.number}${changeWords(audit.metadata?.changes)} (status now: ${record.status})${text(audit.action) === 'purchase_order_revised' ? '' : '; the change waits for approval and the order stays as it was until then'}`
+        : action === 'approve'
         ? `approved ${record.number} (status now: ${record.status})`
         : `marked ${record.number} as issued (status now: ${record.status}); FlowChain records the issue and sends nothing to the supplier`
     } else {
@@ -285,7 +316,7 @@ async function addActionNote({ context, session, threadId, userId, entry }) {
       record = { number: text(request.id), status: statusCode(request.status) }
       if (action === 'create_po') {
         const ids = (Array.isArray(audit.metadata?.purchaseOrderIds) ? audit.metadata.purchaseOrderIds : []).map(text).filter((value) => RECORD_ID.test(value)).slice(0, 10)
-        const orders = ids.length ? await prisma.purchaseOrder.findMany({ where: { tenantId: context.tenantId, id: { in: ids } }, select: { id: true, status: true, metadata: true } }) : []
+        const orders = ids.length ? await prisma.purchaseOrder.findMany({ where: { tenantId: context.tenantId, id: { in: ids } }, select: { id: true, number: true, status: true, metadata: true } }) : []
         created = (Array.isArray(orders) ? orders : []).map((order) => ({ type: 'purchase_order', number: orderNumber(order), status: statusCode(order.status) }))
         if (!created.length) return 0
         words = `created ${created.map((order) => `${order.number} (status: ${order.status})`).join(' and ')} from ${record.number} (status now: ${record.status})`

@@ -60,7 +60,7 @@ function assertPart(built, component) {
 const assertError = (built, code) => assert.equal(built.error?.code, code, JSON.stringify(built))
 
 test('every UI tool follows the contract: kind ui, a closed input schema, frozen', () => {
-  assert.deepEqual(AI_ASSISTANT_V2_UI_TOOLS.map((entry) => entry.name), ['show_table', 'show_records', 'show_chart', 'show_kpis', 'offer_choices', 'suggest_purchase_request', 'show_setup_steps', 'suggest_setup_records', 'offer_record_actions', 'suggest_followups', 'show_decisions', 'suggest_reorder_points'])
+  assert.deepEqual(AI_ASSISTANT_V2_UI_TOOLS.map((entry) => entry.name), ['show_table', 'show_records', 'show_chart', 'show_kpis', 'offer_choices', 'suggest_purchase_request', 'show_setup_steps', 'suggest_setup_records', 'offer_record_actions', 'suggest_followups', 'show_decisions', 'suggest_reorder_points', 'suggest_order_change'])
   assert.ok(Object.isFrozen(AI_ASSISTANT_V2_UI_TOOLS))
   for (const entry of AI_ASSISTANT_V2_UI_TOOLS) {
     assert.ok(Object.isFrozen(entry))
@@ -1260,4 +1260,62 @@ test('the reorder point card is offered only to a role that may edit items', asy
   assertError(await tool('suggest_reorder_points').build({ items: [{ sku: 'LDM-001' }] }, viewer.ctx), 'not_allowed')
   const admin = await workspace()
   assert.ok(aiUiToolsFor(admin.ctx.actor).some((entry) => entry.name === 'suggest_reorder_points'))
+})
+
+// ---------------------------------------------------------------- order changes
+
+const OUTBOUND_ON = { FLOWCHAIN_ENABLE_DB_OUTBOUND_POSTING: 'true' }
+async function changeCard({ input, userText = '', roleKey, actor, env = OUTBOUND_ON, order = {}, prisma = {} } = {}) {
+  const ws = await workspace({ userText, ...(roleKey ? { roleKey } : {}), actor })
+  const line = (id, sku) => ({ id, itemId: `I-${sku}`, sku, itemName: `Item ${sku}`, unit: 'pcs', orderedQuantity: '40', receivedQuantity: '0', reservedQuantity: '0', fulfilledQuantity: '0', unitPrice: '5', amount: '200', metadata: {} })
+  const none = { findMany: async () => [], findFirst: async () => null }
+  const purchase = { id: 'PO-ID-1', number: 'PO-202612-0003', status: 'issued', amount: '400', currency: 'usd', supplierName: 'Acme Components', metadata: {}, lines: [line('L-1', 'LDM-001'), line('L-2', 'LDM-002')], ...order }
+  const sales = { id: 'SO-ID-1', orderNumber: 'SO-202612-0007', workflowStatus: 'confirmed', customerId: null, customerName: 'Globex', currency: 'EUR', promisedDate: new Date('2027-01-10T12:00:00Z'), metadata: null, lines: [line('L-1', 'LDM-001')], reservations: [], shipments: [] }
+  const named = (row, number) => async ({ where }) => (where.tenantId === 'tenant-ai-skills' && where.OR.some((either) => Object.values(either)[0].equals === number) ? row : null)
+  ws.ctx.env = env
+  ws.ctx.prisma = { purchaseOrder: { findFirst: named(purchase, 'PO-202612-0003') }, salesOrder: { findFirst: named(sales, 'SO-202612-0007') }, supplierInvoiceLine: none, receivingLine: none, customerInvoiceLine: none, warehouse: none, runtimeRecord: none, item: { findMany: async () => [{ id: 'I-NEW', sku: 'NEW-1', name: 'New item', unit: 'box' }] }, ...prisma }
+  return { ws, built: await ws.build('suggest_order_change', { order: 'PO-202612-0003', ...input }) }
+}
+
+test('the order change card holds what the user asked to change, against the order as stored', async () => {
+  const { built } = await changeCard({ userText: 'Change LDM-001 on PO-202612-0003 to 1,250 at 4.5, drop LDM-002 and add 6 NEW-1: the customer ordered more', input: { lines: [{ sku: 'LDM-001', quantity: 1250, unitPrice: 4.5 }, { sku: 'LDM-002', quantity: 0 }, { sku: 'NEW-1', quantity: 6 }], reason: 'the customer ordered more' } })
+  assert.deepEqual(assertPart(built, 'order_change'), {
+    cardId: 'thr_7f2c:msg_19:p2', ref: { type: 'purchase_order', id: 'PO-ID-1', label: 'PO-202612-0003' }, party: 'Acme Components', currency: 'USD', approval: true, promisedDate: null, reason: 'the customer ordered more',
+    lines: [
+      { lineId: 'L-1', itemId: null, sku: 'LDM-001', name: 'Item LDM-001', unit: 'pcs', quantity: { from: 40, to: 1250 }, unitPrice: { from: 5, to: 4.5 } },
+      { lineId: null, itemId: 'I-NEW', sku: 'NEW-1', name: 'New item', unit: 'box', quantity: { from: null, to: 6 }, unitPrice: null },
+      { lineId: 'L-2', itemId: null, sku: 'LDM-002', name: 'Item LDM-002', unit: 'pcs', quantity: { from: 40, to: null }, unitPrice: null },
+    ],
+  })
+  assert.deepEqual(built.refs, [{ type: 'purchase_order', id: 'PO-ID-1', label: 'PO-202612-0003' }])
+  // A sales order, with its own party, currency and promised date; a reason the user did not give is left out.
+  const sold = assertPart((await changeCard({ userText: 'SO-202612-0007: 45 LDM-001, delivery Jan 20 2027', input: { order: 'SO-202612-0007', lines: [{ sku: 'LDM-001', quantity: 45 }], promisedDate: '2027-01-20', reason: 'More demand' } })).built, 'order_change')
+  assert.deepEqual([sold.ref.type, sold.party, sold.currency, sold.approval, sold.promisedDate, sold.reason], ['sales_order', 'Globex', 'EUR', false, { from: '2027-01-10', to: '2027-01-20' }, null])
+})
+
+test('the order change card takes only values the user typed or calculate gave, and explains what cannot change', async () => {
+  const lines = (quantity, extra = {}) => ({ lines: [{ sku: 'LDM-001', quantity, ...extra }] })
+  const made = await changeCard({ userText: 'Order 10 more LDM-001', input: lines(50) })
+  assertError(made.built, 'not_typed')
+  made.ws.ctx.results.set('tu_calc', { tool: 'calculate', output: { result: 50, unit: 'pcs' } })
+  assert.equal(assertPart(await made.ws.build('suggest_order_change', { order: 'PO-202612-0003', ...lines(50) }), 'order_change').lines[0].quantity.to, 50)
+  const typed = (input, extra = {}) => changeCard({ userText: 'LDM-001 40 50 5 0 -5 2 lines', input, ...extra }).then(({ built }) => built)
+  assertError(await typed(lines(50, { unitPrice: 4.75 })), 'not_typed')
+  for (const input of [{ lines: [{ sku: 'LDM-001' }] }, lines(-5), { lines: [{ sku: 'LDM-001', quantity: 5 }, { sku: 'ldm-001', quantity: 50 }] }, { lines: [{ sku: '', quantity: 5 }] }, { lines: Array.from({ length: 11 }, (_, index) => ({ sku: `S-${index}`, quantity: 5 })) }, { ...lines(50), promisedDate: '2027-02-30' }]) assertError(await typed(input), 'invalid_input')
+  // What the save would refuse is said, not offered: unchanged, no change at all, a draft, no such order.
+  for (const [input, order] of [[lines(40)], [{ lines: [] }], [lines(50), { status: 'draft' }], [{ order: 'PO-404', ...lines(50) }]]) assertError(await typed(input, { order }), 'cannot_change')
+  assert.match((await typed({ order: 'PO-404', ...lines(50) })).error.message, /No purchase order or sales order has the number PO-404/)
+  assertError(await typed({ order: 'SO-202612-0007', ...lines(50) }, { env: {} }), 'cannot_change')
+  assertError(await typed(lines(50), { prisma: { purchaseOrder: { findFirst: async () => { throw new Error('down') } } } }), 'record_unavailable')
+})
+
+test('the order change card is offered only to a role that may change orders of that kind', async () => {
+  const viewer = await workspace({ roleKey: 'read-only-viewer' })
+  assert.ok(!aiUiToolsFor(viewer.ctx.actor).some((entry) => entry.name === 'suggest_order_change'))
+  assertError(await tool('suggest_order_change').build({ order: 'PO-202612-0003', lines: [{ sku: 'LDM-001', quantity: 5 }] }, viewer.ctx), 'not_allowed')
+  const input = { lines: [{ sku: 'LDM-001', quantity: 50 }] }
+  const userText = 'LDM-001 to 50'
+  const buyer = { roleKey: 'procurement-specialist', userText }
+  assertPart((await changeCard({ ...buyer, input })).built, 'order_change')
+  assertError((await changeCard({ ...buyer, input: { order: 'SO-202612-0007', ...input } })).built, 'cannot_change')
 })

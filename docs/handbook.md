@@ -614,6 +614,15 @@ suggested one, for up to 10 items.
 - An item someone changed in the meantime is shown again with its current value, never overwritten.
 - It needs a role that may edit items.
 
+**Order change card.** Ask the assistant to change an approved purchase order or
+a confirmed sales order ("raise TST-003 on PO-202612-0003 to 350"): quantities,
+prices, lines to add or take off, and a sales order's promised date.
+- Each line shows what it is now and what it becomes. The numbers are the ones you typed, or a sum worked out from them ("10 more").
+- **Check and save** opens the order's own **Change order** window filled in. Edit it, say why, and save there; nothing changes before that.
+- A purchase order that gets bigger waits for approval, as it does from the order's page. An open order page reads itself again.
+- When the order cannot change that way, for example below what was received or invoiced, the assistant says why and shows no card.
+- It needs a role that may edit orders of that kind.
+
 **Decision cards.** The same cards as **Waiting for your decision** on Today
 (section 4), with the same buttons. The assistant's first screen shows them.
 

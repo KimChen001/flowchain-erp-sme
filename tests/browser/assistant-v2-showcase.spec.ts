@@ -49,17 +49,19 @@ const latestAssistantAudit = async (request: APIRequestContext, session: Session
   return (row?.metadata?.assistantV2 || null) as AssistantAudit | null;
 };
 
-async function openAssistant(page: Page, session: Session) {
+async function openAssistant(page: Page, session: Session, path = "/app/overview/risks") {
   // The server says v2 answers this user; without the v2 settings the panel
   // would ask the rules assistant and nothing below would hold.
   const readiness = await apiJson<{ assistantV2?: boolean }>(page.request, session, "/api/ai-runtime/readiness");
   expect(readiness.assistantV2, "start the API with FLOWCHAIN_AI_ASSISTANT_MODE=assistant_v2 and FLOWCHAIN_AI_ASSISTANT_SCRIPTED").toBe(true);
-  await page.goto("/app/overview/risks");
+  await page.goto(path);
   await page.getByTestId("ai-assistant-toggle").click();
   const panel = page.getByTestId("ai-assistant-panel");
   await expect(panel).toBeVisible();
   return panel;
 }
+
+const shot = async (page: Page, name: string) => { if (process.env.FLOWCHAIN_SHOTS) await page.screenshot({ path: `${process.env.FLOWCHAIN_SHOTS}/${name}.png` }); };
 
 async function ask(panel: Locator, question: string) {
   const answers = panel.getByTestId("ai-v2-message");
@@ -365,6 +367,79 @@ test("beside the Reorder list, the page's question keeps a half-typed one, waits
     const current = await item();
     await page.request.patch(`/api/master-data/items/${encodeURIComponent(before.id)}`, { headers: auth(session), data: { reorderPoint: recorded || null, expectedVersion: current.version ?? 1 } });
   }
+});
+
+test("a change to a purchase order asked for in the chat is checked and saved in the order's own window, and the page beside it shows it", async ({ page }) => {
+  const session = await signIn(page);
+  const PO = "/api/procurement/orders/LOCAL-DEMO-PO-019";
+  type Order = { version: number; totalAmount: number | string; revisions?: Array<{ id: string; status: string }> };
+  const order = () => apiJson<Order>(page.request, session, PO);
+  const before = await order();
+  const panel = await openAssistant(page, session, "/app/procurement/orders/LOCAL-DEMO-PO-019");
+  const answer = await ask(panel, "Raise TST-003 on LOCAL-DEMO-PO-019 to 350 at 12.25: a customer brought their order forward.");
+  await expect(answer).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+  const card = answer.getByTestId("ai-v2-order-change");
+  await expect(card.getByTestId("ai-v2-order-change-line")).toHaveText([/TST-003.*300 → 350 .*\$12\.40 → \$12\.25/]);
+  await expect(card.getByTestId("ai-v2-order-change-approval")).toHaveText("Needs approval once saved");
+  await shot(page, "chat-change-card");
+  // The order's own window, filled in with what was asked; nothing is saved yet.
+  await card.getByTestId("ai-v2-order-change-open").click();
+  const dialog = page.getByRole("dialog", { name: "Change LOCAL-DEMO-PO-019" });
+  await expect(dialog.getByTestId("po-change-quantity-LOCAL-DEMO-PO-019-LINE-001")).toHaveValue("350");
+  await expect(dialog.getByTestId("po-change-price-LOCAL-DEMO-PO-019-LINE-001")).toHaveValue("12.25");
+  await expect(dialog.getByTestId("po-change-reason")).toHaveValue("a customer brought their order forward");
+  await shot(page, "chat-change-window");
+  // Closed without saving, the card still offers it.
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect((await order()).version).toBe(before.version);
+  await card.getByTestId("ai-v2-order-change-open").click();
+  try {
+    await dialog.getByRole("button", { name: "Send for approval" }).click();
+    await expect(card.getByTestId("ai-v2-order-change-saved")).toHaveText("Sent for approval; the order stays as it is until then");
+    await expect(card.getByTestId("ai-v2-order-change-open")).toHaveCount(0);
+    await expect(page.getByTestId("po-waiting-change")).toContainText("TST-003: quantity 300 → 350");
+    await shot(page, "chat-change-saved");
+    expect(Number((await order()).totalAmount)).toBe(Number(before.totalAmount));
+    // The next question carries the save, and the server confirms it.
+    await expect(await ask(panel, FOLLOW_UP)).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+    await expect.poll(async () => (await latestAssistantAudit(page.request, session))?.formNotes).toBe(1);
+  } finally {
+    const current = await order();
+    const waiting = current.revisions?.find((revision) => revision.status === "pending");
+    if (waiting) await page.request.post(`${PO}/revisions/${encodeURIComponent(waiting.id)}/withdraw`, { headers: auth(session), data: { expectedVersion: current.version, idempotencyKey: `showcase-withdraw:${waiting.id}` } });
+  }
+});
+
+test("a change to a sales order asked for in the chat asks for the price of its new line, then applies", async ({ page }) => {
+  const session = await signIn(page);
+  type Line = { sku: string; orderedQuantity: number | string };
+  const lines = async () => Object.fromEntries((await apiJson<{ lines: Line[] }>(page.request, session, "/api/sales/orders/LOCAL-DEMO-SO-001/workbench")).lines.map((line) => [line.sku, Number(line.orderedQuantity)]));
+  // A retry reuses the first attempt's database, where the order has changed.
+  test.skip((await lines())["TST-003"] !== undefined, "The order was already changed");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const panel = await openAssistant(page, session);
+  const answer = await ask(panel, "On LOCAL-DEMO-SO-001, change TST-001 to 40 and add 20 TST-003.");
+  await expect(answer).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+  const card = answer.getByTestId("ai-v2-order-change");
+  await expect(card.getByTestId("ai-v2-order-change-line")).toHaveText([/TST-001.*35 → 40 /, /TST-003.*Add 20 /]);
+  await expect(card.getByTestId("ai-v2-order-change-approval")).toHaveCount(0);
+  await card.getByTestId("ai-v2-order-change-open").click();
+  const dialog = page.getByRole("dialog", { name: "Change LOCAL-DEMO-SO-001" });
+  await expect(dialog.getByTestId("so-change-quantity-TST-001")).toHaveValue("40");
+  await expect(dialog.getByTestId("so-change-new-quantity")).toHaveValue("20");
+  await shot(page, "chat-change-window-phone");
+  // On a phone the window covers the chat, and nothing is cut off.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await dialog.getByTestId("so-change-save").click();
+  await expect(dialog.getByTestId("so-change-new-price")).toBeFocused();
+  await dialog.getByTestId("so-change-new-price").fill("30");
+  await dialog.getByTestId("so-change-reason").fill("The customer ordered more");
+  await dialog.getByTestId("so-change-save").click();
+  await expect(card.getByTestId("ai-v2-order-change-saved")).toHaveText("Changed");
+  expect(await lines()).toEqual({ "TST-001": 40, "TST-003": 20 });
+  await expect(await ask(panel, FOLLOW_UP)).toHaveAttribute("data-done", "true", { timeout: 15_000 });
+  await expect.poll(async () => (await latestAssistantAudit(page.request, session))?.formNotes).toBe(1);
 });
 
 test("an RFQ's invitation is copied from the chat, in the words of the RFQ's page", async ({ page }) => {

@@ -101,6 +101,28 @@
       { "type": "message_end", "stopReason": "end_turn", "usage": { "input_tokens": 4500, "output_tokens": 4, "cache_read_input_tokens": 2900 } }
     ]
   ],
+  "Raise TST-003 on LOCAL-DEMO-PO-019 to 350 at 12.25: a customer brought their order forward.": [
+    [
+      { "type": "text_delta", "text": "Check the change to LOCAL-DEMO-PO-019 in the card below, then save it." },
+      { "type": "tool_use_start", "id": "toolu_po_change", "name": "suggest_order_change" },
+      { "type": "tool_use_end", "id": "toolu_po_change", "name": "suggest_order_change", "input": { "order": "LOCAL-DEMO-PO-019", "lines": [{ "sku": "TST-003", "quantity": 350, "unitPrice": 12.25 }], "reason": "a customer brought their order forward" } },
+      { "type": "message_end", "stopReason": "tool_use", "usage": { "input_tokens": 3300, "output_tokens": 90, "cache_read_input_tokens": 2900 } }
+    ],
+    [
+      { "type": "message_end", "stopReason": "end_turn", "usage": { "input_tokens": 3500, "output_tokens": 4, "cache_read_input_tokens": 2900 } }
+    ]
+  ],
+  "On LOCAL-DEMO-SO-001, change TST-001 to 40 and add 20 TST-003.": [
+    [
+      { "type": "text_delta", "text": "Check the change to LOCAL-DEMO-SO-001 in the card below, then save it. The new line still needs a price." },
+      { "type": "tool_use_start", "id": "toolu_so_change", "name": "suggest_order_change" },
+      { "type": "tool_use_end", "id": "toolu_so_change", "name": "suggest_order_change", "input": { "order": "LOCAL-DEMO-SO-001", "lines": [{ "sku": "TST-001", "quantity": 40 }, { "sku": "TST-003", "quantity": 20 }] } },
+      { "type": "message_end", "stopReason": "tool_use", "usage": { "input_tokens": 3300, "output_tokens": 90, "cache_read_input_tokens": 2900 } }
+    ],
+    [
+      { "type": "message_end", "stopReason": "end_turn", "usage": { "input_tokens": 3500, "output_tokens": 4, "cache_read_input_tokens": 2900 } }
+    ]
+  ],
   "What does this reorder list tell me, and what should I do first?": [
     [
       { "type": "text_delta", "text": "The list shows what to order, soonest first. Start with the first item." },

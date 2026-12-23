@@ -27,8 +27,8 @@ import {
   reopenedOrderData,
   SALES_ORDER_CLOSE_REASONS,
 } from './sales-order-close.mjs'
+import { SALES_ORDER_CHANGE_INCLUDE, salesOrderChangeFacts, salesOrderCustomerRestricted } from './order-change-preview.mjs'
 import { planSalesOrderRevision, removedLineMetadata, revisedOrderData, SalesOrderRevisionError } from './sales-order-revision.mjs'
-import { CUSTOMER_NAMESPACE, customerCreditStatus } from './master-data-commands.mjs'
 
 export const OUTBOUND_COMMAND_TYPES = Object.freeze({
   reserve: 'reserve_sales_order_inventory',
@@ -540,17 +540,8 @@ export function createOutboundPostingCommandService({ prisma, env = process.env,
 
   // What changes, or why it cannot, with the invoices and items it depends on.
   async function planOrderChange(tx, tenantId, order, payload) {
-    const billed = await tx.customerInvoiceLine.findMany({
-      where: { salesOrderLineId: { in: payload.lines.map((line) => line.salesOrderLineId) }, customerInvoice: { tenantId, status: { not: 'cancelled' } } },
-      select: { salesOrderLineId: true, customerInvoice: { select: { invoiceNumber: true } } },
-      orderBy: { id: 'asc' },
-    })
-    const items = payload.addedLines.length ? await tx.item.findMany({ where: { tenantId, status: 'active', id: { in: payload.addedLines.map((line) => line.itemId) } } }) : []
     try {
-      return planSalesOrderRevision(order, payload, {
-        invoices: new Map(billed.map((row) => [row.salesOrderLineId, row.customerInvoice.invoiceNumber])),
-        items: new Map(items.map((item) => [item.id, item])),
-      })
+      return planSalesOrderRevision(order, payload, await salesOrderChangeFacts(tx, tenantId, payload))
     } catch (error) {
       if (error instanceof SalesOrderRevisionError) fail(error.code, error.message, error.status, error.details)
       throw error
@@ -564,13 +555,10 @@ export function createOutboundPostingCommandService({ prisma, env = process.env,
     return execute(commandType, input, context, async (tx, actor, payload, normalized, execution) => {
       const lineIds = (await tx.salesOrderLine.findMany({ where: { salesOrderId: payload.salesOrderId }, select: { id: true } })).map((line) => line.id)
       await lockOrderAggregate(tx, actor.tenantId, payload.salesOrderId, lineIds)
-      const order = await tx.salesOrder.findFirst({ where: { id: payload.salesOrderId, tenantId: actor.tenantId }, include: { lines: { orderBy: { id: 'asc' } }, reservations: true, shipments: { include: { lines: { include: { allocations: true } } }, orderBy: { createdAt: 'asc' } } } })
+      const order = await tx.salesOrder.findFirst({ where: { id: payload.salesOrderId, tenantId: actor.tenantId }, include: SALES_ORDER_CHANGE_INCLUDE })
       if (order.version !== payload.expectedOrderVersion) fail('SALES_ORDER_VERSION_CONFLICT', 'Sales order version does not match.', 409)
       const plan = await planOrderChange(tx, actor.tenantId, order, payload)
-      if (plan.bigger && order.customerId) {
-        const record = await tx.runtimeRecord.findFirst({ where: { tenantId: actor.tenantId, namespace: CUSTOMER_NAMESPACE, OR: [{ payload: { path: ['id'], equals: order.customerId } }, { recordKey: order.customerId }] } })
-        if (customerCreditStatus(record?.payload?.creditStatus) === 'restricted') fail('SALES_ORDER_CUSTOMER_RESTRICTED', `${order.customerName} is restricted in Customers, so nothing can be added to its orders.`, 409)
-      }
+      if (plan.bigger && await salesOrderCustomerRestricted(tx, actor.tenantId, order)) fail('SALES_ORDER_CUSTOMER_RESTRICTED', `${order.customerName} is restricted in Customers, so nothing can be added to its orders.`, 409)
       const reservedAfter = new Map()
       let released = []
       if (plan.releases.length) {
