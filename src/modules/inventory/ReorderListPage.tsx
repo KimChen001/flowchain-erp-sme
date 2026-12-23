@@ -106,6 +106,8 @@ type ReorderList = {
   suppliers: { id: string; code: string; name: string }[];
   truncatedSubjects?: { subject: string; limit: number }[];
   forecastAvailable?: boolean;
+  // Some of the demand came from imported sales orders.
+  includesImportedHistory?: boolean;
 };
 type ForecastReply = { forecast: { status: "ok" | "unavailable" }; rows: { itemId: string; reorderPointForecast: Forecast }[] };
 
@@ -618,7 +620,7 @@ export default function ReorderListPage() {
       <div className="flex items-start justify-between gap-4">
         {/* How the list works is the assistant's to explain (owner, 2026-12-22); the method text folds here where it does not answer. */}
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4">
-          <p className="py-2 text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}</p>
+          <p className="py-2 text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}{list?.includesImportedHistory ? ` ${t("importedNote")}` : ""}</p>
           <PageHelp page="reorder_list" testId="reorder-list-method" notes={list ? method(list) : null} />
         </div>
         <button onClick={() => load()} aria-label={t("refresh")} className="rounded-md p-2" style={{ color: A.blue }}>

@@ -1,3 +1,4 @@
+import { importedShippedLines } from '../domain/imported-shipped-lines.mjs'
 import { isPurchaseOrderPending, isPurchaseOrderReceivable } from '../domain/procurement-status-authority.mjs'
 import { buildRuntimeInventoryAllocation } from '../domain/runtime-inventory-allocation-read-model.mjs'
 import { DEMAND_WINDOW_DAYS, dailyDemand, itemStockUnit } from '../domain/reorder-list.mjs'
@@ -127,13 +128,19 @@ async function everyWarehouse(prisma, tenantId, warehouseIds) {
 async function recordedRates(prisma, { tenantId, today, timeZone, records }) {
   const byId = new Map(array(records).map((record) => [text(record.id), record]))
   if (!byId.size || typeof prisma.shipmentLine?.findMany !== 'function') return new Map()
-  const lines = array(await prisma.shipmentLine.findMany({
-    where: { itemId: { in: [...byId.keys()] }, shipment: { tenantId, postingStatus: 'posted', postedAt: { gte: new Date(`${addDays(today, -DEMAND_WINDOW_DAYS - 1)}T00:00:00Z`), lt: new Date(`${addDays(today, 1)}T12:00:00Z`) } } },
-    select: { itemId: true, unit: true, postedQuantity: true, shipment: { select: { postedAt: true } } },
-  }))
+  const from = new Date(`${addDays(today, -DEMAND_WINDOW_DAYS - 1)}T00:00:00Z`)
+  const to = new Date(`${addDays(today, 1)}T12:00:00Z`)
+  const [lines, importedLines] = await Promise.all([
+    prisma.shipmentLine.findMany({
+      where: { itemId: { in: [...byId.keys()] }, shipment: { tenantId, postingStatus: 'posted', postedAt: { gte: from, lt: to } } },
+      select: { itemId: true, unit: true, postedQuantity: true, shipment: { select: { postedAt: true } } },
+    }).then(array),
+    importedShippedLines(prisma, { tenantId, itemIds: [...byId.keys()], from, to }),
+  ])
   const rates = new Map()
   for (const [id, record] of byId) {
     const own = lines.filter((line) => text(line.itemId) === id).map((line) => ({ unit: line.unit, quantity: Number(line.postedQuantity), postedAt: line.shipment?.postedAt?.toISOString?.() || line.shipment?.postedAt || null }))
+      .concat(importedLines.filter((line) => text(line.itemId) === id))
     const { shippedUnits } = dailyDemand({ lines: own, stockUnit: itemStockUnit(record), today, timeZone })
     if (shippedUnits) rates.set(text(record.sku), shippedUnits / DEMAND_WINDOW_DAYS / 10000)
   }

@@ -38,6 +38,8 @@ type Order = {
   fulfillmentStatus: string;
   promisedDate?: string | null;
   createdAt?: string | null;
+  // The day an imported order was placed.
+  orderDate?: string | null;
   lines?: OrderLine[];
 };
 type Invoice = {
@@ -269,7 +271,7 @@ export function CustomerRelatedRecords({ customer }: { customer: CustomerSummary
                           : order.orderNumber}
                       </td>
                       <td className={tdNowrapClass}><StatusChip label={pair(ORDER_STATUS[status], status)} tone={statusToneOf(status)} /></td>
-                      <td className={tdNowrapClass} style={{ color: A.sub }}>{formatCalendarDay(order.createdAt, locale)}</td>
+                      <td className={tdNowrapClass} style={{ color: A.sub }}>{formatCalendarDay(order.orderDate || order.createdAt, locale)}</td>
                       <td className={tdNowrapClass} style={{ color: A.sub }}>{formatCalendarDay(order.promisedDate, locale)}</td>
                       <td className={tdNumericRightClass}>{amount === null ? <span style={{ color: A.gray2 }}>{text("notPriced")}</span> : money(amount, order.currency)}</td>
                     </tr>

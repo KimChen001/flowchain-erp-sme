@@ -4,6 +4,7 @@ import { A, Card, useConfirm } from "../../components/ui";
 import { tableBodyTextClass, tdNumericClass, thClass } from "../../components/ui/workbenchTable";
 import { useI18n } from "../../i18n/I18n";
 import { ApiError, apiJson } from "../../lib/api-client";
+import type { DataImportType } from "./DataImportLink";
 import { useDataImportCopy } from "./dataImportCopy";
 
 // The files of order history already imported. One can be removed as a whole
@@ -24,7 +25,9 @@ type Batch = {
 };
 type InUse = { total?: number; orders?: Array<{ id: string; number: string; kinds: string[] }> };
 
-export function ImportedFiles({ refresh, allowed }: { refresh: unknown; allowed: boolean }) {
+export function ImportedFiles({ type, refresh, allowed }: { type: DataImportType; refresh: unknown; allowed: boolean }) {
+  // Sales orders bring no receipts.
+  const sales = type === "sales-order-history";
   const { copy } = useDataImportCopy();
   const { formatDateTime, locale } = useI18n();
   const dialog = useConfirm();
@@ -35,18 +38,18 @@ export function ImportedFiles({ refresh, allowed }: { refresh: unknown; allowed:
 
   const load = useCallback(async () => {
     try {
-      setFiles((await apiJson<{ batches: Batch[] }>("/api/data-import/batches")).batches);
+      setFiles((await apiJson<{ batches: Batch[] }>(`/api/data-import/batches?type=${type}`)).batches);
     } catch {
       setMessage({ text: copy("Could not load the imported files."), error: true });
     }
-  }, [copy]);
+  }, [copy, type]);
   useEffect(() => { if (allowed) void load(); }, [allowed, load, refresh]);
 
   const remove = async (file: Batch) => {
     const name = file.fileName || copy("Unnamed file");
     const confirmed = await dialog.confirm({
       title: copy("Remove {file}?", { file: name }),
-      description: copy("This deletes its {orders} orders and {receipts} receipts. Stock does not change.", { orders: count(file.orders), receipts: count(file.receipts) }),
+      description: copy(sales ? "This deletes its {orders} orders. Stock does not change." : "This deletes its {orders} orders and {receipts} receipts. Stock does not change.", { orders: count(file.orders), receipts: count(file.receipts) }),
       confirmLabel: copy("Remove"),
       tone: "danger",
       testId: "data-import-remove",
@@ -55,7 +58,7 @@ export function ImportedFiles({ refresh, allowed }: { refresh: unknown; allowed:
     setBusy(file.id);
     setMessage(null);
     try {
-      await apiJson(`/api/data-import/batches/${encodeURIComponent(file.id)}/remove`, { method: "POST", body: "{}" });
+      await apiJson(`/api/data-import/batches/${encodeURIComponent(file.id)}/remove?type=${type}`, { method: "POST", body: "{}" });
       setMessage({ text: copy("{file} was removed.", { file: name }), error: false });
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code || "" : "";
@@ -83,7 +86,7 @@ export function ImportedFiles({ refresh, allowed }: { refresh: unknown; allowed:
                 <th className={thClass}>{copy("File")}</th>
                 <th className={thClass}>{copy("Imported on")}</th>
                 <th className={`${thClass} text-right`}>{copy("Orders")}</th>
-                <th className={`${thClass} text-right`}>{copy("Receipts")}</th>
+                {sales ? null : <th className={`${thClass} text-right`}>{copy("Receipts")}</th>}
                 <th className={thClass} aria-label={copy("Action")} />
               </tr>
             </thead>
@@ -93,7 +96,7 @@ export function ImportedFiles({ refresh, allowed }: { refresh: unknown; allowed:
                   <td className="px-4 py-3">{file.fileName || copy("Unnamed file")}</td>
                   <td className="px-4 py-3">{formatDateTime(file.importedAt)}{file.importedBy ? ` · ${file.importedBy}` : ""}</td>
                   <td className={`${tdNumericClass} text-right`}>{count(file.orders)}</td>
-                  <td className={`${tdNumericClass} text-right`}>{count(file.receipts)}</td>
+                  {sales ? null : <td className={`${tdNumericClass} text-right`}>{count(file.receipts)}</td>}
                   <td className="px-4 py-3 text-right">
                     {file.state === "removed" ? copy("Removed") : file.removable ? (
                       <button type="button" disabled={Boolean(busy)} onClick={() => void remove(file)} title={copy("Until {date}", { date: formatDateTime(file.removableUntil || "") })}
