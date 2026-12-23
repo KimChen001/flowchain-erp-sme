@@ -42,9 +42,11 @@ async function cleanup() {
 
 try {
   await pg.initialise(); await pg.start(); await pg.createDatabase(database)
-  Object.assign(process.env, { DATABASE_URL: url, DATABASE_URL_TEST: url, FLOWCHAIN_PERSISTENCE_MODE: 'database', FLOWCHAIN_ENABLE_DB_RECEIVING_POSTING: 'true', FLOWCHAIN_ENABLE_DB_OUTBOUND_POSTING: 'true', FLOWCHAIN_ENABLE_DATA_IMPORT: 'true', FLOWCHAIN_DEFAULT_TENANT_ID: tenantId, FLOWCHAIN_ALLOW_LOCAL_ACTOR_BOOTSTRAP: 'false', FLOWCHAIN_LOCAL_SESSION_SECRET: `browser-${randomUUID()}`, FLOWCHAIN_ATTACHMENT_STORAGE_PROVIDER: 'local', FLOWCHAIN_UPLOAD_STORAGE_DIR: join(directory, 'attachments'), FLOWCHAIN_ALLOW_TEST_TEMP_ATTACHMENT_STORAGE: 'true', FLOWCHAIN_COMMIT_SHA: 'receiving-browser-smoke', FLOWCHAIN_BRANCH: 'test/receiving-browser-smoke', FLOWCHAIN_ENABLE_DB_MOBILE_SYNC: 'false', SCM_API_PORT: String(apiPort), ...productionHarnessMailEnv(), NODE_ENV: 'production' })
+  Object.assign(process.env, { DATABASE_URL: url, DATABASE_URL_TEST: url, FLOWCHAIN_PERSISTENCE_MODE: 'database', FLOWCHAIN_ENABLE_DB_RECEIVING_POSTING: 'true', FLOWCHAIN_ENABLE_DATA_IMPORT: 'true', FLOWCHAIN_DEFAULT_TENANT_ID: tenantId, FLOWCHAIN_ALLOW_LOCAL_ACTOR_BOOTSTRAP: 'false', FLOWCHAIN_LOCAL_SESSION_SECRET: `browser-${randomUUID()}`, FLOWCHAIN_ATTACHMENT_STORAGE_PROVIDER: 'local', FLOWCHAIN_UPLOAD_STORAGE_DIR: join(directory, 'attachments'), FLOWCHAIN_ALLOW_TEST_TEMP_ATTACHMENT_STORAGE: 'true', FLOWCHAIN_COMMIT_SHA: 'receiving-browser-smoke', FLOWCHAIN_BRANCH: 'test/receiving-browser-smoke', FLOWCHAIN_ENABLE_DB_MOBILE_SYNC: 'false', SCM_API_PORT: String(apiPort), ...productionHarnessMailEnv(), NODE_ENV: 'production' })
   await execFileAsync(node, [prismaCli, 'migrate', 'deploy'], { cwd: root, env: process.env, maxBuffer: 10 * 1024 * 1024 })
   prisma = await createPrismaClient(process.env)
+  // Sales orders can be written here, as an imported one is shown to refuse it.
+  process.env.FLOWCHAIN_ENABLE_DB_OUTBOUND_POSTING = 'true'
   await prisma.tenant.create({ data: { id: tenantId, name: 'Receiving Browser Tenant' } })
   await prisma.user.create({ data: { id: actorId, tenantId, email, name: 'Kim', role: 'manager', jobTitle: 'Supply Chain Manager' } })
   await prisma.warehouse.create({ data: { id: 'browser-warehouse', tenantId, code: 'BROWSER-WH', name: 'Browser Warehouse', status: 'active' } })
