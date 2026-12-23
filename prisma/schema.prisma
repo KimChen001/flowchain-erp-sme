@@ -24,6 +24,8 @@ model Tenant {
 
   knowledgeDocuments                    AiKnowledgeDocument[]
   aiUsageMonthly                        AiUsageMonthly[]
+  automationRules                       AutomationRule[]
+  automationRuns                        AutomationRun[]
   users                                 User[]
   suppliers                             Supplier[]
   items                                 Item[]
@@ -576,6 +578,7 @@ model User {
   suppliersOwned       Supplier[]                  @relation("SupplierBusinessOwner")
   supplierTiersSet     Supplier[]                  @relation("SupplierTierSetBy")
   decisionItemsDecided DecisionItem[]              @relation("DecisionItemDecidedBy")
+  automationRules      AutomationRule[]            @relation("AutomationRuleOwner")
   invitationsSent      WorkspaceInvitation[]       @relation("InvitationInviter")
   invitationsAccepted  WorkspaceInvitation[]       @relation("InvitationAcceptor")
   workspaceSessions    WorkspaceSession[]
@@ -3764,6 +3767,60 @@ model AiConversationTurn {
   conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@unique([conversationId, seq])
+}
+
+// A standing instruction (docs/ai-onboarding-and-automation-design.md §4): one
+// of a closed set of templates with typed parameters, run with its owner's
+// permissions. version counts the edits of what it does; sourceText is the
+// owner's own sentence.
+model AutomationRule {
+  id           String          @id
+  tenantId     String
+  ownerId      String
+  template     String
+  parameters   Json            @default("{}")
+  trigger      Json
+  limits       Json
+  state        String          @default("on")
+  pauseReason  String?
+  version      Int             @default(1)
+  sourceText   String?
+  // When it was last switched on: the runs before it do not pause it again.
+  switchedOnAt DateTime        @default(now())
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner        User            @relation("AutomationRuleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  runs         AutomationRun[]
+
+  @@index([tenantId, state])
+  @@index([ownerId])
+}
+
+// One run of a standing instruction for one period: what it made, what it left
+// out and why, the limits it hit and any error code. periodKey is the day a
+// scheduled run is for, or "manual:<key>" for a run a person asked for.
+model AutomationRun {
+  id          String         @id
+  tenantId    String
+  ruleId      String
+  ruleVersion Int
+  periodKey   String
+  state       String         @default("running")
+  attempts    Int            @default(1)
+  counts      Json           @default("{}")
+  documents   Json           @default("[]")
+  leftOut     Json           @default("[]")
+  limitsHit   Json           @default("[]")
+  limitations Json           @default("[]")
+  errorCode   String?
+  startedAt   DateTime       @default(now())
+  finishedAt  DateTime?
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rule        AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, ruleId, periodKey])
+  @@index([ruleId, startedAt])
 }
 
 // Document number sequences (shared/document-numbering.mjs): the last number

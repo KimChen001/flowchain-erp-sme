@@ -74,6 +74,7 @@ jobs:
       - run: npm run test:db:item-demand
       - run: npm run test:db:supplier-tiers
       - run: npm run test:db:decision-items
+      - run: npm run test:db:automation-rules
       - run: npm run test:db:supplier-replies
       - run: npm run test:db:supplier-insights
       - run: npm run test:db:item-supplier-links
