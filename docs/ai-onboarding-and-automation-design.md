@@ -293,8 +293,8 @@ Built: the rule and run tables, the Reorder drafts template, the dry run and a
 run its owner asks for (`server/services/automation-service.mjs`), the timer
 that starts the due ones (`server/services/automation-timer.mjs`), and the list
 in the assistant (`src/modules/ai-assistant/v2/StandingInstructions.tsx`). All of
-it is off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`. Setting one up by
-chat comes next.
+it is off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`. Setting one up from
+a sentence in the chat comes next.
 
 The list, under More in the assistant:
 
@@ -302,6 +302,8 @@ The list, under More in the assistant:
   has submitted or cancelled yet, and what was left out with its reason.
 - Run now and Switch on first show what it would do from today's records; the
   second click does it. Switch off is one click.
+- Set one up asks for the day and the time, shows the same dry run with the
+  limits, and then switches it on. Change does the same for one that is on.
 - When the assistant opens it says in one line that drafts are ready to check,
   that the last run did not finish, or that a rule paused itself. The line is
   read from how things stand, so it goes when they are dealt with. Only the

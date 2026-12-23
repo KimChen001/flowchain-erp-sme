@@ -21,7 +21,7 @@ import { previousTurnsOf } from "./v2/previousTurns";
 import { NOTICES_WITHOUT_ANSWERS, NoAssistantLinks } from "./v2/NoAssistantLinks";
 import { ConversationList } from "./v2/ConversationList";
 import { InstructionNewsRows, StandingInstructions } from "./v2/StandingInstructions";
-import { fetchStandingInstructions, instructionNews, type StandingInstruction } from "./v2/instructionsClient";
+import { fetchStandingInstructions, instructionNews, type InstructionList } from "./v2/instructionsClient";
 import { deleteSavedConversation, fetchSavedConversation, fetchSavedConversations, restoredMessages, type SavedAnswerNote, type SavedConversationSummary } from "./v2/conversations";
 
 export type ActiveContext = {
@@ -247,7 +247,7 @@ export default function FloatingAiAssistant({
   // The user's standing instructions, where this server runs them: the list
   // view, and what the last runs left for them, said on the welcome.
   const [instructionsOpen, setInstructionsOpen] = useState(false);
-  const [instructions, setInstructions] = useState<StandingInstruction[] | null>(null);
+  const [instructions, setInstructions] = useState<InstructionList | null>(null);
   const [instructionsFailed, setInstructionsFailed] = useState(false);
 
   function showConversation() {
@@ -397,7 +397,7 @@ export default function FloatingAiAssistant({
   // place is held while Today is read, so no card moves under the pointer.
   const attentionShown = !about && !notice && !setupStarters && attention?.length !== 0;
   const firstCard = attentionShown ? 2 : 0;
-  const news = instructionsHere ? instructionNews(instructions) : [];
+  const news = instructionsHere ? instructionNews(instructions?.rules) : [];
   const welcomeLines = news.length || attentionShown ? (
     <>
       <InstructionNewsRows news={news} onOpen={openInstructions} />
@@ -666,7 +666,7 @@ export default function FloatingAiAssistant({
                 </button>
                 <h3 className="text-base font-semibold" style={{ color: A.label }}>{translate(language, "ai.v2.instructions.title")}</h3>
                 <p className="mb-3 mt-0.5 text-[12px]" style={{ color: A.gray1 }}>{translate(language, "ai.v2.instructions.kept")}</p>
-                <StandingInstructions rules={instructions} failed={instructionsFailed} onChanged={refreshInstructions} onNavigate={minimizeAfterNavigate} />
+                <StandingInstructions list={instructions} failed={instructionsFailed} onChanged={refreshInstructions} onNavigate={minimizeAfterNavigate} />
               </div>
             ) : null}
             {!listOpen && messages.length === 0 && (

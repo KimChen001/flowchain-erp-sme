@@ -1,7 +1,7 @@
 import { test, expect, type Browser, type Page } from '@playwright/test'
 
 // A standing instruction seen from the assistant: the list shows what it does
-// and when, a dry run comes before it drafts anything, the drafts it left are
+// and when, setting one up takes a day and a time, a dry run comes before it drafts anything, the drafts it left are
 // named until someone deals with them, and one click switches it off.
 // Runs against the PostgreSQL API started by scripts/browser-receiving-api.mjs,
 // whose workspace has two items to order now, one of them without a price.
@@ -22,7 +22,7 @@ async function openList(page: Page) {
   await page.getByTestId('ai-standing-instructions').click()
 }
 
-test('a standing instruction is listed, run after a dry run, and switched off', async ({ browser, request }) => {
+test('a standing instruction is set up, run after a dry run, and switched off', async ({ browser, request }) => {
   const login = await request.post('/api/auth/login', { data: { company: 'Browser Company', name: 'Kim', email: 'kim@example.com' } })
   const session = await login.json()
   const headers = { Authorization: `Bearer ${session.token}` }
@@ -36,14 +36,26 @@ test('a standing instruction is listed, run after a dry run, and switched off', 
   await openList(page)
   await expect(page.getByTestId('ai-instructions-empty')).toHaveText('You have none yet.')
 
-  const spec = { template: 'reorder_drafts', trigger: { frequency: 'weekly', weekday: 1, time: '08:00' } }
-  const { fingerprint } = await (await request.post('/api/automation-rules/preview', { headers, data: { spec } })).json()
-  expect((await request.post('/api/automation-rules', { headers, data: { spec, fingerprint, sourceText: 'Every Monday, draft what needs reordering' } })).status()).toBe(201)
-
-  await page.getByTestId('ai-instructions-back').click()
-  await expect(page.getByTestId('ai-welcome')).toBeVisible()
-  await openList(page)
+  // Setting one up: a changed day needs another look before it can be saved.
+  await page.getByTestId('ai-instruction-new').click()
+  const form = page.getByTestId('ai-instruction-form')
+  await expect(form).toContainText('Workspace time, America/New York')
+  await form.getByTestId('ai-instruction-look').click()
+  await expect(form.getByTestId('ai-instruction-check')).toContainText('One run drafts at most 10 requests, $5,000.00 in all.')
+  await form.getByTestId('ai-instruction-days').selectOption('2')
+  await expect(form.getByTestId('ai-instruction-save')).toHaveCount(0)
+  await form.getByTestId('ai-instruction-look').click()
+  await expect(form.getByTestId('ai-instruction-check')).toContainText('Today it would draft 1 request:')
+  await shot(page, 'instructions-set-up')
+  expect(await rules()).toEqual([])
+  await form.getByTestId('ai-instruction-save').click()
   const row = page.getByTestId('ai-instruction')
+  await expect(row.getByTestId('ai-instruction-when')).toContainText('Every Tuesday at 08:00')
+
+  await row.getByTestId('ai-instruction-change').click()
+  await form.getByTestId('ai-instruction-days').selectOption('1')
+  await form.getByTestId('ai-instruction-look').click()
+  await form.getByTestId('ai-instruction-save').click()
   await expect(row).toContainText('Draft purchase requests for what needs reordering')
   await expect(row.getByTestId('ai-instruction-when')).toContainText(/^Every Monday at 08:00 · next \w{3} \d/)
   await expect(row.getByTestId('ai-instruction-last')).toHaveText('Not run yet')
