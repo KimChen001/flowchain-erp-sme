@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { resolveProvisionedActor } from './pilot-identity.mjs'
+import { overdueSalesOrderWhere } from './sales-promises.mjs'
+import { tenantCalendarDay } from './tenant-calendar-day.mjs'
 import { assertAuthorized, can } from '../auth/authorization-service.mjs'
 import { escapeLikePattern } from '../persistence/like-pattern.mjs'
 import { outboundRequestHash } from './outbound-posting-command-service.mjs'
@@ -218,8 +220,14 @@ export function createSalesOrderWorkbenchService({ prisma, idFactory = randomUUI
   return { createOrder, reviseOrder, confirmOrder: (id, input, context) => transition(id, 'confirm', input, context), holdOrder: (id, input, context) => transition(id, 'hold', input, context), resumeOrder: (id, input, context) => transition(id, 'resume', input, context) }
 }
 
-export function createSalesOrderReadService({ prisma, lifecycleCapability = { enabled: false } } = {}) {
+export function createSalesOrderReadService({ prisma, lifecycleCapability = { enabled: false }, now = () => new Date() } = {}) {
   if (!prisma) throw new Error('prisma is required')
+  const workspaceToday = async (tenantId) => {
+    const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { timezone: true } })
+    return tenantCalendarDay(now(), tenant?.timezone || undefined)
+  }
+  // overdue=true opens the orders the sales report counts as overdue
+  // (sales-promises.mjs), as of today in the workspace timezone.
   // The delivery-risk filters open the orders the Delivery risk page counts
   // (db-sales-order-read-repository.mjs): risk=true|blocked|high, shortage=true
   // (short of stock) and reserved=true (stock reserved). `currencies` lists the
@@ -232,7 +240,7 @@ export function createSalesOrderReadService({ prisma, lifecycleCapability = { en
     const search = escapeLikePattern(text(query.search)); if (search) where.OR = [{ orderNumber: { contains: search, mode: 'insensitive' } }, { customerName: { contains: search, mode: 'insensitive' } }]
     for (const key of ['workflowStatus', 'reservationStatus', 'fulfillmentStatus', 'currency']) if (text(query[key])) where[key] = text(query[key])
     if (text(query.customer)) where.customerName = { contains: escapeLikePattern(text(query.customer)), mode: 'insensitive' }
-    const demand = [salesOrderRiskWhere(query.risk), text(query.shortage) === 'true' ? SALES_ORDER_DEMAND_FILTERS.shortage : null, text(query.reserved) === 'true' ? SALES_ORDER_DEMAND_FILTERS.reserved : null].filter(Boolean)
+    const demand = [salesOrderRiskWhere(query.risk), text(query.shortage) === 'true' ? SALES_ORDER_DEMAND_FILTERS.shortage : null, text(query.reserved) === 'true' ? SALES_ORDER_DEMAND_FILTERS.reserved : null, text(query.overdue) === 'true' ? overdueSalesOrderWhere(await workspaceToday(actor.tenantId)) : null].filter(Boolean)
     if (demand.length) where.AND = demand
     const sort = ['promisedDate', 'orderNumber'].includes(query.sort) ? query.sort : 'updatedAt', direction = query.direction === 'asc' ? 'asc' : 'desc'
     const [total, rows, currencyRows] = await Promise.all([

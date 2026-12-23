@@ -15,9 +15,12 @@ const EMPTY = { purchaseOrders: [], salesOrders: [], supplierInvoices: [], recei
 // The inventory dashboard has other figures when its stock can be valued.
 const VALUED = { ...EMPTY, inventoryItems: [{ sku: 'A-1', unit: 'pcs', currentStock: 10, onHand: 10 }] }
 const FACTS = { status: 'ok', currency: 'USD', items: new Map([['A-1', { unitPrice: 2, perDay: 1, abc: 'A' }]]) }
+// And the sales dashboard when its orders carry promised dates.
+const PROMISES = [{ day: '2026-12-01', customer: 'Harbor Homes', currency: 'USD', outcome: 'on_time', count: 6 }]
 const figureIds = () => [...new Set([
   ...SUBJECTS.map((subject) => buildRuntimeGovernedReport(EMPTY, { subject })),
   buildRuntimeGovernedReport(VALUED, { subject: 'inventory' }, { stockFacts: FACTS }),
+  buildRuntimeGovernedReport(EMPTY, { subject: 'sales' }, { salesPromises: PROMISES }),
 ].flatMap((report) => [...report.kpis, ...report.charts].map((item) => item.id)))]
 const spend = { dashboard: 'procurement', figure: 'purchase_order_amount', title: 'Committed PO amount', from: '2026-12-01', to: '2026-12-22' }
 

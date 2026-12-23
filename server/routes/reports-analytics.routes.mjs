@@ -8,6 +8,7 @@ import { reportReadAccess, scopeBusinessContext, sendReadAccessError } from '../
 import { allocationTruncatedSubjects, createReorderListReadService } from '../domain/reorder-list-read-service.mjs'
 import { buildRuntimeInventoryAllocation } from '../domain/runtime-inventory-allocation-read-model.mjs'
 import { tenantCalendarDay } from '../domain/tenant-calendar-day.mjs'
+import { readSalesPromises } from '../domain/sales-promises.mjs'
 import { readStockFacts } from '../domain/stock-health.mjs'
 
 // The dashboards with their own subject; any other subject reads as the overview.
@@ -98,6 +99,7 @@ async function routeReports(ctx) {
   const overviewOptions = async (reader, subject) => {
     const options = await reportOptions(reader.allocationContext, reader.warehouseIds)
     if (subject === 'inventory') return { ...options, stockFacts: await stockFacts(reader, options) }
+    if (subject === 'sales') return { ...options, salesPromises: await salesPromises(reader, options) }
     if (DASHBOARD_SUBJECTS.has(subject) && subject !== 'overview') return options
     return { ...options, reorder: await reorderSummary(reader, options) }
   }
@@ -112,6 +114,17 @@ async function routeReports(ctx) {
     try {
       const prisma = await reportPrisma()
       return prisma ? await readStockFacts({ prisma, tenantId: ctx.identity.tenantId, prices: access.prices, warehouseIds: access.warehouseIds ?? null, today: tenantCalendarDay(now, timeZone), timeZone }) : null
+    } catch {
+      return null
+    }
+  }
+  // Orders judged against their promised dates, for the sales dashboard.
+  // Without them it shows its figures on open demand and shipping.
+  const salesPromises = async ({ access }, { now, timeZone }) => {
+    if (!access.collections.salesOrders || !ctx.identity?.tenantId) return null
+    try {
+      const prisma = await reportPrisma()
+      return prisma ? await readSalesPromises({ prisma, tenantId: ctx.identity.tenantId, today: tenantCalendarDay(now, timeZone), timeZone }) : null
     } catch {
       return null
     }

@@ -171,3 +171,23 @@ test('the inventory report leads with the money in stock and how long it lasts',
   for (const title of ['Stock value by days of supply', 'Stock value by A/B/C class', 'Most stock beyond 90 days of sales']) await expect(page.getByText(title, { exact: true })).toBeVisible()
   await expect(page.getByText('On hand by SKU', { exact: true })).toHaveCount(0)
 })
+
+test('the sales report leads with how orders met their promised dates, and opens the overdue ones', async ({ page }) => {
+  await authenticate(page)
+  const context = reportContext({ salesOrders: [{ id: 'SO-1', orderNumber: 'SO-1', customerName: 'Harbor Homes', workflowStatus: 'confirmed', currency: 'GBP', orderDate: '2026-08-01', lines: [{ sku: 'CUP-1', orderedQuantity: 5, fulfilledQuantity: 5, unit: 'pcs', amount: 50 }] }] })
+  const promised = (day: string, outcome: string, count: number) => ({ day, outcome, count, customer: 'Harbor Homes', currency: 'GBP' })
+  const salesPromises = [promised('2026-08-14', 'on_time', 41), promised('2026-08-20', 'late', 5), promised('2026-09-09', 'on_time', 46), promised('2026-09-11', 'overdue', 7), promised('2026-09-12', 'short', 1)]
+  await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON(), { salesPromises }) }))
+  let listed = ''
+  await page.route('**/api/sales/orders?**', route => { if (route.request().url().includes('overdue=true')) listed = route.request().url(); return route.fulfill({ json: { orders: [], total: 0, page: 1, pageSize: 50, currencies: ['GBP'], capabilities: { salesOrderLifecycle: { enabled: true } } } }) })
+  await page.goto('/app/reports/sales')
+  await expect(page.getByTestId('report-kpi-shipped_on_time_rate')).toContainText('87.0%')
+  await expect(page.getByTestId('report-kpi-overdue_sales_order_count')).toContainText('7')
+  await expect(page.getByTestId('report-kpi-overdue_sales_order_count')).toContainText('As of today')
+  await expect(page.getByText('Shipped by the promised date', { exact: true })).toBeVisible()
+  await expect(page.getByText('Orders shipped in full', { exact: true })).toHaveCount(0)
+  await page.getByTestId('report-kpi-overdue_sales_order_count').click()
+  await expect(page).toHaveURL(/\/app\/sales\/orders\?overdue=true&sort=promisedDate&direction=asc/)
+  await expect(page.getByTestId('outbound-order-list').getByText('Overdue', { exact: true })).toBeVisible()
+  expect(listed).toContain('sort=promisedDate')
+})

@@ -6,6 +6,7 @@ import { purchaseOrderReportLine } from './open-purchase-orders-report.mjs'
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from './procurement-status-authority.mjs'
 import { buildDashboardFacts, buildDashboardVisuals, invoiceMatchOutcome, isClosedShortPurchaseOrder, partialMonths, purchaseOrderAgreedValue, reportSupplierName } from './report-dashboard-visuals.mjs'
 import { isImportedOrderHistory } from './imported-history.mjs'
+import { summarizeSalesPromises } from './sales-promises.mjs'
 import { summarizeStockHealth } from './stock-health.mjs'
 import { inventoryStockSignals, stockSignalCounts } from '../../shared/inventory-stock-signals.mjs'
 import { reportCurrencyCode } from './report-currency.mjs'
@@ -166,6 +167,10 @@ const metricDefinitions = {
   stock_value: ['Stock value', 'inventory_balances', 'currency', "On hand at each item's supplier price.", '/app/inventory'],
   stock_cover_days: ['Days of supply', 'inventory_balances', 'number', 'Stock value divided by the cost of what shipped a day in the last 13 weeks.', '/app/inventory/demand'],
   stock_unsold_value: ['Stock with no sales in 13 weeks', 'inventory_balances', 'currency', 'Value of the stock of items with no posted shipment in the last 13 weeks.', '/app/inventory'],
+  // Against each order's promised date (sales-promises.mjs), on the sales
+  // dashboard when the workspace records those dates.
+  shipped_on_time_rate: ['Shipped on time and in full', 'sales_orders', 'percentage', 'Share of orders promised in range whose every line had shipped in full by the promised date. Needs at least 5 orders.', '/app/sales/orders'],
+  overdue_sales_order_count: ['Overdue sales orders', 'sales_orders', 'number', 'Confirmed orders past their promised date with something still to ship.', '/app/sales/orders?overdue=true&sort=promisedDate&direction=asc'],
   out_of_stock_sku: ['Out-of-stock SKUs', 'inventory_balances', 'number', 'SKUs with no available stock under the shared availability calculation.', '/app/reports/inventory?stock=out_of_stock'],
   negative_atp_sku: ['SKUs short after incoming', 'inventory_balances', 'number', 'SKUs whose available-to-promise quantity (available stock plus incoming purchase orders, less open demand) is below zero.', '/app/reports/inventory?stock=short_after_incoming'],
   // The inventory pages' "Below safety stock (on hand)" (shared/inventory-
@@ -203,6 +208,8 @@ const dashboardMetrics = {
   suppliers: ['supplier_count', 'purchase_order_amount', 'active_supplier_count', 'on_time_receipt_rate'],
 }
 
+// The sales dashboard's figures when orders carry promised dates.
+const SALES_PROMISE_METRICS = ['sales_order_amount', 'sales_order_count', 'shipped_on_time_rate', 'overdue_sales_order_count']
 // The inventory dashboard's figures when stock can be valued.
 const STOCK_HEALTH_METRICS = ['stock_value', 'stock_cover_days', 'stock_unsold_value', 'inventory_risk_sku']
 const stockHealthMoney = (amount, health) => health
@@ -295,6 +302,8 @@ function value(id, all, inventory, facts) {
   if (id === 'invoices_awaiting_match') return facts.invoicesAwaitingMatch
   if (id === 'invoices_with_exception') return facts.invoicesWithException
   if (id === 'order_fulfillment_rate') return facts.orderFulfillmentRate
+  if (id === 'shipped_on_time_rate') return facts.salesPromises?.rate ?? null
+  if (id === 'overdue_sales_order_count') return facts.salesPromises?.overdue ?? null
   if (id === 'out_of_stock_sku') return inventory.availability.filter(row => row.stockStatus === 'out_of_stock').length
   if (id === 'negative_atp_sku') return inventory.availability.filter(row => row.availableToPromise !== null && row.availableToPromise < 0).length
   if (id === 'low_stock_sku') return facts.stockSignals.belowSafetyOnHand
@@ -347,7 +356,7 @@ function currencySummary(rows, query) {
 
 // A figure over records the reader cannot read, or an amount the reader
 // cannot see, is restricted: no value, never 0.
-const RESTRICTED_FIGURE_SUBJECTS = { on_time_receipt_rate: ['purchase_orders', 'receipts'], active_supplier_count: ['purchase_orders'], overdue_open_po_count: ['purchase_orders'], invoice_match_rate: ['supplier_invoices'], invoices_awaiting_match: ['supplier_invoices'], invoices_with_exception: ['supplier_invoices'], order_fulfillment_rate: ['sales_orders'] }
+const RESTRICTED_FIGURE_SUBJECTS = { on_time_receipt_rate: ['purchase_orders', 'receipts'], active_supplier_count: ['purchase_orders'], overdue_open_po_count: ['purchase_orders'], invoice_match_rate: ['supplier_invoices'], invoices_awaiting_match: ['supplier_invoices'], invoices_with_exception: ['supplier_invoices'], order_fulfillment_rate: ['sales_orders'], shipped_on_time_rate: ['sales_orders'], overdue_sales_order_count: ['sales_orders'] }
 function restrictedMetric(base, reason) {
   const currency = base.unit === 'currency' ? { currencyAmounts: (base.currencyAmounts || []).map(group => ({ ...group, amount: null })) } : {}
   return { ...base, ...currency, value: null, currentValue: null, dataStatus: 'restricted', limitations: [reason], comparisonLabel: 'Restricted', trend: null }
@@ -372,12 +381,13 @@ function unrestrictedMetric(id, all, inventory, query, primaryKey, facts, partia
   // Fewer deliveries than the scorecard's minimum sample give no on-time rate,
   // and neither does a receipt list that was not loaded in full.
   const smallSample = id === 'on_time_receipt_rate' && currentValue === null && facts.onTimeDeliveries > 0
+  const fewOrders = id === 'shipped_on_time_rate' && currentValue === null && facts.salesPromises?.total > 0
   const receiptsCut = id === 'on_time_receipt_rate' && facts.onTimeWithheld === 'truncated'
   const periodTooLong = id === 'on_time_receipt_rate' && facts.onTimeWithheld === 'period_too_long'
-  const incomplete = money ? currentValue === null : (['inventory_on_hand', 'open_sales_demand', 'stock_cover_days'].includes(id) && currentValue === null) || smallSample || receiptsCut || periodTooLong
+  const incomplete = money ? currentValue === null : (['inventory_on_hand', 'open_sales_demand', 'stock_cover_days'].includes(id) && currentValue === null) || smallSample || fewOrders || receiptsCut || periodTooLong
   // A rate with nothing to divide by has no records, not a rate of zero.
   const dataStatus = incomplete ? 'incomplete' : id === 'inventory_on_hand' && !inventory.availability.length ? 'empty' : unit === 'percentage' && currentValue === null ? 'no_records' : 'complete'
-  const limitations = money ? money.limitations : demand ? (demand.limitation ? [demand.limitation] : []) : receiptsCut ? ['receipts_truncated'] : periodTooLong ? ['period_too_long'] : smallSample ? ['insufficient_sample'] : []
+  const limitations = money ? money.limitations : demand ? (demand.limitation ? [demand.limitation] : []) : receiptsCut ? ['receipts_truncated'] : periodTooLong ? ['period_too_long'] : smallSample ? ['insufficient_sample'] : fewOrders ? ['insufficient_orders'] : []
   const currency = money ? { currencyCode: money.currencyCode, currencyLabel: money.currencyLabel, currencies: money.currencies, currencyAggregationStatus: money.currencyAggregationStatus, currencyAmounts: money.currencyAmounts } : {}
   // Below safety stock carries how many of those SKUs open orders cover (W-03).
   const detail = id === 'low_stock_sku' ? { detail: { coveredByOpenOrders: facts.stockSignals?.coveredByOpenOrders ?? null } } : {}
@@ -390,7 +400,7 @@ function unrestrictedMetric(id, all, inventory, query, primaryKey, facts, partia
 // alike. Only flow figures are compared. A state as of today (open, overdue,
 // in stock, awaiting match, shipped in full) would read today's state for the
 // earlier period too, and master record counts have no period.
-export const COMPARABLE_METRICS = new Set(['purchase_order_amount', 'sales_order_amount', 'sales_order_count', 'invoice_amount', 'on_time_receipt_rate', 'active_supplier_count'])
+export const COMPARABLE_METRICS = new Set(['purchase_order_amount', 'sales_order_amount', 'sales_order_count', 'invoice_amount', 'on_time_receipt_rate', 'active_supplier_count', 'shipped_on_time_rate'])
 const isCalendarDay = value => /^\d{4}-\d{2}-\d{2}$/.test(value)
 export function previousPeriod(from, to) {
   if (!isCalendarDay(from) || !isCalendarDay(to) || from > to) return null
@@ -533,7 +543,8 @@ export function buildRuntimeGovernedReport(context, input = {}, options = {}) {
   // The KPIs cover all the stock, the charts the rows a stock filter leaves.
   const stockHealth = query.subject === 'inventory' ? summarizeStockHealth(source.inventory_balances, options.stockFacts) : null
   const shownStockHealth = stockHealth && query.stock ? summarizeStockHealth(all.inventory_balances, options.stockFacts) : stockHealth
-  const metricIds = array(input.measures).filter(id => metricDefinitions[id]).length ? input.measures.filter(id => metricDefinitions[id]) : stockHealth ? STOCK_HEALTH_METRICS : dashboardMetrics[query.subject]
+  const salesPromises = query.subject === 'sales' && !restriction.subjects.has('sales_orders') ? summarizeSalesPromises(options.salesPromises, query) : null
+  const metricIds = array(input.measures).filter(id => metricDefinitions[id]).length ? input.measures.filter(id => metricDefinitions[id]) : stockHealth ? STOCK_HEALTH_METRICS : salesPromises ? SALES_PROMISE_METRICS : dashboardMetrics[query.subject]
   const currencySubject = query.subject === 'sales' ? 'sales_order_groups' : query.subject === 'finance' ? 'supplier_invoices' : ['overview', 'procurement', 'suppliers'].includes(query.subject) ? 'purchase_orders' : null
   const unscopedMoney = stockHealth ? stockHealthMoney(stockHealth.value, stockHealth) : currencySummary(currencySubject ? all[currencySubject].filter(committed[currencySubject]) : [], query)
   const scopeMoney = currencySubject && restriction.amounts[filterSubject(currencySubject)] ? { ...unscopedMoney, total: null, currencyAmounts: unscopedMoney.currencyAmounts.map(group => ({ ...group, amount: null })), limitations: ['amount_restricted'] } : unscopedMoney
@@ -564,8 +575,8 @@ export function buildRuntimeGovernedReport(context, input = {}, options = {}) {
   const promisePurchaseOrderIds = query.subject === 'suppliers' && query.currency ? new Set(filtered(source.purchase_orders, { ...query, from: '', to: '', currency: '' }, applicableFilters('purchase_orders', primaryKey)).map(row => row.id)) : null
   const promiseOptions = { graceDays: query.graceDays, warehouseIds: Array.isArray(options.warehouseIds) ? options.warehouseIds : null, purchaseOrderIds: promisePurchaseOrderIds }
   const stockSignals = overviewStockSignals(inventory, options.reorder)
-  const facts = { ...buildDashboardFacts({ context, all, query, purchaseOrderIdsAnyDate, today, timeZone, salesDemand, onTimeWithheld, promiseOptions }), salesDemandTotal: salesDemandTotal(salesDemand), inventoryOnHand: inventoryOnHandTotal(source.inventory_balances, inventory.units), stockSignals, stockHealth }
-  const visuals = options.kpisOnly ? [] : buildDashboardVisuals({ subject: query.subject, context, all, query, purchaseOrderIdsAnyDate, restrictedAmounts: restriction.amounts, restrictedSubjects: restriction.subjects, today, timeZone, salesDemand, onTimeWithheld, promiseOptions, partial, stockHealth: shownStockHealth })
+  const facts = { ...buildDashboardFacts({ context, all, query, purchaseOrderIdsAnyDate, today, timeZone, salesDemand, onTimeWithheld, promiseOptions }), salesDemandTotal: salesDemandTotal(salesDemand), inventoryOnHand: inventoryOnHandTotal(source.inventory_balances, inventory.units), stockSignals, stockHealth, salesPromises }
+  const visuals = options.kpisOnly ? [] : buildDashboardVisuals({ subject: query.subject, context, all, query, purchaseOrderIdsAnyDate, restrictedAmounts: restriction.amounts, restrictedSubjects: restriction.subjects, today, timeZone, salesDemand, onTimeWithheld, promiseOptions, partial, stockHealth: shownStockHealth, salesPromises })
   const inventoryLabels = primaryKey === 'inventory_balances' ? { id: 'SKU', itemName: '物料名称', status: 'Risk' } : primaryKey === 'suppliers' ? { number: '供应商编号' } : {}
   const repeatsId = key => key === 'number' && details.every(row => !text(row.number) || text(row.number) === text(row.id))
   const columns = [...new Set(details.flatMap(row => Object.keys(row)))].filter(key => !repeatsId(key) && key !== 'match').map(key => ({ key, label: inventoryLabels[key] || ({ id: '业务编号', number: '单据号', date: '业务日期', supplier: '供应商', customer: '客户', amount: '金额', quantity: '数量', unit: '单位', fulfilled: '已履约', reserved: 'Reserved quantity', status: '状态', currency: '币种', sku: 'SKU', available: '可用量', shortage: 'Short now', availableToPromise: 'Available to promise', stockStatus: '库存状态', isOpen: '未结' })[key] || key, type: ['amount'].includes(key) ? 'currency' : key === 'isOpen' ? 'boolean' : ['quantity', 'fulfilled', 'available', 'shortage', 'availableToPromise'].includes(key) ? 'number' : key === 'date' ? 'date' : key === 'id' ? 'business_link' : 'text', subject: primaryKey }))

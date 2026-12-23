@@ -1054,6 +1054,7 @@ const DEMAND_FILTERS: Record<string, Record<string, [string, string]>> = {
   },
   shortage: { "true": ["Short of stock", "存在缺口"] },
   reserved: { "true": ["Stock reserved", "已预留库存"] },
+  overdue: { "true": ["Overdue", "已逾期"] },
 };
 
 // The four counts above the list, each a filter of the list.

@@ -4,6 +4,7 @@ import { ALL_PURCHASE_ORDERS, OVERVIEW_TABS, WITHHELD_RECORDS, WITHHELD_SUBJECT 
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from './procurement-status-authority.mjs'
 import { reportCurrencyCode } from './report-currency.mjs'
 import { SUPPLIER_SCORECARD_RULES, evaluatePromiseLine, scorecardPurchaseOrderStanding, summarizeScorecardLines } from './supplier-scorecard.mjs'
+import { NOT_IN_FULL, ON_TIME, SHIPPED_LATE } from './sales-promises.mjs'
 import { BEYOND_LIMIT, WITHIN_LIMIT } from './stock-health.mjs'
 import { instantCalendarDay } from './tenant-calendar-day.mjs'
 
@@ -592,6 +593,13 @@ function fulfillmentGaugeVisual(id, orders) {
   return visual(id, 'Orders shipped in full', 'gauge', active.length ? [{ name: 'Orders shipped in full', value: share(full, total) }] : [], { unit: 'percentage', detail: { count: full, total }, drilldownPath: '/app/sales/orders', description: 'Share of confirmed sales orders whose every line has shipped its ordered quantity.' })
 }
 
+// Orders by the month they were promised for and how they met it
+// (sales-promises.mjs). The current month is not marked as cut short: it holds
+// the orders already due.
+function salesPromiseVisual(id, promises) {
+  return visual(id, 'Shipped by the promised date', 'stacked_bar', promises.months, { seriesKeys: [ON_TIME, SHIPPED_LATE, NOT_IN_FULL], colors: ['#16a34a', '#f59e0b', '#dc2626'], drilldownPath: '/app/sales/orders', crossFilter: 'period', description: 'Orders by the month they were promised for.', emptyState: 'No orders were due in the selected range.' })
+}
+
 // Stock position per SKU. Quantities are never added across SKUs. "Short now"
 // is the shortage the "SKUs short for sales orders" KPI counts: open demand that available
 // stock does not cover, before incoming purchase orders (those are in ATP).
@@ -635,7 +643,7 @@ function riskMatrixVisual(id, balances) {
 // partial: the months the range or today cuts short (partialMonths).
 // restrictedSubjects: the subjects the reader may not read (the overview
 // leaves their series out and says its charts over them are withheld).
-export function buildDashboardVisuals({ subject, context, all, query, purchaseOrderIdsAnyDate, restrictedAmounts = {}, restrictedSubjects = new Set(), today = '', timeZone, salesDemand = [], onTimeWithheld = null, promiseOptions = {}, stockHealth = null, partial = partialMonths({ today, from: query?.from, to: query?.to }) }) {
+export function buildDashboardVisuals({ subject, context, all, query, purchaseOrderIdsAnyDate, restrictedAmounts = {}, restrictedSubjects = new Set(), today = '', timeZone, salesDemand = [], onTimeWithheld = null, promiseOptions = {}, stockHealth = null, salesPromises = null, partial = partialMonths({ today, from: query?.from, to: query?.to }) }) {
   const hidden = restrictedSubjects instanceof Set ? restrictedSubjects : new Set(array(restrictedSubjects))
   const poById = new Map(array(context.purchaseOrders).map(row => [text(row.id || row.po), row]))
   const receiptsByPo = new Map()
@@ -713,7 +721,7 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
       trendVisual('sales_order_trend', 'Sales orders by month', active, scope, { countKey: 'Sales orders', amountKey: 'Order amount', drilldownPath: '/app/sales/orders', description: 'Confirmed sales orders by order date. Bars are amounts, the line is the number of orders.', partial }),
       fulfillmentFunnelVisual('sales_fulfillment', orders),
       paretoVisual('sales_customer_pareto', 'Sales concentration by customer', active, scope, row => row.customer, { otherLabel: OTHER_CUSTOMERS, drilldownPath: '/app/sales/orders', crossFilter: 'customer', countLabel: 'Sales orders', amountLabel: 'Order amount' }),
-      fulfillmentGaugeVisual('sales_shipped_in_full', orders),
+      salesPromises ? salesPromiseVisual('sales_promised_dates', salesPromises) : fulfillmentGaugeVisual('sales_shipped_in_full', orders),
       { ...rankingVisual('sales_open_demand', 'Open demand by SKU', [...demand.values()].map(({ name, value }) => ({ name, value })), { drilldownPath: '/app/sales/orders', description: demandUnits.length > 1 ? 'Ordered less shipped quantity, in each SKU\'s unit. Bars in different units are not comparable.' : 'Ordered less shipped quantity, in each SKU\'s unit.', limit: 12 }), units: demandUnits },
       statusVisual('sales_order_status', 'Sales order status', orders, '/app/sales/orders'),
     ]
