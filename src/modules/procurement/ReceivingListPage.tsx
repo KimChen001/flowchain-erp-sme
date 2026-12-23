@@ -110,8 +110,8 @@ export function ReceivingListPage() {
       <ListSearchCard
         title={tr("收货查询", "Receipt search")}
         subtitle={canPrepareReceipt
-          ? tr("点击编号查看收货、过账与库存影响。点击“新建收货单”选择到货的采购订单，或在采购订单上点击“收货”。", "Select a number to review receiving, posting, and inventory impact. To record a delivery, use New receipt and choose its purchase order, or Receive on the purchase order.")
-          : tr("点击编号查看收货、过账与库存影响。", "Select a number to review receiving, posting, and inventory impact.")}
+          ? tr("登记到货请点击“新建收货单”，选择对应的采购订单。", "To record a delivery, use New receipt and choose its purchase order.")
+          : tr("收货单及其过账状态。", "Receipts and their posting status.")}
         activeFilters={[supplier, warehouse, posting].filter(Boolean).length}
         actions={<>
           <ResetButton onClick={reset} />

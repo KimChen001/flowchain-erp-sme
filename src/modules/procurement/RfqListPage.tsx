@@ -14,7 +14,6 @@ import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { formatCalendarDay, todayInTimeZone } from "../../lib/format";
 import type { ProcurementDocument } from "./procurementTypes";
-import { RfqNoOrderNote } from "./RfqNoOrderNote";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { CREATE_RFQ_PERMISSION, NewRfqDialog } from "./NewRfqDialog";
 
@@ -160,8 +159,6 @@ export function RfqListPage() {
         <ActionableMetricCard label={tr("complete")} value={value(rows.filter((row) => isOpen(row) && quotesIn(row)).length)} description={tr("completeNote")} to="/app/procurement/rfq?status=active&quotes=complete" icon={MessageSquareQuote} color={A.orange} />
         <ActionableMetricCard label={tr("dueSoon")} value={value(rows.filter(dueSoon).length)} description={tr("dueSoonNote")} to="/app/procurement/rfq?due=7" icon={CalendarClock} color={A.orange} />
       </div>
-
-      <RfqNoOrderNote />
 
       <ListSearchCard
         title={tr("searchTitle")}
