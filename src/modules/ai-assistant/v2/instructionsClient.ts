@@ -20,29 +20,44 @@ export type StandingInstruction = InstructionSpec & {
   id: string;
   state: "on" | "paused" | "off";
   pauseReason: string | null;
+  version: number;
   owner: { id: string; name: string | null };
   mine: boolean;
   lastRun: InstructionRun | null;
   waitingDrafts: { count: number; documents: Array<{ id: string; number: string; supplierName: string | null }> };
   nextRunOn: string | null;
 };
+// canInstruct: whether this user's role may set one up.
+export type InstructionList = { rules: StandingInstruction[]; canInstruct: boolean };
+// spec: the instruction as the server read it, limits filled in.
 export type InstructionPreview = {
+  spec: InstructionSpec;
   fingerprint: string;
   plan: { currency: string; requests: Array<{ supplierId: string; supplierName: string | null; amount: number; lines: unknown[] }>; counts: { leftOut: number } };
 };
 
 const path = (id: string, action: string) => `/api/automation-rules/${encodeURIComponent(id)}/${action}`;
 const post = <T,>(url: string, body: unknown) => apiJson<T>(url, { method: "POST", body: JSON.stringify(body) });
+// What is asked of the server: the rule's own fields alone, or for a new one
+// no limits, which the server then sets to the most a run may draft.
+type InstructionAsk = Pick<InstructionSpec, "template" | "trigger"> & Partial<InstructionSpec>;
+const specOf = ({ template, parameters, trigger, limits }: InstructionAsk): InstructionAsk => ({ template, trigger, ...(parameters ? { parameters } : {}), ...(limits ? { limits } : {}) });
 
-export async function fetchStandingInstructions(): Promise<StandingInstruction[]> {
-  const reply = await apiJson<{ rules?: StandingInstruction[] }>("/api/automation-rules");
-  return Array.isArray(reply?.rules) ? reply.rules : [];
+export async function fetchStandingInstructions(): Promise<InstructionList> {
+  const reply = await apiJson<Partial<InstructionList>>("/api/automation-rules");
+  return { rules: Array.isArray(reply?.rules) ? reply.rules : [], canInstruct: reply?.canInstruct === true };
 }
 
 // What it would make from today's records. Saves nothing.
-export function previewStandingInstruction({ template, parameters, trigger, limits }: InstructionSpec) {
-  return post<InstructionPreview>("/api/automation-rules/preview", { spec: { template, parameters, trigger, limits } });
-}
+export const previewStandingInstruction = (spec: InstructionAsk) =>
+  post<InstructionPreview>("/api/automation-rules/preview", { spec: specOf(spec) });
+
+// Both need the fingerprint of the dry run the user just saw. A new one is
+// switched on at once; a changed one stays as it was, on or off.
+export const createStandingInstruction = ({ spec, fingerprint }: InstructionPreview) =>
+  post<StandingInstruction>("/api/automation-rules", { spec, fingerprint });
+export const changeStandingInstruction = (rule: StandingInstruction, { spec, fingerprint }: InstructionPreview) =>
+  apiJson<StandingInstruction>(`/api/automation-rules/${encodeURIComponent(rule.id)}`, { method: "PUT", body: JSON.stringify({ spec, fingerprint, expectedVersion: rule.version }) });
 
 export const switchStandingInstruction = (id: string, on: boolean, fingerprint?: string) =>
   post<StandingInstruction>(path(id, "switch"), { on, ...(fingerprint ? { fingerprint } : {}) });
@@ -56,7 +71,7 @@ export type InstructionNews = { code: "ready" | "failed" | "paused"; count: numb
 // has checked yet, a last run that did not finish, an instruction that paused
 // itself. Read from how things stand now, so a line goes when it is dealt
 // with. An administrator hears only of their own.
-export function instructionNews(rules: StandingInstruction[] | null): InstructionNews[] {
+export function instructionNews(rules?: StandingInstruction[] | null): InstructionNews[] {
   const mine = (rules || []).filter((rule) => rule.mine);
   const ready = mine.reduce((sum, rule) => sum + rule.waitingDrafts.count, 0);
   const failed = mine.filter((rule) => rule.state === "on" && rule.lastRun?.state === "failed").length;

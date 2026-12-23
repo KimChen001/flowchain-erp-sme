@@ -24,7 +24,7 @@ async function loadClient() {
         import { InstructionNewsRows, StandingInstructions } from './src/modules/ai-assistant/v2/StandingInstructions.tsx'
         export { instructionNews } from './src/modules/ai-assistant/v2/instructionsClient.ts'
         export { isTranslationKey, translate } from './src/i18n/I18n.tsx'
-        export const list = (rules, failed = false) => renderToStaticMarkup(createElement(StandingInstructions, { rules, failed, onChanged() {}, onNavigate() {} }))
+        export const list = (rules, { failed = false, canInstruct = true } = {}) => renderToStaticMarkup(createElement(StandingInstructions, { list: rules && { rules, canInstruct }, failed, onChanged() {}, onNavigate() {} }))
         export const news = (lines) => renderToStaticMarkup(createElement(InstructionNewsRows, { news: lines, onOpen() {} }))
       `,
       resolveDir: resolve(import.meta.dirname, '../..'), loader: 'tsx', sourcefile: 'standing-instructions-entry.tsx',
@@ -55,7 +55,7 @@ test('the row says what it does, when, how the last run went and what waits', ()
   assert.match(said, /Last run Dec 21, 2026, \d{1,2}:\d{2}.[AP]M: 2 requests drafted/)
   assert.match(said, /Waiting for you:\|PR-202612-0004\|and 11 more/)
   assert.match(said, /1 item left out/)
-  assert.match(said, /Run now\|Switch off/)
+  assert.match(said, /Run now\|Change\|Switch off\|Set up another/)
   assert.equal(CJK.test(html), false)
   assert.match(words(client.list([rule({ trigger: { frequency: 'daily', weekday: null, time: '07:30' } })])), /Every day at 07:30 .*Not run yet/)
   assert.match(words(client.list([rule({ lastRun: run({ counts: { requests: 0, leftOut: 0 } }) })])), /nothing to order/)
@@ -67,7 +67,7 @@ test('an administrator can only switch a colleague\'s off, and a paused one says
   const colleagues = client.list([rule({ mine: false })])
   assert.match(words(colleagues), /set up by Kim/)
   assert.match(colleagues, /ai-instruction-off/)
-  assert.doesNotMatch(colleagues, /ai-instruction-run|ai-instruction-on"/)
+  assert.doesNotMatch(colleagues, /ai-instruction-run|ai-instruction-change|ai-instruction-on"/)
   const paused = client.list([rule({ state: 'paused', pauseReason: 'drafts_cancelled', nextRunOn: null, lastRun: run({ state: 'skipped' }) })])
   assert.match(words(paused), /Paused: every draft of the last 3 runs was cancelled\./)
   assert.match(paused, /ai-instruction-on"/)
@@ -78,8 +78,9 @@ test('an administrator can only switch a colleague\'s off, and a paused one says
 })
 
 test('nothing set up, and a list that could not be read, each say so', () => {
-  assert.match(client.list([]), /You have none yet\./)
-  assert.match(client.list(null, true), /could not be loaded/)
+  assert.match(words(client.list([])), /You have none yet\.\|Set one up/)
+  assert.doesNotMatch(client.list([], { canInstruct: false }), /Set one up/, 'a role that may not draft is not offered it')
+  assert.match(client.list(null, { failed: true }), /could not be loaded/)
 })
 
 test('after a run the assistant says what it left, only to its owner, until it is dealt with', () => {
@@ -95,7 +96,7 @@ test('after a run the assistant says what it left, only to its owner, until it i
 })
 
 test('every reason a run gives, and every weekday, has words in both languages', () => {
-  const keys = [...LEFT_OUT.map((code) => `reason.${code}`), ...Object.values(AUTOMATION_PAUSE_REASONS).map((code) => `pause.${code}`), ...[1, 2, 3, 4, 5, 6, 7].map((day) => `weekly.${day}`)].map((key) => `ai.v2.instructions.${key}`)
+  const keys = [...LEFT_OUT.map((code) => `reason.${code}`), ...Object.values(AUTOMATION_PAUSE_REASONS).map((code) => `pause.${code}`), ...['daily', 1, 2, 3, 4, 5, 6, 7].map((day) => `days.${day}`)].map((key) => `ai.v2.instructions.${key}`)
   for (const key of keys) {
     assert.equal(client.isTranslationKey(key), true, key)
     assert.match(client.translate('zh-CN', key), CJK, key)
