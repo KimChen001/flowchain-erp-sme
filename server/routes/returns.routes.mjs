@@ -166,7 +166,7 @@ export async function handleReturnsRoute(ctx) {
       return true;
     }
     if (ctx.req.method === "GET" && path === "/api/returns/entry-data") {
-      ctx.send(ctx.res, 200, await read.entryData(ctx));
+      ctx.send(ctx.res, 200, await read.entryData(ctx, query(ctx.url)));
       return true;
     }
     if (ctx.req.method === "GET" && path === "/api/returns/authorizations") {
