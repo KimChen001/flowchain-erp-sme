@@ -39,6 +39,33 @@ test('a fully received purchase order gives every line and every receipt', async
   assert.deepEqual(open.receipts.map((row) => [row.documentNumber, row.accepted, row.rejected]), [['GRN-001', 20, 0]])
 })
 
+// Design #236 3.4: people still ask about an order by the number it had in the
+// system used before, and an order finished there is imported history.
+test('an imported order is read by its earlier number and named as imported history', async () => {
+  const scenario = aiSkillScenario()
+  const finished = scenario.data.purchaseOrders.find((row) => row.id === 'PO-003')
+  Object.assign(finished, { importedNumber: '4500012345', metadata: { ...finished.metadata, procurementPath: 'history_import' } })
+  const open = scenario.data.purchaseOrders.find((row) => row.id === 'PO-001')
+  Object.assign(open, { importedNumber: 'OLD-77', metadata: { ...open.metadata, procurementPath: 'open_order_import' } })
+  scenario.data.receipts.find((row) => row.id === 'GRN-003').importedHistory = true
+  const context = await loadAiSkillContext(scenario.ctx)
+  const facts = await readAiSkillFacts(context, { openPurchaseRequests: true })
+  const run = async (name, args) => (await runAiReadTool(name, args, { facts, context })).result
+  const done = await run('get_purchase_order', { order: '4500012345' })
+  assert.equal(done.order.ref.id, 'PO-003')
+  assert.equal(done.order.earlierNumber, '4500012345')
+  assert.match(done.order.importedHistory, /^Imported history: finished in the system used before/)
+  assert.deepEqual(done.receipts.map((row) => row.importedHistory), [true])
+  // An order still open when it was imported is this workspace's work now.
+  const live = await run('get_purchase_order', { order: 'old-77' })
+  assert.deepEqual([live.order.ref.id, live.order.earlierNumber, live.order.importedHistory], ['PO-001', 'OLD-77', undefined])
+  const own = await run('get_purchase_order', { order: 'PO-002' })
+  assert.equal('earlierNumber' in own.order || 'importedHistory' in own.order, false)
+  assert.equal((await runAiReadTool('get_purchase_order', { order: '450001' }, { facts, context })).ok, false)
+  const [match] = (await run('search_records', { query: '4500012345' })).rows
+  assert.deepEqual([match.type, match.ref.id, match.earlierNumber], ['purchase_order', 'PO-003', '4500012345'])
+})
+
 // L5-05: a read cut at the repository's limit was answered as complete.
 test('a read cut at its limit is marked partial in the results and in the model\'s context', async () => {
   const { run, facts } = await setUp({ truncated: [{ subject: 'receipts', limit: 500 }, { subject: 'supplier_invoices', limit: 500 }] })

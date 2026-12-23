@@ -155,6 +155,16 @@ test('order history is imported, kept with its earlier numbers, and removed as a
   await shot(page, 'h3-order-en')
   const orderUrl = page.url()
 
+  // The search at the top finds it by that number and says so.
+  await page.goto('/app/overview')
+  await page.getByPlaceholder('Search business records').fill('HIS-2')
+  await page.getByRole('button', { name: 'Search business records' }).click()
+  const found = page.getByRole('button', { name: /Earlier number HIS-2/ })
+  await expect(found).toHaveCount(1)
+  await shot(page, 'h3b-search-en')
+  await found.click()
+  await expect(page).toHaveURL((url) => url.href.startsWith(orderUrl))
+
   // The report that counts them says so, in one line.
   await page.goto('/app/reports/procurement')
   await expect(page.getByTestId('reports-data-scope-limitations')).toContainText('Includes purchase orders imported from the system you used before.')

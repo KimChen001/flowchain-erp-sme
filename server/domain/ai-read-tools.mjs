@@ -55,10 +55,15 @@ const itemNamesOf = (facts, skus) => {
   const names = new Map([...array(facts.inventory?.rows), ...array(facts.inventory?.masterOnly)].map((row) => [fold(row.sku), text(row.itemName)]))
   return array(skus).map((sku) => names.get(fold(sku))).filter(Boolean)
 }
+// What an answer says of an order finished before it was imported, so it is
+// never read as this workspace's own work.
+const IMPORTED_ORDER = 'Imported history: finished in the system used before this workspace. Nothing on it is left to do here.'
 const orderRow = (row) => ({
   orderNumber: row.orderNumber, supplier: row.supplier, status: row.status, dueDate: row.dueDate || null,
   overdueDays: row.overdueDays || 0, ordered: row.ordered ?? null, received: row.received ?? null, remaining: row.remaining ?? null, unit: row.unit || null,
   amount: row.amount ?? null, currency: row.currency || null, open: Boolean(row.isOpen), skus: array(row.skus),
+  ...(row.earlierNumber ? { earlierNumber: row.earlierNumber } : {}),
+  ...(row.importedHistory ? { importedHistory: IMPORTED_ORDER } : {}),
   ...(aiSkillPurchaseOrderNotSent(row) ? { issuedToSupplier: false, nextStep: NOT_ISSUED_NEXT_STEP } : {}),
   ref: aiToolRef('purchase_order', row.id, row.orderNumber),
 })
@@ -177,7 +182,7 @@ const getPurchaseOrder = defineAiTool({
       order: { ...orderRow(row), itemNames: itemNamesOf(facts, row.skus), createdDate: row.createdDate || null },
       openLines: array(row.openLines).map(lineOf),
       closedLines: array(row.closedLines).map(lineOf),
-      receipts: receipts.filter((entry) => !seen.has(entry.id) && seen.add(entry.id)).map((entry) => ({ documentNumber: entry.documentNumber, arrived: entry.arrivedDay, postingStatus: entry.postingStatus, ...(entry.accepted !== undefined ? { accepted: entry.accepted } : {}), rejected: entry.rejected, unit: entry.unit, ...(entry.reversed ? { reversed: true } : {}), ref: aiToolRef('receiving_doc', entry.id, entry.documentNumber) })),
+      receipts: receipts.filter((entry) => !seen.has(entry.id) && seen.add(entry.id)).map((entry) => ({ documentNumber: entry.documentNumber, arrived: entry.arrivedDay, postingStatus: entry.postingStatus, ...(entry.accepted !== undefined ? { accepted: entry.accepted } : {}), rejected: entry.rejected, unit: entry.unit, ...(entry.reversed ? { reversed: true } : {}), ...(entry.importedHistory ? { importedHistory: true } : {}), ref: aiToolRef('receiving_doc', entry.id, entry.documentNumber) })),
       ...partialOf(facts, ['purchase_orders', 'receipts']),
       invoiceDifferences: array(facts.invoices?.variances).filter((entry) => entry.poId === row.id).map((entry) => ({ invoiceNumber: entry.invoiceNumber, matchStatus: entry.matchStatus, variance: entry.variance, currency: entry.currency, ref: aiToolRef('supplier_invoice', entry.id, entry.invoiceNumber) })),
       ...(replies ? { supplierReplies: replies.rows, ...(replies.more ? { moreSupplierReplies: true } : {}) } : {}),

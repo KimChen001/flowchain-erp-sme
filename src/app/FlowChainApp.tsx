@@ -136,6 +136,8 @@ type GlobalSearchResult = {
   label: string;
   // A purchase request's, RFQ's or order's document number.
   number?: string;
+  // An imported order's number in the system used before, when the search matched it.
+  earlierNumber?: string;
   // The code a person knows a master record by (SKU, supplier code).
   code?: string;
   // The record's own page, when it has one.
@@ -1638,7 +1640,7 @@ export default function FlowChainApp() {
                                         {/* The status has its own chip, so the line under the title
                                             names the party of a document or the code of a record. */}
                                         {isDocumentNumberType(result.entityType) || result.number
-                                          ? result.label !== result.entityId ? result.label : ""
+                                          ? [result.label !== result.entityId ? result.label : "", result.earlierNumber ? t("top.searchEarlierNumber", { number: result.earlierNumber }) : ""].filter(Boolean).join(" · ")
                                           : result.code || (result.subtitle && result.subtitle !== result.status ? result.subtitle : "")}
                                       </div>
                                       {hint && (
