@@ -222,6 +222,12 @@ export function createReceivingWorkbenchQueryService({ prisma, capabilities = {}
       ...policy.blockingIssues.map((issue) => issue.code),
     ]
     const allowed = blockingReasonCodes.length === 0
+    // A posted receipt something else holds (an invoice, a return, stock
+    // already used) keeps its Reverse button for someone who may reverse it:
+    // the review says why it cannot be done, and nothing can be confirmed. One
+    // imported with its order never had anything to reverse.
+    const reversalExplained = operation === 'reverse' && Boolean(capability?.enabled) && roleAllowed && warehouseAllowed
+      && !policy.blockingIssues.some((issue) => ['RECEIVING_IMPORTED_HISTORY', 'RECEIVING_ALREADY_REVERSED'].includes(issue.code))
     // A draft is edited and submitted before it can be posted.
     const draftOpen = grn.workflowStatus === 'draft' && grn.postingStatus === 'unposted'
       && Boolean(capabilities.posting?.enabled) && can({ actor, permission: 'receiving.prepare', tenantId: actor.tenantId }) && warehouseAllowed
@@ -236,7 +242,7 @@ export function createReceivingWorkbenchQueryService({ prisma, capabilities = {}
       canPost: operation === 'post' && allowed,
       canReverse: operation === 'reverse' && allowed,
       canViewReversal: grn.postingStatus === 'reversed',
-      primaryAction: allowed ? operation : grn.postingStatus === 'reversed' ? 'view_reversal' : null,
+      primaryAction: grn.postingStatus === 'reversed' ? 'view_reversal' : allowed || reversalExplained ? operation : null,
       blockingReasonCodes: [...new Set(blockingReasonCodes)],
     })
   }

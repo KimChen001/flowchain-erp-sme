@@ -267,6 +267,13 @@ test('database receiving reversal preserves history, restores state, and fails c
         assert.equal(invoiceLine.receivingLineId, invoiced.scenario.receivingLines[0].id, 'production must link the invoice line to the receiving line')
 
         await expectCommandError(invoiced.reverse(), 'RECEIVING_REVERSAL_BLOCKED_BY_INVOICE')
+        // The page keeps the button; its review says why, and allows nothing.
+        const workbench = createReceivingWorkbenchQueryService({ prisma, capabilities: { posting: { enabled: true }, reversal: { enabled: true } } })
+        await prisma.userWarehouseScope.create({ data: { id: randomUUID(), tenantId: invoiced.scenario.tenantId, userId: invoiced.scenario.actor.userId, warehouseId: invoiced.scenario.warehouseId, accessLevel: 'operate' } })
+        const { availableActions } = await workbench.getReceivingDetail({ receivingDocumentId: invoiced.scenario.receivingDocumentId }, { identity: invoiced.scenario.actor })
+        assert.deepEqual([availableActions.primaryAction, availableActions.canReverse, availableActions.blockingReasonCodes], ['reverse', false, ['RECEIVING_REVERSAL_BLOCKED_BY_INVOICE']])
+        const review = await workbench.getReceivingImpactPreview({ receivingDocumentId: invoiced.scenario.receivingDocumentId, operation: 'reverse' }, { identity: invoiced.scenario.actor })
+        assert.deepEqual([review.allowed, review.blockingIssues.map((issue) => issue.code)], [false, ['RECEIVING_REVERSAL_BLOCKED_BY_INVOICE']])
         assert.equal(await prisma.inventoryMovement.count({ where: { tenantId: invoiced.scenario.tenantId, movementType: 'receipt_reversal' } }), 0)
         assert.equal((await prisma.receivingDocument.findUnique({ where: { id: invoiced.scenario.receivingDocumentId } })).postingStatus, 'posted')
         assert.equal((await prisma.inventoryMovement.findUnique({ where: { id: posting.movements[0].id } })).reversedByMovementId, null)
