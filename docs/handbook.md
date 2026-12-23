@@ -401,6 +401,12 @@ tolerance counts as matched and keeps its small variance on record.
 
 FlowChain records payments; it never moves money.
 
+**An approval made by mistake.** On an approved supplier invoice, someone who may
+approve it can choose **Reverse approval** and say why. The invoice goes back to
+its match, to be approved again or cancelled, and there is nothing to pay until
+it is approved again. It is offered only while nothing has followed the approval:
+no payment, hold, approved credit memo or accounting export.
+
 **In the research workspaces:**
 - Both have the twelve assumed purchase requests (section 1). M5's purchasing side stops at receipts: it has no supplier invoices or payments.
 - UCI has one supplier invoice per posted receipt, dated up to 5 days after it and due 30 days after the invoice, made through the app's own commands, with three stated differences picked by a fixed hash:
@@ -437,6 +443,7 @@ invoiced, paid), and offers **Put on hold**, **Resume** and **Cancel order**.
 1. Customer invoices are under **Sales › Customer invoices**: **Create customer invoice** from a shipment, or **New customer invoice**. The price comes from the sales order and the number (CI-…) is assigned on save.
 2. **Preview** and **Create draft**, then **Submit**, **Approve** and **Issue invoice**. Someone other than the person who submitted it approves it. Issuing creates the receivable under **Payables & receivables › Receivables**.
 3. To send it: **Open invoice document**, then **Print or save as PDF**, and send it yourself. An approved invoice that is not yet issued prints marked "Not issued — do not send."
+4. **Cancel invoice** asks why and is offered until the invoice is issued; an approved one takes someone who may approve it. The shipped goods can then be invoiced again.
 
 **5. Payment received.** On the issued invoice choose **Record payment
 received**.
@@ -800,7 +807,7 @@ administrator gives each person **Read** or **Operate** access per warehouse, or
 
 **Not built yet.** These are designed and approved, and none is available:
 - **Changing a sales order.** It cannot be revised after confirmation or close its unshipped remainder.
-- **Reverse flows.** An approved supplier invoice cannot be reversed, an issued customer invoice cannot be cancelled, and no screen raises a credit note, with or without a return. Goods in quarantine cannot be scrapped.
+- **Reverse flows.** An issued customer invoice, or a supplier invoice that is paid or credited, can be corrected only by a credit note, and no screen raises one yet, with or without a return. Goods in quarantine cannot be scrapped.
 - **Report collaboration:** one set of metric definitions, change breakdowns, asking the assistant about a chart, a weekly brief and threshold alerts.
 
 The designs are in

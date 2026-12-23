@@ -34,6 +34,7 @@ const userWith = (permissions) => ({
   roleAssignments: [{ status: 'active', role: { id: 'role-finance', roleKey: 'finance', name: 'Finance', status: 'active', permissions: permissions.map((permissionCode) => ({ permissionCode })) } }],
 })
 const PREPARER = ['finance.customer_invoice.read', 'finance.customer_invoice.create', 'finance.customer_invoice.submit']
+const PREPARER_AND_APPROVER = [...PREPARER, 'finance.customer_invoice.approve']
 
 // A stand-in for the Prisma calls the cancel command makes, with a
 // transaction that rolls back every change when its work throws.
@@ -76,10 +77,10 @@ function commandPrisma({ invoice, permissions = PREPARER }) {
 const draft = (extra = {}) => ({ id: 'ci-1', tenantId: TENANT, invoiceNumber: 'CI-202611-0110', customerNameSnapshot: 'Customer 12748', salesOrderId: 'so-1', shipmentId: 'dn-1', status: 'draft', totalAmount: '112.5000', currency: 'GBP', version: 0, issuedAt: null, ...extra })
 const context = { identity }
 
-test('a draft or submitted customer invoice that was never issued can be cancelled, with a reason', async () => {
-  assert.deepEqual([...CANCELLABLE_CUSTOMER_INVOICE_STATUSES], ['draft', 'submitted'])
-  for (const status of ['draft', 'submitted']) {
-    const { service, state } = commandPrisma({ invoice: draft({ status, version: 2 }) })
+test('a draft, submitted or approved customer invoice that was never issued can be cancelled, with a reason', async () => {
+  assert.deepEqual([...CANCELLABLE_CUSTOMER_INVOICE_STATUSES], ['draft', 'submitted', 'approved'])
+  for (const status of ['draft', 'submitted', 'approved']) {
+    const { service, state } = commandPrisma({ invoice: draft({ status, version: 2 }), permissions: status === 'approved' ? PREPARER_AND_APPROVER : PREPARER })
     const plan = await service.previewCancelCustomerInvoice('ci-1', { expectedVersion: 2, reason: 'Duplicate of CI-202611-0108' }, context)
     assert.equal(plan.allowed, true, status)
     assert.equal(plan.nextStatus, 'cancelled')
@@ -95,10 +96,10 @@ test('a draft or submitted customer invoice that was never issued can be cancell
   }
 })
 
-test('an approved, issued, disputed or already cancelled invoice is never cancelled, nor one that was ever issued', async () => {
-  for (const invoice of [draft({ status: 'approved' }), draft({ status: 'issued', issuedAt: new Date('2026-11-12T09:00:00Z') }), draft({ status: 'disputed' }), draft({ status: 'cancelled' }), draft({ status: 'submitted', issuedAt: new Date('2026-11-12T09:00:00Z') })]) {
+test('an issued, disputed or already cancelled invoice is never cancelled, nor one that was ever issued', async () => {
+  for (const invoice of [draft({ status: 'approved', issuedAt: new Date('2026-11-12T09:00:00Z') }), draft({ status: 'issued', issuedAt: new Date('2026-11-12T09:00:00Z') }), draft({ status: 'disputed' }), draft({ status: 'cancelled' }), draft({ status: 'submitted', issuedAt: new Date('2026-11-12T09:00:00Z') })]) {
     assert.equal(canCancelCustomerInvoice(invoice), false, invoice.status)
-    const { service, state } = commandPrisma({ invoice })
+    const { service, state } = commandPrisma({ invoice, permissions: PREPARER_AND_APPROVER })
     const plan = await service.previewCancelCustomerInvoice('ci-1', { expectedVersion: 0, reason: 'Wrong' }, context)
     assert.equal(plan.allowed, false)
     assert.equal(plan.blockingIssues[0].code, 'CUSTOMER_INVOICE_STATUS_INVALID')
@@ -128,6 +129,17 @@ test('only a role that may draft customer invoices may cancel one', async () => 
   await assert.rejects(service.cancelCustomerInvoice('ci-1', { expectedVersion: 0, reason: 'No', idempotencyKey: 'denied' }, context), (error) => error.status === 403)
   assert.equal(state.invoice.status, 'draft')
   assert.equal(state.audits.length, 0)
+})
+
+test('cancelling an approved invoice also undoes its approval, so it takes the right to approve as well', async () => {
+  const input = { expectedVersion: 0, reason: 'Wrong price' }
+  const { service, state } = commandPrisma({ invoice: draft({ status: 'approved' }), permissions: PREPARER })
+  await assert.rejects(service.previewCancelCustomerInvoice('ci-1', input, context), (error) => error.status === 403)
+  await assert.rejects(service.cancelCustomerInvoice('ci-1', { ...input, idempotencyKey: 'drafter' }, context), (error) => error.status === 403)
+  assert.equal(state.invoice.status, 'approved')
+  assert.equal(state.audits.length, 0)
+  const both = commandPrisma({ invoice: draft({ status: 'approved' }), permissions: PREPARER_AND_APPROVER })
+  assert.equal((await both.service.cancelCustomerInvoice('ci-1', { ...input, idempotencyKey: 'approver' }, context)).invoice.status, 'cancelled')
 })
 
 test('a repeated cancel with the same key replays the first result; another payload under that key is refused', async () => {

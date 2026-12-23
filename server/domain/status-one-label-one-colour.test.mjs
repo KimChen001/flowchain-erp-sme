@@ -138,7 +138,9 @@ test('each detail page puts its status beside its number, and cancels in red in 
   assert.match(receipt, /<h1 className="fc-page-title">\{grn\.documentNumber\}<\/h1><StatusChip label=\{statusText\(headerStatus\)\} tone=\{statusToneOf\(headerStatus\)\} testId="receipt-status" \/>/)
   const invoice = read('src/modules/finance/SupplierInvoiceScreens.tsx')
   assert.match(invoice, /<h1 className="fc-page-title" style=\{\{ color: A\.label \}\}>\{data\.invoiceNumber\}<\/h1>\n\s+<span data-testid="supplier-invoice-status">/)
-  assert.match(invoice, /\{actions\.includes\("cancel"\) && <CancelSupplierInvoice /)
-  assert.match(invoice, /testId: "invoice-cancel-dialog",/)
-  assert.doesNotMatch(invoice, /testId="invoice-cancel" tone="secondary"/)
+  assert.match(invoice, /\{actions\.includes\("cancel"\) && <ReasonedStep\n[^\n]* testId="invoice-cancel" tone="danger"\n/)
+  assert.match(invoice, /testId: `\$\{testId\}-dialog`,/)
+  // Reversing an approval is not the end of the invoice: a plain button, with
+  // the same dialog.
+  assert.match(invoice, /\{actions\.includes\("reverse_approval"\) && <ReasonedStep\n[^\n]* testId="invoice-reverse-approval" tone="secondary"\n/)
 })

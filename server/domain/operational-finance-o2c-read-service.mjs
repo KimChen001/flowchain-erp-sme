@@ -16,9 +16,16 @@ import { approvalAuthorIds, approverStanding, mayApprove } from "./self-approval
 // withdraw one that was never issued.
 export const CANCEL_CUSTOMER_INVOICE_PERMISSION = "finance.customer_invoice.create";
 // A customer invoice that was never issued and holds no receivable: a draft,
-// or one submitted for approval. As on the supplier side, an approved invoice
-// is not cancelled, and an issued one never is: it has a receivable.
-export const CANCELLABLE_CUSTOMER_INVOICE_STATUSES = Object.freeze(["draft", "submitted"]);
+// one submitted for approval, or an approved one (decision RV4: before it is
+// issued the customer has nothing). An issued one never is: only a credit
+// note corrects it.
+export const CANCELLABLE_CUSTOMER_INVOICE_STATUSES = Object.freeze(["draft", "submitted", "approved"]);
+// Cancelling an approved one also undoes the approval, so it takes the right
+// to approve as well.
+export const cancelCustomerInvoicePermissions = (row) => [
+  CANCEL_CUSTOMER_INVOICE_PERMISSION,
+  ...(row?.status === "approved" ? ["finance.customer_invoice.approve"] : []),
+];
 export const canCancelCustomerInvoice = (row) =>
   CANCELLABLE_CUSTOMER_INVOICE_STATUSES.includes(String(row?.status ?? "")) && !row?.issuedAt;
 
@@ -125,7 +132,7 @@ function invoiceActions(actor, capability, row, standing = null) {
   // (design audit C4): the approval would refuse them.
   if (allowed("finance.customer_invoice.approve") && row.status === "submitted" && (!standing || mayApprove(standing, "customer_invoice", approvalAuthorIds("customer_invoice", row)))) actions.push("approve");
   if (allowed("finance.customer_invoice.issue") && row.status === "approved") actions.push("issue");
-  if (allowed(CANCEL_CUSTOMER_INVOICE_PERMISSION) && canCancelCustomerInvoice(row)) actions.push("cancel");
+  if (canCancelCustomerInvoice(row) && cancelCustomerInvoicePermissions(row).every(allowed)) actions.push("cancel");
   return actions;
 }
 

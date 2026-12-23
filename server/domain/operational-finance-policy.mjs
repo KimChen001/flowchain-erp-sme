@@ -99,6 +99,53 @@ export const BILL_BEFORE_RECEIPT_PO_STATUSES = Object.freeze([
   "open",
 ]);
 
+// Undoing an approval before money is final (order changes and reverse flows
+// design 4.5, decision RV4). A supplier invoice whose bill to pay is untouched
+// goes back to its match: nothing paid, not on hold, not handed to accounting,
+// no approved credit memo and no settlement. After that only a credit memo
+// corrects it. `facts`: what approvalReversalFacts read.
+const reversalIssue = (code, message, details) => issue(code, message, 409, details);
+export function approvalReversalIssues(invoice, facts = {}) {
+  const { payable = null, credits = [], settlements = 0 } = facts;
+  if (invoice.status === "held" || payable?.status === "held")
+    return [reversalIssue("SUPPLIER_INVOICE_REVERSAL_ON_HOLD", "This supplier invoice is on hold. Release the hold before reversing its approval.")];
+  if (invoice.status !== "approved")
+    return [reversalIssue("SUPPLIER_INVOICE_NOT_APPROVED", "Only an approved supplier invoice can have its approval reversed.")];
+  const paid = (payable?.paymentRecords || []).filter((row) => row.status === "recorded").length;
+  if (paid || (["partially_settled", "settled"].includes(payable?.status) && !credits.length))
+    return [reversalIssue("SUPPLIER_INVOICE_REVERSAL_PAID", "A payment is recorded for this supplier invoice, so its approval cannot be reversed. If the payment was entered by mistake, void it first.")];
+  if (credits.length)
+    return [reversalIssue("SUPPLIER_INVOICE_REVERSAL_CREDITED", `Approved credit memo ${credits.map((row) => row.creditMemoNumber).join(", ")} is taken off this supplier invoice, so its approval cannot be reversed. Correct it with another credit memo.`)];
+  if (["export_ready", "exported"].includes(payable?.status))
+    return [reversalIssue("SUPPLIER_INVOICE_REVERSAL_EXPORTED", "This supplier invoice is ready for the accounting export, so its approval cannot be reversed. Correct it with a credit memo.")];
+  if (settlements)
+    return [reversalIssue("SUPPLIER_INVOICE_REVERSAL_SETTLEMENT", "A settlement names this supplier invoice, so its approval cannot be reversed.")];
+  if (payable && payable.status !== "approved")
+    return [reversalIssue("SUPPLIER_INVOICE_NOT_APPROVED", "Only an approved supplier invoice can have its approval reversed.")];
+  return [];
+}
+
+export async function approvalReversalFacts(db, invoice) {
+  const payable = await db.payableObligation.findUnique({
+    where: { supplierInvoiceId: invoice.id },
+    include: { paymentRecords: { select: { status: true } } },
+  });
+  const ended = { in: ["cancelled", "rejected"] };
+  const [credits, allocations, advances] = await Promise.all([
+    db.supplierCreditMemo.findMany({ where: { supplierInvoiceId: invoice.id, status: "approved" }, select: { creditMemoNumber: true } }),
+    payable ? db.settlementAllocation.count({ where: { payableObligationId: payable.id, settlement: { workflowStatus: { not: ended }, postingStatus: { not: "reversed" } } } }) : 0,
+    payable ? db.advanceApplicationDocument.count({ where: { payableObligationId: payable.id, workflowStatus: { not: ended }, postingStatus: { not: "reversed" } } }) : 0,
+  ]);
+  return { payable, credits, settlements: allocations + advances };
+}
+
+// Where the invoice stands again: matched, or in exception with its reviewed
+// differences. One approved without a match (imported) waits for its match.
+export const statusBeforeApproval = (invoice) =>
+  invoice.matchStatus === "matched" ? "matched"
+    : ["exception", "variance_approved"].includes(invoice.matchStatus) ? "exception"
+      : "submitted";
+
 export const awaitingReceipt = (invoice) =>
   ["draft", "submitted"].includes(invoice?.status) &&
   Boolean(invoice?.relatedPoId) &&
