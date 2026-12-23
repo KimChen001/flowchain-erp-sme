@@ -1749,7 +1749,10 @@ model SupplierCreditMemo {
   tenantId             String
   creditMemoNumber     String
   supplierInvoiceId    String
-  returnPostingId      String
+  // The posted return it is based on, or, without one, the reason it is given for.
+  returnPostingId      String?
+  reasonCode           String?
+  reasonNote           String?
   supplierId           String?
   supplierNameSnapshot String?
   currency             String
@@ -1769,7 +1772,7 @@ model SupplierCreditMemo {
 
   tenant          Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   supplierInvoice SupplierInvoice          @relation(fields: [supplierInvoiceId], references: [id], onDelete: Restrict)
-  returnPosting   ReturnPostingDocument    @relation(fields: [returnPostingId], references: [id], onDelete: Restrict)
+  returnPosting   ReturnPostingDocument?   @relation(fields: [returnPostingId], references: [id], onDelete: Restrict)
   lines           SupplierCreditMemoLine[]
 
   @@unique([tenantId, creditMemoNumber])
@@ -1782,7 +1785,7 @@ model SupplierCreditMemoLine {
   id                    String  @id
   supplierCreditMemoId  String
   supplierInvoiceLineId String
-  returnPostingLineId   String
+  returnPostingLineId   String?
   quantity              Decimal @db.Decimal(18, 4)
   unitPrice             Decimal @db.Decimal(18, 4)
   lineAmount            Decimal @db.Decimal(18, 4)
@@ -1793,7 +1796,7 @@ model SupplierCreditMemoLine {
 
   supplierCreditMemo  SupplierCreditMemo  @relation(fields: [supplierCreditMemoId], references: [id], onDelete: Cascade)
   supplierInvoiceLine SupplierInvoiceLine @relation(fields: [supplierInvoiceLineId], references: [id], onDelete: Restrict)
-  returnPostingLine   ReturnPostingLine   @relation(fields: [returnPostingLineId], references: [id], onDelete: Restrict)
+  returnPostingLine   ReturnPostingLine?  @relation(fields: [returnPostingLineId], references: [id], onDelete: Restrict)
 
   @@unique([supplierCreditMemoId, supplierInvoiceLineId, returnPostingLineId], map: "SupplierCreditMemoLine_memo_invoice_return_key")
   @@index([supplierInvoiceLineId])
@@ -2796,7 +2799,10 @@ model CustomerCreditNote {
   tenantId             String
   creditNoteNumber     String
   customerInvoiceId    String
-  returnPostingId      String
+  // The posted return it is based on, or, without one, the reason it is given for.
+  returnPostingId      String?
+  reasonCode           String?
+  reasonNote           String?
   customerId           String?
   customerNameSnapshot String
   currency             String
@@ -2816,7 +2822,7 @@ model CustomerCreditNote {
 
   tenant          Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   customerInvoice CustomerInvoice          @relation(fields: [customerInvoiceId], references: [id], onDelete: Restrict)
-  returnPosting   ReturnPostingDocument    @relation(fields: [returnPostingId], references: [id], onDelete: Restrict)
+  returnPosting   ReturnPostingDocument?   @relation(fields: [returnPostingId], references: [id], onDelete: Restrict)
   lines           CustomerCreditNoteLine[]
 
   @@unique([tenantId, creditNoteNumber])
@@ -2829,7 +2835,7 @@ model CustomerCreditNoteLine {
   id                    String  @id
   customerCreditNoteId  String
   customerInvoiceLineId String
-  returnPostingLineId   String
+  returnPostingLineId   String?
   quantity              Decimal @db.Decimal(18, 4)
   unitPrice             Decimal @db.Decimal(18, 4)
   lineAmount            Decimal @db.Decimal(18, 4)
@@ -2840,7 +2846,7 @@ model CustomerCreditNoteLine {
 
   customerCreditNote  CustomerCreditNote  @relation(fields: [customerCreditNoteId], references: [id], onDelete: Cascade)
   customerInvoiceLine CustomerInvoiceLine @relation(fields: [customerInvoiceLineId], references: [id], onDelete: Restrict)
-  returnPostingLine   ReturnPostingLine   @relation(fields: [returnPostingLineId], references: [id], onDelete: Restrict)
+  returnPostingLine   ReturnPostingLine?  @relation(fields: [returnPostingLineId], references: [id], onDelete: Restrict)
 
   @@unique([customerCreditNoteId, customerInvoiceLineId, returnPostingLineId], map: "CustomerCreditNoteLine_note_invoice_return_key")
   @@index([customerInvoiceLineId])

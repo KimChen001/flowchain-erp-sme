@@ -6,6 +6,7 @@ import {
 } from "./outbound-transaction-policy.mjs";
 import { SalesWorkbenchError } from "./sales-order-workbench-service.mjs";
 import { customerInvoicePaymentStatus } from "./operational-finance-o2c-read-service.mjs";
+import { lessReleasedGoods } from "./return-quantity-ledger.mjs";
 import { assertAuthorized, can } from "../auth/authorization-service.mjs";
 
 const fail = (code, message, status = 400) => {
@@ -568,14 +569,15 @@ async function evidence(
 // shipment pages. Read only: what may be invoiced stays with operational
 // finance. A line counts as invoiced once an invoice holding its shipment
 // bills it (SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES: submitted, approved,
-// issued, disputed), the statuses that rule counts too; a draft does not.
+// issued, disputed), the statuses that rule counts too; a draft does not, nor
+// does an invoice that a credit note cancelled.
 // Only a reader who may read customer invoices gets it, and only for the
 // shipments that reader can see; anyone else gets null.
 async function orderInvoicing(prisma, actor, order, visibleShipments) {
   if (!permission(actor, "finance.customer_invoice.read")) return null;
   const shipmentIds = new Set(visibleShipments.map((row) => row.id));
   const rows = shipmentIds.size
-    ? await prisma.customerInvoiceLine.findMany({
+    ? await lessReleasedGoods({ prisma, tenantId: actor.tenantId, sourceDocumentType: "ShipmentDocument", lines: await prisma.customerInvoiceLine.findMany({
         where: {
           customerInvoice: {
             tenantId: actor.tenantId,
@@ -584,6 +586,7 @@ async function orderInvoicing(prisma, actor, order, visibleShipments) {
           },
         },
         select: {
+          id: true,
           salesOrderLineId: true,
           shipmentLineId: true,
           quantity: true,
@@ -591,7 +594,7 @@ async function orderInvoicing(prisma, actor, order, visibleShipments) {
             select: { id: true, invoiceNumber: true, status: true, shipmentId: true, receivableObligation: { select: { status: true } } },
           },
         },
-      })
+      }) })
     : [];
   const holding = new Set(SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES);
   const byOrderLine = new Map(),

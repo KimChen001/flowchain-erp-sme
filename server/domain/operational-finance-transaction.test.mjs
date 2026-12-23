@@ -657,7 +657,9 @@ test(
         specialist,
       );
       assert.equal(creditPreview.allowed, true);
-      assert.equal(creditPreview.creditMemo.totalAmount, "20.0000");
+      // The amounts show only to a role that may read them.
+      assert.equal(creditPreview.creditMemo.totalAmount, null);
+      assert.equal((await command.previewSupplierCreditMemo(creditPayload, manager)).creditMemo.totalAmount, "20.0000");
       const credit = await command.createSupplierCreditMemo(
         { ...creditPayload, idempotencyKey: "create-credit" },
         specialist,

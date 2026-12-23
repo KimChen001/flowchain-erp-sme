@@ -16,13 +16,15 @@ import { knownCodeText } from "../../lib/apiErrorText";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { procurementErrorText } from "../procurement/procurementErrors";
 import { BackLink, returnRequestPath } from "../inventory/returns/returnsKit";
+import { CREDIT_REASONS, creditReasonText, type CreditKind } from "./creditReasons";
 import { Notice, StatusChip } from "./FinanceControls";
 
-// Credit notes started from a posted return (order changes and reverse flows
-// design 4.3): the returned goods at the price they were invoiced at. One
-// form and one page serve both sides; a supplier credit note carries the
-// supplier's own number, a customer credit note is numbered by FlowChain.
-export type CreditKind = "supplier" | "customer";
+// Credit notes (order changes and reverse flows design 4.3 and 4.4). One is
+// started from a posted return, with the returned goods at the price they were
+// invoiced at, or from an invoice, for a stated reason. One page serves both
+// sides; a supplier credit note carries the supplier's own number, a customer
+// credit note is numbered by FlowChain.
+export type { CreditKind };
 // The postings a credit note is made from: goods sent back, and goods received back.
 export const creditSide: Record<string, CreditKind | undefined> = { supplier_return_dispatch: "supplier", customer_return_receipt: "customer" };
 type Owed = { status: string; outstandingAmount: string | null } | null;
@@ -38,7 +40,8 @@ type Issue = { code?: string; message?: string };
 const invoicePath = (kind: CreditKind, id: string) => `${kind === "supplier" ? "/app/procurement/bills" : "/app/sales/invoices"}/${encodeURIComponent(id)}`;
 export const creditPath = (kind: CreditKind, id: string) => `${kind === "supplier" ? "/app/finance/credit-memos" : "/app/finance/customer-credit-notes"}/${encodeURIComponent(id)}`;
 // Started from an invoice page, the form opens on that invoice and goes back to it.
-const newCreditPath = (kind: CreditKind, postingId: string, invoiceId = "") => `${kind === "supplier" ? "/app/finance/credits/new" : "/app/finance/customer-credit-notes/new"}?return=${encodeURIComponent(postingId)}${invoiceId ? `&invoice=${encodeURIComponent(invoiceId)}` : ""}`;
+// Without a return, it is given for a reason.
+const newCreditPath = (kind: CreditKind, postingId: string, invoiceId = "") => `${kind === "supplier" ? "/app/finance/credits/new" : "/app/finance/customer-credit-notes/new"}?${[postingId && `return=${encodeURIComponent(postingId)}`, invoiceId && `invoice=${encodeURIComponent(invoiceId)}`].filter(Boolean).join("&")}`;
 const creditPermission = (kind: CreditKind, action: "read" | "create") => `finance.${kind}_credit.${action}`;
 const linkClass = "font-semibold text-blue-600 hover:underline";
 
@@ -54,6 +57,15 @@ const REFUSALS: Record<string, readonly [string, string]> = {
   SUPPLIER_CREDIT_INVOICE_STATUS_INVALID: ["The supplier invoice was cancelled. Cancel this credit note.", "该采购发票已取消，请取消此贷项通知单。"],
   SUPPLIER_CREDIT_STATUS_INVALID: ["This credit note is no longer a draft. Refresh to see where it stands.", "该贷项通知单已不是草稿，请刷新后查看。"],
   CUSTOMER_CREDIT_STATUS_INVALID: ["This credit note is no longer a draft. Refresh to see where it stands.", "该贷项通知单已不是草稿，请刷新后查看。"],
+  CREDIT_REASON_INVALID: ["Choose a reason.", "请选择原因。"],
+  CREDIT_REASON_NOTE_REQUIRED: ["Say what the credit is for.", "请说明贷记原因。"],
+  CREDIT_AMOUNT_EXCEEDED: ["The amount is more than the line has left to credit.", "金额超过该行可贷记的余额。"],
+  CREDIT_TAX_EXCEEDED: ["The tax is more than the line has left to credit.", "税额超过该行可贷记的余额。"],
+  CREDIT_QUANTITY_EXCEEDED: ["The quantity is more than the line has left to credit.", "数量超过该行可贷记的余量。"],
+  CREDIT_DRAFT_OPEN: ["Another credit note on this invoice is still a draft. Approve or cancel it first.", "该发票还有草稿状态的贷项通知单，请先批准或取消。"],
+  CREDIT_NOTHING_LEFT: ["This invoice is already fully credited.", "该发票已全部贷记。"],
+  CREDIT_LINES_REQUIRED: ["Credit at least one line.", "请至少贷记一行。"],
+  CREDIT_INVOICE_NOT_OPEN: ["The approval of this invoice was reversed. Approve it again, or cancel this credit note.", "该发票的审批已撤销，请重新批准发票，或取消此贷项通知单。"],
   FINANCE_VERSION_CONFLICT: ["This credit note was changed by someone else. Refresh and try again.", "该贷项通知单已被他人修改，请刷新后重试。"],
 };
 
@@ -130,8 +142,8 @@ type OpenReturn = { returnPostingId: string; returnNumber: string; lines: Array<
 
 // On an invoice page: the credit notes taken off it, and its returned goods
 // that have none yet. Finance works from the invoice and may not open returns.
-export function InvoiceCredits({ kind, invoiceId, credits }: { kind: CreditKind; invoiceId: string; credits: Array<{ id: string; status: string; currency: string; totalAmount?: string | null; creditMemoNumber?: string; creditNoteNumber?: string }> }) {
-  const { say, money, quantity } = useCreditText();
+export function InvoiceCredits({ kind, invoiceId, credits }: { kind: CreditKind; invoiceId: string; credits: Array<{ id: string; status: string; currency: string; totalAmount?: string | null; reasonCode?: string | null; creditMemoNumber?: string; creditNoteNumber?: string }> }) {
+  const { language, say, money, quantity } = useCreditText();
   const permissions = usePermissionSet();
   const mayCreate = Boolean(permissions?.has(creditPermission(kind, "read")) && permissions.has(creditPermission(kind, "create")));
   const [returns, setReturns] = useState<OpenReturn[]>([]);
@@ -152,6 +164,7 @@ export function InvoiceCredits({ kind, invoiceId, credits }: { kind: CreditKind;
           <li key={row.id} className="flex flex-wrap items-center gap-2">
             <Link className={`${linkClass} tabular-nums`} to={creditPath(kind, row.id)}>{row.creditMemoNumber || row.creditNoteNumber}</Link>
             <StatusChip status={row.status} />
+            {row.reasonCode && <span style={{ color: A.sub }}>{creditReasonText(kind, row.reasonCode, language)}</span>}
             <span className="ml-auto font-semibold tabular-nums">{money(row.totalAmount, row.currency)}</span>
           </li>
         ))}
@@ -166,35 +179,149 @@ export function InvoiceCredits({ kind, invoiceId, credits }: { kind: CreditKind;
   );
 }
 
+// Settled without a payment: credit notes took off all of it.
+export const fullyCredited = (row: { originalAmount?: string | number | null; approvedCreditAmount?: string | number | null } | null | undefined) =>
+  Number(row?.approvedCreditAmount) > 0 && Number(row?.approvedCreditAmount) === Number(row?.originalAmount);
+
+// Among an invoice's actions: a credit without a return. The page shows it
+// while something is still owed on the invoice.
+export function CreateInvoiceCredit({ kind, invoiceId }: { kind: CreditKind; invoiceId: string }) {
+  const { say } = useCreditText();
+  const permissions = usePermissionSet();
+  if (!permissions?.has(creditPermission(kind, "read")) || !permissions.has(creditPermission(kind, "create"))) return null;
+  return <Link className={`${listButtonClass.secondary} !no-underline`} to={newCreditPath(kind, "", invoiceId)} data-testid="invoice-create-credit">{say("Create credit note", "新建贷项通知单")}</Link>;
+}
+
 function LoadFailed({ error, retry }: { error: unknown; retry: () => void }) {
   const { failure } = useCreditText();
   return <Card className="p-8 text-center"><p className="text-sm">{failure(error, ["This page could not be loaded.", "页面加载失败。"])}</p><RetryButton onClick={retry} /></Card>;
 }
 
 export function NewCredit({ kind }: { kind: CreditKind }) {
+  const { say } = useCreditText();
+  const query = new URLSearchParams(window.location.search);
+  const postingId = query.get("return") || "";
+  const invoiceId = query.get("invoice") || "";
+  if (postingId) return <NewReturnCredit key={postingId} kind={kind} postingId={postingId} />;
+  if (invoiceId) return <NewInvoiceCredit key={invoiceId} kind={kind} invoiceId={invoiceId} />;
+  return <CreditStart kind={kind}>{say("A credit note starts from an invoice or a return.", "贷项通知单从发票或退货单开始。")}</CreditStart>;
+}
+
+function CreditStart({ kind, children }: { kind: CreditKind; children: React.ReactNode }) {
+  const { say } = useCreditText();
+  return (
+    <Card className="space-y-3 p-8 text-center text-sm">
+      <p>{children}</p>
+      <p className="flex flex-wrap justify-center gap-4">
+        <Link className={linkClass} to={kind === "supplier" ? "/app/procurement/bills" : "/app/sales/invoices"}>{say("Open invoices", "打开发票")}</Link>
+        <Link className={linkClass} to={`/app/inventory/returns/requests?returnType=${kind}_return`}>{say("Open returns", "打开退货单")}</Link>
+      </p>
+    </Card>
+  );
+}
+
+function CreditNotPossible({ reason, back }: { reason: string; back: { number: string; path: string } }) {
+  const { say } = useCreditText();
+  return (
+    <Card className="space-y-3 p-8 text-center text-sm" data-testid="credit-not-possible">
+      <p>{reason}</p>
+      <Link className={linkClass} to={back.path}>{say(`Back to ${back.number}`, `返回 ${back.number}`)}</Link>
+    </Card>
+  );
+}
+const noRole = ["Your role cannot create credit notes.", "你的角色不能新建贷项通知单。"] as const;
+
+type Totals = { subtotalAmount: string | null; enteredTaxAmount: string | null; totalAmount: string | null };
+type PlanLine = { supplierInvoiceLineId?: string; customerInvoiceLineId?: string; enteredTaxAmount: string | null };
+type Plan = { allowed: boolean; blockingIssues?: Issue[]; creditMemo?: Totals; creditNote?: Totals; lines?: PlanLine[] };
+
+// What both forms share: the server works out the amounts from the invoice's
+// own price and tax each time the form changes, and saving opens the draft.
+function useCreditDraft(kind: CreditKind, body: object, ready: boolean) {
+  const { say, failure } = useCreditText();
+  const navigate = useNavigate();
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [problem, setProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const base = `/api/finance/${kind === "supplier" ? "supplier-credit-memos" : "customer-credit-notes"}`;
+  const request = JSON.stringify(body);
+  useEffect(() => {
+    if (!ready) { setPlan(null); return undefined; }
+    let stale = false;
+    const timer = window.setTimeout(() => {
+      void apiJson<Plan>(`${base}/preview`, { method: "POST", body: request })
+        .then((next) => { if (!stale) { setPlan(next); setProblem(""); } })
+        .catch((cause) => { if (!stale) { setPlan(null); setProblem(failure(cause, ["The amounts could not be worked out. Try again.", "金额计算失败，请重试。"])); } });
+    }, 250);
+    return () => { stale = true; window.clearTimeout(timer); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request, ready, base]);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const created = await apiJson<{ entityId: string; creditMemo?: { creditMemoNumber: string }; creditNote?: { creditNoteNumber: string } }>(
+        base, { method: "POST", body: JSON.stringify({ ...body, idempotencyKey: createSecureClientMutationId("credit") }) },
+      );
+      const saved = created.creditMemo?.creditMemoNumber || created.creditNote?.creditNoteNumber || "";
+      toast.success(say(`Credit note ${saved} saved as a draft`, `贷项通知单 ${saved} 已保存为草稿`));
+      navigate(creditPath(kind, created.entityId));
+    } catch (cause) {
+      setProblem(failure(cause, ["The credit note could not be saved. Try again.", "贷项通知单保存失败，请重试。"]));
+      setBusy(false);
+    }
+  };
+  return {
+    totals: plan?.creditMemo || plan?.creditNote,
+    lines: plan?.lines || [],
+    blocked: plan && !plan.allowed ? plan.blockingIssues?.[0] : undefined,
+    problem, setProblem, busy, save,
+  };
+}
+
+const NUMBER_TAKEN = "SUPPLIER_CREDIT_MEMO_NUMBER_DUPLICATE";
+function SupplierNumberField({ value, onChange, checked, blocked }: { value: string; onChange: (value: string) => void; checked: boolean; blocked: Issue | undefined }) {
+  const { say, refusal } = useCreditText();
+  const wrong = checked && !value.trim() ? say("Enter the number on the supplier's credit note.", "请填写供应商贷项通知单上的单号。") : blocked?.code === NUMBER_TAKEN ? refusal(blocked) : "";
+  return (
+    <Field label={say("Supplier's credit note number", "供应商贷项通知单号")} required>
+      <input style={inputStyle} value={value} maxLength={80} onChange={(event) => onChange(event.target.value)} data-testid="credit-number" {...invalidProps("credit-number-error", wrong)} />
+      {wrong && <FieldError id="credit-number-error" testId="credit-number-error">{wrong}</FieldError>}
+    </Field>
+  );
+}
+
+function CreditTotals({ totals, invoice }: { totals: Totals | undefined; invoice: { number: string; currency: string; owed: Owed } }) {
+  const { say, money } = useCreditText();
+  const owed = invoice.owed?.outstandingAmount;
+  const beyondOwed = Boolean(totals?.totalAmount && owed !== null && owed !== undefined && Number(totals.totalAmount) > Number(owed));
+  return (
+    <>
+      <dl className="ml-auto mt-4 max-w-xs space-y-1 text-sm" data-testid="credit-totals">
+        <div className="flex justify-between gap-6"><dt style={{ color: A.sub }}>{say("Goods", "货款")}</dt><dd className="tabular-nums">{money(totals?.subtotalAmount, invoice.currency)}</dd></div>
+        <div className="flex justify-between gap-6"><dt style={{ color: A.sub }}>{say("Tax", "税额")}</dt><dd className="tabular-nums">{money(totals?.enteredTaxAmount, invoice.currency)}</dd></div>
+        <div className="flex justify-between gap-6 border-t pt-1 font-semibold" style={{ borderColor: A.border }}><dt>{say("Credit", "贷项合计")}</dt><dd className="tabular-nums" data-testid="credit-total">{money(totals?.totalAmount, invoice.currency)}</dd></div>
+      </dl>
+      {beyondOwed && <div className="mt-4" data-testid="credit-beyond-owed"><Notice>{say(`Only ${money(owed, invoice.currency)} is still owed on ${invoice.number}, so this credit note cannot be approved. Credit less, or record the refund in your accounting system.`, `${invoice.number} 只剩 ${money(owed, invoice.currency)} 未结，该贷项通知单无法批准。请减少贷记，或在会计系统中登记退款。`)}</Notice></div>}
+    </>
+  );
+}
+
+const decimalInput = /^\d+(\.\d{1,4})?$/;
+const cellInputStyle = { ...inputStyle, width: 120, textAlign: "right" as const };
+
+function NewReturnCredit({ kind, postingId }: { kind: CreditKind; postingId: string }) {
   const { t, say } = useCreditText();
-  const postingId = new URLSearchParams(window.location.search).get("return") || "";
   const { data, error, load } = useEntry(postingId);
-  const returns = `/app/inventory/returns/requests?returnType=${kind}_return`;
-  if (!postingId || (data && data.kind !== kind))
-    return <Card className="space-y-3 p-8 text-center text-sm"><p>{say("A credit note starts from a return.", "贷项通知单从退货单开始。")}</p><Link className={linkClass} to={returns}>{say("Open returns", "打开退货单")}</Link></Card>;
+  if (data && data.kind !== kind) return <CreditStart kind={kind}>{say("This return belongs to the other kind of credit note.", "该退货单属于另一类贷项通知单。")}</CreditStart>;
   if (error) return <LoadFailed error={error} retry={load} />;
   if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
   if (data.issue || !data.canCreate)
-    return (
-      <Card className="space-y-3 p-8 text-center text-sm" data-testid="credit-not-possible">
-        <p>{data.issue ? say(...issueCopy[data.issue]) : say("Your role cannot create credit notes.", "你的角色不能新建贷项通知单。")}</p>
-        <Link className={linkClass} to={returnRequestPath(data.returnRequest.id)}>{say(`Back to ${data.returnRequest.number}`, `返回 ${data.returnRequest.number}`)}</Link>
-      </Card>
-    );
-  return <CreditForm key={data.posting.id} entry={data} />;
+    return <CreditNotPossible reason={say(...(data.issue ? issueCopy[data.issue] : noRole))} back={{ number: data.returnRequest.number, path: returnRequestPath(data.returnRequest.id) }} />;
+  return <ReturnCreditForm key={data.posting.id} entry={data} />;
 }
 
-type Plan = { allowed: boolean; blockingIssues?: Issue[]; creditMemo?: Totals; creditNote?: Totals };
-type Totals = { subtotalAmount: string; enteredTaxAmount: string; totalAmount: string };
-
-function CreditForm({ entry }: { entry: Entry }) {
-  const { say, money, quantity, refusal, failure } = useCreditText();
+function ReturnCreditForm({ entry }: { entry: Entry }) {
+  const { say, money, quantity, refusal } = useCreditText();
   const navigate = useNavigate();
   const { kind } = entry;
   const supplier = kind === "supplier";
@@ -208,21 +335,18 @@ function CreditForm({ entry }: { entry: Entry }) {
   const [typed, setTyped] = useState<Record<string, string>>({});
   const quantityOf = (line: EntryLine) => typed[keyOf(line)] ?? String(Number(line.creditableQuantity));
   const [number, setNumber] = useState("");
-  const [plan, setPlan] = useState<Plan | null>(null);
-  const [problem, setProblem] = useState("");
   const [checked, setChecked] = useState(false);
-  const [busy, setBusy] = useState(false);
   const form = useRef<HTMLDivElement>(null);
 
   const lineError = (line: EntryLine) => {
     const value = quantityOf(line).trim();
-    if (!/^\d+(\.\d{1,4})?$/.test(value)) return say("Enter a quantity, or 0 to leave the line out.", "请填写数量；填 0 表示不贷记此行。");
+    if (!decimalInput.test(value)) return say("Enter a quantity, or 0 to leave the line out.", "请填写数量；填 0 表示不贷记此行。");
     if (Number(value) > Number(line.creditableQuantity)) return say(`At most ${quantity(line.creditableQuantity, line.unit)}.`, `最多 ${quantity(line.creditableQuantity, line.unit)}。`);
     return "";
   };
   const chosen = lines.filter((line) => !lineError(line) && Number(quantityOf(line)) > 0);
   const linesValid = lines.every((line) => !lineError(line)) && chosen.length > 0;
-  const body = {
+  const { totals, blocked, problem, setProblem, busy, save } = useCreditDraft(kind, {
     returnPostingId: entry.posting.id,
     currency: invoice.currency,
     ...(supplier ? { supplierInvoiceId: invoice.id, creditMemoNumber: number.trim() } : { customerInvoiceId: invoice.id }),
@@ -233,49 +357,18 @@ function CreditForm({ entry }: { entry: Entry }) {
       pricingSource: "original_invoice",
       taxSource: "original_invoice",
     })),
-  };
-  // The server works out the amounts, from the invoice's own price and tax.
-  const request = JSON.stringify(body);
-  useEffect(() => {
-    if (!linesValid) { setPlan(null); return undefined; }
-    let stale = false;
-    const timer = window.setTimeout(() => {
-      void apiJson<Plan>(`/api/finance/${kind === "supplier" ? "supplier-credit-memos" : "customer-credit-notes"}/preview`, { method: "POST", body: request })
-        .then((next) => { if (!stale) { setPlan(next); setProblem(""); } })
-        .catch((cause) => { if (!stale) { setPlan(null); setProblem(failure(cause, ["The amounts could not be worked out. Try again.", "金额计算失败，请重试。"])); } });
-    }, 250);
-    return () => { stale = true; window.clearTimeout(timer); };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [request, linesValid, kind]);
-  const totals = plan?.creditMemo || plan?.creditNote;
-  const blocked = plan && !plan.allowed ? plan.blockingIssues?.[0] : undefined;
-  const numberTaken = blocked?.code === "SUPPLIER_CREDIT_MEMO_NUMBER_DUPLICATE";
-  const numberError = supplier && checked && !number.trim() ? say("Enter the number on the supplier's credit note.", "请填写供应商贷项通知单上的单号。") : numberTaken ? refusal(blocked) : "";
-  const owed = invoice.owed?.outstandingAmount;
-  const beyondOwed = Boolean(totals && owed !== null && owed !== undefined && Number(totals.totalAmount) > Number(owed));
+  }, linesValid);
 
-  const save = async () => {
+  const submit = () => {
     setChecked(true);
     setProblem("");
     if ((supplier && !number.trim()) || !linesValid || blocked) {
-      if (blocked && !numberTaken) setProblem(refusal(blocked));
+      if (blocked && blocked.code !== NUMBER_TAKEN) setProblem(refusal(blocked));
       else if (!chosen.length && lines.every((line) => !lineError(line))) setProblem(say("Credit at least one line.", "请至少贷记一行。"));
       requestAnimationFrame(() => focusFirstInvalid(form.current));
       return;
     }
-    setBusy(true);
-    try {
-      const created = await apiJson<{ entityId: string; creditMemo?: { creditMemoNumber: string }; creditNote?: { creditNoteNumber: string } }>(
-        `/api/finance/${kind === "supplier" ? "supplier-credit-memos" : "customer-credit-notes"}`,
-        { method: "POST", body: JSON.stringify({ ...body, idempotencyKey: createSecureClientMutationId("credit") }) },
-      );
-      const saved = created.creditMemo?.creditMemoNumber || created.creditNote?.creditNoteNumber || "";
-      toast.success(say(`Credit note ${saved} saved as a draft`, `贷项通知单 ${saved} 已保存为草稿`));
-      navigate(creditPath(kind, created.entityId));
-    } catch (cause) {
-      setProblem(failure(cause, ["The credit note could not be saved. Try again.", "贷项通知单保存失败，请重试。"]));
-      setBusy(false);
-    }
+    void save();
   };
 
   return (
@@ -290,12 +383,7 @@ function CreditForm({ entry }: { entry: Entry }) {
               ? <select style={inputStyle} value={invoice.id} onChange={(event) => { setInvoiceId(event.target.value); setTyped({}); }} data-testid="credit-invoice">{entry.invoices.map((row) => <option key={row.id} value={row.id}>{row.number}</option>)}</select>
               : <p className="py-2 text-sm font-medium" data-testid="credit-invoice"><Link className={linkClass} to={invoicePath(kind, invoice.id)}>{invoice.number}</Link></p>}
           </Field>
-          {supplier && (
-            <Field label={say("Supplier's credit note number", "供应商贷项通知单号")} required>
-              <input style={inputStyle} value={number} maxLength={80} onChange={(event) => setNumber(event.target.value)} data-testid="credit-number" {...invalidProps("credit-number-error", numberError)} />
-              {numberError && <FieldError id="credit-number-error" testId="credit-number-error">{numberError}</FieldError>}
-            </Field>
-          )}
+          {supplier && <SupplierNumberField value={number} onChange={setNumber} checked={checked} blocked={blocked} />}
         </div>
       </FormHeader>
       <FormSection title={say("Returned goods", "退回的货物")}>
@@ -319,7 +407,7 @@ function CreditForm({ entry }: { entry: Entry }) {
                   <td className={tdNumericRightClass}>{money(line.unitPrice, invoice.currency)}</td>
                   <td className={tdNumericRightClass}>
                     <input
-                      aria-label={say(`Credit quantity ${line.sku}`, `贷记数量 ${line.sku}`)} inputMode="decimal" style={{ ...inputStyle, width: 120, textAlign: "right" }}
+                      aria-label={say(`Credit quantity ${line.sku}`, `贷记数量 ${line.sku}`)} inputMode="decimal" style={cellInputStyle}
                       value={quantityOf(line)} onChange={(event) => setTyped({ ...typed, [keyOf(line)]: event.target.value })} {...invalidProps(errorId, wrong)}
                     />
                     {wrong && <FieldError id={errorId}>{wrong}</FieldError>}
@@ -329,16 +417,202 @@ function CreditForm({ entry }: { entry: Entry }) {
             })}</tbody>
           </table>
         </div>
-        <dl className="ml-auto mt-4 max-w-xs space-y-1 text-sm" data-testid="credit-totals">
-          <div className="flex justify-between gap-6"><dt style={{ color: A.sub }}>{say("Goods", "货款")}</dt><dd className="tabular-nums">{money(totals?.subtotalAmount, invoice.currency)}</dd></div>
-          <div className="flex justify-between gap-6"><dt style={{ color: A.sub }}>{say("Tax", "税额")}</dt><dd className="tabular-nums">{money(totals?.enteredTaxAmount, invoice.currency)}</dd></div>
-          <div className="flex justify-between gap-6 border-t pt-1 font-semibold" style={{ borderColor: A.border }}><dt>{say("Credit", "贷项合计")}</dt><dd className="tabular-nums" data-testid="credit-total">{money(totals?.totalAmount, invoice.currency)}</dd></div>
-        </dl>
-        {beyondOwed && <div className="mt-4" data-testid="credit-beyond-owed"><Notice>{say(`Only ${money(owed, invoice.currency)} is still owed on ${invoice.number}, so this credit note cannot be approved. Credit less, or record the refund in your accounting system.`, `${invoice.number} 只剩 ${money(owed, invoice.currency)} 未结，该贷项通知单无法批准。请减少数量，或在会计系统中登记退款。`)}</Notice></div>}
+        <CreditTotals totals={totals} invoice={invoice} />
       </FormSection>
       <FormActionBar
         onCancel={() => navigate(back.path)}
-        submit={{ label: say("Save draft", "保存草稿"), onClick: () => void save(), busy, testId: "credit-save" }}
+        submit={{ label: say("Save draft", "保存草稿"), onClick: submit, busy, testId: "credit-save" }}
+        message={problem || undefined}
+        messageTestId="credit-problem"
+      />
+    </div>
+  );
+}
+
+type InvoiceLine = { invoiceLineId: string; sku: string; itemName: string; unit: string; invoicedQuantity: string; invoicedAmount: string | null; unitPrice: string | null; creditableQuantity: string; creditableAmount: string | null; creditableTax: string | null; leftOutQuantity: string };
+type InvoiceEntry = {
+  kind: CreditKind; invoice: { id: string; number: string; status: string; currency: string; owed: Owed }; partnerName: string | null; canCreate: boolean;
+  issue: null | "not_open" | "fully_credited" | "nothing_owed"; lines: InvoiceLine[]; returns: OpenReturn[];
+};
+const invoiceIssueCopy: Record<NonNullable<InvoiceEntry["issue"]>, Record<CreditKind, readonly [string, string]>> = {
+  not_open: {
+    supplier: ["This supplier invoice is not approved. Correct or cancel the invoice instead.", "该采购发票尚未批准，请直接修改或取消发票。"],
+    customer: ["This customer invoice is not issued. Cancel the invoice instead.", "该销售发票尚未开出，请直接取消发票。"],
+  },
+  fully_credited: { supplier: ["This invoice is already fully credited.", "该发票已全部贷记。"], customer: ["This invoice is already fully credited.", "该发票已全部贷记。"] },
+  nothing_owed: {
+    supplier: ["This invoice is paid. Record the refund in your accounting system.", "该发票已付清，请在会计系统中登记退款。"],
+    customer: ["This invoice is paid. Record the refund in your accounting system.", "该发票已收清，请在会计系统中登记退款。"],
+  },
+};
+
+function NewInvoiceCredit({ kind, invoiceId }: { kind: CreditKind; invoiceId: string }) {
+  const { t, say } = useCreditText();
+  const [data, setData] = useState<InvoiceEntry | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const load = useCallback(() => {
+    setError(null);
+    void apiJson<InvoiceEntry>(`/api/finance/credit-entry?${kind}Invoice=${encodeURIComponent(invoiceId)}`).then(setData).catch(setError);
+  }, [kind, invoiceId]);
+  useEffect(load, [load]);
+  if (error) return <LoadFailed error={error} retry={load} />;
+  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (data.issue || !data.canCreate)
+    return <CreditNotPossible reason={say(...(data.issue ? invoiceIssueCopy[data.issue][kind] : noRole))} back={{ number: data.invoice.number, path: invoicePath(kind, data.invoice.id) }} />;
+  return <ReasonCreditForm entry={data} />;
+}
+
+type Typed = { amount?: string; tax?: string; quantity?: string };
+
+// A credit given for a reason: the reason says whether it takes an amount off
+// each line, a quantity at the invoiced price, or the whole invoice.
+function ReasonCreditForm({ entry }: { entry: InvoiceEntry }) {
+  const { language, say, money, quantity, refusal } = useCreditText();
+  const navigate = useNavigate();
+  const { kind, invoice } = entry;
+  const supplier = kind === "supplier";
+  const back = invoicePath(kind, invoice.id);
+  const [reason, setReason] = useState("");
+  const [note, setNote] = useState("");
+  const [number, setNumber] = useState("");
+  const [typed, setTyped] = useState<Record<string, Typed>>({});
+  const [checked, setChecked] = useState(false);
+  const form = useRef<HTMLDivElement>(null);
+  const takes = CREDIT_REASONS[kind].find((row) => row.code === reason)?.takes;
+  const lines = entry.lines.filter((line) => Number(line.creditableQuantity) > 0 || (line.creditableAmount === null ? true : Number(line.creditableAmount) > 0));
+  const taxed = lines.some((line) => Number(line.creditableTax ?? 0) > 0);
+
+  const type = (line: InvoiceLine, change: Typed) => setTyped({ ...typed, [line.invoiceLineId]: { ...typed[line.invoiceLineId], ...change } });
+  const valueOf = (line: InvoiceLine) => (takes === "quantity" ? typed[line.invoiceLineId]?.quantity : typed[line.invoiceLineId]?.amount)?.trim() || "";
+  const lineError = (line: InvoiceLine) => {
+    const value = valueOf(line);
+    if (!value) return "";
+    if (!decimalInput.test(value)) return takes === "quantity" ? say("Enter a quantity.", "请填写数量。") : say("Enter an amount.", "请填写金额。");
+    if (takes === "quantity") return Number(value) > Number(line.creditableQuantity) ? say(`At most ${quantity(line.creditableQuantity, line.unit)}.`, `最多 ${quantity(line.creditableQuantity, line.unit)}。`) : "";
+    return line.creditableAmount !== null && Number(value) > Number(line.creditableAmount) ? say(`At most ${money(line.creditableAmount, invoice.currency)}.`, `最多 ${money(line.creditableAmount, invoice.currency)}。`) : "";
+  };
+  // The tax follows the invoice until someone types what the credit note says.
+  const taxTyped = (line: InvoiceLine) => typed[line.invoiceLineId]?.tax?.trim() || "";
+  const taxError = (line: InvoiceLine) => {
+    const value = taxTyped(line);
+    if (takes !== "amount" || !value) return "";
+    if (!decimalInput.test(value)) return say("Enter the tax.", "请填写税额。");
+    return Number(value) > Number(line.creditableTax ?? value) ? say(`At most ${money(line.creditableTax, invoice.currency)}.`, `最多 ${money(line.creditableTax, invoice.currency)}。`) : "";
+  };
+  const chosen = lines.filter((line) => Number(valueOf(line)) > 0);
+  const linesRight = lines.every((line) => !lineError(line) && !taxError(line));
+  const ready = takes === "whole" || (Boolean(takes) && linesRight && chosen.length > 0);
+  const { totals, lines: planned, blocked, problem, setProblem, busy, save } = useCreditDraft(kind, {
+    currency: invoice.currency,
+    reasonCode: reason,
+    reasonNote: note.trim(),
+    ...(supplier ? { supplierInvoiceId: invoice.id, creditMemoNumber: number.trim() } : { customerInvoiceId: invoice.id }),
+    lines: takes === "whole" ? [] : chosen.map((line) => ({
+      [supplier ? "supplierInvoiceLineId" : "customerInvoiceLineId"]: line.invoiceLineId,
+      ...(takes === "quantity" ? { quantity: valueOf(line) } : { amount: valueOf(line) }),
+      ...(takes === "amount" && taxTyped(line) ? { enteredTaxAmount: taxTyped(line) } : { taxSource: "original_invoice" }),
+    })),
+  }, ready);
+  const plannedTax = (line: InvoiceLine) => {
+    const tax = planned.find((row) => (row.supplierInvoiceLineId || row.customerInvoiceLineId) === line.invoiceLineId)?.enteredTaxAmount;
+    return valueOf(line) && tax ? String(Number(tax)) : "";
+  };
+
+  const reasonWrong = checked && !reason ? say("Choose a reason.", "请选择原因。") : "";
+  const noteWrong = checked && reason === "other" && !note.trim() ? say("Say what the credit is for.", "请说明贷记原因。") : "";
+  const submit = () => {
+    setChecked(true);
+    setProblem("");
+    const missing = !reason || (reason === "other" && !note.trim()) || (supplier && !number.trim());
+    if (missing || !ready || blocked) {
+      if (blocked && ![NUMBER_TAKEN, "CREDIT_REASON_NOTE_REQUIRED"].includes(blocked.code || "")) setProblem(refusal(blocked));
+      else if (reason && !ready && linesRight) setProblem(say("Credit at least one line.", "请至少贷记一行。"));
+      requestAnimationFrame(() => focusFirstInvalid(form.current));
+      return;
+    }
+    void save();
+  };
+
+  const head = (label: string, right = false) => <th className={right ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>;
+  return (
+    <div className="space-y-4" ref={form} data-testid="new-credit">
+      <FormHeader back={{ label: say(`Back to ${invoice.number}`, `返回 ${invoice.number}`), onClick: () => navigate(back) }}>
+        <div className={`mt-4 ${formGridClass}`}>
+          <Field label={supplier ? say("Supplier", "供应商") : say("Customer", "客户")}><p className="py-2 text-sm font-medium" data-testid="credit-partner">{entry.partnerName || "—"}</p></Field>
+          <Field label={say("Invoice", "发票")}><p className="py-2 text-sm font-medium" data-testid="credit-invoice"><Link className={linkClass} to={back}>{invoice.number}</Link></p></Field>
+          <Field label={say("Reason", "原因")} required>
+            <select style={inputStyle} value={reason} onChange={(event) => { setReason(event.target.value); setTyped({}); setProblem(""); }} data-testid="credit-reason" {...invalidProps("credit-reason-error", reasonWrong)}>
+              <option value="" disabled>{say("Choose a reason", "选择原因")}</option>
+              {CREDIT_REASONS[kind].map((row) => <option key={row.code} value={row.code}>{creditReasonText(kind, row.code, language)}</option>)}
+            </select>
+            {reasonWrong && <FieldError id="credit-reason-error" testId="credit-reason-error">{reasonWrong}</FieldError>}
+          </Field>
+          {supplier && <SupplierNumberField value={number} onChange={setNumber} checked={checked} blocked={blocked} />}
+          <Field label={say("Note", "备注")} required={reason === "other"}>
+            <input style={inputStyle} value={note} maxLength={500} onChange={(event) => setNote(event.target.value)} data-testid="credit-note" {...invalidProps("credit-note-error", noteWrong)} />
+            {noteWrong && <FieldError id="credit-note-error" testId="credit-note-error">{noteWrong}</FieldError>}
+          </Field>
+        </div>
+      </FormHeader>
+      {takes && (
+        <FormSection
+          title={takes === "whole" ? say("Everything left on the invoice", "发票剩余的全部内容") : say("Invoice lines", "发票明细")}
+          description={reason === "cancel_invoice" ? say("Once approved, the shipment can be invoiced again.", "批准后，该出货单可以重新开票。") : undefined}
+        >
+          <div className={tableScrollClass} ref={listTableCardsRef}>
+            <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`}>
+              <thead><tr style={listHeadRowStyle}>
+                {head("SKU")}
+                {head(say("Item", "物料"))}
+                {takes === "quantity" && <>{head(say("Invoiced", "已开票"), true)}{head(say("Left to credit", "可贷记"), true)}{head(say("Invoiced price", "开票单价"), true)}{head(say("Credit quantity", "贷记数量"), true)}</>}
+                {takes === "amount" && <>{head(say("Invoiced", "已开票"), true)}{head(say("Left to credit", "可贷记"), true)}{head(say("Credit before tax", "贷记金额（不含税）"), true)}{taxed && head(say("Tax", "税额"), true)}</>}
+                {takes === "whole" && <>{head(say("Quantity", "数量"), true)}{head(say("Amount before tax", "不含税金额"), true)}{taxed && head(say("Tax", "税额"), true)}</>}
+              </tr></thead>
+              <tbody>{lines.map((line, index) => {
+                const wrong = lineError(line);
+                const wrongTax = taxError(line);
+                const errorId = `credit-line-${index}-error`;
+                const input = (label: string, value: string, change: (value: string) => void, error: string, id: string, leave?: () => void) => (
+                  <>
+                    <input aria-label={`${label} ${line.sku}`} inputMode="decimal" style={cellInputStyle} value={value} onChange={(event) => change(event.target.value)} onBlur={leave} {...invalidProps(id, error)} />
+                    {error && <FieldError id={id}>{error}</FieldError>}
+                  </>
+                );
+                return (
+                  <tr key={line.invoiceLineId} className={listRowClass} style={listRowStyle(index, lines.length)} data-testid="credit-line">
+                    <td className={tdIdClass}>{line.sku}</td>
+                    <td className={tdClass}>{line.itemName}</td>
+                    {takes === "quantity" && <>
+                      <td className={tdNumericRightClass}>
+                        {quantity(line.invoicedQuantity, line.unit)}
+                        {Number(line.leftOutQuantity) > 0 && <div className="text-xs" style={{ color: A.sub }} data-testid="credit-left-out">{say(`${quantity(line.leftOutQuantity, line.unit)} not received, not owed`, `${quantity(line.leftOutQuantity, line.unit)} 未收货，不计应付`)}</div>}
+                      </td>
+                      <td className={tdNumericRightClass}>{quantity(line.creditableQuantity, line.unit)}</td>
+                      <td className={tdNumericRightClass}>{money(line.unitPrice, invoice.currency)}</td>
+                      <td className={tdNumericRightClass}>{input(say("Credit quantity", "贷记数量"), typed[line.invoiceLineId]?.quantity ?? "", (value) => type(line, { quantity: value }), wrong, errorId)}</td>
+                    </>}
+                    {takes === "amount" && <>
+                      <td className={tdNumericRightClass}>{money(line.invoicedAmount, invoice.currency)}</td>
+                      <td className={tdNumericRightClass}>{money(line.creditableAmount, invoice.currency)}</td>
+                      <td className={tdNumericRightClass}>{input(say("Credit before tax", "贷记金额"), typed[line.invoiceLineId]?.amount ?? "", (value) => type(line, { amount: value }), wrong, errorId)}</td>
+                      {taxed && <td className={tdNumericRightClass}>{input(say("Tax", "税额"), typed[line.invoiceLineId]?.tax ?? plannedTax(line), (value) => type(line, { tax: value }), wrongTax, `${errorId}-tax`, () => { if (!taxTyped(line)) type(line, { tax: undefined }); })}</td>}
+                    </>}
+                    {takes === "whole" && <>
+                      <td className={tdNumericRightClass}>{quantity(line.creditableQuantity, line.unit)}</td>
+                      <td className={tdNumericRightClass}>{money(line.creditableAmount, invoice.currency)}</td>
+                      {taxed && <td className={tdNumericRightClass}>{money(line.creditableTax, invoice.currency)}</td>}
+                    </>}
+                  </tr>
+                );
+              })}</tbody>
+            </table>
+          </div>
+          <CreditTotals totals={totals} invoice={invoice} />
+        </FormSection>
+      )}
+      <FormActionBar
+        onCancel={() => navigate(back)}
+        submit={{ label: say("Save draft", "保存草稿"), onClick: submit, busy, testId: "credit-save" }}
         message={problem || undefined}
         messageTestId="credit-problem"
       />
@@ -348,14 +622,14 @@ function CreditForm({ entry }: { entry: Entry }) {
 
 type Detail = CreditSummary & {
   kind: CreditKind; version: number; partnerName: string | null; subtotalAmount: string | null; enteredTaxAmount: string | null;
-  invoice: { id: string; number: string; status: string; owed: Owed }; returnRequest: { id: string; number: string };
+  invoice: { id: string; number: string; status: string; owed: Owed }; returnRequest: { id: string; number: string } | null; reasonCode: string | null; reasonNote: string | null;
   createdAt: string; approvedAt: string | null; cancelledAt: string | null; cancellationReason: string | null;
   lines: Array<{ id: string; sku: string; itemName: string; unit: string; quantity: string; unitPrice: string | null; enteredTaxAmount: string | null; totalAmount: string | null }>;
   availableActions: string[];
 };
 
 export function CreditDetail({ kind }: { kind: CreditKind }) {
-  const { t, locale, say, money, quantity, refusal, failure } = useCreditText();
+  const { t, locale, language, say, money, quantity, refusal, failure } = useCreditText();
   const mayOpenReturns = usePermissionSet()?.has("returns.request.read");
   const dialog = useConfirm();
   const id = decodeURIComponent(window.location.pathname.split("/").filter(Boolean).at(-1) || "");
@@ -396,7 +670,10 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
   const approve = async () => {
     const agreed = await dialog.confirm({
       title: say(`Approve ${number}?`, `批准 ${number}？`),
-      description: say(`${total} comes off ${data.invoice.number}. FlowChain does not move any money.`, `${data.invoice.number} 将减少 ${total}。FlowChain 不会发生任何收付款。`),
+      description: [
+        say(`${total} comes off ${data.invoice.number}. FlowChain does not move any money.`, `${data.invoice.number} 将减少 ${total}。FlowChain 不会发生任何收付款。`),
+        ...(data.reasonCode === "cancel_invoice" ? [say("The shipment can then be invoiced again.", "之后该出货单可以重新开票。")] : []),
+      ].join(language === "en-US" ? " " : ""),
       confirmLabel: say("Approve", "批准"), testId: "credit-approve-dialog",
     });
     if (agreed) await step(
@@ -408,7 +685,7 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
   const cancel = async () => {
     const reason = await dialog.prompt({
       title: say(`Cancel ${number}?`, `取消 ${number}？`),
-      description: say("The returned goods can then be credited again.", "之后可以重新为退回的货物开具贷项。"),
+      description: data.returnRequest ? say("The returned goods can then be credited again.", "之后可以重新为退回的货物开具贷项。") : say("The invoice can then be credited again.", "之后可以重新为该发票开具贷项。"),
       field: { label: say("Why is it cancelled?", "取消原因"), maxLength: 500 },
       confirmLabel: say("Cancel credit note", "取消贷项通知单"), cancelLabel: say("Keep it", "保留"), tone: "danger", testId: "credit-cancel-dialog",
     });
@@ -436,7 +713,9 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
         <OverviewFieldGrid className="mt-5" fields={[
           { label: supplier ? say("Supplier", "供应商") : say("Customer", "客户"), value: data.partnerName || "—" },
           { label: say("Invoice", "发票"), value: <Link className={linkClass} to={invoicePath(kind, data.invoice.id)} data-testid="credit-invoice-link">{data.invoice.number}</Link> },
-          { label: say("Return", "退货单"), value: mayOpenReturns ? <Link className={linkClass} to={returnRequestPath(data.returnRequest.id)}>{data.returnRequest.number}</Link> : data.returnRequest.number },
+          ...(data.returnRequest ? [{ label: say("Return", "退货单"), value: mayOpenReturns ? <Link className={linkClass} to={returnRequestPath(data.returnRequest.id)}>{data.returnRequest.number}</Link> : data.returnRequest.number }] : []),
+          ...(data.reasonCode ? [{ label: say("Reason", "原因"), value: <span data-testid="credit-reason">{creditReasonText(kind, data.reasonCode, language)}</span> }] : []),
+          ...(data.reasonNote ? [{ label: say("Note", "备注"), value: data.reasonNote }] : []),
           ...(owed ? [{ label: say("Still owed on the invoice", "发票未结金额"), value: <span data-testid="credit-invoice-owed">{money(owed.outstandingAmount, currency)}</span> }] : []),
           { label: say("Created", "创建日期"), value: formatCalendarDay(data.createdAt, locale) },
           ...(data.approvedAt ? [{ label: say("Approved", "批准日期"), value: formatCalendarDay(data.approvedAt, locale) }] : []),
@@ -460,8 +739,9 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
               <tr key={line.id} className={listRowClass} style={listRowStyle(index, data.lines.length)}>
                 <td className={tdIdClass}>{line.sku}</td>
                 <td className={tdClass}>{line.itemName}</td>
-                <td className={tdNumericRightClass}>{quantity(line.quantity, line.unit)}</td>
-                <td className={tdNumericRightClass}>{money(line.unitPrice, currency)}</td>
+                {/* An amount taken off the line has no quantity. */}
+                <td className={tdNumericRightClass}>{Number(line.quantity) > 0 ? quantity(line.quantity, line.unit) : "—"}</td>
+                <td className={tdNumericRightClass}>{Number(line.quantity) > 0 ? money(line.unitPrice, currency) : "—"}</td>
                 <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, currency)}</td>
                 <td className={`${tdNumericRightClass} font-semibold`}>{money(line.totalAmount, currency)}</td>
               </tr>

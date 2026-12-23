@@ -407,6 +407,19 @@ its match, to be approved again or cancelled, and there is nothing to pay until
 it is approved again. It is offered only while nothing has followed the approval:
 no payment, hold, approved credit memo or accounting export.
 
+**A credit from the supplier without a return.** While something is still owed on
+an approved supplier invoice, **Create credit note** on it records the
+supplier's credit note for a reason:
+1. Choose the **Reason** and enter the number on the supplier's credit note. **Other** needs a note.
+2. The reason decides what is entered:
+   - **Price error**, **Discount** and **Other** take an amount off the lines you choose. The tax follows the invoice; change it if the credit note says otherwise.
+   - **Invoiced, not received** takes a quantity at the invoiced price.
+   - **Duplicate invoice** credits everything left on the invoice.
+3. **Save draft**, then **Approve** (section 10). Approving takes the credit off what is owed; no money moves.
+
+Goods credited as not received or as a duplicate can be invoiced again. Goods
+returned after a price correction are credited at the corrected price.
+
 **In the research workspaces:**
 - Both have the twelve assumed purchase requests (section 1). M5's purchasing side stops at receipts: it has no supplier invoices or payments.
 - UCI has one supplier invoice per posted receipt, dated up to 5 days after it and due 30 days after the invoice, made through the app's own commands, with three stated differences picked by a fixed hash:
@@ -447,6 +460,16 @@ invoiced, paid), and offers **Put on hold**, **Resume** and **Cancel order**.
 
 **5. Payment received.** On the issued invoice choose **Record payment
 received**.
+
+**6. Credit note without a return.** While something is still owed on an issued
+invoice, **Create credit note** on it gives the customer a credit for a reason.
+FlowChain numbers it (CM-…):
+- **Price error**, **Goodwill** and **Other** take an amount off the lines you choose. The tax follows the invoice and can be changed. **Other** needs a note.
+- **Wrong quantity** takes a quantity at the invoiced price. The shipment stays invoiced.
+- **Cancel the invoice** credits everything left on it. Once approved, the shipment can be invoiced again.
+
+**Save draft**, then **Approve** (section 10). Goods that came back are credited
+from the return instead (section 6).
 
 **In the research workspaces:**
 - UCI has one shipped sales order per public invoice, each with an issued
@@ -511,6 +534,7 @@ credit note**:
 
 A credit larger than what is still owed on the invoice cannot be approved:
 record the refund in your accounting system. Replacement goods are not credited.
+For a credit without a return, such as a price error, see sections 4 and 5.
 
 A reorder point covers the whole item. If you can see only some warehouses, the
 list does not check items against it, and says so. You see and change stock
@@ -815,7 +839,7 @@ administrator gives each person **Read** or **Operate** access per warehouse, or
 
 **Not built yet.** These are designed and approved, and none is available:
 - **Changing a sales order.** It cannot be revised after confirmation or close its unshipped remainder.
-- **Reverse flows.** An issued customer invoice, or a supplier invoice that is paid or credited, can be corrected only by a credit note, and a credit note needs a return: a price error or a goodwill credit cannot be recorded yet. Goods in quarantine cannot be scrapped.
+- **Reverse flows.** An issued customer invoice, or a supplier invoice that is paid or credited, can be corrected only by a credit note, and one that is paid in full not at all. Goods in quarantine cannot be scrapped.
 - **Report collaboration:** one set of metric definitions, change breakdowns, asking the assistant about a chart, a weekly brief and threshold alerts.
 
 The designs are in

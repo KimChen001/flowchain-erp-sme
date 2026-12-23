@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { assertAuthorized } from "../auth/authorization-service.mjs";
+import { assertAuthorized, can } from "../auth/authorization-service.mjs";
 import { resolveProvisionedActor } from "./pilot-identity.mjs";
 import { OperationalFinanceError } from "./operational-finance-command-service.mjs";
 import {
@@ -7,6 +7,7 @@ import {
   buildCustomerInvoicePlan,
   CREDITABLE_CUSTOMER_INVOICE_STATUSES,
 } from "./operational-finance-o2c-policy.mjs";
+import { buildInvoiceCreditPlan, creditPlanView } from "./invoice-credit-plan.mjs";
 import { deriveReceivableSettlementStatus } from "./obligation-status-policy.mjs";
 import {
   financeFixed as fixed,
@@ -231,12 +232,13 @@ const approvedCreditTotal = async (db, customerInvoiceId) =>
 // reversed since, and the receivable may be paid.
 const customerCreditApprovalIssues = ({ note, invoice, posting, receivable }) => {
   const issues = [];
-  if (
+  // A credit given for a reason has no return to check.
+  if (note.returnPostingId && (
     !posting ||
     posting.postingType !== "customer_return_receipt" ||
     posting.postingStatus !== "posted" ||
     posting.reversedAt
-  )
+  ))
     issues.push({
       code: "CUSTOMER_RETURN_RECEIPT_REQUIRED",
       message: "The customer return receipt this credit note is based on is no longer posted. Cancel the draft credit note.",
@@ -377,6 +379,8 @@ const normalizedCredit = (input = {}) => ({
   customerInvoiceId: text(input.customerInvoiceId),
   returnPostingId: text(input.returnPostingId),
   currency: text(input.currency).toUpperCase(),
+  // Why it is given, on a credit without a return (decision RV2).
+  ...(text(input.reasonCode) ? { reasonCode: text(input.reasonCode), reasonNote: text(input.reasonNote) } : {}),
   lines: (Array.isArray(input.lines) ? input.lines : []).map((line) => ({
     customerInvoiceLineId: text(line.customerInvoiceLineId),
     returnPostingLineId: text(line.returnPostingLineId),
@@ -387,6 +391,8 @@ const normalizedCredit = (input = {}) => ({
     // Only when the tax follows the invoice's, so a request without it keeps
     // the fingerprint it had.
     ...(text(line.taxSource) ? { taxSource: text(line.taxSource) } : {}),
+    // An amount taken off the line, on a credit without a return.
+    ...(text(line.amount) ? { amount: text(line.amount) } : {}),
   })),
 });
 
@@ -1021,15 +1027,17 @@ export function createOperationalFinanceO2cCommandService({
     );
   }
 
+  // Based on a posted return receipt, or given for a reason.
+  const customerCreditPlan = (db, tenantId, input) =>
+    input.reasonCode
+      ? buildInvoiceCreditPlan({ prisma: db, tenantId, kind: "customer", input })
+      : buildCustomerCreditNotePlan({ prisma: db, tenantId, input });
+
   async function previewCustomerCreditNote(input, context) {
     enabled(env);
     const actor = await resolveProvisionedActor(prisma, identity(context));
     assertAuthorized({ actor, permission: "finance.customer_credit.create", tenantId: actor.tenantId });
-    return buildCustomerCreditNotePlan({
-      prisma,
-      tenantId: actor.tenantId,
-      input: normalizedCredit(input),
-    });
+    return creditPlanView(await customerCreditPlan(prisma, actor.tenantId, normalizedCredit(input)), can({ actor, permission: "finance.amounts.read", tenantId: actor.tenantId }));
   }
 
   async function createCustomerCreditNote(input, context) {
@@ -1047,13 +1055,14 @@ export function createOperationalFinanceO2cCommandService({
           normalized.customerInvoiceId,
           "CUSTOMER_INVOICE_NOT_FOUND",
         );
-        await lockTenant(
-          tx,
-          "ReturnPostingDocument",
-          actor.tenantId,
-          normalized.returnPostingId,
-          "CUSTOMER_RETURN_RECEIPT_REQUIRED",
-        );
+        if (!normalized.reasonCode)
+          await lockTenant(
+            tx,
+            "ReturnPostingDocument",
+            actor.tenantId,
+            normalized.returnPostingId,
+            "CUSTOMER_RETURN_RECEIPT_REQUIRED",
+          );
         await lockChildren(
           tx,
           "CustomerInvoiceLine",
@@ -1064,13 +1073,7 @@ export function createOperationalFinanceO2cCommandService({
           "ReturnPostingLine",
           normalized.lines.map((line) => line.returnPostingLineId),
         );
-        const preview = enforce(
-          await buildCustomerCreditNotePlan({
-            prisma: tx,
-            tenantId: actor.tenantId,
-            input: normalized,
-          }),
-        );
+        const preview = enforce(await customerCreditPlan(tx, actor.tenantId, normalized));
         // Nobody types the number: FlowChain gives it, as for an invoice. One
         // sent through the API is kept.
         const creditNoteNumber = preview.creditNote.creditNoteNumber || (await allocateDocumentNumber(tx, {
@@ -1086,7 +1089,9 @@ export function createOperationalFinanceO2cCommandService({
             tenantId: actor.tenantId,
             creditNoteNumber,
             customerInvoiceId: preview.invoice.id,
-            returnPostingId: preview.returnPosting.id,
+            returnPostingId: preview.returnPosting?.id ?? null,
+            reasonCode: preview.reasonCode ?? null,
+            reasonNote: preview.reasonNote ?? null,
             customerId: preview.invoice.customerId,
             customerNameSnapshot: preview.invoice.customerName,
             currency: preview.creditNote.currency,
@@ -1109,13 +1114,16 @@ export function createOperationalFinanceO2cCommandService({
             action: "customer_credit_note_created",
             entityType: result.entityType,
             entityId: result.entityId,
-            summary: "Customer credit note draft created from posted return receipt.",
+            summary: row.returnPostingId
+              ? "Customer credit note draft created from posted return receipt."
+              : "Customer credit note draft created without a return, for a stated reason.",
             ...command,
             before: null,
             after: result.creditNote,
             evidence: {
               customerInvoiceId: row.customerInvoiceId,
               returnPostingId: row.returnPostingId,
+              ...(row.reasonCode ? { reasonCode: row.reasonCode, reasonNote: row.reasonNote } : {}),
             },
           }),
         });
@@ -1135,7 +1143,7 @@ export function createOperationalFinanceO2cCommandService({
       fail("CUSTOMER_CREDIT_NOTE_NOT_FOUND", "Credit note was not found.", 404);
     const [invoice, posting, receivable] = await Promise.all([
       prisma.customerInvoice.findFirst({ where: { id: row.customerInvoiceId, tenantId: actor.tenantId } }),
-      prisma.returnPostingDocument.findFirst({ where: { id: row.returnPostingId, tenantId: actor.tenantId } }),
+      row.returnPostingId ? prisma.returnPostingDocument.findFirst({ where: { id: row.returnPostingId, tenantId: actor.tenantId } }) : null,
       prisma.receivableObligation.findUnique({ where: { customerInvoiceId: row.customerInvoiceId } }),
     ]);
     const blockingIssues = [];
@@ -1248,7 +1256,9 @@ export function createOperationalFinanceO2cCommandService({
             action: "customer_credit_note_cancelled",
             entityType: result.entityType,
             entityId: result.entityId,
-            summary: "Draft customer credit note cancelled; its quantities no longer count against the return receipt or the invoice.",
+            summary: current.returnPostingId
+              ? "Draft customer credit note cancelled; its quantities no longer count against the return receipt or the invoice."
+              : "Draft customer credit note cancelled; what it credited no longer counts against the invoice.",
             ...command,
             before: creditResult(current).creditNote,
             after: result.creditNote,
@@ -1307,7 +1317,7 @@ export function createOperationalFinanceO2cCommandService({
         await lockIfPresent(tx, "ReturnPostingDocument", actor.tenantId, current.returnPostingId);
         const [invoice, posting, receivable] = await Promise.all([
           tx.customerInvoice.findFirst({ where: { id: current.customerInvoiceId, tenantId: actor.tenantId } }),
-          tx.returnPostingDocument.findFirst({ where: { id: current.returnPostingId, tenantId: actor.tenantId } }),
+          current.returnPostingId ? tx.returnPostingDocument.findFirst({ where: { id: current.returnPostingId, tenantId: actor.tenantId } }) : null,
           tx.receivableObligation.findUnique({ where: { customerInvoiceId: current.customerInvoiceId } }),
         ]);
         const [issue] = customerCreditApprovalIssues({ note: current, invoice, posting, receivable });

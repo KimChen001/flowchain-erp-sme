@@ -16,7 +16,7 @@ import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
 import { Notice, StatusChip, TwoStepAction, field, message, shownBillStatus } from "./FinanceControls";
-import { InvoiceCredits } from "./CreditScreens";
+import { CreateInvoiceCredit, InvoiceCredits, fullyCredited } from "./CreditScreens";
 import { PaymentRecords } from "./PaymentRecords";
 import { addCalendarDays } from "../../lib/prefill";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
@@ -1257,7 +1257,7 @@ export function SupplierInvoiceDetail() {
               <span data-testid="supplier-invoice-status">
                 {readyToApprove
                   ? <ToneChip label={say("Variance approved, ready to approve", "差异已批准，待批准")} tone="warning" testId="supplier-invoice-ready-to-approve" />
-                  : <StatusChip status={shownStatus} />}
+                  : <StatusChip status={fullyCredited(payable) ? "credited" : shownStatus} />}
               </span>
             </div>
             <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="supplier-invoice-sources">
@@ -1300,7 +1300,8 @@ export function SupplierInvoiceDetail() {
           />}
           {!invoiceSteps && (nextOnPayable
             ? <a href="#supplier-invoice-payable" onClick={scrollToCard("supplier-invoice-payable")} className={`self-center text-sm font-semibold text-blue-600 hover:underline ${phoneTapClass}`} data-testid="supplier-invoice-next">{nextOnPayable}</a>
-            : <span className="text-xs text-slate-500" data-testid="supplier-invoice-no-actions">{payable?.status === "settled" ? say("Paid in full. Nothing else to do.", "已全额付款，无需其他操作。") : t("finance.noActions")}</span>)}
+            : <span className="text-xs text-slate-500" data-testid="supplier-invoice-no-actions">{payable?.status === "settled" ? fullyCredited(payable) ? say("Fully credited. Nothing else to do.", "已全额贷记，无需其他操作。") : say("Paid in full. Nothing else to do.", "已全额付款，无需其他操作。") : t("finance.noActions")}</span>)}
+          {payable && !["cancelled", "settled"].includes(payable.status) && <CreateInvoiceCredit kind="supplier" invoiceId={data.id} />}
           {/* Offered only while nothing has followed the approval (decision RV4). */}
           {actions.includes("reverse_approval") && <ReasonedStep
             previewUrl={`${base}/reverse-approval-preview`} runUrl={`${base}/reverse-approval`} version={version} testId="invoice-reverse-approval" tone="secondary"
@@ -1349,7 +1350,7 @@ export function SupplierInvoiceDetail() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.payables")} · {payable.obligationNumber || payable.id}</h2>
             {/* The payable's total stays here; what is paid and still owed is under it. */}
-            <div className="flex items-center gap-2" data-testid="supplier-invoice-payable-total"><strong>{money(payable.originalAmount ?? data.totalAmount, payable.currency, locale)}</strong><StatusChip status={payable.status} /></div>
+            <div className="flex items-center gap-2" data-testid="supplier-invoice-payable-total"><strong>{money(payable.originalAmount ?? data.totalAmount, payable.currency, locale)}</strong><StatusChip status={fullyCredited(payable) ? "credited" : payable.status} /></div>
           </div>
           {payable.notReceivedAmount !== null && payable.notReceivedAmount !== undefined && Number(payable.notReceivedAmount) > 0 && (
             <p className="text-xs text-slate-600" data-testid="supplier-invoice-payable-not-received">{say(`Covers what was received: ${money(payable.notReceivedAmount, payable.currency, locale)} invoiced for goods not received is not payable.`, `按已收数量生成：发票中未收到货物的 ${money(payable.notReceivedAmount, payable.currency, locale)} 不付款。`)}</p>

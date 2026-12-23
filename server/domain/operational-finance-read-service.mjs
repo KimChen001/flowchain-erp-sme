@@ -8,7 +8,7 @@ import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from "./procurement-status-
 import { escapeLikePattern } from "../persistence/like-pattern.mjs";
 import { invoiceDayKey, isDuplicateReviewClosed, loadDuplicateChecks, workspaceTimezone } from "./supplier-invoice-duplicates.mjs";
 import { DEFAULT_TENANT_TIMEZONE, tenantCalendarDay } from "./tenant-calendar-day.mjs";
-import { uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
+import { lessReleasedGoods, uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
 
 export class OperationalFinanceReadError extends Error {
   constructor(code, message, status = 400, details) {
@@ -288,6 +288,8 @@ function creditMemoSummary(row, actor, capabilities) {
     supplierInvoiceNumber: row.supplierInvoice?.invoiceNumber,
     returnPostingId: row.returnPostingId,
     returnPostingNumber: row.returnPosting?.postingNumber,
+    // Why it was given, on a credit without a return.
+    reasonCode: row.reasonCode || null,
     supplierName: row.supplierNameSnapshot,
     subtotalAmount: decimal(row.subtotalAmount),
     enteredTaxAmount: decimal(row.enteredTaxAmount),
@@ -960,13 +962,14 @@ export function createOperationalFinanceReadService({
       suppliers.push(...await prisma.supplier.findMany({ where: { tenantId: current.tenantId, id: { in: supplierIdsAsked } }, select: { id: true, code: true, name: true, metadata: true } }));
     // What other bills already claim on each order line, so a bill recorded
     // before the goods arrive starts at what is left to bill.
-    const billedRows = await prisma.supplierInvoiceLine.findMany({
+    // Goods credited as a duplicate or as never received are no longer claimed.
+    const billedRows = await lessReleasedGoods({ prisma, tenantId: current.tenantId, sourceDocumentType: "ReceivingDocument", lines: await prisma.supplierInvoiceLine.findMany({
       where: {
         purchaseOrderLineId: { in: purchaseOrders.flatMap((row) => row.lines.map((line) => line.id)) },
         supplierInvoice: { tenantId: current.tenantId, status: { in: [...RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES] } },
       },
-      select: { purchaseOrderLineId: true, quantity: true },
-    });
+      select: { id: true, purchaseOrderLineId: true, quantity: true },
+    }) });
     // Goods sent back to the supplier and not yet credited are no longer
     // received for billing: three-way matching expects the receipt less them
     // (L2-06), so the bill form starts there too.

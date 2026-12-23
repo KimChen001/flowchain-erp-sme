@@ -7,7 +7,7 @@ import { paymentRecordsView } from "./payment-record-command-service.mjs";
 import { CUSTOMER_NAMESPACE } from "./master-data-commands.mjs";
 import { DEFAULT_TENANT_TIMEZONE, tenantCalendarDay } from "./tenant-calendar-day.mjs";
 import { SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES } from "./outbound-transaction-policy.mjs";
-import { uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
+import { lessReleasedGoods, uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
 import { approvalAuthorIds, approverStanding, mayApprove } from "./self-approval.mjs";
 
 // Cancelling a customer invoice (cancel_customer_invoice) is the preparer's
@@ -246,6 +246,8 @@ function creditSummary(row, actor, capabilities) {
     customerInvoiceNumber: row.customerInvoice?.invoiceNumber,
     returnPostingId: row.returnPostingId,
     returnPostingNumber: row.returnPosting?.postingNumber,
+    // Why it was given, on a credit without a return.
+    reasonCode: row.reasonCode || null,
     customerId: row.customerId,
     customerName: row.customerNameSnapshot,
     subtotalAmount: decimal(row.subtotalAmount),
@@ -810,16 +812,17 @@ export function createOperationalFinanceO2cReadService({
     // name no payment term of the workspace instead of leaving the due date
     // blank without a word.
     const customerTermsText = new Map(customerRecords.map((record) => [String(record.payload?.id ?? ""), text(record.payload?.paymentTerms) || null]));
-    // What each shipment line is already invoiced for, and on which invoices.
+    // What each shipment line is already invoiced for, and on which invoices;
+    // the goods of an invoice that a credit note cancelled are open again.
     const lineIds = shipments.flatMap((row) => row.lines.map((line) => line.id));
     const onInvoices = lineIds.length
-      ? await prisma.customerInvoiceLine.findMany({
+      ? await lessReleasedGoods({ prisma, tenantId: current.tenantId, sourceDocumentType: "ShipmentDocument", lines: await prisma.customerInvoiceLine.findMany({
           where: {
             shipmentLineId: { in: lineIds },
             customerInvoice: { tenantId: current.tenantId, status: { in: [...ON_INVOICE_STATUSES] } },
           },
-          select: { shipmentLineId: true, quantity: true, customerInvoice: { select: { id: true, invoiceNumber: true, status: true } } },
-        })
+          select: { id: true, shipmentLineId: true, quantity: true, customerInvoice: { select: { id: true, invoiceNumber: true, status: true } } },
+        }) })
       : [];
     const invoicedByLine = new Map();
     const invoicesByLine = new Map();

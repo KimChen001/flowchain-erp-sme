@@ -20,7 +20,9 @@ import {
 } from "./operational-finance-policy.mjs";
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from "./procurement-status-authority.mjs";
 import { derivePayableSettlementStatus } from "./obligation-status-policy.mjs";
+import { buildInvoiceCreditPlan, creditPlanView } from "./invoice-credit-plan.mjs";
 import { CREDIT_HOLDING_STATUSES, proportionalTaxCap } from "./return-credit-rules.mjs";
+import { lessReleasedGoods } from "./return-quantity-ledger.mjs";
 import {
   DUPLICATE_KINDS,
   duplicateFlagView,
@@ -231,6 +233,8 @@ function normalizedCreditMemoInput(input = {}) {
     supplierInvoiceId: text(input.supplierInvoiceId),
     returnPostingId: text(input.returnPostingId),
     currency: text(input.currency).toUpperCase(),
+    // Why it is given, on a credit without a return (decision RV2).
+    ...(text(input.reasonCode) ? { reasonCode: text(input.reasonCode), reasonNote: text(input.reasonNote) } : {}),
     lines: (Array.isArray(input.lines) ? input.lines : []).map((line) => ({
       supplierInvoiceLineId: text(line.supplierInvoiceLineId),
       returnPostingLineId: text(line.returnPostingLineId),
@@ -241,6 +245,8 @@ function normalizedCreditMemoInput(input = {}) {
       // Only when the tax follows the bill's, so a request without it keeps
       // the fingerprint it had.
       ...(text(line.taxSource) ? { taxSource: text(line.taxSource) } : {}),
+      // An amount taken off the line, on a credit without a return.
+      ...(text(line.amount) ? { amount: text(line.amount) } : {}),
     })),
   };
 }
@@ -619,7 +625,15 @@ const livePayable = (row) => (row?.status === "cancelled" ? null : row);
 
 function supplierCreditApprovalIssues({ memo, invoice, posting, payable }) {
   const issues = [];
-  if (
+  // Given for a reason, it is taken off a payable that stands.
+  if (!memo.returnPostingId) {
+    if (!payable && RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES.includes(invoice?.status))
+      issues.push({
+        code: "CREDIT_INVOICE_NOT_OPEN",
+        message: "The approval of this supplier invoice was reversed. Approve the invoice again, or cancel the draft credit memo.",
+        status: 409,
+      });
+  } else if (
     !posting ||
     posting.postingType !== "supplier_return_dispatch" ||
     posting.postingStatus !== "posted" ||
@@ -1380,16 +1394,16 @@ export function createOperationalFinanceCommandService({
     if (receipt.currency && receipt.currency !== invoice.currency)
       add("FINANCE_CURRENCY_MISMATCH", "The receipt currency does not match the supplier invoice currency.");
     const receiptLineIds = receipt.lines.map((line) => line.id);
-    const billedRows = receiptLineIds.length
+    const billedRows = await lessReleasedGoods({ prisma: db, tenantId, sourceDocumentType: "ReceivingDocument", lines: receiptLineIds.length
       ? await db.supplierInvoiceLine.findMany({
           where: {
             receivingLineId: { in: receiptLineIds },
             supplierInvoiceId: { not: invoice.id },
             supplierInvoice: { tenantId, status: { in: [...RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES] } },
           },
-          select: { receivingLineId: true, quantity: true },
+          select: { id: true, receivingLineId: true, quantity: true },
         })
-      : [];
+      : [] });
     const billed = new Map();
     for (const row of billedRows)
       billed.set(row.receivingLineId, (billed.get(row.receivingLineId) || 0n) + financeUnits(row.quantity || 0));
@@ -2653,15 +2667,17 @@ export function createOperationalFinanceCommandService({
     };
   }
 
+  // Based on a posted return, or given for a reason.
+  const supplierCreditPlan = (db, tenantId, input) =>
+    input.reasonCode
+      ? buildInvoiceCreditPlan({ prisma: db, tenantId, kind: "supplier", input })
+      : buildSupplierCreditMemoPlan({ prisma: db, tenantId, input });
+
   async function previewSupplierCreditMemo(input, context) {
     assertEnabled(env);
     const actor = await resolveProvisionedActor(prisma, assertIdentity(context));
     assertAuthorized({ actor, permission: "finance.supplier_credit.create", tenantId: actor.tenantId });
-    return buildSupplierCreditMemoPlan({
-      prisma,
-      tenantId: actor.tenantId,
-      input: normalizedCreditMemoInput(input),
-    });
+    return creditPlanView(await supplierCreditPlan(prisma, actor.tenantId, normalizedCreditMemoInput(input)), amountsVisible(actor));
   }
 
   async function createSupplierCreditMemo(input, context) {
@@ -2687,20 +2703,16 @@ export function createOperationalFinanceCommandService({
           "ReturnPostingLine",
           normalized.lines.map((line) => line.returnPostingLineId),
         );
-        const plan = enforce(
-          await buildSupplierCreditMemoPlan({
-            prisma: tx,
-            tenantId: actor.tenantId,
-            input: normalized,
-          }),
-        );
+        const plan = enforce(await supplierCreditPlan(tx, actor.tenantId, normalized));
         const memo = await tx.supplierCreditMemo.create({
           data: {
             id: idFactory(),
             tenantId: actor.tenantId,
             creditMemoNumber: plan.creditMemo.creditMemoNumber,
             supplierInvoiceId: plan.invoice.id,
-            returnPostingId: plan.returnPosting.id,
+            returnPostingId: plan.returnPosting?.id ?? null,
+            reasonCode: plan.reasonCode ?? null,
+            reasonNote: plan.reasonNote ?? null,
             supplierId: plan.invoice.supplierId,
             supplierNameSnapshot: plan.invoice.supplierName,
             currency: plan.creditMemo.currency,
@@ -2724,14 +2736,17 @@ export function createOperationalFinanceCommandService({
             action: "supplier_credit_memo_created",
             entityType: result.entityType,
             entityId: result.entityId,
-            summary: "Supplier credit memo draft created from posted supplier return evidence.",
+            summary: memo.returnPostingId
+              ? "Supplier credit memo draft created from posted supplier return evidence."
+              : "Supplier credit memo draft created without a return, for a stated reason.",
             ...command,
             before: null,
             after: result.creditMemo,
             evidence: {
               supplierInvoiceId: memo.supplierInvoiceId,
               returnPostingId: memo.returnPostingId,
-              lineIds: plan.lines.map((line) => line.returnPostingLineId),
+              ...(memo.reasonCode ? { reasonCode: memo.reasonCode, reasonNote: memo.reasonNote } : {}),
+              lineIds: plan.lines.map((line) => line.returnPostingLineId || line.supplierInvoiceLineId),
             },
           }),
         });
@@ -2786,7 +2801,7 @@ export function createOperationalFinanceCommandService({
         await lockTenantRowIfPresent(tx, "ReturnPostingDocument", actor.tenantId, current.returnPostingId);
         const [invoice, posting, payable] = await Promise.all([
           tx.supplierInvoice.findFirst({ where: { id: current.supplierInvoiceId, tenantId: actor.tenantId } }),
-          tx.returnPostingDocument.findFirst({ where: { id: current.returnPostingId, tenantId: actor.tenantId } }),
+          current.returnPostingId ? tx.returnPostingDocument.findFirst({ where: { id: current.returnPostingId, tenantId: actor.tenantId } }) : null,
           tx.payableObligation.findUnique({ where: { supplierInvoiceId: current.supplierInvoiceId } }).then(livePayable),
         ]);
         const [issue] = supplierCreditApprovalIssues({ memo: current, invoice, posting, payable });
@@ -2897,7 +2912,9 @@ export function createOperationalFinanceCommandService({
             action: "supplier_credit_memo_cancelled",
             entityType: result.entityType,
             entityId: result.entityId,
-            summary: "Draft supplier credit memo cancelled; its quantities no longer count against the return or the bill.",
+            summary: current.returnPostingId
+              ? "Draft supplier credit memo cancelled; its quantities no longer count against the return or the bill."
+              : "Draft supplier credit memo cancelled; what it credited no longer counts against the bill.",
             ...command,
             before: creditMemoResult(current).creditMemo,
             after: result.creditMemo,
@@ -2928,7 +2945,7 @@ export function createOperationalFinanceCommandService({
       );
     const [invoice, posting, payable] = await Promise.all([
       prisma.supplierInvoice.findFirst({ where: { id: memo.supplierInvoiceId, tenantId: actor.tenantId } }),
-      prisma.returnPostingDocument.findFirst({ where: { id: memo.returnPostingId, tenantId: actor.tenantId } }),
+      memo.returnPostingId ? prisma.returnPostingDocument.findFirst({ where: { id: memo.returnPostingId, tenantId: actor.tenantId } }) : null,
       prisma.payableObligation.findUnique({ where: { supplierInvoiceId: memo.supplierInvoiceId } }).then(livePayable),
     ]);
     const version = expectedVersion(input.expectedVersion);
