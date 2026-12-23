@@ -196,7 +196,8 @@ test.describe("sales delivery risks with the trial orders", () => {
     await expect(multiLine).not.toContainText("and 2 more");
     await expect(multiLine).toContainText("High risk");
     await expect(multiLine).toContainText("Part of the order is not yet reserved or shipped.");
-    await expect(multiLine).toContainText("Stock on hand and incoming purchases are not counted here.");
+    // Said once above the list, not on every row.
+    await expect(page.getByText("Stock on hand and incoming purchases are not counted here.")).toHaveCount(1);
     await expect(multiLine).not.toContainText("Data limitations");
     await expect(page.getByTestId("delivery-risk-reorder-LOCAL-TRIAL-SO-101")).toHaveAttribute("href", "/app/inventory/reorder");
     const onHold = page.getByRole("row", { name: /LOCAL-TRIAL-SO-102/ });

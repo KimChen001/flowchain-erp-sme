@@ -216,7 +216,7 @@ export default function SupplierEvaluationPage() {
             </select>
           </label>
         </div>
-        <p className="px-4 pt-3 text-[11px] sm:px-5" style={{ color: A.sub }}>{t("Tiers are set by your team with a reason and kept in each supplier's history. FlowChain does not suggest tiers.")}</p>
+        <p className="px-4 pt-3 text-[11px] sm:px-5" style={{ color: A.sub }}>{t("Tiers are set by your team.")}</p>
         {insightsFailed && <p role="alert" className="px-4 pt-2 text-xs sm:px-5" style={{ color: A.danger }}>{t("Indicators could not be loaded. Refresh to try again.")}</p>}
         {/* Loading, a load error and nothing to show as every list shows them. */}
         {error ? (

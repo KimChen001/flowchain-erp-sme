@@ -35,7 +35,7 @@ const zh: Record<string, string> = {
   'Could not load contracts.': '合同加载失败。', 'Retry': '重试', 'Loading…': '正在加载…',
   // Ending soon.
   'Contracts to act on': '需处理的合同',
-  'Earliest key date first, never by a score. A contract shows here once its key date is inside its own reminder window.': '按关键日期从早到晚排列，从不按评分排序。合同的关键日期进入其提醒期后会显示在这里。',
+  'Earliest key date first.': '按关键日期从早到晚排列。',
   'It renews automatically unless notice is given by the notice deadline.': '除非在通知截止日前发出通知，否则将自动续约。',
   'The end date is inside the reminder window. Renew it or let it end.': '到期日已进入提醒期。请续约或让其到期。',
   'It renews automatically and its end date has passed. Record the new end date.': '合同自动续约且已过到期日。请记录新的到期日。',

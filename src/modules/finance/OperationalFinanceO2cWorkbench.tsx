@@ -259,7 +259,7 @@ const LIST_COPY = {
   noMatch: ["Nothing matches these filters", "没有符合筛选条件的记录"],
   // The page's own title already says "Receivables aging"; the card says what it lists.
   agingByCurrency: ["By currency", "按币种"],
-  agingCaption: ["Aged by due date in the workspace timezone ({timezone}). Each currency is aged on its own; nothing is converted.", "按到期日、以工作区时区（{timezone}）计算账龄。各币种分别统计，不做折算。"],
+  agingCaption: ["Aged by due date, each currency on its own.", "按到期日计算账龄，各币种分别统计。"],
   agingCurrency: ["Currency", "币种"],
   agingCount: ["Receivables", "应收笔数"],
   current: ["Current", "未到期"],
@@ -771,7 +771,7 @@ function Aging() {
         <Notice>{t("finance.unconverted")}</Notice>
       )}
       <ListCard title={tr("agingByCurrency")} testId="receivables-aging-by-currency">
-        <div className="px-5 pt-3 text-xs" style={{ color: A.sub }}>{tr("agingCaption", { timezone: data.timezone })}</div>
+        <div className="px-5 pt-3 text-xs" style={{ color: A.sub }}>{tr("agingCaption")}</div>
         <div className={tableScrollClass}>
           <table className={`w-full min-w-[900px] text-left ${tableBodyTextClass}`}>
             <thead>

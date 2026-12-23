@@ -138,7 +138,7 @@ const COPY = {
   // rows, as Reports, Purchasing and Today word it (product review 2026-11-20).
   short: ["Order now", "立即下单"],
   shortCount: ["Items to reorder", "待补货物料"],
-  shortNote: ["Stock position at or below the reorder point, as on the reorder list", "库存头寸等于或低于再订货点，与补货清单一致"],
+  shortNote: ["Same count as the reorder list", "与补货清单一致"],
   positionUnknown: ["The reorder list cannot judge your view, so only stock on hand is shown", "补货清单无法判断你可见的库存，因此只显示现有库存信号"],
   reserved: ["Reserved lines", "有预留的行"],
   reservedNote: ["Balances with stock held for orders", "为订单预留了库存的余额"],
@@ -146,16 +146,18 @@ const COPY = {
   warehousesNote: ["Warehouses holding stock you can see", "你可查看且有库存的仓库"],
   // The warnings page counts its own warnings rather than repeating the stock page's cards.
   belowSafety: ["Below safety stock (on hand)", "低于安全库存（现有）"],
-  belowSafetyNote: ["Stock on hand under safety stock, whether or not orders are coming", "现有可用量低于安全库存，不论是否有在途采购"],
+  // On a row: the longer label pushed the Actions column out of view at 1440 px.
+  belowSafetyRow: ["Below safety stock", "低于安全库存"],
+  belowSafetyNote: ["Orders on the way are not counted", "未计入在途采购"],
   covered: ["Covered by open orders", "已有在途采购覆盖"],
-  coveredNote: ["Below safety stock on hand, but open purchase orders keep the position above the reorder point", "现有量低于安全库存，但在途采购使库存头寸高于再订货点"],
+  coveredNote: ["Low now, with enough on order", "现有量偏低，但在途采购足够"],
   coveredShort: ["covered by open orders", "已有在途采购覆盖"],
   noneAvailable: ["Nothing available", "无可用库存"],
   noneAvailableNote: ["Items with a warning and no stock available", "有预警且没有可用库存的物料"],
   searchBalances: ["Inventory search", "库存查询"],
   searchBalancesSubtitle: ["Only posted stock is shown. Search by SKU or item, warehouse and stock status.", "仅显示已过账的库存记录。可按 SKU 或物料、仓库和库存状态查询。"],
   searchWarnings: ["Warning search", "预警查询"],
-  searchWarningsSubtitle: ["Items to reorder by stock position (on hand − reserved + open purchase orders, as on the reorder list), and items whose stock on hand is below safety stock. Each item is judged over all its locations.", "按库存头寸（现有 − 预留 + 在途采购，与补货清单一致）需要补货的物料，以及现有量低于安全库存的物料；每个物料按其所有库位合计判断。"],
+  searchWarningsSubtitle: ["Items to reorder, and items below their safety stock.", "需要补货的物料，以及低于安全库存的物料。"],
   searchMovements: ["Movement search", "流水查询"],
   searchMovementsSubtitle: ["Posted receipts, shipments, transfers and adjustments.", "已过账的入库、出库、调拨和调整。"],
   searchLots: ["Lot search", "批次查询"],
@@ -787,7 +789,7 @@ export default function InventoryPage({
                             : stock === "replenish"
                               ? <StatusChip label={tr("short")} tone="warning" />
                               : stock === "below_safety"
-                                ? <StatusChip label={tr("belowSafety")} tone={signals.get(item.sku)?.coveredByOpenOrders ? "info" : "danger"} />
+                                ? <StatusChip label={tr("belowSafetyRow")} tone={signals.get(item.sku)?.coveredByOpenOrders ? "info" : "danger"} />
                                 : stock === "on_order"
                                   ? <span title={tr("onOrderNote")} data-testid={`inventory-on-order-${item.sku}`}><StatusChip label={tr("onOrder")} tone="info" /></span>
                                   : <StatusChip label={tr("sufficient")} tone="success" />}

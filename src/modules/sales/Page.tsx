@@ -155,19 +155,6 @@ function limitationLabel(code: string) {
   } as Record<string, string>)[code] || code;
 }
 
-// What a delivery risk row leaves out, in plain words: the shortage is what is
-// not yet reserved or shipped, without stock on hand or incoming purchases.
-// The risk page shows each line's own quantities, so the note that the
-// figures add up several lines is not needed there.
-function riskNote(codes: string[], say: (english: string, chinese: string) => string) {
-  const stock = codes.includes("inventory_availability_not_joined"),
-    incoming = codes.includes("purchase_supply_not_joined");
-  if (stock && incoming)
-    return say("Stock on hand and incoming purchases are not counted here.", "此处未计入在手库存和在途采购。");
-  if (stock) return say("Stock on hand is not counted here.", "此处未计入在手库存。");
-  if (incoming) return say("Incoming purchases are not counted here.", "此处未计入在途采购。");
-  return "";
-}
 // The risk reason by level, in plain words; another reason is shown as sent.
 function riskReason(order: SalesOrder, say: (english: string, chinese: string) => string, copy: (label: string) => string) {
   if (order.deliveryRiskLevel === "blocked") return say("The order is on hold.", "订单已暂停。");
@@ -190,12 +177,19 @@ function useSalesCopy() {
     const customerLabel = (order: SalesOrder) => (order.customerName === "未命名客户" ? copy("未命名客户") : order.customerName);
     // An order with several lines is named after its first item; the read API
     // writes that name in Chinese, so the English one is built from the lines.
-    const itemLabel = (order: SalesOrder) => {
+    const itemParts = (order: SalesOrder) => {
       const lines = order.lines || [];
-      if (!english || lines.length < 2) return order.itemName;
-      return `${lines[0].itemName?.trim() || lines[0].sku?.trim() || order.sku} and ${lines.length - 1} more`;
+      if (lines.length < 2) return { name: order.itemName, more: "" };
+      return {
+        name: lines[0].itemName?.trim() || lines[0].sku?.trim() || order.sku,
+        more: say(` and ${lines.length - 1} more`, ` 等 ${lines.length} 个物料`),
+      };
     };
-    return { copy, say, customerLabel, itemLabel };
+    const itemLabel = (order: SalesOrder) => {
+      const { name, more } = itemParts(order);
+      return `${name}${more}`;
+    };
+    return { copy, say, customerLabel, itemLabel, itemParts };
   }, [language]);
 }
 
@@ -352,7 +346,7 @@ function RiskView() {
           <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4" style={{ borderBottom: `1px solid ${A.border}` }}>
             <div>
               <SectionHeader title={copy("交付风险查询")} />
-              <p className="mt-1 text-xs" style={{ color: A.sub }}>{copy("逐行查看订单缺口、承诺交期、风险原因和可核验履约事实。")}</p>
+              <p className="mt-1 text-xs" style={{ color: A.sub }}>{say("Shortage is what is not yet reserved or shipped. Stock on hand and incoming purchases are not counted here.", "缺口指尚未预留或发货的数量，此处未计入在手库存和在途采购。")}</p>
             </div>
             <span className="text-xs" style={{ color: A.sub }}>{risks.loading ? copy("正在读取销售订单…") : say(`${risks.total} ${risks.total === 1 ? "order" : "orders"} at risk`, `${risks.total} 条风险订单`)}</span>
           </div>
@@ -378,7 +372,6 @@ function RiskView() {
                   // its lines keeps the order's own figures.
                   const { shown, more } = riskLines(order);
                   const byLine = shown.length > 0;
-                  const note = riskNote(order.dataLimitations, say);
                   // One block per line, the same height in each column, so a
                   // line's SKU, quantities and shortage sit side by side.
                   const block = "flex min-h-10 flex-col justify-center";
@@ -437,11 +430,10 @@ function RiskView() {
                     </td>
                     <td className="min-w-[110px] px-4 py-3">{promised(order)}</td>
                     <td className={tdNowrapClass}><Chip label={copy(order.deliveryRiskLabel)} color={riskColor[order.deliveryRiskLevel] || A.gray1} bg={`${riskColor[order.deliveryRiskLevel] || A.gray1}16`} /></td>
-                    <td className="px-4 py-3 align-top" data-testid={`delivery-risk-reason-${order.salesOrderId}`}>
+                    <td className="px-4 py-3" data-testid={`delivery-risk-reason-${order.salesOrderId}`}>
                       {/* A table cell's own min-width is not kept; the block inside holds the column open. */}
                       <div className="w-[200px] whitespace-normal">
                         <div className="text-xs leading-5" style={{ color: A.gray1 }}>{riskReason(order, say, copy)}</div>
-                        {note && <div className="mt-1 text-[11px] leading-4" style={{ color: A.sub }}>{note}</div>}
                       </div>
                     </td>
                     <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
@@ -479,7 +471,7 @@ function EvidenceChainView({
   onSelectOrder: (orderId: string) => void;
   onNavigate?: EvidenceNavigate;
 }) {
-  const { copy, say, customerLabel, itemLabel } = useSalesCopy();
+  const { copy, say, customerLabel, itemLabel, itemParts } = useSalesCopy();
   const qty = useQty();
   const hasSelectedOrder = Boolean(selectedOrderId);
   const [graph, setGraph] = useState<EvidenceGraphResponse | null>(null);
@@ -665,7 +657,11 @@ function EvidenceChainView({
                     <td className="min-w-[200px] max-w-[320px] whitespace-normal px-4 py-3">{customerLabel(order)}</td>
                     <td className={tdNameClass}>
                       <EntityLink kind="item" id={order.itemId} className={tableLinkClass}>{order.sku}</EntityLink>
-                      <div className="max-w-[220px] truncate text-[11px]" style={{ color: A.sub }} title={itemLabel(order)}>{itemLabel(order)}</div>
+                      {/* A long name is cut; how many more items there are is not. */}
+                      <div className="flex max-w-[260px] text-[11px]" style={{ color: A.sub }} title={itemLabel(order)}>
+                        <span className="truncate">{itemParts(order).name}</span>
+                        <span className="shrink-0 whitespace-pre">{itemParts(order).more}</span>
+                      </div>
                     </td>
                     <td className={tdNowrapClass}><StatusChip label={copy(orderStatusLabel(order))} tone={statusToneOf(order.statusLabel)} /></td>
                     <td className={tdNowrapClass}><StatusChip label={copy(order.deliveryRiskLabel)} tone={RISK_TONE[order.deliveryRiskLevel] || "neutral"} /></td>
