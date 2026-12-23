@@ -237,17 +237,14 @@ English and Chinese acceptance scenarios. A regression test requires every Chine
 route, module, breadcrumb, and primary-navigation label to have an English mapping.
 
 - The returns and quarantine screens (`/app/inventory/returns/**`,
-  `/app/inventory/quarantine`, `/app/sales/returns` and its form) have English and
-  Chinese copy in `src/modules/inventory/returnsCopyData.ts`, including statuses,
-  disposition routes, reconciliation rules, audit action names and the error codes
-  the returns API and its role and sign-in checks send. Error and blocking messages
-  show the raw code on a line below the text; status, type and route chips show only
-  the label. A node test (`server/domain/returns-copy.test.mjs`) requires both
-  languages for every string and code. For the few codes the server sends for
+  `/app/inventory/quarantine`, `/app/procurement/returns`, `/app/sales/returns`) have
+  English and Chinese copy in `src/modules/inventory/returnsCopyData.ts`, including
+  statuses, reasons, where goods go, stock check rules, audit action names and the
+  error codes the returns API and its role and sign-in checks send. An error's raw
+  code is in its tooltip. A node test (`server/domain/returns-copy.test.mjs`) requires
+  both languages for every string and code. For the few codes the server sends for
   several causes, English shows the server's message and Chinese a label that fits
-  every cause. Still English in the Chinese UI: the server's audit summaries in the
-  evidence log. The browser spec still runs in Chinese only; an English browser
-  check is pending. The module stays off for the trial.
+  every cause. The browser spec runs one flow in Chinese and one in English.
 
 The global search dropdown still shows Chinese literals for its heading, loading,
 empty and overflow states, and the server builds the search source hint and the

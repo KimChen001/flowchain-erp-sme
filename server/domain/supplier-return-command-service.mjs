@@ -18,6 +18,7 @@ import {
   outboundDecimalUnits as decimalUnits,
 } from "./outbound-transaction-policy.mjs";
 import { assertAuthorized } from "../auth/authorization-service.mjs";
+import { returnDocumentNumber } from "./return-document-numbers.mjs";
 
 export const SUPPLIER_RETURN_COMMAND_TYPES = Object.freeze({
   create: "create_supplier_return_posting_draft",
@@ -115,7 +116,7 @@ function normalize(commandType, input = {}) {
   if (commandType === SUPPLIER_RETURN_COMMAND_TYPES.create)
     payload = {
       authorizationId: required(input.authorizationId, "authorizationId"),
-      postingNumber: required(input.postingNumber, "postingNumber"),
+      postingNumber: text(input.postingNumber),
       expectedAuthorizationVersion: version(
         input.expectedAuthorizationVersion,
         "expectedAuthorizationVersion",
@@ -125,7 +126,7 @@ function normalize(commandType, input = {}) {
   else if (commandType === SUPPLIER_RETURN_COMMAND_TYPES.revise)
     payload = {
       postingId: required(input.postingId, "postingId"),
-      postingNumber: required(input.postingNumber, "postingNumber"),
+      postingNumber: text(input.postingNumber),
       expectedPostingVersion: version(
         input.expectedPostingVersion,
         "expectedPostingVersion",
@@ -578,7 +579,7 @@ export function createSupplierReturnCommandService({
           data: {
             id: idFactory(),
             tenantId: actor.tenantId,
-            postingNumber: payload.postingNumber,
+            postingNumber: await returnDocumentNumber(tx, { tenantId: actor.tenantId, documentType: "return_posting", given: payload.postingNumber, at: now() }),
             returnAuthorizationId: payload.authorizationId,
             postingType: "supplier_return_dispatch",
             workflowStatus: "draft",
@@ -703,7 +704,7 @@ export function createSupplierReturnCommandService({
         const updated = await tx.returnPostingDocument.update({
           where: { id: posting.id },
           data: {
-            postingNumber: payload.postingNumber,
+            ...(payload.postingNumber ? { postingNumber: payload.postingNumber } : {}),
             warehouseId: plan.normalizedPlan.warehouseId,
             version: { increment: 1 },
           },

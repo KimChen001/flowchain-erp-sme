@@ -18,6 +18,7 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { RecordBillAction } from "../../components/business/BillingEntryActions";
+import { ReturnAction } from "../../components/business/ReturnAction";
 import PrintLayoutEditor from "../print-layout/PrintLayoutEditor";
 import { adaptReceivingDetailSheet } from "../print-layout/printDataAdapters";
 import { formatCalendarDay, formatDecimal, formatInstantDay } from "../business-documents/documentFormat";
@@ -485,6 +486,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
           {detail.availableActions.canViewReversal && <button onClick={() => { const link = links.find((item) => item.label === 'Reversal'); if (link?.enabled) onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link' }); }} className={HEADER_BUTTON.secondary}>{say("View reversal", "查看冲销")}</button>}
           {restToReceive(detail) && <button type="button" data-testid="receiving-receive-rest" onClick={() => navigate(receiveRestPath(detail))} className={HEADER_BUTTON.secondary}>{draftCopy("receiveRest")}</button>}
           {grn.postingStatus === 'posted' && <RecordBillAction receiptId={grn.id} />}
+          {grn.postingStatus === 'posted' && <ReturnAction receiptId={grn.id} />}
           {detail.availableActions.canCancel && <button data-testid="receiving-cancel" disabled={saving} onClick={() => void cancelReceipt()} className={HEADER_BUTTON.danger}>{draftCopy("cancelReceipt")}</button>}
           {operation === "reverse" && actionButton}
         </div>

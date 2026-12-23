@@ -21,7 +21,11 @@ test("disabled returns capability remains readable and fail-closed", async ({
   await page.goto("/app/inventory/returns/requests/new");
   await expect(page.getByTestId("capability-route-blocked")).toContainText("能力暂不可用");
   await expect(page.getByTestId("capability-route-blocked")).toContainText("你有访问权限，但此功能在当前工作区未开启。");
-  await expect(page.getByTestId("preview-return-request")).toHaveCount(0);
+  await expect(page.getByTestId("return-request-create")).toHaveCount(0);
+  // Nothing offers a return that cannot be made.
+  await page.goto("/app/procurement/receiving/returns-browser-receiving");
+  await expect(page.getByTestId("receiving-workbench")).toBeVisible();
+  await expect(page.getByTestId("start-return")).toHaveCount(0);
   await page.goto("/app/inventory/quarantine");
   await expect(page.getByTestId("capability-route-blocked")).toContainText("能力暂不可用");
   await expect(page.getByTestId("quarantine-inventory-workbench")).toHaveCount(0);
@@ -29,7 +33,6 @@ test("disabled returns capability remains readable and fail-closed", async ({
   const denied = await request.post("/api/returns/requests", {
     headers: { Authorization: `Bearer ${session.token}` },
     data: {
-      requestNumber: "DISABLED-DENIED",
       returnType: "customer_return",
       contextDocumentType: "ShipmentDocument",
       contextDocumentId: "returns-browser-shipment",

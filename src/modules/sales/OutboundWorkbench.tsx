@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { useRouteAvailability } from "../../app/routeAvailability";
+import { ReturnAction } from "../../components/business/ReturnAction";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { CustomerPicker } from "./CustomerPicker";
 import { foldReservationAudits, timelineSummary, type TimelineLookup } from "./outboundTimeline";
@@ -3641,6 +3642,7 @@ function ShipmentDetail({ id }: { id: string }) {
             {/* Once posted, invoicing the goods is the next step; reversing is
                 an undo, offered beside it until an invoice bills them. */}
             {canInvoice && <InvoiceButton shipmentId={id} primary />}
+            {posted && <ReturnAction shipmentId={id} />}
             {canReverse && (
               <Button dense testId="open-reverse" tone="dangerOutline" onClick={() => start("reverse")}>
                 {copy("冲销发货")}

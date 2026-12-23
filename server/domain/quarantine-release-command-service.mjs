@@ -16,6 +16,7 @@ import {
   reverseTrackedQuarantineConsumption,
 } from "./quarantine-disposition-lineage.mjs";
 import { assertAuthorized } from "../auth/authorization-service.mjs";
+import { returnDocumentNumber } from "./return-document-numbers.mjs";
 
 export class QuarantineReleaseCommandError extends Error {
   constructor(code, message, status = 400, details) {
@@ -162,7 +163,7 @@ function normalize(type, input = {}) {
   if (type === TYPES.create)
     payload = {
       authorizationId: required(input.authorizationId, "authorizationId"),
-      postingNumber: required(input.postingNumber, "postingNumber"),
+      postingNumber: text(input.postingNumber),
       expectedAuthorizationVersion: version(
         input.expectedAuthorizationVersion,
         "expectedAuthorizationVersion",
@@ -172,7 +173,7 @@ function normalize(type, input = {}) {
   else if (type === TYPES.revise)
     payload = {
       postingId: required(input.postingId, "postingId"),
-      postingNumber: required(input.postingNumber, "postingNumber"),
+      postingNumber: text(input.postingNumber),
       expectedPostingVersion: version(
         input.expectedPostingVersion,
         "expectedPostingVersion",
@@ -577,7 +578,7 @@ export function createQuarantineReleaseCommandService({
           data: {
             id: idFactory(),
             tenantId: actor.tenantId,
-            postingNumber: payload.postingNumber,
+            postingNumber: await returnDocumentNumber(tx, { tenantId: actor.tenantId, documentType: "return_posting", given: payload.postingNumber, at: now() }),
             returnAuthorizationId: authorization.id,
             postingType: "quarantine_release",
             workflowStatus: "draft",
@@ -707,7 +708,7 @@ export function createQuarantineReleaseCommandService({
         const updated = await tx.returnPostingDocument.update({
           where: { id: posting.id },
           data: {
-            postingNumber: payload.postingNumber,
+            ...(payload.postingNumber ? { postingNumber: payload.postingNumber } : {}),
             warehouseId: plan.normalizedPlan.warehouseId,
             version: { increment: 1 },
           },

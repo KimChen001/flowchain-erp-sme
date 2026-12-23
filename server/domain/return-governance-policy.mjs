@@ -88,7 +88,7 @@ function requestTypeContextAllowed(returnType, contextType) {
 const ACTIVE_AUTHORIZATION_STATUSES = ["draft", "approved", "partially_executed"];
 const RELEASE_ROUTE = "release_quarantine_to_available";
 
-async function existingConsumption(
+export async function returnSourceConsumption(
   prisma,
   tenantId,
   sourceDocumentType,
@@ -382,10 +382,6 @@ export async function buildReturnRequestPlan({
         "returnType must be supplier_return or customer_return.",
       ),
     );
-  if (!requestNumber)
-    blockingIssues.push(
-      issue("RETURN_REQUEST_NUMBER_REQUIRED", "requestNumber is required."),
-    );
   if (!requestTypeContextAllowed(returnType, contextDocumentType))
     blockingIssues.push(
       issue(
@@ -467,7 +463,7 @@ export async function buildReturnRequestPlan({
       ),
     );
 
-  const { pendingByLine, executedByLine } = await existingConsumption(
+  const { pendingByLine, executedByLine } = await returnSourceConsumption(
     prisma,
     tenantId,
     source.physicalDocumentType,
@@ -539,6 +535,87 @@ export async function buildReturnRequestPlan({
   });
 }
 
+// What posted postings of a request already did with each of its lines.
+function executedByRequestLine(request) {
+  const releasedByRequestLine = new Map();
+  const receivedByRequestLine = new Map();
+  const dispatchedByRequestLine = new Map();
+  for (const historicalAuthorization of request.authorizations) {
+    const requestLineByAuthorizationLine = new Map(
+      historicalAuthorization.lines.map((line) => [
+        line.id,
+        line.returnRequestLineId,
+      ]),
+    );
+    for (const posting of historicalAuthorization.postings) {
+      if (posting.postingStatus !== "posted") continue;
+      const target =
+        posting.postingType === "customer_return_receipt"
+          ? receivedByRequestLine
+          : posting.postingType === "quarantine_release"
+            ? releasedByRequestLine
+            : posting.postingType === "supplier_return_dispatch"
+              ? dispatchedByRequestLine
+              : null;
+      if (!target) continue;
+      for (const line of posting.lines) {
+        const requestLineId = requestLineByAuthorizationLine.get(
+          line.returnAuthorizationLineId,
+        );
+        if (!requestLineId) continue;
+        target.set(
+          requestLineId,
+          (target.get(requestLineId) || ZERO) + units(line.quantity),
+        );
+      }
+    }
+  }
+  return { releasedByRequestLine, receivedByRequestLine, dispatchedByRequestLine };
+}
+
+const smaller = (a, b) => (a < b ? a : b);
+
+// What an authorization can still cover on each request line: for a receipt
+// or dispatch, what was requested less what is already done; for a release,
+// what this return still has in quarantine. The page fills these in and the
+// authorization plan checks them.
+export async function returnAuthorizableQuantities({
+  prisma,
+  tenantId,
+  request,
+  release = request.workflowStatus === "executed",
+}) {
+  const { releasedByRequestLine, receivedByRequestLine, dispatchedByRequestLine } =
+    executedByRequestLine(request);
+  const done = (map, line) => map.get(line.id) || ZERO;
+  if (!release)
+    return new Map(
+      request.lines.map((line) => {
+        const left =
+          units(line.requestedQuantity) -
+          done(receivedByRequestLine, line) -
+          done(dispatchedByRequestLine, line);
+        return [line.id, left > ZERO ? left : ZERO];
+      }),
+    );
+  // Receipt layers less everything that consumed them, a release or a
+  // supplier return taken from quarantine (L8-09).
+  const layers = await returnLineQuarantineLayers({
+    prisma,
+    tenantId,
+    returnRequestLineIds: request.lines.map((line) => line.id),
+  });
+  return new Map(
+    request.lines.map((line) => [
+      line.id,
+      smaller(
+        layers.get(line.id)?.remainingUnits || ZERO,
+        done(receivedByRequestLine, line) - done(releasedByRequestLine, line),
+      ),
+    ]),
+  );
+}
+
 export async function buildReturnAuthorizationPlan({
   prisma,
   tenantId,
@@ -598,14 +675,8 @@ export async function buildReturnAuthorizationPlan({
         409,
       ),
     );
+  // Empty until the command assigns one (return-document-numbers.mjs).
   const authorizationNumber = text(input.authorizationNumber);
-  if (!authorizationNumber)
-    blockingIssues.push(
-      issue(
-        "RETURN_AUTHORIZATION_NUMBER_REQUIRED",
-        "authorizationNumber is required.",
-      ),
-    );
   if (!inputLines.length)
     blockingIssues.push(
       issue(
@@ -622,48 +693,10 @@ export async function buildReturnAuthorizationPlan({
       ),
     );
   const requestLines = new Map(request.lines.map((row) => [row.id, row]));
-  const releasedByRequestLine = new Map();
-  const receivedByRequestLine = new Map();
-  const dispatchedByRequestLine = new Map();
-  for (const historicalAuthorization of request.authorizations) {
-    const requestLineByAuthorizationLine = new Map(
-      historicalAuthorization.lines.map((line) => [
-        line.id,
-        line.returnRequestLineId,
-      ]),
-    );
-    for (const posting of historicalAuthorization.postings) {
-      if (posting.postingStatus !== "posted") continue;
-      const target =
-        posting.postingType === "customer_return_receipt"
-          ? receivedByRequestLine
-          : posting.postingType === "quarantine_release"
-            ? releasedByRequestLine
-            : posting.postingType === "supplier_return_dispatch"
-              ? dispatchedByRequestLine
-              : null;
-      if (!target) continue;
-      for (const line of posting.lines) {
-        const requestLineId = requestLineByAuthorizationLine.get(
-          line.returnAuthorizationLineId,
-        );
-        if (!requestLineId) continue;
-        target.set(
-          requestLineId,
-          (target.get(requestLineId) || ZERO) + units(line.quantity),
-        );
-      }
-    }
-  }
-  // What of each line's received goods is still in quarantine: receipt
-  // layers less everything that consumed them, a release or a supplier
-  // return taken from quarantine (L8-09).
-  const quarantineLayers = releaseOnly
-    ? await returnLineQuarantineLayers({
-        prisma,
-        tenantId,
-        returnRequestLineIds: request.lines.map((line) => line.id),
-      })
+  const { receivedByRequestLine, dispatchedByRequestLine } =
+    executedByRequestLine(request);
+  const releasable = releaseOnly
+    ? await returnAuthorizableQuantities({ prisma, tenantId, request, release: true })
     : new Map();
   const normalized = [];
   for (const entry of inputLines) {
@@ -718,22 +751,14 @@ export async function buildReturnAuthorizationPlan({
         ),
       );
     if (dispositionRoute === "release_quarantine_to_available") {
-      const receivedNotReleased =
-        (receivedByRequestLine.get(requestLine.id) || ZERO) -
-        (releasedByRequestLine.get(requestLine.id) || ZERO);
-      const stillInQuarantine =
-        quarantineLayers.get(requestLine.id)?.remainingUnits || ZERO;
-      const releasable =
-        stillInQuarantine < receivedNotReleased
-          ? stillInQuarantine
-          : receivedNotReleased;
-      if (authorized !== null && authorized > releasable)
+      const stillInQuarantine = releasable.get(requestLine.id) || ZERO;
+      if (authorized !== null && authorized > stillInQuarantine)
         blockingIssues.push(
           issue(
             "RETURN_RELEASE_EXCEEDS_RECEIVED_QUARANTINE",
             `Release authorization exceeds what this return still has in quarantine (received, not yet released or sent back to a supplier) for line ${requestLine.id}.`,
             409,
-            { releasableQuantity: fixed(releasable) },
+            { releasableQuantity: fixed(stillInQuarantine) },
           ),
         );
     }

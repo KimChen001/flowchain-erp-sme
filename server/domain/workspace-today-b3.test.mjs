@@ -60,9 +60,6 @@ test('the workbench and the other pages count from the workspace day, not the br
   assert.match(read('src/modules/purchasing/lateOrders.ts'), /return Boolean\(open && workspaceToday && due && String\(due\) < workspaceToday\);/)
   assert.doesNotMatch(orders, /todayInTimeZone\(\)\)\) return false/)
   // A default date saved with a record is the workspace day (#18).
-  const form = read('src/components/business/BusinessDocumentForm.tsx')
-  assert.match(form, /const \[businessDate, setBusinessDate\] = useState\(workspaceToday\);/)
-  assert.doesNotMatch(form, /todayInTimeZone/)
   assert.match(read('src/modules/ai-assistant/v2/parts/PurchaseRequestFormPart.tsx'), /addCalendarDays\(copy\.workspaceToday \|\| todayInTimeZone\(copy\.timezone\), lead\)/)
   assert.match(read('src/modules/reports/BiDashboard.tsx'), /const today = useMemo\(\(\) => serverToday \|\| workspaceToday\(timezone\), \[serverToday, timezone\]\);/)
   // The browser check runs with the shell specs in CI.

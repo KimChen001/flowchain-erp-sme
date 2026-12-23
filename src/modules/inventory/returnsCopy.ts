@@ -7,10 +7,8 @@ import {
   returnsCodeLabels,
   returnsErrorLabels,
   returnsFieldLabels,
-  returnsLinkLabels,
   returnsRuleLabels,
   returnsServerWordedCodes,
-  salesReturnStatusLabels,
 } from "./returnsCopyData";
 
 type Vars = Record<string, string | number | null | undefined>;
@@ -107,24 +105,11 @@ export function useReturnsCopy() {
         const pair = returnsCheckValueLabels[text];
         return pair ? pick(pair, english) : text || "—";
       },
-      errorLabel: (code: string) => {
-        const pair = returnsErrorLabels[code];
-        return pair ? pick(pair, english) : code;
-      },
       // A client-side issue (localized: true) already carries display text.
       issueText: (issue: { code?: string; message?: string; localized?: boolean }, fallbackKey: string) =>
         issue?.localized && issue.message
           ? issue.message
           : codeMessage(english, String(issue?.code || ""), String(issue?.message || ""), fallbackKey),
-      linkLabel: (link: { id?: string; label?: string }) => {
-        const pair = returnsLinkLabels[String(link?.id || "")];
-        return pair ? pick(pair, english) : String(link?.label || "");
-      },
-      salesStatusLabel: (status: string) => {
-        const pair = salesReturnStatusLabels[status];
-        return pair ? pick(pair, english) : status;
-      },
-      listSeparator: english ? ", " : "、",
     };
   }, [language]);
 }

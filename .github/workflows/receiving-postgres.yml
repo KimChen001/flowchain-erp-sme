@@ -52,6 +52,7 @@ jobs:
       - run: npm run test:api:inventory-operations
       - run: npm run test:db:returns-quarantine
       - run: npm run test:api:returns-quarantine
+      - run: npm run test:db:return-server-numbers
       - run: npm run test:db:operational-finance
       - run: npm run test:api:operational-finance
       - run: npm run test:api:settings

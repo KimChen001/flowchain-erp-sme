@@ -4,12 +4,17 @@ import test from "node:test";
 
 const root = new URL("../../", import.meta.url);
 const read = (path) => readFile(new URL(path, root), "utf8");
+const page = (name) => read(`src/modules/inventory/returns/${name}.tsx`);
 
-test("return and quarantine workbench exposes governed product acceptance markers", async () => {
-  const [workbench, copyData, readService, routes, app, packageJson, workflow, browser] =
+test("return pages keep their addresses, their read-only state and their checks", async () => {
+  const [create, request, approval, posting, lists, kit, readService, routes, app, packageJson, workflow, browser] =
     await Promise.all([
-      read("src/modules/inventory/ReturnQuarantineWorkbench.tsx"),
-      read("src/modules/inventory/returnsCopyData.ts"),
+      page("ReturnCreate"),
+      page("ReturnRequestDetail"),
+      page("ReturnAuthorizationDetail"),
+      page("ReturnPostingDetail"),
+      page("ReturnLists"),
+      page("returnsKit"),
       read("server/domain/supplier-return-read-service.mjs"),
       read("src/app/routeRegistry.tsx"),
       read("src/app/FlowChainApp.tsx"),
@@ -17,21 +22,13 @@ test("return and quarantine workbench exposes governed product acceptance marker
       read(".github/workflows/receiving-postgres.yml"),
       read("tests/browser/returns-quarantine.spec.ts"),
     ]);
-  for (const marker of [
-    "return-request-workbench",
-    "return-authorization-workbench",
-    "return-posting-workbench",
-    "quarantine-inventory-workbench",
-    "return-preview",
-    "return-reconciliation",
-    "Select a posted source document",
-    "Select a balance",
-    "returns-readonly",
-  ])
-    assert.match(workbench, new RegExp(marker));
-  // The Chinese copy for the explicit source and balance choices.
-  for (const marker of ["请选择正式已过账来源单据", "请选择余额"])
-    assert.match(copyData, new RegExp(marker));
+  assert.match(create, /return-request-create/);
+  assert.match(request, /return-request-workbench/);
+  assert.match(approval, /return-authorization-workbench/);
+  assert.match(posting, /return-posting-workbench/);
+  assert.match(posting, /return-reconciliation/);
+  assert.match(lists, /quarantine-inventory-workbench/);
+  assert.match(kit, /returns-readonly/);
   assert.match(readService, /crossLineNettingAllowed:\s*false/);
   assert.match(readService, /lineIsolation:\s*true/);
   for (const path of [
@@ -48,9 +45,35 @@ test("return and quarantine workbench exposes governed product acceptance marker
   for (const marker of [
     "returns-browser-available-source",
     "returns-browser-quarantine",
-    "release_quarantine_to_available",
     "viewer@example.com",
     "readonly@example.com",
   ])
     assert.match(browser, new RegExp(marker));
+});
+
+test("nobody types a return's number, and no page asks for one", async () => {
+  for (const name of ["ReturnCreate", "ReturnRequestDetail", "ReturnExecution"]) {
+    const source = await page(name);
+    assert.doesNotMatch(source, /(requestNumber|authorizationNumber|postingNumber):/, name);
+  }
+});
+
+test("a return starts from the document that moved the goods", async () => {
+  const [action, receiving, outbound, purchasing, sales] = await Promise.all([
+    read("src/components/business/ReturnAction.tsx"),
+    read("src/modules/receiving/ReceivingPostingWorkbench.tsx"),
+    read("src/modules/sales/OutboundWorkbench.tsx"),
+    read("src/modules/procurement/Page.tsx"),
+    read("src/modules/sales/Page.tsx"),
+  ]);
+  // Hidden while returns are off or the role may not start one.
+  assert.match(action, /returns\.request\.create/);
+  assert.match(action, /returns\.customer_request\.manage/);
+  assert.match(action, /canOpenRoute\("inventory:return-request-new"\)/);
+  // Also on an imported receipt: opening stock counts its goods, and the
+  // server takes the return.
+  assert.match(receiving, /postingStatus === 'posted' && <ReturnAction receiptId=/);
+  assert.match(outbound, /\{posted && <ReturnAction shipmentId=/);
+  assert.match(purchasing, /<ReturnList kind="requests" only="supplier_return" \/>/);
+  assert.match(sales, /<ReturnList kind="requests" only="customer_return" \/>/);
 });

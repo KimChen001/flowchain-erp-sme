@@ -5,11 +5,14 @@ import {
 import {
   buildReturnAuthorizationPlan,
   buildReturnRequestPlan,
+  returnAuthorizableQuantities,
   returnGovernanceFixed as fixed,
+  returnSourceConsumption,
   returnGovernanceUnits as units,
 } from "./return-governance-policy.mjs";
 import {
   buildReturnAuthorizationClosurePlan,
+  executableAuthorizedUnits,
   isLivePosting,
 } from "./return-authorization-closure-policy.mjs";
 import { assertAuthorized, can } from "../auth/authorization-service.mjs";
@@ -142,11 +145,27 @@ function authorizationModel(authorization) {
       authorizedQuantity: fixed(units(line.authorizedQuantity)),
       closedQuantity: fixed(units(line.closedQuantity || 0)),
       ...(posted
-        ? { postedQuantity: fixed(posted.get(line.id) || 0n) }
+        ? {
+            postedQuantity: fixed(posted.get(line.id) || 0n),
+            // What a new execution can still cover.
+            remainingQuantity: fixed(executableAuthorizedUnits(line) - (posted.get(line.id) || 0n)),
+          }
         : {}),
       dispositionRoute: line.dispositionRoute,
       version: line.version,
     })),
+    ...(posted
+      ? {
+          postings: authorization.postings.map((posting) => ({
+            id: posting.id,
+            postingNumber: posting.postingNumber,
+            postingType: posting.postingType,
+            workflowStatus: posting.workflowStatus,
+            postingStatus: posting.postingStatus,
+            postedAt: iso(posting.postedAt),
+          })),
+        }
+      : {}),
   };
 }
 
@@ -230,7 +249,18 @@ function authorizationActions(actor, authorization, capabilities, now) {
   const noOpenPostings = live.every(
     (posting) => posting.postingStatus !== "unposted",
   );
+  const release = (authorization.lines || []).some(
+    (line) => line.dispositionRoute === "release_quarantine_to_available",
+  );
   return {
+    // Carrying the return out: one execution at a time, while the
+    // authorization is live and not past its last day.
+    execute:
+      capabilities["return-posting"]?.enabled === true &&
+      permission(actor, release ? "returns.quarantine.release_prepare" : "returns.posting.prepare") &&
+      ["approved", "partially_executed"].includes(authorization.workflowStatus) &&
+      !(authorization.expiresAt && authorization.expiresAt <= now) &&
+      noOpenPostings,
     cancel: enabled && permission(actor, "returns.authorization.cancel") && unexecuted && !live.length,
     expire:
       enabled &&
@@ -584,6 +614,9 @@ export function createReturnGovernanceReadService({
         ...(text(query.workflowStatus)
           ? { workflowStatus: text(query.workflowStatus) }
           : {}),
+        ...(text(query.returnType)
+          ? { returnAuthorization: { returnRequest: { returnType: text(query.returnType) } } }
+          : {}),
       },
       include: {
         lines: { orderBy: { id: "asc" } },
@@ -644,19 +677,27 @@ export function createReturnGovernanceReadService({
             requestNumber:
               row.returnAuthorization.returnRequest.requestNumber,
             returnType: row.returnAuthorization.returnRequest.returnType,
+            partnerNameSnapshot: row.returnAuthorization.returnRequest.partnerNameSnapshot,
+            sourceDocumentNumber: row.returnAuthorization.returnRequest.sourceDocumentNumber,
           },
         })),
     };
   }
 
-  async function entryData(context) {
+  // What a return can start from: the latest posted shipments and receipts,
+  // or only the receipt or shipment asked for, however old it is. Every line
+  // says how much of it can still go back.
+  async function entryData(context, filters = {}) {
     const resolved = await actor(context);
+    const receipt = text(filters.receipt);
+    const shipment = text(filters.shipment);
     const [shipments, receivings] = await Promise.all([
-      prisma.shipmentDocument.findMany({
+      receipt && !shipment ? [] : prisma.shipmentDocument.findMany({
         where: {
           tenantId: resolved.tenantId,
           postingStatus: "posted",
           reversedAt: null,
+          ...(shipment ? { id: shipment } : {}),
         },
         include: {
           salesOrder: true,
@@ -668,16 +709,21 @@ export function createReturnGovernanceReadService({
         orderBy: [{ postedAt: "desc" }, { id: "asc" }],
         take: 200,
       }),
-      prisma.receivingDocument.findMany({
+      shipment && !receipt ? [] : prisma.receivingDocument.findMany({
         where: {
           tenantId: resolved.tenantId,
           postingStatus: "posted",
           reversedAt: null,
+          ...(receipt ? { id: receipt } : {}),
         },
         include: { lines: { orderBy: { id: "asc" } } },
         orderBy: [{ postedAt: "desc" }, { id: "asc" }],
         take: 200,
       }),
+    ]);
+    const [shipped, received] = await Promise.all([
+      returnableBySourceLine("ShipmentDocument", resolved.tenantId, shipments, (line) => line.postedQuantity),
+      returnableBySourceLine("ReceivingDocument", resolved.tenantId, receivings, (line) => line.acceptedQty),
     ]);
     const customerSources = shipments
       .map((row) => ({
@@ -695,6 +741,7 @@ export function createReturnGovernanceReadService({
           sku: line.sku,
           itemName: line.item?.name || line.sku,
           quantity: fixed(units(line.postedQuantity)),
+          returnableQuantity: fixed(shipped.get(line.id)),
           unit: line.unit,
           warehouseIds: [
             ...new Set(line.allocations.map((allocation) => allocation.warehouseId)),
@@ -722,6 +769,7 @@ export function createReturnGovernanceReadService({
           sku: line.sku,
           itemName: line.itemName || line.sku,
           quantity: fixed(units(line.acceptedQty || 0)),
+          returnableQuantity: fixed(received.get(line.id)),
           unit: line.unit,
           warehouseIds: [text(line.warehouseId || row.warehouseId)].filter(Boolean),
         })),
@@ -739,7 +787,7 @@ export function createReturnGovernanceReadService({
         supplier_return: supplierSources,
       },
       availableActions: {
-        createCustomerReturn: permission(resolved, "returns.request.create"),
+        createCustomerReturn: permission(resolved, "returns.request.create") && permission(resolved, "returns.customer_request.manage"),
         createSupplierReturn: permission(resolved, "returns.request.create"),
       },
       selectionPolicy: {
@@ -750,6 +798,23 @@ export function createReturnGovernanceReadService({
     };
   }
 
+  // Shipped or accepted, less what other returns took or asked for: the rule
+  // the request itself is checked by.
+  async function returnableBySourceLine(documentType, tenantId, documents, quantityOf) {
+    const lines = documents.flatMap((row) => row.lines);
+    if (!lines.length) return new Map();
+    const { pendingByLine, executedByLine } = await returnSourceConsumption(
+      prisma,
+      tenantId,
+      documentType,
+      lines.map((line) => line.id),
+    );
+    return new Map(lines.map((line) => {
+      const left = units(quantityOf(line) || 0) - (pendingByLine.get(line.id) || 0n) - (executedByLine.get(line.id) || 0n);
+      return [line.id, left > 0n ? left : 0n];
+    }));
+  }
+
   async function requestWorkbench(requestId, context) {
     const resolved = await actor(context);
     assertAuthorized({ actor: resolved, permission: "returns.request.read", tenantId: resolved.tenantId });
@@ -758,7 +823,7 @@ export function createReturnGovernanceReadService({
       include: {
         lines: { orderBy: { id: "asc" } },
         authorizations: {
-          include: { lines: { orderBy: { id: "asc" } } },
+          include: { lines: { orderBy: { id: "asc" } }, postings: { include: { lines: true } } },
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         },
       },
@@ -792,12 +857,36 @@ export function createReturnGovernanceReadService({
       warehouseIds: warehouseIds(request.lines),
     })).blocked;
     const availableActions = selfBlocked ? { ...actions, authorize: false, reject: false } : actions;
+    // The quantities the page fills in: what a draft may still ask for, and
+    // what an approval may cover now.
+    const sourceLineIds = request.lines.map((line) => line.sourceDocumentLineId);
+    const [taken, authorizable] = await Promise.all([
+      actions.revise
+        ? returnSourceConsumption(prisma, resolved.tenantId, request.sourceDocumentType, sourceLineIds, request.id)
+        : null,
+      availableActions.authorize
+        ? returnAuthorizableQuantities({ prisma, tenantId: resolved.tenantId, request })
+        : null,
+    ]);
+    const returnable = (line) => {
+      const left = units(line.sourceQuantity || 0) -
+        (taken.pendingByLine.get(line.sourceDocumentLineId) || 0n) -
+        (taken.executedByLine.get(line.sourceDocumentLineId) || 0n);
+      return left > 0n ? left : 0n;
+    };
     return {
       dataSource: "Authoritative PostgreSQL",
       request: requestModel(request),
-      lines: request.lines.map(lineModel),
+      lines: request.lines.map((line) => ({
+        ...lineModel(line),
+        ...(taken ? { returnableQuantity: fixed(returnable(line)) } : {}),
+        ...(authorizable ? { authorizableQuantity: fixed(authorizable.get(line.id) || 0n) } : {}),
+      })),
       authorizations: request.authorizations.map(authorizationModel),
       availableActions,
+      // The approval this reader can carry out from the page.
+      executableAuthorizationId:
+        request.authorizations.find((row) => authorizationActions(resolved, row, capabilities, now()).execute)?.id || null,
       // Whether this reader may authorize the return now.
       canApprove: availableActions.authorize === true,
       evidence: [...requestEvidence, ...authorizationEvidence].sort((a, b) =>
@@ -884,12 +973,6 @@ export function createReturnGovernanceReadService({
         code: "RETURN_REQUEST_NOT_SUBMITTED",
         message: "Only a submitted return request can be rejected.",
         status: 409,
-      });
-    if (!text(input?.authorizationNumber))
-      blockingIssues.push({
-        code: "RETURN_AUTHORIZATION_NUMBER_REQUIRED",
-        message: "authorizationNumber is required.",
-        status: 422,
       });
     if (!text(input?.reason))
       blockingIssues.push({

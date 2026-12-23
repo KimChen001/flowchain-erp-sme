@@ -9,6 +9,7 @@ import {
 } from "./return-governance-policy.mjs";
 import { buildReturnAuthorizationClosurePlan } from "./return-authorization-closure-policy.mjs";
 import { assertAuthorized } from "../auth/authorization-service.mjs";
+import { returnDocumentNumber } from "./return-document-numbers.mjs";
 import { approvalAuthorIds, selfApprovalCheck, selfApprovalRefusal } from "./self-approval.mjs";
 
 export class ReturnGovernanceError extends Error {
@@ -170,10 +171,7 @@ function normalize(commandType, input = {}) {
         input.expectedRequestVersion,
         "expectedRequestVersion",
       ),
-      authorizationNumber: required(
-        input.authorizationNumber,
-        "authorizationNumber",
-      ),
+      authorizationNumber: text(input.authorizationNumber),
       reason: required(input.reason, "reason"),
     };
   else if (closeActions[commandType])
@@ -466,7 +464,7 @@ export function createReturnGovernanceCommandService({
           data: {
             id: idFactory(),
             tenantId: actor.tenantId,
-            requestNumber: plan.request.requestNumber,
+            requestNumber: await returnDocumentNumber(tx, { tenantId: actor.tenantId, documentType: "return_request", given: plan.request.requestNumber, at: now() }),
             returnType: plan.request.returnType,
             partnerId: plan.request.partnerId,
             partnerNameSnapshot: plan.request.partnerNameSnapshot,
@@ -564,7 +562,7 @@ export function createReturnGovernanceCommandService({
         const updated = await tx.returnRequest.update({
           where: { id: current.id },
           data: {
-            requestNumber: plan.request.requestNumber,
+            ...(plan.request.requestNumber ? { requestNumber: plan.request.requestNumber } : {}),
             returnType: plan.request.returnType,
             partnerId: plan.request.partnerId,
             partnerNameSnapshot: plan.request.partnerNameSnapshot,
@@ -838,7 +836,7 @@ export function createReturnGovernanceCommandService({
           data: {
             id: idFactory(),
             tenantId: actor.tenantId,
-            authorizationNumber: plan.authorization.authorizationNumber,
+            authorizationNumber: await returnDocumentNumber(tx, { tenantId: actor.tenantId, documentType: "return_authorization", given: plan.authorization.authorizationNumber, at: now() }),
             returnRequestId: current.id,
             workflowStatus: "approved",
             authorizedAt: now(),
@@ -923,7 +921,7 @@ export function createReturnGovernanceCommandService({
           data: {
             id: idFactory(),
             tenantId: actor.tenantId,
-            authorizationNumber: payload.authorizationNumber,
+            authorizationNumber: await returnDocumentNumber(tx, { tenantId: actor.tenantId, documentType: "return_authorization", given: payload.authorizationNumber, at: rejectedAt }),
             returnRequestId: current.id,
             workflowStatus: "rejected",
             rejectedAt,

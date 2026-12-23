@@ -8,7 +8,7 @@
 // notes and a mapping list for the user.
 //
 // `applied` marks the document types whose creation path assigns these
-// numbers now; returns and credit notes follow with phase 2. Existing
+// numbers now; credit notes follow with their screens. Existing
 // documents keep their numbers. Purchase requests, RFQs and purchase orders
 // keep a global internal id and carry the number in their own `number` field
 // (unique per workspace); those created before it show their id.
@@ -25,9 +25,9 @@ export const DOCUMENT_NUMBER_TYPES = Object.freeze([
   { type: 'stock_transfer', ruleId: 'NUM-TR', prefix: 'TR', document: 'Inventory Transfer', zh: '库存调拨', applied: true },
   { type: 'cycle_count', ruleId: 'NUM-CC', prefix: 'CC', document: 'Cycle Count', zh: '循环盘点', applied: true },
   { type: 'inventory_adjustment', ruleId: 'NUM-ADJ', prefix: 'ADJ', document: 'Inventory Adjustment', zh: '库存调整', applied: true },
-  { type: 'return_request', ruleId: 'NUM-RR', prefix: 'RR', document: 'Return Request', zh: '退货申请', applied: false },
-  { type: 'return_authorization', ruleId: 'NUM-RA', prefix: 'RA', document: 'Return Authorization', zh: '退货授权', applied: false },
-  { type: 'return_posting', ruleId: 'NUM-RP', prefix: 'RP', document: 'Return Posting', zh: '退货过账', applied: false },
+  { type: 'return_request', ruleId: 'NUM-RR', prefix: 'RR', document: 'Return Request', zh: '退货申请', applied: true },
+  { type: 'return_authorization', ruleId: 'NUM-RA', prefix: 'RA', document: 'Return Authorization', zh: '退货授权', applied: true },
+  { type: 'return_posting', ruleId: 'NUM-RP', prefix: 'RP', document: 'Return Posting', zh: '退货过账', applied: true },
   { type: 'credit_note', ruleId: 'NUM-CM', prefix: 'CM', document: 'Credit Memo / Credit Note', zh: '贷项通知单', applied: false },
 ].map((entry) => Object.freeze(entry)))
 
