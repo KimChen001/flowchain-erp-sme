@@ -490,7 +490,7 @@ analytics** and the **Report library**.
   - Six figures are compared: committed purchase order amount, sales order amount and count, invoice amount, on-time deliveries, and suppliers with committed orders.
   - The change shows as a neutral blue badge. With no earlier figure the card says "No figure for the previous period". A figure that is a state, such as open orders, says "As of today".
 - **Drilling down.** Each KPI opens the records it counts, so the rows match the figure.
-- **Key findings.** The band above the charts states up to four findings from the page's own figures, largest change first, each with **Open the records →**. On the Business overview, the items needing attention sit with them, above the charts.
+- **What stands out.** Open the assistant on a dashboard: it starts with up to three lines from the page's own figures, what needs attention first, and a line opens its records. On the Business overview, the items needing attention sit above the charts.
 - **Charts.**
   - Colors follow the brand palette, and status colors keep their meaning: teal done, blue in progress, orange waiting, red a problem, grey draft, cancelled or closed.
   - Statuses are shown as segmented bars, stages as stage bars, and ordered → received → invoiced as a horizontal bridge.

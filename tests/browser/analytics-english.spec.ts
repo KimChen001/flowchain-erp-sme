@@ -40,8 +40,8 @@ test('overview covers each area, and its figures and charts open their tabs with
   await login(page);
   const overview = '/app/reports/overview?from=2026-01-01&to=2026-12-31';
   await page.goto(overview);
-  // One chart per area (round 8): purchases and sales, stock, activity, suppliers.
-  for (const heading of ['Purchases and sales by month', 'SKUs by stock status', 'Record activity by month', 'Committed purchase orders by supplier']) await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+  // One chart per area (round 8): purchases and sales, stock, promises kept, suppliers.
+  for (const heading of ['Purchases and sales by month', 'SKUs by stock status', 'On time and in full by month', 'Committed purchase orders by supplier']) await expect(page.getByRole('heading', { name: heading })).toBeVisible();
   await expect(page.locator('[data-chart-id]')).toHaveCount(4);
   // One figure per area: purchasing, sales, inventory and supplier invoices.
   for (const [id, label] of [['purchase_order_amount', 'Committed PO amount'], ['sales_order_amount', 'Sales order amount'], ['low_stock_sku', 'Below safety stock (on hand)'], ['invoice_amount', 'Supplier invoice amount']]) await expect(page.getByTestId(`report-kpi-${id}`)).toContainText(label);
@@ -69,7 +69,7 @@ test('overview covers each area, and its figures and charts open their tabs with
 test('overview stays available in Chinese', async ({ page }) => {
   await login(page, 'zh-CN');
   await page.goto('/app/reports/overview');
-  await expect(page.getByRole('heading', { name: '每月业务记录活动' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '每月按时足量率' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '每月采购与销售金额' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '按库存状态统计 SKU' })).toBeVisible();
   await expect(page.getByTestId('report-kpi-low_stock_sku')).toContainText('低于安全库存（现有）');
@@ -102,33 +102,29 @@ test('a populated overview reads in words across areas, and a view saved with th
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(populatedOverview, route.request().postDataJSON()) }));
   // Hidden charts and an order saved before round 8 name charts the overview no longer has.
-  await page.goto('/app/reports/overview?hiddenCharts=overview_status,overview_spend_trend,overview_lifecycle&chartOrder=overview_activity,overview_status,overview_suppliers,overview_spend_trend,overview_lifecycle');
+  await page.goto('/app/reports/overview?hiddenCharts=overview_status,overview_spend_trend,overview_lifecycle&chartOrder=overview_service,overview_status,overview_suppliers,overview_spend_trend,overview_lifecycle');
   const dashboard = page.getByTestId('bi-dashboard');
   await expect(page.locator('[data-chart-id]')).toHaveCount(4);
   // The saved order still leads; the charts it does not name follow.
-  expect(await page.locator('[data-chart-id]').evaluateAll(cards => cards.map(card => card.getAttribute('data-chart-id')))).toEqual(['overview_activity', 'overview_suppliers', 'overview_purchases_and_sales', 'overview_stock_status']);
+  expect(await page.locator('[data-chart-id]').evaluateAll(cards => cards.map(card => card.getAttribute('data-chart-id')))).toEqual(['overview_service', 'overview_suppliers', 'overview_purchases_and_sales', 'overview_stock_status']);
   // Below safety stock on hand, as the inventory warnings count it: A and B (design audit L3-07).
   await expect(page.getByTestId('report-kpi-low_stock_sku').getByTestId('report-kpi-value')).toHaveText('2');
   await expect(page.getByTestId('report-kpi-sales_order_amount').getByTestId('report-kpi-value')).toHaveText('$1,100.00');
   await expect(page.getByTestId('report-kpi-invoice_amount').getByTestId('report-kpi-value')).toHaveText('$120.00');
   await expect(page.locator('[data-chart-id="overview_stock_status"]')).toContainText('Below safety stock');
   await expect(dashboard).not.toContainText(/below_safety_stock|out_of_stock|below_reorder_point/);
-  // Key findings speak for sales, purchasing and stock.
-  const findings = page.getByTestId('report-insights');
-  await expect(findings).toContainText('2026-09, the last whole month: $400.00 in sales orders and $500.00 in committed purchases.');
-  // Without the reorder list (this page is served without one) only the shelf is named.
-  await expect(findings).toContainText('2 items are below safety stock on hand.');
-  await expect(findings).toContainText('Acme Components has the most committed purchase orders: 2.');
+  // What stands out is said by the assistant, not on the page (owner, 2026-12-22).
+  await expect(dashboard).not.toContainText('the last whole month');
   // The old ids hide nothing and do not count against keeping one chart visible.
   await dashboard.getByRole('button', { name: 'Customize view', exact: true }).click();
   const drawer = page.getByTestId('chart-configuration');
   // The boxes follow the page link, which updates after the click, so each is clicked and then read.
-  for (const title of ['Record activity by month', 'Committed purchase orders by supplier', 'Purchases and sales by month']) {
+  for (const title of ['On time and in full by month', 'Committed purchase orders by supplier', 'Purchases and sales by month']) {
     const box = drawer.getByRole('checkbox', { name: new RegExp(title) });
     await box.click();
     await expect(box).not.toBeChecked();
   }
-  await expect(page).toHaveURL(/hiddenCharts=overview_activity%2Coverview_suppliers%2Coverview_purchases_and_sales(&|$)/);
+  await expect(page).toHaveURL(/hiddenCharts=overview_service%2Coverview_suppliers%2Coverview_purchases_and_sales(&|$)/);
   await page.getByRole('button', { name: 'Close customization' }).click();
   await expect(page.locator('[data-chart-id]')).toHaveCount(1);
   expect(errors).toEqual([]);
@@ -170,7 +166,6 @@ test('a date range sets the flow figures against the previous period, in neutral
   // Open orders are a state as of today, so they are not compared.
   await expect(page.getByTestId('report-kpi-open_po_count')).toContainText('As of today');
   await expect(page.getByTestId('report-kpi-open_po_count').getByTestId('report-kpi-change')).toHaveCount(0);
-  await expect(page.getByTestId('report-insights')).toContainText('rose 100.0% against the previous period: $200.00, against $100.00.');
   await page.getByTestId('bi-global-filters').getByLabel('Compare with', { exact: true }).selectOption('none');
   await expect(page).toHaveURL(/comparison=none/);
   await expect(spend.getByTestId('report-kpi-change')).toHaveCount(0);

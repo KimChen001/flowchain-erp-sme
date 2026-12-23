@@ -140,7 +140,7 @@ function cartesian(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const names = rows.map(row => periodLabel(chart, ctx, String(row.name ?? ""), partial));
   // A few bars keep every name; hideOverlap still drops one that has no room.
   const categories = categoryAxis(ctx, names, sideways ? { inverse: true, axisLabel: axisLabel(ctx, { width: 150, overflow: "break", lineHeight: 14, interval: 0 }) } : names.length <= 6 ? { axisLabel: axisLabel(ctx, { interval: 0 }) } : {});
-  const values = valueAxis(ctx, unit, chart.currencyCode);
+  const values = valueAxis(ctx, unit, chart.currencyCode, !sideways && unit === "percentage" ? { min: 0, max: 100 } : {});
   return {
     ...base(chart),
     legend: keys.length > 1 ? legend(ctx) : { show: false },

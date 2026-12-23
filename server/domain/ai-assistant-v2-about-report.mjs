@@ -27,7 +27,7 @@ const READ_WITH = {
   sales_orders: 'It counts sales orders by order date. explain_change (metric sales) and sales_summary count customer invoices by invoice date: say so when you use them, with the same from and to, and never give their total as this figure.',
   purchases_and_sales: 'It shows committed purchase orders beside sales orders, by order date. explain_change (metric purchase_spend) covers the purchases; metric sales and sales_summary count customer invoices, not sales orders: say so when you use them.',
   open_orders: 'The orders behind it: list_purchase_orders, as they stand today.',
-  deliveries: 'Rates per supplier: supplier_performance, with the same from and to. What moved the late deliveries: explain_change, metric late_deliveries.',
+  deliveries: 'Rates per supplier: supplier_performance, with the same from and to. What moved the late deliveries: explain_change, metric late_deliveries. A figure that also covers orders to customers: no tool gives their share; the ones still to ship are in list_sales_orders.',
   supplier_invoices: 'The invoices behind it: list_supplier_invoices; what is still owed: supplier_payables. No tool splits a change in it by cause: say so instead of guessing.',
   stock: 'It is as of today; the report\'s dates do not apply. The items behind it: stock_position and reorder_list. No tool gives past stock levels; stock_movements gives one SKU\'s movements.',
   stock_value: 'It is as of today; the report\'s dates do not apply. What each item\'s stock is worth: inventory_value. The report\'s pace is what shipped in the last 13 weeks; what to do about one item: stock_position and reorder_list. No tool gives past stock levels.',

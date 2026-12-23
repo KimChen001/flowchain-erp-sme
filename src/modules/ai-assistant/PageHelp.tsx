@@ -3,14 +3,27 @@ import { ChevronDown, Sparkles } from "lucide-react";
 import { A } from "../../components/ui";
 import { useI18n } from "../../i18n/I18n";
 import { useAssistantReady } from "./aiRuntimeGateway";
+import type { ReportFinding } from "./v2/ReportFindingRow";
 
 // The pages the assistant can explain (server/domain/ai-assistant-v2-open-page.mjs).
 export type AssistantPage = "reorder_list" | "demand" | "supplier_performance";
 // The open page, with the item open on it when it shows one.
 export type AssistantOpenPage = { page: AssistantPage; pageItem?: string };
 
-// How a page reaches the assistant: it says it is open, and asks a question.
-export const AssistantPageContext = createContext<{ setPage: (page: AssistantOpenPage | null) => void; ask: (question: string) => void } | null>(null);
+// How a page reaches the assistant: it says it is open, asks a question, and a
+// report says what stands out on it.
+export const AssistantPageContext = createContext<{ setPage: (page: AssistantOpenPage | null) => void; ask: (question: string) => void; setFindings: (findings: ReportFinding[]) => void } | null>(null);
+
+/** The open report's findings, for the assistant's first words while it is open. */
+export function useReportFindings(findings: ReportFinding[]) {
+  const setFindings = useContext(AssistantPageContext)?.setFindings;
+  // Compared by content: the report builds the list anew on every render.
+  const content = JSON.stringify(findings);
+  useEffect(() => {
+    setFindings?.(JSON.parse(content));
+    return () => setFindings?.([]);
+  }, [content, setFindings]);
+}
 
 // A page that works figures out says how in the assistant, not in paragraphs
 // of its own (owner, 2026-12-22): one button, whose press asks. `notes` is the

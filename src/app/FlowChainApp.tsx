@@ -96,6 +96,7 @@ import ContractsPage from "../modules/contracts/Page";
 import AiPanel, { type ActiveContext } from "../modules/ai-assistant/Panel";
 import type { AboutReport } from "../modules/ai-assistant/v2/aboutReport";
 import { AssistantPageContext, type AssistantOpenPage } from "../modules/ai-assistant/PageHelp";
+import type { ReportFinding } from "../modules/ai-assistant/v2/ReportFindingRow";
 // The records the assistant's panel can name as the page's record.
 const ASSISTANT_RECORD_TYPES = new Set(["supplier", "item", "rfq", "purchase_request", "purchase_order", "sales_order", "supplier_invoice", "receiving_doc"]);
 import SalesDemandPage from "../modules/sales/Page";
@@ -849,7 +850,8 @@ export default function FlowChainApp() {
   // page" button asks (modules/ai-assistant/PageHelp.tsx).
   const [aiPage, setAiPage] = useState<AssistantOpenPage | null>(null);
   const [aiPageQuestion, setAiPageQuestion] = useState<{ text: string } | null>(null);
-  const assistantPage = useMemo(() => ({ setPage: setAiPage, ask: (text: string) => setAiPageQuestion({ text }) }), []);
+  const [aiFindings, setAiFindings] = useState<ReportFinding[]>([]);
+  const assistantPage = useMemo(() => ({ setPage: setAiPage, ask: (text: string) => setAiPageQuestion({ text }), setFindings: setAiFindings }), []);
 
   useEffect(() => {
     setAiActiveContext((current) => {
@@ -1955,6 +1957,7 @@ export default function FlowChainApp() {
             activeContext={aiActiveContext || routeRecordContext}
             openSignal={aiOpenSignal}
             page={aiPage}
+            findings={aiFindings}
             pageQuestion={aiPageQuestion}
             onPageQuestionTaken={() => setAiPageQuestion(null)}
             userName={user.name}

@@ -414,6 +414,8 @@ export function promiseLineFacts(context, query, purchaseOrderIdsAnyDate, today,
     .filter(line => ['evaluated', 'not_received'].includes(line.status) && line.originalPromisedDate && line.originalPromisedDate >= from && line.originalPromisedDate <= to)
 }
 
+const FROM_SUPPLIERS = 'From suppliers'
+const TO_CUSTOMERS = 'To customers'
 // The on-time rate of the deliveries the lines make up, as a percentage, null
 // below the minimum sample, with the number of deliveries judged.
 const percentOf = rate => rate === null || rate === undefined ? null : Math.round(rate * 1000) / 10
@@ -593,6 +595,31 @@ function fulfillmentGaugeVisual(id, orders) {
   return visual(id, 'Orders shipped in full', 'gauge', active.length ? [{ name: 'Orders shipped in full', value: share(full, total) }] : [], { unit: 'percentage', detail: { count: full, total }, drilldownPath: '/app/sales/orders', description: 'Share of confirmed sales orders whose every line has shipped its ordered quantity.' })
 }
 
+// Both ends of the promise by month: the share of supplier deliveries and of
+// customer orders on time and in full, as the supplier scorecard and the sales
+// report count them, once their promised day has come: the early ones alone
+// would make every coming month look perfect. A month under the minimum sample
+// has no share. A side the reader may not read, or that is not measured, is left
+// out. Bars, not lines: two sides at 100% would lie on one another.
+function serviceVisual(id, { deliveries, promises, today }) {
+  const months = new Map()
+  const add = (month, key, value) => months.set(month, { ...(months.get(month) || { name: month }), [key]: value })
+  const sides = []
+  if (deliveries) {
+    const lines = new Map()
+    for (const line of deliveries.filter(row => !today || row.originalPromisedDate <= today)) lines.set(monthOf(line.originalPromisedDate), [...(lines.get(monthOf(line.originalPromisedDate)) || []), line])
+    for (const [month, rows] of lines) add(month, FROM_SUPPLIERS, onTimeOf(rows).otif)
+    if (lines.size) sides.push([FROM_SUPPLIERS, '#2563eb'])
+  }
+  if (promises?.months.length) {
+    for (const row of promises.months) add(row.name, TO_CUSTOMERS, sampledShare(row[ON_TIME], row[ON_TIME] + row[SHIPPED_LATE] + row[NOT_IN_FULL]))
+    sides.push([TO_CUSTOMERS, '#14b8a6'])
+  }
+  const rows = [...months.values()].filter(row => sides.some(([key]) => typeof row[key] === 'number')).sort((a, b) => a.name.localeCompare(b.name))
+    .map(row => ({ name: row.name, ...Object.fromEntries(sides.map(([key]) => [key, row[key] ?? null])) }))
+  return visual(id, 'On time and in full by month', 'bar', rows, { unit: 'percentage', seriesKeys: sides.map(([key]) => key), colors: sides.map(([, color]) => color), drilldownPath: OVERVIEW_TABS.sales, crossFilter: 'period', description: 'Supplier deliveries and customer orders by promised month, from 5 a month.', emptyState: 'Too few deliveries or orders were due in the selected range.' })
+}
+
 // Orders by the month they were promised for and how they met it
 // (sales-promises.mjs). The current month is not marked as cut short: it holds
 // the orders already due.
@@ -663,8 +690,8 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
   const performance = lazy(() => supplierPerformance(pos(), receipts(), invoices().map(row => row.raw), poScope(), promiseLines(), reportSupplierName(context)))
 
   // The overview shows each area once (owner review, round 8): purchases and
-  // sales side by side by month here, stock status, and from
-  // business-overview.mjs the record activity and the suppliers. Each chart
+  // sales side by side by month here, stock status, on time and in full both
+  // ways, and from business-overview.mjs the suppliers. Each chart
   // opens its area's analytics tab. Only the stock status repeats a chart of
   // another tab (Inventory analytics); the rest are the overview's own.
   if (subject === 'overview') {
@@ -678,6 +705,9 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
       hidden.has('inventory_balances')
         ? withheldVisual('overview_stock_status', 'SKUs by stock status', 'donut', WITHHELD_SUBJECT.inventory_balances, { drilldownPath: OVERVIEW_TABS.inventory, statusLabels: true })
         : stockStatusVisual('overview_stock_status', 'SKUs by stock status', all.inventory_balances, OVERVIEW_TABS.inventory, 'Every SKU with stock, open demand or incoming orders, by its stock status today.'),
+      hidden.has('purchase_orders') && hidden.has('sales_orders')
+        ? withheldVisual('overview_service', 'On time and in full by month', 'bar', WITHHELD_RECORDS, { drilldownPath: OVERVIEW_TABS.sales })
+        : serviceVisual('overview_service', { deliveries: onTimeWithheld ? null : promiseLines(), promises: salesPromises, today }),
     ]
   }
 

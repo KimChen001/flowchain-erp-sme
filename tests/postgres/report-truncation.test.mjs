@@ -129,7 +129,7 @@ test('reports say which subjects were cut off at the read limit', async () => {
       assert.equal(sales.payload.charts.find((item) => item.id === 'sales_order_status').data.reduce((total, row) => total + row.value, 0), 501)
       assert.equal(sales.payload.exportRows.length, 500)
       const overview = await asTenant(overTenant, 'POST', '/api/reports/query', { subject: 'overview', filters: {} })
-      assert.equal(overview.payload.charts.find((item) => item.id === 'overview_activity').data.reduce((total, row) => total + row['Sales orders'], 0), 501)
+      assert.equal(overview.payload.dataScope.recordCounts.sales_orders, 501)
       assert.equal(overview.payload.kpis.find((item) => item.id === 'sales_order_amount').currencyAmounts.reduce((total, row) => total + row.recordCount, 0), 501)
 
       const exactContext = await asTenant(exactTenant, 'GET', '/api/business/read-context')

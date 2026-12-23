@@ -24,10 +24,10 @@ const figureIds = () => [...new Set([
 ].flatMap((report) => [...report.kpis, ...report.charts].map((item) => item.id)))]
 const spend = { dashboard: 'procurement', figure: 'purchase_order_amount', title: 'Committed PO amount', from: '2026-12-01', to: '2026-12-22' }
 
-test('every figure of the dashboards has a topic, but the record counts no tool reads', () => {
+test('every figure of the dashboards has a topic', () => {
   const ids = figureIds()
   assert.ok(ids.length > 40, String(ids.length))
-  assert.deepEqual(ids.filter((id) => !reportFigureTopic(id)), ['overview_activity'])
+  assert.deepEqual(ids.filter((id) => !reportFigureTopic(id)), [])
   // And no topic names a figure the dashboards no longer have.
   const listed = [...read('shared/assistant-report-figures.mjs').matchAll(/'([a-z]+(?:_[a-z]+)+)'/g)].map((match) => match[1])
   assert.deepEqual([...new Set(listed)].filter((id) => !ids.includes(id)), [])
@@ -69,7 +69,7 @@ test('a report without a full date range offers the last full month for a change
 })
 
 test('what is not a known figure, date or dashboard is left out, and long text is cut', () => {
-  for (const active of [null, 'reports', {}, { report: null }, { report: 'purchase_order_amount' }, { report: { ...spend, figure: 'overview_activity' } }, { report: { ...spend, figure: 'made_up' } }, { report: { ...spend, title: ' ' } }, { report: { ...spend, title: { text: 'x' } } }]) {
+  for (const active of [null, 'reports', {}, { report: null }, { report: 'purchase_order_amount' }, { report: { ...spend, figure: 'made_up' } }, { report: { ...spend, title: ' ' } }, { report: { ...spend, title: { text: 'x' } } }]) {
     assert.equal(aboutReport(active, { today: '2026-12-22' }), null, JSON.stringify(active))
   }
   const odd = aboutReport({ report: { ...spend, dashboard: 'payroll', from: '2026-02-31', to: '22/12/2026', title: 'T'.repeat(500), supplier: ['Acme'] } }, { today: 'soon' })

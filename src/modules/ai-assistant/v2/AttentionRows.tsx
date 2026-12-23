@@ -2,6 +2,7 @@ import { Clock3, ChevronRight, PackageX, ReceiptText, type LucideIcon } from "lu
 import { A } from "../../../components/ui";
 import { translate, useI18n } from "../../../i18n/I18n";
 import { formatLocaleAmount } from "../../../lib/format";
+import { ReportFindingRow, type ReportFinding } from "./ReportFindingRow";
 
 // What needs attention, as the server found it on Today's rows
 // (server/domain/today-attention.mjs, GET /api/home/overview).
@@ -15,11 +16,14 @@ const ICONS: Record<AttentionFact["code"], LucideIcon> = { items_short: PackageX
 // The assistant's first words when something needs attention: one short line
 // each, and pressing it asks about it in the conversation. An amount shows
 // only when it is all in one currency; the answer breaks it down. `facts` is
-// null while Today is being read.
-export function AttentionRows({ facts, disabled, onAsk }: { facts: AttentionFact[] | null; disabled: boolean; onAsk: (question: string) => void }) {
+// null while Today is being read. On a report the lines are the report's own
+// findings, and pressing one opens its records.
+export function AttentionRows({ facts, disabled, onAsk }: { facts: Array<AttentionFact | (ReportFinding & { onOpen?: () => void })> | null; disabled: boolean; onAsk: (question: string) => void }) {
   const { language, locale } = useI18n();
   if (!facts) return <div className="flex h-11 items-center px-3" aria-hidden><span className="h-2.5 w-2/3 animate-pulse rounded-full bg-slate-100" /></div>;
-  return facts.map(({ code, count, amounts }) => {
+  return facts.map((fact) => {
+    if ("text" in fact) return <ReportFindingRow key={fact.id} finding={fact} onOpen={fact.onOpen} />;
+    const { code, count, amounts } = fact;
     const Icon = ICONS[code];
     return (
       <button

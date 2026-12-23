@@ -13,7 +13,7 @@ test('overview charts aggregate the whole loaded scope before detail pagination,
   assert.equal(report.exportRows.length, 60);
   assert.equal(report.totalRecords, 60);
   assert.equal(report.kpis[0].value, null);
-  assert.deepEqual(chart(report, 'overview_activity').data, [{ name: '2026-09', 'Purchase orders': 60, 'Sales orders': 1 }]);
+  assert.deepEqual([report.dataScope.recordCounts.purchase_orders, report.dataScope.recordCounts.sales_orders], [60, 1]);
   assert.equal(chart(report, 'overview_suppliers').data.reduce((n, row) => n + row.value, 0), 60);
   // Purchases in two currencies are not set beside sales in one.
   assert.deepEqual(chart(report, 'overview_purchases_and_sales').data, []);
@@ -23,7 +23,7 @@ test('overview charts aggregate the whole loaded scope before detail pagination,
 });
 test('overview charts and attention respect currency and date filters', () => {
   const report = buildRuntimeGovernedReport(context, { subject: 'overview', filters: { currency: 'USD', from: '2026-09-01', to: '2026-09-30' } });
-  assert.equal(chart(report, 'overview_activity').data[0]['Purchase orders'], 30);
+  assert.equal(report.dataScope.recordCounts.purchase_orders, 30);
   assert.deepEqual(chart(report, 'overview_suppliers').data, [{ name: 'Alpha', value: 30 }]);
   // One currency: purchases and sales side by side; the sales order has no amount, and the chart says so.
   const money = chart(report, 'overview_purchases_and_sales');
@@ -31,7 +31,7 @@ test('overview charts and attention respect currency and date filters', () => {
   assert.deepEqual([money.unit, money.currencyCode, money.seriesKeys, money.limitations], ['currency', 'USD', ['Committed PO amount', 'Sales order amount'], ['amount_missing']]);
   assert.equal(report.attention[0].count, 30);
   const empty = buildRuntimeGovernedReport(context, { subject: 'overview', filters: { from: '2027-01-01' } });
-  assert.deepEqual(chart(empty, 'overview_activity').data, []);
+  assert.deepEqual(chart(empty, 'overview_suppliers').data, []);
   assert.equal(empty.attention[0].count, 0);
 });
 test('the overview counts the reorder list\'s order-now items, and names the sales-order shortage as such', () => {
@@ -90,7 +90,7 @@ test('the overview has one figure per area, and each opens its analytics tab', (
   assert.deepEqual(report.charts.map((row) => [row.id, row.type, row.drilldownPath, row.crossFilter]), [
     ['overview_purchases_and_sales', 'bar', '/app/reports/sales', 'period'],
     ['overview_stock_status', 'donut', '/app/reports/inventory', null],
-    ['overview_activity', 'bar', '/app/reports/procurement?view=analytics', 'period'],
+    ['overview_service', 'bar', '/app/reports/sales', 'period'],
     ['overview_suppliers', 'horizontal_bar', '/app/reports/procurement?view=analytics', 'supplier'],
   ]);
   // Committed purchases and confirmed sales by month, never added; drafts left out.
@@ -118,7 +118,6 @@ test('a reader who may not read a subject sees neither its figure, its chart, it
   const restricted = (subjects, amounts = {}) => buildRuntimeGovernedReport({ ...business(), restrictedSubjects: subjects, restrictedAmounts: amounts }, { subject: 'overview' }, asOf);
   const buyer = restricted(['sales_orders', 'inventory_balances', 'supplier_invoices']);
   for (const id of ['sales_order_amount', 'low_stock_sku', 'invoice_amount']) assert.deepEqual([kpi(buyer, id).currentValue, kpi(buyer, id).dataStatus], [null, 'restricted'], id);
-  assert.deepEqual(chart(buyer, 'overview_activity').seriesKeys, ['Purchase orders']);
   assert.deepEqual(chart(buyer, 'overview_purchases_and_sales').seriesKeys, ['Committed PO amount']);
   assert.ok(chart(buyer, 'overview_purchases_and_sales').data.every((row) => !Object.hasOwn(row, 'Sales order amount')));
   assert.deepEqual([chart(buyer, 'overview_stock_status').data, chart(buyer, 'overview_stock_status').emptyState], [[], 'Your role cannot view inventory.']);
@@ -126,20 +125,47 @@ test('a reader who may not read a subject sees neither its figure, its chart, it
 
   const seller = restricted(['purchase_orders']);
   assert.equal(kpi(seller, 'purchase_order_amount').dataStatus, 'restricted');
-  assert.deepEqual(chart(seller, 'overview_activity').seriesKeys, ['Sales orders']);
   assert.deepEqual([chart(seller, 'overview_suppliers').data, chart(seller, 'overview_suppliers').emptyState], [[], 'Your role cannot view purchase orders.']);
   assert.deepEqual(chart(seller, 'overview_purchases_and_sales').seriesKeys, ['Sales order amount']);
   assert.ok(!seller.attention.some((row) => row.id === 'open_orders'));
 
   // Neither orders readable: the monthly charts say so instead of drawing zeros.
   const neither = restricted(['purchase_orders', 'sales_orders']);
-  for (const id of ['overview_activity', 'overview_purchases_and_sales']) assert.deepEqual([chart(neither, id).data, chart(neither, id).emptyState], [[], 'Your role cannot view these records.'], id);
+  for (const id of ['overview_service', 'overview_purchases_and_sales']) assert.deepEqual([chart(neither, id).data, chart(neither, id).emptyState], [[], 'Your role cannot view these records.'], id);
 
   // Without prices the purchase amounts are left out of the chart as from the KPI.
   const viewer = restricted([], { purchase_orders: true });
   assert.equal(kpi(viewer, 'purchase_order_amount').dataStatus, 'restricted');
   assert.deepEqual(chart(viewer, 'overview_purchases_and_sales').seriesKeys, ['Sales order amount']);
   assert.ok(!JSON.stringify(chart(viewer, 'overview_purchases_and_sales')).includes('Committed PO amount'));
+});
+
+// Both ends of the promise on one chart (owner, 2026-12-22, on the reports):
+// it replaced the count of records entered each month.
+test('the overview sets supplier deliveries beside customer orders, on time and in full by promised month', () => {
+  // Five deliveries promised in August, one of them received late; four in September are too few for a share.
+  const promised = [...Array.from({ length: 5 }, (_, i) => [`A${i}`, '2026-08-20', i ? '2026-08-19' : '2026-08-30']), ...Array.from({ length: 4 }, (_, i) => [`S${i}`, '2026-09-10', '2026-09-10']),
+    // Received early, promised for a month still to come: not judged yet.
+    ...Array.from({ length: 5 }, (_, i) => [`N${i}`, '2026-11-20', '2026-10-01'])];
+  const data = {
+    ...business(),
+    purchaseOrders: promised.map(([id, day]) => ({ id: `PO-${id}`, status: 'fully_received', issuedAt: '2026-08-01T12:00:00Z', orderDate: '2026-08-01', currency: 'GBP', totalAmount: 10, supplierName: 'Acme', lines: [{ id: `L-${id}`, sku: 'A', unit: 'pcs', orderedQuantity: 1, receivedQuantity: 1, expectedDate: day, promisedDate: day, originalPromisedDate: day }] })),
+    receipts: promised.map(([id, , day]) => ({ id: `R-${id}`, poId: `PO-${id}`, postingStatus: 'posted', status: 'posted', arrivedAt: `${day}T12:00:00Z`, lines: [{ purchaseOrderLineId: `L-${id}`, acceptedQty: 1, rejectedQty: 0 }] })),
+  };
+  const due = (day, outcome, count) => ({ day, outcome, count, customer: 'Northwind', currency: 'GBP' });
+  const salesPromises = [due('2026-08-15', 'on_time', 3), due('2026-08-16', 'overdue', 3), due('2026-09-15', 'on_time', 9), due('2026-09-16', 'late', 1), due('2026-11-01', 'waiting', 8)];
+  const service = (restrictedSubjects = [], options = { salesPromises }) => chart(buildRuntimeGovernedReport({ ...data, restrictedSubjects }, { subject: 'overview' }, { ...asOf, ...options }), 'overview_service');
+  assert.deepEqual(service().data, [
+    { name: '2026-08', 'From suppliers': 80, 'To customers': 50 },
+    { name: '2026-09', 'From suppliers': null, 'To customers': 90 },
+  ]);
+  assert.deepEqual([service().unit, service().seriesKeys], ['percentage', ['From suppliers', 'To customers']]);
+  // A side the reader may not read, or that is not measured, is left out.
+  assert.deepEqual(service(['purchase_orders']).data, [{ name: '2026-08', 'To customers': 50 }, { name: '2026-09', 'To customers': 90 }]);
+  assert.deepEqual(service(['sales_orders']).data, [{ name: '2026-08', 'From suppliers': 80 }]);
+  assert.deepEqual(service([], {}).seriesKeys, ['From suppliers']);
+  const none = chart(buildRuntimeGovernedReport(business(), { subject: 'overview' }, asOf), 'overview_service');
+  assert.deepEqual([none.data, none.emptyState], [[], 'Too few deliveries or orders were due in the selected range.']);
 });
 
 test('saved views and links that name the old overview charts still load', async () => {
