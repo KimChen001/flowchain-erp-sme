@@ -1,6 +1,7 @@
 import { isPurchaseOrderPending, isPurchaseOrderReceivable } from '../domain/procurement-status-authority.mjs'
 import { buildRuntimeInventoryAllocation } from '../domain/runtime-inventory-allocation-read-model.mjs'
 import { DEMAND_WINDOW_DAYS, dailyDemand, itemStockUnit } from '../domain/reorder-list.mjs'
+import { NO_OPEN_DEMAND_ORDER_STATUSES } from '../domain/sales-order-close.mjs'
 import { recordedItemUnit } from '../repositories/db-master-data-repository.mjs'
 
 // The stock line's inputs for a few SKUs only (the reply's), read narrowly
@@ -14,7 +15,7 @@ import { recordedItemUnit } from '../repositories/db-master-data-repository.mjs'
 //   - incoming: every committed or pending purchase order with a line of one
 //     of them (as listCommittedPurchaseOrders reads, every warehouse);
 //   - demand, for readers of sales orders: their lines on open sales orders
-//     (not draft or cancelled, not shipped in full), each with the day
+//     (not draft, cancelled or closed, not shipped in full), each with the day
 //     promised to the customer;
 //   - the recorded rate: posted shipments of the last 90 days, one query for
 //     them all, the reorder list's daily demand, unrounded; only for a reader
@@ -25,7 +26,6 @@ const array = (value) => (Array.isArray(value) ? value : [])
 const number = (value) => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value))
 const dayOf = (value) => (value instanceof Date ? value.toISOString().slice(0, 10) : /^\d{4}-\d{2}-\d{2}/.test(text(value)) ? text(value).slice(0, 10) : null)
 const addDays = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10)
-const OPEN_EXCLUDED = ['draft', 'cancelled', 'canceled']
 
 // warehouseIds: the reader's warehouses, or null for every warehouse.
 export async function readSupplierReplyStockInputs({ prisma, tenantId, today, timeZone, skus, warehouseIds = null, salesOrdersVisible = false }) {
@@ -42,7 +42,7 @@ export async function readSupplierReplyStockInputs({ prisma, tenantId, today, ti
     salesOrdersVisible
       ? prisma.salesOrderLine.findMany({
         // Open orders still to ship, as countOrdersWithOpenDemand counts them.
-        where: { sku: { in: keys }, salesOrder: { tenantId, workflowStatus: { notIn: OPEN_EXCLUDED }, fulfillmentStatus: { not: 'fully_fulfilled' } } },
+        where: { sku: { in: keys }, salesOrder: { tenantId, workflowStatus: { notIn: [...NO_OPEN_DEMAND_ORDER_STATUSES] }, fulfillmentStatus: { not: 'fully_fulfilled' } } },
         select: { sku: true, orderedQuantity: true, fulfilledQuantity: true, reservedQuantity: true, salesOrder: { select: { id: true, promisedDate: true } } },
       })
       : null,

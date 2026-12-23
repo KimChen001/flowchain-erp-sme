@@ -49,6 +49,7 @@ test('stock views keep the truncations that change a position', () => {
   assert.equal(orderHasOpenDemand({ workflowStatus: 'confirmed', fulfillmentStatus: 'partially_fulfilled' }), true)
   assert.equal(orderHasOpenDemand({ workflowStatus: 'draft', fulfillmentStatus: 'not_fulfilled' }), false)
   assert.equal(orderHasOpenDemand({ workflowStatus: 'cancelled', fulfillmentStatus: 'not_fulfilled' }), false)
+  assert.equal(orderHasOpenDemand({ workflowStatus: 'closed', fulfillmentStatus: 'partially_fulfilled' }), false)
   assert.equal(orderHasOpenDemand({ workflowStatus: 'confirmed', fulfillmentStatus: 'fully_fulfilled' }), false)
 })
 
