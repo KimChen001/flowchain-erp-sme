@@ -8,6 +8,7 @@ import { OrderFulfillmentLinesPage } from "./OrderFulfillmentLinesPage";
 import { useLocation, useSearchParams } from "react-router";
 import { ReceivingListPage } from "./ReceivingListPage";
 import { ReceivingForm } from "./ReceivingForm";
+import { ReturnList } from "../inventory/returns/ReturnLists";
 import { RfqListPage } from "./RfqListPage";
 import { SupplierInvoiceListPage } from "./SupplierInvoiceListPage";
 import { ThreeWayMatchListPage } from "./ThreeWayMatchListPage";
@@ -25,13 +26,7 @@ type ProcurementPanelProps = {
 };
 
 // English source copy with its Chinese translation.
-const emptyViews: Record<string, { en: [string, string]; zh: [string, string] }> = {
-  returns: {
-    en: ["Supplier returns are not handled here", "Supplier returns are requested under Inventory › Returns."],
-    zh: ["此处不处理供应商退货", "供应商退货请在“库存管理 › 退货管理”中申请。"],
-  },
-};
-const noDataView = { en: ["There is nothing to show in this view yet", ""] as [string, string], zh: ["当前视图暂无数据", ""] as [string, string] };
+const noDataView = { en: "There is nothing to show in this view yet", zh: "当前视图暂无数据" };
 
 // /app/procurement/receiving/new?po=<id> and /app/procurement/receiving/<id>/edit.
 function ReceivingFormRoute({ mode }: { mode: "new" | "edit" }) {
@@ -52,9 +47,9 @@ export default function ProcurementPanel({ intent = null, view = "workbench", fo
   if (view === "receiving-edit") return <ReceivingFormRoute mode="edit" />;
   if (view === "order-lines") return <OrderFulfillmentLinesPage />;
   if (view === "invoices") return <SupplierInvoiceListPage />;
+  if (view === "returns") return <ReturnList kind="requests" only="supplier_return" />;
   if (view === "match") return <ThreeWayMatchListPage />;
   if (view === "invoice-detail") return <ProcurementDocumentDetailPage kind="invoice" documentId={focus?.entityId || ""} />;
   if (view === "match-detail") return <ProcurementDocumentDetailPage kind="threeWayMatch" documentId={focus?.entityId || ""} />;
-  const [title, description] = (emptyViews[view] || noDataView)[language === "en-US" ? "en" : "zh"];
-  return <ProcurementEmptyState title={title} description={description} />;
+  return <ProcurementEmptyState title={noDataView[language === "en-US" ? "en" : "zh"]} description="" />;
 }

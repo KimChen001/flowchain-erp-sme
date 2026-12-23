@@ -9,9 +9,8 @@ import { formatCalendarDay } from "../../lib/format";
 import { unitLabel } from "../../i18n/unitLabels";
 import { A, Card, Chip, Field, SectionHeader, inputStyle } from "../../components/ui";
 import EvidenceGraphPanel, { type EvidenceGraphResponse, type EvidenceNavigate } from "../../components/evidence/EvidenceGraphPanel";
-import SalesReturnPage from "./SalesReturnPage";
-import { BusinessDocumentForm } from "../../components/business/BusinessDocumentForm";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { ReturnList } from "../inventory/returns/ReturnLists";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
 import { ListCard, ListSearchCard, ListStateRow, ResetButton, StatusChip, listButtonClass, listTableCardsRef, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
@@ -266,8 +265,8 @@ function viewFromInitial(initialView?: string): SalesView {
 export default function SalesDemandPage(props: SalesDemandPageProps) {
   const location = useLocation();
   if (location.pathname === "/app/sales/orders" || location.pathname === "/app/sales/orders/new" || /^\/app\/sales\/orders\/[^/]+$/.test(location.pathname) || /^\/app\/sales\/shipments(\/[^/]+)?$/.test(location.pathname)) return <OutboundWorkbench />;
-  if (props.initialView === "returns-new") return <BusinessDocumentForm documentLabel="Sales return" listPath="/app/sales/returns" />;
-  if (props.initialView === "returns") return <SalesReturnPage />;
+  if (props.initialView === "returns-new") return <Navigate to="/app/inventory/returns/requests/new?type=customer_return" replace />;
+  if (props.initialView === "returns") return <ReturnList kind="requests" only="customer_return" />;
   // The order list is the sales order workbench list, read a page at a time.
   if (viewFromInitial(props.initialView) === "orders") return <OutboundWorkbench />;
   return <SalesDemandCore {...props} />;

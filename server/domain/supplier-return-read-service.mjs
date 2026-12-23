@@ -142,6 +142,20 @@ function postingReconciliation(posting, movements, audit, consumedByAuthorizatio
         : ["supplier_return_out"];
   const equal = (left, right) => decimalUnits(left || 0) === decimalUnits(right || 0);
   const check = (rule, matched, calculated, recorded) => ({ rule, status: matched ? "matched" : "mismatch", calculated: String(calculated ?? ""), recorded: String(recorded ?? "") });
+  // The statuses follow the whole authorization, not one of its lines: a line
+  // sent back in full does not make a two-line authorization executed.
+  const authorizationLines = posting.returnAuthorization?.lines || posting.lines.map((line) => line.returnAuthorizationLine).filter(Boolean);
+  const total = (values) => values.reduce((sum, value) => sum + value, 0n);
+  const executableTotal = total(authorizationLines.map(executableAuthorizedUnits));
+  const consumedTotal = total(authorizationLines.map((line) => decimalUnits(consumedByAuthorizationLine.get(line.id) || 0)));
+  const progress = consumedTotal <= 0n ? 0 : consumedTotal < executableTotal ? 1 : 2;
+  const expectedAuthorizationStatus = ["approved", "partially_executed", "executed"][progress];
+  const expectedRequestStatus = ["authorized", "partially_executed", "executed"][progress];
+  // A cancelled or expired authorization has a status of its own, and the
+  // request follows its latest authorization.
+  const statusesFollow = ["approved", "partially_executed", "executed"].includes(posting.returnAuthorization?.workflowStatus);
+  const latestAuthorization = (posting.returnAuthorization?.returnRequest?.authorizations || []).reduce((latest, row) => (!latest || row.createdAt > latest.createdAt ? row : latest), null);
+  const requestFollows = statusesFollow && (!latestAuthorization || latestAuthorization.id === posting.returnAuthorizationId);
   const lines = posting.lines.map((line) => {
     const lineMovements = movements.filter(
       (movement) => movement.sourceDocumentLineId === line.id,
@@ -179,8 +193,6 @@ function postingReconciliation(posting, movements, audit, consumedByAuthorizatio
     const authorizedQuantity = fixed(line.returnAuthorizationLine?.authorizedQuantity || 0);
     // A closed remainder is no longer executable.
     const remainingUnits = executableAuthorizedUnits(line.returnAuthorizationLine) - decimalUnits(consumedQuantity);
-    const expectedAuthorizationStatus = remainingUnits <= 0n ? "executed" : decimalUnits(consumedQuantity) > 0n ? "partially_executed" : "approved";
-    const expectedRequestStatus = remainingUnits <= 0n ? "executed" : decimalUnits(consumedQuantity) > 0n ? "partially_executed" : "authorized";
     const expectedBalances = expectedTypes.map(expectedMovement);
     const balanceChecks = expectedBalances.map((expected) => {
       const impact = balanceImpacts.find((entry) => entry.balanceId === expected.balanceId && text(entry.balanceType) === expected.balanceType && equal(entry.quantity, line.quantity));
@@ -211,8 +223,8 @@ function postingReconciliation(posting, movements, audit, consumedByAuthorizatio
       ...reversalChecks,
       check("authorization_current_posting_line_included", posting.postingStatus !== "posted" || activePostingLineIds.has(line.id), line.id, activePostingLineIds.has(line.id) ? line.id : "missing"),
       check("authorization_consumed_within_authorized", decimalUnits(consumedQuantity) <= decimalUnits(authorizedQuantity), consumedQuantity, authorizedQuantity),
-      check("authorization_workflow_status", posting.returnAuthorization?.workflowStatus === expectedAuthorizationStatus, expectedAuthorizationStatus, posting.returnAuthorization?.workflowStatus),
-      check("request_workflow_status", posting.returnAuthorization?.returnRequest?.workflowStatus === expectedRequestStatus, expectedRequestStatus, posting.returnAuthorization?.returnRequest?.workflowStatus),
+      check("authorization_workflow_status", !statusesFollow || posting.returnAuthorization?.workflowStatus === expectedAuthorizationStatus, expectedAuthorizationStatus, posting.returnAuthorization?.workflowStatus),
+      check("request_workflow_status", !requestFollows || posting.returnAuthorization?.returnRequest?.workflowStatus === expectedRequestStatus, expectedRequestStatus, posting.returnAuthorization?.returnRequest?.workflowStatus),
     ];
     return {
       postingLineId: line.id,
@@ -352,7 +364,10 @@ export function createSupplierReturnReadService({
           orderBy: { id: "asc" },
         },
         returnAuthorization: {
-          include: { returnRequest: true },
+          include: {
+            lines: true,
+            returnRequest: { include: { authorizations: { select: { id: true, createdAt: true } } } },
+          },
         },
       },
     });

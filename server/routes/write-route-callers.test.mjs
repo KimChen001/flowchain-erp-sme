@@ -50,6 +50,8 @@ const EXPORT_HIDDEN = 'FlowChain has no export yet, so the supplier invoice page
 const INTAKE_STEP ='The intake page pastes or uploads, maps, normalizes, validates, reviews and excludes records; it has no control for this step yet.'
 const MOBILE_SYNC = 'Offline mobile sync protocol; its client is not in this repository, and the route and Postgres tests drive it.'
 
+const RETURN_PREVIEW = 'The return pages send the command itself and show what the server refuses; the preview stays for other API clients.'
+
 // Write routes with no caller in the app, each with the reason.
 const NO_APP_CALLER = {
   // Credit memos (supplier) and credit notes (customer): audit L2-02.
@@ -114,7 +116,20 @@ const NO_APP_CALLER = {
   'POST /api/intake/mapping-profiles': INTAKE_STEP,
   'POST /api/intake/mapping-profiles/:id/activate': INTAKE_STEP,
   'POST /api/intake/mapping-profiles/:id/retire': INTAKE_STEP,
-  'PATCH /api/returns/postings/:id': 'Returns stay off until December step 7, and the return posting page does not edit a posting draft yet.',
+  'PATCH /api/returns/postings/:id': 'A saved return movement is cancelled and carried out again; no screen edits one.',
+  'POST /api/returns/requests/preview': RETURN_PREVIEW,
+  'POST /api/returns/requests/:id/revise-preview': RETURN_PREVIEW,
+  'POST /api/returns/requests/:id/submit-preview': RETURN_PREVIEW,
+  'POST /api/returns/requests/:id/cancel-preview': RETURN_PREVIEW,
+  'POST /api/returns/requests/:id/reject-preview': RETURN_PREVIEW,
+  'POST /api/returns/requests/:id/authorization-preview': RETURN_PREVIEW,
+  'POST /api/returns/authorizations/:id/cancel-preview': RETURN_PREVIEW,
+  'POST /api/returns/authorizations/:id/expire-preview': RETURN_PREVIEW,
+  'POST /api/returns/authorizations/:id/close-remainder-preview': RETURN_PREVIEW,
+  'POST /api/returns/authorizations/:id/postings/preview': RETURN_PREVIEW,
+  'POST /api/returns/postings/:id/ready-preview': RETURN_PREVIEW,
+  'POST /api/returns/postings/:id/post-preview': RETURN_PREVIEW,
+  'POST /api/returns/postings/:id/reverse-preview': RETURN_PREVIEW,
   'PATCH /api/mobile/receiving/drafts/:id': 'The phone receiving page creates, submits and posts a draft; it does not revise one.',
   'POST /api/report-views/:id/share': 'The reports page saves, updates, clones and deletes views; it has no share action.',
   'DELETE /api/attachments/:id': 'No screen deletes an attachment by id; contract files use DELETE /api/contracts/:id/attachments/:id.',

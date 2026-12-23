@@ -163,6 +163,7 @@
     "test:db:search-graph-read-scope": "node scripts/run-postgres-test-files.mjs tests/postgres/search-evidence-graph-read-scope.test.mjs",
     "test:db:role-backfill-once": "node scripts/run-postgres-test-files.mjs tests/postgres/role-backfill-once.test.mjs",
     "test:db:open-po-import": "node scripts/run-postgres-test-files.mjs tests/postgres/open-po-import.test.mjs",
+    "test:db:return-server-numbers": "node scripts/run-postgres-test-files.mjs tests/postgres/return-server-numbers.test.mjs",
     "test:db:po-line-close": "node scripts/run-postgres-test-files.mjs tests/postgres/po-line-close.test.mjs",
     "test:db:po-close-receipt-cancel": "node scripts/run-postgres-test-files.mjs tests/postgres/po-close-receipt-cancel.test.mjs",
     "test:db:po-draft-edit": "node scripts/run-postgres-test-files.mjs tests/postgres/po-draft-edit.test.mjs",

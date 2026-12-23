@@ -198,7 +198,6 @@ test('runtime initialization modules contain no embedded business rows', async (
     'src/data/settlement.ts',
     'src/modules/inventory/adjustmentData.ts',
     'src/modules/sales/deliveryData.ts',
-    'src/modules/sales/returnData.ts',
     'src/modules/sales/receiptData.ts',
   ]
   for (const file of emptyModules) {

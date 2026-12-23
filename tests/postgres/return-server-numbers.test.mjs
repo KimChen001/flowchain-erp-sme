@@ -47,6 +47,9 @@ async function seed(prisma) {
     id: 'RN-GRN', tenantId, documentNumber: 'GRN-1', poId: 'RN-PO', supplierId: 'RN-SUP', supplierName: 'Harbor Supply', workflowStatus: 'approved', postingStatus: 'posted', postedAt: new Date('2026-01-05T15:00:00Z'), postedById: admin.id, warehouseId: 'RN-WH', currency: 'USD',
     lines: { create: { id: 'RN-GRN-L', purchaseOrderLineId: 'RN-PO-L', itemId: 'RN-ITEM', sku: 'RN-1', itemName: 'Bearing', acceptedQty: '10', rejectedQty: '0', unit: 'EA', warehouseId: 'RN-WH', location: 'A-01', locationKey: 'a-01' } },
   } })
+  // A receipt of two lines, so one can go back before the other.
+  const line = (id, quantity) => ({ id, itemId: 'RN-ITEM', sku: 'RN-1', itemName: 'Bearing', acceptedQty: quantity, rejectedQty: '0', unit: 'EA', warehouseId: 'RN-WH', location: 'A-01', locationKey: 'a-01' })
+  await prisma.receivingDocument.create({ data: { id: 'RN-GRN2', tenantId, documentNumber: 'GRN-2', poId: 'RN-PO', supplierId: 'RN-SUP', supplierName: 'Harbor Supply', workflowStatus: 'approved', postingStatus: 'posted', postedAt: new Date('2026-01-05T15:00:00Z'), postedById: admin.id, warehouseId: 'RN-WH', currency: 'USD', lines: { create: [line('RN-GRN2-L1', '2'), line('RN-GRN2-L2', '3')] } } })
   // 200 newer receipts push RN-GRN out of the list the page opens with.
   const newer = Array.from({ length: 200 }, (_, index) => `RN-NEW-${String(index).padStart(3, '0')}`)
   await prisma.receivingDocument.createMany({ data: newer.map((id) => ({ id, tenantId, documentNumber: id, poId: 'RN-PO', supplierId: 'RN-SUP', supplierName: 'Harbor Supply', workflowStatus: 'approved', postingStatus: 'posted', postedAt: new Date('2026-02-05T15:00:00Z'), postedById: admin.id, warehouseId: 'RN-WH', currency: 'USD' })) })
@@ -123,7 +126,7 @@ test('the workspace numbers returns, and the page reads what can still go back',
     const sent = await carryOut(prisma, authorizationId, { quantity: '4', inventoryBalanceId: 'RN-BAL' })
     assert.match(sent.returnAuthorization.authorizationNumber, /^RA-\d{6}-0001$/)
     assert.match(sent.posting.postingNumber, /^RP-\d{6}-0001$/)
-    assert.deepEqual([sent.posting.postingStatus, sent.returnRequest.workflowStatus], ['posted', 'executed'])
+    assert.deepEqual([sent.posting.postingStatus, sent.returnRequest.workflowStatus, sent.reconciliation.status], ['posted', 'executed', 'matched'])
     assert.equal(String((await prisma.inventoryBalance.findUnique({ where: { id: 'RN-BAL' } })).onHandQuantity), '16')
     assert.equal((await get(prisma, '/api/returns/entry-data?receipt=RN-GRN')).body.sources.supplier_return[0].lines[0].returnableQuantity, '6.0000')
 
@@ -163,6 +166,28 @@ test('the workspace numbers returns, and the page reads what can still go back',
     await carryOut(prisma, await authorize('release_quarantine_to_available', '2'), { quantity: '2', quarantineBalanceId: quarantine.id, destinationInventoryBalanceId: 'RN-BAL' })
     assert.equal((await customerPage()).lines[0].authorizableQuantity, '3.0000')
     assert.equal(String((await prisma.inventoryBalance.findUnique({ where: { id: 'RN-BAL' } })).onHandQuantity), '18')
+
+    // Two lines approved, one of them sent back in full: the return is partly
+    // done, which is what its stock check expects, before and after the rest
+    // is closed.
+    const both = { ...requestOf('supplier_return', 'RN-GRN2', 'RN-GRN2-L1', '2') }
+    both.lines.push({ sourceDocumentLineId: 'RN-GRN2-L2', requestedQuantity: '3' })
+    const two = await command(prisma, '/api/returns/requests', both, 201)
+    const twoPage = async () => (await get(prisma, `/api/returns/requests/${two.entityId}/workbench`)).body
+    await command(prisma, `/api/returns/requests/${two.entityId}/submit`, { expectedVersion: (await twoPage()).request.version }, 200)
+    const asked = await twoPage()
+    const part = await command(prisma, `/api/returns/requests/${two.entityId}/authorize`, { expectedRequestVersion: asked.request.version, lines: asked.lines.map((row) => ({ returnRequestLineId: row.id, authorizedQuantity: row.requestedQuantity, dispositionRoute: 'return_from_available' })) }, 201)
+    const approved = async () => (await get(prisma, `/api/returns/authorizations/${part.entityId}/workbench`)).body
+    const first = await carryOut(prisma, part.entityId, { quantity: (await approved()).authorization.lines[0].remainingQuantity, inventoryBalanceId: 'RN-BAL' })
+    const failed = (posting) => posting.reconciliation.lines.flatMap((row) => row.checks.filter((check) => check.status !== 'matched').map((check) => check.rule))
+    assert.deepEqual([first.returnAuthorization.workflowStatus, first.returnRequest.workflowStatus, first.reconciliation.status, failed(first)], ['partially_executed', 'partially_executed', 'matched', []])
+    const open = await approved()
+    assert.deepEqual(open.authorization.lines.map((row) => Number(row.remainingQuantity) > 0), [false, true])
+    assert.equal((await twoPage()).executableAuthorizationId, part.entityId)
+    await command(prisma, `/api/returns/authorizations/${part.entityId}/close-remainder`, { reason: 'Kept the rest', expectedAuthorizationVersion: open.authorization.version, expectedRequestVersion: open.request.version }, 200)
+    const closed = (await get(prisma, `/api/returns/postings/${first.posting.id}/workbench`)).body
+    assert.deepEqual([closed.reconciliation.status, failed(closed)], ['matched', []])
+    assert.equal((await twoPage()).executableAuthorizationId, null)
   } finally {
     await prisma.$disconnect()
   }

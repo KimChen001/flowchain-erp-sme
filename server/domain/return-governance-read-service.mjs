@@ -12,6 +12,7 @@ import {
 } from "./return-governance-policy.mjs";
 import {
   buildReturnAuthorizationClosurePlan,
+  executableAuthorizedUnits,
   isLivePosting,
 } from "./return-authorization-closure-policy.mjs";
 import { assertAuthorized, can } from "../auth/authorization-service.mjs";
@@ -144,11 +145,27 @@ function authorizationModel(authorization) {
       authorizedQuantity: fixed(units(line.authorizedQuantity)),
       closedQuantity: fixed(units(line.closedQuantity || 0)),
       ...(posted
-        ? { postedQuantity: fixed(posted.get(line.id) || 0n) }
+        ? {
+            postedQuantity: fixed(posted.get(line.id) || 0n),
+            // What a new execution can still cover.
+            remainingQuantity: fixed(executableAuthorizedUnits(line) - (posted.get(line.id) || 0n)),
+          }
         : {}),
       dispositionRoute: line.dispositionRoute,
       version: line.version,
     })),
+    ...(posted
+      ? {
+          postings: authorization.postings.map((posting) => ({
+            id: posting.id,
+            postingNumber: posting.postingNumber,
+            postingType: posting.postingType,
+            workflowStatus: posting.workflowStatus,
+            postingStatus: posting.postingStatus,
+            postedAt: iso(posting.postedAt),
+          })),
+        }
+      : {}),
   };
 }
 
@@ -232,7 +249,18 @@ function authorizationActions(actor, authorization, capabilities, now) {
   const noOpenPostings = live.every(
     (posting) => posting.postingStatus !== "unposted",
   );
+  const release = (authorization.lines || []).some(
+    (line) => line.dispositionRoute === "release_quarantine_to_available",
+  );
   return {
+    // Carrying the return out: one execution at a time, while the
+    // authorization is live and not past its last day.
+    execute:
+      capabilities["return-posting"]?.enabled === true &&
+      permission(actor, release ? "returns.quarantine.release_prepare" : "returns.posting.prepare") &&
+      ["approved", "partially_executed"].includes(authorization.workflowStatus) &&
+      !(authorization.expiresAt && authorization.expiresAt <= now) &&
+      noOpenPostings,
     cancel: enabled && permission(actor, "returns.authorization.cancel") && unexecuted && !live.length,
     expire:
       enabled &&
@@ -586,6 +614,9 @@ export function createReturnGovernanceReadService({
         ...(text(query.workflowStatus)
           ? { workflowStatus: text(query.workflowStatus) }
           : {}),
+        ...(text(query.returnType)
+          ? { returnAuthorization: { returnRequest: { returnType: text(query.returnType) } } }
+          : {}),
       },
       include: {
         lines: { orderBy: { id: "asc" } },
@@ -646,6 +677,8 @@ export function createReturnGovernanceReadService({
             requestNumber:
               row.returnAuthorization.returnRequest.requestNumber,
             returnType: row.returnAuthorization.returnRequest.returnType,
+            partnerNameSnapshot: row.returnAuthorization.returnRequest.partnerNameSnapshot,
+            sourceDocumentNumber: row.returnAuthorization.returnRequest.sourceDocumentNumber,
           },
         })),
     };
@@ -754,7 +787,7 @@ export function createReturnGovernanceReadService({
         supplier_return: supplierSources,
       },
       availableActions: {
-        createCustomerReturn: permission(resolved, "returns.request.create"),
+        createCustomerReturn: permission(resolved, "returns.request.create") && permission(resolved, "returns.customer_request.manage"),
         createSupplierReturn: permission(resolved, "returns.request.create"),
       },
       selectionPolicy: {
@@ -851,6 +884,9 @@ export function createReturnGovernanceReadService({
       })),
       authorizations: request.authorizations.map(authorizationModel),
       availableActions,
+      // The approval this reader can carry out from the page.
+      executableAuthorizationId:
+        request.authorizations.find((row) => authorizationActions(resolved, row, capabilities, now()).execute)?.id || null,
       // Whether this reader may authorize the return now.
       canApprove: availableActions.authorize === true,
       evidence: [...requestEvidence, ...authorizationEvidence].sort((a, b) =>

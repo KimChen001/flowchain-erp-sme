@@ -7,10 +7,8 @@ import {
   returnsCodeLabels,
   returnsErrorLabels,
   returnsFieldLabels,
-  returnsLinkLabels,
   returnsRuleLabels,
   returnsServerWordedCodes,
-  salesReturnStatusLabels,
 } from "../../src/modules/inventory/returnsCopyData.ts";
 
 const root = new URL("../../", import.meta.url);
@@ -18,9 +16,14 @@ const read = (path) => readFile(new URL(path, root), "utf8");
 const cjk = /[㐀-鿿！-～　-〿]/;
 
 const uiFiles = [
-  "src/modules/inventory/ReturnQuarantineWorkbench.tsx",
-  "src/modules/sales/SalesReturnPage.tsx",
-  "src/components/business/BusinessDocumentForm.tsx",
+  "src/modules/inventory/returns/ReturnActivity.tsx",
+  "src/modules/inventory/returns/ReturnAuthorizationDetail.tsx",
+  "src/modules/inventory/returns/ReturnCreate.tsx",
+  "src/modules/inventory/returns/ReturnExecution.tsx",
+  "src/modules/inventory/returns/ReturnLists.tsx",
+  "src/modules/inventory/returns/ReturnPostingDetail.tsx",
+  "src/modules/inventory/returns/ReturnRequestDetail.tsx",
+  "src/modules/inventory/returns/returnsKit.tsx",
 ];
 
 const serverFiles = [
@@ -54,17 +57,13 @@ test("every returns UI string has a Chinese translation", async () => {
     const source = await read(file);
     const keys = [
       ...literals(source, /\bcopy\("((?:[^"\\]|\\.)*)"/g),
-      ...literals(source, /\b(?:errorText|issueText)\([^()]*(?:\([^()]*\))?[^()]*?,\s*"((?:[^"\\]|\\.)*)"\)/g),
-      ...literals(source, /\bfallback: "((?:[^"\\]|\\.)*)"/g),
-      ...literals(source, /\bfailedPreview\([^,]+,\s*[^,]+,\s*"((?:[^"\\]|\\.)*)"/g),
+      // Any other sentence kept in a constant and shown through copy(): a
+      // fallback message, a tab, a dialog's words.
+      ...literals(source, /"((?:[^"\\\n]|\\.)*)"/g).filter((text) => /^[A-Z][a-z]* [a-z{]/.test(text)),
     ];
     assert.ok(keys.length > 0, `${file} has no copy() strings`);
     for (const key of keys) if (!returnsChinese[key]) missing.push(`${file}: ${key}`);
   }
-  // The sales return form is opened with an English document label.
-  const salesPage = await read("src/modules/sales/Page.tsx");
-  const label = /BusinessDocumentForm documentLabel="([^"]+)"/.exec(salesPage)?.[1];
-  assert.ok(label && returnsChinese[label], "sales return form label has no Chinese entry");
   assert.deepEqual(missing, []);
 });
 
@@ -82,8 +81,6 @@ test("every code label has both languages", () => {
     returnsCodeLabels,
     returnsRuleLabels,
     returnsErrorLabels,
-    returnsLinkLabels,
-    salesReturnStatusLabels,
     returnsCheckValueLabels,
     returnsFieldLabels,
   };
@@ -137,30 +134,15 @@ test("returns screens have no Chinese text outside copy()", async () => {
 
 test("Chinese labels the returns browser spec relies on stay unchanged", () => {
   const pinned = {
-    "Allowed": "允许执行",
-    "Return type": "退货类型",
-    "Request number": "申请单号",
-    "Source document": "来源单据",
-    "Select source line {sku}": "选择来源行 {sku}",
-    "Requested quantity {sku}": "申请数量 {sku}",
-    "Reason details": "原因说明",
-    "Authorization number": "授权单号",
-    "Authorized quantity {sku}": "授权数量 {sku}",
-    "Disposition route {sku}": "处置路径 {sku}",
-    "Posting number": "执行单号",
-    "Posting quantity {sku}": "执行数量 {sku}",
-    "Quarantine balance {sku}": "隔离库存余额 {sku}",
-    "Available balance {sku}": "可用库存余额 {sku}",
-    "Destination available balance {sku}": "目标可用库存余额 {sku}",
-    "Reversal reason": "冲销原因",
-    "Preview: mark ready to post": "预览就绪",
-    "Return requests": "退货申请",
-    "Quarantined inventory": "隔离库存",
-    "Quarantine release authorization": "隔离库存释放授权",
-    "No": "否",
+    "Reason": "原因",
+    "Return quantity {sku}": "退货数量 {sku}",
+    "Approved quantity {sku}": "批准数量 {sku}",
+    "Execution quantity {sku}": "出入库数量 {sku}",
+    "Stock record {sku}": "库存位置 {sku}",
+    "Destination {sku}": "目标库位 {sku}",
+    "Goods leave from": "货物出自",
   };
   for (const [english, chinese] of Object.entries(pinned)) assert.equal(returnsChinese[english], chinese, english);
+  assert.equal(returnsCodeLabels.submitted[1], "待审批");
   assert.equal(returnsCodeLabels.reversed[1], "已冲销");
-  assert.equal(returnsCodeLabels.matched[1], "已匹配");
-  assert.equal(returnsLinkLabels["quarantine-inventory"][1], "隔离库存");
 });
