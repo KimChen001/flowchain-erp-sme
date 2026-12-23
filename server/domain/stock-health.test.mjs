@@ -21,7 +21,7 @@ test('stock is valued, spread by how long it lasts, and split at 90 days of sale
   assert.equal(health.coverDays, 36)
   assert.equal(health.unsoldValue, 100)
   assert.equal(health.withoutPrice, 1)
-  assert.deepEqual(health.cover.map((row) => row.value), [800, 0, 0, 0, 900, 100])
+  assert.deepEqual(health.cover.map((row) => row.value), [800, 0, 0, 900, 100])
   assert.equal(health.cover.reduce((sum, row) => sum + row.value, 0), health.value)
   assert.deepEqual(health.classes, [{ name: 'A', [WITHIN_LIMIT]: 800, [BEYOND_LIMIT]: 0 }, { name: 'B', [WITHIN_LIMIT]: 450, [BEYOND_LIMIT]: 450 }])
   assert.deepEqual(health.beyond, [{ name: 'SLOW', value: 450 }, { name: 'DEAD', value: 100 }])

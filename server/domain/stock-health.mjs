@@ -26,7 +26,7 @@ export const COVER_LIMIT_DAYS = 90
 export const STOCK_LINK_LIMIT = 10 * ITEM_SUPPLIER_LINK_READ_CAP
 const DAYS_PER_WEEK = 7
 // Days, short enough for every bar to keep its label on a phone.
-const COVER_BUCKETS = Object.freeze([['0–30', 30], ['30–60', 60], ['60–90', 90], ['90–180', 180], ['180+', Infinity]])
+const COVER_BUCKETS = Object.freeze([['0–30', 30], ['30–90', COVER_LIMIT_DAYS], ['90–180', 180], ['180+', Infinity]])
 export const NOT_SOLD = 'No sales'
 export const WITHIN_LIMIT = 'Up to 90 days of sales'
 export const BEYOND_LIMIT = 'Beyond 90 days of sales'
