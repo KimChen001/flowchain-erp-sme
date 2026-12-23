@@ -193,7 +193,7 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await capture(page, "06-sales-order-detail");
 
   await page.goto("/app/sales/orders/new");
-  await expect(page.getByTestId("capability-route-blocked")).toContainText("能力暂不可用");
+  await expect(page.getByTestId("capability-route-blocked")).toContainText("页面暂不可用");
   await expect(page.getByTestId("create-sales-order")).toHaveCount(0);
   await capture(page, "07-sales-order-create-blocked");
 

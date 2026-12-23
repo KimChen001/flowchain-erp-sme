@@ -736,7 +736,7 @@ export default function FlowChainApp() {
     ? hasRoutePermission(activeRoute, effectivePermissionCodes)
     : false;
   // Mirrors the route gate below so in-page links are hidden instead of
-  // landing on the "Access denied" or "Capability unavailable" screens.
+  // landing on the "Access denied" or "Page not available" screens.
   const canOpenRoute = useCallback(
     (routeId: string) => {
       // A moved route answers for the page it now redirects to.
@@ -1812,10 +1812,10 @@ export default function FlowChainApp() {
                     </Card>
                   ) : activeRoute.directAccessBehavior === "LEGACY_UNAVAILABLE" ? (
                     // The retired imports pages are an unavailable module: the same
-                    // "Capability unavailable" page, with no link onward.
+                    // "Page not available" page, with no link onward.
                     <Card className="p-10 text-center" data-testid="capability-route-blocked" data-legacy-route="true">
                       <Lock className="mx-auto text-slate-500" size={34} />
-                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Capability unavailable" : "能力暂不可用"}</h2>
+                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Page not available" : "页面暂不可用"}</h2>
                       <p className="mt-2 text-sm text-slate-500">{language === "en-US" ? "This page is no longer part of the product." : "该页面已不再属于产品功能。"}</p>
                     </Card>
                   ) : activeRoute.directAccessBehavior === "INTERNAL_ONLY" ? (
@@ -1829,7 +1829,7 @@ export default function FlowChainApp() {
                   ) : activeRoute.directAccessBehavior === "FROZEN_UNAVAILABLE" ? (
                     <Card className="p-10 text-center" data-testid="capability-route-blocked">
                       <Lock className="mx-auto text-slate-500" size={34} />
-                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Capability unavailable" : "能力暂不可用"}</h2>
+                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Page not available" : "页面暂不可用"}</h2>
                       <p className="mt-2 text-sm text-slate-500">{language === "en-US" ? "This part of FlowChain is not available." : "FlowChain 的这部分功能暂不提供。"}</p>
                       {blockedRouteLinks(activeRoute)}
                     </Card>
@@ -1873,7 +1873,7 @@ export default function FlowChainApp() {
                     capabilityAccess?.status === "blocked" ? (
                     <Card className="p-10 text-center" data-testid="capability-route-blocked">
                       <Lock className="mx-auto text-slate-500" size={34} />
-                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Capability unavailable" : "能力暂不可用"}</h2>
+                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Page not available" : "页面暂不可用"}</h2>
                       <p className="mt-2 text-sm text-slate-500">{language === "en-US" ? "You have access, but this feature is turned off for this workspace." : "你有访问权限，但此功能在当前工作区未开启。"}</p>
                       {blockedRouteLinks(activeRoute)}
                     </Card>

@@ -770,7 +770,7 @@ administrator gives each person **Read** or **Operate** access per warehouse, or
 
 **Hidden or preview only:**
 - **Supplier credit notes.** They come only from supplier returns, which are switched off, so their card and tab under Payables & receivables are hidden.
-- **Review queue** and **Data intake** are previews. They are not in the menu, and a direct link shows "Capability unavailable".
+- **Review queue** and **Data intake** are previews. They are not in the menu, and a direct link shows "Page not available".
 - **Lots, serial numbers and inventory exceptions.** Nothing records them yet, so their lists have no tab and the item form hides their switches.
 
 **Not built yet.** These are designed and approved, and none is available:

@@ -683,7 +683,7 @@ test("legacy root preserves URL semantics while retired children stay truthful",
   await expect(page).toHaveURL(/\/app\/imports\/failed$/);
   // The retired imports pages are an unavailable module.
   await expect(page.getByTestId("capability-route-blocked")).toBeVisible();
-  await expect(page.getByText("能力暂不可用", { exact: true })).toBeVisible();
+  await expect(page.getByText("页面暂不可用", { exact: true })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/app\/master-data\/import\?source=old#batch$/);
 });

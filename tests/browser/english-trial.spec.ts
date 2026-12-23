@@ -67,7 +67,7 @@ async function settle(page: Page) {
 }
 
 // The read-only notices a screen shows when its capability is off.
-const CAPABILITY_OFF = /Capability unavailable|An administrator has not enabled|This capability is not enabled|This feature is not enabled/;
+const CAPABILITY_OFF = /Page not available|An administrator has not enabled|This capability is not enabled|This feature is not enabled/;
 
 // The page rendered its records or its empty state, with its capability on.
 async function expectRendered(page: Page, path: string) {
