@@ -166,7 +166,8 @@ export function DecisionSection({ decisions, overdueOnly, ...rest }: Omit<Shared
         <Sparkles size={16} className="mt-0.5 shrink-0" style={{ color: "#2563eb" }} aria-hidden />
         <div>
           <h2 className="text-sm font-semibold">{waiting.length ? t("welcomeTitle", { n: waiting.length }) : t("title")}</h2>
-          <p className="mt-0.5 text-xs" style={{ color: A.sub }}>{shared.canDecide ? t("note") : t("readOnly")}</p>
+          {/* Said only when a card is there to click. */}
+          {waiting.length ? <p className="mt-0.5 text-xs" style={{ color: A.sub }}>{shared.canDecide ? t("note") : t("readOnly")}</p> : null}
         </div>
       </div>
       {waiting.length === 0 ? (

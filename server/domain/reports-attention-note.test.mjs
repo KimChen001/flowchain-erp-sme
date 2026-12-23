@@ -8,10 +8,10 @@ import { readFileSync } from 'node:fs'
 const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
 
 test('the attention note says Items to reorder ignores the filters, in both languages', () => {
-  const note = 'Counts use the current filters, except Items to reorder, which is the reorder list as it stands today. Select a card to review the source records.'
-  assert.ok(read('src/modules/reports/OverviewAttention.tsx').includes(`{copy('${note}')}`))
+  const note = "Items to reorder is today's list, whatever the filters."
+  assert.ok(read('src/modules/reports/OverviewAttention.tsx').includes(`{copy("${note}")}`))
   const copy = read('src/modules/reports/analyticsCopy.ts')
-  assert.ok(copy.includes(`'${note}': '数量基于当前筛选（“待补货物料”除外，它与今日的补货清单一致），点击卡片查看来源记录。',`))
+  assert.ok(copy.includes(`"${note}": '“待补货物料”按今日的补货清单计，不随筛选变化。',`))
   // The reorder card reads the reorder list, not the filtered rows.
   assert.match(read('server/domain/business-overview.mjs'), /id: 'items_to_reorder', label: 'Items to reorder', count: reorder\.orderNow/)
 })
