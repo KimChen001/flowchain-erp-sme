@@ -316,7 +316,7 @@ const DETAIL_COPY = {
   cancelReason: ["Why is it cancelled?", "取消原因"],
   keep: ["Keep it", "保留"],
   cancelFailed: ["Could not cancel the invoice. Reload the page and try again.", "无法取消发票，请刷新页面后重试。"],
-  cancelNotAllowed: ["Only a draft or submitted invoice that was never issued can be cancelled.", "只有从未开具的草稿或已提交发票可以取消。"],
+  cancelNotAllowed: ["Only an invoice that was never issued can be cancelled.", "只有从未开具的发票可以取消。"],
   toastCreated: ["Draft {number} created", "已创建草稿 {number}"],
   toastSubmitted: ["{number} submitted for approval", "{number} 已提交审批"],
   toastApproved: ["Approved {number}", "已批准 {number}"],
@@ -1348,7 +1348,7 @@ function InvoiceDetail() {
   const nothingToDo = !actions.length && !canOpenDocument && !nextOnReceivable && !paidInFull;
   // A step done says so in a toast, then the page reloads.
   const done = (key: "toastSubmitted" | "toastApproved" | "toastIssued") => () => { toast.success(say(key, { number })); load(); };
-  // Cancel draft (or a submitted invoice never issued): a reason is required,
+  // Cancel an invoice that was never issued: a reason is required,
   // the server's preview is asked first, then the invoice is cancelled.
   const cancel = async () => {
     setActionError("");

@@ -15,6 +15,7 @@ import {
 import {
   CANCEL_CUSTOMER_INVOICE_PERMISSION,
   canCancelCustomerInvoice,
+  cancelCustomerInvoicePermissions,
   overdueBefore,
 } from "./operational-finance-o2c-read-service.mjs";
 import { DEFAULT_TENANT_TIMEZONE } from "./tenant-calendar-day.mjs";
@@ -833,7 +834,7 @@ export function createOperationalFinanceO2cCommandService({
     if (!canCancelCustomerInvoice(invoice))
       issues.push({
         code: "CUSTOMER_INVOICE_STATUS_INVALID",
-        message: "Only a draft or submitted customer invoice that was never issued can be cancelled.",
+        message: "Only a customer invoice that was never issued can be cancelled.",
         status: 409,
       });
     if (invoice.version !== expected)
@@ -860,6 +861,7 @@ export function createOperationalFinanceO2cCommandService({
     });
     if (!invoice)
       fail("CUSTOMER_INVOICE_NOT_FOUND", "Customer invoice was not found.", 404);
+    for (const permission of cancelCustomerInvoicePermissions(invoice)) assertAuthorized({ actor, permission, tenantId: actor.tenantId });
     const expected = version(input.expectedVersion);
     const blockingIssues = cancelIssues(invoice, expected, input.reason);
     return {
@@ -899,6 +901,7 @@ export function createOperationalFinanceO2cCommandService({
         const current = await tx.customerInvoice.findUnique({
           where: { id: normalized.invoiceId },
         });
+        for (const permission of cancelCustomerInvoicePermissions(current)) assertAuthorized({ actor, permission, tenantId: actor.tenantId });
         const issues = cancelIssues(current, normalized.expectedVersion, normalized.reason);
         if (issues.length) fail(issues[0].code, issues[0].message, issues[0].status);
         const row = await tx.customerInvoice.update({

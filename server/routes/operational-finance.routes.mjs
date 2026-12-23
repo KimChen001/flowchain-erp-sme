@@ -427,6 +427,17 @@ export async function handleOperationalFinanceRoute(ctx) {
         );
         return true;
       }
+      if (ctx.req.method === "POST" && (action === "reverse-approval-preview" || action === "reverse-approval")) {
+        if (!ensureCapability(ctx, "supplier-invoice")) return true;
+        ctx.send(
+          ctx.res,
+          200,
+          action === "reverse-approval-preview"
+            ? await command.previewReverseSupplierInvoiceApproval(invoiceId, body, ctx)
+            : await command.reverseSupplierInvoiceApproval(invoiceId, body, ctx),
+        );
+        return true;
+      }
       if (ctx.req.method === "POST" && (action === "duplicate-dismiss-preview" || action === "duplicate-dismiss")) {
         if (!ensureCapability(ctx, "supplier-invoice")) return true;
         ctx.send(

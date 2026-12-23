@@ -3,6 +3,8 @@ import { assertAuthorized, can } from "../auth/authorization-service.mjs";
 import { resolveProvisionedActor } from "./pilot-identity.mjs";
 import { isPrismaConcurrencyError } from "./prisma-concurrency-error.mjs";
 import {
+  approvalReversalFacts,
+  approvalReversalIssues,
   awaitingReceipt,
   buildSupplierCreditMemoPlan,
   buildSupplierInvoicePlan,
@@ -12,6 +14,7 @@ import {
   financeUnits,
   matchRuleOf,
   quantityApprovalRefused,
+  statusBeforeApproval,
   supplierCreditMemoNumberDuplicate,
   THREE_WAY_MATCH_RULE,
 } from "./operational-finance-policy.mjs";
@@ -146,6 +149,8 @@ const commandPermission = (commandType) => ({
   match_supplier_invoice: "finance.three_way_match.execute",
   review_match_exception: "finance.match_exception.review",
   approve_supplier_invoice: "finance.supplier_invoice.approve",
+  // Whoever may approve a supplier invoice may take an approval back.
+  reverse_supplier_invoice_approval: "finance.supplier_invoice.approve",
   dismiss_supplier_invoice_duplicate: "finance.supplier_invoice.approve",
   hold_payable_obligation: "finance.payable.hold",
   release_payable_obligation: "finance.payable.release",
@@ -605,6 +610,10 @@ const CREDITABLE_PAYABLE_STATUSES = ["approved", "export_ready", "partially_sett
 // Why a draft credit memo cannot be approved now. Checked again at approval,
 // not only when the draft was made: the return may have been reversed or the
 // bill cancelled since, and the payable may be on hold or paid.
+// The bill to pay of an approval that was reversed is cancelled: a credit then
+// waits for the invoice to be approved again, as if there were none yet.
+const livePayable = (row) => (row?.status === "cancelled" ? null : row);
+
 function supplierCreditApprovalIssues({ memo, invoice, posting, payable }) {
   const issues = [];
   if (
@@ -1991,7 +2000,9 @@ export function createOperationalFinanceCommandService({
           "Every line-level match exception must be approved before invoice approval.",
         status: 409,
       });
-    if (existingPayable)
+    // A payable whose approval was reversed is opened again, under its number.
+    const reopened = existingPayable?.status === "cancelled" ? existingPayable : null;
+    if (existingPayable && !reopened)
       blockingIssues.push({
         code: "PAYABLE_OBLIGATION_ALREADY_EXISTS",
         message: "This supplier invoice already has a payable obligation.",
@@ -2008,7 +2019,7 @@ export function createOperationalFinanceCommandService({
     const { openFlags } = await duplicateChecks(prisma, actor.tenantId, invoice);
     blockingIssues.push(...duplicateReviewIssues(openFlags, amountsVisible(actor)));
     const typedNumber = text(input.obligationNumber);
-    if (typedNumber && (await payableNumberTaken(prisma, actor.tenantId, typedNumber)))
+    if (typedNumber && typedNumber !== reopened?.obligationNumber && (await payableNumberTaken(prisma, actor.tenantId, typedNumber)))
       blockingIssues.push(payableNumberDuplicate(typedNumber));
     const notReceived = await notReceivedPart(prisma, invoice);
     const opening = openingPayable(invoice, await approvedCreditTotal(prisma, invoice.id), notReceived.amount);
@@ -2022,7 +2033,7 @@ export function createOperationalFinanceCommandService({
         invoiceStatus: "approved",
         payableStatus: opening.status,
         obligationNumber:
-          typedNumber || (await nextPayableNumber(prisma, actor.tenantId, invoice)),
+          typedNumber || reopened?.obligationNumber || (await nextPayableNumber(prisma, actor.tenantId, invoice)),
         originalAmount: notReceived.lines.length ? opening.originalAmount : String(invoice.totalAmount ?? invoice.amount),
         ...(notReceived.lines.length
           ? { invoiceTotal: String(invoice.totalAmount ?? invoice.amount), notReceivedAmount: financeFixed(notReceived.amount), notReceived: notReceived.lines }
@@ -2105,13 +2116,16 @@ export function createOperationalFinanceCommandService({
         const { openFlags } = await duplicateChecks(tx, actor.tenantId, current);
         const [issue] = duplicateReviewIssues(openFlags, amountsVisible(actor));
         if (issue) fail(issue.code, issue.message, issue.status, issue.details);
+        const reopened = await tx.payableObligation.findFirst({
+          where: { supplierInvoiceId: current.id, tenantId: actor.tenantId, status: "cancelled" },
+        });
         const typedNumber = normalized.obligationNumber;
-        if (typedNumber && (await payableNumberTaken(tx, actor.tenantId, typedNumber))) {
+        if (typedNumber && typedNumber !== reopened?.obligationNumber && (await payableNumberTaken(tx, actor.tenantId, typedNumber))) {
           const duplicate = payableNumberDuplicate(typedNumber);
           fail(duplicate.code, duplicate.message, duplicate.status, duplicate.details);
         }
         const obligationNumber =
-          typedNumber || (await nextPayableNumber(tx, actor.tenantId, current));
+          typedNumber || reopened?.obligationNumber || (await nextPayableNumber(tx, actor.tenantId, current));
         // A credit memo approved before the bill: the payable opens at the
         // bill's total less that credit (credit approval locks this bill, so
         // the two cannot pass each other). A quantity difference accepted at
@@ -2131,33 +2145,47 @@ export function createOperationalFinanceCommandService({
         });
         let payable;
         try {
-          payable = await tx.payableObligation.create({
-            data: {
-              id: idFactory(),
-              tenantId: actor.tenantId,
-              supplierInvoiceId: current.id,
-              obligationNumber,
-              originalAmount: notReceived.lines.length ? opening.originalAmount : current.totalAmount ?? current.amount,
-              approvedCreditAmount: opening.approvedCreditAmount,
-              outstandingAmount: opening.outstandingAmount,
-              currency: current.currency,
-              dueDate: current.dueDate,
-              status: opening.status,
-              approvedAt: now(),
-              approvedById: actor.user.id,
-              ...(notReceived.lines.length
-                ? {
-                    metadata: {
-                      receivedQuantityBasis: {
-                        invoiceTotal: financeFixed(financeUnits(current.totalAmount ?? current.amount)),
-                        notReceivedAmount: financeFixed(notReceived.amount),
-                        lines: notReceived.lines,
-                      },
-                    },
-                  }
-                : {}),
-            },
-          });
+          const receivedQuantityBasis = notReceived.lines.length
+            ? {
+                invoiceTotal: financeFixed(financeUnits(current.totalAmount ?? current.amount)),
+                notReceivedAmount: financeFixed(notReceived.amount),
+                lines: notReceived.lines,
+              }
+            : null;
+          const data = {
+            obligationNumber,
+            originalAmount: notReceived.lines.length ? opening.originalAmount : current.totalAmount ?? current.amount,
+            approvedCreditAmount: opening.approvedCreditAmount,
+            outstandingAmount: opening.outstandingAmount,
+            currency: current.currency,
+            dueDate: current.dueDate,
+            status: opening.status,
+            approvedAt: now(),
+            approvedById: actor.user.id,
+          };
+          if (reopened) {
+            const { receivedQuantityBasis: _earlier, ...kept } = reopened.metadata || {};
+            payable = await tx.payableObligation.update({
+              where: { id: reopened.id },
+              data: {
+                ...data,
+                metadata: { ...kept, ...(receivedQuantityBasis ? { receivedQuantityBasis } : {}) },
+                cancelledAt: null,
+                cancelledById: null,
+                cancellationReason: null,
+                version: { increment: 1 },
+              },
+            });
+          } else
+            payable = await tx.payableObligation.create({
+              data: {
+                id: idFactory(),
+                tenantId: actor.tenantId,
+                supplierInvoiceId: current.id,
+                ...data,
+                ...(receivedQuantityBasis ? { metadata: { receivedQuantityBasis } } : {}),
+              },
+            });
         } catch (error) {
           if (!isUniqueConflictOn(error, "PayableObligation", "obligationNumber"))
             throw error;
@@ -2200,6 +2228,107 @@ export function createOperationalFinanceCommandService({
               ...(notReceived.lines.length
                 ? { notReceivedAmount: financeFixed(notReceived.amount), notReceived: notReceived.lines }
                 : {}),
+            },
+          }),
+        });
+        return result;
+      },
+      { retries: APPROVAL_RETRIES },
+    );
+  }
+
+  // Taking an approval back while nothing has happened to the bill to pay
+  // (approvalReversalIssues): the bill to pay is cancelled with nothing
+  // outstanding, and the invoice stands where its match left it, to be
+  // approved again or cancelled. A reason is required; the audit log keeps
+  // who had approved it.
+  function reversalReasonIssues(invoice, version, reason) {
+    const issues = [];
+    if (invoice.version !== version)
+      issues.push({ code: "FINANCE_VERSION_CONFLICT", message: "Supplier invoice changed concurrently.", status: 409 });
+    if (!text(reason))
+      issues.push({ code: "SUPPLIER_INVOICE_REVERSAL_REASON_REQUIRED", message: "Enter why the approval is reversed.", status: 422 });
+    return issues;
+  }
+
+  async function previewReverseSupplierInvoiceApproval(invoiceId, input, context) {
+    assertEnabled(env);
+    const actor = await resolveProvisionedActor(prisma, assertIdentity(context));
+    assertAuthorized({ actor, permission: "finance.supplier_invoice.approve", tenantId: actor.tenantId });
+    const invoice = await prisma.supplierInvoice.findFirst({ where: { id: invoiceId, tenantId: actor.tenantId } });
+    if (!invoice) fail("SUPPLIER_INVOICE_NOT_FOUND", "Supplier invoice was not found.", 404);
+    const version = expectedVersion(input.expectedVersion);
+    const facts = await approvalReversalFacts(prisma, invoice);
+    const blockingIssues = [...approvalReversalIssues(invoice, facts), ...reversalReasonIssues(invoice, version, input.reason)];
+    return {
+      operation: "reverse_supplier_invoice_approval",
+      allowed: blockingIssues.length === 0,
+      blockingIssues,
+      expectedVersion: version,
+      currentStatus: invoice.status,
+      nextStatus: statusBeforeApproval(invoice),
+      cancelsPayable: facts.payable?.obligationNumber || null,
+      factsToCreate: { payableObligations: 0, payments: 0, journalEntries: 0 },
+      paymentExecution: false,
+      ledgerMutation: false,
+    };
+  }
+
+  async function reverseSupplierInvoiceApproval(invoiceId, input, context) {
+    const payload = {
+      invoiceId: required(invoiceId, "invoiceId"),
+      expectedVersion: expectedVersion(input.expectedVersion),
+      reason: text(input.reason),
+    };
+    return execute(
+      "reverse_supplier_invoice_approval",
+      input,
+      context,
+      payload,
+      async (tx, actor, normalized, command) => {
+        // The bill to pay first, then the invoice: the order a hold, a
+        // payment and a credit take.
+        const payableRow = await tx.payableObligation.findFirst({ where: { supplierInvoiceId: normalized.invoiceId, tenantId: actor.tenantId }, select: { id: true } });
+        await lockTenantRowIfPresent(tx, "PayableObligation", actor.tenantId, payableRow?.id);
+        await lockTenantRow(tx, "SupplierInvoice", actor.tenantId, normalized.invoiceId, "SUPPLIER_INVOICE_NOT_FOUND");
+        const current = await tx.supplierInvoice.findUnique({ where: { id: normalized.invoiceId } });
+        const facts = await approvalReversalFacts(tx, current);
+        const [first] = [...approvalReversalIssues(current, facts), ...reversalReasonIssues(current, normalized.expectedVersion, normalized.reason)];
+        if (first) fail(first.code, first.message, first.status, first.details);
+        const payable = facts.payable
+          ? await tx.payableObligation.update({
+              where: { id: facts.payable.id },
+              data: {
+                status: "cancelled",
+                outstandingAmount: "0.0000",
+                cancelledAt: now(),
+                cancelledById: actor.user.id,
+                cancellationReason: normalized.reason.slice(0, 500),
+                version: { increment: 1 },
+              },
+            })
+          : null;
+        const invoice = await tx.supplierInvoice.update({
+          where: { id: current.id },
+          data: { status: statusBeforeApproval(current), approvedAt: null, approvedById: null, version: { increment: 1 } },
+        });
+        const result = { ...invoiceResult(invoice), ...(payable ? { payable: payableResult(payable).payable } : {}) };
+        await tx.auditLog.create({
+          data: audit({
+            idFactory,
+            actor,
+            action: "supplier_invoice_approval_reversed",
+            entityType: result.entityType,
+            entityId: result.entityId,
+            summary: "Supplier invoice approval reversed; its payable is cancelled.",
+            ...command,
+            before: { ...invoiceResult(current).invoice, ...(facts.payable ? { payable: payableResult(facts.payable).payable } : {}) },
+            after: result,
+            evidence: {
+              reason: normalized.reason,
+              payableObligationId: payable?.id || null,
+              approvedById: current.approvedById,
+              approvedAt: current.approvedAt?.toISOString() || null,
             },
           }),
         });
@@ -2655,7 +2784,7 @@ export function createOperationalFinanceCommandService({
         const [invoice, posting, payable] = await Promise.all([
           tx.supplierInvoice.findFirst({ where: { id: current.supplierInvoiceId, tenantId: actor.tenantId } }),
           tx.returnPostingDocument.findFirst({ where: { id: current.returnPostingId, tenantId: actor.tenantId } }),
-          tx.payableObligation.findUnique({ where: { supplierInvoiceId: current.supplierInvoiceId } }),
+          tx.payableObligation.findUnique({ where: { supplierInvoiceId: current.supplierInvoiceId } }).then(livePayable),
         ]);
         const [issue] = supplierCreditApprovalIssues({ memo: current, invoice, posting, payable });
         if (issue) fail(issue.code, issue.message, issue.status, issue.details);
@@ -2797,7 +2926,7 @@ export function createOperationalFinanceCommandService({
     const [invoice, posting, payable] = await Promise.all([
       prisma.supplierInvoice.findFirst({ where: { id: memo.supplierInvoiceId, tenantId: actor.tenantId } }),
       prisma.returnPostingDocument.findFirst({ where: { id: memo.returnPostingId, tenantId: actor.tenantId } }),
-      prisma.payableObligation.findUnique({ where: { supplierInvoiceId: memo.supplierInvoiceId } }),
+      prisma.payableObligation.findUnique({ where: { supplierInvoiceId: memo.supplierInvoiceId } }).then(livePayable),
     ]);
     const version = expectedVersion(input.expectedVersion);
     const blockingIssues = [];
@@ -2856,6 +2985,8 @@ export function createOperationalFinanceCommandService({
     approveSupplierInvoice,
     previewCancelSupplierInvoice,
     cancelSupplierInvoice,
+    previewReverseSupplierInvoiceApproval,
+    reverseSupplierInvoiceApproval,
     previewDismissDuplicate,
     dismissDuplicate,
     previewLinkReceipt,

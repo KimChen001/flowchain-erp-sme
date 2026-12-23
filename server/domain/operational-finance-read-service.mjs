@@ -3,7 +3,7 @@ import { approvalAuthorIds, approverStanding, mayApprove } from "./self-approval
 import { procurementDocumentNumber } from "../../shared/document-numbering.mjs";
 import { can } from "../auth/authorization-service.mjs";
 import { paymentRecordsView } from "./payment-record-command-service.mjs";
-import { awaitingReceipt, financeFixed, financeUnits, matchRuleOf } from "./operational-finance-policy.mjs";
+import { approvalReversalFacts, approvalReversalIssues, awaitingReceipt, financeFixed, financeUnits, matchRuleOf } from "./operational-finance-policy.mjs";
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from "./procurement-status-authority.mjs";
 import { escapeLikePattern } from "../persistence/like-pattern.mjs";
 import { invoiceDayKey, isDuplicateReviewClosed, loadDuplicateChecks, workspaceTimezone } from "./supplier-invoice-duplicates.mjs";
@@ -534,6 +534,14 @@ export function createOperationalFinanceReadService({
       duplicateChecks.openCount > 0
     )
       summary.availableActions = [...summary.availableActions, "dismiss_duplicate"];
+    // An approval nothing has followed yet can be taken back (RV4).
+    if (
+      capabilities["supplier-invoice"]?.enabled &&
+      invoice.status === "approved" &&
+      can({ actor: current, permission: "finance.supplier_invoice.approve", tenantId: current.tenantId }) &&
+      !approvalReversalIssues(invoice, await approvalReversalFacts(prisma, invoice)).length
+    )
+      summary.availableActions = [...summary.availableActions, "reverse_approval"];
     // Posted receipts of the purchase order that a waiting bill can be linked
     // to, newest first. A receipt that accepted nothing (a delivery rejected
     // in full, L1-14) is not one: a bill linked to it could not move to the
@@ -631,6 +639,8 @@ export function createOperationalFinanceReadService({
       payable: invoice.payableObligation && can({ actor: current, permission: "finance.payable.read", tenantId: current.tenantId })
         ? {
             ...payableSummary(invoice.payableObligation, current, capabilities),
+            // Why its approval was reversed, while it stands cancelled.
+            cancellationReason: invoice.payableObligation.status === "cancelled" ? invoice.payableObligation.cancellationReason : null,
             payments: paymentRecordsView(invoice.payableObligation.paymentRecords, {
               amountsVisible: can({ actor: current, permission: "finance.amounts.read", tenantId: current.tenantId }),
               canRecord: Boolean(capabilities["payable-obligation"]?.enabled) && can({ actor: current, permission: "finance.payable.record_payment", tenantId: current.tenantId }),

@@ -283,3 +283,29 @@ test("a draft customer invoice is cancelled with a reason and its shipment is fr
   await expect(page.getByTestId("customer-invoice-shipment")).toHaveValue("finance-browser-shipment-CNY");
   await expect(page.getByTestId("customer-invoice-line").first().locator("input").first()).toHaveValue("8");
 });
+
+// Before it is issued the customer has nothing, so an approved invoice can
+// still be cancelled (order changes and reverse flows design, decision RV4).
+test("an approved customer invoice that was never issued is cancelled with a reason", async ({ page }) => {
+  await signIn(page, "manager@example.com");
+  await page.goto("/app/sales/invoices/new?shipment=finance-browser-shipment-CNY");
+  await expect(page.getByTestId("customer-invoice-line").first().locator("input").first()).toHaveValue("8");
+  await page.getByTestId("customer-invoice-due").fill("2026-11-15");
+  await page.getByTestId("customer-invoice-create").click();
+  await expect(page).toHaveURL(/\/app\/sales\/invoices\/[0-9a-f-]{36}$/);
+  await run(page, "customer-invoice-submit");
+  await run(page, "customer-invoice-approve");
+  await expect(page.getByTestId("customer-invoice-issue")).toBeVisible();
+  const cancel = page.getByTestId("customer-invoice-cancel");
+  await expect(cancel).toHaveText(/Cancel invoice|取消发票/);
+  if (process.env.FLOWCHAIN_SHOTS) await page.screenshot({ path: `${process.env.FLOWCHAIN_SHOTS}/customer-approved.png` });
+  await cancel.click();
+  const dialog = page.getByTestId("customer-invoice-cancel-dialog");
+  await dialog.getByTestId("customer-invoice-cancel-dialog-field").fill("Price agreed last week is missing");
+  await dialog.getByTestId("customer-invoice-cancel-dialog-confirm").click();
+  await expect(page.getByTestId("customer-invoice-status")).toContainText(/Cancelled|已取消/);
+  await expect(page.getByTestId("customer-invoice-issue")).toHaveCount(0);
+  // Its shipment is offered again, at all it has left to invoice.
+  await page.goto("/app/sales/invoices/new?shipment=finance-browser-shipment-CNY");
+  await expect(page.getByTestId("customer-invoice-line").first().locator("input").first()).toHaveValue("8");
+});
