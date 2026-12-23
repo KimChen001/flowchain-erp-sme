@@ -141,6 +141,9 @@ export function aiToolPurchaseOrder(facts, query) {
   if (!wanted) return null
   const exact = index.find((row) => fold(row.id) === wanted || fold(row.orderNumber) === wanted)
   if (exact) return exact
+  // The number an imported order had in the system used before.
+  const earlier = index.find((row) => row.earlierNumber && fold(row.earlierNumber) === wanted)
+  if (earlier) return earlier
   const ending = index.filter((row) => fold(row.orderNumber).endsWith(`-${wanted}`) || fold(row.orderNumber).endsWith(wanted))
   if (ending.length) return ending.length === 1 ? ending[0] : null
   const asked = numbered(wanted)

@@ -32,6 +32,23 @@ test('documents carry their number and masters their code', () => {
   assert.equal(supplier.label, 'Foods 1 vendor')
 })
 
+// An imported order keeps the number it had in the system used before; people
+// still have that number on paper.
+test('an imported order is found by its earlier number, and the result names it', () => {
+  const orders = { purchaseOrders: [
+    { id: 'PO-A', orderNumber: 'PO-202612-0007', importedNumber: '4500012345', supplierSnapshot: { supplierName: 'Foods 1 vendor' }, status: 'received' },
+    { id: 'PO-B', orderNumber: 'PO-202612-0008', importedNumber: null, supplierSnapshot: { supplierName: 'Foods 1 vendor' }, status: 'issued' },
+  ] }
+  const [found, ...others] = searchRuntimeBusinessContext(orders, '4500012345')
+  assert.deepEqual(others, [])
+  assert.deepEqual([found.entityId, found.number, found.earlierNumber, found.score, found.matchedFields], ['PO-A', 'PO-202612-0007', '4500012345', 120, ['earlierNumber']])
+  // Part of it, however it is typed.
+  assert.equal(searchRuntimeBusinessContext(orders, '12345')[0].earlierNumber, '4500012345')
+  // Found by anything else, the earlier number is not brought up.
+  assert.equal(searchRuntimeBusinessContext(orders, 'PO-202612-0007')[0].earlierNumber, undefined)
+  assert.equal(searchRuntimeBusinessContext(orders, 'Foods 1')[0].earlierNumber, undefined)
+})
+
 // 2026-11-11 on Flash: "Order 100 cakestands" was answered that no cake stand
 // was found; the item is "Regency Cakestand 3 Tier".
 test('a name is found however it is spaced or plural, below an exact match; a single letter finds nothing', () => {

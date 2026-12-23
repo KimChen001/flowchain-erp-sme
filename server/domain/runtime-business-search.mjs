@@ -29,6 +29,9 @@ const idOf = (row, keys) => text(keys.map(key => row?.[key]).find(Boolean))
 // sales order names its number when it has one.
 const NUMBERED = new Set(['purchase_request', 'rfq', 'purchase_order'])
 const numberOf = row => text(row?.number || row?.orderNumber || row?.documentNumber)
+// An imported order is also found by the number it had in the system used
+// before, and the result names that number when it is what was searched for.
+const earlierNumberOf = (entityType, row) => (entityType === 'purchase_order' ? text(row?.importedNumber) : '')
 // The code a person knows a master record by (SKU, supplier or customer code),
 // shown under the name; the id stays in the link.
 const CODE_KEYS = { item: ['sku'], supplier: ['supplierCode', 'code'], customer: ['code', 'customerCode'], inventory_item: ['sku'], warehouse: ['code'] }
@@ -62,7 +65,9 @@ export function searchRuntimeBusinessContext(context, query, { limit = 15 } = {}
       const haystack = lower([entityId, number, label, ...Object.values(row).filter(value => typeof value !== 'object')].join(' '))
       const loose = !haystack.includes(normalized)
       if (loose && !looseMatch(haystack, normalized)) continue
-      const exact = lower(entityId) === normalized || lower(label) === normalized || (number && lower(number) === normalized)
+      const earlierNumber = earlierNumberOf(entityType, row)
+      const byEarlierNumber = Boolean(earlierNumber) && lower(earlierNumber).includes(normalized) && !lower(number).includes(normalized)
+      const exact = lower(entityId) === normalized || lower(label) === normalized || (number && lower(number) === normalized) || lower(earlierNumber) === normalized
       const canonicalRoute = route.endsWith('=') ? `${route}${encodeURIComponent(entityId)}` : `${route}/${encodeURIComponent(entityId)}`
       results.push({
         id: `${entityType}:${entityId}`,
@@ -72,14 +77,15 @@ export function searchRuntimeBusinessContext(context, query, { limit = 15 } = {}
         entityLabel: label,
         label,
         ...(number ? { number } : {}),
+        ...(byEarlierNumber ? { earlierNumber } : {}),
         ...(code && code !== label ? { code } : {}),
         subtitle: text(row.status || row.statusLabel || row.supplierName || row.customerName),
         status: text(row.status || row.statusLabel),
         canonicalRoute,
         deepLink: canonicalRoute,
         sourceRepository,
-        score: exact ? 120 : lower(entityId).includes(normalized) || lower(number).includes(normalized) ? 95 : loose ? 60 : 72,
-        matchedFields: exact ? [number && lower(number) === normalized ? 'number' : 'entityId'] : ['runtimeRecord'],
+        score: exact ? 120 : lower(entityId).includes(normalized) || lower(number).includes(normalized) || byEarlierNumber ? 95 : loose ? 60 : 72,
+        matchedFields: exact ? [number && lower(number) === normalized ? 'number' : byEarlierNumber ? 'earlierNumber' : 'entityId'] : ['runtimeRecord'],
         // sourceRepository names the internal repository the row came from; it is
         // for diagnostics and never shown, so the result carries no evidence row.
         evidence: [],

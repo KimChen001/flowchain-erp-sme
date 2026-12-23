@@ -16,6 +16,7 @@ import { listItemSupplierRecords } from './master-data-commands.mjs'
 import { OPEN_PURCHASE_REQUEST_STATUSES } from '../../shared/purchase-suggestion.mjs'
 import { can } from '../auth/authorization-service.mjs'
 import { APPROVAL_KINDS, approverStanding, mayApprove } from './self-approval.mjs'
+import { isImportedHistory, isImportedOrderHistory } from './imported-history.mjs'
 
 // Open sales orders outside the business context's latest orders, read by id
 // for the chat's list of orders still to ship.
@@ -375,6 +376,7 @@ function receiptsByOrder(receiptRows) {
       reversed: Boolean(row.reversedAt) || text(row.postingStatus) === 'reversed',
       accepted: lines.reduce((sum, line) => sum + (amount(line.acceptedQty) ?? 0), 0), rejected: lines.reduce((sum, line) => sum + (amount(line.rejectedQty) ?? 0), 0),
       unit: [...new Set(lines.map((line) => text(line.unit)).filter(Boolean))].join('/') || null,
+      ...(isImportedHistory(row) ? { importedHistory: true } : {}),
     })
   }
   for (const poId of Object.keys(byPo)) byPo[poId].sort((a, b) => text(a.arrivedDay).localeCompare(text(b.arrivedDay)) || a.documentNumber.localeCompare(b.documentNumber))
@@ -523,6 +525,9 @@ export async function readAiSkillFacts(skillContext, { openPurchaseRequests = fa
     const lines = purchaseOrderLines(reportRows, visibility)
     const { skusById, openById: openLinesById, closedById: closedLinesById } = lines
     const rawStatusById = new Map(reportRows.map((po) => [text(po.id), text(po.status)]))
+    // An imported order: the number it had in the system used before, and
+    // whether it was already finished there (imported history).
+    const importedById = new Map(reportRows.filter((po) => text(po.importedNumber)).map((po) => [text(po.id), { earlierNumber: text(po.importedNumber), ...(isImportedOrderHistory(po) ? { importedHistory: true } : {}) }]))
     facts.purchaseOrders = {
       open: openReport.summary.open,
       overdue: openReport.summary.overdue,
@@ -540,6 +545,7 @@ export async function readAiSkillFacts(skillContext, { openPurchaseRequests = fa
       remaining: row.remaining, unit: row.unit, amount: visibility.amounts.purchase_order_amounts ? row.amount : null, currency: row.currency,
       isOpen: row.isOpen, dataIncomplete: row.dataIncomplete, skus: skusById.get(row.id) || [], openLines: openLinesById.get(row.id) || [],
       closedLines: closedLinesById.get(row.id) || [],
+      ...importedById.get(text(row.id)),
     }))
     // The stored status after alias normalisation ("待审批" is
     // pending_approval), the way the purchase orders list filters it.
