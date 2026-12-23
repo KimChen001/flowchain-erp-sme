@@ -289,11 +289,24 @@ costs at most an hour of delay, which is enough for purchasing work.
 
 ### 4.9 As built (2026-12-23)
 
-Built first: the rule and run tables, the Reorder drafts template, the dry run
-and a run its owner asks for (`server/services/automation-service.mjs`). It is
-off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`, and nothing starts a run
-by itself. The timer, the list with its chat line, and setting one up by chat
-follow in that order.
+Built: the rule and run tables, the Reorder drafts template, the dry run and a
+run its owner asks for (`server/services/automation-service.mjs`), and the timer
+that starts the due ones (`server/services/automation-timer.mjs`). All of it is
+off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`. The list with its chat
+line, and setting one up by chat, follow in that order.
+
+The timer, as §4.4 option A: once a minute, in the web process, by the
+workspace's own clock.
+
+- A period is a day of the workspace. Its run carries that day as its key, so it
+  runs once whatever restarts, however many servers there are, and on the days
+  the clocks change.
+- After a stop, the last period missed is made up at the start; older ones are not.
+- A rule counts from when it was switched on or last changed, so a rule moved from
+  Friday to Monday on a Wednesday does not make up the Monday before.
+- A failed run is tried again after 10 minutes, three times in all.
+- At a shutdown the server waits for the run under way. One that is cut off
+  anyway is finished at the next start and keeps the drafts it made.
 
 What differs from the sections above:
 

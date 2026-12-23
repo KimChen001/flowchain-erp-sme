@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { backfillTenantAuthorization } from '../../server/auth/authorization-backfill.mjs'
-import { createScmServer } from '../../server/bootstrap/scm-server.mjs'
+import { createScmServer, startScmServer } from '../../server/bootstrap/scm-server.mjs'
 import { automationFingerprint, parseAutomationSpec } from '../../server/domain/automation-rules.mjs'
 import { saveItemSupplier } from '../../server/domain/master-data-commands.mjs'
 import { createPrismaClient, disconnectPrismaClient } from '../../server/persistence/prisma-client.mjs'
 import { createDatabaseRepositoryRegistry } from '../../server/repositories/adapter-registry.mjs'
 import { createAutomationService } from '../../server/services/automation-service.mjs'
+import { createAutomationTimer } from '../../server/services/automation-timer.mjs'
 
 // Standing instructions over a real database
 // (docs/ai-onboarding-and-automation-design.md §4): a run drafts one purchase
@@ -287,4 +288,121 @@ test('the routes answer only where standing instructions are switched on, and no
   }, as(people.owner))
   const saved = (await requests()).find((row) => row.id === claimed.id)
   assert.deepEqual([saved.source, saved.metadata.automation], ['manual', undefined])
+})
+
+// A timer whose clock the test moves, on a connection of its own as another
+// server's would be.
+function timerAt(clock, { client = prisma, using = repositories, errors = [] } = {}) {
+  return createAutomationTimer({ connect: async () => client, createRepositories: () => using, now: () => new Date(clock.now), logger: {}, reportError: (error) => errors.push(error) })
+}
+// Rules of earlier tests are left out of the way, so a tick is about one.
+const only = (tenantId) => prisma.automationRule.updateMany({ where: { tenantId: { not: tenantId } }, data: { state: 'off' } })
+const runsOf = (ruleId) => prisma.automationRun.findMany({ where: { ruleId }, orderBy: { startedAt: 'asc' } })
+
+test('the timer runs a rule once per period, makes up the last one missed, and two servers share it', async () => {
+  const { tenantId, setUp, requests } = await workspace('timer')
+  const { rule } = await setUp()
+  await only(tenantId)
+  // Switched on Wednesday 23 December; the next Monday, 08:00 in New York.
+  const clock = { now: '2026-12-28T12:59:00Z' }
+  const second = await createPrismaClient(env)
+  try {
+    const mine = timerAt(clock)
+    const theirs = timerAt(clock, { client: second, using: createDatabaseRepositoryRegistry({ env, prisma: second }) })
+    await mine.tick()
+    assert.equal((await runsOf(rule.id)).length, 0)
+    clock.now = '2026-12-28T13:00:00Z'
+    await Promise.all([mine.tick(), theirs.tick()])
+    await Promise.all([mine.tick(), theirs.tick()])
+    let runs = await runsOf(rule.id)
+    assert.deepEqual(runs.map((run) => [run.periodKey, run.state, run.attempts, run.documents.length]), [['2026-12-28', 'done', 1, 2]])
+    assert.equal((await requests()).length, 2)
+    // Down for two Mondays: the last one is made up, once.
+    clock.now = '2027-01-13T17:00:00Z'
+    await timerAt(clock).tick()
+    await timerAt(clock).tick()
+    runs = await runsOf(rule.id)
+    assert.deepEqual(runs.map((run) => [run.periodKey, run.state]), [['2026-12-28', 'done'], ['2027-01-11', 'done']])
+  } finally {
+    await second.$disconnect()
+  }
+})
+
+test('the timer tries a failed run three times, ten minutes apart, and one bad rule does not stop the next', async () => {
+  const { tenantId, setUp, requests } = await workspace('retries')
+  const { rule } = await setUp()
+  const { rule: next } = await setUp({ ...WEEKLY, trigger: { ...WEEKLY.trigger, time: '08:01' } })
+  await only(tenantId)
+  let broken = true
+  const flaky = { ...repositories, procurementRequests: { ...repositories.procurementRequests, createPurchaseRequest: (...args) => { if (broken) throw new Error('database away'); return repositories.procurementRequests.createPurchaseRequest(...args) } } }
+  const clock = { now: '2026-12-28T13:00:00Z' }
+  const errors = []
+  const timer = timerAt(clock, { using: flaky, errors })
+  const state = async (id) => { const [run] = await runsOf(id); return run && [run.state, run.attempts] }
+  await timer.tick()
+  assert.deepEqual(await state(rule.id), ['failed', 1])
+  clock.now = '2026-12-28T13:09:00Z'
+  await timer.tick()
+  assert.deepEqual([await state(rule.id), await state(next.id)], [['failed', 1], ['failed', 1]], 'the second rule had its turn')
+  clock.now = '2026-12-28T13:10:00Z'
+  await timer.tick()
+  clock.now = '2026-12-28T13:20:00Z'
+  await timer.tick()
+  assert.deepEqual(await state(rule.id), ['failed', 3])
+  assert.ok(errors.length && errors.every((error) => error.message === 'database away'))
+  broken = false
+  clock.now = '2026-12-28T18:00:00Z'
+  await timer.tick()
+  assert.deepEqual([await state(rule.id), await state(next.id)], [['failed', 3], ['done', 3]], 'given up; the other had a try left')
+  assert.equal((await requests()).length, 2)
+  // A run whose server died at every try is written down as failed.
+  await prisma.automationRun.updateMany({ where: { ruleId: rule.id }, data: { state: 'running', finishedAt: null } })
+  await timer.tick()
+  const [given] = await runsOf(rule.id)
+  assert.deepEqual([given.state, given.errorCode], ['failed', 'AUTOMATION_RUN_INTERRUPTED'])
+})
+
+test('a rule counts from its last change, so the timer makes up nothing it was not asked for', async () => {
+  const { tenantId, people, as, service, setUp } = await workspace('changed')
+  const { rule } = await setUp({ ...WEEKLY, trigger: { frequency: 'weekly', weekday: 5, time: '08:00' } })
+  await only(tenantId)
+  await prisma.automationRule.update({ where: { id: rule.id }, data: { switchedOnAt: new Date('2026-12-01T00:00:00Z') } })
+  const preview = await service.preview({ spec: WEEKLY }, as(people.owner))
+  // Moved to Mondays on Wednesday 23 December: not the Monday before.
+  await service.update(rule.id, { spec: WEEKLY, fingerprint: preview.fingerprint, expectedVersion: 1 }, as(people.owner))
+  await timerAt({ now: NOW.toISOString() }).tick()
+  assert.equal((await runsOf(rule.id)).length, 0)
+  await timerAt({ now: '2026-12-28T13:00:00Z' }).tick()
+  assert.deepEqual((await runsOf(rule.id)).map((run) => [run.periodKey, run.ruleVersion]), [['2026-12-28', 2]])
+})
+
+test('the server runs what is due when it starts, only where standing instructions are switched on', async () => {
+  const { tenantId, setUp, requests } = await workspace('server')
+  const { rule } = await setUp({ ...WEEKLY, trigger: { frequency: 'daily', time: '00:00' } })
+  await only(tenantId)
+  await prisma.automationRule.update({ where: { id: rule.id }, data: { switchedOnAt: new Date(Date.now() - 3 * 86_400_000) } })
+  const before = process.env.FLOWCHAIN_STANDING_INSTRUCTIONS
+  const lines = []
+  const logger = { info: (line) => lines.push(line), warn() {}, error: (line) => lines.push(line) }
+  // Waits for the log line a run leaves, or for as long as given.
+  const ran = async (ms) => { for (const end = Date.now() + ms; Date.now() < end && !lines.some((line) => String(line).startsWith('[automation]'));) await new Promise((resolve) => setTimeout(resolve, 50)) }
+  const start = () => startScmServer(0, { logger })
+  try {
+    delete process.env.FLOWCHAIN_STANDING_INSTRUCTIONS
+    const off = start()
+    await ran(1500)
+    await off.shutdown('test')
+    assert.equal((await runsOf(rule.id)).length, 0, lines.join('\n'))
+    process.env.FLOWCHAIN_STANDING_INSTRUCTIONS = 'true'
+    const on = start()
+    await ran(20_000)
+    await on.shutdown('test')
+    const runs = await runsOf(rule.id)
+    assert.deepEqual(runs.map((run) => [run.state, run.documents.length]), [['done', 2]], lines.join('\n'))
+    assert.equal((await requests()).length, 2)
+    assert.ok(lines.includes(`[automation] done: rule ${rule.id}, period ${runs[0].periodKey}, 2 drafts`), lines.join('\n'))
+  } finally {
+    if (before === undefined) delete process.env.FLOWCHAIN_STANDING_INSTRUCTIONS
+    else process.env.FLOWCHAIN_STANDING_INSTRUCTIONS = before
+  }
 })

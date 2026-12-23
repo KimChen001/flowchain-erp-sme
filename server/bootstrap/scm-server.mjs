@@ -21,6 +21,10 @@ import { createApprovalNotifier } from "../notifications/approval-notifier.mjs";
 import { checkRuntimeReadiness } from "../domain/runtime-readiness.mjs";
 import { createServerLifecycle, registerProcessErrorHandlers, registerShutdownSignals } from "./server-lifecycle.mjs";
 import { createErrorReporter } from "../observability/error-reporter.mjs";
+import { getPrismaClient } from "../persistence/prisma-client.mjs";
+import { createDatabaseRepositoryRegistry } from "../repositories/adapter-registry.mjs";
+import { standingInstructionsOn } from "../routes/automation-rules.routes.mjs";
+import { createAutomationTimer } from "../services/automation-timer.mjs";
 import {
   actorFromBody,
   applyWorkflowTransition,
@@ -835,10 +839,20 @@ export function startScmServer(listenPort = port, options = {}) {
     errorLogger: logger,
     errorReporter,
   });
+  // The standing instructions' timer, only where they are switched on.
+  const automationTimer = standingInstructionsOn(process.env) && process.env.DATABASE_URL
+    ? createAutomationTimer({
+      connect: () => getPrismaClient(process.env),
+      createRepositories: (prisma) => createDatabaseRepositoryRegistry({ env: process.env, prisma }),
+      logger,
+      reportError: (error) => errorReporter.report(error, { phase: "automation" }),
+    })
+    : null;
   const lifecycle = createServerLifecycle({
     server,
     logger,
     shutdownTimeoutMs: options.shutdownTimeoutMs,
+    stopWork: automationTimer ? () => automationTimer.stop() : null,
   });
   const unregisterSignals = registerShutdownSignals({ lifecycle, logger });
   const unregisterProcessErrors = registerProcessErrorHandlers({ reporter: errorReporter });
@@ -853,6 +867,7 @@ export function startScmServer(listenPort = port, options = {}) {
   };
   server.listen(listenPort, () => {
     logger.info?.(`FlowChain listening on http://127.0.0.1:${listenPort}`);
+    automationTimer?.start();
   });
   return server;
 }

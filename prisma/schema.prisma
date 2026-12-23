@@ -3785,7 +3785,8 @@ model AutomationRule {
   pauseReason  String?
   version      Int             @default(1)
   sourceText   String?
-  // When it was last switched on: the runs before it do not pause it again.
+  // When it was last switched on or changed: it is due only from then on, and
+  // the runs before it do not pause it again.
   switchedOnAt DateTime        @default(now())
   createdAt    DateTime        @default(now())
   updatedAt    DateTime        @updatedAt
