@@ -272,7 +272,7 @@ export function PurchaseOrderChangeDialog({ poId, number, start, keyFor, onClose
         {!pricesHidden && (
           <div className="mt-4 flex items-baseline justify-between text-[13px] font-semibold tabular-nums" data-testid="po-change-total">
             <span>{tr("total")}</span>
-            <span>{total !== null && total !== order.totalAmount ? <><span className="mr-2 font-normal" style={{ color: A.sub }}>{money(order.totalAmount)} →</span>{money(total)}</> : money(total ?? order.totalAmount)}</span>
+            <span>{total !== order.totalAmount && order.totalAmount !== null ? <><span className="mr-2 font-normal" style={{ color: A.sub }}>{money(order.totalAmount)} →</span>{total === null ? "—" : money(total)}</> : money(total)}</span>
           </div>
         )}
       </div>

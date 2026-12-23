@@ -186,7 +186,7 @@ export function SalesOrderChangePanel({ order: opened, lines: openedLines, start
         </div>
         <div className="mt-4 flex items-baseline justify-between text-[13px] font-semibold tabular-nums" data-testid="so-change-total">
           <span>{say("Order total", "订单总额")}</span>
-          <span>{total !== totalNow && total !== null && totalNow !== null ? <><span className="mr-2 font-normal" style={{ color: A.sub }}>{money(totalNow)} →</span>{money(total)}</> : money(total ?? totalNow)}</span>
+          <span>{total !== totalNow && totalNow !== null ? <><span className="mr-2 font-normal" style={{ color: A.sub }}>{money(totalNow)} →</span>{money(total)}</> : money(total)}</span>
         </div>
         {refusal("")}
       </div>

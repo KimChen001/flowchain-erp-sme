@@ -428,12 +428,15 @@ test("a change to a sales order asked for in the chat asks for the price of its 
   const dialog = page.getByRole("dialog", { name: "Change LOCAL-DEMO-SO-001" });
   await expect(dialog.getByTestId("so-change-quantity-TST-001")).toHaveValue("40");
   await expect(dialog.getByTestId("so-change-new-quantity")).toHaveValue("20");
+  // No new total while the new line has no price.
+  await expect(dialog.getByTestId("so-change-total")).toHaveText("Order total$6,300.00 →—");
   await shot(page, "chat-change-window-phone");
   // On a phone the window covers the chat, and nothing is cut off.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
   await dialog.getByTestId("so-change-save").click();
   await expect(dialog.getByTestId("so-change-new-price")).toBeFocused();
   await dialog.getByTestId("so-change-new-price").fill("30");
+  await expect(dialog.getByTestId("so-change-total")).toHaveText("Order total$6,300.00 →$7,800.00");
   await dialog.getByTestId("so-change-reason").fill("The customer ordered more");
   await dialog.getByTestId("so-change-save").click();
   await expect(card.getByTestId("ai-v2-order-change-saved")).toHaveText("Changed");
