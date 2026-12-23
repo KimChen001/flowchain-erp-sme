@@ -70,8 +70,9 @@ test("a return starts from the document that moved the goods", async () => {
   assert.match(action, /returns\.request\.create/);
   assert.match(action, /returns\.customer_request\.manage/);
   assert.match(action, /canOpenRoute\("inventory:return-request-new"\)/);
-  // Goods received before this workspace started are not in its stock.
-  assert.match(receiving, /postingStatus === 'posted' && !grn\.importedHistory && <ReturnAction receiptId=/);
+  // Also on an imported receipt: opening stock counts its goods, and the
+  // server takes the return.
+  assert.match(receiving, /postingStatus === 'posted' && <ReturnAction receiptId=/);
   assert.match(outbound, /\{posted && <ReturnAction shipmentId=/);
   assert.match(purchasing, /<ReturnList kind="requests" only="supplier_return" \/>/);
   assert.match(sales, /<ReturnList kind="requests" only="customer_return" \/>/);
