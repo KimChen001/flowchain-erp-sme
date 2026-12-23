@@ -110,6 +110,62 @@ test("a bill that arrives before the goods is recorded and waits for its receipt
   await expect(page.getByRole("row").filter({ hasText: "UI-BILL-EARLY" }).getByTestId("bill-awaiting-receipt")).toBeVisible();
 });
 
+test("the form does not show under its own buttons, and Tab stops clear of them", async ({ page }) => {
+  await signIn(page, "manager@example.com");
+  for (const size of [{ width: 1280, height: 720 }, { width: 375, height: 812 }]) {
+    await page.setViewportSize(size);
+    await page.goto("/app/procurement/bills/new?po=finance-browser-po-awaiting");
+    const bar = page.locator(".form-action-bar");
+    await expect(bar).toBeVisible();
+    await expect(page.getByTestId("supplier-invoice-supplier")).toHaveValue("finance-browser-supplier");
+    // While the bar is stuck, only the bar, its strip and the assistant's button are there.
+    await expect.poll(() => bar.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const showing = new Set<string>();
+      for (let y = box.top + 14; y < window.innerHeight - 6; y += 4) {
+        for (let x = box.left + 14; x < box.right - 14; x += 20) {
+          const top = document.elementFromPoint(x, y);
+          if (top && !el.contains(top) && !top.closest("button.fixed")) showing.add(top.tagName);
+        }
+      }
+      return [...showing];
+    })).toEqual([]);
+    // Every field reached with Tab can be seen.
+    await page.getByTestId("supplier-invoice-supplier").focus();
+    for (let step = 0; step < 24; step += 1) {
+      await page.keyboard.press("Tab");
+      const where = await bar.evaluate((el) => {
+        const field = document.activeElement as HTMLElement;
+        if (el.contains(field)) return "bar";
+        return field.getBoundingClientRect().bottom <= el.getBoundingClientRect().top ? "clear" : `${field.tagName} under the bar`;
+      });
+      if (where === "bar") break;
+      expect(where).toBe("clear");
+    }
+    await expect(bar.locator(":focus")).toHaveCount(1);
+  }
+});
+
+test("the account menu opens over a list's column names", async ({ page }) => {
+  await signIn(page, "manager@example.com");
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.goto("/app/procurement/bills");
+  const heading = page.locator("table[data-list-cards] thead th").first();
+  await expect(heading).toBeVisible();
+  await page.getByTestId("app-main").evaluate((el) => {
+    el.scrollTo(0, document.querySelector("table[data-list-cards] thead th")!.getBoundingClientRect().top - 100);
+  });
+  await page.locator("header").getByRole("button", { name: "Finance Manager" }).click();
+  const signOut = page.locator("header").getByRole("button", { name: /退出登录|Sign out|Log out/ });
+  const [row, last] = [await heading.boundingBox(), await signOut.boundingBox()];
+  // The menu's last entry does lie over the column names here.
+  expect(last!.y + last!.height).toBeGreaterThan(row!.y);
+  expect(await signOut.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.left + 20, box.bottom - 2));
+  })).toBe(true);
+});
+
 test("a waiting bill is linked to its receipt, then matched and approved", async ({ page }) => {
   await signIn(page, "manager@example.com");
   await page.goto("/app/procurement/bills/new?po=finance-browser-po");

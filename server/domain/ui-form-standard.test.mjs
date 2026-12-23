@@ -29,8 +29,22 @@ test('the form standard sits beside the shared UI and covers sections, fields, r
   // Stuck to the bottom of main, whose own bottom padding clears the
   // assistant button; an offset here would count that room twice.
   assert.match(bar, /sticky bottom-0 /)
+  // The form does not show again in the strip under a stuck bar.
+  assert.match(bar, /form-action-bar sticky/)
+  const css = read('src/styles/forms.css')
+  // On its own, not through index.css: Tailwind's build step drops the query.
+  assert.match(read('src/main.tsx'), /import ["'][^"']*styles\/forms\.css["']/)
+  assert.doesNotMatch(read('src/styles/index.css'), /forms\.css/)
+  assert.match(css, /@container scroll-state\(stuck: bottom\) \{\s+\.form-action-bar::after/)
+  assert.match(css, /\[role="dialog"\] \.form-action-bar::after \{\s+display: none;/)
   const app = read('src/app/FlowChainApp.tsx')
   assert.match(app, /<main\s+className="[^"]*pb-20 sm:p-6 sm:pb-24"/)
+  // The strip is as tall as that padding, and a field reached with Tab stops clear of both.
+  assert.match(css, /height: 5rem;/)
+  assert.match(css, /@media \(min-width: 640px\) \{\s+\.form-action-bar::after \{\s+height: 6rem;/)
+  assert.match(css, /main:has\(\.form-action-bar\) \{\s+scroll-padding-bottom: 11rem;/)
+  // The top bar's menus open over a table's sticky header (z 31).
+  assert.match(app, /<header\s+className="relative z-\[35\] /)
   for (const file of FORMS) assert.doesNotMatch(read(file), /ref=\{formRef\} className="[^"]*\bpb-/, `${file} adds no bottom padding of its own`)
 })
 
