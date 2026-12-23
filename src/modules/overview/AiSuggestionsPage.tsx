@@ -23,7 +23,7 @@ const SHOWN = 5;
 const COPY = {
   en: {
     title: "Priorities from Today's work",
-    body: "The actions below come from Today's work: purchase orders past or near their date, items to reorder, supplier and customer invoices and sales orders to ship. Each row opens its record.",
+    body: "What is due or needs a decision, from Today. Each row opens its record.",
     summary: "{total} actions need attention, {overdue} of them overdue.",
     summaryOne: "1 action needs attention.",
     summaryOneOverdue: "1 action needs attention, and it is overdue.",
@@ -43,7 +43,7 @@ const COPY = {
   },
   zh: {
     title: "今日需处理中的重点",
-    body: "以下事项来自今日需处理：逾期或即将到期的采购订单、需补货物料、采购发票和销售发票，以及待发货的销售订单。每行可打开对应记录。",
+    body: "今日到期或需要决定的事项。每行可打开对应记录。",
     summary: "共有 {total} 项需处理，其中 {overdue} 项已逾期。",
     summaryOne: "共有 1 项需处理。",
     summaryOneOverdue: "共有 1 项需处理，且已逾期。",

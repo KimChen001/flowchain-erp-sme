@@ -857,7 +857,7 @@ function OrderList() {
       </div>
       {data && !data.capabilities.salesOrderLifecycle.enabled && (
         <div role="status" className="rounded-lg bg-slate-100 p-3 text-sm text-slate-700">
-          {copy("销售订单当前为只读；订单、库存预留和履约事实来自 PostgreSQL。")}
+          {copy("销售订单当前为只读，不能新建或更改。")}
         </div>
       )}
       {error && (

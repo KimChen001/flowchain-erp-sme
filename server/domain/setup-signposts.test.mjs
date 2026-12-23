@@ -30,7 +30,7 @@ test('no message sends people to the item\'s page for its suppliers', () => {
 test('warehouses, bins and print templates say where they are edited, linking only for those who may open Settings', () => {
   const page = read('src/modules/master-data/Page.tsx')
   assert.match(page, /warehouses: \{ text: "Warehouses and their locations are added and edited in Settings › Warehouses & access\.", link: "Open Warehouses & access", to: "\/app\/settings\/warehouse-access", routeId: "settings:warehouse-access" \}/)
-  assert.match(page, /"print-templates": \{ text: "These are the built-in print layouts\. To change what prints \(the letterhead, document titles, columns and the notes on each document\), use Settings › Company & workspace › Documents\.", link: "Open document settings", to: "\/app\/settings\/company", routeId: "settings:company" \}/)
+  assert.match(page, /"print-templates": \{ text: "To change what prints, use Settings › Company & workspace › Documents\.", link: "Open document settings", to: "\/app\/settings\/company", routeId: "settings:company" \}/)
   assert.match(page, /\{canOpenRoute\(SETTINGS_SIGNPOSTS\[tab\]\.routeId\) && <>\{" "\}<Link to=\{SETTINGS_SIGNPOSTS\[tab\]\.to\}/)
   assert.match(read('src/modules/master-data/BinListPage.tsx'), /\{canOpenRoute\("settings:warehouse-access"\) && <>\{" "\}<Link to="\/app\/settings\/warehouse-access"/)
   // There is no logo setting, and copies of templates are gone for good.
@@ -46,7 +46,7 @@ test('warehouses, bins and print templates say where they are edited, linking on
     'Open suppliers', 'Warehouses and their locations are added and edited in Settings › Warehouses & access.', 'Open Warehouses & access',
     'No warehouses yet. Add them in Settings › Warehouses & access.',
     'Bins listed here hold stock. To add a location before stock arrives, use Settings › Warehouses & access.',
-    'These are the built-in print layouts. To change what prints (the letterhead, document titles, columns and the notes on each document), use Settings › Company & workspace › Documents.',
+    'To change what prints, use Settings › Company & workspace › Documents.',
     'Open document settings',
   ]) assert.ok(zh.includes(`${JSON.stringify(english)}: "`), english)
   assert.match(zh, /“设置 › 公司与工作区 › 单据文件”/)
