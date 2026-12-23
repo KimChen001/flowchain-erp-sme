@@ -104,6 +104,9 @@ and under its cap. Each model call sends:
 
 The audit row of each answer keeps codes and counts only: the tools called,
 the model, the tokens and the cost, never the question or the answer's words.
+The words are kept in the workspace's own database for the user's conversation
+history: deleted 90 days after the conversation was last used, or when the user
+deletes it, and readable only by that user.
 
 ## On the trial servers (MIT Parley)
 

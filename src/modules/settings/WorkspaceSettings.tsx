@@ -299,7 +299,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     <div className={`flex flex-wrap items-start justify-between gap-3 ${(view === "profile" || view === "company") ? "" : "hidden"}`}>
       <p className="max-w-3xl text-sm text-slate-500">{view === "profile"
         ? (language === "en-US" ? "Your name, interface language, default warehouse and approval emails." : "你的姓名、界面语言、默认仓库和审批邮件。")
-        : (language === "en-US" ? "Basic information for this workspace: names, timezone, currency, regional format and default language." : "当前工作区的基础信息：名称、时区、本位币、区域格式和默认语言。")}</p>
+        : (language === "en-US" ? "Names, timezone, currency and language for the whole workspace." : "整个工作区的名称、时区、本位币和语言。")}</p>
       {view === "profile" && <SaveActions state={profileState} onCancel={() => setProfile(savedProfile)} onSave={saveProfile} />}
       {view === "company" && canEditWorkspace && <SaveActions state={workspaceState} onCancel={() => setWorkspace(savedWorkspace)} onSave={saveWorkspace} />}
     </div>
