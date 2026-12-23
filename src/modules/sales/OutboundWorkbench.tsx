@@ -70,6 +70,8 @@ import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { ExportButton, ListCard, ListSearchCard, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { changeSentences, type OrderChanges } from "./orderChange";
+import { SalesOrderChangePanel } from "./SalesOrderChangePanel";
 import { SalesOrderClosePanel } from "./SalesOrderClosePanel";
 import { SALES_ORDER_CLOSE_REASONS } from "../../i18n/salesOrderCloseReasons";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
@@ -247,6 +249,8 @@ type Workbench = {
     entityId: string;
     commandExecutionId?: string | null;
     idempotencyKey?: string | null;
+    // What a change to the order changed.
+    changes?: OrderChanges;
   }>;
   reconciliation: {
     status: string;
@@ -1552,6 +1556,8 @@ function OrderDetail({ id }: { id: string }) {
     [loading, setLoading] = useState(true),
     [preview, setPreview] = useState<Preview | null>(null),
     [intent, setIntent] = useState(""),
+    // The "Change order" dialog, which is its own (SalesOrderChangePanel).
+    [changing, setChanging] = useState(false),
     [intentKey, setIntentKey] = useState(""),
     [selectedLineId, setSelectedLineId] = useState(""),
     [selectedBalanceId, setSelectedBalanceId] = useState(""),
@@ -2084,6 +2090,12 @@ function OrderDetail({ id }: { id: string }) {
     },
     warehouse: (warehouseId) => warehouseName(warehouseId) || undefined,
     unitForSku: (sku) => data.lines.find((row) => row.sku === sku)?.unit,
+    change: (changes) => changeSentences(changes, {
+      english: language === "en-US",
+      quantity: (value, unit) => quantityWithUnit(value, unit, language),
+      money: (value) => formatLocaleAmount(Number(value), data.order.currency, locale, { maximumFractionDigits: 4 }),
+      day: (value) => formatCalendarDay(value, locale),
+    }),
   };
   const unitOf = (lineId?: string) => data.lines.find((row) => row.id === lineId)?.unit;
   const qtyIn = (value: string | null | undefined, lineId?: string) => quantityWithUnit(value, unitOf(lineId), language);
@@ -2480,6 +2492,11 @@ function OrderDetail({ id }: { id: string }) {
                 {copy("确认订单")}
               </Button>
             )}
+            {a.canChange && (
+              <Button dense tone="secondary" testId="open-change-order" disabled={saving} onClick={() => setChanging(true)}>
+                {say("Change order", "修改订单")}
+              </Button>
+            )}
             {a.canHold && (
               <Button
                 dense
@@ -2860,6 +2877,23 @@ function OrderDetail({ id }: { id: string }) {
         )}
         <ReconciliationRules checks={data.reconciliation.checks} subject={checkSubject} />
       </Section>}
+      {changing && (
+        <SalesOrderChangePanel
+          order={data.order}
+          lines={data.lines}
+          errorText={(cause) => copy(message(cause))}
+          onClose={() => setChanging(false)}
+          onSaved={() => {
+            setChanging(false);
+            toast.success(say(`Changed ${data.order.orderNumber}`, `已修改 ${data.order.orderNumber}`));
+            void refresh();
+          }}
+          onStale={(cause) => {
+            setChanging(false);
+            void refresh().then(() => setError(message(cause)));
+          }}
+        />
+      )}
       {intent && (
         <ActionDialog
           title={
@@ -4032,6 +4066,11 @@ function Timeline({
         {stamp(x.occurredAt)}
         {x.summary && x.summary !== x.title ? ` · ${summary(x)}` : ""}
       </div>
+      {x.changes && lookup.change && (
+        <ul className="mt-0.5 text-xs text-slate-600" data-testid="order-change-lines">
+          {lookup.change(x.changes).map((sentence) => <li key={sentence}>{sentence}</li>)}
+        </ul>
+      )}
     </div>
   );
   return (

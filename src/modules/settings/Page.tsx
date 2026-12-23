@@ -68,7 +68,7 @@ const AUDIT_ACTIONS: Record<string, [string, string]> = {
   create_sales_order_draft: ['Sales order draft created', '销售订单草稿已创建'], revise_sales_order_draft: ['Sales order draft revised', '销售订单草稿已修改'],
   confirm_sales_order: ['Sales order confirmed', '销售订单已确认'], hold_sales_order: ['Sales order put on hold', '销售订单已暂停'],
   resume_sales_order: ['Sales order resumed', '销售订单已恢复'], sales_order_cancelled: ['Sales order cancelled', '销售订单已取消'],
-  sales_order_remainder_closed: ['Rest of a sales order closed', '销售订单剩余数量已关闭'], sales_order_reopened: ['Sales order reopened', '销售订单已重新打开'],
+  sales_order_remainder_closed: ['Rest of a sales order closed', '销售订单剩余数量已关闭'], sales_order_reopened: ['Sales order reopened', '销售订单已重新打开'], sales_order_changed: ['Sales order changed', '销售订单已修改'],
   sales_inventory_reserved: ['Stock reserved for a sales order', '已为销售订单预留库存'], sales_reservation_released: ['Stock reservation released', '已释放库存预留'],
   shipment_draft_created: ['Shipment created', '发货单已创建'], shipment_draft_cancelled: ['Shipment cancelled', '发货单已取消'],
   sales_shipment_posted: ['Shipment posted', '发货单已过账'], sales_shipment_reversed: ['Shipment reversed', '发货单已冲销'],

@@ -209,7 +209,9 @@ modelled on `PurchaseOrderPromiseRevision`:
   `closed`, so "confirmed" means work is left.
 
 Built 2026-12-23: the remainder close, reopening it, and closed when done
-(`docs/outbound-posting-workbench.md` §10). Revising a confirmed order is next.
+(`docs/outbound-posting-workbench.md` §10), and revising a confirmed order
+(§32 there). A revision is kept in the order's audit record, not in a table of
+its own, because nothing has to approve it.
 
 ## 3. B. History import
 
