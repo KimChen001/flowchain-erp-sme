@@ -8,6 +8,7 @@ import { reportReadAccess, scopeBusinessContext, sendReadAccessError } from '../
 import { allocationTruncatedSubjects, createReorderListReadService } from '../domain/reorder-list-read-service.mjs'
 import { buildRuntimeInventoryAllocation } from '../domain/runtime-inventory-allocation-read-model.mjs'
 import { tenantCalendarDay } from '../domain/tenant-calendar-day.mjs'
+import { readStockFacts } from '../domain/stock-health.mjs'
 
 // The dashboards with their own subject; any other subject reads as the overview.
 const DASHBOARD_SUBJECTS = new Set(['overview', 'procurement', 'sales', 'inventory', 'finance', 'suppliers'])
@@ -96,14 +97,29 @@ async function routeReports(ctx) {
   // not judge items then), or the database cannot be read.
   const overviewOptions = async (reader, subject) => {
     const options = await reportOptions(reader.allocationContext, reader.warehouseIds)
+    if (subject === 'inventory') return { ...options, stockFacts: await stockFacts(reader, options) }
     if (DASHBOARD_SUBJECTS.has(subject) && subject !== 'overview') return options
     return { ...options, reorder: await reorderSummary(reader, options) }
+  }
+  const reportPrisma = async () => {
+    const env = ctx.env || process.env
+    return ctx.reportsPrisma || ctx.inventoryPrisma || (env.DATABASE_URL ? await getPrismaClient(env) : null)
+  }
+  // What the inventory dashboard needs to value stock: each item's price and
+  // selling pace. Without them it shows its quantity figures.
+  const stockFacts = async ({ access }, { now, timeZone }) => {
+    if (!access.collections.inventoryItems || !access.prices || !ctx.identity?.tenantId) return null
+    try {
+      const prisma = await reportPrisma()
+      return prisma ? await readStockFacts({ prisma, tenantId: ctx.identity.tenantId, prices: access.prices, warehouseIds: access.warehouseIds ?? null, today: tenantCalendarDay(now, timeZone), timeZone }) : null
+    } catch {
+      return null
+    }
   }
   const reorderSummary = async ({ allocationContext, access }, { now, timeZone }) => {
     if (!access.collections.inventoryItems || !ctx.identity?.tenantId) return null
     try {
-      const env = ctx.env || process.env
-      const prisma = ctx.reportsPrisma || ctx.inventoryPrisma || (env.DATABASE_URL ? await getPrismaClient(env) : null)
+      const prisma = await reportPrisma()
       if (!prisma) return null
       const list = await createReorderListReadService({ prisma }).read({
         tenantId: ctx.identity.tenantId,

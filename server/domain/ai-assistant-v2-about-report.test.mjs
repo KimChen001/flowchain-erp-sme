@@ -12,10 +12,13 @@ import { buildRuntimeGovernedReport, previousPeriod } from './runtime-report-rea
 const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
 const SUBJECTS = ['overview', 'procurement', 'sales', 'inventory', 'finance', 'suppliers']
 const EMPTY = { purchaseOrders: [], salesOrders: [], supplierInvoices: [], receipts: [], suppliers: [], inventoryItems: [], items: [] }
-const figureIds = () => [...new Set(SUBJECTS.flatMap((subject) => {
-  const report = buildRuntimeGovernedReport(EMPTY, { subject })
-  return [...report.kpis, ...report.charts].map((item) => item.id)
-}))]
+// The inventory dashboard has other figures when its stock can be valued.
+const VALUED = { ...EMPTY, inventoryItems: [{ sku: 'A-1', unit: 'pcs', currentStock: 10, onHand: 10 }] }
+const FACTS = { status: 'ok', currency: 'USD', items: new Map([['A-1', { unitPrice: 2, perDay: 1, abc: 'A' }]]) }
+const figureIds = () => [...new Set([
+  ...SUBJECTS.map((subject) => buildRuntimeGovernedReport(EMPTY, { subject })),
+  buildRuntimeGovernedReport(VALUED, { subject: 'inventory' }, { stockFacts: FACTS }),
+].flatMap((report) => [...report.kpis, ...report.charts].map((item) => item.id)))]
 const spend = { dashboard: 'procurement', figure: 'purchase_order_amount', title: 'Committed PO amount', from: '2026-12-01', to: '2026-12-22' }
 
 test('every figure of the dashboards has a topic, but the record counts no tool reads', () => {

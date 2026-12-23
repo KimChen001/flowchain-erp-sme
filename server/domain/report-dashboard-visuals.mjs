@@ -4,6 +4,7 @@ import { ALL_PURCHASE_ORDERS, OVERVIEW_TABS, WITHHELD_RECORDS, WITHHELD_SUBJECT 
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from './procurement-status-authority.mjs'
 import { reportCurrencyCode } from './report-currency.mjs'
 import { SUPPLIER_SCORECARD_RULES, evaluatePromiseLine, scorecardPurchaseOrderStanding, summarizeScorecardLines } from './supplier-scorecard.mjs'
+import { BEYOND_LIMIT, WITHIN_LIMIT } from './stock-health.mjs'
 import { instantCalendarDay } from './tenant-calendar-day.mjs'
 
 // The analytics visuals of each report dashboard. Every visual aggregates the
@@ -600,6 +601,17 @@ function stockPositionVisual(id, balances) {
   return visual(id, 'Stock position by SKU', 'stacked_bar', rows, { seriesKeys: ['Available', 'Reserved quantity', 'Short now'], colors: ['#16a34a', '#2563eb', '#dc2626'], orientation: 'horizontal', drilldownPath: '/app/inventory', description: 'Each SKU in its own unit. Shortage is open demand that available stock does not cover; incoming purchase orders are not counted.' })
 }
 
+// Where the money in stock sits (stock-health.mjs): by how long it lasts, by
+// A/B/C class, and the items with the most stock past 90 days of sales.
+function stockHealthVisuals(health) {
+  const money = { unit: 'currency', currencyCode: health.currency }
+  return [
+    visual('inventory_value_by_cover', 'Stock value by days of supply', 'bar', health.cover, { ...money, drilldownPath: '/app/inventory/demand', description: 'Days each item lasts at its sales of the last 13 weeks.' }),
+    ...(health.classes.length ? [visual('inventory_value_by_class', 'Stock value by A/B/C class', 'stacked_bar', health.classes, { ...money, seriesKeys: [WITHIN_LIMIT, BEYOND_LIMIT], colors: ['#2563eb', '#f59e0b'], drilldownPath: '/app/inventory/demand', description: 'A items make 80% of sales, B the next 15%, C the rest.' })] : []),
+    rankingVisual('inventory_value_beyond', 'Most stock beyond 90 days of sales', health.beyond, { ...money, drilldownPath: '/app/inventory/demand', description: 'Value of the stock that outlasts 90 days of sales.', emptyState: 'No stock beyond 90 days of sales.' }),
+  ]
+}
+
 function atpVisual(id, balances) {
   const rows = balances.filter(row => known(row.availableToPromise) !== null).map(row => ({ name: row.id, value: known(row.availableToPromise) }))
   return rankingVisual(id, 'Available to promise by SKU', rows, { drilldownPath: '/app/inventory', description: 'On hand plus incoming, less reservations and open demand, in each SKU\'s unit. Negative values cannot be promised.', ascending: true, limit: 12 })
@@ -623,7 +635,7 @@ function riskMatrixVisual(id, balances) {
 // partial: the months the range or today cuts short (partialMonths).
 // restrictedSubjects: the subjects the reader may not read (the overview
 // leaves their series out and says its charts over them are withheld).
-export function buildDashboardVisuals({ subject, context, all, query, purchaseOrderIdsAnyDate, restrictedAmounts = {}, restrictedSubjects = new Set(), today = '', timeZone, salesDemand = [], onTimeWithheld = null, promiseOptions = {}, partial = partialMonths({ today, from: query?.from, to: query?.to }) }) {
+export function buildDashboardVisuals({ subject, context, all, query, purchaseOrderIdsAnyDate, restrictedAmounts = {}, restrictedSubjects = new Set(), today = '', timeZone, salesDemand = [], onTimeWithheld = null, promiseOptions = {}, stockHealth = null, partial = partialMonths({ today, from: query?.from, to: query?.to }) }) {
   const hidden = restrictedSubjects instanceof Set ? restrictedSubjects : new Set(array(restrictedSubjects))
   const poById = new Map(array(context.purchaseOrders).map(row => [text(row.id || row.po), row]))
   const receiptsByPo = new Map()
@@ -709,6 +721,14 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
 
   if (subject === 'inventory') {
     const balances = all.inventory_balances
+    // Valued, the stock charts replace the two that compare SKUs in
+    // different units or repeat the stock status.
+    if (stockHealth) return [
+      ...stockHealthVisuals(stockHealth),
+      stockStatusVisual('inventory_stock_status', 'Stock status', balances, '/app/inventory'),
+      stockPositionVisual('inventory_stock_position', balances),
+      atpVisual('inventory_available_to_promise', balances),
+    ]
     return [
       rankingVisual('inventory_on_hand_by_sku', 'On hand by SKU', balances.filter(row => row.quantity !== null).map(row => ({ name: row.id, value: row.quantity })), { drilldownPath: '/app/inventory', description: 'Recorded on-hand quantity, in each SKU\'s unit.', limit: 15 }),
       stockPositionVisual('inventory_stock_position', balances),

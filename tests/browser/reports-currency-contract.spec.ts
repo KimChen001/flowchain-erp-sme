@@ -156,3 +156,18 @@ test('a missing currency code blocks the total instead of borrowing a currency',
   await expect(page.getByTestId('reports-data-scope-limitations')).toContainText('missing or invalid currency code')
   expect(errors.join('\n')).not.toContain('Invalid currency code')
 })
+
+test('the inventory report leads with the money in stock and how long it lasts', async ({ page }) => {
+  await authenticate(page)
+  const stock: Array<[string, number, number, number, string | null]> = [['CUP-1', 400, 4, 6, 'A'], ['LAMP-2', 900, 12.5, 2, 'B'], ['BAG-3', 60, 3, 4, 'C'], ['CLOCK-4', 35, 20, 0, null]]
+  const context = reportContext({ inventoryItems: stock.map(([sku, onHand]) => ({ sku, itemName: sku, unit: 'pcs', currentStock: onHand, onHand, safetyStock: 0 })) })
+  const stockFacts = { status: 'ok', currency: 'GBP', items: new Map(stock.map(([sku, , unitPrice, perDay, abc]) => [sku, { unitPrice, perDay, abc }])) }
+  await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON(), { stockFacts }) }))
+  await page.goto('/app/reports/inventory')
+  // 1,600 + 11,250 + 180 + 700; 24 + 25 + 12 a day; the clocks never sold.
+  await expect(page.getByRole('button', { name: /^Stock value/ }).first()).toContainText('£13,730')
+  await expect(page.getByRole('button', { name: /^Days of supply/ }).first()).toContainText('225 days')
+  await expect(page.getByRole('button', { name: /^Stock with no sales in 13 weeks/ }).first()).toContainText('£700')
+  for (const title of ['Stock value by days of supply', 'Stock value by A/B/C class', 'Most stock beyond 90 days of sales']) await expect(page.getByText(title, { exact: true })).toBeVisible()
+  await expect(page.getByText('On hand by SKU', { exact: true })).toHaveCount(0)
+})

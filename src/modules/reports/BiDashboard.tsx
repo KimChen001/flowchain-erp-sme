@@ -88,6 +88,7 @@ const LIMITATION_LABELS: Record<string, string> = {
   inventory_scoped_to_reader_warehouses: "Inventory figures cover the warehouses your role can see.",
   receipt_runtime_has_no_records: "当前范围暂无收货记录",
   invoice_runtime_has_no_records: "当前范围暂无发票记录",
+  inventory_price_missing: "SKUs with no supplier price in the workspace currency are left out of the stock value.",
   inventory_on_hand_incomplete: "部分库存数量尚未接入，相关指标可能不完整",
   inventory_units_mixed: "Inventory uses different units; quantities are shown by SKU without a combined stock total.",
   multi_currency_unconverted: "当前包含多个币种，未进行汇率折算",
@@ -124,6 +125,7 @@ const SPAN: Record<string, number> = {
   procurement_spend_trend: 8, procurement_lifecycle: 4, procurement_supplier_pareto: 7, procurement_value_bridge: 5, procurement_spend_treemap: 7, procurement_po_status: 5, procurement_receipt_calendar: 12,
   finance_invoice_trend: 8, finance_match_rate: 4, finance_match_outcome: 4, finance_invoice_flow: 8, finance_variance_by_supplier: 6, finance_invoice_status: 6,
   sales_order_trend: 8, sales_fulfillment: 4, sales_customer_pareto: 7, sales_shipped_in_full: 5, sales_open_demand: 7, sales_order_status: 5,
+  inventory_value_by_cover: 7, inventory_value_by_class: 5, inventory_value_beyond: 7,
   inventory_on_hand_by_sku: 6, inventory_stock_position: 6, inventory_available_to_promise: 7, inventory_stock_status: 5, inventory_risk_matrix: 12,
   supplier_performance_matrix: 7, supplier_scorecard: 5, supplier_on_time: 6, supplier_spend_treemap: 6, supplier_activity_heatmap: 12,
 };
@@ -188,7 +190,7 @@ const SUPPLIER_CHARTS = ["supplier_spend_treemap", "procurement_spend_treemap", 
 const OTHER_COLOR = "#64748b";
 // Figures that are a state as of today rather than a total over the range;
 // the server does not compare them with an earlier period.
-const AS_OF_TODAY_METRICS = new Set(["open_po_count", "overdue_open_po_count", "open_sales_demand", "inventory_on_hand", "inventory_risk_sku", "out_of_stock_sku", "negative_atp_sku", "low_stock_sku", "invoices_awaiting_match", "invoices_with_exception"]);
+const AS_OF_TODAY_METRICS = new Set(["open_po_count", "overdue_open_po_count", "open_sales_demand", "inventory_on_hand", "stock_value", "stock_cover_days", "stock_unsold_value", "inventory_risk_sku", "out_of_stock_sku", "negative_atp_sku", "low_stock_sku", "invoices_awaiting_match", "invoices_with_exception"]);
 // Chart ids a link or saved view names that the report no longer has (the
 // overview's charts before round 8, say) are ignored: they neither hide a
 // chart nor count against "keep one chart visible", and are not saved again.

@@ -4,7 +4,8 @@ import { boughtInStockUnit, itemStockUnit } from './reorder-list.mjs'
 
 // The items as stored and their approved purchasing sources with reference
 // prices, for the assistant tools that price stock or what was sold
-// (inventory_value, order_quantity_costs, gross_profit). Reference prices are
+// (inventory_value, order_quantity_costs, gross_profit) and the inventory
+// report's stock value (stock-health.mjs). Reference prices are
 // masked as the master data routes mask them.
 
 const text = (value) => String(value ?? '').trim()
@@ -69,3 +70,27 @@ export async function itemSources(context, items) {
 // when the item is bought in its stock unit and the user may see prices.
 export const unitPriceOf = (item, source, prices) => (prices && source && boughtInStockUnit(item, itemStockUnit(item)) && source.referencePrice !== null && source.referencePrice !== undefined && Number.isFinite(Number(source.referencePrice)) ? Number(source.referencePrice) : null)
 export const preferredSource = (sources) => sources.find((source) => source.preferred) || sources[0] || null
+
+// Every item's price per stock unit from its preferred approved source, by
+// item id, in one currency (null when it has none in it). The supplier links
+// are read in one go, up to linkLimit: past it the answer is truncated. For a
+// reader the caller has checked may see prices.
+export async function itemPrices({ prisma, tenantId }, items, { currency, linkLimit }) {
+  const [links, suppliers] = await Promise.all([
+    listItemSupplierRecords(prisma, tenantId, { take: linkLimit + 1 }),
+    prisma.supplier.findMany({ where: { tenantId }, select: { id: true, code: true, name: true, status: true, metadata: true } }),
+  ])
+  const suppliersById = new Map(array(suppliers).map((row) => [text(row.id), row]))
+  const linksByItem = new Map()
+  for (const link of array(links)) {
+    const itemId = text(link.payload?.itemId)
+    linksByItem.set(itemId, [...(linksByItem.get(itemId) || []), link])
+  }
+  return {
+    truncated: links.length > linkLimit,
+    byItem: new Map(items.map((item) => {
+      const source = preferredSource(approvedSourcesOf(item, linksByItem.get(text(item.id)) || [], suppliersById))
+      return [text(item.id), text(source?.currency || currency).toUpperCase() === currency ? unitPriceOf(item, source, true) : null]
+    })),
+  }
+}

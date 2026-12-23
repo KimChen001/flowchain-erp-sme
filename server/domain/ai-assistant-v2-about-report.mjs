@@ -30,6 +30,7 @@ const READ_WITH = {
   deliveries: 'Rates per supplier: supplier_performance, with the same from and to. What moved the late deliveries: explain_change, metric late_deliveries.',
   supplier_invoices: 'The invoices behind it: list_supplier_invoices; what is still owed: supplier_payables. No tool splits a change in it by cause: say so instead of guessing.',
   stock: 'It is as of today; the report\'s dates do not apply. The items behind it: stock_position and reorder_list. No tool gives past stock levels; stock_movements gives one SKU\'s movements.',
+  stock_value: 'It is as of today; the report\'s dates do not apply. What each item\'s stock is worth: inventory_value. The report\'s pace is what shipped in the last 13 weeks; what to do about one item: stock_position and reorder_list. No tool gives past stock levels.',
   open_sales: 'The open sales orders behind it: list_sales_orders; whether stock covers them: stock_position.',
   suppliers: 'The suppliers: list_suppliers; what was bought from each: spend_analysis; how they deliver: supplier_performance.',
 }
