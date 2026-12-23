@@ -2795,7 +2795,7 @@ const en: Record<keyof typeof zh, string> = {
   "ai.v2.instructions.switchOn": "Switch on",
   "ai.v2.instructions.switchOff": "Switch off",
   "ai.v2.instructions.runNow": "Run now",
-  "ai.v2.instructions.draftNow": "Draft them now",
+  "ai.v2.instructions.draftNow": "Draft now",
   "ai.v2.instructions.cancel": "Cancel",
   "ai.v2.instructions.news.ready": "{n} reorder drafts are ready to check",
   "ai.v2.instructions.news.ready.one": "1 reorder draft is ready to check",

@@ -660,7 +660,7 @@ export default function FloatingAiAssistant({
             ) : null}
             {instructionsOpen ? (
               <div data-testid="ai-instructions">
-                <button type="button" data-testid="ai-instructions-back" onClick={() => setInstructionsOpen(false)} className="-ml-1 mb-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1.5 text-[13px] font-medium hover:bg-slate-50" style={{ color: A.blue }}>
+                <button type="button" data-testid="ai-instructions-back" onClick={() => { setInstructionsOpen(false); void refreshInstructions(); }} className="-ml-1 mb-2 inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1.5 text-[13px] font-medium hover:bg-slate-50" style={{ color: A.blue }}>
                   <ArrowLeft size={15} aria-hidden />
                   {translate(language, "ai.v2.history.back")}
                 </button>
