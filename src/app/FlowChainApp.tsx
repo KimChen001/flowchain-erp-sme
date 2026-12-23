@@ -1924,6 +1924,7 @@ export default function FlowChainApp() {
                             "customer_invoice",
                             "three_way_match",
                             "contract",
+                            "credit_memo",
                           ].includes(activeRoute.entityType) ? (
                           <BusinessEntityDetailPage route={activeRoute} />
                         ) : (

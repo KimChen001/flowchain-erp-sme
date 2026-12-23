@@ -7,6 +7,7 @@ import { useDetailCrumb } from "../../../components/navigation/detailCrumb";
 import { listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef } from "../../../components/ui/listLayout";
 import { tableBodyTextClass, tableScrollClass, tdClass, tdIdClass, tdNumericRightClass, thClass, thRightClass } from "../../../components/ui/workbenchTable";
 import { apiJson } from "../../../lib/api-client";
+import { ReturnCredits, creditSide } from "../../finance/CreditScreens";
 import { useWarehouseNames } from "../../../lib/useWarehouseNames";
 import { useReturnsCopy } from "../returnsCopy";
 import ReturnActivity from "./ReturnActivity";
@@ -116,6 +117,7 @@ export default function ReturnPostingDetail({ id }: { id: string }) {
         </div>
       </Card>
 
+      {posting.postingStatus === "posted" && creditSide[posting.postingType] && <ReturnCredits kind={creditSide[posting.postingType]!} postingId={posting.id} />}
       {posting.postingStatus !== "unposted" && <StockCheck value={data.reconciliation} />}
       <div className="flex flex-wrap gap-2">{(data.smartLinks || []).filter((item: any) => ["inventory-movements", "quarantine-inventory"].includes(item.id)).map((item: any) => <Link key={item.id} className={listButtonClass.outline} to={item.path}>{item.id === "quarantine-inventory" ? copy("Quarantined inventory") : copy("Inventory movements")}</Link>)}</div>
       <ReturnActivity rows={data.evidence?.audit || []} movements={data.evidence?.movements || []} />

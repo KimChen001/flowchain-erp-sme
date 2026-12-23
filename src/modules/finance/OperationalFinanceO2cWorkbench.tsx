@@ -9,6 +9,7 @@ import { fetchAllListRows } from "../../lib/listExport";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { apiErrorView, type ApiErrorView } from "../../lib/apiErrorText";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
+import { InvoiceCredits, creditPath } from "./CreditScreens";
 import { StatusChip, TwoStepAction, shownCustomerInvoiceStatus, useFinanceStatusLabel } from "./FinanceControls";
 import { PaymentRecords } from "./PaymentRecords";
 import { useI18n } from "../../i18n/I18n";
@@ -278,7 +279,7 @@ const LIST_COPY = {
   emptyCredits: ["No credit notes yet", "暂无贷项通知单"],
   // Not yet raised from these pages (design audit L2-02), so the empty list
   // does not promise one.
-  emptyCreditsDetail: ["Credit notes are recorded against a posted customer return. They cannot be created from these pages yet.", "贷项通知单需关联已过账的客户退货，目前还不能在这些页面上新建。"],
+  emptyCreditsDetail: ["Open a posted customer return to create one.", "打开已过账的客户退货单即可新建。"],
   loadFailed: ["Could not load this finance page. Try again.", "财务页面加载失败，请重试。"],
   invoiceFailed: ["Could not create the invoice. Check the shipment and lines, then try again.", "无法创建发票，请检查发货单和明细后重试。"],
   // The list's open status, in the words the invoice uses for it.
@@ -839,7 +840,7 @@ function CreditNotes() {
                 : <ListStateRow colSpan={6} state="empty" title={tr("emptyCredits")} detail={tr("emptyCreditsDetail")} />)}
               {data.items.map((row, index) => (
                 <tr className={listRowClass} style={listRowStyle(index, data.items.length)} key={row.id}>
-                  <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>{row.creditNoteNumber}</td>
+                  <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}><Link className="font-semibold text-blue-600 hover:underline" to={creditPath("customer", row.id)}>{row.creditNoteNumber}</Link></td>
                   <td className={tdNowrapClass} style={{ color: A.sub }}>{row.customerInvoiceNumber || "—"}</td>
                   <td className={`${tdNameClass} max-w-[220px] truncate`} title={row.customerName}>{row.customerName}</td>
                   <td className={tdNowrapClass} style={{ color: A.sub }}>{row.returnPostingNumber || "—"}</td>
@@ -1509,6 +1510,8 @@ function InvoiceDetail() {
           <dd className="border-t pt-1 text-right font-semibold tabular-nums" style={{ color: A.label, borderColor: A.border }} data-testid="customer-invoice-total">{money(data.totalAmount, data.currency, locale)}</dd>
         </dl>
       </Card>
+
+      <InvoiceCredits kind="customer" invoiceId={data.id} credits={data.customerCreditNotes || []} />
 
       {receivable && (
         <Card className="space-y-3 p-5" data-testid="customer-invoice-receivable" id="customer-invoice-receivable">

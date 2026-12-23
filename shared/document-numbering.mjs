@@ -28,7 +28,7 @@ export const DOCUMENT_NUMBER_TYPES = Object.freeze([
   { type: 'return_request', ruleId: 'NUM-RR', prefix: 'RR', document: 'Return Request', zh: '退货申请', applied: true },
   { type: 'return_authorization', ruleId: 'NUM-RA', prefix: 'RA', document: 'Return Authorization', zh: '退货授权', applied: true },
   { type: 'return_posting', ruleId: 'NUM-RP', prefix: 'RP', document: 'Return Posting', zh: '退货过账', applied: true },
-  { type: 'credit_note', ruleId: 'NUM-CM', prefix: 'CM', document: 'Credit Memo / Credit Note', zh: '贷项通知单', applied: false },
+  { type: 'credit_note', ruleId: 'NUM-CM', prefix: 'CM', document: 'Customer Credit Note', zh: '客户贷项通知单', applied: true },
 ].map((entry) => Object.freeze(entry)))
 
 export const DOCUMENT_NUMBER_SEPARATOR = '-'

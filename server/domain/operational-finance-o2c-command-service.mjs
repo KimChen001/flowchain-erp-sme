@@ -384,6 +384,9 @@ const normalizedCredit = (input = {}) => ({
     pricingSource: text(line.pricingSource) || "original_invoice",
     unitPrice: text(line.unitPrice),
     enteredTaxAmount: text(line.enteredTaxAmount || "0"),
+    // Only when the tax follows the invoice's, so a request without it keeps
+    // the fingerprint it had.
+    ...(text(line.taxSource) ? { taxSource: text(line.taxSource) } : {}),
   })),
 });
 
@@ -1068,11 +1071,20 @@ export function createOperationalFinanceO2cCommandService({
             input: normalized,
           }),
         );
+        // Nobody types the number: FlowChain gives it, as for an invoice. One
+        // sent through the API is kept.
+        const creditNoteNumber = preview.creditNote.creditNoteNumber || (await allocateDocumentNumber(tx, {
+          tenantId: actor.tenantId,
+          documentType: "credit_note",
+          at: now(),
+          isTaken: async (number) =>
+            Boolean(await tx.customerCreditNote.findFirst({ where: { tenantId: actor.tenantId, creditNoteNumber: number }, select: { id: true } })),
+        }));
         const row = await tx.customerCreditNote.create({
           data: {
             id: idFactory(),
             tenantId: actor.tenantId,
-            creditNoteNumber: preview.creditNote.creditNoteNumber,
+            creditNoteNumber,
             customerInvoiceId: preview.invoice.id,
             returnPostingId: preview.returnPosting.id,
             customerId: preview.invoice.customerId,

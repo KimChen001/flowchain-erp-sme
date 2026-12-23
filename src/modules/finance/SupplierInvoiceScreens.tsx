@@ -16,6 +16,7 @@ import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
 import { Notice, StatusChip, TwoStepAction, field, message, shownBillStatus } from "./FinanceControls";
+import { InvoiceCredits } from "./CreditScreens";
 import { PaymentRecords } from "./PaymentRecords";
 import { addCalendarDays } from "../../lib/prefill";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
@@ -28,11 +29,11 @@ import { knownCodeText } from "../../lib/apiErrorText";
 const REFUSALS: Record<string, readonly [string, string]> = {
   FINANCE_VERSION_CONFLICT: ["This record was changed by someone else. Refresh and try again.", "该记录已被他人修改，请刷新后重试。"],
   SUPPLIER_INVOICE_STATUS_INVALID: ["This supplier invoice's status does not allow this step. Refresh to see where it stands.", "当前状态的采购发票不能执行此操作，请刷新后查看。"],
-  SUPPLIER_INVOICE_HAS_CREDITS: ["A credit memo is recorded against this supplier invoice, so it cannot be cancelled.", "该采购发票已登记贷项通知单，不能取消。"],
+  SUPPLIER_INVOICE_HAS_CREDITS: ["A credit note is recorded against this supplier invoice, so it cannot be cancelled.", "该采购发票已登记贷项通知单，不能取消。"],
   SUPPLIER_INVOICE_NOT_APPROVED: ["Only an approved supplier invoice can have its approval reversed.", "只有已批准的采购发票可以撤销审批。"],
   SUPPLIER_INVOICE_REVERSAL_ON_HOLD: ["This supplier invoice is on hold. Release the hold first.", "该采购发票已暂停付款，请先解除暂停再撤销审批。"],
   SUPPLIER_INVOICE_REVERSAL_PAID: ["A payment is recorded for this supplier invoice.", "该采购发票已登记付款，不能撤销审批。如付款登记有误，请先作废该付款。"],
-  SUPPLIER_INVOICE_REVERSAL_CREDITED: ["An approved credit memo is taken off this supplier invoice.", "该采购发票已用已批准的贷项通知单抵减，不能撤销审批，请用新的贷项通知单更正。"],
+  SUPPLIER_INVOICE_REVERSAL_CREDITED: ["An approved credit note is taken off this supplier invoice.", "该采购发票已用已批准的贷项通知单抵减，不能撤销审批，请用新的贷项通知单更正。"],
   SUPPLIER_INVOICE_REVERSAL_EXPORTED: ["This supplier invoice is ready for the accounting export.", "该采购发票已准备导出到会计系统，不能撤销审批，请用贷项通知单更正。"],
   SUPPLIER_INVOICE_REVERSAL_SETTLEMENT: ["A settlement names this supplier invoice.", "已有结算单使用该采购发票，不能撤销审批。"],
   SUPPLIER_INVOICE_REVERSAL_REASON_REQUIRED: ["Enter why the approval is reversed.", "请填写撤销审批的原因。"],
@@ -1340,6 +1341,8 @@ export function SupplierInvoiceDetail() {
       </Card>
 
       {data.match && <MatchCard invoice={data} onDone={load} />}
+
+      <InvoiceCredits kind="supplier" invoiceId={data.id} credits={data.supplierCreditMemos || []} />
 
       {payable && (
         <Card className="space-y-3 p-5" data-testid="supplier-invoice-payable" id="supplier-invoice-payable">

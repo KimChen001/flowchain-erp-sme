@@ -35,6 +35,9 @@ if (payments !== 0) process.exit(payments);
 // The customer invoice document, approved and then issued, on a fresh database.
 const invoiceDocument = await run("tests/browser/customer-invoice-document.spec.ts");
 if (invoiceDocument !== 0) process.exit(invoiceDocument);
+// Credit notes started from posted returns, with returns on, on a fresh database.
+const credits = await run("tests/browser/credit-from-return.spec.ts", { FLOWCHAIN_ENABLE_DB_RETURNS_QUARANTINE: "true" });
+if (credits !== 0) process.exit(credits);
 process.exit(
   await run("tests/browser/operational-finance-disabled.spec.ts", {
     PLAYWRIGHT_OPERATIONAL_FINANCE_DISABLED: "true",

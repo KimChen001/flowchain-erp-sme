@@ -8,6 +8,7 @@ import { FormSection, formGridClass } from "../../../components/ui/formLayout";
 import { listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef } from "../../../components/ui/listLayout";
 import { tableBodyTextClass, tableScrollClass, tdClass, tdIdClass, tdNumericRightClass, thClass, thRightClass } from "../../../components/ui/workbenchTable";
 import { apiJson } from "../../../lib/api-client";
+import { ReturnCredits, creditSide } from "../../finance/CreditScreens";
 import { useWarehouseNames } from "../../../lib/useWarehouseNames";
 import { useReturnsCopy } from "../returnsCopy";
 import ReturnActivity from "./ReturnActivity";
@@ -90,6 +91,8 @@ export default function ReturnRequestDetail({ id }: { id: string }) {
     ...(request.cancellationReason ? [{ label: copy("Cancelled because"), value: request.cancellationReason }] : []),
   ];
   const showLimit = Boolean(draft);
+  // The goods that went back: what a credit note is made from.
+  const creditable = authorizations.flatMap((row: any) => row.postings || []).filter((posting: any) => posting.postingStatus === "posted" && creditSide[posting.postingType]);
   return (
     <div className="space-y-4" data-testid="return-request-workbench">
       <BackLink to={`/app/inventory/returns/requests?returnType=${request.returnType}`}>{copy("Back to returns")}</BackLink>
@@ -160,6 +163,8 @@ export default function ReturnRequestDetail({ id }: { id: string }) {
 
       {actions.authorize && <ReturnApproval key={request.version} data={data} busy={busy} onReject={actions.reject ? () => void reject() : undefined} onApprove={(body) => run(() => apiJson(`${url}/authorize`, returnCommand("POST", { ...body, expectedRequestVersion: request.version })), copy("Return {number} approved", { number }), "It could not be approved.")} />}
       {data.executableAuthorizationId && <ReturnExecution key={`${data.executableAuthorizationId}-${authorizations.length}-${request.version}`} authorizationId={data.executableAuthorizationId} onDone={refresh} />}
+
+      {creditable.map((posting: any) => <ReturnCredits key={posting.id} kind={creditSide[posting.postingType]!} postingId={posting.id} />)}
 
       {authorizations.length > 0 && (
         <Card className="p-4" data-testid="return-history">

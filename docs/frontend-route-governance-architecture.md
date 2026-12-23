@@ -25,7 +25,7 @@ navigation or ordinary route search.
 
 ## One executable route authority
 
-All 159 current route IDs occur in exactly one explicit classification group.
+All 162 current route IDs occur in exactly one explicit classification group.
 There is no module fallback and no default-to-CORE behavior. Adding a route
 without a policy, duplicating it across groups, or retaining policy for a
 nonexistent route fails manifest construction and CI.
@@ -130,7 +130,7 @@ compatibility-only routes. When runtime access context is supplied, it also
 excludes disabled capabilities and missing permissions. Metadata search cannot
 be treated as authorization.
 
-The “159/159 frontend route stability audit” proves only:
+The “162/162 frontend route stability audit” proves only:
 
 - route resolution
 - application-shell rendering

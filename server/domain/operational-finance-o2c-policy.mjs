@@ -318,13 +318,6 @@ export async function buildCustomerCreditNotePlan({
   const creditNumber = text(input.creditNoteNumber);
   const currency = text(input.currency).toUpperCase();
   const requested = Array.isArray(input.lines) ? input.lines : [];
-  if (!creditNumber)
-    blockingIssues.push(
-      issue(
-        "CUSTOMER_CREDIT_NUMBER_REQUIRED",
-        "Customer credit note number is required.",
-      ),
-    );
   if (!/^[A-Z]{3}$/.test(currency))
     blockingIssues.push(
       issue(
@@ -502,11 +495,6 @@ export async function buildCustomerCreditNotePlan({
           "Credit amount must use original invoice price or an explicitly reviewed manual price.",
         ),
       );
-    const enteredTax = decimal(
-      row.enteredTaxAmount || "0",
-      blockingIssues,
-      `Credit note line ${index + 1} entered tax`,
-    );
     // Tax follows the invoice line's tax in proportion to the quantity credited.
     const taxCap =
       quantity === null
@@ -516,6 +504,14 @@ export async function buildCustomerCreditNotePlan({
             quantity,
             units(invoiceLine.quantity),
           );
+    // "original_invoice": the invoice's own tax for that quantity.
+    const enteredTax = text(row.taxSource) === "original_invoice"
+      ? taxCap ?? ZERO
+      : decimal(
+          row.enteredTaxAmount || "0",
+          blockingIssues,
+          `Credit note line ${index + 1} entered tax`,
+        );
     if (enteredTax !== null && taxCap !== null && enteredTax > taxCap)
       blockingIssues.push(
         issue(
@@ -549,6 +545,7 @@ export async function buildCustomerCreditNotePlan({
     },
     returnPosting: { id: posting.id, postingNumber: posting.postingNumber },
     creditNote: {
+      // Empty until it is saved: FlowChain gives the number then.
       creditNoteNumber: creditNumber,
       currency,
       subtotalAmount: fixed(subtotal),
