@@ -181,8 +181,8 @@ QC-01 "Quality check".
 **Numbering rules** (in effect). Documents are numbered PREFIX-YYYYMM-NNNN:
 - The server assigns the number when the document is saved; nobody types it.
 - The sequence restarts each month in workspace time and grows past four digits when needed.
-- The prefixes are PR, RFQ, PO, GRN, SO, DN, CI, CT, TR, CC and ADJ.
-- Supplier invoices keep the supplier's own number. Returns and credit notes are not numbered yet: their rows (RR, RA, RP, CM) are marked not in effect.
+- The prefixes are PR, RFQ, PO, GRN, SO, DN, CI, CT, TR, CC and ADJ, and for returns RR (the return), RA (its approval) and RP (its stock movement).
+- Supplier invoices keep the supplier's own number. Credit notes are not numbered yet: their row (CM) is marked not in effect.
 - Only the prefix can be changed (1–8 letters or digits), by an administrator.
 - The page lists **Document**, **Prefix**, **Format this month** and **Status**.
 
@@ -221,10 +221,10 @@ records are skipped, never changed.
   administrator, Operations manager, Operations specialist or Procurement specialist.
 - Customers and opening stock need a Workspace administrator, Operations
   manager or Operations specialist. Opening stock also needs **Operate** access to each warehouse in the file.
-- Open purchase orders need a Workspace administrator or Operations manager, who may approve purchase orders.
+- Open purchase orders and purchase order history need a Workspace administrator or Operations manager, who may approve purchase orders.
 
 **Order and steps.** Import items, suppliers, customers, item suppliers, opening
-stock, then open purchase orders. For each type:
+stock, open purchase orders, then purchase order history. For each type:
 1. **Download template**. Headers in English or Chinese are both accepted.
 2. Fill in your rows, keep the header row, and save as CSV (UTF-8) or XLSX.
 3. **Choose file**, then **Check file**. Nothing is saved yet. Each row shows whether it will be created, skipped because it exists, or refused for an error.
@@ -241,6 +241,7 @@ stock, then open purchase orders. For each type:
 | Item suppliers | SKU, Supplier code | Supplier SKU, Reference price, Currency, Minimum order quantity, Lead time (days), Preferred |
 | Opening stock | SKU, Warehouse code, Location, Quantity | Unit |
 | Open purchase orders | PO number, Supplier code, Order date, SKU, Ordered quantity, Unit price | Promised date, Received quantity, Received date, Currency (else the supplier's default), Warehouse code, Unit |
+| Purchase order history | The same as open purchase orders | The same |
 
 The item import has no order-up-to level or lot size column; set those on the
 item form (section 6).
@@ -263,6 +264,11 @@ and order date on every row of the order. Dates are written YYYY-MM-DD:
 - What you had already received is recorded as a past receipt. It adds nothing to stock, because opening stock counts it, and it cannot be reversed. Receive the rest in the usual way.
 - An order is imported whole. If one of its rows has an error, none of its rows is imported.
 - Reports and price history date the order by its order date, not by the day of the import.
+
+**Purchase order history** is for orders that are already finished. They come in
+closed, with their past receipts, and change no stock. They may go back 24
+months. **Imported files** lists each file, and a file can be removed as a whole within 30 days while nothing
+entered in FlowChain points at its orders.
 
 ### Setting up from the chat
 
@@ -360,7 +366,8 @@ assistant does not offer it:
 4. On the receipt choose **Post receipt**, then **Confirm posting**. Only accepted quantities become stock, and a partial delivery leaves the rest open.
 
 After posting:
-- **Reverse receipt** then **Confirm reversal** undoes a posted receipt, unless a supplier invoice already claims it.
+- **Reverse receipt** then **Confirm reversal** undoes a posted receipt, unless a supplier invoice already claims it or a return is based on it.
+- **Return to supplier** sends goods back (section 6, Returns).
 - Receipts are listed under **Purchasing › Receipts**, with the cards **Receipts**, **Posted**, **Not posted** and **With rejections**.
 - **Print receive sheet** prints a receipt, page by page with "Page n of m".
 
@@ -422,7 +429,8 @@ invoiced, paid), and offers **Put on hold**, **Resume** and **Cancel order**.
 **3. Ship.**
 - **Ship all reserved** drafts one shipment, with one DN number, for everything reserved. **Create shipment draft** drafts one line.
 - **Post shipment** takes the quantity out of stock.
-- **Reverse shipment** undoes it with a reason, unless a customer invoice holds it.
+- **Reverse shipment** undoes it with a reason, unless a customer invoice holds it or a return is based on it.
+- **Customer return** on a posted shipment takes goods back (section 6, Returns).
 - **Sales › Shipments** lists every shipment in the warehouses you can see, newest first, with search, a status filter, counts and **Export results**.
 
 **4. Customer invoice.**
@@ -470,6 +478,23 @@ received**.
   - **Create one purchase request ({n} lines)** opens one prefilled request with a line per row, up to 50 lines.
   - **Adopt suggested reorder points ({n})** lists each change, then sets each item's reorder point to its suggestion (never the TimesFM figure) as audited item updates.
 - **Ordering.** Nothing is ordered automatically: **Create purchase request** opens a prefilled request to check and submit.
+
+**Returns** (**Inventory › Returns**; also **Purchasing › Supplier returns** and
+**Sales › Customer returns**). Goods go back from the document that moved them:
+1. On a posted receipt choose **Return to supplier**, or on a posted shipment **Customer return**. **New return** on the list lets you choose the document there.
+2. Enter a **Return quantity** on each line that goes back. **Can go back** is what was received or shipped, less what other returns already cover. Choose a **Reason**: damaged, wrong item, quality problem, more than ordered, or other. For a supplier return also choose what the **Supplier gives**: a credit for the goods, or replacement goods. A replacement puts the returned quantity back on order.
+3. Choose **Submit return**, or **Save as draft**. The number (RR-…) is assigned on save.
+4. Someone else who may approve it (section 10) chooses **Approve** or **Reject**. A supplier return names where the goods leave from: available stock or quarantine.
+5. Choose **Send the goods back** or **Receive the goods**, with the location. Posting it changes stock. Goods sent back leave stock; goods a customer returns go into **quarantine**.
+
+**Quarantined inventory** lists goods held apart from available stock: they
+cannot be reserved or sold. **Release from quarantine** on the return needs an
+approval of its own, then moves them to available stock.
+
+- One return can be carried out in parts. **Close the rest** ends an approval whose remainder will not move.
+- A posted stock movement of a return can be reversed with a reason.
+- A supplier invoice is matched against what was received less what went back, and a customer invoice cannot bill goods the customer returned.
+- There is no screen yet to raise the credit note for a return (section 11).
 
 A reorder point covers the whole item. If you can see only some warehouses, the
 list does not check items against it, and says so. You see and change stock
@@ -769,14 +794,13 @@ administrator gives each person **Read** or **Operate** access per warehouse, or
 - **Menus & modules** under System administration changed nothing and was removed the same day.
 
 **Hidden or preview only:**
-- **Supplier credit notes.** They come only from supplier returns, which are switched off, so their card and tab under Payables & receivables are hidden.
+- **Supplier credit notes.** They come only from supplier returns, and no page can raise one yet, so their card and tab under Payables & receivables are hidden.
 - **Review queue** and **Data intake** are previews. They are not in the menu, and a direct link shows "Capability unavailable".
 - **Lots, serial numbers and inventory exceptions.** Nothing records them yet, so their lists have no tab and the item form hides their switches.
 
 **Not built yet.** These are designed and approved, and none is available:
-- **Changing an order.** A purchase order's quantities, prices and lines cannot change once it exists, and only a whole order can be closed. A sales order cannot be revised after confirmation or close its unshipped remainder.
-- **Importing past orders,** already finished. Open purchase orders can be imported (section 3).
-- **Reverse flows.** Returns and quarantine are built and tested but switched off. An approved supplier invoice cannot be reversed, an issued customer invoice cannot be cancelled, and there are no screens for credit notes, with or without a return.
+- **Changing a sales order.** It cannot be revised after confirmation or close its unshipped remainder.
+- **Reverse flows.** An approved supplier invoice cannot be reversed, an issued customer invoice cannot be cancelled, and no screen raises a credit note, with or without a return. Goods in quarantine cannot be scrapped.
 - **Report collaboration:** one set of metric definitions, change breakdowns, asking the assistant about a chart, a weekly brief and threshold alerts.
 
 The designs are in

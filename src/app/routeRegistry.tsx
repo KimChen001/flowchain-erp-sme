@@ -1717,9 +1717,9 @@ const declaredAppRoutes: AppRouteDefinition[] = [
     viewId: "customer-credit-notes",
     order: 62.4,
   }),
-  // Supplier credit notes come only from posted supplier returns, which are
-  // off until December; the page keeps its address but has no tab or card
-  // until then (design audit W-07).
+  // Supplier credit notes come only from posted supplier returns, and no page
+  // can create one yet; the list keeps its address but has no tab or card
+  // until one can (design audit W-07).
   {
     id: "finance:credits",
     path: "/app/finance/credits",
