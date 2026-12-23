@@ -43,6 +43,7 @@ model Tenant {
   rfqAwardDecisions                     RfqAwardDecision[]
   purchaseOrders                        PurchaseOrder[]
   purchaseOrderPromiseRevisions         PurchaseOrderPromiseRevision[]
+  purchaseOrderRevisions                PurchaseOrderRevision[]
   receivingDocuments                    ReceivingDocument[]
   supplierInvoices                      SupplierInvoice[]
   threeWayMatches                       ThreeWayMatch[]
@@ -1319,6 +1320,7 @@ model PurchaseOrder {
   tenant          Tenant              @relation(fields: [tenantId], references: [id])
   lines           PurchaseOrderLine[]
   supplierReplies SupplierReply[]
+  revisions       PurchaseOrderRevision[]
 
   @@unique([tenantId, number])
   @@unique([tenantId, importedNumber])
@@ -1373,6 +1375,45 @@ model PurchaseOrderPromiseRevision {
 
   @@index([tenantId, purchaseOrderId])
   @@index([purchaseOrderLineId, createdAt])
+}
+
+// A change to a purchase order after it was approved: the values before and
+// after, who asked and why, who decided, and when it took effect. A change
+// that raises the order waits as "pending" while the order stays as it is
+// (at most one per order: a partial unique index). It gets its number when it
+// takes effect. A database trigger keeps what was asked as it was.
+model PurchaseOrderRevision {
+  id               String    @id
+  tenantId         String
+  purchaseOrderId  String
+  // 1, 2, 3 in the order the changes took effect; null on a change that is
+  // waiting, was rejected or was withdrawn.
+  number           Int?
+  // pending, applied, rejected or withdrawn.
+  status           String
+  reason           String
+  // Lines changed, added and removed, and the warehouse, each before and after
+  // (server/domain/purchase-order-revision.mjs).
+  changes          Json
+  approvalRequired Boolean
+  amountBefore     Decimal?  @db.Decimal(18, 4)
+  amountAfter      Decimal?  @db.Decimal(18, 4)
+  requestedById    String?
+  requestedAt      DateTime  @default(now())
+  decidedById      String?
+  decidedAt        DateTime?
+  decisionNote     String?
+  effectiveAt      DateTime?
+  // When the buyer marked it sent to the supplier; null until then.
+  sentById         String?
+  sentAt           DateTime?
+
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  purchaseOrder PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Restrict)
+
+  @@unique([purchaseOrderId, number])
+  @@index([tenantId, status])
+  @@index([purchaseOrderId, requestedAt])
 }
 
 model ReceivingDocument {

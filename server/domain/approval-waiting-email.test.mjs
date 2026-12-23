@@ -11,12 +11,14 @@ const expected = {
   "en-US": {
     purchase_request: "Purchase request PR-7 is waiting for approval",
     purchase_order: "Purchase order PR-7 is waiting for approval",
+    purchase_order_change: "A change to purchase order PR-7 is waiting for approval",
     supplier_invoice: "Supplier invoice PR-7 is waiting for approval",
     inventory_adjustment: "Inventory adjustment PR-7 is waiting for approval",
   },
   "zh-CN": {
     purchase_request: "采购申请 PR-7 等待审批",
     purchase_order: "采购订单 PR-7 等待审批",
+    purchase_order_change: "采购订单变更 PR-7 等待审批",
     supplier_invoice: "采购发票 PR-7 等待审批",
     inventory_adjustment: "库存调整 PR-7 等待审批",
   },

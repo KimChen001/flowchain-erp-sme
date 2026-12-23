@@ -1,6 +1,7 @@
 import { SUPPLIER_RELIABILITY_CONTRACT_VERSION, SUPPLIER_RELIABILITY_RULES } from '../../shared/supplier-reliability-contract.mjs'
 import { SUPPLIER_REPLY_DISMISS_REASONS } from '../../shared/supplier-reply-contract.mjs'
 import { resolveProvisionedActor } from './pilot-identity.mjs'
+import { isPurchaseOrderLineRemoved } from './open-purchase-order.mjs'
 import { currentPromisedDay, promiseDay } from './purchase-order-promise-dates.mjs'
 import { reportReadAccessFor } from './report-read-access.mjs'
 import { supplierReplyOutcome, supplierReplyRecordedDates } from './supplier-reply-outcome.mjs'
@@ -59,6 +60,7 @@ export function supplierRevisionFigures({ purchaseOrders = [], revisions = [], w
     const supplierId = text(purchaseOrder.supplierId)
     if (!supplierId || scorecardPurchaseOrderStanding(purchaseOrder) !== 'measured') continue
     const inWindow = (purchaseOrder.lines || []).some((line) => {
+      if (isPurchaseOrderLineRemoved(line)) return false
       const day = lineDay(line, purchaseOrder)
       return Boolean(day) && day >= window.from && day <= window.to
     })

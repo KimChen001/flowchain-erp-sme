@@ -97,10 +97,10 @@ test('a manager takes a purchase request to an issued purchase order in the brow
   await expect(page.getByTestId('po-action-approve')).toHaveCount(0)
   await expect(page.getByTestId('po-action-issue')).toBeVisible()
   await page.getByTestId('po-action-issue').click()
-  // An issued PO still offers Close to a manager, so the panel stays; it now
-  // holds only that. (The panel is briefly absent while the page reloads, so
+  // An issued PO still offers Change order and Close to a manager, so the panel stays; it
+  // now holds only those. (The panel is briefly absent while the page reloads, so
   // waiting for it to vanish passed only when a poll hit that moment.)
-  await expect(page.getByTestId('po-workflow-actions').getByRole('button')).toHaveText(['Close PO'])
+  await expect(page.getByTestId('po-workflow-actions').getByRole('button')).toHaveText(['Change order', 'Close PO'])
   // The issue date in the workspace date format (en-US: "Nov 4, 2026").
   await expect(issuedField).toContainText(/[A-Z][a-z]{2} \d{1,2}, \d{4}/)
 

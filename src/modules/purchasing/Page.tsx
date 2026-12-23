@@ -82,6 +82,8 @@ import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { BILLABLE_PO_STATUSES, PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderActionNotes, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
 import { RecordBillAction } from "../../components/business/BillingEntryActions";
+import { PurchaseOrderChange } from "./components/PurchaseOrderChange";
+import { PurchaseOrderRevisionHistory, PurchaseOrderRevisionSent, PurchaseOrderWaitingChange, useOrderRevisions } from "./components/PurchaseOrderRevisions";
 import { PurchaseOrderDraftEdit } from "./components/PurchaseOrderDraftEdit";
 import { PurchaseOrderPromiseDates } from "./components/PurchaseOrderPromiseDates";
 import { PurchaseOrderLineClose, closableLineIds } from "./components/PurchaseOrderLineClose";
@@ -606,18 +608,25 @@ function paymentOf(po: PurchaseOrder, facts: ProcurementRuntimeFacts) {
   return paymentSummary(invoices.map(storyInvoice), { ordered: poAmount(po), notInvoiced: notInvoicedOnPo(po, facts) });
 }
 
+// The version of an order still being delivered that the supplier was not sent.
+const unsentRevision = (po: PurchaseOrder) => Boolean(po.revisionNumber) && po.revisionSent === false && ["issued", "partially_received"].includes(purchaseOrderStatusCode(po.status));
+
 // The next action, from what is left. Before the supplier has the order it
 // waits on its approver or on being issued; after that, see nextOpenAction.
-type PoAction = NextAction | { kind: "cancelled" } | { kind: "submit" } | { kind: "awaiting_approval" } | { kind: "rejected"; fromRequest: boolean } | { kind: "issue" };
+type PoAction = NextAction | { kind: "change_waiting" } | { kind: "send_revision"; number: number } | { kind: "cancelled" } | { kind: "submit" } | { kind: "awaiting_approval" } | { kind: "rejected"; fromRequest: boolean } | { kind: "issue" };
 function nextActionForPo(po: PurchaseOrder, facts: ProcurementRuntimeFacts): PoAction {
   const code = purchaseOrderStatusCode(po.status);
   if (code === "cancelled") return { kind: "cancelled" };
   if (code === "draft") return { kind: "submit" };
   if (code === "pending_approval") return { kind: "awaiting_approval" };
   if (code === "rejected") return { kind: "rejected", fromRequest: Boolean(po.sourceRequest) };
+  // A change to the order waits for its approver.
+  if (po.pendingChange) return { kind: "change_waiting" };
   // Approved but not issued: the supplier does not have it yet, so nothing
   // can arrive; it is sent first (decision V5).
   if (code === "approved") return { kind: "issue" };
+  // The supplier still works from the order before the last change.
+  if (unsentRevision(po)) return { kind: "send_revision", number: po.revisionNumber || 0 };
   const invoices = activeInvoicesForPo(po.po, facts);
   return nextOpenAction({
     // A closed or fully received order has nothing more to receive.
@@ -641,6 +650,8 @@ function poActionText(action: PoAction, words: StoryWords) {
     // A rejected PO cannot be revised (that is OC8); its request is approved
     // again once none of its orders is open (design audit L1-09).
     case "rejected": return pick(action.fromRequest ? ["Rejected; its purchase request can be ordered again", "订单已驳回，来源采购申请可重新下单"] : ["Rejected; this order goes no further", "订单已驳回，不再继续处理"]);
+    case "change_waiting": return pick(["A change is waiting for approval", "变更等待审批"]);
+    case "send_revision": return pick([`Send Rev ${action.number} to the supplier, then mark it sent`, `将第 ${action.number} 版发给供应商，然后标记为已发送`]);
     // The words of the Mark as issued button and its note.
     case "issue": return pick(["Send the PO to the supplier, then mark it issued", "将采购订单发给供应商，然后标记为已下达"]);
     default: return nextActionText(action, words);
@@ -781,7 +792,8 @@ function buildGrnRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts): GrnEvi
       const grnLineId = safeText(line.grnLineId, `${grn.grn}-L${String(index + 1).padStart(3, "0")}`);
       // An invoice line belongs to a receipt line only when it names it.
       const invoicedOn = invoiceLines.filter((invoiceLine) => invoiceLine.grnLine && invoiceLine.grnLine === line.grnLineId);
-      const unitPrice = unitPriceForLine(poLine || {}, po, facts);
+      // The order's price when the goods were received (it may have changed since).
+      const unitPrice = toNumber(line.orderUnitPrice) || unitPriceForLine(poLine || {}, po, facts);
       const rejectedQty = toNumber(line.rejectedQty);
       // Accepted into stock: what the PO line counts as received and what is
       // invoiced against. A line recorded with neither (older rows) counts
@@ -930,7 +942,9 @@ function buildMatchRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts): Matc
     const receivedQty = line.receivedQty > 0 || !grnLines.length ? line.receivedQty : grnLines.reduce((sum, row) => sum + row.acceptedQty, 0);
     const invoiceQty = invoiceLines.reduce((sum, row) => sum + row.quantity, 0);
     const invoiceAmount = invoiceLines.reduce((sum, row) => sum + row.invoiceAmount, 0);
-    const expectedAmount = invoiceQty * line.unitPrice;
+    // Each invoice line against the order's price when its goods were received.
+    const priceOf = (row: InvoiceEvidenceRow) => grnLines.find((receipt) => receipt.grnLineId === row.grnLineId)?.unitPrice || line.unitPrice;
+    const expectedAmount = invoiceLines.reduce((sum, row) => sum + row.quantity * priceOf(row), 0);
     const earlier = earlierReceived(po, facts, line.poLineId);
     const invoiceIds = [...new Set(invoiceLines.map((row) => row.invoiceNumber))];
     const base = {
@@ -943,13 +957,13 @@ function buildMatchRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts): Matc
       poQty: line.quantity,
       receivedQty,
       invoiceQty,
-      poUnitPrice: line.unitPrice,
+      poUnitPrice: invoiceLines.length === 1 ? priceOf(invoiceLines[0]) : invoiceQty ? expectedAmount / invoiceQty : line.unitPrice,
       invoiceUnitPrice: invoiceLines.length === 1 ? invoiceLines[0].unitPrice : invoiceQty ? invoiceAmount / invoiceQty : 0,
       expectedAmount,
       invoiceAmount,
       taxAmount: invoiceLines.reduce((sum, row) => sum + row.taxAmount, 0),
       qtyVariance: Math.max(0, invoiceQty - receivedQty),
-      priceVariance: invoiceLines.reduce((sum, row) => sum + (row.unitPrice - line.unitPrice) * row.quantity, 0),
+      priceVariance: invoiceLines.reduce((sum, row) => sum + (row.unitPrice - priceOf(row)) * row.quantity, 0),
       amountVariance: invoiceAmount - expectedAmount,
       receivingGap: Math.max(0, line.quantity - receivedQty),
       invoiceGap: Math.max(0, receivedQty - earlier - invoiceQty),
@@ -1263,6 +1277,7 @@ export default function PurchasingOrdersPage({
   // Notes for the header buttons, shown on a line under them.
   // A fully invoiced order offers no supplier invoice entry, nor its note.
   const selectedPOFullyInvoiced = selectedPO ? fullyInvoiced(selectedPO, facts) : false;
+  const orderRevisions = useOrderRevisions(selectedPO?.po || "", selectedPO?.version, Boolean(selectedPO?.revisionCount || selectedPO?.pendingChange));
   const actionNotes = usePurchaseOrderActionNotes({ status: selectedPO?.status || "", version: selectedPO?.version, nothingToInvoice: selectedPOFullyInvoiced });
   // Which rows of the list may offer Receive and Record supplier invoice.
   const entryRules = usePurchaseOrderEntryRules();
@@ -1647,6 +1662,8 @@ export default function PurchasingOrdersPage({
             <PurchaseOrderReceiveAction poId={selectedPO.po} status={selectedPO.status} showNote={false} />
             <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} showNote={false}>
               <PurchaseOrderDraftEdit poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} onChanged={loadWorkbench} />
+              {unsentRevision(selectedPO) && <PurchaseOrderRevisionSent poId={selectedPO.po} number={selectedPONumber} version={selectedPO.version} revisionNumber={selectedPO.revisionNumber || 0} onChanged={loadWorkbench} />}
+              <PurchaseOrderChange poId={selectedPO.po} number={selectedPONumber} status={purchaseOrderStatusCode(selectedPO.status)} changePending={Boolean(selectedPO.pendingChange)} onChanged={loadWorkbench} />
             </PurchaseOrderWorkflowActions>
             <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
               {/* A bill can arrive before or after the goods; none once every line is invoiced. */}
@@ -1667,6 +1684,8 @@ export default function PurchasingOrdersPage({
           {actionNotes.length ? <p className="text-[11px] leading-4" style={{ color: A.sub }} data-testid="po-action-notes">{actionNotes.join(" ")}</p> : null}
         </div>}
       >
+        <PurchaseOrderWaitingChange order={orderRevisions} number={selectedPONumber} onChanged={loadWorkbench} />
+
         <div>
           <SectionTitle title={copy("概览")} />
           <OverviewFields fields={overviewFields} />
@@ -1690,6 +1709,7 @@ export default function PurchasingOrdersPage({
 
         {/* Read again when the order changes, as recording a supplier reply's dates does. */}
         <PurchaseOrderPromiseDates key={`${selectedPO.po}:${selectedPO.version ?? ""}`} poId={selectedPO.po} onChanged={loadWorkbench} />
+        <PurchaseOrderRevisionHistory order={orderRevisions} />
         <SupplierReplies orderId={selectedPO.po} orderStatus={String(selectedPO.status || "")} entry="order" onRecorded={loadWorkbench} />
 
         <section

@@ -85,6 +85,11 @@ function call(path, roleKey = 'workspace-administrator', tenantId = TENANT) {
   return handlePurchaseOrdersRoute(ctx).then((handled) => ({ handled, ...sent.at(-1) }))
 }
 
+// What only the order's own read carries: how many changes it has had, and on
+// each receipt line the order's price when the goods were received.
+const sharedOrder = ({ revisionCount: _revisionCount, ...order }) => order
+const sharedReceipt = (doc) => ({ ...doc, lines: doc.lines.map(({ orderUnitPrice: _orderUnitPrice, ...line }) => line) })
+
 test('one order comes back with only its own receipts, invoices, links and follow-ups', async () => {
   const { handled, status, payload } = await call('/api/purchase-orders-workbench/PO-0001')
   assert.equal(handled, true)
@@ -98,8 +103,10 @@ test('one order comes back with only its own receipts, invoices, links and follo
   assert.deepEqual(payload.procurementFollowups.map((item) => item.id), ['FU-1'])
   // The same order records as the full workbench.
   const full = await call('/api/purchase-orders-workbench')
-  assert.deepEqual(payload.purchaseOrder, full.payload.purchaseOrders.find((row) => row.po === 'PO-0001'))
-  assert.deepEqual(payload.receivingDocs[0], full.payload.receivingDocs.find((doc) => doc.grn === 'GRN-0001'))
+  assert.deepEqual(sharedOrder(payload.purchaseOrder), full.payload.purchaseOrders.find((row) => row.po === 'PO-0001'))
+  assert.deepEqual(sharedReceipt(payload.receivingDocs[0]), full.payload.receivingDocs.find((doc) => doc.grn === 'GRN-0001'))
+  assert.equal(payload.purchaseOrder.revisionCount, 0)
+  assert.deepEqual(payload.receivingDocs[0].lines.map((line) => line.orderUnitPrice), [12.5])
 })
 
 test('the address may name the order by its number', async () => {
@@ -129,7 +136,8 @@ test('the same checks and masking as the full workbench', async () => {
   assert.equal(viewer.payload.purchaseOrder.lines[0].unitPrice, null)
   assert.deepEqual(viewer.payload.purchaseOrder.restrictedFields, ['amounts'])
   const full = await call('/api/purchase-orders-workbench', 'read-only-viewer')
-  assert.deepEqual(viewer.payload.purchaseOrder, full.payload.purchaseOrders.find((row) => row.po === 'PO-0001'))
+  assert.deepEqual(sharedOrder(viewer.payload.purchaseOrder), full.payload.purchaseOrders.find((row) => row.po === 'PO-0001'))
+  assert.deepEqual(viewer.payload.receivingDocs[0].lines.map((line) => line.orderUnitPrice), [null])
   assert.deepEqual(viewer.payload.supplierInvoices.map((invoice) => invoice.invoiceNumber), full.payload.supplierInvoices.filter((invoice) => ['INV-0001', 'INV-0003'].includes(invoice.invoiceNumber)).map((invoice) => invoice.invoiceNumber))
   // No PO read permission: refused before any lookup, the same for a real and a made-up order.
   const denied = await call('/api/purchase-orders-workbench/PO-0001', 'operations-specialist')

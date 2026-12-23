@@ -149,6 +149,13 @@ export type PurchaseOrder = {
   itemsMeaning?: "lineCount" | "totalOrderedQty" | string;
   currency?: string;
   version?: number;
+  // Changes made after approval: the number of the last one that took effect
+  // (0 for none), whether the supplier was sent it, and the one waiting for
+  // approval (server/domain/purchase-order-revision.mjs).
+  revisionNumber?: number;
+  revisionSent?: boolean | null;
+  pendingChange?: { requestedAt: string | null } | null;
+  revisionCount?: number;
   supplierId?: string;
   warehouseId?: string;
   erpStatus?: string;
@@ -344,6 +351,9 @@ export type ReceivingDocLine = {
   rejectedQty: number;
   warehouseId?: string;
   unit?: string;
+  // The order's price when these goods were received; the order's price now
+  // may be another since.
+  orderUnitPrice?: number | null;
   // The lot number recorded on the receiving line, when one was.
   lotNumber?: string;
   status?: string;
