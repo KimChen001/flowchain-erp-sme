@@ -1,6 +1,7 @@
 import { getPrismaClient } from '../persistence/prisma-client.mjs'
 import { resolveProvisionedActor } from '../domain/pilot-identity.mjs'
 import { assertAuthorized, can } from '../auth/authorization-service.mjs'
+import { sendReadAccessError } from '../domain/report-read-access.mjs'
 
 function auditLogRepository(ctx) {
   if (!ctx.repositories?.auditLog) throw new Error('PostgreSQL audit repository is not configured.')
@@ -12,10 +13,18 @@ export async function handleAuditLogRoute(ctx) {
 
   if (req.method === 'GET' && url.pathname === '/api/audit-log') {
     const repository = auditLogRepository(ctx)
-    const actor = ctx.identity?.authenticated && ctx.identity?.complete
-      ? ctx.identity
-      : await resolveProvisionedActor(await getPrismaClient(ctx.env || process.env), ctx.identity)
-    assertAuthorized({ actor, permission: 'audit.read', tenantId: actor.tenantId })
+    // A role without audit.read (a buyer opening an order) is refused, not a
+    // server error.
+    let actor
+    try {
+      actor = ctx.identity?.authenticated && ctx.identity?.complete
+        ? ctx.identity
+        : await resolveProvisionedActor(await getPrismaClient(ctx.env || process.env), ctx.identity)
+      assertAuthorized({ actor, permission: 'audit.read', tenantId: actor.tenantId })
+    } catch (error) {
+      sendReadAccessError(ctx, error)
+      return true
+    }
     const sensitive = can({ actor, permission: 'audit.read_sensitive', tenantId: actor.tenantId })
     const entityType = url.searchParams.get('entityType') || ''
     const entityId = url.searchParams.get('entityId') || ''

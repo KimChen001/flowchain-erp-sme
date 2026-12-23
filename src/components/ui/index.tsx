@@ -5,7 +5,7 @@ import { useDialogFocus } from "./useDialogFocus";
 import { readableOn } from "./contrast";
 export { contrastRatio, readableOn } from "./contrast";
 import { ArrowDownRight, ArrowLeft, ArrowUpRight, ChevronDown, History, Home, List, X } from "lucide-react";
-import { apiJson } from "../../lib/api-client";
+import { ApiError, apiJson } from "../../lib/api-client";
 import type { AuditEntry } from "../../types/scm";
 import { A } from "./tokens";
 import { typography } from "./typography";
@@ -198,6 +198,8 @@ export function DocumentHistoryPanel({
   const { formatDateTime, language } = useI18n();
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(false);
+  // Why there is nothing to show, when it is not that nothing happened.
+  const [problem, setProblem] = useState<"" | "refused" | "failed">("");
   const [openDetailId, setOpenDetailId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -209,8 +211,8 @@ export function DocumentHistoryPanel({
     setLoading(true);
     const params = new URLSearchParams({ entityType: String(entityType), entityId, limit: "20" });
     apiJson<AuditEntry[]>(`/api/audit-log?${params.toString()}`)
-      .then((data) => { if (alive) setEntries(data); })
-      .catch(() => { if (alive) setEntries([]); })
+      .then((data) => { if (alive) { setEntries(data); setProblem(""); } })
+      .catch((error) => { if (alive) { setEntries([]); setProblem(error instanceof ApiError && error.status === 403 ? "refused" : "failed"); } })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [entityType, entityId, refreshKey]);
@@ -223,11 +225,13 @@ export function DocumentHistoryPanel({
         <div className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: A.label }}>
           <History size={12} /> {copy(title)}
         </div>
-        <span className="fc-caption" style={{ color: A.gray2 }}>{loading ? copy("加载中") : `${entries.length} ${copy("条记录")}`}</span>
+        <span className="fc-caption" style={{ color: A.gray2 }}>{loading ? copy("加载中") : problem ? "" : `${entries.length} ${copy("条记录")}`}</span>
       </div>
       {entries.length === 0 ? (
         <div className="fc-caption leading-4" style={{ color: A.sub }}>
-          {copy(emptyText)}
+          {problem === "refused" ? pairText(["Your role cannot see this history.", "你的角色无权查看此历史记录。"], language)
+            : problem ? pairText(["The history could not be loaded. Refresh to try again.", "历史记录加载失败，请刷新重试。"], language)
+            : copy(emptyText)}
         </div>
       ) : (
         <div className="space-y-2">

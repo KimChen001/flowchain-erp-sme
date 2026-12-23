@@ -29,3 +29,28 @@ test('a PO action refused for a stale version says the order changed and reloads
   await expect(page.getByText('This purchase order was changed elsewhere, so nothing was done. It has been reloaded; check it and try again.')).toBeVisible()
   await expect(page.getByTestId('po-workflow-actions').getByRole('button')).toHaveText(['Change order', 'Close PO'])
 })
+
+// A role that may not see the audit log (a buyer) is told so on the order's
+// history, and a failed read says it failed: neither reads as "no changes".
+test("an order's history says when it cannot be shown", async ({ page, request }) => {
+  const login = await request.post('/api/auth/login', { data: { company: 'Browser Company', name: 'Kim', email: 'kim@example.com' } })
+  const session = await login.json()
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem('flowchain:auth-token', token)
+    localStorage.setItem('flowchain:current-user', JSON.stringify(user))
+  }, session)
+  let answer = { status: 403, json: { code: 'AUTHORIZATION_PERMISSION_DENIED', message: 'The actor is not authorized to perform this operation.' } }
+  await page.route('**/api/audit-log?*', (route) => route.fulfill(answer))
+  const history = page.getByTestId('document-history')
+
+  await page.goto('/app/procurement/orders/browser-po')
+  await expect(history).toContainText('Your role cannot see this history.')
+  await expect(history).not.toContainText('0 records')
+  answer = { status: 500, json: { code: 'INTERNAL_ERROR', message: 'Internal error.' } }
+  await page.reload()
+  await expect(history).toContainText('The history could not be loaded. Refresh to try again.')
+
+  await page.route('**/api/me/localization', (route) => route.fulfill({ json: { languagePreference: 'zh-CN', defaultLanguage: 'en-US', effectiveLanguage: 'zh-CN', locale: 'en-US', timezone: 'America/New_York' } }))
+  await page.reload()
+  await expect(history).toContainText('历史记录加载失败，请刷新重试。')
+})
