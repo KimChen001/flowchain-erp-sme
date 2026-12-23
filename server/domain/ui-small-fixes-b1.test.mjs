@@ -69,7 +69,9 @@ test('a receivable reads as its invoice number, without its AR- number under it 
 
 test('a sales order shows its order date and only an actionable consistency check (L7-43, L7-44)', async () => {
   const source = await read('src/modules/sales/OutboundWorkbench.tsx')
-  assert.match(source, /<HeaderFact label=\{say\("Order date", "下单日期"\)\}>\{data\.order\.createdAt \? formatInstantDay\(data\.order\.createdAt, locale, timezone\)/)
+  // The day the order was entered; an imported order keeps the day it was placed.
+  assert.match(source, /const orderDay = data\.order\.orderDate\s+\? formatCalendarDay\(data\.order\.orderDate, locale\)\s+: data\.order\.createdAt\s+\? formatInstantDay\(data\.order\.createdAt, locale, timezone\)/)
+  assert.match(source, /<HeaderFact label=\{say\("Order date", "下单日期"\)\}>\{orderDay \|\| "—"\}<\/HeaderFact>/)
   assert.match(source, /\{\(data\.reconciliation\.status === "mismatch" \|\| data\.reconciliation\.reasonCode === "PARTIAL_WAREHOUSE_SCOPE"\) && <Section id="reconciliation"/)
 })
 

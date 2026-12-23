@@ -33,6 +33,8 @@ type Overview =
     abc: { status: "ok"; currency: string | null; a: number; b: number; c: number } | { status: "unavailable"; reason: "no_sales" | "missing_price" | "mixed_currency" };
     patterns: Record<Pattern, number>;
     itemsWithoutSales: number;
+    // Some of the sales are imported sales orders.
+    includesImportedHistory?: boolean;
     rows: OverviewRow[];
   }
   | { status: "unavailable"; reason: "warehouse_scope" | "history_truncated"; weeks: number; rows: [] };
@@ -95,7 +97,7 @@ export default function ItemDemandOverview({ hidden, onPick }: { hidden: boolean
             <p>{classed
               ? t("abcSummary", { currency: classed.currency || "", a: classed.a, b: classed.b, c: classed.c })
               : t(ABC_REASON_KEYS[(ok.abc as { reason: string }).reason] || "abcMissingPrice")}</p>
-            <p>{PATTERNS.filter((pattern) => ok.patterns[pattern] > 0).map((pattern) => `${t(PATTERN_KEYS[pattern])} ${ok.patterns[pattern]}`).join(" · ")}</p>
+            <p>{PATTERNS.filter((pattern) => ok.patterns[pattern] > 0).map((pattern) => `${t(PATTERN_KEYS[pattern])} ${ok.patterns[pattern]}`).join(" · ")}{ok.includesImportedHistory ? ` · ${t("importedNote")}` : ""}</p>
           </div>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-sm">

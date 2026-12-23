@@ -69,6 +69,7 @@ import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
+import { DataImportLink } from "../master-data/DataImportLink";
 import { ExportButton, ListCard, ListSearchCard, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
 import { changeSentences, type OrderChanges } from "./orderChange";
 import { SalesOrderChangePanel } from "./SalesOrderChangePanel";
@@ -110,6 +111,10 @@ type Order = {
   fulfillmentStatus: string;
   version: number;
   updatedAt: string;
+  // A finished order from the system used before: its day and number there.
+  importedHistory?: boolean;
+  importedNumber?: string | null;
+  orderDate?: string | null;
   // Why what was left of the order was closed.
   remainderClose?: { reasonCode: string; note: string; closedAt: string | null } | null;
   totalLines?: number;
@@ -524,6 +529,7 @@ const codeMessages: Record<string, string> = {
   "SALES_ORDER_INVALID_STATE": "当前订单状态不允许此操作。",
   "SALES_ORDER_REMAINDER_CLOSED": "订单的剩余数量已关闭。如需冲销此发货，请先重新打开订单。",
   "SALES_ORDER_ITEM_INVALID": "订单物料与当前工作区基础资料不一致。",
+  "SALES_ORDER_IMPORTED_HISTORY": "该订单已在原系统中完成，不能在此更改。请新建订单。",
 };
 const Section = ({
   title,
@@ -885,6 +891,7 @@ function OrderList() {
           <ResetButton onClick={() => setParams({})} />
           <RefreshButton onClick={() => void load()} />
           <ExportButton onClick={() => void exportOrders()} />
+          <DataImportLink type="sales-order-history" className={listButtonClass.secondary} />
           {data?.capabilities.salesOrderLifecycle.enabled && (
             <Link to="/app/sales/orders/new" className={`${listButtonClass.primary} max-sm:h-9`}>
               <Plus size={13} />
@@ -999,7 +1006,9 @@ function OrderList() {
                     <BusinessEntityLink entityType="sales_order" entityId={row.id} className={`${tableLinkClass} ${phoneTapClass}`}>
                       {row.orderNumber}
                     </BusinessEntityLink>
-                    <div className="text-[11px] font-normal" style={{ color: A.sub }}>{copy("更新时间")} {stamp(row.updatedAt)}</div>
+                    <div className="text-[11px] font-normal" style={{ color: A.sub }}>
+                      {row.importedHistory ? say(`Imported · ${row.importedNumber}`, `已导入 · ${row.importedNumber}`) : `${copy("更新时间")} ${stamp(row.updatedAt)}`}
+                    </div>
                   </td>
                   {/* The whole name, wrapped when long, never cut off. */}
                   <td className="min-w-[180px] max-w-[300px] whitespace-normal px-4 py-3">{row.customerName}</td>
@@ -2216,6 +2225,7 @@ function OrderDetail({ id }: { id: string }) {
     const workflow = data.order.workflowStatus;
     if (!emptySections.length) return "";
     if (workflow === "cancelled") return say("The order was cancelled.", "订单已取消。");
+    if (data.order.importedHistory) return say("It was shipped in the system you used before.", "该订单已在原系统中发货。");
     if (a.canConfirm) return say(`Next: ${copy("确认订单")}.`, `下一步：${copy("确认订单")}。`);
     if (workflow === "draft") return say("Stock can be reserved once the order is confirmed.", "订单确认后才能预留库存。");
     if (workflow === "on_hold")
@@ -2294,6 +2304,12 @@ function OrderDetail({ id }: { id: string }) {
     postedShipments = data.shipments.filter((shipment) => shipment.postingStatus === "posted").length;
   const progress = salesOrderProgress({ workflowStatus: data.order.workflowStatus, lines: data.lines, invoicing, invoices });
   const stepDone = (key: SalesProgressStep["key"]) => progress.find((step) => step.key === key)?.status === "done";
+  // The day an imported order was placed is a calendar day, in no timezone.
+  const orderDay = data.order.orderDate
+    ? formatCalendarDay(data.order.orderDate, locale)
+    : data.order.createdAt
+      ? formatInstantDay(data.order.createdAt, locale, timezone)
+      : "";
   const progressNotes: Record<string, string> = {
     ordered:
       data.order.workflowStatus === "draft"
@@ -2302,9 +2318,7 @@ function OrderDetail({ id }: { id: string }) {
           ? say("Cancelled", "已取消")
           : data.order.workflowStatus === "on_hold"
             ? say("On hold", "已暂停")
-            : data.order.createdAt
-              ? formatInstantDay(data.order.createdAt, locale, timezone)
-              : "",
+            : orderDay,
     reserved: stepDone("reserved") ? say("Reserved", "已预留") : status(data.order.reservationStatus),
     shipped: postedShipments
       ? say(`${postedShipments} ${postedShipments === 1 ? "shipment" : "shipments"} posted`, `已过账 ${postedShipments} 张发货单`)
@@ -2459,6 +2473,11 @@ function OrderDetail({ id }: { id: string }) {
               <StatusChip label={say(...SALES_ORDER_STAGES[stage].label)} tone={SALES_ORDER_STAGES[stage].tone} />
               {stageHint && <span className="text-xs text-slate-500">{say(...stageHint)}</span>}
             </div>
+            {data.order.importedHistory && (
+              <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-imported">
+                {say(`Imported history · earlier number ${data.order.importedNumber}`, `导入的历史订单 · 原单号 ${data.order.importedNumber}`)}
+              </p>
+            )}
             {data.order.remainderClose && (
               <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-close-reason">
                 {[
@@ -2616,11 +2635,14 @@ function OrderDetail({ id }: { id: string }) {
             {say(`${data.lines.length} ${data.lines.length === 1 ? "line" : "lines"}`, `${data.lines.length} 行`)}
           </HeaderFact>
           {/* The order date, as the PO page shows its created date (design audit L7-43). */}
-          <HeaderFact label={say("Order date", "下单日期")}>{data.order.createdAt ? formatInstantDay(data.order.createdAt, locale, timezone) : "—"}</HeaderFact>
+          <HeaderFact label={say("Order date", "下单日期")}>{orderDay || "—"}</HeaderFact>
           <HeaderFact label={say("Promised date", "承诺交期")} tone={data.order.promisedDate ? "default" : "muted"}>
             {data.order.promisedDate ? formatCalendarDay(data.order.promisedDate, locale) : say("Not set", "未设置")}
           </HeaderFact>
-          <HeaderFact label={say("Last updated", "更新时间")}>{stamp(data.order.updatedAt)}</HeaderFact>
+          {/* An imported order last changed on the day of its last shipment. */}
+          {data.order.importedHistory
+            ? <HeaderFact label={say("Last shipped", "最后发货日期")}>{formatCalendarDay(data.order.updatedAt.slice(0, 10), locale)}</HeaderFact>
+            : <HeaderFact label={say("Last updated", "更新时间")}>{stamp(data.order.updatedAt)}</HeaderFact>}
           {invoicing && (
             <HeaderFact
               testId="sales-order-invoicing"
@@ -2637,7 +2659,9 @@ function OrderDetail({ id }: { id: string }) {
           )}
         </dl>
       </section>
-      <SalesOrderProgress steps={progress} notes={progressNotes} />
+      {/* An imported order was reserved, invoiced and paid in the other system,
+          if at all: the header already says all that is known here. */}
+      {!data.order.importedHistory && <SalesOrderProgress steps={progress} notes={progressNotes} />}
       {shortLines.length > 0 && (
         <div role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" data-testid="sales-order-shortage">
           <p className="font-semibold">

@@ -1,5 +1,6 @@
 import { AI_TOOL_LIMITS, aiStockSku, aiToolList, aiToolPurchaseOrder, aiToolRef, aiToolSupplier, defineAiTool } from './ai-read-tool-contract.mjs'
 import { createInventoryAuthoritativeReadService } from './inventory-authoritative-read-service.mjs'
+import { isImportedSalesOrder } from './imported-history.mjs'
 import { reportReadAccessFor } from './report-read-access.mjs'
 import { addCalendarDays } from '../../shared/purchase-request-prefill.mjs'
 import { supplierReplyRecordedDates } from './supplier-reply-outcome.mjs'
@@ -71,8 +72,17 @@ const listShipments = defineAiTool({
     const { prisma, tenantId } = context
     let salesOrderId = null
     if (args.order) {
-      const order = await prisma.salesOrder.findFirst({ where: { tenantId, orderNumber: text(args.order) }, select: { id: true } })
+      const order = await prisma.salesOrder.findFirst({ where: { tenantId, OR: [{ orderNumber: text(args.order) }, { importedNumber: text(args.order) }] }, select: { id: true, source: true, orderNumber: true, customerName: true, lines: { select: { sku: true, unit: true, fulfilledQuantity: true, importedShippedOn: true }, orderBy: { id: 'asc' } } } })
       if (!order) return { error: 'not_found' }
+      // It has no shipment here: its lines say what left and when.
+      if (isImportedSalesOrder(order)) {
+        const lines = array(order.lines).filter((line) => line.importedShippedOn && (!args.sku || fold(line.sku) === fold(args.sku)))
+        return {
+          order: text(order.orderNumber), customer: text(order.customerName) || null,
+          importedHistory: 'Shipped in the system used before this workspace; there is no shipment document here.',
+          ...aiToolList(lines.map((line) => ({ sku: text(line.sku), quantity: number(line.fulfilledQuantity), unit: text(line.unit) || null, shipped: line.importedShippedOn.toISOString().slice(0, 10) })), args.limit),
+        }
+      }
       salesOrderId = order.id
     }
     const days = args.days || DEFAULT_DAYS
@@ -198,7 +208,7 @@ async function historyRecord(record, { facts, context }) {
   const order = allowed('purchase_order') ? aiToolPurchaseOrder(facts, record) : null
   if (order) return { kind: 'purchase_order', id: text(order.id), label: text(order.orderNumber) || text(order.id), order }
   if (allowed('sales_order')) {
-    const sale = await context.prisma.salesOrder.findFirst({ where: { tenantId: context.tenantId, OR: [{ id: text(record) }, { orderNumber: text(record) }] }, select: { id: true, orderNumber: true } })
+    const sale = await context.prisma.salesOrder.findFirst({ where: { tenantId: context.tenantId, OR: [{ id: text(record) }, { orderNumber: text(record) }, { importedNumber: text(record) }] }, select: { id: true, orderNumber: true } })
     if (sale) return { kind: 'sales_order', id: sale.id, label: text(sale.orderNumber) || sale.id }
   }
   const stock = [...array(facts.inventory?.rows), ...array(facts.inventory?.masterOnly)]

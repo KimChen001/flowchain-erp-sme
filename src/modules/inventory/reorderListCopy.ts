@@ -8,6 +8,8 @@ const COPY = {
   "en-US": {
     title: "Reorder list",
     subtitle: "Items to order, the soonest first. Nothing is ordered until you submit a request.",
+    // Shown after the subtitle when the demand counts imported sales orders.
+    importedNote: "Includes imported sales history.",
     refresh: "Refresh",
     scopeReader: "You can see {n} of {total} warehouses",
     scopeReaderOne: "You can see 1 of {total} warehouses",
@@ -185,6 +187,7 @@ const COPY = {
   "zh-CN": {
     title: "补货清单",
     subtitle: "需要补货的物料，最急的在前。你提交申请之前，不会下单。",
+    importedNote: "含导入的历史销量。",
     refresh: "刷新",
     scopeReader: "你可查看 {total} 个仓库中的 {n} 个",
     scopeReaderOne: "你可查看 {total} 个仓库中的 1 个",

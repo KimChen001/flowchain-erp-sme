@@ -4,6 +4,7 @@ import {
   outboundDecimalUnits as units,
   SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES,
 } from "./outbound-transaction-policy.mjs";
+import { importedSalesOrderFields, isImportedSalesOrder } from "./imported-history.mjs";
 import { closedLineQuantity, remainderCloseIssues, reopenIssue, salesOrderCloseKind } from "./sales-order-close.mjs";
 import { currentSalesOrderLines, salesOrderRevisionIssue } from "./sales-order-revision.mjs";
 import { SalesWorkbenchError } from "./sales-order-workbench-service.mjs";
@@ -42,8 +43,9 @@ function orderHeader(order) {
     version: order.version,
     createdAt: iso(order.createdAt),
     updatedAt: iso(order.updatedAt),
+    ...importedSalesOrderFields(order),
     // Why the rest was closed, for an order closed with some of it not shipped.
-    remainderClose: salesOrderCloseKind(order) === "remainder"
+    remainderClose: salesOrderCloseKind(order) === "remainder" && !isImportedSalesOrder(order)
       ? { reasonCode: text(order.metadata?.closeReason), note: text(order.metadata?.closeNote), closedAt: iso(order.metadata?.closedAt) }
       : null,
   };
@@ -332,6 +334,7 @@ export const OUTBOUND_AUDIT_TITLES = Object.freeze({
   sales_order_remainder_closed: "销售订单剩余数量已关闭",
   sales_order_reopened: "销售订单已重新打开",
   sales_order_changed: "销售订单已修改",
+  sales_order_imported: "已作为历史订单导入",
 });
 
 export function outboundAuditTimelineText(row, { orderNumber = "", shipmentNumbers = new Map() } = {}) {
@@ -479,6 +482,7 @@ async function evidence(
     "sales_order_remainder_closed",
     "sales_order_reopened",
     "sales_order_changed",
+    "sales_order_imported",
   ]);
   const visibleReservationIds = new Set(reservationIds);
   const visibleAudits = audits.filter((row) => {
@@ -692,7 +696,8 @@ export function createOutboundWorkbenchReadService({
     );
     const [ev, invoicing] = await Promise.all([
       evidence(prisma, actor, order, visibleShipments, reservations),
-      orderInvoicing(prisma, actor, order, visibleShipments),
+      // What an imported order was invoiced for is in the system used before.
+      isImportedSalesOrder(order) ? null : orderInvoicing(prisma, actor, order, visibleShipments),
     ]);
     const hiddenWarehouseFacts =
       balances.length !== allBalances.length ||
@@ -859,7 +864,8 @@ export function createOutboundWorkbenchReadService({
       order: orderHeader(order),
       // invoicedQuantity is null for a reader who may not read customer invoices.
       lines: order.lines.map((line) => ({
-        ...lineModel(line, reservations, hiddenWarehouseFacts),
+        // Imported history names no warehouse, so nothing on it is hidden.
+        ...lineModel(line, reservations, hiddenWarehouseFacts && !isImportedSalesOrder(order)),
         invoicedQuantity: invoicing ? invoicing.invoicedByOrderLine(line.id) : null,
       })),
       // The order's customer invoices (null without customer invoice access).

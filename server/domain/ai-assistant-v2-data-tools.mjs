@@ -20,6 +20,7 @@ import { AI_ASSISTANT_V2_CHAIN_TOOLS } from './ai-assistant-v2-chain-tools.mjs'
 import { buildRuntimeInventoryAllocation } from './runtime-inventory-allocation-read-model.mjs'
 import { REPLENISHMENT_SOLVER_DEFAULTS, ReplenishmentInputError, logReplenishmentCall, planReplenishment } from './replenishment-solver.mjs'
 import { movementDay, stockoutDays } from './stockout-days.mjs'
+import { IMPORTED_SHIPMENTS_NOTE, hasImportedLines, importedShippedLines } from './imported-shipped-lines.mjs'
 import { addCalendarDays, planPurchaseRequestPrefill } from '../../shared/purchase-request-prefill.mjs'
 import { OPEN_PURCHASE_REQUEST_STATUSES, PURCHASE_SUGGESTION_SOURCES, inventoryPosition, openRequestQuantity, requestLineCountsFor, suggestNeedByDate, suggestPurchaseQuantity } from '../../shared/purchase-suggestion.mjs'
 
@@ -320,15 +321,19 @@ async function recordedDemand(context, facts, items) {
   if (!ids.length) return { scoped: false, byItem: new Map() }
   const from = new Date(`${addCalendarDays(facts.today, -DEMAND_WINDOW_DAYS - 1)}T00:00:00Z`)
   const to = new Date(`${addCalendarDays(facts.today, 1)}T12:00:00Z`)
-  const lines = array(await prisma.shipmentLine.findMany({
-    where: { itemId: { in: ids }, shipment: { tenantId, postingStatus: 'posted', postedAt: { gte: from, lt: to } } },
-    select: { itemId: true, unit: true, postedQuantity: true, shipment: { select: { postedAt: true } } },
-  }))
+  const [lines, importedLines] = await Promise.all([
+    prisma.shipmentLine.findMany({
+      where: { itemId: { in: ids }, shipment: { tenantId, postingStatus: 'posted', postedAt: { gte: from, lt: to } } },
+      select: { itemId: true, unit: true, postedQuantity: true, shipment: { select: { postedAt: true } } },
+    }).then(array),
+    importedShippedLines(prisma, { tenantId, itemIds: ids, from, to }),
+  ])
+  const shipped = lines.map((line) => ({ itemId: line.itemId, unit: line.unit, quantity: Number(line.postedQuantity), postedAt: line.shipment?.postedAt?.toISOString?.() || line.shipment?.postedAt || null }))
   const byLine = new Map()
-  for (const line of lines) {
+  for (const line of [...shipped, ...importedLines]) {
     const key = text(line.itemId)
     if (!byLine.has(key)) byLine.set(key, [])
-    byLine.get(key).push({ itemId: key, unit: line.unit, quantity: Number(line.postedQuantity), postedAt: line.shipment?.postedAt?.toISOString?.() || line.shipment?.postedAt || null })
+    byLine.get(key).push(line)
   }
   // With each item's shipped quantity on each window day, oldest first (the
   // replenishment-inputs export's series), for the order plan's scenarios.
@@ -338,10 +343,12 @@ async function recordedDemand(context, facts, items) {
     byItem: new Map(items.map((item) => {
       const itemLines = byLine.get(text(item.id)) || []
       const { byDay } = shippedByWorkspaceDay({ lines: itemLines, stockUnit: itemStockUnit(item), days, timeZone: facts.timezone })
-      return [text(item.id), { ...dailyDemand({ lines: itemLines, stockUnit: itemStockUnit(item), today: facts.today, timeZone: facts.timezone }), daily: days.map((day) => byDay.get(day)) }]
+      return [text(item.id), { ...dailyDemand({ lines: itemLines, stockUnit: itemStockUnit(item), today: facts.today, timeZone: facts.timezone }), daily: days.map((day) => byDay.get(day)), imported: hasImportedLines(itemLines, days[0]) }]
     })),
   }
 }
+
+const importedNote = (history) => (history?.imported ? { importedHistory: IMPORTED_SHIPMENTS_NOTE } : {})
 
 // The items' inventory movements over the demand window (and since), and each
 // item's first movement day ever, for stockoutDays (stockout-days.mjs): the
@@ -556,6 +563,7 @@ const suggestPurchaseLines = defineAiTool({
           averageDailyDemand: rate1(rateOf(row)),
           demandWindowDays: DEMAND_WINDOW_DAYS,
           shipmentDays: demandOf(row)?.shipmentDays ?? 0,
+          ...importedNote(demandOf(row)),
           leadTimeDays: chosen?.leadTimeDays ?? null,
           target: coverTarget,
         } } : {}),
@@ -841,7 +849,7 @@ const orderQuantityCosts = defineAiTool({
       priceBreaksRecorded: false,
       demand: rate === null
         ? { averageDailyDemand: null, basis: demand.scoped ? 'warehouse_scope' : 'not_enough_shipment_history', windowDays: DEMAND_WINDOW_DAYS }
-        : { averageDailyDemand: rate1(rate), annualDemand: Math.round(annual), basis: 'recorded_demand', windowDays: DEMAND_WINDOW_DAYS, shipmentDays: demand.byItem.get(text(item.id))?.shipmentDays ?? null },
+        : { averageDailyDemand: rate1(rate), annualDemand: Math.round(annual), basis: 'recorded_demand', windowDays: DEMAND_WINDOW_DAYS, shipmentDays: demand.byItem.get(text(item.id))?.shipmentDays ?? null, ...importedNote(demand.byItem.get(text(item.id))) },
       assumptions: { ...assumptions, holdingCostPerUnitPerYear: round(holdingPerUnit), costPerOrder, costPerOrderSource: costPerOrder === null ? 'not_recorded' : 'user' },
       options,
       comparisons,
@@ -995,7 +1003,7 @@ async function orderPlanRecords(args, { facts, context }) {
     const point = recordedReorderPoint(item)
     const listed = point === null ? null : reorderSizing({ item, reorderPoint: point, demand: history, position: parts.position, stock: parts.stock, minimum: requestMinimumOf(item, source, itemStockUnit(item)), today: facts.today })
     planned.push({
-      row, item, source,
+      row, item, source, imported: history.imported,
       stockout: stockoutDays({ onHandNow: Number(stock.onHand) || 0, movements: stockHistory.movements, days: windowDays, firstDay: stockHistory.firstDay }),
       input: {
         sku: row.sku, name: row.itemName || item.name || null, unit: itemStockUnit(item), supplier: suppliersVisible ? source.name : null,
@@ -1016,7 +1024,7 @@ async function orderPlanRecords(args, { facts, context }) {
   const unplanned = left.filter((entry) => wanted.has(fold(entry.sku)))
   if (unplanned.length) return { error: 'cannot_plan_item', details: unplanned.map((entry) => `${entry.sku}: ${entry.reason}`) }
   planned.sort((a, b) => Number(wanted.has(fold(b.input.sku))) - Number(wanted.has(fold(a.input.sku))) || a.input.cover - b.input.cover)
-  return { currency, planned: planned.slice(0, PLAN_ITEMS_MAX), left, overLimit: Math.max(0, planned.length - PLAN_ITEMS_MAX) }
+  return { currency, importedHistory: planned.slice(0, PLAN_ITEMS_MAX).some((entry) => entry.imported), planned: planned.slice(0, PLAN_ITEMS_MAX), left, overLimit: Math.max(0, planned.length - PLAN_ITEMS_MAX) }
 }
 
 const optimizeOrderPlan = defineAiTool({
@@ -1181,6 +1189,7 @@ function orderPlanResult(result, { facts, records, items, args }) {
     items: itemRows.slice(0, PLAN_ROWS),
     itemsPlanned: itemRows.length,
     moreItems: Math.max(0, itemRows.length - PLAN_ROWS),
+    ...(records.importedHistory ? { importedHistory: IMPORTED_SHIPMENTS_NOTE } : {}),
     assumptions: {
       holdingRatePercent: p.holdingRatePercent, holdingRateSource: p.sources.holdingRate,
       shortageCostMultiple: round(p.shortageCostMultiple, 2), serviceLevelPercent: round(p.serviceLevelPercent, 1), shortageCostSource: p.sources.shortageCost,
@@ -1208,7 +1217,7 @@ export async function recordedDemandOfSku(context, facts, sku) {
   if (demand.scoped) return { averageDailyDemand: null, windowDays: DEMAND_WINDOW_DAYS, reason: 'warehouse_scope' }
   const history = demand.byItem.get(text(item.id))
   const rate = history?.averageDailyDemand ?? null
-  return { averageDailyDemand: rate1(rate), windowDays: DEMAND_WINDOW_DAYS, shipmentDays: history?.shipmentDays ?? 0, ...(rate === null ? { reason: 'not_enough_shipment_history' } : {}) }
+  return { averageDailyDemand: rate1(rate), windowDays: DEMAND_WINDOW_DAYS, shipmentDays: history?.shipmentDays ?? 0, ...importedNote(history), ...(rate === null ? { reason: 'not_enough_shipment_history' } : {}) }
 }
 
 // The stock projection with the demand the reorder list plans on (2026-11-07:
@@ -1249,7 +1258,7 @@ const stockProjection = defineAiTool({
     if (!demand || demand.scoped) return { ...projection, recordedDemand: { averageDailyDemand: null, reason: demand?.scoped ? 'warehouse_scope' : 'no_item_record' } }
     const history = demand.byItem.get(text(item.id))
     const rate = history?.averageDailyDemand ?? null
-    const recordedDemandRow = { averageDailyDemand: rate1(rate), windowDays: DEMAND_WINDOW_DAYS, shipmentDays: history?.shipmentDays ?? 0, ...(rate === null ? { reason: 'not_enough_shipment_history' } : {}) }
+    const recordedDemandRow = { averageDailyDemand: rate1(rate), windowDays: DEMAND_WINDOW_DAYS, shipmentDays: history?.shipmentDays ?? 0, ...importedNote(history), ...(rate === null ? { reason: 'not_enough_shipment_history' } : {}) }
     if (rate === null) return { ...projection, recordedDemand: recordedDemandRow }
     const weekly = Math.round(rate * 7)
     const safety = projection.safetyStock
