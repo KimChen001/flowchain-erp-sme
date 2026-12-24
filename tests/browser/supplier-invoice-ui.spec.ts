@@ -184,3 +184,61 @@ test("a second bill numbered as a format variant is flagged, dismissed with a re
   await run(page, "invoice-approve");
   await expect(page.getByTestId("supplier-invoice-payable")).toBeVisible();
 });
+
+// The assistant's invoice card (offer_record_actions on a supplier invoice):
+// the answer is stubbed, the card reads and changes the real invoice with the
+// user's own clicks.
+test("a held invoice is reviewed and approved from its card in the chat", async ({ page }) => {
+  await signIn(page, "manager@example.com");
+  await enterInvoice(page, "UI-INV-CHAT", "2", "12");
+  const id = String(new URL(page.url()).pathname.split("/").at(-1));
+  await run(page, "invoice-submit");
+  await run(page, "invoice-match");
+
+  const invoiceRef = { type: "supplier_invoice", id, label: "UI-INV-CHAT" };
+  const parts = [
+    { type: "text_delta", partId: "p1", text: "The price on UI-INV-CHAT is above the order's. You can review it in the card below." },
+    { type: "ui", partId: "p2", component: "invoice_actions", schemaVersion: 1, props: { ref: invoiceRef, steps: ["review"] }, refs: [invoiceRef] },
+    { type: "answer", status: 200, body: { answerSource: "assistant_v2", language: "en-US", conclusion: { title: "", summary: "" }, parts: [{ id: "p1", type: "text" }, { id: "p2", type: "ui", component: "invoice_actions" }] } },
+  ];
+  const stream = [{ type: "start", threadId: "thr_card", messageId: "msg_card", model: "stub", language: "en-US" }, ...parts].map((event, seq) => JSON.stringify({ v: 2, seq, ...event })).join("\n");
+  await page.route("**/api/ai-runtime/readiness", (route) => route.fulfill({ json: { assistantV2: true, setup: null } }));
+  await page.route("**/api/ai-runtime/respond", (route) => route.fulfill({ status: 200, contentType: "application/x-ndjson", body: `${stream}\n` }));
+  await page.goto("/app/procurement/bills");
+  await page.getByTestId("ai-assistant-toggle").click();
+  await page.getByTestId("ai-assistant-input").fill("Why is UI-INV-CHAT held?");
+  await page.getByTestId("ai-assistant-send").click();
+
+  const card = page.getByTestId("ai-v2-invoice-actions");
+  await expect(card.getByTestId("supplier-invoice-match-summary")).toContainText(/1 line difference to review|1 处行差异待复核/);
+  await expect(card.getByTestId("ai-v2-invoice-approve")).toHaveCount(0);
+  // The card fits the panel: nothing in it scrolls sideways.
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  if (process.env.INVOICE_CARD_SHOTS) await page.screenshot({ path: `${process.env.INVOICE_CARD_SHOTS}/card-1.png` });
+  const approve = String(await card.locator('[data-testid^="exception-approve-"]').first().getAttribute("data-testid"));
+  await card.getByTestId(approve).click();
+  if (process.env.INVOICE_CARD_SHOTS) await page.screenshot({ path: `${process.env.INVOICE_CARD_SHOTS}/card-2.png` });
+  await card.getByTestId(`${approve}-reason`).fill("Buyer agreed the new price");
+  await card.getByTestId(`${approve}-confirm`).click();
+
+  // The difference is approved with the note; approving the invoice asks once more.
+  await expect(card).toContainText("Buyer agreed the new price");
+  await expect(card).toContainText(/Variance approved, ready to approve|差异已批准，待批准/);
+  // UI-INV-PRICE above has the same amount and day: the flag that approval
+  // waits for is dismissed in the card too.
+  const duplicate = card.getByTestId("duplicate-flag");
+  await expect(duplicate).toContainText("UI-INV-PRICE");
+  if (process.env.INVOICE_CARD_SHOTS) await page.screenshot({ path: `${process.env.INVOICE_CARD_SHOTS}/card-3.png` });
+  await duplicate.getByTestId("duplicate-dismiss-possible").click();
+  await duplicate.getByTestId("duplicate-dismiss-possible-reason").fill("A second delivery at the same price");
+  await duplicate.getByTestId("duplicate-dismiss-possible-confirm").click();
+  await expect(duplicate).toHaveCount(0);
+  await card.getByTestId("ai-v2-invoice-approve").click();
+  await card.getByTestId("ai-v2-invoice-approve-confirm").click();
+  await expect(card).toContainText(/No step left for you here|这里没有需要您处理的步骤了/);
+  if (process.env.INVOICE_CARD_SHOTS) await page.screenshot({ path: `${process.env.INVOICE_CARD_SHOTS}/card-4.png` });
+
+  // The invoice itself is approved, with its payable.
+  await page.goto(`/app/procurement/bills/${id}`);
+  await expect(page.getByTestId("supplier-invoice-payable")).toContainText("AP-UI-INV-CHAT");
+});

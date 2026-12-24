@@ -1254,6 +1254,51 @@ test('the reorder point card starts at the suggested value, or at one the user t
   assertError((await card({ prisma: { item: { findMany: async () => { throw new Error('down') } } } })).built, 'record_unavailable')
 })
 
+test('a supplier invoice\'s card names the steps this user may take on it now, as its page does', async () => {
+  const run = (...statuses) => ({ exceptions: statuses.map((status) => ({ status, exceptionType: 'price' })) })
+  const stored = (over = {}) => ({ id: 'BILL-1', tenantId: TENANT, invoiceNumber: 'NS-1001', status: 'exception', relatedPoId: 'PO-1', relatedGrnId: 'GRN-1', submittedById: 'someone-else', matchRuns: [run('open')], ...over })
+  const card = async (over, { roleKey, prisma } = {}) => {
+    const ws = await workspace({ roleKey })
+    ws.ctx.results.set('tu_bills', { tool: 'attention_list', output: { rows: [{ ref: { type: 'supplier_invoice', id: 'BILL-1', label: 'NS-1001' } }] } })
+    const reads = []
+    ws.ctx.prisma = prisma || { supplierInvoice: { findFirst: async (query) => { reads.push(query.where); return over === null ? null : stored(over) } } }
+    return { ws, reads, built: await tool('offer_record_actions').build({ source: 'attention_list#1', ref: { type: 'supplier_invoice', id: 'BILL-1' } }, ws.ctx) }
+  }
+  const steps = async (over, options) => assertPart((await card(over, options)).built, 'invoice_actions').steps
+
+  const { built, reads } = await card({})
+  assert.deepEqual(reads, [{ id: 'BILL-1', tenantId: TENANT }])
+  // Which invoice and which steps, and no amount: the card reads the rest.
+  assert.deepEqual(assertPart(built, 'invoice_actions'), { ref: { type: 'supplier_invoice', id: 'BILL-1', label: 'NS-1001' }, steps: ['review'] })
+  assert.deepEqual(await steps({ status: 'draft', matchRuns: [] }), ['submit'])
+  assert.deepEqual(await steps({ status: 'submitted', matchRuns: [] }), ['match'])
+  assert.deepEqual(await steps({ status: 'matched', matchRuns: [run()] }), ['approve'])
+  assert.deepEqual(await steps({ matchRuns: [run('approved')] }), ['approve'])
+  // Goods still to come: reviewed now, or matched again after the receipt.
+  assert.deepEqual(await steps({ matchRuns: [{ exceptions: [{ status: 'open', exceptionType: 'quantity' }] }] }), ['review', 'match'])
+  // A finance role takes no step on a request or an order, and is offered the card for invoices.
+  const finance = await card({}, { roleKey: 'finance-specialist' })
+  assert.deepEqual(assertPart(finance.built, 'invoice_actions').steps, ['review'])
+  assert.ok(tool('offer_record_actions').available(finance.ws.ctx.actor))
+  // Operations may submit and match, not review or approve; a viewer takes no step.
+  assert.deepEqual(await steps({ status: 'submitted', matchRuns: [] }, { roleKey: 'operations-specialist' }), ['match'])
+  const waiting = (await card({}, { roleKey: 'operations-specialist' })).built
+  assertError(waiting, 'not_allowed')
+  assert.match(waiting.error.message, /NS-1001 is exception\. .*may review its differences/)
+  assertError((await card({}, { roleKey: 'read-only-viewer' })).built, 'not_allowed')
+  // Nor does its submitter approve it while someone else may (design audit C4).
+  const mine = (await card(null)).ws.ctx.actor
+  assertError((await card({ status: 'matched', matchRuns: [run()], submittedById: mine.user?.id || mine.userId })).built, 'not_allowed')
+  // Nothing to do here: goods not received, a rejected difference, a closed invoice.
+  assertError((await card({ status: 'submitted', relatedGrnId: null, matchRuns: [] })).built, 'nothing_to_offer')
+  const rejected = (await card({ matchRuns: [run('rejected')] })).built
+  assertError(rejected, 'nothing_to_offer')
+  assert.match(rejected.error.message, /was rejected, so it cannot be approved/)
+  for (const status of ['approved', 'held', 'cancelled']) assertError((await card({ status, matchRuns: [run()] })).built, 'nothing_to_offer')
+  assertError((await card(null)).built, 'record_unavailable')
+  assertError((await card({}, { prisma: { supplierInvoice: { findFirst: async () => { throw new Error('down') } } } })).built, 'record_unavailable')
+})
+
 test('the reorder point card is offered only to a role that may edit items', async () => {
   const viewer = await workspace({ roleKey: 'read-only-viewer' })
   assert.ok(!aiUiToolsFor(viewer.ctx.actor).some((entry) => entry.name === 'suggest_reorder_points'))

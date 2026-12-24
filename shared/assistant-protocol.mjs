@@ -14,7 +14,7 @@ export const PROTOCOL_VERSION = 2
 export const PART_SCHEMA_VERSION = 1
 
 export const STREAM_EVENT_TYPES = Object.freeze(['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change'])
+export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions'])
 export const ANSWER_LANGUAGES = Object.freeze(['en-US', 'zh-CN'])
 export const PROGRESS_STEPS = Object.freeze(['reading', 'writing', 'checking'])
 export const TOOL_STATES = Object.freeze(['running', 'done', 'error'])
@@ -354,6 +354,15 @@ const orderChangeProps = z.object({
 }).refine((props) => ['purchase_order', 'sales_order'].includes(props.ref.type), { message: 'not an order', path: ['ref'] })
   .refine((props) => props.lines.length > 0 || props.promisedDate, { message: 'nothing changes', path: ['lines'] })
 
+// The supplier invoice card (offer_record_actions on a supplier invoice): which
+// invoice, and the steps this user may take on it now. The card reads the
+// invoice itself, as its page does, so it holds no amount here.
+export const INVOICE_STEP_CODES = Object.freeze(['review', 'submit', 'match', 'approve'])
+const invoiceActionsProps = z.object({
+  ref: refSchema,
+  steps: z.array(z.enum(INVOICE_STEP_CODES)).min(1).max(INVOICE_STEP_CODES.length),
+})
+
 export const partPropsSchemas = Object.freeze({
   table: tableProps,
   records: recordsProps,
@@ -370,6 +379,7 @@ export const partPropsSchemas = Object.freeze({
   reorder_points: reorderPointsProps,
   rfq_invitations: rfqInvitationsProps,
   order_change: orderChangeProps,
+  invoice_actions: invoiceActionsProps,
 })
 
 const envelope = { v: z.literal(PROTOCOL_VERSION), seq: z.number().int().nonnegative() }

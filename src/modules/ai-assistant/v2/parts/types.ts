@@ -217,6 +217,11 @@ export type RfqInvitationsProps = {
   suppliers: { id: string; name: string }[];
 };
 
+// The supplier invoice card (invoice_actions): the invoice, and the steps this
+// user may take on it when the card was built. The card reads the rest itself.
+export type InvoiceStepCode = "review" | "submit" | "match" | "approve";
+export type InvoiceActionsProps = { ref: PartRef; steps: InvoiceStepCode[] };
+
 // What one row of a setup card came to: the record it created (an item also
 // with its supplier link, when it has a supplier), or why it failed.
 export type SetupRowResult =

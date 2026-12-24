@@ -633,7 +633,7 @@ function LinkReceipt({ invoice, onDone }: { invoice: { id: string; version: numb
 
 type DuplicateBill = { id: string; invoiceNumber: string; invoiceDate: string | null; totalAmount: string | null; currency: string; status: string; version?: number | null };
 type DuplicateReview = { id: string; otherInvoiceId: string; otherInvoice: DuplicateBill | null; kind: "likely" | "possible"; reason: string; dismissedByName: string; dismissedAt: string; stale: boolean };
-type DuplicateFlag = { kind: "likely" | "possible"; otherInvoiceId: string; otherInvoice: DuplicateBill | null; daysApart: number | null; windowDays: number; status: "open" | "dismissed" | "closed"; dismissal: DuplicateReview | null; otherSideDismissal?: DuplicateReview | null };
+export type DuplicateFlag = { kind: "likely" | "possible"; otherInvoiceId: string; otherInvoice: DuplicateBill | null; daysApart: number | null; windowDays: number; status: "open" | "dismissed" | "closed"; dismissal: DuplicateReview | null; otherSideDismissal?: DuplicateReview | null };
 type DuplicateChecksData = { windowDays: number; notChecked: string[]; possibleHidden: boolean; openCount: number; flags: DuplicateFlag[]; reviews: DuplicateReview[] };
 type DuplicateIssueFlag = Pick<DuplicateFlag, "kind" | "otherInvoiceId" | "otherInvoice" | "daysApart">;
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -647,7 +647,7 @@ const billDate = (value: string | null | undefined, locale: string) =>
     ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${value}T00:00:00.000Z`))
     : value || "—";
 
-const duplicateFlagLabel = (flag: Pick<DuplicateFlag, "kind" | "daysApart">, t: Translate) =>
+export const duplicateFlagLabel = (flag: Pick<DuplicateFlag, "kind" | "daysApart">, t: Translate) =>
   flag.kind === "likely" ? t("finance.duplicates.likely")
     : flag.daysApart === 0 ? t("finance.duplicates.possibleSameDay")
     : flag.daysApart === 1 ? t("finance.duplicates.possibleOneDay")
@@ -655,14 +655,14 @@ const duplicateFlagLabel = (flag: Pick<DuplicateFlag, "kind" | "daysApart">, t: 
 
 // The other bill as the approver reads it: number (a link), date, amount and
 // status. The amount is blank for a reader who cannot see amounts.
-function DuplicateOtherBill({ other, id }: { other: DuplicateBill | null; id: string }) {
+export function DuplicateOtherBill({ other, id }: { other: DuplicateBill | null; id: string }) {
   const { locale } = useI18n();
   if (!other) return <span>{id}</span>;
   return <><a className="font-medium text-blue-600 hover:underline" href={`/app/procurement/bills/${encodeURIComponent(other.id)}`}>{other.invoiceNumber}</a>{" · "}{billDate(other.invoiceDate, locale)}{" · "}{money(other.totalAmount, other.currency, locale)}{" "}<StatusChip status={other.status} /></>;
 }
 
 // The translated text of the duplicate issues the server returns.
-const duplicateIssueText = (t: Translate) => (code: string | undefined) =>
+export const duplicateIssueText = (t: Translate) => (code: string | undefined) =>
   code === "DUPLICATE_REVIEW_REQUIRED" ? t("finance.duplicates.reviewRequired")
     : code === "DUPLICATE_REVIEW_HIDDEN" ? t("finance.duplicates.reviewHidden")
     : code === "DUPLICATE_FLAG_NOT_FOUND" ? t("finance.duplicates.flagNotFound")
@@ -673,7 +673,7 @@ const duplicateIssueText = (t: Translate) => (code: string | undefined) =>
 
 // At the approval step: each open flag the approver can see, with the other
 // bill, so they need not look for it on the page.
-function DuplicateApprovalDetail({ issue }: { issue: Issue }) {
+export function DuplicateApprovalDetail({ issue }: { issue: Issue }) {
   const { t, language } = useI18n();
   if (issue.code !== "DUPLICATE_REVIEW_REQUIRED") return null;
   const flags = (issue.details as { flags?: DuplicateIssueFlag[] } | undefined)?.flags || [];
@@ -690,6 +690,32 @@ function DuplicateApprovalDetail({ issue }: { issue: Issue }) {
   );
 }
 
+// Dismisses one open flag with a reason (this page, and the assistant's
+// invoice card).
+export function DismissDuplicate({ invoice, flag, onDone }: { invoice: { id: string; version: number }; flag: DuplicateFlag; onDone: () => void }) {
+  const { t } = useI18n();
+  const base = `/api/finance/supplier-invoices/${encodeURIComponent(invoice.id)}`;
+  const baseIssueText = duplicateIssueText(t);
+  const issueText = (code: string | undefined) =>
+    code === "SUPPLIER_INVOICE_STATUS_INVALID" ? t("finance.duplicates.pastApproval")
+      : code === "FINANCE_VALIDATION_FAILED" ? t("finance.duplicates.nameFlag")
+      : baseIssueText(code);
+  return (
+    <TwoStepAction
+      label={t("finance.duplicates.dismiss")}
+      testId={`duplicate-dismiss-${flag.kind}`}
+      tone="secondary"
+      previewUrl={`${base}/duplicate-dismiss-preview`}
+      runUrl={`${base}/duplicate-dismiss`}
+      payload={() => ({ expectedVersion: invoice.version, otherInvoiceId: flag.otherInvoiceId, otherVersion: flag.otherInvoice?.version, kind: flag.kind })}
+      reasonLabel={t("finance.duplicates.dismissReason")}
+      reasonMaxLength={DUPLICATE_REASON_MAX}
+      issueText={issueText}
+      onDone={onDone}
+    />
+  );
+}
+
 // Another bill of the same supplier that may be the same invoice (plan item
 // C1): the same number once format is set aside, or the same amount in the
 // same currency within the printed number of days. The approver dismisses a
@@ -698,7 +724,6 @@ function DuplicateApprovalDetail({ issue }: { issue: Issue }) {
 // shown for information.
 function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { id: string; version: number; invoiceNumber?: string }; checks: DuplicateChecksData; canDismiss: boolean; onDone: () => void }) {
   const { t, locale, language } = useI18n();
-  const base = `/api/finance/supplier-invoices/${encodeURIComponent(invoice.id)}`;
   const notCheckedText: Record<string, string> = {
     no_supplier: t("finance.duplicates.noSupplier"),
     no_date: t("finance.duplicates.noDate"),
@@ -707,11 +732,6 @@ function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { i
   };
   const dismissedText = (review: DuplicateReview) => t("finance.duplicates.dismissed", { name: review.dismissedByName, date: formatDateTimeInTimeZone(review.dismissedAt, locale), reason: review.reason });
   const otherSideText = (review: DuplicateReview) => t("finance.duplicates.otherSideDismissed", { name: review.dismissedByName, date: formatDateTimeInTimeZone(review.dismissedAt, locale), reason: review.reason });
-  const baseIssueText = duplicateIssueText(t);
-  const issueText = (code: string | undefined) =>
-    code === "SUPPLIER_INVOICE_STATUS_INVALID" ? t("finance.duplicates.pastApproval")
-      : code === "FINANCE_VALIDATION_FAILED" ? t("finance.duplicates.nameFlag")
-      : baseIssueText(code);
   const statusText = (flag: DuplicateFlag) =>
     flag.status === "open" ? t("finance.status.open")
       : flag.status === "dismissed" ? t("finance.duplicates.statusDismissed")
@@ -743,18 +763,7 @@ function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { i
           {flag.otherSideDismissal && <div className="text-xs text-slate-600" data-testid="duplicate-other-side-dismissal">{otherSideText(flag.otherSideDismissal)}</div>}
           {flag.status === "open" && canDismiss && (
             <div className="flex flex-wrap gap-2">
-              <TwoStepAction
-                label={t("finance.duplicates.dismiss")}
-                testId={`duplicate-dismiss-${flag.kind}`}
-                tone="secondary"
-                previewUrl={`${base}/duplicate-dismiss-preview`}
-                runUrl={`${base}/duplicate-dismiss`}
-                payload={() => ({ expectedVersion: invoice.version, otherInvoiceId: flag.otherInvoiceId, otherVersion: flag.otherInvoice?.version, kind: flag.kind })}
-                reasonLabel={t("finance.duplicates.dismissReason")}
-                reasonMaxLength={DUPLICATE_REASON_MAX}
-                issueText={issueText}
-                onDone={onDone}
-              />
+              <DismissDuplicate invoice={invoice} flag={flag} onDone={onDone} />
             </div>
           )}
         </div>
@@ -905,8 +914,9 @@ const ACCEPTED_AT_RECEIVED_CHIP: { label: [string, string]; tone: StatusTone } =
 // The three-way match of the bill: its status, one line on where the review
 // stands (counted here, in the interface language; the server's stored
 // sentence is not shown), and each line difference with its approve and
-// reject actions.
-function MatchCard({ invoice, onDone }: { invoice: any; onDone: () => void }) {
+// reject actions. `embedded`: inside the assistant's invoice card, which has
+// its own frame and says the status itself.
+export function MatchCard({ invoice, onDone, embedded = false }: { invoice: any; onDone: () => void; embedded?: boolean }) {
   const { t, language, locale, formatNumber } = useI18n();
   const say = (english: string, chinese: string) => (language === "en-US" ? english : chinese);
   const [followUpError, setFollowUpError] = useState("");
@@ -978,9 +988,10 @@ function MatchCard({ invoice, onDone }: { invoice: any; onDone: () => void }) {
     }
   };
   const shownStatus = shownMatchStatus(match.status, exceptions);
+  const Frame = embedded ? "div" : Card;
   return (
-    <Card className="space-y-3 p-5" data-testid="supplier-invoice-match" id="supplier-invoice-match">
-      <div className="flex items-center justify-between gap-2"><h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.threeWayMatch")}</h2><StatusChip status={shownStatus} /></div>
+    <Frame className={embedded ? "space-y-2" : "space-y-3 p-5"} data-testid="supplier-invoice-match" id={embedded ? undefined : "supplier-invoice-match"}>
+      {!embedded && <div className="flex items-center justify-between gap-2"><h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.threeWayMatch")}</h2><StatusChip status={shownStatus} /></div>}
       {summary && <p className="text-sm text-slate-600" data-testid="supplier-invoice-match-summary">{summary}</p>}
       {followUpError && <Notice>{followUpError}</Notice>}
       {exceptions.map((entry) => {
@@ -1069,7 +1080,7 @@ function MatchCard({ invoice, onDone }: { invoice: any; onDone: () => void }) {
           </div>
         );
       })}
-    </Card>
+    </Frame>
   );
 }
 

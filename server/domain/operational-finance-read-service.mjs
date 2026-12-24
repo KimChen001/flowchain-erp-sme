@@ -249,6 +249,13 @@ function invoiceSummary(row, actor, capabilities, standing = null) {
   return { ...summary, canApprove: summary.availableActions.includes("approve") };
 }
 
+// The steps this user may take on a supplier invoice now, by the rule of the
+// list and the page, for the assistant's invoice card. The row carries
+// blockingExceptionCount and blockingQuantityException as theirs does.
+export function supplierInvoiceSteps(actor, row, standing = null) {
+  return actions(actor, { enabled: true }, row, "invoice", standing);
+}
+
 function payableSummary(row, actor, capabilities) {
   return protectFinanceFields({
     id: row.id,

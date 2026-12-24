@@ -12,7 +12,7 @@
 //   a purchase order's page                     src/modules/purchasing/components/PurchaseOrderWorkflowActions.tsx, PurchaseOrderPromiseDates.tsx, PurchaseOrderChange.tsx
 //   the receiving form                          src/modules/procurement/ReceivingForm.tsx
 //   decision cards on Today                     src/modules/overview/decisionCopy.ts
-//   a supplier invoice's page                   src/modules/finance/SupplierInvoiceScreens.tsx, I18n.tsx (finance.action.*)
+//   a supplier invoice's page or card           src/modules/finance/SupplierInvoiceScreens.tsx, I18n.tsx (finance.action.*)
 // ai-assistant-v2-app-buttons.test.mjs reads these screens and fails on a
 // label none of them draws.
 export const ASSISTANT_APP_BUTTONS = Object.freeze([
@@ -26,7 +26,7 @@ export const ASSISTANT_APP_BUTTONS = Object.freeze([
   // The three-way match on a supplier invoice's page: Match (Match again once
   // it held the invoice), and each held difference approved, rejected or, for
   // a quantity, accepted at the received quantity (design audit B2).
-  { where: "a supplier invoice's page", buttons: [['Match', '匹配'], ['Match again', '重新匹配'], ['Approve difference', '批准差异'], ['Reject difference', '驳回差异'], ['Accept at received quantity', '按实收数量接受']] },
+  { where: "a supplier invoice's page or its card in chat", buttons: [['Match', '匹配'], ['Match again', '重新匹配'], ['Approve difference', '批准差异'], ['Reject difference', '驳回差异'], ['Accept at received quantity', '按实收数量接受']] },
 ])
 
 // The prompt's line: every button with both labels, by where it is.
