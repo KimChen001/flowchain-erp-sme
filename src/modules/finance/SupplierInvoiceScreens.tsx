@@ -15,7 +15,7 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
-import { Notice, StatusChip, TwoStepAction, field, message, shownBillStatus } from "./FinanceControls";
+import { Notice, StatusChip, TwoStepAction, field, message, shownBillStatus, shownPayableStatus } from "./FinanceControls";
 import { CreateInvoiceCredit, InvoiceCredits, fullyCredited } from "./CreditScreens";
 import { PaymentRecords } from "./PaymentRecords";
 import { addCalendarDays } from "../../lib/prefill";
@@ -1350,7 +1350,7 @@ export function SupplierInvoiceDetail() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.payables")} · {payable.obligationNumber || payable.id}</h2>
             {/* The payable's total stays here; what is paid and still owed is under it. */}
-            <div className="flex items-center gap-2" data-testid="supplier-invoice-payable-total"><strong>{money(payable.originalAmount ?? data.totalAmount, payable.currency, locale)}</strong><StatusChip status={fullyCredited(payable) ? "credited" : payable.status} /></div>
+            <div className="flex items-center gap-2" data-testid="supplier-invoice-payable-total"><strong>{money(payable.originalAmount ?? data.totalAmount, payable.currency, locale)}</strong><StatusChip status={fullyCredited(payable) ? "credited" : shownPayableStatus(payable.status)} /></div>
           </div>
           {payable.notReceivedAmount !== null && payable.notReceivedAmount !== undefined && Number(payable.notReceivedAmount) > 0 && (
             <p className="text-xs text-slate-600" data-testid="supplier-invoice-payable-not-received">{say(`Covers what was received: ${money(payable.notReceivedAmount, payable.currency, locale)} invoiced for goods not received is not payable.`, `按已收数量生成：发票中未收到货物的 ${money(payable.notReceivedAmount, payable.currency, locale)} 不付款。`)}</p>

@@ -16,7 +16,7 @@ import { fetchAllListRows } from "../../lib/listExport";
 import { apiErrorView, type ApiErrorView } from "../../lib/apiErrorText";
 import { formatCalendarDay, todayInTimeZone } from "../../lib/format";
 import { creditPath } from "./CreditScreens";
-import { financeStatusTone, shownBillStatus } from "./FinanceControls";
+import { financeStatusTone, shownBillStatus, shownPayableStatus } from "./FinanceControls";
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { PALETTE } from "../reports/charts/chartOptions";
 import { formatMetric } from "../reports/currencyFormatting.mjs";
@@ -717,7 +717,7 @@ function FinanceList({
     <Field label={t("finance.status")}>
       <select aria-label={t("finance.status")} value={status} onChange={(event) => update({ status: event.target.value })} style={inputStyle}>
         <option value="">{tr("allStatuses")}</option>
-        {statuses.map((code) => <option key={code} value={code}>{statusText(code)}</option>)}
+        {statuses.map((code) => <option key={code} value={code}>{statusText(kind === "payable" ? shownPayableStatus(code) : code)}</option>)}
       </select>
     </Field>
   );
@@ -892,7 +892,7 @@ function FinanceList({
                   const billId = String(row.supplierInvoiceId || "");
                   const rawStatus = statusOf(row);
                   // "credited" when credit notes took off all of it.
-                  const shownStatus = String(row.paymentStatus || rawStatus);
+                  const shownStatus = shownPayableStatus(row.paymentStatus || rawStatus);
                   const pastDue = PAYABLE_OPEN_STATUSES.includes(rawStatus) && Number(row.outstandingAmount ?? 1) !== 0 && Boolean(row.dueDate) && String(row.dueDate).slice(0, 10) < today;
                   const next = actionsOf(row);
                   return (
