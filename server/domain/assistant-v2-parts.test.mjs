@@ -41,6 +41,9 @@ async function loadClient() {
     import { OrderChangePart, orderChangeActionId, orderChangeStart } from './src/modules/ai-assistant/v2/parts/OrderChangePart.tsx'
     export const changeCard = (props) => renderToStaticMarkup(createElement(OrderChangePart, { onNavigate: navigate, ...props }))
     export { orderChangeActionId, orderChangeStart }
+    import { StaticRouter } from 'react-router'
+    import InvoiceActionsCard from './src/modules/ai-assistant/v2/parts/InvoiceActionsCard.tsx'
+    export const invoiceCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(InvoiceActionsCard, { onNavigate: navigate, ...props })))
   `
   const result = await build({
     stdin: { contents: entry, resolveDir: root, loader: 'tsx', sourcefile: 'assistant-v2-parts-entry.tsx' },
@@ -135,7 +138,7 @@ test('the protocol accepts the design example and every event type, and lists th
     assert.ok(result.success, `${line.slice(0, 60)}: ${result.success ? '' : JSON.stringify(result.error.issues)}`)
   }
   assert.deepEqual([...STREAM_EVENT_TYPES], ['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change'])
+  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions'])
   const envelope = { v: 2, seq: 3 }
   for (const event of [
     { ...envelope, type: 'flag', partId: 'p1', spans: [{ text: '600', kind: 'number', reason: 'not_in_tool_results' }] },
@@ -1101,6 +1104,50 @@ test('the invitation card writes the RFQ page\'s note for each supplier, to edit
   const one = client.answer({ parts: [ui('p2', 'rfq_invitations', { ...props, suppliers: props.suppliers.slice(0, 1) }, [props.ref])], language: 'en-US' })
   assert.equal(count(one, /<option/g), 2)
   assert.match(answer({ inactive: true }), /ai-v2-inactive-card/)
+})
+
+test('the invoice card shows the invoice, its open differences and the steps its page allows', async () => {
+  const props = { ref: ref('supplier_invoice', 'BILL-1', 'NS-1001'), steps: ['review'] }
+  assert.ok(safeParsePartProps('invoice_actions', props).success)
+  assert.ok(!safeParsePartProps('invoice_actions', { ...props, steps: [] }).success)
+  assert.ok(!safeParsePartProps('invoice_actions', { ...props, steps: ['pay'] }).success)
+  const client = await loadClient()
+  // The card loads on its own; until then it names the invoice.
+  const loading = client.answer({ parts: [ui('p2', 'invoice_actions', props, [props.ref])], language: 'en-US' })
+  assert.match(loading, /data-testid="ai-v2-invoice-actions" data-business-id="BILL-1"/)
+  assert.match(loading, /NS-1001/)
+  assert.match(client.answer({ parts: [ui('p2', 'invoice_actions', props, [props.ref])], language: 'en-US', inactive: true }), /ai-v2-inactive-card/)
+
+  const difference = (status, over = {}) => ({ id: 'EX-1', matchLineId: 'ML-1', exceptionType: 'price', status, expectedValue: '10', actualValue: '12', varianceValue: '2', currency: 'USD', version: 1, ...over })
+  const invoice = (over = {}, exceptions = [difference('open')]) => ({
+    id: 'BILL-1', invoiceNumber: 'NS-1001', supplierName: 'Northstar Electronics', totalAmount: '24.0000', currency: 'USD', status: 'exception', version: 3, availableActions: [],
+    lines: [{ id: 'IL-1', sku: 'LDM-002', unit: 'pcs' }], match: { status: 'exception', lines: [{ id: 'ML-1', supplierInvoiceLineId: 'IL-1', invoiceQuantity: '2' }], exceptions }, ...over,
+  })
+  const card = (initial) => client.invoiceCard({ invoiceRef: props.ref, initial })
+  const review = card(invoice())
+  assert.match(review, /Northstar Electronics · \$24\.00/)
+  assert.match(review, /1 line difference to review\./)
+  assert.match(review, /data-testid="exception-approve-EX-1"[^>]*>Approve difference</)
+  assert.match(review, /data-testid="exception-reject-EX-1"/)
+  // No Approve for the invoice while a difference is open, and nothing says it is done.
+  assert.doesNotMatch(review, /ai-v2-invoice-approve|No step left/)
+  // Every difference approved: Approve is next, and it asks once more.
+  const ready = card(invoice({ availableActions: ['approve', 'cancel'] }, [difference('approved', { resolution: 'Agreed' })]))
+  assert.match(ready, /Variance approved, ready to approve/)
+  assert.match(ready, /data-testid="ai-v2-invoice-approve"/)
+  assert.doesNotMatch(ready, /data-testid="ai-v2-invoice-approve" data-one-step/)
+  assert.doesNotMatch(ready, /Cancel supplier invoice/)
+  assert.match(card(invoice({ status: 'submitted', match: null, availableActions: ['match'] })), /data-testid="ai-v2-invoice-match" data-one-step="true"[^>]*>Match</)
+  assert.match(card(invoice({ status: 'approved', match: null })), /No step left for you here\./)
+  // A possible duplicate that approval waits for is dismissed here too; one already dismissed is left out.
+  const flag = (id, status) => ({ kind: 'possible', status, otherInvoiceId: id, daysApart: 0, otherInvoice: { id, invoiceNumber: id, invoiceDate: '2026-12-01', totalAmount: '24', currency: 'USD', status: 'approved', version: 1 } })
+  const duplicateChecks = { windowDays: 7, openCount: 1, flags: [flag('NS-0990', 'open'), flag('NS-0980', 'dismissed')], reviews: [], notChecked: ['no_date'], possibleHidden: true }
+  const flagged = card(invoice({ status: 'matched', match: null, duplicateChecks, availableActions: ['approve', 'dismiss_duplicate'] }))
+  assert.match(flagged, /NS-0990/)
+  assert.match(flagged, /data-testid="duplicate-dismiss-possible"/)
+  assert.doesNotMatch(flagged, /NS-0980|duplicate-not-checked|duplicate-amount-hidden|duplicate-window/)
+  // An amount the role cannot see is left out, never 0.
+  assert.doesNotMatch(card(invoice({ totalAmount: null })), /\$0/)
 })
 
 test('saving a reorder point sends the item\'s version, and an item changed since is read again, never overwritten', async () => {

@@ -4,6 +4,7 @@ import { ChartPart } from "./ChartPart";
 import { ChoicesPart } from "./ChoicesPart";
 import { DataTablePart } from "./DataTablePart";
 import { FollowupChips } from "./FollowupChips";
+import { InvoiceActionsPart } from "./InvoiceActionsPart";
 import { KpiTilesPart } from "./KpiTilesPart";
 import { A } from "../../../../components/ui";
 import { usePartCopy, type Navigate } from "./partKit";
@@ -69,6 +70,7 @@ const RENDERERS: Record<string, (part: Extract<AnswerPart, { type: "ui" }>, prop
   reorder_points: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <ReorderPointsPart props={props} language={context.language} onNavigate={context.onNavigate} receipt={context.pointReceipts?.[part.id] || null} onReceipt={context.onPointReceipt ? (receipt) => context.onPointReceipt?.(part.id, receipt) : undefined} />,
   order_change: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <OrderChangePart props={props} language={context.language} onNavigate={context.onNavigate} receipt={(context.actionReceipts?.[part.id] as OrderChangeReceipt | undefined) || null} onReceipt={context.onActionReceipt ? (receipt) => context.onActionReceipt?.(part.id, receipt) : undefined} />,
   rfq_invitations: (_part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RfqInvitationsPart props={props} language={context.language} onNavigate={context.onNavigate} />,
+  invoice_actions: (_part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <InvoiceActionsPart props={props} onNavigate={context.onNavigate} />,
   // Today's decision cards, read from Today with their own buttons (show_decisions).
   decisions: (_part, props: { keys: string[]; more?: number }) => <TodayDecisionCards keys={props.keys} more={props.more || 0} />,
   // Next questions only under the latest answer.

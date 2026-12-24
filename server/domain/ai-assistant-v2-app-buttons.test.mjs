@@ -56,7 +56,7 @@ function labelsOnScreen() {
     ['a purchase order\'s page', [...quoted('src/modules/purchasing/components/PurchaseOrderWorkflowActions.tsx'), ...quoted('src/modules/purchasing/components/PurchaseOrderPromiseDates.tsx'), ...quoted('src/modules/purchasing/components/PurchaseOrderChange.tsx')]],
     ['the receiving form', quoted('src/modules/procurement/ReceivingForm.tsx')],
     ['a decision card on Today', quoted('src/modules/overview/decisionCopy.ts')],
-    ['a supplier invoice\'s page', [...quoted('src/modules/finance/SupplierInvoiceScreens.tsx'), ...copy.keys('finance.action.').flatMap((key) => copy.pair(key))]],
+    ['a supplier invoice\'s page or its card in chat', [...quoted('src/modules/finance/SupplierInvoiceScreens.tsx'), ...copy.keys('finance.action.').flatMap((key) => copy.pair(key))]],
   ].map(([where, labels]) => [where, new Set(labels.filter(Boolean))]))
 }
 
@@ -77,7 +77,7 @@ test('the record card offers no RFQ, and the three-way match buttons of a suppli
   const labels = ASSISTANT_APP_BUTTONS.flatMap((group) => group.buttons.flat())
   assert.ok(!labels.includes('Request quotes (RFQ)') && !labels.includes('发起询价'))
   assert.deepEqual(unknownAppButtons('On the request card, click **Request quotes (RFQ)**.'), ['Request quotes (RFQ)'])
-  const invoice = ASSISTANT_APP_BUTTONS.find((group) => group.where === 'a supplier invoice\'s page').buttons
+  const invoice = ASSISTANT_APP_BUTTONS.find((group) => group.where === 'a supplier invoice\'s page or its card in chat').buttons
   assert.deepEqual(invoice, [['Match', '匹配'], ['Match again', '重新匹配'], ['Approve difference', '批准差异'], ['Reject difference', '驳回差异'], ['Accept at received quantity', '按实收数量接受']])
   assert.deepEqual(unknownAppButtons('Wait for the goods and click **Match again**, or click **Accept at received quantity**.'), [])
   assert.deepEqual(unknownAppButtons('请点击“按实收数量接受”，或收货后点“重新匹配”。'), [])

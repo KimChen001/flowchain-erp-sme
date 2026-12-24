@@ -15,6 +15,8 @@ import { findPaymentTerm } from './standard-payment-terms.mjs'
 import { capabilityForEnvironment } from './capability-registry.mjs'
 import { OrderChangePreviewError, previewOrderChange } from './order-change-preview.mjs'
 import { approvalAuthorIds, approverStanding, mayApprove } from './self-approval.mjs'
+import { supplierInvoiceSteps } from './operational-finance-read-service.mjs'
+import { awaitingReceipt } from './operational-finance-policy.mjs'
 
 // The UI tools of assistant v2 (docs/ai-assistant-v2-design.md §3.6, §4, §4.1,
 // §5.2). The model never writes a figure: it names a data tool result of this
@@ -1465,9 +1467,55 @@ async function rfqInvitations(ctx, ref) {
   return part('rfq_invitations', { ref: shown, title: text(row.title).slice(0, 200) || null, dueDate: dayOf(row.dueDate), lines, suppliers }, [shown])
 }
 
+// A supplier invoice's card: its open match differences to review, and the
+// step its status admits (submit, match, approve), by the rules of its page.
+// The card reads the invoice itself with the user's session; here the server
+// only says whether this user has a step, and which.
+const INVOICE_STEP_PERMISSIONS = Object.freeze({
+  review: 'finance.match_exception.review',
+  submit: 'finance.supplier_invoice.revise',
+  match: 'finance.three_way_match.execute',
+  approve: 'finance.supplier_invoice.approve',
+})
+const mayTakeInvoiceSteps = (actor) => allowedTo(actor, 'finance.supplier_invoice.read') && Object.values(INVOICE_STEP_PERMISSIONS).some((permission) => allowedTo(actor, permission))
+
+async function invoiceActions(ctx, ref) {
+  const { actor } = ctx
+  if (!mayTakeInvoiceSteps(actor)) return fail('not_allowed', 'This user\'s role can take no step on supplier invoices. Say that finance or a manager reviews and approves them, and link the invoice; do not show a card.')
+  let row
+  let standing
+  try {
+    row = await ctx.prisma.supplierInvoice.findFirst({
+      where: { id: ref.id, tenantId: ctx.tenantId },
+      include: { matchRuns: { orderBy: { createdAt: 'desc' }, select: { exceptions: { select: { status: true, exceptionType: true } } } } },
+    })
+    standing = row && await approverStanding(ctx.prisma, { tenantId: ctx.tenantId, userId: actorUserId(actor) }, (permission) => allowedTo(actor, permission), ['supplier_invoice'])
+  } catch {
+    return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
+  }
+  if (!row) return fail('record_unavailable', `${ref.label} is not a record of this workspace the user can act on. Say so; do not show a card.`)
+  const runs = array(row.matchRuns)
+  // Open or rejected differences on any match block approval, as on the page.
+  const blocking = runs.flatMap((run) => array(run.exceptions)).filter((entry) => entry.status === 'open' || entry.status === 'rejected')
+  const open = array(runs[0]?.exceptions).some((entry) => entry.status === 'open')
+  const offered = supplierInvoiceSteps(actor, { ...row, blockingExceptionCount: blocking.length, blockingQuantityException: blocking.some((entry) => entry.exceptionType === 'quantity') }, standing)
+  const steps = [
+    ...(open && allowedTo(actor, INVOICE_STEP_PERMISSIONS.review) && allowedTo(actor, 'finance.three_way_match.read') ? ['review'] : []),
+    ...offered.filter((step) => step in INVOICE_STEP_PERMISSIONS),
+  ]
+  const label = text(row.invoiceNumber) || ref.id
+  if (steps.length) return part('invoice_actions', { ref: { ...ref, label }, steps }, [{ ...ref, label }])
+  const status = fold(row.status).replace(/_/g, ' ')
+  const link = `naming ${label} so its link shows; do not show a card.`
+  if (awaitingReceipt(row)) return fail('nothing_to_offer', `${label} waits for its goods: it is matched once their receipt is posted and linked on its page. Say so, ${link}`)
+  if (!open && blocking.length) return fail('nothing_to_offer', `A difference on ${label} was rejected, so it cannot be approved: it is cancelled on its page, or the supplier sends a corrected invoice. Say so, ${link}`)
+  if (['draft', 'submitted', 'matched', 'exception'].includes(fold(row.status))) return fail('not_allowed', `${label} is ${status}. This user cannot take its next step; it is for someone else in finance or a manager${open ? ' who may review its differences' : ' whose role may approve it'}. Say so, ${link}`)
+  return fail('nothing_to_offer', `${label} is ${status}; no step of it can be taken in the chat. Give its status, ${link}`)
+}
+
 const offerRecordActions = defineUiTool({
   name: 'offer_record_actions',
-  description: 'Show a card for one purchase request or purchase order from a data tool result of this answer (source and its ref), with the steps this user may take on it now, each with their own click and a confirm. For an RFQ the card is its invitation to quote, one per supplier who has not quoted, to edit, copy and send. When there is nothing the user may do, the tool says who can.',
+  description: 'Show a card for one purchase request, purchase order or supplier invoice from a data tool result of this answer (source and its ref), with the steps this user may take on it now. For an RFQ the card is its invitation to quote, one per supplier who has not quoted, to edit, copy and send.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -1478,12 +1526,13 @@ const offerRecordActions = defineUiTool({
     additionalProperties: false,
   },
   // Offered to a role that may take at least one of the steps.
-  available: (actor) => mayTakeRecordSteps(actor),
+  available: (actor) => mayTakeRecordSteps(actor) || mayTakeInvoiceSteps(actor),
   async build(input, ctx) {
     const actor = ctx?.actor
-    if (!mayTakeRecordSteps(actor)) return fail('not_allowed', 'This user\'s role can take no step on purchase requests or purchase orders. Say that a buyer submits and orders requests and a manager approves them, and link the record; do not show a card.')
+    const invoice = input.ref.type === 'supplier_invoice'
+    if (!invoice && !mayTakeRecordSteps(actor)) return fail('not_allowed', 'This user\'s role can take no step on purchase requests or purchase orders. Say that a buyer submits and orders requests and a manager approves them, and link the record; do not show a card.')
     const invitation = input.ref.type === 'rfq'
-    if (!invitation && !RECORD_ACTION_TYPES.includes(input.ref.type)) return fail('wrong_ref_type', `offer_record_actions takes a purchase_request, purchase_order or rfq ref; ${input.ref.type} is none of them.`)
+    if (!invoice && !invitation && !RECORD_ACTION_TYPES.includes(input.ref.type)) return fail('wrong_ref_type', `offer_record_actions takes a purchase_request, purchase_order, supplier_invoice or rfq ref; ${input.ref.type} is none of them.`)
     const source = sourceOf(ctx, input.source)
     if (source.error) return source
     const found = pickRefs(source, [input.ref], input.source)
@@ -1491,6 +1540,7 @@ const offerRecordActions = defineUiTool({
     const [{ ref }] = found.picked
     if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
     if (invitation) return rfqInvitations(ctx, ref)
+    if (invoice) return invoiceActions(ctx, ref)
     let stored
     try {
       stored = await storedActionRecord(ctx, ref)
