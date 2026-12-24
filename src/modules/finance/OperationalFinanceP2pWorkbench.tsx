@@ -523,7 +523,7 @@ const LIST_COPY = {
   payableSearch: ["Payable search", "应付查询"],
   payableSearchSubtitle: ["Approved supplier invoices to pay, by number, supplier and status.", "按单号、供应商和状态查询待付款的已批准采购发票。"],
   creditSearch: ["Supplier credit note search", "供应商贷项通知单查询"],
-  creditSearchSubtitle: ["Credit notes raised from posted supplier returns.", "由已过账的供应商退货生成的贷项通知单。"],
+  creditSearchSubtitle: ["Credit notes raised from posted supplier returns. A credit note is not a refund received.", "由已过账的供应商退货生成的贷项通知单。贷项通知单不等于已收到退款。"],
   matchSearch: ["Match exception search", "匹配异常查询"],
   matchSearchSubtitle: ["Price and quantity differences found when matching invoices.", "发票匹配时发现的价格和数量差异。"],
   searchRecord: ["Number or supplier, then Enter", "单号或供应商，按回车查询"],
@@ -532,7 +532,6 @@ const LIST_COPY = {
   exceptionNumber: ["Exception", "异常"],
   supplierOrReturn: ["Supplier / return", "供应商 / 退货"],
   nextStep: ["Next step", "下一步"],
-  supplierCreditNoRefund: ["A supplier credit note does not record a refund from the supplier.", "供应商贷项通知单不代表已收到供应商退款。"],
   // What each list shows, and when its first record appears.
   emptyInvoice: ["No supplier invoices yet", "暂无采购发票"],
   emptyInvoiceDetail: ["Supplier invoices appear here once you enter one against a purchase order and its receipt.", "按采购订单和收货登记采购发票后，会显示在这里。"],
@@ -795,11 +794,9 @@ function FinanceList({
           {statusField}
         </ListSearchCard>
       )}
-      {/* Notices sit in one place on every finance list: between the search
-          card and the list they explain, one per page. */}
+      {/* What a payable or a credit note is stands in the search card's one
+          line; a box here is only for something to act on. */}
       {!enabled && <Warning>{t("finance.capabilityDisabled")}</Warning>}
-      {payables && <Warning testId="payables-notice">{t("finance.notPaid")}</Warning>}
-      {kind === "credit" && <Warning>{tr("supplierCreditNoRefund")}</Warning>}
       <ListCard title={title} total={data.total} shown={rows.length}>
         <div className={tableScrollClass}>
           {invoices ? (

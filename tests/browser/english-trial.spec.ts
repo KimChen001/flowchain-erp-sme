@@ -171,7 +171,7 @@ test.describe("sales delivery risks with the trial orders", () => {
     await expect(page.getByTestId("item-stock").getByRole("link", { name: "Stock records" })).toHaveAttribute("href", "/app/inventory/stock?sku=TST-001");
     await expect(page.getByTestId("item-movements")).toBeVisible();
     await expect(page.getByTestId("item-open-orders").getByRole("link", { name: "LOCAL-TRIAL-SO-101" })).toBeVisible();
-    await expect(page.getByTestId("item-open-orders").getByRole("link", { name: "Open purchase orders" })).toHaveAttribute("href", "/app/procurement/orders?item=TST-001&status=open");
+    await expect(page.getByTestId("item-stock").getByRole("link", { name: "Open purchase orders" })).toHaveAttribute("href", "/app/procurement/orders?item=TST-001&status=open");
     await expectEnglish(page);
   });
 

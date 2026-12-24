@@ -223,7 +223,7 @@ const LIST_COPY = {
   receivableSearchSubtitle: ["What customers owe on issued invoices, by invoice number, customer, currency and status.", "按发票编号、客户、币种和状态查询客户在已开具发票上的欠款。"],
   receivableList: ["Receivable list", "应收列表"],
   creditSearch: ["Credit note search", "贷项通知单查询"],
-  creditSearchSubtitle: ["Credit notes raised from posted customer returns, by number, customer, currency and status.", "按单号、客户、币种和状态查询由已过账的客户退货生成的贷项通知单。"],
+  creditSearchSubtitle: ["Credit notes raised from posted customer returns, by number, customer, currency and status. A credit note is not a refund.", "按单号、客户、币种和状态查询由已过账的客户退货生成的贷项通知单。贷项通知单不等于退款。"],
   creditList: ["Credit note list", "贷项通知单列表"],
   toApprove: ["To approve", "待批准"],
   toApproveNote: ["Draft or submitted invoices", "草稿或已提交的发票"],
@@ -681,8 +681,6 @@ function Receivables() {
         currencies={data.currencies || data.items.map((row) => row.currency)}
         onRefresh={load}
       />
-      {/* The page's one notice: a receivable is owed, not received. */}
-      <Notice testId="receivables-notice">{t("finance.noCollection")}</Notice>
       <ListCard title={tr("receivableList")} total={data.total} shown={data.items.length} testId="receivable-list">
         <div className={tableScrollClass}>
           <table className={`w-full min-w-[960px] text-left ${tableBodyTextClass}`}>
@@ -819,7 +817,6 @@ function CreditNotes() {
         currencies={data.currencies || data.items.map((row) => row.currency)}
         onRefresh={load}
       />
-      <Notice>{t("finance.noRefund")}</Notice>
       <ListCard title={tr("creditList")} total={data.total} shown={data.items.length}>
         <div className={tableScrollClass}>
           <table className={`w-full min-w-[900px] text-left ${tableBodyTextClass}`}>

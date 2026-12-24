@@ -486,8 +486,8 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await expect(receivables.getByTestId("receivable-row")).toContainText(usdNumber);
   // An overdue receivable's chip reads overdue.
   await expect(receivables.getByTestId("receivable-row")).toContainText(/已逾期|Overdue/);
-  // One notice on the page.
-  await expect(receivables.getByTestId("receivables-notice")).toHaveCount(1);
+  // What a receivable is stands in the search card's one line, not in a warning box.
+  await expect(receivables.getByText(/^(What customers owe on issued invoices|按发票编号、客户、币种和状态查询客户在已开具发票上的欠款)/)).toBeVisible();
   await page.goto("/app/finance/overview");
   await expect(page.getByTestId("operational-finance-landing")).toBeVisible();
   // One notice, and the cards are router links to the lists they count.
@@ -503,7 +503,6 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   }
   await expect(quietTiles.getByRole("link", { name: /^(供应商贷项通知单|Supplier credit notes): / })).toHaveCount(0);
   await expect(page.getByTestId("finance-overview-secondary").getByRole("link", { name: /^(有争议的应收款|Disputed receivables): 0,/ })).toBeVisible();
-  await expect(page.getByText("应付款不代表已付款。")).toHaveCount(0);
   await page.getByTestId("finance-overview-cards").getByRole("link", { name: /^(待付款|To pay):/ }).click();
   await expect(page).toHaveURL(/\/app\/finance\/payables\?status=outstanding$/);
   await expect(page.getByTestId("operational-finance-payable-list")).toContainText("AP-BROWSER-EXACT");
@@ -536,7 +535,7 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await page.goto("/app/finance/payables");
   const payables = page.getByTestId("operational-finance-payable-list");
   await expect(payables).toContainText("AP-BROWSER-EXACT");
-  await expect(page.getByText("应付款不代表已付款。")).toBeVisible();
+  await expect(payables.getByText(/^(Approved supplier invoices to pay|按单号、供应商和状态查询待付款的已批准采购发票)/)).toBeVisible();
   // Payables have the receivables page's cards and Actions column.
   await expect(payables.getByTestId("payable-metrics").getByRole("link")).toHaveCount(4);
   await expect(payables.getByRole("columnheader", { name: /^(Actions|操作)$/ })).toBeVisible();
@@ -563,7 +562,7 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await expect(page.getByTestId("customer-credit-notes")).toContainText(
     "CUS-CREDIT-BROWSER-001",
   );
-  await expect(page.getByText("贷项通知单不自动执行退款。")).toBeVisible();
+  await expect(page.getByText(/A credit note is not a refund|贷项通知单不等于退款/)).toBeVisible();
 
   const viewerContext = await browser.newContext({
     baseURL: new URL(page.url()).origin,

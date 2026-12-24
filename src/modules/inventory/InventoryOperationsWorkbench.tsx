@@ -731,7 +731,7 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
                       }
                     >
                       <option value="">
-                        {!line.sourceWarehouseId || !line.itemId ? say("Choose the warehouse and item first", "请先选择仓库和物料") : copy("请选择")}
+                        {!line.sourceWarehouseId || !line.itemId ? say("Warehouse and item first", "先选仓库和物料") : copy("请选择")}
                       </option>
                       {sources.map((row) => (
                         <option key={row.id} value={row.id}>
