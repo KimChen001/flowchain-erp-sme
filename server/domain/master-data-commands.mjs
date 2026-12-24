@@ -302,12 +302,12 @@ export function mapItemSupplierRecord(record = {}, item = null) {
 // The record key is "<itemId>::<supplierId>", so one item's or one
 // supplier's links are found in the database, however many the workspace
 // holds; only the unfiltered list is capped.
-export async function listItemSupplierRecords(prisma, tenantId, { itemId = '', supplierId = '' } = {}) {
+export async function listItemSupplierRecords(prisma, tenantId, { itemId = '', supplierId = '', take = ITEM_SUPPLIER_LINK_READ_CAP } = {}) {
   const recordKey = itemId && supplierId ? `${itemId}::${supplierId}` : itemId ? { startsWith: `${itemId}::` } : supplierId ? { endsWith: `::${supplierId}` } : undefined
   const rows = await prisma.runtimeRecord.findMany({
     where: { tenantId, namespace: ITEM_SUPPLIER_NAMESPACE, ...(recordKey ? { recordKey } : {}) },
     orderBy: [{ recordKey: 'asc' }],
-    ...(recordKey ? {} : { take: ITEM_SUPPLIER_LINK_READ_CAP }),
+    ...(recordKey ? {} : { take }),
   })
   return rows.filter((row) => (!itemId || text(row.payload?.itemId) === itemId) && (!supplierId || text(row.payload?.supplierId) === supplierId))
 }

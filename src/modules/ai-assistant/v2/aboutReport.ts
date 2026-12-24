@@ -36,6 +36,7 @@ const STARTERS: Record<string, readonly (Starter | "change")[]> = {
   deliveries: ["lateSuppliers", "change"],
   supplier_invoices: ["invoiceDifferences", "stillOwed"],
   stock: ["runningShort", "orderNow"],
+  stock_value: ["worthMost", "runningShort"],
   open_sales: ["openSales", "canShip"],
   suppliers: ["topSuppliers", "howDeliver"],
 };

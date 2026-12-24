@@ -12,6 +12,7 @@ const FIGURES = {
   deliveries: ['on_time_receipt_rate', 'supplier_on_time', 'supplier_performance_matrix', 'supplier_scorecard', 'procurement_receipt_calendar'],
   supplier_invoices: ['invoice_amount', 'invoice_match_rate', 'invoices_awaiting_match', 'invoices_with_exception', 'finance_invoice_trend', 'finance_match_rate', 'finance_match_outcome', 'finance_invoice_flow', 'finance_variance_by_supplier', 'finance_invoice_status'],
   stock: ['inventory_on_hand', 'inventory_risk_sku', 'out_of_stock_sku', 'negative_atp_sku', 'low_stock_sku', 'overview_stock_status', 'inventory_on_hand_by_sku', 'inventory_stock_position', 'inventory_available_to_promise', 'inventory_stock_status', 'inventory_risk_matrix'],
+  stock_value: ['stock_value', 'stock_cover_days', 'stock_unsold_value', 'inventory_value_by_cover', 'inventory_value_by_class', 'inventory_value_beyond'],
   open_sales: ['open_sales_demand', 'order_fulfillment_rate', 'sales_fulfillment', 'sales_shipped_in_full', 'sales_open_demand', 'sales_order_status'],
   suppliers: ['supplier_count', 'active_supplier_count', 'supplier_activity_heatmap'],
 }
@@ -23,4 +24,4 @@ const TOPIC_OF = new Map(Object.entries(FIGURES).flatMap(([topic, ids]) => ids.m
 export const reportFigureTopic = (figure) => TOPIC_OF.get(String(figure ?? '')) || ''
 
 /** Stock is as it stands today: the dashboard's dates do not apply to it. */
-export const reportFigureHasDates = (figure) => Boolean(reportFigureTopic(figure)) && reportFigureTopic(figure) !== 'stock'
+export const reportFigureHasDates = (figure) => Boolean(reportFigureTopic(figure)) && !['stock', 'stock_value'].includes(reportFigureTopic(figure))
