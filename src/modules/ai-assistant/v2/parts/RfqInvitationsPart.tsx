@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { rfqInvitationText } from "../../../../../shared/rfq-supplier-messages.mjs";
 import { A } from "../../../../components/ui";
+import { listButtonClass } from "../../../../components/ui/listLayout";
 import { unitLabel } from "../../../../i18n/unitLabels";
 import { RefChip, cardStyle, toneStyle, usePartCopy, type Navigate, type PartCopy } from "./partKit";
 import type { AnswerLanguage, RfqInvitationsProps } from "./types";
@@ -8,7 +9,8 @@ import type { AnswerLanguage, RfqInvitationsProps } from "./types";
 // The invitation card (offer_record_actions on an RFQ): the note the RFQ's own
 // page copies, for each supplier asked who has not quoted. The user picks the
 // supplier and the language, edits the text and copies it. FlowChain sends
-// nothing and records nothing here.
+// nothing and records nothing here. Inside another card (the RFQ's quotes) it
+// has no frame or title of its own, and copying is not the card's main button.
 
 export function invitationText(props: RfqInvitationsProps, supplierName: string, language: AnswerLanguage, copy: Pick<PartCopy, "number" | "day">) {
   return rfqInvitationText({
@@ -28,10 +30,11 @@ export function invitationText(props: RfqInvitationsProps, supplierName: string,
 
 const LANGUAGES: Array<[AnswerLanguage, string]> = [["en-US", "English"], ["zh-CN", "中文"]];
 
-export function RfqInvitationsPart({ props, language, onNavigate, write = (text) => navigator.clipboard.writeText(text) }: {
+export function RfqInvitationsPart({ props, language, onNavigate, bare = false, write = (text) => navigator.clipboard.writeText(text) }: {
   props: RfqInvitationsProps;
   language?: string;
   onNavigate?: Navigate;
+  bare?: boolean;
   write?: (text: string) => Promise<void>;
 }) {
   const copy = usePartCopy(language);
@@ -54,12 +57,8 @@ export function RfqInvitationsPart({ props, language, onNavigate, write = (text)
     }
   };
 
-  return (
-    <section data-testid="ai-v2-rfq-invitations" lang={copy.language} className="space-y-2 rounded-xl p-3 text-[13px]" style={cardStyle}>
-      <p className="flex flex-wrap items-center gap-1.5" style={{ color: A.label }}>
-        <span className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.invite.title")}</span>
-        <RefChip value={props.ref} onNavigate={onNavigate} />
-      </p>
+  const note = (
+    <>
       <div className="flex flex-wrap items-center gap-2">
         {props.suppliers.length > 1 ? (
           <select data-testid="ai-v2-invite-supplier" aria-label={copy.t("ai.v2.invite.supplier")} value={supplier.id} onChange={(event) => { setSupplierId(event.target.value); setResult(""); }} className={field} style={fieldStyle}>
@@ -72,9 +71,19 @@ export function RfqInvitationsPart({ props, language, onNavigate, write = (text)
       </div>
       <textarea data-testid="ai-v2-invite-text" aria-label={copy.t("ai.v2.invite.text", { supplier: supplier.name })} lang={noteLanguage} value={text} maxLength={5000} rows={Math.min(16, text.split("\n").length + 4)} onChange={(event) => { setEdited((now) => ({ ...now, [key]: event.target.value })); setResult(""); }} className="w-full rounded-lg px-2 py-1.5 text-[13px] leading-5" style={fieldStyle} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <button type="button" data-testid="ai-v2-invite-copy" data-primary="true" disabled={!text.trim()} onClick={() => void send()} className="inline-flex min-h-9 items-center rounded-lg px-3 py-2 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" style={{ background: A.blue }}>{copy.t("ai.v2.invite.copy")}</button>
+        <button type="button" data-testid="ai-v2-invite-copy" data-primary={bare ? undefined : "true"} disabled={!text.trim()} onClick={() => void send()} className={bare ? listButtonClass.secondary : "inline-flex min-h-9 items-center rounded-lg px-3 py-2 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"} style={bare ? undefined : { background: A.blue }}>{copy.t("ai.v2.invite.copy")}</button>
         <span role="status" data-testid="ai-v2-invite-status" data-result={result} className="text-[12px]" style={{ color: result === "failed" ? toneStyle("danger").color : result === "copied" ? toneStyle("success").color : A.sub }}>{copy.t(result === "copied" ? "ai.v2.invite.copied" : result === "failed" ? "ai.v2.invite.failed" : "ai.v2.invite.note")}</span>
       </div>
+    </>
+  );
+  if (bare) return <div data-testid="ai-v2-rfq-invitations" className="space-y-2">{note}</div>;
+  return (
+    <section data-testid="ai-v2-rfq-invitations" lang={copy.language} className="space-y-2 rounded-xl p-3 text-[13px]" style={cardStyle}>
+      <p className="flex flex-wrap items-center gap-1.5" style={{ color: A.label }}>
+        <span className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.invite.title")}</span>
+        <RefChip value={props.ref} onNavigate={onNavigate} />
+      </p>
+      {note}
     </section>
   );
 }

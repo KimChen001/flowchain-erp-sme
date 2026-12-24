@@ -28,3 +28,10 @@ export function rfqMoney(value: string | number | null | undefined, currency: st
 export function rfqQuantity(value: string | number | null | undefined, locale: string) {
   return exact(value, locale, { maximumFractionDigits: 4 });
 }
+
+/** The day all of a quote is delivered (yyyy-mm-dd): the one recorded for the quote, or a line's when that is later or the quote has none. "" when neither says it for every line. */
+export function quoteDeliveryDay(quote: { deliveryDate?: string | null; lines?: Array<{ deliveryDate?: string | null }> } | null | undefined) {
+  const own = quote?.deliveryDate?.slice(0, 10) || "";
+  const days = [...(own || !quote?.lines?.length ? [own] : []), ...(quote?.lines || []).map((line) => line.deliveryDate?.slice(0, 10) || own)];
+  return days.includes("") ? "" : days.sort()[days.length - 1];
+}

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { join, resolve } from "node:path";
 
 const cli = join(resolve(import.meta.dirname, ".."), "node_modules", "playwright", "cli.js");
-const child = spawn(process.execPath, [cli, "test", "tests/browser/canonical-rfq-comparison.spec.ts"], {
+const child = spawn(process.execPath, [cli, "test", "tests/browser/canonical-rfq-comparison.spec.ts", "tests/browser/rfq-card-in-chat.spec.ts"], {
   stdio: "inherit",
   env: {
     ...process.env,

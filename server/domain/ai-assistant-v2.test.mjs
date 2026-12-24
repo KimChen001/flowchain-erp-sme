@@ -1689,9 +1689,9 @@ test('a note of the user\'s step in a record card backs "you approved PR-001"; w
 })
 
 test('the prompt offers the record card for the steps it takes, and keeps every other step in the app', () => {
-  assert.match(ASSISTANT_V2_SYSTEM, /with a card from offer_record_actions: submit a draft purchase request for approval, approve or reject a submitted one, turn an approved one into a purchase order, approve a purchase order or mark it issued, submit, match or approve a supplier invoice and review its differences, submit, approve or issue a customer invoice, confirm, reserve or ship a sales order\./)
+  assert.match(ASSISTANT_V2_SYSTEM, /with a card from offer_record_actions: submit a draft purchase request for approval, approve or reject a submitted one, turn an approved one into a purchase order, approve a purchase order or mark it issued, submit, match or approve a supplier invoice and review its differences, submit, approve or issue a customer invoice, confirm, reserve or ship a sales order, award an RFQ and order from it\./)
   assert.match(ASSISTANT_V2_SYSTEM, /When the user asks for one of these, or an answer leads to one as the next step \("PR-0231 is approved and ready to order"\), read the record with a data tool, then call offer_record_actions/)
-  assert.match(ASSISTANT_V2_SYSTEM, /An RFQ's invitation to quote is copied from its card \(offer_record_actions\) for the user to send/)
+  assert.match(ASSISTANT_V2_SYSTEM, /An RFQ's invitation is copied from its card for the user to send/)
   assert.match(ASSISTANT_V2_SYSTEM, /Paying, sending or emailing, cancelling, withdrawing, deleting and every other step: explain that the user does it themselves in the app/)
   assert.match(ASSISTANT_V2_SYSTEM, /Never say a step is done before such a note; a card you just showed is not done/)
   assert.doesNotMatch(ASSISTANT_V2_SYSTEM, /When the user asks you to approve, pay, send, issue, cancel or delete something/)

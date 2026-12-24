@@ -45,6 +45,9 @@ async function loadClient() {
     import InvoiceActionsCard from './src/modules/ai-assistant/v2/parts/InvoiceActionsCard.tsx'
     import CustomerInvoiceActionsCard from './src/modules/ai-assistant/v2/parts/CustomerInvoiceActionsCard.tsx'
     export const customerInvoiceCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(CustomerInvoiceActionsCard, { onNavigate: navigate, ...props })))
+    import RfqActionsCard from './src/modules/ai-assistant/v2/parts/RfqActionsCard.tsx'
+    export { quoteDeliveryDay } from './src/modules/procurement/rfqFormat.ts'
+    export const rfqCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(RfqActionsCard, { onNavigate: navigate, ...props })))
     import SalesOrderActionsCard from './src/modules/ai-assistant/v2/parts/SalesOrderActionsCard.tsx'
     export const salesOrderCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(SalesOrderActionsCard, { onNavigate: navigate, ...props })))
     export const invoiceCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(InvoiceActionsCard, { onNavigate: navigate, ...props })))
@@ -142,7 +145,7 @@ test('the protocol accepts the design example and every event type, and lists th
     assert.ok(result.success, `${line.slice(0, 60)}: ${result.success ? '' : JSON.stringify(result.error.issues)}`)
   }
   assert.deepEqual([...STREAM_EVENT_TYPES], ['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions'])
+  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions', 'rfq_actions'])
   const envelope = { v: 2, seq: 3 }
   for (const event of [
     { ...envelope, type: 'flag', partId: 'p1', spans: [{ text: '600', kind: 'number', reason: 'not_in_tool_results' }] },
@@ -1172,6 +1175,66 @@ test('the customer invoice card shows what it bills and the one step its page of
   assert.match(card(invoice({ status: 'issued', paymentStatus: 'settled', availableActions: [] })), /No step left for you here\./)
   // Amounts the role cannot see are left out, never 0.
   assert.doesNotMatch(card(invoice({ totalAmount: null, lines: [{ id: 'L1', sku: 'SKU-1', quantity: '10', unit: 'pcs', lineAmount: null }] })), /\$/)
+})
+
+test('the RFQ card sets the quotes side by side, chooses none, and goes on to the order', async () => {
+  const props = { ref: ref('rfq', 'RFQ-1', 'RFQ-202612-0001'), steps: ['award', 'order'], invitation: null }
+  assert.ok(safeParsePartProps('rfq_actions', props).success)
+  assert.ok(!safeParsePartProps('rfq_actions', { ...props, steps: [] }).success)
+  assert.ok(!safeParsePartProps('rfq_actions', { ...props, steps: ['cancel'] }).success)
+  const client = await loadClient()
+  const loading = client.answer({ parts: [ui('p2', 'rfq_actions', props, [props.ref])], language: 'en-US' })
+  assert.match(loading, /data-testid="ai-v2-rfq-actions" data-business-id="RFQ-1"/)
+  assert.match(loading, /RFQ-202612-0001/)
+  assert.match(client.answer({ parts: [ui('p2', 'rfq_actions', props, [props.ref])], language: 'en-US', inactive: true }), /ai-v2-inactive-card/)
+
+  const quote = (id, supplierName, price, over = {}) => ({
+    quotationId: `Q-${id}`, supplierId: id, supplierName, comparisonEligibility: 'eligible',
+    latestRevision: { revisionId: `R-${id}`, revisionNumber: 1, currency: 'USD', quotedAmount: `${price * 100}.0000`, deliveryDate: null, paymentTerms: null, lines: [{ rfqLineId: 'RL-1', lineAuthorityState: 'exact_target_rfq_line', quantity: '100.0000', unit: 'pcs', unitPrice: `${price}.0000`, deliveryDate: '2027-01-12T00:00:00.000Z' }] }, ...over,
+  })
+  const comparison = (over = {}) => ({ rfqId: 'RFQ-1', rfqTitle: 'Sensors', rfqStatus: 'collecting_quotes', comparisonAvailability: 'side_by_side_available', lines: [{ rfqLineId: 'RL-1', unit: 'pcs' }], responses: [quote('SUP-001', 'Acme', 12), quote('SUP-002', 'Northstar', 14)], ...over })
+  const card = (over = {}, { award = null, orders = [], ...rest } = {}) => client.rfqCard({ rfqRef: props.ref, steps: props.steps, invitation: null, initial: { comparison: comparison(over), award, orders }, ...rest })
+  const choose = card()
+  assert.equal((choose.match(/data-testid="ai-v2-rfq-quote"/g) || []).length, 2)
+  assert.match(choose, /Acme<\/span><span class="tabular-nums">\$1,200\.00</)
+  assert.match(choose, /100 pcs at \$12\.00 · delivery /)
+  // The lowest total is named once; no quote is ticked for the user, and
+  // nothing can be recorded before they choose.
+  assert.equal((choose.match(/ai-v2-rfq-lowest/g) || []).length, 1)
+  assert.doesNotMatch(choose, /checked=""|ai-v2-rfq-award|ai-v2-rfq-reason|rfq-create-po-button|No step left/)
+  // One line needs no line by line view; several do.
+  assert.doesNotMatch(choose, /Compare line by line/)
+  assert.match(card({ lines: [{ rfqLineId: 'RL-1' }, { rfqLineId: 'RL-2' }] }), /href="\/app\/procurement\/rfq\/RFQ-1\/comparison"[^>]*>Compare line by line</)
+  // The day recorded for the quote stands unless a line is later; without one
+  // it is the last line's, unsaid while a line has no day.
+  const deliveredOn = (deliveryDate, ...lines) => client.quoteDeliveryDay({ deliveryDate, lines: lines.map((day) => ({ deliveryDate: day })) })
+  assert.deepEqual([deliveredOn(null, '2030-02-20', '2030-02-06'), deliveredOn('2030-02-10', '2030-02-06', null), deliveredOn('2030-02-20T00:00:00.000Z'), deliveredOn('2030-03-01', '2030-02-06'), deliveredOn('2030-02-01', '2030-02-06')], ['2030-02-20', '2030-02-10', '2030-02-20', '2030-03-01', '2030-02-06'])
+  assert.deepEqual([deliveredOn(null, '2030-02-20', ''), deliveredOn(null), client.quoteDeliveryDay(null)], ['', '', ''])
+  // Quotes that cannot be awarded are named, never offered.
+  const partial = card({ responses: [quote('SUP-001', 'Acme', 12), quote('SUP-003', 'Baltic', 9, { comparisonEligibility: 'incomplete_coverage' })] })
+  assert.match(partial, /Quote not complete: Baltic</)
+  assert.equal((partial.match(/data-testid="ai-v2-rfq-quote"/g) || []).length, 1)
+  // Who has not quoted is named, with the invitation a click away.
+  const invitation = { title: null, dueDate: null, lines: [{ label: 'Sensor', quantity: 100, unit: 'pcs', needBy: null }], suppliers: [{ id: 'SUP-002', name: 'Northstar' }, { id: 'SUP-005', name: 'Baltic' }] }
+  const waiting = card({}, { invitation })
+  assert.match(waiting, /No quote yet: Baltic</)
+  assert.match(waiting, /data-testid="ai-v2-rfq-invite" aria-expanded="false"/)
+  assert.doesNotMatch(waiting, /ai-v2-invite-copy/)
+
+  // Awarded: who, how much and why, then the order for a role that may create it.
+  const award = { supplierId: 'SUP-002', quotedAmount: '1400.0000', currency: 'USD', decisionReason: 'Delivers a week earlier.' }
+  const awarded = card({}, { award })
+  assert.match(awarded, /Awarded to Northstar<\/span><span class="tabular-nums">\$1,400\.00</)
+  assert.match(awarded, /Delivers a week earlier\./)
+  assert.match(awarded, /data-testid="rfq-create-po-button"[^>]*>.*Create purchase order</)
+  assert.doesNotMatch(awarded, /ai-v2-rfq-quotes/)
+  const elsewhere = card({}, { award, steps: ['award'] })
+  assert.doesNotMatch(elsewhere, /rfq-create-po-button/)
+  assert.match(elsewhere, /A buyer or manager creates the purchase order\./)
+  const ordered = card({ rfqStatus: 'closed' }, { award, orders: [ref('purchase_order', 'PO-9', 'PO-202612-0009')] })
+  assert.match(ordered, /data-testid="ai-v2-rfq-orders"[^]*PO-202612-0009/)
+  assert.doesNotMatch(ordered, /rfq-create-po-button|No step left/)
+  assert.match(card({ rfqStatus: 'cancelled' }), /No step left for you here\./)
 })
 
 test('the sales order card shows what each next step takes, and only the steps the order allows', async () => {
