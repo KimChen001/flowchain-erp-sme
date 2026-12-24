@@ -222,6 +222,10 @@ export type RfqInvitationsProps = {
 export type InvoiceStepCode = "review" | "submit" | "match" | "approve";
 export type InvoiceActionsProps = { ref: PartRef; steps: InvoiceStepCode[] };
 
+// The sales order card (sales_order_actions), in the same way.
+export type SalesOrderStepCode = "confirm" | "reserve" | "ship" | "post";
+export type SalesOrderActionsProps = { ref: PartRef; steps: SalesOrderStepCode[] };
+
 // What one row of a setup card came to: the record it created (an item also
 // with its supplier link, when it has a supplier), or why it failed.
 export type SetupRowResult =

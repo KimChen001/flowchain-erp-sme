@@ -28,6 +28,46 @@ const canRead = (actor, warehouseId) =>
 const canOperate = (actor, warehouseId) =>
   actor.allWarehouses || actor.operateWarehouseIds?.has(text(warehouseId));
 
+// The steps that bring an order to its customer: confirm the draft, reserve
+// stock for it, put what is reserved on a shipment, and post that shipment.
+// One rule for the order page, the shipment page and the order's card in the
+// chat (ai-assistant-v2-ui-tools.mjs).
+export function salesOrderSteps({ actor, order, balances = [], reservations = [], capabilities = {} }) {
+  const confirmed = order.workflowStatus === "confirmed",
+    openToReserve = order.lines.some(
+      (line) =>
+        units(line.orderedQuantity) -
+          units(line.reservedQuantity) -
+          units(line.fulfilledQuantity) >
+        0n,
+    );
+  return {
+    canConfirm:
+      capabilities.lifecycle?.enabled === true &&
+      permission(actor, "sales_order.submit") &&
+      order.workflowStatus === "draft" &&
+      order.lines.length > 0,
+    canReserve:
+      capabilities.reservation?.enabled === true &&
+      permission(actor, "shipment.prepare") &&
+      confirmed &&
+      openToReserve &&
+      balances.some((row) => canOperate(actor, row.warehouseId) && units(row.availableQuantity) > 0n),
+    canCreateShipment:
+      capabilities.shipmentDraft?.enabled === true &&
+      permission(actor, "shipment.prepare") &&
+      confirmed &&
+      reservations.some((row) => canOperate(actor, row.warehouseId) && allocatable(row) > 0n),
+  };
+}
+export const canPostShipment = ({ actor, order, shipment, allocations, capabilities = {} }) =>
+  capabilities.shipmentPosting?.enabled === true &&
+  permission(actor, "shipment.post") &&
+  allocations.every((row) => canOperate(actor, row.warehouseId)) &&
+  order.workflowStatus === "confirmed" &&
+  shipment.postingStatus === "unposted" &&
+  shipment.workflowStatus === "ready";
+
 function orderHeader(order) {
   return {
     id: order.id,
@@ -716,13 +756,7 @@ export function createOutboundWorkbenchReadService({
       confirmed = order.workflowStatus === "confirmed",
       // A fully shipped order has nothing left to hold, reserve or ship.
       shippedInFull = order.fulfillmentStatus === "fully_fulfilled",
-      openToReserve = order.lines.some(
-        (line) =>
-          units(line.orderedQuantity) -
-            units(line.reservedQuantity) -
-            units(line.fulfilledQuantity) >
-          0n,
-      ),
+      steps = salesOrderSteps({ actor, order, balances, reservations, capabilities }),
       operateWarehouses = balances.filter((row) =>
         canOperate(actor, row.warehouseId),
       );
@@ -731,11 +765,7 @@ export function createOutboundWorkbenchReadService({
         lifecycleEnabled &&
         permission(actor, "sales_order.revise") &&
         order.workflowStatus === "draft",
-      canConfirm:
-        lifecycleEnabled &&
-        permission(actor, "sales_order.submit") &&
-        order.workflowStatus === "draft" &&
-        order.lines.length > 0,
+      canConfirm: steps.canConfirm,
       canHold: lifecycleEnabled && permission(actor, "sales_order.revise") && confirmed && !shippedInFull,
       canResume:
         lifecycleEnabled && permission(actor, "sales_order.revise") && order.workflowStatus === "on_hold",
@@ -752,12 +782,7 @@ export function createOutboundWorkbenchReadService({
       // again (sales-order-close.mjs).
       canCloseRemainder: lifecycleEnabled && permission(actor, "sales_order.cancel") && remainderCloseIssues(order).length === 0,
       canReopen: lifecycleEnabled && permission(actor, "sales_order.cancel") && reopenIssue(order) === null,
-      canReserve:
-        reservationEnabled &&
-        permission(actor, "shipment.prepare") &&
-        confirmed &&
-        openToReserve &&
-        operateWarehouses.some((row) => units(row.availableQuantity) > 0n),
+      canReserve: steps.canReserve,
       canRelease:
         reservationEnabled &&
         permission(actor, "shipment.prepare") &&
@@ -765,13 +790,7 @@ export function createOutboundWorkbenchReadService({
         reservations.some(
           (row) => canOperate(actor, row.warehouseId) && allocatable(row) > 0n,
         ),
-      canCreateShipment:
-        capabilities.shipmentDraft?.enabled === true &&
-        permission(actor, "shipment.prepare") &&
-        confirmed &&
-        reservations.some(
-          (row) => canOperate(actor, row.warehouseId) && allocatable(row) > 0n,
-        ),
+      canCreateShipment: steps.canCreateShipment,
       blockingReasonCodes: [],
       primaryAction: null,
     };
@@ -1039,8 +1058,7 @@ export function createOutboundWorkbenchReadService({
       fail("WAREHOUSE_SCOPE_DENIED", "Shipment was not found.", 404);
     const orderData = await orderWorkbench(shipment.salesOrderId, context),
       mutable = ["shipment.prepare", "shipment.post", "shipment.reverse"].some((code) => permission(actor, code)),
-      operate = allocations.every((row) => canOperate(actor, row.warehouseId)),
-      confirmed = shipment.salesOrder.workflowStatus === "confirmed";
+      operate = allocations.every((row) => canOperate(actor, row.warehouseId));
     const availableActions = {
       canCancel:
         capabilities.shipmentDraft?.enabled === true &&
@@ -1048,13 +1066,7 @@ export function createOutboundWorkbenchReadService({
         operate &&
         shipment.postingStatus === "unposted" &&
         ["draft", "ready"].includes(shipment.workflowStatus),
-      canPost:
-        capabilities.shipmentPosting?.enabled === true &&
-        permission(actor, "shipment.post") &&
-        operate &&
-        confirmed &&
-        shipment.postingStatus === "unposted" &&
-        shipment.workflowStatus === "ready",
+      canPost: canPostShipment({ actor, order: shipment.salesOrder, shipment, allocations, capabilities }),
       canReverse:
         capabilities.shipmentReversal?.enabled === true &&
         permission(actor, "shipment.reverse") &&

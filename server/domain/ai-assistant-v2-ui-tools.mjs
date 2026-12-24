@@ -17,6 +17,8 @@ import { OrderChangePreviewError, previewOrderChange } from './order-change-prev
 import { approvalAuthorIds, approverStanding, mayApprove } from './self-approval.mjs'
 import { supplierInvoiceSteps } from './operational-finance-read-service.mjs'
 import { awaitingReceipt } from './operational-finance-policy.mjs'
+import { canPostShipment, salesOrderSteps } from './outbound-workbench-read-service.mjs'
+import { currentSalesOrderLines } from './sales-order-revision.mjs'
 
 // The UI tools of assistant v2 (docs/ai-assistant-v2-design.md §3.6, §4, §4.1,
 // §5.2). The model never writes a figure: it names a data tool result of this
@@ -1513,9 +1515,71 @@ async function invoiceActions(ctx, ref) {
   return fail('nothing_to_offer', `${label} is ${status}; no step of it can be taken in the chat. Give its status, ${link}`)
 }
 
+// A sales order's card: the steps that bring it to its customer (confirm the
+// draft, reserve stock, put what is reserved on a shipment, post a shipment),
+// by the rules of its page. It reads the order itself, as the invoice card does.
+const SALES_ORDER_STEP_PERMISSIONS = Object.freeze({
+  confirm: 'sales_order.submit',
+  reserve: 'shipment.prepare',
+  ship: 'shipment.prepare',
+  post: 'shipment.post',
+})
+const mayTakeSalesOrderSteps = (actor) => allowedTo(actor, 'sales_order.read') && Object.values(SALES_ORDER_STEP_PERMISSIONS).some((permission) => allowedTo(actor, permission))
+
+async function salesOrderActions(ctx, ref) {
+  const { actor, tenantId } = ctx
+  if (!mayTakeSalesOrderSteps(actor)) return fail('not_allowed', 'This user\'s role can take no step on sales orders. Say that operations confirms, reserves and ships them, and link the order; do not show a card.')
+  let row
+  let balances
+  try {
+    row = await ctx.prisma.salesOrder.findFirst({
+      where: { id: ref.id, tenantId },
+      include: { lines: true, reservations: true, shipments: { where: { workflowStatus: 'ready', postingStatus: 'unposted' }, include: { lines: { include: { allocations: true } } } } },
+    })
+    balances = row && await ctx.prisma.inventoryBalance.findMany({ where: { tenantId, itemId: { in: array(row.lines).map((line) => line.itemId) } } })
+  } catch {
+    return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
+  }
+  if (!row) return fail('record_unavailable', `${ref.label} is not a record of this workspace the user can act on. Say so; do not show a card.`)
+  const env = ctx.env || process.env
+  const capabilities = {
+    lifecycle: capabilityForEnvironment('sales-order-lifecycle', env),
+    reservation: capabilityForEnvironment('sales-reservation', env),
+    shipmentDraft: capabilityForEnvironment('sales-shipment-draft', env),
+    shipmentPosting: capabilityForEnvironment('sales-shipment-posting', env),
+  }
+  const order = { ...row, lines: currentSalesOrderLines(array(row.lines)) }
+  const now = salesOrderSteps({ actor, order, balances: array(balances), reservations: array(row.reservations), capabilities })
+  const toPost = array(row.shipments)
+  const steps = [
+    ...(now.canConfirm ? ['confirm'] : []),
+    ...(now.canReserve ? ['reserve'] : []),
+    ...(now.canCreateShipment ? ['ship'] : []),
+    ...(allowedTo(actor, 'shipment.read') && toPost.some((shipment) => canPostShipment({ actor, order, shipment, allocations: array(shipment.lines).flatMap((line) => array(line.allocations)), capabilities })) ? ['post'] : []),
+  ]
+  const label = text(row.orderNumber) || ref.id
+  if (steps.length) return part('sales_order_actions', { ref: { ...ref, label }, steps }, [{ ...ref, label }])
+  const link = `naming ${label} so its link shows; do not show a card.`
+  if (order.fulfillmentStatus === 'fully_fulfilled') return fail('nothing_to_offer', `${label} has shipped in full. What follows is its customer invoice, on its page. Say so, ${link}`)
+  if (order.workflowStatus === 'on_hold') return fail('nothing_to_offer', `${label} is on hold: it is resumed on its page before anything is reserved or shipped. Say so, ${link}`)
+  if (!['draft', 'confirmed'].includes(order.workflowStatus)) return fail('nothing_to_offer', `${label} is ${fold(order.workflowStatus).replace(/_/g, ' ')}, so nothing more of it ships. Say so, ${link}`)
+  if (!capabilities.lifecycle?.enabled || !capabilities.reservation?.enabled) return fail('nothing_to_offer', `Confirming, reserving and shipping sales orders is switched off in this workspace. Say so, ${link}`)
+  if (order.workflowStatus === 'draft') return fail('not_allowed', `${label} is a draft. This user cannot confirm it; someone in operations can. Say so, ${link}`)
+  if (toPost.length) return fail('not_allowed', `A shipment of ${label} waits to be posted. This user cannot post it; someone in operations who works in its warehouse can. Say so, ${link}`)
+  if (allowedTo(actor, SALES_ORDER_STEP_PERMISSIONS.reserve)) return fail('nothing_to_offer', `No stock this user may use is free for ${label}, so nothing can be reserved or shipped yet. Say so, ${link} If the user wants to buy what is short, use suggest_purchase_lines.`)
+  return fail('not_allowed', `${label} is confirmed. This user cannot reserve or ship it; someone in operations can. Say so, ${link}`)
+}
+
+// The records with a card of their own, and which roles may take a step on them.
+const OWN_CARDS = Object.freeze({
+  rfq: { show: rfqInvitations, may: (actor) => mayTakeRecordSteps(actor) },
+  supplier_invoice: { show: invoiceActions, may: () => true },
+  sales_order: { show: salesOrderActions, may: () => true },
+})
+
 const offerRecordActions = defineUiTool({
   name: 'offer_record_actions',
-  description: 'Show a card for one purchase request, purchase order or supplier invoice from a data tool result of this answer (source and its ref), with the steps this user may take on it now. For an RFQ the card is its invitation to quote, one per supplier who has not quoted, to edit, copy and send.',
+  description: 'Show a card for one purchase request, purchase order, supplier invoice or sales order from a data tool result of this answer (source and its ref), with the steps this user may take on it now. For an RFQ the card is its invitation to quote, one per supplier who has not quoted, to edit, copy and send.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -1526,21 +1590,20 @@ const offerRecordActions = defineUiTool({
     additionalProperties: false,
   },
   // Offered to a role that may take at least one of the steps.
-  available: (actor) => mayTakeRecordSteps(actor) || mayTakeInvoiceSteps(actor),
+  available: (actor) => mayTakeRecordSteps(actor) || mayTakeInvoiceSteps(actor) || mayTakeSalesOrderSteps(actor),
   async build(input, ctx) {
     const actor = ctx?.actor
-    const invoice = input.ref.type === 'supplier_invoice'
-    if (!invoice && !mayTakeRecordSteps(actor)) return fail('not_allowed', 'This user\'s role can take no step on purchase requests or purchase orders. Say that a buyer submits and orders requests and a manager approves them, and link the record; do not show a card.')
-    const invitation = input.ref.type === 'rfq'
-    if (!invoice && !invitation && !RECORD_ACTION_TYPES.includes(input.ref.type)) return fail('wrong_ref_type', `offer_record_actions takes a purchase_request, purchase_order, supplier_invoice or rfq ref; ${input.ref.type} is none of them.`)
+    // An invoice's and a sales order's card say themselves who may act on them.
+    const card = OWN_CARDS[input.ref.type]
+    if (!(card ? card.may(actor) : mayTakeRecordSteps(actor))) return fail('not_allowed', 'This user\'s role can take no step on purchase requests or purchase orders. Say that a buyer submits and orders requests and a manager approves them, and link the record; do not show a card.')
+    if (!card && !RECORD_ACTION_TYPES.includes(input.ref.type)) return fail('wrong_ref_type', `offer_record_actions takes a purchase_request, purchase_order, supplier_invoice, sales_order or rfq ref; ${input.ref.type} is none of them.`)
     const source = sourceOf(ctx, input.source)
     if (source.error) return source
     const found = pickRefs(source, [input.ref], input.source)
     if (found.error) return found
     const [{ ref }] = found.picked
     if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
-    if (invitation) return rfqInvitations(ctx, ref)
-    if (invoice) return invoiceActions(ctx, ref)
+    if (card) return card.show(ctx, ref)
     let stored
     try {
       stored = await storedActionRecord(ctx, ref)

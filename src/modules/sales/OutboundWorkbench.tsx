@@ -499,6 +499,11 @@ function errorMessage(error: unknown) {
 // otherwise the server's message as sent.
 const issueMessage = (issue: { code: string; message: string }) =>
   codeMessages[issue.code] ? copy(codeMessages[issue.code]) : issue.message;
+// Also what the order's card in the chat says (SalesOrderActionsCard.tsx).
+export const outboundCodeText = (code: string | undefined, language: string): string | undefined => {
+  const text = code ? codeMessages[code] : undefined;
+  return text && language === "en-US" ? outboundEnglish[text] : text;
+};
 const codeMessages: Record<string, string> = {
   "PERMISSION_DENIED": "当前角色只能查看，不能执行此操作。",
   "WAREHOUSE_SCOPE_DENIED": "当前账号没有相关仓库权限。",
