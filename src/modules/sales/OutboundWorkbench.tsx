@@ -972,7 +972,7 @@ function OrderList() {
                 <th className={thClass} style={{ color: A.gray1 }} data-card-status="">{copy("状态")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("承诺交期")}</th>
-                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订购 / 预留 / 履约")}</th>
+                <th className={`${thRightClass} !whitespace-normal`} style={{ color: A.gray1 }}>{copy("订购 / 预留 / 履约")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{say("Invoicing", "开票")}</th>
                 <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{copy("操作")}</th>
               </tr>
