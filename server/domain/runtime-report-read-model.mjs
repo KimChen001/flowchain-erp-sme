@@ -9,6 +9,7 @@ import { isImportedOrderHistory } from './imported-history.mjs'
 import { inventoryStockSignals, stockSignalCounts } from '../../shared/inventory-stock-signals.mjs'
 import { reportCurrencyCode } from './report-currency.mjs'
 import { SUPPLIER_SCORECARD_RULES, addDays, daysBetween } from './supplier-scorecard.mjs'
+import { salesOrderReportAmount } from '../repositories/db-sales-order-read-repository.mjs'
 import { DEFAULT_TENANT_TIMEZONE, instantCalendarDay, tenantCalendarDay } from './tenant-calendar-day.mjs'
 
 const array = value => Array.isArray(value) ? value : []
@@ -217,7 +218,7 @@ function runtimeRows(context, inventory, timeZone) {
     const ordered = oneItemTotal(lines, 'ordered')
     return { sku: lines.length === 1 ? lines[0].sku : '', quantity: ordered.total, unit: ordered.unit, fulfilled: oneItemTotal(lines, 'fulfilled').total }
   }
-  const sales = array(context.salesOrders).map(row => ({ id: text(row.salesOrderId || row.id), number: text(row.orderNumber), date: salesOrderDate(row, timeZone), customer: text(row.customerName || row.customerId), ...salesQuantity(row), status: text(inactiveSalesStatuses.includes(row.workflowStatus) ? row.workflowStatus : row.status || row.statusLabel), amount: amountOf(row.totalAmount ?? row.amount), currency: currencyCode(row.currency) }))
+  const sales = array(context.salesOrders).map(row => ({ id: text(row.salesOrderId || row.id), number: text(row.orderNumber), date: salesOrderDate(row, timeZone), customer: text(row.customerName || row.customerId), ...salesQuantity(row), status: text(inactiveSalesStatuses.includes(row.workflowStatus) ? row.workflowStatus : row.status || row.statusLabel), amount: amountOf(salesOrderReportAmount(row)), currency: currencyCode(row.currency) }))
   return {
     // number: what the order shows (PO-202611-0001); before numbering, its id.
     // A supplier is named as the supplier master names it now, so a renamed

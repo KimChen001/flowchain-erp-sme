@@ -1,5 +1,6 @@
 import { purchaseOrderLineRemaining, reportCalendarDay } from './open-purchase-order.mjs'
 import { isPurchaseOrderPending, isPurchaseOrderReceivable } from './procurement-status-authority.mjs'
+import { NO_OPEN_DEMAND_ORDER_STATUSES } from './sales-order-close.mjs'
 
 const rows = value => Array.isArray(value) ? value : []
 const text = value => String(value ?? '').trim()
@@ -36,7 +37,7 @@ function stockUnitOf(units, sku, master) {
 }
 const poLineUnit = line => text(line.unit || line.unitSnapshot)
 const sameUnit = (a, b) => a.toLowerCase() === b.toLowerCase()
-const salesOrderIsOpen = row => !['draft', 'cancelled', 'canceled'].includes(text(row.workflowStatus || row.status))
+const salesOrderIsOpen = row => !NO_OPEN_DEMAND_ORDER_STATUSES.includes(text(row.workflowStatus || row.status))
 
 // Sales demand is booked per order line on that line's SKU. The order-level sku
 // and quantities only summarise the first line and the order total, so a
@@ -55,7 +56,7 @@ function salesDemandLines(order) {
 }
 
 // Open sales demand per SKU, in the order the SKUs first appear on the
-// orders. A line counts only on an open order (not draft or cancelled); each
+// orders. A line counts only on an open order (not draft, cancelled or closed); each
 // figure is null when a quantity it adds up is missing, as sumKnown leaves it.
 //   openLines         the open orders' lines of the SKU
 //   openDemand        sum of ordered - fulfilled, never below 0 per line

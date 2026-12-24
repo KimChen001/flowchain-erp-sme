@@ -219,7 +219,7 @@ records are skipped, never changed.
 **Who can import:**
 - Items, item suppliers and suppliers need a role that manages them: Workspace
   administrator, Operations manager, Operations specialist or Procurement specialist.
-- Customers and opening stock need a Workspace administrator, Operations
+- Customers, sales order history and opening stock need a Workspace administrator, Operations
   manager or Operations specialist. Opening stock also needs **Operate** access to each warehouse in the file.
 - Open purchase orders need a Workspace administrator or Operations manager, who may approve purchase orders.
 
@@ -231,7 +231,7 @@ stock, then open purchase orders. For each type:
 4. **Import {n} rows**. Rows with errors are never imported.
 5. **Download results** keeps a copy of what happened to each row.
 
-**Limits:** 2 MB, 2,000 rows and 50 columns per file.
+**Limits:** 2 MB, 2,000 rows (10,000 for order history) and 50 columns per file.
 
 | File | Required columns | Useful optional columns |
 | --- | --- | --- |
@@ -240,6 +240,7 @@ stock, then open purchase orders. For each type:
 | Customers | Customer code, Customer name | Contact, Email, Payment terms, Currency, Country, Credit status |
 | Item suppliers | SKU, Supplier code | Supplier SKU, Reference price, Currency, Minimum order quantity, Lead time (days), Preferred |
 | Opening stock | SKU, Warehouse code, Location, Quantity | Unit |
+| Sales order history | Sales order number, Customer code, Order date, SKU, Ordered quantity, Unit price, Shipped quantity, Shipped date | Promised date, Currency (else the customer's), Unit |
 | Open purchase orders | PO number, Supplier code, Order date, SKU, Ordered quantity, Unit price | Promised date, Received quantity, Received date, Currency (else the supplier's default), Warehouse code, Unit |
 
 The item import has no order-up-to level or lot size column; set those on the
@@ -254,6 +255,14 @@ had payment terms keeps its own.
 2. A person checks each in **Inventory › Inventory operations › Inventory adjustments**: **Mark ready**, then **Post adjustment**, which shows each line's stock before and after, then **Post**.
 
 Only then does the quantity appear in the inventory balances. No cost is recorded.
+
+**Sales order history** is for orders shipped in the last 24 months, so that
+demand is known from the first day. Import the items and customers first, and
+write one row for each line:
+- They count in sales reports, and in demand by the day they shipped: the reorder list, the forecast and the assistant use them. Those pages say **Includes imported sales history.**
+- They move no stock and create no invoice. They come in closed, and cannot be reopened or changed.
+- An order that still has something to ship, or on which nothing was shipped, is refused.
+- **Imported files** lists each file. **Remove** takes a whole file out again within 30 days, unless something recorded since, such as an invoice, belongs to one of its orders.
 
 **Open purchase orders** are orders your suppliers already have and still owe
 you something on. Write one row for each line, and repeat the PO number, supplier

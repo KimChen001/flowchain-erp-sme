@@ -6,6 +6,8 @@ import { outboundRequestHash } from './outbound-posting-command-service.mjs'
 import { outboundDecimalString as fixed, outboundDecimalUnits as units, SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES } from './outbound-transaction-policy.mjs'
 import { CUSTOMER_NAMESPACE, customerCreditStatus } from './master-data-commands.mjs'
 import { allocateDocumentNumber } from './document-numbering.mjs'
+import { currentSalesOrderLines } from './sales-order-revision.mjs'
+import { importedSalesOrderFields, isImportedSalesOrder } from './imported-history.mjs'
 import { SALES_ORDER_DEMAND_FILTERS, salesOrderRiskWhere } from '../repositories/db-sales-order-read-repository.mjs'
 
 export class SalesWorkbenchError extends Error {
@@ -85,8 +87,8 @@ function publicOrder(order) {
     id: order.id, orderNumber: order.orderNumber, customerId: order.customerId, customerName: order.customerName,
     promisedDate: iso(order.promisedDate), currency: order.currency, workflowStatus: order.workflowStatus,
     reservationStatus: order.reservationStatus, fulfillmentStatus: order.fulfillmentStatus, version: order.version,
-    createdAt: iso(order.createdAt), updatedAt: iso(order.updatedAt),
-    lines: (order.lines || []).map((line) => ({ id: line.id, itemId: line.itemId, sku: line.sku, itemName: line.itemName, orderedQuantity: fixed(units(line.orderedQuantity)), reservedQuantity: fixed(units(line.reservedQuantity)), fulfilledQuantity: fixed(units(line.fulfilledQuantity)), unit: line.unit, unitPrice: line.unitPrice === null || line.unitPrice === undefined ? null : fixed(units(line.unitPrice)), amount: line.amount === null || line.amount === undefined ? null : fixed(units(line.amount)), version: line.version })),
+    createdAt: iso(order.createdAt), updatedAt: iso(order.updatedAt), ...importedSalesOrderFields(order),
+    lines: currentSalesOrderLines(order.lines).map((line) => ({ id: line.id, itemId: line.itemId, sku: line.sku, itemName: line.itemName, orderedQuantity: fixed(units(line.orderedQuantity)), reservedQuantity: fixed(units(line.reservedQuantity)), fulfilledQuantity: fixed(units(line.fulfilledQuantity)), unit: line.unit, unitPrice: line.unitPrice === null || line.unitPrice === undefined ? null : fixed(units(line.unitPrice)), amount: line.amount === null || line.amount === undefined ? null : fixed(units(line.amount)), version: line.version })),
   }
 }
 
@@ -209,7 +211,7 @@ export function createSalesOrderWorkbenchService({ prisma, idFactory = randomUUI
         const customer = await chosenCustomer(tx, actor.tenantId, current.customerId)
         if (customer.creditStatus === 'restricted') fail('SALES_ORDER_CUSTOMER_RESTRICTED', `${customer.name} is restricted in Customers, so its orders cannot be confirmed.`, 409)
       }
-      await authoritativeLines(tx, actor.tenantId, current.lines.map((line) => ({ itemId: line.itemId, quantity: fixed(units(line.orderedQuantity)), unitPrice: line.unitPrice === null || line.unitPrice === undefined ? null : fixed(units(line.unitPrice)) })), { requireActive: action === 'confirm' })
+      await authoritativeLines(tx, actor.tenantId, currentSalesOrderLines(current.lines).map((line) => ({ itemId: line.itemId, quantity: fixed(units(line.orderedQuantity)), unitPrice: line.unitPrice === null || line.unitPrice === undefined ? null : fixed(units(line.unitPrice)) })), { requireActive: action === 'confirm' })
       const order = await tx.salesOrder.update({ where: { id: current.id }, data: { workflowStatus: definition[1], version: { increment: 1 } }, include: { lines: { orderBy: { id: 'asc' } } } })
       return { order, summary: `Sales order ${order.orderNumber} ${action} completed.` }
     })
@@ -229,7 +231,7 @@ export function createSalesOrderReadService({ prisma, lifecycleCapability = { en
     assertAuthorized({ actor, permission: 'sales_order.read', tenantId: actor.tenantId })
     const page = Math.max(1, Number(query.page) || 1), pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20))
     const where = { tenantId: actor.tenantId }
-    const search = escapeLikePattern(text(query.search)); if (search) where.OR = [{ orderNumber: { contains: search, mode: 'insensitive' } }, { customerName: { contains: search, mode: 'insensitive' } }]
+    const search = escapeLikePattern(text(query.search)); if (search) where.OR = [{ orderNumber: { contains: search, mode: 'insensitive' } }, { importedNumber: { contains: search, mode: 'insensitive' } }, { customerName: { contains: search, mode: 'insensitive' } }]
     for (const key of ['workflowStatus', 'reservationStatus', 'fulfillmentStatus', 'currency']) if (text(query[key])) where[key] = text(query[key])
     if (text(query.customer)) where.customerName = { contains: escapeLikePattern(text(query.customer)), mode: 'insensitive' }
     const demand = [salesOrderRiskWhere(query.risk), text(query.shortage) === 'true' ? SALES_ORDER_DEMAND_FILTERS.shortage : null, text(query.reserved) === 'true' ? SALES_ORDER_DEMAND_FILTERS.reserved : null].filter(Boolean)
@@ -242,13 +244,14 @@ export function createSalesOrderReadService({ prisma, lifecycleCapability = { en
     ])
     const currencies = [...new Set((currencyRows || []).map((row) => text(row.currency).toUpperCase()).filter(Boolean))]
     const invoiced = await invoicedQuantities(actor, rows)
-    return { dataSource: 'Authoritative PostgreSQL', page, pageSize, total, currencies, capabilities: { salesOrderLifecycle: lifecycleCapability }, orders: rows.map((row) => { const order = publicOrder(row); return { ...order, totalLines: row.lines.length, orderedQuantity: fixed(row.lines.reduce((sum, line) => sum + units(line.orderedQuantity), 0n)), reservedQuantity: fixed(row.lines.reduce((sum, line) => sum + units(line.reservedQuantity), 0n)), fulfilledQuantity: fixed(row.lines.reduce((sum, line) => sum + units(line.fulfilledQuantity), 0n)), invoicedQuantity: invoiced ? fixed(invoiced.get(row.id) || 0n) : null } }) }
+    return { dataSource: 'Authoritative PostgreSQL', page, pageSize, total, currencies, capabilities: { salesOrderLifecycle: lifecycleCapability }, orders: rows.map((row) => { const order = publicOrder(row); return { ...order, totalLines: order.lines.length, orderedQuantity: fixed(row.lines.reduce((sum, line) => sum + units(line.orderedQuantity), 0n)), reservedQuantity: fixed(row.lines.reduce((sum, line) => sum + units(line.reservedQuantity), 0n)), fulfilledQuantity: fixed(row.lines.reduce((sum, line) => sum + units(line.fulfilledQuantity), 0n)), invoicedQuantity: invoiced && !isImportedSalesOrder(row) ? fixed(invoiced.get(row.id) || 0n) : null } }) }
   }
   // How much of each listed order's shipped goods is invoiced, for the list's
   // invoicing column: the quantities on customer invoices that hold their
   // shipment (submitted, approved, issued or disputed; a draft does not), as
   // operational finance counts them. Read only, and only for a reader who may
-  // read customer invoices; null for anyone else.
+  // read customer invoices; null for anyone else, and for an imported order,
+  // whose invoices are in the system used before.
   async function invoicedQuantities(actor, rows) {
     if (!can({ actor, permission: 'finance.customer_invoice.read', tenantId: actor.tenantId })) return null
     const byOrder = new Map()

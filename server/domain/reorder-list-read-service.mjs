@@ -1,6 +1,7 @@
 import { addCalendarDays } from '../../shared/purchase-request-prefill.mjs'
 import { OPEN_PURCHASE_REQUEST_STATUSES } from '../../shared/purchase-suggestion.mjs'
 import { findManyWithinLimit, requireTenantId } from '../repositories/repository-read-scope.mjs'
+import { hasImportedLines, importedShippedLines } from './imported-shipped-lines.mjs'
 import { listItemSupplierRecords } from './master-data-commands.mjs'
 import { DEMAND_WINDOW_DAYS, buildReorderList } from './reorder-list.mjs'
 import { FORECAST_HISTORY_DAYS, attachReorderPointForecasts } from './reorder-point-forecast.mjs'
@@ -69,7 +70,8 @@ export function createReorderListReadService({ prisma }) {
       const forecasting = Boolean(forecastClient) && !scopeIds
       const from = new Date(`${addCalendarDays(today, -(forecasting ? FORECAST_HISTORY_DAYS : DEMAND_WINDOW_DAYS) - 1)}T00:00:00Z`)
       const to = new Date(`${addCalendarDays(today, 1)}T12:00:00Z`)
-      const [items, shipmentRows, supplierLinks, suppliers, requestRows] = await Promise.all([
+      const lineLimit = forecasting ? FORECAST_SHIPMENT_LINE_LIMIT : SHIPMENT_LINE_LIMIT
+      const [items, shipmentRows, importedLines, supplierLinks, suppliers, requestRows] = await Promise.all([
         findManyWithinLimit(prisma.item, {
           where: { tenantId: scopedTenantId },
           select: { id: true, sku: true, name: true, unit: true, reorderPoint: true, orderUpToLevel: true, lotSize: true, metadata: true, preferredSupplierId: true, status: true },
@@ -80,7 +82,8 @@ export function createReorderListReadService({ prisma }) {
           where: { shipment: { tenantId: scopedTenantId, postingStatus: 'posted', postedAt: { gte: from, lt: to } } },
           select: { id: true, itemId: true, unit: true, postedQuantity: true, shipment: { select: { postedAt: true } } },
           orderBy: [{ id: 'asc' }],
-        }, { limit: forecasting ? FORECAST_SHIPMENT_LINE_LIMIT : SHIPMENT_LINE_LIMIT, subject: 'shipment_lines', onTruncated }),
+        }, { limit: lineLimit, subject: 'shipment_lines', onTruncated }),
+        scopeIds ? [] : importedShippedLines(prisma, { tenantId: scopedTenantId, from, to, limit: lineLimit, onTruncated }),
         scopeIds ? [] : listItemSupplierRecords(prisma, scopedTenantId),
         scopeIds ? [] : prisma.supplier.findMany({ where: { tenantId: scopedTenantId }, select: { id: true, code: true, name: true, status: true } }),
         scopeIds || typeof prisma.purchaseRequestLine?.findMany !== 'function' ? [] : findManyWithinLimit(prisma.purchaseRequestLine, {
@@ -95,7 +98,7 @@ export function createReorderListReadService({ prisma }) {
         unit: line.unit,
         postedAt: line.shipment?.postedAt?.toISOString?.() || null,
         quantity: Number(line.postedQuantity),
-      }))
+      })).concat(importedLines)
       // The list and the history suggestion read the demand window only; the
       // rules drop lines outside it anyway, this keeps them from being walked.
       const windowFrom = new Date(`${addCalendarDays(today, -DEMAND_WINDOW_DAYS - 1)}T00:00:00Z`).getTime()
@@ -123,6 +126,7 @@ export function createReorderListReadService({ prisma }) {
           : await attachReorderPointForecasts(withSuggestions, longLines, { client: forecastClient })
       return {
         ...list,
+        ...(hasImportedLines(importedLines, addCalendarDays(today, -DEMAND_WINDOW_DAYS)) ? { includesImportedHistory: true } : {}),
         dataLimitations: ['transfers_not_considered', ...[...truncated.values()].map((entry) => `truncated:${entry.subject}`)],
         truncatedSubjects: [...truncated.values()],
       }

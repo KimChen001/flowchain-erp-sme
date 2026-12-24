@@ -208,6 +208,11 @@ modelled on `PurchaseOrderPromiseRevision`:
 - **Closed when done** (decision OC6): a fully shipped order also becomes
   `closed`, so "confirmed" means work is left.
 
+Built 2026-12-23: the remainder close, reopening it, and closed when done
+(`docs/outbound-posting-workbench.md` §10), and revising a confirmed order
+(§32 there). A revision is kept in the order's audit record, not in a table of
+its own, because nothing has to approve it.
+
 ## 3. B. History import
 
 ### 3.1 What exists on `main`
@@ -324,6 +329,17 @@ workspace is skipped.
   promised date change, a stock movement or a return on any of its orders
   refuses the removal and names the orders. After a removal the same file can
   be imported again, as a new batch.
+- **As built for sales orders:**
+  - `orderDate`, `source` and `importedNumber` are set only on an imported
+    order. Any other sales order is still dated by the day it was entered.
+  - The shipped day is `importedShippedOn` on the order line; there is one row
+    per item and shipped day.
+  - The demand reads that count these lines are the reorder list, the demand and
+    forecast page, the supplier reply check and the assistant. A file names no
+    warehouse, so only a person who may read every warehouse gets them.
+  - Reopening or changing an imported order is refused.
+  - A customer invoice, a shipment, a reservation, a stock movement or a return
+    on any of its orders refuses the removal of the file.
 
 ## 4. C. Reverse flows
 

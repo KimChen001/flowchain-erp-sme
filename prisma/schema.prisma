@@ -1309,6 +1309,7 @@ model DataImportBatch {
 
   tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   purchaseOrders PurchaseOrder[]
+  salesOrders    SalesOrder[]
 
   @@index([tenantId, importType, createdAt])
 }
@@ -3473,16 +3474,27 @@ model SalesOrder {
   currency          String
   version           Int       @default(0)
   metadata          Json?
+  // Set only on a finished order imported from the system used before: the day
+  // it was placed there (at 12:00 UTC), how it came in ("history_import"), its
+  // number there and the file it came in with. The day of any other order is
+  // the day it was entered (createdAt).
+  orderDate         DateTime?
+  source            String?
+  importedNumber    String?
+  importBatchId     String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
   tenant           Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  importBatch      DataImportBatch?       @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
   lines            SalesOrderLine[]
   reservations     InventoryReservation[]
   shipments        ShipmentDocument[]
   customerInvoices CustomerInvoice[]
 
   @@unique([tenantId, orderNumber])
+  @@unique([tenantId, importedNumber])
+  @@index([importBatchId])
   @@index([tenantId, workflowStatus])
   @@index([tenantId, reservationStatus])
   @@index([tenantId, fulfillmentStatus])
@@ -3503,6 +3515,9 @@ model SalesOrderLine {
   amount            Decimal? @db.Decimal(18, 4)
   version           Int      @default(0)
   metadata          Json?
+  // On an imported order's line, the day fulfilledQuantity left (at 12:00 UTC):
+  // it has no shipment document. Demand reads count it by this day.
+  importedShippedOn DateTime?
 
   salesOrder           SalesOrder             @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
   item                 Item                   @relation(fields: [itemId], references: [id], onDelete: Restrict)
@@ -3511,6 +3526,7 @@ model SalesOrderLine {
   customerInvoiceLines CustomerInvoiceLine[]
 
   @@index([salesOrderId])
+  @@index([importedShippedOn])
   @@index([itemId, sku])
 }
 

@@ -1,6 +1,8 @@
+import { importedShippedLines } from '../domain/imported-shipped-lines.mjs'
 import { isPurchaseOrderPending, isPurchaseOrderReceivable } from '../domain/procurement-status-authority.mjs'
 import { buildRuntimeInventoryAllocation } from '../domain/runtime-inventory-allocation-read-model.mjs'
 import { DEMAND_WINDOW_DAYS, dailyDemand, itemStockUnit } from '../domain/reorder-list.mjs'
+import { NO_OPEN_DEMAND_ORDER_STATUSES } from '../domain/sales-order-close.mjs'
 import { recordedItemUnit } from '../repositories/db-master-data-repository.mjs'
 
 // The stock line's inputs for a few SKUs only (the reply's), read narrowly
@@ -14,7 +16,7 @@ import { recordedItemUnit } from '../repositories/db-master-data-repository.mjs'
 //   - incoming: every committed or pending purchase order with a line of one
 //     of them (as listCommittedPurchaseOrders reads, every warehouse);
 //   - demand, for readers of sales orders: their lines on open sales orders
-//     (not draft or cancelled, not shipped in full), each with the day
+//     (not draft, cancelled or closed, not shipped in full), each with the day
 //     promised to the customer;
 //   - the recorded rate: posted shipments of the last 90 days, one query for
 //     them all, the reorder list's daily demand, unrounded; only for a reader
@@ -25,7 +27,6 @@ const array = (value) => (Array.isArray(value) ? value : [])
 const number = (value) => (value === null || value === undefined || value === '' || !Number.isFinite(Number(value)) ? null : Number(value))
 const dayOf = (value) => (value instanceof Date ? value.toISOString().slice(0, 10) : /^\d{4}-\d{2}-\d{2}/.test(text(value)) ? text(value).slice(0, 10) : null)
 const addDays = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86400000).toISOString().slice(0, 10)
-const OPEN_EXCLUDED = ['draft', 'cancelled', 'canceled']
 
 // warehouseIds: the reader's warehouses, or null for every warehouse.
 export async function readSupplierReplyStockInputs({ prisma, tenantId, today, timeZone, skus, warehouseIds = null, salesOrdersVisible = false }) {
@@ -42,7 +43,8 @@ export async function readSupplierReplyStockInputs({ prisma, tenantId, today, ti
     salesOrdersVisible
       ? prisma.salesOrderLine.findMany({
         // Open orders still to ship, as countOrdersWithOpenDemand counts them.
-        where: { sku: { in: keys }, salesOrder: { tenantId, workflowStatus: { notIn: OPEN_EXCLUDED }, fulfillmentStatus: { not: 'fully_fulfilled' } } },
+        // A line removed from its order is kept with quantity 0.
+        where: { sku: { in: keys }, orderedQuantity: { gt: 0 }, salesOrder: { tenantId, workflowStatus: { notIn: [...NO_OPEN_DEMAND_ORDER_STATUSES] }, fulfillmentStatus: { not: 'fully_fulfilled' } } },
         select: { sku: true, orderedQuantity: true, fulfilledQuantity: true, reservedQuantity: true, salesOrder: { select: { id: true, promisedDate: true } } },
       })
       : null,
@@ -126,13 +128,19 @@ async function everyWarehouse(prisma, tenantId, warehouseIds) {
 async function recordedRates(prisma, { tenantId, today, timeZone, records }) {
   const byId = new Map(array(records).map((record) => [text(record.id), record]))
   if (!byId.size || typeof prisma.shipmentLine?.findMany !== 'function') return new Map()
-  const lines = array(await prisma.shipmentLine.findMany({
-    where: { itemId: { in: [...byId.keys()] }, shipment: { tenantId, postingStatus: 'posted', postedAt: { gte: new Date(`${addDays(today, -DEMAND_WINDOW_DAYS - 1)}T00:00:00Z`), lt: new Date(`${addDays(today, 1)}T12:00:00Z`) } } },
-    select: { itemId: true, unit: true, postedQuantity: true, shipment: { select: { postedAt: true } } },
-  }))
+  const from = new Date(`${addDays(today, -DEMAND_WINDOW_DAYS - 1)}T00:00:00Z`)
+  const to = new Date(`${addDays(today, 1)}T12:00:00Z`)
+  const [lines, importedLines] = await Promise.all([
+    prisma.shipmentLine.findMany({
+      where: { itemId: { in: [...byId.keys()] }, shipment: { tenantId, postingStatus: 'posted', postedAt: { gte: from, lt: to } } },
+      select: { itemId: true, unit: true, postedQuantity: true, shipment: { select: { postedAt: true } } },
+    }).then(array),
+    importedShippedLines(prisma, { tenantId, itemIds: [...byId.keys()], from, to }),
+  ])
   const rates = new Map()
   for (const [id, record] of byId) {
     const own = lines.filter((line) => text(line.itemId) === id).map((line) => ({ unit: line.unit, quantity: Number(line.postedQuantity), postedAt: line.shipment?.postedAt?.toISOString?.() || line.shipment?.postedAt || null }))
+      .concat(importedLines.filter((line) => text(line.itemId) === id))
     const { shippedUnits } = dailyDemand({ lines: own, stockUnit: itemStockUnit(record), today, timeZone })
     if (shippedUnits) rates.set(text(record.sku), shippedUnits / DEMAND_WINDOW_DAYS / 10000)
   }

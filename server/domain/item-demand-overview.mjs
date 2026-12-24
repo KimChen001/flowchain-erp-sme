@@ -1,5 +1,6 @@
 import { addCalendarDays } from '../../shared/purchase-request-prefill.mjs'
 import { findManyWithinLimit, requireTenantId } from '../repositories/repository-read-scope.mjs'
+import { hasImportedLines, importedShippedLines } from './imported-shipped-lines.mjs'
 import { ITEM_DEMAND_REASONS, WEEK_DAYS } from './item-demand-forecast.mjs'
 import { QUANTITY_SCALE, shippedUnitsPerDay } from './reorder-point-suggestion.mjs'
 
@@ -40,6 +41,7 @@ export const ADI_CUTOFF = 1.32
 export const CV2_CUTOFF = 0.49
 export const ABC_SHARES = Object.freeze({ a: 0.8, b: 0.95 })
 export const OVERVIEW_ITEM_LIMIT = 10000
+export const OVERVIEW_IMPORTED_LINE_LIMIT = 200000
 export const DEMAND_PATTERNS = Object.freeze({ smooth: 'smooth', erratic: 'erratic', intermittent: 'intermittent', lumpy: 'lumpy', new: 'new' })
 export const ABC_REASONS = Object.freeze({ noSales: 'no_sales', missingPrice: 'missing_price', mixedCurrency: 'mixed_currency' })
 
@@ -160,9 +162,11 @@ export async function readDemandOverview({ prisma, tenantId, warehouseIds = null
   if (limited) return { ...base, reason: ITEM_DEMAND_REASONS.warehouseScope }
   const truncated = new Set()
   const onTruncated = (entry) => truncated.add(entry.subject)
-  const from = `${addCalendarDays(today, -OVERVIEW_WEEKS * WEEK_DAYS - 1)} 00:00:00`
-  const to = `${addCalendarDays(today, 1)} 12:00:00`
-  const [items, rows] = await Promise.all([
+  const firstDay = addCalendarDays(today, -OVERVIEW_WEEKS * WEEK_DAYS - 1)
+  const lastDay = addCalendarDays(today, 1)
+  const from = `${firstDay} 00:00:00`
+  const to = `${lastDay} 12:00:00`
+  const [items, rows, importedLines] = await Promise.all([
     findManyWithinLimit(prisma.item, {
       where: { tenantId: scopedTenantId },
       select: { id: true, sku: true, name: true, unit: true },
@@ -182,6 +186,7 @@ export async function readDemandOverview({ prisma, tenantId, warehouseIds = null
         AND s."postedAt" >= CAST(${from} AS timestamp) AND s."postedAt" < CAST(${to} AS timestamp)
       GROUP BY l."itemId", l.unit, o."unitPrice", so.currency,
         floor((CAST(${today} AS date) - CAST((s."postedAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone} AS date) - 1) / 7.0)`,
+    importedShippedLines(prisma, { tenantId: scopedTenantId, from: new Date(`${firstDay}T00:00:00Z`), to: new Date(`${lastDay}T12:00:00Z`), limit: OVERVIEW_IMPORTED_LINE_LIMIT, onTruncated }),
   ])
   if (truncated.size) return { ...base, reason: ITEM_DEMAND_REASONS.truncated, truncated: [...truncated] }
   const lines = rows.map((line) => ({
@@ -191,6 +196,6 @@ export async function readDemandOverview({ prisma, tenantId, warehouseIds = null
     postedAt: line.postedAt?.toISOString?.() || null,
     unitPrice: line.unitPrice ?? null,
     currency: line.currency || null,
-  }))
-  return { status: 'ok', ...buildDemandOverview({ items, lines, today, timeZone }) }
+  })).concat(importedLines)
+  return { status: 'ok', ...buildDemandOverview({ items, lines, today, timeZone }), ...(hasImportedLines(importedLines) ? { includesImportedHistory: true } : {}) }
 }
