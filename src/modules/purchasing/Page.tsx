@@ -46,6 +46,7 @@ import {
   type TimelineStep,
 } from "../../components/document/DocumentShell";
 import { poDelayedRisk } from "../../domain/contextual-ai";
+import { invoiceLineVariance } from "../../domain/invoices/lineVariance";
 import { earlierReceivedQuantity } from "../../domain/receiving/earlierReceived";
 import { grnLinesOf } from "../../domain/receiving/helpers";
 import { lineRemaining, lineStatusLabel, poLinesOf, poTotals, toNumber } from "../../domain/purchasing/helpers";
@@ -861,7 +862,15 @@ function buildInvoiceRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts): In
       varianceType: invoice.varianceType,
       varianceAmount: invoice.varianceAmount,
     }];
-    return invoiceLines.map((line, index) => ({
+    const single = invoiceLines.length === 1;
+    const differences = invoiceLines.map((line) => invoiceLineVariance(invoice, line, (po.lines || []).find((entry) => entry.poLineId === line.poLine)?.unitPrice));
+    // The lines the invoice's difference comes from carry it. When no line shows
+    // one (a quantity difference, or prices hidden), each names its type only.
+    const located = differences.some(Boolean);
+    return invoiceLines.map((line, index) => {
+      const varianceAmount = differences[index] || (single ? toNumber(invoice.varianceAmount) : 0);
+      const typed = isNoInvoiceVariance(line.varianceType) && (varianceAmount || !located) ? invoice.varianceType : line.varianceType;
+      return {
       currency: invoice.currency,
       invoiceNumber: invoice.invoiceNumber,
       displayNumber: invoiceNumberOf(invoice),
@@ -881,12 +890,13 @@ function buildInvoiceRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts): In
       invoiceDate: invoice.invoiceDate,
       dueDate: invoice.dueDate,
       matchState: invoiceMatchState(invoice),
-      varianceType: invoiceVarianceLabelKey(line.varianceType || invoice.varianceType),
-      varianceAmount: toNumber(line.varianceAmount ?? invoice.varianceAmount),
-      hasVariance: story.hasVariance,
+      varianceType: invoiceVarianceLabelKey(typed),
+      varianceAmount,
+      hasVariance: story.hasVariance && !isNoInvoiceVariance(typed),
       payment: story.payment ?? null,
-      risk: isNoInvoiceVariance(line.varianceType || invoice.varianceType) ? "低风险" : "需人工复核",
-    }));
+      risk: isNoInvoiceVariance(typed) ? "低风险" : "需人工复核",
+      };
+    });
   });
 }
 
