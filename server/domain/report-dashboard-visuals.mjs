@@ -151,6 +151,8 @@ function moneyScope(rows, query) {
   return { ok: true, currencyCode: [...codes][0], limitation: null }
 }
 
+// The card shows `brief`, one plain line; the enlarged chart shows the whole
+// `description`. A visual with a short description has only that.
 function visual(id, title, type, data, extra = {}) {
   const unit = extra.unit || 'number'
   return { id, title, type, data, categoryKey: 'name', valueKey: 'value', legend: true, tooltip: true, crossFilter: null, emptyState: 'No records in the selected range.', limitations: [], ...extra, unit, valueFormat: extra.valueFormat || unit }
@@ -174,10 +176,10 @@ function monthly(rows, scope, { countKey, amountKey }) {
 
 // partialPeriods names the months the range or today cuts short; the chart
 // draws them lighter and labels them, and findings skip them.
-function trendVisual(id, title, rows, scope, { countKey, amountKey, drilldownPath, description, partial }) {
+function trendVisual(id, title, rows, scope, { countKey, amountKey, drilldownPath, brief, description, partial }) {
   const measures = [...(scope.ok ? [{ key: amountKey, kind: 'bar', unit: 'currency', axis: 0 }] : []), { key: countKey, kind: scope.ok ? 'line' : 'bar', unit: 'number', axis: scope.ok ? 1 : 0 }]
   const data = monthly(rows, scope, { countKey, amountKey })
-  return visual(id, title, 'combo', data, { measures, seriesKeys: measures.map(item => item.key), unit: scope.ok ? 'currency' : 'number', currencyCode: scope.currencyCode, drilldownPath, crossFilter: 'period', description, limitations: moneyLimitations(scope, rows), partialPeriods: partialPeriodsOf(data.map(row => row.name), partial) })
+  return visual(id, title, 'combo', data, { measures, seriesKeys: measures.map(item => item.key), unit: scope.ok ? 'currency' : 'number', currencyCode: scope.currencyCode, drilldownPath, crossFilter: 'period', brief, description, limitations: moneyLimitations(scope, rows), partialPeriods: partialPeriodsOf(data.map(row => row.name), partial) })
 }
 
 function grouped(rows, keyOf, valueOf) {
@@ -208,7 +210,7 @@ function paretoRows(groups, otherLabel) {
 
 function paretoVisual(id, title, rows, scope, keyOf, { otherLabel, drilldownPath, crossFilter, countLabel, amountLabel = 'Committed amount' }) {
   const values = scope.ok ? grouped(rows, keyOf, row => row.amount) : grouped(rows, keyOf, weight)
-  return visual(id, title, 'pareto', paretoRows(values, otherLabel), { unit: scope.ok ? 'currency' : 'number', currencyCode: scope.currencyCode, measures: [{ key: 'value', kind: 'bar', unit: scope.ok ? 'currency' : 'number', axis: 0, label: scope.ok ? amountLabel : countLabel }, { key: 'Cumulative share', kind: 'line', unit: 'percentage', axis: 1 }], drilldownPath, crossFilter, description: scope.ok ? 'Sorted by amount. The line is the running share of the total; A, B and C classes split at 80% and 95%.' : 'Amounts need one currency, so documents are counted. The line is the running share of the total.', limitations: moneyLimitations(scope, rows) })
+  return visual(id, title, 'pareto', paretoRows(values, otherLabel), { unit: scope.ok ? 'currency' : 'number', currencyCode: scope.currencyCode, measures: [{ key: 'value', kind: 'bar', unit: scope.ok ? 'currency' : 'number', axis: 0, label: scope.ok ? amountLabel : countLabel }, { key: 'Cumulative share', kind: 'line', unit: 'percentage', axis: 1 }], drilldownPath, crossFilter, ...(scope.ok ? { brief: 'Largest first. The line is the running share of the total.' } : {}), description: scope.ok ? 'Sorted by amount. The line is the running share of the total; A, B and C classes split at 80% and 95%.' : 'Amounts need one currency, so documents are counted. The line is the running share of the total.', limitations: moneyLimitations(scope, rows) })
 }
 
 function statusVisual(id, title, rows, drilldownPath, description) {
@@ -218,8 +220,8 @@ function statusVisual(id, title, rows, drilldownPath, description) {
 
 // SKUs per stock status. Inventory takes no filter, so the chart does not
 // filter the dashboard.
-function stockStatusVisual(id, title, balances, drilldownPath, description) {
-  return visual(id, title, 'donut', grouped(balances, row => row.stockStatus, () => 1), { drilldownPath, statusLabels: true, ...(description ? { description } : {}) })
+function stockStatusVisual(id, title, balances, drilldownPath, description, brief) {
+  return visual(id, title, 'donut', grouped(balances, row => row.stockStatus, () => 1), { drilldownPath, statusLabels: true, ...(brief ? { brief } : {}), ...(description ? { description } : {}) })
 }
 
 // A chart over records the reader may not read: no figures, and the reason.
@@ -231,9 +233,9 @@ const withheldVisual = (id, title, type, emptyState, extra = {}) => visual(id, t
 // Both series are drawn in one currency only: amounts in different currencies,
 // or a series that does not total in one, leave the chart empty with a request
 // to choose a currency.
-function purchasesAndSalesVisual(id, series, { restrictedSubjects, partial, drilldownPath, description }) {
+function purchasesAndSalesVisual(id, series, { restrictedSubjects, partial, drilldownPath, brief, description }) {
   const title = 'Purchases and sales by month'
-  const base = { unit: 'currency', drilldownPath, crossFilter: 'period', description }
+  const base = { unit: 'currency', drilldownPath, crossFilter: 'period', brief, description }
   const readable = series.filter(item => !restrictedSubjects.has(item.subject))
   if (!readable.length) return withheldVisual(id, title, 'bar', WITHHELD_RECORDS, base)
   const shown = readable.filter(item => item.scope.limitation !== 'amount_restricted')
@@ -308,14 +310,14 @@ function lifecycleVisual(id, pos) {
   ]
   // "Closed short" shows only when an order was closed short (design audit L9-07).
   const data = stages.map(([name, test]) => ({ name, value: pos.filter(test).length })).filter(row => row.name !== 'Closed short' || row.value > 0)
-  return visual(id, 'Purchase order lifecycle', 'funnel', pos.length ? data : [], { nested: false, drilldownPath: '/app/procurement/orders', description: 'Committed purchase orders in range. Each bar counts the orders that reached that step, whatever happened at the others: an order can be invoiced before it is fully received.' })
+  return visual(id, 'Purchase order lifecycle', 'funnel', pos.length ? data : [], { nested: false, drilldownPath: '/app/procurement/orders', brief: 'Committed orders that reached each step.', description: 'Committed purchase orders in range. Each bar counts the orders that reached that step, whatever happened at the others: an order can be invoiced before it is fully received.' })
 }
 
 // Ordered value, then what is still to be received, then what is received but
 // not invoiced. Line values are net of tax: ordered and received quantities at
 // the order's unit price, and the invoice lines linked to the order.
 function valueBridgeVisual(id, pos, scope) {
-  const base = { unit: 'currency', currencyCode: scope.currencyCode, totals: ['Ordered', 'Received', 'Invoiced'], drilldownPath: '/app/procurement/orders', description: 'Committed purchase orders in range, net of tax: ordered and received quantities at the order price, and the invoice lines linked to each order.' }
+  const base = { unit: 'currency', currencyCode: scope.currencyCode, totals: ['Ordered', 'Received', 'Invoiced'], drilldownPath: '/app/procurement/orders', brief: 'From ordered to received to invoiced, net of tax.', description: 'Committed purchase orders in range, net of tax: ordered and received quantities at the order price, and the invoice lines linked to each order.' }
   if (!scope.ok) return visual(id, 'Ordered, received and invoiced value', 'waterfall', [], { ...base, emptyState: noAmountsState(scope, pos), limitations: moneyLimitations(scope, pos) })
   const ordered = sumKnown(pos.map(po => po.orderedValue))
   const received = sumKnown(pos.map(po => po.receivedValue))
@@ -346,7 +348,7 @@ function spendTreemapVisual(id, pos, scope) {
     for (const line of items) current.set(line.item || 'Unspecified', money((current.get(line.item || 'Unspecified') || 0) + line.amount))
     breakdown[supplier] = [...current].map(([name, value]) => ({ name, value })).sort(byValue)
   }
-  return visual(id, 'Committed spend by supplier and item', 'treemap', grouped(pos, po => po.supplier, po => po.amount), { unit: 'currency', currencyCode: scope.currencyCode, breakdown, drilldownPath: '/app/procurement/orders', crossFilter: 'supplier', description: 'Sized by committed order amount. Select a supplier to see the net line value of each item ordered.', limitations: moneyLimitations(scope, pos) })
+  return visual(id, 'Committed spend by supplier and item', 'treemap', grouped(pos, po => po.supplier, po => po.amount), { unit: 'currency', currencyCode: scope.currencyCode, breakdown, drilldownPath: '/app/procurement/orders', crossFilter: 'supplier', brief: 'Select a supplier to see its items.', description: 'Sized by committed order amount. Select a supplier to see the net line value of each item ordered.', limitations: moneyLimitations(scope, pos) })
 }
 
 // Receipts whose arrival is in range. Every other filter follows the receipt's
@@ -414,6 +416,8 @@ export function promiseLineFacts(context, query, purchaseOrderIdsAnyDate, today,
     .filter(line => ['evaluated', 'not_received'].includes(line.status) && line.originalPromisedDate && line.originalPromisedDate >= from && line.originalPromisedDate <= to)
 }
 
+const FROM_SUPPLIERS = 'From suppliers'
+const TO_CUSTOMERS = 'To customers'
 // The on-time rate of the deliveries the lines make up, as a percentage, null
 // below the minimum sample, with the number of deliveries judged.
 const percentOf = rate => rate === null || rate === undefined ? null : Math.round(rate * 1000) / 10
@@ -481,7 +485,7 @@ function performanceMatrixVisual(id, performance, scope, emptyState = ON_TIME_EM
   const xs = rows.map(row => row[xKey]).sort((a, b) => a - b)
   const median = xs.length ? (xs.length % 2 ? xs[(xs.length - 1) / 2] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2) : null
   const average = rows.length ? Math.round(rows.reduce((sum, row) => sum + row['On-time deliveries'], 0) / rows.length * 10) / 10 : null
-  return visual(id, 'Supplier performance matrix', 'scatter', rows, { unit: scope.ok ? 'currency' : 'number', currencyCode: scope.currencyCode, measures: [{ key: xKey, unit: scope.ok ? 'currency' : 'number', axis: 'x' }, { key: 'On-time deliveries', unit: 'percentage', axis: 'y' }, { key: 'Deliveries', unit: 'number', axis: 'size' }], guides: { x: median, y: average }, seriesKeys: [xKey, 'On-time deliveries', 'Deliveries'], drilldownPath: '/app/master-data/suppliers', crossFilter: 'supplier', description: 'Deliveries on time against the date on the PO. Bubble size is the number of deliveries measured. The guides are the median spend and the average on-time rate.', emptyState, limitations: moneyLimitations(scope, []) })
+  return visual(id, 'Supplier performance matrix', 'scatter', rows, { unit: scope.ok ? 'currency' : 'number', currencyCode: scope.currencyCode, measures: [{ key: xKey, unit: scope.ok ? 'currency' : 'number', axis: 'x' }, { key: 'On-time deliveries', unit: 'percentage', axis: 'y' }, { key: 'Deliveries', unit: 'number', axis: 'size' }], guides: { x: median, y: average }, seriesKeys: [xKey, 'On-time deliveries', 'Deliveries'], drilldownPath: '/app/master-data/suppliers', crossFilter: 'supplier', brief: 'Spend against deliveries on time. A bigger bubble is more deliveries.', description: 'Deliveries on time against the date on the PO. Bubble size is the number of deliveries measured. The guides are the median spend and the average on-time rate.', emptyState, limitations: moneyLimitations(scope, []) })
 }
 
 const ON_TIME_EMPTY = 'No supplier has 5 or more deliveries first promised in the selected range.'
@@ -505,9 +509,9 @@ function scorecardVisual(id, performance, scope) {
 
 // total is the number of rows before the first `limit` are kept, so a reader
 // of the chart knows whether its last bar is the lowest of all.
-function rankingVisual(id, title, rows, { unit = 'number', currencyCode = null, drilldownPath, crossFilter = null, description, emptyState, limit = 10, ascending = false }) {
+function rankingVisual(id, title, rows, { unit = 'number', currencyCode = null, drilldownPath, crossFilter = null, brief, description, emptyState, limit = 10, ascending = false }) {
   const sorted = [...rows].sort((a, b) => (ascending ? a.value - b.value : b.value - a.value) || String(a.name).localeCompare(String(b.name))).slice(0, limit)
-  return visual(id, title, 'horizontal_bar', sorted, { unit, currencyCode, drilldownPath, crossFilter, description, total: rows.length, ...(emptyState ? { emptyState } : {}) })
+  return visual(id, title, 'horizontal_bar', sorted, { unit, currencyCode, drilldownPath, crossFilter, ...(brief ? { brief } : {}), description, total: rows.length, ...(emptyState ? { emptyState } : {}) })
 }
 
 // Purchase orders per supplier and month, for the ten busiest suppliers.
@@ -583,7 +587,7 @@ function fulfillmentFunnelVisual(id, orders) {
   const stages = [['Active orders', () => true], ['Reserved or shipped', row => row.reserved > 0 || row.shipped], ['Shipped', row => row.shipped], ['Shipped in full', row => row.shippedInFull]]
   let reached = active
   const data = stages.map(([name, test]) => { reached = reached.filter(test); return { name, value: totalWeight(reached) } })
-  return visual(id, 'Sales order fulfillment', 'funnel', active.length ? data : [], { drilldownPath: '/app/sales/orders', description: 'Confirmed sales orders in range, without drafts and cancellations. Each stage counts the orders that reached it.' })
+  return visual(id, 'Sales order fulfillment', 'funnel', active.length ? data : [], { drilldownPath: '/app/sales/orders', brief: 'Confirmed orders that reached each stage.', description: 'Confirmed sales orders in range, without drafts and cancellations. Each stage counts the orders that reached it.' })
 }
 
 function fulfillmentGaugeVisual(id, orders) {
@@ -591,6 +595,31 @@ function fulfillmentGaugeVisual(id, orders) {
   const full = totalWeight(active.filter(row => row.shippedInFull))
   const total = totalWeight(active)
   return visual(id, 'Orders shipped in full', 'gauge', active.length ? [{ name: 'Orders shipped in full', value: share(full, total) }] : [], { unit: 'percentage', detail: { count: full, total }, drilldownPath: '/app/sales/orders', description: 'Share of confirmed sales orders whose every line has shipped its ordered quantity.' })
+}
+
+// Both ends of the promise by month: the share of supplier deliveries and of
+// customer orders on time and in full, as the supplier scorecard and the sales
+// report count them, once their promised day has come: the early ones alone
+// would make every coming month look perfect. A month under the minimum sample
+// has no share. A side the reader may not read, or that is not measured, is left
+// out. Bars, not lines: two sides at 100% would lie on one another.
+function serviceVisual(id, { deliveries, promises, today }) {
+  const months = new Map()
+  const add = (month, key, value) => months.set(month, { ...(months.get(month) || { name: month }), [key]: value })
+  const sides = []
+  if (deliveries) {
+    const lines = new Map()
+    for (const line of deliveries.filter(row => !today || row.originalPromisedDate <= today)) lines.set(monthOf(line.originalPromisedDate), [...(lines.get(monthOf(line.originalPromisedDate)) || []), line])
+    for (const [month, rows] of lines) add(month, FROM_SUPPLIERS, onTimeOf(rows).otif)
+    if (lines.size) sides.push([FROM_SUPPLIERS, '#2563eb'])
+  }
+  if (promises?.months.length) {
+    for (const row of promises.months) add(row.name, TO_CUSTOMERS, sampledShare(row[ON_TIME], row[ON_TIME] + row[SHIPPED_LATE] + row[NOT_IN_FULL]))
+    sides.push([TO_CUSTOMERS, '#14b8a6'])
+  }
+  const rows = [...months.values()].filter(row => sides.some(([key]) => typeof row[key] === 'number')).sort((a, b) => a.name.localeCompare(b.name))
+    .map(row => ({ name: row.name, ...Object.fromEntries(sides.map(([key]) => [key, row[key] ?? null])) }))
+  return visual(id, 'On time and in full by month', 'bar', rows, { unit: 'percentage', seriesKeys: sides.map(([key]) => key), colors: sides.map(([, color]) => color), drilldownPath: OVERVIEW_TABS.sales, crossFilter: 'period', description: 'Supplier deliveries and customer orders by promised month, from 5 a month.', emptyState: 'Too few deliveries or orders were due in the selected range.' })
 }
 
 // Orders by the month they were promised for and how they met it
@@ -606,7 +635,7 @@ function salesPromiseVisual(id, promises) {
 function stockPositionVisual(id, balances) {
   const rows = balances.filter(row => row.quantity !== null).map(row => ({ name: row.id, Available: Math.max(0, known(row.available) ?? 0), 'Reserved quantity': Math.max(0, known(row.reserved) ?? 0), 'Short now': Math.max(0, known(row.shortage) ?? 0) }))
     .sort((a, b) => b['Short now'] - a['Short now'] || (b.Available + b['Reserved quantity']) - (a.Available + a['Reserved quantity']) || a.name.localeCompare(b.name)).slice(0, 12)
-  return visual(id, 'Stock position by SKU', 'stacked_bar', rows, { seriesKeys: ['Available', 'Reserved quantity', 'Short now'], colors: ['#16a34a', '#2563eb', '#dc2626'], orientation: 'horizontal', drilldownPath: '/app/inventory', description: 'Each SKU in its own unit. Shortage is open demand that available stock does not cover; incoming purchase orders are not counted.' })
+  return visual(id, 'Stock position by SKU', 'stacked_bar', rows, { seriesKeys: ['Available', 'Reserved quantity', 'Short now'], colors: ['#16a34a', '#2563eb', '#dc2626'], orientation: 'horizontal', drilldownPath: '/app/inventory', brief: 'Available, reserved and short, each SKU in its own unit.', description: 'Each SKU in its own unit. Shortage is open demand that available stock does not cover; incoming purchase orders are not counted.' })
 }
 
 // Where the money in stock sits (stock-health.mjs): by how long it lasts, by
@@ -622,7 +651,7 @@ function stockHealthVisuals(health) {
 
 function atpVisual(id, balances) {
   const rows = balances.filter(row => known(row.availableToPromise) !== null).map(row => ({ name: row.id, value: known(row.availableToPromise) }))
-  return rankingVisual(id, 'Available to promise by SKU', rows, { drilldownPath: '/app/inventory', description: 'On hand plus incoming, less reservations and open demand, in each SKU\'s unit. Negative values cannot be promised.', ascending: true, limit: 12 })
+  return rankingVisual(id, 'Available to promise by SKU', rows, { drilldownPath: '/app/inventory', brief: 'What can still be promised to customers.', description: 'On hand plus incoming, less reservations and open demand, in each SKU\'s unit. Negative values cannot be promised.', ascending: true, limit: 12 })
 }
 
 const STOCK_STATUS_ORDER = ['out_of_stock', 'below_safety_stock', 'below_reorder_point', 'ok', 'unknown']
@@ -663,8 +692,8 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
   const performance = lazy(() => supplierPerformance(pos(), receipts(), invoices().map(row => row.raw), poScope(), promiseLines(), reportSupplierName(context)))
 
   // The overview shows each area once (owner review, round 8): purchases and
-  // sales side by side by month here, stock status, and from
-  // business-overview.mjs the record activity and the suppliers. Each chart
+  // sales side by side by month here, stock status, on time and in full both
+  // ways, and from business-overview.mjs the suppliers. Each chart
   // opens its area's analytics tab. Only the stock status repeats a chart of
   // another tab (Inventory analytics); the rest are the overview's own.
   if (subject === 'overview') {
@@ -674,15 +703,18 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
       purchasesAndSalesVisual('overview_purchases_and_sales', [
         { key: 'Committed PO amount', subject: 'purchase_orders', rows: hidden.has('purchase_orders') ? [] : pos(), scope: hidden.has('purchase_orders') ? RESTRICTED_SCOPE : poScope(), color: '#2563eb' },
         { key: 'Sales order amount', subject: 'sales_orders', rows: salesOrders, scope: salesScope, color: '#14b8a6' },
-      ], { restrictedSubjects: hidden, partial, drilldownPath: OVERVIEW_TABS.sales, description: 'Committed purchase orders and confirmed sales orders in range, by order date. The two are shown side by side, never added.' }),
+      ], { restrictedSubjects: hidden, partial, drilldownPath: OVERVIEW_TABS.sales, brief: 'By order date.', description: 'Committed purchase orders and confirmed sales orders in range, by order date. The two are shown side by side, never added.' }),
       hidden.has('inventory_balances')
         ? withheldVisual('overview_stock_status', 'SKUs by stock status', 'donut', WITHHELD_SUBJECT.inventory_balances, { drilldownPath: OVERVIEW_TABS.inventory, statusLabels: true })
-        : stockStatusVisual('overview_stock_status', 'SKUs by stock status', all.inventory_balances, OVERVIEW_TABS.inventory, 'Every SKU with stock, open demand or incoming orders, by its stock status today.'),
+        : stockStatusVisual('overview_stock_status', 'SKUs by stock status', all.inventory_balances, OVERVIEW_TABS.inventory, 'Every SKU with stock, open demand or incoming orders, by its stock status today.', 'By stock status today.'),
+      hidden.has('purchase_orders') && hidden.has('sales_orders')
+        ? withheldVisual('overview_service', 'On time and in full by month', 'bar', WITHHELD_RECORDS, { drilldownPath: OVERVIEW_TABS.sales })
+        : serviceVisual('overview_service', { deliveries: onTimeWithheld ? null : promiseLines(), promises: salesPromises, today }),
     ]
   }
 
   if (subject === 'procurement') return [
-    trendVisual('procurement_spend_trend', 'Committed spend by month', pos(), poScope(), { countKey: 'Purchase orders', amountKey: 'Committed amount', drilldownPath: '/app/procurement/orders', description: 'Committed purchase orders by order date. Bars are amounts, the line is the number of orders.', partial }),
+    trendVisual('procurement_spend_trend', 'Committed spend by month', pos(), poScope(), { countKey: 'Purchase orders', amountKey: 'Committed amount', drilldownPath: '/app/procurement/orders', brief: 'By order date.', description: 'Committed purchase orders by order date. Bars are amounts, the line is the number of orders.', partial }),
     lifecycleVisual('procurement_lifecycle', pos()),
     paretoVisual('procurement_supplier_pareto', 'Spend concentration by supplier', pos(), poScope(), po => po.supplier, { otherLabel: OTHER_SUPPLIERS, drilldownPath: '/app/procurement/orders', crossFilter: 'supplier', countLabel: 'Purchase orders' }),
     valueBridgeVisual('procurement_value_bridge', pos(), poScope()),
@@ -695,7 +727,7 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
     const scope = restrictedAmounts.supplier_invoices ? RESTRICTED_SCOPE : moneyScope(invoices(), query)
     const variance = scope.ok ? grouped(invoices(), row => row.supplier, row => row.variance === null ? null : Math.abs(row.variance)).filter(row => row.value > 0) : []
     return [
-      trendVisual('finance_invoice_trend', 'Submitted invoices by month', invoices(), scope, { countKey: 'Invoices', amountKey: 'Invoice amount', drilldownPath: '/app/procurement/bills', description: 'Submitted supplier invoices by invoice date. Bars are amounts, the line is the number of invoices.', partial }),
+      trendVisual('finance_invoice_trend', 'Submitted invoices by month', invoices(), scope, { countKey: 'Invoices', amountKey: 'Invoice amount', drilldownPath: '/app/procurement/bills', brief: 'By invoice date.', description: 'Submitted supplier invoices by invoice date. Bars are amounts, the line is the number of invoices.', partial }),
       matchGaugeVisual('finance_match_rate', invoices()),
       matchOutcomeVisual('finance_match_outcome', invoices()),
       invoiceFlowVisual('finance_invoice_flow', invoices()),
@@ -718,7 +750,7 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
     }
     const demandUnits = [...new Set([...demand.values()].map(row => row.unit))].sort()
     return [
-      trendVisual('sales_order_trend', 'Sales orders by month', active, scope, { countKey: 'Sales orders', amountKey: 'Order amount', drilldownPath: '/app/sales/orders', description: 'Confirmed sales orders by order date. Bars are amounts, the line is the number of orders.', partial }),
+      trendVisual('sales_order_trend', 'Sales orders by month', active, scope, { countKey: 'Sales orders', amountKey: 'Order amount', drilldownPath: '/app/sales/orders', brief: 'By order date.', description: 'Confirmed sales orders by order date. Bars are amounts, the line is the number of orders.', partial }),
       fulfillmentFunnelVisual('sales_fulfillment', orders),
       paretoVisual('sales_customer_pareto', 'Sales concentration by customer', active, scope, row => row.customer, { otherLabel: OTHER_CUSTOMERS, drilldownPath: '/app/sales/orders', crossFilter: 'customer', countLabel: 'Sales orders', amountLabel: 'Order amount' }),
       salesPromises ? salesPromiseVisual('sales_promised_dates', salesPromises) : fulfillmentGaugeVisual('sales_shipped_in_full', orders),
@@ -753,7 +785,7 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
     return [
       performanceMatrixVisual('supplier_performance_matrix', performance(), scope, onTimeEmpty),
       scorecardVisual('supplier_scorecard', performance(), scope),
-      rankingVisual('supplier_on_time', 'On-time deliveries by supplier', onTime, { unit: 'percentage', drilldownPath: '/app/procurement/receiving', crossFilter: 'supplier', description: 'Deliveries (the lines of one PO with one date) first promised in range whose every line had a posted receipt by the date on the PO. Orders approved but not sent to the supplier are left out. Each supplier needs at least 5 deliveries.', emptyState: onTimeEmpty }),
+      rankingVisual('supplier_on_time', 'On-time deliveries by supplier', onTime, { unit: 'percentage', drilldownPath: '/app/procurement/receiving', crossFilter: 'supplier', brief: 'Deliveries received by the date on the PO.', description: 'Deliveries (the lines of one PO with one date) first promised in range whose every line had a posted receipt by the date on the PO. Orders approved but not sent to the supplier are left out. Each supplier needs at least 5 deliveries.', emptyState: onTimeEmpty }),
       spendTreemapVisual('supplier_spend_treemap', pos(), scope),
       activityHeatmapVisual('supplier_activity_heatmap', pos(), partial),
     ]

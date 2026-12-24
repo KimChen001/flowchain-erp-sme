@@ -101,7 +101,8 @@ async function routeReports(ctx) {
     if (subject === 'inventory') return { ...options, stockFacts: await stockFacts(reader, options) }
     if (subject === 'sales') return { ...options, salesPromises: await salesPromises(reader, options) }
     if (DASHBOARD_SUBJECTS.has(subject) && subject !== 'overview') return options
-    return { ...options, reorder: await reorderSummary(reader, options) }
+    const [reorder, promises] = await Promise.all([reorderSummary(reader, options), salesPromises(reader, options)])
+    return { ...options, reorder, salesPromises: promises }
   }
   const reportPrisma = async () => {
     const env = ctx.env || process.env
@@ -118,8 +119,9 @@ async function routeReports(ctx) {
       return null
     }
   }
-  // Orders judged against their promised dates, for the sales dashboard.
-  // Without them it shows its figures on open demand and shipping.
+  // Orders judged against their promised dates, for the sales dashboard and
+  // the overview. Without them the sales dashboard shows its figures on open
+  // demand and shipping.
   const salesPromises = async ({ access }, { now, timeZone }) => {
     if (!access.collections.salesOrders || !ctx.identity?.tenantId) return null
     try {

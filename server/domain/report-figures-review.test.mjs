@@ -69,7 +69,7 @@ test('without the database totals, sales figures count the orders read and the n
 test('the overview counts every sales order by month, and needs no sales note when the totals are whole', () => {
   const report = buildRuntimeGovernedReport(context({ salesOrders: latest, salesOrderGroups: groups, truncatedSubjects: [truncatedSales, { subject: 'purchase_orders', limit: 500 }] }), { subject: 'overview' }, { now, timeZone: 'Europe/London' })
   assert.equal(kpi(report, 'sales_order_amount').currentValue, 10010)
-  assert.deepEqual(chart(report, 'overview_activity').data.map(row => [row.name, row['Sales orders']]), [['2025-11', 600], ['2026-10', 1], ['2026-11', 399]])
+  assert.equal(report.dataScope.recordCounts.sales_orders, 1000)
   assert.deepEqual(chart(report, 'overview_purchases_and_sales').data.map(row => [row.name, row['Sales order amount']]), [['2025-11', 6000], ['2026-10', 20], ['2026-11', 3990]])
   assert.deepEqual(report.truncatedSubjects, [{ subject: 'purchase_orders', limit: 500 }])
 })
@@ -120,7 +120,6 @@ test('the running month is marked on monthly charts and left out of KPI sparklin
   assert.deepEqual(kpi(report, 'purchase_order_amount').trend, [{ period: '2026-09', value: 100 }, { period: '2026-10', value: 120 }])
   const overview = buildRuntimeGovernedReport(data, { subject: 'overview' }, { now, timeZone: 'UTC' })
   assert.deepEqual(chart(overview, 'overview_purchases_and_sales').partialPeriods, [{ period: '2026-11', reason: 'to_date' }])
-  assert.deepEqual(chart(overview, 'overview_activity').partialPeriods, [{ period: '2026-11', reason: 'to_date' }])
   // A past range ending on a month's last day has no partial month.
   const past = buildRuntimeGovernedReport(data, { subject: 'procurement', filters: { from: '2026-09-01', to: '2026-10-31' } }, { now, timeZone: 'UTC' })
   assert.deepEqual(chart(past, 'procurement_spend_trend').partialPeriods, [])

@@ -11,6 +11,7 @@ import { fetchAiRuntimeReadiness, type AiRuntimeReadiness } from "./aiRuntimeGat
 import { AssistantV2Answer } from "./v2/AssistantV2Answer";
 import { AboutReportBar } from "./v2/AboutReportBar";
 import { AttentionRows, type AttentionFact } from "./v2/AttentionRows";
+import { openingFindings, type ReportFinding } from "./v2/ReportFindingRow";
 import type { AssistantOpenPage } from "./PageHelp";
 import { aboutReportContext, aboutReportStarters, type AboutReport } from "./v2/aboutReport";
 import { emptyAssistantV2Message, finishAssistantV2Message, foldAssistantV2Event, type AssistantV2Message } from "./v2/foldEvents";
@@ -174,6 +175,7 @@ export default function FloatingAiAssistant({
   activeContext,
   openSignal,
   page = null,
+  findings = [],
   pageQuestion = null,
   onPageQuestionTaken,
   userName,
@@ -186,6 +188,8 @@ export default function FloatingAiAssistant({
   // The open page, when the assistant can explain it, and the question its
   // "Explain this page" button asked (a new object for each press).
   page?: AssistantOpenPage | null;
+  // What stands out on the open report.
+  findings?: ReportFinding[];
   pageQuestion?: { text: string } | null;
   onPageQuestionTaken?: () => void;
   userName?: string | null;
@@ -234,7 +238,7 @@ export default function FloatingAiAssistant({
   const [readiness, setReadiness] = useState<AiRuntimeReadiness | null>(null);
   const readinessRequestedRef = useRef(false);
   // What Today's read says needs attention, for the welcome; null until read.
-  const [attention, setAttention] = useState<AttentionFact[] | null>(null);
+  const [todayFacts, setAttention] = useState<AttentionFact[] | null>(null);
   // The user's saved conversations (decision V2-12): the history view, the
   // list (null until read), and a delete waiting for its second click.
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -293,6 +297,8 @@ export default function FloatingAiAssistant({
 
   const minimizeAssistant = () => setOpen(false);
   const restoreAssistant = () => setOpen(true);
+  // On a report, what stands out there; anywhere else, what Today holds.
+  const attention = findings.length ? openingFindings(findings).map((finding) => ({ ...finding, onOpen: docked ? undefined : minimizeAssistant })) : todayFacts;
   // Docked beside the page, the assistant stays open next to the record it
   // opened; covering the page, it gets out of the way.
   const minimizeAfterNavigate: AiNavigate = (moduleId, focusTarget, options) => {
@@ -370,6 +376,7 @@ export default function FloatingAiAssistant({
   // The lines that say what needs attention stand in for the first two cards
   // (what to handle first, overdue orders), so the welcome stays short. Their
   // place is held while Today is read, so no card moves under the pointer.
+  // On a report they say what stands out there instead.
   const attentionShown = !about && !notice && !setupStarters && attention?.length !== 0;
   const firstCard = attentionShown ? 2 : 0;
   const emptyPrompts = notice ? [] : about ? aboutStarters : setupStarters ? SETUP_STARTERS.map((key) => translate(language, key))

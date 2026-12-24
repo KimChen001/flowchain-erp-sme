@@ -39,6 +39,6 @@ export default function ReportsPanel({ onNavigate, onAskAbout, initialView = "ov
         return <Link key={tab.id} to={tab.to} aria-current={active ? "page" : undefined} className="-mb-px border-b-2 px-3 py-2 text-sm font-medium transition hover:text-blue-700" style={{ borderColor: active ? A.blue : "transparent", color: active ? A.blue : A.gray1 }}>{tab.label[language === "zh-CN" ? 1 : 0]}</Link>;
       })}
     </nav>}
-    {openOrders ? <OpenPurchaseOrdersPage /> : <BiDashboard view={initialView} onNavigate={onNavigate} onAskAbout={onAskAbout} afterInsights={initialView === "suppliers" ? <SupplierPerformanceTable datesFromPage /> : null} />}
+    {openOrders ? <OpenPurchaseOrdersPage /> : <BiDashboard view={initialView} onNavigate={onNavigate} onAskAbout={onAskAbout} belowFigures={initialView === "suppliers" ? <SupplierPerformanceTable datesFromPage /> : null} />}
   </div>;
 }

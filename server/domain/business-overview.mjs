@@ -24,39 +24,22 @@ export const OVERVIEW_TABS = {
 };
 
 // Aggregate the loaded, permission-scoped records before applying the detail limit.
-// Each chart says which purchase orders it covers: the supplier chart counts
-// committed orders, like the committed PO amount; the activity chart covers
-// every status, drafts and cancellations included.
+// The supplier chart counts committed orders, like the committed PO amount.
 // salesDemand holds the open demand of each sales order line in scope
 // ({ orderId, open }); an order is unfulfilled while any of its lines has
 // demand left, so lines in different units are never added to decide it.
 // reorder is the reorder list's summary ({ orderNow }), read as the reorder
 // list and Today read it, so the three show the same count; without it (no
 // database, a reader of only some warehouses) the card is left out.
-// salesActivity, when given, is the groups of sales orders the figures count
-// (each with its number of orders, count), so the monthly activity covers
-// every order even when only the latest were read; partial is the months the
-// range or today cuts short (partialMonths), which the chart marks.
 // restrictedSubjects are the subjects the reader may not read: their series,
 // charts and attention cards are left out, never shown as zero.
-export function buildBusinessOverview(all, { salesDemand = null, reorder = null, salesActivity = null, partial = null, restrictedSubjects = new Set() } = {}) {
+export function buildBusinessOverview(all, { salesDemand = null, reorder = null, restrictedSubjects = new Set() } = {}) {
   const hidden = restrictedSubjects instanceof Set ? restrictedSubjects : new Set(restrictedSubjects || []);
   const purchases = all.purchase_orders;
   const sales = all.sales_orders;
   const active = row => !['closed', 'cancelled', 'canceled', 'completed', 'fully_received', 'rejected'].includes(row.status);
   const ordersWithDemand = salesDemand ? new Set(salesDemand.filter(line => line.open > 0).map(line => line.orderId)) : null;
   const unfulfilled = row => ordersWithDemand ? ordersWithDemand.has(row.id) : row.quantity > row.fulfilled;
-  // One series per subject the reader may read.
-  const series = [[purchases, 'Purchase orders', 'purchase_orders', '#2563eb'], [Array.isArray(salesActivity) ? salesActivity : sales, 'Sales orders', 'sales_orders', '#14b8a6']].filter(([, , subject]) => !hidden.has(subject));
-  const months = new Map();
-  for (const [rows, key] of series) {
-    for (const row of rows) {
-      const month = /^\d{4}-\d{2}-\d{2}$/.test(row.date) ? row.date.slice(0, 7) : 'Undated';
-      if (!months.has(month)) months.set(month, { name: month, ...Object.fromEntries(series.map(([, name]) => [name, 0])) });
-      months.get(month)[key] += Number.isFinite(row.count) ? row.count : 1;
-    }
-  }
-  const activity = [...months.values()].sort((a, b) => a.name.localeCompare(b.name));
   const groups = (rows, field) => {
     const counts = new Map();
     for (const row of rows) { const key = row[field] || 'Unspecified'; counts.set(key, (counts.get(key) || 0) + 1); }
@@ -68,7 +51,6 @@ export function buildBusinessOverview(all, { salesDemand = null, reorder = null,
   const card = (subject, item) => hidden.has(subject) ? [] : [item];
   return {
     charts: [
-      { ...common, id: 'overview_activity', title: 'Record activity by month', type: 'bar', data: activity, partialPeriods: activity.filter(row => partial?.has?.(row.name)).map(row => ({ period: row.name, reason: partial.get(row.name) })), seriesKeys: series.map(([, name]) => name), colors: series.map(([, , , color]) => color), drilldownPath: OVERVIEW_TABS.procurement, crossFilter: 'period', description: 'Purchase and sales orders in range by order date, every status, drafts included.', ...(series.length ? {} : { emptyState: WITHHELD_RECORDS }) },
       { ...common, id: 'overview_suppliers', title: 'Committed purchase orders by supplier', type: 'horizontal_bar', data: purchasesHidden ? [] : groups(purchases.filter(isCommittedPurchaseOrder), 'supplier').slice(0, 8), drilldownPath: OVERVIEW_TABS.procurement, crossFilter: 'supplier', description: 'Committed purchase orders in range (approved, issued or received), counted per supplier.', ...(purchasesHidden ? { emptyState: WITHHELD_SUBJECT.purchase_orders } : {}) },
     ],
     attention: [

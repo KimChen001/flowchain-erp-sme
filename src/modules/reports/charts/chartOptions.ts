@@ -1,6 +1,7 @@
 import type { EChartsCoreOption } from "echarts/core";
 import type { ReportChart, ReportMeasure } from "../governedReports";
 import { STATUS_CHART_COLORS } from "../../../components/ui/statusTones.ts";
+import { placeLabels, type Placed } from "./labelPlacement.ts";
 
 // ECharts options for each report visual type. Business names (suppliers,
 // customers, SKUs, months) are shown as recorded; status codes, stage names
@@ -140,7 +141,7 @@ function cartesian(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const names = rows.map(row => periodLabel(chart, ctx, String(row.name ?? ""), partial));
   // A few bars keep every name; hideOverlap still drops one that has no room.
   const categories = categoryAxis(ctx, names, sideways ? { inverse: true, axisLabel: axisLabel(ctx, { width: 150, overflow: "break", lineHeight: 14, interval: 0 }) } : names.length <= 6 ? { axisLabel: axisLabel(ctx, { interval: 0 }) } : {});
-  const values = valueAxis(ctx, unit, chart.currencyCode);
+  const values = valueAxis(ctx, unit, chart.currencyCode, !sideways && unit === "percentage" ? { min: 0, max: 100 } : {});
   return {
     ...base(chart),
     legend: keys.length > 1 ? legend(ctx) : { show: false },
@@ -483,6 +484,13 @@ function sankey(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   };
 }
 
+// A name's width in the chart font, near enough to keep names apart: Latin
+// letters take a little over half the font size, Chinese characters all of it.
+const textWidth = (text: string, fontSize: number) => [...text].reduce((sum, letter) => sum + (letter.charCodeAt(0) > 0x2e80 ? 1 : 0.56), 0) * fontSize;
+
+type CustomParams = { dataIndex: number; coordSys: { x: number; y: number; width: number; height: number } };
+type CustomApi = { coord: (value: Array<number | null>) => number[] };
+
 function scatter(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const rows = rowsOf(chart);
   const measures = chart.measures || [];
@@ -491,6 +499,18 @@ function scatter(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const size = measures.find(item => item.axis === "size");
   if (!x || !y) return {};
   const largest = Math.max(1, ...rows.map(row => num(row[size?.key || ""]) ?? 1));
+  const diameter = (value: number) => 10 + Math.sqrt(value / largest) * (ctx.large ? 32 : 20);
+  const points = rows.map(row => ({ name: String(row.name ?? ""), x: num(row[x.key]), y: num(row[y.key]), size: num(row[size?.key || ""]) ?? 1 }));
+  // Rates near 100% are the usual case: the axis starts one step of 20 under
+  // the lowest one, so suppliers spread over the plot instead of its top edge.
+  const lowest = Math.min(100, ...points.map(point => point.y ?? 100), chart.guides?.y ?? 100);
+  const from = Math.max(0, Math.floor((lowest - 5) / 20) * 20);
+  const fontSize = ctx.large ? 12 : 10;
+  // Long names take two lines, as on the category axes.
+  const names = points.map(point => wrap(point.name, 24));
+  // Room over the 100% line for a bubble and a name of two lines, under the note.
+  const room = diameter(largest) / 2 + 4 + 2 * (fontSize + 3) + 2;
+  let placed: Placed[] = [];
   const hasX = chart.guides?.x !== null && chart.guides?.x !== undefined;
   const hasY = chart.guides?.y !== null && chart.guides?.y !== undefined;
   const guides = [
@@ -507,18 +527,33 @@ function scatter(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
       const row = rows[param.dataIndex];
       return `<b>${escape(row?.name)}</b><br/>${escape(ctx.copy(x.key))}&nbsp;&nbsp;<b>${escape(ctx.format(num(row?.[x.key]), x.unit, chart.currencyCode))}</b><br/>${escape(ctx.copy(y.key))}&nbsp;&nbsp;<b>${escape(ctx.format(num(row?.[y.key]), y.unit))}</b>${size ? `<br/>${escape(ctx.copy(size.key))}&nbsp;&nbsp;<b>${escape(ctx.format(num(row?.[size.key]), size.unit))}</b>` : ""}`;
     } }),
-    grid: grid({ top: 36, bottom: 30, left: 12, right: 24 }),
+    grid: grid({ top: room + 14, bottom: 30, left: 12, right: 24 }),
     xAxis: valueAxis(ctx, x.unit, chart.currencyCode, { name: ctx.copy(x.key), nameLocation: "middle", nameGap: 26, nameTextStyle: { color: SUB, fontSize: 11 }, scale: true }),
-    yAxis: valueAxis(ctx, "percentage", null, { name: ctx.copy(y.key), nameLocation: "middle", nameGap: 40, nameTextStyle: { color: SUB, fontSize: 11 }, min: 0, max: 100, axisLabel: axisLabel(ctx, { formatter: (value: number) => `${value}%` }) }),
+    yAxis: valueAxis(ctx, "percentage", null, { name: ctx.copy(y.key), nameLocation: "middle", nameGap: 40, nameTextStyle: { color: SUB, fontSize: 11 }, min: from, max: 100, interval: 20, axisLabel: axisLabel(ctx, { formatter: (value: number) => `${value}%` }) }),
     series: [{
       type: "scatter",
-      symbolSize: (value: number[]) => 12 + Math.sqrt((value[2] ?? 1) / largest) * (ctx.large ? 40 : 30),
-      label: { show: true, position: "top", color: SUB, fontSize: ctx.large ? 12 : 10, formatter: (param: TooltipParam) => String(param.name ?? "") },
-      labelLayout: { hideOverlap: true, moveOverlap: "shiftY" },
+      symbolSize: (value: number[]) => diameter(value[2] ?? 1),
       itemStyle: { opacity: 0.85, borderColor: "#fff", borderWidth: 1.5, shadowBlur: 6, shadowColor: "rgba(15,23,42,0.15)" },
       emphasis: { focus: "self", scale: 1.15 },
       markLine: { silent: true, symbol: "none", label: { show: false }, lineStyle: { type: "dashed", color: "#94a3b8", width: 1 }, data: guides },
-      data: rows.map((row, index) => ({ name: String(row.name ?? ""), value: [num(row[x.key]), num(row[y.key]), num(row[size?.key || ""]) ?? 1], filterValue: filterValueOf(row), itemStyle: { color: entitySlot(ctx, String(row.name ?? ""), index) } })),
+      data: rows.map((row, index) => ({ name: points[index].name, value: [points[index].x, points[index].y, points[index].size], filterValue: filterValueOf(row), itemStyle: { color: entitySlot(ctx, points[index].name, index) } })),
+    }, {
+      // The names, drawn apart from the bubbles so each can take a free spot.
+      type: "custom", silent: true, z: 6, animation: false, tooltip: { show: false },
+      data: points.map(point => [point.x, point.y]),
+      renderItem: (params: CustomParams, api: CustomApi) => {
+        if (params.dataIndex === 0) {
+          const plot = params.coordSys;
+          placed = placeLabels(points.map((point, index) => {
+            const [left, top] = api.coord([point.x, point.y]);
+            const lines = names[index].split("\n");
+            return { x: left, y: top, radius: diameter(point.size) / 2, labelWidth: Math.max(...lines.map(line => textWidth(line, fontSize))), labelHeight: lines.length * (fontSize + 3) };
+          }), { left: plot.x, top: plot.y - room, right: plot.x + plot.width + 20, bottom: plot.y + plot.height });
+        }
+        const spot = placed[params.dataIndex];
+        if (!spot) return null;
+        return { type: "text", x: spot.x, y: spot.y, style: { text: names[params.dataIndex], align: spot.align, verticalAlign: "middle", fill: SUB, fontSize, lineHeight: fontSize + 3, fontFamily: CHART_FONT, stroke: "#fff", lineWidth: 3 } };
+      },
     }],
   };
 }
@@ -540,18 +575,21 @@ function radar(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const rows = rowsOf(chart);
   const keys = chart.seriesKeys || [];
   const color = (row: Row, index: number) => entitySlot(ctx, String(row.name ?? ""), index);
+  // The names above and below the web have the card's width; those beside it
+  // wrap shorter. Four short lines under the web ran into the legend.
+  const names = (side: number) => keys.map((key, index) => ({ name: wrap(ctx.copy(key), index === 0 || index * 2 === keys.length ? 18 : side), max: 100 }));
   const radarBase = { center: ["50%", "48%"], splitNumber: 4, splitLine: { lineStyle: { color: GRID_LINE } }, splitArea: { areaStyle: { color: ["#ffffff", "#f8fafc"] } }, axisLine: { lineStyle: { color: AXIS_LINE } } };
   return {
     // On a card narrower than 460 px (a phone) the web is smaller and the
     // axis names wrap shorter, so none is cut at the card's edge.
-    media: [{ query: { maxWidth: 460 }, option: { radar: { ...radarBase, radius: "40%", indicator: keys.map(key => ({ name: wrap(ctx.copy(key), 10), max: 100 })), axisName: { color: SUB, fontSize: 10, lineHeight: 12 } } } }],
+    media: [{ query: { maxWidth: 460 }, option: { radar: { ...radarBase, center: ["50%", "43%"], radius: "40%", indicator: names(10), axisName: { color: SUB, fontSize: 10, lineHeight: 12 } } } }],
     ...base(chart),
     legend: legend(ctx, { top: "auto", bottom: 0, left: "center", textStyle: { color: SUB, fontSize: ctx.large ? 12 : 11, width: 110, overflow: "truncate" } }),
     tooltip: tooltip({ trigger: "item", formatter: (param: TooltipParam) => {
       const row = rows.find(item => item.name === param.name);
       return [`<b>${escape(param.name)}</b>`, ...keys.map(key => `${escape(ctx.copy(key))}&nbsp;&nbsp;<b>${escape(ctx.format(num(row?.[key]), "percentage"))}</b>`)].join("<br/>");
     } }),
-    radar: { ...radarBase, indicator: keys.map(key => ({ name: wrap(ctx.copy(key)), max: 100 })), radius: "58%", axisName: { color: SUB, fontSize: ctx.large ? 12 : 11, lineHeight: 14 } },
+    radar: { ...radarBase, indicator: names(14), radius: "58%", axisName: { color: SUB, fontSize: ctx.large ? 12 : 11, lineHeight: 14 } },
     series: [{ type: "radar", symbol: "circle", symbolSize: 5, emphasis: { focus: "self", lineStyle: { width: 3 } }, data: rows.map((row, index) => ({ name: String(row.name ?? ""), value: keys.map(key => num(row[key]) ?? 0), lineStyle: { width: 2, color: color(row, index) }, itemStyle: { color: color(row, index) }, areaStyle: { color: color(row, index), opacity: 0.1 } })) }],
   };
 }

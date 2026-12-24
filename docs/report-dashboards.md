@@ -39,7 +39,7 @@ KPIs and the detail table; the client renders it in `src/modules/reports/charts/
 
 | Dashboard | KPIs | Visuals |
 | --- | --- | --- |
-| Overview | Committed amount, open POs, inventory risk SKUs, sales orders | Record activity by month, purchase order status, purchasing by supplier, committed spend by month, purchase order lifecycle |
+| Overview | Committed amount, open POs, inventory risk SKUs, sales orders | Purchases and sales by month, SKUs by stock status, on time and in full by month (from suppliers, to customers), committed purchase orders by supplier |
 | Procurement | Committed amount, open POs, overdue open POs, on-time deliveries | Committed spend by month (bars and order count), lifecycle funnel, spend concentration (Pareto with A/B/C classes), ordered/received/invoiced value bridge, spend treemap by supplier and item, status, receiving calendar |
 | Finance | Invoice amount, invoices matched, awaiting match, match exceptions | Submitted invoices by month, match-rate gauge, match outcome, supplier-to-outcome flow (Sankey), variance by supplier, invoice status |
 | Sales | Sales orders, open demand, order amount, orders shipped in full | Orders by month, fulfillment funnel, customer concentration, shipped-in-full gauge, open demand by SKU, status |
@@ -62,7 +62,8 @@ to each order.
   dates) use the workspace timezone.
 - KPI sparklines show monthly committed amounts (one currency) or counts, and need
   two dated months. Rate KPIs show a bar from 0 to 100%.
-- Key insights restate figures already on the page as sentences.
+- What stands out on a page is said by the assistant when it is opened there, in up to
+  three lines that restate the page's own figures. The page has no cards of findings.
 
 ## Language
 
