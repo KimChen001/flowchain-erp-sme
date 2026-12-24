@@ -1213,6 +1213,47 @@ test('an RFQ\'s card is its invitation, for the suppliers who have not quoted', 
   assert.ok((await card({}, { refs: [{ type: 'rfq', id: 'RFQ-9' }] })).built.error)
 })
 
+test('with a complete quote in, an RFQ\'s card is the choice between its quotes and the order after it', async () => {
+  const lines = [{ id: 'RL-1', sku: 'LDM-002', itemName: 'Temperature Sensor', quantity: '300', unit: 'pcs', metadata: null }]
+  const quote = (supplierId, over = {}) => ({ supplierId, revisions: [{ status: 'submitted', currency: 'USD', quotedAmount: '1250.0000', lines: [{ rfqLineId: 'RL-1' }], ...over }] })
+  const asked = (supplierId, name, status) => ({ supplierId, status, supplier: { name } })
+  const card = async (over = {}, options) => {
+    const ws = await workspace(options)
+    ws.ctx.results.set('tu_rfqs', { tool: 'list_rfqs', output: { rows: [{ rfq: 'RFQ-202612-0001', ref: { type: 'rfq', id: 'RFQ-1', label: 'RFQ-202612-0001' } }] } })
+    ws.ctx.prisma = { rfq: { findFirst: async () => ({
+      id: 'RFQ-1', number: 'RFQ-202612-0001', title: 'Sensors', status: 'collecting_quotes', dueDate: null, lines,
+      supplierParticipations: [asked('SUP-001', 'Acme Components', 'response_recorded'), asked('SUP-005', 'Northstar Electronics', 'invited_internal')],
+      quotations: [quote('SUP-001')], awardDecisions: [], ...over,
+    }) } }
+    return tool('offer_record_actions').build({ source: 'list_rfqs#1', ref: { type: 'rfq', id: 'RFQ-1' } }, ws.ctx)
+  }
+  const built = await card()
+  // Who has not quoted can still be invited from the same card, and no price is on it.
+  assert.deepEqual(assertPart(built, 'rfq_actions'), {
+    ref: { type: 'rfq', id: 'RFQ-1', label: 'RFQ-202612-0001' }, steps: ['award', 'order'],
+    invitation: { title: 'Sensors', dueDate: null, lines: [{ label: 'LDM-002 · Temperature Sensor', quantity: 300, unit: 'pcs', needBy: null }], suppliers: [{ id: 'SUP-005', name: 'Northstar Electronics' }] },
+  })
+  assert.doesNotMatch(JSON.stringify(built), /1250/)
+  assert.equal(assertPart(await card({ quotations: [quote('SUP-001'), quote('SUP-005')] }), 'rfq_actions').invitation, null)
+  // Awarded: what is left is the order, and nobody is invited any more.
+  assert.deepEqual(assertPart(await card({ awardDecisions: [{ id: 'AW-1' }] }), 'rfq_actions'), { ref: built.refs[0], steps: ['order'], invitation: null })
+  // A quote that could not be awarded leaves the invitation: a draft, one that
+  // misses a line, one without a total or a currency.
+  for (const over of [{ status: 'draft' }, { status: 'withdrawn' }, { lines: [] }, { quotedAmount: null }, { currency: null }]) assertPart(await card({ quotations: [quote('SUP-001', over)] }), 'rfq_invitations')
+  // An RFQ not yet open for quotes has nothing to award.
+  assertPart(await card({ status: 'open' }), 'rfq_invitations')
+  assertError(await card({ status: 'closed', awardDecisions: [{ id: 'AW-1' }] }), 'nothing_to_offer')
+
+  // A buyer may invite and order, but choosing the quote is a manager's.
+  const buyer = { roleKey: 'procurement-specialist' }
+  assertPart(await card({}, buyer), 'rfq_invitations')
+  const all = { quotations: [quote('SUP-001'), quote('SUP-005')] }
+  const refused = await card(all, buyer)
+  assertError(refused, 'not_allowed')
+  assert.match(JSON.stringify(refused), /operations manager or administrator/)
+  assert.deepEqual(assertPart(await card({ awardDecisions: [{ id: 'AW-1' }] }, buyer), 'rfq_actions').steps, ['order'])
+})
+
 // ---------------------------------------------------------------- reorder points
 
 test('the reorder point card starts at the suggested value, or at one the user typed or calculate gave, from the item as stored', async () => {

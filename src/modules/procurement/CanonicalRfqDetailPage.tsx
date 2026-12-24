@@ -19,6 +19,7 @@ import { BackToListLink } from "./BackToListLink";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { rfqMoney, rfqQuantity } from "./rfqFormat";
+import { RFQ_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { RfqPurchaseOrderAction, rfqOrderReady } from "./RfqPurchaseOrderAction";
 import { RfqSupplierMessageButton } from "./RfqSupplierMessageButton";
 import { rfqDeclineText, rfqInvitationText } from "../../../shared/rfq-supplier-messages.mjs";
@@ -422,6 +423,12 @@ export function CanonicalRfqDetailPage({ documentId, effectivePermissionCodes, a
   }, [documentId]);
 
   useEffect(() => { void load(); }, [load]);
+  // Awarded or ordered in the assistant beside this page: read it again.
+  useEffect(() => {
+    const reread = () => { void load(); };
+    window.addEventListener(RFQ_CHANGED_EVENT, reread);
+    return () => window.removeEventListener(RFQ_CHANGED_EVENT, reread);
+  }, [load]);
   useEffect(() => { setSuccessNotice(null); }, [documentId]);
 
   // Opening and cancelling need the RFQ commands' permission (procurement.purchase_order.revise).

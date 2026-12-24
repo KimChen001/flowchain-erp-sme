@@ -23,6 +23,7 @@ import { RfqPurchaseOrderAction } from "./RfqPurchaseOrderAction";
 import { backLinkClass } from "./BackToListLink";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { procurementErrorText } from "./procurementErrors";
+import { RFQ_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { useSupplierScorecard, type SupplierScorecardRow } from "../srm/supplierPerformance";
 import type {
   RfqAwardDecision,
@@ -514,6 +515,12 @@ export function CanonicalRfqComparisonPage({ documentId, effectivePermissionCode
   }, [documentId]);
 
   useEffect(() => { void load(); }, [load]);
+  // Awarded or ordered in the assistant beside this page: read it again.
+  useEffect(() => {
+    const reread = () => { void load(); };
+    window.addEventListener(RFQ_CHANGED_EVENT, reread);
+    return () => window.removeEventListener(RFQ_CHANGED_EVENT, reread);
+  }, [load]);
 
   if (state === "loaded" && comparison) return <LoadedComparison comparison={comparison} award={award} canAward={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_award.create")} canCreateOrder={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.purchase_order.revise")} linkedPo={linkedPo} onAward={setAward} />;
 

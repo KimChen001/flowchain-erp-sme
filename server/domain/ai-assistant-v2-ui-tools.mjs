@@ -20,6 +20,7 @@ import { customerInvoiceSteps } from './operational-finance-o2c-read-service.mjs
 import { awaitingReceipt } from './operational-finance-policy.mjs'
 import { canPostShipment, salesOrderSteps } from './outbound-workbench-read-service.mjs'
 import { currentSalesOrderLines } from './sales-order-revision.mjs'
+import { rfqComparisonEligibility, rfqRevisionCoverage } from './rfq-comparison-eligibility.mjs'
 
 // The UI tools of assistant v2 (docs/ai-assistant-v2-design.md §3.6, §4, §4.1,
 // §5.2). The model never writes a figure: it names a data tool result of this
@@ -1430,9 +1431,12 @@ function nothingToOffer(type, status, label, { steps, downstream, poBlocked, own
   return fail('not_allowed', `${label} is ${status.replace(/_/g, ' ')}. This user cannot take its next step; it is for ${who}. Say who can, naming ${label} so its link shows; do not show a card.`)
 }
 
-// An RFQ's card is its invitation to quote, for the user to copy and send: the
-// lines and due date as stored, and the suppliers asked who have not quoted,
-// by the rule of the RFQ's own page (CanonicalRfqDetailPage invitationOpen).
+// An RFQ's card. Before its quotes can be compared it is the invitation to
+// quote, for the user to copy and send: the lines and due date as stored, and
+// the suppliers asked who have not quoted, by the rule of the RFQ's own page
+// (CanonicalRfqDetailPage invitationOpen). With a complete quote in, it is the
+// choice between the quotes and the order that follows, by the rules of the
+// comparison page; the card reads the quotes itself, so no price is here.
 const RFQ_INVITING = new Set([RFQ_STATUS.DRAFT, RFQ_STATUS.OPEN, RFQ_STATUS.COLLECTING_QUOTES])
 const NOT_INVITED = new Set([RFQ_SUPPLIER_PARTICIPATION_STATUS.DECLINED, RFQ_SUPPLIER_PARTICIPATION_STATUS.WITHDRAWN, RFQ_SUPPLIER_PARTICIPATION_STATUS.CLOSED])
 const dayOf = (value) => (value instanceof Date ? value.toISOString() : text(value)).match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null
@@ -1440,34 +1444,68 @@ const dayOf = (value) => (value instanceof Date ? value.toISOString() : text(val
 // A status as the RFQ's page reads it: older rows hold "active" or 进行中.
 const rfqStatusOf = (kind, status) => { try { return normalizeProcurementAuthorityStatus(kind, status) } catch { return fold(status) } }
 
-async function rfqInvitations(ctx, ref) {
-  if (!allowedTo(ctx.actor, 'procurement.purchase_order.read')) return fail('not_allowed', 'This user cannot open RFQs. Say so; do not show a card.')
-  let row
-  try {
-    row = await ctx.prisma.rfq.findFirst({
-      where: { id: ref.id, tenantId: ctx.tenantId },
-      include: { lines: { orderBy: { id: 'asc' } }, supplierParticipations: { include: { supplier: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }, quotations: { select: { supplierId: true } }, awardDecisions: { select: { id: true }, take: 1 } },
-    })
-  } catch {
-    row = null
-  }
-  if (!row) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say its page has the invitations.`)
-  if (!RFQ_INVITING.has(rfqStatusOf('rfq', row.status)) || array(row.awardDecisions).length) return fail('nothing_to_offer', `${ref.label} takes no more quotes, so nobody is invited to it. Say so and link it; do not show a card.`)
+// The suppliers asked who have not quoted.
+const invitable = (row) => {
   const quoted = new Set(array(row.quotations).map((entry) => entry.supplierId))
-  const suppliers = array(row.supplierParticipations)
+  return array(row.supplierParticipations)
     .filter((entry) => text(entry.supplier?.name) && !quoted.has(entry.supplierId) && !NOT_INVITED.has(rfqStatusOf('rfqSupplierParticipation', entry.status)))
     .map((entry) => ({ id: entry.supplierId, name: text(entry.supplier.name).slice(0, 200) }))
-  if (!suppliers.length) return fail('nothing_to_offer', `No supplier of ${ref.label} is still to be invited: each has quoted, declined or withdrawn, or none was added. Say so and link it; do not show a card.`)
+}
+
+// The invitation to quote, or null when nobody is to be invited any more or
+// it is too long for a card (then it is copied on the RFQ's page).
+function rfqInvitation(row, status, awarded) {
+  const suppliers = invitable(row)
+  if (!RFQ_INVITING.has(status) || awarded || !suppliers.length) return null
   const lines = array(row.lines).map((line) => ({
     label: [text(line.sku), text(line.itemName)].filter(Boolean).join(' · ').slice(0, 330) || text(line.itemId).slice(0, 330) || line.id,
     quantity: decimalOf(line.quantity),
     unit: text(line.unit).slice(0, 20) || null,
     needBy: dayOf(metaOf(line).requiredDate ?? metaOf(line).requiredByDate),
   }))
-  if (!lines.length || lines.length > RFQ_INVITATION_LINES || suppliers.length > RFQ_INVITATION_SUPPLIERS) return fail('nothing_to_offer', `The invitation of ${ref.label} is copied on its page. Link it; do not show a card.`)
+  if (!lines.length || lines.length > RFQ_INVITATION_LINES || suppliers.length > RFQ_INVITATION_SUPPLIERS) return null
+  return { title: text(row.title).slice(0, 200) || null, dueDate: dayOf(row.dueDate), lines, suppliers }
+}
+
+// The steps after the quotes are in, by the permission each needs.
+const RFQ_STEP_PERMISSIONS = Object.freeze({ award: 'procurement.rfq_award.create', order: PURCHASE_REQUEST_PERMISSIONS.createPurchaseOrders })
+
+// Whether a quotation can be awarded: its latest revision is submitted, prices
+// every line, and has a total and a currency (rfq-award-decision-service.mjs).
+const awardable = (quotation, lines) => {
+  const revision = array(quotation.revisions)[0]
+  if (!revision || decimalOf(revision.quotedAmount) === null || !text(revision.currency)) return false
+  return rfqComparisonEligibility({ revision, coverageState: rfqRevisionCoverage(lines, array(revision.lines)).state }).state === 'eligible'
+}
+
+async function rfqCard(ctx, ref) {
+  if (!allowedTo(ctx.actor, 'procurement.purchase_order.read')) return fail('not_allowed', 'This user cannot open RFQs. Say so; do not show a card.')
+  let row
+  try {
+    row = await ctx.prisma.rfq.findFirst({
+      where: { id: ref.id, tenantId: ctx.tenantId },
+      include: { lines: { orderBy: { id: 'asc' } }, supplierParticipations: { include: { supplier: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }, quotations: { select: { supplierId: true, revisions: { take: 1, orderBy: [{ revisionNumber: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], include: { lines: true } } } }, awardDecisions: { select: { id: true }, take: 1 } },
+    })
+  } catch {
+    row = null
+  }
+  if (!row) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say its page has the invitations.`)
   // An RFQ from before numbers shows its id, as its page does.
   const shown = { ...ref, label: text(row.number) || ref.id }
-  return part('rfq_invitations', { ref: shown, title: text(row.title).slice(0, 200) || null, dueDate: dayOf(row.dueDate), lines, suppliers }, [shown])
+  const status = rfqStatusOf('rfq', row.status)
+  const awarded = array(row.awardDecisions).length > 0
+  const quotesIn = status === RFQ_STATUS.COLLECTING_QUOTES && (awarded || array(row.quotations).some((entry) => awardable(entry, array(row.lines))))
+  const holds = (step) => allowedTo(ctx.actor, 'procurement.prices.read') && allowedTo(ctx.actor, RFQ_STEP_PERMISSIONS[step])
+  const steps = quotesIn && holds(awarded ? 'order' : 'award') ? [...(awarded ? [] : ['award']), ...(holds('order') ? ['order'] : [])] : []
+  const invitation = rfqInvitation(row, status, awarded)
+  if (steps.length) return part('rfq_actions', { ref: shown, steps, invitation }, [shown])
+  if (invitation) return part('rfq_invitations', { ref: shown, ...invitation }, [shown])
+  if (quotesIn && awarded) return fail('not_allowed', `${shown.label} is awarded and waits for its purchase order, which this user cannot create; it is for ${RECORD_STEP_WHO.create_po}. Say so, naming ${shown.label} so its link shows; do not show a card.`)
+  if (quotesIn) return fail('not_allowed', `The quotes of ${shown.label} are in. This user cannot choose one; it is for an operations manager or administrator. Say so, naming ${shown.label} so its link shows; do not show a card.`)
+  if (!RFQ_INVITING.has(status) || awarded) return fail('nothing_to_offer', `${ref.label} takes no more quotes, so nobody is invited to it. Say so and link it; do not show a card.`)
+  return fail('nothing_to_offer', invitable(row).length
+    ? `The invitation of ${ref.label} is copied on its page. Link it; do not show a card.`
+    : `No supplier of ${ref.label} is still to be invited: each has quoted, declined or withdrawn, or none was added. Say so and link it; do not show a card.`)
 }
 
 // A supplier invoice's card: its open match differences to review, and the
@@ -1603,7 +1641,7 @@ async function salesOrderActions(ctx, ref) {
 
 // The records with a card of their own, and which roles may take a step on them.
 const OWN_CARDS = Object.freeze({
-  rfq: { show: rfqInvitations, may: (actor) => mayTakeRecordSteps(actor) },
+  rfq: { show: rfqCard, may: (actor) => mayTakeRecordSteps(actor) },
   supplier_invoice: { show: invoiceActions, may: () => true },
   customer_invoice: { show: customerInvoiceActions, may: () => true },
   sales_order: { show: salesOrderActions, may: () => true },
@@ -1611,7 +1649,7 @@ const OWN_CARDS = Object.freeze({
 
 const offerRecordActions = defineUiTool({
   name: 'offer_record_actions',
-  description: 'Show a card with the steps this user may take now on one purchase request, purchase order, sales order, supplier or customer invoice from a data tool result of this answer (source and its ref). For an RFQ the card is its invitation to quote, one per supplier who has not quoted, to edit, copy and send.',
+  description: 'Show a card with the steps this user may take now on one purchase request, purchase order, sales order, supplier or customer invoice from a data tool result of this answer (source and its ref). For an RFQ: its quotes, to choose one and order from it, or its invitation to quote, to copy and send.',
   inputSchema: {
     type: 'object',
     properties: {

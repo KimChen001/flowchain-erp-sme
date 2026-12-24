@@ -14,7 +14,7 @@ export const PROTOCOL_VERSION = 2
 export const PART_SCHEMA_VERSION = 1
 
 export const STREAM_EVENT_TYPES = Object.freeze(['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions'])
+export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions', 'rfq_actions'])
 export const ANSWER_LANGUAGES = Object.freeze(['en-US', 'zh-CN'])
 export const PROGRESS_STEPS = Object.freeze(['reading', 'writing', 'checking'])
 export const TOOL_STATES = Object.freeze(['running', 'done', 'error'])
@@ -317,12 +317,22 @@ const reorderPointsProps = z.object({
 // note from it for the user to copy; an address or a price is never here.
 export const RFQ_INVITATION_LINES = 100
 export const RFQ_INVITATION_SUPPLIERS = 50
-const rfqInvitationsProps = z.object({
-  ref: refSchema,
+const rfqInvitation = z.object({
   title: z.string().max(200).nullable(),
   dueDate: day.nullable(),
   lines: z.array(z.object({ label: z.string().min(1).max(330), quantity: amount.nullable(), unit: z.string().max(20).nullable(), needBy: day.nullable() })).min(1).max(RFQ_INVITATION_LINES),
   suppliers: z.array(z.object({ id, name: label })).min(1).max(RFQ_INVITATION_SUPPLIERS),
+})
+const rfqInvitationsProps = rfqInvitation.extend({ ref: refSchema })
+
+// The RFQ's card once a quote can be chosen (offer_record_actions on an RFQ):
+// the steps this user may take on it, one after the other, and the invitation
+// for those who have not quoted. The card reads the quotes itself.
+export const RFQ_STEP_CODES = Object.freeze(['award', 'order'])
+const rfqActionsProps = z.object({
+  ref: refSchema,
+  steps: z.array(z.enum(RFQ_STEP_CODES)).min(1).max(RFQ_STEP_CODES.length),
+  invitation: rfqInvitation.nullable(),
 })
 
 // The order change card (suggest_order_change): what the user asked to change
@@ -388,6 +398,7 @@ export const partPropsSchemas = Object.freeze({
   order_change: orderChangeProps,
   invoice_actions: invoiceActionsProps,
   sales_order_actions: salesOrderActionsProps,
+  rfq_actions: rfqActionsProps,
 })
 
 const envelope = { v: z.literal(PROTOCOL_VERSION), seq: z.number().int().nonnegative() }

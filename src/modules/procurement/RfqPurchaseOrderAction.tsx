@@ -65,7 +65,9 @@ function Fact({ label, value, note }: { label: string; value: string; note?: str
   );
 }
 
-function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose }: { rfqId: string; rfqNumber: string; onClose: () => void }) {
+type CreatedOrders = Array<{ id: string; number?: string }>;
+
+function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose, onCreated }: { rfqId: string; rfqNumber: string; onClose: () => void; onCreated?: (orders: CreatedOrders) => void }) {
   const { language, locale } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const navigate = useNavigate();
@@ -100,7 +102,8 @@ function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose }: { rfqId: string; 
       const orders = result.createdPurchaseOrders || [];
       rememberDocumentNumbers("purchase_order", orders, (po) => [po.id, po.number]);
       const first = orders[0];
-      if (first?.id) navigate(`/app/procurement/orders/${encodeURIComponent(first.id)}`);
+      if (onCreated) { onClose(); onCreated(orders); }
+      else if (first?.id) navigate(`/app/procurement/orders/${encodeURIComponent(first.id)}`);
       else onClose();
     } catch (reason) {
       setFailure({ reason });
@@ -161,7 +164,7 @@ function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose }: { rfqId: string; 
   );
 }
 
-export function RfqPurchaseOrderAction({ rfqId, rfqNumber, status, awarded, canCreate, linkedPoId, linkedPoNumber, linkClassName = listButtonClass.secondary }: {
+export function RfqPurchaseOrderAction({ rfqId, rfqNumber, status, awarded, canCreate, linkedPoId, linkedPoNumber, linkClassName = listButtonClass.secondary, onCreated }: {
   rfqId: string;
   rfqNumber: string;
   status: string | null | undefined;
@@ -170,6 +173,8 @@ export function RfqPurchaseOrderAction({ rfqId, rfqNumber, status, awarded, canC
   linkedPoId?: string | null;
   linkedPoNumber?: string | null;
   linkClassName?: string;
+  // What follows a created order, in place of opening its page (the assistant's card).
+  onCreated?: (orders: CreatedOrders) => void;
 }) {
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
@@ -182,7 +187,7 @@ export function RfqPurchaseOrderAction({ rfqId, rfqNumber, status, awarded, canC
   return (
     <>
       <button type="button" className={listButtonClass.primary} data-testid="rfq-create-po-button" onClick={() => setOpen(true)}><FilePlus2 size={14} />{tr("生成采购订单", "Create purchase order")}</button>
-      {open && <RfqPurchaseOrderDialog rfqId={rfqId} rfqNumber={rfqNumber} onClose={() => setOpen(false)} />}
+      {open && <RfqPurchaseOrderDialog rfqId={rfqId} rfqNumber={rfqNumber} onClose={() => setOpen(false)} onCreated={onCreated} />}
     </>
   );
 }

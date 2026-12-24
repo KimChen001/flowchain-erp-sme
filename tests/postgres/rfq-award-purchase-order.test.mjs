@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { backfillTenantAuthorization } from '../../server/auth/authorization-backfill.mjs'
+import { AI_ASSISTANT_V2_UI_TOOLS } from '../../server/domain/ai-assistant-v2-ui-tools.mjs'
+import { resolveProvisionedActor } from '../../server/domain/pilot-identity.mjs'
 import { createRfqAwardDecisionService } from '../../server/domain/rfq-award-decision-service.mjs'
 import { createPrismaClient } from '../../server/persistence/prisma-client.mjs'
 import { createDbMasterDataRepository } from '../../server/repositories/db-master-data-repository.mjs'
@@ -140,4 +142,23 @@ test('without an award nothing is ordered', async () => {
 
 test('an unknown RFQ is not found', async () => {
   await assert.rejects(commands.previewPurchaseOrderFromAward('RFQ-NOPE', admin), (error) => error.code === 'ENTITY_NOT_FOUND' && error.status === 404)
+})
+
+// The assistant's RFQ card (offer_record_actions) reads the same records: a
+// complete quote to choose, then the order, then nothing.
+test('the assistant offers the award, then the order, and nothing once the order is made', async () => {
+  const actor = await resolveProvisionedActor(prisma, admin.identity)
+  const offer = AI_ASSISTANT_V2_UI_TOOLS.find((entry) => entry.name === 'offer_record_actions')
+  const card = async (rfq) => {
+    const ref = { type: 'rfq', id: rfq.id, label: rfq.number }
+    const results = new Map([['tu_1', { tool: 'list_rfqs', output: { rows: [{ rfq: rfq.number, ref }] } }]])
+    return offer.build({ source: 'list_rfqs#1', ref: { type: 'rfq', id: rfq.id } }, { actor, prisma, tenantId, results, env })
+  }
+  const { rfq } = await rfqWithQuote('card', { award: false })
+  const choose = await card(rfq)
+  assert.deepEqual([choose.component, choose.props?.steps, choose.props?.invitation?.suppliers], ['rfq_actions', ['award', 'order'], [{ id: 'AP-HARBOR', name: 'Harbor Supply' }]], JSON.stringify(choose))
+  await awards.createAwardDecision(rfq.id, { supplierId: 'AP-NORTH', quotationId: 'card-quote', quotationRevisionId: 'card-revision', expectedQuotationRevisionNumber: 1, decisionReason: 'Only quote.', idempotencyKey: 'card-award' }, admin)
+  assert.deepEqual((await card(rfq)).props, { ref: { type: 'rfq', id: rfq.id, label: rfq.number }, steps: ['order'], invitation: null })
+  await commands.createPurchaseOrderFromAward(rfq.id, {}, admin)
+  assert.equal((await card(rfq)).error?.code, 'nothing_to_offer')
 })
