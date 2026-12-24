@@ -163,13 +163,21 @@ function Availability({ comparison }: { comparison: RfqSupplierComparison }) {
 }
 
 // One row per supplier: what it quoted, on what terms, and whether the quote
-// can be compared.
+// can be compared. A column that would say nothing is left out: terms no
+// supplier gave, and coverage and eligibility when every quote is complete.
 function ResponseSummary({ responses }: { responses: RfqComparisonResponse[] }) {
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const { date, dateOnly, exactAmount } = useComparisonFormat();
   if (responses.length === 0) return null;
   const totalLabel = tr("报价总额", "Quoted total");
+  const showTerms = responses.some((response) => response.latestRevision?.paymentTerms);
+  const showValidity = responses.some((response) => response.latestRevision?.validUntil);
+  const showCoverage = responses.some((response) => response.coverage.state !== "complete");
+  const showEligibility = responses.some((response) => response.comparisonEligibility !== "eligible" || response.eligibilityReasons.length > 0);
+  const headings = [tr("供应商", "Supplier"), totalLabel, tr("交付日期", "Delivery date"), showTerms && tr("付款条款", "Payment terms"), showValidity && tr("有效期", "Valid until"), showCoverage && tr("行项目覆盖", "Line coverage"), showEligibility && tr("比较资格", "Eligibility"), tr("报价修订", "Quote revision")].filter((label): label is string => Boolean(label));
+  // Wide enough for the columns shown, so a short table has no scroll bar.
+  const widthClass = headings.length > 6 ? "min-w-[1100px]" : "min-w-[720px]";
   return (
     <Card className="overflow-hidden" data-testid="rfq-comparison-responses">
       <div className="border-b p-4">
@@ -177,18 +185,18 @@ function ResponseSummary({ responses }: { responses: RfqComparisonResponse[] }) 
         <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("排列顺序不代表优劣。", "The order is not a ranking.")}</p>
       </div>
       <div className={tableScrollClass} ref={listTableCardsRef}>
-        <table className={`w-full min-w-[1100px] text-left ${tableBodyTextClass}`}>
-          <thead><tr style={listHeadRowStyle}>{[tr("供应商", "Supplier"), totalLabel, tr("交付日期", "Delivery date"), tr("付款条款", "Payment terms"), tr("有效期", "Valid until"), tr("行项目覆盖", "Line coverage"), tr("比较资格", "Eligibility"), tr("报价修订", "Quote revision")].map((label) => <th className={label === totalLabel ? thRightClass : thClass} style={{ color: A.gray1 }} key={label}>{label}</th>)}</tr></thead>
+        <table className={`w-full ${widthClass} text-left ${tableBodyTextClass}`}>
+          <thead><tr style={listHeadRowStyle}>{headings.map((label) => <th className={label === totalLabel ? thRightClass : thClass} style={{ color: A.gray1 }} key={label}>{label}</th>)}</tr></thead>
           <tbody>{responses.map((response, index) => {
             const revision = response.latestRevision;
             return <tr className={`${listRowClass} align-top`} style={listRowStyle(index, responses.length)} data-testid={`rfq-comparison-response-${response.supplierId}`} key={`${response.supplierId}:${response.quotationId}`}>
               <td className={tdClass}><div className="font-medium" title={response.supplierId}>{response.supplierName || response.supplierId}</div></td>
               <td className="px-4 py-3 text-right font-medium tabular-nums">{exactAmount(revision?.quotedAmount, revision?.currency)}</td>
               <td className={tdClass}>{dateOnly(revision?.deliveryDate)}</td>
-              <td className={tdClass}>{revision?.paymentTerms || "—"}</td>
-              <td className={tdClass}>{dateOnly(revision?.validUntil)}</td>
-              <td className={tdClass}><div>{response.coverage.matchedLineCount} / {response.coverage.requiredLineCount}</div>{response.coverage.state !== "complete" && <div className="mt-1" style={{ color: A.sub }}>{response.coverage.state === "not_applicable" ? tr("无目标行项目", "No target lines") : tr("覆盖不完整", "Incomplete")}</div>}</td>
-              <td className={`px-4 py-3 ${response.comparisonEligibility === "eligible" ? "" : "bg-slate-50/70 text-slate-500"}`}>{eligibilityChip(response.comparisonEligibility, language)}{response.eligibilityReasons.length > 0 && <div className="mt-2 text-[11px]" style={{ color: A.sub }}>{response.eligibilityReasons.map((reason) => localLabel(ELIGIBILITY_REASON_LABELS, reason, language, reason)).join(" · ")}</div>}</td>
+              {showTerms && <td className={tdClass}>{revision?.paymentTerms || "—"}</td>}
+              {showValidity && <td className={tdClass}>{dateOnly(revision?.validUntil)}</td>}
+              {showCoverage && <td className={tdClass}><div>{response.coverage.matchedLineCount} / {response.coverage.requiredLineCount}</div>{response.coverage.state !== "complete" && <div className="mt-1" style={{ color: A.sub }}>{response.coverage.state === "not_applicable" ? tr("无目标行项目", "No target lines") : tr("覆盖不完整", "Incomplete")}</div>}</td>}
+              {showEligibility && <td className={`px-4 py-3 ${response.comparisonEligibility === "eligible" ? "" : "bg-slate-50/70 text-slate-500"}`}>{eligibilityChip(response.comparisonEligibility, language)}{response.eligibilityReasons.length > 0 && <div className="mt-2 text-[11px]" style={{ color: A.sub }}>{response.eligibilityReasons.map((reason) => localLabel(ELIGIBILITY_REASON_LABELS, reason, language, reason)).join(" · ")}</div>}</td>}
               <td className={tdClass}><div data-testid={`rfq-comparison-revision-${response.supplierId}`}>{revision ? tr(`报价修订 ${revision.revisionNumber}`, `Quote revision ${revision.revisionNumber}`) : tr("缺少报价修订", "Quote revision missing")}</div>{revision?.status && <div className="mt-1"><StatusChip label={localLabel(REVISION_STATUS_LABELS, revision.status, language, revision.statusRaw || tr("未知", "Unknown"))} tone={statusToneOf(revision.status)} /></div>}{revision?.submittedAt && <div className="mt-1" style={{ color: A.sub }}>{date(revision.submittedAt)}</div>}</td>
             </tr>;
           })}</tbody>

@@ -53,6 +53,8 @@ test("RFQ detail opens authoritative comparison and preserves history without wr
   await expect(page.getByTestId("rfq-comparison-line-LOCAL-DEMO-RFQL-001")).toContainText("CN¥98.00");
   await expect(page.getByTestId("rfq-comparison-line-LOCAL-DEMO-RFQL-001")).toContainText("CN¥97.50");
   await expect(page.getByTestId("rfq-comparison-line-LOCAL-DEMO-RFQL-001")).toContainText("Feb 18, 2030");
+  // Both quotes are complete, so no column repeats that on every row.
+  await expect(page.getByTestId("rfq-comparison-responses").getByRole("columnheader")).toHaveText(["供应商", "报价总额", "交付日期", "付款条款", "有效期", "报价修订"]);
   await expect(page.getByTestId("rfq-comparison-responses")).toContainText("NET45");
   await expect(page.getByTestId("rfq-comparison-responses")).toContainText("Mar 31, 2030");
   await expect(page.getByTestId("rfq-comparison-responses")).toContainText("Feb 20, 2030");
@@ -142,6 +144,9 @@ test("multi-currency comparison keeps every response visible without FX or ranki
   await page.goto("/app/procurement/rfq/LOCAL-DEMO-RFQ-COMPARISON-MIXED/comparison");
   await expect(page.getByTestId("rfq-comparison-availability")).toContainText("多币种，未折算");
   await expect(page.getByTestId("canonical-rfq-comparison")).toContainText("报价币种不同且未换算，总额不能直接比较。");
+  // Some quotes cannot be compared, so the table says which and why.
+  await expect(page.getByTestId("rfq-comparison-responses").getByRole("columnheader", { name: "比较资格" })).toBeVisible();
+  await expect(page.getByTestId("rfq-comparison-responses").getByRole("columnheader", { name: "行项目覆盖" })).toBeVisible();
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-001")).toContainText("可比较");
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-002")).toContainText("可比较");
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-003")).toContainText("尚未形成有效提交");
