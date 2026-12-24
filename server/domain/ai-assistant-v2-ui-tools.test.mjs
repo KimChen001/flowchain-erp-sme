@@ -1299,6 +1299,36 @@ test('a supplier invoice\'s card names the steps this user may take on it now, a
   assertError((await card({}, { prisma: { supplierInvoice: { findFirst: async () => { throw new Error('down') } } } })).built, 'record_unavailable')
 })
 
+test('a customer invoice\'s card names the step this user may take on it now, as its page does', async () => {
+  const card = async (over, { roleKey, down = false } = {}) => {
+    const ws = await workspace({ roleKey })
+    ws.ctx.results.set('tu_bills', { tool: 'attention_list', output: { rows: [{ ref: { type: 'customer_invoice', id: 'CINV-1', label: 'CI-202612-0007' } }] } })
+    const reads = []
+    ws.ctx.prisma = { customerInvoice: { findFirst: async (query) => { if (down) throw new Error('down'); reads.push(query.where); return over === null ? null : { id: 'CINV-1', tenantId: TENANT, invoiceNumber: 'CI-202612-0007', status: 'approved', submittedById: 'someone-else', ...over } } } }
+    return { ws, reads, built: await tool('offer_record_actions').build({ source: 'attention_list#1', ref: { type: 'customer_invoice', id: 'CINV-1' } }, ws.ctx) }
+  }
+  const { built, reads } = await card({})
+  assert.deepEqual(reads, [{ id: 'CINV-1', tenantId: TENANT }])
+  assert.deepEqual(assertPart(built, 'invoice_actions'), { ref: { type: 'customer_invoice', id: 'CINV-1', label: 'CI-202612-0007' }, steps: ['issue'] })
+  // Cancelling is left to its page.
+  assert.deepEqual(assertPart((await card({ status: 'draft' })).built, 'invoice_actions').steps, ['submit'])
+  assert.deepEqual(assertPart((await card({ status: 'submitted' }, { roleKey: 'finance-specialist' })).built, 'invoice_actions').steps, ['approve'])
+  // Operations may submit, not approve or issue; its submitter does not approve it while someone else may.
+  assert.deepEqual(assertPart((await card({ status: 'draft' }, { roleKey: 'operations-specialist' })).built, 'invoice_actions').steps, ['submit'])
+  const waiting = (await card({ status: 'submitted' }, { roleKey: 'operations-specialist' })).built
+  assertError(waiting, 'not_allowed')
+  assert.match(waiting.error.message, /CI-202612-0007 is submitted\. This user cannot take its next step/)
+  const mine = (await card(null)).ws.ctx.actor
+  assertError((await card({ status: 'submitted', submittedById: mine.user?.id || mine.userId })).built, 'not_allowed')
+  for (const roleKey of ['read-only-viewer', 'procurement-specialist']) assertError((await card({}, { roleKey })).built, 'not_allowed')
+  const issued = (await card({ status: 'issued' })).built
+  assertError(issued, 'nothing_to_offer')
+  assert.match(issued.error.message, /what follows is the customer's payment, recorded on its page/)
+  assertError((await card({ status: 'cancelled' })).built, 'nothing_to_offer')
+  assertError((await card(null)).built, 'record_unavailable')
+  assertError((await card({}, { down: true })).built, 'record_unavailable')
+})
+
 test('a sales order\'s card names the steps that bring it to its customer, as its page does', async () => {
   const line = { id: 'SOL-1', itemId: 'ITEM-1', sku: 'LDM-002', orderedQuantity: '10', reservedQuantity: '0', fulfilledQuantity: '0' }
   const held = (over = {}) => ({ id: 'RES-1', salesOrderLineId: 'SOL-1', warehouseId: 'WH-1', reservedQuantity: '10', consumedQuantity: '0', releasedQuantity: '0', allocatedQuantity: '0', ...over })

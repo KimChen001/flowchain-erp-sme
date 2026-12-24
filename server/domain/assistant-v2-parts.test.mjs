@@ -43,6 +43,8 @@ async function loadClient() {
     export { orderChangeActionId, orderChangeStart }
     import { StaticRouter } from 'react-router'
     import InvoiceActionsCard from './src/modules/ai-assistant/v2/parts/InvoiceActionsCard.tsx'
+    import CustomerInvoiceActionsCard from './src/modules/ai-assistant/v2/parts/CustomerInvoiceActionsCard.tsx'
+    export const customerInvoiceCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(CustomerInvoiceActionsCard, { onNavigate: navigate, ...props })))
     import SalesOrderActionsCard from './src/modules/ai-assistant/v2/parts/SalesOrderActionsCard.tsx'
     export const salesOrderCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(SalesOrderActionsCard, { onNavigate: navigate, ...props })))
     export const invoiceCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(InvoiceActionsCard, { onNavigate: navigate, ...props })))
@@ -1150,6 +1152,26 @@ test('the invoice card shows the invoice, its open differences and the steps its
   assert.doesNotMatch(flagged, /NS-0980|duplicate-not-checked|duplicate-amount-hidden|duplicate-window/)
   // An amount the role cannot see is left out, never 0.
   assert.doesNotMatch(card(invoice({ totalAmount: null })), /\$0/)
+})
+
+test('the customer invoice card shows what it bills and the one step its page offers now', async () => {
+  const props = { ref: ref('customer_invoice', 'CINV-1', 'CI-202612-0007'), steps: ['issue'] }
+  assert.ok(safeParsePartProps('invoice_actions', props).success)
+  const client = await loadClient()
+  const loading = client.answer({ parts: [ui('p2', 'invoice_actions', props, [props.ref])], language: 'en-US' })
+  assert.match(loading, /data-testid="ai-v2-invoice-actions" data-business-id="CINV-1"/)
+  assert.match(loading, /Customer invoice/)
+  const invoice = (over = {}) => ({ id: 'CINV-1', invoiceNumber: 'CI-202612-0007', customerName: 'Fabrikam', salesOrderNumber: 'SO-1001', dueDate: '2027-01-20', totalAmount: '125.0000', currency: 'USD', status: 'approved', version: 2, availableActions: ['issue', 'cancel'], lines: [{ id: 'L1', sku: 'SKU-1', quantity: '10.0000', unit: 'pcs', lineAmount: '125.0000' }], ...over })
+  const card = (initial) => client.customerInvoiceCard({ invoiceRef: props.ref, initial })
+  const issue = card(invoice())
+  assert.match(issue, /Fabrikam · \$125\.00 · SO-1001 · due /)
+  assert.match(issue, /SKU-1<\/span> <span[^>]*>10 pcs<\/span><\/span><span[^>]*>\$125\.00</)
+  assert.match(issue, /data-testid="ai-v2-customer-invoice-issue" data-one-step="true"[^>]*>Issue/)
+  assert.doesNotMatch(issue, /ai-v2-customer-invoice-(submit|approve)|Cancel/)
+  assert.match(card(invoice({ status: 'issued', paymentStatus: 'to_be_paid', availableActions: [] })), /Waiting for the customer&#x27;s payment/)
+  assert.match(card(invoice({ status: 'issued', paymentStatus: 'settled', availableActions: [] })), /No step left for you here\./)
+  // Amounts the role cannot see are left out, never 0.
+  assert.doesNotMatch(card(invoice({ totalAmount: null, lines: [{ id: 'L1', sku: 'SKU-1', quantity: '10', unit: 'pcs', lineAmount: null }] })), /\$/)
 })
 
 test('the sales order card shows what each next step takes, and only the steps the order allows', async () => {
