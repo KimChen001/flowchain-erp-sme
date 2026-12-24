@@ -669,7 +669,9 @@ function mapSupplierInvoice(record = {}, { timeZone } = {}) {
       const unitPrice = numberFrom(entry.unitPrice, 0)
       const lineSubtotal = numberFrom(entry.lineAmount, numberFrom(entry.amount, quantity * unitPrice))
       const taxAmount = numberFrom(entry.enteredTaxAmount, 0)
-      const lineVarianceAmount = numberFrom(lineMeta.varianceAmount, varianceAmount)
+      // The difference recorded on the line itself, or null: the invoice's whole
+      // difference is not each line's (src/domain/invoices/lineVariance.ts).
+      const lineVarianceAmount = numberFrom(lineMeta.varianceAmount, null)
       return {
         ...lineMeta,
         lineId: entry.id,

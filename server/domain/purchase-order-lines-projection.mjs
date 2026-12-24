@@ -14,8 +14,11 @@ const RECEIPT_LINE_FIELDS = ['poLineId']
 const IMPORTED_RECEIPT_LINE_FIELDS = ['poLineId', 'acceptedQty']
 // invoiceNumber is the record id the read model keys on; supplierInvoiceNumber
 // is the supplier's own number (S21-7790), which the page shows.
-const INVOICE_FIELDS = ['id', 'invoiceNumber', 'supplierInvoiceNumber', 'relatedPo', 'relatedGrn', 'restrictedFields']
-const INVOICE_LINE_FIELDS = ['poLine', 'quantity', 'varianceAmount']
+// Its status and how its match exceptions were decided say whether it still
+// counts (a cancelled one does not) and whether a difference waits for review;
+// a line's own difference is worked out from its price.
+const INVOICE_FIELDS = ['id', 'invoiceNumber', 'supplierInvoiceNumber', 'relatedPo', 'relatedGrn', 'workflowStatus', 'matchStatus', 'matchExceptions', 'varianceAmount', 'restrictedFields']
+const INVOICE_LINE_FIELDS = ['poLine', 'quantity', 'unitPrice', 'lineSubtotal', 'varianceAmount']
 
 function pick(record, fields) {
   const out = {}

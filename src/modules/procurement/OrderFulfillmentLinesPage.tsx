@@ -8,9 +8,11 @@ import { ActionableMetricCard } from "../../components/cards/ActionableMetricCar
 import { ListCard, ListSearchCard, ListStateBlock, ListStateRow, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, type StatusTone } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { POStatusPill } from "../purchasing/components/POStatusPill";
+import { invoiceVarianceState, isCancelledInvoice, type StoryExceptions } from "../purchasing/components/purchaseOrderStory";
 import { apiJson } from "../../lib/api-client";
 import { useI18n } from "../../i18n/I18n";
 import { formatLocaleAmount } from "../../lib/format";
+import { invoiceLineVariance } from "../../domain/invoices/lineVariance";
 import { earlierReceivedQuantity } from "../../domain/receiving/earlierReceived";
 import { unitLabel } from "../../i18n/unitLabels";
 import { procurementErrorText } from "./procurementErrors";
@@ -55,6 +57,8 @@ export type OrderFulfillmentLine = {
   receivingEvidence: ReceivingEvidence[];
   invoiceEvidence: InvoiceEvidence[];
   varianceAmount: number;
+  // The difference still waits for a decision: not approved, nor matched within the tolerance.
+  varianceOpen: boolean;
   status: "待收货" | "部分收货" | "已收待票" | "已完成" | "数量待复核" | "发票差异";
 };
 
@@ -73,16 +77,28 @@ function fulfillmentStatus(input: {
   invoiced: number;
   // Received before the order was imported: nothing here waits for its invoice.
   earlier: number;
-  variance: number;
+  varianceOpen: boolean;
+  // Invoiced beyond what was received, and not approved with its invoice.
+  overInvoicedOpen: boolean;
 }) {
-  if (input.received > input.ordered || input.invoiced > input.received)
+  if (input.received > input.ordered || input.overInvoicedOpen)
     return "数量待复核" as const;
   if (input.received <= 0) return "待收货" as const;
   if (input.received < input.ordered) return "部分收货" as const;
   if (input.invoiced < input.received - input.earlier) return "已收待票" as const;
-  if (input.variance !== 0) return "发票差异" as const;
+  if (input.varianceOpen) return "发票差异" as const;
   return "已完成" as const;
 }
+
+// The invoice's own status and how its match exceptions were decided, when read.
+type InvoiceDecisions = SupplierInvoice & { workflowStatus?: string; matchExceptions?: StoryExceptions | null };
+const storyOf = (invoice: InvoiceDecisions, hasVariance: boolean) => ({
+  workflowStatus: invoice.workflowStatus,
+  status: String(invoice.status || ""),
+  matchStatus: String(invoice.matchStatus || ""),
+  matchExceptions: invoice.matchExceptions ?? null,
+  hasVariance,
+});
 
 export function buildOrderFulfillmentLines(
   payload: PurchaseOrderWorkbenchPayload,
@@ -98,8 +114,10 @@ export function buildOrderFulfillmentLines(
     }
   }
 
+  // A cancelled invoice bills nothing, as on the purchase order's page.
+  const invoices = (payload.supplierInvoices || []).filter((invoice) => !isCancelledInvoice(storyOf(invoice, false)));
   const invoicesByPoLine = new Map<string, InvoiceEvidence[]>();
-  for (const invoice of payload.supplierInvoices || []) {
+  for (const invoice of invoices) {
     for (const line of invoice.lines || []) {
       if (!line.poLine) continue;
       invoicesByPoLine.set(line.poLine, [
@@ -118,11 +136,15 @@ export function buildOrderFulfillmentLines(
         (sum, evidence) => sum + number(evidence.line.quantity),
         0,
       );
-      const earlier = earlierReceivedQuantity((receivingByPoLine.get(line.poLineId) || []).map((evidence) => evidence.document), payload.supplierInvoices || [], line.poLineId);
-      const variance = invoiceEvidence.reduce(
-        (sum, evidence) => sum + number(evidence.line.varianceAmount),
-        0,
-      );
+      const earlier = earlierReceivedQuantity((receivingByPoLine.get(line.poLineId) || []).map((evidence) => evidence.document), invoices, line.poLineId);
+      // undecided: a difference on this invoice would still wait for a decision.
+      const variances = invoiceEvidence.map((evidence) => ({
+        amount: number(invoiceLineVariance(evidence.invoice, evidence.line, line.unitPrice)),
+        undecided: ["open", "rejected"].includes(invoiceVarianceState(storyOf(evidence.invoice, true))),
+      }));
+      const variance = Math.round(variances.reduce((sum, entry) => sum + entry.amount, 0) * 100) / 100;
+      const varianceOpen = variances.some((entry) => entry.undecided && entry.amount !== 0);
+      const overInvoicedOpen = invoiced > received && variances.some((entry) => entry.undecided);
       return {
         id: line.poLineId,
         lineNumber: index + 1,
@@ -144,7 +166,8 @@ export function buildOrderFulfillmentLines(
         receivingEvidence: receivingByPoLine.get(line.poLineId) || [],
         invoiceEvidence,
         varianceAmount: variance,
-        status: fulfillmentStatus({ ordered, received, invoiced, earlier, variance }),
+        varianceOpen,
+        status: fulfillmentStatus({ ordered, received, invoiced, earlier, varianceOpen, overInvoicedOpen }),
       };
     }),
   );
@@ -175,7 +198,7 @@ const FULFILLMENT_TONE: Record<OrderFulfillmentLine["status"], StatusTone> = {
 const PAGE_SIZE = 50;
 
 const isClosedPo = (row: OrderFulfillmentLine) => ["cancelled", "closed", "已取消", "已关闭"].includes(row.poStatus);
-const needsReview = (row: OrderFulfillmentLine) => row.varianceAmount !== 0 || row.status === "数量待复核";
+const needsReview = (row: OrderFulfillmentLine) => row.varianceOpen || row.status === "数量待复核";
 
 // The views the metric cards and the view filter share, kept in the address.
 const VIEWS = ["open", "partial", "uninvoiced", "exceptions", "all"] as const;
@@ -389,7 +412,7 @@ export function OrderFulfillmentLinesPage() {
                   <td className={numberClass}>{quantity(row.invoicedQuantity, row.unit, locale, language)}</td>
                   <td className={numberClass} style={{ color: row.remainingToReceive > 0 ? A.label : A.gray2 }}>{quantity(row.remainingToReceive, row.unit, locale, language)}</td>
                   <td className={`${numberClass}${row.receivedNotInvoiced > 0 ? " font-semibold text-amber-700" : ""}`} style={row.receivedNotInvoiced > 0 ? undefined : { color: A.gray2 }}>{quantity(row.receivedNotInvoiced, row.unit, locale, language)}</td>
-                  <td className={`${numberClass}${row.varianceAmount !== 0 ? " font-semibold text-red-700" : ""}`} style={row.varianceAmount !== 0 ? undefined : { color: A.gray2 }}>{money(row.varianceAmount, row.currency, locale)}</td>
+                  <td className={`${numberClass}${row.varianceOpen ? " font-semibold text-red-700" : ""}`} style={row.varianceOpen ? undefined : { color: row.varianceAmount !== 0 ? A.label : A.gray2 }}>{money(row.varianceAmount, row.currency, locale)}</td>
                   <td className={`${cellClass} sticky right-0 z-10 min-w-[170px] bg-white`}>
                     <StatusChip label={copy(row.status)} tone={FULFILLMENT_TONE[row.status]} />
                     <div className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-[11px]">
@@ -429,7 +452,7 @@ export function OrderFulfillmentLinesPage() {
               <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
                 <span>{copy("待收")} <strong>{quantity(row.remainingToReceive, row.unit, locale, language)}</strong></span>
                 <span>{copy("已收未票")} <strong>{quantity(row.receivedNotInvoiced, row.unit, locale, language)}</strong></span>
-                <span>{copy("金额差异")} <strong className={row.varianceAmount !== 0 ? "text-red-700" : ""}>{money(row.varianceAmount, row.currency, locale)}</strong></span>
+                <span>{copy("金额差异")} <strong className={row.varianceOpen ? "text-red-700" : ""}>{money(row.varianceAmount, row.currency, locale)}</strong></span>
               </div>
               <div className="mt-4 grid gap-3 text-xs sm:grid-cols-2">
                 <div><div style={{ color: A.sub }}>{copy("收货证据")}</div><EvidenceLinks row={row} type="receiving" /></div>

@@ -439,10 +439,14 @@ test('supplier invoices without a stored variance type get stable codes, not Chi
   const records = createRecords()
   records.supplierInvoices.push({ ...records.supplierInvoices[0], id: 'INV-DB-2', varianceAmount: 0, matchStatus: 'pending', lines: [{ ...records.supplierInvoices[0].lines[0], id: 'INVL-DB-2' }] })
   records.supplierInvoices.push({ ...records.supplierInvoices[0], id: 'INV-DB-3', metadata: { varianceType: 'price_variance' }, lines: [{ ...records.supplierInvoices[0].lines[0], id: 'INVL-DB-3', metadata: { varianceType: '价格差异' } }] })
+  records.supplierInvoices.push({ ...records.supplierInvoices[0], id: 'INV-DB-4', lines: [{ ...records.supplierInvoices[0].lines[0], id: 'INVL-DB-4', metadata: { varianceAmount: 5 } }] })
   const snapshot = await createDbProcurementReadRepository({ env, prisma: createPrisma(records) }).snapshot({ tenantId })
   const invoice = (id) => snapshot.supplierInvoices.find((row) => row.id === id)
   assert.equal(invoice('INV-DB-1').varianceType, 'amount_variance')
-  assert.equal(invoice('INV-DB-1').lines[0].varianceType, 'amount_variance')
+  // A line has a difference only when it is recorded on the line: the invoice's
+  // whole difference is not put on each of its lines.
+  assert.deepEqual([invoice('INV-DB-1').lines[0].varianceType, invoice('INV-DB-1').lines[0].varianceAmount], ['none', null])
+  assert.deepEqual([invoice('INV-DB-4').lines[0].varianceType, invoice('INV-DB-4').lines[0].varianceAmount], ['amount_variance', 5])
   assert.equal(invoice('INV-DB-2').varianceType, 'none')
   assert.equal(invoice('INV-DB-2').lines[0].varianceType, 'none')
   // A stored value, code or legacy, is returned as it was stored.
