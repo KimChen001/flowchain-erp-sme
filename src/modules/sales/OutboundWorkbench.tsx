@@ -2534,7 +2534,7 @@ function OrderDetail({ id }: { id: string }) {
                         `${total.unpriced} of ${data.lines.length} lines ${total.unpriced === 1 ? "has" : "have"} no unit price · Priced lines ${money(total.amount)}`,
                         `${data.lines.length} 行中有 ${total.unpriced} 行没有单价 · 已定价行 ${money(total.amount)}`,
                       )
-                    : say("Ordered quantity × unit price", "订购数量 × 单价")
+                    : ""
             }
           >
             {!data.lines.length

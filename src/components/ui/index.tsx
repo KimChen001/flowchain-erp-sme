@@ -4,7 +4,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { useDialogFocus } from "./useDialogFocus";
 import { readableOn } from "./contrast";
 export { contrastRatio, readableOn } from "./contrast";
-import { ArrowDownRight, ArrowLeft, ArrowUpRight, ChevronDown, History, Home, List, X } from "lucide-react";
+import { ArrowDownRight, ArrowLeft, ArrowUpRight, ChevronDown, Home, List, X } from "lucide-react";
 import { ApiError, apiJson } from "../../lib/api-client";
 import type { AuditEntry } from "../../types/scm";
 import { A } from "./tokens";
@@ -184,13 +184,11 @@ export function auditActorName(actor: unknown) {
 export function DocumentHistoryPanel({
   entityType,
   entityId,
-  title = "单据历史",
   refreshKey,
   emptyText = "暂无历史记录。当前单据暂无操作记录，后续状态变更会自动记录。",
 }: {
   entityType: AuditEntry["entityType"];
   entityId?: string;
-  title?: string;
   refreshKey?: string;
   // The text when there are no entries, for a page that says what the panel tracks.
   emptyText?: string;
@@ -221,17 +219,11 @@ export function DocumentHistoryPanel({
 
   return (
     <div className="rounded-xl p-3 mb-4" style={{ background: A.gray6, border: "1px solid rgba(0,0,0,0.05)" }} data-testid="document-history">
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: A.label }}>
-          <History size={12} /> {copy(title)}
-        </div>
-        <span className="fc-caption" style={{ color: A.gray2 }}>{loading ? copy("加载中") : problem ? "" : `${entries.length} ${copy("条记录")}`}</span>
-      </div>
       {entries.length === 0 ? (
         <div className="fc-caption leading-4" style={{ color: A.sub }}>
           {problem === "refused" ? pairText(["Your role cannot see this history.", "你的角色无权查看此历史记录。"], language)
             : problem ? pairText(["The history could not be loaded. Refresh to try again.", "历史记录加载失败，请刷新重试。"], language)
-            : copy(emptyText)}
+            : loading ? copy("加载中") : copy(emptyText)}
         </div>
       ) : (
         <div className="space-y-2">
