@@ -591,3 +591,92 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
   });
   expect(cancelled.ok()).toBeTruthy();
 });
+
+// The assistant's sales order card (offer_record_actions on a sales order):
+// the answer is stubbed, the card reads and changes the real order with the
+// user's own clicks, from the draft to the posted shipment.
+test("an order is confirmed, reserved, put on a shipment and posted from its card in the chat", async ({ page, request }) => {
+  const login = await request.post("/api/auth/login", { data: { email: "kim@example.com", name: "Kim", company: "Browser Company" } });
+  expect(login.ok()).toBeTruthy();
+  const session = await login.json();
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem("flowchain:auth-token", token);
+    localStorage.setItem("flowchain:current-user", JSON.stringify(user));
+  }, session);
+  const headers = { Authorization: `Bearer ${session.token}` };
+  const send = async (path: string, data: Record<string, unknown>) => {
+    const reply = await request.post(path, { headers, data });
+    expect(reply.ok(), `${path}: ${await reply.text()}`).toBeTruthy();
+    return reply.json();
+  };
+  const { order } = await send("/api/sales/orders", {
+    customerId: "CUST-PW-ID",
+    currency: "USD",
+    idempotencyKey: "browser-card-create",
+    lines: [
+      { itemId: "outbound-browser-item", quantity: "1", unitPrice: "5" },
+      { itemId: "outbound-browser-item", quantity: "2", unitPrice: "6" },
+    ],
+  });
+  const orderPath = `/api/sales/orders/${encodeURIComponent(order.id)}`;
+  const read = async () => (await request.get(`${orderPath}/workbench`, { headers })).json();
+
+  const orderRef = { type: "sales_order", id: order.id, label: order.orderNumber };
+  const parts = [
+    { type: "text_delta", partId: "p1", text: `You can confirm ${order.orderNumber} in the card below.` },
+    { type: "ui", partId: "p2", component: "sales_order_actions", schemaVersion: 1, props: { ref: orderRef, steps: ["confirm"] }, refs: [orderRef] },
+    { type: "answer", status: 200, body: { answerSource: "assistant_v2", language: "en-US", conclusion: { title: "", summary: "" }, parts: [{ id: "p1", type: "text" }, { id: "p2", type: "ui", component: "sales_order_actions" }] } },
+  ];
+  const stream = [{ type: "start", threadId: "thr_order", messageId: "msg_order", model: "stub", language: "en-US" }, ...parts].map((event, seq) => JSON.stringify({ v: 2, seq, ...event })).join("\n");
+  await page.route("**/api/ai-runtime/readiness", (route) => route.fulfill({ json: { assistantV2: true, setup: null } }));
+  await page.route("**/api/ai-runtime/respond", (route) => route.fulfill({ status: 200, contentType: "application/x-ndjson", body: `${stream}\n` }));
+  await page.goto("/app/sales/orders");
+  await page.getByTestId("ai-assistant-toggle").click();
+  await page.getByTestId("ai-assistant-input").fill("Can this order ship today?");
+  await page.getByTestId("ai-assistant-send").click();
+
+  const card = page.getByTestId("ai-v2-sales-order-actions");
+  const shot = async (name: string) => { if (process.env.ORDER_CARD_SHOTS) await page.screenshot({ path: `${process.env.ORDER_CARD_SHOTS}/${name}.png` }); };
+  await expect(card.getByTestId("ai-v2-sales-row")).toHaveCount(2);
+  // The card fits the panel: nothing in it scrolls sideways.
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await shot("1-draft");
+  await card.getByTestId("ai-v2-sales-confirm").click();
+  await expect(card.getByTestId("ai-v2-sales-reserve")).toBeVisible();
+  await shot("2-reserve");
+
+  // The order changes elsewhere meanwhile: nothing is reserved from the old
+  // reading, the card says so, reads the order again, and the next try works.
+  const held = await send(`${orderPath}/hold`, { expectedOrderVersion: (await read()).order.version, idempotencyKey: "browser-card-hold" });
+  await send(`${orderPath}/resume`, { expectedOrderVersion: held.order.version, idempotencyKey: "browser-card-resume" });
+  await card.getByTestId("ai-v2-sales-reserve").click();
+  await expect(card.getByTestId("ai-v2-sales-reserve-panel")).toContainText(/The order has changed|订单已发生变化/);
+  expect((await read()).reservations).toHaveLength(0);
+  await shot("3-changed-elsewhere");
+  await card.getByTestId("ai-v2-sales-reserve-confirm").click();
+  await expect(card.getByTestId("ai-v2-sales-ship")).toBeVisible();
+  await expect(card.getByTestId("ai-v2-sales-reserve-step")).toHaveCount(0);
+  await shot("4-ship");
+  await card.getByTestId("ai-v2-sales-ship").click();
+
+  // One shipment for both lines; posting it asks once more.
+  const toPost = card.getByTestId("ai-v2-sales-post-step");
+  await expect(toPost).toContainText(/DN-\d{6}-\d{4,}/);
+  await expect(toPost.getByTestId("ai-v2-sales-row")).toHaveCount(2);
+  await toPost.getByTestId("ai-v2-sales-post").click();
+  await expect(toPost.getByTestId("ai-v2-sales-post-note")).toBeVisible();
+  await shot("5-post");
+  expect((await read()).shipments[0].postingStatus).toBe("unposted");
+  await toPost.getByTestId("ai-v2-sales-post-confirm").click();
+  await expect(card).toContainText(/Shipped in full|已全部发货/);
+  await shot("6-done");
+
+  const after = await read();
+  expect(after.shipments).toHaveLength(1);
+  expect(after.shipments[0].postingStatus).toBe("posted");
+  expect(after.lines.map((line: { fulfilledQuantity: string }) => Number(line.fulfilledQuantity))).toEqual([1, 2]);
+  // The stock goes back for the specs after this one: reversed, it is still
+  // reserved for the order until the order is cancelled.
+  await send(`/api/sales/shipments/${encodeURIComponent(after.shipments[0].id)}/reverse`, { expectedShipmentVersion: after.shipments[0].version, reason: "Browser test done", idempotencyKey: "browser-card-reverse" });
+  await send(`${orderPath}/cancel`, { expectedOrderVersion: (await read()).order.version, reason: "Browser test done", idempotencyKey: "browser-card-cancel" });
+});

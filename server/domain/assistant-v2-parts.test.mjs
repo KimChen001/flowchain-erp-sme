@@ -43,6 +43,8 @@ async function loadClient() {
     export { orderChangeActionId, orderChangeStart }
     import { StaticRouter } from 'react-router'
     import InvoiceActionsCard from './src/modules/ai-assistant/v2/parts/InvoiceActionsCard.tsx'
+    import SalesOrderActionsCard from './src/modules/ai-assistant/v2/parts/SalesOrderActionsCard.tsx'
+    export const salesOrderCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(SalesOrderActionsCard, { onNavigate: navigate, ...props })))
     export const invoiceCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(InvoiceActionsCard, { onNavigate: navigate, ...props })))
   `
   const result = await build({
@@ -138,7 +140,7 @@ test('the protocol accepts the design example and every event type, and lists th
     assert.ok(result.success, `${line.slice(0, 60)}: ${result.success ? '' : JSON.stringify(result.error.issues)}`)
   }
   assert.deepEqual([...STREAM_EVENT_TYPES], ['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions'])
+  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions'])
   const envelope = { v: 2, seq: 3 }
   for (const event of [
     { ...envelope, type: 'flag', partId: 'p1', spans: [{ text: '600', kind: 'number', reason: 'not_in_tool_results' }] },
@@ -1148,6 +1150,66 @@ test('the invoice card shows the invoice, its open differences and the steps its
   assert.doesNotMatch(flagged, /NS-0980|duplicate-not-checked|duplicate-amount-hidden|duplicate-window/)
   // An amount the role cannot see is left out, never 0.
   assert.doesNotMatch(card(invoice({ totalAmount: null })), /\$0/)
+})
+
+test('the sales order card shows what each next step takes, and only the steps the order allows', async () => {
+  const props = { ref: ref('sales_order', 'SO-1', 'SO-1001'), steps: ['reserve'] }
+  assert.ok(safeParsePartProps('sales_order_actions', props).success)
+  assert.ok(!safeParsePartProps('sales_order_actions', { ...props, steps: [] }).success)
+  assert.ok(!safeParsePartProps('sales_order_actions', { ...props, steps: ['cancel'] }).success)
+  const client = await loadClient()
+  const loading = client.answer({ parts: [ui('p2', 'sales_order_actions', props, [props.ref])], language: 'en-US' })
+  assert.match(loading, /data-testid="ai-v2-sales-order-actions" data-business-id="SO-1"/)
+  assert.match(loading, /SO-1001/)
+  assert.match(client.answer({ parts: [ui('p2', 'sales_order_actions', props, [props.ref])], language: 'en-US', inactive: true }), /ai-v2-inactive-card/)
+
+  const line = (n, over = {}) => ({ id: `L${n}`, sku: `SKU-${n}`, unit: 'pcs', orderedQuantity: '10.0000', unitPrice: '2.5000', remainingToReserve: '10.0000', ...over })
+  const stock = (n, available) => ({ salesOrderLineId: `L${n}`, balances: [{ id: `B${n}`, warehouseId: 'Main', location: 'A-01', availableQuantity: available, selectable: true }] })
+  const order = (over = {}, header = {}) => ({
+    order: { id: 'SO-1', customerName: 'Fabrikam', promisedDate: '2026-12-30T12:00:00.000Z', currency: 'USD', workflowStatus: 'confirmed', reservationStatus: 'not_reserved', fulfillmentStatus: 'not_fulfilled', version: 3, ...header },
+    lines: [line(1), line(2)], availability: [stock(1, '25.0000'), stock(2, '4.0000')], reservations: [], shipments: [], availableActions: { canReserve: true }, ...over,
+  })
+  const card = (initial, rest = {}) => client.salesOrderCard({ orderRef: props.ref, initial, ...rest })
+  const reserve = card(order())
+  assert.match(reserve, /Fabrikam · promised /)
+  assert.match(reserve, /SKU-1<\/span><span[^>]*> Main \/ A-01<\/span><\/span><span[^>]*>10 pcs</)
+  assert.match(reserve, /SKU-2<\/span><span[^>]*> Main \/ A-01<\/span><\/span><span[^>]*>4 pcs</)
+  // What the stock cannot cover is said, never reserved.
+  assert.match(reserve, /data-testid="ai-v2-sales-short"[^>]*>SKU-2: 6 pcs short</)
+  assert.match(reserve, /data-testid="ai-v2-sales-reserve" data-one-step="true"/)
+  assert.doesNotMatch(reserve, /ai-v2-sales-(confirm|ship|post)|No step left/)
+
+  const draft = card(order({ availableActions: { canConfirm: true } }, { workflowStatus: 'draft' }))
+  assert.match(draft, /data-testid="ai-v2-sales-confirm"[^>]*>Confirm order</)
+  assert.match(draft, /\$2\.50<\/span>|\$2\.5<\/span>/)
+  assert.doesNotMatch(draft, /ai-v2-sales-reserve|ai-v2-sales-short/)
+
+  const reservations = [{ id: 'R1', salesOrderLineId: 'L1', warehouseId: 'Main', location: 'A-01', allocatableQuantity: '10.0000' }]
+  const ship = card(order({ lines: [line(1, { remainingToReserve: '0.0000' })], availableActions: { canCreateShipment: true }, reservations }, { reservationStatus: 'fully_reserved' }))
+  assert.match(ship, /Ready to ship/)
+  assert.match(ship, /data-testid="ai-v2-sales-ship" data-one-step="true"[^>]*>Create shipment</)
+
+  // Posting takes the goods out of stock, so it asks once more; only who may post it has the button.
+  const waiting = order({ lines: [line(1, { remainingToReserve: '0.0000' })], availableActions: {}, shipments: [{ id: 'S1', shipmentNumber: 'DN-1', workflowStatus: 'ready', postingStatus: 'unposted' }, { id: 'S0', shipmentNumber: 'DN-0', workflowStatus: 'cancelled', postingStatus: 'unposted' }] }, { reservationStatus: 'fully_reserved' })
+  const shipment = (canPost) => ({ shipment: { id: 'S1', shipmentNumber: 'DN-1', version: 1 }, lines: [{ sku: 'SKU-1', unit: 'pcs' }], allocations: [{ id: 'A1', sku: 'SKU-1', warehouseId: 'Main', location: 'A-01', quantity: '10.0000' }], availableActions: { canPost } })
+  const post = card(waiting, { initialShipment: shipment(true) })
+  assert.match(post, /Shipment DN-1, to post/)
+  assert.match(post, /data-testid="ai-v2-sales-post"[^>]*>Post shipment</)
+  assert.doesNotMatch(post, /data-testid="ai-v2-sales-post" data-one-step|DN-0/)
+  const elsewhere = card(waiting, { initialShipment: shipment(false) })
+  assert.doesNotMatch(elsewhere, /data-testid="ai-v2-sales-post"/)
+  assert.match(elsewhere, /Someone who may post it/)
+
+  assert.match(card(order({ availableActions: {} }, { workflowStatus: 'closed', fulfillmentStatus: 'fully_fulfilled' })), /Shipped in full\. Next is its customer invoice/)
+  assert.match(card(order({ availableActions: {} }, { workflowStatus: 'on_hold' })), /On hold\. Resume it on its page first\./)
+  assert.match(card(order({ availability: [], availableActions: {} })), /No stock is free to reserve now\./)
+  // A long order shows its first lines and offers the rest.
+  const lines = (count) => { const all = Array.from({ length: count }, (_, index) => index + 1); return card(order({ lines: all.map((n) => line(n)), availability: all.map((n) => stock(n, '10.0000')) })) }
+  assert.equal((lines(8).match(/ai-v2-sales-row/g) || []).length, 5)
+  assert.match(lines(8), /Show all 8 lines/)
+  // One or two more than that are simply shown.
+  assert.equal((lines(7).match(/ai-v2-sales-row/g) || []).length, 7)
+  assert.doesNotMatch(lines(7), /Show all/)
 })
 
 test('saving a reorder point sends the item\'s version, and an item changed since is read again, never overwritten', async () => {

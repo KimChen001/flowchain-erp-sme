@@ -1299,6 +1299,53 @@ test('a supplier invoice\'s card names the steps this user may take on it now, a
   assertError((await card({}, { prisma: { supplierInvoice: { findFirst: async () => { throw new Error('down') } } } })).built, 'record_unavailable')
 })
 
+test('a sales order\'s card names the steps that bring it to its customer, as its page does', async () => {
+  const line = { id: 'SOL-1', itemId: 'ITEM-1', sku: 'LDM-002', orderedQuantity: '10', reservedQuantity: '0', fulfilledQuantity: '0' }
+  const held = (over = {}) => ({ id: 'RES-1', salesOrderLineId: 'SOL-1', warehouseId: 'WH-1', reservedQuantity: '10', consumedQuantity: '0', releasedQuantity: '0', allocatedQuantity: '0', ...over })
+  const stored = (over = {}) => ({ id: 'SO-1', tenantId: TENANT, orderNumber: 'SO-1001', workflowStatus: 'confirmed', fulfillmentStatus: 'not_fulfilled', lines: [line], reservations: [], shipments: [], ...over })
+  const stock = (available) => [{ itemId: 'ITEM-1', warehouseId: 'WH-1', availableQuantity: available }]
+  const ready = { id: 'DN-1', workflowStatus: 'ready', postingStatus: 'unposted', lines: [{ allocations: [{ warehouseId: 'WH-1' }] }] }
+  const card = async (over, { roleKey, balances = stock('25'), prisma, enabled = 'true', worksIn = ['WH-1'] } = {}) => {
+    const ws = await workspace({ roleKey, actor: (actor) => { actor.operateWarehouseIds = new Set(worksIn) } })
+    ws.ctx.results.set('tu_orders', { tool: 'list_sales_orders', output: { rows: [{ ref: { type: 'sales_order', id: 'SO-1', label: 'SO-1001' } }] } })
+    const reads = []
+    ws.ctx.env = { FLOWCHAIN_ENABLE_DB_OUTBOUND_POSTING: enabled }
+    ws.ctx.prisma = prisma || { salesOrder: { findFirst: async (query) => { reads.push(query.where); return over === null ? null : stored(over) } }, inventoryBalance: { findMany: async (query) => { reads.push(query.where); return balances } } }
+    return { ws, reads, built: await tool('offer_record_actions').build({ source: 'list_sales_orders#1', ref: { type: 'sales_order', id: 'SO-1' } }, ws.ctx) }
+  }
+  const steps = async (over, options) => assertPart((await card(over, options)).built, 'sales_order_actions').steps
+
+  const { built, reads } = await card({})
+  assert.deepEqual(reads, [{ id: 'SO-1', tenantId: TENANT }, { tenantId: TENANT, itemId: { in: ['ITEM-1'] } }])
+  // Which order and which steps, and no quantity: the card reads the rest.
+  assert.deepEqual(assertPart(built, 'sales_order_actions'), { ref: { type: 'sales_order', id: 'SO-1', label: 'SO-1001' }, steps: ['reserve'] })
+  assert.deepEqual(await steps({ workflowStatus: 'draft' }), ['confirm'])
+  // Reserved in part: the rest can be reserved and what is reserved shipped.
+  assert.deepEqual(await steps({ lines: [{ ...line, reservedQuantity: '4' }], reservations: [held({ reservedQuantity: '4' })] }), ['reserve', 'ship'])
+  const full = { lines: [{ ...line, reservedQuantity: '10' }] }
+  assert.deepEqual(await steps({ ...full, reservations: [held()] }), ['ship'])
+  assert.deepEqual(await steps({ ...full, reservations: [held({ allocatedQuantity: '10' })], shipments: [ready] }), ['post'])
+  assert.deepEqual(await steps({}, { roleKey: 'operations-specialist' }), ['reserve'])
+
+  // Who takes no step is told so: a viewer, and a buyer, who is offered the tool for requests.
+  for (const roleKey of ['read-only-viewer', 'procurement-specialist']) assertError((await card({}, { roleKey })).built, 'not_allowed')
+  assert.ok(!tool('offer_record_actions').available((await workspace({ roleKey: 'read-only-viewer' })).ctx.actor))
+  // Nothing to do here, each with its reason.
+  const why = async (over, options) => { const refused = (await card(over, options)).built; assertError(refused, 'nothing_to_offer'); return refused.error.message }
+  assert.match(await why({}, { balances: stock('0') }), /No stock this user may use is free for SO-1001/)
+  // Stock in a warehouse this user does not work in is not theirs to reserve or post.
+  assert.match(await why({}, { worksIn: [] }), /No stock this user may use is free for SO-1001/)
+  const elsewhere = (await card({ ...full, reservations: [held({ allocatedQuantity: '10' })], shipments: [ready] }, { worksIn: ['WH-2'] })).built
+  assertError(elsewhere, 'not_allowed')
+  assert.match(elsewhere.error.message, /A shipment of SO-1001 waits to be posted/)
+  assert.match(await why({ workflowStatus: 'on_hold' }), /SO-1001 is on hold/)
+  assert.match(await why({}, { enabled: 'false' }), /switched off in this workspace/)
+  assert.match(await why({ workflowStatus: 'closed', fulfillmentStatus: 'fully_fulfilled' }), /shipped in full\. What follows is its customer invoice/)
+  for (const workflowStatus of ['cancelled', 'closed']) assert.match(await why({ workflowStatus }), new RegExp(`SO-1001 is ${workflowStatus}`))
+  assertError((await card(null)).built, 'record_unavailable')
+  assertError((await card({}, { prisma: { salesOrder: { findFirst: async () => { throw new Error('down') } } } })).built, 'record_unavailable')
+})
+
 test('the reorder point card is offered only to a role that may edit items', async () => {
   const viewer = await workspace({ roleKey: 'read-only-viewer' })
   assert.ok(!aiUiToolsFor(viewer.ctx.actor).some((entry) => entry.name === 'suggest_reorder_points'))

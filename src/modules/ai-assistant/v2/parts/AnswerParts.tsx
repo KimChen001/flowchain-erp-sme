@@ -13,6 +13,7 @@ import { PurchaseRequestFormPart } from "./PurchaseRequestFormPart";
 import { RecordActionsPart } from "./RecordActionsPart";
 import { ReorderPointsPart } from "./ReorderPointsPart";
 import { RfqInvitationsPart } from "./RfqInvitationsPart";
+import { SalesOrderActionsPart } from "./SalesOrderActionsPart";
 import { RecordCardsPart } from "./RecordCardsPart";
 import { SetupRecordsPart } from "./SetupRecordsPart";
 import { SetupStepsPart } from "./SetupStepsPart";
@@ -71,6 +72,7 @@ const RENDERERS: Record<string, (part: Extract<AnswerPart, { type: "ui" }>, prop
   order_change: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <OrderChangePart props={props} language={context.language} onNavigate={context.onNavigate} receipt={(context.actionReceipts?.[part.id] as OrderChangeReceipt | undefined) || null} onReceipt={context.onActionReceipt ? (receipt) => context.onActionReceipt?.(part.id, receipt) : undefined} />,
   rfq_invitations: (_part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RfqInvitationsPart props={props} language={context.language} onNavigate={context.onNavigate} />,
   invoice_actions: (_part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <InvoiceActionsPart props={props} onNavigate={context.onNavigate} />,
+  sales_order_actions: (_part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <SalesOrderActionsPart props={props} onNavigate={context.onNavigate} />,
   // Today's decision cards, read from Today with their own buttons (show_decisions).
   decisions: (_part, props: { keys: string[]; more?: number }) => <TodayDecisionCards keys={props.keys} more={props.more || 0} />,
   // Next questions only under the latest answer.
