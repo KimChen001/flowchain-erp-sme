@@ -121,8 +121,7 @@ export default function SupplierRisksPage() {
             </div>
           </div>
         </div>
-        {data?.issues && <p className="px-4 pt-3 text-[11px] sm:px-5" style={{ color: A.sub }}>{t("Earliest date first: an overdue purchase order by its promised date, any other issue by the day it started. Never ordered by a score.")}</p>}
-        {data?.issues && <p className="px-4 pt-1 text-[11px] sm:px-5" style={{ color: A.sub }} data-testid="supplier-risks-current">{t("Only issues open now: an issue leaves this list once it is resolved, and past issues are not kept here.")}</p>}
+        {data?.issues && <p className="px-4 pt-3 text-[11px] sm:px-5" style={{ color: A.sub }}>{t("Open issues only, earliest date first.")}</p>}
         {hiddenKinds.length > 0 && <p className="px-4 pt-1 text-[11px] sm:px-5" style={{ color: A.sub }} data-testid="supplier-risks-partial">
           {t("Some kinds of issue are hidden for your role: {kinds}.").replace("{kinds}", hiddenKinds.map((kind) => t(kind.label)).join(listSeparator))}
         </p>}

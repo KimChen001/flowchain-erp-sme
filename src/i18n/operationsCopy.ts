@@ -62,7 +62,6 @@ export const operationsEnglish: Record<string, string> = {
   '当前工作区暂无销售订单记录。后续可通过订单导入或业务数据接入生成销售订单视图。': 'No customer orders in this workspace. Import orders or connect business data to get started.',
   '销售订单列表': 'Customer orders', '条': 'records', '销售订单号': 'Customer order number', '订单数量': 'Order quantity',
   '缺口': 'Shortage', '承诺交期': 'Promised date', '交付风险查询': 'Shipment risk review',
-  '逐行查看订单缺口、承诺交期、风险原因和可核验履约事实。': 'Review order shortages, promised dates, risk reasons, and supporting fulfillment records.',
   '条风险订单': 'orders at risk', '风险': 'Risk', '风险原因': 'Risk reason', '数据限制：': 'Note: ',
   '查看订单': 'View order', '查看证据': 'View evidence', '当前没有需要进入风险队列的销售订单。': 'No sales orders currently require risk review.',
   '优先级': 'Priority', '基本信息': 'Basic information', '客户层级': 'Customer tier', '关联供应商': 'Linked suppliers',

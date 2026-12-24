@@ -11,7 +11,7 @@ import { expect, test } from "@playwright/test";
 
 // The chips in either interface language.
 const REPLENISH = /Order now|立即下单/;
-const BELOW_SAFETY = /Below safety stock \(on hand\)|低于安全库存（现有）/;
+const BELOW_SAFETY = /Below safety stock|低于安全库存/;
 const COVERED = /covered by open orders|已有在途采购覆盖/;
 
 const balance = (id: string, sku: string, location: string | null, available: number, safetyStock: number, reorderPoint: number) => ({

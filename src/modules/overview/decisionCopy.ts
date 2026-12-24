@@ -7,8 +7,8 @@ import { useI18n } from "../../i18n/I18n";
 // card, since the supplier may read either.
 const EN = {
   title: "Waiting for your decision",
-  note: "FlowChain prepared the next step for each. Nothing is created or sent until you click.",
-  readOnly: "FlowChain prepared the next step for each. Your role can see them but not decide; a buyer or an administrator can.",
+  note: "Nothing is created or sent until you click.",
+  readOnly: "You can see these; a buyer or an administrator decides.",
   none: "Nothing is waiting for a decision.",
   tile: "Waiting for your decision",
   tileNote: "Prepared next steps to confirm",
@@ -161,8 +161,8 @@ export type DecisionCopyKey = keyof typeof EN;
 
 const ZH: Record<DecisionCopyKey, string> = {
   title: "等你决定",
-  note: "FlowChain 已为每件事准备好下一步。你点之前，不会创建或发送任何东西。",
-  readOnly: "FlowChain 已为每件事准备好下一步。你的角色可以查看，但不能做决定；采购员或管理员可以。",
+  note: "你点之前，不会创建或发送任何东西。",
+  readOnly: "你可以查看，由采购员或管理员决定。",
   none: "暂时没有等你决定的事。",
   tile: "等你决定",
   tileNote: "已准备好、待你确认的下一步",

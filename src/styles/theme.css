@@ -190,6 +190,12 @@
     outline-offset: 1px;
   }
 
+  /* An icon beside text that wraps keeps its size: a flex row would squeeze it,
+     and icons in one list came out at different sizes. */
+  svg.lucide {
+    flex-shrink: 0;
+  }
+
   /* Placeholders read at 4.5:1 on white: some fields are found by them. */
   ::placeholder {
     color: #606d80;

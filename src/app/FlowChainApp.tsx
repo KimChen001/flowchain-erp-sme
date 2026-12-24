@@ -30,7 +30,7 @@ import {
   routeByPath,
   routePathForId,
 } from "./routeRegistry";
-import { PRODUCT_NAME, PRODUCT_TAGLINE } from "../lib/constants";
+import { PRODUCT_NAME, PRODUCT_TAGLINE_SIDEBAR } from "../lib/constants";
 import {
   ApiError,
   apiJson,
@@ -1187,8 +1187,8 @@ export default function FlowChainApp() {
               <div className="text-sm font-semibold leading-none text-white">
                 {PRODUCT_NAME}
               </div>
-              <div className="fc-caption mt-1" style={{ color: A.sidebarSub }}>
-                {language === "en-US" ? "AI-powered inventory and supply chain workspace" : PRODUCT_TAGLINE}
+              <div className="fc-caption mt-1 break-keep [text-wrap:balance]" style={{ color: A.sidebarSub }}>
+                {language === "en-US" ? "AI-powered inventory and supply chain workspace" : PRODUCT_TAGLINE_SIDEBAR}
               </div>
             </div>
           </div>

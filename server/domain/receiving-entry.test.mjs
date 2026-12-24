@@ -15,7 +15,7 @@ test('the Receipts list offers New receipt only to people who prepare receipts a
   assert.match(page, /\{canPrepareReceipt && <Link to="\/app\/procurement\/receiving\/new"[^>]*data-testid="receiving-new"/)
   assert.match(page, /tr\("新建收货单", "New receipt"\)/)
   // The subtitle names New receipt only when the button is there.
-  assert.match(page, /subtitle=\{canPrepareReceipt\s*\? tr\("[^"]*新建收货单[^"]*", "[^"]*use New receipt and choose its purchase order[^"]*"\)\s*: tr\("点击编号查看收货、过账与库存影响。", "Select a number to review receiving, posting, and inventory impact\."\)\}/)
+  assert.match(page, /subtitle=\{canPrepareReceipt\s*\? tr\("[^"]*新建收货单[^"]*", "[^"]*use New receipt and choose its purchase order[^"]*"\)\s*: tr\("收货单及其过账状态。", "Receipts and their posting status\."\)\}/)
 })
 
 test('the orders to receive come from the receiving read, and links go only where the reader may go', () => {

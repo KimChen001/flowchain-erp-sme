@@ -259,7 +259,7 @@ const LIST_COPY = {
   noMatch: ["Nothing matches these filters", "没有符合筛选条件的记录"],
   // The page's own title already says "Receivables aging"; the card says what it lists.
   agingByCurrency: ["By currency", "按币种"],
-  agingCaption: ["Aged by due date in the workspace timezone ({timezone}). Each currency is aged on its own; nothing is converted.", "按到期日、以工作区时区（{timezone}）计算账龄。各币种分别统计，不做折算。"],
+  agingCaption: ["Aged by due date ({timezone}), each currency on its own.", "按到期日（{timezone}）计算账龄，各币种分别统计。"],
   agingCurrency: ["Currency", "币种"],
   agingCount: ["Receivables", "应收笔数"],
   current: ["Current", "未到期"],

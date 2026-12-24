@@ -120,7 +120,7 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
     <div className="space-y-5" data-testid={ending ? "contracts-ending-page" : "contracts-list-page"}>
       {ending ? (
         <Card className="p-5" data-testid="contracts-ending-explained">
-          <p className="text-xs" style={{ color: A.sub }}>{t("Earliest key date first, never by a score. A contract shows here once its key date is inside its own reminder window.")}</p>
+          <p className="text-xs" style={{ color: A.sub }}>{t("Earliest key date first.")}</p>
           <ul className="mt-3 space-y-2">
             {ENDING_STATES.map((value) => (
               <li key={value} className="flex flex-wrap items-center gap-2 text-xs" style={{ color: A.label }}>

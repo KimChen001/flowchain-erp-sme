@@ -302,8 +302,8 @@ export function OrderFulfillmentLinesPage() {
       <ListSearchCard
         title={say("Order line search", "订单行查询")}
         subtitle={say(
-          "Each purchase order line with what was received and invoiced against it. Select a number to open the order, receipt or invoice.",
-          "每条采购订单行的收货和开票情况。点击编号可打开订单、收货单或发票。",
+          "Each purchase order line with what was received and invoiced against it.",
+          "每条采购订单行的收货和开票情况。",
         )}
         activeFilters={[view === "open" ? "" : view, supplier].filter(Boolean).length}
         actions={<>
