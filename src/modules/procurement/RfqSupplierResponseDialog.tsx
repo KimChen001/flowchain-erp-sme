@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, RefreshCw, Save, Send } from "lucide-react";
-import { A, Card, Chip, Modal } from "../../components/ui";
+import { AlertTriangle, RefreshCw, Save, Send } from "lucide-react";
+import { A, Card, Modal } from "../../components/ui";
 import { fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
-import { listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
-import { tableBodyTextClass, tdClass, thClass } from "../../components/ui/workbenchTable";
+import { listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef } from "../../components/ui/listLayout";
+import { tableBodyTextClass, tableScrollClass, tdClass, thClass } from "../../components/ui/workbenchTable";
 import { ApiError } from "../../lib/api-client";
 import { procurementApi } from "./procurementApi";
 import { useI18n } from "../../i18n/I18n";
@@ -12,7 +12,7 @@ import { useWorkspaceCurrency } from "../../lib/useWorkspaceCurrency";
 import { PrefillSourceChip } from "../../components/prefill/PrefillSource";
 import { buildSuggestionTrail, type PrefillEntry } from "../../lib/prefill";
 import { PriceHistoryFacts, priceHistoryKey, usePriceHistory } from "./PriceHistoryFacts";
-import { rfqQuantity } from "./rfqFormat";
+import { rfqMoney, rfqQuantity } from "./rfqFormat";
 import type {
   ProcurementRfqDocument,
   ProcurementRfqParticipant,
@@ -22,19 +22,10 @@ import type {
 } from "./procurementTypes";
 
 type EditorMode = "initial" | "append";
-type EditableLine = RfqResponseLineInput & { selected: boolean };
 type Attempt = { payloadHash: string; idempotencyKey: string };
 
+const lineInputClass = "h-9 w-32 rounded-lg border px-2 tabular-nums max-sm:w-full";
 const DECIMAL_PATTERN = /^\d+(?:\.\d{1,4})?$/;
-const PARTICIPATION_LABELS: Record<string, readonly [string, string]> = {
-  planned: ["计划参与", "Planned"],
-  invited_internal: ["已内部邀请", "Invited internally"],
-  response_recorded: ["已记录响应", "Response recorded"],
-  declined: ["已拒绝", "Declined"],
-  withdrawn: ["已撤回", "Withdrawn"],
-  closed: ["已关闭", "Closed"],
-};
-
 function isPositive(value: string) {
   if (!DECIMAL_PATTERN.test(value)) return false;
   const [whole, fraction = ""] = value.split(".");
@@ -45,6 +36,20 @@ function isNonNegative(value: string) {
   if (!DECIMAL_PATTERN.test(value)) return false;
   const [whole, fraction = ""] = value.split(".");
   return BigInt(whole) * 10_000n + BigInt(fraction.padEnd(4, "0")) >= 0n;
+}
+
+// A line is part of the quote once it has a unit price.
+const isQuoted = (line: RfqResponseLineInput) => line.unitPrice.trim() !== "";
+
+// The total as the server will record it: each line's amount rounded to four
+// decimals (rfq-supplier-response-command-service.mjs lineAmount). "" until
+// every price typed so far can be counted.
+function quoteTotal(lines: RfqResponseLineInput[]) {
+  const quoted = lines.filter(isQuoted);
+  if (!quoted.length || !quoted.every((line) => isPositive(line.quantity) && isNonNegative(line.unitPrice))) return "";
+  const units = (value: string) => { const [whole, fraction = ""] = value.split("."); return BigInt(whole) * 10_000n + BigInt(fraction.padEnd(4, "0")); };
+  const total = quoted.reduce((sum, line) => sum + (units(line.quantity) * units(line.unitPrice) + 5_000n) / 10_000n, 0n);
+  return `${total / 10_000n}.${String(total % 10_000n).padStart(4, "0")}`;
 }
 
 function dateInput(value?: string | null) {
@@ -107,7 +112,7 @@ function rfqLinePrefill(record: ProcurementRfqDocument, quotation: ProcurementRf
   }));
 }
 
-function initialLines(record: ProcurementRfqDocument, quotation: ProcurementRfqQuotation | null, prefill: LinePrefill): EditableLine[] {
+function initialLines(record: ProcurementRfqDocument, quotation: ProcurementRfqQuotation | null, prefill: LinePrefill): RfqResponseLineInput[] {
   const previous = new Map((quotation?.latestRevision?.lines || []).map((line) => [line.rfqLineId || "", line]));
   return record.lines.map((line) => {
     const prior = previous.get(line.id);
@@ -116,7 +121,6 @@ function initialLines(record: ProcurementRfqDocument, quotation: ProcurementRfqQ
       quantity: prior?.quantity ?? prefill[line.id]?.quantity?.value ?? "",
       unitPrice: prior?.unitPrice ?? "",
       deliveryDate: dateInput(prior?.deliveryDate) || prefill[line.id]?.deliveryDate?.value || "",
-      selected: Boolean(prior),
     };
   });
 }
@@ -160,7 +164,7 @@ export function RfqSupplierResponseDialog({
   const [validUntil, setValidUntil] = useState(dateInput(quotation?.latestRevision?.validity));
   const [deliveryDate, setDeliveryDate] = useState(dateInput(quotation?.latestRevision?.deliveryDate));
   const [linePrefill] = useState<LinePrefill>(() => rfqLinePrefill(record, quotation));
-  const [lines, setLines] = useState<EditableLine[]>(() => initialLines(record, quotation, linePrefill));
+  const [lines, setLines] = useState<RfqResponseLineInput[]>(() => initialLines(record, quotation, linePrefill));
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   // The item's earlier PO prices in the quotation currency and the RFQ line's
@@ -169,32 +173,32 @@ export function RfqSupplierResponseDialog({
   const priceHistory = usePriceHistory(open ? record.lines.map(historyKeyOf) : []);
   const attemptRef = useRef<Attempt | null>(null);
   const submittingRef = useRef(false);
-  // The error sits below the line table: bring it into view when it appears.
+  // The error sits at the end of the form: bring it into view when it appears.
   const errorRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
   }, [error]);
 
-  const updateLine = (lineId: string, field: keyof RfqResponseLineInput | "selected", value: string | boolean) => {
-    // Typing a unit price includes the line; untick it to leave it out.
-    const includes = field === "unitPrice" && value !== "";
-    setLines((current) => current.map((line) => line.rfqLineId === lineId ? { ...line, [field]: value, ...(includes ? { selected: true } : {}) } : line));
+  const updateLine = (lineId: string, field: keyof RfqResponseLineInput, value: string) => {
+    setLines((current) => current.map((line) => line.rfqLineId === lineId ? { ...line, [field]: value } : line));
     setError(null);
   };
 
   const validate = (requestedMode: "draft" | "submitted") => {
     if (!participant) return tr("请选择一个有效的询价单供应商参与记录。", "Select a valid RFQ supplier participation record.");
     if (!["open", "collecting_quotes"].includes(record.status || "")) return tr("当前询价单状态不允许录入新的供应商响应。", "The current RFQ status does not allow new supplier responses.");
-    const selected = lines.filter((line) => line.selected);
-    if (selected.length === 0) return tr("请在“录入”列至少勾选一条询价单行。", "Tick at least one RFQ line in the Include column.");
+    const quoted = lines.filter(isQuoted);
+    const unpriced = lines.filter((line) => !isQuoted(line)).map((line) => linePosition(line.rfqLineId));
+    if (lines.length === 1 && !quoted.length) return tr("请填写单价。", "Enter the unit price.");
+    if (!quoted.length) return tr("请至少为一行填写单价。", "Enter a unit price for at least one line.");
     if (!/^[A-Za-z]{3}$/.test(currency.trim())) return tr("币种必须是三位 ISO 4217 代码。", "Currency must be a three-letter ISO 4217 code.");
-    for (const line of selected) {
+    for (const line of quoted) {
       const position = linePosition(line.rfqLineId);
       if (!isPositive(line.quantity)) return tr(`第 ${position} 行的报价数量必须是正数，最多四位小数。`, `Quoted quantity on line ${position} must be positive with no more than four decimal places.`);
       if (!isNonNegative(line.unitPrice)) return tr(`第 ${position} 行的单价必须是非负数，最多四位小数。`, `Unit price on line ${position} must be zero or more with no more than four decimal places.`);
       if (line.deliveryDate && !/^\d{4}-\d{2}-\d{2}$/.test(line.deliveryDate)) return tr(`第 ${position} 行的交期格式无效。`, `Delivery date on line ${position} is invalid.`);
     }
-    if (requestedMode === "submitted" && selected.length !== record.lines.length) return tr("正式提交必须覆盖全部询价单行项目。", "A submitted quotation must cover every RFQ line item.");
+    if (requestedMode === "submitted" && unpriced.length) return tr(`第 ${unpriced.join("、")} 行还没有单价。请补上，或先保存草稿。`, `No unit price on line ${unpriced.join(", ")} yet. Enter it, or save a draft.`);
     return null;
   };
 
@@ -211,7 +215,7 @@ export function RfqSupplierResponseDialog({
       validUntil: validUntil || null,
       deliveryDate: deliveryDate || null,
       paymentTerms: paymentTerms.trim() || null,
-      lines: lines.filter((line) => line.selected).map(({ selected: _selected, ...line }) => ({ ...line, deliveryDate: line.deliveryDate || null })),
+      lines: lines.filter(isQuoted).map((line) => ({ ...line, deliveryDate: line.deliveryDate || null })),
     } satisfies Omit<RfqSupplierResponseCommandInput, "idempotencyKey">;
     const payloadHash = JSON.stringify(payloadWithoutKey);
     const attempt = attemptRef.current?.payloadHash === payloadHash
@@ -223,7 +227,7 @@ export function RfqSupplierResponseDialog({
     const suggestionTrail = buildSuggestionTrail({
       origin: "form",
       prefills: Object.fromEntries(Object.entries(linePrefill).flatMap(([lineId, entries]) => Object.entries(entries).map(([field, entry]) => [`line${position.get(lineId)}.${field}`, entry as PrefillEntry])).slice(0, 40)),
-      values: Object.fromEntries(lines.flatMap((line) => [[`line${position.get(line.rfqLineId)}.quantity`, line.selected ? line.quantity : ""], [`line${position.get(line.rfqLineId)}.deliveryDate`, line.selected ? line.deliveryDate || "" : ""]])),
+      values: Object.fromEntries(lines.flatMap((line) => [[`line${position.get(line.rfqLineId)}.quantity`, isQuoted(line) ? line.quantity : ""], [`line${position.get(line.rfqLineId)}.deliveryDate`, isQuoted(line) ? line.deliveryDate || "" : ""]])),
     });
     const payload: RfqSupplierResponseCommandInput = { ...payloadWithoutKey, idempotencyKey: attempt.idempotencyKey, ...(suggestionTrail ? { suggestionTrail } : {}) };
     submittingRef.current = true;
@@ -244,40 +248,55 @@ export function RfqSupplierResponseDialog({
     }
   };
 
-  const title = mode === "append" ? tr("新增报价修订", "Add quote revision") : tr("录入供应商报价", "Record supplier quotation");
+  const revision = quotation?.latestRevision?.revisionNumber || quotation?.revisionNumber || 0;
+  const title = mode === "append" ? tr("新增报价修订", "Add quote revision") : tr("录入报价", "Record quote");
   const canSubmit = mode === "append" ? canRevise : canCreate;
+  // One line needs no number, and its own date is the quote's.
+  const several = record.lines.length > 1;
+  const overallDate = several || Boolean(dateInput(quotation?.latestRevision?.deliveryDate));
+  const total = quoteTotal(lines);
+  const headers = [tr("物料", "Item"), tr("需求数量", "Requested"), tr("单价", "Unit price"), tr("报价数量", "Quoted quantity"), tr("交期", "Delivery date")];
   return (
-    <Modal open={open} onClose={submitting ? () => undefined : onClose} title={title} subtitle={tr("保存后会生成新的报价修订，已有修订不变。", "Saving adds a quote revision. Earlier ones stay as they are.")} width={900} footer={(
+    <Modal open={open} onClose={submitting ? () => undefined : onClose} title={title} subtitle={`${participant?.supplierName || participant?.supplierId || "—"} · ${record.number || record.id}`} width={900} footer={(
       <>
         <button type="button" className={`${listButtonClass.secondary} disabled:opacity-60`} disabled={submitting} onClick={onClose}>{tr("取消", "Cancel")}</button>
         <button type="button" data-testid="rfq-response-save-draft" className={`${listButtonClass.secondary} disabled:cursor-not-allowed disabled:opacity-60`} disabled={submitting || !canSubmit} onClick={() => void submit("draft")}><Save size={13} />{tr("保存草稿", "Save draft")}</button>
-        <button type="button" data-testid="rfq-response-submit" className={`${listButtonClass.primary} disabled:cursor-not-allowed`} disabled={submitting || !canSubmit} onClick={() => void submit("submitted")}><Send size={13} />{tr("记录并提交报价", "Record and submit quotation")}</button>
+        <button type="button" data-testid="rfq-response-submit" className={`${listButtonClass.primary} disabled:cursor-not-allowed`} disabled={submitting || !canSubmit} onClick={() => void submit("submitted")}><Send size={13} />{submitting ? tr("保存中…", "Saving…") : tr("提交报价", "Submit quote")}</button>
       </>
     )}>
       <div className="space-y-5" data-testid="rfq-supplier-response-editor">
-        {!canSubmit && <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800"><AlertTriangle size={15} className="mt-0.5" />{tr("当前用户没有执行此项报价操作的权限。", "You do not have permission to perform this quotation action.")}</div>}
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-lg bg-slate-50 p-3"><div className="text-xs" style={{ color: A.sub }}>{tr("询价单", "RFQ")}</div><div className="mt-1 text-sm font-medium">{record.number || record.id}</div></div>
-          <div className="rounded-lg bg-slate-50 p-3"><div className="text-xs" style={{ color: A.sub }}>{tr("供应商", "Supplier")}</div><div className="mt-1 text-sm font-medium">{participant?.supplierName || participant?.supplierId || "—"}</div><div className="mt-1 text-[11px]" style={{ color: A.sub }}>{participant?.supplierId} · {(PARTICIPATION_LABELS[participant?.status || ""]?.[language === "en-US" ? 1 : 0]) || participant?.status || "—"}</div></div>
-          <div className="rounded-lg bg-slate-50 p-3"><div className="text-xs" style={{ color: A.sub }}>{tr("当前报价修订", "Current quote revision")}</div><div className="mt-1 text-sm font-medium">{mode === "append" ? tr(`报价修订 ${quotation?.latestRevision?.revisionNumber || quotation?.revisionNumber || "—"}`, `Quote revision ${quotation?.latestRevision?.revisionNumber || quotation?.revisionNumber || "—"}`) : tr("尚未创建报价", "No quotation created")}</div></div>
-        </div>
-        {mode === "append" && <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-blue-800">{tr("现有报价历史不会被修改，本次保存将创建新的报价修订。", "Existing quotation history will remain unchanged. Saving creates a new quote revision.")}</div>}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <p className="text-xs" style={{ color: A.sub }}>{!canSubmit
+          ? tr("当前用户没有执行此项报价操作的权限。", "You do not have permission to perform this quotation action.")
+          : mode === "append"
+            ? tr(`保存后成为报价修订 ${revision + 1}，报价修订 ${revision} 保留不变。`, `This becomes quote revision ${revision + 1}; quote revision ${revision} stays as it is.`)
+            : tr("草稿不算供应商已报价，提交后才算。", "A draft does not count as the supplier's quote until it is submitted.")}</p>
+        <Card className="overflow-hidden" data-testid="rfq-response-line-editor">
+          <div className={tableScrollClass} ref={listTableCardsRef}>
+            <table className={`w-full text-left ${tableBodyTextClass}`}>
+              <thead><tr style={listHeadRowStyle}>{headers.map((label) => <th className={thClass} style={{ color: A.gray1 }} key={label}>{label}</th>)}</tr></thead>
+              <tbody>{record.lines.map((line, index) => {
+                const editable = lines.find((item) => item.rfqLineId === line.id);
+                if (!editable) return null;
+                const lineName = tr(`第 ${index + 1} 行`, `line ${index + 1}`);
+                return <tr className={`${listRowClass} align-top`} style={listRowStyle(index, record.lines.length)} data-testid={`rfq-response-editor-line-${line.id}`} key={line.id}>
+                  <td className={tdClass}><div className="font-medium">{several ? `${index + 1}. ` : ""}{line.sku || line.itemName || line.itemId || "—"}</div>{line.sku && line.itemName ? <div className="mt-0.5 font-normal" style={{ color: A.sub }}>{line.itemName}</div> : null}</td>
+                  <td className="whitespace-nowrap px-4 py-3 tabular-nums">{rfqQuantity(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))}</td>
+                  <td className={tdClass}><input aria-label={`${tr("单价", "Unit price")} ${lineName}`} className={lineInputClass} inputMode="decimal" value={editable.unitPrice} onChange={(event) => updateLine(line.id, "unitPrice", event.target.value)} placeholder="0.00" />{historyKeyOf(line) && <div className="max-w-[260px]"><PriceHistoryFacts history={priceHistory.histories.get(historyKeyOf(line))} state={priceHistory.state} testId={`rfq-response-price-history-${line.id}`} /></div>}</td>
+                  <td className={tdClass}><input aria-label={`${tr("报价数量", "Quoted quantity")} ${lineName}`} className={lineInputClass} inputMode="decimal" value={editable.quantity} onChange={(event) => updateLine(line.id, "quantity", event.target.value)} placeholder="0" /><div><PrefillSourceChip entry={linePrefill[line.id]?.quantity} current={editable.quantity} testId={`rfq-response-prefill-quantity-${line.id}`} /></div></td>
+                  <td className={tdClass}><input aria-label={`${tr("行交期", "Line delivery date")} ${lineName}`} type="date" className={lineInputClass} value={editable.deliveryDate || ""} onChange={(event) => updateLine(line.id, "deliveryDate", event.target.value)} /><div><PrefillSourceChip entry={linePrefill[line.id]?.deliveryDate} current={editable.deliveryDate || ""} testId={`rfq-response-prefill-date-${line.id}`} /></div></td>
+                </tr>;
+              })}</tbody>
+            </table>
+          </div>
+          <div className="flex items-baseline justify-end gap-3 border-t border-slate-100 px-4 py-3 text-sm" data-testid="rfq-response-total"><span style={{ color: A.sub }}>{tr("合计", "Total")}</span><span className="font-semibold tabular-nums">{total ? rfqMoney(total, currency, locale) : "—"}</span></div>
+        </Card>
+        <div className={`grid gap-3 sm:grid-cols-2 ${overallDate ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
           <label className={fieldLabelClass} style={fieldLabelStyle}>{tr("币种", "Currency")}<input aria-label={tr("币种", "Currency")} className="uppercase" style={fieldControlStyle} maxLength={3} value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} /></label>
           <label className={fieldLabelClass} style={fieldLabelStyle}>{tr("付款条款", "Payment terms")}<input aria-label={tr("付款条款", "Payment terms")} style={fieldControlStyle} placeholder={tr("例如 NET30", "For example, NET30")} value={paymentTerms} onChange={(event) => setPaymentTerms(event.target.value)} /></label>
           <label className={fieldLabelClass} style={fieldLabelStyle}>{tr("报价有效期", "Quotation valid until")}<input aria-label={tr("报价有效期", "Quotation valid until")} type="date" style={fieldControlStyle} value={validUntil} onChange={(event) => setValidUntil(event.target.value)} /></label>
-          <label className={fieldLabelClass} style={fieldLabelStyle}>{tr("整体交付日期", "Overall delivery date")}<input aria-label={tr("整体交付日期", "Overall delivery date")} type="date" style={fieldControlStyle} value={deliveryDate} onChange={(event) => setDeliveryDate(event.target.value)} /></label>
+          {overallDate ? <label className={fieldLabelClass} style={fieldLabelStyle}>{tr("整体交付日期", "Overall delivery date")}<input aria-label={tr("整体交付日期", "Overall delivery date")} type="date" style={fieldControlStyle} value={deliveryDate} onChange={(event) => setDeliveryDate(event.target.value)} /></label> : null}
         </div>
-        <div className="space-y-1 text-xs" style={{ color: A.sub }}>
-          <p>{tr("保存草稿不会记录为供应商已响应。", "Saving a draft does not mark the supplier as having responded.")}</p>
-          <p>{tr("正式提交需要覆盖全部询价单行项目。", "A formal submission must cover every RFQ line item.")}</p>
-        </div>
-        <Card className="overflow-hidden" data-testid="rfq-response-line-editor">
-          <div className="border-b p-4"><h3 className="text-sm font-semibold">{tr("询价单行项目", "RFQ line items")}</h3><p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("为供应商报价的每一行填写单价。", "Enter a unit price for each line the supplier quoted.")}</p></div>
-          <div className="overflow-x-auto"><table className={`w-full min-w-[850px] text-left ${tableBodyTextClass}`}><thead><tr style={listHeadRowStyle}>{[tr("录入", "Include"), tr("询价单行 / SKU / 物料", "RFQ line / SKU / item"), tr("需求数量", "Required quantity"), tr("报价数量", "Quoted quantity"), tr("单价", "Unit price"), tr("行交期", "Line delivery date")].map((label) => <th className={thClass} style={{ color: A.gray1 }} key={label}>{label}</th>)}</tr></thead><tbody>{record.lines.map((line, index) => { const editable = lines.find((item) => item.rfqLineId === line.id); if (!editable) return null; const lineName = tr(`第 ${index + 1} 行`, `line ${index + 1}`); return <tr className={`${listRowClass} align-top`} style={listRowStyle(index, record.lines.length)} data-testid={`rfq-response-editor-line-${line.id}`} key={line.id}><td className={tdClass}><input aria-label={`${tr("选择", "Select")} ${lineName}`} type="checkbox" checked={editable.selected} onChange={(event) => updateLine(line.id, "selected", event.target.checked)} /></td><td className={tdClass}><div className="font-medium" title={line.id}>{tr(`第 ${linePosition(line.id)} 行`, `Line ${linePosition(line.id)}`)}</div><div className="mt-1" style={{ color: A.sub }}>{line.sku || "—"} · {line.itemName || line.itemId || "—"}</div></td><td className="px-4 py-3 tabular-nums">{rfqQuantity(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))}</td><td className={tdClass}><input aria-label={`${tr("报价数量", "Quoted quantity")} ${lineName}`} className="h-9 w-32 rounded-lg border px-2 tabular-nums" inputMode="decimal" value={editable.quantity} onChange={(event) => updateLine(line.id, "quantity", event.target.value)} placeholder="0.0000" /><div><PrefillSourceChip entry={linePrefill[line.id]?.quantity} current={editable.quantity} testId={`rfq-response-prefill-quantity-${line.id}`} /></div></td><td className={tdClass}><input aria-label={`${tr("单价", "Unit price")} ${lineName}`} className="h-9 w-32 rounded-lg border px-2 tabular-nums" inputMode="decimal" value={editable.unitPrice} onChange={(event) => updateLine(line.id, "unitPrice", event.target.value)} placeholder="0.0000" />{historyKeyOf(line) && <div className="max-w-[260px]"><PriceHistoryFacts history={priceHistory.histories.get(historyKeyOf(line))} state={priceHistory.state} testId={`rfq-response-price-history-${line.id}`} /></div>}</td><td className={tdClass}><input aria-label={`${tr("行交期", "Line delivery date")} ${lineName}`} type="date" className="h-9 rounded-lg border px-2" value={editable.deliveryDate || ""} onChange={(event) => updateLine(line.id, "deliveryDate", event.target.value)} /><div><PrefillSourceChip entry={linePrefill[line.id]?.deliveryDate} current={editable.deliveryDate || ""} testId={`rfq-response-prefill-date-${line.id}`} /></div></td></tr>; })}</tbody></table></div>
-        </Card>
         {error && <div ref={errorRef} role="alert" className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800" data-testid="rfq-response-error"><div className="flex items-start gap-2"><AlertTriangle size={15} className="mt-0.5" />{error}</div>{/重新加载|reload/i.test(error) && <button type="button" className="inline-flex items-center gap-2 font-semibold text-red-800" onClick={async () => { await onReload(); onClose(); }}><RefreshCw size={14} />{tr("重新加载", "Reload")}</button>}</div>}
-        {submitting && <div className="flex items-center gap-2 text-xs" style={{ color: A.sub }}><Check size={14} />{tr("正在等待服务器确认，成功后将重新读取询价单。", "Waiting for server confirmation. The RFQ will reload after a successful save.")}</div>}
       </div>
     </Modal>
   );
