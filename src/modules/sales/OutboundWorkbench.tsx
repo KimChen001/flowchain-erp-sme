@@ -2252,9 +2252,7 @@ function OrderDetail({ id }: { id: string }) {
   ).length;
   const stage = salesOrderStage(data.order),
     stageHint = salesOrderStageHint(data.order, stage);
-  // The order's steps (design audit L7-42). A note adds to its step's name (a
-  // day, a count, what is missing); a finished step that has nothing to add
-  // has none, and an order not shipped yet says so once, under Shipped.
+  // The order's steps (design audit L7-42), each with a short note.
   const billing = (invoices || []).filter((invoice) => !["draft", "cancelled", "void", "voided"].includes(invoice.status)),
     unpaid = billing.filter((invoice) => invoice.paymentStatus !== "settled").length,
     postedShipments = data.shipments.filter((shipment) => shipment.postingStatus === "posted").length;
@@ -2271,18 +2269,24 @@ function OrderDetail({ id }: { id: string }) {
             : data.order.createdAt
               ? formatInstantDay(data.order.createdAt, locale, timezone)
               : "",
-    reserved: stepDone("reserved") ? "" : status(data.order.reservationStatus),
+    reserved: stepDone("reserved") ? say("Reserved", "已预留") : status(data.order.reservationStatus),
     shipped: postedShipments
       ? say(`${postedShipments} ${postedShipments === 1 ? "shipment" : "shipments"} posted`, `已过账 ${postedShipments} 张发货单`)
       : status(data.order.fulfillmentStatus),
-    invoiced: invoicing === null ? "—" : stepDone("invoiced") || invoicing === "nothing_shipped" ? "" : say(...INVOICING_STATES[invoicing].label),
+    invoiced: invoicing === null ? "—" : say(...INVOICING_STATES[invoicing].label),
     paid:
       invoices === null
         ? "—"
-        : !stepDone("paid") && unpaid
-          ? say(`${unpaid} ${unpaid === 1 ? "invoice" : "invoices"} to be paid`, `${unpaid} 张发票待收款`)
-          : "",
+        : stepDone("paid")
+          ? say("Paid", "已收款")
+          : unpaid
+            ? say(`${unpaid} ${unpaid === 1 ? "invoice" : "invoices"} to be paid`, `${unpaid} 张发票待收款`)
+            : "",
   };
+  // A note adds to its step's name: a finished step does not say its name
+  // again, and an order not shipped yet says so once, under Shipped.
+  for (const key of ["reserved", "invoiced", "paid"] as const) if (stepDone(key)) progressNotes[key] = "";
+  if (invoicing === "nothing_shipped") progressNotes.invoiced = "";
   const sectionBody: Record<string, () => React.ReactNode> = {
     reservations: () => (
       <Section id="reservations" title={copy("预留记录")} key="reservations">
