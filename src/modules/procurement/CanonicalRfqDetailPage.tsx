@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Ban, ExternalLink, FilePlus2, Play, Scale, TriangleAlert } from "lucide-react";
+import { Ban, FilePlus2, Play, Scale, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 import { A, Card, useConfirm } from "../../components/ui";
 import { StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
@@ -14,7 +14,6 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
-import { DocumentNumber } from "../../lib/documentNumbers";
 import { BackToListLink } from "./BackToListLink";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
@@ -74,18 +73,11 @@ const RESPONSE_STATE_LABELS: Labels = {
   withdrawn: ["已撤回", "Withdrawn"],
 };
 
-// How a quotation revision was recorded, and how a related record relates to this RFQ.
+// How a quotation revision was recorded, when it was not typed in by a buyer:
+// every quote is recorded that way, so saying it on each one says nothing.
 const REVISION_SOURCE_LABELS: Labels = {
-  internal_recording: ["内部录入", "Recorded internally"],
   local_demo_scenario: ["演练场景", "Walkthrough scenario"],
   local_walkthrough_scenario: ["演练场景", "Walkthrough scenario"],
-};
-
-const RELATION_LABELS: Labels = {
-  canonical_record: ["本询价单", "This RFQ"],
-  source_request: ["来源采购申请", "Source PR"],
-  linked_po: ["关联采购订单", "Linked purchase order"],
-  quotation: ["供应商报价", "Supplier quotation"],
 };
 
 // The server's notes on how RFQs work, not on this RFQ's records. The page
@@ -149,56 +141,20 @@ function useRfqDates() {
   return { day, when };
 }
 
-function RelatedEvidence({ record }: { record: ProcurementRfqDocument }) {
-  const { language } = useI18n();
-  const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
-  return (
-    <Card className="p-4" data-testid="rfq-related-evidence">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h2 className="fc-section-title" style={{ color: A.label }}>{tr("相关记录", "Related records")}</h2>
-          <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("与此询价单直接关联的采购申请、采购订单和报价。", "Purchase requests, purchase orders and quotations linked to this RFQ.")}</p>
-        </div>
-        <ExternalLink size={16} style={{ color: A.sub }} />
-      </div>
-      <div className="mt-3 divide-y">
-        {record.relatedEvidence.map((item) => {
-          const path = item.type === "pr"
-            ? `/app/procurement/requests/${encodeURIComponent(item.id)}`
-            : item.type === "po"
-              ? `/app/procurement/orders/${encodeURIComponent(item.id)}`
-              : "";
-          return (
-            <div key={`${item.type}:${item.id}`} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
-              <div>
-                <span className="font-medium">{item.type === "pr" ? <DocumentNumber type="purchase_request" id={item.id} number={item.label} /> : item.type === "po" ? <DocumentNumber type="purchase_order" id={item.id} number={item.label} /> : item.type === "supplier_quotation" ? record.quotations.find((quotation) => quotation.id === item.id)?.supplierName || item.label : item.label}</span>
-                <span className="ml-2" style={{ color: A.sub }}>{RELATION_LABELS[item.relation]?.[language === "en-US" ? 1 : 0] || item.relation}</span>
-              </div>
-              {path ? <Link className="font-semibold text-blue-600" to={path}>{tr("打开记录", "Open record")}</Link> : <span style={{ color: A.sub }}>{item.relation === "canonical_record" ? tr("当前页面", "This page") : item.relation === "quotation" ? tr("在上方报价中查看", "Shown in the quotations above") : tr("暂无详情页", "No page to open")}</span>}
-            </div>
-          );
-        })}
-        {record.relatedEvidence.length === 0 && <div className="py-5 text-center text-xs" style={{ color: A.sub }}>{tr("暂无关联记录。", "No linked records.")}</div>}
-      </div>
-    </Card>
-  );
-}
-
-// The current revision's status, total, date and lines are the row's own, so
-// here it is only named; an earlier one shows them.
 function RevisionSummary({ revision, currency }: { revision: ProcurementQuotationRevision; currency: string }) {
   const { language, locale } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const { when } = useRfqDates();
+  const source = revision.source && revision.source !== "internal_recording" ? REVISION_SOURCE_LABELS[revision.source]?.[language === "en-US" ? 1 : 0] || revision.source : "";
   return (
     <div className="border-t py-2 first:border-t-0 first:pt-0" data-testid={`rfq-revision-${revision.id}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">{tr(`报价修订 ${revision.revisionNumber}`, `Quote revision ${revision.revisionNumber}`)} · {revision.isLatest ? tr("当前版本", "Current") : tr("历史版本", "Earlier")}</span>
         {!revision.isLatest && <span>{statusLabel(revision.status, QUOTATION_STATUS_LABELS, language)} · <span className="whitespace-nowrap tabular-nums">{money(revision.quotedAmount, revision.currency || currency, locale)}</span></span>}
       </div>
-      <div className="mt-1 text-[11px]" style={{ color: A.sub }}>
-        {!revision.isLatest && <><span className="whitespace-nowrap">{when(revision.submittedAt || revision.createdAt)}</span> · </>}{revision.source ? REVISION_SOURCE_LABELS[revision.source]?.[language === "en-US" ? 1 : 0] || revision.source : tr("未提供来源", "Source not provided")}
-      </div>
+      {(!revision.isLatest || source) && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>
+        {!revision.isLatest && <span className="whitespace-nowrap">{when(revision.submittedAt || revision.createdAt)}</span>}{!revision.isLatest && source && " · "}{source}
+      </div>}
       {!revision.isLatest && revision.lines.map((line) => (
         <div key={line.id} className="mt-1 text-[11px]" style={{ color: A.sub }} data-testid={`rfq-revision-line-${line.id}`}>
           {line.sku || line.itemName || line.itemId || line.id} · {number(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))} · {money(line.unitPrice, revision.currency || currency, locale)}
@@ -328,7 +284,6 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
           {!responseWorkflowOpen && <span className="text-xs" style={{ color: A.sub }} data-testid="rfq-response-closed-note">{record.status === "draft" ? tr("打开询价单后才能录入供应商报价。", "Open the RFQ to record supplier quotes.") : record.status === "closed" ? tr("询价单已关闭，不再录入供应商报价。", "This RFQ is closed, so it takes no more supplier quotes.") : record.status === "cancelled" ? tr("询价单已取消，不再录入供应商报价。", "This RFQ was cancelled, so it takes no more supplier quotes.") : tr("当前询价单状态不允许录入新的供应商响应。", "The current RFQ status does not allow new supplier responses.")}</span>}
         </div>
         <OverviewFieldGrid className="mt-5" fields={([
-            [tr("询价单编号", "RFQ number"), rfqNumber],
             [tr("截止日期", "Due date"), day(record.dueDate)],
             [tr("币种", "Currency"), record.currency || "—"],
             // The request and order open from here (design audit U-18).
@@ -369,7 +324,7 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
             const invitable = invitableNow(supplier);
             const declinable = Boolean(award && quotation && award.supplierId !== supplier.supplierId);
             const supplierName = supplier.supplierName || "";
-            return <div key={supplier.supplierId} className="rounded-lg border p-3 text-xs" data-testid={`rfq-participant-${supplier.supplierId}`}><div className="flex items-start justify-between gap-2"><div><div className="font-medium">{supplier.supplierName || tr("未提供名称", "Name not provided")}</div><ParticipantStates supplierId={supplier.supplierId} participation={statusLabel(supplier.status, PARTICIPATION_STATUS_LABELS, language)} participationCode={supplier.status} response={statusLabel(supplier.responseState, RESPONSE_STATE_LABELS, language)} responseCode={supplier.responseState} /></div>{!disabledByStatus && allowed && <button type="button" data-testid={`rfq-response-action-${supplier.supplierId}`} className={`${rowActionClass.primary} shrink-0 gap-1`} onClick={() => openEditor(supplier)}><FilePlus2 size={13} />{actionLabel}</button>}</div>{quotation && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>{tr("当前报价修订", "Current quote revision")}: {quotation.latestRevision?.revisionNumber || quotation.revisionNumber || "—"} · {tr("历史报价修订只读", "Earlier quote revisions are read-only")}</div>}{(invitable || declinable) && <div className="mt-2">{invitable && <RfqSupplierMessageButton label={tr("复制邀请邮件", "Copy invitation")} text={invitationFor(supplierName)} testId={`rfq-copy-invitation-${supplier.supplierId}`} />}{declinable && <RfqSupplierMessageButton label={tr("复制未中选通知", "Copy decline note")} text={declineFor(supplierName)} testId={`rfq-copy-decline-${supplier.supplierId}`} />}</div>}</div>;
+            return <div key={supplier.supplierId} className="rounded-lg border p-3 text-xs" data-testid={`rfq-participant-${supplier.supplierId}`}><div className="flex items-start justify-between gap-2"><div><div className="font-medium">{supplier.supplierName || tr("未提供名称", "Name not provided")}</div><ParticipantStates supplierId={supplier.supplierId} participation={statusLabel(supplier.status, PARTICIPATION_STATUS_LABELS, language)} participationCode={supplier.status} response={statusLabel(supplier.responseState, RESPONSE_STATE_LABELS, language)} responseCode={supplier.responseState} /></div>{!disabledByStatus && allowed && <button type="button" data-testid={`rfq-response-action-${supplier.supplierId}`} className={`${rowActionClass.primary} shrink-0 gap-1`} onClick={() => openEditor(supplier)}><FilePlus2 size={13} />{actionLabel}</button>}</div>{(invitable || declinable) && <div className="mt-2">{invitable && <RfqSupplierMessageButton label={tr("复制邀请邮件", "Copy invitation")} text={invitationFor(supplierName)} testId={`rfq-copy-invitation-${supplier.supplierId}`} />}{declinable && <RfqSupplierMessageButton label={tr("复制未中选通知", "Copy decline note")} text={declineFor(supplierName)} testId={`rfq-copy-decline-${supplier.supplierId}`} />}</div>}</div>;
           })}
           {record.suppliers.knownParticipants.length === 0 && <div className="rounded-lg bg-slate-50 p-4 text-xs" style={{ color: A.sub }}>{tr("当前询价单没有供应商参与记录。", "This RFQ has no supplier participation records.")}</div>}
         </div>
@@ -386,7 +341,6 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
         <ul className="mt-3 space-y-2 text-xs" style={{ color: A.sub }}>{recordNotes.map((note) => <li key={note}>{LIMITATION_LABELS[note]?.[language === "en-US" ? 1 : 0] || note}</li>)}</ul>
       </Card>}
 
-      <RelatedEvidence record={record} />
       {editor && <RfqSupplierResponseDialog key={`${editor.mode}:${editor.supplier.supplierId}:${record.updatedAt || ""}`} open={Boolean(editor)} record={record} participant={editor.supplier} mode={editor.mode} canCreate={canCreate} canRevise={canRevise} onClose={() => setEditor(null)} onReload={onReload} onSuccess={onSuccessReload} />}
     </div>
   );
