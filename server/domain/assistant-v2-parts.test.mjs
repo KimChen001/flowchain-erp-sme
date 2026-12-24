@@ -46,6 +46,7 @@ async function loadClient() {
     import CustomerInvoiceActionsCard from './src/modules/ai-assistant/v2/parts/CustomerInvoiceActionsCard.tsx'
     export const customerInvoiceCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(CustomerInvoiceActionsCard, { onNavigate: navigate, ...props })))
     import RfqActionsCard from './src/modules/ai-assistant/v2/parts/RfqActionsCard.tsx'
+    export { quoteDeliveryDay } from './src/modules/procurement/rfqFormat.ts'
     export const rfqCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(RfqActionsCard, { onNavigate: navigate, ...props })))
     import SalesOrderActionsCard from './src/modules/ai-assistant/v2/parts/SalesOrderActionsCard.tsx'
     export const salesOrderCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(SalesOrderActionsCard, { onNavigate: navigate, ...props })))
@@ -1204,6 +1205,11 @@ test('the RFQ card sets the quotes side by side, chooses none, and goes on to th
   // One line needs no line by line view; several do.
   assert.doesNotMatch(choose, /Compare line by line/)
   assert.match(card({ lines: [{ rfqLineId: 'RL-1' }, { rfqLineId: 'RL-2' }] }), /href="\/app\/procurement\/rfq\/RFQ-1\/comparison"[^>]*>Compare line by line</)
+  // The day recorded for the quote stands unless a line is later; without one
+  // it is the last line's, unsaid while a line has no day.
+  const deliveredOn = (deliveryDate, ...lines) => client.quoteDeliveryDay({ deliveryDate, lines: lines.map((day) => ({ deliveryDate: day })) })
+  assert.deepEqual([deliveredOn(null, '2030-02-20', '2030-02-06'), deliveredOn('2030-02-10', '2030-02-06', null), deliveredOn('2030-02-20T00:00:00.000Z'), deliveredOn('2030-03-01', '2030-02-06'), deliveredOn('2030-02-01', '2030-02-06')], ['2030-02-20', '2030-02-10', '2030-02-20', '2030-03-01', '2030-02-06'])
+  assert.deepEqual([deliveredOn(null, '2030-02-20', ''), deliveredOn(null), client.quoteDeliveryDay(null)], ['', '', ''])
   // Quotes that cannot be awarded are named, never offered.
   const partial = card({ responses: [quote('SUP-001', 'Acme', 12), quote('SUP-003', 'Baltic', 9, { comparisonEligibility: 'incomplete_coverage' })] })
   assert.match(partial, /Quote not complete: Baltic</)

@@ -18,7 +18,7 @@ import { compareQuote } from "../../../shared/price-history.mjs";
 import { belowRecordedMinimum, lowestQuotedTotal, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../../shared/rfq-line-markers.mjs";
 import { recordedMinimumKey, useRecordedMinimums } from "./rfqRecordedMinimums";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
-import { rfqMoney, rfqQuantity } from "./rfqFormat";
+import { quoteDeliveryDay, rfqMoney, rfqQuantity } from "./rfqFormat";
 import { RfqPurchaseOrderAction } from "./RfqPurchaseOrderAction";
 import { backLinkClass } from "./BackToListLink";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
@@ -185,7 +185,7 @@ function ResponseSummary({ responses }: { responses: RfqComparisonResponse[] }) 
             return <tr className={`${listRowClass} align-top`} style={listRowStyle(index, responses.length)} data-testid={`rfq-comparison-response-${response.supplierId}`} key={`${response.supplierId}:${response.quotationId}`}>
               <td className={tdClass}><div className="font-medium">{response.supplierName || tr("未提供名称", "Name not provided")}</div><div className="mt-1" style={{ color: A.sub }}>{response.supplierId}</div></td>
               <td className="px-4 py-3 text-right font-medium tabular-nums">{exactAmount(revision?.quotedAmount, revision?.currency)}</td>
-              <td className={tdClass}>{dateOnly(revision?.deliveryDate)}</td>
+              <td className={tdClass}>{dateOnly(quoteDeliveryDay(revision))}</td>
               <td className={tdClass}>{revision?.paymentTerms || "—"}</td>
               <td className={tdClass}>{dateOnly(revision?.validUntil)}</td>
               <td className={tdClass}><div>{response.coverage.matchedLineCount} / {response.coverage.requiredLineCount}</div>{response.coverage.state !== "complete" && <div className="mt-1" style={{ color: A.sub }}>{response.coverage.state === "not_applicable" ? tr("无目标行项目", "No target lines") : tr("覆盖不完整", "Incomplete")}</div>}</td>

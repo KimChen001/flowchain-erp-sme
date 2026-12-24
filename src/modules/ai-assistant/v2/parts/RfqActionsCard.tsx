@@ -10,7 +10,7 @@ import { RfqPurchaseOrderAction } from "../../../procurement/RfqPurchaseOrderAct
 import { procurementApi } from "../../../procurement/procurementApi";
 import { procurementErrorText } from "../../../procurement/procurementErrors";
 import type { RfqAwardDecision, RfqComparisonResponse, RfqSupplierComparison } from "../../../procurement/procurementTypes";
-import { rfqMoney } from "../../../procurement/rfqFormat";
+import { quoteDeliveryDay, rfqMoney } from "../../../procurement/rfqFormat";
 import { RFQ_CHANGED_EVENT } from "../../../purchasing/orderChanged";
 import { paymentTermsLabel, quantityWithUnit } from "../../../sales/salesOrderFacts";
 import { RfqInvitationsPart } from "./RfqInvitationsPart";
@@ -30,8 +30,6 @@ async function readRfq(id: string): Promise<Rfq> {
 const canBeChosen = (response: RfqComparisonResponse) => response.comparisonEligibility === "eligible" && Boolean(response.latestRevision?.quotedAmount && response.latestRevision.currency);
 const NOT_COMPLETE = new Set(["not_ready", "incomplete_coverage", "authority_missing"]);
 const nameOf = (response?: RfqComparisonResponse) => response?.supplierName || response?.supplierId || "";
-// The day the whole quote is delivered: its last line's.
-const deliveryOf = ({ latestRevision }: RfqComparisonResponse) => [latestRevision?.deliveryDate, ...(latestRevision?.lines || []).map((line) => line.deliveryDate)].filter(Boolean).map((day) => String(day).slice(0, 10)).sort().at(-1);
 
 // The quotes side by side, for the user to choose one with a reason, and then
 // the purchase order from it. Each is the user's own click, checked again by
@@ -83,7 +81,7 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
   const onlyLine = comparison?.lines.length === 1 ? comparison.lines[0] : null;
   const facts = (response: RfqComparisonResponse) => {
     const line = onlyLine ? rfqQuotedLine(response, onlyLine.rfqLineId) : null;
-    const delivery = deliveryOf(response);
+    const delivery = quoteDeliveryDay(response.latestRevision);
     return [
       line?.unitPrice ? copy.t("ai.v2.rfq.unitPrice", { quantity: quantityWithUnit(line.quantity || "", line.unit || onlyLine?.unit, copy.language), price: money(line.unitPrice, response.latestRevision?.currency) }) : "",
       delivery ? copy.t("ai.v2.rfq.delivery", { date: copy.day(delivery) }) : "",
