@@ -55,7 +55,7 @@ const REVISION_STATUS_LABELS: Record<string, readonly [string, string]> = {
 
 const PARTICIPATION_STATUS_LABELS: Record<string, readonly [string, string]> = {
   planned: ["计划参与", "Planned"],
-  invited_internal: ["已内部邀请", "Invited internally"],
+  invited_internal: ["已邀请", "Invited"],
   response_recorded: ["已记录响应", "Response recorded"],
   declined: ["已拒绝", "Declined"],
   withdrawn: ["已撤回", "Withdrawn"],
