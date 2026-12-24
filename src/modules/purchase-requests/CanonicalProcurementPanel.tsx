@@ -1473,7 +1473,7 @@ export default function CanonicalProcurementPanel({
             </div>
           )}
           <div className={tableScrollClass}>
-            <table className={`w-full min-w-[1100px] text-left ${tableBodyTextClass}`}>
+            <table className={`w-full min-w-[1080px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
                   <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("requestNumber")}</th>
@@ -1516,7 +1516,7 @@ export default function CanonicalProcurementPanel({
                           {[pr.lines[0]?.sku, pr.lines.length > 1 ? tr("moreLines").replace("{count}", String(pr.lines.length - 1)) : ""].filter(Boolean).join(" · ")}
                         </div>
                       </td>
-                      <td className={`${tdNameClass} max-w-[180px] truncate`} title={suppliers}>{suppliers || <span style={{ color: A.gray2 }}>{tr("notChosen")}</span>}</td>
+                      <td className={`${tdNameClass} max-w-[180px] truncate sm:max-[1439px]:max-w-[164px]`} title={suppliers}>{suppliers || <span style={{ color: A.gray2 }}>{tr("notChosen")}</span>}</td>
                       <td className={tdNowrapClass}>{requesterOf(pr)}</td>
                       <td className={tdNowrapClass} style={{ color: A.sub }}>{dayText(needByOf(pr))}</td>
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{amount(pr.totalAmount, pr.defaultCurrency)}</td>

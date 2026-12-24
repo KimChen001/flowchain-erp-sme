@@ -963,7 +963,7 @@ function OrderList() {
         ) : undefined}
       >
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[1120px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[1080px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
                 <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{copy("订单号")}</th>
@@ -990,7 +990,7 @@ function OrderList() {
                     <div className="text-[11px] font-normal" style={{ color: A.sub }}>{copy("更新时间")} {stamp(row.updatedAt)}</div>
                   </td>
                   {/* The whole name, wrapped when long, never cut off. */}
-                  <td className="min-w-[180px] max-w-[300px] whitespace-normal px-4 py-3">{row.customerName}</td>
+                  <td className="min-w-[150px] max-w-[300px] whitespace-normal px-4 py-3">{row.customerName}</td>
                   <td className={tdNowrapClass} data-testid={`sales-order-status-${row.id}`}>
                     <StatusChip label={say(...SALES_ORDER_STAGES[stage].label)} tone={SALES_ORDER_STAGES[stage].tone} />
                     {hint && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>{say(...hint)}</div>}
