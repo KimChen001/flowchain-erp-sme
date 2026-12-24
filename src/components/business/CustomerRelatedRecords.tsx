@@ -38,6 +38,8 @@ type Order = {
   fulfillmentStatus: string;
   promisedDate?: string | null;
   createdAt?: string | null;
+  // The day an imported order was placed.
+  orderDate?: string | null;
   lines?: OrderLine[];
 };
 type Invoice = {
@@ -100,12 +102,14 @@ const ORDER_STATUS: Record<string, [string, string]> = {
   draft: ["Draft", "草稿"],
   cancelled: ["Cancelled", "已取消"],
   on_hold: ["On hold", "已暂停"],
+  // Closed with some of it not shipped; one shipped in full reads Shipped.
+  closed: ["Closed", "已关闭"],
   confirmed: ["Confirmed", "已确认"],
   partially_fulfilled: ["Partly shipped", "部分发货"],
   fully_fulfilled: ["Shipped", "已发货"],
 };
 const orderStatusCode = (order: Order) =>
-  order.workflowStatus === "confirmed" && ["partially_fulfilled", "fully_fulfilled"].includes(order.fulfillmentStatus)
+  (order.workflowStatus === "confirmed" && order.fulfillmentStatus === "partially_fulfilled") || (["confirmed", "closed"].includes(order.workflowStatus) && order.fulfillmentStatus === "fully_fulfilled")
     ? order.fulfillmentStatus
     : order.workflowStatus;
 // A customer invoice's own words: "issued" reads 已开具 on an invoice.
@@ -267,7 +271,7 @@ export function CustomerRelatedRecords({ customer }: { customer: CustomerSummary
                           : order.orderNumber}
                       </td>
                       <td className={tdNowrapClass}><StatusChip label={pair(ORDER_STATUS[status], status)} tone={statusToneOf(status)} /></td>
-                      <td className={tdNowrapClass} style={{ color: A.sub }}>{formatCalendarDay(order.createdAt, locale)}</td>
+                      <td className={tdNowrapClass} style={{ color: A.sub }}>{formatCalendarDay(order.orderDate || order.createdAt, locale)}</td>
                       <td className={tdNowrapClass} style={{ color: A.sub }}>{formatCalendarDay(order.promisedDate, locale)}</td>
                       <td className={tdNumericRightClass}>{amount === null ? <span style={{ color: A.gray2 }}>{text("notPriced")}</span> : money(amount, order.currency)}</td>
                     </tr>

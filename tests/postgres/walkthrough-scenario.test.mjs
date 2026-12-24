@@ -191,7 +191,7 @@ test('the walkthrough scenario gives date-driven views real, relative, idempoten
     assert.equal(history.length, 60)
     assert.deepEqual([...new Set(history.map((order) => order.customerName))].sort(), ['Bluebird Distribution', 'Metro Service Group', 'Redwood Retail'])
     for (const order of history) {
-      assert.deepEqual([order.workflowStatus, order.reservationStatus, order.fulfillmentStatus, order.currency, order.metadata.historyRandomSeed], ['confirmed', 'not_reserved', 'fully_fulfilled', 'USD', 20261103], order.id)
+      assert.deepEqual([order.workflowStatus, order.reservationStatus, order.fulfillmentStatus, order.currency, order.metadata.historyRandomSeed], ['closed', 'not_reserved', 'fully_fulfilled', 'USD', 20261103], order.id)
       assert.equal(order.shipments.length, 1, order.id)
       const [shipment] = order.shipments
       const shipped = localDay(shipment.postedAt)

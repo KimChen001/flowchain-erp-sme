@@ -5,8 +5,11 @@
 // ("15036") is an SKU, not a quantity.
 //   - a reservation event:  "<quantity> · <reservation id>" (· <reason>, added below)
 //   - a stock movement:     "<SKU> · <warehouse id> · <quantity>"
-//   - an audit event:       "<document number> · <reason>", shown as recorded
+//   - an audit event:       "<document number> · <reason>", shown as recorded,
+//     but for the listed reason an order's rest was closed for
 // Kept free of React so it can be unit tested (server/domain/outbound-timeline-text.test.mjs).
+import { closeReasonInLanguage } from "../../i18n/salesOrderCloseReasons.ts";
+import type { OrderChanges } from "./orderChange.ts";
 import { quantityWithUnit } from "./salesOrderFacts.ts";
 
 export type TimelineRow = {
@@ -28,6 +31,8 @@ export type TimelineLookup = {
   warehouse?: (id: string) => string | undefined;
   // The unit an SKU is ordered in.
   unitForSku?: (sku: string) => string | null | undefined;
+  // A recorded change to the order, one sentence for each line changed.
+  change?: (changes: OrderChanges) => string[];
 };
 
 // The server writes this when a movement has no warehouse.
@@ -49,6 +54,9 @@ export function timelineSummary(row: TimelineRow, lookup: TimelineLookup): strin
         : lookup.warehouse?.(warehouseId) || "";
     return [sku, warehouse, quantity ? quantityWithUnit(quantity, lookup.unitForSku?.(sku), lookup.language) : ""].filter(Boolean).join(" · ");
   }
+  // "SO-… · <reason>": the reason is one of the listed ones, in English.
+  if (row.eventType === "sales_order_remainder_closed")
+    return [parts[0], closeReasonInLanguage(parts.slice(1).join(" · "), lookup.language)].filter(Boolean).join(" · ");
   return row.summary;
 }
 

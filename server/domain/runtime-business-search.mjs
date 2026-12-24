@@ -31,7 +31,7 @@ const NUMBERED = new Set(['purchase_request', 'rfq', 'purchase_order'])
 const numberOf = row => text(row?.number || row?.orderNumber || row?.documentNumber)
 // An imported order is also found by the number it had in the system used
 // before, and the result names that number when it is what was searched for.
-const earlierNumberOf = (entityType, row) => (entityType === 'purchase_order' ? text(row?.importedNumber) : '')
+const earlierNumberOf = (entityType, row) => (['purchase_order', 'sales_order'].includes(entityType) ? text(row?.importedNumber) : '')
 // The code a person knows a master record by (SKU, supplier or customer code),
 // shown under the name; the id stays in the link.
 const CODE_KEYS = { item: ['sku'], supplier: ['supplierCode', 'code'], customer: ['code', 'customerCode'], inventory_item: ['sku'], warehouse: ['code'] }

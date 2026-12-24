@@ -212,3 +212,80 @@ test('order history reads in Chinese on a phone, and a long file is drawn in par
   await page.getByTestId('data-import-remove-confirm').click()
   await expect(page.getByTestId('data-import-files-message')).toHaveText('历史.csv 已移除。')
 })
+
+// Past sales orders: twelve weeks of one item, so the demand page has enough
+// to forecast from, and one order that closed short.
+const SALES_HEADER = 'Sales order number,Customer code,Order date,SKU,Ordered quantity,Unit price,Shipped quantity,Shipped date,Promised date'
+test('sales history is imported, counts in demand, and is removed as a whole file', async ({ page }) => {
+  await login(page)
+  await page.goto('/app/sales/orders')
+  await page.getByTestId('data-import-link-sales-order-history').click()
+  await expect(page).toHaveURL(/\/app\/master-data\/import\?type=sales-order-history$/)
+  await expect(page.getByTestId('data-import-history-note')).toBeVisible()
+  await expect(page.getByTestId('data-import-page')).not.toContainText(/[㐀-鿿]/)
+
+  const weekly = Array.from({ length: 12 }, (_, week) => `SALE-${week + 1},CUST-BROWSER,${ago(3 + 7 * week)},BROWSER-IMPORT-SKU,14,9.50,14,${ago(2 + 7 * week)},`)
+  await page.getByTestId('data-import-file').setInputFiles(historyFile('sales-history.csv', [
+    ...weekly,
+    `SALE-90,CUST-BROWSER,${ago(120)},BROWSER-IMPORT-SKU,10,9.50,6,${ago(110)},${ago(112)}`,
+    `SALE-91,NO-SUCH-CUSTOMER,${ago(120)},BROWSER-IMPORT-SKU,10,9.50,10,${ago(110)},`,
+    `SALE-92,CUST-BROWSER,${ago(20)},BROWSER-IMPORT-SKU,10,9.50,0,,`,
+  ], SALES_HEADER))
+  await page.getByTestId('data-import-check').click()
+  await expect(page.getByTestId('data-import-counts')).toHaveText('15 rows: 13 to create, 0 already exist, 2 with errors')
+  await expect(page.getByTestId('data-import-row-15')).toContainText('No customer has this code')
+  await expect(page.getByTestId('data-import-row-16')).toContainText('Nothing on this order was shipped')
+  await shot(page, 's1-check-en')
+  await page.getByTestId('data-import-commit').click()
+  await expect(page.getByTestId('data-import-result-counts')).toHaveText('15 rows: 13 created, 0 already existed, 2 not imported')
+  const row = page.getByTestId('data-import-file-row').filter({ hasText: 'sales-history.csv' })
+  await expect(row.getByRole('cell').nth(2)).toHaveText('13')
+  await shot(page, 's2-results-en')
+
+  // The order that closed short says where it came from and asks for nothing.
+  await page.getByTestId('data-import-orders').locator('li').filter({ hasText: 'SALE-90' }).getByRole('link').click()
+  await expect(page.getByTestId('sales-order-imported')).toHaveText('Imported history · earlier number SALE-90')
+  await expect(page.locator('main')).not.toContainText(/[㐀-鿿]/)
+  // Orders can be written here, and still nothing can be done to this one.
+  await expect(page.locator('main')).not.toContainText('Sales order changes are not enabled')
+  await expect(page.locator('main').getByRole('button', { name: /reopen|change|reserve|ship|close|invoice/i })).toHaveCount(0)
+  await expect(page.getByTestId('sales-order-progress')).toHaveCount(0)
+  await shot(page, 's3-order-en')
+  const orderUrl = page.url()
+  await page.goto('/app/sales/orders')
+  await expect(page.getByText('Imported · SALE-1', { exact: true })).toBeVisible()
+  await shot(page, 's4-list-en')
+
+  await page.goto('/app/inventory/demand?item=browser-import-item')
+  await expect(page.getByText('Includes imported sales history.')).toBeVisible()
+  await shot(page, 's5-demand-en')
+
+  await page.goto('/app/master-data/import?type=sales-order-history')
+  await row.getByRole('button', { name: 'Remove' }).click()
+  await expect(page.getByTestId('data-import-remove')).toContainText('This deletes its 13 orders. Stock does not change.')
+  await page.getByTestId('data-import-remove-confirm').click()
+  await expect(page.getByTestId('data-import-files-message')).toHaveText('sales-history.csv was removed.')
+  await expect(row).toContainText('Removed')
+  await page.goto(orderUrl)
+  await expect(page.getByTestId('sales-order-imported')).toHaveCount(0)
+  await page.goto('/app/sales/orders')
+  await expect(page.getByText(/^Imported · /)).toHaveCount(0)
+})
+
+test('the sales history import reads in Chinese and fits a phone', async ({ page }) => {
+  await login(page, 'zh-CN')
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/app/master-data/import?type=sales-order-history')
+  await expect(page.getByTestId('data-import-type-sales-order-history')).toHaveText('历史销售订单')
+  await page.getByTestId('data-import-file').setInputFiles(historyFile('历史销售.csv', [`销-1,CUST-BROWSER,${ago(60)},BROWSER-IMPORT-SKU,3,9.5,3,${ago(58)},`], SALES_HEADER))
+  await page.getByTestId('data-import-check').click()
+  await expect(page.getByTestId('data-import-row-2')).toContainText('新建')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await page.getByTestId('data-import-commit').click()
+  await expect(page.getByTestId('data-import-files')).toContainText('历史销售.csv')
+  await shot(page, 's6-results-zh-phone')
+  await page.getByTestId('data-import-orders').getByRole('link').click()
+  await expect(page.getByTestId('sales-order-imported')).toHaveText('导入的历史订单 · 原单号 销-1')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  await shot(page, 's7-order-zh-phone')
+})
