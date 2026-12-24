@@ -2252,7 +2252,9 @@ function OrderDetail({ id }: { id: string }) {
   ).length;
   const stage = salesOrderStage(data.order),
     stageHint = salesOrderStageHint(data.order, stage);
-  // The order's steps (design audit L7-42), each with a short note.
+  // The order's steps (design audit L7-42). A note adds to its step's name (a
+  // day, a count, what is missing); a finished step that has nothing to add
+  // has none, and an order not shipped yet says so once, under Shipped.
   const billing = (invoices || []).filter((invoice) => !["draft", "cancelled", "void", "voided"].includes(invoice.status)),
     unpaid = billing.filter((invoice) => invoice.paymentStatus !== "settled").length,
     postedShipments = data.shipments.filter((shipment) => shipment.postingStatus === "posted").length;
@@ -2269,19 +2271,17 @@ function OrderDetail({ id }: { id: string }) {
             : data.order.createdAt
               ? formatInstantDay(data.order.createdAt, locale, timezone)
               : "",
-    reserved: stepDone("reserved") ? say("Reserved", "已预留") : status(data.order.reservationStatus),
+    reserved: stepDone("reserved") ? "" : status(data.order.reservationStatus),
     shipped: postedShipments
       ? say(`${postedShipments} ${postedShipments === 1 ? "shipment" : "shipments"} posted`, `已过账 ${postedShipments} 张发货单`)
       : status(data.order.fulfillmentStatus),
-    invoiced: invoicing === null ? "—" : say(...INVOICING_STATES[invoicing].label),
+    invoiced: invoicing === null ? "—" : stepDone("invoiced") || invoicing === "nothing_shipped" ? "" : say(...INVOICING_STATES[invoicing].label),
     paid:
       invoices === null
         ? "—"
-        : stepDone("paid")
-          ? say("Paid", "已收款")
-          : unpaid
-            ? say(`${unpaid} ${unpaid === 1 ? "invoice" : "invoices"} to be paid`, `${unpaid} 张发票待收款`)
-            : "",
+        : !stepDone("paid") && unpaid
+          ? say(`${unpaid} ${unpaid === 1 ? "invoice" : "invoices"} to be paid`, `${unpaid} 张发票待收款`)
+          : "",
   };
   const sectionBody: Record<string, () => React.ReactNode> = {
     reservations: () => (
@@ -2650,14 +2650,18 @@ function OrderDetail({ id }: { id: string }) {
                 ))}
               </span>
             ) : (
+              // "Shipments 0" says it; a reason follows only when it adds to
+              // the count (no balance in the warehouses you may see).
               <span
                 aria-disabled="true"
-                title={link.unavailableReason ? copy(link.unavailableReason) : ""}
+                data-testid={`smart-link-${link.targetType}-none`}
                 className="rounded-lg border px-3 py-2 text-sm text-slate-500"
                 key={link.id}
               >
                 {copy(link.label)} {link.count ?? ""}
-                <span className="ml-1 text-xs">{link.unavailableReason ? copy(link.unavailableReason) : ""}</span>
+                {link.unavailableReason && (link.count !== 0 || link.targetType === "inventory_balance") && (
+                  <span className="ml-1 text-xs">{copy(link.unavailableReason)}</span>
+                )}
               </span>
             ),
           )}
