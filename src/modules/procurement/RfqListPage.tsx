@@ -242,7 +242,7 @@ export function RfqListPage() {
                       </Link>
                       {row.linkedPr && <div className="text-[11px] font-normal" style={{ color: A.sub }}>{tr("fromRequest")} <EntityLink kind="purchase_request" id={row.linkedPr} number={row.prNumber} className="text-[11px] font-medium" /></div>}
                     </td>
-                    <td className={`${tdNameClass} max-w-[280px]`}>
+                    <td className={`${tdNameClass} max-w-[260px]`}>
                       <div className="truncate font-medium" style={{ color: A.label }} title={row.title}>{row.title || "—"}</div>
                       <div className="truncate text-[11px]" style={{ color: A.sub }}>{[row.itemName, row.category].filter(Boolean).join(" · ")}</div>
                     </td>

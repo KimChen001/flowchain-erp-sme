@@ -249,7 +249,7 @@ export function ProcurementWorkbench(_props: { onNavigate?: ProcurementNavigate 
 
       <ListCard title={tr("listTitle")} total={ready ? shown.length : undefined} all={ready ? rows.length : undefined} shown={paged.pageRows.length} testId="procurement-work-queue">
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[1100px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[1080px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
                 <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("document")}</th>
@@ -293,7 +293,7 @@ export function ProcurementWorkbench(_props: { onNavigate?: ProcurementNavigate 
                   <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row)}</td>
                   {/* Signals wrap onto lines of their own, so the table fits and the sticky
                       Actions column does not cover them. */}
-                  <td className={`${tdClass} min-w-[150px] [&_.fc-status-chip]:whitespace-normal`}>
+                  <td className={`${tdClass} min-w-[130px] [&_.fc-status-chip]:whitespace-normal`}>
                     {row.signals?.length ? <div className="flex flex-wrap gap-1">{row.signals.map(signal => signal === "overdue"
                       ? <StatusChip key={signal} testId={`workbench-late-${row.id}`} label={row.daysLate === 1 ? tr("lateOne") : tr("late").replace("{n}", String(row.daysLate))} tone="danger" />
                       : <StatusChip key={signal} label={signal in COPY ? tr(signal as keyof typeof COPY) : signal} tone="warning" />)}</div> : <span style={{ color: A.gray2 }}>—</span>}

@@ -1911,16 +1911,16 @@ export default function PurchasingOrdersPage({
         <div className={tableScrollClass}>
           {/* Fixed column widths that fit beside the sidebar at 1440px, so the
               pinned Actions column never covers the last data column. */}
-          <table className={`w-full min-w-[1150px] table-fixed text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[1090px] table-fixed text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} sticky left-0 z-20 w-[160px] bg-white`} style={{ color: A.gray1 }}>{say("PO number", "采购订单号")}</th>
-                <th className={`${thClass} w-[180px]`} style={{ color: A.gray1 }}>{supplierLabel}</th>
+                <th className={`${thClass} sticky left-0 z-20 w-[152px] bg-white`} style={{ color: A.gray1 }}>{say("PO number", "采购订单号")}</th>
+                <th className={`${thClass} w-[168px]`} style={{ color: A.gray1 }}>{supplierLabel}</th>
                 <th className={`${thClass} w-[130px]`} style={{ color: A.gray1 }}>{copy("状态")}</th>
                 <th className={`${thClass} w-[100px]`} style={{ color: A.gray1 }}>{copy("采购负责人")}</th>
-                <th className={`${thRightClass} w-[120px]`} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
-                <th className={`${thClass} w-[120px]`} style={{ color: A.gray1 }}>{copy("预计到货")}</th>
-                <th className={`${thClass} w-[220px]`} style={{ color: A.gray1 }}>{receiptInvoiceLabel}</th>
+                <th className={`${thRightClass} w-[112px]`} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
+                <th className={`${thClass} w-[128px]`} style={{ color: A.gray1 }}>{copy("预计到货")}</th>
+                <th className={`${thClass} w-[180px]`} style={{ color: A.gray1 }}>{receiptInvoiceLabel}</th>
                 <th className={`${thClass} sticky right-0 z-20 w-[120px] bg-white`} style={{ color: A.gray1 }}>{copy("操作")}</th>
               </tr>
             </thead>

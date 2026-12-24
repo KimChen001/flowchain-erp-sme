@@ -403,3 +403,10 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
     white-space: normal;
   }
 }
+
+/* Laptops (640 to 1439 px wide): 12 px instead of 16 px beside every table cell,
+   so an eight-column list fits a 1366 px screen without its last column sliding
+   under Actions. Phones show the rows as cards; wider screens are unchanged. */
+@media (min-width: 640px) and (max-width: 1439px) {
+  table :is(th, td).px-4 { padding-inline: 12px; }
+}

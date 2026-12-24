@@ -895,7 +895,7 @@ export default function SupplierMasterPage({
           </div>
         </div>
           <div className={tableScrollClass}>
-            <table className={`w-full min-w-[1140px] text-left ${tableBodyTextClass}`}>
+            <table className={`w-full min-w-[1080px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
                   {[
@@ -911,7 +911,7 @@ export default function SupplierMasterPage({
                     "状态",
                     ...(writes.suppliers ? ["操作"] : []),
                   ].map((h) => (
-                    <th key={copy(h)} title={METRIC_HEADER_TIPS[h] ? copy(METRIC_HEADER_TIPS[h]) : undefined} className={`${thClass} align-bottom${WRAPPED_HEADERS.has(h) ? ` !whitespace-normal ${SHORT_HEADERS.has(h) ? "min-w-[64px]" : "min-w-[84px]"} max-w-[120px]` : ""}${NUMERIC_HEADERS.has(h) ? " !px-3 text-right" : ""}${h === "供应商" ? " sticky left-0 z-20 bg-white" : h === "操作" ? " sticky right-0 z-20 bg-white" : ""}`} style={{ color: A.gray1 }}>
+                    <th key={copy(h)} title={METRIC_HEADER_TIPS[h] ? copy(METRIC_HEADER_TIPS[h]) : undefined} className={`${thClass} align-bottom${WRAPPED_HEADERS.has(h) ? ` !whitespace-normal ${SHORT_HEADERS.has(h) ? "min-w-[64px]" : "min-w-[84px] sm:max-[1439px]:min-w-[72px]"} max-w-[120px]` : ""}${NUMERIC_HEADERS.has(h) ? " !px-3 text-right sm:max-[1439px]:!px-2" : ""}${h === "供应商" ? " sticky left-0 z-20 bg-white" : h === "操作" ? " sticky right-0 z-20 bg-white" : ""}`} style={{ color: A.gray1 }}>
                       {/* One supplier per row: the singular, not the Suppliers module name. */}
                       {h === "供应商" ? (language === "en-US" ? "Supplier" : "供应商") : copy(h)}
                     </th>
@@ -925,7 +925,7 @@ export default function SupplierMasterPage({
                   : null}
                 {!error && supplierPage.pageRows.map((row, index) => (
                   <tr key={row.id} className={listRowClass} style={listRowStyle(index, supplierPage.pageRows.length)}>
-                    <td className={`${tdIdClass} sticky left-0 z-10 max-w-[240px] bg-white`}>
+                    <td className={`${tdIdClass} sticky left-0 z-10 max-w-[240px] bg-white sm:max-[1439px]:max-w-[200px]`}>
                       <EntityLink kind="supplier" id={row.id} className={tableLinkClass}>
                         {row.supplierCode}
                       </EntityLink>
@@ -935,12 +935,12 @@ export default function SupplierMasterPage({
                       {(row.categories || []).join(listSeparator) || "—"}
                     </td>
                     <td className={tdNowrapClass} style={{ color: A.sub }}>{row.businessOwner?.name || "—"}</td>
-                    <td className={`${tdNumericRightClass} !px-3`}>{spendCell(insightOf(row.id))}</td>
-                    <td className={`${tdNumericRightClass} !px-3`}>{count(insightOf(row.id)?.openPos)}</td>
-                    <td className={`${tdNumericRightClass} !px-3`}>{count(insightOf(row.id)?.overduePos)}</td>
-                    <td className={`${tdNumericRightClass} !px-3`}>{onTimeCell(insightOf(row.id))}</td>
-                    <td className={`${tdNumericRightClass} !px-3`}>{otifCell(insightOf(row.id))}</td>
-                    <td className={`${tdNumericRightClass} !px-3`}>{count(insightOf(row.id)?.openIssues)}</td>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{spendCell(insightOf(row.id))}</td>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{count(insightOf(row.id)?.openPos)}</td>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{count(insightOf(row.id)?.overduePos)}</td>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{onTimeCell(insightOf(row.id))}</td>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{otifCell(insightOf(row.id))}</td>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{count(insightOf(row.id)?.openIssues)}</td>
                     <td className={tdNowrapClass}>
                       <StatusChip label={copy(statusLabel[row.status])} tone={statusToneOf(row.status)} />
                     </td>
