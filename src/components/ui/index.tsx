@@ -413,7 +413,7 @@ export function Modal({ open, onClose, title, subtitle, width = 560, children, f
           </button>
         </div>
         <div className="fc-body flex-1 overflow-auto px-6 py-5">{children}</div>
-        {footer && <div className="px-6 py-4 flex items-center justify-end gap-2"
+        {footer && <div className="px-6 py-4 flex flex-wrap items-center justify-end gap-2 [&_button]:whitespace-nowrap"
           style={{ borderTop: "0.5px solid rgba(0,0,0,0.06)", background: A.gray6 }}>{footer}</div>}
       </div>
     </div>

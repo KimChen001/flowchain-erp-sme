@@ -17,7 +17,7 @@ test('the price history beside a row is one line, naming the supplier only when 
   // The average only when it differs from the last price.
   assert.match(facts, /Number\(averagePrice\) !== Number\(latest\.unitPrice\)/)
   const purchasing = await read('src/modules/purchasing/Page.tsx')
-  assert.match(purchasing, /excludesThisOrder compact supplierId=\{selectedPO\.supplierId\}/)
+  assert.match(purchasing, /excludesThisOrder supplierId=\{selectedPO\.supplierId\}/)
 })
 
 test('a long order with one unchanged promised date reads as one sentence until opened', async () => {

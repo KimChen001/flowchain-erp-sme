@@ -1917,7 +1917,7 @@ export default function CanonicalProcurementPanel({
               {/* Earlier PO prices for the item, beside the estimated unit price. Display only. */}
               {line.lineBasis === "quantity" && priceHistoryKeyOf(line) && (
                 <div className="mt-3">
-                  <PriceHistoryFacts history={priceHistory.histories.get(priceHistoryKeyOf(line))} state={priceHistory.state} testId={`pr-line-price-history-${index + 1}`} />
+                  <PriceHistoryFacts supplierId={line.supplierId} history={priceHistory.histories.get(priceHistoryKeyOf(line))} state={priceHistory.state} testId={`pr-line-price-history-${index + 1}`} />
                 </div>
               )}
               <div className="mt-3">
