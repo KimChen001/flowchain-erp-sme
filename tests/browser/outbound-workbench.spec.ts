@@ -675,6 +675,8 @@ test("an order is confirmed, reserved, put on a shipment and posted from its car
   expect(after.shipments).toHaveLength(1);
   expect(after.shipments[0].postingStatus).toBe("posted");
   expect(after.lines.map((line: { fulfilledQuantity: string }) => Number(line.fulfilledQuantity))).toEqual([1, 2]);
-  // The stock goes back for the specs after this one.
+  // The stock goes back for the specs after this one: reversed, it is still
+  // reserved for the order until the order is cancelled.
   await send(`/api/sales/shipments/${encodeURIComponent(after.shipments[0].id)}/reverse`, { expectedShipmentVersion: after.shipments[0].version, reason: "Browser test done", idempotencyKey: "browser-card-reverse" });
+  await send(`${orderPath}/cancel`, { expectedOrderVersion: (await read()).order.version, reason: "Browser test done", idempotencyKey: "browser-card-cancel" });
 });
