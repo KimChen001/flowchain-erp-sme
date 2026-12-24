@@ -42,7 +42,9 @@ const prisma = ({ shipments, links = [], currency = 'GBP', items }) => ({
   supplier: { findMany: async () => [{ id: 's1', code: 'S1', name: 'One', status: 'active', metadata: {} }] },
   item: { findMany: async () => items },
   runtimeRecord: { findMany: async () => links },
+  // The demand overview reads the lines, or their weekly sums (#524).
   shipmentLine: { findMany: async () => shipments },
+  $queryRaw: async () => shipments.map(({ itemId, unit, postedQuantity, shipment, salesOrderLine }) => ({ itemId, unit, quantity: postedQuantity, postedAt: shipment.postedAt, unitPrice: salesOrderLine.unitPrice, currency: salesOrderLine.salesOrder.currency })),
 })
 const line = (id, itemId, day, quantity) => ({ id, itemId, unit: 'pcs', postedQuantity: quantity, shipment: { postedAt: new Date(`${day}T12:00:00Z`) }, salesOrderLine: { unitPrice: 20, salesOrder: { currency: 'GBP' } } })
 const ITEMS = [
