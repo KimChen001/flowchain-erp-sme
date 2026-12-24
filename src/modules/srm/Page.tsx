@@ -123,6 +123,8 @@ const statusLabel = { draft: "草稿", active: "启用", inactive: "停用" };
 // The list's long metric headers wrap to two lines; the list scrolls
 // sideways with the code and actions columns kept in view, as on purchase orders.
 const WRAPPED_HEADERS = new Set(["经营品类", "Business owner", "Spend, 12 months", "Open POs", "Overdue POs", "On time, 90 days", "OTIF, 90 days", "Open issues"]);
+// Two short words: narrow enough that the whole table fits a 1440 px screen.
+const SHORT_HEADERS = new Set(["Open POs", "Open issues"]);
 const NUMERIC_HEADERS = new Set(["Spend, 12 months", "Open POs", "Overdue POs", "On time, 90 days", "OTIF, 90 days", "Open issues"]);
 // A supplier's supplied items drawn at a time; the pager under the table
 // gives the true total.
@@ -909,7 +911,7 @@ export default function SupplierMasterPage({
                     "状态",
                     ...(writes.suppliers ? ["操作"] : []),
                   ].map((h) => (
-                    <th key={copy(h)} title={METRIC_HEADER_TIPS[h] ? copy(METRIC_HEADER_TIPS[h]) : undefined} className={`${thClass} align-bottom${WRAPPED_HEADERS.has(h) ? " !whitespace-normal min-w-[84px] max-w-[120px]" : ""}${NUMERIC_HEADERS.has(h) ? " text-right" : ""}${h === "供应商" ? " sticky left-0 z-20 bg-white" : h === "操作" ? " sticky right-0 z-20 bg-white" : ""}`} style={{ color: A.gray1 }}>
+                    <th key={copy(h)} title={METRIC_HEADER_TIPS[h] ? copy(METRIC_HEADER_TIPS[h]) : undefined} className={`${thClass} align-bottom${WRAPPED_HEADERS.has(h) ? ` !whitespace-normal ${SHORT_HEADERS.has(h) ? "min-w-[64px]" : "min-w-[84px]"} max-w-[120px]` : ""}${NUMERIC_HEADERS.has(h) ? " !px-3 text-right" : ""}${h === "供应商" ? " sticky left-0 z-20 bg-white" : h === "操作" ? " sticky right-0 z-20 bg-white" : ""}`} style={{ color: A.gray1 }}>
                       {/* One supplier per row: the singular, not the Suppliers module name. */}
                       {h === "供应商" ? (language === "en-US" ? "Supplier" : "供应商") : copy(h)}
                     </th>
@@ -933,12 +935,12 @@ export default function SupplierMasterPage({
                       {(row.categories || []).join(listSeparator) || "—"}
                     </td>
                     <td className={tdNowrapClass} style={{ color: A.sub }}>{row.businessOwner?.name || "—"}</td>
-                    <td className={tdNumericRightClass}>{spendCell(insightOf(row.id))}</td>
-                    <td className={tdNumericRightClass}>{count(insightOf(row.id)?.openPos)}</td>
-                    <td className={tdNumericRightClass}>{count(insightOf(row.id)?.overduePos)}</td>
-                    <td className={tdNumericRightClass}>{onTimeCell(insightOf(row.id))}</td>
-                    <td className={tdNumericRightClass}>{otifCell(insightOf(row.id))}</td>
-                    <td className={tdNumericRightClass}>{count(insightOf(row.id)?.openIssues)}</td>
+                    <td className={`${tdNumericRightClass} !px-3`}>{spendCell(insightOf(row.id))}</td>
+                    <td className={`${tdNumericRightClass} !px-3`}>{count(insightOf(row.id)?.openPos)}</td>
+                    <td className={`${tdNumericRightClass} !px-3`}>{count(insightOf(row.id)?.overduePos)}</td>
+                    <td className={`${tdNumericRightClass} !px-3`}>{onTimeCell(insightOf(row.id))}</td>
+                    <td className={`${tdNumericRightClass} !px-3`}>{otifCell(insightOf(row.id))}</td>
+                    <td className={`${tdNumericRightClass} !px-3`}>{count(insightOf(row.id)?.openIssues)}</td>
                     <td className={tdNowrapClass}>
                       <StatusChip label={copy(statusLabel[row.status])} tone={statusToneOf(row.status)} />
                     </td>

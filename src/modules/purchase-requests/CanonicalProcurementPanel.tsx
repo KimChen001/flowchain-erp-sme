@@ -1458,7 +1458,7 @@ export default function CanonicalProcurementPanel({
         {/* Total: the requests the filters match; shown: those on this page (design audit U-14). */}
         <ListCard title={tr("listTitle")} total={loaded ? shownRows.length : undefined} shown={paged.pageRows.length} all={loaded ? rows.length : undefined} testId="purchase-request-list">
           {anyCombinable && (
-            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs" style={{ color: A.sub }} data-testid="pr-combine-bar">
+            <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-xs" style={{ color: A.sub }} data-testid="pr-combine-bar">
               <span>{selectedIds.length ? tr("combineSelected").replace("{count}", String(selectedIds.length)) : tr("combineHint")}</span>
               {selectedIds.length > 0 && (
                 <>
@@ -1510,13 +1510,13 @@ export default function CanonicalProcurementPanel({
                         <EntityLink kind="purchase_request" id={pr.id} number={numberOf(pr)} className={tableLinkClass} />
                         {pr.createdAt && <div className="text-[11px] font-normal" style={{ color: A.sub }}>{tr("created")} {dayText(pr.createdAt)}</div>}
                       </td>
-                      <td className={`${tdNameClass} max-w-[240px]`}>
+                      <td className={`${tdNameClass} max-w-[220px]`}>
                         <div className="truncate font-medium" style={{ color: A.label }} title={pr.lines[0]?.itemNameSnapshot}>{pr.lines[0]?.itemNameSnapshot || "—"}</div>
                         <div className="text-[11px]" style={{ color: A.sub }}>
                           {[pr.lines[0]?.sku, pr.lines.length > 1 ? tr("moreLines").replace("{count}", String(pr.lines.length - 1)) : ""].filter(Boolean).join(" · ")}
                         </div>
                       </td>
-                      <td className={`${tdNameClass} max-w-[200px] truncate`} title={suppliers}>{suppliers || <span style={{ color: A.gray2 }}>{tr("notChosen")}</span>}</td>
+                      <td className={`${tdNameClass} max-w-[180px] truncate`} title={suppliers}>{suppliers || <span style={{ color: A.gray2 }}>{tr("notChosen")}</span>}</td>
                       <td className={tdNowrapClass}>{requesterOf(pr)}</td>
                       <td className={tdNowrapClass} style={{ color: A.sub }}>{dayText(needByOf(pr))}</td>
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{amount(pr.totalAmount, pr.defaultCurrency)}</td>
