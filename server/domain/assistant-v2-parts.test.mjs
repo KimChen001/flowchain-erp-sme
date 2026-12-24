@@ -1204,9 +1204,12 @@ test('the sales order card shows what each next step takes, and only the steps t
   assert.match(card(order({ availableActions: {} }, { workflowStatus: 'on_hold' })), /On hold\. Resume it on its page first\./)
   assert.match(card(order({ availability: [], availableActions: {} })), /No stock is free to reserve now\./)
   // A long order shows its first lines and offers the rest.
-  const long = card(order({ lines: [1, 2, 3, 4, 5, 6, 7].map((n) => line(n)), availability: [1, 2, 3, 4, 5, 6, 7].map((n) => stock(n, '10.0000')) }))
-  assert.equal((long.match(/ai-v2-sales-row/g) || []).length, 5)
-  assert.match(long, /Show all 7 lines/)
+  const lines = (count) => { const all = Array.from({ length: count }, (_, index) => index + 1); return card(order({ lines: all.map((n) => line(n)), availability: all.map((n) => stock(n, '10.0000')) })) }
+  assert.equal((lines(8).match(/ai-v2-sales-row/g) || []).length, 5)
+  assert.match(lines(8), /Show all 8 lines/)
+  // One or two more than that are simply shown.
+  assert.equal((lines(7).match(/ai-v2-sales-row/g) || []).length, 7)
+  assert.doesNotMatch(lines(7), /Show all/)
 })
 
 test('saving a reorder point sends the item\'s version, and an item changed since is read again, never overwritten', async () => {

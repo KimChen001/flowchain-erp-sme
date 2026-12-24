@@ -33,11 +33,14 @@ type Shipment = {
 };
 type Row = { key: string; sku: string; where: string; quantity: string };
 
+// A long order shows its first lines; one or two more are not worth a click.
 const ROWS_SHOWN = 5;
+const isLong = (rows: Row[]) => rows.length > ROWS_SHOWN + 2;
 
 // What a step takes: each item, where it is, and how much.
 function Rows({ rows, copy }: { rows: Row[]; copy: PartCopy }) {
-  const [all, setAll] = useState(false);
+  const [opened, setOpened] = useState(false);
+  const all = opened || !isLong(rows);
   return (
     <>
       <ul className="space-y-1">
@@ -48,7 +51,7 @@ function Rows({ rows, copy }: { rows: Row[]; copy: PartCopy }) {
           </li>
         ))}
       </ul>
-      {!all && rows.length > ROWS_SHOWN ? <button type="button" className="min-h-9 text-[12px] font-medium underline" style={{ color: A.sub }} onClick={() => setAll(true)}>{copy.t("ai.v2.sales.showAll", { count: rows.length })}</button> : null}
+      {!all ? <button type="button" className="min-h-9 text-[12px] font-medium underline" style={{ color: A.sub }} onClick={() => setOpened(true)}>{copy.t("ai.v2.sales.showAll", { count: rows.length })}</button> : null}
     </>
   );
 }
