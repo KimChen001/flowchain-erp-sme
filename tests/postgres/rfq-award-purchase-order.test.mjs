@@ -156,9 +156,9 @@ test('the assistant offers the award, then the order, and nothing once the order
   }
   const { rfq } = await rfqWithQuote('card', { award: false })
   const choose = await card(rfq)
-  assert.deepEqual([choose.component, choose.props?.steps, choose.props?.invitation?.suppliers], ['rfq_actions', ['award', 'order'], [{ id: 'AP-HARBOR', name: 'Harbor Supply' }]], JSON.stringify(choose))
+  assert.deepEqual([choose.component, choose.props?.steps, choose.props?.invitation?.suppliers], ['rfq_actions', ['award', 'quote'], [{ id: 'AP-HARBOR', name: 'Harbor Supply' }]], JSON.stringify(choose))
   await awards.createAwardDecision(rfq.id, { supplierId: 'AP-NORTH', quotationId: 'card-quote', quotationRevisionId: 'card-revision', expectedQuotationRevisionNumber: 1, decisionReason: 'Only quote.', idempotencyKey: 'card-award' }, admin)
-  assert.deepEqual((await card(rfq)).props, { ref: { type: 'rfq', id: rfq.id, label: rfq.number }, steps: ['order'], invitation: null })
+  assert.deepEqual((await card(rfq)).props, { ref: { type: 'rfq', id: rfq.id, label: rfq.number }, steps: ['order'], later: [], invitation: null })
   await commands.createPurchaseOrderFromAward(rfq.id, {}, admin)
   assert.equal((await card(rfq)).error?.code, 'nothing_to_offer')
 })

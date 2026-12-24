@@ -218,7 +218,12 @@ function QuotationRow({ quotation, currency, index, count }: { quotation: Procur
       <td className="px-4 py-3"><div>{quotation.supplierName || quotation.supplierId || tr("未提供", "Not provided")}</div>{quotation.lines.length > 0 && <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: A.sub }}>{quotation.lines.map((line) => <div key={line.id} data-testid={`rfq-quotation-line-${line.id}`}>{line.sku || line.itemName || line.itemId || line.id} · {number(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))} · <span className="whitespace-nowrap">{money(line.unitPrice, quotation.currency || currency, locale)}</span></div>)}</div>}</td>
       <td className="px-4 py-3">{hasAuthority ? <StatusChip label={statusLabel(quotation.status, QUOTATION_STATUS_LABELS, language)} tone={statusToneOf(quotation.status)} /> : <StatusChip label={tr("缺少报价修订", "Quote revision missing")} tone="warning" />}</td>
       <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums">{hasAuthority ? money(quotation.quotedAmount, quotation.currency || currency, locale) : tr("不可用", "Unavailable")}</td>
-      <td className="px-4 py-3">{hasAuthority ? <><div className="whitespace-nowrap">{when(quotation.submittedAt)}</div><div className="mt-1 text-[11px]" style={{ color: A.sub }}>{tr("交期", "Delivery")}: <span className="whitespace-nowrap">{quoteDeliveryDay(quotation) ? day(quoteDeliveryDay(quotation)) : tr("未提供", "Not provided")}</span></div><div className="text-[11px]" style={{ color: A.sub }}>{tr("付款", "Payment")}: {quotation.paymentTerms || tr("未提供", "Not provided")} · {tr("有效期", "Valid until")}: <span className="whitespace-nowrap">{quotation.validity ? day(quotation.validity) : tr("未提供", "Not provided")}</span></div></> : <div style={{ color: A.sub }}>{tr("尚无可用的报价条款", "No quotation terms recorded")}</div>}</td>
+      {/* What the supplier gave: a term left blank is left out. */}
+      <td className="px-4 py-3">{hasAuthority ? <><div className="whitespace-nowrap">{when(quotation.submittedAt)}</div><div className="mt-1 space-y-0.5 text-[11px]" style={{ color: A.sub }}>{([
+          [tr("交期", "Delivery"), quoteDeliveryDay(quotation) && day(quoteDeliveryDay(quotation))],
+          [tr("付款", "Payment"), quotation.paymentTerms],
+          [tr("有效期", "Valid until"), quotation.validity && day(quotation.validity)],
+        ] as const).filter(([, value]) => value).map(([label, value]) => <div key={label}>{label}: <span className="whitespace-nowrap">{value}</span></div>)}</div></> : <div style={{ color: A.sub }}>{tr("尚无可用的报价条款", "No quotation terms recorded")}</div>}</td>
       <td className="px-4 py-3">
         {quotation.revisions.length === 0
           ? <div style={{ color: A.sub }}>{tr("尚无报价修订", "No quote revision recorded")}</div>
@@ -360,7 +365,8 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
 
       <Card className="p-4" data-testid="rfq-suppliers">
         <div className="flex items-center justify-between gap-3"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("供应商", "Suppliers")}</h2><span className="text-xs" style={{ color: A.sub }}>{tr(`${record.suppliers.invitedInternalCount} 家已邀请 · ${record.suppliers.responseRecordedCount} 家已报价 · ${record.suppliers.noResponseCount} 家尚无响应`, `${record.suppliers.invitedInternalCount} invited · ${record.suppliers.responseRecordedCount} quoted · ${record.suppliers.noResponseCount} awaiting response`)}</span></div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {/* As many as fit with their button beside the name, also with the chat open. */}
+        <div className="mt-3 grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))]">
           {record.suppliers.knownParticipants.map((supplier) => {
             const quotation = quotationFor(supplier.supplierId);
             const disabledByStatus = !responseWorkflowOpen || ["declined", "withdrawn", "closed"].includes(supplier.status || "");
