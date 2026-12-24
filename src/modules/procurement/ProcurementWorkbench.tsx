@@ -256,7 +256,7 @@ export function ProcurementWorkbench(_props: { onNavigate?: ProcurementNavigate 
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("item")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("supplier")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("status")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("due")}</th>
+                <th className={`${thClass} !whitespace-normal`} style={{ color: A.gray1 }}>{tr("due")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{tr("amount")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("attention")}</th>
                 <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
@@ -276,14 +276,14 @@ export function ProcurementWorkbench(_props: { onNavigate?: ProcurementNavigate 
                     <EntityLink kind={row.kind} id={row.id} number={row.number} className={tableLinkClass} />
                     <div className="text-[11px] font-normal" style={{ color: A.sub }}>{tr(row.kind === "purchase_request" ? "request" : row.kind === "supplier_invoice" ? "invoice" : "order")}</div>
                   </td>
-                  <td className={`${tdNameClass} max-w-[220px]`}>
+                  <td className={`${tdNameClass} max-w-[200px]`}>
                     {/* A held invoice names the order it bills. */}
                     {row.kind === "supplier_invoice"
                       ? <div className="truncate" style={{ color: A.sub }}>{row.orderNumber ? tr("billsOrder").replace("{order}", row.orderNumber) : "—"}</div>
                       : <div className="truncate font-medium" style={{ color: A.label }} title={row.item}>{row.item || "—"}</div>}
                     {row.moreLines ? <div className="text-[11px]" style={{ color: A.sub }}>{tr("moreLines").replace("{count}", String(row.moreLines))}</div> : null}
                   </td>
-                  <td className={`${tdNameClass} max-w-[200px] truncate`} title={row.supplier}>{row.supplier || <span style={{ color: A.gray2 }}>—</span>}</td>
+                  <td className={`${tdNameClass} max-w-[180px] truncate`} title={row.supplier}>{row.supplier || <span style={{ color: A.gray2 }}>—</span>}</td>
                   <td className={tdNowrapClass}>
                     <StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} />
                     {row.transmissionStatus && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>{statusLabel(row.transmissionStatus)}</div>}
