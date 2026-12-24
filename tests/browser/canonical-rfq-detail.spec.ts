@@ -91,13 +91,12 @@ test("PostgreSQL RFQ list opens the exact canonical detail and preserves browser
   await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-003")).toContainText("已拒绝");
   await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-004")).toContainText("已撤回");
 
-  const evidence = page.getByTestId("rfq-related-evidence");
-  await expect(evidence).toContainText("LOCAL-DEMO-PR-001");
-  await expect(evidence).toContainText("LOCAL-DEMO-PO-001");
-  // A quotation is named by its supplier there, not by its id.
-  await expect(evidence).toContainText("Acme Components供应商报价");
-  await expect(evidence).not.toContainText("LOCAL-DEMO-QUOTE-001");
-  await expect(evidence.getByRole("link", { name: "打开记录" })).toHaveCount(2);
+  // The request and the order open from the header; no list below repeats them
+  // or the quotations.
+  await expect(detail.getByRole("link", { name: "LOCAL-DEMO-PR-001" })).toHaveCount(1);
+  await expect(detail.getByRole("link", { name: "LOCAL-DEMO-PO-001" })).toHaveCount(1);
+  await expect(detail).not.toContainText("LOCAL-DEMO-QUOTE-001");
+  await expect(detail).not.toContainText("历史报价修订只读");
 
   // Nothing is wrong with this RFQ's records, so the page has no notes on them.
   await expect(page.getByTestId("rfq-data-limitations")).toHaveCount(0);
