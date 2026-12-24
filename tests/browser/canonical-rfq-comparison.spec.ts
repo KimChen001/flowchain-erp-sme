@@ -46,6 +46,8 @@ test("RFQ detail opens authoritative comparison and preserves history without wr
   await expect(page.getByTestId("rfq-comparison-availability")).toHaveCount(0);
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-001")).toContainText("Acme Components");
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-002")).toContainText("Summit Packaging");
+  // Suppliers go by name, and what each price is set against wraps in its column.
+  await expect(page.getByTestId("canonical-rfq-comparison")).not.toContainText("LOCAL-DEMO-SUP-00");
   await expect(page.getByTestId("rfq-comparison-revision-LOCAL-DEMO-SUP-001")).toContainText("报价修订");
   await expect(page.getByTestId("rfq-comparison-responses")).not.toContainText("LOCAL-DEMO-QUOTE");
   await expect(page.getByTestId("rfq-comparison-line-LOCAL-DEMO-RFQL-001")).toContainText("CN¥98.00");

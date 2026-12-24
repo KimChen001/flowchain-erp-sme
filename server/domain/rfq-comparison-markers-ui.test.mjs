@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 // earliest delivery on each line, gives each invited supplier without a quote
 // its own column, and the award panel says when the chosen quote is not the
 // lowest total and what it saves against the last price paid. Facts only:
-// suppliers are still listed by ID, nothing is scored or recommended. In
+// the order is still not by price, nothing is scored or recommended. In
 // English and Chinese.
 
 const source = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
@@ -18,7 +18,7 @@ test('line markers come from the shared helper and the page says once that suppl
   assert.match(page, /tr\("最低单价", "Lowest price"\)/)
   assert.match(page, /tr\("最早交期", "Earliest delivery"\)/)
   // One plain line on the order, no disclaimers (owner, 2026-12-22).
-  assert.equal(page.match(/Suppliers are listed by supplier ID, not by price\./g).length, 1)
+  assert.equal(page.match(/The order is not a ranking\./g).length, 1)
   assert.doesNotMatch(page, /rank or recommend suppliers|not a recommendation|不推荐供应商|Read-only comparison/)
 })
 
