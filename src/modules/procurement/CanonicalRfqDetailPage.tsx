@@ -73,9 +73,9 @@ const RESPONSE_STATE_LABELS: Labels = {
   withdrawn: ["已撤回", "Withdrawn"],
 };
 
-// How a quotation revision was recorded, and how a related record relates to this RFQ.
+// How a quotation revision was recorded, when it was not typed in by a buyer:
+// every quote is recorded that way, so saying it on each one says nothing.
 const REVISION_SOURCE_LABELS: Labels = {
-  internal_recording: ["内部录入", "Recorded internally"],
   local_demo_scenario: ["演练场景", "Walkthrough scenario"],
   local_walkthrough_scenario: ["演练场景", "Walkthrough scenario"],
 };
@@ -145,15 +145,16 @@ function RevisionSummary({ revision, currency }: { revision: ProcurementQuotatio
   const { language, locale } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const { when } = useRfqDates();
+  const source = revision.source && revision.source !== "internal_recording" ? REVISION_SOURCE_LABELS[revision.source]?.[language === "en-US" ? 1 : 0] || revision.source : "";
   return (
     <div className="border-t py-2 first:border-t-0 first:pt-0" data-testid={`rfq-revision-${revision.id}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">{tr(`报价修订 ${revision.revisionNumber}`, `Quote revision ${revision.revisionNumber}`)} · {revision.isLatest ? tr("当前版本", "Current") : tr("历史版本", "Earlier")}</span>
         {!revision.isLatest && <span>{statusLabel(revision.status, QUOTATION_STATUS_LABELS, language)} · <span className="whitespace-nowrap tabular-nums">{money(revision.quotedAmount, revision.currency || currency, locale)}</span></span>}
       </div>
-      <div className="mt-1 text-[11px]" style={{ color: A.sub }}>
-        {!revision.isLatest && <><span className="whitespace-nowrap">{when(revision.submittedAt || revision.createdAt)}</span> · </>}{revision.source ? REVISION_SOURCE_LABELS[revision.source]?.[language === "en-US" ? 1 : 0] || revision.source : tr("未提供来源", "Source not provided")}
-      </div>
+      {(!revision.isLatest || source) && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>
+        {!revision.isLatest && <span className="whitespace-nowrap">{when(revision.submittedAt || revision.createdAt)}</span>}{!revision.isLatest && source && " · "}{source}
+      </div>}
       {!revision.isLatest && revision.lines.map((line) => (
         <div key={line.id} className="mt-1 text-[11px]" style={{ color: A.sub }} data-testid={`rfq-revision-line-${line.id}`}>
           {line.sku || line.itemName || line.itemId || line.id} · {number(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))} · {money(line.unitPrice, revision.currency || currency, locale)}
