@@ -189,7 +189,7 @@ for (const [language, size] of [["en-US", { width: 1366, height: 768 }], ["zh-CN
     // The page's own dialog: quantity and date from the RFQ, the price typed.
     await card.locator(`[data-testid="ai-v2-rfq-quote-record"][data-business-id="${SUPPLIERS[1]}"]`).click();
     const editor = page.getByTestId("rfq-supplier-response-editor");
-    await expect(page.getByRole("dialog")).toContainText(names.get(SUPPLIERS[1]) || SUPPLIERS[1]);
+    await expect(page.getByRole("dialog").filter({ has: editor }).last()).toContainText(names.get(SUPPLIERS[1]) || SUPPLIERS[1]);
     await shot(page, `rfq-quote-${size.width}`);
     await editor.getByLabel(/^(Unit price|单价) /).fill("12.5000");
     await page.getByTestId("rfq-response-submit").click();
