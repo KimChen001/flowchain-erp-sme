@@ -107,8 +107,10 @@ test('linking a new item shows its last PO price under the reference price, and 
   await page.goto(`/app/master-data/suppliers/${supplierId}`);
   await page.getByRole('combobox', { name: 'Select item' }).selectOption(newItemId);
   const facts = page.getByTestId('supplied-item-form-price-history');
-  await expect(facts.getByTestId('supplied-item-form-price-history-latest')).toHaveText('Last PO price $4.20 / ea · PO-0031 · Sep 14, 2026 · Acme');
-  await expect(facts).toContainText('not invoiced or paid prices');
+  await expect(facts.getByTestId('supplied-item-form-price-history-latest')).toHaveText('Last PO $4.20 / ea · PO-0031 · Sep 14, 2026');
+  // What these prices are is on hover, not in the form.
+  await expect(facts).not.toContainText('not invoiced or paid prices');
+  await expect(facts).toHaveAttribute('title', /not invoiced or paid prices/);
   await expect(facts).toHaveAttribute('role', 'group');
   await expect(page.getByRole('textbox', { name: 'Reference price' })).toHaveValue('');
   // One request holds the linked items and the item being linked.

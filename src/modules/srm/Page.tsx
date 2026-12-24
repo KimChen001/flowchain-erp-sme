@@ -736,7 +736,7 @@ export default function SupplierMasterPage({
                     <td className={tdNumericRightClass}>{r.referencePrice === null || r.referencePrice === undefined ? "—" : poPrice(String(r.referencePrice), r.currency)}</td>
                     {relationshipHistory.state === "hidden" ? null : (
                       <td className={`${tdClass} min-w-[200px]`}>
-                        {relationshipHistoryKey(r) && <PriceHistoryFacts compact history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
+                        {relationshipHistoryKey(r) && <PriceHistoryFacts history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
                       </td>
                     )}
                     <td className={tdNowrapClass}>

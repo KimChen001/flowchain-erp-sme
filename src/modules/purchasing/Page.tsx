@@ -1701,7 +1701,7 @@ export default function PurchasingOrdersPage({
             closeAction={(line, quantity) => closableLines.has(line.poLineId) ? <PurchaseOrderLineClose poId={selectedPO.po} version={selectedPO.version} lineId={line.poLineId} item={line.sku} quantity={quantity} onChanged={loadWorkbench} /> : null}
             priceHistory={(poLineId) => poLineHistoryKeys.get(poLineId) ? (
               <div className="mt-1">
-                <PriceHistoryFacts history={poPriceHistory.histories.get(poLineHistoryKeys.get(poLineId) || "")} state={poPriceHistory.state} testId={`po-line-price-history-${poLineId}`} excludesThisOrder compact supplierId={selectedPO.supplierId} />
+                <PriceHistoryFacts history={poPriceHistory.histories.get(poLineHistoryKeys.get(poLineId) || "")} state={poPriceHistory.state} testId={`po-line-price-history-${poLineId}`} excludesThisOrder supplierId={selectedPO.supplierId} />
               </div>
             ) : null}
           />

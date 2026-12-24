@@ -24,9 +24,7 @@ test('"not comparable" names what the earlier POs were in; an unpriced quote say
   assert.equal(priceHistoryText('zh-CN', 'noQuotePrice'), '未报价')
 })
 
-test('the average is labelled as a quantity-weighted PO price, and the note says what the prices are', () => {
-  assert.equal(priceHistoryText('en-US', 'averageOf', { n: 2, price: 'USD 4.30' }), 'Average PO price of 2 (by quantity): USD 4.30')
-  assert.equal(priceHistoryText('zh-CN', 'averageOf', { n: 2, price: 'USD 4.30' }), '2 笔采购订单按数量加权平均价：USD 4.30')
+test('the note says what the prices are', () => {
   assert.match(priceHistoryText('en-US', 'poPriceNote'), /not invoiced or paid prices\. Nothing is filled in/)
   assert.match(priceHistoryText('zh-CN', 'poPriceNote'), /不是发票或付款价格，不会自动填入/)
 })

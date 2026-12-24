@@ -88,43 +88,34 @@ export function usePriceFactText() {
   return {
     date,
     price,
-    fact: (key: "lastPoPrice" | "earlierPo", fact: PriceFact) => copy(fact.unitPrice === null ? (key === "lastPoPrice" ? "lastPoPriceHidden" : "earlierPoHidden") : key, {
-      price: price(fact.unitPrice, fact.currency),
-      // A price per one unit: "$4.20 / box", "/ 箱".
-      unit: fact.unit ? unitLabel(fact.unit, language, 1) : "—",
-      po: fact.orderNumber,
-      date: date(fact),
-      supplier: fact.supplierName || copy("supplierNotRecorded"),
-    }),
   };
 }
 
+// One line beside a price: the last PO price, its order and date; the supplier
+// only when it is not the document's own; the average only when it differs.
 export function PriceHistoryFacts({
   history,
   state = "loaded",
-  compact = false,
   testId,
   excludesThisOrder = false,
   supplierId,
 }: {
   history: PriceHistory | null | undefined;
   state?: LoadState;
-  compact?: boolean;
   testId?: string;
   // On a purchase order: the history leaves this order out, so an empty one
   // means no earlier orders, not that the item was never ordered.
   excludesThisOrder?: boolean;
-  // The supplier of the document beside it. The compact line names the last
-  // PO's supplier only when it was someone else.
+  // The supplier of the document beside it.
   supplierId?: string | null;
 }) {
   const copy = usePriceHistoryCopy();
   const text = usePriceFactText();
   if (state === "hidden" || state === "idle") return null;
-  // A named group, so the heading is announced; the compact form keeps the
-  // note on what these prices are as a tooltip.
+  // A named group, so the heading is announced; the note on what these prices
+  // are is its tooltip.
   const box = (children: React.ReactNode) => (
-    <div role="group" aria-label={copy("title")} title={compact ? copy("poPriceNote") : undefined} className="mt-1 space-y-0.5 text-[11px] leading-4" style={{ color: A.sub }} data-testid={testId} data-price-history-status={history?.status || state}>
+    <div role="group" aria-label={copy("title")} title={copy("poPriceNote")} className="mt-1 space-y-0.5 text-[11px] leading-4" style={{ color: A.sub }} data-testid={testId} data-price-history-status={history?.status || state}>
       {children}
     </div>
   );
@@ -136,9 +127,7 @@ export function PriceHistoryFacts({
     ...(history.otherUnits.length ? [copy("otherUnit", { list: history.otherUnits.map((unit) => unitLabel(unit, copy.language, 1)).join(", ") })] : []),
     ...(history.unitNotRecordedCount ? [copy.count("unitNotRecordedLines", history.unitNotRecordedCount)] : []),
   ];
-  // One line beside a row: the last price, its PO and date; the supplier only
-  // when it is not the row's own; the average only when it differs.
-  if (compact && history.status !== "unit_not_recorded" && history.latest && history.latest.unitPrice !== null) {
+  if (history.status !== "unit_not_recorded" && history.latest && history.latest.unitPrice !== null) {
     const latest = history.latest;
     const otherSupplier = !history.supplierId && (!supplierId || latest.supplierId !== supplierId);
     const averagePrice = history.average?.unitPrice;
@@ -165,12 +154,7 @@ export function PriceHistoryFacts({
       {history.status === "unit_not_recorded" ? (
         <div>{copy("unitNotRecorded")}</div>
       ) : history.latest ? (
-        <>
-          <div className="font-medium" style={{ color: A.label }} data-testid={testId ? `${testId}-latest` : undefined}>{text.fact("lastPoPrice", history.latest)}</div>
-          {!compact && history.earlier.map((fact) => <div key={fact.lineId}>{text.fact("earlierPo", fact)}</div>)}
-          {history.average?.unitPrice && <div>{copy("averageOf", { n: history.average.n, price: text.price(history.average.unitPrice, history.currency) })}</div>}
-          {!compact && <div className="italic" data-testid={testId ? `${testId}-note` : undefined}>{copy("poPriceNote")}</div>}
-        </>
+        <div className="font-medium" style={{ color: A.label }} data-testid={testId ? `${testId}-latest` : undefined}>{copy("lastPoPriceHidden", { po: history.latest.orderNumber, date: text.date(history.latest), supplier: history.latest.supplierName || copy("supplierNotRecorded") })}</div>
       ) : notes.length ? null : (
         <div>{copy(history.supplierId ? "noIssuedPoFromSupplier" : excludesThisOrder ? "noEarlierPoForItem" : "noIssuedPo")}</div>
       )}
