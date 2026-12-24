@@ -40,7 +40,6 @@ import {
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import {
   DocumentShell,
-  DocumentTotals,
   OverviewFields,
   type OverviewField,
   type TimelineStep,
@@ -1716,7 +1715,7 @@ export default function PurchasingOrdersPage({
           ref={fulfillmentFocusRef}
           data-testid="po-fulfillment-focus"
           data-focus-highlight={highlightedArea === "receiving-invoice-variance" || highlightedArea === "receiving" || highlightedArea === "invoice" || highlightedArea === "exception" ? "true" : "false"}
-          className="scroll-mt-20 space-y-5 rounded-xl p-2 transition-all"
+          className="-mx-2 scroll-mt-20 space-y-5 rounded-xl p-2 transition-all"
           style={highlightedArea && highlightedArea !== "evidence" ? { background: "#fff8e6", boxShadow: `0 0 0 2px ${A.orange}55` } : undefined}
         >
           {highlightedArea && highlightedArea !== "evidence" ? (
@@ -1727,8 +1726,17 @@ export default function PurchasingOrdersPage({
               </div>
             </Card>
           ) : null}
+        {/* Before the first receipt or invoice, one line says so for all three. */}
+        {nothingToMatch ? (
+          <div>
+            <SectionTitle title={say("Receipts, invoices and matching", "收货、发票与匹配")} />
+            <Card className="p-4 text-xs leading-5" style={{ color: A.sub }} data-testid="po-match-lines" data-match-state="nothing-yet">
+              {say("Nothing received or invoiced on this order yet.", "此订单尚未收货，也没有发票。")}
+            </Card>
+          </div>
+        ) : <>
         <div>
-          <SectionTitle title={say("Receipt lines", "收货明细行")} right={<span className="text-xs" style={{ color: A.sub }}>{copy("对照采购订单查看实收、质检和差异记录。")}</span>} />
+          <SectionTitle title={say("Receipt lines", "收货明细行")} />
           <EvidenceTable
             testId="po-receipt-lines"
             rows={grnRows}
@@ -1749,48 +1757,23 @@ export default function PurchasingOrdersPage({
           />
         </div>
         <div>
-          <SectionTitle title={copy("三单匹配")} right={nothingToMatch ? null : <span className="text-xs" style={{ color: A.sub }}>{say("One row per PO line: invoiced vs PO price and received quantity", "按采购订单行核对：开票对照订单价与已收数量")}</span>} />
-          {nothingToMatch && matchRows.length ? (
-            <Card className="p-4 text-xs leading-5" style={{ color: A.sub }} data-testid="po-match-lines" data-match-state="nothing-yet">
-              {matchRows.length === 1 ? say(
-                "Nothing to match yet. The line is matched once its goods are received and the supplier invoice is recorded.",
-                "尚无可匹配。该行在收货并录入供应商发票后进行匹配。",
-              ) : say(
-                `Nothing to match yet. Each of the ${formatNumber(matchRows.length)} lines is matched once its goods are received and the supplier invoice is recorded.`,
-                `尚无可匹配。${formatNumber(matchRows.length)} 行均在收货并录入供应商发票后逐行匹配。`,
-              )}
-            </Card>
-          ) : (
-            <EvidenceTable
-              testId="po-match-lines"
-              rows={matchRows}
-              rowKey={(row) => row.poLineId}
-              emptyText={copy("当前采购订单没有明细行。")}
-              columns={matchColumns}
-            />
-          )}
+          <SectionTitle title={copy("三单匹配")} />
+          <EvidenceTable
+            testId="po-match-lines"
+            rows={matchRows}
+            rowKey={(row) => row.poLineId}
+            emptyText={copy("当前采购订单没有明细行。")}
+            columns={matchColumns}
+          />
         </div>
-
+        </>}
         </section>
-
-
-        <DocumentTotals
-          totals={[
-            { label: copy("订单金额"), value: fmt(poAmount(selectedPO)), tone: "info" },
-            { label: say("PO lines", "采购订单行"), value: formatNumber(poLines.length) },
-            { label: say("Receipt lines", "收货行"), value: formatNumber(grnRows.length), tone: grnRows.length ? "success" : undefined },
-            { label: say("Invoice lines", "发票行"), value: formatNumber(invoiceRows.length), tone: invoiceRows.length ? "success" : undefined },
-          ]}
-          columns={4}
-        />
-
 
         <div>
           <SectionTitle title={copy("变更记录")} />
           <DocumentHistoryPanel
             entityType="purchaseOrder"
             entityId={selectedPO.po}
-            title={copy("订单变更记录")}
             emptyText="此订单暂无变更记录。收货和发票见上方。"
             refreshKey={selectedPO.lastAuditId || selectedPO.auditTrailIds?.join(",") || selectedPO.status}
           />

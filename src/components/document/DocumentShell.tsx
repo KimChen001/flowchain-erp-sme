@@ -22,11 +22,6 @@ export type DocumentColumn<T> = {
   align?: "left" | "right" | "center";
   render?: (row: T, index: number) => React.ReactNode;
 };
-export type DocumentTotal = {
-  label: string;
-  value: React.ReactNode;
-  tone?: DocumentTone;
-};
 export type TimelineStep = {
   label: string;
   status: "done" | "current" | "warning" | "blocked" | "pending";
@@ -220,30 +215,6 @@ export function DocumentLinesTable<T extends Record<string, unknown>>({
             ))}
           </tbody>
         </table>
-      </div>
-    </Card>
-  );
-}
-
-export function DocumentTotals({ totals, columns = 4 }: { totals: DocumentTotal[]; columns?: 3 | 4 | 5 }) {
-  const copy = useWorkspaceCopy();
-  const gridClass = columns === 3
-    ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-    : columns === 5
-      ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-      : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4";
-  return (
-    <Card className="p-4">
-      <div className={`grid gap-2 ${gridClass}`}>
-        {totals.map((total) => {
-          const style = documentToneStyle(total.tone);
-          return (
-            <div key={total.label} className="rounded-lg px-3 py-2" style={{ background: total.tone ? style.bg : A.gray6 }}>
-              <div className="fc-caption" style={{ color: A.gray2 }}>{copy(total.label)}</div>
-              <div className="text-sm font-semibold mt-0.5 truncate" style={{ color: total.tone ? style.color : A.label }}>{total.value}</div>
-            </div>
-          );
-        })}
       </div>
     </Card>
   );

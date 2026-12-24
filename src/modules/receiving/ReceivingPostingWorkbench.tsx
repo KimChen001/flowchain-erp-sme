@@ -330,10 +330,13 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   // "Recorded" even though the server counts it among the facts.
   const eventKind = (event: TimelineEvent) =>
     event.type === "audit" ? say("Change", "变更") : event.postedFact && event.event !== "receiving_created" ? say("Posted", "已过账") : say("Recorded", "已记录");
-  // Lot and serial numbers are the one limitation a user can act on.
-  const notes = detail.limitations.some((item) => /lot\/serial/i.test(item))
-    ? [say("Lot and serial numbers are not recorded on receipts yet.", "收货暂不记录批次号和序列号。")]
-    : [];
+  // The kind of fact and who did it. Posted changes are the usual case and
+  // say so by their figures, so only the others are marked.
+  const eventNote = (event: TimelineEvent) => {
+    const kind = eventKind(event);
+    const note = [kind === say("Posted", "已过账") ? "" : kind, event.actorName].filter(Boolean).join(" · ");
+    return note ? <div className="text-[11px] text-slate-500">{note}</div> : null;
+  };
   const grn = detail.receivingDocument;
   // A PO line named by its item and its position on this receipt, not its id.
   const poLineName = (poLineId?: string) => {
@@ -548,16 +551,15 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     </section>}
 
     <section id="evidence" className={`${CARD} p-4`} style={cardStyle}><h2 className="fc-section-title mb-3 flex items-center gap-2" style={sectionTitleStyle}><ShieldCheck size={16} />{say("Evidence timeline", "证据时间线")}</h2><div className="space-y-3">{shownEvents.length ? eventGroups.map((group) => {
-      const eventRow = (event: TimelineEvent) => <div key={event.id} className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(event.occurredAt)}</div><div><div className="text-sm font-medium">{eventLabel(event)}</div><div className="text-[11px] text-slate-500">{eventKind(event)}{event.actorName ? ` · ${event.actorName}` : ''}</div></div></div>;
+      const eventRow = (event: TimelineEvent) => <div key={event.id} className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(event.occurredAt)}</div><div><div className="text-sm font-medium">{eventLabel(event)}</div>{eventNote(event)}</div></div>;
       if (group.events.length <= EVENT_GROUP_AFTER) return group.events.map(eventRow);
       const first = group.events[0];
       const open = openEventGroups.has(group.key);
       return <div key={group.key} className="space-y-3" data-testid="evidence-event-group">
-        <div className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(first.occurredAt)}</div><div className="min-w-0 flex-1"><div className="text-sm font-medium">{eventGroupLabel(group.events)}</div><div className="text-[11px] text-slate-500">{eventKind(first)}{first.actorName ? ` · ${first.actorName}` : ''}</div></div><button type="button" aria-expanded={open} data-testid="evidence-event-group-toggle" onClick={() => toggleEventGroup(group.key)} className="h-7 shrink-0 self-start rounded-md px-2 text-xs font-medium text-blue-600 hover:bg-blue-50 max-sm:h-9">{open ? say("Hide lines", "收起") : say("Show lines", "展开")}</button></div>
+        <div className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(first.occurredAt)}</div><div className="min-w-0 flex-1"><div className="text-sm font-medium">{eventGroupLabel(group.events)}</div>{eventNote(first)}</div><button type="button" aria-expanded={open} data-testid="evidence-event-group-toggle" onClick={() => toggleEventGroup(group.key)} className="h-7 shrink-0 self-start rounded-md px-2 text-xs font-medium text-blue-600 hover:bg-blue-50 max-sm:h-9">{open ? say("Hide lines", "收起") : say("Show lines", "展开")}</button></div>
         {open ? <div className="ml-4 space-y-3">{group.events.map(eventRow)}</div> : null}
       </div>;
     }) : <div className="text-sm text-slate-500">{say("No evidence connected.", "暂无关联证据。")}</div>}</div></section>
-    {notes.length > 0 && <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" data-testid="receiving-notes">{notes.join(' ')}</div>}
 
     {preview && <div className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" data-testid="impact-preview"><div className="fc-dialog-enter max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
       <div className="flex items-start justify-between"><div><h2 className="fc-modal-title" style={{ color: A.label }}>{preview.operation === 'post' ? say('Review receipt posting', '复核收货过账') : say('Review receipt reversal', '复核收货冲销')}</h2><p className="text-sm text-slate-500">{say("Nothing is recorded until you confirm.", "确认前不会记录任何变更。")}</p></div><button type="button" aria-label={say("Close", "关闭")} onClick={() => setPreview(null)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-gray-100 max-sm:h-9 max-sm:w-9" style={{ color: A.gray1 }}><X size={15} /></button></div>
