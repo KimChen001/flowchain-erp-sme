@@ -116,7 +116,10 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await expect(page.getByTestId("po-next-action")).toHaveText("到货后收货 40 件");
   await expect(page.getByTestId("po-line-cards")).toContainText("未收货");
   await expect(page.getByTestId("po-line-cards")).not.toContainText("待收货");
-  await expect(page.getByTestId("po-payment-status")).toHaveText("暂无应付");
+  // Said once, on the step line; the overview shows payment once there is some.
+  await expect(page.getByText("暂无应付", { exact: true })).toHaveCount(1);
+  await expect(page.getByTestId("po-progress")).toContainText("暂无应付");
+  await expect(page.getByTestId("po-payment-status")).toHaveCount(0);
   await capture(page, "03-po-002-detail");
 
   // An approved invoice with no payment recorded: the order waits on payment.
