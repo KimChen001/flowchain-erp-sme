@@ -11,6 +11,14 @@ const quantity = (value) => { const number = Number(value); return Number.isFini
 export const ORDER_HISTORY_SOURCE = 'history_import'
 export const isImportedOrderHistory = (order) => order?.metadata?.procurementPath === ORDER_HISTORY_SOURCE
 
+// The same for a sales order, and what its reads say about it: the day it was
+// placed there, a calendar day in no timezone, where any other order's day is
+// the day it was entered.
+export const isImportedSalesOrder = (order) => order?.source === ORDER_HISTORY_SOURCE
+export const importedSalesOrderFields = (order) => isImportedSalesOrder(order)
+  ? { importedHistory: true, importedNumber: order.importedNumber || null, orderDate: order.orderDate ? new Date(order.orderDate).toISOString().slice(0, 10) : null }
+  : {}
+
 export const isImportedHistory = (receipt) => receipt?.importedHistory === true || receipt?.metadata?.historical === true
 
 // How much of one order line came in on imported receipts.

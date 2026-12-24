@@ -117,10 +117,10 @@ function order(index, { workflowStatus = 'confirmed', lines: quantities = [[4, 0
 }
 
 // Every combination the lines and workflow allow: unreserved, partly or fully
-// reserved, partly or fully shipped, cancelled, on hold, drafts and an order
-// without lines.
+// reserved, partly or fully shipped, cancelled, closed, on hold, drafts and an
+// order without lines.
 const LINE_SHAPES = [[[4, 0, 0]], [[4, 2, 0]], [[4, 4, 0]], [[4, 0, 2]], [[4, 2, 2]], [[4, 0, 4]], [[4, 0, 4], [3, 0, 0]], [[4, 4, 0], [3, 0, 0]], [[4, 0, 4], [3, 3, 0]], []]
-const WORKFLOWS = ['draft', 'confirmed', 'on_hold', 'cancelled']
+const WORKFLOWS = ['draft', 'confirmed', 'on_hold', 'closed', 'cancelled']
 const everyShape = () => WORKFLOWS.flatMap((workflowStatus, w) => LINE_SHAPES.map((lines, l) => order(w * 100 + l, { workflowStatus, lines })))
 
 test('PostgreSQL sales demand repository is tenant scoped and derives risk from authoritative order lines', async () => {
@@ -211,8 +211,8 @@ test('the risk, shortage, reserved and status filters select exactly the orders 
   assert.deepEqual(await repository.listOrders({ ...scope, risk: 'medium' }), [])
   assert.deepEqual(await repository.listOrders({ ...scope, orderStatus: 'shipped' }), [])
 
-  // A cancelled order will not be delivered: it is short of nothing.
-  assert.equal(all.filter((entry) => entry.workflowStatus === 'cancelled').every((entry) => entry.shortageQty === 0), true)
+  // Nothing more ships on a cancelled or closed order: it is short of nothing.
+  assert.equal(all.filter((entry) => ['cancelled', 'closed'].includes(entry.workflowStatus)).every((entry) => entry.shortageQty === 0), true)
 
   const summary = await repository.getSummary(scope)
   assert.equal(summary.totalOrders, all.length)

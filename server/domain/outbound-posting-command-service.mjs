@@ -14,6 +14,21 @@ import {
   outboundText as text,
 } from './outbound-transaction-policy.mjs'
 import { allocateDocumentNumber } from './document-numbering.mjs'
+import {
+  closeReasonText,
+  closedByShipping,
+  closedLines,
+  remainderCloseIssues,
+  remainderClosedLineMetadata,
+  remainderClosedOrderData,
+  reopenIssue,
+  reopenedByReversal,
+  reopenedLineMetadata,
+  reopenedOrderData,
+  SALES_ORDER_CLOSE_REASONS,
+} from './sales-order-close.mjs'
+import { planSalesOrderRevision, removedLineMetadata, revisedOrderData, SalesOrderRevisionError } from './sales-order-revision.mjs'
+import { CUSTOMER_NAMESPACE, customerCreditStatus } from './master-data-commands.mjs'
 
 export const OUTBOUND_COMMAND_TYPES = Object.freeze({
   reserve: 'reserve_sales_order_inventory',
@@ -23,6 +38,9 @@ export const OUTBOUND_COMMAND_TYPES = Object.freeze({
   post: 'post_sales_shipment',
   reverse: 'reverse_sales_shipment',
   cancelOrder: 'cancel_sales_order',
+  closeOrder: 'close_sales_order_remainder',
+  reopenOrder: 'reopen_sales_order',
+  changeOrder: 'change_sales_order',
 })
 const commandPermissions = Object.freeze({
   [OUTBOUND_COMMAND_TYPES.reserve]: 'shipment.prepare',
@@ -32,6 +50,10 @@ const commandPermissions = Object.freeze({
   [OUTBOUND_COMMAND_TYPES.post]: 'shipment.post',
   [OUTBOUND_COMMAND_TYPES.reverse]: 'shipment.reverse',
   [OUTBOUND_COMMAND_TYPES.cancelOrder]: 'sales_order.cancel',
+  // Closing the rest cancels what has not shipped, so the same people do it.
+  [OUTBOUND_COMMAND_TYPES.closeOrder]: 'sales_order.cancel',
+  [OUTBOUND_COMMAND_TYPES.reopenOrder]: 'sales_order.cancel',
+  [OUTBOUND_COMMAND_TYPES.changeOrder]: 'sales_order.revise',
 })
 
 export class OutboundCommandError extends Error {
@@ -72,6 +94,28 @@ function assertEnabled(env) {
   }
 }
 
+// Why the rest is closed: one of the listed reasons, with a note when it is
+// none of them.
+function closeReason(input) {
+  const reasonCode = text(input.reasonCode), note = text(input.note).slice(0, 500)
+  if (!Object.hasOwn(SALES_ORDER_CLOSE_REASONS, reasonCode)) fail('SALES_ORDER_CLOSE_REASON_REQUIRED', 'Choose why the rest of the order is closed.', 422)
+  if (reasonCode === 'other' && !note) fail('SALES_ORDER_CLOSE_NOTE_REQUIRED', 'Say why the rest of the order is closed.', 422)
+  return { reasonCode, note }
+}
+
+// A change to a confirmed order as it was asked for; its values are read by
+// planSalesOrderRevision. A field left out stays as it is on the order.
+function orderChange(input) {
+  const list = (value) => (Array.isArray(value) ? value : [])
+  const optional = (entry, key) => (entry?.[key] === undefined || entry[key] === null ? {} : { [key]: text(entry[key]) })
+  return {
+    reason: required(input.reason, 'reason', 'SALES_ORDER_CHANGE_REASON_REQUIRED').slice(0, 500),
+    lines: list(input.lines).map((entry) => ({ salesOrderLineId: text(entry?.salesOrderLineId), ...(entry?.remove === true ? { remove: true } : { ...optional(entry, 'quantity'), ...optional(entry, 'unitPrice') }) })),
+    addedLines: list(input.addedLines).map((entry) => ({ itemId: text(entry?.itemId), quantity: text(entry?.quantity), unitPrice: text(entry?.unitPrice) })),
+    ...(input.promisedDate === undefined ? {} : { promisedDate: text(input.promisedDate) }),
+  }
+}
+
 function normalizeInput(commandType, input = {}) {
   const idempotencyKey = required(input.idempotencyKey, 'idempotencyKey', 'IDEMPOTENCY_KEY_REQUIRED')
   let payload
@@ -93,6 +137,9 @@ function normalizeInput(commandType, input = {}) {
   else if (commandType === OUTBOUND_COMMAND_TYPES.post) payload = { shipmentId: required(input.shipmentId, 'shipmentId'), expectedShipmentVersion: expectedVersion(input.expectedShipmentVersion, 'expectedShipmentVersion') }
   else if (commandType === OUTBOUND_COMMAND_TYPES.reverse) payload = { shipmentId: required(input.shipmentId, 'shipmentId'), expectedShipmentVersion: expectedVersion(input.expectedShipmentVersion, 'expectedShipmentVersion'), reason: required(input.reason, 'reason') }
   else if (commandType === OUTBOUND_COMMAND_TYPES.cancelOrder) payload = { salesOrderId: required(input.salesOrderId, 'salesOrderId'), expectedOrderVersion: expectedVersion(input.expectedOrderVersion, 'expectedOrderVersion'), reason: required(input.reason, 'reason', 'SALES_ORDER_CANCEL_REASON_REQUIRED') }
+  else if (commandType === OUTBOUND_COMMAND_TYPES.closeOrder) payload = { salesOrderId: required(input.salesOrderId, 'salesOrderId'), expectedOrderVersion: expectedVersion(input.expectedOrderVersion, 'expectedOrderVersion'), ...closeReason(input) }
+  else if (commandType === OUTBOUND_COMMAND_TYPES.reopenOrder) payload = { salesOrderId: required(input.salesOrderId, 'salesOrderId'), expectedOrderVersion: expectedVersion(input.expectedOrderVersion, 'expectedOrderVersion') }
+  else if (commandType === OUTBOUND_COMMAND_TYPES.changeOrder) payload = { salesOrderId: required(input.salesOrderId, 'salesOrderId'), expectedOrderVersion: expectedVersion(input.expectedOrderVersion, 'expectedOrderVersion'), ...orderChange(input) }
   else fail('RESERVATION_VALIDATION_FAILED', 'Unknown outbound command type.', 422)
   return { idempotencyKey, payload, requestHash: outboundRequestHash(payload) }
 }
@@ -148,18 +195,21 @@ async function lockShipmentAggregate(tx, tenantId, shipmentId) {
 // confirmed or on-hold order with no posted shipment can be cancelled: its
 // unposted shipments are cancelled, every active reservation is released and
 // the reserved stock becomes available again. An order with goods shipped is
-// not cancelled; reverse the shipment first.
+// not cancelled; reverse the shipment first, or close what is left of it
+// (mode 'close'): the same release of stock and unposted shipments, for an
+// order that shipped in part (sales-order-close.mjs).
 const CANCELLABLE_ORDER_STATUSES = ['draft', 'confirmed', 'on_hold']
-export async function buildSalesOrderCancellationPlan({ prisma, tenantId, salesOrderId }) {
+export async function buildSalesOrderCancellationPlan({ prisma, tenantId, salesOrderId, mode = 'cancel' }) {
   const order = await prisma.salesOrder.findFirst({
     where: { id: text(salesOrderId), tenantId },
     include: { lines: true, reservations: true, shipments: { include: { lines: { include: { allocations: true } } } } },
   })
   if (!order) return { allowed: false, blockingIssues: [{ code: 'SALES_ORDER_NOT_FOUND', message: 'Sales order was not found.', status: 404 }] }
-  const blockingIssues = []
-  if (!CANCELLABLE_ORDER_STATUSES.includes(order.workflowStatus)) blockingIssues.push({ code: 'SALES_ORDER_INVALID_STATE', message: `A ${order.workflowStatus} sales order cannot be cancelled.`, status: 409 })
+  const closing = mode === 'close'
+  const blockingIssues = closing ? remainderCloseIssues(order) : []
+  if (!closing && !CANCELLABLE_ORDER_STATUSES.includes(order.workflowStatus)) blockingIssues.push({ code: 'SALES_ORDER_INVALID_STATE', message: `A ${order.workflowStatus} sales order cannot be cancelled.`, status: 409 })
   const posted = order.shipments.filter((shipment) => shipment.postingStatus === 'posted')
-  if (posted.length) blockingIssues.push({ code: 'SALES_ORDER_HAS_POSTED_SHIPMENTS', message: `Goods have shipped on this order (${posted.map((shipment) => shipment.shipmentNumber).join(', ')}). Reverse the shipment before cancelling the order.`, status: 409, details: { shipmentIds: posted.map((shipment) => shipment.id) } })
+  if (!closing && posted.length) blockingIssues.push({ code: 'SALES_ORDER_HAS_POSTED_SHIPMENTS', message: `Goods have shipped on this order (${posted.map((shipment) => shipment.shipmentNumber).join(', ')}). Reverse the shipment before cancelling the order.`, status: 409, details: { shipmentIds: posted.map((shipment) => shipment.id) } })
   const openShipments = order.shipments.filter((shipment) => shipment.postingStatus === 'unposted' && shipment.workflowStatus !== 'cancelled')
   const allocations = openShipments.flatMap((shipment) => shipment.lines.flatMap((line) => line.allocations)).filter((allocation) => allocation.status === 'allocated')
   const deallocate = new Map()
@@ -195,7 +245,7 @@ export async function buildSalesOrderCancellationPlan({ prisma, tenantId, salesO
     balanceImpacts.push({ balanceId: balance.id, version: balance.version, sku: entry.sku, warehouseId: entry.warehouseId, quantityUnits: entry.quantityUnits, reservedAfter: decimalString(decimalUnits(balance.reservedQuantity) - entry.quantityUnits), availableAfter: decimalString(decimalUnits(balance.availableQuantity) + entry.quantityUnits) })
   }
   return {
-    operation: 'cancel_sales_order',
+    operation: closing ? OUTBOUND_COMMAND_TYPES.closeOrder : OUTBOUND_COMMAND_TYPES.cancelOrder,
     allowed: blockingIssues.length === 0,
     blockingIssues,
     order,
@@ -203,14 +253,16 @@ export async function buildSalesOrderCancellationPlan({ prisma, tenantId, salesO
     reservationImpacts,
     salesOrderLineImpacts,
     balanceImpacts,
+    ...(closing ? { closedLines: closedLines(order) } : {}),
   }
 }
 
 // The cancellation plan as the preview endpoint returns it.
 export function publicCancellationPlan(plan) {
   return {
-    operation: 'cancel_sales_order',
+    operation: plan.operation || OUTBOUND_COMMAND_TYPES.cancelOrder,
     allowed: plan.allowed,
+    ...(plan.closedLines ? { closedLines: plan.closedLines } : {}),
     blockingIssues: plan.blockingIssues.map(({ code, message, details }) => ({ code, message, ...(details ? { details } : {}) })),
     salesOrder: plan.order ? { id: plan.order.id, orderNumber: plan.order.orderNumber, workflowStatus: plan.order.workflowStatus, version: plan.order.version } : null,
     shipmentImpacts: (plan.shipmentImpacts || []).map(({ shipmentId, shipmentNumber }) => ({ shipmentId, shipmentNumber, workflowStatusAfter: 'cancelled' })),
@@ -310,6 +362,23 @@ export function createOutboundPostingCommandService({ prisma, env = process.env,
     })
   }
 
+  // The stock side of a release plan: the balances and the reservations with
+  // their events. The caller writes the order lines.
+  async function applyRelease(tx, actor, plan, { commandType, execution, reason }) {
+    for (const impact of plan.balanceImpacts) {
+      const updated = await tx.inventoryBalance.updateMany({ where: { id: impact.balanceId, version: impact.version, reservedQuantity: { gte: decimalString(impact.quantityUnits) } }, data: { reservedQuantity: impact.reservedAfter, availableQuantity: impact.availableAfter, version: { increment: 1 } } })
+      if (updated.count !== 1) fail('OUTBOUND_CONCURRENT_TRANSACTION_CONFLICT', 'Inventory balance changed during release.', 409)
+    }
+    const changed = []
+    for (const impact of plan.reservationImpacts) {
+      const updated = await tx.inventoryReservation.updateMany({ where: { id: impact.reservationId, tenantId: actor.tenantId, version: impact.reservation.version }, data: { releasedQuantity: impact.releasedAfter, status: impact.statusAfter, version: { increment: 1 } } })
+      if (updated.count !== 1) fail('RESERVATION_VERSION_CONFLICT', 'Reservation changed during release.', 409)
+      await tx.inventoryReservationEvent.create({ data: { id: idFactory(), tenantId: actor.tenantId, reservationId: impact.reservationId, eventType: 'released', quantity: decimalString(impact.quantityUnits), commandType, commandExecutionId: execution.id, actorId: actor.user.id, reason } })
+      changed.push({ ...impact.reservation, releasedQuantity: impact.releasedAfter, status: impact.statusAfter, version: impact.reservation.version + 1 })
+    }
+    return changed
+  }
+
   async function releaseSalesOrderReservation(input, context) {
     return execute(OUTBOUND_COMMAND_TYPES.release, input, context, async (tx, actor, payload, normalized, execution) => {
       await lockOrderAggregate(tx, actor.tenantId, payload.salesOrderId)
@@ -321,10 +390,8 @@ export function createOutboundPostingCommandService({ prisma, env = process.env,
       await lockBalanceKeys(tx, actor.tenantId, reservations)
       const plan = enforce(await buildReservationReleasePlan({ prisma: tx, tenantId: actor.tenantId, ...payload }))
       assertWarehouseAccess(actor, plan.reservationImpacts.map((entry) => entry.reservation.warehouseId), 'operate')
-      for (const impact of plan.balanceImpacts) { const updated = await tx.inventoryBalance.updateMany({ where: { id: impact.balanceId, version: impact.version, reservedQuantity: { gte: decimalString(impact.quantityUnits) } }, data: { reservedQuantity: impact.reservedAfter, availableQuantity: impact.availableAfter, version: { increment: 1 } } }); if (updated.count !== 1) fail('OUTBOUND_CONCURRENT_TRANSACTION_CONFLICT', 'Inventory balance changed during release.', 409) }
+      const changed = await applyRelease(tx, actor, plan, { commandType: OUTBOUND_COMMAND_TYPES.release, execution, reason: payload.reason })
       for (const impact of plan.salesOrderLineImpacts) { const updated = await tx.salesOrderLine.updateMany({ where: { id: impact.salesOrderLineId, version: impact.version, reservedQuantity: { gte: decimalString(impact.quantityUnits) } }, data: { reservedQuantity: impact.reservedAfter, version: { increment: 1 } } }); if (updated.count !== 1) fail('RESERVATION_QUANTITY_CONFLICT', 'Sales order line changed during release.', 409) }
-      const changed = []
-      for (const impact of plan.reservationImpacts) { const updated = await tx.inventoryReservation.updateMany({ where: { id: impact.reservationId, tenantId: actor.tenantId, version: impact.reservation.version }, data: { releasedQuantity: impact.releasedAfter, status: impact.statusAfter, version: { increment: 1 } } }); if (updated.count !== 1) fail('RESERVATION_VERSION_CONFLICT', 'Reservation changed during release.', 409); await tx.inventoryReservationEvent.create({ data: { id: idFactory(), tenantId: actor.tenantId, reservationId: impact.reservationId, eventType: 'released', quantity: decimalString(impact.quantityUnits), commandType: OUTBOUND_COMMAND_TYPES.release, commandExecutionId: execution.id, actorId: actor.user.id, reason: payload.reason } }); changed.push({ ...impact.reservation, releasedQuantity: impact.releasedAfter, status: impact.statusAfter, version: impact.reservation.version + 1 }) }
       await tx.salesOrder.update({ where: { id: order.id }, data: { reservationStatus: plan.salesOrderStatusImpacts.after.reservationStatus, version: { increment: 1 } } })
       const audit = auditData({ idFactory, tenantId: actor.tenantId, actorId: actor.user.id, action: 'sales_reservation_released', entityType: 'SalesOrder', entityId: order.id, summary: `Inventory reservation released: ${payload.reason}`, commandType: OUTBOUND_COMMAND_TYPES.release, idempotencyKey: normalized.idempotencyKey, metadata: { reservationIds: changed.map((entry) => entry.id), reason: payload.reason } }); await tx.auditLog.create({ data: audit })
       return { entityType: 'SalesOrder', entityId: order.id, salesOrder: { id: order.id, version: order.version + 1, reservationStatus: plan.salesOrderStatusImpacts.after.reservationStatus, fulfillmentStatus: order.fulfillmentStatus }, reservations: changed.map(plainReservation), auditEventId: audit.id }
@@ -374,8 +441,15 @@ export function createOutboundPostingCommandService({ prisma, env = process.env,
     })
   }
 
-  async function cancelSalesOrder(input, context) {
-    return execute(OUTBOUND_COMMAND_TYPES.cancelOrder, input, context, async (tx, actor, payload, normalized, execution) => {
+  // Cancelling an order and closing what is left of one release the same
+  // stock; they differ in what the order then says.
+  const cancelSalesOrder = (input, context) => endSalesOrder(OUTBOUND_COMMAND_TYPES.cancelOrder, input, context)
+  const closeSalesOrderRemainder = (input, context) => endSalesOrder(OUTBOUND_COMMAND_TYPES.closeOrder, input, context)
+
+  async function endSalesOrder(commandType, input, context) {
+    const closing = commandType === OUTBOUND_COMMAND_TYPES.closeOrder, doing = closing ? 'closing' : 'cancellation'
+    return execute(commandType, input, context, async (tx, actor, payload, normalized, execution) => {
+      const reason = closing ? closeReasonText(payload) : payload.reason
       const lineIds = (await tx.salesOrderLine.findMany({ where: { salesOrderId: payload.salesOrderId }, select: { id: true } })).map((line) => line.id)
       await lockOrderAggregate(tx, actor.tenantId, payload.salesOrderId, lineIds)
       const order = await tx.salesOrder.findFirst({ where: { id: payload.salesOrderId, tenantId: actor.tenantId } })
@@ -385,46 +459,146 @@ export function createOutboundPostingCommandService({ prisma, env = process.env,
       const reservations = await tx.inventoryReservation.findMany({ where: { tenantId: actor.tenantId, salesOrderId: order.id } })
       await lockIds(tx, 'InventoryReservation', actor.tenantId, reservations.map((entry) => entry.id))
       await lockBalanceKeys(tx, actor.tenantId, reservations)
-      const plan = enforce(await buildSalesOrderCancellationPlan({ prisma: tx, tenantId: actor.tenantId, salesOrderId: order.id }))
+      const plan = enforce(await buildSalesOrderCancellationPlan({ prisma: tx, tenantId: actor.tenantId, salesOrderId: order.id, mode: closing ? 'close' : 'cancel' }))
       assertWarehouseAccess(actor, plan.reservationImpacts.map((entry) => entry.reservation.warehouseId), 'operate')
       for (const shipment of plan.shipmentImpacts) {
         await tx.shipmentAllocation.updateMany({ where: { tenantId: actor.tenantId, id: { in: shipment.allocationIds }, status: 'allocated' }, data: { status: 'deallocated', version: { increment: 1 } } })
-        const updated = await tx.shipmentDocument.updateMany({ where: { id: shipment.shipmentId, tenantId: actor.tenantId, version: shipment.version }, data: { workflowStatus: 'cancelled', version: { increment: 1 }, metadata: { cancellationReason: payload.reason, cancelledWithSalesOrder: true } } })
-        if (updated.count !== 1) fail('SHIPMENT_VERSION_CONFLICT', 'A shipment changed during the order cancellation.', 409)
+        const updated = await tx.shipmentDocument.updateMany({ where: { id: shipment.shipmentId, tenantId: actor.tenantId, version: shipment.version }, data: { workflowStatus: 'cancelled', version: { increment: 1 }, metadata: { cancellationReason: reason, cancelledWithSalesOrder: true } } })
+        if (updated.count !== 1) fail('SHIPMENT_VERSION_CONFLICT', `A shipment changed during the order ${doing}.`, 409)
       }
       for (const impact of plan.reservationImpacts) {
         const updated = await tx.inventoryReservation.updateMany({ where: { id: impact.reservationId, tenantId: actor.tenantId, version: impact.reservation.version }, data: { allocatedQuantity: '0', releasedQuantity: impact.releasedAfter, status: impact.statusAfter, version: { increment: 1 } } })
-        if (updated.count !== 1) fail('RESERVATION_VERSION_CONFLICT', 'A reservation changed during the order cancellation.', 409)
-        if (impact.deallocateUnits > 0n) await tx.inventoryReservationEvent.create({ data: { id: idFactory(), tenantId: actor.tenantId, reservationId: impact.reservationId, eventType: 'deallocated', quantity: decimalString(impact.deallocateUnits), commandType: OUTBOUND_COMMAND_TYPES.cancelOrder, commandExecutionId: execution.id, actorId: actor.user.id, reason: payload.reason } })
-        await tx.inventoryReservationEvent.create({ data: { id: idFactory(), tenantId: actor.tenantId, reservationId: impact.reservationId, eventType: 'released', quantity: decimalString(impact.releaseUnits), commandType: OUTBOUND_COMMAND_TYPES.cancelOrder, commandExecutionId: execution.id, actorId: actor.user.id, reason: payload.reason } })
+        if (updated.count !== 1) fail('RESERVATION_VERSION_CONFLICT', `A reservation changed during the order ${doing}.`, 409)
+        if (impact.deallocateUnits > 0n) await tx.inventoryReservationEvent.create({ data: { id: idFactory(), tenantId: actor.tenantId, reservationId: impact.reservationId, eventType: 'deallocated', quantity: decimalString(impact.deallocateUnits), commandType, commandExecutionId: execution.id, actorId: actor.user.id, reason } })
+        await tx.inventoryReservationEvent.create({ data: { id: idFactory(), tenantId: actor.tenantId, reservationId: impact.reservationId, eventType: 'released', quantity: decimalString(impact.releaseUnits), commandType, commandExecutionId: execution.id, actorId: actor.user.id, reason } })
       }
-      for (const impact of plan.salesOrderLineImpacts) {
-        const updated = await tx.salesOrderLine.updateMany({ where: { id: impact.salesOrderLineId, salesOrderId: order.id, version: impact.version }, data: { reservedQuantity: impact.reservedAfter, version: { increment: 1 } } })
-        if (updated.count !== 1) fail('SALES_ORDER_VERSION_CONFLICT', 'A sales order line changed during the order cancellation.', 409)
+      const at = now()
+      const reservedAfter = new Map(plan.salesOrderLineImpacts.map((impact) => [impact.salesOrderLineId, impact.reservedAfter]))
+      const closedQuantity = new Map((plan.closedLines || []).map((line) => [line.salesOrderLineId, line.closedQuantity]))
+      for (const line of plan.order.lines) {
+        const data = {
+          ...(reservedAfter.has(line.id) ? { reservedQuantity: reservedAfter.get(line.id) } : {}),
+          ...(closedQuantity.has(line.id) ? { metadata: remainderClosedLineMetadata(line, closedQuantity.get(line.id), at) } : {}),
+        }
+        if (!Object.keys(data).length) continue
+        const updated = await tx.salesOrderLine.updateMany({ where: { id: line.id, salesOrderId: order.id, version: line.version }, data: { ...data, version: { increment: 1 } } })
+        if (updated.count !== 1) fail('SALES_ORDER_VERSION_CONFLICT', `A sales order line changed during the order ${doing}.`, 409)
       }
       for (const impact of plan.balanceImpacts) {
         const updated = await tx.inventoryBalance.updateMany({ where: { id: impact.balanceId, tenantId: actor.tenantId, version: impact.version, reservedQuantity: { gte: decimalString(impact.quantityUnits) } }, data: { reservedQuantity: impact.reservedAfter, availableQuantity: impact.availableAfter, version: { increment: 1 } } })
-        if (updated.count !== 1) fail('OUTBOUND_CONCURRENT_TRANSACTION_CONFLICT', 'Inventory balance changed during the order cancellation.', 409)
+        if (updated.count !== 1) fail('OUTBOUND_CONCURRENT_TRANSACTION_CONFLICT', `Inventory balance changed during the order ${doing}.`, 409)
       }
-      const at = now()
-      const orderUpdated = await tx.salesOrder.updateMany({ where: { id: order.id, tenantId: actor.tenantId, version: order.version }, data: { workflowStatus: 'cancelled', reservationStatus: 'not_reserved', version: { increment: 1 }, metadata: { ...(order.metadata || {}), cancelledAt: at.toISOString(), cancelledById: actor.user.id, cancelReason: payload.reason, statusBeforeCancel: order.workflowStatus } } })
-      if (orderUpdated.count !== 1) fail('SALES_ORDER_VERSION_CONFLICT', 'Sales order changed during cancellation.', 409)
+      const ended = closing
+        ? remainderClosedOrderData(order, { ...payload, actorId: actor.user.id, at })
+        : { workflowStatus: 'cancelled', reservationStatus: 'not_reserved', metadata: { ...(order.metadata || {}), cancelledAt: at.toISOString(), cancelledById: actor.user.id, cancelReason: payload.reason, statusBeforeCancel: order.workflowStatus } }
+      const orderUpdated = await tx.salesOrder.updateMany({ where: { id: order.id, tenantId: actor.tenantId, version: order.version }, data: { ...ended, version: { increment: 1 } } })
+      if (orderUpdated.count !== 1) fail('SALES_ORDER_VERSION_CONFLICT', `Sales order changed during ${doing}.`, 409)
       const releasedQuantity = decimalString(plan.reservationImpacts.reduce((sum, impact) => sum + impact.releaseUnits, 0n))
-      const audit = auditData({ idFactory, tenantId: actor.tenantId, actorId: actor.user.id, action: 'sales_order_cancelled', entityType: 'SalesOrder', entityId: order.id, summary: `Sales order ${order.orderNumber} cancelled: ${payload.reason}`, commandType: OUTBOUND_COMMAND_TYPES.cancelOrder, idempotencyKey: normalized.idempotencyKey, metadata: { reason: payload.reason, statusBefore: order.workflowStatus, releasedQuantity, reservationIds: plan.reservationImpacts.map((entry) => entry.reservationId), cancelledShipmentIds: plan.shipmentImpacts.map((entry) => entry.shipmentId), balanceIds: plan.balanceImpacts.map((entry) => entry.balanceId) } })
+      const audit = auditData({ idFactory, tenantId: actor.tenantId, actorId: actor.user.id, action: closing ? 'sales_order_remainder_closed' : 'sales_order_cancelled', entityType: 'SalesOrder', entityId: order.id, summary: closing ? `Sales order ${order.orderNumber} closed with quantity not shipped: ${reason}` : `Sales order ${order.orderNumber} cancelled: ${reason}`, commandType, idempotencyKey: normalized.idempotencyKey, metadata: { reason, ...(closing ? { reasonCode: payload.reasonCode, closedLines: plan.closedLines } : {}), statusBefore: order.workflowStatus, releasedQuantity, reservationIds: plan.reservationImpacts.map((entry) => entry.reservationId), cancelledShipmentIds: plan.shipmentImpacts.map((entry) => entry.shipmentId), balanceIds: plan.balanceImpacts.map((entry) => entry.balanceId) } })
       await tx.auditLog.create({ data: audit })
-      return { entityType: 'SalesOrder', entityId: order.id, salesOrder: { id: order.id, version: order.version + 1, workflowStatus: 'cancelled', reservationStatus: 'not_reserved', fulfillmentStatus: order.fulfillmentStatus }, releasedQuantity, releasedReservationIds: plan.reservationImpacts.map((entry) => entry.reservationId), cancelledShipmentIds: plan.shipmentImpacts.map((entry) => entry.shipmentId), auditEventId: audit.id }
+      return { entityType: 'SalesOrder', entityId: order.id, salesOrder: { id: order.id, version: order.version + 1, workflowStatus: ended.workflowStatus, reservationStatus: 'not_reserved', fulfillmentStatus: order.fulfillmentStatus }, ...(closing ? { closedLines: plan.closedLines } : {}), releasedQuantity, releasedReservationIds: plan.reservationImpacts.map((entry) => entry.reservationId), cancelledShipmentIds: plan.shipmentImpacts.map((entry) => entry.shipmentId), auditEventId: audit.id }
     })
   }
 
   // The plan, without changing anything; needs the same permission as the command.
-  async function previewSalesOrderCancellation(input, context) {
+  const previewSalesOrderCancellation = (input, context) => previewOrderEnd(OUTBOUND_COMMAND_TYPES.cancelOrder, input, context)
+  const previewSalesOrderRemainderClose = (input, context) => previewOrderEnd(OUTBOUND_COMMAND_TYPES.closeOrder, input, context)
+
+  async function previewOrderEnd(commandType, input, context) {
     assertEnabled(env)
     const actor = await resolveProvisionedActor(prisma, mutationScope(context?.identity || context).identity)
-    assertAuthorized({ actor, permission: commandPermissions[OUTBOUND_COMMAND_TYPES.cancelOrder], tenantId: actor.tenantId })
-    const plan = await buildSalesOrderCancellationPlan({ prisma, tenantId: actor.tenantId, salesOrderId: required(input.salesOrderId, 'salesOrderId') })
+    assertAuthorized({ actor, permission: commandPermissions[commandType], tenantId: actor.tenantId })
+    const plan = await buildSalesOrderCancellationPlan({ prisma, tenantId: actor.tenantId, salesOrderId: required(input.salesOrderId, 'salesOrderId'), mode: commandType === OUTBOUND_COMMAND_TYPES.closeOrder ? 'close' : 'cancel' })
     if (plan.blockingIssues.some((issue) => issue.code === 'SALES_ORDER_NOT_FOUND')) fail('SALES_ORDER_NOT_FOUND', 'Sales order was not found.', 404)
     assertWarehouseAccess(actor, plan.reservationImpacts.map((entry) => entry.reservation.warehouseId), 'operate')
     return publicCancellationPlan(plan)
+  }
+
+  // The closed quantity is open again. Stock released when it was closed is not
+  // taken back: reserving is the next step, as on any open order.
+  async function reopenSalesOrder(input, context) {
+    return execute(OUTBOUND_COMMAND_TYPES.reopenOrder, input, context, async (tx, actor, payload, normalized) => {
+      const lineIds = (await tx.salesOrderLine.findMany({ where: { salesOrderId: payload.salesOrderId }, select: { id: true } })).map((line) => line.id)
+      await lockOrderAggregate(tx, actor.tenantId, payload.salesOrderId, lineIds)
+      const order = await tx.salesOrder.findFirst({ where: { id: payload.salesOrderId, tenantId: actor.tenantId }, include: { lines: true } })
+      if (order.version !== payload.expectedOrderVersion) fail('SALES_ORDER_VERSION_CONFLICT', 'Sales order version does not match.', 409)
+      const issue = reopenIssue(order)
+      if (issue) fail(issue.code, issue.message, issue.status)
+      const reopenedLines = order.lines.filter((line) => line.metadata?.closedQuantity !== undefined)
+      for (const line of reopenedLines) {
+        const updated = await tx.salesOrderLine.updateMany({ where: { id: line.id, salesOrderId: order.id, version: line.version }, data: { metadata: reopenedLineMetadata(line), version: { increment: 1 } } })
+        if (updated.count !== 1) fail('SALES_ORDER_VERSION_CONFLICT', 'A sales order line changed while the order was reopened.', 409)
+      }
+      const data = reopenedOrderData(order)
+      const updated = await tx.salesOrder.updateMany({ where: { id: order.id, tenantId: actor.tenantId, version: order.version }, data: { ...data, version: { increment: 1 } } })
+      if (updated.count !== 1) fail('SALES_ORDER_VERSION_CONFLICT', 'Sales order changed while it was reopened.', 409)
+      const audit = auditData({ idFactory, tenantId: actor.tenantId, actorId: actor.user.id, action: 'sales_order_reopened', entityType: 'SalesOrder', entityId: order.id, summary: `Sales order ${order.orderNumber} reopened.`, commandType: OUTBOUND_COMMAND_TYPES.reopenOrder, idempotencyKey: normalized.idempotencyKey, metadata: { statusAfter: data.workflowStatus, closeReason: order.metadata?.closeReason ?? null, reopenedLines: reopenedLines.map((line) => ({ salesOrderLineId: line.id, sku: line.sku, quantity: line.metadata.closedQuantity })) } })
+      await tx.auditLog.create({ data: audit })
+      return { entityType: 'SalesOrder', entityId: order.id, salesOrder: { id: order.id, version: order.version + 1, workflowStatus: data.workflowStatus, reservationStatus: order.reservationStatus, fulfillmentStatus: order.fulfillmentStatus }, auditEventId: audit.id }
+    })
+  }
+
+  // What changes, or why it cannot, with the invoices and items it depends on.
+  async function planOrderChange(tx, tenantId, order, payload) {
+    const billed = await tx.customerInvoiceLine.findMany({
+      where: { salesOrderLineId: { in: payload.lines.map((line) => line.salesOrderLineId) }, customerInvoice: { tenantId, status: { not: 'cancelled' } } },
+      select: { salesOrderLineId: true, customerInvoice: { select: { invoiceNumber: true } } },
+      orderBy: { id: 'asc' },
+    })
+    const items = payload.addedLines.length ? await tx.item.findMany({ where: { tenantId, status: 'active', id: { in: payload.addedLines.map((line) => line.itemId) } } }) : []
+    try {
+      return planSalesOrderRevision(order, payload, {
+        invoices: new Map(billed.map((row) => [row.salesOrderLineId, row.customerInvoice.invoiceNumber])),
+        items: new Map(items.map((item) => [item.id, item])),
+      })
+    } catch (error) {
+      if (error instanceof SalesOrderRevisionError) fail(error.code, error.message, error.status, error.details)
+      throw error
+    }
+  }
+
+  // Changing a confirmed order (sales-order-revision.mjs): one command writes
+  // the lines, releases what is reserved beyond them and records the change.
+  async function changeSalesOrder(input, context) {
+    const commandType = OUTBOUND_COMMAND_TYPES.changeOrder
+    return execute(commandType, input, context, async (tx, actor, payload, normalized, execution) => {
+      const lineIds = (await tx.salesOrderLine.findMany({ where: { salesOrderId: payload.salesOrderId }, select: { id: true } })).map((line) => line.id)
+      await lockOrderAggregate(tx, actor.tenantId, payload.salesOrderId, lineIds)
+      const order = await tx.salesOrder.findFirst({ where: { id: payload.salesOrderId, tenantId: actor.tenantId }, include: { lines: { orderBy: { id: 'asc' } }, reservations: true, shipments: { include: { lines: { include: { allocations: true } } }, orderBy: { createdAt: 'asc' } } } })
+      if (order.version !== payload.expectedOrderVersion) fail('SALES_ORDER_VERSION_CONFLICT', 'Sales order version does not match.', 409)
+      const plan = await planOrderChange(tx, actor.tenantId, order, payload)
+      if (plan.bigger && order.customerId) {
+        const record = await tx.runtimeRecord.findFirst({ where: { tenantId: actor.tenantId, namespace: CUSTOMER_NAMESPACE, OR: [{ payload: { path: ['id'], equals: order.customerId } }, { recordKey: order.customerId }] } })
+        if (customerCreditStatus(record?.payload?.creditStatus) === 'restricted') fail('SALES_ORDER_CUSTOMER_RESTRICTED', `${order.customerName} is restricted in Customers, so nothing can be added to its orders.`, 409)
+      }
+      const reservedAfter = new Map()
+      let released = []
+      if (plan.releases.length) {
+        const rows = order.reservations.filter((row) => plan.releases.some((entry) => entry.reservationId === row.id))
+        assertWarehouseAccess(actor, rows.map((row) => row.warehouseId), 'operate')
+        await lockIds(tx, 'InventoryReservation', actor.tenantId, rows.map((row) => row.id))
+        await lockBalanceKeys(tx, actor.tenantId, rows)
+        const release = enforce(await buildReservationReleasePlan({ prisma: tx, tenantId: actor.tenantId, salesOrderId: order.id, reason: payload.reason, releases: plan.releases }))
+        released = await applyRelease(tx, actor, release, { commandType, execution, reason: payload.reason })
+        for (const impact of release.salesOrderLineImpacts) reservedAfter.set(impact.salesOrderLineId, impact.reservedAfter)
+      }
+      const at = now()
+      for (const line of order.lines.filter((row) => plan.lineWrites.has(row.id))) {
+        const { removed, ...values } = plan.lineWrites.get(line.id)
+        const data = { ...values, ...(reservedAfter.has(line.id) ? { reservedQuantity: reservedAfter.get(line.id) } : {}), ...(removed ? { metadata: removedLineMetadata(line, { actorId: actor.user.id, at }) } : {}) }
+        const updated = await tx.salesOrderLine.updateMany({ where: { id: line.id, salesOrderId: order.id, version: line.version }, data: { ...data, version: { increment: 1 } } })
+        if (updated.count !== 1) fail('SALES_ORDER_VERSION_CONFLICT', 'A sales order line changed at the same time.', 409)
+      }
+      if (plan.addedLines.length) await tx.salesOrderLine.createMany({ data: plan.addedLines.map((line) => ({ ...line, salesOrderId: order.id })) })
+      const data = revisedOrderData(order, plan, { actorId: actor.user.id, at })
+      const updated = await tx.salesOrder.updateMany({ where: { id: order.id, tenantId: actor.tenantId, version: order.version }, data: { ...data, version: { increment: 1 } } })
+      if (updated.count !== 1) fail('SALES_ORDER_VERSION_CONFLICT', 'Sales order changed at the same time.', 409)
+      const releasedQuantity = decimalString(plan.releases.reduce((sum, entry) => sum + decimalUnits(entry.quantity), 0n))
+      const statusAfter = data.workflowStatus || order.workflowStatus
+      const audit = auditData({ idFactory, tenantId: actor.tenantId, actorId: actor.user.id, action: 'sales_order_changed', entityType: 'SalesOrder', entityId: order.id, summary: `Sales order ${order.orderNumber} changed: ${payload.reason}`, commandType, idempotencyKey: normalized.idempotencyKey, metadata: { reason: payload.reason, changes: plan.changes, amount: plan.amount, statusBefore: order.workflowStatus, statusAfter, releasedQuantity, reservationIds: released.map((entry) => entry.id) } })
+      await tx.auditLog.create({ data: audit })
+      return { entityType: 'SalesOrder', entityId: order.id, salesOrder: { id: order.id, version: order.version + 1, workflowStatus: statusAfter, ...plan.statuses }, changes: plan.changes, amount: plan.amount, releasedQuantity, auditEventId: audit.id }
+    })
   }
 
   async function postShipment(input, context) {
@@ -453,7 +627,7 @@ export function createOutboundPostingCommandService({ prisma, env = process.env,
       for (const impact of plan.salesOrderLineImpacts) { const updated = await tx.salesOrderLine.updateMany({ where: { id: impact.salesOrderLineId, version: impact.version }, data: { reservedQuantity: impact.reservedAfter, fulfilledQuantity: impact.fulfilledAfter, version: { increment: 1 } } }); if (updated.count !== 1) fail('OUTBOUND_CONCURRENT_TRANSACTION_CONFLICT', 'Sales order line changed during posting.', 409) }
       for (const impact of plan.shipmentLineImpacts) await tx.shipmentLine.update({ where: { id: impact.shipmentLineId }, data: { postedQuantity: impact.postedAfter, version: { increment: 1 } } })
       await tx.shipmentAllocation.updateMany({ where: { tenantId: actor.tenantId, shipmentLineId: { in: locked.lines.map((line) => line.id) }, status: 'allocated' }, data: { status: 'consumed', version: { increment: 1 } } })
-      await tx.salesOrder.update({ where: { id: plan.shipment.salesOrderId }, data: { reservationStatus: plan.salesOrderStatusImpacts.after.reservationStatus, fulfillmentStatus: plan.salesOrderStatusImpacts.after.fulfillmentStatus, version: { increment: 1 } } })
+      await tx.salesOrder.update({ where: { id: plan.shipment.salesOrderId }, data: { reservationStatus: plan.salesOrderStatusImpacts.after.reservationStatus, fulfillmentStatus: plan.salesOrderStatusImpacts.after.fulfillmentStatus, ...closedByShipping(plan.shipment.salesOrder, plan.salesOrderStatusImpacts.after.fulfillmentStatus, { actorId: actor.user.id, at: occurredAt }), version: { increment: 1 } } })
       await tx.shipmentDocument.update({ where: { id: plan.shipment.id }, data: { postingStatus: 'posted', postedAt: occurredAt, postedById: actor.user.id, version: { increment: 1 } } })
       const audit = auditData({ idFactory, tenantId: actor.tenantId, actorId: actor.user.id, action: 'sales_shipment_posted', entityType: 'ShipmentDocument', entityId: plan.shipment.id, summary: `Shipment ${plan.shipment.shipmentNumber} posted.`, commandType: OUTBOUND_COMMAND_TYPES.post, idempotencyKey: normalized.idempotencyKey, metadata: { postingBatchId, movementIds: movements.map((entry) => entry.id) } }); await tx.auditLog.create({ data: audit })
       return { entityType: 'ShipmentDocument', entityId: plan.shipment.id, shipment: { id: plan.shipment.id, workflowStatus: plan.shipment.workflowStatus, postingStatus: 'posted', version: plan.shipment.version + 1 }, postingBatchId, movementIds: movements.map((entry) => entry.id), auditEventId: audit.id }
@@ -483,12 +657,12 @@ export function createOutboundPostingCommandService({ prisma, env = process.env,
       for (const impact of plan.salesOrderLineImpacts) await tx.salesOrderLine.update({ where: { id: impact.salesOrderLineId }, data: { reservedQuantity: impact.reservedAfter, fulfilledQuantity: impact.fulfilledAfter, version: { increment: 1 } } })
       for (const impact of plan.shipmentLineImpacts) await tx.shipmentLine.update({ where: { id: impact.shipmentLineId }, data: { postedQuantity: impact.postedAfter, version: { increment: 1 } } })
       await tx.shipmentAllocation.updateMany({ where: { tenantId: actor.tenantId, shipmentLineId: { in: locked.lines.map((line) => line.id) }, status: 'consumed' }, data: { status: 'reversed', version: { increment: 1 } } })
-      await tx.salesOrder.update({ where: { id: plan.shipment.salesOrderId }, data: { reservationStatus: plan.salesOrderStatusImpacts.after.reservationStatus, fulfillmentStatus: plan.salesOrderStatusImpacts.after.fulfillmentStatus, version: { increment: 1 } } })
+      await tx.salesOrder.update({ where: { id: plan.shipment.salesOrderId }, data: { reservationStatus: plan.salesOrderStatusImpacts.after.reservationStatus, fulfillmentStatus: plan.salesOrderStatusImpacts.after.fulfillmentStatus, ...reopenedByReversal(plan.shipment.salesOrder), version: { increment: 1 } } })
       await tx.shipmentDocument.update({ where: { id: plan.shipment.id }, data: { postingStatus: 'reversed', reversedAt: occurredAt, reversedById: actor.user.id, reversalReason: payload.reason, version: { increment: 1 } } })
       const audit = auditData({ idFactory, tenantId: actor.tenantId, actorId: actor.user.id, action: 'sales_shipment_reversed', entityType: 'ShipmentDocument', entityId: plan.shipment.id, summary: `Shipment ${plan.shipment.shipmentNumber} reversed: ${payload.reason}`, commandType: OUTBOUND_COMMAND_TYPES.reverse, idempotencyKey: normalized.idempotencyKey, metadata: { postingBatchId, movementIds: movements.map((entry) => entry.id), reason: payload.reason } }); await tx.auditLog.create({ data: audit })
       return { entityType: 'ShipmentDocument', entityId: plan.shipment.id, shipment: { id: plan.shipment.id, workflowStatus: plan.shipment.workflowStatus, postingStatus: 'reversed', version: plan.shipment.version + 1, reversalReason: payload.reason }, postingBatchId, movementIds: movements.map((entry) => entry.id), auditEventId: audit.id }
     })
   }
 
-  return { reserveSalesOrderInventory, releaseSalesOrderReservation, createShipmentDraft, cancelShipmentDraft, postShipment, reverseShipment, cancelSalesOrder, previewSalesOrderCancellation }
+  return { reserveSalesOrderInventory, releaseSalesOrderReservation, createShipmentDraft, cancelShipmentDraft, postShipment, reverseShipment, cancelSalesOrder, previewSalesOrderCancellation, closeSalesOrderRemainder, previewSalesOrderRemainderClose, reopenSalesOrder, changeSalesOrder }
 }

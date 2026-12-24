@@ -69,7 +69,12 @@ import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
+import { DataImportLink } from "../master-data/DataImportLink";
 import { ExportButton, ListCard, ListSearchCard, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { changeSentences, type OrderChanges } from "./orderChange";
+import { SalesOrderChangePanel } from "./SalesOrderChangePanel";
+import { SalesOrderClosePanel } from "./SalesOrderClosePanel";
+import { SALES_ORDER_CLOSE_REASONS } from "../../i18n/salesOrderCloseReasons";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from "./salesOrderStatus";
 import { reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
@@ -106,6 +111,12 @@ type Order = {
   fulfillmentStatus: string;
   version: number;
   updatedAt: string;
+  // A finished order from the system used before: its day and number there.
+  importedHistory?: boolean;
+  importedNumber?: string | null;
+  orderDate?: string | null;
+  // Why what was left of the order was closed.
+  remainderClose?: { reasonCode: string; note: string; closedAt: string | null } | null;
   totalLines?: number;
   orderedQuantity?: string;
   reservedQuantity?: string;
@@ -126,6 +137,8 @@ type Line = {
   fulfilledQuantity: string;
   remainingToReserve: string | null;
   remainingToFulfill: string | null;
+  // What was still open when the order was closed: it will not ship.
+  closedQuantity?: string | null;
   unit: string;
   unitPrice?: string | null;
   // Billed by customer invoices that hold its shipments; null without
@@ -241,6 +254,8 @@ type Workbench = {
     entityId: string;
     commandExecutionId?: string | null;
     idempotencyKey?: string | null;
+    // What a change to the order changed.
+    changes?: OrderChanges;
   }>;
   reconciliation: {
     status: string;
@@ -317,6 +332,7 @@ const pretty: Record<string, string> = {
   "confirmed": "已确认",
   "on_hold": "暂停",
   "ready": "待过账",
+  "closed": "已关闭",
   "cancelled": "已取消",
   "unposted": "未过账",
   "posted": "已过账",
@@ -511,7 +527,9 @@ const codeMessages: Record<string, string> = {
   "SHIPMENT_REVERSAL_BLOCKED_BY_RETURN":
     "已有客户退货基于此发货单，不能冲销。请先取消该退货；如退货已收货，先冲销其收货。",
   "SALES_ORDER_INVALID_STATE": "当前订单状态不允许此操作。",
+  "SALES_ORDER_REMAINDER_CLOSED": "订单的剩余数量已关闭。如需冲销此发货，请先重新打开订单。",
   "SALES_ORDER_ITEM_INVALID": "订单物料与当前工作区基础资料不一致。",
+  "SALES_ORDER_IMPORTED_HISTORY": "该订单已在原系统中完成，不能在此更改。请新建订单。",
 };
 const Section = ({
   title,
@@ -873,6 +891,7 @@ function OrderList() {
           <ResetButton onClick={() => setParams({})} />
           <RefreshButton onClick={() => void load()} />
           <ExportButton onClick={() => void exportOrders()} />
+          <DataImportLink type="sales-order-history" className={listButtonClass.secondary} />
           {data?.capabilities.salesOrderLifecycle.enabled && (
             <Link to="/app/sales/orders/new" className={`${listButtonClass.primary} max-sm:h-9`}>
               <Plus size={13} />
@@ -894,7 +913,7 @@ function OrderList() {
           label={copy("流程状态")}
           value={value("workflowStatus")}
           onChange={(v) => update({ workflowStatus: v, page: 1 })}
-          values={["draft", "confirmed", "on_hold"]}
+          values={["draft", "confirmed", "on_hold", "closed", "cancelled"]}
         />
         <Filter
           label={copy("预留状态")}
@@ -987,7 +1006,9 @@ function OrderList() {
                     <BusinessEntityLink entityType="sales_order" entityId={row.id} className={`${tableLinkClass} ${phoneTapClass}`}>
                       {row.orderNumber}
                     </BusinessEntityLink>
-                    <div className="text-[11px] font-normal" style={{ color: A.sub }}>{copy("更新时间")} {stamp(row.updatedAt)}</div>
+                    <div className="text-[11px] font-normal" style={{ color: A.sub }}>
+                      {row.importedHistory ? say(`Imported · ${row.importedNumber}`, `已导入 · ${row.importedNumber}`) : `${copy("更新时间")} ${stamp(row.updatedAt)}`}
+                    </div>
                   </td>
                   {/* The whole name, wrapped when long, never cut off. */}
                   <td className="min-w-[180px] max-w-[300px] whitespace-normal px-4 py-3">{row.customerName}</td>
@@ -1054,13 +1075,14 @@ const DEMAND_FILTERS: Record<string, Record<string, [string, string]>> = {
   },
   shortage: { "true": ["Short of stock", "存在缺口"] },
   reserved: { "true": ["Stock reserved", "已预留库存"] },
+  overdue: { "true": ["Overdue", "已逾期"] },
 };
 
 // The four counts above the list, each a filter of the list.
 const ORDER_CARDS: Record<string, { label: [string, string]; note: [string, string]; filter: string; icon: React.ElementType; color: string }> = {
   all: { label: ["Sales orders", "销售订单"], note: ["Every order in this workspace", "当前工作区的全部订单"], filter: "", icon: ShoppingCart, color: A.blue },
   toFulfill: { label: ["To fulfill", "待履约"], note: ["Confirmed, nothing shipped yet", "已确认，尚未发货"], filter: "workflowStatus=confirmed&fulfillmentStatus=not_fulfilled", icon: PackageOpen, color: A.orange },
-  partial: { label: ["Partly fulfilled", "部分履约"], note: ["Some lines shipped, some open", "部分已发货，部分未发"], filter: "fulfillmentStatus=partially_fulfilled", icon: Truck, color: A.purple },
+  partial: { label: ["Partly fulfilled", "部分履约"], note: ["Some lines shipped, some open", "部分已发货，部分未发"], filter: "workflowStatus=confirmed&fulfillmentStatus=partially_fulfilled", icon: Truck, color: A.purple },
   onHold: { label: ["On hold", "暂停"], note: ["Paused until released", "暂停中，待恢复"], filter: "workflowStatus=on_hold", icon: PauseCircle, color: A.red },
 };
 
@@ -1544,6 +1566,8 @@ function OrderDetail({ id }: { id: string }) {
     [loading, setLoading] = useState(true),
     [preview, setPreview] = useState<Preview | null>(null),
     [intent, setIntent] = useState(""),
+    // The "Change order" dialog, which is its own (SalesOrderChangePanel).
+    [changing, setChanging] = useState(false),
     [intentKey, setIntentKey] = useState(""),
     [selectedLineId, setSelectedLineId] = useState(""),
     [selectedBalanceId, setSelectedBalanceId] = useState(""),
@@ -1739,7 +1763,7 @@ function OrderDetail({ id }: { id: string }) {
       setSaving(false);
     }
   }
-  async function lifecycle(action: "confirm" | "hold" | "resume") {
+  async function lifecycle(action: "confirm" | "hold" | "resume" | "reopen") {
     if (!data || inFlight.current) return;
     const fingerprint = `${action}:${data.order.version}`;
     lifecycleIntents.current[fingerprint] ||= key();
@@ -1760,6 +1784,8 @@ function OrderDetail({ id }: { id: string }) {
           ? say(`Sales order ${number} confirmed`, `销售订单 ${number} 已确认`)
           : action === "hold"
             ? say(`Sales order ${number} put on hold`, `销售订单 ${number} 已暂停`)
+            : action === "reopen"
+              ? say(`Sales order ${number} reopened`, `销售订单 ${number} 已重新打开`)
             : say(`Sales order ${number} resumed`, `销售订单 ${number} 已恢复`),
       );
       await refresh();
@@ -1786,6 +1812,19 @@ function OrderDetail({ id }: { id: string }) {
       testId: "hold-order-dialog",
     });
     if (confirmed) await lifecycle("hold");
+  }
+  // An order closed for the rest, open again: what was closed can be reserved
+  // and shipped.
+  async function reopenOrder() {
+    if (!data || inFlight.current) return;
+    const confirmed = await dialog.confirm({
+      title: say(`Reopen ${data.order.orderNumber}?`, `重新打开订单 ${data.order.orderNumber}？`),
+      description: say("The closed quantity can be reserved and shipped again.", "已关闭的数量可以再次预留和发货。"),
+      confirmLabel: say("Reopen order", "重新打开"),
+      cancelLabel: say("Keep closed", "保持关闭"),
+      testId: "reopen-order-dialog",
+    });
+    if (confirmed) await lifecycle("reopen");
   }
   async function reviseDraft() {
     if (!data || inFlight.current) return;
@@ -2014,9 +2053,10 @@ function OrderDetail({ id }: { id: string }) {
       </div>
     );
   // A fully shipped order has nothing left to reserve, hold or ship; a
-  // cancelled one neither. The page offers only what the order still needs.
+  // cancelled or closed one neither. The page offers only what the order
+  // still needs.
   const shippedInFull = data.order.fulfillmentStatus === "fully_fulfilled",
-    cancelled = data.order.workflowStatus === "cancelled",
+    ended = ["cancelled", "closed"].includes(data.order.workflowStatus),
     openToReserve = data.lines.some((line) => line.remainingToReserve == null || hasQuantity(line.remainingToReserve));
   const a: Workbench["availableActions"] = {
     ...data.availableActions,
@@ -2060,6 +2100,12 @@ function OrderDetail({ id }: { id: string }) {
     },
     warehouse: (warehouseId) => warehouseName(warehouseId) || undefined,
     unitForSku: (sku) => data.lines.find((row) => row.sku === sku)?.unit,
+    change: (changes) => changeSentences(changes, {
+      english: language === "en-US",
+      quantity: (value, unit) => quantityWithUnit(value, unit, language),
+      money: (value) => formatLocaleAmount(Number(value), data.order.currency, locale, { maximumFractionDigits: 4 }),
+      day: (value) => formatCalendarDay(value, locale),
+    }),
   };
   const unitOf = (lineId?: string) => data.lines.find((row) => row.id === lineId)?.unit;
   const qtyIn = (value: string | null | undefined, lineId?: string) => quantityWithUnit(value, unitOf(lineId), language);
@@ -2097,7 +2143,7 @@ function OrderDetail({ id }: { id: string }) {
     : "";
   // Lines that need more than the stock they can draw on: the shortage the
   // order page names, with where to replenish it.
-  const shortLines = cancelled || shippedInFull
+  const shortLines = ended || shippedInFull
     ? []
     : data.lines.flatMap((line) => {
         const available = data.availability.find((row) => row.salesOrderLineId === line.id)?.totalAvailable;
@@ -2180,6 +2226,7 @@ function OrderDetail({ id }: { id: string }) {
     const workflow = data.order.workflowStatus;
     if (!emptySections.length) return "";
     if (workflow === "cancelled") return say("The order was cancelled.", "订单已取消。");
+    if (data.order.importedHistory) return say("It was shipped in the system you used before.", "该订单已在原系统中发货。");
     if (a.canConfirm) return say(`Next: ${copy("确认订单")}.`, `下一步：${copy("确认订单")}。`);
     if (workflow === "draft") return say("Stock can be reserved once the order is confirmed.", "订单确认后才能预留库存。");
     if (workflow === "on_hold")
@@ -2258,6 +2305,12 @@ function OrderDetail({ id }: { id: string }) {
     postedShipments = data.shipments.filter((shipment) => shipment.postingStatus === "posted").length;
   const progress = salesOrderProgress({ workflowStatus: data.order.workflowStatus, lines: data.lines, invoicing, invoices });
   const stepDone = (key: SalesProgressStep["key"]) => progress.find((step) => step.key === key)?.status === "done";
+  // The day an imported order was placed is a calendar day, in no timezone.
+  const orderDay = data.order.orderDate
+    ? formatCalendarDay(data.order.orderDate, locale)
+    : data.order.createdAt
+      ? formatInstantDay(data.order.createdAt, locale, timezone)
+      : "";
   const progressNotes: Record<string, string> = {
     ordered:
       data.order.workflowStatus === "draft"
@@ -2266,9 +2319,7 @@ function OrderDetail({ id }: { id: string }) {
           ? say("Cancelled", "已取消")
           : data.order.workflowStatus === "on_hold"
             ? say("On hold", "已暂停")
-            : data.order.createdAt
-              ? formatInstantDay(data.order.createdAt, locale, timezone)
-              : "",
+            : orderDay,
     reserved: stepDone("reserved") ? say("Reserved", "已预留") : status(data.order.reservationStatus),
     shipped: postedShipments
       ? say(`${postedShipments} ${postedShipments === 1 ? "shipment" : "shipments"} posted`, `已过账 ${postedShipments} 张发货单`)
@@ -2423,6 +2474,20 @@ function OrderDetail({ id }: { id: string }) {
               <StatusChip label={say(...SALES_ORDER_STAGES[stage].label)} tone={SALES_ORDER_STAGES[stage].tone} />
               {stageHint && <span className="text-xs text-slate-500">{say(...stageHint)}</span>}
             </div>
+            {data.order.importedHistory && (
+              <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-imported">
+                {say(`Imported history · earlier number ${data.order.importedNumber}`, `导入的历史订单 · 原单号 ${data.order.importedNumber}`)}
+              </p>
+            )}
+            {data.order.remainderClose && (
+              <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-close-reason">
+                {[
+                  data.order.remainderClose.closedAt ? formatInstantDay(data.order.remainderClose.closedAt, locale, timezone) : "",
+                  SALES_ORDER_CLOSE_REASONS[data.order.remainderClose.reasonCode] ? say(...SALES_ORDER_CLOSE_REASONS[data.order.remainderClose.reasonCode]) : "",
+                  data.order.remainderClose.note,
+                ].filter(Boolean).join(" · ")}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {a.canEditDraft && (
@@ -2445,6 +2510,11 @@ function OrderDetail({ id }: { id: string }) {
                 onClick={() => void lifecycle("confirm")}
               >
                 {copy("确认订单")}
+              </Button>
+            )}
+            {a.canChange && (
+              <Button dense tone="secondary" testId="open-change-order" disabled={saving} onClick={() => setChanging(true)}>
+                {say("Change order", "修改订单")}
               </Button>
             )}
             {a.canHold && (
@@ -2471,6 +2541,16 @@ function OrderDetail({ id }: { id: string }) {
             {a.canCancel && (
               <Button dense tone="secondary" testId="open-cancel-order" onClick={() => { start("cancel"); setCancelReason(""); setCancelPreview(null); }}>
                 {say("Cancel order", "取消订单")}
+              </Button>
+            )}
+            {a.canCloseRemainder && (
+              <Button dense tone="secondary" testId="open-close-order" disabled={saving} onClick={() => start("close")}>
+                {say("Close remainder", "关闭剩余")}
+              </Button>
+            )}
+            {a.canReopen && (
+              <Button dense tone="secondary" testId="reopen-sales-order" disabled={saving} onClick={() => void reopenOrder()}>
+                {say("Reopen order", "重新打开")}
               </Button>
             )}
             {canReserveAll && (
@@ -2556,11 +2636,14 @@ function OrderDetail({ id }: { id: string }) {
             {say(`${data.lines.length} ${data.lines.length === 1 ? "line" : "lines"}`, `${data.lines.length} 行`)}
           </HeaderFact>
           {/* The order date, as the PO page shows its created date (design audit L7-43). */}
-          <HeaderFact label={say("Order date", "下单日期")}>{data.order.createdAt ? formatInstantDay(data.order.createdAt, locale, timezone) : "—"}</HeaderFact>
+          <HeaderFact label={say("Order date", "下单日期")}>{orderDay || "—"}</HeaderFact>
           <HeaderFact label={say("Promised date", "承诺交期")} tone={data.order.promisedDate ? "default" : "muted"}>
             {data.order.promisedDate ? formatCalendarDay(data.order.promisedDate, locale) : say("Not set", "未设置")}
           </HeaderFact>
-          <HeaderFact label={say("Last updated", "更新时间")}>{stamp(data.order.updatedAt)}</HeaderFact>
+          {/* An imported order last changed on the day of its last shipment. */}
+          {data.order.importedHistory
+            ? <HeaderFact label={say("Last shipped", "最后发货日期")}>{formatCalendarDay(data.order.updatedAt.slice(0, 10), locale)}</HeaderFact>
+            : <HeaderFact label={say("Last updated", "更新时间")}>{stamp(data.order.updatedAt)}</HeaderFact>}
           {invoicing && (
             <HeaderFact
               testId="sales-order-invoicing"
@@ -2577,7 +2660,9 @@ function OrderDetail({ id }: { id: string }) {
           )}
         </dl>
       </section>
-      <SalesOrderProgress steps={progress} notes={progressNotes} />
+      {/* An imported order was reserved, invoiced and paid in the other system,
+          if at all: the header already says all that is known here. */}
+      {!data.order.importedHistory && <SalesOrderProgress steps={progress} notes={progressNotes} />}
       {shortLines.length > 0 && (
         <div role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" data-testid="sales-order-shortage">
           <p className="font-semibold">
@@ -2713,6 +2798,11 @@ function OrderDetail({ id }: { id: string }) {
                           ? say("No unit price, cannot be invoiced", "未定价，无法开票")
                           : `${say("Unit price", "单价")} ${formatLocaleAmount(Number(line.unitPrice), data.order.currency, locale, { maximumFractionDigits: 4 })}`}
                       </div>
+                      {hasQuantity(line.closedQuantity) && (
+                        <div className="text-xs text-slate-500" data-testid="sales-order-line-closed">
+                          {say(`Closed: ${qtyIn(line.closedQuantity, line.id)} will not ship`, `已关闭：${qtyIn(line.closedQuantity, line.id)}不再发货`)}
+                        </div>
+                      )}
                       {short && (
                         <div className="text-xs font-medium text-amber-700" data-testid="sales-order-line-short">
                           {say(`Short by ${qtyIn(short, line.id)}`, `缺 ${qtyIn(short, line.id)}`)}
@@ -2745,7 +2835,7 @@ function OrderDetail({ id }: { id: string }) {
         {/* Each stock balance for a line: where it is, its quantities and,
             when this user may not use it, why. Only an order still to be
             reserved or shipped lists them; the table above has the totals. */}
-        {!shippedInFull && !cancelled && balanceRows.length > 0 && (
+        {!shippedInFull && !ended && balanceRows.length > 0 && (
           <div className="mt-4" data-testid="availability-balances">
             <h3 className="text-xs font-semibold text-slate-600">{say("Stock by location", "按库位的库存")}</h3>
             <Collapsible total={balanceRows.length} testId="availability-show-all">
@@ -2812,11 +2902,30 @@ function OrderDetail({ id }: { id: string }) {
         )}
         <ReconciliationRules checks={data.reconciliation.checks} subject={checkSubject} />
       </Section>}
+      {changing && (
+        <SalesOrderChangePanel
+          order={data.order}
+          lines={data.lines}
+          errorText={(cause) => copy(message(cause))}
+          onClose={() => setChanging(false)}
+          onSaved={() => {
+            setChanging(false);
+            toast.success(say(`Changed ${data.order.orderNumber}`, `已修改 ${data.order.orderNumber}`));
+            void refresh();
+          }}
+          onStale={(cause) => {
+            setChanging(false);
+            void refresh().then(() => setError(message(cause)));
+          }}
+        />
+      )}
       {intent && (
         <ActionDialog
           title={
             intent === "cancel"
               ? say("Cancel sales order", "取消销售订单")
+              : intent === "close"
+              ? say("Close what is left of this order?", "关闭该订单的剩余数量？")
               : intent === "edit"
               ? copy("编辑销售订单草稿")
               : intent === "reserve_all"
@@ -2872,6 +2981,23 @@ function OrderDetail({ id }: { id: string }) {
                 </Button>
               </div>
             </div>
+          ) : intent === "close" ? (
+            <SalesOrderClosePanel
+              order={data.order}
+              language={language}
+              issueText={issueMessage}
+              errorText={(cause) => copy(message(cause))}
+              onClose={closeDialog}
+              onClosed={() => {
+                closeDialog();
+                toast.success(say(`What was left of ${data.order.orderNumber} is closed`, `销售订单 ${data.order.orderNumber} 的剩余数量已关闭`));
+                void refresh();
+              }}
+              onStale={(cause) => {
+                closeDialog();
+                void refresh().then(() => setError(message(cause)));
+              }}
+            />
           ) : intent === "reserve_all" || intent === "ship_all" ? (
             <div data-testid={intent === "ship_all" ? "ship-all-panel" : "reserve-all-panel"}>
               <p className="text-sm text-slate-600">
@@ -3682,6 +3808,11 @@ function ShipmentDetail({ id }: { id: string }) {
             {say(`Reversal reason: ${data.shipment.reversalReason}`, `冲销原因：${data.shipment.reversalReason}`)}
           </p>
         )}
+        {posted && data.availableActions.blockingReasonCodes.includes("SALES_ORDER_REMAINDER_CLOSED") && !invoicedAlready && (
+          <p className="mt-3 text-xs text-slate-500" data-testid="shipment-reverse-order-closed">
+            {copy(codeMessages.SALES_ORDER_REMAINDER_CLOSED)}
+          </p>
+        )}
         {posted && invoicedAlready && data.availableActions.canReverse && (
           <p className="mt-3 text-xs text-slate-500" data-testid="shipment-reverse-blocked">
             {say(
@@ -3960,6 +4091,11 @@ function Timeline({
         {stamp(x.occurredAt)}
         {x.summary && x.summary !== x.title ? ` · ${summary(x)}` : ""}
       </div>
+      {x.changes && lookup.change && (
+        <ul className="mt-0.5 text-xs text-slate-600" data-testid="order-change-lines">
+          {lookup.change(x.changes).map((sentence) => <li key={sentence}>{sentence}</li>)}
+        </ul>
+      )}
     </div>
   );
   return (

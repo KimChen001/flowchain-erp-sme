@@ -121,7 +121,7 @@ test('list_shipments gives one order\'s posted shipments, and only lines from th
     shipment('S1', 'SHP-1', '2026-09-25T09:00:00Z', [line('LDM-001', 30, 'WH-1'), line('LDM-002', 4, 'WH-2')], { reversedAt: new Date('2026-09-26T09:00:00Z') }),
   ]
   const prisma = {
-    salesOrder: { findFirst: async ({ where }) => (where.orderNumber === 'SO-001' ? { id: 'SO-001' } : null) },
+    salesOrder: { findFirst: async ({ where }) => (where.OR.some((entry) => entry.orderNumber === 'SO-001') ? { id: 'SO-001', source: null } : null) },
     shipmentDocument: { findMany: async ({ where }) => shipments.filter((row) => !where.salesOrderId || row.salesOrder.id === where.salesOrderId) },
   }
   const context = (warehouseIds) => ({ actor: { permissionCodes: new Set(['shipment.read']), tenantId: 't1' }, tenantId: 't1', prisma, routeContext: { reportReadAccess: { warehouseIds } } })

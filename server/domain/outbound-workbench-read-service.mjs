@@ -4,6 +4,9 @@ import {
   outboundDecimalUnits as units,
   SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES,
 } from "./outbound-transaction-policy.mjs";
+import { importedSalesOrderFields, isImportedSalesOrder } from "./imported-history.mjs";
+import { closedLineQuantity, remainderCloseIssues, reopenIssue, salesOrderCloseKind } from "./sales-order-close.mjs";
+import { currentSalesOrderLines, salesOrderRevisionIssue } from "./sales-order-revision.mjs";
 import { SalesWorkbenchError } from "./sales-order-workbench-service.mjs";
 import { customerInvoicePaymentStatus } from "./operational-finance-o2c-read-service.mjs";
 import { assertAuthorized, can } from "../auth/authorization-service.mjs";
@@ -40,6 +43,11 @@ function orderHeader(order) {
     version: order.version,
     createdAt: iso(order.createdAt),
     updatedAt: iso(order.updatedAt),
+    ...importedSalesOrderFields(order),
+    // Why the rest was closed, for an order closed with some of it not shipped.
+    remainderClose: salesOrderCloseKind(order) === "remainder" && !isImportedSalesOrder(order)
+      ? { reasonCode: text(order.metadata?.closeReason), note: text(order.metadata?.closeNote), closedAt: iso(order.metadata?.closedAt) }
+      : null,
   };
 }
 function lineModel(line, visibleReservations, partialScope) {
@@ -53,6 +61,9 @@ function lineModel(line, visibleReservations, partialScope) {
   const fulfilled = partialScope
     ? scoped.reduce((sum, row) => sum + units(row.consumedQuantity), 0n)
     : units(line.fulfilledQuantity);
+  // What was still open when the order was closed will not ship.
+  const closedQuantity = closedLineQuantity(line);
+  const wanted = ordered - units(closedQuantity ?? 0);
   return {
     id: line.id,
     itemId: line.itemId,
@@ -63,8 +74,9 @@ function lineModel(line, visibleReservations, partialScope) {
     fulfilledQuantity: fixed(fulfilled),
     remainingToReserve: partialScope
       ? null
-      : fixed(ordered - reserved - fulfilled),
-    remainingToFulfill: partialScope ? null : fixed(ordered - fulfilled),
+      : fixed(wanted - reserved - fulfilled),
+    remainingToFulfill: partialScope ? null : fixed(wanted - fulfilled),
+    closedQuantity,
     quantityScope: partialScope ? "visible_warehouses_only" : "full",
     unit: line.unit,
     // A line without a price cannot be invoiced, so the page shows it.
@@ -319,6 +331,10 @@ export const OUTBOUND_AUDIT_TITLES = Object.freeze({
   hold_sales_order: "销售订单已暂停",
   resume_sales_order: "销售订单已恢复",
   sales_order_cancelled: "销售订单已取消",
+  sales_order_remainder_closed: "销售订单剩余数量已关闭",
+  sales_order_reopened: "销售订单已重新打开",
+  sales_order_changed: "销售订单已修改",
+  sales_order_imported: "已作为历史订单导入",
 });
 
 export function outboundAuditTimelineText(row, { orderNumber = "", shipmentNumbers = new Map() } = {}) {
@@ -461,6 +477,12 @@ async function evidence(
     "confirm_sales_order",
     "hold_sales_order",
     "resume_sales_order",
+    // An order ended or opened again, whether or not stock was reserved for it.
+    "sales_order_cancelled",
+    "sales_order_remainder_closed",
+    "sales_order_reopened",
+    "sales_order_changed",
+    "sales_order_imported",
   ]);
   const visibleReservationIds = new Set(reservationIds);
   const visibleAudits = audits.filter((row) => {
@@ -492,6 +514,8 @@ async function evidence(
     ...visibleAudits.map((row) => stamped(clock.audit(row), row.createdAt, {
       eventType: row.action,
       ...outboundAuditTimelineText(row, { orderNumber: order.orderNumber, shipmentNumbers }),
+      // What a change to the order changed, for the page to say in words.
+      ...(row.action === "sales_order_changed" && row.metadata?.changes ? { changes: row.metadata.changes } : {}),
       actor: row.actor ? { id: row.actor.id, name: row.actor.name } : null,
       entityType: row.entityType,
       entityId: row.entityId,
@@ -649,7 +673,8 @@ export function createOutboundWorkbenchReadService({
     });
     if (!order)
       fail("SALES_ORDER_NOT_FOUND", "Sales order was not found.", 404);
-    return { actor, order };
+    // A line removed from the order is in its history, not on the order.
+    return { actor, order: { ...order, lines: currentSalesOrderLines(order.lines) } };
   }
   async function orderWorkbench(id, context) {
     const { actor, order } = await loadOrder(id, context),
@@ -671,7 +696,8 @@ export function createOutboundWorkbenchReadService({
     );
     const [ev, invoicing] = await Promise.all([
       evidence(prisma, actor, order, visibleShipments, reservations),
-      orderInvoicing(prisma, actor, order, visibleShipments),
+      // What an imported order was invoiced for is in the system used before.
+      isImportedSalesOrder(order) ? null : orderInvoicing(prisma, actor, order, visibleShipments),
     ]);
     const hiddenWarehouseFacts =
       balances.length !== allBalances.length ||
@@ -725,6 +751,12 @@ export function createOutboundWorkbenchReadService({
         permission(actor, "sales_order.cancel") &&
         ["draft", "confirmed", "on_hold"].includes(order.workflowStatus) &&
         !order.shipments.some((shipment) => shipment.postingStatus === "posted"),
+      // Quantities, prices, lines and the promised date (sales-order-revision.mjs).
+      canChange: lifecycleEnabled && permission(actor, "sales_order.revise") && salesOrderRevisionIssue(order) === null,
+      // An order that shipped in part can be closed for the rest, and opened
+      // again (sales-order-close.mjs).
+      canCloseRemainder: lifecycleEnabled && permission(actor, "sales_order.cancel") && remainderCloseIssues(order).length === 0,
+      canReopen: lifecycleEnabled && permission(actor, "sales_order.cancel") && reopenIssue(order) === null,
       canReserve:
         reservationEnabled &&
         permission(actor, "shipment.prepare") &&
@@ -832,7 +864,8 @@ export function createOutboundWorkbenchReadService({
       order: orderHeader(order),
       // invoicedQuantity is null for a reader who may not read customer invoices.
       lines: order.lines.map((line) => ({
-        ...lineModel(line, reservations, hiddenWarehouseFacts),
+        // Imported history names no warehouse, so nothing on it is hidden.
+        ...lineModel(line, reservations, hiddenWarehouseFacts && !isImportedSalesOrder(order)),
         invoicedQuantity: invoicing ? invoicing.invoicedByOrderLine(line.id) : null,
       })),
       // The order's customer invoices (null without customer invoice access).
@@ -1032,7 +1065,9 @@ export function createOutboundWorkbenchReadService({
         capabilities.shipmentReversal?.enabled === true &&
         permission(actor, "shipment.reverse") &&
         operate &&
-        shipment.postingStatus === "posted",
+        shipment.postingStatus === "posted" &&
+        // Reopen an order closed for the rest before taking its shipment back.
+        salesOrderCloseKind(shipment.salesOrder) !== "remainder",
       blockingReasonCodes: [],
       primaryAction: null,
     };
@@ -1049,6 +1084,8 @@ export function createOutboundWorkbenchReadService({
       shipment.postingStatus === "unposted"
     )
       availableActions.blockingReasonCodes.push("SALES_ORDER_ON_HOLD");
+    if (shipment.postingStatus === "posted" && salesOrderCloseKind(shipment.salesOrder) === "remainder")
+      availableActions.blockingReasonCodes.push("SALES_ORDER_REMAINDER_CLOSED");
     if (!mutable)
       availableActions.blockingReasonCodes.push("PERMISSION_DENIED");
     if (!operate)

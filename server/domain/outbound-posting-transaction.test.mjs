@@ -20,6 +20,7 @@ import {
 } from "./sales-order-workbench-service.mjs";
 import { createOutboundWorkbenchReadService } from "./outbound-workbench-read-service.mjs";
 import { createInventoryAuthoritativeReadService } from "./inventory-authoritative-read-service.mjs";
+import { createDbSalesOrderReadRepository, salesOrderReportAmount } from "../repositories/db-sales-order-read-repository.mjs";
 import { handleSalesOrderWorkbenchRoute } from "../routes/sales-order-workbench.routes.mjs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -2574,5 +2575,219 @@ if (!realPostgres) {
     const specialist = await seed({ actorRole: "viewer" });
     const specialistWho = identity(specialist.tenantId, specialist.actorId, "viewer");
     await assert.rejects(command().cancelSalesOrder({ salesOrderId: specialist.salesOrderId, expectedOrderVersion: 0, reason: "No", idempotencyKey: `cancel-${randomUUID()}` }, specialistWho), (error) => error.code === "AUTHORIZATION_PERMISSION_DENIED");
+  });
+
+  // An order that shipped in part is closed for the rest: the reserved stock
+  // is available again, the unposted shipment is cancelled, and each line
+  // records what will not ship. Reopening opens that quantity again.
+  test("closing what is left of an order releases its stock, and reopening lets it ship", async () => {
+    const ids = await seed({ stock: "10.0000", ordered: "6.0000" });
+    const who = identity(ids.tenantId, ids.actorId);
+    const service = createOutboundWorkbenchReadService({ prisma, capabilities: enabledWorkbenchCapabilities });
+    const version = async () => (await prisma.salesOrder.findUnique({ where: { id: ids.salesOrderId } })).version;
+    const close = async (extra = {}) => command().closeSalesOrderRemainder({ salesOrderId: ids.salesOrderId, expectedOrderVersion: await version(), reasonCode: "customer_cancelled", idempotencyKey: `close-${randomUUID()}`, ...extra }, who);
+    await prisma.salesOrderLine.update({ where: { id: ids.salesOrderLineId }, data: { amount: "60.0000" } });
+    const reserved = await command().reserveSalesOrderInventory(reserveInput(ids, "5.0000"), who);
+    const reservationId = reserved.reservations[0].id;
+    // Nothing has shipped: the order is cancelled, not closed.
+    assert.deepEqual((await command().previewSalesOrderRemainderClose({ salesOrderId: ids.salesOrderId }, who)).blockingIssues.map((issue) => issue.code), ["SALES_ORDER_NOTHING_SHIPPED"]);
+    await assert.rejects(close(), (error) => error.code === "SALES_ORDER_NOTHING_SHIPPED");
+    const draftOf = async (quantity) => command().createShipmentDraft({ salesOrderId: ids.salesOrderId, expectedOrderVersion: await version(), idempotencyKey: `draft-${randomUUID()}`, lines: [{ salesOrderLineId: ids.salesOrderLineId, allocations: [{ reservationId, quantity }] }] }, who);
+    const shipped = await draftOf("2.0000");
+    const posted = await command().postShipment({ shipmentId: shipped.entityId, expectedShipmentVersion: shipped.shipment.version, idempotencyKey: `post-${randomUUID()}` }, who);
+    assert.ok(posted);
+    const waiting = await draftOf("1.0000");
+    assert.deepEqual([(await service.orderWorkbench(ids.salesOrderId, who)).availableActions.canCloseRemainder, (await service.orderWorkbench(ids.salesOrderId, who)).availableActions.canReopen], [true, false]);
+
+    const preview = await command().previewSalesOrderRemainderClose({ salesOrderId: ids.salesOrderId }, who);
+    assert.equal(preview.allowed, true);
+    assert.deepEqual(preview.closedLines.map((line) => line.closedQuantity), ["4.0000"]);
+    assert.equal(preview.releasedQuantity, "3.0000");
+    assert.deepEqual(preview.shipmentImpacts.map((entry) => entry.shipmentId), [waiting.entityId]);
+    await assert.rejects(close({ reasonCode: "because" }), (error) => error.code === "SALES_ORDER_CLOSE_REASON_REQUIRED");
+    await assert.rejects(close({ reasonCode: "other" }), (error) => error.code === "SALES_ORDER_CLOSE_NOTE_REQUIRED");
+    const input = { salesOrderId: ids.salesOrderId, expectedOrderVersion: await version(), reasonCode: "customer_cancelled", note: "Bought elsewhere", idempotencyKey: `close-${randomUUID()}` };
+    const closed = await command().closeSalesOrderRemainder(input, who);
+    assert.deepEqual([closed.salesOrder.workflowStatus, closed.salesOrder.fulfillmentStatus, closed.releasedQuantity], ["closed", "partially_fulfilled", "3.0000"]);
+    assert.equal((await command().closeSalesOrderRemainder(input, who)).idempotentReplay, true);
+
+    const balance = await prisma.inventoryBalance.findUnique({ where: { id: ids.balanceId } });
+    assert.deepEqual([fixed(balance.onHandQuantity), fixed(balance.reservedQuantity), fixed(balance.availableQuantity)], ["8.0000", "0.0000", "8.0000"]);
+    const shipments = await prisma.shipmentDocument.findMany({ where: { salesOrderId: ids.salesOrderId }, orderBy: { createdAt: "asc" } });
+    assert.deepEqual(shipments.map((row) => [row.id, row.workflowStatus, row.postingStatus]), [[shipped.entityId, shipments[0].workflowStatus, "posted"], [waiting.entityId, "cancelled", "unposted"]]);
+    const after = await prisma.salesOrder.findUnique({ where: { id: ids.salesOrderId }, include: { lines: true } });
+    assert.deepEqual([after.workflowStatus, after.reservationStatus, after.metadata.closeKind, after.metadata.closeReason, after.metadata.closeNote], ["closed", "not_reserved", "remainder", "customer_cancelled", "Bought elsewhere"]);
+    assert.deepEqual([fixed(after.lines[0].orderedQuantity), fixed(after.lines[0].fulfilledQuantity), fixed(after.lines[0].reservedQuantity), after.lines[0].metadata.closedQuantity], ["6.0000", "2.0000", "0.0000", "4.0000"]);
+
+    // The closed order has no open demand and offers only reopening.
+    const workbench = await service.orderWorkbench(ids.salesOrderId, who);
+    assert.deepEqual([workbench.lines[0].remainingToReserve, workbench.lines[0].remainingToFulfill, workbench.lines[0].closedQuantity], ["0.0000", "0.0000", "4.0000"]);
+    assert.equal(workbench.order.remainderClose.reasonCode, "customer_cancelled");
+    assert.deepEqual(["canCancel", "canHold", "canReserve", "canCreateShipment", "canCloseRemainder", "canReopen"].map((action) => workbench.availableActions[action]), [false, false, false, false, false, true]);
+    assert.ok(workbench.evidence.some((row) => row.eventType === "sales_order_remainder_closed"));
+    const reads = createDbSalesOrderReadRepository({ env, prisma });
+    assert.equal(await reads.countOrdersWithOpenDemand({ tenantId: ids.tenantId }), 0);
+    assert.deepEqual((await reads.summarizeDemandBySku({ tenantId: ids.tenantId })).map((row) => [row.openDemand, row.salesOrderIds]), [[0, []]]);
+    const [listed] = await reads.listOrders({ tenantId: ids.tenantId });
+    assert.deepEqual([listed.status, listed.shortageQty, listed.deliveryRiskLevel], ["closed", 0, "low"]);
+    // The reports count what shipped of it (2 of 6), read either way.
+    const [reported] = await reads.summarizeOrdersForReport({ tenantId: ids.tenantId, timeZone: "UTC" });
+    assert.deepEqual([reported.status, Number(reported.amount), salesOrderReportAmount(listed)], ["closed", 20, 20]);
+
+    // Its posted shipment is taken back only once the order is open again.
+    const shipment = await service.shipmentWorkbench(shipped.entityId, who);
+    assert.equal(shipment.availableActions.canReverse, false);
+    assert.ok(shipment.availableActions.blockingReasonCodes.includes("SALES_ORDER_REMAINDER_CLOSED"));
+    const reverse = async () => command().reverseShipment({ shipmentId: shipped.entityId, expectedShipmentVersion: (await prisma.shipmentDocument.findUnique({ where: { id: shipped.entityId } })).version, reason: "Wrong address", idempotencyKey: `reverse-${randomUUID()}` }, who);
+    await assert.rejects(reverse(), (error) => error.code === "SALES_ORDER_REMAINDER_CLOSED");
+
+    const reopened = await command().reopenSalesOrder({ salesOrderId: ids.salesOrderId, expectedOrderVersion: await version(), idempotencyKey: `reopen-${randomUUID()}` }, who);
+    assert.equal(reopened.salesOrder.workflowStatus, "confirmed");
+    const open = await prisma.salesOrder.findUnique({ where: { id: ids.salesOrderId }, include: { lines: true } });
+    assert.deepEqual([open.metadata.closeKind, open.metadata.closeReason, open.lines[0].metadata.closedQuantity], [undefined, undefined, undefined]);
+    assert.equal(await reads.countOrdersWithOpenDemand({ tenantId: ids.tenantId }), 1);
+    await assert.rejects(command().reopenSalesOrder({ salesOrderId: ids.salesOrderId, expectedOrderVersion: await version(), idempotencyKey: `reopen-${randomUUID()}` }, who), (error) => error.code === "SALES_ORDER_INVALID_STATE");
+    await reverse();
+    assert.deepEqual(await prisma.auditLog.findMany({ where: { tenantId: ids.tenantId, action: { in: ["sales_order_remainder_closed", "sales_order_reopened"] } }, orderBy: { createdAt: "asc" }, select: { action: true } }), [{ action: "sales_order_remainder_closed" }, { action: "sales_order_reopened" }]);
+  });
+
+  test("posting the last shipment closes the order, and reversing it opens the order again", async () => {
+    const ids = await seed({ stock: "10.0000", ordered: "3.0000" });
+    const who = identity(ids.tenantId, ids.actorId);
+    const reserved = await command().reserveSalesOrderInventory(reserveInput(ids, "3.0000"), who);
+    const draft = await command().createShipmentDraft({ salesOrderId: ids.salesOrderId, expectedOrderVersion: reserved.salesOrder.version, idempotencyKey: `draft-${randomUUID()}`, lines: [{ salesOrderLineId: ids.salesOrderLineId, allocations: [{ reservationId: reserved.reservations[0].id, quantity: "3.0000" }] }] }, who);
+    const posted = await command().postShipment({ shipmentId: draft.entityId, expectedShipmentVersion: draft.shipment.version, idempotencyKey: `post-${randomUUID()}` }, who);
+    const read = () => prisma.salesOrder.findUnique({ where: { id: ids.salesOrderId } });
+    const closed = await read();
+    assert.deepEqual([closed.workflowStatus, closed.fulfillmentStatus, closed.metadata.closeKind], ["closed", "fully_fulfilled", "shipped"]);
+    // Everything shipped: there is nothing to close or to reopen.
+    assert.deepEqual((await command().previewSalesOrderRemainderClose({ salesOrderId: ids.salesOrderId }, who)).blockingIssues.map((issue) => issue.code), ["SALES_ORDER_ALREADY_CLOSED"]);
+    await assert.rejects(command().reopenSalesOrder({ salesOrderId: ids.salesOrderId, expectedOrderVersion: closed.version, idempotencyKey: `reopen-${randomUUID()}` }, who), (error) => error.code === "SALES_ORDER_NOTHING_OPEN");
+    await command().reverseShipment({ shipmentId: draft.entityId, expectedShipmentVersion: posted.shipment.version, reason: "Returned to dock", idempotencyKey: `reverse-${randomUUID()}` }, who);
+    const open = await read();
+    assert.deepEqual([open.workflowStatus, open.reservationStatus, open.fulfillmentStatus, open.metadata.closeKind], ["confirmed", "fully_reserved", "not_fulfilled", undefined]);
+  });
+
+  // Changing a confirmed order (docs/order-changes-history-reverse-design.md
+  // §2.3, OC7): the lines, the stock reserved for them and the record of the
+  // change are written together.
+  test("changing a confirmed order releases what is reserved beyond it, and keeps what shipped, is on a shipment or is invoiced", async () => {
+    const ids = await seed({ stock: "10.0000", ordered: "6.0000" });
+    const who = identity(ids.tenantId, ids.actorId);
+    const service = createOutboundWorkbenchReadService({ prisma, capabilities: enabledWorkbenchCapabilities });
+    const read = () => prisma.salesOrder.findUnique({ where: { id: ids.salesOrderId }, include: { lines: { orderBy: { id: "asc" } } } });
+    const balance = async () => { const row = await prisma.inventoryBalance.findUnique({ where: { id: ids.balanceId } }); return [row.onHandQuantity, row.reservedQuantity, row.availableQuantity].map(fixed); };
+    const change = async (extra) => command().changeSalesOrder({ salesOrderId: ids.salesOrderId, expectedOrderVersion: (await read()).version, reason: "Customer asked", idempotencyKey: `change-${randomUUID()}`, ...extra }, who);
+    const quantity = (value) => ({ lines: [{ salesOrderLineId: ids.salesOrderLineId, quantity: value }] });
+    const refused = (extra, code, details) => assert.rejects(change(extra), (error) => { assert.equal(error.code, code); if (details) assert.deepEqual(error.details, details); return true; });
+    await prisma.salesOrderLine.update({ where: { id: ids.salesOrderLineId }, data: { unitPrice: "10.0000", amount: "60.0000" } });
+    const reserved = await command().reserveSalesOrderInventory(reserveInput(ids, "6.0000"), who);
+    const reservationId = reserved.reservations[0].id;
+    const draftOf = async (value) => command().createShipmentDraft({ salesOrderId: ids.salesOrderId, expectedOrderVersion: (await read()).version, idempotencyKey: `draft-${randomUUID()}`, lines: [{ salesOrderLineId: ids.salesOrderLineId, allocations: [{ reservationId, quantity: value }] }] }, who);
+    const shipped = await draftOf("2.0000");
+    await command().postShipment({ shipmentId: shipped.entityId, expectedShipmentVersion: shipped.shipment.version, idempotencyKey: `post-${randomUUID()}` }, who);
+    const waiting = await draftOf("1.0000");
+    assert.equal((await service.orderWorkbench(ids.salesOrderId, who)).availableActions.canChange, true);
+
+    // 2 shipped, 1 on a shipment, 3 reserved for later.
+    await refused({ ...quantity("5"), reason: " " }, "SALES_ORDER_CHANGE_REASON_REQUIRED");
+    await refused(quantity("1"), "SALES_ORDER_QUANTITY_BELOW_SHIPPED", [{ field: "lines.0.quantity", shipped: "2.0000" }]);
+    await refused(quantity("2.5"), "SALES_ORDER_LINE_IN_SHIPMENT", [{ field: "lines.0.quantity", shipment: waiting.shipment.shipmentNumber, quantity: "1.0000" }]);
+    await refused(quantity("6"), "SALES_ORDER_REVISION_UNCHANGED");
+    await refused({ ...quantity("5"), expectedOrderVersion: 0 }, "SALES_ORDER_VERSION_CONFLICT");
+    assert.deepEqual(await balance(), ["8.0000", "4.0000", "4.0000"]);
+
+    const input = { salesOrderId: ids.salesOrderId, expectedOrderVersion: (await read()).version, reason: "Customer needs fewer", ...quantity("4"), promisedDate: "2027-02-01", idempotencyKey: `change-${randomUUID()}` };
+    const lowered = await command().changeSalesOrder(input, who);
+    assert.deepEqual([lowered.releasedQuantity, lowered.amount, lowered.salesOrder.workflowStatus, lowered.salesOrder.version], ["2.0000", { from: "60.0000", to: "40.0000" }, "confirmed", input.expectedOrderVersion + 1]);
+    assert.equal((await command().changeSalesOrder(input, who)).idempotentReplay, true);
+    assert.deepEqual(await balance(), ["8.0000", "2.0000", "6.0000"]);
+    const after = await read(), [line] = after.lines;
+    assert.deepEqual([line.orderedQuantity, line.reservedQuantity, line.fulfilledQuantity, line.unitPrice, line.amount].map(fixed), ["4.0000", "2.0000", "2.0000", "10.0000", "40.0000"]);
+    assert.deepEqual([after.reservationStatus, after.fulfillmentStatus, after.promisedDate.toISOString()], ["fully_reserved", "partially_fulfilled", "2027-02-01T12:00:00.000Z"]);
+    const reservation = await prisma.inventoryReservation.findUnique({ where: { id: reservationId } });
+    assert.deepEqual([reservation.releasedQuantity, reservation.allocatedQuantity, reservation.consumedQuantity].map(fixed), ["2.0000", "1.0000", "2.0000"]);
+    const released = await prisma.inventoryReservationEvent.findMany({ where: { reservationId, eventType: "released" } });
+    assert.deepEqual(released.map((event) => [fixed(event.quantity), event.commandType, event.reason]), [["2.0000", "change_sales_order", "Customer needs fewer"]]);
+
+    // An invoiced line keeps its price; a cancelled invoice holds nothing.
+    const shipmentLine = await prisma.shipmentLine.findFirst({ where: { shipmentId: shipped.entityId } });
+    const invoiceNumber = `CI-${randomUUID()}`, at = new Date();
+    const invoice = await prisma.customerInvoice.create({ data: { id: randomUUID(), tenantId: ids.tenantId, invoiceNumber, salesOrderId: ids.salesOrderId, shipmentId: shipped.entityId, customerNameSnapshot: "Test Customer", invoiceDate: at, dueDate: at, subtotalAmount: "20", totalAmount: "20", currency: "CNY", lines: { create: { id: randomUUID(), lineNumber: 1, shipmentLineId: shipmentLine.id, salesOrderLineId: line.id, itemId: line.itemId, sku: line.sku, itemName: line.itemName, quantity: "2", unit: "EA", unitPrice: "10", lineAmount: "20", totalAmount: "20" } } } });
+    const price = { lines: [{ salesOrderLineId: line.id, unitPrice: "9.5" }] };
+    await refused(price, "SALES_ORDER_PRICE_INVOICED", [{ field: "lines.0.unitPrice", invoice: invoiceNumber }]);
+    await prisma.customerInvoice.update({ where: { id: invoice.id }, data: { status: "cancelled" } });
+    assert.equal((await change(price)).amount.to, "38.0000");
+
+    // The page reads the change back, and the shipment still posts.
+    const workbench = await service.orderWorkbench(ids.salesOrderId, who);
+    const events = workbench.evidence.filter((row) => row.eventType === "sales_order_changed");
+    assert.equal(events.length, 2);
+    assert.ok(events.some((row) => row.changes.lines[0].quantity.to === "4.0000" && row.changes.promisedDate.to === "2027-02-01"));
+
+    // Lowered to what shipped, nothing is left: the order closes, and taking
+    // the shipment back opens it.
+    await command().cancelShipmentDraft({ shipmentId: waiting.entityId, expectedShipmentVersion: (await prisma.shipmentDocument.findUnique({ where: { id: waiting.entityId } })).version, reason: "Not needed", idempotencyKey: `cancel-${randomUUID()}` }, who);
+    const last = await change(quantity("2"));
+    assert.deepEqual([last.salesOrder.workflowStatus, last.salesOrder.fulfillmentStatus, last.releasedQuantity], ["closed", "fully_fulfilled", "2.0000"]);
+    assert.deepEqual(await balance(), ["8.0000", "0.0000", "8.0000"]);
+    assert.deepEqual([(await read()).metadata.closeKind, (await service.orderWorkbench(ids.salesOrderId, who)).availableActions.canChange], ["shipped", false]);
+    await refused(quantity("3"), "SALES_ORDER_ALREADY_CLOSED");
+    assert.equal(await prisma.auditLog.count({ where: { tenantId: ids.tenantId, action: "sales_order_changed" } }), 3);
+    assert.equal(await prisma.salesOrderLine.count({ where: { salesOrderId: ids.salesOrderId } }), 1);
+  });
+
+  test("a line can be added to and removed from a confirmed order, and every reader leaves the removed one out", async () => {
+    const ids = await seed({ stock: "10.0000", ordered: "3.0000" });
+    const who = identity(ids.tenantId, ids.actorId);
+    const service = createOutboundWorkbenchReadService({ prisma, capabilities: enabledWorkbenchCapabilities });
+    const reads = createDbSalesOrderReadRepository({ env, prisma });
+    const orders = createSalesOrderWorkbenchService({ prisma });
+    const read = () => prisma.salesOrder.findUnique({ where: { id: ids.salesOrderId }, include: { lines: { orderBy: { id: "asc" } } } });
+    const change = async (extra, by = who) => command().changeSalesOrder({ salesOrderId: ids.salesOrderId, expectedOrderVersion: (await read()).version, reason: "Customer asked", idempotencyKey: `change-${randomUUID()}`, ...extra }, by);
+    await prisma.salesOrderLine.update({ where: { id: ids.salesOrderLineId }, data: { unitPrice: "10.0000", amount: "30.0000" } });
+    const item = (code, extra = {}) => prisma.item.create({ data: { id: randomUUID(), tenantId: ids.tenantId, sku: `${code}-${randomUUID()}`, name: `Item ${code}`, unit: "box", status: "active", ...extra } });
+    const other = await item("NEW"), retired = await item("OLD", { status: "inactive" });
+    const elsewhere = await seed();
+    await command().reserveSalesOrderInventory(reserveInput(ids, "3.0000"), who);
+    for (const itemId of [retired.id, elsewhere.itemId]) await assert.rejects(change({ addedLines: [{ itemId, quantity: "1", unitPrice: "1" }] }), (error) => error.code === "SALES_ORDER_ITEM_INVALID");
+    await assert.rejects(change({ lines: [{ salesOrderLineId: ids.salesOrderLineId, remove: true }] }), (error) => error.code === "SALES_ORDER_LINE_REQUIRED");
+
+    const added = await change({ addedLines: [{ itemId: other.id, quantity: "2.5", unitPrice: "4" }] });
+    assert.deepEqual([added.amount.to, added.salesOrder.reservationStatus], ["40.0000", "partially_reserved"]);
+    assert.deepEqual((await read()).lines.map((line) => [line.sku, fixed(line.orderedQuantity), line.unit]).at(-1), [other.sku, "2.5000", "box"]);
+    // A restricted customer's order can become smaller, not bigger.
+    const code = `R-${randomUUID()}`;
+    await prisma.runtimeRecord.create({ data: { id: randomUUID(), tenantId: ids.tenantId, namespace: "master-data.customers", recordKey: code, payload: { id: `${code}-ID`, code, name: "Test Customer", status: "active", creditStatus: "restricted" } } });
+    await prisma.salesOrder.update({ where: { id: ids.salesOrderId }, data: { customerId: `${code}-ID` } });
+    await assert.rejects(change({ lines: [{ salesOrderLineId: ids.salesOrderLineId, quantity: "4" }] }), (error) => error.code === "SALES_ORDER_CUSTOMER_RESTRICTED");
+
+    const removed = await change({ lines: [{ salesOrderLineId: ids.salesOrderLineId, remove: true }] });
+    assert.deepEqual([removed.releasedQuantity, removed.amount, removed.salesOrder.reservationStatus], ["3.0000", { from: "40.0000", to: "10.0000" }, "not_reserved"]);
+    const stored = (await read()).lines.find((line) => line.id === ids.salesOrderLineId);
+    assert.deepEqual([fixed(stored.orderedQuantity), fixed(stored.reservedQuantity), stored.metadata.removedQuantity, stored.metadata.removedById], ["0.0000", "0.0000", "3.0000", ids.actorId]);
+    // Only a removed line may be 0 in the database.
+    await assert.rejects(prisma.salesOrderLine.updateMany({ where: { salesOrderId: ids.salesOrderId, sku: other.sku }, data: { orderedQuantity: "0", amount: "0" } }), /SalesOrderLine_quantity_check/);
+    const balance = await prisma.inventoryBalance.findUnique({ where: { id: ids.balanceId } });
+    assert.deepEqual([fixed(balance.reservedQuantity), fixed(balance.availableQuantity)], ["0.0000", "10.0000"]);
+
+    const skus = (rows) => rows.map((row) => row.sku);
+    const workbench = await service.orderWorkbench(ids.salesOrderId, who);
+    assert.deepEqual(skus(workbench.lines), [other.sku]);
+    const state = await createOutboundQueryService({ prisma }).getSalesOrderOutboundState({ salesOrderId: ids.salesOrderId }, who);
+    assert.deepEqual(state.lines.map((row) => row.salesOrderLineId || row.id), [(await read()).lines.find((line) => line.sku === other.sku).id]);
+    const [listed] = await reads.listOrders({ tenantId: ids.tenantId });
+    assert.deepEqual(skus(listed.lines), [other.sku]);
+    assert.deepEqual((await reads.summarizeDemandBySku({ tenantId: ids.tenantId })).map((row) => row.sku), [other.sku]);
+    // It cannot be named again, and the order still goes on hold and back.
+    await assert.rejects(change({ lines: [{ salesOrderLineId: ids.salesOrderLineId, quantity: "1" }] }), (error) => error.code === "SALES_ORDER_LINE_NOT_FOUND");
+    const held = (await orders.holdOrder(ids.salesOrderId, { expectedOrderVersion: (await read()).version, idempotencyKey: `hold-${randomUUID()}` }, who)).order;
+    assert.deepEqual([held.workflowStatus, skus(held.lines)], ["on_hold", [other.sku]]);
+    await change({ promisedDate: "2027-03-01" });
+    assert.equal((await read()).workflowStatus, "on_hold");
+    assert.equal((await orders.resumeOrder(ids.salesOrderId, { expectedOrderVersion: (await read()).version, idempotencyKey: `resume-${randomUUID()}` }, who)).order.workflowStatus, "confirmed");
+
+    const viewer = await seed({ actorRole: "viewer" }), viewerWho = identity(viewer.tenantId, viewer.actorId, "viewer");
+    await assert.rejects(command().changeSalesOrder({ salesOrderId: viewer.salesOrderId, expectedOrderVersion: 0, reason: "No", lines: [{ salesOrderLineId: viewer.salesOrderLineId, quantity: "1" }], idempotencyKey: `change-${randomUUID()}` }, viewerWho), (error) => error.code === "AUTHORIZATION_PERMISSION_DENIED");
   });
 }

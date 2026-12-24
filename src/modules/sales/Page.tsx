@@ -135,6 +135,7 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   "ready_to_ship": "可发货",
   "partially_fulfilled": "部分履约",
   "fulfilled": "已履约",
+  "closed": "已关闭",
   "cancelled": "已取消",
   "draft": "草稿",
   "confirmed": "已确认",
