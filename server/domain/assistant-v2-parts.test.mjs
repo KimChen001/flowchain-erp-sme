@@ -1178,7 +1178,7 @@ test('the customer invoice card shows what it bills and the one step its page of
 })
 
 test('the RFQ card sets the quotes side by side, chooses none, and goes on to the order', async () => {
-  const props = { ref: ref('rfq', 'RFQ-1', 'RFQ-202612-0001'), steps: ['award', 'order'], invitation: null }
+  const props = { ref: ref('rfq', 'RFQ-1', 'RFQ-202612-0001'), steps: ['award'], later: ['order'], invitation: null }
   assert.ok(safeParsePartProps('rfq_actions', props).success)
   assert.ok(!safeParsePartProps('rfq_actions', { ...props, steps: [] }).success)
   assert.ok(!safeParsePartProps('rfq_actions', { ...props, steps: ['cancel'] }).success)
@@ -1193,7 +1193,10 @@ test('the RFQ card sets the quotes side by side, chooses none, and goes on to th
     latestRevision: { revisionId: `R-${id}`, revisionNumber: 1, currency: 'USD', quotedAmount: `${price * 100}.0000`, deliveryDate: null, paymentTerms: null, lines: [{ rfqLineId: 'RL-1', lineAuthorityState: 'exact_target_rfq_line', quantity: '100.0000', unit: 'pcs', unitPrice: `${price}.0000`, deliveryDate: '2027-01-12T00:00:00.000Z' }] }, ...over,
   })
   const comparison = (over = {}) => ({ rfqId: 'RFQ-1', rfqTitle: 'Sensors', rfqStatus: 'collecting_quotes', comparisonAvailability: 'side_by_side_available', lines: [{ rfqLineId: 'RL-1', unit: 'pcs' }], responses: [quote('SUP-001', 'Acme', 12), quote('SUP-002', 'Northstar', 14)], ...over })
-  const card = (over = {}, { award = null, orders = [], ...rest } = {}) => client.rfqCard({ rfqRef: props.ref, steps: props.steps, invitation: null, initial: { comparison: comparison(over), award, orders }, ...rest })
+  const participant = (supplierId, supplierName, status = 'invited_internal') => ({ supplierId, supplierName, status })
+  const record = { id: 'RFQ-1', version: 2, lines: [{ id: 'RL-1', sku: 'SKU-1', itemName: 'Load cell', quantity: 100, unit: 'pcs' }], quotations: [], suppliers: { knownParticipants: [participant('SUP-001', 'Acme'), participant('SUP-002', 'Northstar')] } }
+  const ALL = ['open', 'quote', 'award', 'order']
+  const card = (over = {}, { award = null, orders = [], asked = null, ...rest } = {}) => client.rfqCard({ rfqRef: props.ref, steps: ALL, invitation: null, initial: { record: asked ? { ...record, suppliers: { knownParticipants: asked } } : record, comparison: comparison(over), award, orders }, ...rest })
   const choose = card()
   assert.equal((choose.match(/data-testid="ai-v2-rfq-quote"/g) || []).length, 2)
   assert.match(choose, /Acme<\/span><span class="tabular-nums">\$1,200\.00</)
@@ -1216,10 +1219,34 @@ test('the RFQ card sets the quotes side by side, chooses none, and goes on to th
   assert.equal((partial.match(/data-testid="ai-v2-rfq-quote"/g) || []).length, 1)
   // Who has not quoted is named, with the invitation a click away.
   const invitation = { title: null, dueDate: null, lines: [{ label: 'Sensor', quantity: 100, unit: 'pcs', needBy: null }], suppliers: [{ id: 'SUP-002', name: 'Northstar' }, { id: 'SUP-005', name: 'Baltic' }] }
-  const waiting = card({}, { invitation })
-  assert.match(waiting, /No quote yet: Baltic</)
-  assert.match(waiting, /data-testid="ai-v2-rfq-invite" aria-expanded="false"/)
-  assert.doesNotMatch(waiting, /ai-v2-invite-copy/)
+  const three = [participant('SUP-001', 'Acme'), participant('SUP-002', 'Northstar'), participant('SUP-005', 'Baltic'), participant('SUP-006', 'Declined Ltd', 'declined')]
+  const waiting = card({}, { invitation, asked: three })
+  assert.match(waiting, /No quote yet<\/span>[^]*data-testid="ai-v2-rfq-invite" aria-expanded="false"/)
+  assert.match(waiting, />Baltic<\/span><button[^>]*data-testid="ai-v2-rfq-quote-record" data-business-id="SUP-005"[^>]*>Record quote</)
+  assert.equal((waiting.match(/ai-v2-rfq-quote-record/g) || []).length, 1)
+  assert.doesNotMatch(waiting, /ai-v2-invite-copy|Declined Ltd/)
+  // For a role that cannot record a quote it names them only.
+  const named = card({}, { invitation, asked: three, steps: ['award'] })
+  assert.match(named, /No quote yet: Baltic</)
+  assert.doesNotMatch(named, /ai-v2-rfq-quote-record/)
+
+  // A draft shows what it asks for and is opened first; nothing is quoted yet.
+  const draft = card({ rfqStatus: 'draft', responses: [] }, { invitation })
+  assert.match(draft, /data-testid="ai-v2-rfq-open-step"[^]*SKU-1 · Load cell<\/span><span class="tabular-nums"[^>]*>100 pcs</)
+  assert.match(draft, /data-testid="ai-v2-rfq-open"[^>]*>Open RFQ</)
+  assert.match(draft, /No quote yet: Acme, Northstar</)
+  assert.doesNotMatch(draft, /ai-v2-rfq-quote|ai-v2-invite-copy|No step left/)
+  // Open without a quote: the invitation is written out, each quote a click away.
+  const open = card({ rfqStatus: 'open', responses: [] }, { invitation })
+  assert.equal((open.match(/ai-v2-rfq-quote-record/g) || []).length, 2)
+  assert.match(open, /data-testid="ai-v2-rfq-invite" aria-expanded="true"/)
+  assert.match(open, /ai-v2-invite-copy/)
+  assert.doesNotMatch(open, /data-testid="ai-v2-rfq-open"|No step left/)
+  // A buyer sees the quotes and who chooses between them, with nothing to tick.
+  const buyer = card({}, { steps: ['open', 'quote', 'order'] })
+  assert.equal((buyer.match(/data-testid="ai-v2-rfq-quote"/g) || []).length, 2)
+  assert.match(buyer, /A manager or administrator chooses the quote\./)
+  assert.doesNotMatch(buyer, /type="radio"/)
 
   // Awarded: who, how much and why, then the order for a role that may create it.
   const award = { supplierId: 'SUP-002', quotedAmount: '1400.0000', currency: 'USD', decisionReason: 'Delivers a week earlier.' }

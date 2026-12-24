@@ -217,10 +217,10 @@ export type RfqInvitation = {
 };
 export type RfqInvitationsProps = RfqInvitation & { ref: PartRef };
 
-// The RFQ's card once a quote can be chosen (rfq_actions): the steps this user
-// may take, one after the other, and the invitation for who has not quoted.
-export type RfqStepCode = "award" | "order";
-export type RfqActionsProps = { ref: PartRef; steps: RfqStepCode[]; invitation: RfqInvitation | null };
+// The RFQ's card (rfq_actions): the steps this user may take now, those that
+// may follow, and the invitation for who has not quoted.
+export type RfqStepCode = "open" | "quote" | "award" | "order";
+export type RfqActionsProps = { ref: PartRef; steps: RfqStepCode[]; later: RfqStepCode[]; invitation: RfqInvitation | null };
 
 // The supplier or customer invoice card (invoice_actions): the invoice, and the steps this
 // user may take on it when the card was built. The card reads the rest itself.

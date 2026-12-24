@@ -360,7 +360,8 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
 
       <Card className="p-4" data-testid="rfq-suppliers">
         <div className="flex items-center justify-between gap-3"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("供应商", "Suppliers")}</h2><span className="text-xs" style={{ color: A.sub }}>{tr(`${record.suppliers.invitedInternalCount} 家已邀请 · ${record.suppliers.responseRecordedCount} 家已报价 · ${record.suppliers.noResponseCount} 家尚无响应`, `${record.suppliers.invitedInternalCount} invited · ${record.suppliers.responseRecordedCount} quoted · ${record.suppliers.noResponseCount} awaiting response`)}</span></div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {/* As many as fit with their button beside the name, also with the chat open. */}
+        <div className="mt-3 grid gap-2 grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))]">
           {record.suppliers.knownParticipants.map((supplier) => {
             const quotation = quotationFor(supplier.supplierId);
             const disabledByStatus = !responseWorkflowOpen || ["declined", "withdrawn", "closed"].includes(supplier.status || "");

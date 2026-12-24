@@ -1175,7 +1175,7 @@ test('adding to a form keeps a line of the latest form at the quantity the user 
 
 // ---------------------------------------------------------------- RFQ invitations
 
-test('an RFQ\'s card is its invitation, for the suppliers who have not quoted', async () => {
+test('an RFQ\'s card is its invitation for a user without a step on it, for the suppliers who have not quoted', async () => {
   const stored = (over = {}) => ({
     id: 'RFQ-1', tenantId: TENANT, number: 'RFQ-202612-0001', title: 'Sensors', status: 'open', dueDate: new Date('2026-12-30T00:00:00Z'),
     lines: [{ id: 'RL-1', sku: 'LDM-002', itemName: 'Temperature Sensor', quantity: '300', unit: 'pcs', metadata: { requiredDate: '2027-01-15' } }, { id: 'RL-2', sku: null, itemName: 'Bracket', quantity: null, unit: null, metadata: null }],
@@ -1183,7 +1183,8 @@ test('an RFQ\'s card is its invitation, for the suppliers who have not quoted', 
     quotations: [{ supplierId: 'SUP-002' }], awardDecisions: [], ...over,
   })
   const card = async (over, { prisma, refs = [{ type: 'rfq', id: 'RFQ-1' }] } = {}) => {
-    const ws = await workspace()
+    // Without the prices a role cannot read the quotes, so it has no step here.
+    const ws = await workspace({ actor: (actor) => actor.permissionCodes.delete('procurement.prices.read') })
     ws.ctx.results.set('tu_rfqs', { tool: 'list_rfqs', output: { rows: [{ rfq: 'RFQ-202612-0001', ref: { type: 'rfq', id: 'RFQ-1', label: 'RFQ-202612-0001' } }] } })
     const reads = []
     ws.ctx.prisma = prisma || { rfq: { findFirst: async (query) => { reads.push(query.where); return over === null ? null : stored(over) } } }
@@ -1230,23 +1231,29 @@ test('with a complete quote in, an RFQ\'s card is the choice between its quotes 
   const built = await card()
   // Who has not quoted can still be invited from the same card, and no price is on it.
   assert.deepEqual(assertPart(built, 'rfq_actions'), {
-    ref: { type: 'rfq', id: 'RFQ-1', label: 'RFQ-202612-0001' }, steps: ['award', 'order'],
+    ref: { type: 'rfq', id: 'RFQ-1', label: 'RFQ-202612-0001' }, steps: ['award', 'quote'], later: ['order'],
     invitation: { title: 'Sensors', dueDate: null, lines: [{ label: 'LDM-002 · Temperature Sensor', quantity: 300, unit: 'pcs', needBy: null }], suppliers: [{ id: 'SUP-005', name: 'Northstar Electronics' }] },
   })
   assert.doesNotMatch(JSON.stringify(built), /1250/)
-  assert.equal(assertPart(await card({ quotations: [quote('SUP-001'), quote('SUP-005')] }), 'rfq_actions').invitation, null)
+  const everyone = assertPart(await card({ quotations: [quote('SUP-001'), quote('SUP-005')] }), 'rfq_actions')
+  assert.deepEqual([everyone.steps, everyone.invitation], [['award'], null])
   // Awarded: what is left is the order, and nobody is invited any more.
-  assert.deepEqual(assertPart(await card({ awardDecisions: [{ id: 'AW-1' }] }), 'rfq_actions'), { ref: built.refs[0], steps: ['order'], invitation: null })
-  // A quote that could not be awarded leaves the invitation: a draft, one that
-  // misses a line, one without a total or a currency.
-  for (const over of [{ status: 'draft' }, { status: 'withdrawn' }, { lines: [] }, { quotedAmount: null }, { currency: null }]) assertPart(await card({ quotations: [quote('SUP-001', over)] }), 'rfq_invitations')
-  // An RFQ not yet open for quotes has nothing to award.
-  assertPart(await card({ status: 'open' }), 'rfq_invitations')
+  assert.deepEqual(assertPart(await card({ awardDecisions: [{ id: 'AW-1' }] }), 'rfq_actions'), { ref: built.refs[0], steps: ['order'], later: [], invitation: null })
+  // A quote that could not be awarded leaves the quotes to record: a draft, one
+  // that misses a line, one without a total or a currency.
+  for (const over of [{ status: 'draft' }, { status: 'withdrawn' }, { lines: [] }, { quotedAmount: null }, { currency: null }]) assert.deepEqual(assertPart(await card({ quotations: [quote('SUP-001', over)] }), 'rfq_actions').steps, ['quote'])
+  // An RFQ nobody has quoted yet has nothing to award; a draft is opened first.
+  const steps = async (over, options) => { const props = assertPart(await card(over, options), 'rfq_actions'); return [props.steps, props.later] }
+  assert.deepEqual(await steps({ status: 'open', quotations: [] }), [['quote'], ['award', 'order']])
+  for (const status of ['draft', '草稿']) assert.deepEqual(await steps({ status, quotations: [] }), [['open'], ['quote', 'award', 'order']])
+  assert.deepEqual(await steps({ status: 'draft', quotations: [], supplierParticipations: [] }), [['open'], ['award', 'order']])
   assertError(await card({ status: 'closed', awardDecisions: [{ id: 'AW-1' }] }), 'nothing_to_offer')
 
-  // A buyer may invite and order, but choosing the quote is a manager's.
+  // A buyer opens, invites, records quotes and orders, but choosing the quote
+  // is a manager's.
   const buyer = { roleKey: 'procurement-specialist' }
-  assertPart(await card({}, buyer), 'rfq_invitations')
+  assert.deepEqual(await steps({ status: 'draft', quotations: [] }, buyer), [['open'], ['quote', 'order']])
+  assert.deepEqual(await steps({}, buyer), [['quote'], ['order']])
   const all = { quotations: [quote('SUP-001'), quote('SUP-005')] }
   const refused = await card(all, buyer)
   assertError(refused, 'not_allowed')

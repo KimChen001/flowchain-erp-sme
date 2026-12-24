@@ -5,11 +5,13 @@ import { A, useConfirm } from "../../../../components/ui";
 import { fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../../../components/ui/formLayout";
 import { RetryButton, listButtonClass } from "../../../../components/ui/listLayout";
 import { ApiError } from "../../../../lib/api-client";
+import { apiErrorText } from "../../../../lib/apiErrorText";
 import { Notice } from "../../../finance/FinanceControls";
 import { RfqPurchaseOrderAction } from "../../../procurement/RfqPurchaseOrderAction";
+import { RfqSupplierResponseDialog } from "../../../procurement/RfqSupplierResponseDialog";
 import { procurementApi } from "../../../procurement/procurementApi";
 import { procurementErrorText } from "../../../procurement/procurementErrors";
-import type { RfqAwardDecision, RfqComparisonResponse, RfqSupplierComparison } from "../../../procurement/procurementTypes";
+import type { ProcurementRfqDocument, RfqAwardDecision, RfqComparisonResponse, RfqSupplierComparison } from "../../../procurement/procurementTypes";
 import { quoteDeliveryDay, rfqMoney } from "../../../procurement/rfqFormat";
 import { RFQ_CHANGED_EVENT } from "../../../purchasing/orderChanged";
 import { paymentTermsLabel, quantityWithUnit } from "../../../sales/salesOrderFacts";
@@ -17,24 +19,27 @@ import { RfqInvitationsPart } from "./RfqInvitationsPart";
 import { RefChip, usePartCopy, type Navigate } from "./partKit";
 import type { PartRef, RfqInvitation, RfqStepCode } from "./types";
 
-type Rfq = { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; orders: PartRef[] };
+type Rfq = { record: ProcurementRfqDocument; comparison: RfqSupplierComparison; award: RfqAwardDecision | null; orders: PartRef[] };
 
-// The RFQ as its comparison page reads it, with the order a closed one made.
+// The RFQ as its own page and its comparison page read it, with the order a
+// closed one made.
 async function readRfq(id: string): Promise<Rfq> {
-  const [comparison, award] = await Promise.all([procurementApi.getRfqSupplierComparison(id), procurementApi.getRfqAwardDecision(id)]);
-  const record = award && comparison.rfqStatus === "closed" ? await procurementApi.getRfqDocument(id) : null;
-  return { comparison, award, orders: record?.linkedPo ? [{ type: "purchase_order", id: record.linkedPo, label: record.poNumber || record.linkedPo }] : [] };
+  const [record, comparison, award] = await Promise.all([procurementApi.getRfqDocument(id), procurementApi.getRfqSupplierComparison(id), procurementApi.getRfqAwardDecision(id)]);
+  return { record, comparison, award, orders: record.linkedPo ? [{ type: "purchase_order", id: record.linkedPo, label: record.poNumber || record.linkedPo }] : [] };
 }
 
 // What the server accepts for an award (rfq-award-decision-service.mjs).
 const canBeChosen = (response: RfqComparisonResponse) => response.comparisonEligibility === "eligible" && Boolean(response.latestRevision?.quotedAmount && response.latestRevision.currency);
+const LINES_SHOWN = 4;
 const NOT_COMPLETE = new Set(["not_ready", "incomplete_coverage", "authority_missing"]);
 const nameOf = (response?: RfqComparisonResponse) => response?.supplierName || response?.supplierId || "";
 
-// The quotes side by side, for the user to choose one with a reason, and then
-// the purchase order from it. Each is the user's own click, checked again by
-// the server; nothing here is chosen for them. Prices per line, history and
-// supplier records stay on the comparison page.
+// The RFQ's next step for this user: open the draft, record what a supplier
+// quoted, choose between the quotes with a reason, and make the purchase order.
+// Each is the user's own click, checked again by the server; nothing here is
+// chosen for them. `steps` are the ones their role may take, now or later; the
+// RFQ as read says which comes next. Prices per line, history and supplier
+// records stay on the comparison page.
 export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, initial = null }: {
   rfqRef: PartRef;
   steps: RfqStepCode[];
@@ -52,7 +57,9 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [inviting, setInviting] = useState(false);
+  // Until the user says so: written out while there is no quote to look at.
+  const [invitingNow, setInviting] = useState<boolean | null>(null);
+  const [quoting, setQuoting] = useState("");
   const alive = useRef(true);
   const load = useCallback(() => {
     setFailed(false);
@@ -74,8 +81,15 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
   const lowest = comparison ? lowestQuotedTotal(comparison) : null;
   const names = (rows: string[]) => rows.join(copy.language === "en-US" ? ", " : "、");
   const incomplete = responses.filter((response) => NOT_COMPLETE.has(response.comparisonEligibility)).map(nameOf);
-  const waiting = (invitation?.suppliers || []).filter((supplier) => !responses.some((response) => response.supplierId === supplier.id));
-  const choosing = Boolean(comparison?.rfqStatus === "collecting_quotes" && !award && quotes.length && steps.includes("award"));
+  const status = comparison?.rfqStatus;
+  const asked = data?.record.suppliers.knownParticipants || [];
+  const waiting = award || !["draft", "open", "collecting_quotes"].includes(status || "") ? [] : asked.filter((supplier) => !responses.some((response) => response.supplierId === supplier.supplierId) && !["declined", "withdrawn", "closed"].includes(supplier.status || ""));
+  const toInvite = (invitation?.suppliers || []).filter((supplier) => waiting.some((row) => row.supplierId === supplier.id));
+  const opening = status === "draft" && !award && steps.includes("open");
+  const recording = (status === "open" || status === "collecting_quotes") && steps.includes("quote");
+  const inviting = invitingNow ?? (status !== "draft" && !responses.length);
+  const comparing = Boolean(status === "collecting_quotes" && !award && quotes.length);
+  const choosing = comparing && steps.includes("award");
   const ordering = Boolean(award && comparison?.rfqStatus === "collecting_quotes");
   // One line quoted: its quantity and unit price say more than the total.
   const onlyLine = comparison?.lines.length === 1 ? comparison.lines[0] : null;
@@ -89,6 +103,26 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
     ].filter(Boolean).join(" · ");
   };
 
+  const openRfq = async () => {
+    const confirmed = await confirmDialog.confirm({
+      title: copy.t("ai.v2.rfq.openTitle", { rfq: rfqRef.label }),
+      description: copy.t("ai.v2.rfq.openText"),
+      confirmLabel: copy.t("ai.v2.rfq.open"),
+      cancelLabel: copy.t("ai.v2.rfq.back"),
+    });
+    if (!confirmed || !data) return;
+    setBusy(true);
+    setError("");
+    try {
+      const version = Number(data.record.version ?? 0);
+      await procurementApi.transitionRfq(rfqRef.id, "open", { expectedVersion: version, idempotencyKey: `assistant.rfq.open:${rfqRef.id}:v${version}` });
+      changedElsewhere();
+    } catch (cause) {
+      if (alive.current) setError(apiErrorText(cause, copy.language, ["The RFQ was not opened. Try again.", "询价单未开启，请重试。"]));
+    } finally {
+      if (alive.current) { setBusy(false); load(); }
+    }
+  };
   const record = async () => {
     const revision = chosen?.latestRevision;
     if (!chosen || !revision || !reason.trim()) return;
@@ -123,6 +157,19 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
     }
   };
 
+  const quoteRow = (response: RfqComparisonResponse) => (
+    <span className="min-w-0 flex-1">
+      <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-[13px] font-medium" style={{ color: A.label }}>
+        <span>{nameOf(response)}</span>
+        <span className="tabular-nums">{money(response.latestRevision?.quotedAmount, response.latestRevision?.currency)}</span>
+      </span>
+      <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-[12px]" style={{ color: A.sub }}>
+        <span>{facts(response)}</span>
+        {lowest?.supplierIds.includes(response.supplierId) ? <span data-testid="ai-v2-rfq-lowest">{copy.t("ai.v2.rfq.lowest")}</span> : null}
+      </span>
+    </span>
+  );
+
   return (
     <div className="space-y-2">
       <p className="flex flex-wrap items-center gap-1.5" style={{ color: A.label }}>
@@ -133,36 +180,66 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
       {failed ? <div className="space-y-2"><Notice>{copy.t("ai.v2.rfq.failed")}</Notice><RetryButton onClick={load} label={copy.t("finance.retry")} className="" /></div> : null}
       {!data && !failed ? <p role="status" style={{ color: A.sub }}>{copy.t("common.loading")}</p> : null}
 
+      {opening ? (
+        <div className="space-y-2 rounded-xl bg-slate-50 p-3" data-testid="ai-v2-rfq-open-step">
+          <p className="font-medium" style={{ color: A.label }}>{copy.t("ai.v2.rfq.toOpen")}</p>
+          <ul className="space-y-1">
+            {data?.record.lines.slice(0, LINES_SHOWN).map((line) => (
+              <li key={line.id || line.sku} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="min-w-0" style={{ color: A.label }}>{[line.sku, line.itemName].filter(Boolean).join(" · ")}</span>
+                <span className="tabular-nums" style={{ color: A.label }}>{quantityWithUnit(line.quantity, line.unit, copy.language)}</span>
+              </li>
+            ))}
+            {data && data.record.lines.length > LINES_SHOWN ? <li className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.customerInvoice.more", { count: data.record.lines.length - LINES_SHOWN })}</li> : null}
+          </ul>
+          <button type="button" data-testid="ai-v2-rfq-open" disabled={busy} onClick={() => void openRfq()} className={`${listButtonClass.primary} disabled:opacity-60`}>{copy.t("ai.v2.rfq.open")}</button>
+          {error ? <Notice>{error}</Notice> : null}
+        </div>
+      ) : null}
+
+      {comparing && !choosing ? (
+        <ul className="space-y-2" data-testid="ai-v2-rfq-quotes">
+          {quotes.map((response) => <li key={response.supplierId} data-testid="ai-v2-rfq-quote" data-business-id={response.supplierId} className="flex rounded-lg border border-slate-200 p-2.5">{quoteRow(response)}</li>)}
+          <li className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.rfq.awardElsewhere")}</li>
+        </ul>
+      ) : null}
       {choosing ? (
         <fieldset className="space-y-2" data-testid="ai-v2-rfq-quotes">
           <legend className="sr-only">{copy.t("ai.v2.rfq.choose")}</legend>
           {quotes.map((response) => (
             <label key={response.supplierId} data-testid="ai-v2-rfq-quote" data-business-id={response.supplierId} className={`flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 ${supplierId === response.supplierId ? "border-blue-500 bg-blue-50" : "border-slate-200"}`}>
               <input className="mt-0.5" type="radio" name={group} value={response.supplierId} checked={supplierId === response.supplierId} onChange={() => setSupplierId(response.supplierId)} />
-              <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-[13px] font-medium" style={{ color: A.label }}>
-                  <span>{nameOf(response)}</span>
-                  <span className="tabular-nums">{money(response.latestRevision?.quotedAmount, response.latestRevision?.currency)}</span>
-                </span>
-                <span className="flex flex-wrap items-baseline justify-between gap-x-3 text-[12px]" style={{ color: A.sub }}>
-                  <span>{facts(response)}</span>
-                  {lowest?.supplierIds.includes(response.supplierId) ? <span data-testid="ai-v2-rfq-lowest">{copy.t("ai.v2.rfq.lowest")}</span> : null}
-                </span>
-              </span>
+              {quoteRow(response)}
             </label>
           ))}
         </fieldset>
       ) : null}
       {choosing && comparison && comparison.lines.length > 1 ? <Link className="inline-flex min-h-9 items-center text-[12px] font-medium underline" style={{ color: A.sub }} to={`/app/procurement/rfq/${encodeURIComponent(rfqRef.id)}/comparison`}>{copy.t("ai.v2.rfq.byLine")}</Link> : null}
       {!award && incomplete.length ? <p className="text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-incomplete">{copy.t("ai.v2.rfq.incomplete", { names: names(incomplete) })}</p> : null}
-      {!award && invitation && waiting.length ? (
-        <>
-          <p className="flex flex-wrap items-baseline gap-x-2 text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-waiting">
-            <span>{copy.t("ai.v2.rfq.waiting", { names: names(waiting.map((supplier) => supplier.name)) })}</span>
-            <button type="button" data-testid="ai-v2-rfq-invite" aria-expanded={inviting} className="min-h-9 font-medium underline" onClick={() => setInviting((now) => !now)}>{copy.t("ai.v2.rfq.invite")}</button>
+      {waiting.length ? (
+        <div className="text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-waiting">
+          <p className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span>{recording ? copy.t("ai.v2.rfq.waitingTitle") : copy.t("ai.v2.rfq.waiting", { names: names(waiting.map((supplier) => supplier.supplierName || supplier.supplierId)) })}</span>
+            {toInvite.length ? <button type="button" data-testid="ai-v2-rfq-invite" aria-expanded={inviting} className="min-h-9 font-medium underline" onClick={() => setInviting(!inviting)}>{copy.t("ai.v2.rfq.invite")}</button> : null}
           </p>
-          {inviting ? <RfqInvitationsPart bare props={{ ref: rfqRef, ...invitation, suppliers: waiting }} /> : null}
-        </>
+          {recording ? (
+            <ul>
+              {waiting.map((supplier) => (
+                <li key={supplier.supplierId} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="text-[13px]" style={{ color: A.label }}>{supplier.supplierName || supplier.supplierId}</span>
+                  <button type="button" data-testid="ai-v2-rfq-quote-record" data-business-id={supplier.supplierId} className="min-h-9 font-medium underline" onClick={() => setQuoting(supplier.supplierId)}>{copy.t("ai.v2.rfq.recordQuote")}</button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+      {invitation && toInvite.length && inviting ? <RfqInvitationsPart bare props={{ ref: rfqRef, ...invitation, suppliers: toInvite }} /> : null}
+      {data && quoting ? (
+        <RfqSupplierResponseDialog key={`${quoting}:${data.record.updatedAt || ""}`} open record={data.record} participant={asked.find((supplier) => supplier.supplierId === quoting) || null} mode="initial" canCreate canRevise={false}
+          onClose={() => setQuoting("")}
+          onReload={async () => { setQuoting(""); load(); }}
+          onSuccess={async () => { setQuoting(""); load(); changedElsewhere(); }} />
       ) : null}
       {choosing && chosen ? (
         <div className="space-y-2">
@@ -196,7 +273,7 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
           {data.orders.map((order) => <RefChip key={order.id} value={order} onNavigate={onNavigate} />)}
         </p>
       ) : null}
-      {data && !choosing && !award ? <p className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.invoice.done")}</p> : null}
+      {data && !comparing && !opening && !waiting.length && !award ? <p className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.invoice.done")}</p> : null}
     </div>
   );
 }

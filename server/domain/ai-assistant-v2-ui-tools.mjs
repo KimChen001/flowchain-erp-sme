@@ -1431,12 +1431,11 @@ function nothingToOffer(type, status, label, { steps, downstream, poBlocked, own
   return fail('not_allowed', `${label} is ${status.replace(/_/g, ' ')}. This user cannot take its next step; it is for ${who}. Say who can, naming ${label} so its link shows; do not show a card.`)
 }
 
-// An RFQ's card. Before its quotes can be compared it is the invitation to
-// quote, for the user to copy and send: the lines and due date as stored, and
-// the suppliers asked who have not quoted, by the rule of the RFQ's own page
-// (CanonicalRfqDetailPage invitationOpen). With a complete quote in, it is the
-// choice between the quotes and the order that follows, by the rules of the
-// comparison page; the card reads the quotes itself, so no price is here.
+// An RFQ's card: its steps from the draft to the purchase order, by the rules
+// of its own page and the comparison page (open it, record a supplier's quote,
+// choose a quote, order from it), and the invitation to quote for those asked
+// who have not, for the user to copy and send. For a user without a step it is
+// the invitation alone. The card reads the quotes itself, so no price is here.
 const RFQ_INVITING = new Set([RFQ_STATUS.DRAFT, RFQ_STATUS.OPEN, RFQ_STATUS.COLLECTING_QUOTES])
 const NOT_INVITED = new Set([RFQ_SUPPLIER_PARTICIPATION_STATUS.DECLINED, RFQ_SUPPLIER_PARTICIPATION_STATUS.WITHDRAWN, RFQ_SUPPLIER_PARTICIPATION_STATUS.CLOSED])
 const dayOf = (value) => (value instanceof Date ? value.toISOString() : text(value)).match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null
@@ -1467,8 +1466,8 @@ function rfqInvitation(row, status, awarded) {
   return { title: text(row.title).slice(0, 200) || null, dueDate: dayOf(row.dueDate), lines, suppliers }
 }
 
-// The steps after the quotes are in, by the permission each needs.
-const RFQ_STEP_PERMISSIONS = Object.freeze({ award: 'procurement.rfq_award.create', order: PURCHASE_REQUEST_PERMISSIONS.createPurchaseOrders })
+// The steps in their order, by the permission each needs.
+const RFQ_STEP_PERMISSIONS = Object.freeze({ open: PURCHASE_REQUEST_PERMISSIONS.openRfq, quote: 'procurement.rfq_response.create', award: 'procurement.rfq_award.create', order: PURCHASE_REQUEST_PERMISSIONS.createPurchaseOrders })
 
 // Whether a quotation can be awarded: its latest revision is submitted, prices
 // every line, and has a total and a currency (rfq-award-decision-service.mjs).
@@ -1496,9 +1495,14 @@ async function rfqCard(ctx, ref) {
   const awarded = array(row.awardDecisions).length > 0
   const quotesIn = status === RFQ_STATUS.COLLECTING_QUOTES && (awarded || array(row.quotations).some((entry) => awardable(entry, array(row.lines))))
   const holds = (step) => allowedTo(ctx.actor, 'procurement.prices.read') && allowedTo(ctx.actor, RFQ_STEP_PERMISSIONS[step])
-  const steps = quotesIn && holds(awarded ? 'order' : 'award') ? [...(awarded ? [] : ['award']), ...(holds('order') ? ['order'] : [])] : []
+  const toQuote = invitable(row).length ? ['quote'] : []
+  const [now, later] = status === RFQ_STATUS.DRAFT && !awarded ? [['open'], [...toQuote, 'award', 'order']]
+    : quotesIn && awarded ? [['order'], []]
+      : quotesIn ? [['award', ...toQuote], ['order']]
+        : [RFQ_STATUS.OPEN, RFQ_STATUS.COLLECTING_QUOTES].includes(status) && !awarded ? [toQuote, ['award', 'order']] : [[], []]
+  const steps = now.filter(holds)
   const invitation = rfqInvitation(row, status, awarded)
-  if (steps.length) return part('rfq_actions', { ref: shown, steps, invitation }, [shown])
+  if (steps.length) return part('rfq_actions', { ref: shown, steps, later: later.filter(holds), invitation }, [shown])
   if (invitation) return part('rfq_invitations', { ref: shown, ...invitation }, [shown])
   if (quotesIn && awarded) return fail('not_allowed', `${shown.label} is awarded and waits for its purchase order, which this user cannot create; it is for ${RECORD_STEP_WHO.create_po}. Say so, naming ${shown.label} so its link shows; do not show a card.`)
   if (quotesIn) return fail('not_allowed', `The quotes of ${shown.label} are in. This user cannot choose one; it is for an operations manager or administrator. Say so, naming ${shown.label} so its link shows; do not show a card.`)
@@ -1649,7 +1653,7 @@ const OWN_CARDS = Object.freeze({
 
 const offerRecordActions = defineUiTool({
   name: 'offer_record_actions',
-  description: 'Show a card with the steps this user may take now on one purchase request, purchase order, sales order, supplier or customer invoice from a data tool result of this answer (source and its ref). For an RFQ: its quotes, to choose one and order from it, or its invitation to quote, to copy and send.',
+  description: 'Show a card with the steps this user may take now on one purchase request, purchase order, sales order, supplier or customer invoice from a data tool result of this answer (source and its ref). For an RFQ: its invitation to copy, its quotes and its order.',
   inputSchema: {
     type: 'object',
     properties: {

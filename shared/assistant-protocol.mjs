@@ -325,13 +325,14 @@ const rfqInvitation = z.object({
 })
 const rfqInvitationsProps = rfqInvitation.extend({ ref: refSchema })
 
-// The RFQ's card once a quote can be chosen (offer_record_actions on an RFQ):
-// the steps this user may take on it, one after the other, and the invitation
-// for those who have not quoted. The card reads the quotes itself.
-export const RFQ_STEP_CODES = Object.freeze(['award', 'order'])
+// The RFQ's card (offer_record_actions on an RFQ): the steps this user may take
+// on it now, those that may follow, and the invitation for those who have not
+// quoted. The card reads the quotes itself.
+export const RFQ_STEP_CODES = Object.freeze(['open', 'quote', 'award', 'order'])
 const rfqActionsProps = z.object({
   ref: refSchema,
   steps: z.array(z.enum(RFQ_STEP_CODES)).min(1).max(RFQ_STEP_CODES.length),
+  later: z.array(z.enum(RFQ_STEP_CODES)).max(RFQ_STEP_CODES.length),
   invitation: rfqInvitation.nullable(),
 })
 
