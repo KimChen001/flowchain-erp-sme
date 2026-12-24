@@ -39,7 +39,7 @@ test("an RFQ participant's states are status chips in the shared tones", () => {
   // Every state has its English and Chinese label.
   for (const pair of [
     'planned: ["计划参与", "Planned"]',
-    'invited_internal: ["已内部邀请", "Invited internally"]',
+    'invited_internal: ["已邀请", "Invited"]',
     'response_recorded: ["已记录响应", "Response recorded"]',
     'no_response: ["暂无响应", "No response"]',
     'declined: ["已拒绝", "Declined"]',
