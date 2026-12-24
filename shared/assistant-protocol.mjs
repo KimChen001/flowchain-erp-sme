@@ -354,10 +354,10 @@ const orderChangeProps = z.object({
 }).refine((props) => ['purchase_order', 'sales_order'].includes(props.ref.type), { message: 'not an order', path: ['ref'] })
   .refine((props) => props.lines.length > 0 || props.promisedDate, { message: 'nothing changes', path: ['lines'] })
 
-// The supplier invoice card (offer_record_actions on a supplier invoice): which
+// The invoice card (offer_record_actions on a supplier or customer invoice): which
 // invoice, and the steps this user may take on it now. The card reads the
 // invoice itself, as its page does, so it holds no amount here.
-export const INVOICE_STEP_CODES = Object.freeze(['review', 'submit', 'match', 'approve'])
+export const INVOICE_STEP_CODES = Object.freeze(['review', 'submit', 'match', 'approve', 'issue'])
 const invoiceActionsProps = z.object({
   ref: refSchema,
   steps: z.array(z.enum(INVOICE_STEP_CODES)).min(1).max(INVOICE_STEP_CODES.length),

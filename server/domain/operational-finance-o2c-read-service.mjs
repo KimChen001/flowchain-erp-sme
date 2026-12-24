@@ -129,6 +129,12 @@ function invoiceActions(actor, capability, row, standing = null) {
   return actions;
 }
 
+// The steps this user may take on a customer invoice now, by the same rule as
+// its page: the invoice's card in the chat (ai-assistant-v2-ui-tools.mjs).
+export function customerInvoiceSteps(actor, row, standing = null) {
+  return invoiceActions(actor, { enabled: true }, row, standing);
+}
+
 function receivableActions(actor, capability, row) {
   if (!capability?.enabled) return [];
   // An external settlement reference is for money still owed; a paid

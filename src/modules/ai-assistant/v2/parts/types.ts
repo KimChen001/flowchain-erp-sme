@@ -217,9 +217,9 @@ export type RfqInvitationsProps = {
   suppliers: { id: string; name: string }[];
 };
 
-// The supplier invoice card (invoice_actions): the invoice, and the steps this
+// The supplier or customer invoice card (invoice_actions): the invoice, and the steps this
 // user may take on it when the card was built. The card reads the rest itself.
-export type InvoiceStepCode = "review" | "submit" | "match" | "approve";
+export type InvoiceStepCode = "review" | "submit" | "match" | "approve" | "issue";
 export type InvoiceActionsProps = { ref: PartRef; steps: InvoiceStepCode[] };
 
 // The sales order card (sales_order_actions), in the same way.
