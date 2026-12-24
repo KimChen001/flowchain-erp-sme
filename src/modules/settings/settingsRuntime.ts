@@ -22,6 +22,8 @@ export type SettingsRuntime = {
 export type SettingsAuditEntry = {
   id: string; timestamp: string; summary: string; module: string; action: string;
   actor?: { name?: string; role?: string }; entity?: { type?: string; id?: string }; before?: unknown; after?: unknown;
+  // The reader's role may not see what was recorded.
+  redacted?: boolean;
 };
 
 export const fetchSettingsRuntime = () => apiJson<SettingsRuntime>('/api/settings-runtime');
@@ -33,8 +35,14 @@ export async function saveSettingsSection<K extends keyof SettingsRuntime>(secti
 }
 
 // The latest 200 entries, or those of one record (entityType and entityId).
-export const fetchSettingsAudit = (filter: { entityType?: string; entityId?: string } = {}) => {
-  const query = new URLSearchParams({ limit: '200' });
+// The latest entries, a page at a time; olderThan is the last one shown.
+export const AUDIT_PAGE = 200;
+export const fetchSettingsAudit = (filter: { entityType?: string; entityId?: string } = {}, olderThan?: SettingsAuditEntry) => {
+  const query = new URLSearchParams({ limit: String(AUDIT_PAGE) });
+  if (olderThan) {
+    query.set('before', olderThan.timestamp);
+    query.set('beforeId', olderThan.id);
+  }
   if (filter.entityType && filter.entityId) {
     query.set('entityType', filter.entityType);
     query.set('entityId', filter.entityId);
