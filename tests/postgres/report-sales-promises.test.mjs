@@ -51,6 +51,15 @@ test('each order is judged by what had shipped on its promised day', async () =>
     await order('DUE-TODAY', '2026-10-05', [['CUP', 5, 0]])
     await order('CLOSED', '2026-09-15', [['CUP', 5, 3]], [['2026-09-15T15:00:00Z', { CUP: 3 }]], { workflowStatus: 'closed' })
     await order('BROUGHT-IN', '2026-09-15', [['CUP', 5, 5]])
+    // Finished orders imported from the system used before: no shipments, but
+    // the day each line left.
+    const imported = async (name, lines) => {
+      await order(name, '2026-08-10', lines.map(([sku, ordered, quantity]) => [sku, ordered, quantity]), [], { workflowStatus: 'closed', source: 'history_import', importedNumber: name })
+      for (const [sku, , , day] of lines) await prisma.salesOrderLine.update({ where: { id: id(`${name}-${sku}`) }, data: { importedShippedOn: new Date(`${day}T12:00:00Z`) } })
+    }
+    await imported('OLD-ON-TIME', [['CUP', 5, 5, '2026-08-07'], ['MAT', 2, 2, '2026-08-10']])
+    await imported('OLD-LATE', [['CUP', 5, 5, '2026-08-07'], ['MAT', 2, 2, '2026-08-11']])
+    await imported('OLD-SHORT', [['CUP', 5, 3, '2026-08-07']])
     await order('NO-DATE', null, [['CUP', 5, 0]])
     await order('DRAFT', '2026-09-15', [['CUP', 5, 0]], [], { workflowStatus: 'draft' })
     await order('CANCELLED', '2026-09-15', [['CUP', 5, 0]], [], { workflowStatus: 'cancelled' })
@@ -58,7 +67,7 @@ test('each order is judged by what had shipped on its promised day', async () =>
     const groups = await readSalesPromises({ prisma, tenantId: TENANT, today: '2026-10-05', timeZone: 'America/New_York' })
     const counts = {}
     for (const row of groups) counts[row.outcome] = (counts[row.outcome] || 0) + row.count
-    assert.deepEqual(counts, { on_time: 2, late: 2, overdue: 1, waiting: 2, short: 1, undated: 1 })
+    assert.deepEqual(counts, { on_time: 3, late: 3, overdue: 1, waiting: 2, short: 2, undated: 1 })
     assert.deepEqual(await readSalesPromises({ prisma, tenantId: 'sales-promises-other', today: '2026-10-05', timeZone: 'America/New_York' }), [])
 
     let sent
@@ -69,7 +78,7 @@ test('each order is judged by what had shipped on its promised day', async () =>
     })
     assert.equal(sent.status, 200, JSON.stringify(sent.body))
     const figure = (name) => sent.body.kpis.find((item) => item.id === name)
-    // 2 of the 6 orders due: 2 on time, 2 late, 1 overdue, 1 closed short.
+    // 3 of the 9 orders due: 3 on time, 3 late, 1 overdue, 2 closed short.
     assert.equal(figure('shipped_on_time_rate').currentValue, 33.3)
     assert.equal(figure('overdue_sales_order_count').currentValue, 1)
 
