@@ -60,6 +60,10 @@ export const shownBillStatus = (row: { status?: unknown; matchStatus?: unknown; 
   return status;
 };
 
+// The status a payable shows: one with nothing paid yet reads "To pay", in
+// the word its invoice uses. The stored status (approved) does not change.
+export const shownPayableStatus = (status: unknown) => (status === "approved" ? "to_pay" : String(status || ""));
+
 // The status a customer invoice shows. Once issued, where its payment stands
 // (to_be_paid, partially_settled, settled): the server's paymentStatus, else
 // read from the receivable shown with it (the invoice page); a disputed
