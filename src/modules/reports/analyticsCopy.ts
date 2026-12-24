@@ -180,7 +180,7 @@ const chinese: Record<string, string> = {
   '{n} covered by open orders': '其中 {n} 个已有在途采购覆盖',
   'Purchases and sales by month': '每月采购与销售金额',
   'Committed purchase orders and confirmed sales orders in range, by order date. The two are shown side by side, never added.': '当前范围内的已承诺采购订单和已确认销售订单，按订单日期统计。两者并列显示，不相加。',
-  'SKUs by stock status': '按库存状态统计 SKU',
+  'SKUs by stock status': '按库存状态统计 SKU', 'By stock status today.': '按当前库存状态。',
   'Every SKU with stock, open demand or incoming orders, by its stock status today.': '每个有库存、未履约需求或在途订单的 SKU，按其当前库存状态统计。',
   'Your role cannot view purchase orders.': '你的角色无权查看采购订单。', 'Your role cannot view sales orders.': '你的角色无权查看销售订单。',
   'Your role cannot view inventory.': '你的角色无权查看库存。', 'Your role cannot view these records.': '你的角色无权查看这些记录。',

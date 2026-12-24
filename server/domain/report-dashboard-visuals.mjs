@@ -220,8 +220,8 @@ function statusVisual(id, title, rows, drilldownPath, description) {
 
 // SKUs per stock status. Inventory takes no filter, so the chart does not
 // filter the dashboard.
-function stockStatusVisual(id, title, balances, drilldownPath, description) {
-  return visual(id, title, 'donut', grouped(balances, row => row.stockStatus, () => 1), { drilldownPath, statusLabels: true, ...(description ? { description } : {}) })
+function stockStatusVisual(id, title, balances, drilldownPath, description, brief) {
+  return visual(id, title, 'donut', grouped(balances, row => row.stockStatus, () => 1), { drilldownPath, statusLabels: true, ...(brief ? { brief } : {}), ...(description ? { description } : {}) })
 }
 
 // A chart over records the reader may not read: no figures, and the reason.
@@ -706,7 +706,7 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
       ], { restrictedSubjects: hidden, partial, drilldownPath: OVERVIEW_TABS.sales, brief: 'By order date.', description: 'Committed purchase orders and confirmed sales orders in range, by order date. The two are shown side by side, never added.' }),
       hidden.has('inventory_balances')
         ? withheldVisual('overview_stock_status', 'SKUs by stock status', 'donut', WITHHELD_SUBJECT.inventory_balances, { drilldownPath: OVERVIEW_TABS.inventory, statusLabels: true })
-        : stockStatusVisual('overview_stock_status', 'SKUs by stock status', all.inventory_balances, OVERVIEW_TABS.inventory, 'Every SKU with stock, open demand or incoming orders, by its stock status today.'),
+        : stockStatusVisual('overview_stock_status', 'SKUs by stock status', all.inventory_balances, OVERVIEW_TABS.inventory, 'Every SKU with stock, open demand or incoming orders, by its stock status today.', 'By stock status today.'),
       hidden.has('purchase_orders') && hidden.has('sales_orders')
         ? withheldVisual('overview_service', 'On time and in full by month', 'bar', WITHHELD_RECORDS, { drilldownPath: OVERVIEW_TABS.sales })
         : serviceVisual('overview_service', { deliveries: onTimeWithheld ? null : promiseLines(), promises: salesPromises, today }),
