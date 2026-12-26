@@ -21,7 +21,7 @@ test('an empty choice says what to choose, short enough for its field', async ()
 })
 
 test('the audit log is one list of rows, each opened by a button that says whether it is open', async () => {
-  const page = await read('src/modules/settings/Page.tsx')
-  assert.match(page, /data-testid="audit-entries"/)
-  assert.match(page, /aria-expanded=\{expanded === entry\.id\}/)
+  const list = await read('src/modules/settings/AuditEntryList.tsx')
+  assert.match(list, /data-testid="audit-entries"/)
+  assert.match(list, /aria-expanded=\{Boolean\(open\[entry\.id\]\)\}/)
 })

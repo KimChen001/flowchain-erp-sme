@@ -30,9 +30,9 @@ test('status codes, nested records, lists and hidden ids read as words', () => {
 })
 
 test('the page lists the changed fields and keeps the stored record one click further', async () => {
-  const [page, view] = await Promise.all(['Page.tsx', 'AuditChanges.tsx'].map((file) => readFile(new URL(`../../src/modules/settings/${file}`, import.meta.url), 'utf8')))
-  assert.doesNotMatch(page, /JSON\.stringify\(entry\.(before|after)/)
-  assert.match(page, /<AuditChanges entry=\{entry\}>/)
+  const [page, list, view] = await Promise.all(['Page.tsx', 'AuditEntryList.tsx', 'AuditChanges.tsx'].map((file) => readFile(new URL(`../../src/modules/settings/${file}`, import.meta.url), 'utf8')))
+  assert.doesNotMatch(page + list, /JSON\.stringify\(entry\.(before|after)/)
+  assert.match(list, /<AuditChanges entry=\{entry\}>/)
   assert.match(view, /<details[^>]*><summary[^>]*>\{t\('settings\.auditFullRecord'\)\}<\/summary>/)
   // A role that may not see the recorded values is told so, not that nothing changed.
   assert.match(view, /entry\.redacted \? 'settings\.auditRestricted' : 'settings\.auditNoFields'/)

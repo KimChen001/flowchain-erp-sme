@@ -371,7 +371,7 @@ export function OrderFulfillmentLinesPage() {
         testId="order-fulfillment-line-list"
       >
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left sm:max-lg:[&_:is(th,td):not([colspan])]:!px-2 sm:max-lg:[&_:is(th,td):first-child:not([colspan])]:!pl-4 ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
                 <th className={`${thClass} w-[30%]`} style={{ color: A.gray1 }}>{copy("采购订单")}</th>

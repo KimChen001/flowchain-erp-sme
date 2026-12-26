@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Plus, Save, Search, ShieldCheck, X } from 'lucide-react';
+import { ChevronDown, Plus, Save, ShieldCheck, X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
-import { A, Card, RecoveryActions } from '../../components/ui';
-import { listButtonClass } from '../../components/ui/listLayout';
-import { AuditChanges } from './AuditChanges';
+import { A, Card, Field, RecoveryActions, inputStyle } from '../../components/ui';
+import { ListSearchCard, ResetButton } from '../../components/ui/listLayout';
+import { AuditEntryList } from './AuditEntryList';
 import { BusinessEntityLink } from '../../components/business/BusinessEntityLink';
 import { businessEntityRouteRegistry, type BusinessEntityType } from '../../components/business/businessEntityRoutes';
 import { AUDIT_PAGE, fetchAiWorkspaceStatus, fetchSettingsAudit, fetchSettingsRuntime, saveSettingsSection, type AiWorkspaceStatus, type SettingsAuditEntry, type SettingsRuntime } from './settingsRuntime';
@@ -89,13 +89,12 @@ const humanizeCode = (code: string) => {
 const AI_LEVELS = ['allow', 'review_required', 'draft_only', 'deny'] as const;
 const splitRoles = (value: string) => value.split(/[、,，]\s*/).map((role) => role.trim()).filter(Boolean);
 
-const sectionDescriptions: Record<View, { en: string; zh: string }> = {
+const sectionDescriptions: Record<Exclude<View, 'audit'>, { en: string; zh: string }> = {
   company: { en: 'Basic information for this workspace.', zh: '维护当前业务空间的基础信息。' },
   roles: { en: 'Manage members, roles and whether they are active.', zh: '管理访问成员、角色和启用状态。' },
   numbering: { en: 'Each document FlowChain issues is numbered prefix-year-month-sequence when it is saved. Set the prefixes here.', zh: 'FlowChain 开出的每张单据在保存时按“前缀-年月-流水号”自动编号。可在此设置前缀。' },
   review: { en: 'Purchase order approval, supplier follow-up email and invoice matching tolerances are in effect. The other review settings are not in effect yet.', zh: '采购订单审批、供应商催货邮件和发票匹配容差已生效；其他复核设置尚未生效。' },
   ai: { en: 'Set each AI capability to allowed, allowed after review, or not allowed.', zh: '按能力设置允许、复核或禁止等级。' },
-  audit: { en: 'Search recorded settings and business audit entries.', zh: '检索真实设置与业务审计记录。' },
 };
 
 const TOLERANCE_FIELDS = [
@@ -138,9 +137,9 @@ function NotInEffect({ title, children }: { title: string; children: React.React
 const fieldClass = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-400';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50';
 
-function Header({ view, dirty, saving, invalid, onSave, onCancel }: { view: View; dirty?: boolean; saving?: boolean; invalid?: boolean; onSave?: () => void; onCancel?: () => void }) {
+function Header({ view, dirty, saving, invalid, onSave, onCancel }: { view: Exclude<View, 'audit'>; dirty?: boolean; saving?: boolean; invalid?: boolean; onSave?: () => void; onCancel?: () => void }) {
   const { t, language } = useI18n();
-  const key = ({ company: 'settings.company', roles: 'settings.roles', numbering: 'settings.numbering', review: 'settings.review', ai: 'settings.ai', audit: 'settings.audit' } as const)[view];
+  const key = ({ company: 'settings.company', roles: 'settings.roles', numbering: 'settings.numbering', review: 'settings.review', ai: 'settings.ai' } as const)[view];
   const title = t(key);
   const description = sectionDescriptions[view][language === 'en-US' ? 'en' : 'zh'];
   return <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -277,14 +276,32 @@ function Audit() {
   const recordLabel = params.get('entityLabel') || '';
   const recordName = [entityName(recordType), recordLabel || entityId(recordType, recordId)].filter(Boolean).join(' ');
   const clearRecord = () => { const next = new URLSearchParams(params); for (const key of ['entityType', 'entityId', 'entityLabel']) next.delete(key); setParams(next, { replace: true }); };
-  const [entries, setEntries] = useState<SettingsAuditEntry[]>([]); const [query, setQuery] = useState(''); const [module, setModule] = useState(''); const [expanded, setExpanded] = useState<string | null>(null);
+  const [entries, setEntries] = useState<SettingsAuditEntry[]>([]); const [query, setQuery] = useState(''); const [module, setModule] = useState('');
   // Whether older entries may be left, and loading them.
   const [older, setOlder] = useState<'none' | 'more' | 'loading' | 'failed'>('none');
   useEffect(() => { let current = true; fetchSettingsAudit(recordFilter || {}).then(rows => { if (!current) return; setEntries(rows); setOlder(rows.length < AUDIT_PAGE ? 'none' : 'more'); }).catch(() => { if (current) { setEntries([]); setOlder('none'); } }); return () => { current = false; }; }, [recordType, recordId]);
   const loadOlder = () => { setOlder('loading'); fetchSettingsAudit(recordFilter || {}, entries[entries.length - 1]).then(rows => { setEntries(shown => [...shown, ...rows]); setOlder(rows.length < AUDIT_PAGE ? 'none' : 'more'); }).catch(() => setOlder('failed')); };
   const filtered = useMemo(() => entries.filter(e => (!module || e.module === module) && (!query || JSON.stringify(e).toLowerCase().includes(query.toLowerCase()))), [entries, query, module]);
-  return <>{recordFilter && <div className="mb-3 flex flex-wrap items-center gap-2 text-xs" data-testid="audit-record-filter"><span className="text-slate-500">{english ? 'Showing entries for' : '仅显示此记录的审计条目：'}</span><button type="button" onClick={clearRecord} aria-label={english ? `Remove filter: ${recordName}` : `移除筛选：${recordName}`} className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 font-medium text-blue-700 hover:bg-blue-100">{recordName}<X size={12} aria-hidden /></button></div>}<div className="mb-4 flex flex-wrap gap-2"><label className="relative min-w-[220px] flex-1"><Search className="absolute left-3 top-2.5 text-slate-400" size={16} /><input aria-label={t('settings.searchAudit')} className={`${fieldClass} pl-9`} value={query} onChange={e => setQuery(e.target.value)} placeholder={t('settings.auditPlaceholder')} /></label><div className="w-full sm:w-48"><select aria-label={t('settings.moduleFilter')} className={fieldClass} value={module} onChange={e => setModule(e.target.value)}><option value="">{t('settings.allModules')}</option>{[...new Set(entries.map(e => e.module))].map(x => <option key={x} value={x}>{moduleName(x)}</option>)}</select></div></div><div className="divide-y divide-slate-100 border-t border-slate-100" data-testid="audit-entries">{filtered.map(entry => { const type = entry.entity?.type as BusinessEntityType | undefined; return <div key={entry.id}><button type="button" aria-expanded={expanded === entry.id} className="grid w-full gap-x-4 gap-y-0.5 rounded-lg px-2 py-2.5 text-left text-sm hover:bg-slate-50 sm:grid-cols-[minmax(0,1fr)_minmax(0,300px)_140px] sm:items-baseline" onClick={() => setExpanded(expanded === entry.id ? null : entry.id)}><span className="font-medium" title={actionName(entry.action)}>{auditSummaryText(entry, language)}</span><span className="text-xs text-slate-500">{entry.actor?.name || t('settings.systemActor')} · <span>{moduleName(entry.module)}</span>{entry.entity?.type ? <> · <span>{entityName(entry.entity.type)}</span> <span>{recordLabel && entry.entity.type === recordType && entry.entity.id === recordId ? recordLabel : entityId(entry.entity.type, entry.entity.id || '')}</span></> : null}</span><time className="whitespace-nowrap text-xs text-slate-500 sm:text-right" dateTime={entry.timestamp}>{entry.timestamp && !Number.isNaN(new Date(entry.timestamp).getTime()) ? formatDateTime(entry.timestamp) : entry.timestamp}</time></button>{expanded === entry.id && <AuditChanges entry={entry}>{entry.entity?.id && type && type in businessEntityRouteRegistry && <BusinessEntityLink entityType={type} entityId={entry.entity.id}>{t('settings.openEntity')}</BusinessEntityLink>}</AuditChanges>}</div>; })}{!filtered.length && <div className="py-12 text-center text-sm text-slate-500">{t('settings.noAudit')}</div>}</div>
-    {older !== 'none' && <div className="mt-3 flex flex-wrap items-center justify-center gap-3 text-xs text-slate-500" data-testid="audit-older"><span>{t('settings.auditShown', { count: formatNumber(entries.length) })}</span><button type="button" onClick={loadOlder} disabled={older === 'loading'} className={listButtonClass.outline}>{t('settings.auditOlder')}</button>{older === 'failed' && <span role="alert" className="text-red-700">{t('settings.auditOlderFailed')}</span>}</div>}</>;
+  const under = (entry: SettingsAuditEntry) => {
+    const type = entry.entity?.type || '', id = entry.entity?.id || '';
+    const record = type ? [entityName(type), recordLabel && type === recordType && id === recordId ? recordLabel : entityId(type, id)].filter(Boolean).join(' ') : '';
+    return [entry.actor?.name || t('settings.systemActor'), moduleName(entry.module), record].filter(Boolean).join(' · ');
+  };
+  const link = (entry: SettingsAuditEntry) => {
+    const type = entry.entity?.type as BusinessEntityType | undefined;
+    return entry.entity?.id && type && type in businessEntityRouteRegistry ? <BusinessEntityLink entityType={type} entityId={entry.entity.id}>{t('settings.openEntity')}</BusinessEntityLink> : null;
+  };
+  const reset = () => { setQuery(''); setModule(''); clearRecord(); };
+  return <div className="space-y-5">
+    <ListSearchCard title={t('settings.searchAudit')} activeFilters={(module ? 1 : 0) + (recordFilter ? 1 : 0)} actions={<ResetButton onClick={reset} />}>
+      <Field label={t('settings.searchAudit')}><input aria-label={t('settings.searchAudit')} value={query} onChange={e => setQuery(e.target.value)} placeholder={t('settings.auditPlaceholder')} style={inputStyle} /></Field>
+      <Field label={t('settings.moduleFilter')}><select aria-label={t('settings.moduleFilter')} value={module} onChange={e => setModule(e.target.value)} style={inputStyle}><option value="">{t('settings.allModules')}</option>{[...new Set(entries.map(e => e.module))].map(x => <option key={x} value={x}>{moduleName(x)}</option>)}</select></Field>
+    </ListSearchCard>
+    <Card className="overflow-hidden">
+      {recordFilter && <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs" data-testid="audit-record-filter"><span className="text-slate-500">{english ? 'Showing entries for' : '仅显示此记录的审计条目：'}</span><button type="button" onClick={clearRecord} aria-label={english ? `Remove filter: ${recordName}` : `移除筛选：${recordName}`} className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 font-medium text-blue-700 hover:bg-blue-100">{recordName}<X size={12} aria-hidden /></button></div>}
+      <AuditEntryList key={`${recordType}:${recordId}:${module}`} entries={filtered} loaded={entries.length} narrowed={Boolean(query || module)} older={older} onOlder={loadOlder} words={{ summary: (entry) => auditSummaryText(entry, language), action: (entry) => actionName(entry.action), under, link }} />
+    </Card>
+  </div>;
 }
 
 export default function SettingsPage({ initialView }: { initialView?: string; onNavigate: NavigateFn }) {
@@ -294,7 +311,7 @@ export default function SettingsPage({ initialView }: { initialView?: string; on
   const view = (initialView || 'company') as View;
   const [data, setData] = useState<SettingsRuntime | null>(null); const [draft, setDraft] = useState<SettingsRuntime | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [saving, setSaving] = useState(false); const [notice, setNotice] = useState('');
   useEffect(() => { setLoading(true); fetchSettingsRuntime().then(next => { setData(next); setDraft(next); setError(''); }).catch(err => setError(err instanceof Error ? err.message : t('settings.loadFailed'))).finally(() => setLoading(false)); }, []);
-  if (view === 'audit') return <Card className="p-5"><Header view="audit" /><Audit /></Card>;
+  if (view === 'audit') return <Audit />;
   if (loading) return <Card className="p-6"><div className="h-52 animate-pulse rounded-xl bg-slate-100" /></Card>;
   if (error || !data || !draft) return <Card className="p-6"><div className="text-sm text-red-600">{error || t('settings.loadFailed')}</div><RecoveryActions actions={[{ key: 'reload', label: t('settings.reload'), onClick: () => window.location.reload(), kind: 'list' }]} /></Card>;
   const section = view as keyof SettingsRuntime;
