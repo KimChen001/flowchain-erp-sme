@@ -773,7 +773,7 @@ function Aging() {
               {!data.groups.length && <ListStateRow colSpan={7} state="empty" title={tr("emptyAging")} detail={tr("emptyAgingDetail")} />}
               {data.groups.map((group, index) => (
                 <tr className={listRowClass} style={listRowStyle(index, data.groups.length)} key={group.currency}>
-                  <td className={tdIdClass}>{group.currency}<div className="text-xs font-normal" style={{ color: A.sub }}>{tr("agingCount", { count: group.count })}</div></td>
+                  <td className={tdIdClass}>{group.currency}<div className="text-xs font-normal" style={{ color: A.sub }}>{tr("agingCount", { count: String(group.count) })}</div></td>
                   {buckets.map(([label, key]) => (
                     <td key={label} className={tdNumericRightClass} style={{ color: Number(group[key]) ? (key === "current" ? A.label : PAST_DUE_COLOR) : A.gray2 }}>
                       {money(group[key], group.currency, locale)}

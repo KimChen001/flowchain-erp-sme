@@ -273,7 +273,7 @@ export function ProcurementWorkbench(_props: { onNavigate?: ProcurementNavigate 
                     </td>
                     <td className={tdNowrapClass}>
                       <StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} />
-                      {others.map((signal) => <div key={signal} className="mt-1 text-xs font-medium" style={{ color: A.orange }}>{signal in COPY ? tr(signal as keyof typeof COPY) : signal}</div>)}
+                      {others.map((signal) => <div key={signal} className="mt-1 text-xs" style={{ color: A.sub }}>{signal in COPY ? tr(signal as keyof typeof COPY) : signal}</div>)}
                       {row.transmissionStatus && <div className="mt-1 text-xs" style={{ color: A.sub }}>{statusLabel(row.transmissionStatus)}</div>}
                     </td>
                     {/* A late order's expected arrival, or a held invoice past its due date, reads red. */}

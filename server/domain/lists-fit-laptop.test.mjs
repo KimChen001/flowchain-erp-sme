@@ -12,7 +12,9 @@ const CARD = 1092
 test('the purchasing lists fit a 750 px window: one column says what the record is, and none is a View button', () => {
   for (const [path, tables] of [
     ['src/modules/purchase-requests/CanonicalProcurementPanel.tsx', 2],
-    ['src/modules/purchasing/Page.tsx', 1],
+    ['src/modules/procurement/ProcurementWorkbench.tsx', 1],
+    // The order list, and an order's own lines.
+    ['src/modules/purchasing/Page.tsx', 2],
     ['src/modules/procurement/RfqListPage.tsx', 1],
     ['src/modules/procurement/ReceivingListPage.tsx', 1],
     ['src/modules/procurement/ThreeWayMatchListPage.tsx', 1],
@@ -27,10 +29,11 @@ test('the purchasing lists fit a 750 px window: one column says what the record 
   }
 })
 
-test('the line tables of a request, a receipt, an RFQ and a supplier fit it too', () => {
+test('the line tables of a request, a receipt, an RFQ, an item and a supplier fit it too', () => {
   for (const [path, tables] of [
     ['src/modules/receiving/ReceivingPostingWorkbench.tsx', 2],
     ['src/modules/procurement/CanonicalRfqDetailPage.tsx', 2],
+    ['src/modules/master-data/ItemStockAndOrders.tsx', 2],
   ]) assert.equal((read(path).match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
   // Earlier prices are under the supplied item, not a column of their own.
   assert.match(read('src/modules/srm/Page.tsx'), /<\/EntityLink>[\s\S]{0,1200}testId=\{`supplied-item-price-history-\$\{r\.itemId\}`\}/)
@@ -41,7 +44,8 @@ test('the inventory, returns and sales invoice lists fit the same window, with n
     ['src/modules/inventory/Page.tsx', 5],
     ['src/modules/inventory/returns/ReturnLists.tsx', 2],
     ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 1],
-    ['src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 2],
+    // Sales invoices, receivables and their aging.
+    ['src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 3],
   ]) {
     const page = read(path)
     assert.equal((page.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
@@ -64,7 +68,6 @@ test('a click anywhere on a list row opens its record, and leaves the row\'s own
 
 test('no list table asks for more than the card, and laptops get tighter cells', () => {
   for (const [path, anchor] of [
-    ['src/modules/procurement/ProcurementWorkbench.tsx', 'procurement-work-queue'],
     ['src/modules/srm/Page.tsx', 'const SHORT_HEADERS'],
   ]) {
     const page = read(path)
