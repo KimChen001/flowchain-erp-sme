@@ -5,7 +5,7 @@ import { Card, useConfirm } from "../../components/ui";
 import { StatusChip, listButtonClass } from "../../components/ui/listLayout";
 import { useI18n } from "../../i18n/I18n";
 import { ROLE_NAMES } from "../../../shared/roles.mjs";
-import { OpenRow } from "./OpenRow";
+import { OpenRow } from "../../components/ui/OpenRow";
 
 // Workspace members: invite a teammate with a role, revoke a pending
 // invitation, and open a member to change their roles or to enable or disable

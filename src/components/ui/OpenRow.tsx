@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
-import { Reveal } from "../../components/motion/Motion";
+import { Reveal } from "../motion/Motion";
 import { useI18n } from "../../i18n/I18n";
 
-// A line of a settings list that opens in place: what it is on the left, what
+// A line of a list that opens in place: what it is on the left, what
 // stands out about it on the right, and the rest under it once opened.
 export function OpenRow({ title, under, right, open, onToggle, name, children, testId, heading: Heading = "div", inset = "px-5" }: {
   title: ReactNode;
@@ -15,7 +15,7 @@ export function OpenRow({ title, under, right, open, onToggle, name, children, t
   name: string;
   children: ReactNode;
   testId?: string;
-  heading?: "div" | "h4";
+  heading?: "div" | "h2" | "h4";
   inset?: string;
 }) {
   const { language } = useI18n();

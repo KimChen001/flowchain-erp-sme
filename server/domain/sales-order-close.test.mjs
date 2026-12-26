@@ -110,7 +110,7 @@ test('the order list shows Closed for a remainder close and Fulfilled for an ord
 test('the order page closes with a listed reason and reopens after a confirmation', () => {
   const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
   const page = read('src/modules/sales/OutboundWorkbench.tsx'), panel = read('src/modules/sales/SalesOrderClosePanel.tsx')
-  assert.match(page, /a\.canCloseRemainder && \(/)
+  assert.match(page, /a\.canCloseRemainder && \{ testId: "open-close-order"/)
   assert.match(page, /a\.canReopen && \(/)
   assert.match(page, /if \(confirmed\) await lifecycle\("reopen"\)/)
   // A note is needed only when the reason is none of the listed ones.

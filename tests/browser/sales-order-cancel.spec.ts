@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from "@playwright/test";
+import { moreAction, openRecord } from "./outbound-page";
 // The item field searches on the server as it is typed (design audit A4,
 // L4-01); the first suggestion is chosen.
 async function pickFirstItem(page: Page, label: string | RegExp) {
@@ -42,7 +43,7 @@ test("a reserved sales order is cancelled from its workbench", async ({ page, re
   await page.getByTestId("confirm-outbound-action").click();
   await expect.poll(async () => (await api(`/api/sales/orders/${encodeURIComponent(orderId)}/workbench`)).order.reservationStatus).toBe("fully_reserved");
 
-  await page.getByTestId("open-cancel-order").click();
+  await moreAction(page, "open-cancel-order");
   const panel = page.getByTestId("cancel-order-panel");
   await expect(panel).toBeVisible();
   await expect(page.getByTestId("confirm-cancel-order")).toBeDisabled();
@@ -96,7 +97,7 @@ test("what is left of a partly shipped order is closed, then reopened", async ({
   const { orderId, workbench } = await partlyShippedOrder(page, request, "close-spec");
 
   await page.goto(`/app/sales/orders/${encodeURIComponent(orderId)}`);
-  await page.getByTestId("open-close-order").click();
+  await moreAction(page, "open-close-order");
   const panel = page.getByTestId("close-order-panel");
   await expect(panel.getByTestId("close-order-lines")).toContainText(/OUT-BROWSER-SKU\s*2/);
   await expect(panel.getByTestId("confirm-close-order")).toBeDisabled();
@@ -116,7 +117,7 @@ test("what is left of a partly shipped order is closed, then reopened", async ({
 
   await page.getByTestId("reopen-sales-order").click();
   await page.getByTestId("reopen-order-dialog").getByRole("button", { name: /^(Reopen order|重新打开)$/ }).click();
-  await expect(page.getByTestId("open-close-order")).toBeVisible();
+  await expect(page.getByTestId("open-close-order")).toHaveCount(1);
   await expect(page.getByTestId("sales-order-line-closed")).toHaveCount(0);
   expect((await workbench()).order.workflowStatus).toBe("confirmed");
 });
@@ -126,7 +127,7 @@ test("what is left of a partly shipped order is closed, then reopened", async ({
 test("a partly shipped order is changed: a lower quantity, a new line, and closed when nothing is left", async ({ page, request }) => {
   const { orderId, workbench } = await partlyShippedOrder(page, request, "change-spec");
   await page.goto(`/app/sales/orders/${encodeURIComponent(orderId)}`);
-  await page.getByTestId("open-change-order").click();
+  await moreAction(page, "open-change-order");
   const form = page.getByTestId("so-change-form"), save = page.getByTestId("so-change-save");
   const lines = form.getByTestId("so-change-line-OUT-BROWSER-SKU");
   const quantity = (index: number) => lines.nth(index).getByTestId("so-change-quantity-OUT-BROWSER-SKU");
@@ -153,6 +154,7 @@ test("a partly shipped order is changed: a lower quantity, a new line, and close
   await form.getByTestId("so-change-reason").fill("Customer asked for less");
   await save.click();
   await expect(form).toHaveCount(0);
+  await openRecord(page, "timeline");
   await expect(page.getByTestId("order-change-lines")).toContainText(/quantity 3 → 2|数量 3 → 2/);
   await expect(page.getByTestId("outbound-timeline")).toContainText("Customer asked for less");
   const changed = await workbench();
@@ -160,7 +162,7 @@ test("a partly shipped order is changed: a lower quantity, a new line, and close
   expect([changed.order.workflowStatus, changed.order.promisedDate.slice(0, 10)]).toEqual(["confirmed", "2027-02-01"]);
 
   // The new line is taken off again and the first lowered to what shipped.
-  await page.getByTestId("open-change-order").click();
+  await moreAction(page, "open-change-order");
   await lines.nth(1).getByRole("button", { name: /Remove|移除/ }).click();
   await quantity(0).fill("1");
   await expect(page.getByTestId("so-change-message")).toContainText(/Nothing is left to ship|没有剩余待发货/);

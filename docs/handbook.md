@@ -450,12 +450,15 @@ on its page and in the lists, where it has a status filter of its own.
 4. A draft can be changed with **Edit draft**. **Confirm order** confirms it. Confirming needs a price on every line and an active customer from Customers whose credit status is not restricted.
 
 The order shows one status and its steps (ordered, reserved, shipped,
-invoiced, paid), and offers **Put on hold**, **Resume** and **Cancel order**.
+invoiced, paid). The next step is the button at the top; **Change order**,
+**Put on hold**, **Close remainder** and **Cancel order** are under **⋯**
+(**More** on a phone). Each shipment is one line with the invoices that bill
+it. **Reservations**, **Inventory movements** and **Timeline** open in place.
 
 **2. Reserve.**
 - **Reserve all lines** reserves every open line in one step.
 - **Reserve inventory** reserves one line: pick the warehouse and location, check the preview and confirm.
-- **Release reservation** gives the stock back.
+- **Release reservation**, under **⋯**, gives the stock back.
 
 **3. Ship.**
 - **Ship all reserved** drafts one shipment, with one DN number, for everything reserved. **Create shipment draft** drafts one line.

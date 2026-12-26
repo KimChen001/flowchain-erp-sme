@@ -6,7 +6,7 @@ import { knownCodeText } from "../../lib/apiErrorText";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { Card, useConfirm } from "../../components/ui";
 import { StatusChip, listButtonClass } from "../../components/ui/listLayout";
-import { OpenRow } from "./OpenRow";
+import { OpenRow } from "../../components/ui/OpenRow";
 import WorkspaceMembers from "./WorkspaceMembers";
 import { permissionLabel } from "./permissionLabels";
 import { useI18n } from "../../i18n/I18n";
