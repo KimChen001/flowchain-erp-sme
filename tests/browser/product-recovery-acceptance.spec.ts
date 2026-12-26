@@ -110,8 +110,8 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
 
   await page.goto("/app/procurement/orders/LOCAL-DEMO-PO-002");
   await expect(page.getByTestId("po-line-name").first()).toHaveAttribute("title", "LOCAL-DEMO-PO-002-LINE-001");
-  // One line says that nothing is received or invoiced yet.
-  await expect(page.getByTestId("po-match-lines")).toHaveText("此订单尚未收货，也没有发票。");
+  // Nothing is received or invoiced yet: the step line says so, and no empty card repeats it.
+  await expect(page.getByTestId("po-match-lines")).toHaveCount(0);
   // Issued and nothing received: one name for the state, and the next action is to receive.
   await expect(page.getByTestId("po-next-action")).toHaveText("到货后收货 40 件");
   await expect(page.getByTestId("po-line-cards")).toContainText("未收货");

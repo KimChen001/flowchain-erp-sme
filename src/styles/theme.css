@@ -371,6 +371,56 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
   }
 }
 
+/* A list of things to do (Today): one line each, parted by a hairline, with a
+   coloured dot for how urgent it is. The whole line opens; its button is
+   quiet until the line is pointed at. Sized by its own container, so the
+   assistant's narrow panel gets the same list. */
+.fc-task + .fc-task { border-top: 1px solid rgba(15, 23, 42, 0.06); }
+.fc-task-line {
+  display: grid; align-items: center; column-gap: 12px; row-gap: 2px;
+  grid-template-columns: 8px minmax(0, 1fr) 32px;
+  grid-template-areas: "dot text more" ". due due" ". act act";
+  padding: 10px 8px 10px 12px; border-radius: 10px; cursor: pointer;
+  transition: background-color 160ms ease;
+}
+.fc-task-line:hover, .fc-task-line[data-open] { background: #f7f9fc; }
+.fc-task-line[data-settled] { background: #f0fdfa; cursor: default; }
+.fc-task-dot { grid-area: dot; align-self: start; margin-top: 7px; position: relative; width: 8px; height: 8px; border-radius: 999px; background: currentColor; }
+.fc-task-tick { position: absolute; inset: -5px; display: flex; align-items: center; justify-content: center; border-radius: 999px; background: #0f766e; color: #fff; }
+.fc-task-text { grid-area: text; min-width: 0; }
+.fc-task-due { grid-area: due; font-size: 12px; line-height: 18px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fc-task-act { grid-area: act; display: flex; gap: 8px; padding-top: 6px; }
+.fc-task-act:empty { display: none; }
+.fc-task-act > a, .fc-task-act > button {
+  background: #eff6ff; color: #1d4ed8; box-shadow: none; white-space: nowrap;
+  transition: background-color 160ms ease, color 160ms ease, scale 120ms ease;
+}
+.fc-task-line:hover .fc-task-act > a, .fc-task-line:hover .fc-task-act > button,
+.fc-task-act > a:focus-visible, .fc-task-act > button:focus-visible { background: #2563eb; color: #fff; }
+.fc-task-more { grid-area: more; display: flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 999px; color: #64748b; transition: background-color 160ms ease; }
+.fc-task-more:hover { background: rgba(15, 23, 42, 0.06); }
+.fc-task-more > svg { transition: rotate 220ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.fc-task-more[aria-expanded="true"] > svg { rotate: 180deg; }
+@media (max-width: 639.98px) {
+  .fc-task-line { grid-template-columns: 8px minmax(0, 1fr) 36px; }
+  .fc-task-more { width: 36px; height: 36px; }
+}
+.fc-task-under { padding-left: 32px; padding-right: 12px; }
+@container (min-width: 540px) {
+  .fc-task-line { grid-template-columns: 8px minmax(0, 1fr) auto 32px; grid-template-areas: "dot text act more" ". due act more"; }
+  .fc-task-act { padding-top: 0; }
+}
+@container (min-width: 820px) {
+  .fc-task-line { grid-template-columns: 8px minmax(0, 1fr) auto auto 32px; grid-template-areas: "dot text due act more"; }
+}
+/* A press is felt: buttons and number cards give a little. */
+button.rounded-lg:active:not(:disabled), a.rounded-lg:active, .fc-metric:active .fc-metric-card, .fc-task-act > :active { scale: 0.97; }
+button.rounded-lg, a.rounded-lg, .fc-metric-card { transition-property: color, background-color, border-color, box-shadow, opacity, scale; transition-duration: 150ms; }
+@media (prefers-reduced-motion: reduce) {
+  .fc-task-line, .fc-task-act > *, .fc-task-more > svg, button.rounded-lg, a.rounded-lg, .fc-metric-card { transition: none; }
+  button.rounded-lg:active, a.rounded-lg:active, .fc-metric:active .fc-metric-card, .fc-task-act > :active { scale: none; }
+}
+
 /* On a phone card a cell's own forced padding (`!px-3`) pushed its label off
    the card. An important rule in an earlier layer wins over the utilities'. */
 @layer base {

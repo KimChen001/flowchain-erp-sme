@@ -8,6 +8,7 @@ const ITEM_PAGE_SIZE = 50;
 import { AlertCircle, ArrowLeft, CheckCircle2, FileSpreadsheet, Package, Pencil, Plus, Truck } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { toast } from "sonner";
+import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { RefreshButton, ResetButton, StatusChip, listButtonClass } from "../../components/ui/listLayout";
@@ -498,25 +499,15 @@ export default function ItemMasterWorkbench({
             </button>
           )}
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-          {itemPageFields(selected).map(([key, label]) => (
-            <div key={key} className="rounded-lg bg-slate-50 p-3">
-              <div className="text-[11px] text-slate-500">{copy(label)}</div>
-              <div className="mt-1 text-xs font-medium">
-                {detailValue(selected, key)}
-              </div>
-            </div>
-          ))}
-        </div>
-        <p className="mt-4 text-xs" style={{ color: A.sub }} data-testid="item-detail-suppliers-hint">
-          {copy("Suppliers for this item are added on each supplier's page, under Supplied items; Set as preferred there makes one the default.")}{" "}
-          <Link to="/app/master-data/suppliers" className="font-medium text-blue-600 hover:underline">{copy("Open suppliers")}</Link>
+        <OverviewFieldGrid className="mt-4" fields={itemPageFields(selected).map(([key, label]) => ({ label: copy(label), value: detailValue(selected, key) }))} />
+        {/* When it was made and last changed; its suppliers are set on their own pages. */}
+        <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs" style={{ color: A.sub }}>
+          <span>{copy("Created: {by} · {at}", { by: actorName(selected.createdBy), at: auditTime(selected.createdAt) })}</span>
+          {selected.updatedAt !== selected.createdAt && <span>{copy("Updated: {by} · {at}", { by: actorName(selected.updatedBy), at: auditTime(selected.updatedAt) })}</span>}
+          <span className="sm:ml-auto" data-testid="item-detail-suppliers-hint" title={copy("Suppliers for this item are added on each supplier's page, under Supplied items; Set as preferred there makes one the default.")}>
+            <Link to="/app/master-data/suppliers" className="font-medium text-blue-600 hover:underline">{copy("Open suppliers")}</Link>
+          </span>
         </p>
-        <div className="mt-4 text-xs text-slate-500">
-          {copy("Created: {by} · {at}", { by: actorName(selected.createdBy), at: auditTime(selected.createdAt) })}
-          <br />
-          {copy("Updated: {by} · {at}", { by: actorName(selected.updatedBy), at: auditTime(selected.updatedAt) })}
-        </div>
       </Card>
       {/* Its stock per warehouse, latest movements and orders still to ship. */}
       <ItemStockAndOrders itemId={selected.itemId} sku={selected.sku} baseUnit={selected.baseUnit} />

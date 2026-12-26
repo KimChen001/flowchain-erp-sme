@@ -14,6 +14,8 @@ import { documentStatusLabel } from "../../i18n/statusLabels";
 import { reorderListText } from "../inventory/reorderListCopy";
 import { useTodayCopy, type TodayCopyKey } from "./todayCopy";
 import { groupsByKind, reorderRequestHref, type ReorderRequest, todayRowsNotShown, todayTileCounts } from "./todayRows";
+import { LayoutGroup, motion } from "motion/react";
+import { Reveal } from "../../components/motion/Motion";
 import { DecisionSection, type TodayDecisions } from "./DecisionCards";
 import { useTodayRowFormat } from "./todayRowFormat";
 
@@ -107,7 +109,7 @@ const documentTone = (status: string) => statusToneOf(status);
 
 // The value of a Today tile, at the KPI size of the list pages' cards from a
 // tablet up and a step smaller three to a row on a phone.
-const TILE_VALUE = "text-xl font-semibold leading-7 tabular-nums";
+const TILE_VALUE = "relative text-[15px] font-semibold leading-6 tabular-nums";
 
 export default function OverviewPanel({ initialView = "", onNavigate, onOpenAi }: { initialView?: string; onNavigate: Navigate; onOpenAi: () => void }) {
   if (initialView === "ai") return <AiSuggestionsPage onNavigate={onNavigate} onOpenAi={onOpenAi} />;
@@ -273,8 +275,7 @@ function RuntimeHomepage() {
   // the number and its name, with what it counts on hover (owner 12/26).
   // Decisions show their count in their own section, and the documents changed
   // today sit with Recent documents (owner 11/13: Today was too full).
-  const tileClass = "flex min-w-0 items-baseline gap-2 rounded-xl border bg-white px-3.5 py-1.5 text-left";
-  const tileStyle = { borderColor: A.border, boxShadow: "0 1px 2px rgba(15,23,42,0.04)" };
+  // The chosen one's background slides across, as the tabs above do.
 
   return (
     <div data-testid="runtime-homepage" className="space-y-4">
@@ -304,7 +305,8 @@ function RuntimeHomepage() {
         </Card>
       ) : null}
 
-      <div className="flex flex-wrap gap-2" data-testid="today-tiles">
+      <div className="inline-flex max-w-full rounded-xl border bg-white p-1" style={{ borderColor: A.border }} data-testid="today-tiles">
+        <LayoutGroup id="today-tiles">
         {tiles.map((tile) => (
           <button
             key={tile.id}
@@ -312,15 +314,17 @@ function RuntimeHomepage() {
             aria-pressed={filter === tile.id}
             title={tile.note}
             onClick={() => setFilter(tile.id)}
-            className={`${tileClass} outline-none transition hover:bg-slate-50 focus:ring-2 focus:ring-blue-500`}
-            style={{ ...tileStyle, background: filter === tile.id ? "#f0f6ff" : A.white, borderColor: filter === tile.id ? "#bfdbfe" : A.border }}
+            className="relative flex min-w-0 items-baseline gap-1.5 rounded-lg px-3.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            style={{ color: filter === tile.id ? A.blue : A.label }}
             data-testid={`today-tile-${tile.id}`}
           >
             {/* "—" until Today has loaded, never a 0 that is not true yet. */}
+            {filter === tile.id ? <motion.span layoutId="today-tile-pill" className="fc-subnav-pill" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} /> : null}
             <div className={TILE_VALUE}>{overview ? tile.value : "—"}</div>
-            <div className="fc-label" style={{ color: A.sub }}>{tile.label}</div>
+            <div className="fc-label relative" style={{ color: filter === tile.id ? A.blue : A.sub }}>{tile.label}</div>
           </button>
         ))}
+        </LayoutGroup>
       </div>
 
       {decisions && state === "loaded" ? (
@@ -339,9 +343,9 @@ function RuntimeHomepage() {
         </div>
       ) : null}
 
-      <Card className="p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">{t("workTitle")}</h2>
+      <Card className="p-2 sm:p-3">
+        <div className="flex items-center justify-between pl-3 pr-2">
+          <h2 className="text-[15px] font-semibold leading-6">{t("workTitle")}</h2>
           <button onClick={() => load()} aria-label={t("refresh")} title={t("refresh")} className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100"><RefreshCw size={15} /></button>
         </div>
         {state === "loading" ? (
@@ -356,36 +360,35 @@ function RuntimeHomepage() {
           // One line per kind: the earliest row's date, the kind and how many,
           // with the earliest record's link on a wide screen; opening a kind
           // lists its rows (the first GROUP_ROWS, then "Show all").
-          <ul className="mt-3 divide-y" data-testid="today-work-list">
+          <ul data-testid="today-work-list">
             {groups.map(({ kind, rows }) => {
               const open = Boolean(openKinds[kind]);
               const head = rows[0];
               const listed = fullKinds[kind] ? rows : rows.slice(0, GROUP_ROWS);
               return (
-                <li key={kind} data-testid="today-work-group" data-kind={kind} data-count={rows.length}>
-                  <div className="flex items-center gap-3">
+                <li key={kind} className="fc-task" data-testid="today-work-group" data-kind={kind} data-count={rows.length}>
+                  <div className="flex items-center">
                     <button
                       type="button"
                       aria-expanded={open}
                       onClick={() => toggleKind(kind)}
-                      className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg py-2 text-left outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500"
+                      className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-[10px] py-2 pl-3 pr-4 text-left outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500"
                       data-testid="today-work-group-toggle"
                     >
-                      {/* A fixed column, so every kind starts at the same place;
-                          on a phone the date sits under the kind instead. */}
-                      <span className="hidden w-44 shrink-0 sm:block"><span className="inline-block max-w-full rounded px-2 py-1 text-xs font-medium" style={tone(head)}>{dateText(head)}</span></span>
+                      {/* The same line as the decisions above: a dot, the
+                          kind, and its earliest date on the right. */}
+                      <span className="fc-task-dot !mt-0 shrink-0 self-center" style={{ color: tone(head).color }} aria-hidden />
                       <span className="min-w-0 flex-1 text-sm font-medium">
                         <span>{t(`kind_${kind}` as TodayCopyKey)}</span>
                         {/* Rows the response left out are counted once, under the list ("{n} more are not shown"). */}
                         <span className="ml-2 text-xs font-normal" style={{ color: A.sub }} data-testid="today-work-group-count">{t("kindAll", { n: rows.length })}</span>
-                        <span className="mt-1 block sm:hidden"><span className="inline-block rounded px-2 py-0.5 text-xs font-medium" style={tone(head)}>{dateText(head)}</span></span>
                       </span>
-                      <ChevronDown size={16} aria-hidden className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} style={{ color: A.gray2 }} />
+                      <span className="shrink-0 text-xs tabular-nums" style={{ color: head.overdueDays > 0 ? tone(head).color : A.sub }}>{dateText(head)}</span>
+                      <ChevronDown size={16} aria-hidden className={`shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} style={{ color: A.gray2 }} />
                     </button>
-                    {!open ? <Link to={head.href} className={`hidden max-w-[16rem] shrink-0 truncate text-xs md:inline ${LINK}`} title={labelOf(head)}>{t("groupEarliest", { label: labelOf(head) })}</Link> : null}
                   </div>
-                  {open ? (
-                    <ul className="mb-2 divide-y rounded-lg sm:ml-36" style={{ background: "#f8fafc" }}>
+                  <Reveal open={open}>
+                    <ul className="mb-2 ml-8 mr-2 divide-y divide-slate-100 rounded-lg" style={{ background: "#f8fafc" }}>
                       {listed.map((item) => (
                         <li key={item.id} className="flex items-start gap-3 px-3 py-2.5" data-testid="today-work-item" data-kind={item.kind}>
                           <div className="min-w-0 flex-1">
@@ -413,7 +416,7 @@ function RuntimeHomepage() {
                         </li>
                       ) : null}
                     </ul>
-                  ) : null}
+                  </Reveal>
                 </li>
               );
             })}
@@ -430,12 +433,12 @@ function RuntimeHomepage() {
       </Card>
 
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b p-5">
-          <h2 className="min-w-0 text-sm font-semibold">{t("recentTitle")}</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b px-5 py-3">
+          <h2 className="min-w-0 text-[15px] font-semibold leading-6">{t("recentTitle")}</h2>
           {/* How many documents changed today, and when the last change was. */}
-          <div className="text-xs sm:text-right" data-testid="today-changes" title={today ? t("changesNote", { date: day(today) }) : undefined}>
+          <div className="flex flex-wrap items-baseline gap-x-2 text-xs" data-testid="today-changes" title={today ? t("changesNote", { date: day(today) }) : undefined}>
             <div className="font-semibold" style={{ color: A.label }}>{overview ? t("changesCount", { n: overview.todayChanges ?? 0 }) : "—"}</div>
-            {changesSub ? <div className="mt-0.5" style={{ color: A.sub }} data-testid="today-changes-note">{changesSub}</div> : null}
+            {changesSub ? <div style={{ color: A.sub }} data-testid="today-changes-note">{changesSub}</div> : null}
           </div>
         </div>
         {state === "loading" ? (

@@ -180,8 +180,7 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged }: { supplier: 
           <h2 className="fc-section-title" style={{ color: A.label }}>{t("Tier")}</h2>
           {canEdit && editing !== "tier" && <button type="button" data-testid="supplier-change-tier" onClick={() => setEditing("tier")} className={listButtonClass.secondary}>{t("Change tier")}</button>}
         </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2"><TierChip tier={supplier.tier} /></div>
-        <p className="mt-2 text-xs leading-5" style={{ color: A.sub }}>{t(TIER_OPTIONS.find((option) => option.tier === supplier.tier)?.meaning || "")}</p>
+        <div className="mt-2 flex flex-wrap items-center gap-2" title={t(TIER_OPTIONS.find((option) => option.tier === supplier.tier)?.meaning || "")}><TierChip tier={supplier.tier} /></div>
         {supplier.tierReason && <p className="mt-2 text-xs leading-5"><span className="font-semibold">{t("Reason")}: </span><span data-testid="supplier-tier-reason">{supplier.tierReason}</span></p>}
         {supplier.tierSetAt && <p className="mt-1 text-xs" style={{ color: A.sub }}>{t("Set by")} {person(supplier.tierSetBy)} · {formatDateTime(supplier.tierSetAt)}</p>}
         {supplier.tierReviewedAt && supplier.tierReviewedAt !== supplier.tierSetAt && <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="supplier-tier-reviewed">{t("Last reviewed")} {formatDateTime(supplier.tierReviewedAt)}</p>}
@@ -193,7 +192,6 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged }: { supplier: 
           {canEdit && editing !== "owner" && <button type="button" data-testid="supplier-change-owner" onClick={openOwner} className={listButtonClass.secondary}>{t("Change owner")}</button>}
         </div>
         <p className="mt-2 text-sm" data-testid="supplier-owner">{supplier.businessOwner?.name || t("No owner")}</p>
-        <p className="mt-1 text-xs" style={{ color: A.sub }}>{t("The person who manages this supplier relationship.")}</p>
       </section>
     </div>
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
+import { LayoutGroup, motion } from "motion/react";
 import { Link, NavLink, useSearchParams } from "react-router";
 import { A, Field, inputStyle } from "../../../components/ui";
 import { ListCard, ListSearchCard, ListStateRow, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../../components/ui/listLayout";
@@ -57,10 +58,16 @@ const TABS = [
 function ReturnTabs({ current }: { current: string }) {
   const { copy } = useReturnsCopy();
   return (
-    <nav className="flex gap-1 overflow-x-auto" aria-label={copy("Returns")} data-testid="returns-tabs">
+    // One switch, as on Today: the chosen one's background slides over.
+    <nav className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl bg-white p-1" style={{ border: `1px solid ${A.border}` }} aria-label={copy("Returns")} data-testid="returns-tabs">
+      <LayoutGroup id="returns-tabs">
       {TABS.map(([to, label]) => (
-        <NavLink key={to} to={to} aria-current={current === to ? "page" : undefined} className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-medium ${current === to ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-100"}`}>{copy(label)}</NavLink>
+        <NavLink key={to} to={to} aria-current={current === to ? "page" : undefined} className={`relative whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-medium ${current === to ? "text-blue-700" : "text-slate-600 hover:bg-slate-100"}`}>
+          {current === to && <motion.span layoutId="returns-tab-pill" className="fc-subnav-pill" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} />}
+          <span className="relative">{copy(label)}</span>
+        </NavLink>
       ))}
+      </LayoutGroup>
     </nav>
   );
 }

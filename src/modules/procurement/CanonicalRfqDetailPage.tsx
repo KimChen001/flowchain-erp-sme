@@ -336,7 +336,7 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
             [tr("创建时间", "Created at"), when(record.createdAt)],
             [tr("更新时间", "Updated at"), when(record.updatedAt)],
             [tr("已记录响应", "Responses recorded"), `${record.suppliers.responseRecordedCount} / ${record.suppliers.participantCount}`],
-            [tr("关联 PO", "Linked purchase order"), record.linkedPo ? <BusinessEntityLink entityType="purchase_order" entityId={record.linkedPo} number={record.poNumber || undefined} /> : "—"],
+            ...(record.linkedPo ? [[tr("关联 PO", "Linked purchase order"), <BusinessEntityLink entityType="purchase_order" entityId={record.linkedPo} number={record.poNumber || undefined} />] as [string, ReactNode]] : []),
           ] as Array<[string, ReactNode]>).map(([label, value]) => ({ label, value }))} />
       </Card>
 

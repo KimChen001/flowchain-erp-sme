@@ -47,8 +47,8 @@ test('a combined order page names every request, and each line its own', () => {
   const page = readFileSync(new URL('../../src/modules/purchasing/Page.tsx', import.meta.url), 'utf8')
   assert.match(page, /sourcePrLine: line\.sourcePurchaseRequestNumber \|\| \(po\.sourceRequest \?/)
   assert.match(page, /\.\.\.\(combinedRequests\.length > 1 \? combinedRequests\.map\(\(entry\) => \(\{\s*key: `source-pr-\$\{entry\.id\}`/)
-  assert.match(page, /combinedRequests\.map\(\(entry\) => entry\.number\)\.join\(", "\)/)
-  assert.match(page, /say\("Source PRs \(combined\)", "来源采购申请（合并）"\)/)
+  // The links above the facts are where the requests stand; no fact repeats them.
+  assert.doesNotMatch(page, /Source PRs \(combined\)/)
   // The orders export lists them too.
   assert.match(page, /\(order\.sourceRequestIds\?\.length \?\? 0\) > 1 \? \(order\.sourceRequestIds \|\| \[\]\)\.map\(\(id, index\) => order\.sourceRequestNumbers\?\.\[index\] \|\| id\)\.join\(", "\)/)
   const repository = readFileSync(new URL('../repositories/db-procurement-read-repository.mjs', import.meta.url), 'utf8')

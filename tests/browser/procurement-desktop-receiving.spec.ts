@@ -73,6 +73,7 @@ test('a manager receives an issued purchase order on the desktop and posts the r
   await expect(page.getByText('Ready to post', { exact: true })).toHaveCount(0)
   await expect(page.getByTestId('receiving-ready-note')).toHaveCount(0)
   // The receipt's creation is recorded, not posted.
+  await page.getByTestId('receiving-evidence-toggle').click()
   await expect(page.getByTestId('evidence-event').filter({ hasText: /Receipt GRN-\d{6}-\d{4,} created/ }).first()).toContainText('Recorded')
 
   const po = await api('/api/procurement/orders/browser-receive-po')

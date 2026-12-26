@@ -106,6 +106,8 @@ test('receiving workbench posts and reverses through real PostgreSQL APIs', asyn
   await page.getByTestId('reversal-reason').fill('Playwright correction verification')
   await page.getByTestId('confirm-receiving-action').click()
   await expect(page.getByText('Reversed', { exact: true }).first()).toBeVisible()
+  // The timeline is one line until opened.
+  await page.getByTestId('receiving-evidence-toggle').click()
   await expect(page.getByTestId('evidence-event').filter({ hasText: 'Receipt posting' })).toBeVisible()
   await expect(page.getByTestId('evidence-event').filter({ hasText: 'Receipt reversal' })).toBeVisible()
 

@@ -1,6 +1,7 @@
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { useI18n } from "../../i18n/I18n";
 import React, { useEffect, useId, useRef, useState } from "react";
+import { Reveal } from "../motion/Motion";
 import { useDialogFocus } from "./useDialogFocus";
 import { readableOn } from "./contrast";
 export { contrastRatio, readableOn } from "./contrast";
@@ -181,21 +182,56 @@ export function auditActorName(actor: unknown) {
   return "";
 }
 
+// A part of a record page that most readers can skip: its name and one line
+// about it. The rest opens under them on a click, and closes the same way.
+export function FoldCard({ title, line, open, onToggle, toggleTestId, children, ...props }: Omit<React.HTMLAttributes<HTMLDivElement>, "title" | "onToggle"> & {
+  title: string;
+  line?: React.ReactNode;
+  // Left out, the card keeps its own state, closed at first.
+  open?: boolean;
+  onToggle?: () => void;
+  toggleTestId?: string;
+  // Left out, the line says it all and there is nothing to open.
+  children?: React.ReactNode;
+}) {
+  const [ownOpen, setOwnOpen] = useState(false);
+  const bodyId = useId();
+  const shown = open ?? ownOpen;
+  const head = (
+    <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+      <span className="fc-section-title block shrink-0" style={{ color: A.label }}>{title}</span>
+      {line ? <span className="mt-0.5 block min-w-0 text-xs font-normal leading-5 sm:mt-0" style={{ color: A.sub }}>{line}</span> : null}
+    </span>
+  );
+  return (
+    <Card {...props}>
+      <h2>
+        {children ? (
+          <button type="button" aria-expanded={shown} aria-controls={shown ? bodyId : undefined} data-testid={toggleTestId} onClick={onToggle || (() => setOwnOpen(!ownOpen))}
+            className="flex w-full items-center gap-3 rounded-xl px-5 py-3.5 text-left transition-colors hover:bg-slate-50">
+            {head}
+            <ChevronDown size={16} aria-hidden="true" className={`shrink-0 transition-transform duration-200 ${shown ? "rotate-180" : ""}`} style={{ color: A.gray2 }} />
+          </button>
+        ) : <span className="flex px-5 py-3.5">{head}</span>}
+      </h2>
+      {children ? <Reveal open={shown}><div id={bodyId} className="px-5 pb-5">{children}</div></Reveal> : null}
+    </Card>
+  );
+}
+
 export function DocumentHistoryPanel({
+  title,
   entityType,
   entityId,
   refreshKey,
-  emptyText = "暂无历史记录。当前单据暂无操作记录，后续状态变更会自动记录。",
 }: {
+  title: string;
   entityType: AuditEntry["entityType"];
   entityId?: string;
   refreshKey?: string;
-  // The text when there are no entries, for a page that says what the panel tracks.
-  emptyText?: string;
 }) {
   const { formatDateTime, language } = useI18n();
   const [entries, setEntries] = useState<AuditEntry[]>([]);
-  const [loading, setLoading] = useState(false);
   // Why there is nothing to show, when it is not that nothing happened.
   const [problem, setProblem] = useState<"" | "refused" | "failed">("");
   const [openDetailId, setOpenDetailId] = useState<string | null>(null);
@@ -206,46 +242,54 @@ export function DocumentHistoryPanel({
       return;
     }
     let alive = true;
-    setLoading(true);
     const params = new URLSearchParams({ entityType: String(entityType), entityId, limit: "20" });
     apiJson<AuditEntry[]>(`/api/audit-log?${params.toString()}`)
       .then((data) => { if (alive) { setEntries(data); setProblem(""); } })
-      .catch((error) => { if (alive) { setEntries([]); setProblem(error instanceof ApiError && error.status === 403 ? "refused" : "failed"); } })
-      .finally(() => { if (alive) setLoading(false); });
+      .catch((error) => { if (alive) { setEntries([]); setProblem(error instanceof ApiError && error.status === 403 ? "refused" : "failed"); } });
     return () => { alive = false; };
   }, [entityType, entityId, refreshKey]);
 
   const statusText = (code: unknown) => (typeof code === "string" && code ? statusCodeLabel(code, language) || code : "");
+  const timeOf = (entry: AuditEntry) => (entry.timestamp && !Number.isNaN(new Date(entry.timestamp).getTime()) ? formatDateTime(entry.timestamp) : entry.timestamp || "—");
+  // The newest entry comes first: it is the line on the closed card.
+  const latest = entries[0];
+  // Nothing has changed: there is no card to say so.
+  if (!latest && !problem) return null;
+  const metadataOf = (entry: AuditEntry) => (entry.metadata || {}) as Record<string, unknown>;
+  const detailsOf = (entry: AuditEntry) => Object.entries(metadataOf(entry)).filter(([key, value]) => !AUDIT_TECHNICAL_KEYS.has(key) && value !== null && value !== undefined && value !== "");
+  // One plain entry is all on the card's line already.
+  const more = entries.length > 1 || entries.some((entry) => entry.reason || detailsOf(entry).length > 0);
 
   return (
-    <div className="rounded-xl p-3 mb-4" style={{ background: A.gray6, border: "1px solid rgba(0,0,0,0.05)" }} data-testid="document-history">
-      {entries.length === 0 ? (
-        <div className="fc-caption leading-4" style={{ color: A.sub }}>
-          {problem === "refused" ? pairText(["Your role cannot see this history.", "你的角色无权查看此历史记录。"], language)
-            : problem ? pairText(["The history could not be loaded. Refresh to try again.", "历史记录加载失败，请刷新重试。"], language)
-            : loading ? copy("加载中") : copy(emptyText)}
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {entries.slice(0, 5).map((entry) => {
+    <FoldCard
+      title={title}
+      data-testid="document-history"
+      line={!latest
+        ? problem === "refused" ? pairText(["Your role cannot see this history.", "你的角色无权查看此历史记录。"], language)
+          : pairText(["The history could not be loaded. Refresh to try again.", "历史记录加载失败，请刷新重试。"], language)
+        : `${auditActionLabel(latest.action, language)} · ${timeOf(latest)}`}
+    >
+      {more ? (
+        <div>
+          {entries.map((entry) => {
             const id = entry.auditId || entry.id || `${entry.timestamp}-${entry.action}`;
-            const metadata = (entry.metadata || {}) as Record<string, unknown>;
+            const metadata = metadataOf(entry);
             const metadataSummary = auditMetadataSummary(metadata, language);
             const reason = entry.reason || (typeof metadata.reason === "string" ? metadata.reason : "");
             const from = statusText(entry.fromStatus ?? metadata.from);
             const to = statusText(entry.toStatus ?? metadata.to);
             const statusChange = from || to ? `${from || pairText(["New", "新建"], language)} → ${to || "—"}` : "";
             const actor = auditActorName(entry.actor);
-            const details = Object.entries(metadata).filter(([key, value]) => !AUDIT_TECHNICAL_KEYS.has(key) && value !== null && value !== undefined && value !== "");
+            const details = detailsOf(entry);
             return (
-              <div key={id} className="rounded-lg px-2.5 py-2" style={{ background: A.white }} data-testid="document-history-entry">
+              <div key={id} className="border-l-2 border-blue-200 pb-3 pl-3 last:pb-0" data-testid="document-history-entry">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-[11px] font-semibold" style={{ color: entry.action === "system_validation_blocked" ? A.red : A.label }}>
                       {auditActionLabel(entry.action, language)}
                     </div>
                     <div className="fc-caption mt-0.5" style={{ color: A.gray2 }}>
-                      {entry.timestamp && !Number.isNaN(new Date(entry.timestamp).getTime()) ? formatDateTime(entry.timestamp) : entry.timestamp || "—"}{actor ? ` · ${actor}` : ""}
+                      {timeOf(entry)}{actor ? ` · ${actor}` : ""}
                     </div>
                   </div>
                   {statusChange ? <span className="fc-caption shrink-0" style={{ color: A.blue }}>{statusChange}</span> : null}
@@ -281,8 +325,8 @@ export function DocumentHistoryPanel({
             );
           })}
         </div>
-      )}
-    </div>
+      ) : undefined}
+    </FoldCard>
   );
 }
 

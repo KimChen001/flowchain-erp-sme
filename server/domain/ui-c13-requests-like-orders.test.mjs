@@ -20,14 +20,15 @@ test('a purchase request\'s detail uses the PO\'s header, overview and change hi
   // The PO's header card and overview grid, now shared.
   assert.match(panel, /<DocumentShell\s+title=\{numberOf\(selected\)\}\s+moduleLabel=\{tr\("moduleLabel"\)\}/)
   assert.match(panel, /moduleLabel: \["Purchase request", "采购申请"\]/)
-  assert.match(panel, /<OverviewFields testId="pr-overview" fields=\{\[/)
+  assert.match(panel, /factsTestId="pr-overview"\s+facts=\{\[/)
+  assert.match(orders, /facts=\{overviewFields\}\s+factsTestId="po-overview"/)
   for (const key of ['estimatedTotal', 'department', 'currency', 'defaultNeedBy']) assert.match(panel, new RegExp(`label: tr\\("${key}"\\)`), key)
-  assert.match(orders, /OverviewFields,\n\s+type OverviewField,/)
-  assert.doesNotMatch(orders, /^function OverviewFields/m)
-  assert.match(read('src/components/document/DocumentShell.tsx'), /export function OverviewFields\(\{ fields, testId = "po-overview" \}/)
+  // The facts stand in the header card, with no heading or card of their own.
+  assert.match(read('src/components/document/DocumentShell.tsx'), /\{facts\?\.length \? <OverviewFieldGrid className="mt-5" fields=\{facts\} testId=\{factsTestId\} \/> : null\}/)
+  assert.doesNotMatch(panel, /tr\("overview"\)|暂无关联采购订单/)
   // The change history the request's commands write (entityType PurchaseRequest,
   // matched in any case since batch B1), with a label for each action.
-  assert.match(panel, /<DocumentHistoryPanel\s+entityType="purchaseRequest"\s+entityId=\{selected\.id\}/)
+  assert.match(panel, /<DocumentHistoryPanel\s+title=\{tr\("changes"\)\}\s+entityType="purchaseRequest"\s+entityId=\{selected\.id\}/)
   const ui = read('src/components/ui/index.tsx')
   for (const action of ['created', 'updated', 'submit', 'approve', 'reject', 'withdraw', 'cancel', 'converted_to_purchase_orders']) {
     assert.match(ui, new RegExp(`  purchase_request_${action}: \\["[^"]+", "[^"]+"\\],`), action)

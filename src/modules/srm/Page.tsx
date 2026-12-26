@@ -11,6 +11,7 @@ import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
 import { ArrowLeft, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
+import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RefreshButton, ResetButton, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass } from "../../components/ui/listLayout";
@@ -575,55 +576,27 @@ export default function SupplierMasterPage({
         </div>
         {detailTab === "performance" ? <SupplierPerformancePanel supplierId={selected.id} /> : detailTab === "contracts" && canReadContracts ? <SupplierContractsPanel supplierId={selected.id} /> : <>
         <Card className="p-4 sm:p-5">
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            {([
-              ["基本信息", [
-                ["Short name", selected.shortName],
-                ["Business type", selected.businessType],
-                ["Categories", (selected.categories || []).join(listSeparator)],
-              ]],
-              ["联系与地址", [
-                ["Contact name", selected.contactName],
-                ["Phone", selected.telephone],
-                ["Email", selected.email],
-                ["Address", selected.address],
-                ["Postal / ZIP code", selected.postalCode],
-              ]],
-              ["商业条款", [
-                ["Default currency", selected.defaultCurrency],
-                ["Payment terms", selected.paymentTermsId ? termName(selected.paymentTermsId) : ""],
-                ["Settlement method", selected.settlementMethod],
-              ]],
-              ["财税与银行", [
-                ["Business registration ID", selected.creditCode],
-                ["Tax ID", selected.taxIdentificationNumber],
-                ["Bank name", selected.bankName],
-                ["Account holder", selected.bankAccountName],
-                ["Account number", selected.bankAccountNumber],
-              ]],
-            ] as Array<[string, Array<[string, string]>]>).map(([title, facts]) => {
-              // Empty fields are left out; a section with none says so once.
-              const recorded = facts.filter(([, value]) => String(value || "").trim());
-              return (
-                <section key={copy(title)}>
-                  <h2 className="text-[13px] font-semibold leading-5" style={{ color: A.label }}>{copy(title)}</h2>
-                  {recorded.length ? (
-                    // Each fact as the PO overview shows one: a grey label over a semibold value.
-                    <dl className="mt-2 space-y-2">
-                      {recorded.map(([label, value]) => (
-                        <div key={label} className="min-w-0">
-                          <dt className="fc-caption font-medium" style={{ color: A.gray2 }}>{copy(label)}</dt>
-                          <dd className="mt-0.5 break-words text-xs font-semibold" style={{ color: A.label }}>{value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  ) : (
-                    <p className="mt-2 text-xs leading-5" style={{ color: A.sub }}>{copy("Not recorded")}</p>
-                  )}
-                </section>
-              );
-            })}
-          </div>
+          {/* What is recorded, in one grid; an empty field is left out. */}
+          <OverviewFieldGrid fields={([
+            ["Short name", selected.shortName],
+            ["Business type", selected.businessType],
+            ["Categories", (selected.categories || []).join(listSeparator)],
+            ["Contact name", selected.contactName],
+            ["Phone", selected.telephone],
+            ["Email", selected.email],
+            ["Address", selected.address],
+            ["Postal / ZIP code", selected.postalCode],
+            ["Default currency", selected.defaultCurrency],
+            ["Payment terms", selected.paymentTermsId ? termName(selected.paymentTermsId) : ""],
+            ["Settlement method", selected.settlementMethod],
+            ["Business registration ID", selected.creditCode],
+            ["Tax ID", selected.taxIdentificationNumber],
+            ["Bank name", selected.bankName],
+            ["Account holder", selected.bankAccountName],
+            ["Account number", selected.bankAccountNumber],
+          ] as Array<[string, string]>)
+            .filter(([, value]) => String(value || "").trim())
+            .map(([label, value]) => ({ label: copy(label), value }))} />
         </Card>
         <SupplierTierPanel supplier={selected} canEdit={writes.suppliers} onChanged={async () => { await openDetail(selected.id); await load(); }} />
         <Card className="p-4 sm:p-5">

@@ -80,7 +80,7 @@ test('Today groups its work by kind, links a reorder row to its request and asks
   assert.match(page, /if \(!overviewRequest\) overviewRequest = apiJson<HomeOverview>\("\/api\/home\/overview"\)\.finally/)
   assert.doesNotMatch(page, /setOverview\(await apiJson/)
   // Two tiles that filter the list; no decisions tile, no changes tile.
-  assert.ok(page.includes('className="flex flex-wrap gap-2" data-testid="today-tiles"'))
+  assert.ok(page.includes('className="inline-flex max-w-full rounded-xl border bg-white p-1" style={{ borderColor: A.border }} data-testid="today-tiles"'))
   assert.doesNotMatch(page, /today-tile-decisions|today-tile-changes/)
   assert.ok(page.includes('data-testid="today-changes"'))
   const copy = read('src/modules/overview/todayCopy.ts')

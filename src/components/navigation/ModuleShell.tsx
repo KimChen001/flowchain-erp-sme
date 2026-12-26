@@ -52,7 +52,7 @@ export function ModuleShell({ route, children, routeAccess }: { route: GovernedA
   // record, so a page with tabs draws no trail, and a title only when no tab
   // carries its name (New contract, Cycle counts, a record's number).
   const hasTabs = subRoutes.length > 1;
-  const namedByTab = hasTabs && activeMenuId === route.id && subRoutes.some((item) => item.id === route.id);
+  const namedByTab = hasTabs && (activeMenuId === route.id && subRoutes.some((item) => item.id === route.id) || NAMED_BY_OWN_SWITCH.has(route.id));
   const subnav = useSubnavTrack(route.id, subRoutes.length);
   // The browser tab names the page too, a record by its number.
   const recordName = useDetailCrumbLabel(useLocation().pathname);
@@ -107,6 +107,9 @@ export function ModuleShell({ route, children, routeAccess }: { route: GovernedA
     </div>
   );
 }
+
+// Lists under one tab that carry their own switch (ReturnLists.tsx).
+const NAMED_BY_OWN_SWITCH = new Set(["inventory:return-requests", "inventory:return-authorizations", "inventory:return-postings"]);
 
 // The tab row's scroll box: brings the active tab into view without moving
 // the page, says which sides have tabs scrolled out of view, and moves the

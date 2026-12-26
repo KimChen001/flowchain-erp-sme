@@ -63,6 +63,8 @@ export function DocumentShell({
   statusTone: tone,
   actions,
   header,
+  facts,
+  factsTestId,
   children,
   onClose,
 }: {
@@ -75,6 +77,9 @@ export function DocumentShell({
   actions?: React.ReactNode;
   // More of the header inside its card: the page's next steps and related links.
   header?: React.ReactNode;
+  // What the record says about itself, last in the header card.
+  facts?: OverviewField[];
+  factsTestId?: string;
   children: React.ReactNode;
   onClose?: () => void;
 }) {
@@ -114,6 +119,7 @@ export function DocumentShell({
           ) : null}
         </div>
         {header ? <div className="mt-4">{header}</div> : null}
+        {facts?.length ? <OverviewFieldGrid className="mt-5" fields={facts} testId={factsTestId} /> : null}
       </Card>
       {children}
     </div>
@@ -124,17 +130,8 @@ export function DocumentShell({
 // purchase request's). Values may be chips, and long values and notes wrap
 // rather than being cut off.
 export type OverviewField = { label: string; value: React.ReactNode; helper?: React.ReactNode; testId?: string };
-export function OverviewFields({ fields, testId = "po-overview" }: { fields: OverviewField[]; testId?: string }) {
-  return (
-    <Card className="p-4" data-testid={testId}>
-      <OverviewFieldGrid fields={fields} />
-    </Card>
-  );
-}
-
-// The same facts without their own card, for a header card that already
-// holds them (the RFQ, receipt and three-way match headers): a grey label
-// over a semibold value, two columns on a phone, four from 1024 px.
+// They stand in the header card, with no card or heading of their own: a grey
+// label over a semibold value, two columns on a phone, as many as fit above.
 export function OverviewFieldGrid({ fields, className = "", testId }: { fields: OverviewField[]; className?: string; testId?: string }) {
   return (
     <dl className={`grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))] ${className}`} data-testid={testId}>

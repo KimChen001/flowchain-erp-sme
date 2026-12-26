@@ -172,11 +172,13 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
     canOpenRoute(routeId)
       ? <Link to={to} className="text-xs font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{label}</Link>
       : null;
-  const stateRow = (colSpan: number, load: Load<unknown>, none: string) =>
+  const stateRow = (colSpan: number, load: Load<unknown>) =>
     load.state === "loading" ? <ListStateRow colSpan={colSpan} state="loading" />
       : load.state === "error" ? <ListStateRow colSpan={colSpan} state="error" title={text("loadFailed")} />
-        : load.rows.length === 0 ? <ListStateRow colSpan={colSpan} state="empty" title={none} />
-          : null;
+        : null;
+  // A list with nothing in it is one line, not a table's head over a blank.
+  const none = (load: Load<unknown>, line: string) =>
+    load.state === "ready" && !load.rows.length ? <p className="px-4 py-3 text-xs" style={{ color: A.sub }}>{line}</p> : null;
   const documentCell = (row: Movement) => {
     const route = SOURCE_ROUTES.find((entry) => entry.types.includes(String(row.sourceDocumentType || "")));
     const id = route?.routeId === "procurement:receiving-detail" ? row.relatedGrnId || row.sourceDocumentId : row.sourceDocumentId;
@@ -197,7 +199,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
         testId="item-stock"
         right={link("inventory:stock", `/app/inventory/stock?sku=${encodeURIComponent(sku)}`, text("allStock"))}
       >
-        <div className={tableScrollClass}>
+        {none(stock, text("noStock")) || <div className={tableScrollClass}>
           <table className={`w-full min-w-[520px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
@@ -206,7 +208,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
               </tr>
             </thead>
             <tbody>
-              {stateRow(4, stock, text("noStock"))}
+              {stateRow(4, stock)}
               {byWarehouse.map(([warehouseId, group], index) => (
                 <tr key={warehouseId} className={listRowClass} style={listRowStyle(index, byWarehouse.length)} data-testid="item-stock-row">
                   <td className={tdIdClass}>
@@ -221,14 +223,14 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
               ))}
             </tbody>
           </table>
-        </div>
+        </div>}
       </ListCard>
       <ListCard
         title={text("movements")}
         testId="item-movements"
         right={link("inventory:movements", `/app/inventory/movements?sku=${encodeURIComponent(sku)}`, movements.total ? say(`All ${movements.total} movements`, `全部 ${movements.total} 条流水`) : text("allMovements"))}
       >
-        <div className={tableScrollClass}>
+        {none(movements, text("noMovements")) || <div className={tableScrollClass}>
           <table className={`w-full min-w-[720px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
@@ -237,7 +239,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
               </tr>
             </thead>
             <tbody>
-              {stateRow(5, movements, text("noMovements"))}
+              {stateRow(5, movements)}
               {movements.rows.map((row, index) => {
                 const change = units(row.quantityIn) - units(row.quantityOut);
                 return (
@@ -252,7 +254,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
               })}
             </tbody>
           </table>
-        </div>
+        </div>}
       </ListCard>
       {orders.state !== "hidden" && (
         <ListCard
@@ -262,7 +264,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
           testId="item-open-orders"
           right={link("procurement:orders", `/app/procurement/orders?item=${encodeURIComponent(sku)}&status=open`, text("purchaseOrders"))}
         >
-          <div className={tableScrollClass}>
+          {none(orders, text("noOrders")) || <div className={tableScrollClass}>
             <table className={`w-full min-w-[720px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
@@ -271,7 +273,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
                 </tr>
               </thead>
               <tbody>
-                {stateRow(5, orders, text("noOrders"))}
+                {stateRow(5, orders)}
                 {orders.rows.map((order, index) => {
                   const status = order.workflowStatus === "draft" || order.workflowStatus === "on_hold" ? order.workflowStatus : order.status;
                   const label = ORDER_STATUS[status];
@@ -292,7 +294,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
                 })}
               </tbody>
             </table>
-          </div>
+          </div>}
         </ListCard>
       )}
     </div>
