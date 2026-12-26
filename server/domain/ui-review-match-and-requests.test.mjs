@@ -20,11 +20,10 @@ test("the three-way match list names each match by its invoice number and search
   assert.doesNotMatch(source, /entityType="supplier_invoice"/);
   // Search covers the invoice, PO and GRN numbers as well as the ids.
   assert.match(source, /\[row\.invoiceNumber, row\.poNumber, row\.grnNumber, row\.id, poOf\(row\), row\.grnId, row\.invoiceId\]/);
-  // Six data columns and View (design audit U-20) that fit 1440 px: no
-  // whole-PO amount column, a narrower table.
+  // Five columns that fit a 750 px window: no whole-PO amount column.
   assert.doesNotMatch(source, /poAmount/);
-  assert.match(source, /min-w-\[900px\]/);
-  assert.doesNotMatch(source, /colSpan=\{8\}/);
+  assert.match(source, /min-w-\[600px\]/);
+  assert.doesNotMatch(source, /colSpan=\{[678]\}/);
 });
 
 test("the three-way match page is titled by the invoice number and never shows a stored id", () => {

@@ -4,9 +4,9 @@ import { CalendarClock, FileSearch, Inbox, MessageSquareQuote } from "lucide-rea
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
-import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
 import { procurementApi } from "./procurementApi";
 import { ListPager, usePagedRows } from "./listPaging";
 import { exportRowsToCsv } from "../../lib/data-export";
@@ -66,8 +66,6 @@ const COPY = {
   exportUnit: ["Unit", "单位"],
   quantity: ["Quantity", "数量"],
   responses: ["Supplier responses", "供应商回复"],
-  actions: ["Actions", "操作"],
-  view: ["View", "查看"],
   compare: ["Compare quotes", "比较报价"],
   fromRequest: ["From", "来源"],
   loadFailed: ["RFQ records could not be loaded", "询价单加载失败"],
@@ -124,6 +122,7 @@ export function RfqListPage() {
   const quotesIn = (row: ProcurementDocument) => (row.supplierCount ?? 0) > 0 && (row.respondedSupplierCount ?? 0) >= (row.supplierCount ?? 0);
   const dueSoon = (row: ProcurementDocument) => isOpen(row) && Boolean(inAWeek) && Boolean(row.dueDate) && String(row.dueDate) <= inAWeek;
   const overdue = (row: ProcurementDocument) => isOpen(row) && Boolean(row.dueDate) && String(row.dueDate) < today;
+  const quantityOf = (row: ProcurementDocument) => row.quantity !== null && row.quantity !== undefined && Number.isFinite(Number(row.quantity)) ? `${formatNumber(Number(row.quantity))} ${unitLabel(row.unit, language, Number(row.quantity))}`.trim() : "";
   const needle = query.trim().toLowerCase();
   const shown = rows.filter((row) =>
     (!status || (RFQ_STATUS_GROUPS[status] ? RFQ_STATUS_GROUPS[status].includes(String(row.status || "")) : row.status === status))
@@ -199,40 +198,38 @@ export function RfqListPage() {
 
       <ListCard title={tr("listTitle")} total={state === "loaded" ? shown.length : undefined} all={state === "loaded" ? rows.length : undefined} shown={paged.pageRows.length}>
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[1040px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("rfq")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{tr("rfq")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("subject")}</th>
-                <th className={thRightClass} style={{ color: A.gray1 }}>{tr("quantity")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("responses")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{tr("quotes")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("due")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("status")}</th>
-                <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
               </tr>
             </thead>
             <tbody>
-              {state === "loading" && <ListStateRow colSpan={7} state="loading" />}
-              {state === "error" && <ListStateRow colSpan={7} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
+              {state === "loading" && <ListStateRow colSpan={5} state="loading" />}
+              {state === "error" && <ListStateRow colSpan={5} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
               {state === "loaded" && shown.length === 0 && (
                 rows.length === 0
                   ? (
                     // No RFQ yet: the way to start one (ListStateRow's look, with the button).
                     <tr data-testid="rfq-list-empty">
-                      <td colSpan={7} className="px-4 py-12 text-center text-sm" style={{ color: A.sub }}>
+                      <td colSpan={5} className="px-4 py-12 text-center text-sm" style={{ color: A.sub }}>
                         <div className="font-semibold" style={{ color: A.label }}>{tr("empty")}</div>
                         <div className="mt-1 text-xs">{tr(canCreateRfq ? "emptyDetail" : "emptyDetailReadOnly")}</div>
                         {canCreateRfq && <div className="mt-3 flex justify-center"><PrimaryButton onClick={() => setNewRfqOpen(true)} testId="rfq-empty-new">{tr("newRfq")}</PrimaryButton></div>}
                       </td>
                     </tr>
                   )
-                  : <ListStateRow colSpan={7} state="empty" title={tr("noMatch")} />
+                  : <ListStateRow colSpan={5} state="empty" title={tr("noMatch")} />
               )}
               {state === "loaded" && paged.pageRows.map((row, index) => {
                 const responded = row.respondedSupplierCount ?? 0;
                 return (
                   <tr key={row.id} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
-                    <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
+                    <td className={tdIdClass}>
                       <Link
                         className={`${tableLinkClass} text-blue-600`}
                         to={`/app/procurement/rfq/${encodeURIComponent(row.id || "")}`}
@@ -242,22 +239,16 @@ export function RfqListPage() {
                       </Link>
                       {row.linkedPr && <div className="text-[11px] font-normal" style={{ color: A.sub }}>{tr("fromRequest")} <EntityLink kind="purchase_request" id={row.linkedPr} number={row.prNumber} className="text-[11px] font-medium" /></div>}
                     </td>
-                    <td className={`${tdNameClass} max-w-[260px]`}>
-                      <div className="truncate font-medium" style={{ color: A.label }} title={row.title}>{row.title || "—"}</div>
-                      <div className="truncate text-[11px]" style={{ color: A.sub }}>{[row.itemName, row.category].filter(Boolean).join(" · ")}</div>
+                    {/* The quantity asked for, then the item when the subject does not name it. */}
+                    <td className={`${tdNameClass} w-full max-w-0`}>
+                      <RecordCell title={[row.title, row.itemName, row.category].filter(Boolean).join(" · ")} under={[quantityOf(row), row.itemName && !String(row.title || "").includes(row.itemName) ? row.itemName : "", row.category]}>{row.title || "—"}</RecordCell>
                     </td>
-                    <td className={tdNumericRightClass}>{Number.isFinite(Number(row.quantity)) && row.quantity !== null && row.quantity !== undefined ? formatNumber(Number(row.quantity)) : "—"} {unitLabel(row.unit, language, Number(row.quantity))}</td>
                     <td className={tdNowrapClass}>
                       <StatusChip label={`${responded} / ${row.supplierCount ?? 0}`} tone={quotesIn(row) ? "success" : responded > 0 ? "info" : "neutral"} />
+                      {responded > 0 && <div className="mt-0.5"><Link to={`/app/procurement/rfq/${encodeURIComponent(row.id || "")}/comparison`} className="text-xs font-medium text-blue-600 hover:underline">{tr("compare")}</Link></div>}
                     </td>
                     <td className={tdNowrapClass} style={{ color: overdue(row) ? STATUS_TONE_COLORS.danger.color : A.sub }}>{row.dueDate ? formatCalendarDay(row.dueDate, locale) : "—"}</td>
                     <td className={tdNowrapClass}><StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} /></td>
-                    <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                      <div className="flex items-center gap-1.5">
-                        <Link to={`/app/procurement/rfq/${encodeURIComponent(row.id || "")}`} className={rowActionClass.primary}>{tr("view")}</Link>
-                        {responded > 0 && <Link to={`/app/procurement/rfq/${encodeURIComponent(row.id || "")}/comparison`} className={rowActionClass.neutral}>{tr("compare")}</Link>}
-                      </div>
-                    </td>
                   </tr>
                 );
               })}

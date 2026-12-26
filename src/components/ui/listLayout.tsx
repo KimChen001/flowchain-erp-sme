@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useLayoutEffect, useRef, useState, useId } from "react";
-import { ChevronDown, FileSpreadsheet, Plus, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, FileSpreadsheet, MoreHorizontal, Plus, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
 import { A, Card, Field, FieldDrawing } from "./index";
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { listTableCardsRef } from "./workbenchTable";
@@ -72,6 +72,9 @@ export const rowActionClass = {
   neutral: `${rowActionSize} bg-slate-100 text-slate-700 hover:bg-slate-200`,
   danger: `${rowActionSize} bg-red-50 text-red-700 hover:bg-red-100`,
 };
+
+// A row's More: three dots on a desk, the word on a phone's card.
+const rowMenuClass = `${rowActionSize} text-slate-500 hover:bg-slate-100 hover:text-slate-900 sm:h-8 sm:w-8 sm:!px-0 max-sm:bg-slate-100 max-sm:text-slate-700`;
 
 // Whether anything in the search row narrows the list. Outside a search row
 // it is taken as so.
@@ -243,6 +246,18 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
   );
 }
 
+// A click anywhere on a row opens its record, as its number or name does, so
+// no row needs a View button. Buttons, links and boxes in the row keep their
+// own click, and dragging over text to copy it opens nothing.
+function openRow(event: React.MouseEvent<HTMLElement>) {
+  const target = event.target as HTMLElement;
+  if (event.defaultPrevented || target.closest("a, button, input, select, textarea, label, summary, details")) return;
+  if (window.getSelection()?.toString()) return;
+  const row = target.closest<HTMLElement>('tr[data-card-row="record"]');
+  const link = row && event.currentTarget.contains(row) ? row.querySelector<HTMLElement>(':scope > [data-card-role="title"] a[href]') : null;
+  link?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey }));
+}
+
 // A list's count line: `total` is the rows the filters match, `shown` the
 // rows this page draws, and `all` the rows before any filter. With a filter
 // that narrows the list it reads "1 of 196 match the filters, 1 shown", not
@@ -268,7 +283,7 @@ export function ListCard({ title, total, all, shown, right, children, testId }: 
         </div>
         {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
       </div>
-      <div ref={listTableCardsRef}>{children}</div>
+      <div ref={listTableCardsRef} className="fc-open-rows" onClick={openRow}>{children}</div>
     </Card>
   );
 }
@@ -284,7 +299,7 @@ export { listTableCardsRef };
 // the page scrolls.
 export function RowMenu({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
   return (
-    <RowPopover summary={label} summaryClassName={rowActionClass.neutral} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={testId}>
+    <RowPopover summary={<><MoreHorizontal size={16} aria-hidden="true" className="max-sm:hidden" /><span className="sm:sr-only">{label}</span></>} summaryClassName={rowMenuClass} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={testId}>
       {children}
     </RowPopover>
   );

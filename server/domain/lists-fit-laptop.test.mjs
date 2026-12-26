@@ -9,14 +9,28 @@ import test from 'node:test'
 const read = (path) => readFileSync(join(import.meta.dirname, '..', '..', path), 'utf8')
 const CARD = 1092
 
-test('the purchase order columns add up to a laptop list card', () => {
-  const page = read('src/modules/purchasing/Page.tsx')
-  const start = page.indexOf('min-w-[1090px] table-fixed')
-  assert.ok(start > 0)
-  const head = page.slice(start, page.indexOf('</thead>', start))
-  const widths = [...head.matchAll(/ w-\[(\d+)px\]/g)].map((match) => Number(match[1]))
-  assert.equal(widths.length, 8)
-  assert.ok(widths.reduce((sum, width) => sum + width, 0) <= CARD)
+test('the purchasing lists fit a 750 px window: one column says what the record is, and none is a View button', () => {
+  for (const [path, tables] of [
+    ['src/modules/purchase-requests/CanonicalProcurementPanel.tsx', 1],
+    ['src/modules/purchasing/Page.tsx', 1],
+    ['src/modules/procurement/RfqListPage.tsx', 1],
+    ['src/modules/procurement/ReceivingListPage.tsx', 1],
+    ['src/modules/procurement/ThreeWayMatchListPage.tsx', 1],
+    ['src/modules/finance/OperationalFinanceP2pWorkbench.tsx', 3],
+  ]) {
+    const page = read(path)
+    assert.equal((page.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
+    // The record's column takes the room the others leave, and cuts its text short.
+    assert.match(page, /w-(?:full|\[4[05]%\]) max-w-0`\}>\s+<RecordCell/, path)
+    assert.doesNotMatch(page, /rowActionClass\.primary/, path)
+  }
+})
+
+test('a click anywhere on a list row opens its record, and leaves the row\'s own buttons and selected text alone', () => {
+  const layout = read('src/components/ui/listLayout.tsx')
+  assert.match(layout, /target\.closest\("a, button, input, select, textarea, label, summary, details"\)\) return;/)
+  assert.match(layout, /if \(window\.getSelection\(\)\?\.toString\(\)\) return;/)
+  assert.match(layout, /<div ref=\{listTableCardsRef\} className="fc-open-rows" onClick=\{openRow\}>/)
 })
 
 test('no list table asks for more than the card, and laptops get tighter cells', () => {

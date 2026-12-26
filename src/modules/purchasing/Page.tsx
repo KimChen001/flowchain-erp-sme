@@ -57,14 +57,13 @@ import {
   type PurchaseOrderWorkbenchFilters,
 } from "./filters";
 import { POStatusPill, poStatusToneOf } from "./components/POStatusPill";
+import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 
 const PO_LIST_PAGE_SIZE = 50;
 import {
   tableLinkClass,
   tableScrollClass,
-  tdActionClass,
-  tdIdClass,
   tdNameClass,
   tdNowrapClass,
   tdNumericRightClass,
@@ -75,7 +74,7 @@ import {
 } from "../../components/ui/workbenchTable";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { DataImportLink } from "../master-data/DataImportLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { BILLABLE_PO_STATUSES, PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderActionNotes, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
@@ -298,6 +297,11 @@ const EVIDENCE_TONES: Record<string, StatusTone> = {
 function evidenceTone(status: string): StatusTone {
   return EVIDENCE_TONES[status] ?? (/差异/.test(status) ? "danger" : /风险/.test(status) ? "warning" : statusToneOf(status));
 }
+
+const evidenceTextColor = (status: string) => ["danger", "warning"].includes(evidenceTone(status)) ? STATUS_TONE_COLORS[evidenceTone(status)].color : A.sub;
+
+// Match states the receipt and invoice words already tell, or that ask nothing.
+const MATCH_SAYS_NOTHING_NEW = new Set(["尚无可匹配", "无需匹配", "缺少发票", "缺少收货", "已匹配", "待匹配", "差异已批准"]);
 
 // A derived state as a chip, in the interface language of this render.
 function EvidenceChip({ status }: { status: string }) {
@@ -1338,11 +1342,6 @@ export default function PurchasingOrdersPage({
     setSearchParams({}, { replace: true });
   }
 
-  function openDetail(poId: string) {
-    setSelectedId(poId);
-    routerNavigate(`/app/procurement/orders/${encodeURIComponent(poId)}`);
-  }
-
   function returnToList() {
     routerNavigate("/app/procurement/orders");
   }
@@ -1876,39 +1875,41 @@ export default function PurchasingOrdersPage({
 
       <ListCard title={copy("采购订单列表")} total={filtered.length} shown={paged.pageRows.length} all={orders.length}>
         <div className={tableScrollClass}>
-          {/* Fixed column widths that fit beside the sidebar at 1440px, so the
-              pinned Actions column never covers the last data column. */}
-          <table className={`w-full min-w-[1090px] table-fixed text-left ${tableBodyTextClass}`}>
+          {/* The order's number with its supplier and buyer under it takes the
+              room the other columns leave, so the list fits a narrow window. */}
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} data-testid="po-list-table">
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} sticky left-0 z-20 w-[152px] bg-white`} style={{ color: A.gray1 }}>{say("PO number", "采购订单号")}</th>
-                <th className={`${thClass} w-[168px]`} style={{ color: A.gray1 }}>{supplierLabel}</th>
-                <th className={`${thClass} w-[130px]`} style={{ color: A.gray1 }}>{copy("状态")}</th>
-                <th className={`${thClass} w-[100px]`} style={{ color: A.gray1 }}>{copy("采购负责人")}</th>
-                <th className={`${thRightClass} w-[112px]`} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
-                <th className={`${thClass} w-[128px]`} style={{ color: A.gray1 }}>{copy("预计到货")}</th>
-                <th className={`${thClass} w-[180px]`} style={{ color: A.gray1 }}>{receiptInvoiceLabel}</th>
-                <th className={`${thClass} sticky right-0 z-20 w-[120px] bg-white`} style={{ color: A.gray1 }}>{copy("操作")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{say("PO number", "采购订单号")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{copy("状态")}</th>
+                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{copy("预计到货")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{receiptInvoiceLabel}</th>
+                <th aria-label={copy("操作")} />
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 && (orders.length === 0
-                ? <ListStateRow colSpan={8} state="empty" title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} />
-                : <ListStateRow colSpan={8} state="empty" title={copy("当前工作区没有符合条件的采购订单。")} />
+                ? <ListStateRow colSpan={6} state="empty" title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} />
+                : <ListStateRow colSpan={6} state="empty" title={copy("当前工作区没有符合条件的采购订单。")} />
               )}
               {paged.pageRows.map((order, index) => {
                 const firstGrn = grnsForPo(order.po, facts)[0];
                 const firstInvoice = invoicesForPo(order.po, facts)[0];
                 const late = daysLate(order);
+                const received = receivedStatus(order, facts);
+                const match = matchStatus(order, facts);
+                // The match in place of the invoice's state when it says more.
+                const invoiced = MATCH_SAYS_NOTHING_NEW.has(match) ? invoiceStatus(order, facts) : match;
                 const menuItemClass = "w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50 max-sm:min-h-9";
                 return (
                   <tr key={order.po} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
-                    <td className={`${tdIdClass} sticky left-0 z-10 truncate bg-white`}>
-                      <BusinessEntityLink entityType="purchase_order" entityId={order.po} number={purchaseOrderNumber(order)} className={tableLinkClass} />
+                    <td className={`${tdNameClass} w-[40%] max-w-0`}>
+                      <RecordCell title={[order.supplier, order.owner].filter(Boolean).join(" · ")} under={[order.supplier, order.owner]}>
+                        <BusinessEntityLink entityType="purchase_order" entityId={order.po} number={purchaseOrderNumber(order)} className={tableLinkClass} />
+                      </RecordCell>
                     </td>
-                    <td className={`${tdNameClass} truncate font-medium`} title={order.supplier}><BusinessEntityLink entityType="supplier" entityId={order.supplierId}>{order.supplier}</BusinessEntityLink></td>
                     <td className={tdNowrapClass}><POStatusPill status={order.status} /></td>
-                    <td className={`${tdNowrapClass} truncate`} style={{ color: A.sub }} title={order.owner}>{order.owner}</td>
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{formatCurrencyAmount(poAmount(order), order.currency)}</td>
                     {/* An open order past its expected arrival reads red, with how many days late. */}
                     <td className={tdNowrapClass} style={{ color: late ? A.red : A.sub }}>
@@ -1916,16 +1917,12 @@ export default function PurchasingOrdersPage({
                       {late ? <div className="mt-0.5" data-testid={`po-late-${order.po}`}><StatusChip label={say(late === 1 ? "1 day late" : `${formatNumber(late)} days late`, `逾期 ${formatNumber(late)} 天`)} tone="danger" /></div> : null}
                     </td>
                     <td className={tdNowrapClass}>
-                      {/* Receipt and invoice side by side; the match only when there is one to read. */}
-                      <div className="flex flex-wrap items-center gap-1">
-                        {statusChip(receivedStatus(order, facts))}
-                        {statusChip(invoiceStatus(order, facts))}
-                      </div>
-                      {matchStatus(order, facts) !== "尚无可匹配" ? <div className="mt-1 truncate text-[11px] text-slate-500" title={copy(matchStatus(order, facts))}>{copy(matchStatus(order, facts))}</div> : null}
+                      {/* What came in and what was billed, in words; colour only where someone has to look. */}
+                      <div style={{ color: evidenceTextColor(received) }}>{copy(received)}</div>
+                      <div className="text-xs" style={{ color: evidenceTextColor(invoiced) }}>{copy(invoiced)}</div>
                     </td>
-                    <td className={`${tdActionClass} sticky right-0 z-10 !min-w-0 bg-white`}>
-                      <div className="flex items-center gap-1.5">
-                        <button onClick={() => openDetail(order.po)} className={rowActionClass.primary}>{copy("查看")}</button>
+                    <td className={`${tdNowrapClass} !py-1`}>
+                      <div className="flex items-center justify-end max-sm:justify-start">
                         <RowMenu label={copy("更多")} testId={`po-row-more-${order.po}`}>
                           {/* What can be done next on the order, by the detail page's rules, then where to look. */}
                           {entryRules.canReceive(order.status) && <button type="button" data-testid={`po-row-receive-${order.po}`} onClick={() => routerNavigate(receiveOrderPath(order.po))} className={`${menuItemClass} font-semibold text-blue-700`}>{say("Receive", "收货")}</button>}

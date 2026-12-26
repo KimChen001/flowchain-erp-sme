@@ -331,6 +331,11 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
 }
 @media (min-width: 640px) {
   .fc-module-content .grid:has(> .fc-metric) { grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); }
+  /* Six counts: one row, or three and three where they would not fit, never five and one. */
+  .fc-module-content .grid:has(> .fc-metric:nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 720px) {
+  .fc-module-content .grid:has(> .fc-metric:nth-child(6):last-child) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 .fc-metric-card { transition: background-color 120ms ease, border-color 120ms ease; }
 .fc-metric:hover > .fc-metric-card { background-color: #f0f6ff; border-color: #bfdbfe !important; }
@@ -497,6 +502,13 @@ div.fc-link-line { grid-template-columns: 8px minmax(0, 1fr) auto; min-height: 4
 /* A press is felt: buttons and number cards give a little. */
 button.rounded-lg:active:not(:disabled), a.rounded-lg:active, .fc-metric:active .fc-metric-card, .fc-task-act > :active { scale: 0.97; }
 button.rounded-lg, a.rounded-lg, .fc-metric-card { transition-property: color, background-color, border-color, box-shadow, opacity, scale; transition-duration: 150ms; }
+/* A list row opens its record on a click anywhere: its number answers the
+   pointer, and the row darkens while it is pressed. */
+.fc-open-rows tr[data-card-row="record"]:has(> [data-card-role="title"] a[href]) { cursor: pointer; }
+.fc-open-rows tr[data-card-row="record"]:has(> [data-card-role="title"] a[href]):active:not(:has(a:active, button:active, summary:active, input:active, label:active)) { background-color: #e0edff; }
+@media (hover: hover) {
+  .fc-open-rows tr[data-card-row="record"]:hover > [data-card-role="title"] a[href]:first-of-type { text-decoration: underline; }
+}
 /* Reset comes in when a filter does, and leaves its place free. */
 button.fc-reset.rounded-lg { transition-property: background-color, opacity, scale, visibility; transition-duration: 180ms; }
 button.fc-reset[data-idle] { visibility: hidden; opacity: 0; scale: 0.9; }

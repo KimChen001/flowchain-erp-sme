@@ -31,7 +31,7 @@ import { BackToListLink } from "../procurement/BackToListLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { EntityLink } from "../../components/business/EntityLink";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -337,10 +337,9 @@ const COPY = {
   amount: ["Amount", "金额"],
   purchaseOrders: ["Purchase orders", "采购订单"],
   actions: ["Actions", "操作"],
-  view: ["View", "查看"],
   created: ["Created", "创建于"],
   moreLines: ["+{count} more lines", "另 {count} 行"],
-  notChosen: ["Not chosen", "未选择"],
+  notChosen: ["No supplier chosen", "未选择供应商"],
   nonCatalog: ["Non-catalog", "非目录"],
   noMatch: ["No purchase requests match these filters", "没有符合筛选条件的采购申请"],
   quantityPrice: ["Quantity × unit price", "数量 × 单价"],
@@ -1454,22 +1453,21 @@ export default function CanonicalProcurementPanel({
             </div>
           )}
           <div className={tableScrollClass}>
-            <table className={`w-full min-w-[1080px] text-left ${tableBodyTextClass}`}>
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("requestNumber")}</th>
-                  {[tr("item"), tr("supplier"), tr("requester"), tr("needBy")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
+                  {[tr("requestNumber"), tr("item"), tr("needBy")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("amount")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("status")}</th>
-                  <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
+                  <th aria-label={tr("actions")} />
                 </tr>
               </thead>
               <tbody>
-                {!loaded && <ListStateRow colSpan={8} state="loading" />}
+                {!loaded && <ListStateRow colSpan={6} state="loading" />}
                 {loaded && shownRows.length === 0 && (
                   rows.length === 0
-                    ? <ListStateRow colSpan={8} state="empty" title={copy("暂无采购申请")} detail={copy("点击“新建采购申请”开始录入。")} />
-                    : <ListStateRow colSpan={8} state="empty" title={tr("noMatch")} />
+                    ? <ListStateRow colSpan={6} state="empty" title={copy("暂无采购申请")} detail={copy("点击“新建采购申请”开始录入。")} />
+                    : <ListStateRow colSpan={6} state="empty" title={tr("noMatch")} />
                 )}
                 {paged.pageRows.map((pr, index) => {
                   const overrides = pr.lines.filter((line) => hasSupplierOverride(line.supplierOverride));
@@ -1477,7 +1475,7 @@ export default function CanonicalProcurementPanel({
                   const rowActions = actionsFor(pr);
                   return (
                     <tr key={pr.id} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
+                      <td className={tdIdClass}>
                         {combinable(pr) && (
                           <input
                             type="checkbox"
@@ -1489,16 +1487,16 @@ export default function CanonicalProcurementPanel({
                           />
                         )}
                         <EntityLink kind="purchase_request" id={pr.id} number={numberOf(pr)} className={tableLinkClass} />
-                        {pr.createdAt && <div className="text-[11px] font-normal" style={{ color: A.sub }}>{tr("created")} {dayText(pr.createdAt)}</div>}
+                        <div className="max-w-[200px] truncate text-xs font-normal" style={{ color: A.sub }} title={pr.createdAt ? `${tr("created")} ${dayText(pr.createdAt)}` : undefined}>{[requesterOf(pr), pr.createdAt ? dayText(pr.createdAt) : ""].filter(Boolean).join(" · ")}</div>
                       </td>
-                      <td className={`${tdNameClass} max-w-[220px]`}>
-                        <div className="truncate font-medium" style={{ color: A.label }} title={pr.lines[0]?.itemNameSnapshot}>{pr.lines[0]?.itemNameSnapshot || "—"}</div>
-                        <div className="text-[11px]" style={{ color: A.sub }}>
-                          {[pr.lines[0]?.sku, pr.lines.length > 1 ? tr("moreLines").replace("{count}", String(pr.lines.length - 1)) : ""].filter(Boolean).join(" · ")}
-                        </div>
+                      <td className={`${tdNameClass} w-full max-w-0`}>
+                        <RecordCell
+                          title={[pr.lines[0]?.itemNameSnapshot, pr.lines[0]?.sku, suppliers].filter(Boolean).join(" · ")}
+                          under={[pr.lines[0]?.sku, pr.lines.length > 1 ? tr("moreLines").replace("{count}", String(pr.lines.length - 1)) : "", suppliers || tr("notChosen")]}
+                        >
+                          {pr.lines[0]?.itemNameSnapshot || "—"}
+                        </RecordCell>
                       </td>
-                      <td className={`${tdNameClass} max-w-[180px] truncate sm:max-[1439px]:max-w-[164px]`} title={suppliers}>{suppliers || <span style={{ color: A.gray2 }}>{tr("notChosen")}</span>}</td>
-                      <td className={tdNowrapClass}>{requesterOf(pr)}</td>
                       <td className={tdNowrapClass} style={{ color: A.sub }}>{dayText(needByOf(pr))}</td>
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{amount(pr.totalAmount, pr.defaultCurrency)}</td>
                       <td className={tdNameClass}>
@@ -1523,11 +1521,10 @@ export default function CanonicalProcurementPanel({
                           </div>
                         ) : null}
                       </td>
-                      <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                        {/* One blue View and, when the request has steps left, a More
-                            menu holding them by the detail page's names (design audit U-10). */}
-                        <div className="flex items-center gap-1.5">
-                          <EntityLink kind="purchase_request" id={pr.id} className={`${rowActionClass.primary} !font-medium !no-underline`}>{tr("view")}</EntityLink>
+                      <td className={`${tdNowrapClass} !py-1 text-right`}>
+                        {/* The row opens the request; when it has steps left, a More
+                            menu holds them by the detail page's names (design audit U-10). */}
+                        <div className="flex items-center justify-end max-sm:justify-start">
                           {rowActions.length > 0 && (
                             <RowMenu label={tr("more")} testId={`pr-row-more-${pr.id}`}>
                               {[...rowActions].sort((a, b) => Number(DETAIL_PRIMARY.has(b)) - Number(DETAIL_PRIMARY.has(a))).map((action) => (

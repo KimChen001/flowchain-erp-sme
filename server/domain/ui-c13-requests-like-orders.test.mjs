@@ -43,9 +43,9 @@ test('a purchase request\'s detail uses the PO\'s header, overview and change hi
   assert.match(read('src/modules/procurement/BackToListLink.tsx'), /requests: \{ to: "\/app\/procurement\/requests", label: \["Back to purchase requests", "返回采购申请列表"\] \}/)
 })
 
-test('a request row has one blue View and a More menu with the detail page\'s step names (U-10)', () => {
+test('a request row opens by its number and has a More menu with the detail page\'s step names (U-10)', () => {
   assert.doesNotMatch(panel, /ROW_ACTION_TONE/)
-  assert.match(panel, /<EntityLink kind="purchase_request" id=\{pr\.id\} className=\{`\$\{rowActionClass\.primary\} !font-medium !no-underline`\}>\{tr\("view"\)\}<\/EntityLink>/)
+  assert.match(panel, /<EntityLink kind="purchase_request" id=\{pr\.id\} number=\{numberOf\(pr\)\} className=\{tableLinkClass\} \/>/)
   assert.match(panel, /<RowMenu label=\{tr\("more"\)\} testId=\{`pr-row-more-\$\{pr\.id\}`\}>/)
   // "Submit for approval" on the row too, as on the detail page and the PO.
   const menu = panel.slice(panel.indexOf('<RowMenu label={tr("more")}'), panel.indexOf('</RowMenu>'))
@@ -94,16 +94,16 @@ test('the request list pages like the PO list, counts what the filters match and
 test('the PO list keeps its page on Refresh and tells an empty workspace from an empty filter (U-15)', () => {
   assert.match(orders, /if \(!loadedForAddress\) \{\n\s+return <Card className="p-12 text-center text-sm" data-testid="po-loading-state">/)
   assert.doesNotMatch(orders, /if \(loading \|\| !loadedForAddress\)/)
-  assert.match(orders, /\{filtered\.length === 0 && \(orders\.length === 0\n\s+\? <ListStateRow colSpan=\{8\} state="empty" title=\{say\("No purchase orders yet", "暂无采购订单"\)\}/)
+  assert.match(orders, /\{filtered\.length === 0 && \(orders\.length === 0\n\s+\? <ListStateRow colSpan=\{6\} state="empty" title=\{say\("No purchase orders yet", "暂无采购订单"\)\}/)
 })
 
-test('"View three-way match" opens that order\'s matches, Match review the matches that differ, and each match has View (U-20)', () => {
+test('"View three-way match" opens that order\'s matches, Match review the matches that differ, and each match opens by its number (U-20)', () => {
   assert.match(orders, /routerNavigate\(`\/app\/procurement\/three-way-match\?q=\$\{encodeURIComponent\(purchaseOrderNumber\(order\)\)\}`\)/)
   assert.match(orders, /to="\/app\/procurement\/three-way-match\?result=variance" icon=\{ShieldCheck\}/)
   assert.doesNotMatch(orders, /bills\?status=exception/)
   const match = read('src/modules/procurement/ThreeWayMatchListPage.tsx')
   assert.match(match, /const \[query, setQuery\] = useState\(\(\) => searchParams\.get\("q"\) \|\| ""\);/)
-  assert.match(match, /<Link to=\{`\/app\/procurement\/three-way-match\/\$\{encodeURIComponent\(row\.id \|\| ""\)\}`\} className=\{rowActionClass\.primary\} data-testid="three-way-match-view">\{tr\("view"\)\}<\/Link>/)
+  assert.match(match, /<BusinessEntityLink entityType="three_way_match" entityId=\{row\.id\} className=\{tableLinkClass\}>\{invoiceOf\(row\)\}<\/BusinessEntityLink>/)
 })
 
 test('a supplier\'s invoices read as the invoice list reads them: To pay, Partly paid, Paid (U-22)', () => {

@@ -1,13 +1,13 @@
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import { AlertCircle, CheckCircle2, Clock3, Scale } from "lucide-react";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, type StatusTone } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, type StatusTone } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
-import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { procurementApi } from "./procurementApi";
 import { ListPager, usePagedRows } from "./listPaging";
 import { matchResultOf, type MatchResult } from "./threeWayMatchResult";
@@ -54,8 +54,6 @@ const COPY = {
   empty: ["No three-way matches yet", "暂无三单匹配记录"],
   emptyDetail: ["A match needs a real purchase order, receipt and supplier invoice.", "需要真实采购订单、收货单和采购发票后才能形成匹配。"],
   noMatch: ["No matches fit these filters", "没有符合筛选条件的匹配记录"],
-  actions: ["Actions", "操作"],
-  view: ["View", "查看"],
 } as const;
 
 // A match as the list reads it: the read model adds the supplier's invoice
@@ -158,41 +156,40 @@ export function ThreeWayMatchListPage() {
       </ListSearchCard>
 
       <ListCard title={tr("listTitle")} total={state === "loaded" ? shown.length : undefined} all={state === "loaded" ? rows.length : undefined} shown={paged.pageRows.length} testId="three-way-match-record-list">
-        {/* Six columns that fit a 1440 px window: the match by its invoice
-            number, the PO and receipt by theirs, the invoice amount, the
-            variance and the status. The whole PO amount is not a column: an
+        {/* The match by its invoice number with the supplier under it, the PO
+            and receipt by theirs, the invoice amount, the variance and the
+            status. The whole PO amount is not a column: an
             invoice may bill part of the order, and the match page compares
             it line by line. */}
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[900px] text-left ${tableBodyTextClass}`} data-testid="three-way-match-table">
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} data-testid="three-way-match-table">
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("match")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("supplier")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{tr("match")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("documents")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{tr("invoiceAmount")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{tr("varianceAmount")}</th>
                 <th className={thClass} style={{ color: A.gray1 }} data-card-status="">{tr("status")}</th>
-                <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
               </tr>
             </thead>
             <tbody>
-              {state === "loading" && <ListStateRow colSpan={7} state="loading" />}
-              {state === "error" && <ListStateRow colSpan={7} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
+              {state === "loading" && <ListStateRow colSpan={5} state="loading" />}
+              {state === "error" && <ListStateRow colSpan={5} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
               {state === "loaded" && shown.length === 0 && (
                 rows.length === 0
-                  ? <ListStateRow colSpan={7} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
-                  : <ListStateRow colSpan={7} state="empty" title={tr("noMatch")} />
+                  ? <ListStateRow colSpan={5} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
+                  : <ListStateRow colSpan={5} state="empty" title={tr("noMatch")} />
               )}
               {state === "loaded" && paged.pageRows.map((row, index) => {
                 const reason = row.blockingReason || row.exceptionReason;
                 const variance = Number(row.varianceAmount || 0);
                 return (
                   <tr key={row.id} className={`${listRowClass} align-top`} style={listRowStyle(index, paged.pageRows.length)} data-testid="three-way-match-row">
-                    <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                      <BusinessEntityLink entityType="three_way_match" entityId={row.id} className={tableLinkClass}>{invoiceOf(row)}</BusinessEntityLink>
+                    <td className={`${tdNameClass} w-[40%] max-w-0`}>
+                      <RecordCell title={[invoiceOf(row), row.supplierName].filter(Boolean).join(" · ")} under={[row.supplierName || tr("noSupplier")]}>
+                        <BusinessEntityLink entityType="three_way_match" entityId={row.id} className={tableLinkClass}>{invoiceOf(row)}</BusinessEntityLink>
+                      </RecordCell>
                     </td>
-                    <td className={`${tdNameClass} max-w-[200px] truncate`} title={row.supplierName}>{row.supplierName || <span style={{ color: A.gray2 }}>{tr("noSupplier")}</span>}</td>
                     <td className={tdNowrapClass}>
                       <div className="flex flex-col gap-0.5 text-[12px]">
                         <BusinessEntityLink entityType="purchase_order" entityId={poOf(row)} number={row.poNumber} />
@@ -201,15 +198,10 @@ export function ThreeWayMatchListPage() {
                     </td>
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.invoiceAmount, row.currency, locale)}</td>
                     {/* Red only while the variance waits on a decision; an approved one, or one inside the tolerance, stays on record in gray. */}
-                    <td className={tdNumericRightClass} style={{ color: variance && matchResultOf(row) === "variance" ? STATUS_TONE_COLORS.danger.color : A.sub }}>{money(row.varianceAmount, row.currency, locale)}</td>
-                    <td className={`${tdNameClass} min-w-[160px]`}>
+                    <td className={tdNumericRightClass} style={{ color: variance && matchResultOf(row) === "variance" ? STATUS_TONE_COLORS.danger.color : A.sub }}>{variance ? money(row.varianceAmount, row.currency, locale) : "—"}</td>
+                    <td className={tdNameClass}>
                       <StatusChip label={copy(row.matchStatus || row.status || "—")} tone={RESULT_TONE[matchResultOf(row)]} />
-                      {reason && <div className="mt-1 max-w-[260px] whitespace-normal text-[11px] leading-4 text-amber-800">{copy(reason)}</div>}
-                    </td>
-                    {/* A blue View, as on every other list (design audit U-20). */}
-                    <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                      {/* Named "View", not by the match: the number's link carries that name. */}
-                      <Link to={`/app/procurement/three-way-match/${encodeURIComponent(row.id || "")}`} className={rowActionClass.primary} data-testid="three-way-match-view">{tr("view")}</Link>
+                      {reason && <div className="mt-1 max-w-[200px] whitespace-normal xl:max-w-[260px] text-[11px] leading-4 text-amber-800">{copy(reason)}</div>}
                     </td>
                   </tr>
                 );

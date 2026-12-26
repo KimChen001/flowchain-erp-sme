@@ -5,7 +5,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Coins, FileText, Inbox, Info,
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, metricGridClass, rowActionClass, statusToneOf, useListCopy } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, metricGridClass, statusToneOf, useListCopy } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ListPager } from "../procurement/listPaging";
@@ -519,8 +519,6 @@ const LIST_COPY = {
   dueDate: ["Due date", "到期日"],
   outstanding: ["Outstanding", "未付金额"],
   next: ["Next", "下一步"],
-  view: ["View", "查看"],
-  actions: ["Actions", "操作"],
   noMatch: ["No supplier invoices match these filters", "没有符合筛选条件的采购发票"],
   noRows: ["Nothing matches these filters", "没有符合筛选条件的记录"],
   payableSearch: ["Payable search", "应付查询"],
@@ -738,7 +736,7 @@ function FinanceList({
   return (
     <div className="space-y-5" data-testid={`operational-finance-${kind}-list`}>
       {invoices && (
-        // Six cards: three rows of two on a phone, two rows of three wider.
+        // Six cards: three rows of two on a phone, one row wider.
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3" data-testid="supplier-invoice-metrics">
           <ActionableMetricCard label={tr("awaitingMatch")} value={count("submitted")} description={tr("awaitingMatchNote")} to="/app/procurement/bills?status=submitted" icon={Inbox} color={A.orange} />
           <ActionableMetricCard label={tr("exceptions")} value={count("exception")} description={tr("exceptionsNote")} to="/app/procurement/bills?status=exception" icon={AlertCircle} color={A.red} />
@@ -806,21 +804,18 @@ function FinanceList({
       <ListCard title={title} total={data.total} shown={rows.length}>
         <div className={tableScrollClass}>
           {invoices ? (
-            <table className={`w-full min-w-[1080px] text-left ${tableBodyTextClass}`}>
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
-                  <th className={thClass} style={{ color: A.gray1 }}>{tr("supplier")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("poReceipt")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("invoiceDate")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.amount")}</th>
-                  <th className={thRightClass} style={{ color: A.gray1 }}>{tr("variance")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{t("finance.status")}</th>
-                  <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
                 </tr>
               </thead>
               <tbody>
-                {emptyRow(8)}
+                {emptyRow(5)}
                 {rows.map((row, index) => {
                   const id = String(row.id || "");
                   // An invoice whose every match difference was approved is no
@@ -836,10 +831,11 @@ function FinanceList({
                   const quantityDifference = Array.isArray(row.openExceptionTypes) && row.openExceptionTypes.includes("quantity");
                   return (
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id}>
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                        <EntityLink kind="supplier_invoice" id={id} className={tableLinkClass}>{String(row.invoiceNumber || id)}</EntityLink>
+                      <td className={`${tdNameClass} w-[40%] max-w-0`}>
+                        <RecordCell title={[row.invoiceNumber || id, row.supplierName].filter(Boolean).join(" · ")} under={[row.supplierName]}>
+                          <EntityLink kind="supplier_invoice" id={id} className={tableLinkClass}>{String(row.invoiceNumber || id)}</EntityLink>
+                        </RecordCell>
                       </td>
-                      <td className={`${tdNameClass} max-w-[200px] truncate`} title={row.supplierName}>{row.supplierName || "—"}</td>
                       <td className={tdNowrapClass}>
                         {row.relatedPoId ? <EntityLink kind="purchase_order" id={row.relatedPoId} number={row.relatedPoNumber || row.poNumber} className="font-medium" /> : <span style={{ color: A.gray2 }}>—</span>}
                         <div className="text-[11px]" style={{ color: A.sub }} data-testid="supplier-invoice-receipt-number">{row.relatedGrnId ? <EntityLink kind="receiving_doc" id={row.relatedGrnId} className="text-[11px] font-normal">{row.relatedGrnNumber || receiptNumbers.get(String(row.relatedGrnId)) || tr("receipt")}</EntityLink> : "—"}</div>
@@ -848,10 +844,14 @@ function FinanceList({
                         <div>{formatCalendarDay(row.invoiceDate, locale)}</div>
                         {row.dueDate && <div className="text-[11px]" style={{ color: A.sub }}>{tr("due")} {formatCalendarDay(row.dueDate, locale)}</div>}
                       </td>
-                      <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</td>
-                      <td className={tdNumericRightClass} style={{ color: varianceAmount || quantityDifference ? PAST_DUE_COLOR : A.sub }} data-testid="supplier-invoice-variance">
-                        {varianceAmount ? money(row.varianceAmount, row.currency, locale) : quantityDifference ? null : "—"}
-                        {quantityDifference && <div className="text-[11px]">{matchExceptionLabel("quantity", language)}</div>}
+                      <td className={tdNumericRightClass}>
+                        <span className="font-semibold" style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</span>
+                        {/* What it differs by, only when it does. */}
+                        {(varianceAmount || quantityDifference) ? (
+                          <div className="text-xs" style={{ color: PAST_DUE_COLOR }} data-testid="supplier-invoice-variance">
+                            {[varianceAmount ? `${tr("variance")} ${money(row.varianceAmount, row.currency, locale)}` : "", quantityDifference ? matchExceptionLabel("quantity", language) : ""].filter(Boolean).join(" · ")}
+                          </div>
+                        ) : null}
                       </td>
                       <td className={tdNowrapClass}>
                         <div className="flex flex-wrap items-center gap-1">
@@ -864,9 +864,6 @@ function FinanceList({
                         </div>
                         {next.length > 0 && <div className="mt-1 hidden text-[11px] sm:block" style={{ color: A.sub }}>{tr("next")}{colon}{next.join(" · ")}</div>}
                       </td>
-                      <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                        <EntityLink kind="supplier_invoice" id={id} className={`${rowActionClass.primary} !no-underline`}>{tr("view")}</EntityLink>
-                      </td>
                     </tr>
                   );
                 })}
@@ -874,21 +871,19 @@ function FinanceList({
             </table>
           ) : payables ? (
             // The payables list reads like the receivables list: the payable
-            // and its bill, the supplier, the due date (red once past due),
-            // what is still owed, the status with the next step, and View.
-            <table className={`w-full min-w-[960px] text-left ${tableBodyTextClass}`}>
+            // with its supplier and bill, the due date (red once past due), what
+            // is still owed, and the status with the next step.
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("payableNumber")}</th>
-                  <th className={thClass} style={{ color: A.gray1 }}>{tr("supplier")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{tr("payableNumber")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("dueDate")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("outstanding")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{t("finance.status")}</th>
-                  <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
                 </tr>
               </thead>
               <tbody>
-                {emptyRow(6)}
+                {emptyRow(4)}
                 {rows.map((row, index) => {
                   const id = String(row.id || "");
                   const billId = String(row.supplierInvoiceId || "");
@@ -897,13 +892,13 @@ function FinanceList({
                   const next = actionsOf(row);
                   return (
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id} data-testid="payable-row">
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                        {billId
-                          ? <Link to={billFromPayables(billId)} className={`fc-entity-link font-semibold text-blue-600 underline-offset-2 ${tableLinkClass}`}>{String(row.obligationNumber || id)}</Link>
-                          : String(row.obligationNumber || id)}
-                        {row.supplierInvoiceNumber && <div className="text-[11px] font-normal" style={{ color: A.sub }}>{row.supplierInvoiceNumber}</div>}
+                      <td className={`${tdNameClass} w-[45%] max-w-0`}>
+                        <RecordCell title={[row.supplierName, row.supplierInvoiceNumber].filter(Boolean).join(" · ")} under={[row.supplierName, row.supplierInvoiceNumber]}>
+                          {billId
+                            ? <Link to={billFromPayables(billId)} className={`fc-entity-link font-semibold text-blue-600 underline-offset-2 ${tableLinkClass}`}>{String(row.obligationNumber || id)}</Link>
+                            : String(row.obligationNumber || id)}
+                        </RecordCell>
                       </td>
-                      <td className={`${tdNameClass} max-w-[220px] truncate`} title={row.supplierName || undefined}>{row.supplierName || "—"}</td>
                       <td className={tdNowrapClass} style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }}>{formatCalendarDay(row.dueDate, locale)}</td>
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.outstandingAmount, row.currency, locale)}</td>
                       <td className={tdNowrapClass}>
@@ -913,16 +908,13 @@ function FinanceList({
                         </div>
                         {next.length > 0 && <div className="mt-1 hidden text-[11px] sm:block" style={{ color: A.sub }}>{tr("next")}{colon}{next.join(" · ")}</div>}
                       </td>
-                      <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                        {billId ? <Link to={billFromPayables(billId)} className={`${rowActionClass.primary} !no-underline`}>{tr("view")}</Link> : <span style={{ color: A.gray2 }}>—</span>}
-                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           ) : (
-            <table className={`w-full min-w-[850px] text-left ${tableBodyTextClass}`}>
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
                   <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr(kind === "credit" ? "creditNumber" : "exceptionNumber")}</th>
