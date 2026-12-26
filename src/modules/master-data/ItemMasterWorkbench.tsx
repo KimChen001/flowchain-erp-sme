@@ -585,7 +585,7 @@ export default function ItemMasterWorkbench({
             <thead>
               <tr style={listHeadRowStyle}>
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("Item")}</th>
-                <th className={`${thRightClass} !whitespace-normal w-[120px]`} style={{ color: A.gray1 }}>{copy("Safety stock / reorder point")}</th>
+                <th className={`${thRightClass} !whitespace-normal min-w-[132px]`} style={{ color: A.gray1 }}>{copy("Safety stock / reorder point")}</th>
                 {["MOQ", "Lead time"].map((label) => <th key={label} className={thRightClass} style={{ color: A.gray1 }}>{copy(label)}</th>)}
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("Preferred supplier")}</th>
                 {canEdit && <th className={thClass}><span className="sr-only">{copy("Actions")}</span></th>}

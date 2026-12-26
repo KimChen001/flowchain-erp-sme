@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useRouteAvailability } from "../../app/routeAvailability";
-import { FileSpreadsheet } from "lucide-react";
 import { A, Card, Field, inputStyle } from "../../components/ui";
-import { ListCard, ListSearchCard, ResetButton, listButtonClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, PrimaryButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
 import type { ActiveContext } from "../ai-assistant/Panel";
 import MasterDataTables from "./MasterDataTables";
 import { fetchMasterDataSnapshot, masterDataErrorStatus, type AsyncDataStatus, type MasterDataSnapshot } from "./api";
@@ -165,12 +164,10 @@ export default function MasterDataPage({
         activeFilters={statusFilter ? 1 : 0}
         actions={<>
           <ResetButton onClick={resetFilters} />
-          {canExport && <button type="button" onClick={exportCurrent} className={listButtonClass.export}>
-            <FileSpreadsheet size={13} /> {copy("导出当前结果")}
-          </button>}
+          {canExport && <ExportButton onClick={exportCurrent} />}
           {tab === "customers" && <>
             <DataImportLink type="customers" className={listButtonClass.secondary} />
-            {canEditCustomers && !creatingCustomer && <button type="button" data-testid="customer-new" onClick={() => setCreatingCustomer(true)} className={listButtonClass.primary}>{copy("New customer")}</button>}
+            {canEditCustomers && !creatingCustomer && <PrimaryButton testId="customer-new" onClick={() => setCreatingCustomer(true)}>{copy("New customer")}</PrimaryButton>}
           </>}
         </>}
       >

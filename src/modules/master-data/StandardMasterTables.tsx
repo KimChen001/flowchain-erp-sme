@@ -180,6 +180,9 @@ export function CustomerTable({ customers, onChanged, creating = false, onCreati
       setError(apiErrorText(cause, language, ["Could not change the customer status.", copy("Could not change the customer status.")]));
     }
   };
+  // As on the warehouse list, a column no customer here has a value for is left out.
+  const someContact = customers.some((item) => item.contact || item.phone);
+  const someCredit = customers.some((item) => item.creditStatus);
   return (
     <div>
       {confirmDialog.element}
@@ -195,7 +198,7 @@ export function CustomerTable({ customers, onChanged, creating = false, onCreati
               address is on the customer's own page. */}
           <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`}>
             <thead><tr style={listHeadRowStyle}>
-              {["Customer", "Contact", "Payment terms", "Credit status"].map((item) => <th key={item} className={thClass} style={{ color: A.gray1 }}>{copy(item)}</th>)}
+              {["Customer", ...(someContact ? ["Contact"] : []), "Payment terms", ...(someCredit ? ["Credit status"] : [])].map((item) => <th key={item} className={thClass} style={{ color: A.gray1 }}>{copy(item)}</th>)}
               <th className={thClass}><span className="sr-only">{copy("Actions")}</span></th>
             </tr></thead>
             <tbody>{customers.map((item, index) => {
@@ -210,13 +213,13 @@ export function CustomerTable({ customers, onChanged, creating = false, onCreati
                       {inactive && <span className="ml-2"><StatusChip label={copy(item.status)} tone="neutral" /></span>}
                     </RecordCell>
                   </td>
-                  <td className={`${tdNowrapClass} max-w-[200px]`} style={{ color: A.sub }}>
+                  {someContact && <td className={`${tdNowrapClass} max-w-[200px]`} style={{ color: A.sub }}>
                     {item.contact || item.phone ? <><div className="truncate">{item.contact || item.phone}</div>{item.contact && item.phone && <div className="truncate text-xs tabular-nums">{item.phone}</div>}</> : orNotProvided("")}
-                  </td>
+                  </td>}
                   <td className={tdNowrapClass} style={{ color: A.sub }}>{orNotProvided(paymentTermLabel(item.paymentTerms, language))}</td>
-                  <td className={tdNowrapClass}>{item.creditStatus ? <Chip label={copy(item.creditStatus)} color={credit.color} bg={credit.bg} /> : orNotProvided(item.creditStatus)}</td>
+                  {someCredit && <td className={tdNowrapClass}>{item.creditStatus ? <Chip label={copy(item.creditStatus)} color={credit.color} bg={credit.bg} /> : orNotProvided(item.creditStatus)}</td>}
                   <td className={`${tdNowrapClass} text-right`}>
-                    <div className="flex items-center justify-end gap-1.5">
+                    <div className="flex items-center gap-1.5 sm:justify-end">
                       {/* Changing the status sits in the row's menu, as on the purchase order list. */}
                       {canEdit && item.id ? (
                         <RowMenu label={say("More", "更多")} testId={`customer-row-more-${item.code}`}>
