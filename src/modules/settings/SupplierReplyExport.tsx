@@ -29,8 +29,8 @@ type Pair = readonly [english: string, chinese: string];
 
 const COPY = {
   title: ["Supplier reply export", "供应商回复导出"],
-  intro: ["One row per supplier reply received in the window, with what became of it, and a second sheet of the promised-date changes made in the window, by hand or from a reply.", "每条在所选期间收到的供应商回复一行，含处理结果；第二个工作表列出期间内的承诺日期修改，注明是手工修改还是来自回复。"],
-  privacy: ["Codes, ids and dates only. Reply text, decision notes, supplier names and the reasons for date changes are included on public-data workspaces only.", "只含代码、编号和日期。回复原文、处理备注、供应商名称和日期修改原因只在公开数据工作区导出。"],
+  intro: ["One row per supplier reply, and a second sheet of promised-date changes.", "每条供应商回复一行，第二个工作表列出承诺日期修改。"],
+  privacy: ["Codes, ids and dates only. Names and written text are included on public-data workspaces only.", "只含代码、编号和日期。名称和文字内容只在公开数据工作区导出。"],
   from: ["From", "开始日期"],
   to: ["To", "结束日期"],
   defaultWindow: ["Leave both empty for the last 90 days.", "两项都留空则导出最近 90 天。"],
