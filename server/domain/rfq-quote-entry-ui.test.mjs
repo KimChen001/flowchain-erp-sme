@@ -40,8 +40,13 @@ test('the RFQ page lets its links look up the request and order numbers', () => 
   assert.match(numbers, /return numberOf\(key, number\) \|\| \(key \? known\[type\]\.get\(key\) \|\| key : ""\);/)
 })
 
-test('related records name a quotation by its supplier, not its id', () => {
-  assert.ok(detail.includes('item.type === "supplier_quotation" ? record.quotations.find((quotation) => quotation.id === item.id)?.supplierName || item.label : item.label'))
+test('a quotation is named by its supplier, not its id, and nothing lists it a second time', () => {
+  assert.ok(detail.includes('{quotation.supplierName || quotation.supplierId || tr("未提供", "Not provided")}'))
+  assert.doesNotMatch(detail, />\{quotation\.id\}</)
+  // The request and the order open from the header, the quotations are in their table.
+  assert.doesNotMatch(detail, /relatedEvidence/)
+  assert.match(detail, /entityType="purchase_request" entityId=\{record\.linkedPr\}/)
+  assert.match(detail, /entityType="purchase_order" entityId=\{record\.linkedPo\}/)
 })
 
 test('a draft RFQ says to open it before recording quotes', () => {
