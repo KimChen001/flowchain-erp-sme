@@ -2340,8 +2340,7 @@ function OrderDetail({ id }: { id: string }) {
             <Table
               rows={data.reservations.slice(0, count).map((x) => [
                 x.sku || lineSku(x.salesOrderLineId),
-                warehouseName(x.warehouseId),
-                x.location || copy("默认库位"),
+                [warehouseName(x.warehouseId), x.location].filter(Boolean).join(" / "),
                 formatQuantity(x.reservedQuantity),
                 formatQuantity(x.allocatedQuantity),
                 formatQuantity(x.consumedQuantity),
@@ -2349,11 +2348,11 @@ function OrderDetail({ id }: { id: string }) {
                 formatQuantity(x.allocatableQuantity),
                 status(x.status),
               ])}
-              numeric={[3, 4, 5, 6, 7]}
+              numeric={[2, 3, 4, 5, 6]}
+              quiet={[3, 4, 5, 6]}
               headers={[
                 "SKU",
                 copy("仓库"),
-                copy("库位"),
                 copy("预留量"),
                 copy("已分配"),
                 copy("已消耗"),
@@ -2415,6 +2414,7 @@ function OrderDetail({ id }: { id: string }) {
                 movementTypeLabel(x.movementType, activeLanguage),
               ])}
               numeric={[3, 4]}
+              quiet={[3, 4]}
               headers={[say("Shipment", "发货单"), "SKU", copy("仓库"), copy("入"), copy("出"), copy("类型")]}
             />
           )}
@@ -2755,7 +2755,7 @@ function OrderDetail({ id }: { id: string }) {
             each quantity with its label (workbenchTable.ts). */}
         <PagedRows rows={data.lines} resetKey={data.order.id} testId="sales-order-lines-pager">{(pageLines) => (
         <div className="overflow-x-auto" ref={listTableCardsRef} data-testid="sales-order-lines-table">
-          <table className={`w-full min-w-[900px] ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
                 {[
@@ -2765,10 +2765,6 @@ function OrderDetail({ id }: { id: string }) {
                   copy("已履约"),
                   // Invoiced: for a reader who may read customer invoices.
                   ...(invoices ? [say("Invoiced", "已开票")] : []),
-                  copy("待预留"),
-                  copy("待履约"),
-                  copy("在手量"),
-                  copy("库存预留"),
                   copy("可用量"),
                 ].map((x, index) => (
                   <th className={index === 0 ? thClass : thRightClass} style={{ color: A.sub }} key={x}>
@@ -2783,6 +2779,16 @@ function OrderDetail({ id }: { id: string }) {
                   (x) => x.salesOrderLineId === line.id,
                 );
                 const short = shortLines.find((entry) => entry.line.id === line.id)?.short;
+                // What is still to do stands under what is done, when there is
+                // any; "Limited" for a reader who sees only some warehouses.
+                const left = (value: string | null | undefined, words: (amount: string) => string) => value == null ? copy("受限") : hasQuantity(value) ? words(formatQuantity(value)) : "";
+                const cells: Array<[string | null | undefined, string]> = [
+                  [line.orderedQuantity, ""],
+                  [line.reservedQuantity, left(line.remainingToReserve, (amount) => say(`${amount} to reserve`, `待预留 ${amount}`))],
+                  [line.fulfilledQuantity, left(line.remainingToFulfill, (amount) => say(`${amount} to ship`, `待发货 ${amount}`))],
+                  ...(invoices ? [[line.invoicedQuantity ?? "0", ""] as [string, string]] : []),
+                  [av?.totalAvailable, av && hasQuantity(av.totalReserved) ? say(`${formatQuantity(av.totalOnHand)} on hand, ${formatQuantity(av.totalReserved)} reserved`, `在手 ${formatQuantity(av.totalOnHand)}，已预留 ${formatQuantity(av.totalReserved)}`) : ""],
+                ];
                 return (
                   <tr className={listRowClass} style={listRowStyle(lineIndex, pageLines.length)} key={line.id}>
                     <td className="px-4 py-3">
@@ -2811,20 +2817,10 @@ function OrderDetail({ id }: { id: string }) {
                         </div>
                       )}
                     </td>
-                    {[
-                      line.orderedQuantity,
-                      line.reservedQuantity,
-                      line.fulfilledQuantity,
-                      ...(invoices ? [line.invoicedQuantity ?? "0"] : []),
-                      line.remainingToReserve ?? null,
-                      line.remainingToFulfill ?? null,
-                      av?.totalOnHand,
-                      av?.totalReserved,
-                      av?.totalAvailable,
-                    ].map((v, i, all) => (
+                    {cells.map(([value, under], i) => (
                       <td className={tdNumericRightClass} key={i}>
-                        {/* The two "still to" columns read "Limited" for a reader who sees only some warehouses. */}
-                        {v == null ? (i === all.length - 5 || i === all.length - 4 ? copy("受限") : "—") : formatQuantity(v)}
+                        {value == null ? "—" : formatQuantity(value)}
+                        {under && <div className="text-xs" style={{ color: A.sub }}>{under}</div>}
                       </td>
                     ))}
                   </tr>
@@ -3823,6 +3819,7 @@ function ShipmentDetail({ id }: { id: string }) {
             ...(invoices ? [formatQuantity(x.invoicedQuantity ?? "0")] : []),
             unitLabel(x.unit, language, Number(x.requestedQuantity)),
           ])}
+          numeric={invoices ? [1, 2, 3] : [1, 2]}
         />
         {invoicing === "partly_invoiced" && (
           <p className="mt-2 text-xs text-slate-500" data-testid="shipment-invoicing-progress">
@@ -3837,16 +3834,16 @@ function ShipmentDetail({ id }: { id: string }) {
               headers={[
                 "SKU",
                 copy("仓库"),
-                copy("库位"),
                 copy("数量"),
                 copy("状态"),
                 copy("出库流水"),
                 copy("冲销流水"),
               ]}
+              numeric={[2]}
+              quiet={[4, 5]}
               rows={data.allocations.slice(0, count).map((x) => [
                 x.sku || onlyLine?.sku || "—",
-                warehouseName(x.warehouseId),
-                x.location || copy("默认库位"),
+                [warehouseName(x.warehouseId), x.location].filter(Boolean).join(" / "),
                 formatQuantity(x.quantity),
                 status(x.status),
                 movementTime(x.movementLink),
@@ -3963,21 +3960,25 @@ function Table({
   headers,
   rows,
   numeric = [],
+  quiet = [],
 }: {
   headers: string[];
   rows: Array<Array<string | number>>;
   numeric?: number[];
+  /** Columns left out while every row has nothing in them. */
+  quiet?: number[];
 }) {
+  const kept = headers.map((_, j) => j).filter((j) => !(quiet.includes(j) && rows.length > 0 && rows.every((row) => ["0", "—", ""].includes(String(row[j])))));
   // On a phone each row is a card (workbenchTable.ts): the first column names
   // the record, a "Status" column sits beside it, the rest are labelled.
   return (
     <div className={tableScrollClass} ref={listTableCardsRef}>
-      <table className={`w-full min-w-[760px] ${tableBodyTextClass}`}>
+      <table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
         <thead>
           <tr style={{ ...listHeadRowStyle, color: A.sub }}>
-            {headers.map((x, j) => (
-              <th className={numeric.includes(j) ? thRightClass : thClass} key={x}>
-                {x}
+            {kept.map((j) => (
+              <th className={numeric.includes(j) ? thRightClass : thClass} key={headers[j]}>
+                {headers[j]}
               </th>
             ))}
           </tr>
@@ -3985,9 +3986,10 @@ function Table({
         <tbody>
           {rows.map((row, i) => (
             <tr className={listRowClass} style={listRowStyle(i, rows.length)} key={i}>
-              {row.map((x, j) => (
-                <td className={numeric.includes(j) ? tdNumericRightClass : tdNumericClass} key={j}>
-                  {x}
+              {/* A long item name wraps; a number never does. */}
+              {kept.map((j) => (
+                <td className={numeric.includes(j) ? tdNumericRightClass : j === 0 && String(row[j]).length > 24 ? "min-w-[156px] whitespace-normal px-4 py-3" : tdNumericClass} key={j}>
+                  {row[j]}
                 </td>
               ))}
             </tr>

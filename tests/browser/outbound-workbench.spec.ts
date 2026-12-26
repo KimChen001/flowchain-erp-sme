@@ -513,6 +513,10 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(lines.locator("table")).toHaveAttribute("data-list-cards", "");
   await expect(lines.locator('td[data-card-role="title"]')).toContainText("OUT-BROWSER-SKU");
   await expect(lines.locator('td[data-label="Ordered"]')).toHaveText("2");
+  // On half a laptop screen no table of the order runs past its card.
+  await page.setViewportSize({ width: 728, height: 900 });
+  await expect.poll(() => page.locator("main table").evaluateAll((tables) => Math.max(...tables.map((table) => table.scrollWidth - table.parentElement!.clientWidth)))).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(lines.locator('td[data-label="Fulfilled"]')).toBeVisible();
   await expect(page.locator('#reservations td[data-card-role="status"]')).toBeVisible();
   await expect(page.locator('#movements td[data-card-role="title"]').first()).toHaveText(deliveryNumber);

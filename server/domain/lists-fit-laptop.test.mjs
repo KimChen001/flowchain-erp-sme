@@ -97,8 +97,11 @@ test('supplier prices, orders to receive and print templates fit it, and a list 
 
 test('sales orders, shipments and order evidence fit the same window, and evidence opens under its row', () => {
   const lists = read('src/modules/sales/OutboundWorkbench.tsx')
-  assert.equal((lists.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, 2)
+  // The two lists, an order's lines, and the tables of its and a shipment's records.
+  assert.equal((lists.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, 4)
   assert.equal((lists.match(/w-\[40%\] min-w-\[156px\] max-w-0`\}>\s+<RecordCell/g) || []).length, 2)
+  // A column with nothing in any row is left out of a record's table.
+  assert.match(lists, /const kept = headers\.map\(\(_, j\) => j\)\.filter\(\(j\) => !\(quiet\.includes\(j\)/)
   const evidence = read('src/modules/sales/Page.tsx')
   assert.match(evidence, /<table className=\{`w-full min-w-\[600px\]/)
   assert.match(evidence, /<Reveal open=\{open\}><div className="px-4 pb-4 pt-1">\{panel\}<\/div><\/Reveal>/)
