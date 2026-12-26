@@ -53,6 +53,8 @@ test('a manager sets a tier with a reason and an owner; the list shows no tier a
   await expect(panel.getByTestId('supplier-tier-reason')).toHaveText('Only approved source of the drive motor');
   // One change says no more than the line above, so there is no history yet.
   await expect(panel.getByTestId('supplier-tier-history-toggle')).toHaveCount(0);
+  // Today's reason stands above; the panel says it once.
+  await expect(panel.getByText('Only approved source of the drive motor')).toHaveCount(1);
   await expect(panel).not.toContainText(/[㐀-鿿]/);
 
   // The owner comes from the workspace's active users.

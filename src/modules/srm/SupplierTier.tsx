@@ -164,6 +164,9 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged, children }: { 
   const [errors, setErrors] = useState<FieldError[]>([]);
   const [saving, setSaving] = useState(false);
   const history = supplier.tierHistory || [];
+  // The panel above gives today's reason; the change that set it does not say
+  // it a second time. Earlier reasons stay in the history.
+  const saidAbove = supplier.tierReason ? history.findIndex((row) => row.kind !== "owner" && row.reason === supplier.tierReason) : -1;
   const person = (value: Person | null | undefined) => value?.name || t("Workspace setup");
 
   const openOwner = async () => {
@@ -230,9 +233,9 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged, children }: { 
         {history.map((row, index) => <li key={index} className="border-l-2 pl-3 text-xs" style={{ borderColor: A.border }}>
           <div style={{ color: A.sub }}>{formatDateTime(row.at)} · {person(row.by)}</div>
           {row.kind === "tier"
-            ? <div><span className="font-semibold">{t(shortTierLabel(row.fromTier ?? null))} → {t(shortTierLabel(row.toTier ?? null))}</span>{row.acceptedSuggestion ? ` · ${t("Suggestion accepted")}` : ""}{row.reason ? <span>: {row.reason}</span> : null}</div>
+            ? <div><span className="font-semibold">{t(shortTierLabel(row.fromTier ?? null))} → {t(shortTierLabel(row.toTier ?? null))}</span>{row.acceptedSuggestion ? ` · ${t("Suggestion accepted")}` : ""}{row.reason && index !== saidAbove ? <span>: {row.reason}</span> : null}</div>
             : row.kind === "review"
-              ? <div data-testid="supplier-tier-history-review"><span className="font-semibold">{t("Reviewed, kept {tier}").replace("{tier}", t(shortTierLabel(row.tier ?? null)))}</span>{row.reason ? <span>: {row.reason}</span> : null}</div>
+              ? <div data-testid="supplier-tier-history-review"><span className="font-semibold">{t("Reviewed, kept {tier}").replace("{tier}", t(shortTierLabel(row.tier ?? null)))}</span>{row.reason && index !== saidAbove ? <span>: {row.reason}</span> : null}</div>
               : <div><span className="font-semibold">{t("Business owner")}</span>: {row.fromOwner?.name || t("No owner")} → {row.toOwner?.name || t("No owner")}</div>}
           {row.kind !== "owner" && row.nextReviewOn ? <div style={{ color: A.sub }}>{t("Next review on")} {calendarDay(row.nextReviewOn)}</div> : null}
         </li>)}
