@@ -413,6 +413,17 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
 @container (min-width: 820px) {
   .fc-task-line { grid-template-columns: 8px minmax(0, 1fr) auto auto 32px; grid-template-areas: "dot text due act more"; }
 }
+/* The reorder list's lines: a tick box for the dot, and the stock bar. */
+.fc-stock-tick { grid-area: dot; }
+.fc-stock-bar { grid-area: bar; min-width: 0; }
+.fc-stock-facts { padding-left: 42px; }
+.fc-task-line.fc-stock-line { grid-template-columns: 18px minmax(0, 1fr) 36px; grid-template-areas: "dot text more" ". bar bar" ". due due" ". act act"; row-gap: 4px; }
+@container (min-width: 540px) {
+  .fc-task-line.fc-stock-line { grid-template-columns: 18px minmax(0, 1fr) 148px auto 32px; grid-template-areas: "dot text bar act more" ". due bar act more"; row-gap: 0; }
+}
+@container (min-width: 820px) {
+  .fc-task-line.fc-stock-line { grid-template-columns: 18px minmax(0, 1fr) 168px 92px auto 32px; grid-template-areas: "dot text bar due act more"; }
+}
 /* A press is felt: buttons and number cards give a little. */
 button.rounded-lg:active:not(:disabled), a.rounded-lg:active, .fc-metric:active .fc-metric-card, .fc-task-act > :active { scale: 0.97; }
 button.rounded-lg, a.rounded-lg, .fc-metric-card { transition-property: color, background-color, border-color, box-shadow, opacity, scale; transition-duration: 150ms; }
