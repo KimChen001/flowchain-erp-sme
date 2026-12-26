@@ -15,6 +15,10 @@ import { requireTenantId } from '../repositories/repository-read-scope.mjs'
 //   undated   shipped in full, but a line records more than its shipments show
 //             (an order brought in from another system), so no day is known
 //
+// A finished order imported from the system used before (source
+// history_import) has no shipments: each line keeps the quantity and the day it
+// left (importedShippedOn, a calendar day at 12:00 UTC), and is judged by them.
+//
 // The rate is on_time over the first four; waiting and undated orders are left
 // out, as are drafts, cancelled orders and orders without a promised date. A
 // shipment's day is in the workspace timezone. As on the supplier scorecard, a
@@ -48,9 +52,9 @@ export async function readSalesPromises({ prisma, tenantId, today, timeZone }) {
         o."customerName" AS customer,
         o.currency,
         o."workflowStatus" = 'closed' AS closed,
-        bool_and(COALESCE(s.by_promise, 0) >= l."orderedQuantity") AS on_time,
+        bool_and(COALESCE(s.by_promise, CASE WHEN to_char(l."importedShippedOn", 'YYYY-MM-DD') <= to_char(o."promisedDate", 'YYYY-MM-DD') THEN l."fulfilledQuantity" END, 0) >= l."orderedQuantity") AS on_time,
         bool_and(l."fulfilledQuantity" >= l."orderedQuantity") AS in_full,
-        bool_or(l."fulfilledQuantity" > COALESCE(s.quantity, 0)) AS undated
+        bool_or(l."importedShippedOn" IS NULL AND l."fulfilledQuantity" > COALESCE(s.quantity, 0)) AS undated
       FROM "SalesOrder" o
       JOIN "SalesOrderLine" l ON l."salesOrderId" = o.id AND l."orderedQuantity" > 0
       LEFT JOIN shipped s ON s.line_id = l.id

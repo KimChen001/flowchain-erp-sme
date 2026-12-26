@@ -1,3 +1,4 @@
+import { isImportedSalesOrder } from './imported-history.mjs'
 import { closedByShipping, openOrderLineUnits } from './sales-order-close.mjs'
 import { outboundDecimalString as shown, outboundDecimalUnits as units, outboundOrderStatuses, outboundText as text } from './outbound-transaction-policy.mjs'
 
@@ -43,6 +44,7 @@ export const currentSalesOrderLines = (lines) => array(lines).filter((line) => !
 // Why this order cannot be changed at all, or null.
 export function salesOrderRevisionIssue(order) {
   if (order.workflowStatus === 'draft') return { code: 'SALES_ORDER_INVALID_STATE', message: 'A draft is edited, not changed.', status: 409 }
+  if (isImportedSalesOrder(order)) return { code: 'SALES_ORDER_IMPORTED_HISTORY', message: 'This order was finished in the system used before, so it is not changed here. Enter a new order instead.', status: 409 }
   if (order.workflowStatus === 'closed') return { code: 'SALES_ORDER_ALREADY_CLOSED', message: 'This sales order is closed.', status: 409 }
   if (!REVISABLE_SALES_ORDER_STATUSES.includes(order.workflowStatus)) return { code: 'SALES_ORDER_INVALID_STATE', message: `A ${order.workflowStatus} sales order cannot be changed.`, status: 409 }
   if (!currentSalesOrderLines(order.lines).some((line) => openOrderLineUnits(line) > 0n)) return { code: 'SALES_ORDER_NOTHING_OPEN', message: 'Everything on this order has shipped. Enter a new order for more.', status: 409 }

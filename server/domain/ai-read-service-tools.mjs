@@ -3,6 +3,7 @@ import { capabilityForEnvironment } from './capability-registry.mjs'
 import { createContractReadService } from './contract-read-service.mjs'
 import { createOperationalFinanceO2cReadService } from './operational-finance-o2c-read-service.mjs'
 import { createPriceHistoryReadService } from './price-history-read-service.mjs'
+import { IMPORTED_SHIPMENTS_NOTE } from './imported-shipped-lines.mjs'
 import { allocationTruncatedSubjects, createReorderListReadService } from './reorder-list-read-service.mjs'
 import { DEMAND_WINDOW_DAYS } from './reorder-list.mjs'
 import { forecastClientFromEnv } from './reorder-point-forecast.mjs'
@@ -264,6 +265,7 @@ const reorderList = defineAiTool({
         ref: aiToolRef('item', item.itemId, item.sku),
       })) } : {}),
       demandWindowDays: DEMAND_WINDOW_DAYS, dueWindowsInDays: [7, 30],
+      ...(list.includesImportedHistory ? { importedHistory: IMPORTED_SHIPMENTS_NOTE } : {}),
       ...page, total: windowed.length, shownFrom: page.rows.length ? offset + 1 : 0, shownTo: offset + page.rows.length, more: Math.max(0, windowed.length - offset - page.rows.length),
     }
   },

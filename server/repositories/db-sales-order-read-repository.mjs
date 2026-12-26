@@ -1,3 +1,4 @@
+import { importedSalesOrderFields } from '../domain/imported-history.mjs'
 import { NO_OPEN_DEMAND_ORDER_STATUSES } from '../domain/sales-order-close.mjs'
 import { currentSalesOrderLines } from '../domain/sales-order-revision.mjs'
 import { escapeLikePattern } from '../persistence/like-pattern.mjs'
@@ -201,6 +202,7 @@ function mapOrder(row = {}) {
       unit: line.unit,
       amount: amount(line.amount),
     })),
+    ...importedSalesOrderFields(row),
     createdAt: row.createdAt?.toISOString?.() || row.createdAt || null,
     updatedAt: row.updatedAt?.toISOString?.() || row.updatedAt || null,
   }
@@ -236,6 +238,7 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
     if (search) and.push({ OR: [
       { id: { contains: search, mode: 'insensitive' } },
       { orderNumber: { contains: search, mode: 'insensitive' } },
+      { importedNumber: { contains: search, mode: 'insensitive' } },
       { customerName: { contains: search, mode: 'insensitive' } },
     ] })
     if (text(filters.status)) and.push({ workflowStatus: text(filters.status) })
@@ -394,7 +397,8 @@ export function createDbSalesOrderReadRepository({ env = process.env, prisma } =
         GROUP BY l."salesOrderId"
       ), orders AS (
         SELECT
-          to_char((o."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone}, 'YYYY-MM-DD') AS day,
+          -- An imported order's day is a calendar day, kept as 00:00 UTC.
+          COALESCE(to_char(o."orderDate", 'YYYY-MM-DD'), to_char((o."createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone}, 'YYYY-MM-DD')) AS day,
           o.currency,
           o."customerName" AS customer,
           CASE

@@ -32,6 +32,8 @@ type Demand = {
   weeks: Week[];
   historyWeeks: number;
   historyDays: number;
+  // Some of the weeks count imported sales orders.
+  includesImportedHistory?: boolean;
   // null while the forecast is still to be asked for (?forecast=0).
   forecast: Forecast | null;
   forecastConfigured: boolean;
@@ -206,7 +208,7 @@ export default function ItemDemandPage() {
     <div className="space-y-4" data-testid="item-demand-page">
       <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4">
-          <p className="py-2 text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}</p>
+          <p className="py-2 text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}{shown?.includesImportedHistory ? ` ${t("importedNote")}` : ""}</p>
           <PageHelp
             page="demand"
             item={itemId || undefined}

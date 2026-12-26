@@ -60,7 +60,9 @@ export async function handleDataImportRoute(ctx) {
     if (batch && req.method === (batch[1] ? "POST" : "GET")) {
       const service = createDataImportService({ prisma: ctx.dataImportPrisma || (await getPrismaClient(env)), env });
       const context = { identity: ctx.identity };
-      send(res, 200, batch[1] ? await service.removeBatch(decodeURIComponent(batch[1]), context) : await service.batches(context));
+      // Purchase order history unless ?type= names the other kind.
+      const historyType = url.searchParams.get("type") || undefined;
+      send(res, 200, batch[1] ? await service.removeBatch(decodeURIComponent(batch[1]), context, historyType) : await service.batches(context, historyType));
       return true;
     }
     const action = url.pathname.match(/^\/api\/data-import\/([^/]+)\/(preview|commit)$/);

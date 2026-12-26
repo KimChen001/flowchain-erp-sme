@@ -1,5 +1,6 @@
 import { addCalendarDays } from '../../shared/purchase-request-prefill.mjs'
 import { findManyWithinLimit, requireTenantId } from '../repositories/repository-read-scope.mjs'
+import { hasImportedLines, importedShippedLines } from './imported-shipped-lines.mjs'
 import { ITEM_DEMAND_REASONS, WEEK_DAYS } from './item-demand-forecast.mjs'
 import { QUANTITY_SCALE, shippedUnitsPerDay } from './reorder-point-suggestion.mjs'
 
@@ -160,7 +161,7 @@ export async function readDemandOverview({ prisma, tenantId, warehouseIds = null
   const onTruncated = (entry) => truncated.add(entry.subject)
   const from = new Date(`${addCalendarDays(today, -OVERVIEW_WEEKS * WEEK_DAYS - 1)}T00:00:00Z`)
   const to = new Date(`${addCalendarDays(today, 1)}T12:00:00Z`)
-  const [items, rows] = await Promise.all([
+  const [items, rows, importedLines] = await Promise.all([
     findManyWithinLimit(prisma.item, {
       where: { tenantId: scopedTenantId },
       select: { id: true, sku: true, name: true, unit: true },
@@ -171,6 +172,7 @@ export async function readDemandOverview({ prisma, tenantId, warehouseIds = null
       select: { id: true, itemId: true, unit: true, postedQuantity: true, shipment: { select: { postedAt: true } }, salesOrderLine: { select: { unitPrice: true, salesOrder: { select: { currency: true } } } } },
       orderBy: [{ id: 'asc' }],
     }, { limit: OVERVIEW_SHIPMENT_LINE_LIMIT, subject: 'shipment_lines', onTruncated }),
+    importedShippedLines(prisma, { tenantId: scopedTenantId, from, to, limit: OVERVIEW_SHIPMENT_LINE_LIMIT, onTruncated }),
   ])
   if (truncated.size) return { ...base, reason: ITEM_DEMAND_REASONS.truncated, truncated: [...truncated] }
   const lines = rows.map((line) => ({
@@ -180,6 +182,6 @@ export async function readDemandOverview({ prisma, tenantId, warehouseIds = null
     postedAt: line.shipment?.postedAt?.toISOString?.() || null,
     unitPrice: line.salesOrderLine?.unitPrice ?? null,
     currency: line.salesOrderLine?.salesOrder?.currency || null,
-  }))
-  return { status: 'ok', ...buildDemandOverview({ items, lines, today, timeZone }) }
+  })).concat(importedLines)
+  return { status: 'ok', ...buildDemandOverview({ items, lines, today, timeZone }), ...(hasImportedLines(importedLines) ? { includesImportedHistory: true } : {}) }
 }

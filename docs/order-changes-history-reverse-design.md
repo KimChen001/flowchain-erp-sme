@@ -329,6 +329,17 @@ workspace is skipped.
   promised date change, a stock movement or a return on any of its orders
   refuses the removal and names the orders. After a removal the same file can
   be imported again, as a new batch.
+- **As built for sales orders:**
+  - `orderDate`, `source` and `importedNumber` are set only on an imported
+    order. Any other sales order is still dated by the day it was entered.
+  - The shipped day is `importedShippedOn` on the order line; there is one row
+    per item and shipped day.
+  - The demand reads that count these lines are the reorder list, the demand and
+    forecast page, the supplier reply check and the assistant. A file names no
+    warehouse, so only a person who may read every warehouse gets them.
+  - Reopening or changing an imported order is refused.
+  - A customer invoice, a shipment, a reservation, a stock movement or a return
+    on any of its orders refuses the removal of the file.
 
 ## 4. C. Reverse flows
 

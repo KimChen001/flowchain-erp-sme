@@ -7,6 +7,8 @@ import { useI18n } from "../../i18n/I18n";
 const COPY = {
   "en-US": {
     subtitle: "Which items sell, how steadily, and what is forecast for next week.",
+    // Shown when the figures count imported sales orders.
+    importedNote: "Includes imported sales history.",
     refresh: "Refresh",
     search: "Find an item by SKU or name",
     searchPlaceholder: "SKU or item name",
@@ -86,6 +88,7 @@ const COPY = {
   },
   "zh-CN": {
     subtitle: "哪些物料在卖、卖得稳不稳，以及下周的预测。",
+    importedNote: "含导入的历史销量。",
     refresh: "刷新",
     search: "按 SKU 或名称查找物料",
     searchPlaceholder: "SKU 或物料名称",

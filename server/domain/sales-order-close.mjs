@@ -1,3 +1,4 @@
+import { isImportedSalesOrder } from './imported-history.mjs'
 import { outboundDecimalString, outboundDecimalUnits } from './outbound-transaction-policy.mjs'
 
 // Closing a sales order (docs/order-changes-history-reverse-design.md §2.3).
@@ -71,6 +72,7 @@ export const reopenedByReversal = (order) => salesOrderCloseKind(order) === 'shi
 export function reopenIssue(order) {
   const kind = salesOrderCloseKind(order)
   if (!kind) return { code: 'SALES_ORDER_INVALID_STATE', message: 'Only a closed sales order can be reopened.', status: 409 }
+  if (isImportedSalesOrder(order)) return { code: 'SALES_ORDER_IMPORTED_HISTORY', message: 'This order was finished in the system used before, so it is not opened again here. Enter a new order instead.', status: 409 }
   if (kind === 'shipped') return { code: 'SALES_ORDER_NOTHING_OPEN', message: 'Everything on this order has shipped, so there is nothing to reopen.', status: 409 }
   return null
 }

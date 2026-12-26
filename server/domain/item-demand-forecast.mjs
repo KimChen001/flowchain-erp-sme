@@ -1,5 +1,6 @@
 import { addCalendarDays } from '../../shared/purchase-request-prefill.mjs'
 import { findManyWithinLimit, requireTenantId } from '../repositories/repository-read-scope.mjs'
+import { hasImportedLines, importedShippedLines } from './imported-shipped-lines.mjs'
 import { FORECAST_HISTORY_DAYS, periodTotals } from './reorder-point-forecast.mjs'
 import { QUANTITY_SCALE, shippedUnitsPerDay } from './reorder-point-suggestion.mjs'
 
@@ -120,15 +121,19 @@ export async function readItemDemand({ prisma, tenantId, itemId, warehouseIds = 
   let truncated = false
   const from = new Date(`${addCalendarDays(today, -FORECAST_HISTORY_DAYS - 1)}T00:00:00Z`)
   const to = new Date(`${addCalendarDays(today, 1)}T12:00:00Z`)
-  const rows = await findManyWithinLimit(prisma.shipmentLine, {
-    where: { itemId: item.id, shipment: { tenantId: scopedTenantId, postingStatus: 'posted', postedAt: { gte: from, lt: to } } },
-    select: { id: true, unit: true, postedQuantity: true, shipment: { select: { postedAt: true } } },
-    orderBy: [{ id: 'asc' }],
-  }, { limit: DEMAND_SHIPMENT_LINE_LIMIT, subject: 'shipment_lines', onTruncated: () => { truncated = true } })
-  const lines = rows.map((line) => ({ unit: line.unit, quantity: Number(line.postedQuantity), postedAt: line.shipment?.postedAt?.toISOString?.() || null }))
+  const limits = { limit: DEMAND_SHIPMENT_LINE_LIMIT, subject: 'shipment_lines', onTruncated: () => { truncated = true } }
+  const [rows, importedLines] = await Promise.all([
+    findManyWithinLimit(prisma.shipmentLine, {
+      where: { itemId: item.id, shipment: { tenantId: scopedTenantId, postingStatus: 'posted', postedAt: { gte: from, lt: to } } },
+      select: { id: true, unit: true, postedQuantity: true, shipment: { select: { postedAt: true } } },
+      orderBy: [{ id: 'asc' }],
+    }, limits),
+    importedShippedLines(prisma, { tenantId: scopedTenantId, itemIds: [item.id], from, to, ...limits }),
+  ])
+  const lines = rows.map((line) => ({ unit: line.unit, quantity: Number(line.postedQuantity), postedAt: line.shipment?.postedAt?.toISOString?.() || null })).concat(importedLines)
   const weeks = weeklyDemand({ lines, stockUnit: item.unit, today, timeZone })
   const forecast = truncated
     ? { status: 'unavailable', reason: ITEM_DEMAND_REASONS.truncated }
     : withForecast || !forecastClient ? await forecastWeeklyDemand(weeks, { client: forecastClient }) : null
-  return { ...base, weeks: weeks.slice(-WEEKS_SHOWN), historyWeeks: weeks.length, forecast }
+  return { ...base, weeks: weeks.slice(-WEEKS_SHOWN), historyWeeks: weeks.length, ...(hasImportedLines(importedLines) ? { includesImportedHistory: true } : {}), forecast }
 }
