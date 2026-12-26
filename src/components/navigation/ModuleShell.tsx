@@ -1,6 +1,6 @@
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import React from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import { LayoutGroup, motion } from "motion/react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
@@ -18,6 +18,7 @@ import {
 } from "../../app/routes/index.ts";
 import { A } from "../ui";
 import { AppBreadcrumb } from "./AppBreadcrumb";
+import { useDetailCrumbLabel } from "./detailCrumb";
 import { useI18n } from "../../i18n/I18n";
 
 export function ModuleShell({ route, children, routeAccess }: { route: GovernedAppRouteDefinition; children: React.ReactNode; routeAccess: GovernedRouteAccessContext }) {
@@ -46,18 +47,28 @@ export function ModuleShell({ route, children, routeAccess }: { route: GovernedA
   const rootWithTabs = route.id === root.id && subRoutes.length > 1 && route.pageType !== "detail";
   const showModuleHeader = route.id === root.id && !rootWithTabs;
   const showPageHeader = (route.id !== root.id || rootWithTabs) && route.pageType !== "detail" && route.moduleId !== "reports";
+  // A page says its name once (owner 12/26: it stood in the trail, the tab and
+  // the title). The chosen tab names a list and leads back to it from a
+  // record, so a page with tabs draws no trail, and a title only when no tab
+  // carries its name (New contract, Cycle counts, a record's number).
+  const hasTabs = subRoutes.length > 1;
+  const namedByTab = hasTabs && activeMenuId === route.id && subRoutes.some((item) => item.id === route.id);
   const subnav = useSubnavTrack(route.id, subRoutes.length);
+  // The browser tab names the page too, a record by its number.
+  const recordName = useDetailCrumbLabel(useLocation().pathname);
+  const pageName = recordName || routeLabel(route);
+  React.useEffect(() => { document.title = `${pageName} · FlowChain`; }, [pageName]);
   const english = language === "en-US";
   return (
     <div className="fc-module-shell" data-testid="module-shell" data-route-id={route.id}>
-      <AppBreadcrumb route={route} />
+      {!hasTabs && route.pageType === "detail" && <AppBreadcrumb route={route} />}
       {!showModuleHeader && <span className="sr-only" data-testid="module-title">{rootLabel}</span>}
       {showModuleHeader && <div className="fc-module-header">
         <div>
           <h1 className="fc-module-title" data-testid="module-title">{route.moduleId === "settings" && workspaceName ? workspaceName : rootLabel}</h1>
         </div>
       </div>}
-      {subRoutes.length > 1 && (
+      {hasTabs && (
         <nav className="fc-module-subnav relative" aria-label={language === "en-US" ? `${rootLabel} navigation` : `${rootLabel}二级导航`} data-testid="module-subnav">
           {/* One row of tabs that scrolls sideways when they do not fit (ten
               under Settings, six on a phone), with the active one in view and
@@ -80,10 +91,9 @@ export function ModuleShell({ route, children, routeAccess }: { route: GovernedA
           {subnav.end ? <button type="button" className="fc-subnav-arrow right-1" onClick={() => subnav.move(1)} aria-label={english ? "Show more tabs" : "显示更多标签"} data-testid="module-subnav-more"><ChevronRight size={16} aria-hidden /></button> : null}
         </nav>
       )}
-      {showPageHeader && route.moduleId === "overview" ? (
-        // Today: its tab row (Today, AI priorities) is the header, so the
-        // title is read out but not drawn a second time (owner 11/13: Today
-        // said "Today" four times).
+      {showPageHeader && namedByTab ? (
+        // The tab row is the header, so the title is read out but not drawn a
+        // second time (owner 11/13: Today said "Today" four times).
         <h1 className="sr-only" data-testid="page-title">{routeLabel(route)}</h1>
       ) : showPageHeader && (
         <div className="fc-page-header" data-testid="page-header">

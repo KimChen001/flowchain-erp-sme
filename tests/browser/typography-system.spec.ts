@@ -21,16 +21,22 @@ test("primary module and page typography uses one computed semantic scale", asyn
   await page.goto("/app/overview");
   await expect(page.getByTestId("page-title")).toHaveClass(/sr-only/);
   await expect(page.getByTestId("module-subnav")).toBeVisible();
+  // So is every page its tab names (owner 12/26).
   for (const path of ["master-data", "procurement", "sales", "inventory", "settings"]) {
     await page.goto(`/app/${path}`);
-    const heading = page.locator("h1.fc-module-title, h1.fc-page-title").first();
+    await expect(page.getByTestId("module-subnav").locator("[aria-current='page']")).toBeVisible();
+    await expect(page.locator("h1.fc-module-title:visible, h1.fc-page-title:visible")).toHaveCount(0);
+  }
+  // A page no tab names draws its title.
+  for (const path of ["inventory/transfers", "inventory/counts"]) {
+    await page.goto(`/app/${path}`);
+    const heading = page.locator("h1.fc-page-title").first();
     await expect(heading).toBeVisible();
     await expect(heading).toHaveCSS("font-size", "20px");
     await expect(heading).toHaveCSS("line-height", "28px");
   }
   // A seeded list page: header, sub-navigation and table body.
   await page.goto("/app/procurement/orders");
-  await expect(page.getByTestId("page-title")).toHaveCSS("font-size", "20px");
   await expect(page.getByTestId("module-subnav").getByRole("link").first()).toHaveCSS("font-size", "13px");
   await expect(page.getByText("LOCAL-DEMO-PO-001", { exact: true }).first()).toBeVisible();
   await expect(page.locator("main tbody td").first()).toHaveCSS("font-size", "13px");

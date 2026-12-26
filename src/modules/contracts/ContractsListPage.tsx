@@ -191,8 +191,8 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
       <Card>
         <div className="flex flex-wrap items-center gap-3 px-5 py-3.5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
           <div className="min-w-0">
-            <div className="text-sm font-semibold" style={{ color: A.label }}>{t(ending ? "Contracts to act on" : "Contract list")}</div>
-            <div className="mt-0.5 text-[11px]" style={{ color: A.sub }} data-testid="contracts-count">
+            <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{t(ending ? "Contracts to act on" : "Contract list")}</div>
+            <div className="text-xs" style={{ color: A.sub }} data-testid="contracts-count">
               {t(total === 1 ? "1 contract, {shown} shown" : "{total} contracts, {shown} shown", { total, shown: contracts.length })}
             </div>
           </div>

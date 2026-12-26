@@ -64,7 +64,6 @@ const zh: Record<string, string> = {
   'Search suppliers': '搜索供应商', 'Code or name': '编号或名称', 'Actions': '操作', 'Set tier': '设置层级',
   'Filter suppliers by name, tier, owner and status, and compare their indicators.': '按名称、层级、负责人和状态筛选供应商，并比较各项指标。',
   'Supplier indicators': '供应商指标', '{total} suppliers, {shown} shown': '共 {total} 家供应商，当前显示 {shown} 家', '1 supplier, {shown} shown': '共 1 家供应商，当前显示 {shown} 家',
-  'Tiers are set by your team.': '层级由团队设置。',
   'Spend, highest first': '花费从高到低', 'Open POs, most first': '未结 PO 从多到少', 'Overdue POs, most first': '逾期 PO 从多到少',
   'On time, lowest first': '准时率从低到高', 'OTIF, lowest first': '准时足量率从低到高', 'Open issues, most first': '未结问题从多到少',
   'No suppliers match these filters': '没有符合筛选条件的供应商', 'Reset the filters to see every supplier.': '重置筛选即可查看全部供应商。',

@@ -381,7 +381,8 @@ export function FinanceLanding() {
     if (totals?.amountsVisible)
       return { value: amounts(totals.byCurrency), description: [say(counted, { invoices: invoices(count ?? 0) }), extra].filter(Boolean).join(" · ") };
     const value = count === undefined ? "—" : String(count);
-    return totals ? { value, description: `${say(plain)} · ${say("amountHidden")}` } : { value, description: say(plain) };
+    // An amount this role may not see: the card says what it counts instead.
+    return totals ? { value: count === undefined ? "—" : invoices(count), description: `${say(plain)} · ${say("amountHidden")}` } : { value, description: say(plain) };
   };
   const payables = data.money?.payables;
   const dueSoonRows = (payables?.byCurrency || []).filter((row) => (row.dueSoonCount || 0) > 0);
@@ -417,7 +418,9 @@ export function FinanceLanding() {
     bucket === "current" ? "/app/finance/payables?status=outstanding" : "/app/finance/payables?status=overdue";
   return (
     <div className="space-y-4" data-testid="operational-finance-landing">
-      <div className="flex items-center gap-1.5 text-[12px]" style={{ color: A.sub }} data-testid="finance-currency-limitation">
+      {/* Drawn only when amounts are in more than one currency; with one, the
+          amounts show it themselves (owner 12/26). */}
+      <div className={currencies.length > 1 ? "flex items-center gap-1.5 text-[12px]" : "sr-only"} style={{ color: A.sub }} data-testid="finance-currency-limitation">
         <Coins size={13} className="shrink-0" />
         <span>{currencyLine}</span>
       </div>

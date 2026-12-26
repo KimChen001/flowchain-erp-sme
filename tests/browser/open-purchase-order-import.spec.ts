@@ -72,7 +72,7 @@ test('open orders are imported, renumbered, and their earlier receipt moved no s
 
   // The list finds the order by its earlier number.
   await page.goto('/app/procurement/orders')
-  await page.getByPlaceholder('PO-202611-0001').fill('OLD-77')
+  await page.getByRole('textbox', { name: 'PO number' }).fill('OLD-77')
   await expect(page.getByRole('row').filter({ hasText: /PO-202611-/ })).toHaveCount(1)
 
   // The printed order carries the number the supplier knows.

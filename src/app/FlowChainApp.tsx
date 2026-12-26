@@ -17,6 +17,7 @@ import {
   Lock,
   X,
   ChevronRight,
+  Database,
   Menu,
 } from "lucide-react";
 import { navGroups, navItems } from "./routes.tsx";
@@ -1425,10 +1426,11 @@ export default function FlowChainApp() {
               <button
                 type="button"
                 data-testid="public-data-pill"
-                className="hidden shrink-0 items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold leading-5 text-sky-800 hover:bg-sky-200 sm:inline-flex"
+                className="inline-flex shrink-0 items-center rounded-full bg-sky-100 px-1.5 py-1 text-xs font-semibold leading-5 text-sky-800 hover:bg-sky-200 sm:px-2 sm:py-0.5"
                 onClick={() => setPublicDataReopen((value) => value + 1)}
               >
-                {t("publicData.pill")}
+                <Database aria-hidden="true" size={14} className="sm:hidden" />
+                <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">{t("publicData.pill")}</span>
               </button>
             )}
           </div>
@@ -1773,7 +1775,7 @@ export default function FlowChainApp() {
           >
             {localStatus?.publicData && (
               <div className={`mx-auto w-full ${contentMaxWidthClass}`}>
-                <PublicDataNoteBanner note={localStatus.publicData} reopen={publicDataReopen} />
+                <PublicDataNoteBanner note={localStatus.publicData} reopen={publicDataReopen} page={location.pathname} home={activeRoute?.moduleId === "overview"} />
               </div>
             )}
             <div

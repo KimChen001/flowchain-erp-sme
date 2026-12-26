@@ -204,8 +204,8 @@ export default function SupplierEvaluationPage() {
       <Card>
         <div className="flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
           <div className="min-w-0">
-            <div className="text-sm font-semibold" style={{ color: A.label }}>{t("Supplier indicators")}</div>
-            <div className="mt-0.5 text-[11px]" style={{ color: A.sub }} data-testid="supplier-evaluation-count">
+            <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{t("Supplier indicators")}</div>
+            <div className="text-xs" style={{ color: A.sub }} data-testid="supplier-evaluation-count">
               {ready ? t(total === 1 ? "1 supplier, {shown} shown" : "{total} suppliers, {shown} shown").replace("{total}", String(total)).replace("{shown}", String(shown.length)) : "—"}
             </div>
           </div>
@@ -216,7 +216,6 @@ export default function SupplierEvaluationPage() {
             </select>
           </label>
         </div>
-        <p className="px-4 pt-3 text-[11px] sm:px-5" style={{ color: A.sub }}>{t("Tiers are set by your team.")}</p>
         {insightsFailed && <p role="alert" className="px-4 pt-2 text-xs sm:px-5" style={{ color: A.danger }}>{t("Indicators could not be loaded. Refresh to try again.")}</p>}
         {/* Loading, a load error and nothing to show as every list shows them. */}
         {error ? (

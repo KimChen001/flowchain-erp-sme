@@ -68,19 +68,27 @@ function writeHidden(note: PublicDataNote, hidden: boolean) {
   }
 }
 
-// What the workspace's data is and what is assumed, above every page until
-// the reader hides it; the header's "Public data" label brings it back.
-export function PublicDataNoteBanner({ note, reopen }: { note: PublicDataNote; reopen: number }) {
+// What the workspace's data is and what is assumed: one line on Today until
+// the reader hides it. The header's "Public data" label marks every page and
+// opens the note on any of them; it closes when the page changes. A second
+// mark above every page only pushed its content down (owner 12/26).
+export function PublicDataNoteBanner({ note, reopen, page, home }: { note: PublicDataNote; reopen: number; page: string; home: boolean }) {
   const { t, formatNumber, language } = useI18n();
   const [hidden, setHidden] = useState(() => readHidden(note));
   const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState(false);
+  useEffect(() => {
+    setAsked(false);
+    setOpen(false);
+  }, [page]);
   useEffect(() => {
     if (!reopen) return;
     writeHidden(note, false);
     setHidden(false);
+    setAsked(true);
     setOpen(true);
   }, [note, reopen]);
-  if (hidden) return null;
+  if (!asked && (!home || hidden)) return null;
   const leadTimeDays = note.assumptions.leadTimeDays ?? 14;
   const reviewDays = note.assumptions.reviewDays ?? 7;
   // A workspace seeded before purchase prices were a share of the selling
@@ -192,6 +200,8 @@ export function PublicDataNoteBanner({ note, reopen }: { note: PublicDataNote; r
           onClick={() => {
             writeHidden(note, true);
             setHidden(true);
+            setAsked(false);
+            setOpen(false);
           }}
         >
           <X aria-hidden="true" size={16} />

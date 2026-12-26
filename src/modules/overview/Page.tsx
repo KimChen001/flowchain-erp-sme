@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ElementType, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { AlarmClock, ArrowRight, CheckCircle2, ChevronDown, Circle, ListChecks, RefreshCw } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronDown, Circle, RefreshCw } from "lucide-react";
 import { A, Card } from "../../components/ui";
 import { StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
@@ -107,15 +107,7 @@ const documentTone = (status: string) => statusToneOf(status);
 
 // The value of a Today tile, at the KPI size of the list pages' cards from a
 // tablet up and a step smaller three to a row on a phone.
-const TILE_VALUE = "text-xl font-semibold leading-7 tabular-nums sm:text-2xl";
-
-function TileIcon({ icon: Icon, color }: { icon: ElementType; color: string }) {
-  return (
-    <span aria-hidden className="mb-3 hidden h-8 w-8 items-center justify-center rounded-lg sm:flex" style={{ background: `${color}12`, color }}>
-      <Icon size={15} strokeWidth={1.8} />
-    </span>
-  );
-}
+const TILE_VALUE = "text-xl font-semibold leading-7 tabular-nums";
 
 export default function OverviewPanel({ initialView = "", onNavigate, onOpenAi }: { initialView?: string; onNavigate: Navigate; onOpenAi: () => void }) {
   if (initialView === "ai") return <AiSuggestionsPage onNavigate={onNavigate} onOpenAi={onOpenAi} />;
@@ -261,8 +253,8 @@ function RuntimeHomepage() {
   if (overview?.limitations?.includes("truncated:invoice_exceptions")) notes.push(t("heldInvoicesTruncated"));
 
   const tiles = [
-    { id: "all" as const, label: t("tileWork"), note: t("tileWorkNote"), value: workTotal, icon: ListChecks, color: A.blue },
-    { id: "overdue" as const, label: t("tileOverdue"), note: t("tileOverdueNote"), value: overdueTotal, icon: AlarmClock, color: A.red },
+    { id: "all" as const, label: t("tileWork"), note: t("tileWorkNote"), value: workTotal },
+    { id: "overdue" as const, label: t("tileOverdue"), note: t("tileOverdueNote"), value: overdueTotal },
   ];
   // Under the count of documents changed today: when the last change was, from
   // the newest recent document (the same documents the count reads), never
@@ -277,12 +269,11 @@ function RuntimeHomepage() {
         ? t("changesNoneLast", { date: day(lastChangeDay) })
         : t("changesNone");
 
-  // The tiles read like the cards on top of every list page
-  // (ActionableMetricCard): icon, count, label, note. The two counts filter the
-  // list below. Decisions show their count in their own section, and the
-  // documents changed today sit with Recent documents (owner 11/13: Today was
-  // too full). On a phone the two sit in one short row without icons or notes.
-  const tileClass = "flex min-w-0 flex-col items-start justify-start rounded-xl border bg-white p-3 text-left sm:p-4";
+  // Two counts that filter the list below, side by side at their own width:
+  // the number and its name, with what it counts on hover (owner 12/26).
+  // Decisions show their count in their own section, and the documents changed
+  // today sit with Recent documents (owner 11/13: Today was too full).
+  const tileClass = "flex min-w-0 items-baseline gap-2 rounded-xl border bg-white px-3.5 py-1.5 text-left";
   const tileStyle = { borderColor: A.border, boxShadow: "0 1px 2px rgba(15,23,42,0.04)" };
 
   return (
@@ -313,22 +304,21 @@ function RuntimeHomepage() {
         </Card>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 sm:gap-4" data-testid="today-tiles">
+      <div className="flex flex-wrap gap-2" data-testid="today-tiles">
         {tiles.map((tile) => (
           <button
             key={tile.id}
             type="button"
             aria-pressed={filter === tile.id}
+            title={tile.note}
             onClick={() => setFilter(tile.id)}
             className={`${tileClass} outline-none transition hover:bg-slate-50 focus:ring-2 focus:ring-blue-500`}
             style={{ ...tileStyle, background: filter === tile.id ? "#f0f6ff" : A.white, borderColor: filter === tile.id ? "#bfdbfe" : A.border }}
             data-testid={`today-tile-${tile.id}`}
           >
-            <TileIcon icon={tile.icon} color={tile.color} />
             {/* "—" until Today has loaded, never a 0 that is not true yet. */}
             <div className={TILE_VALUE}>{overview ? tile.value : "—"}</div>
-            <div className="fc-label mt-0.5" style={{ color: A.sub }}>{tile.label}</div>
-            <div className="fc-caption mt-1 hidden sm:block" style={{ color: A.gray2 }}>{tile.note}</div>
+            <div className="fc-label" style={{ color: A.sub }}>{tile.label}</div>
           </button>
         ))}
       </div>

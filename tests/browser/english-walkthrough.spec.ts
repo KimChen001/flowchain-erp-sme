@@ -252,7 +252,7 @@ test("the purchase orders header totals committed orders only, per currency", as
   // 26 committed orders; the 35 loaded include drafts, pending approvals and cancellations.
   const committed = page.getByRole("link", { name: /Committed PO value/ });
   await expect(committed).toContainText("$79,692.50");
-  await expect(committed).toContainText("26 committed orders");
+  await expect(committed).toHaveAttribute("title", /26 committed orders/);
   await expect(page.locator("main").first()).not.toContainText("$116,795.00");
   // Open purchase orders match the open purchase orders report.
   await expect(page.getByRole("link", { name: /Open purchase orders/ })).toContainText("15");

@@ -319,6 +319,30 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
   }
 }
 
+/* The numbers above a list: one row that they share evenly, so none stands
+   alone under the others. Two to a row on a phone, where an odd last one
+   takes the whole row. */
+.fc-module-content .grid:has(> .fc-metric) { gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 639.98px) {
+  .fc-module-content .grid > .fc-metric:last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (min-width: 640px) {
+  .fc-module-content .grid:has(> .fc-metric) { grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); }
+}
+.fc-metric-card { transition: background-color 120ms ease, border-color 120ms ease; }
+.fc-metric:hover > .fc-metric-card { background-color: #f0f6ff; border-color: #bfdbfe !important; }
+.fc-metric:active > .fc-metric-card { background-color: #e0edff; }
+
+/* The list under a search row: the tab already names it. */
+.fc-list-search ~ .fc-list-title, .fc-list-search ~ * .fc-list-title {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+}
+
+/* From a tablet up the tabs stay at the top while the page scrolls. */
+@media (min-width: 640px) {
+  .fc-module-subnav { position: sticky; top: 0; z-index: 35; background: rgba(255,255,255,.88); backdrop-filter: saturate(1.8) blur(16px); }
+}
+
 /* Tables with a sticky Actions column on the right: the column is marked off
    from the cells scrolling under it, and keeps room for its buttons. */
 .fc-module-content table th.sticky.right-0,
@@ -344,6 +368,14 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
     z-index: 5;
     background-color: #fff;
     box-shadow: inset -1px 0 0 rgba(15, 23, 42, 0.08), 10px 0 12px -12px rgba(15, 23, 42, 0.45);
+  }
+}
+
+/* On a phone card a cell's own forced padding (`!px-3`) pushed its label off
+   the card. An important rule in an earlier layer wins over the utilities'. */
+@layer base {
+  @media (max-width: 639.98px) {
+    table[data-list-cards] tr[data-card-row="record"] > [data-card-role][data-label] { padding-left: 124px !important; padding-right: 0 !important; }
   }
 }
 
