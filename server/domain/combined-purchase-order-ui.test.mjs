@@ -56,7 +56,7 @@ test('a combined order page names every request, and each line its own', () => {
 })
 
 test('the combine copy has English and Chinese, and each refusal names its request', () => {
-  for (const key of ['combineSelect', 'combineSelected', 'combineHint', 'combineAction', 'combineClear', 'combineTitleOne', 'combineTitleMany', 'combineBody', 'combineApproved', 'combinedOne', 'combinedMany']) {
+  for (const key of ['combineSelect', 'combineSelected', 'combineOneMore', 'combineHint', 'combineAction', 'combineClear', 'combineTitleOne', 'combineTitleMany', 'combineBody', 'combineApproved', 'combinedOne', 'combinedMany']) {
     const entry = panel.match(new RegExp(`\\n  ${key}: \\["([^"]+)", "([^"]+)"\\]`))
     assert.ok(entry, `copy for ${key}`)
     assert.match(entry[1], /^[\x20-\x7e]+$/, `${key} English`)

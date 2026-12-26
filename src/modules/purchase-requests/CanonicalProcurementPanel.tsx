@@ -376,6 +376,7 @@ const COPY = {
   convertDraft: ["Each order starts as a draft and goes for purchase order approval.", "每张订单以草稿开始，需经采购订单审批。"],
   combineSelect: ["Select {number} to combine", "选择 {number} 进行合并"],
   combineSelected: ["{count} approved requests selected", "已选 {count} 张已批准申请"],
+  combineOneMore: ["Tick one more for the same supplier to combine them", "再勾选一张同一供应商的申请即可合并"],
   combineHint: ["Tick two or more for the same supplier to put them on one purchase order.", "勾选同一供应商的两张或以上申请，可合并为一张采购订单。"],
   combineAction: ["Combine into one order", "合并为一张订单"],
   combineClear: ["Clear selection", "清除选择"],
@@ -1437,20 +1438,6 @@ export default function CanonicalProcurementPanel({
 
         {/* Total: the requests the filters match; shown: those on this page (design audit U-14). */}
         <ListCard title={tr("listTitle")} total={loaded ? shownRows.length : undefined} shown={paged.pageRows.length} all={loaded ? rows.length : undefined} testId="purchase-request-list">
-          {/* Comes in with the first box ticked. */}
-          <Reveal open={selectedIds.length > 0}>
-            <div className="flex flex-wrap items-center gap-2 bg-blue-50/60 px-4 py-2 text-xs" style={{ color: A.sub }} data-testid="pr-combine-bar">
-              <span>{selectedIds.length > 1 ? tr("combineSelected").replace("{count}", String(selectedIds.length)) : tr("combineHint")}</span>
-              <span className="ml-auto flex gap-2">
-                <button type="button" className={listButtonClass.primary} disabled={selectedIds.length < 2 || combining} onClick={() => void combineSelected(selectedIds)} data-testid="pr-combine-action">
-                  {tr("combineAction")}
-                </button>
-                <button type="button" className={listButtonClass.outline} onClick={() => setCombineIds([])} data-testid="pr-combine-clear">
-                  {tr("combineClear")}
-                </button>
-              </span>
-            </div>
-          </Reveal>
           <div className={tableScrollClass}>
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
@@ -1550,6 +1537,25 @@ export default function CanonicalProcurementPanel({
                 })}
               </tbody>
             </table>
+          </div>
+          {/* Comes up at the foot of the window with the first box ticked, so it is
+              in sight wherever in the list the box is; clear of the assistant's button. */}
+          <div className="pointer-events-none sticky bottom-3 z-30 flex justify-center pl-3 pr-[72px] sm:pr-40">
+            <Reveal open={selectedIds.length > 0}>
+              <div className="pointer-events-auto my-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-slate-900 py-2 pl-4 pr-2 text-[13px] text-white" data-testid="pr-combine-bar" role="status">
+                <span>{selectedIds.length > 1 ? tr("combineSelected").replace("{count}", String(selectedIds.length)) : tr("combineOneMore")}</span>
+                <span className="flex items-center gap-1">
+                  {selectedIds.length > 1 && (
+                    <button type="button" className={listButtonClass.primary} disabled={combining} onClick={() => void combineSelected(selectedIds)} data-testid="pr-combine-action">
+                      {tr("combineAction")}
+                    </button>
+                  )}
+                  <button type="button" className="inline-flex h-8 items-center rounded-lg px-3 text-[13px] text-slate-300 hover:bg-white/10 hover:text-white max-sm:h-9" onClick={() => setCombineIds([])} data-testid="pr-combine-clear">
+                    {tr("combineClear")}
+                  </button>
+                </span>
+              </div>
+            </Reveal>
           </div>
           {loaded && <ListPager page={paged.page} pageSize={PR_LIST_PAGE_SIZE} total={shownRows.length} onPage={paged.setPage} testId="pr-list-pager" />}
         </ListCard>

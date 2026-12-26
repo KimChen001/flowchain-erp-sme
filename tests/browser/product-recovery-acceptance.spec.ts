@@ -68,7 +68,8 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await expect(page.getByText("Acme Components").first()).toBeVisible();
   // Read in the list: the Status filter offers "部分收货" (partially received) too.
   await expect(page.locator("tbody").getByText("部分收货").first()).toBeVisible();
-  await expect(page.locator("tbody").getByText("发票差异").first()).toBeVisible();
+  // The invoice's state names the difference itself, not only that there is one.
+  await expect(page.locator("tbody").getByText("价格差异").first()).toBeVisible();
   await capture(page, "01-procurement-orders");
 
   await page.goto("/app/procurement/order-lines");
