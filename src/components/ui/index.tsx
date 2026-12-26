@@ -378,8 +378,8 @@ export function SegmentedControl({ options, value, onChange }: {
   return (
     <div className="flex p-0.5 rounded-lg" style={{ background: A.gray5 }}>
       {options.map((opt) => (
-        <button key={opt.value} onClick={() => onChange(opt.value)}
-          className="relative px-3 py-1 rounded-md text-xs font-medium transition-colors duration-150"
+        <button key={opt.value} type="button" aria-pressed={value === opt.value} onClick={() => onChange(opt.value)}
+          className="relative whitespace-nowrap px-3 py-1 rounded-md text-xs font-medium transition-colors duration-150"
           style={{ color: value === opt.value ? A.label : A.sub }}>
           {/* The white tile slides to the choice. */}
           {value === opt.value && <motion.span layoutId={pill} className="absolute inset-0 rounded-md" style={{ background: A.white, boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }} transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} aria-hidden="true" />}

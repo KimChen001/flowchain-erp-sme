@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { A, Card } from "../../components/ui";
 import { EntityLink } from "../../components/business/EntityLink";
 import { listRowClass } from "../../components/ui/listLayout";
-import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNumericRightClass, thClass } from "../../components/ui/workbenchTable";
+import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNumericRightClass, thClass } from "../../components/ui/workbenchTable";
 import { useI18n } from "../../i18n/I18n";
 import { apiJson } from "../../lib/api-client";
 import { formatCalendarDay } from "../../lib/format";
@@ -174,12 +174,11 @@ export function SupplierReliabilityCard({ suppliers, loadKey = 0, hidden = false
         <p className="px-5 py-6 text-center text-xs" style={{ color: A.sub }} data-testid="supplier-reliability-empty">{emptyText}</p>
       ) : (
         <div className={tableScrollClass} ref={listTableCardsRef}>
-          <table className={`w-full min-w-[880px] text-left ${tableBodyTextClass}`} data-testid="supplier-reliability-table">
+          <table className={`w-full min-w-[690px] text-left ${tableBodyTextClass}`} data-testid="supplier-reliability-table">
             <thead>
               <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
-                <th className={`${thClass} sticky left-0 z-20 bg-white align-bottom`} style={{ color: A.gray1 }}>{t("Supplier code")}</th>
-                <th className={`${thClass} align-bottom`} style={{ color: A.gray1 }}>{t("Supplier name")}</th>
-                {headers.map(([label, tip]) => <th key={label} title={t(tip)} className={`${thClass} align-bottom !whitespace-normal !px-3 min-w-[84px] max-w-[130px] text-right`} style={{ color: A.gray1 }}>{t(label)}</th>)}
+                <th className={`${thClass} align-bottom`} style={{ color: A.gray1 }}>{t("Supplier")}</th>
+                {headers.map(([label, tip]) => <th key={label} title={t(tip)} className={`${thClass} align-bottom !whitespace-normal !px-3 min-w-[72px] max-w-[130px] text-right`} style={{ color: A.gray1 }}>{t(label)}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -188,8 +187,10 @@ export function SupplierReliabilityCard({ suppliers, loadKey = 0, hidden = false
                 const cells = [...(showRevisions ? revisionCells(row?.revisions ?? null) : []), ...(showReplies ? replyCells(row?.replies ?? null) : [])];
                 return (
                   <tr key={supplier.id} className={listRowClass} data-testid={`supplier-reliability-row-${supplier.id}`} style={{ borderBottom: index < rows.listed.length - 1 ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
-                    <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}><EntityLink kind="supplier" id={supplier.id} className={tableLinkClass}>{supplier.supplierCode}</EntityLink></td>
-                    <td className={`${tdNameClass} max-w-[170px]`} title={supplier.supplierName}><div className="truncate font-medium" style={{ color: A.label }}>{supplier.supplierName}</div></td>
+                    <td className={`${tdNameClass} max-w-[220px]`} title={supplier.supplierName}>
+                      <EntityLink kind="supplier" id={supplier.id} className={`${tableLinkClass} block truncate`}>{supplier.supplierName}</EntityLink>
+                      <div className="truncate text-xs" style={{ color: A.sub }}>{supplier.supplierCode}</div>
+                    </td>
                     {cells.map((cell, column) => <td key={column} className={`${tdNumericRightClass} !px-3`}>{cell}</td>)}
                   </tr>
                 );

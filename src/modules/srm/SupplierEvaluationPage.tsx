@@ -1,10 +1,10 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import { RefreshCw, Search } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
-import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass } from "../../components/ui/workbenchTable";
+import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass } from "../../components/ui/workbenchTable";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ListSearchCard, ListStateBlock, RefreshButton, ResetButton, StatusChip, listRowClass, rowActionClass, statusToneOf } from "../../components/ui/listLayout";
+import { ListSearchCard, ListStateBlock, RefreshButton, ResetButton, StatusChip, listRowClass, statusToneOf } from "../../components/ui/listLayout";
 import { useI18n } from "../../i18n/I18n";
 import { useMasterDataWriteAccess } from "../master-data/writeAccess";
 import { supplierCopy } from "./supplierCopy";
@@ -156,7 +156,7 @@ export default function SupplierEvaluationPage() {
   const refresh = () => { load(); loadInsights(); setReliabilityLoads((n) => n + 1); };
   // The total is every supplier under the search and status; tier and owner narrow what is shown.
   const total = counts?.all ?? rows.length;
-  const columns = 10 + (canEdit ? 1 : 0);
+  const columns = METRIC_HEADERS.length + 2;
 
   return (
     <div className="space-y-5" data-testid="supplier-evaluation">
@@ -226,35 +226,29 @@ export default function SupplierEvaluationPage() {
           <ListStateBlock state="empty" title={t(filtered ? "No suppliers match these filters" : "No suppliers yet")} detail={t(filtered ? "Reset the filters to see every supplier." : "Add suppliers on the Suppliers tab, or import a file of suppliers, to evaluate them here.")} />
         ) : (
           <div className={tableScrollClass} ref={listTableCardsRef}>
-            {/* The table is sized to fit the card on a 1366 px screen and wider:
-                the Business owner header wraps, the name column is capped at
-                170 px and the six figure columns are tighter. Wider than the
-                card, the sticky Actions column would cover the Tier column. */}
-            <table className={`w-full min-w-[1040px] text-left ${tableBodyTextClass}`} data-testid="supplier-evaluation-table">
+            {/* Who the supplier is takes one column (its name over its code and
+                owner) and the tier is its own button, so the six indicators
+                and the tier fit beside each other from a tablet up. */}
+            <table className={`w-full min-w-[690px] text-left ${tableBodyTextClass}`} data-testid="supplier-evaluation-table">
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
-                  <th className={`${thClass} sticky left-0 z-20 bg-white align-bottom`} style={{ color: A.gray1 }}>{t("Supplier code")}</th>
-                  <th className={`${thClass} align-bottom`} style={{ color: A.gray1 }}>{t("Supplier name")}</th>
-                  <th className={`${thClass} align-bottom !whitespace-normal max-w-[104px]`} style={{ color: A.gray1 }}>{t("Business owner")}</th>
-                  {METRIC_HEADERS.map((label) => <th key={label} title={METRIC_HEADER_TIPS[label] ? t(METRIC_HEADER_TIPS[label]) : undefined} className={`${thClass} align-bottom !whitespace-normal !px-3 min-w-[72px] max-w-[120px] text-right`} style={{ color: A.gray1 }}>{t(label)}</th>)}
+                  <th className={`${thClass} align-bottom`} style={{ color: A.gray1 }}>{t("Supplier")}</th>
+                  {METRIC_HEADERS.map((label) => <th key={label} title={METRIC_HEADER_TIPS[label] ? t(METRIC_HEADER_TIPS[label]) : undefined} className={`${thClass} align-bottom !whitespace-normal !px-3 min-w-[64px] max-w-[120px] text-right`} style={{ color: A.gray1 }}>{t(label)}</th>)}
                   <th className={`${thClass} align-bottom`} style={{ color: A.gray1 }}>{t("Tier")}</th>
-                  {canEdit && <th className={`${thClass} sticky right-0 z-20 bg-white align-bottom`} style={{ color: A.gray1 }}>{t("Actions")}</th>}
                 </tr>
               </thead>
               <tbody>
                 {shown.map((row, index) => {
                   const insight = insightOf(row.id);
+                  const under = [row.supplierCode, row.businessOwner?.name].filter(Boolean).join(" · ");
                   return (
                     <Fragment key={row.id}>
                       <tr className={listRowClass} data-testid={`supplier-evaluation-row-${row.id}`} style={{ borderBottom: index < shown.length - 1 || editing === row.id ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
-                        <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                          <EntityLink kind="supplier" id={row.id} className={tableLinkClass}>{row.supplierCode}</EntityLink>
-                        </td>
-                        <td className={`${tdNameClass} max-w-[170px]`} title={row.supplierName}>
-                          <div className="truncate font-medium" style={{ color: A.label }}>{row.supplierName}</div>
+                        <td className={`${tdNameClass} max-w-[220px]`} title={[row.supplierName, under].join(" · ")}>
+                          <EntityLink kind="supplier" id={row.id} className={`${tableLinkClass} block truncate`}>{row.supplierName}</EntityLink>
+                          <div className="truncate text-xs" style={{ color: A.sub }}>{under}</div>
                           {row.status !== "active" && <div className="mt-0.5"><StatusChip label={t(STATUS_LABEL[row.status])} tone={statusToneOf(row.status)} /></div>}
                         </td>
-                        <td className={tdNowrapClass} style={{ color: A.sub }}>{row.businessOwner?.name || "—"}</td>
                         <td className={`${tdNumericRightClass} !px-3`}>{spendCell(insight)}</td>
                         <td className={`${tdNumericRightClass} !px-3`}>{count(insight?.openPos)}</td>
                         <td className={`${tdNumericRightClass} !px-3`}>{count(insight?.overduePos)}</td>
@@ -262,20 +256,19 @@ export default function SupplierEvaluationPage() {
                         <td className={`${tdNumericRightClass} !px-3`}>{otifCell(insight)}</td>
                         <td className={`${tdNumericRightClass} !px-3`}>{count(insight?.openIssues)}</td>
                         <td className={tdNowrapClass} title={row.tierReason || undefined}>
-                          <TierChip tier={row.tier} short />
+                          {canEdit ? (
+                            <button type="button" data-testid="supplier-evaluation-set-tier" aria-expanded={editing === row.id} title={row.tierReason || t(row.tier === null ? "Set tier" : "Change tier")} aria-label={`${t(row.tier === null ? "Set tier" : "Change tier")}: ${row.supplierName}`} onClick={() => setEditing(editing === row.id ? null : row.id)} className="-ml-1 inline-flex min-h-8 items-center gap-1 rounded-lg px-1 hover:bg-slate-100">
+                              <TierChip tier={row.tier} short />
+                              <ChevronDown size={14} aria-hidden="true" className={`transition-[rotate] duration-200 ${editing === row.id ? "rotate-180" : ""}`} style={{ color: A.gray1 }} />
+                            </button>
+                          ) : <TierChip tier={row.tier} short />}
                           {tierReviewPrompted(row.tier, insight) && <div className="mt-0.5 text-[11px] text-amber-700" data-testid="supplier-tier-review-prompt" title={t("Tier 1, with on time or OTIF below 80% over the last 90 days. Tiers are set by your team: this is only a prompt to review.")}>{t("Review tier?")}</div>}
                         </td>
-                        {canEdit && <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                          <button type="button" data-testid="supplier-evaluation-set-tier" aria-expanded={editing === row.id} onClick={() => setEditing(editing === row.id ? null : row.id)} className={rowActionClass.neutral}>
-                            {t(row.tier === null ? "Set tier" : "Change tier")}
-                          </button>
-                        </td>}
                       </tr>
                       {editing === row.id && (
                         <tr>
                           <td colSpan={columns} className="px-4 pb-4">
                             <div className="max-w-3xl">
-                              <div className="mb-2 text-xs font-semibold" style={{ color: A.label }}>{row.supplierName}</div>
                               <TierForm supplier={row} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); await load(); }} />
                             </div>
                           </td>
