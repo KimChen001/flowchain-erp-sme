@@ -325,6 +325,9 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
 .fc-module-content .grid:has(> .fc-metric) { gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 639.98px) {
   .fc-module-content .grid > .fc-metric:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  /* Three plain counts fit side by side on a phone. */
+  .fc-module-content .grid.fc-three-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fc-module-content .grid.fc-three-counts > .fc-metric:last-child:nth-child(odd) { grid-column: auto; }
 }
 @media (min-width: 640px) {
   .fc-module-content .grid:has(> .fc-metric) { grid-template-columns: repeat(auto-fit, minmax(116px, 1fr)); }
@@ -433,7 +436,7 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
 .fc-link-line:hover { background: #f7f9fc; }
 .fc-link-line:active { background: #eef2f8; }
 .fc-link-icon { display: flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 9px; background: #eff6ff; color: #2563eb; }
-.fc-link-dot { width: 8px; height: 8px; border-radius: 999px; align-self: start; margin-top: 8px; }
+.fc-link-dot { width: 8px; height: 8px; border-radius: 999px; }
 .fc-link-go { color: #94a3b8; transition: translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1), color 160ms ease; }
 .fc-link-line:hover .fc-link-go { translate: 3px 0; color: #2563eb; }
 /* A press is felt: buttons and number cards give a little. */

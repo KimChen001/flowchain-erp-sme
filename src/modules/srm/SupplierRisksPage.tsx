@@ -78,7 +78,7 @@ export default function SupplierRisksPage() {
 
   return (
     <div className="space-y-5" data-testid="supplier-risks-page">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="fc-three-counts grid grid-cols-2 gap-3 lg:grid-cols-3">
         {KINDS.map((kind) => (
           <ActionableMetricCard
             key={kind.type}

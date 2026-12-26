@@ -119,7 +119,7 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
     <div className="space-y-5" data-testid={ending ? "contracts-ending-page" : "contracts-list-page"}>
       {ending ? (
         // How many wait in each state; what the state means is in the card's tooltip.
-        <div className="grid grid-cols-3 gap-3" data-testid="contracts-ending-explained">
+        <div className="fc-three-counts grid grid-cols-3 gap-3" data-testid="contracts-ending-explained">
           {ENDING_STATES.map((value) => <ActionableMetricCard key={value} label={t(STATE_LABEL[value])} value={count(counts?.[value])} description={t(STATE_EXPLANATION[value] || "")} to={`/app/contracts/list?state=${value}`} color={value === "past_end" ? A.red : A.orange} />)}
         </div>
       ) : (

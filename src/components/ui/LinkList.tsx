@@ -28,7 +28,7 @@ export function LinkList({ items, testId }: { items: LinkListItem[]; testId?: st
             {Icon ? <span className="fc-link-icon" aria-hidden="true"><Icon size={16} /></span> : <span className="fc-link-dot" style={{ background: dot || A.gray3 }} aria-hidden="true" />}
             <span className="min-w-0">
               <span className="block text-[13px] font-semibold leading-5">{title}</span>
-              {detail && <span className="block truncate text-[12px] leading-[18px]" style={{ color: A.sub }}>{detail}</span>}
+              {detail && <span className="block text-[12px] leading-[18px] sm:truncate" style={{ color: A.sub }}>{detail}</span>}
             </span>
             {end ? <span className="whitespace-nowrap text-[12px] leading-[18px] tabular-nums">{end}</span> : <span />}
             <ChevronRight size={16} className="fc-link-go" aria-hidden="true" />
