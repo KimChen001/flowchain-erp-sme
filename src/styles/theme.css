@@ -497,8 +497,11 @@ div.fc-link-line { grid-template-columns: 8px minmax(0, 1fr) auto; min-height: 4
 /* A press is felt: buttons and number cards give a little. */
 button.rounded-lg:active:not(:disabled), a.rounded-lg:active, .fc-metric:active .fc-metric-card, .fc-task-act > :active { scale: 0.97; }
 button.rounded-lg, a.rounded-lg, .fc-metric-card { transition-property: color, background-color, border-color, box-shadow, opacity, scale; transition-duration: 150ms; }
+/* Reset comes in when a filter does, and leaves its place free. */
+button.fc-reset.rounded-lg { transition-property: background-color, opacity, scale, visibility; transition-duration: 180ms; }
+button.fc-reset[data-idle] { visibility: hidden; opacity: 0; scale: 0.9; }
 @media (prefers-reduced-motion: reduce) {
-  .fc-task-line, .fc-task-act > *, .fc-task-more > svg, .fc-link-line, .fc-link-go, .fc-figure-line, .fc-figure-more, .fc-rate-line, button.rounded-lg, a.rounded-lg, .fc-metric-card { transition: none; }
+  .fc-task-line, button.fc-reset.rounded-lg, .fc-task-act > *, .fc-task-more > svg, .fc-link-line, .fc-link-go, .fc-figure-line, .fc-figure-more, .fc-rate-line, button.rounded-lg, a.rounded-lg, .fc-metric-card { transition: none; }
   button.rounded-lg:active, a.rounded-lg:active, .fc-metric:active .fc-metric-card, .fc-task-act > :active { scale: none; }
 }
 

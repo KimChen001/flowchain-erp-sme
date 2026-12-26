@@ -11,8 +11,8 @@ import { BusinessEntityLink } from "../../components/business/BusinessEntityLink
 import type { CustomerMaster, PrintTemplateCatalogItem } from "./standardData";
 import { orNotProvided, paymentTermLabel, useMasterDataCopy } from "./masterDataCopy";
 import { useMasterDataWriteAccess } from "./writeAccess";
-import { RowMenu, RowPopover } from "../../components/ui/listLayout";
-import { listTableCardsRef, tableBodyTextClass, tableMinSmClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
+import { RecordCell, RowMenu, RowPopover, StatusChip, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
+import { listTableCardsRef, tableBodyTextClass, tableScrollClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
 
 function creditStyle(status: string) {
   if (status === "正常") return { color: A.green, bg: "#f0faf4" };
@@ -191,26 +191,32 @@ export function CustomerTable({ customers, onChanged, creating = false, onCreati
       })() : null}
       {customers.length > 0 && (
         <div className={tableScrollClass} ref={listTableCardsRef}>
-          <table className={tableMinSmClass}>
-            <thead><tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
-              {["Customer code", "Customer name", "Contact", "Phone", "Address", "Credit status", "Payment terms", "Status", "Actions"].map((item) => <th key={item} className={item === "Actions" ? `${thClass} sticky right-0 z-20 bg-white` : thClass} style={{ color: A.gray1 }}>{copy(item)}</th>)}
+          {/* Who the customer is takes one column and the contact another; the
+              address is on the customer's own page. */}
+          <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`}>
+            <thead><tr style={listHeadRowStyle}>
+              {["Customer", "Contact", "Payment terms", "Credit status"].map((item) => <th key={item} className={thClass} style={{ color: A.gray1 }}>{copy(item)}</th>)}
+              <th className={thClass}><span className="sr-only">{copy("Actions")}</span></th>
             </tr></thead>
             <tbody>{customers.map((item, index) => {
               const credit = creditStyle(item.creditStatus);
               const inactive = item.status === "停用";
               return (
-                <tr key={item.code} className="transition-colors hover:bg-blue-50/40" style={{ borderBottom: index < customers.length - 1 ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
-                  <td className={tdIdClass}><BusinessEntityLink entityType="customer" entityId={item.code}>{item.code}</BusinessEntityLink></td>
-                  <td className={`${tdNameClass} max-w-[200px] truncate font-medium`}><BusinessEntityLink entityType="customer" entityId={item.code}>{item.name}</BusinessEntityLink></td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }}>{orNotProvided(item.contact)}</td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }}>{orNotProvided(item.phone)}</td>
-                  <td className="px-4 py-3 max-w-[160px] truncate" style={{ color: A.sub }} title={item.address || undefined}>{orNotProvided(item.address)}</td>
-                  <td className={tdNowrapClass}>{item.creditStatus ? <Chip label={copy(item.creditStatus)} color={credit.color} bg={credit.bg} /> : orNotProvided(item.creditStatus)}</td>
+                <tr key={item.code} className={listRowClass} style={listRowStyle(index, customers.length)}>
+                  <td className={`${tdNameClass} w-full max-w-0`}>
+                    <RecordCell title={`${item.name} · ${item.code}`} under={[item.code]}>
+                      <BusinessEntityLink entityType="customer" entityId={item.code}>{item.name}</BusinessEntityLink>
+                      {/* A customer in use is the usual case, so only one switched off says so. */}
+                      {inactive && <span className="ml-2"><StatusChip label={copy(item.status)} tone="neutral" /></span>}
+                    </RecordCell>
+                  </td>
+                  <td className={`${tdNowrapClass} max-w-[200px]`} style={{ color: A.sub }}>
+                    {item.contact || item.phone ? <><div className="truncate">{item.contact || item.phone}</div>{item.contact && item.phone && <div className="truncate text-xs tabular-nums">{item.phone}</div>}</> : orNotProvided("")}
+                  </td>
                   <td className={tdNowrapClass} style={{ color: A.sub }}>{orNotProvided(paymentTermLabel(item.paymentTerms, language))}</td>
-                  <td className={tdNowrapClass}><Chip label={item.status} color={inactive ? A.gray1 : A.green} bg={inactive ? A.gray6 : "#f0faf4"} /></td>
-                  <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                    <div className="flex items-center gap-1.5">
-                      <BusinessEntityLink entityType="customer" entityId={item.code} className="rounded-md bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-600">{copy("View")}</BusinessEntityLink>
+                  <td className={tdNowrapClass}>{item.creditStatus ? <Chip label={copy(item.creditStatus)} color={credit.color} bg={credit.bg} /> : orNotProvided(item.creditStatus)}</td>
+                  <td className={`${tdNowrapClass} text-right`}>
+                    <div className="flex items-center justify-end gap-1.5">
                       {/* Changing the status sits in the row's menu, as on the purchase order list. */}
                       {canEdit && item.id ? (
                         <RowMenu label={say("More", "更多")} testId={`customer-row-more-${item.code}`}>

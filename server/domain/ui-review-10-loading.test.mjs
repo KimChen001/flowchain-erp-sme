@@ -14,7 +14,7 @@ test('counts read "—" until their first answer arrives, never a 0 that is not 
 
   const items = await read('src/modules/master-data/ItemMasterWorkbench.tsx')
   assert.match(items, /description=\{loaded \? copy\("\{count\} active"/)
-  assert.match(items, /\{loaded \? copy\(items\.length === 1 \? "1 item, \{shown\} shown"/)
+  assert.match(items, /<ListCard title=\{copy\("Item list"\)\} total=\{loaded \? shown\.length : undefined\}/)
 
   const prices = await read('src/modules/master-data/ItemSupplierPricesPage.tsx')
   assert.match(prices, /setTotal\(page\.total\);\s+setReady\(true\);/)

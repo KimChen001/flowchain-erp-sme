@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState, useId } from "react";
+import React, { createContext, useContext, useLayoutEffect, useRef, useState, useId } from "react";
 import { ChevronDown, FileSpreadsheet, Plus, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
 import { A, Card, Field, FieldDrawing } from "./index";
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
@@ -73,9 +73,47 @@ export const rowActionClass = {
   danger: `${rowActionSize} bg-red-50 text-red-700 hover:bg-red-100`,
 };
 
+// Whether anything in the search row narrows the list. Outside a search row
+// it is taken as so.
+const ListNarrowed = createContext(true);
+
+// Reset shows only while there is something to reset. Its place is kept, so
+// the row does not move as one types.
 export function ResetButton({ onClick }: { onClick: () => void }) {
   const say = useListCopy();
-  return <button type="button" onClick={onClick} className={listButtonClass.secondary}>{say("reset")}</button>;
+  const narrowed = useContext(ListNarrowed);
+  return (
+    <button
+      type="button"
+      data-idle={narrowed ? undefined : ""}
+      className={`fc-reset ${listButtonClass.secondary}`}
+      onClick={(event) => {
+        onClick();
+        // The button goes with the filters: a keyboard user lands in the search.
+        if (event.detail === 0) event.currentTarget.closest(".fc-list-search")?.querySelector("input")?.focus();
+      }}
+    >{say("reset")}</button>
+  );
+}
+
+// A control holds something other than what it starts with: text, a date, a
+// tick, or any choice but the first.
+function narrows(control: HTMLInputElement | HTMLSelectElement) {
+  if (control instanceof HTMLSelectElement) return control.selectedIndex > 0;
+  if (control.type === "checkbox" || control.type === "radio") return control.checked;
+  return control.type !== "hidden" && control.type !== "file" && control.value !== "";
+}
+
+// A record in a list's first column: its name, with its code and what else
+// says which one it is on a second line.
+export function RecordCell({ children, under, title }: { children: React.ReactNode; under?: Array<React.ReactNode>; title?: string }) {
+  const parts = (under || []).filter((part) => part !== null && part !== undefined && part !== "");
+  return (
+    <div className="min-w-0" title={title}>
+      <div className="truncate font-medium" style={{ color: A.label }}>{children}</div>
+      {parts.length > 0 && <div className="truncate text-xs font-normal" style={{ color: A.sub }}>{parts.map((part, index) => <React.Fragment key={index}>{index ? " · " : ""}{part}</React.Fragment>)}</div>}
+    </div>
+  );
 }
 
 export function RefreshButton({ onClick }: { onClick: () => void }) {
@@ -168,11 +206,22 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
   const [filtersOpen, setFiltersOpen] = useState(false);
   const moreFiltersId = useId();
   const [first, ...rest] = React.Children.toArray(children);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const [narrowed, setNarrowed] = useState(false);
+  // Read from the controls themselves, so every list follows one rule. A
+  // filter a link brought in the address, with no control here, counts too.
+  const readRow = () => {
+    const controls = [...(rowRef.current?.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select") || [])].filter((control) => !actionsRef.current?.contains(control));
+    const inAddress = [...new URLSearchParams(window.location.search)].some(([key, value]) => value !== "" && !["page", "tab", "sort"].includes(key));
+    setNarrowed(activeFilters > 0 || inAddress || controls.some(narrows));
+  };
+  useLayoutEffect(readRow);
   return (
     <Card className="fc-list-search p-2.5">
       <h2 className="sr-only">{title}</h2>
       {subtitle && <p className="sr-only">{subtitle}</p>}
-      <div className="flex flex-wrap items-center gap-2" data-testid="list-search-fields">
+      <div ref={rowRef} onInput={readRow} className="flex flex-wrap items-center gap-2" data-testid="list-search-fields">
         <FilterField field={first} first />
         {rest.length > 0 && <div id={moreFiltersId} className={filtersOpen ? "contents" : "hidden md:contents"} data-testid="list-search-more-filters">{rest.map((field, index) => <FilterField key={index} field={field} first={false} />)}</div>}
         {rest.length > 0 && (
@@ -188,7 +237,7 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
             {filtersOpen ? say("hideFilters") : activeFilters > 0 ? say("filters", { count: activeFilters }) : say("filtersNone")}
           </button>
         )}
-        {actions && <div className="ml-auto flex flex-wrap items-center justify-end gap-1">{actions}</div>}
+        {actions && <div ref={actionsRef} className="ml-auto flex flex-wrap items-center justify-end gap-1"><ListNarrowed.Provider value={narrowed}>{actions}</ListNarrowed.Provider></div>}
       </div>
     </Card>
   );

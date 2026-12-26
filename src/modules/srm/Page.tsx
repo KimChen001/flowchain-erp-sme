@@ -14,8 +14,8 @@ import { ApiError, apiJson } from "../../lib/api-client";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { Reveal } from "../../components/motion/Motion";
 import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
-import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RefreshButton, ResetButton, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass } from "../../components/ui/listLayout";
+import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass } from "../../components/ui/listLayout";
 import { EntityLink } from "../../components/business/EntityLink";
 import { useI18n } from "../../i18n/I18n";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
@@ -124,7 +124,7 @@ const empty = (currency = "") => ({
 const statusLabel = { draft: "草稿", active: "启用", inactive: "停用" };
 // The list's long metric headers wrap to two lines; the list scrolls
 // sideways with the code and actions columns kept in view, as on purchase orders.
-const WRAPPED_HEADERS = new Set(["经营品类", "Business owner", "Spend, 12 months", "Open POs", "Overdue POs", "On time, 90 days", "OTIF, 90 days", "Open issues"]);
+const WRAPPED_HEADERS = new Set(["Spend, 12 months", "Open POs", "Overdue POs", "On time, 90 days", "OTIF, 90 days", "Open issues"]);
 // Two short words: narrow enough that the whole table fits a 1440 px screen.
 const SHORT_HEADERS = new Set(["Open POs", "Open issues"]);
 const NUMERIC_HEADERS = new Set(["Spend, 12 months", "Open POs", "Overdue POs", "On time, 90 days", "OTIF, 90 days", "Open issues"]);
@@ -861,62 +861,53 @@ export default function SupplierMasterPage({
           </div>
         </div>
           <div className={tableScrollClass}>
-            <table className={`w-full min-w-[1080px] text-left ${tableBodyTextClass}`}>
+            <table className={`w-full min-w-[660px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
                   {[
                     "供应商",
-                    "经营品类",
-                    "Business owner",
                     "Spend, 12 months",
                     "Open POs",
                     "Overdue POs",
                     "On time, 90 days",
                     "OTIF, 90 days",
                     "Open issues",
-                    "状态",
                     ...(writes.suppliers ? ["操作"] : []),
                   ].map((h) => (
-                    <th key={copy(h)} title={METRIC_HEADER_TIPS[h] ? copy(METRIC_HEADER_TIPS[h]) : undefined} className={`${thClass} align-bottom${WRAPPED_HEADERS.has(h) ? ` !whitespace-normal ${SHORT_HEADERS.has(h) ? "min-w-[64px]" : "min-w-[84px] sm:max-[1439px]:min-w-[72px]"} max-w-[120px]` : ""}${NUMERIC_HEADERS.has(h) ? " !px-3 text-right sm:max-[1439px]:!px-2" : ""}${h === "供应商" ? " sticky left-0 z-20 bg-white" : h === "操作" ? " sticky right-0 z-20 bg-white" : ""}`} style={{ color: A.gray1 }}>
+                    <th key={copy(h)} title={METRIC_HEADER_TIPS[h] ? copy(METRIC_HEADER_TIPS[h]) : undefined} className={`${thClass} align-bottom${WRAPPED_HEADERS.has(h) ? ` !whitespace-normal ${SHORT_HEADERS.has(h) ? "min-w-[64px]" : "min-w-[84px] sm:max-[1439px]:min-w-[72px]"} max-w-[120px]` : ""}${NUMERIC_HEADERS.has(h) ? " !px-3 text-right sm:max-[1439px]:!px-2" : ""}`} style={{ color: A.gray1 }}>
                       {/* One supplier per row: the singular, not the Suppliers module name. */}
-                      {h === "供应商" ? (language === "en-US" ? "Supplier" : "供应商") : copy(h)}
+                      {h === "供应商" ? (language === "en-US" ? "Supplier" : "供应商") : h === "操作" ? <span className="sr-only">{copy(h)}</span> : copy(h)}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {error ? <ListStateRow colSpan={writes.suppliers ? 11 : 10} state="error" title={copy("供应商数据加载失败")} onRetry={load} />
-                  : loading && rows.length === 0 ? <ListStateRow colSpan={writes.suppliers ? 11 : 10} state="loading" />
-                  : rows.length === 0 ? <ListStateRow colSpan={writes.suppliers ? 11 : 10} state="empty" title={copy(filtersApplied ? "没有符合筛选条件的供应商" : "暂无供应商")} detail={!filtersApplied && writes.suppliers ? copy("点击“新增供应商”开始维护供应商资料。") : undefined} />
+                {error ? <ListStateRow colSpan={writes.suppliers ? 8 : 7} state="error" title={copy("供应商数据加载失败")} onRetry={load} />
+                  : loading && rows.length === 0 ? <ListStateRow colSpan={writes.suppliers ? 8 : 7} state="loading" />
+                  : rows.length === 0 ? <ListStateRow colSpan={writes.suppliers ? 8 : 7} state="empty" title={copy(filtersApplied ? "没有符合筛选条件的供应商" : "暂无供应商")} detail={!filtersApplied && writes.suppliers ? copy("点击“新增供应商”开始维护供应商资料。") : undefined} />
                   : null}
                 {!error && supplierPage.pageRows.map((row, index) => (
                   <tr key={row.id} className={listRowClass} style={listRowStyle(index, supplierPage.pageRows.length)}>
-                    <td className={`${tdIdClass} sticky left-0 z-10 max-w-[240px] bg-white sm:max-[1439px]:max-w-[200px]`}>
-                      <EntityLink kind="supplier" id={row.id} className={tableLinkClass}>
-                        {row.supplierCode}
-                      </EntityLink>
-                      <div className="truncate text-[11px] font-medium" style={{ color: A.label }} title={row.supplierName}>{row.supplierName}</div>
+                    <td className={`${tdNameClass} w-full max-w-0`}>
+                      {/* Who the supplier is takes one column: its code, what it
+                          sells and who looks after it under its name. */}
+                      <RecordCell title={[row.supplierName, row.supplierCode, (row.categories || []).join(listSeparator), row.businessOwner?.name].filter(Boolean).join(" · ")} under={[row.supplierCode, (row.categories || []).join(listSeparator), row.businessOwner?.name]}>
+                        <EntityLink kind="supplier" id={row.id} className={tableLinkClass}>{row.supplierName}</EntityLink>
+                        {/* A supplier in use is the usual case, so only one that is not says so. */}
+                        {row.status !== "active" && <span className="ml-2"><StatusChip label={copy(statusLabel[row.status])} tone={statusToneOf(row.status)} /></span>}
+                      </RecordCell>
                     </td>
-                    <td className={`${tdNameClass} max-w-[200px] truncate`} style={{ color: A.sub }}>
-                      {(row.categories || []).join(listSeparator) || "—"}
-                    </td>
-                    <td className={tdNowrapClass} style={{ color: A.sub }}>{row.businessOwner?.name || "—"}</td>
                     <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{spendCell(insightOf(row.id))}</td>
                     <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{count(insightOf(row.id)?.openPos)}</td>
                     <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{count(insightOf(row.id)?.overduePos)}</td>
                     <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{onTimeCell(insightOf(row.id))}</td>
                     <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{otifCell(insightOf(row.id))}</td>
                     <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{count(insightOf(row.id)?.openIssues)}</td>
-                    <td className={tdNowrapClass}>
-                      <StatusChip label={copy(statusLabel[row.status])} tone={statusToneOf(row.status)} />
-                    </td>
-                    {writes.suppliers && <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                      <div className="flex items-center gap-1.5">
-                        <button type="button" onClick={() => startEdit(row)} className={rowActionClass.primary}>{copy("编辑")}</button>
-                        <button type="button" onClick={() => void toggle(row)} className={row.status === "active" ? rowActionClass.danger : rowActionClass.neutral}>
-                          {copy(row.status === "active" ? "Set inactive" : "Set active")}
-                        </button>
-                      </div>
+                    {writes.suppliers && <td className={`${tdNowrapClass} text-right`}>
+                      <RowMenu label={language === "en-US" ? "More" : "更多"} testId={`supplier-row-more-${row.supplierCode}`}>
+                        <button type="button" onClick={() => startEdit(row)} className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50">{copy("编辑")}</button>
+                        <button type="button" onClick={() => void toggle(row)} className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50">{copy(row.status === "active" ? "Set inactive" : "Set active")}</button>
+                      </RowMenu>
                     </td>}
                   </tr>
                 ))}

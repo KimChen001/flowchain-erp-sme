@@ -35,7 +35,7 @@ test('the long inventory and master data lists draw 50 rows at a time with the s
 
   // The item list's count names the rows on the page, as the PO list does.
   const items = await read('src/modules/master-data/ItemMasterWorkbench.tsx')
-  assert.match(items, /shown: formatNumber\(paged\.pageRows\.length\)/)
+  assert.match(items, /all=\{items\.length\} shown=\{paged\.pageRows\.length\}/)
 })
 
 test('an inventory document page has a title, its facts once, and pages its lines and movements', async () => {

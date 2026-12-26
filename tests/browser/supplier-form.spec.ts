@@ -40,6 +40,7 @@ test('supplier create and edit persist, preserve currency, and reject duplicates
   const result = await created; expect(result.status()).toBe(201);
   const { supplier } = await result.json();
   await expect(form).toHaveCount(0);
+  await page.getByTestId(/^supplier-row-more-/).locator('summary').click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(form.getByLabel('Supplier name', { exact: true })).toHaveValue('Boston Components');
   await expect(form.getByLabel('Default currency', { exact: true })).toHaveValue('USD');
@@ -85,7 +86,7 @@ test('read-only users cannot create suppliers', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible();
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('button', { name: 'New supplier', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+  await expect(page.getByTestId(/^supplier-row-more-/)).toHaveCount(0);
   await page.goto('/app/master-data/items');
   await expect(page.getByPlaceholder('Search by SKU or item name')).toBeVisible();
   await page.waitForLoadState('networkidle');
