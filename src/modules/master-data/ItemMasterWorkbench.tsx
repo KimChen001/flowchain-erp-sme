@@ -610,7 +610,7 @@ export default function ItemMasterWorkbench({
                   </td>
                   <td className={tdNumericRightClass}>{quantity(item.minimumOrderQuantity)}</td>
                   <td className={tdNumericRightClass}>{item.purchaseLeadTimeDays > 0 ? copy("{count} days", { count: quantity(item.purchaseLeadTimeDays) }) : <span style={{ color: A.gray2 }}>{NOT_PROVIDED}</span>}</td>
-                  <td className={`${tdNameClass} max-w-[140px] truncate min-[900px]:max-w-[220px]`} title={item.defaultSupplierId ? supplierLabel(item.defaultSupplierId) : undefined}>
+                  <td className={`${tdNameClass} max-w-[140px] truncate min-[900px]:max-w-[280px]`} title={item.defaultSupplierId ? supplierLabel(item.defaultSupplierId) : undefined}>
                     {item.defaultSupplierId
                       ? <EntityLink kind="supplier" id={item.defaultSupplierId} className={tableLinkClass}>{supplierLabel(item.defaultSupplierId)}</EntityLink>
                       : <span style={{ color: A.gray2 }}>{NOT_PROVIDED}</span>}

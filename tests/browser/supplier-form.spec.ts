@@ -40,7 +40,6 @@ test('supplier create and edit persist, preserve currency, and reject duplicates
   const result = await created; expect(result.status()).toBe(201);
   const { supplier } = await result.json();
   await expect(form).toHaveCount(0);
-  await page.getByTestId(/^supplier-row-more-/).locator('summary').click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(form.getByLabel('Supplier name', { exact: true })).toHaveValue('Boston Components');
   await expect(form.getByLabel('Default currency', { exact: true })).toHaveValue('USD');
@@ -87,6 +86,7 @@ test('read-only users cannot create suppliers', async ({ page }) => {
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('button', { name: 'New supplier', exact: true })).toHaveCount(0);
   await expect(page.getByTestId(/^supplier-row-more-/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
   await page.goto('/app/master-data/items');
   await expect(page.getByPlaceholder('Search by SKU or item name')).toBeVisible();
   await page.waitForLoadState('networkidle');
@@ -109,6 +109,12 @@ test('supplier search and category filters narrow the list as they change', asyn
   await page.goto('/app/master-data/suppliers');
   const row = (name: string) => page.getByRole('row').filter({ hasText: name });
   await expect(row(valves)).toHaveCount(1);
+  // Changing a supplier sits in its row's menu.
+  await page.getByTestId(`supplier-row-more-FLT-A-${stamp}`).locator('summary').click();
+  await expect(page.getByRole('button', { name: 'Set inactive', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByTestId('supplier-form').getByLabel('Supplier name', { exact: true })).toHaveValue(valves);
+  await page.goto('/app/master-data/suppliers');
   const search = page.getByLabel('Search suppliers', { exact: true });
   await expect(search).toHaveAttribute('placeholder', 'Code or name');
   // Name, ignoring case, then code, without pressing Refresh.
