@@ -40,7 +40,7 @@ test('workspace localization and base currency accept only governed values', () 
 test('PostgreSQL operational settings seed covers Phase 4 numbering and review policies', () => {
   const settings = mergeOperationalSettings({})
   // Supplier invoices keep the supplier's own number, so they have no rule.
-  for (const name of ['Return Request', 'Return Authorization', 'Return Posting', 'Customer Invoice', 'Credit Memo / Credit Note', 'Sales Order', 'Receiving Document']) {
+  for (const name of ['Return Request', 'Return Authorization', 'Return Posting', 'Customer Invoice', 'Customer Credit Note', 'Sales Order', 'Receiving Document']) {
     assert.ok(settings.numbering.rules.some(rule => rule.document === name))
   }
   for (const name of ['Return Authorization', 'Supplier Invoice Match Exception', 'Payable Approval', 'Customer Credit Note Approval']) {

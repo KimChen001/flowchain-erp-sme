@@ -41,6 +41,7 @@ test('every Chinese route and primary-navigation label has an English display ma
 const ENGLISH_COVERED = [
   'src/modules/finance/OperationalFinanceO2cWorkbench.tsx',
   'src/modules/finance/OperationalFinanceP2pWorkbench.tsx',
+  'src/modules/finance/CreditScreens.tsx',
   'src/modules/finance/SupplierInvoiceScreens.tsx',
   'src/modules/finance/PaymentRecords.tsx',
   'src/modules/finance/FinanceControls.tsx',

@@ -114,7 +114,7 @@ export function CustomerPicker<T extends PickerCustomer>({
             id={listId}
             role="listbox"
             aria-label={say("Matching customers", "匹配的客户")}
-            className="absolute left-0 right-0 z-30 mt-1 max-h-72 overflow-auto rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg"
+            className="absolute left-0 right-0 z-[35] mt-1 max-h-72 overflow-auto rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg"
           >
             {shown.map((customer, index) => (
               <li

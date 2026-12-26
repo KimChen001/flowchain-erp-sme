@@ -85,6 +85,54 @@ test("a rejected overcharge is not offered for approval and can be cancelled", a
   await expect(page.getByTestId("supplier-invoice-detail")).toContainText(/Cancelled|已取消/);
 });
 
+// An approval made by mistake is taken back while nothing has followed it (order
+// changes and reverse flows design, decision RV4): the invoice goes back to its
+// match, to be approved again, on the same bill to pay, or cancelled.
+test("an approval is reversed with a reason, then given again or the invoice cancelled", async ({ page }) => {
+  await signIn(page, "manager@example.com");
+  await enterInvoice(page, "UI-INV-UNDO", "1");
+  await run(page, "invoice-submit");
+  await run(page, "invoice-match");
+  await run(page, "invoice-approve");
+  const payable = page.getByTestId("supplier-invoice-payable");
+  await expect(payable).toContainText("AP-UI-INV-UNDO");
+  const status = page.getByTestId("supplier-invoice-status");
+  await expect(status).toContainText(/To pay|待付款/);
+
+  const shot = async (name: string) => {
+    if (process.env.FLOWCHAIN_SHOTS) await page.screenshot({ path: `${process.env.FLOWCHAIN_SHOTS}/${name}.png`, fullPage: true });
+  };
+  await shot("supplier-approved");
+  const reverse = async (reason: string) => {
+    await page.getByTestId("invoice-reverse-approval").click();
+    const dialog = page.getByTestId("invoice-reverse-approval-dialog");
+    await expect(dialog).toContainText("UI-INV-UNDO");
+    await expect(dialog.getByTestId("invoice-reverse-approval-dialog-confirm")).toHaveAttribute("aria-disabled", "true");
+    await dialog.getByTestId("invoice-reverse-approval-dialog-field").fill(reason);
+    await shot("supplier-reverse-dialog");
+    await dialog.getByTestId("invoice-reverse-approval-dialog-confirm").click();
+    await expect(page.getByTestId("invoice-reverse-approval")).toHaveCount(0);
+  };
+  await reverse("Approved the wrong invoice");
+  await expect(status).toContainText(/Matched|已匹配/);
+  await expect(page.getByTestId("supplier-invoice-payable-cancelled")).toContainText("Approved the wrong invoice");
+  await shot("supplier-reversed");
+  await expect(page.getByTestId("payable-hold")).toHaveCount(0);
+
+  await run(page, "invoice-approve");
+  await expect(status).toContainText(/To pay|待付款/);
+  await expect(payable).toContainText("AP-UI-INV-UNDO");
+  await expect(page.getByTestId("supplier-invoice-payable-cancelled")).toHaveCount(0);
+
+  await reverse("Sent to us twice");
+  await page.getByTestId("invoice-cancel").click();
+  const cancel = page.getByTestId("invoice-cancel-dialog");
+  await cancel.getByTestId("invoice-cancel-dialog-field").fill("Sent to us twice");
+  await cancel.getByTestId("invoice-cancel-dialog-confirm").click();
+  await expect(status).toContainText(/Cancelled|已取消/);
+  await expect(page.getByTestId("invoice-approve")).toHaveCount(0);
+});
+
 // A price difference is one difference: the match does not raise it again as
 // an amount difference (design audit B2, L2-03).
 test("a price difference is one difference, approved with one note", async ({ page }) => {

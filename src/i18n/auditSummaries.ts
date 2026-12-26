@@ -202,6 +202,7 @@ const RULES: Array<[RegExp, string | null, string]> = [
   [/^Customer invoice submit completed\.$/, "Customer invoice submitted for approval.", "销售发票已提交审批。"],
   [/^Customer invoice approve completed\.$/, "Customer invoice approved.", "销售发票已批准。"],
   [/^Customer invoice issue completed\.$/, "Customer invoice issued to the customer.", "销售发票已开具给客户。"],
+  [/^Supplier invoice approval reversed; its payable is cancelled\.$/, null, "采购发票审批已撤销，对应的应付款已取消。"],
   [/^Customer invoice cancelled before it was issued; its shipped quantity can be invoiced again\.$/, null, "销售发票在开具前已取消；其已发货数量可重新开票。"],
   [/^Customer credit note draft created from posted return receipt\.$/, null, "已根据已过账的退货收货创建客户贷项通知单草稿。"],
   [/^Customer credit note approved without refund execution\.$/, null, "客户贷项通知单已批准，未执行退款。"],

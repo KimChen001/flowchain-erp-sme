@@ -15,7 +15,8 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
-import { Notice, StatusChip, TwoStepAction, field, message, shownBillStatus } from "./FinanceControls";
+import { Notice, StatusChip, TwoStepAction, field, message, shownBillStatus, shownPayableStatus } from "./FinanceControls";
+import { CreateInvoiceCredit, InvoiceCredits, fullyCredited } from "./CreditScreens";
 import { PaymentRecords } from "./PaymentRecords";
 import { addCalendarDays } from "../../lib/prefill";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
@@ -28,7 +29,14 @@ import { knownCodeText } from "../../lib/apiErrorText";
 const REFUSALS: Record<string, readonly [string, string]> = {
   FINANCE_VERSION_CONFLICT: ["This record was changed by someone else. Refresh and try again.", "该记录已被他人修改，请刷新后重试。"],
   SUPPLIER_INVOICE_STATUS_INVALID: ["This supplier invoice's status does not allow this step. Refresh to see where it stands.", "当前状态的采购发票不能执行此操作，请刷新后查看。"],
-  SUPPLIER_INVOICE_HAS_CREDITS: ["A credit memo is recorded against this supplier invoice, so it cannot be cancelled.", "该采购发票已登记贷项通知单，不能取消。"],
+  SUPPLIER_INVOICE_HAS_CREDITS: ["A credit note is recorded against this supplier invoice, so it cannot be cancelled.", "该采购发票已登记贷项通知单，不能取消。"],
+  SUPPLIER_INVOICE_NOT_APPROVED: ["Only an approved supplier invoice can have its approval reversed.", "只有已批准的采购发票可以撤销审批。"],
+  SUPPLIER_INVOICE_REVERSAL_ON_HOLD: ["This supplier invoice is on hold. Release the hold first.", "该采购发票已暂停付款，请先解除暂停再撤销审批。"],
+  SUPPLIER_INVOICE_REVERSAL_PAID: ["A payment is recorded for this supplier invoice.", "该采购发票已登记付款，不能撤销审批。如付款登记有误，请先作废该付款。"],
+  SUPPLIER_INVOICE_REVERSAL_CREDITED: ["An approved credit note is taken off this supplier invoice.", "该采购发票已用已批准的贷项通知单抵减，不能撤销审批，请用新的贷项通知单更正。"],
+  SUPPLIER_INVOICE_REVERSAL_EXPORTED: ["This supplier invoice is ready for the accounting export.", "该采购发票已准备导出到会计系统，不能撤销审批，请用贷项通知单更正。"],
+  SUPPLIER_INVOICE_REVERSAL_SETTLEMENT: ["A settlement names this supplier invoice.", "已有结算单使用该采购发票，不能撤销审批。"],
+  SUPPLIER_INVOICE_REVERSAL_REASON_REQUIRED: ["Enter why the approval is reversed.", "请填写撤销审批的原因。"],
   SUPPLIER_INVOICE_RECEIPT_ALREADY_LINKED: ["This supplier invoice already names its receipt.", "该采购发票已关联收货单。"],
   SUPPLIER_INVOICE_RECEIPT_NOT_POSTED: ["The receipt is not posted or was reversed.", "该收货单未过账或已冲销。"],
   SUPPLIER_INVOICE_RECEIPT_OTHER_PO: ["The receipt belongs to another purchase order.", "该收货单属于其他采购订单。"],
@@ -1090,47 +1098,50 @@ function billReadFailure(reason: unknown): BillReadFailure {
   return "error";
 }
 
-// Cancelling a supplier invoice asks why in a dialog, as cancelling a
-// customer invoice, a receipt or a PO does (design audit U-17; it was an
-// in-page panel): the server's preview first, then the cancel.
-function CancelSupplierInvoice({ base, version, number, onDone }: { base: string; version: Record<string, unknown>; number: string; onDone: () => void }) {
+// Cancelling a supplier invoice, or taking its approval back, asks why in a
+// dialog, as cancelling a customer invoice, a receipt or a PO does (design
+// audit U-17; it was an in-page panel): the server's preview first, then the
+// step.
+function ReasonedStep({ previewUrl, runUrl, version, label, tone, testId, title, description, keep, reasonLabel, done, failed, onDone }: {
+  previewUrl: string; runUrl: string; version: Record<string, unknown>; label: string; tone: "danger" | "secondary"; testId: string;
+  title: string; description: string; keep: string; reasonLabel: string; done: string; failed: readonly [string, string]; onDone: () => void;
+}) {
   const { t, language } = useI18n();
-  const say = (english: string, chinese: string) => (language === "en-US" ? english : chinese);
   const dialog = useConfirm();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const cancel = async () => {
+  const run = async () => {
     setError("");
     const reason = await dialog.prompt({
-      title: say(`Cancel ${number}?`, `取消 ${number}？`),
-      description: say("It will not be approved or paid. Its purchase order and receipt stay as they are.", "该发票将不会被批准或付款，其采购订单和收货单保持不变。"),
+      title,
+      description,
       tone: "danger",
-      confirmLabel: t("finance.action.cancel"),
-      cancelLabel: say("Keep invoice", "保留发票"),
-      testId: "invoice-cancel-dialog",
-      field: { label: t("finance.cancelReason"), maxLength: 500 },
+      confirmLabel: label,
+      cancelLabel: keep,
+      testId: `${testId}-dialog`,
+      field: { label: reasonLabel, maxLength: 500 },
     });
     if (reason === null) return;
     const body = { ...version, reason, resolution: reason };
     setBusy(true);
     try {
-      const plan = await apiJson<{ allowed: boolean; blockingIssues?: Array<{ code?: string; message?: string }> }>(`${base}/cancel-preview`, { method: "POST", body: JSON.stringify(body) });
+      const plan = await apiJson<{ allowed: boolean; blockingIssues?: Array<{ code?: string; message?: string }> }>(previewUrl, { method: "POST", body: JSON.stringify(body) });
       if (!plan.allowed) {
         setError((plan.blockingIssues?.[0] && issueText(plan.blockingIssues[0], language)) || t("finance.loadFailed"));
         return;
       }
-      await apiJson(`${base}/cancel`, { method: "POST", body: JSON.stringify({ ...body, idempotencyKey: createSecureClientMutationId("p2p") }) });
-      toast.success(say(`Cancelled ${number}`, `已取消 ${number}`));
+      await apiJson(runUrl, { method: "POST", body: JSON.stringify({ ...body, idempotencyKey: createSecureClientMutationId("p2p") }) });
+      toast.success(done);
       onDone();
     } catch (cause) {
-      setError(procurementErrorText(cause, language, ["The supplier invoice could not be cancelled. Try again.", "采购发票取消失败，请重试。"]));
+      setError(procurementErrorText(cause, language, failed));
     } finally {
       setBusy(false);
     }
   };
   return (
     <>
-      <button type="button" data-testid="invoice-cancel" disabled={busy} onClick={() => void cancel()} className={listButtonClass.danger}>{t("finance.action.cancel")}</button>
+      <button type="button" data-testid={testId} disabled={busy} onClick={() => void run()} className={listButtonClass[tone]}>{label}</button>
       {error && <div className="w-full"><Notice>{error}</Notice></div>}
       {dialog.element}
     </>
@@ -1229,7 +1240,7 @@ export function SupplierInvoiceDetail() {
   const paymentStatus = data.paymentStatus ?? (payable && ["settled", "partially_settled"].includes(payable.status) ? payable.status : null);
   const shownStatus = shownBillStatus({ ...data, paymentStatus });
   // When the invoice has no step of its own left, the payable's is the next one.
-  const invoiceSteps = actions.filter((action) => !["link_receipt", "revise", "dismiss_duplicate"].includes(action)).length;
+  const invoiceSteps = actions.filter((action) => !["link_receipt", "revise", "dismiss_duplicate", "reverse_approval"].includes(action)).length;
   const nextOnPayable = payableActions.includes("record_payment")
     ? say("Next: record the payment", "下一步：登记付款")
     : payableActions.includes("release")
@@ -1252,7 +1263,7 @@ export function SupplierInvoiceDetail() {
               <span data-testid="supplier-invoice-status">
                 {readyToApprove
                   ? <ToneChip label={say("Variance approved, ready to approve", "差异已批准，待批准")} tone="warning" testId="supplier-invoice-ready-to-approve" />
-                  : <StatusChip status={shownStatus} />}
+                  : <StatusChip status={fullyCredited(payable) ? "credited" : shownStatus} />}
               </span>
             </div>
             <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="supplier-invoice-sources">
@@ -1286,10 +1297,29 @@ export function SupplierInvoiceDetail() {
           {/* An invoice the match held is matched again, e.g. after a late receipt (design audit L2-04). */}
           {actions.includes("match") && <TwoStepAction label={data.status === "exception" ? say("Match again", "重新匹配") : t("finance.action.match")} testId="invoice-match" oneStep previewUrl={`${base}/match-preview`} runUrl={`${base}/match`} payload={() => version} onDone={load} />}
           {actions.includes("approve") && <TwoStepAction label={t("finance.action.approve")} testId="invoice-approve" tone={inException ? "secondary" : "primary"} oneStep previewUrl={`${base}/approve-preview`} runUrl={`${base}/approve`} payload={() => version} issueText={duplicateIssueText(t)} issueDetail={(issue) => <DuplicateApprovalDetail issue={issue} />} onDone={() => { toast.success(say(`Approved ${data.invoiceNumber}`, `已批准 ${data.invoiceNumber}`)); load(); }} />}
-          {actions.includes("cancel") && <CancelSupplierInvoice base={base} version={version} number={data.invoiceNumber} onDone={load} />}
+          {actions.includes("cancel") && <ReasonedStep
+            previewUrl={`${base}/cancel-preview`} runUrl={`${base}/cancel`} version={version} testId="invoice-cancel" tone="danger"
+            label={t("finance.action.cancel")} reasonLabel={t("finance.cancelReason")} keep={say("Keep invoice", "保留发票")}
+            title={say(`Cancel ${data.invoiceNumber}?`, `取消 ${data.invoiceNumber}？`)}
+            description={say("It will not be approved or paid. Its purchase order and receipt stay as they are.", "该发票将不会被批准或付款，其采购订单和收货单保持不变。")}
+            done={say(`Cancelled ${data.invoiceNumber}`, `已取消 ${data.invoiceNumber}`)}
+            failed={["The supplier invoice could not be cancelled. Try again.", "采购发票取消失败，请重试。"]}
+            onDone={load}
+          />}
           {!invoiceSteps && (nextOnPayable
-            ? <a href="#supplier-invoice-payable" onClick={scrollToCard("supplier-invoice-payable")} className={`text-sm font-semibold text-blue-600 hover:underline ${phoneTapClass}`} data-testid="supplier-invoice-next">{nextOnPayable}</a>
-            : <span className="text-xs text-slate-500" data-testid="supplier-invoice-no-actions">{payable?.status === "settled" ? say("Paid in full. Nothing else to do.", "已全额付款，无需其他操作。") : t("finance.noActions")}</span>)}
+            ? <a href="#supplier-invoice-payable" onClick={scrollToCard("supplier-invoice-payable")} className={`self-center text-sm font-semibold text-blue-600 hover:underline ${phoneTapClass}`} data-testid="supplier-invoice-next">{nextOnPayable}</a>
+            : <span className="text-xs text-slate-500" data-testid="supplier-invoice-no-actions">{payable?.status === "settled" ? fullyCredited(payable) ? say("Fully credited. Nothing else to do.", "已全额贷记，无需其他操作。") : say("Paid in full. Nothing else to do.", "已全额付款，无需其他操作。") : t("finance.noActions")}</span>)}
+          {payable && !["cancelled", "settled"].includes(payable.status) && <CreateInvoiceCredit kind="supplier" invoiceId={data.id} />}
+          {/* Offered only while nothing has followed the approval (decision RV4). */}
+          {actions.includes("reverse_approval") && <ReasonedStep
+            previewUrl={`${base}/reverse-approval-preview`} runUrl={`${base}/reverse-approval`} version={version} testId="invoice-reverse-approval" tone="secondary"
+            label={say("Reverse approval", "撤销审批")} reasonLabel={say("Why is the approval reversed?", "为什么撤销审批？")} keep={say("Keep approval", "保留审批")}
+            title={say(`Reverse the approval of ${data.invoiceNumber}?`, `撤销 ${data.invoiceNumber} 的审批？`)}
+            description={say("It will no longer be payable. It can then be approved again or cancelled.", "该发票不再待付款，之后可以重新批准或取消。")}
+            done={say(`Approval of ${data.invoiceNumber} reversed`, `已撤销 ${data.invoiceNumber} 的审批`)}
+            failed={["The approval could not be reversed. Try again.", "撤销审批失败，请重试。"]}
+            onDone={load}
+          />}
         </div>
       </Card>
 
@@ -1321,17 +1351,22 @@ export function SupplierInvoiceDetail() {
 
       {data.match && !matchClear(data.match) && <MatchCard invoice={data} onDone={load} />}
 
+      <InvoiceCredits kind="supplier" invoiceId={data.id} credits={data.supplierCreditMemos || []} />
+
       {payable && (
         <Card className="space-y-3 p-5" data-testid="supplier-invoice-payable" id="supplier-invoice-payable">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.payables")} · {payable.obligationNumber || payable.id}</h2>
             {/* The payable's total stays here; what is paid and still owed is under it. */}
-            <div className="flex items-center gap-2" data-testid="supplier-invoice-payable-total"><strong>{money(payable.originalAmount ?? data.totalAmount, payable.currency, locale)}</strong><StatusChip status={payable.status} /></div>
+            <div className="flex items-center gap-2" data-testid="supplier-invoice-payable-total"><strong>{money(payable.originalAmount ?? data.totalAmount, payable.currency, locale)}</strong><StatusChip status={fullyCredited(payable) ? "credited" : shownPayableStatus(payable.status)} /></div>
           </div>
           {payable.notReceivedAmount !== null && payable.notReceivedAmount !== undefined && Number(payable.notReceivedAmount) > 0 && (
             <p className="text-xs text-slate-600" data-testid="supplier-invoice-payable-not-received">{say(`Covers what was received: ${money(payable.notReceivedAmount, payable.currency, locale)} invoiced for goods not received is not payable.`, `按已收数量生成：发票中未收到货物的 ${money(payable.notReceivedAmount, payable.currency, locale)} 不付款。`)}</p>
           )}
-          <PaymentRecords kind="payable" obligation={payable} onDone={load} />
+          {/* Cancelled when its approval was reversed: nothing to pay, only why. */}
+          {payable.status === "cancelled"
+            ? <p className="text-xs text-slate-600" data-testid="supplier-invoice-payable-cancelled">{payable.cancellationReason ? say(`Approval reversed: ${payable.cancellationReason}`, `已撤销审批：${payable.cancellationReason}`) : say("Nothing to pay.", "无需付款。")}</p>
+            : <PaymentRecords kind="payable" obligation={payable} onDone={load} />}
           <div className="flex flex-wrap gap-2">
             {/* No export exists yet, so "Mark export ready" leads nowhere and stays hidden (design audit L2-15). */}
             {payableActions.filter((action) => action !== "record_payment" && action !== "mark_export_ready").map((action) => (

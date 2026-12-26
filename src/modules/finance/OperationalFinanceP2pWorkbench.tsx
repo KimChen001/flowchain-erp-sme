@@ -15,7 +15,8 @@ import { exportRowsToCsv } from "../../lib/data-export";
 import { fetchAllListRows } from "../../lib/listExport";
 import { apiErrorView, type ApiErrorView } from "../../lib/apiErrorText";
 import { formatCalendarDay, todayInTimeZone } from "../../lib/format";
-import { financeStatusTone, shownBillStatus } from "./FinanceControls";
+import { creditPath } from "./CreditScreens";
+import { financeStatusTone, shownBillStatus, shownPayableStatus } from "./FinanceControls";
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { PALETTE } from "../reports/charts/chartOptions";
 import { formatMetric } from "../reports/currencyFormatting.mjs";
@@ -95,6 +96,7 @@ const tokenKeys: Record<string, TranslationKey> = {
   export_ready: "finance.status.export_ready",
   partially_settled: "finance.status.partially_settled",
   settled: "finance.status.settled",
+  credited: "finance.status.credited",
   open: "finance.status.open",
   overdue: "finance.status.overdue",
   reviewed: "finance.status.reviewed",
@@ -150,6 +152,7 @@ const LANDING_COPY = {
   matchExceptions: ["Supplier invoices held by a match exception: a price or quantity differs from the PO or receipt", "因匹配例外被扣住的采购发票：价格或数量与采购订单、收货不一致"],
   awaitingIssue: ["Approved, not yet sent to the customer", "已批准，尚未开具给客户"],
   disputedReceivables: ["The customer has raised a dispute", "客户提出了争议"],
+  supplierCredits: ["Raised from posted supplier returns", "由已过账的供应商退货生成"],
   customerCredits: ["Raised from posted customer returns", "由已过账的客户退货生成"],
   otherItems: ["Other items", "其他事项"],
   // One line for the currency, in place of the old currency card.
@@ -400,6 +403,7 @@ export function FinanceLanding() {
     ["supplierInvoicesAwaitingMatch", t("finance.awaitingMatch"), say("awaitingMatch"), "/app/procurement/bills?status=submitted", Inbox, A.orange],
     ["customerInvoicesAwaitingIssue", t("finance.awaitingIssue"), say("awaitingIssue"), "/app/sales/invoices?status=approved", Send, A.blue],
     ["disputedReceivables", t("finance.disputedReceivables"), say("disputedReceivables"), "/app/finance/receivables?disputeStatus=open", MessageSquareWarning, A.orange],
+    ["supplierCreditMemos", t("finance.supplierCredits"), say("supplierCredits"), "/app/finance/credits", FileText, A.purple],
     ["customerCreditNotes", t("finance.customerCredits"), say("customerCredits"), "/app/finance/customer-credit-notes", FileText, A.purple],
   ] as const;
   const currencyLine = currencies.length > 1
@@ -541,10 +545,7 @@ const LIST_COPY = {
   emptyPayable: ["No payables yet", "暂无应付款"],
   emptyPayableDetail: ["A payable is recorded when a supplier invoice is approved, and stays here until it is paid in full.", "采购发票批准后会生成应付款，并在全额付款前一直显示在这里。"],
   emptyCredit: ["No supplier credit notes yet", "暂无供应商贷项通知单"],
-  // A credit note cannot be raised from these pages yet (design audit L2-02:
-  // the credit screens are planned), so the empty list does not say it will
-  // fill once a return is credited.
-  emptyCreditDetail: ["Supplier credit notes are recorded against a posted supplier return. They cannot be created from these pages yet.", "供应商贷项通知单需关联已过账的供应商退货，目前还不能在这些页面上新建。"],
+  emptyCreditDetail: ["Open a posted supplier return to create one.", "打开已过账的供应商退货单即可新建。"],
   emptyMatch: ["No match exceptions", "暂无匹配异常"],
   emptyMatchDetail: ["Price or quantity differences found when a supplier invoice is matched to its purchase order and receipt appear here.", "采购发票与采购订单、收货核对时发现的价格或数量差异会显示在这里。"],
   // A receipt whose GRN number could not be read: named, never by its id.
@@ -557,8 +558,8 @@ const LIST_COPY = {
 // The statuses each list's filter offers, besides those on the page.
 const STATUS_OPTIONS: Record<string, string[]> = {
   // to_pay, partially_settled and settled: approved invoices by payment state.
-  invoice: ["draft", "submitted", "matched", "exception", "approved", "to_pay", "partially_settled", "settled", "cancelled"],
-  payable: ["outstanding", "overdue", "approved", "export_ready", "held", "partially_settled", "settled", "cancelled"],
+  invoice: ["draft", "submitted", "matched", "exception", "approved", "to_pay", "partially_settled", "settled", "credited", "cancelled"],
+  payable: ["outstanding", "overdue", "approved", "export_ready", "held", "partially_settled", "settled", "credited", "cancelled"],
   credit: [],
   match: [],
 };
@@ -718,7 +719,7 @@ function FinanceList({
     <Field label={t("finance.status")}>
       <select aria-label={t("finance.status")} value={status} onChange={(event) => update({ status: event.target.value })} style={inputStyle}>
         <option value="">{tr("allStatuses")}</option>
-        {statuses.map((code) => <option key={code} value={code}>{statusText(code)}</option>)}
+        {statuses.map((code) => <option key={code} value={code}>{statusText(kind === "payable" ? shownPayableStatus(code) : code)}</option>)}
       </select>
     </Field>
   );
@@ -888,6 +889,8 @@ function FinanceList({
                   const id = String(row.id || "");
                   const billId = String(row.supplierInvoiceId || "");
                   const rawStatus = statusOf(row);
+                  // "credited" when credit notes took off all of it.
+                  const shownStatus = shownPayableStatus(row.paymentStatus || rawStatus);
                   const pastDue = PAYABLE_OPEN_STATUSES.includes(rawStatus) && Number(row.outstandingAmount ?? 1) !== 0 && Boolean(row.dueDate) && String(row.dueDate).slice(0, 10) < today;
                   const next = actionsOf(row);
                   return (
@@ -903,7 +906,7 @@ function FinanceList({
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.outstandingAmount, row.currency, locale)}</td>
                       <td className={tdNowrapClass}>
                         <div className="flex flex-wrap items-center gap-1">
-                          <StatusChip label={statusText(rawStatus)} tone={statusToneOf(rawStatus)} />
+                          <StatusChip label={statusText(shownStatus)} tone={statusToneOf(shownStatus)} />
                           {pastDue && <StatusChip label={statusText("overdue")} tone="danger" />}
                         </div>
                         {next.length > 0 && <div className="mt-1 hidden text-[11px] sm:block" style={{ color: A.sub }}>{tr("next")}{colon}{next.join(" · ")}</div>}
@@ -956,7 +959,7 @@ function FinanceList({
                   const tone = matchRow && rawStatus === "open" ? "warning" : statusToneOf(rawStatus);
                   return (
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id}>
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>{label}</td>
+                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>{matchRow ? label : <Link className={tableLinkClass} to={creditPath("supplier", id)}>{label}</Link>}</td>
                       <td className={tdNameClass}>{matchRow && row.supplierInvoiceId ? <EntityLink kind="supplier_invoice" id={String(row.supplierInvoiceId)} className={tableLinkClass}>{source}</EntityLink> : source}</td>
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>
                         {/* A quantity difference is a quantity, not money. */}

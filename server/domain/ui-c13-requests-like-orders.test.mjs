@@ -110,8 +110,8 @@ test('a supplier\'s invoices read as the invoice list reads them: To pay, Partly
   const activity = read('src/modules/srm/supplierActivity.tsx')
   assert.match(activity, /const shown = shownBillStatus\(row\); return <StatusChip label=\{billStatusLabel\(shown\)\} tone=\{financeStatusTone\(shown\)\} \/>;/)
   const insights = read('server/domain/supplier-insights.mjs')
-  assert.match(insights, /payableObligation: \{ select: \{ status: true \} \}/)
-  assert.match(insights, /paymentStatus: billPaymentStatus\(row\.status, row\.payableObligation\?\.status\),/)
+  assert.match(insights, /payableObligation: \{ select: OBLIGATION_STATE_SELECT \}/)
+  assert.match(insights, /paymentStatus: billPaymentStatus\(row\.status, obligationPaymentState\(row\.payableObligation\)\),/)
   // The rule the invoice list uses.
   assert.equal(billPaymentStatus('approved', 'open'), null)
   assert.equal(billPaymentStatus('approved', 'approved'), 'to_pay')
@@ -129,7 +129,7 @@ test('a metric card is its number and name at every width, and a form keeps the 
   assert.match(card, /aria-label=\{`\$\{copy\(label\)\}: \$\{value\}, \$\{copy\(description\)\}`\}/)
   // The assistant's button is 48 px, 12 px from the corner (Panel.tsx).
   assert.match(read('src/modules/ai-assistant/Panel.tsx'), /fixed bottom-3 right-3 z-40 flex h-12 w-12/)
-  assert.match(read('src/components/ui/formLayout.tsx'), /sticky bottom-0 z-10 [^"]*max-sm:pr-16/)
+  assert.match(read('src/components/ui/formLayout.tsx'), /sticky bottom-0 z-\[32\] [^"]*max-sm:pr-16/)
 })
 
 test('every list counts what its filters match, says out of how many, and pages (U-14, W-04)', () => {

@@ -222,3 +222,24 @@ test("a draft is changed, sent and rejected; each module lists its own returns, 
   await expect(page).toHaveURL(/postingStatus=reversed/);
   await shot(page, "en-movements");
 });
+
+test("a receipt its invoice holds cannot be reversed, and offers the return instead", async ({ page, request }) => {
+  await session(page, await login(request, "manager@example.com"));
+  // The server's answer once a supplier invoice claims the receipt; this
+  // workspace has no invoices of its own.
+  await page.route(/\/impact-preview\?operation=reverse/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, allowed: false, blockingIssues: [{ code: "RECEIVING_REVERSAL_BLOCKED_BY_INVOICE", message: "A supplier invoice already claims this receipt." }] } });
+  });
+  await page.goto("/app/procurement/receiving/returns-browser-receiving");
+  await page.getByTestId("receiving-primary-action").click();
+  const dialog = page.getByTestId("impact-preview");
+  await expect(dialog).toContainText("请先在该采购发票上处理。");
+  await expect(page.getByTestId("confirm-receiving-action")).toHaveCount(0);
+  await expect(page.getByTestId("reversal-reason")).toHaveCount(0);
+  await page.waitForTimeout(SHOTS ? 400 : 0);
+  await shot(page, "blocked-reversal");
+  await dialog.getByTestId("start-return").click();
+  await expect(page).toHaveURL(/\/returns\/requests\/new\?receipt=returns-browser-receiving$/);
+});

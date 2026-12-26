@@ -61,6 +61,9 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
 
   const payable = page.getByTestId("supplier-invoice-payable");
   await expect(payable.getByTestId("payment-records-empty")).toBeVisible();
+  // One state, one word: "To pay" at the top of the invoice and on its payable.
+  await expect(payable.getByTestId("supplier-invoice-payable-total")).toContainText(/To pay|待付款/);
+  await expect(payable.getByTestId("supplier-invoice-payable-total")).not.toContainText(/Approved|已批准/);
   // With nothing left to do on the invoice itself, it points to the payment.
   await expect(page.getByTestId("supplier-invoice-next")).toContainText(/Next: record the payment|下一步：登记付款/);
   // The form follows the form standard: required marks, the amount as the
