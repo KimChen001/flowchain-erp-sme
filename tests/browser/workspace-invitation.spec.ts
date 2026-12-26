@@ -67,13 +67,18 @@ test("an invited teammate joins with the invited role and can be disabled", asyn
   // The administrator sees the member and disables them; their session ends.
   await page.reload();
   const row = page.getByTestId(`member-${invitee}`);
-  await expect(row).toContainText(/Active|已启用/);
+  // Only a member who cannot sign in has a status on their line.
+  await expect(row).toBeVisible();
+  await expect(row).not.toContainText(/Disabled|已停用/);
+  await row.getByRole("button").first().click();
   await page.getByTestId(`disable-${invitee}`).click();
   await page.getByTestId("confirm-dialog-confirm").click();
   await expect(row).toContainText(/Disabled|已停用/);
   const after = await request.get("/api/auth/me", { headers: { Authorization: `Bearer ${token}` } });
   expect(after.status()).toBe(401);
   // The administrator is offered no Disable for their own account.
+  await page.getByTestId("member-admin@flowchain.local").getByRole("button").first().click();
+  await expect(page.getByTestId("member-admin@flowchain.local").getByRole("checkbox").first()).toBeVisible();
   await expect(page.getByTestId("disable-admin@flowchain.local")).toHaveCount(0);
   await context.close();
 });

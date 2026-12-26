@@ -9,7 +9,6 @@ import AuthorizationWorkbench from "./AuthorizationWorkbench";
 import DocumentTemplateSettings from "./DocumentTemplateSettings";
 import SupplierReplyExport from "./SupplierReplyExport";
 import WarehouseMaster from "./WarehouseMaster";
-import WorkspaceMembers from "./WorkspaceMembers";
 import { roleDisplayName } from "../../../shared/roles.mjs";
 
 // The server states each check's finding in English; the Chinese page says
@@ -298,7 +297,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
 
   // Members, then roles, permissions and assignments. Both read the actor's
   // effective permissions, not the legacy profile role.
-  if (view === "roles") return <div className="space-y-5"><WorkspaceMembers /><AuthorizationWorkbench /></div>;
+  if (view === "roles") return <AuthorizationWorkbench />;
 
   // What is still to set up, each line opening the page that settles it, then
   // the server's own checks, what needs attention first.

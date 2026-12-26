@@ -810,8 +810,9 @@ from the assistant's tools.
 
 An administrator manages people in **System administration › Users & roles**:
 - **Create invitation** for a teammate's email with a role, then **Copy link** and send it yourself. It works once and expires in 3 days; FlowChain does not email it.
-- Changing a role asks to confirm and signs the person out, so the new role applies.
+- Open a member to tick or untick their roles, or to disable them. Changing a role asks to confirm and signs the person out, so the new role applies.
 - Disabling a person signs them out and keeps their history.
+- Open a role to change it: its permissions are listed by module, and **Find a permission** looks one up by name.
 - Custom roles can be made with **Create role** or **Copy role**. You can grant only permissions you hold yourself, and cannot give yourself a role.
 
 The standard roles:
