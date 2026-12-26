@@ -194,7 +194,7 @@ export function QuarantineList() {
             <thead><tr style={listHeadRowStyle}>
               <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>SKU</th>
               <th className={thClass} style={{ color: A.gray1 }}>{copy("Location")}</th>
-              <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Quantity in quarantine")}</th>
+              <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Quantity")}</th>
               <th className={thClass} style={{ color: A.gray1 }}>{copy("Status")}</th>
             </tr></thead>
             <tbody>
