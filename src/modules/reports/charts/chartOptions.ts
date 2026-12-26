@@ -578,7 +578,9 @@ function radar(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   // The names above and below the web have the card's width; those beside it
   // wrap shorter. Four short lines under the web ran into the legend.
   const names = (side: number) => keys.map((key, index) => ({ name: wrap(ctx.copy(key), index === 0 || index * 2 === keys.length ? 18 : side), max: 100 }));
-  const radarBase = { center: ["50%", "48%"], splitNumber: 4, splitLine: { lineStyle: { color: GRID_LINE } }, splitArea: { areaStyle: { color: ["#ffffff", "#f8fafc"] } }, axisLine: { lineStyle: { color: AXIS_LINE } } };
+  // Five suppliers or more need a second legend row: the web moves up for it.
+  const twoRows = rows.length > 4;
+  const radarBase = { center: ["50%", twoRows ? "42%" : "48%"], splitNumber: 4, splitLine: { lineStyle: { color: GRID_LINE } }, splitArea: { areaStyle: { color: ["#ffffff", "#f8fafc"] } }, axisLine: { lineStyle: { color: AXIS_LINE } } };
   return {
     // On a card narrower than 460 px (a phone) the web is smaller and the
     // axis names wrap shorter, so none is cut at the card's edge.
@@ -589,7 +591,7 @@ function radar(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
       const row = rows.find(item => item.name === param.name);
       return [`<b>${escape(param.name)}</b>`, ...keys.map(key => `${escape(ctx.copy(key))}&nbsp;&nbsp;<b>${escape(ctx.format(num(row?.[key]), "percentage"))}</b>`)].join("<br/>");
     } }),
-    radar: { ...radarBase, indicator: names(14), radius: "58%", axisName: { color: SUB, fontSize: ctx.large ? 12 : 11, lineHeight: 14 } },
+    radar: { ...radarBase, indicator: names(14), radius: twoRows ? "52%" : "58%", axisName: { color: SUB, fontSize: ctx.large ? 12 : 11, lineHeight: 14 } },
     series: [{ type: "radar", symbol: "circle", symbolSize: 5, emphasis: { focus: "self", lineStyle: { width: 3 } }, data: rows.map((row, index) => ({ name: String(row.name ?? ""), value: keys.map(key => num(row[key]) ?? 0), lineStyle: { width: 2, color: color(row, index) }, itemStyle: { color: color(row, index) }, areaStyle: { color: color(row, index), opacity: 0.1 } })) }],
   };
 }
@@ -627,6 +629,7 @@ export function chartHeight(chart: ReportChart) {
   if (chart.type === "waterfall") return Math.max(240, rows * 40 + 56);
   if (chart.type === "calendar") return 210;
   if (chart.type === "gauge") return 250;
+  if (chart.type === "radar" && rows > 4) return 360;
   if (["treemap", "sankey", "scatter", "radar"].includes(chart.type)) return 330;
   return 290;
 }
