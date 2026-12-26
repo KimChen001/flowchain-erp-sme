@@ -219,7 +219,7 @@ export default function DocumentTemplateSettings({ canEdit }: { canEdit: boolean
           <Check testId="document-template-invoice-column-tax" checked={draft.customerInvoice.columns.tax} onChange={(checked) => customerInvoice({ columns: { ...draft.customerInvoice.columns, tax: checked } })}>{t("documents.templates.column.tax")}</Check>
           <Check testId="document-template-invoice-payment-summary" checked={draft.customerInvoice.showPaymentSummary} onChange={(checked) => customerInvoice({ showPaymentSummary: checked })}>
             {t("documents.templates.showPaymentSummary")}
-            <span className="mt-0.5 block text-xs" style={{ color: A.sub }}>{t("documents.templates.paymentSummaryHelp")}</span>
+            <span className="mt-0.5 block text-xs font-normal" style={{ color: A.sub }}>{t("documents.templates.paymentSummaryHelp")}</span>
           </Check>
         </div>
         <div className="sm:col-span-2">

@@ -99,7 +99,7 @@ function SettingSelect({ label, value, options, onChange, disabled = false, lock
     const current = options.find(option => option.value === value)?.label || value;
     return <div data-testid="setting-locked">
       <Field label={label} hint={locked}>
-        <div aria-label={label} aria-readonly="true" role="textbox" className="w-full rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">{current}</div>
+        <div aria-label={label} aria-readonly="true" role="textbox" className="w-full rounded-lg bg-slate-50 px-3 py-2 text-[13px] leading-5 text-slate-700">{current}</div>
       </Field>
     </div>;
   }
@@ -346,15 +346,17 @@ export default function WorkspaceSettings({ view }: { view: string }) {
       <Field label={t("settings.workspaceName")}><input className={field} value={workspace.workspaceName} disabled={!canEditWorkspace} onChange={event => setWorkspace({ ...workspace, workspaceName: event.target.value, name: event.target.value })} /></Field>
       <SettingSelect label={t("settings.timezone")} value={workspace.timezone} options={timezoneOptions} disabled={!canEditWorkspace} locked={workspace.timezoneLocked ? t("settings.timezoneLocked") : ""} onChange={value => setWorkspace({ ...workspace, timezone: value })} />
       <SettingSelect label={t("settings.currency")} value={workspace.baseCurrency} options={currencyOptions} disabled={!canEditWorkspace} locked={workspace.baseCurrencyLocked ? t("settings.currencyLocked") : ""} onChange={value => setWorkspace({ ...workspace, baseCurrency: value })} />
-      <SettingSelect label={t("settings.locale")} value={workspace.locale} options={localeOptions} disabled={!canEditWorkspace} onChange={value => setWorkspace({ ...workspace, locale: value as Workspace["locale"] })} />
+      <div>
+        <SettingSelect label={t("settings.locale")} value={workspace.locale} options={localeOptions} disabled={!canEditWorkspace} onChange={value => setWorkspace({ ...workspace, locale: value as Workspace["locale"] })} />
+        {/* A sample date and number, as everyone in the workspace will read them. */}
+        <p data-testid="locale-format-preview" title={t("settings.localeHint")} className="mt-1.5 text-xs tabular-nums" style={{ color: A.sub }}>
+          {new Intl.DateTimeFormat(workspace.locale, { dateStyle: "medium", timeStyle: "short", timeZone: workspace.timezone }).format(new Date("2026-07-17T08:30:00Z"))}
+          {" · "}
+          {new Intl.NumberFormat(workspace.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1234567.89)}
+        </p>
+      </div>
       <SettingSelect label={t("settings.defaultLanguage")} value={workspace.defaultLanguage} options={languageOptions} disabled={!canEditWorkspace} onChange={value => setWorkspace({ ...workspace, defaultLanguage: value as Workspace["defaultLanguage"] })} />
       {!canEditWorkspace && <p data-testid="workspace-read-only" className="text-sm text-amber-700 sm:col-span-2">{t("settings.workspaceOnly")}</p>}
-      <div data-testid="locale-format-preview" className="rounded-lg bg-slate-50 p-3 text-sm sm:col-span-2">
-        {new Intl.DateTimeFormat(workspace.locale, { dateStyle: "medium", timeStyle: "short", timeZone: workspace.timezone }).format(new Date("2026-07-17T08:30:00Z"))}
-        {" · "}
-        {new Intl.NumberFormat(workspace.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1234567.89)}
-        <p className="mt-1 text-xs text-slate-500">{t("settings.localeHint")}</p>
-      </div>
     </div>}
 
     {view === "warehouse-access" && canEditWorkspace && <WarehouseMaster operateIds={ownOperateIds} onChanged={() => void refreshWarehouses()} />}
