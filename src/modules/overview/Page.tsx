@@ -111,8 +111,8 @@ const documentTone = (status: string) => statusToneOf(status);
 // tablet up and a step smaller three to a row on a phone.
 const TILE_VALUE = "relative text-[15px] font-semibold leading-6 tabular-nums";
 
-export default function OverviewPanel({ initialView = "", onNavigate, onOpenAi }: { initialView?: string; onNavigate: Navigate; onOpenAi: () => void }) {
-  if (initialView === "ai") return <AiSuggestionsPage onNavigate={onNavigate} onOpenAi={onOpenAi} />;
+export default function OverviewPanel({ initialView = "" }: { initialView?: string; onNavigate: Navigate; onOpenAi: () => void }) {
+  if (initialView === "ai") return <AiSuggestionsPage />;
   return <RuntimeHomepage />;
 }
 

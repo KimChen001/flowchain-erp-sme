@@ -1,6 +1,7 @@
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { useI18n } from "../../i18n/I18n";
 import React, { useEffect, useId, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { Reveal } from "../motion/Motion";
 import { useDialogFocus } from "./useDialogFocus";
 import { readableOn } from "./contrast";
@@ -373,15 +374,16 @@ export function SegmentedControl({ options, value, onChange }: {
   options: { label: string; value: string }[]; value: string; onChange: (v: string) => void;
 }) {
   const copy = useWorkspaceCopy();
+  const pill = React.useId();
   return (
     <div className="flex p-0.5 rounded-lg" style={{ background: A.gray5 }}>
       {options.map((opt) => (
         <button key={opt.value} onClick={() => onChange(opt.value)}
-          className="px-3 py-1 rounded-md text-xs font-medium transition-all duration-150"
-          style={value === opt.value
-            ? { background: A.white, color: A.label, boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }
-            : { background: "transparent", color: A.sub }}>
-          {copy(opt.label)}
+          className="relative px-3 py-1 rounded-md text-xs font-medium transition-colors duration-150"
+          style={{ color: value === opt.value ? A.label : A.sub }}>
+          {/* The white tile slides to the choice. */}
+          {value === opt.value && <motion.span layoutId={pill} className="absolute inset-0 rounded-md" style={{ background: A.white, boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }} transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} aria-hidden="true" />}
+          <span className="relative">{copy(opt.label)}</span>
         </button>
       ))}
     </div>

@@ -1,12 +1,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, ClipboardCheck, Plus, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { apiJson } from "../../lib/api-client";
 import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
+import { LinkList } from "../../components/ui/LinkList";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, thClass } from "../../components/ui/workbenchTable";
@@ -175,35 +176,15 @@ function Landing({ entry }: { entry: Entry }) {
   const { copy, inventoryCodeLabel } = useInventoryOperationsCopy();
   return (
     <div className="space-y-4" data-testid="inventory-operations-landing">
-      <p className="text-xs text-slate-500">{copy("在仓库之间调拨库存、做循环盘点、按原因调整库存数量。")}</p>
       <ReadOnly entry={entry} />
-      <div className="grid gap-4 md:grid-cols-3">
-        {[
-          [
-            "/app/inventory/transfers",
-            copy("库存调拨"),
-            copy("把库存从一个仓库或库位移到另一个；过账后可以冲销。"),
-          ],
-          ["/app/inventory/counts", copy("循环盘点"), copy("按快照盲盘，复核后把差异过账到库存。")],
-          [
-            "/app/inventory/adjustments",
-            copy("库存调整"),
-            copy("选择原因修改库存数量；过账前可预览，过账后可冲销。"),
-          ],
-        ].map(([to, title, description]) => (
-          <Link
-            key={to}
-            to={to}
-            className="rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-blue-200 hover:bg-blue-50/30"
-          >
-            <h2 className="text-lg font-semibold">{title}</h2>
-            <p className="mt-2 text-xs leading-5 text-slate-500">{description}</p>
-            <span className="mt-4 inline-block text-sm font-semibold text-blue-600">
-              {copy("打开工作台 →")}
-            </span>
-          </Link>
-        ))}
-      </div>
+      {/* The tab names the page; each line says what it is for. */}
+      <Card className="p-1.5">
+        <LinkList testId="inventory-operations-links" items={[
+          { key: "transfers", to: "/app/inventory/transfers", icon: ArrowLeftRight, title: copy("库存调拨"), detail: copy("把库存从一个仓库或库位移到另一个；过账后可以冲销。") },
+          { key: "counts", to: "/app/inventory/counts", icon: ClipboardCheck, title: copy("循环盘点"), detail: copy("按快照盲盘，复核后把差异过账到库存。") },
+          { key: "adjustments", to: "/app/inventory/adjustments", icon: SlidersHorizontal, title: copy("库存调整"), detail: copy("选择原因修改库存数量；过账前可预览，过账后可冲销。") },
+        ]} />
+      </Card>
     </div>
   );
 }

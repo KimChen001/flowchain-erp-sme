@@ -426,11 +426,21 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
 @container (min-width: 820px) {
   .fc-task-line.fc-stock-line { grid-template-columns: 18px minmax(0, 1fr) 168px 92px auto 32px; grid-template-areas: "dot text bar due act more"; }
 }
+/* Places to go, one line each (LinkList.tsx): the whole line is the link, and
+   its arrow leans the way it goes. */
+.fc-link-line { display: grid; align-items: center; column-gap: 12px; grid-template-columns: 8px minmax(0, 1fr) auto 16px; min-height: 52px; padding: 8px 12px; border-radius: 10px; transition: background-color 160ms ease; }
+.fc-link-icon-line { grid-template-columns: 32px minmax(0, 1fr) auto 16px; min-height: 56px; }
+.fc-link-line:hover { background: #f7f9fc; }
+.fc-link-line:active { background: #eef2f8; }
+.fc-link-icon { display: flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 9px; background: #eff6ff; color: #2563eb; }
+.fc-link-dot { width: 8px; height: 8px; border-radius: 999px; align-self: start; margin-top: 8px; }
+.fc-link-go { color: #94a3b8; transition: translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1), color 160ms ease; }
+.fc-link-line:hover .fc-link-go { translate: 3px 0; color: #2563eb; }
 /* A press is felt: buttons and number cards give a little. */
 button.rounded-lg:active:not(:disabled), a.rounded-lg:active, .fc-metric:active .fc-metric-card, .fc-task-act > :active { scale: 0.97; }
 button.rounded-lg, a.rounded-lg, .fc-metric-card { transition-property: color, background-color, border-color, box-shadow, opacity, scale; transition-duration: 150ms; }
 @media (prefers-reduced-motion: reduce) {
-  .fc-task-line, .fc-task-act > *, .fc-task-more > svg, button.rounded-lg, a.rounded-lg, .fc-metric-card { transition: none; }
+  .fc-task-line, .fc-task-act > *, .fc-task-more > svg, .fc-link-line, .fc-link-go, button.rounded-lg, a.rounded-lg, .fc-metric-card { transition: none; }
   button.rounded-lg:active, a.rounded-lg:active, .fc-metric:active .fc-metric-card, .fc-task-act > :active { scale: none; }
 }
 
