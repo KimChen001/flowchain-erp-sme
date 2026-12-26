@@ -1,7 +1,7 @@
 import { OverviewAttention } from "./OverviewAttention";
 import { RowMenu, StatusChip, listTableCardsRef, statusToneOf } from "../../components/ui/listLayout";
 import { analyticsCopy, analyticsSentence, reportStatusCopy } from "./analyticsCopy";
-import { ReportFilterBar } from "./ReportFilterBar";
+import { ReportDateInput } from "./ReportDateInput";
 import { ReportTruncationNotice } from "./ReportTruncationNotice";
 import { dateRangeLabel, reportWorkbook } from "./reportWorkbook";
 import { metricCurrency, metricDisplayValue, metricStateLabel } from "./metricDisplay";
@@ -9,6 +9,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { useDialogFocus } from "../../components/ui/useDialogFocus";
 import { ArrowUpRight, ChevronDown, ChevronUp, RefreshCw, RotateCcw, Sparkles, X } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
+import { ReportFilterBar, filterFieldClass, filterLabelClass } from "./ReportFilterBar";
 import { VisualCard } from "./VisualCard";
 import { useAssistantOn } from "../ai-assistant/aiRuntimeGateway";
 import type { AboutReport } from "../ai-assistant/v2/aboutReport";
@@ -376,7 +377,6 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
       onFilter={setFilter}
       onClear={() => setParams({}, { replace: true })}
       comparison={bounded ? comparison : undefined}
-      fields={(["supplier", "customer", "currency"] as const).map((key) => ({ key, label: copy(({ supplier: "供应商", customer: "客户", currency: "币种" })[key]), value: params.get(key) || runtimeOptions[key][0], options: runtimeOptions[key] }))}
       chips={filterChips.map(([key, value]) => ({ key, label: `${language === "en-US" ? FILTER_LABELS_EN[key] : FILTER_LABELS[key]}: ${filterValueLabel(key, value)}` }))}
       copy={copy}
       menu={<RowMenu label={copy("更多")} testId="report-more">
@@ -385,7 +385,11 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
         <button type="button" className={menuItemClass} onClick={() => setCustomOpen(true)}>{copy("调整当前视图")}</button>
         <button type="button" className={menuItemClass} onClick={() => setMethodOpen(true)}>{copy("指标口径")}</button>
       </RowMenu>}
-    />
+    >
+      {([["from", "开始日期"], ["to", "结束日期"]] as const).map(([key, label]) => <div key={key} className={filterLabelClass}>{copy(label)}<ReportDateInput className={filterFieldClass} label={copy(label)} value={params.get(key) || ""} language={language} onChange={(value) => setFilter(key, value)} /></div>)}
+      {bounded && <label className={filterLabelClass}>{copy("Compare with")}<select aria-label={copy("Compare with")} value={comparison} onChange={(event) => setFilter("comparison", event.target.value, "previous_period")} className={filterFieldClass}><option value="previous_period">{copy("Previous period")}</option><option value="none">{copy("No comparison")}</option></select></label>}
+      {([["supplier", "供应商"], ["customer", "客户"], ["currency", "币种"]] as const).map(([key, label]) => <label key={key} className={filterLabelClass}>{copy(label)}<select aria-label={copy(label)} value={params.get(key) || runtimeOptions[key][0]} onChange={(event) => setFilter(key, event.target.value)} className={filterFieldClass}>{runtimeOptions[key].map((option) => <option key={option} value={option}>{copy(option)}</option>)}</select></label>)}
+    </ReportFilterBar>
     {customOpen && <div className="fc-overlay-enter fixed inset-0 z-50 bg-slate-950/20" onMouseDown={(event) => { if (event.currentTarget === event.target) setCustomOpen(false); }}><aside ref={customDrawer} tabIndex={-1} role="dialog" aria-modal="true" aria-label={copy("调整当前视图")} className="fc-drawer-enter outline-none ml-auto h-full w-full max-w-md overflow-y-auto bg-white p-5 shadow-2xl" data-testid="dashboard-configuration"><div className="flex items-start justify-between"><div><h2 className="text-base font-semibold">{copy("调整当前视图")}</h2><p className="mt-1 text-xs" style={{ color: A.sub }}>{copy("调整图表显示与顺序；结果会保留在当前 URL。")}</p></div><button aria-label={copy("关闭调整当前视图")} onClick={() => setCustomOpen(false)} className="rounded-lg p-2 hover:bg-slate-100"><X size={16} /></button></div>{Boolean(report?.rankings.length) && <label className="mt-5 block text-xs font-medium">{copy("排行榜显示数量")}<select aria-label={copy("排行榜显示数量")} value={params.get("topN") || "10"} onChange={(event) => setFilter("topN", event.target.value, "10")} className="mt-1 h-9 w-full rounded-lg px-2" style={{ background: A.gray6 }}><option value="5">Top 5</option><option value="10">Top 10</option><option value="20">Top 20</option></select></label>}{report && <div className="mt-5 space-y-2" data-testid="chart-configuration"><div className="text-xs font-semibold">{copy("图表显示与顺序")}</div>{orderedCharts.map((chart, index) => <div key={chart.id} className="flex items-center rounded-lg p-2" style={{ background: A.gray6 }}><label className="flex flex-1 items-center gap-2 text-xs"><input type="checkbox" checked={!hiddenChartIds.includes(chart.id)} onChange={() => toggleChart(chart.id)} />{copy(chart.title)}<span className="text-slate-500">{copy(hiddenChartIds.includes(chart.id) ? "Hidden" : "Visible")}</span></label>{orderedCharts.length > 1 && <><button type="button" title={`${copy("Move up")} ${copy(chart.title)}`} aria-label={`${copy("Move up")} ${copy(chart.title)}`} disabled={index === 0} onClick={() => moveChart(chart.id, -1)} className="rounded-md p-1.5 hover:bg-white disabled:opacity-30"><ChevronUp size={14} /><span className="sr-only">{copy("上移")}</span></button><button type="button" title={`${copy("Move down")} ${copy(chart.title)}`} aria-label={`${copy("Move down")} ${copy(chart.title)}`} disabled={index === orderedCharts.length - 1} onClick={() => moveChart(chart.id, 1)} className="rounded-md p-1.5 hover:bg-white disabled:opacity-30"><ChevronDown size={14} /><span className="sr-only">{copy("下移")}</span></button></>}</div>)}<button type="button" onClick={resetLayout} className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-xs"><RotateCcw size={12} className="mr-1 inline" />{copy("恢复默认布局")}</button></div>}</aside></div>}
     {/* On request only: what the figures cover and how each is counted. */}
     {report && <Reveal open={methodOpen}><Card className="p-4" data-testid="metric-definitions">

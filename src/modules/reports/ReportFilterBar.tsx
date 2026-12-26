@@ -5,31 +5,31 @@ import { Reveal } from "../../components/motion/Motion";
 import { A, Card } from "../../components/ui";
 import { useI18n } from "../../i18n/I18n";
 import { formatCalendarDay } from "../../lib/format";
-import { ReportDateInput } from "./ReportDateInput";
 import { dateRangeLabel } from "./reportWorkbook";
 
 export type ReportPeriod = { key: string; label: string; range: { from: string; to: string } | null };
-const fieldClass = "mt-1 h-9 w-full rounded-lg bg-slate-50 px-2 text-xs";
-const labelClass = "block min-w-0 text-xs font-medium";
+// The fields that open under the row, given as children: a label over each.
+export const filterFieldClass = "mt-1 h-9 w-full rounded-lg bg-slate-50 px-2 text-xs";
+export const filterLabelClass = "block min-w-0 text-xs font-medium";
 
 // A report's filters in one row: the period, Filters and the page's menu. The
 // exact dates, the comparison and the other filters open under it; what is set
 // there stands in chips, each taken off with a click.
-export function ReportFilterBar({ periods, from, to, onDates, onFilter, onClear, comparison, fields, chips, menu, copy }: {
+export function ReportFilterBar({ periods, from, to, onDates, onFilter, onClear, comparison, chips, menu, copy, children }: {
   periods: ReportPeriod[];
   from: string;
   to: string;
   onDates: (range: { from: string; to: string } | null) => void;
-  onFilter: (key: string, value: string, fallback?: string) => void;
+  onFilter: (key: string, value: string) => void;
   onClear: () => void;
   // Left out while the figures have no earlier period to be set against.
   comparison?: "previous_period" | "none";
-  fields: Array<{ key: string; label: string; value: string; options: string[] }>;
   chips: Array<{ key: string; label: string }>;
   menu: ReactNode;
   copy: (value: string) => string;
+  children: ReactNode;
 }) {
-  const { language, locale } = useI18n();
+  const { locale } = useI18n();
   const [open, setOpen] = useState(false);
   const panelId = useId(), pill = useId();
   const current = periods.find(({ range }) => (range ? from === range.from && to === range.to : !from && !to));
@@ -62,23 +62,7 @@ export function ReportFilterBar({ periods, from, to, onDates, onFilter, onClear,
       </div>
       <Reveal open={open}>
         <div id={panelId} className="grid grid-cols-2 gap-3 px-0.5 pb-0.5 pt-3 sm:grid-cols-3" style={{ color: A.gray1 }}>
-          <div className={labelClass}>{copy("开始日期")}<ReportDateInput className={fieldClass} label={copy("开始日期")} value={from} language={language} onChange={(value) => onFilter("from", value)} /></div>
-          <div className={labelClass}>{copy("结束日期")}<ReportDateInput className={fieldClass} label={copy("结束日期")} value={to} language={language} onChange={(value) => onFilter("to", value)} /></div>
-          {comparison && (
-            <label className={labelClass}>{copy("Compare with")}
-              <select aria-label={copy("Compare with")} value={comparison} onChange={(event) => onFilter("comparison", event.target.value, "previous_period")} className={fieldClass}>
-                <option value="previous_period">{copy("Previous period")}</option>
-                <option value="none">{copy("No comparison")}</option>
-              </select>
-            </label>
-          )}
-          {fields.map((field) => (
-            <label key={field.key} className={labelClass}>{field.label}
-              <select aria-label={field.label} value={field.value} onChange={(event) => onFilter(field.key, event.target.value)} className={fieldClass}>
-                {field.options.map((option) => <option key={option} value={option}>{copy(option)}</option>)}
-              </select>
-            </label>
-          ))}
+          {children}
         </div>
       </Reveal>
       {set.length > 0 && (
