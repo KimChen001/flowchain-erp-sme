@@ -60,7 +60,7 @@ function assertPart(built, component) {
 const assertError = (built, code) => assert.equal(built.error?.code, code, JSON.stringify(built))
 
 test('every UI tool follows the contract: kind ui, a closed input schema, frozen', () => {
-  assert.deepEqual(AI_ASSISTANT_V2_UI_TOOLS.map((entry) => entry.name), ['show_table', 'show_records', 'show_chart', 'show_kpis', 'offer_choices', 'suggest_purchase_request', 'show_setup_steps', 'suggest_setup_records', 'offer_record_actions', 'suggest_followups', 'show_decisions', 'suggest_reorder_points'])
+  assert.deepEqual(AI_ASSISTANT_V2_UI_TOOLS.map((entry) => entry.name), ['show_table', 'show_records', 'show_chart', 'show_kpis', 'offer_choices', 'suggest_purchase_request', 'show_setup_steps', 'suggest_setup_records', 'offer_record_actions', 'suggest_followups', 'show_decisions', 'suggest_reorder_points', 'suggest_order_change'])
   assert.ok(Object.isFrozen(AI_ASSISTANT_V2_UI_TOOLS))
   for (const entry of AI_ASSISTANT_V2_UI_TOOLS) {
     assert.ok(Object.isFrozen(entry))
@@ -1175,7 +1175,7 @@ test('adding to a form keeps a line of the latest form at the quantity the user 
 
 // ---------------------------------------------------------------- RFQ invitations
 
-test('an RFQ\'s card is its invitation, for the suppliers who have not quoted', async () => {
+test('an RFQ\'s card is its invitation for a user without a step on it, for the suppliers who have not quoted', async () => {
   const stored = (over = {}) => ({
     id: 'RFQ-1', tenantId: TENANT, number: 'RFQ-202612-0001', title: 'Sensors', status: 'open', dueDate: new Date('2026-12-30T00:00:00Z'),
     lines: [{ id: 'RL-1', sku: 'LDM-002', itemName: 'Temperature Sensor', quantity: '300', unit: 'pcs', metadata: { requiredDate: '2027-01-15' } }, { id: 'RL-2', sku: null, itemName: 'Bracket', quantity: null, unit: null, metadata: null }],
@@ -1183,7 +1183,8 @@ test('an RFQ\'s card is its invitation, for the suppliers who have not quoted', 
     quotations: [{ supplierId: 'SUP-002' }], awardDecisions: [], ...over,
   })
   const card = async (over, { prisma, refs = [{ type: 'rfq', id: 'RFQ-1' }] } = {}) => {
-    const ws = await workspace()
+    // Without the prices a role cannot read the quotes, so it has no step here.
+    const ws = await workspace({ actor: (actor) => actor.permissionCodes.delete('procurement.prices.read') })
     ws.ctx.results.set('tu_rfqs', { tool: 'list_rfqs', output: { rows: [{ rfq: 'RFQ-202612-0001', ref: { type: 'rfq', id: 'RFQ-1', label: 'RFQ-202612-0001' } }] } })
     const reads = []
     ws.ctx.prisma = prisma || { rfq: { findFirst: async (query) => { reads.push(query.where); return over === null ? null : stored(over) } } }
@@ -1211,6 +1212,53 @@ test('an RFQ\'s card is its invitation, for the suppliers who have not quoted', 
   assertError((await card({}, { prisma: { rfq: { findFirst: async () => { throw new Error('down') } } } })).built, 'record_unavailable')
   // Only an RFQ this answer read.
   assert.ok((await card({}, { refs: [{ type: 'rfq', id: 'RFQ-9' }] })).built.error)
+})
+
+test('with a complete quote in, an RFQ\'s card is the choice between its quotes and the order after it', async () => {
+  const lines = [{ id: 'RL-1', sku: 'LDM-002', itemName: 'Temperature Sensor', quantity: '300', unit: 'pcs', metadata: null }]
+  const quote = (supplierId, over = {}) => ({ supplierId, revisions: [{ status: 'submitted', currency: 'USD', quotedAmount: '1250.0000', lines: [{ rfqLineId: 'RL-1' }], ...over }] })
+  const asked = (supplierId, name, status) => ({ supplierId, status, supplier: { name } })
+  const card = async (over = {}, options) => {
+    const ws = await workspace(options)
+    ws.ctx.results.set('tu_rfqs', { tool: 'list_rfqs', output: { rows: [{ rfq: 'RFQ-202612-0001', ref: { type: 'rfq', id: 'RFQ-1', label: 'RFQ-202612-0001' } }] } })
+    ws.ctx.prisma = { rfq: { findFirst: async () => ({
+      id: 'RFQ-1', number: 'RFQ-202612-0001', title: 'Sensors', status: 'collecting_quotes', dueDate: null, lines,
+      supplierParticipations: [asked('SUP-001', 'Acme Components', 'response_recorded'), asked('SUP-005', 'Northstar Electronics', 'invited_internal')],
+      quotations: [quote('SUP-001')], awardDecisions: [], ...over,
+    }) } }
+    return tool('offer_record_actions').build({ source: 'list_rfqs#1', ref: { type: 'rfq', id: 'RFQ-1' } }, ws.ctx)
+  }
+  const built = await card()
+  // Who has not quoted can still be invited from the same card, and no price is on it.
+  assert.deepEqual(assertPart(built, 'rfq_actions'), {
+    ref: { type: 'rfq', id: 'RFQ-1', label: 'RFQ-202612-0001' }, steps: ['award', 'quote'], later: ['order'],
+    invitation: { title: 'Sensors', dueDate: null, lines: [{ label: 'LDM-002 · Temperature Sensor', quantity: 300, unit: 'pcs', needBy: null }], suppliers: [{ id: 'SUP-005', name: 'Northstar Electronics' }] },
+  })
+  assert.doesNotMatch(JSON.stringify(built), /1250/)
+  const everyone = assertPart(await card({ quotations: [quote('SUP-001'), quote('SUP-005')] }), 'rfq_actions')
+  assert.deepEqual([everyone.steps, everyone.invitation], [['award'], null])
+  // Awarded: what is left is the order, and nobody is invited any more.
+  assert.deepEqual(assertPart(await card({ awardDecisions: [{ id: 'AW-1' }] }), 'rfq_actions'), { ref: built.refs[0], steps: ['order'], later: [], invitation: null })
+  // A quote that could not be awarded leaves the quotes to record: a draft, one
+  // that misses a line, one without a total or a currency.
+  for (const over of [{ status: 'draft' }, { status: 'withdrawn' }, { lines: [] }, { quotedAmount: null }, { currency: null }]) assert.deepEqual(assertPart(await card({ quotations: [quote('SUP-001', over)] }), 'rfq_actions').steps, ['quote'])
+  // An RFQ nobody has quoted yet has nothing to award; a draft is opened first.
+  const steps = async (over, options) => { const props = assertPart(await card(over, options), 'rfq_actions'); return [props.steps, props.later] }
+  assert.deepEqual(await steps({ status: 'open', quotations: [] }), [['quote'], ['award', 'order']])
+  for (const status of ['draft', '草稿']) assert.deepEqual(await steps({ status, quotations: [] }), [['open'], ['quote', 'award', 'order']])
+  assert.deepEqual(await steps({ status: 'draft', quotations: [], supplierParticipations: [] }), [['open'], ['award', 'order']])
+  assertError(await card({ status: 'closed', awardDecisions: [{ id: 'AW-1' }] }), 'nothing_to_offer')
+
+  // A buyer opens, invites, records quotes and orders, but choosing the quote
+  // is a manager's.
+  const buyer = { roleKey: 'procurement-specialist' }
+  assert.deepEqual(await steps({ status: 'draft', quotations: [] }, buyer), [['open'], ['quote', 'order']])
+  assert.deepEqual(await steps({}, buyer), [['quote'], ['order']])
+  const all = { quotations: [quote('SUP-001'), quote('SUP-005')] }
+  const refused = await card(all, buyer)
+  assertError(refused, 'not_allowed')
+  assert.match(JSON.stringify(refused), /operations manager or administrator/)
+  assert.deepEqual(assertPart(await card({ awardDecisions: [{ id: 'AW-1' }] }, buyer), 'rfq_actions').steps, ['order'])
 })
 
 // ---------------------------------------------------------------- reorder points
@@ -1254,10 +1302,190 @@ test('the reorder point card starts at the suggested value, or at one the user t
   assertError((await card({ prisma: { item: { findMany: async () => { throw new Error('down') } } } })).built, 'record_unavailable')
 })
 
+test('a supplier invoice\'s card names the steps this user may take on it now, as its page does', async () => {
+  const run = (...statuses) => ({ exceptions: statuses.map((status) => ({ status, exceptionType: 'price' })) })
+  const stored = (over = {}) => ({ id: 'BILL-1', tenantId: TENANT, invoiceNumber: 'NS-1001', status: 'exception', relatedPoId: 'PO-1', relatedGrnId: 'GRN-1', submittedById: 'someone-else', matchRuns: [run('open')], ...over })
+  const card = async (over, { roleKey, prisma } = {}) => {
+    const ws = await workspace({ roleKey })
+    ws.ctx.results.set('tu_bills', { tool: 'attention_list', output: { rows: [{ ref: { type: 'supplier_invoice', id: 'BILL-1', label: 'NS-1001' } }] } })
+    const reads = []
+    ws.ctx.prisma = prisma || { supplierInvoice: { findFirst: async (query) => { reads.push(query.where); return over === null ? null : stored(over) } } }
+    return { ws, reads, built: await tool('offer_record_actions').build({ source: 'attention_list#1', ref: { type: 'supplier_invoice', id: 'BILL-1' } }, ws.ctx) }
+  }
+  const steps = async (over, options) => assertPart((await card(over, options)).built, 'invoice_actions').steps
+
+  const { built, reads } = await card({})
+  assert.deepEqual(reads, [{ id: 'BILL-1', tenantId: TENANT }])
+  // Which invoice and which steps, and no amount: the card reads the rest.
+  assert.deepEqual(assertPart(built, 'invoice_actions'), { ref: { type: 'supplier_invoice', id: 'BILL-1', label: 'NS-1001' }, steps: ['review'] })
+  assert.deepEqual(await steps({ status: 'draft', matchRuns: [] }), ['submit'])
+  assert.deepEqual(await steps({ status: 'submitted', matchRuns: [] }), ['match'])
+  assert.deepEqual(await steps({ status: 'matched', matchRuns: [run()] }), ['approve'])
+  assert.deepEqual(await steps({ matchRuns: [run('approved')] }), ['approve'])
+  // Goods still to come: reviewed now, or matched again after the receipt.
+  assert.deepEqual(await steps({ matchRuns: [{ exceptions: [{ status: 'open', exceptionType: 'quantity' }] }] }), ['review', 'match'])
+  // A finance role takes no step on a request or an order, and is offered the card for invoices.
+  const finance = await card({}, { roleKey: 'finance-specialist' })
+  assert.deepEqual(assertPart(finance.built, 'invoice_actions').steps, ['review'])
+  assert.ok(tool('offer_record_actions').available(finance.ws.ctx.actor))
+  // Operations may submit and match, not review or approve; a viewer takes no step.
+  assert.deepEqual(await steps({ status: 'submitted', matchRuns: [] }, { roleKey: 'operations-specialist' }), ['match'])
+  const waiting = (await card({}, { roleKey: 'operations-specialist' })).built
+  assertError(waiting, 'not_allowed')
+  assert.match(waiting.error.message, /NS-1001 is exception\. .*may review its differences/)
+  assertError((await card({}, { roleKey: 'read-only-viewer' })).built, 'not_allowed')
+  // Nor does its submitter approve it while someone else may (design audit C4).
+  const mine = (await card(null)).ws.ctx.actor
+  assertError((await card({ status: 'matched', matchRuns: [run()], submittedById: mine.user?.id || mine.userId })).built, 'not_allowed')
+  // Nothing to do here: goods not received, a rejected difference, a closed invoice.
+  assertError((await card({ status: 'submitted', relatedGrnId: null, matchRuns: [] })).built, 'nothing_to_offer')
+  const rejected = (await card({ matchRuns: [run('rejected')] })).built
+  assertError(rejected, 'nothing_to_offer')
+  assert.match(rejected.error.message, /was rejected, so it cannot be approved/)
+  for (const status of ['approved', 'held', 'cancelled']) assertError((await card({ status, matchRuns: [run()] })).built, 'nothing_to_offer')
+  assertError((await card(null)).built, 'record_unavailable')
+  assertError((await card({}, { prisma: { supplierInvoice: { findFirst: async () => { throw new Error('down') } } } })).built, 'record_unavailable')
+})
+
+test('a customer invoice\'s card names the step this user may take on it now, as its page does', async () => {
+  const card = async (over, { roleKey, down = false } = {}) => {
+    const ws = await workspace({ roleKey })
+    ws.ctx.results.set('tu_bills', { tool: 'attention_list', output: { rows: [{ ref: { type: 'customer_invoice', id: 'CINV-1', label: 'CI-202612-0007' } }] } })
+    const reads = []
+    ws.ctx.prisma = { customerInvoice: { findFirst: async (query) => { if (down) throw new Error('down'); reads.push(query.where); return over === null ? null : { id: 'CINV-1', tenantId: TENANT, invoiceNumber: 'CI-202612-0007', status: 'approved', submittedById: 'someone-else', ...over } } } }
+    return { ws, reads, built: await tool('offer_record_actions').build({ source: 'attention_list#1', ref: { type: 'customer_invoice', id: 'CINV-1' } }, ws.ctx) }
+  }
+  const { built, reads } = await card({})
+  assert.deepEqual(reads, [{ id: 'CINV-1', tenantId: TENANT }])
+  assert.deepEqual(assertPart(built, 'invoice_actions'), { ref: { type: 'customer_invoice', id: 'CINV-1', label: 'CI-202612-0007' }, steps: ['issue'] })
+  // Cancelling is left to its page.
+  assert.deepEqual(assertPart((await card({ status: 'draft' })).built, 'invoice_actions').steps, ['submit'])
+  assert.deepEqual(assertPart((await card({ status: 'submitted' }, { roleKey: 'finance-specialist' })).built, 'invoice_actions').steps, ['approve'])
+  // Operations may submit, not approve or issue; its submitter does not approve it while someone else may.
+  assert.deepEqual(assertPart((await card({ status: 'draft' }, { roleKey: 'operations-specialist' })).built, 'invoice_actions').steps, ['submit'])
+  const waiting = (await card({ status: 'submitted' }, { roleKey: 'operations-specialist' })).built
+  assertError(waiting, 'not_allowed')
+  assert.match(waiting.error.message, /CI-202612-0007 is submitted\. This user cannot take its next step/)
+  const mine = (await card(null)).ws.ctx.actor
+  assertError((await card({ status: 'submitted', submittedById: mine.user?.id || mine.userId })).built, 'not_allowed')
+  for (const roleKey of ['read-only-viewer', 'procurement-specialist']) assertError((await card({}, { roleKey })).built, 'not_allowed')
+  const issued = (await card({ status: 'issued' })).built
+  assertError(issued, 'nothing_to_offer')
+  assert.match(issued.error.message, /what follows is the customer's payment, recorded on its page/)
+  assertError((await card({ status: 'cancelled' })).built, 'nothing_to_offer')
+  assertError((await card(null)).built, 'record_unavailable')
+  assertError((await card({}, { down: true })).built, 'record_unavailable')
+})
+
+test('a sales order\'s card names the steps that bring it to its customer, as its page does', async () => {
+  const line = { id: 'SOL-1', itemId: 'ITEM-1', sku: 'LDM-002', orderedQuantity: '10', reservedQuantity: '0', fulfilledQuantity: '0' }
+  const held = (over = {}) => ({ id: 'RES-1', salesOrderLineId: 'SOL-1', warehouseId: 'WH-1', reservedQuantity: '10', consumedQuantity: '0', releasedQuantity: '0', allocatedQuantity: '0', ...over })
+  const stored = (over = {}) => ({ id: 'SO-1', tenantId: TENANT, orderNumber: 'SO-1001', workflowStatus: 'confirmed', fulfillmentStatus: 'not_fulfilled', lines: [line], reservations: [], shipments: [], ...over })
+  const stock = (available) => [{ itemId: 'ITEM-1', warehouseId: 'WH-1', availableQuantity: available }]
+  const ready = { id: 'DN-1', workflowStatus: 'ready', postingStatus: 'unposted', lines: [{ allocations: [{ warehouseId: 'WH-1' }] }] }
+  const card = async (over, { roleKey, balances = stock('25'), prisma, enabled = 'true', worksIn = ['WH-1'] } = {}) => {
+    const ws = await workspace({ roleKey, actor: (actor) => { actor.operateWarehouseIds = new Set(worksIn) } })
+    ws.ctx.results.set('tu_orders', { tool: 'list_sales_orders', output: { rows: [{ ref: { type: 'sales_order', id: 'SO-1', label: 'SO-1001' } }] } })
+    const reads = []
+    ws.ctx.env = { FLOWCHAIN_ENABLE_DB_OUTBOUND_POSTING: enabled }
+    ws.ctx.prisma = prisma || { salesOrder: { findFirst: async (query) => { reads.push(query.where); return over === null ? null : stored(over) } }, inventoryBalance: { findMany: async (query) => { reads.push(query.where); return balances } } }
+    return { ws, reads, built: await tool('offer_record_actions').build({ source: 'list_sales_orders#1', ref: { type: 'sales_order', id: 'SO-1' } }, ws.ctx) }
+  }
+  const steps = async (over, options) => assertPart((await card(over, options)).built, 'sales_order_actions').steps
+
+  const { built, reads } = await card({})
+  assert.deepEqual(reads, [{ id: 'SO-1', tenantId: TENANT }, { tenantId: TENANT, itemId: { in: ['ITEM-1'] } }])
+  // Which order and which steps, and no quantity: the card reads the rest.
+  assert.deepEqual(assertPart(built, 'sales_order_actions'), { ref: { type: 'sales_order', id: 'SO-1', label: 'SO-1001' }, steps: ['reserve'] })
+  assert.deepEqual(await steps({ workflowStatus: 'draft' }), ['confirm'])
+  // Reserved in part: the rest can be reserved and what is reserved shipped.
+  assert.deepEqual(await steps({ lines: [{ ...line, reservedQuantity: '4' }], reservations: [held({ reservedQuantity: '4' })] }), ['reserve', 'ship'])
+  const full = { lines: [{ ...line, reservedQuantity: '10' }] }
+  assert.deepEqual(await steps({ ...full, reservations: [held()] }), ['ship'])
+  assert.deepEqual(await steps({ ...full, reservations: [held({ allocatedQuantity: '10' })], shipments: [ready] }), ['post'])
+  assert.deepEqual(await steps({}, { roleKey: 'operations-specialist' }), ['reserve'])
+
+  // Who takes no step is told so: a viewer, and a buyer, who is offered the tool for requests.
+  for (const roleKey of ['read-only-viewer', 'procurement-specialist']) assertError((await card({}, { roleKey })).built, 'not_allowed')
+  assert.ok(!tool('offer_record_actions').available((await workspace({ roleKey: 'read-only-viewer' })).ctx.actor))
+  // Nothing to do here, each with its reason.
+  const why = async (over, options) => { const refused = (await card(over, options)).built; assertError(refused, 'nothing_to_offer'); return refused.error.message }
+  assert.match(await why({}, { balances: stock('0') }), /No stock this user may use is free for SO-1001/)
+  // Stock in a warehouse this user does not work in is not theirs to reserve or post.
+  assert.match(await why({}, { worksIn: [] }), /No stock this user may use is free for SO-1001/)
+  const elsewhere = (await card({ ...full, reservations: [held({ allocatedQuantity: '10' })], shipments: [ready] }, { worksIn: ['WH-2'] })).built
+  assertError(elsewhere, 'not_allowed')
+  assert.match(elsewhere.error.message, /A shipment of SO-1001 waits to be posted/)
+  assert.match(await why({ workflowStatus: 'on_hold' }), /SO-1001 is on hold/)
+  assert.match(await why({}, { enabled: 'false' }), /switched off in this workspace/)
+  assert.match(await why({ workflowStatus: 'closed', fulfillmentStatus: 'fully_fulfilled' }), /shipped in full\. What follows is its customer invoice/)
+  for (const workflowStatus of ['cancelled', 'closed']) assert.match(await why({ workflowStatus }), new RegExp(`SO-1001 is ${workflowStatus}`))
+  assertError((await card(null)).built, 'record_unavailable')
+  assertError((await card({}, { prisma: { salesOrder: { findFirst: async () => { throw new Error('down') } } } })).built, 'record_unavailable')
+})
+
 test('the reorder point card is offered only to a role that may edit items', async () => {
   const viewer = await workspace({ roleKey: 'read-only-viewer' })
   assert.ok(!aiUiToolsFor(viewer.ctx.actor).some((entry) => entry.name === 'suggest_reorder_points'))
   assertError(await tool('suggest_reorder_points').build({ items: [{ sku: 'LDM-001' }] }, viewer.ctx), 'not_allowed')
   const admin = await workspace()
   assert.ok(aiUiToolsFor(admin.ctx.actor).some((entry) => entry.name === 'suggest_reorder_points'))
+})
+
+// ---------------------------------------------------------------- order changes
+
+const OUTBOUND_ON = { FLOWCHAIN_ENABLE_DB_OUTBOUND_POSTING: 'true' }
+async function changeCard({ input, userText = '', roleKey, actor, env = OUTBOUND_ON, order = {}, prisma = {} } = {}) {
+  const ws = await workspace({ userText, ...(roleKey ? { roleKey } : {}), actor })
+  const line = (id, sku) => ({ id, itemId: `I-${sku}`, sku, itemName: `Item ${sku}`, unit: 'pcs', orderedQuantity: '40', receivedQuantity: '0', reservedQuantity: '0', fulfilledQuantity: '0', unitPrice: '5', amount: '200', metadata: {} })
+  const none = { findMany: async () => [], findFirst: async () => null }
+  const purchase = { id: 'PO-ID-1', number: 'PO-202612-0003', status: 'issued', amount: '400', currency: 'usd', supplierName: 'Acme Components', metadata: {}, lines: [line('L-1', 'LDM-001'), line('L-2', 'LDM-002')], ...order }
+  const sales = { id: 'SO-ID-1', orderNumber: 'SO-202612-0007', workflowStatus: 'confirmed', customerId: null, customerName: 'Globex', currency: 'EUR', promisedDate: new Date('2027-01-10T12:00:00Z'), metadata: null, lines: [line('L-1', 'LDM-001')], reservations: [], shipments: [] }
+  const named = (row, number) => async ({ where }) => (where.tenantId === 'tenant-ai-skills' && where.OR.some((either) => Object.values(either)[0].equals === number) ? row : null)
+  ws.ctx.env = env
+  ws.ctx.prisma = { purchaseOrder: { findFirst: named(purchase, 'PO-202612-0003') }, salesOrder: { findFirst: named(sales, 'SO-202612-0007') }, supplierInvoiceLine: none, receivingLine: none, customerInvoiceLine: none, warehouse: none, runtimeRecord: none, item: { findMany: async () => [{ id: 'I-NEW', sku: 'NEW-1', name: 'New item', unit: 'box' }] }, ...prisma }
+  return { ws, built: await ws.build('suggest_order_change', { order: 'PO-202612-0003', ...input }) }
+}
+
+test('the order change card holds what the user asked to change, against the order as stored', async () => {
+  const { built } = await changeCard({ userText: 'Change LDM-001 on PO-202612-0003 to 1,250 at 4.5, drop LDM-002 and add 6 NEW-1: the customer ordered more', input: { lines: [{ sku: 'LDM-001', quantity: 1250, unitPrice: 4.5 }, { sku: 'LDM-002', quantity: 0 }, { sku: 'NEW-1', quantity: 6 }], reason: 'the customer ordered more' } })
+  assert.deepEqual(assertPart(built, 'order_change'), {
+    cardId: 'thr_7f2c:msg_19:p2', ref: { type: 'purchase_order', id: 'PO-ID-1', label: 'PO-202612-0003' }, party: 'Acme Components', currency: 'USD', approval: true, promisedDate: null, reason: 'the customer ordered more',
+    lines: [
+      { lineId: 'L-1', itemId: null, sku: 'LDM-001', name: 'Item LDM-001', unit: 'pcs', quantity: { from: 40, to: 1250 }, unitPrice: { from: 5, to: 4.5 } },
+      { lineId: null, itemId: 'I-NEW', sku: 'NEW-1', name: 'New item', unit: 'box', quantity: { from: null, to: 6 }, unitPrice: null },
+      { lineId: 'L-2', itemId: null, sku: 'LDM-002', name: 'Item LDM-002', unit: 'pcs', quantity: { from: 40, to: null }, unitPrice: null },
+    ],
+  })
+  assert.deepEqual(built.refs, [{ type: 'purchase_order', id: 'PO-ID-1', label: 'PO-202612-0003' }])
+  // A sales order, with its own party, currency and promised date; a reason the user did not give is left out.
+  const sold = assertPart((await changeCard({ userText: 'SO-202612-0007: 45 LDM-001, delivery Jan 20 2027', input: { order: 'SO-202612-0007', lines: [{ sku: 'LDM-001', quantity: 45 }], promisedDate: '2027-01-20', reason: 'More demand' } })).built, 'order_change')
+  assert.deepEqual([sold.ref.type, sold.party, sold.currency, sold.approval, sold.promisedDate, sold.reason], ['sales_order', 'Globex', 'EUR', false, { from: '2027-01-10', to: '2027-01-20' }, null])
+})
+
+test('the order change card takes only values the user typed or calculate gave, and explains what cannot change', async () => {
+  const lines = (quantity, extra = {}) => ({ lines: [{ sku: 'LDM-001', quantity, ...extra }] })
+  const made = await changeCard({ userText: 'Order 10 more LDM-001', input: lines(50) })
+  assertError(made.built, 'not_typed')
+  made.ws.ctx.results.set('tu_calc', { tool: 'calculate', output: { result: 50, unit: 'pcs' } })
+  assert.equal(assertPart(await made.ws.build('suggest_order_change', { order: 'PO-202612-0003', ...lines(50) }), 'order_change').lines[0].quantity.to, 50)
+  const typed = (input, extra = {}) => changeCard({ userText: 'LDM-001 40 50 5 0 -5 2 lines', input, ...extra }).then(({ built }) => built)
+  assertError(await typed(lines(50, { unitPrice: 4.75 })), 'not_typed')
+  for (const input of [{ lines: [{ sku: 'LDM-001' }] }, lines(-5), { lines: [{ sku: 'LDM-001', quantity: 5 }, { sku: 'ldm-001', quantity: 50 }] }, { lines: [{ sku: '', quantity: 5 }] }, { lines: Array.from({ length: 11 }, (_, index) => ({ sku: `S-${index}`, quantity: 5 })) }, { ...lines(50), promisedDate: '2027-02-30' }]) assertError(await typed(input), 'invalid_input')
+  // What the save would refuse is said, not offered: unchanged, no change at all, a draft, no such order.
+  for (const [input, order] of [[lines(40)], [{ lines: [] }], [lines(50), { status: 'draft' }], [{ order: 'PO-404', ...lines(50) }]]) assertError(await typed(input, { order }), 'cannot_change')
+  assert.match((await typed({ order: 'PO-404', ...lines(50) })).error.message, /No purchase order or sales order has the number PO-404/)
+  assertError(await typed({ order: 'SO-202612-0007', ...lines(50) }, { env: {} }), 'cannot_change')
+  assertError(await typed(lines(50), { prisma: { purchaseOrder: { findFirst: async () => { throw new Error('down') } } } }), 'record_unavailable')
+})
+
+test('the order change card is offered only to a role that may change orders of that kind', async () => {
+  const viewer = await workspace({ roleKey: 'read-only-viewer' })
+  assert.ok(!aiUiToolsFor(viewer.ctx.actor).some((entry) => entry.name === 'suggest_order_change'))
+  assertError(await tool('suggest_order_change').build({ order: 'PO-202612-0003', lines: [{ sku: 'LDM-001', quantity: 5 }] }, viewer.ctx), 'not_allowed')
+  const input = { lines: [{ sku: 'LDM-001', quantity: 50 }] }
+  const userText = 'LDM-001 to 50'
+  const buyer = { roleKey: 'procurement-specialist', userText }
+  assertPart((await changeCard({ ...buyer, input })).built, 'order_change')
+  assertError((await changeCard({ ...buyer, input: { order: 'SO-202612-0007', ...input } })).built, 'cannot_change')
 })

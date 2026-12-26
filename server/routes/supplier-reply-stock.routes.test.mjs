@@ -167,7 +167,7 @@ test('the narrow read: the SKUs\' stock in the reader\'s warehouses, their commi
   assert.deepEqual(calls.balances.where, { tenantId: 'tenant-s', sku: { in: ['SKU-1040'] }, warehouseId: { in: ['WH-1', 'WH-2'] } })
   assert.deepEqual(calls.items.where, { tenantId: 'tenant-s', sku: { in: ['SKU-1040'] } })
   assert.deepEqual(calls.orders.where.status, { in: ['issued', 'pending_approval'] })
-  assert.deepEqual(calls.sales.where.salesOrder, { tenantId: 'tenant-s', workflowStatus: { notIn: ['draft', 'cancelled', 'canceled'] }, fulfillmentStatus: { not: 'fully_fulfilled' } })
+  assert.deepEqual(calls.sales.where.salesOrder, { tenantId: 'tenant-s', workflowStatus: { notIn: ['draft', 'cancelled', 'canceled', 'closed'] }, fulfillmentStatus: { not: 'fully_fulfilled' } })
   // On hand 50 + 20 (available where on hand is missing) less 10 reserved.
   assert.deepEqual(read.items, [{ sku: 'SKU-1040', itemName: 'Bracket', unit: 'pcs', available: 60, reorderPoint: 100 }])
   // The committed line's 60 left; the box line is in another unit and left

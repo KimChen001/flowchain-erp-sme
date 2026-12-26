@@ -80,6 +80,8 @@ test('the order progress steps: placed, reserved, shipped, invoiced, paid', asyn
   assert.equal(steps({ ...paid, invoices: [{ status: 'issued', paymentStatus: 'to_be_paid' }] }), 'done done done done current')
   // A cancelled invoice bills nothing; every other one must be paid.
   assert.equal(steps({ ...paid, invoices: [{ status: 'issued', paymentStatus: 'settled' }, { status: 'cancelled' }] }), 'done done done done done')
+  // Closed with some of it not shipped: what shipped is what it owed.
+  assert.equal(steps({ workflowStatus: 'closed', lines: [{ ...line('5', '0', '2'), closedQuantity: '3.0000' }], invoicing: 'not_invoiced', invoices: [] }), 'done done done current pending')
   // A cancelled order has no current step.
   assert.equal(steps({ workflowStatus: 'cancelled', lines: [line('5', '0', '0')] }), 'pending pending pending pending pending')
 })

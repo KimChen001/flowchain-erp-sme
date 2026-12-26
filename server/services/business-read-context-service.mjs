@@ -170,11 +170,13 @@ function homeDocuments(context, customerInvoices = [], payableStatuses = {}, rec
 // A sales order shows the status the sales report shows once it has shipped:
 // fulfilled or partially fulfilled (as fulfillment status codes, which Today
 // labels "Fulfilled" and "Partially fulfilled"). Before it ships, and when it
-// is a draft or cancelled, it shows its workflow status.
+// is a draft, cancelled or closed with some of it not shipped, it shows its
+// workflow status.
 function salesOrderHomeStatus(row) {
   const workflow = String(row.workflowStatus || '').trim()
   if (['draft', 'cancelled', 'canceled'].includes(workflow)) return workflow
   if (row.status === 'fulfilled' || row.fulfillmentStatus === 'fully_fulfilled') return 'fully_fulfilled'
+  if (workflow === 'closed') return workflow
   if (row.status === 'partially_fulfilled' || row.fulfillmentStatus === 'partially_fulfilled') return 'partially_fulfilled'
   return workflow || row.status
 }

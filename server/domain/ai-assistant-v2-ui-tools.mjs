@@ -1,4 +1,4 @@
-import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, RECORD_ACTION_TYPES, RECORD_EMPHASES, REORDER_POINT_ROWS, RFQ_INVITATION_LINES, RFQ_INVITATION_SUPPLIERS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
+import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, ORDER_CHANGE_ROWS, RECORD_ACTION_TYPES, RECORD_EMPHASES, REORDER_POINT_ROWS, RFQ_INVITATION_LINES, RFQ_INVITATION_SUPPLIERS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
 import { RECORD_ACTION_RULES, recordActionsNow } from '../../shared/assistant-record-actions.mjs'
 import { PURCHASE_SUGGESTION_SOURCES, suggestNeedByDate } from '../../shared/purchase-suggestion.mjs'
 import { can } from '../auth/authorization-service.mjs'
@@ -12,7 +12,15 @@ import { checkAiModelFirstGrounding } from './ai-model-first-grounding.mjs'
 import { aiSkillUnitLabel } from './ai-skill-copy.mjs'
 import { itemStockUnit } from './item-stock-unit.mjs'
 import { findPaymentTerm } from './standard-payment-terms.mjs'
+import { capabilityForEnvironment } from './capability-registry.mjs'
+import { OrderChangePreviewError, previewOrderChange } from './order-change-preview.mjs'
 import { approvalAuthorIds, approverStanding, mayApprove } from './self-approval.mjs'
+import { supplierInvoiceSteps } from './operational-finance-read-service.mjs'
+import { customerInvoiceSteps } from './operational-finance-o2c-read-service.mjs'
+import { awaitingReceipt } from './operational-finance-policy.mjs'
+import { canPostShipment, salesOrderSteps } from './outbound-workbench-read-service.mjs'
+import { currentSalesOrderLines } from './sales-order-revision.mjs'
+import { rfqComparisonEligibility, rfqRevisionCoverage } from './rfq-comparison-eligibility.mjs'
 
 // The UI tools of assistant v2 (docs/ai-assistant-v2-design.md §3.6, §4, §4.1,
 // §5.2). The model never writes a figure: it names a data tool result of this
@@ -383,7 +391,7 @@ const showTable = defineUiTool({
       list: listParam,
       title: titleParam,
       sort: { type: 'object', properties: { column: { type: 'string', minLength: 1, maxLength: 64 }, direction: { type: 'string', enum: ['asc', 'desc'] } }, required: ['column'], additionalProperties: false, description: 'Sort by one column; the result\'s order by default.' },
-      limit: { type: 'integer', minimum: 1, maximum: 50, description: 'How many rows, 20 by default.' },
+      limit: { type: 'integer', minimum: 1, maximum: 50 },
     },
     required: ['source', 'columns'],
     additionalProperties: false,
@@ -516,7 +524,7 @@ const showRecords = defineUiTool({
     properties: {
       source: sourceParam,
       refs: { type: 'array', minItems: 1, maxItems: 6, items: refParam, description: 'Refs from the source result.' },
-      emphasis: { type: 'string', enum: [...RECORD_EMPHASES], description: 'overdue, pending or info.' },
+      emphasis: { type: 'string', enum: [...RECORD_EMPHASES] },
     },
     required: ['source', 'refs'],
     additionalProperties: false,
@@ -540,8 +548,8 @@ const showChart = defineUiTool({
     properties: {
       source: sourceParam,
       kind: { type: 'string', enum: [...CHART_KINDS] },
-      x: { type: 'string', minLength: 1, maxLength: 64, description: 'The column along the axis.' },
-      series: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 64 }, description: 'Number columns, all in one unit.' },
+      x: { type: 'string', minLength: 1, maxLength: 64 },
+      series: { type: 'array', minItems: 1, maxItems: 4, items: { type: 'string', minLength: 1, maxLength: 64 } },
       list: listParam,
       title: titleParam,
     },
@@ -603,7 +611,7 @@ const showKpis = defineUiTool({
     type: 'object',
     properties: {
       source: { ...sourceParam, description: 'The source of a workspace_summary result of this answer, for example workspace_summary#1.' },
-      keys: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', minLength: 1, maxLength: 64 }, description: 'Keys of the workspace_summary result.' },
+      keys: { type: 'array', minItems: 2, maxItems: 6, items: { type: 'string', minLength: 1, maxLength: 64 } },
     },
     required: ['source', 'keys'],
     additionalProperties: false,
@@ -869,7 +877,7 @@ export function namesAnItem(question) {
 
 const suggestPurchaseRequest = defineUiTool({
   name: 'suggest_purchase_request',
-  description: 'Show the in-chat purchase request form from a suggest_purchase_lines result (source). from user_named: the items the user named in this question, listed in lines. from agreed: the items the user agreed to, named or proposed earlier in this conversation, listed in lines, or no lines for every item of the latest form. from suggestions: the suggested items (all, or those listed in lines), for the user to choose. Quantity, supplier and need-by date in a line are used only for an item the user named or agreed to, and only when the user gave or changed them; otherwise the server fills every value. A line may also carry an item\'s quantity from the latest optimize_order_plan decision, which the form shows as the best plan\'s: after that tool, pass each item\'s decided quantity. A quantity the user named below the item\'s minimum order (minimumOrderQuantity of its suggest_purchase_lines row, the preferred supplier\'s) starts at the minimum, and the form shows what they asked for: say so in one sentence. With another supplier the user named, their quantity stays. The result lists each line as the form shows it; describe those quantities. Named and agreed items are ticked (unless open orders already cover them); the user ticks the rest and creates the draft with their own click. A supplier the user named that is not yet an approved supplier of the item, but is an active supplier of the workspace, goes on the line when the user may add approved suppliers: when the user clicks Create, the form adds it as an approved supplier of the item, then creates the request. Pass unitPrice, currency and leadTimeDays only for such a supplier and only as the user typed them; the user can also enter them in the form.',
+  description: 'Show the in-chat purchase request form from a suggest_purchase_lines result (source). from user_named: the items the user named in this question, listed in lines. from agreed: the items the user agreed to, named or proposed earlier in this conversation, listed in lines, or no lines for every item of the latest form. from suggestions: the suggested items (all, or those listed in lines), for the user to choose. Quantity, supplier and need-by date in a line are used only for an item the user named or agreed to, and only when the user gave or changed them; otherwise the server fills every value. A line may also carry an item\'s quantity from the latest optimize_order_plan decision, which the form shows as the best plan\'s: after that tool, pass each item\'s decided quantity. A quantity the user named below the item\'s minimum order (minimumOrderQuantity of its suggest_purchase_lines row, the preferred supplier\'s) starts at the minimum, and the form shows what they asked for: say so in one sentence. With another supplier the user named, their quantity stays. The result lists each line as the form shows it; describe those quantities. Named and agreed items are ticked (unless open orders already cover them); the user ticks the rest and creates the draft with their own click.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -877,7 +885,6 @@ const suggestPurchaseRequest = defineUiTool({
       from: { type: 'string', enum: ['user_named', 'agreed', 'suggestions'] },
       lines: {
         type: 'array',
-        minItems: 0,
         maxItems: MAX_FORM_LINES,
         items: {
           type: 'object',
@@ -885,9 +892,9 @@ const suggestPurchaseRequest = defineUiTool({
             sku: { type: 'string', minLength: 1, maxLength: 120 },
             quantity: { type: 'number', exclusiveMinimum: 0, description: 'Only a quantity the user typed or changed, or the item\'s quantity in the latest optimize_order_plan decision.' },
             supplier: { type: 'string', minLength: 1, maxLength: 200, description: 'Only a supplier the user named: its name, code or id.' },
-            needByDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', minLength: 10, maxLength: 10, description: 'Only a date the user gave, YYYY-MM-DD.' },
+            needByDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Only a date the user gave, YYYY-MM-DD.' },
             unitPrice: { type: 'number', minimum: 0, maximum: 1000000000, description: 'Only a unit price the user typed for a supplier that is not yet approved for the item.' },
-            currency: { type: 'string', pattern: '^[A-Za-z]{3}$', minLength: 3, maxLength: 3, description: 'Only a currency the user gave with that price (code or sign), as a 3-letter code.' },
+            currency: { type: 'string', pattern: '^[A-Za-z]{3}$', description: 'Only a currency the user gave with that price (code or sign), as a 3-letter code.' },
             leadTimeDays: { type: 'integer', minimum: 0, maximum: 3650, description: 'Only a lead time in days the user typed for that supplier.' },
           },
           required: ['sku'],
@@ -1260,12 +1267,12 @@ function itemRows(input, records, cardSuppliers, workspaceCurrency) {
 const setupText = (max, description) => ({ type: 'string', minLength: 1, maxLength: max, description })
 const suggestSetupRecords = defineUiTool({
   name: 'suggest_setup_records',
-  description: `Show the setup card: new suppliers and/or new items the user described or pasted, for them to review, edit and create with their own click. Pass only values the user typed, as they wrote them, and leave out any field they did not give; the server checks every value against the user's words, and refuses a value that is not there. Up to ${SETUP_FORM_ROWS} rows in all. The server marks duplicates of existing records, missing units, unknown payment terms or suppliers and other problems on each row; the user fixes them in the card. A supplier with no code gets the next free code. An item's preferredSupplier is an existing supplier or one in the same card, by name or code; its referencePrice and leadTimeDays are that supplier's.`,
+  description: `Show the setup card: new suppliers and/or new items the user described or pasted, for them to review, edit and create. Pass only values the user typed; the server refuses any other. Up to ${SETUP_FORM_ROWS} rows in all. The server marks duplicates of existing records, missing units, unknown payment terms or suppliers and other problems on each row; the user fixes them in the card. A supplier with no code gets the next free code. An item's preferredSupplier is an existing supplier or one in the same card, by name or code; its referencePrice and leadTimeDays are that supplier's.`,
   inputSchema: {
     type: 'object',
     properties: {
       suppliers: {
-        type: 'array', minItems: 0, maxItems: SETUP_FORM_ROWS,
+        type: 'array', maxItems: SETUP_FORM_ROWS,
         items: {
           type: 'object',
           properties: {
@@ -1277,7 +1284,7 @@ const suggestSetupRecords = defineUiTool({
         },
       },
       items: {
-        type: 'array', minItems: 0, maxItems: SETUP_FORM_ROWS,
+        type: 'array', maxItems: SETUP_FORM_ROWS,
         items: {
           type: 'object',
           properties: {
@@ -1424,9 +1431,11 @@ function nothingToOffer(type, status, label, { steps, downstream, poBlocked, own
   return fail('not_allowed', `${label} is ${status.replace(/_/g, ' ')}. This user cannot take its next step; it is for ${who}. Say who can, naming ${label} so its link shows; do not show a card.`)
 }
 
-// An RFQ's card is its invitation to quote, for the user to copy and send: the
-// lines and due date as stored, and the suppliers asked who have not quoted,
-// by the rule of the RFQ's own page (CanonicalRfqDetailPage invitationOpen).
+// An RFQ's card: its steps from the draft to the purchase order, by the rules
+// of its own page and the comparison page (open it, record a supplier's quote,
+// choose a quote, order from it), and the invitation to quote for those asked
+// who have not, for the user to copy and send. For a user without a step it is
+// the invitation alone. The card reads the quotes itself, so no price is here.
 const RFQ_INVITING = new Set([RFQ_STATUS.DRAFT, RFQ_STATUS.OPEN, RFQ_STATUS.COLLECTING_QUOTES])
 const NOT_INVITED = new Set([RFQ_SUPPLIER_PARTICIPATION_STATUS.DECLINED, RFQ_SUPPLIER_PARTICIPATION_STATUS.WITHDRAWN, RFQ_SUPPLIER_PARTICIPATION_STATUS.CLOSED])
 const dayOf = (value) => (value instanceof Date ? value.toISOString() : text(value)).match(/^\d{4}-\d{2}-\d{2}/)?.[0] || null
@@ -1434,39 +1443,217 @@ const dayOf = (value) => (value instanceof Date ? value.toISOString() : text(val
 // A status as the RFQ's page reads it: older rows hold "active" or 进行中.
 const rfqStatusOf = (kind, status) => { try { return normalizeProcurementAuthorityStatus(kind, status) } catch { return fold(status) } }
 
-async function rfqInvitations(ctx, ref) {
-  if (!allowedTo(ctx.actor, 'procurement.purchase_order.read')) return fail('not_allowed', 'This user cannot open RFQs. Say so; do not show a card.')
-  let row
-  try {
-    row = await ctx.prisma.rfq.findFirst({
-      where: { id: ref.id, tenantId: ctx.tenantId },
-      include: { lines: { orderBy: { id: 'asc' } }, supplierParticipations: { include: { supplier: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }, quotations: { select: { supplierId: true } }, awardDecisions: { select: { id: true }, take: 1 } },
-    })
-  } catch {
-    row = null
-  }
-  if (!row) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say its page has the invitations.`)
-  if (!RFQ_INVITING.has(rfqStatusOf('rfq', row.status)) || array(row.awardDecisions).length) return fail('nothing_to_offer', `${ref.label} takes no more quotes, so nobody is invited to it. Say so and link it; do not show a card.`)
+// The suppliers asked who have not quoted.
+const invitable = (row) => {
   const quoted = new Set(array(row.quotations).map((entry) => entry.supplierId))
-  const suppliers = array(row.supplierParticipations)
+  return array(row.supplierParticipations)
     .filter((entry) => text(entry.supplier?.name) && !quoted.has(entry.supplierId) && !NOT_INVITED.has(rfqStatusOf('rfqSupplierParticipation', entry.status)))
     .map((entry) => ({ id: entry.supplierId, name: text(entry.supplier.name).slice(0, 200) }))
-  if (!suppliers.length) return fail('nothing_to_offer', `No supplier of ${ref.label} is still to be invited: each has quoted, declined or withdrawn, or none was added. Say so and link it; do not show a card.`)
+}
+
+// The invitation to quote, or null when nobody is to be invited any more or
+// it is too long for a card (then it is copied on the RFQ's page).
+function rfqInvitation(row, status, awarded) {
+  const suppliers = invitable(row)
+  if (!RFQ_INVITING.has(status) || awarded || !suppliers.length) return null
   const lines = array(row.lines).map((line) => ({
     label: [text(line.sku), text(line.itemName)].filter(Boolean).join(' · ').slice(0, 330) || text(line.itemId).slice(0, 330) || line.id,
     quantity: decimalOf(line.quantity),
     unit: text(line.unit).slice(0, 20) || null,
     needBy: dayOf(metaOf(line).requiredDate ?? metaOf(line).requiredByDate),
   }))
-  if (!lines.length || lines.length > RFQ_INVITATION_LINES || suppliers.length > RFQ_INVITATION_SUPPLIERS) return fail('nothing_to_offer', `The invitation of ${ref.label} is copied on its page. Link it; do not show a card.`)
+  if (!lines.length || lines.length > RFQ_INVITATION_LINES || suppliers.length > RFQ_INVITATION_SUPPLIERS) return null
+  return { title: text(row.title).slice(0, 200) || null, dueDate: dayOf(row.dueDate), lines, suppliers }
+}
+
+// The steps in their order, by the permission each needs.
+const RFQ_STEP_PERMISSIONS = Object.freeze({ open: PURCHASE_REQUEST_PERMISSIONS.openRfq, quote: 'procurement.rfq_response.create', award: 'procurement.rfq_award.create', order: PURCHASE_REQUEST_PERMISSIONS.createPurchaseOrders })
+
+// Whether a quotation can be awarded: its latest revision is submitted, prices
+// every line, and has a total and a currency (rfq-award-decision-service.mjs).
+const awardable = (quotation, lines) => {
+  const revision = array(quotation.revisions)[0]
+  if (!revision || decimalOf(revision.quotedAmount) === null || !text(revision.currency)) return false
+  return rfqComparisonEligibility({ revision, coverageState: rfqRevisionCoverage(lines, array(revision.lines)).state }).state === 'eligible'
+}
+
+async function rfqCard(ctx, ref) {
+  if (!allowedTo(ctx.actor, 'procurement.purchase_order.read')) return fail('not_allowed', 'This user cannot open RFQs. Say so; do not show a card.')
+  let row
+  try {
+    row = await ctx.prisma.rfq.findFirst({
+      where: { id: ref.id, tenantId: ctx.tenantId },
+      include: { lines: { orderBy: { id: 'asc' } }, supplierParticipations: { include: { supplier: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }, quotations: { select: { supplierId: true, revisions: { take: 1, orderBy: [{ revisionNumber: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }], include: { lines: true } } } }, awardDecisions: { select: { id: true }, take: 1 } },
+    })
+  } catch {
+    row = null
+  }
+  if (!row) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say its page has the invitations.`)
   // An RFQ from before numbers shows its id, as its page does.
   const shown = { ...ref, label: text(row.number) || ref.id }
-  return part('rfq_invitations', { ref: shown, title: text(row.title).slice(0, 200) || null, dueDate: dayOf(row.dueDate), lines, suppliers }, [shown])
+  const status = rfqStatusOf('rfq', row.status)
+  const awarded = array(row.awardDecisions).length > 0
+  const quotesIn = status === RFQ_STATUS.COLLECTING_QUOTES && (awarded || array(row.quotations).some((entry) => awardable(entry, array(row.lines))))
+  const holds = (step) => allowedTo(ctx.actor, 'procurement.prices.read') && allowedTo(ctx.actor, RFQ_STEP_PERMISSIONS[step])
+  const toQuote = invitable(row).length ? ['quote'] : []
+  const [now, later] = status === RFQ_STATUS.DRAFT && !awarded ? [['open'], [...toQuote, 'award', 'order']]
+    : quotesIn && awarded ? [['order'], []]
+      : quotesIn ? [['award', ...toQuote], ['order']]
+        : [RFQ_STATUS.OPEN, RFQ_STATUS.COLLECTING_QUOTES].includes(status) && !awarded ? [toQuote, ['award', 'order']] : [[], []]
+  const steps = now.filter(holds)
+  const invitation = rfqInvitation(row, status, awarded)
+  if (steps.length) return part('rfq_actions', { ref: shown, steps, later: later.filter(holds), invitation }, [shown])
+  if (invitation) return part('rfq_invitations', { ref: shown, ...invitation }, [shown])
+  if (quotesIn && awarded) return fail('not_allowed', `${shown.label} is awarded and waits for its purchase order, which this user cannot create; it is for ${RECORD_STEP_WHO.create_po}. Say so, naming ${shown.label} so its link shows; do not show a card.`)
+  if (quotesIn) return fail('not_allowed', `The quotes of ${shown.label} are in. This user cannot choose one; it is for an operations manager or administrator. Say so, naming ${shown.label} so its link shows; do not show a card.`)
+  if (!RFQ_INVITING.has(status) || awarded) return fail('nothing_to_offer', `${ref.label} takes no more quotes, so nobody is invited to it. Say so and link it; do not show a card.`)
+  return fail('nothing_to_offer', invitable(row).length
+    ? `The invitation of ${ref.label} is copied on its page. Link it; do not show a card.`
+    : `No supplier of ${ref.label} is still to be invited: each has quoted, declined or withdrawn, or none was added. Say so and link it; do not show a card.`)
 }
+
+// A supplier invoice's card: its open match differences to review, and the
+// step its status admits (submit, match, approve), by the rules of its page.
+// The card reads the invoice itself with the user's session; here the server
+// only says whether this user has a step, and which.
+const INVOICE_STEP_PERMISSIONS = Object.freeze({
+  review: 'finance.match_exception.review',
+  submit: 'finance.supplier_invoice.revise',
+  match: 'finance.three_way_match.execute',
+  approve: 'finance.supplier_invoice.approve',
+})
+const mayTakeInvoiceSteps = (actor) => allowedTo(actor, 'finance.supplier_invoice.read') && Object.values(INVOICE_STEP_PERMISSIONS).some((permission) => allowedTo(actor, permission))
+
+async function invoiceActions(ctx, ref) {
+  const { actor } = ctx
+  if (!mayTakeInvoiceSteps(actor)) return fail('not_allowed', 'This user\'s role can take no step on supplier invoices. Say that finance or a manager reviews and approves them, and link the invoice; do not show a card.')
+  let row
+  let standing
+  try {
+    row = await ctx.prisma.supplierInvoice.findFirst({
+      where: { id: ref.id, tenantId: ctx.tenantId },
+      include: { matchRuns: { orderBy: { createdAt: 'desc' }, select: { exceptions: { select: { status: true, exceptionType: true } } } } },
+    })
+    standing = row && await approverStanding(ctx.prisma, { tenantId: ctx.tenantId, userId: actorUserId(actor) }, (permission) => allowedTo(actor, permission), ['supplier_invoice'])
+  } catch {
+    return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
+  }
+  if (!row) return fail('record_unavailable', `${ref.label} is not a record of this workspace the user can act on. Say so; do not show a card.`)
+  const runs = array(row.matchRuns)
+  // Open or rejected differences on any match block approval, as on the page.
+  const blocking = runs.flatMap((run) => array(run.exceptions)).filter((entry) => entry.status === 'open' || entry.status === 'rejected')
+  const open = array(runs[0]?.exceptions).some((entry) => entry.status === 'open')
+  const offered = supplierInvoiceSteps(actor, { ...row, blockingExceptionCount: blocking.length, blockingQuantityException: blocking.some((entry) => entry.exceptionType === 'quantity') }, standing)
+  const steps = [
+    ...(open && allowedTo(actor, INVOICE_STEP_PERMISSIONS.review) && allowedTo(actor, 'finance.three_way_match.read') ? ['review'] : []),
+    ...offered.filter((step) => step in INVOICE_STEP_PERMISSIONS),
+  ]
+  const label = text(row.invoiceNumber) || ref.id
+  if (steps.length) return part('invoice_actions', { ref: { ...ref, label }, steps }, [{ ...ref, label }])
+  const status = fold(row.status).replace(/_/g, ' ')
+  const link = `naming ${label} so its link shows; do not show a card.`
+  if (awaitingReceipt(row)) return fail('nothing_to_offer', `${label} waits for its goods: it is matched once their receipt is posted and linked on its page. Say so, ${link}`)
+  if (!open && blocking.length) return fail('nothing_to_offer', `A difference on ${label} was rejected, so it cannot be approved: it is cancelled on its page, or the supplier sends a corrected invoice. Say so, ${link}`)
+  if (['draft', 'submitted', 'matched', 'exception'].includes(fold(row.status))) return fail('not_allowed', `${label} is ${status}. This user cannot take its next step; it is for someone else in finance or a manager${open ? ' who may review its differences' : ' whose role may approve it'}. Say so, ${link}`)
+  return fail('nothing_to_offer', `${label} is ${status}; no step of it can be taken in the chat. Give its status, ${link}`)
+}
+
+// A customer invoice's card: submit the draft, approve it, issue it, by the
+// rules of its page. The same card part as a supplier invoice's.
+const CUSTOMER_INVOICE_STEP_PERMISSIONS = Object.freeze({
+  submit: 'finance.customer_invoice.submit',
+  approve: 'finance.customer_invoice.approve',
+  issue: 'finance.customer_invoice.issue',
+})
+const mayTakeCustomerInvoiceSteps = (actor) => allowedTo(actor, 'finance.customer_invoice.read') && Object.values(CUSTOMER_INVOICE_STEP_PERMISSIONS).some((permission) => allowedTo(actor, permission))
+
+async function customerInvoiceActions(ctx, ref) {
+  const { actor } = ctx
+  if (!mayTakeCustomerInvoiceSteps(actor)) return fail('not_allowed', 'This user\'s role can take no step on customer invoices. Say that finance or a manager approves and issues them, and link the invoice; do not show a card.')
+  let row
+  let standing
+  try {
+    row = await ctx.prisma.customerInvoice.findFirst({ where: { id: ref.id, tenantId: ctx.tenantId } })
+    standing = row && await approverStanding(ctx.prisma, { tenantId: ctx.tenantId, userId: actorUserId(actor) }, (permission) => allowedTo(actor, permission), ['customer_invoice'])
+  } catch {
+    return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
+  }
+  if (!row) return fail('record_unavailable', `${ref.label} is not a record of this workspace the user can act on. Say so; do not show a card.`)
+  const steps = customerInvoiceSteps(actor, row, standing).filter((step) => step in CUSTOMER_INVOICE_STEP_PERMISSIONS)
+  const label = text(row.invoiceNumber) || ref.id
+  if (steps.length) return part('invoice_actions', { ref: { ...ref, label }, steps }, [{ ...ref, label }])
+  const status = fold(row.status).replace(/_/g, ' ')
+  const link = `naming ${label} so its link shows; do not show a card.`
+  if (['draft', 'submitted', 'approved'].includes(fold(row.status))) return fail('not_allowed', `${label} is ${status}. This user cannot take its next step; it is for someone else in finance or a manager. Say so, ${link}`)
+  return fail('nothing_to_offer', `${label} is ${status}${fold(row.status) === 'issued' ? '; what follows is the customer\'s payment, recorded on its page' : ''}. Say so, ${link}`)
+}
+
+// A sales order's card: the steps that bring it to its customer (confirm the
+// draft, reserve stock, put what is reserved on a shipment, post a shipment),
+// by the rules of its page. It reads the order itself, as the invoice card does.
+const SALES_ORDER_STEP_PERMISSIONS = Object.freeze({
+  confirm: 'sales_order.submit',
+  reserve: 'shipment.prepare',
+  ship: 'shipment.prepare',
+  post: 'shipment.post',
+})
+const mayTakeSalesOrderSteps = (actor) => allowedTo(actor, 'sales_order.read') && Object.values(SALES_ORDER_STEP_PERMISSIONS).some((permission) => allowedTo(actor, permission))
+
+async function salesOrderActions(ctx, ref) {
+  const { actor, tenantId } = ctx
+  if (!mayTakeSalesOrderSteps(actor)) return fail('not_allowed', 'This user\'s role can take no step on sales orders. Say that operations confirms, reserves and ships them, and link the order; do not show a card.')
+  let row
+  let balances
+  try {
+    row = await ctx.prisma.salesOrder.findFirst({
+      where: { id: ref.id, tenantId },
+      include: { lines: true, reservations: true, shipments: { where: { workflowStatus: 'ready', postingStatus: 'unposted' }, include: { lines: { include: { allocations: true } } } } },
+    })
+    balances = row && await ctx.prisma.inventoryBalance.findMany({ where: { tenantId, itemId: { in: array(row.lines).map((line) => line.itemId) } } })
+  } catch {
+    return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
+  }
+  if (!row) return fail('record_unavailable', `${ref.label} is not a record of this workspace the user can act on. Say so; do not show a card.`)
+  const env = ctx.env || process.env
+  const capabilities = {
+    lifecycle: capabilityForEnvironment('sales-order-lifecycle', env),
+    reservation: capabilityForEnvironment('sales-reservation', env),
+    shipmentDraft: capabilityForEnvironment('sales-shipment-draft', env),
+    shipmentPosting: capabilityForEnvironment('sales-shipment-posting', env),
+  }
+  const order = { ...row, lines: currentSalesOrderLines(array(row.lines)) }
+  const now = salesOrderSteps({ actor, order, balances: array(balances), reservations: array(row.reservations), capabilities })
+  const toPost = array(row.shipments)
+  const steps = [
+    ...(now.canConfirm ? ['confirm'] : []),
+    ...(now.canReserve ? ['reserve'] : []),
+    ...(now.canCreateShipment ? ['ship'] : []),
+    ...(allowedTo(actor, 'shipment.read') && toPost.some((shipment) => canPostShipment({ actor, order, shipment, allocations: array(shipment.lines).flatMap((line) => array(line.allocations)), capabilities })) ? ['post'] : []),
+  ]
+  const label = text(row.orderNumber) || ref.id
+  if (steps.length) return part('sales_order_actions', { ref: { ...ref, label }, steps }, [{ ...ref, label }])
+  const link = `naming ${label} so its link shows; do not show a card.`
+  if (order.fulfillmentStatus === 'fully_fulfilled') return fail('nothing_to_offer', `${label} has shipped in full. What follows is its customer invoice, on its page. Say so, ${link}`)
+  if (order.workflowStatus === 'on_hold') return fail('nothing_to_offer', `${label} is on hold: it is resumed on its page before anything is reserved or shipped. Say so, ${link}`)
+  if (!['draft', 'confirmed'].includes(order.workflowStatus)) return fail('nothing_to_offer', `${label} is ${fold(order.workflowStatus).replace(/_/g, ' ')}, so nothing more of it ships. Say so, ${link}`)
+  if (!capabilities.lifecycle?.enabled || !capabilities.reservation?.enabled) return fail('nothing_to_offer', `Confirming, reserving and shipping sales orders is switched off in this workspace. Say so, ${link}`)
+  if (order.workflowStatus === 'draft') return fail('not_allowed', `${label} is a draft. This user cannot confirm it; someone in operations can. Say so, ${link}`)
+  if (toPost.length) return fail('not_allowed', `A shipment of ${label} waits to be posted. This user cannot post it; someone in operations who works in its warehouse can. Say so, ${link}`)
+  if (allowedTo(actor, SALES_ORDER_STEP_PERMISSIONS.reserve)) return fail('nothing_to_offer', `No stock this user may use is free for ${label}, so nothing can be reserved or shipped yet. Say so, ${link} If the user wants to buy what is short, use suggest_purchase_lines.`)
+  return fail('not_allowed', `${label} is confirmed. This user cannot reserve or ship it; someone in operations can. Say so, ${link}`)
+}
+
+// The records with a card of their own, and which roles may take a step on them.
+const OWN_CARDS = Object.freeze({
+  rfq: { show: rfqCard, may: (actor) => mayTakeRecordSteps(actor) },
+  supplier_invoice: { show: invoiceActions, may: () => true },
+  customer_invoice: { show: customerInvoiceActions, may: () => true },
+  sales_order: { show: salesOrderActions, may: () => true },
+})
 
 const offerRecordActions = defineUiTool({
   name: 'offer_record_actions',
-  description: 'Show a card for one purchase request or purchase order from a data tool result of this answer (source and its ref), with the steps this user may take on it now, each with their own click and a confirm. For an RFQ the card is its invitation to quote, one per supplier who has not quoted, to edit, copy and send. When there is nothing the user may do, the tool says who can.',
+  description: 'Show a card with the steps this user may take now on one purchase request, purchase order, sales order, supplier or customer invoice from a data tool result of this answer (source and its ref). For an RFQ: its invitation to copy, its quotes and its order.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -1477,19 +1664,20 @@ const offerRecordActions = defineUiTool({
     additionalProperties: false,
   },
   // Offered to a role that may take at least one of the steps.
-  available: (actor) => mayTakeRecordSteps(actor),
+  available: (actor) => mayTakeRecordSteps(actor) || mayTakeInvoiceSteps(actor) || mayTakeCustomerInvoiceSteps(actor) || mayTakeSalesOrderSteps(actor),
   async build(input, ctx) {
     const actor = ctx?.actor
-    if (!mayTakeRecordSteps(actor)) return fail('not_allowed', 'This user\'s role can take no step on purchase requests or purchase orders. Say that a buyer submits and orders requests and a manager approves them, and link the record; do not show a card.')
-    const invitation = input.ref.type === 'rfq'
-    if (!invitation && !RECORD_ACTION_TYPES.includes(input.ref.type)) return fail('wrong_ref_type', `offer_record_actions takes a purchase_request, purchase_order or rfq ref; ${input.ref.type} is none of them.`)
+    // An invoice's and a sales order's card say themselves who may act on them.
+    const card = OWN_CARDS[input.ref.type]
+    if (!(card ? card.may(actor) : mayTakeRecordSteps(actor))) return fail('not_allowed', 'This user\'s role can take no step on purchase requests or purchase orders. Say that a buyer submits and orders requests and a manager approves them, and link the record; do not show a card.')
+    if (!card && !RECORD_ACTION_TYPES.includes(input.ref.type)) return fail('wrong_ref_type', `offer_record_actions takes a purchase_request, purchase_order, supplier_invoice, customer_invoice, sales_order or rfq ref; ${input.ref.type} is none of them.`)
     const source = sourceOf(ctx, input.source)
     if (source.error) return source
     const found = pickRefs(source, [input.ref], input.source)
     if (found.error) return found
     const [{ ref }] = found.picked
     if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
-    if (invitation) return rfqInvitations(ctx, ref)
+    if (card) return card.show(ctx, ref)
     let stored
     try {
       stored = await storedActionRecord(ctx, ref)
@@ -1617,6 +1805,72 @@ const suggestReorderPoints = defineUiTool({
   },
 })
 
+// --------------------------------------------------------------- order changes
+
+// The order change card (suggest_order_change): what the user asked to change
+// on an approved purchase order or a confirmed sales order, worked out by the
+// rules the order's own "Change order" window saves with
+// (order-change-preview.mjs), so a change those rules refuse is explained
+// instead of offered. Its button opens that window filled in; the user checks,
+// says why and saves there. A quantity or price must be one the user typed or
+// calculate gave; removing a line needs none.
+const ORDER_CHANGE_PERMISSIONS = Object.freeze({ purchase_order: 'procurement.purchase_order.revise', sales_order: 'sales_order.revise' })
+const mayChangeOrder = (actor, type) => allowedTo(actor, ORDER_CHANGE_PERMISSIONS[type])
+const mayChangeOrders = (actor) => Object.keys(ORDER_CHANGE_PERMISSIONS).some((type) => mayChangeOrder(actor, type))
+const suggestOrderChange = defineUiTool({
+  name: 'suggest_order_change',
+  description: 'Show a card with a change to an approved purchase order or a confirmed sales order (改订单): new quantities, prices or lines, which the user checks and saves.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      order: { type: 'string' },
+      lines: { type: 'array', items: { type: 'object', properties: { sku: { type: 'string' }, quantity: { type: 'number', description: 'New total; 0 removes the line' }, unitPrice: { type: 'number' } }, required: ['sku'], additionalProperties: false } },
+      promisedDate: { type: 'string', description: 'Sales orders only, YYYY-MM-DD' },
+      reason: { type: 'string', description: 'Only as the user gave it' },
+    },
+    required: ['order'],
+    additionalProperties: false,
+  },
+  available: mayChangeOrders,
+  async build(input, ctx) {
+    const actor = ctx?.actor
+    if (!mayChangeOrders(actor)) return fail('not_allowed', 'This user\'s role cannot change orders. Say that a buyer or manager does it on the order\'s page; do not show a card.')
+    const lines = array(input.lines).map((line) => ({ ...line, sku: text(line.sku) }))
+    const promisedDate = text(input.promisedDate) || undefined
+    if (lines.length > ORDER_CHANGE_ROWS || lines.some((line) => !line.sku) || new Set(lines.map((line) => fold(line.sku))).size !== lines.length) return fail('invalid_input', `Pass each SKU once, up to ${ORDER_CHANGE_ROWS} of them.`)
+    if (lines.some((line) => !isNumber(line.quantity) && !isNumber(line.unitPrice))) return fail('invalid_input', 'Pass the new quantity or unit price of each line. If the user did not say it, ask for it; do not show a card.')
+    if (lines.some((line) => line.quantity < 0 || line.unitPrice < 0)) return fail('invalid_input', 'A quantity or price is never negative. Pass the new total, from calculate when the user gave a difference.')
+    if (promisedDate && !isDay(promisedDate)) return fail('invalid_input', 'promisedDate must be a real day, YYYY-MM-DD.')
+    const words = userWords(ctx.userText)
+    const calculated = new Set((ctx.results instanceof Map ? [...ctx.results.values()] : []).filter((entry) => entry?.tool === 'calculate').map((entry) => decimalOf(entry.output?.result)))
+    const made = lines.flatMap(({ sku, quantity, unitPrice }) => [quantity || undefined, unitPrice].filter((value) => isNumber(value) && !words.number(value) && !calculated.has(value)).map((value) => `${value} for ${sku}`))
+    if (made.length) return fail('not_typed', `${made.join(', ')}: not a value the user typed or a calculate result. Use calculate for a difference ("10 more"), or ask the user; never choose one.`)
+    if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order".')
+    let change
+    try {
+      change = await previewOrderChange(ctx.prisma, { tenantId: ctx.tenantId, order: input.order, lines, promisedDate, mayChange: (type) => mayChangeOrder(actor, type) })
+    } catch (error) {
+      if (error instanceof OrderChangePreviewError) return fail('cannot_change', `${error.message} Tell the user that in plain words; do not show a card.`)
+      return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order".')
+    }
+    const pair = (value) => (value ? { from: decimalOf(value.from), to: decimalOf(value.to) } : null)
+    const purchase = change.type === 'purchase_order'
+    if (!purchase && !capabilityForEnvironment('sales-order-lifecycle', ctx.env || process.env)?.enabled) return fail('cannot_change', 'Changing sales orders is switched off in this workspace. Say so; do not show a card.')
+    if (purchase && change.lines.some((line) => line.unitPrice) && !aiSkillVisibility(actor).amounts.purchase_order_amounts) return fail('not_allowed', 'This user\'s role cannot see purchase prices, so it cannot change them. Say so.')
+    const ref = { type: change.type, id: change.order.id, label: change.number.slice(0, 200) }
+    return part('order_change', {
+      cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`,
+      ref,
+      party: text(purchase ? change.order.supplierName : change.order.customerName).slice(0, 200) || null,
+      currency: currencyCode(text(change.order.currency).toUpperCase()) || ctx.workspaceCurrency,
+      lines: change.lines.map((line) => ({ lineId: line.lineId, itemId: line.itemId, sku: (text(line.sku) || text(line.name)).slice(0, 120), name: text(line.name).slice(0, 200), unit: text(line.unit).slice(0, 20) || null, quantity: pair(line.quantity), unitPrice: pair(line.unitPrice) })),
+      promisedDate: change.promisedDate,
+      approval: change.approval,
+      reason: text(input.reason) && words.text(input.reason) ? text(input.reason).slice(0, 500) : null,
+    }, [ref])
+  },
+})
+
 const FOLLOWUP_LENGTH = 90
 const CJK_CHAR = /[㐀-鿿豈-﫿]/
 // More Chinese than English by weight: a Chinese character against about two
@@ -1629,7 +1883,7 @@ const mostlyChinese = (value) => {
 
 const suggestFollowups = defineUiTool({
   name: 'suggest_followups',
-  description: `Offer 1 to 3 short next steps the user might ask or tell you next, about their own records (an action before a question about a concept), in the answer's language, each at most ${FOLLOWUP_LENGTH} characters. A chip is sent as the user's message the moment it is clicked, so each is a complete request that makes sense as it is, never the start of a sentence for the user to finish ("Here are my suppliers:"). Only when the answer has a clear next step, and not when it asks the user something. Never a claim that something was done.`,
+  description: `Offer 1 to 3 short next steps the user might ask or tell you next, about their own records (an action before a question about a concept), in the answer's language, each at most ${FOLLOWUP_LENGTH} characters. A chip is sent as the user's message the moment it is clicked, so each is a complete request that makes sense as it is, never the start of a sentence for the user to finish ("Here are my suppliers:"). Never a claim that something was done.`,
   inputSchema: {
     type: 'object',
     properties: { questions: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', minLength: 1, maxLength: 400 } } },
@@ -1674,7 +1928,7 @@ const suggestFollowups = defineUiTool({
   },
 })
 
-export const AI_ASSISTANT_V2_UI_TOOLS = Object.freeze([showTable, showRecords, showChart, showKpis, offerChoices, suggestPurchaseRequest, showSetupSteps, suggestSetupRecords, offerRecordActions, suggestFollowups, showDecisions, suggestReorderPoints])
+export const AI_ASSISTANT_V2_UI_TOOLS = Object.freeze([showTable, showRecords, showChart, showKpis, offerChoices, suggestPurchaseRequest, showSetupSteps, suggestSetupRecords, offerRecordActions, suggestFollowups, showDecisions, suggestReorderPoints, suggestOrderChange])
 
 // The UI tools the model is offered for this user (design §4.1: the request
 // form is not offered to a user who may not create requests, nor the setup

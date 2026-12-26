@@ -38,6 +38,19 @@ async function loadClient() {
     import { ReorderPointsPart, saveReorderPoint } from './src/modules/ai-assistant/v2/parts/ReorderPointsPart.tsx'
     export const pointCard = (props) => renderToStaticMarkup(createElement(ReorderPointsPart, { onNavigate: navigate, ...props }))
     export { saveReorderPoint }
+    import { OrderChangePart, orderChangeActionId, orderChangeStart } from './src/modules/ai-assistant/v2/parts/OrderChangePart.tsx'
+    export const changeCard = (props) => renderToStaticMarkup(createElement(OrderChangePart, { onNavigate: navigate, ...props }))
+    export { orderChangeActionId, orderChangeStart }
+    import { StaticRouter } from 'react-router'
+    import InvoiceActionsCard from './src/modules/ai-assistant/v2/parts/InvoiceActionsCard.tsx'
+    import CustomerInvoiceActionsCard from './src/modules/ai-assistant/v2/parts/CustomerInvoiceActionsCard.tsx'
+    export const customerInvoiceCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(CustomerInvoiceActionsCard, { onNavigate: navigate, ...props })))
+    import RfqActionsCard from './src/modules/ai-assistant/v2/parts/RfqActionsCard.tsx'
+    export { quoteDeliveryDay } from './src/modules/procurement/rfqFormat.ts'
+    export const rfqCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(RfqActionsCard, { onNavigate: navigate, ...props })))
+    import SalesOrderActionsCard from './src/modules/ai-assistant/v2/parts/SalesOrderActionsCard.tsx'
+    export const salesOrderCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(SalesOrderActionsCard, { onNavigate: navigate, ...props })))
+    export const invoiceCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(InvoiceActionsCard, { onNavigate: navigate, ...props })))
   `
   const result = await build({
     stdin: { contents: entry, resolveDir: root, loader: 'tsx', sourcefile: 'assistant-v2-parts-entry.tsx' },
@@ -132,7 +145,7 @@ test('the protocol accepts the design example and every event type, and lists th
     assert.ok(result.success, `${line.slice(0, 60)}: ${result.success ? '' : JSON.stringify(result.error.issues)}`)
   }
   assert.deepEqual([...STREAM_EVENT_TYPES], ['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations'])
+  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions', 'rfq_actions'])
   const envelope = { v: 2, seq: 3 }
   for (const event of [
     { ...envelope, type: 'flag', partId: 'p1', spans: [{ text: '600', kind: 'number', reason: 'not_in_tool_results' }] },
@@ -1100,6 +1113,217 @@ test('the invitation card writes the RFQ page\'s note for each supplier, to edit
   assert.match(answer({ inactive: true }), /ai-v2-inactive-card/)
 })
 
+test('the invoice card shows the invoice, its open differences and the steps its page allows', async () => {
+  const props = { ref: ref('supplier_invoice', 'BILL-1', 'NS-1001'), steps: ['review'] }
+  assert.ok(safeParsePartProps('invoice_actions', props).success)
+  assert.ok(!safeParsePartProps('invoice_actions', { ...props, steps: [] }).success)
+  assert.ok(!safeParsePartProps('invoice_actions', { ...props, steps: ['pay'] }).success)
+  const client = await loadClient()
+  // The card loads on its own; until then it names the invoice.
+  const loading = client.answer({ parts: [ui('p2', 'invoice_actions', props, [props.ref])], language: 'en-US' })
+  assert.match(loading, /data-testid="ai-v2-invoice-actions" data-business-id="BILL-1"/)
+  assert.match(loading, /NS-1001/)
+  assert.match(client.answer({ parts: [ui('p2', 'invoice_actions', props, [props.ref])], language: 'en-US', inactive: true }), /ai-v2-inactive-card/)
+
+  const difference = (status, over = {}) => ({ id: 'EX-1', matchLineId: 'ML-1', exceptionType: 'price', status, expectedValue: '10', actualValue: '12', varianceValue: '2', currency: 'USD', version: 1, ...over })
+  const invoice = (over = {}, exceptions = [difference('open')]) => ({
+    id: 'BILL-1', invoiceNumber: 'NS-1001', supplierName: 'Northstar Electronics', totalAmount: '24.0000', currency: 'USD', status: 'exception', version: 3, availableActions: [],
+    lines: [{ id: 'IL-1', sku: 'LDM-002', unit: 'pcs' }], match: { status: 'exception', lines: [{ id: 'ML-1', supplierInvoiceLineId: 'IL-1', invoiceQuantity: '2' }], exceptions }, ...over,
+  })
+  const card = (initial) => client.invoiceCard({ invoiceRef: props.ref, initial })
+  const review = card(invoice())
+  assert.match(review, /Northstar Electronics · \$24\.00/)
+  assert.match(review, /1 line difference to review\./)
+  assert.match(review, /data-testid="exception-approve-EX-1"[^>]*>Approve difference</)
+  assert.match(review, /data-testid="exception-reject-EX-1"/)
+  // No Approve for the invoice while a difference is open, and nothing says it is done.
+  assert.doesNotMatch(review, /ai-v2-invoice-approve|No step left/)
+  // Every difference approved: Approve is next, and it asks once more.
+  const ready = card(invoice({ availableActions: ['approve', 'cancel'] }, [difference('approved', { resolution: 'Agreed' })]))
+  assert.match(ready, /Variance approved, ready to approve/)
+  assert.match(ready, /data-testid="ai-v2-invoice-approve"/)
+  assert.doesNotMatch(ready, /data-testid="ai-v2-invoice-approve" data-one-step/)
+  assert.doesNotMatch(ready, /Cancel supplier invoice/)
+  assert.match(card(invoice({ status: 'submitted', match: null, availableActions: ['match'] })), /data-testid="ai-v2-invoice-match" data-one-step="true"[^>]*>Match</)
+  assert.match(card(invoice({ status: 'approved', match: null })), /No step left for you here\./)
+  // A possible duplicate that approval waits for is dismissed here too; one already dismissed is left out.
+  const flag = (id, status) => ({ kind: 'possible', status, otherInvoiceId: id, daysApart: 0, otherInvoice: { id, invoiceNumber: id, invoiceDate: '2026-12-01', totalAmount: '24', currency: 'USD', status: 'approved', version: 1 } })
+  const duplicateChecks = { windowDays: 7, openCount: 1, flags: [flag('NS-0990', 'open'), flag('NS-0980', 'dismissed')], reviews: [], notChecked: ['no_date'], possibleHidden: true }
+  const flagged = card(invoice({ status: 'matched', match: null, duplicateChecks, availableActions: ['approve', 'dismiss_duplicate'] }))
+  assert.match(flagged, /NS-0990/)
+  assert.match(flagged, /data-testid="duplicate-dismiss-possible"/)
+  assert.doesNotMatch(flagged, /NS-0980|duplicate-not-checked|duplicate-amount-hidden|duplicate-window/)
+  // An amount the role cannot see is left out, never 0.
+  assert.doesNotMatch(card(invoice({ totalAmount: null })), /\$0/)
+})
+
+test('the customer invoice card shows what it bills and the one step its page offers now', async () => {
+  const props = { ref: ref('customer_invoice', 'CINV-1', 'CI-202612-0007'), steps: ['issue'] }
+  assert.ok(safeParsePartProps('invoice_actions', props).success)
+  const client = await loadClient()
+  const loading = client.answer({ parts: [ui('p2', 'invoice_actions', props, [props.ref])], language: 'en-US' })
+  assert.match(loading, /data-testid="ai-v2-invoice-actions" data-business-id="CINV-1"/)
+  assert.match(loading, /Customer invoice/)
+  const invoice = (over = {}) => ({ id: 'CINV-1', invoiceNumber: 'CI-202612-0007', customerName: 'Fabrikam', salesOrderNumber: 'SO-1001', dueDate: '2027-01-20', totalAmount: '125.0000', currency: 'USD', status: 'approved', version: 2, availableActions: ['issue', 'cancel'], lines: [{ id: 'L1', sku: 'SKU-1', quantity: '10.0000', unit: 'pcs', lineAmount: '125.0000' }], ...over })
+  const card = (initial) => client.customerInvoiceCard({ invoiceRef: props.ref, initial })
+  const issue = card(invoice())
+  assert.match(issue, /Fabrikam · \$125\.00 · SO-1001 · due /)
+  assert.match(issue, /SKU-1<\/span> <span[^>]*>10 pcs<\/span><\/span><span[^>]*>\$125\.00</)
+  assert.match(issue, /data-testid="ai-v2-customer-invoice-issue" data-one-step="true"[^>]*>Issue/)
+  assert.doesNotMatch(issue, /ai-v2-customer-invoice-(submit|approve)|Cancel/)
+  assert.match(card(invoice({ status: 'issued', paymentStatus: 'to_be_paid', availableActions: [] })), /Waiting for the customer&#x27;s payment/)
+  assert.match(card(invoice({ status: 'issued', paymentStatus: 'settled', availableActions: [] })), /No step left for you here\./)
+  // Amounts the role cannot see are left out, never 0.
+  assert.doesNotMatch(card(invoice({ totalAmount: null, lines: [{ id: 'L1', sku: 'SKU-1', quantity: '10', unit: 'pcs', lineAmount: null }] })), /\$/)
+})
+
+test('the RFQ card sets the quotes side by side, chooses none, and goes on to the order', async () => {
+  const props = { ref: ref('rfq', 'RFQ-1', 'RFQ-202612-0001'), steps: ['award'], later: ['order'], invitation: null }
+  assert.ok(safeParsePartProps('rfq_actions', props).success)
+  assert.ok(!safeParsePartProps('rfq_actions', { ...props, steps: [] }).success)
+  assert.ok(!safeParsePartProps('rfq_actions', { ...props, steps: ['cancel'] }).success)
+  const client = await loadClient()
+  const loading = client.answer({ parts: [ui('p2', 'rfq_actions', props, [props.ref])], language: 'en-US' })
+  assert.match(loading, /data-testid="ai-v2-rfq-actions" data-business-id="RFQ-1"/)
+  assert.match(loading, /RFQ-202612-0001/)
+  assert.match(client.answer({ parts: [ui('p2', 'rfq_actions', props, [props.ref])], language: 'en-US', inactive: true }), /ai-v2-inactive-card/)
+
+  const quote = (id, supplierName, price, over = {}) => ({
+    quotationId: `Q-${id}`, supplierId: id, supplierName, comparisonEligibility: 'eligible',
+    latestRevision: { revisionId: `R-${id}`, revisionNumber: 1, currency: 'USD', quotedAmount: `${price * 100}.0000`, deliveryDate: null, paymentTerms: null, lines: [{ rfqLineId: 'RL-1', lineAuthorityState: 'exact_target_rfq_line', quantity: '100.0000', unit: 'pcs', unitPrice: `${price}.0000`, deliveryDate: '2027-01-12T00:00:00.000Z' }] }, ...over,
+  })
+  const comparison = (over = {}) => ({ rfqId: 'RFQ-1', rfqTitle: 'Sensors', rfqStatus: 'collecting_quotes', comparisonAvailability: 'side_by_side_available', lines: [{ rfqLineId: 'RL-1', unit: 'pcs' }], responses: [quote('SUP-001', 'Acme', 12), quote('SUP-002', 'Northstar', 14)], ...over })
+  const participant = (supplierId, supplierName, status = 'invited_internal') => ({ supplierId, supplierName, status })
+  const record = { id: 'RFQ-1', version: 2, lines: [{ id: 'RL-1', sku: 'SKU-1', itemName: 'Load cell', quantity: 100, unit: 'pcs' }], quotations: [], suppliers: { knownParticipants: [participant('SUP-001', 'Acme'), participant('SUP-002', 'Northstar')] } }
+  const ALL = ['open', 'quote', 'award', 'order']
+  const card = (over = {}, { award = null, orders = [], asked = null, ...rest } = {}) => client.rfqCard({ rfqRef: props.ref, steps: ALL, invitation: null, initial: { record: asked ? { ...record, suppliers: { knownParticipants: asked } } : record, comparison: comparison(over), award, orders }, ...rest })
+  const choose = card()
+  assert.equal((choose.match(/data-testid="ai-v2-rfq-quote"/g) || []).length, 2)
+  assert.match(choose, /Acme<\/span><span class="tabular-nums">\$1,200\.00</)
+  assert.match(choose, /100 pcs at \$12\.00 · delivery /)
+  // The lowest total is named once; no quote is ticked for the user, and
+  // nothing can be recorded before they choose.
+  assert.equal((choose.match(/ai-v2-rfq-lowest/g) || []).length, 1)
+  assert.doesNotMatch(choose, /checked=""|ai-v2-rfq-award|ai-v2-rfq-reason|rfq-create-po-button|No step left/)
+  // One line needs no line by line view; several do.
+  assert.doesNotMatch(choose, /Compare line by line/)
+  assert.match(card({ lines: [{ rfqLineId: 'RL-1' }, { rfqLineId: 'RL-2' }] }), /href="\/app\/procurement\/rfq\/RFQ-1\/comparison"[^>]*>Compare line by line</)
+  // The day recorded for the quote stands unless a line is later; without one
+  // it is the last line's, unsaid while a line has no day.
+  const deliveredOn = (deliveryDate, ...lines) => client.quoteDeliveryDay({ deliveryDate, lines: lines.map((day) => ({ deliveryDate: day })) })
+  assert.deepEqual([deliveredOn(null, '2030-02-20', '2030-02-06'), deliveredOn('2030-02-10', '2030-02-06', null), deliveredOn('2030-02-20T00:00:00.000Z'), deliveredOn('2030-03-01', '2030-02-06'), deliveredOn('2030-02-01', '2030-02-06')], ['2030-02-20', '2030-02-10', '2030-02-20', '2030-03-01', '2030-02-06'])
+  assert.deepEqual([deliveredOn(null, '2030-02-20', ''), deliveredOn(null), client.quoteDeliveryDay(null)], ['', '', ''])
+  // Quotes that cannot be awarded are named, never offered.
+  const partial = card({ responses: [quote('SUP-001', 'Acme', 12), quote('SUP-003', 'Baltic', 9, { comparisonEligibility: 'incomplete_coverage' })] })
+  assert.match(partial, /Quote not complete: Baltic</)
+  assert.equal((partial.match(/data-testid="ai-v2-rfq-quote"/g) || []).length, 1)
+  // Who has not quoted is named, with the invitation a click away.
+  const invitation = { title: null, dueDate: null, lines: [{ label: 'Sensor', quantity: 100, unit: 'pcs', needBy: null }], suppliers: [{ id: 'SUP-002', name: 'Northstar' }, { id: 'SUP-005', name: 'Baltic' }] }
+  const three = [participant('SUP-001', 'Acme'), participant('SUP-002', 'Northstar'), participant('SUP-005', 'Baltic'), participant('SUP-006', 'Declined Ltd', 'declined')]
+  const waiting = card({}, { invitation, asked: three })
+  assert.match(waiting, /No quote yet<\/span>[^]*data-testid="ai-v2-rfq-invite" aria-expanded="false"/)
+  assert.match(waiting, />Baltic<\/span><button[^>]*data-testid="ai-v2-rfq-quote-record" data-business-id="SUP-005"[^>]*>Record quote</)
+  assert.equal((waiting.match(/ai-v2-rfq-quote-record/g) || []).length, 1)
+  assert.doesNotMatch(waiting, /ai-v2-invite-copy|Declined Ltd/)
+  // For a role that cannot record a quote it names them only.
+  const named = card({}, { invitation, asked: three, steps: ['award'] })
+  assert.match(named, /No quote yet: Baltic</)
+  assert.doesNotMatch(named, /ai-v2-rfq-quote-record/)
+
+  // A draft shows what it asks for and is opened first; nothing is quoted yet.
+  const draft = card({ rfqStatus: 'draft', responses: [] }, { invitation })
+  assert.match(draft, /data-testid="ai-v2-rfq-open-step"[^]*SKU-1 · Load cell<\/span><span class="tabular-nums"[^>]*>100 pcs</)
+  assert.match(draft, /data-testid="ai-v2-rfq-open"[^>]*>Open RFQ</)
+  assert.match(draft, /No quote yet: Acme, Northstar</)
+  assert.doesNotMatch(draft, /ai-v2-rfq-quote|ai-v2-invite-copy|No step left/)
+  // Open without a quote: the invitation is written out, each quote a click away.
+  const open = card({ rfqStatus: 'open', responses: [] }, { invitation })
+  assert.equal((open.match(/ai-v2-rfq-quote-record/g) || []).length, 2)
+  assert.match(open, /data-testid="ai-v2-rfq-invite" aria-expanded="true"/)
+  assert.match(open, /ai-v2-invite-copy/)
+  assert.doesNotMatch(open, /data-testid="ai-v2-rfq-open"|No step left/)
+  // A buyer sees the quotes and who chooses between them, with nothing to tick.
+  const buyer = card({}, { steps: ['open', 'quote', 'order'] })
+  assert.equal((buyer.match(/data-testid="ai-v2-rfq-quote"/g) || []).length, 2)
+  assert.match(buyer, /A manager or administrator chooses the quote\./)
+  assert.doesNotMatch(buyer, /type="radio"/)
+
+  // Awarded: who, how much and why, then the order for a role that may create it.
+  const award = { supplierId: 'SUP-002', quotedAmount: '1400.0000', currency: 'USD', decisionReason: 'Delivers a week earlier.' }
+  const awarded = card({}, { award })
+  assert.match(awarded, /Awarded to Northstar<\/span><span class="tabular-nums">\$1,400\.00</)
+  assert.match(awarded, /Delivers a week earlier\./)
+  assert.match(awarded, /data-testid="rfq-create-po-button"[^>]*>.*Create purchase order</)
+  assert.doesNotMatch(awarded, /ai-v2-rfq-quotes/)
+  const elsewhere = card({}, { award, steps: ['award'] })
+  assert.doesNotMatch(elsewhere, /rfq-create-po-button/)
+  assert.match(elsewhere, /A buyer or manager creates the purchase order\./)
+  const ordered = card({ rfqStatus: 'closed' }, { award, orders: [ref('purchase_order', 'PO-9', 'PO-202612-0009')] })
+  assert.match(ordered, /data-testid="ai-v2-rfq-orders"[^]*PO-202612-0009/)
+  assert.doesNotMatch(ordered, /rfq-create-po-button|No step left/)
+  assert.match(card({ rfqStatus: 'cancelled' }), /No step left for you here\./)
+})
+
+test('the sales order card shows what each next step takes, and only the steps the order allows', async () => {
+  const props = { ref: ref('sales_order', 'SO-1', 'SO-1001'), steps: ['reserve'] }
+  assert.ok(safeParsePartProps('sales_order_actions', props).success)
+  assert.ok(!safeParsePartProps('sales_order_actions', { ...props, steps: [] }).success)
+  assert.ok(!safeParsePartProps('sales_order_actions', { ...props, steps: ['cancel'] }).success)
+  const client = await loadClient()
+  const loading = client.answer({ parts: [ui('p2', 'sales_order_actions', props, [props.ref])], language: 'en-US' })
+  assert.match(loading, /data-testid="ai-v2-sales-order-actions" data-business-id="SO-1"/)
+  assert.match(loading, /SO-1001/)
+  assert.match(client.answer({ parts: [ui('p2', 'sales_order_actions', props, [props.ref])], language: 'en-US', inactive: true }), /ai-v2-inactive-card/)
+
+  const line = (n, over = {}) => ({ id: `L${n}`, sku: `SKU-${n}`, unit: 'pcs', orderedQuantity: '10.0000', unitPrice: '2.5000', remainingToReserve: '10.0000', ...over })
+  const stock = (n, available) => ({ salesOrderLineId: `L${n}`, balances: [{ id: `B${n}`, warehouseId: 'Main', location: 'A-01', availableQuantity: available, selectable: true }] })
+  const order = (over = {}, header = {}) => ({
+    order: { id: 'SO-1', customerName: 'Fabrikam', promisedDate: '2026-12-30T12:00:00.000Z', currency: 'USD', workflowStatus: 'confirmed', reservationStatus: 'not_reserved', fulfillmentStatus: 'not_fulfilled', version: 3, ...header },
+    lines: [line(1), line(2)], availability: [stock(1, '25.0000'), stock(2, '4.0000')], reservations: [], shipments: [], availableActions: { canReserve: true }, ...over,
+  })
+  const card = (initial, rest = {}) => client.salesOrderCard({ orderRef: props.ref, initial, ...rest })
+  const reserve = card(order())
+  assert.match(reserve, /Fabrikam · promised /)
+  assert.match(reserve, /SKU-1<\/span><span[^>]*> Main \/ A-01<\/span><\/span><span[^>]*>10 pcs</)
+  assert.match(reserve, /SKU-2<\/span><span[^>]*> Main \/ A-01<\/span><\/span><span[^>]*>4 pcs</)
+  // What the stock cannot cover is said, never reserved.
+  assert.match(reserve, /data-testid="ai-v2-sales-short"[^>]*>SKU-2: 6 pcs short</)
+  assert.match(reserve, /data-testid="ai-v2-sales-reserve" data-one-step="true"/)
+  assert.doesNotMatch(reserve, /ai-v2-sales-(confirm|ship|post)|No step left/)
+
+  const draft = card(order({ availableActions: { canConfirm: true } }, { workflowStatus: 'draft' }))
+  assert.match(draft, /data-testid="ai-v2-sales-confirm"[^>]*>Confirm order</)
+  assert.match(draft, /\$2\.50<\/span>|\$2\.5<\/span>/)
+  assert.doesNotMatch(draft, /ai-v2-sales-reserve|ai-v2-sales-short/)
+
+  const reservations = [{ id: 'R1', salesOrderLineId: 'L1', warehouseId: 'Main', location: 'A-01', allocatableQuantity: '10.0000' }]
+  const ship = card(order({ lines: [line(1, { remainingToReserve: '0.0000' })], availableActions: { canCreateShipment: true }, reservations }, { reservationStatus: 'fully_reserved' }))
+  assert.match(ship, /Ready to ship/)
+  assert.match(ship, /data-testid="ai-v2-sales-ship" data-one-step="true"[^>]*>Create shipment</)
+
+  // Posting takes the goods out of stock, so it asks once more; only who may post it has the button.
+  const waiting = order({ lines: [line(1, { remainingToReserve: '0.0000' })], availableActions: {}, shipments: [{ id: 'S1', shipmentNumber: 'DN-1', workflowStatus: 'ready', postingStatus: 'unposted' }, { id: 'S0', shipmentNumber: 'DN-0', workflowStatus: 'cancelled', postingStatus: 'unposted' }] }, { reservationStatus: 'fully_reserved' })
+  const shipment = (canPost) => ({ shipment: { id: 'S1', shipmentNumber: 'DN-1', version: 1 }, lines: [{ sku: 'SKU-1', unit: 'pcs' }], allocations: [{ id: 'A1', sku: 'SKU-1', warehouseId: 'Main', location: 'A-01', quantity: '10.0000' }], availableActions: { canPost } })
+  const post = card(waiting, { initialShipment: shipment(true) })
+  assert.match(post, /Shipment DN-1, to post/)
+  assert.match(post, /data-testid="ai-v2-sales-post"[^>]*>Post shipment</)
+  assert.doesNotMatch(post, /data-testid="ai-v2-sales-post" data-one-step|DN-0/)
+  const elsewhere = card(waiting, { initialShipment: shipment(false) })
+  assert.doesNotMatch(elsewhere, /data-testid="ai-v2-sales-post"/)
+  assert.match(elsewhere, /Someone who may post it/)
+
+  assert.match(card(order({ availableActions: {} }, { workflowStatus: 'closed', fulfillmentStatus: 'fully_fulfilled' })), /Shipped in full\. Next is its customer invoice/)
+  assert.match(card(order({ availableActions: {} }, { workflowStatus: 'on_hold' })), /On hold\. Resume it on its page first\./)
+  assert.match(card(order({ availability: [], availableActions: {} })), /No stock is free to reserve now\./)
+  // A long order shows its first lines and offers the rest.
+  const lines = (count) => { const all = Array.from({ length: count }, (_, index) => index + 1); return card(order({ lines: all.map((n) => line(n)), availability: all.map((n) => stock(n, '10.0000')) })) }
+  assert.equal((lines(8).match(/ai-v2-sales-row/g) || []).length, 5)
+  assert.match(lines(8), /Show all 8 lines/)
+  // One or two more than that are simply shown.
+  assert.equal((lines(7).match(/ai-v2-sales-row/g) || []).length, 7)
+  assert.doesNotMatch(lines(7), /Show all/)
+})
+
 test('saving a reorder point sends the item\'s version, and an item changed since is read again, never overwritten', async () => {
   const client = await loadClient()
   const sent = []
@@ -1109,4 +1333,51 @@ test('saving a reorder point sends the item\'s version, and an item changed sinc
   assert.deepEqual(await run(Object.assign(new Error('changed'), { code: 'VERSION_CONFLICT' })), { status: 'changed', version: 7, recorded: 290 })
   assert.equal(sent.at(-1), '/api/master-data/items/ITEM%201')
   assert.deepEqual(await run(Object.assign(new Error('no'), { code: 'PERMISSION_DENIED' })), { status: 'failed', code: 'PERMISSION_DENIED' })
+})
+
+// ----------------------------------------------------------- order change card
+
+const changeLine = (over = {}) => ({ lineId: 'L-1', itemId: null, sku: 'LDM-001', name: 'Load Cell', unit: 'pcs', quantity: { from: 40, to: 1250 }, unitPrice: null, ...over })
+const changeProps = (over = {}) => ({ cardId: 'thr_7f2c:msg_19:p2', ref: ref('purchase_order', 'PO-ID-1', 'PO-202612-0003'), party: 'Acme', currency: 'USD', lines: [changeLine()], promisedDate: null, approval: false, reason: null, ...over })
+const newChangeLine = changeLine({ lineId: null, itemId: 'I-NEW', sku: 'NEW-1', name: 'New item', unit: 'box', quantity: { from: null, to: 6 } })
+const removedChangeLine = changeLine({ lineId: 'L-2', sku: 'LDM-002', name: 'Bracket', quantity: { from: 40, to: null } })
+
+test('the order change card shows each line before and after with one button, in both languages', async () => {
+  const valid = (over) => safeParsePartProps('order_change', changeProps(over)).success
+  assert.ok(valid() && valid({ lines: [newChangeLine, removedChangeLine] }) && valid({ lines: [], promisedDate: { from: null, to: '2027-01-20' } }))
+  for (const bad of [{ lines: [] }, { ref: ref('rfq', 'RFQ-1') }, { lines: [changeLine({ lineId: null })] }, { lines: [changeLine({ itemId: 'I-1' })] }, { lines: [{ ...newChangeLine, quantity: { from: null, to: null } }] }]) assert.ok(!valid(bad), JSON.stringify(bad))
+  const client = await loadClient()
+  const props = changeProps({ approval: true, lines: [changeLine({ unitPrice: { from: 5, to: 4.5 } }), { ...newChangeLine, unitPrice: { from: null, to: 12 } }, removedChangeLine] })
+  const lines = (markup) => [...markup.matchAll(/data-testid="ai-v2-order-change-line"[^>]*>.*?<span class="tabular-nums"[^>]*>([^<]*)</g)].map((match) => match[1])
+  const en = client.changeCard({ props, language: 'en-US' })
+  assert.deepEqual(lines(en), ['40 → 1,250 pcs · $5.00 → $4.50', 'Add 6 boxes · $12.00', 'Remove (was 40 pcs)'])
+  assert.match(en, /data-testid="ai-v2-order-change-open"[^>]*>Check and save</)
+  assert.match(en, /data-testid="ai-v2-order-change-approval"/)
+  assert.match(en, /data-business-id="PO-ID-1"/)
+  assert.doesNotMatch(en, CJK)
+  const zh = client.changeCard({ props, language: 'zh-CN' })
+  assert.match(zh, />核对并保存</)
+  assert.match(zh, /40 → 1,250 件/)
+  const sales = client.changeCard({ props: changeProps({ ref: ref('sales_order', 'SO-1', 'SO-202612-0007'), lines: [], promisedDate: { from: '2027-01-10', to: '2027-01-20' } }), language: 'en-US' })
+  assert.match(sales, /data-testid="ai-v2-order-change-date"[^]*Jan 10, 2027 → Jan 20, 2027/)
+  assert.doesNotMatch(sales, /data-testid="ai-v2-order-change-approval"/)
+  // Saved already, when the answer is shown again: what happened, and no button.
+  for (const [waits, words] of [[false, 'Changed'], [true, 'Sent for approval']]) {
+    const saved = client.changeCard({ props, language: 'en-US', receipt: { type: 'purchase_order', id: 'PO-ID-1', waits, steps: [] } })
+    assert.match(saved, new RegExp(`data-testid="ai-v2-order-change-saved"[^>]*>[^<]*${words}`))
+    assert.doesNotMatch(saved, /ai-v2-order-change-open/)
+  }
+  const answer = client.answer({ parts: [ui('p2', 'order_change', props, [props.ref])], language: 'en-US' })
+  assert.match(answer, /data-part-id="p2" data-component="order_change"[^]*data-testid="ai-v2-order-change"/)
+})
+
+test('the change window starts with the card\'s lines, and the save is named by the card and the version', async () => {
+  const client = await loadClient()
+  assert.equal(client.orderChangeActionId('thr_7f2c:msg_19:p2', 4), 'thr_7f2c:msg_19:p2:change_order:v4')
+  const start = client.orderChangeStart(changeProps({ reason: 'More demand', promisedDate: { from: null, to: '2027-01-20' }, lines: [changeLine(), changeLine({ lineId: 'L-3', quantity: { from: 7, to: 7 }, unitPrice: { from: 5, to: 4.5 } }), removedChangeLine, newChangeLine] }))
+  assert.deepEqual(start, {
+    lines: { 'L-1': { quantity: '1250' }, 'L-3': { unitPrice: '4.5' }, 'L-2': { removed: true } },
+    added: [{ item: { id: 'I-NEW', sku: 'NEW-1', name: 'New item', unit: 'box' }, quantity: '6', unitPrice: '' }],
+    promisedDate: '2027-01-20', reason: 'More demand',
+  })
 })
