@@ -37,7 +37,9 @@ async function run(page: Page, id: string, reason?: string) {
 async function recordPayment(page: Page, { amount, reference, status }: { amount?: (offered: number) => string; reference: string; status: RegExp }) {
   await page.getByTestId("payment-record").click();
   await expect(page.getByTestId("payment-preview")).toHaveCount(0);
+  // Also straight after Cancel, the form offers what is outstanding.
   const field = page.getByTestId("payment-amount");
+  await expect(field).not.toHaveValue("");
   if (amount) await field.fill(amount(Number(await field.inputValue())));
   await page.getByTestId("payment-method").selectOption("check");
   await page.getByTestId("payment-reference").fill(reference);
