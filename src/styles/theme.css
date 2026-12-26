@@ -341,6 +341,10 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 
+/* The menus that open from the header (profile, notices) lie over the tabs and
+   the table headers that stay in view, under the assistant and dialogs (40, 50). */
+div:has(> div > [data-testid="app-main"]) > header { position: relative; z-index: 38; }
+
 /* From a tablet up the tabs stay at the top while the page scrolls: against
    the header, past the page's own 24 px of padding, so no row shows above them. */
 @media (min-width: 640px) {
