@@ -477,7 +477,7 @@ export function NewSupplierInvoice() {
         <div className={formGridClass}>
           <Field label={t("finance.supplier")} required error={problems.header.supplier}>
             <select data-testid="supplier-invoice-supplier" style={inputStyle} value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setPoId(""); setReceiptId(""); setLines({}); changed(); loadSupplierDocuments(event.target.value); }}>
-              <option value="">—</option>
+              <option value="">{t("ai.v2.form.pickSupplier")}</option>
               {entry.suppliers.map((row) => <option key={row.id} value={row.id}>{row.name}{row.code ? ` · ${row.code}` : ""}</option>)}
             </select>
           </Field>

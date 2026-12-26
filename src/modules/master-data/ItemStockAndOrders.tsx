@@ -197,7 +197,11 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
       <ListCard
         title={text("stock")}
         testId="item-stock"
-        right={link("inventory:stock", `/app/inventory/stock?sku=${encodeURIComponent(sku)}`, text("allStock"))}
+        right={<div className="flex flex-wrap items-center gap-x-4">
+          {/* What is still coming in belongs beside the stock, not beside the sales orders. */}
+          {link("procurement:orders", `/app/procurement/orders?item=${encodeURIComponent(sku)}&status=open`, text("purchaseOrders"))}
+          {link("inventory:stock", `/app/inventory/stock?sku=${encodeURIComponent(sku)}`, text("allStock"))}
+        </div>}
       >
         {none(stock, text("noStock")) || <div className={tableScrollClass}>
           <table className={`w-full min-w-[520px] text-left ${tableBodyTextClass}`}>
@@ -262,7 +266,6 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
           total={orders.state === "ready" && orders.rows.length ? orders.total : undefined}
           shown={orders.rows.length}
           testId="item-open-orders"
-          right={link("procurement:orders", `/app/procurement/orders?item=${encodeURIComponent(sku)}&status=open`, text("purchaseOrders"))}
         >
           {none(orders, text("noOrders")) || <div className={tableScrollClass}>
             <table className={`w-full min-w-[720px] text-left ${tableBodyTextClass}`}>

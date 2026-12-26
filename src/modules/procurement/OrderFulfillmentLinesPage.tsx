@@ -345,7 +345,7 @@ export function OrderFulfillmentLinesPage() {
       >
         {wide ? (
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[1100px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[1040px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
                 <th className={`${headClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{copy("采购订单")}</th>
@@ -371,7 +371,7 @@ export function OrderFulfillmentLinesPage() {
               )}
               {state === "loaded" && pageRows.map((row, index) => (
                 <tr key={row.id} data-testid={`fulfillment-line-${row.id}`} className={listRowClass} style={listRowStyle(index, pageRows.length)}>
-                  <td className={`${cellClass} sticky left-0 z-10 max-w-[210px] bg-white`} title={row.id}>
+                  <td className={`${cellClass} sticky left-0 z-10 max-w-[180px] bg-white`} title={row.id}>
                     <BusinessEntityLink entityType="purchase_order" entityId={row.poId} number={row.poNumber} className={tableLinkClass} />
                     <div className="truncate text-[11px]"><SupplierDisplay row={row} /></div>
                     <div className="mt-1 flex items-center gap-1.5 text-[11px]">
@@ -379,7 +379,7 @@ export function OrderFulfillmentLinesPage() {
                       <POStatusPill status={row.poStatus} />
                     </div>
                   </td>
-                  <td className={`${cellClass} max-w-[200px]`}>
+                  <td className={`${cellClass} max-w-[155px]`}>
                     <div className="truncate font-medium" style={{ color: A.label }} title={row.itemName || undefined}>{row.itemName || "—"}</div>
                     <div className="font-mono text-[11px]" style={{ color: A.sub }}>{row.sku || "—"}</div>
                   </td>

@@ -219,7 +219,7 @@ test('database audit adapter backs read and write methods with sanitized records
     entityType: { equals: 'actionDraft', mode: 'insensitive' },
     entityId: 'DRAFT-AUDIT-1',
   })
-  assert.deepEqual(findCalls[0].orderBy, { createdAt: 'desc' })
+  assert.deepEqual(findCalls[0].orderBy, [{ createdAt: 'desc' }, { id: 'desc' }])
   assert.equal(findCalls[0].take, 2)
 
   const record = await repositories.auditLog.recordAuditEntry({
