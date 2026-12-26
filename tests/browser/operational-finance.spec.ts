@@ -587,8 +587,8 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   // counts invoices. No amount reaches the page.
   const viewerLanding = viewerPage.getByTestId("operational-finance-landing");
   const viewerOwed = viewerLanding.getByTestId("finance-overview-cards").getByRole("link", { name: /^(应收未收|Owed to us):/ });
-  await expect(viewerOwed).toContainText("3");
-  await expect(viewerOwed).toContainText(/当前角色无权查看金额|amount hidden for your role/);
+  await expect(viewerOwed).toContainText(/3 张发票|3 invoices/);
+  await expect(viewerOwed).toHaveAttribute("title", /当前角色无权查看金额|amount hidden for your role/);
   await expect(viewerLanding.getByTestId("finance-aging-receivables")).toContainText(/当前角色无权查看金额|Amounts hidden for your role/);
   await expect(viewerLanding.getByTestId("finance-aging-receivables-CNY-90_plus")).toContainText("2");
   await expect(viewerLanding).not.toContainText("39.50");

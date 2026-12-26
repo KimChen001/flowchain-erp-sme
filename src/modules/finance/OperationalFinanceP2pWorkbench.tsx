@@ -381,7 +381,8 @@ export function FinanceLanding() {
     if (totals?.amountsVisible)
       return { value: amounts(totals.byCurrency), description: [say(counted, { invoices: invoices(count ?? 0) }), extra].filter(Boolean).join(" · ") };
     const value = count === undefined ? "—" : String(count);
-    return totals ? { value, description: `${say(plain)} · ${say("amountHidden")}` } : { value, description: say(plain) };
+    // An amount this role may not see: the card says what it counts instead.
+    return totals ? { value: count === undefined ? "—" : invoices(count), description: `${say(plain)} · ${say("amountHidden")}` } : { value, description: say(plain) };
   };
   const payables = data.money?.payables;
   const dueSoonRows = (payables?.byCurrency || []).filter((row) => (row.dueSoonCount || 0) > 0);
