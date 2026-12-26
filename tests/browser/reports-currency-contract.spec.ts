@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { buildRuntimeGovernedReport } from '../../server/domain/runtime-report-read-model.mjs'
+import { reportMenu } from './report-page'
 
 async function authenticate(page: Page) {
   const response = await page.request.post('/api/auth/login', { data: { email: 'manager@example.com', name: 'Ignored', company: 'Ignored' } })
@@ -28,9 +29,9 @@ function collectRuntimeErrors(page: Page) {
   return errors
 }
 
-// The scope of the figures is in the panel the info button opens.
+// The scope of the figures is in the panel the menu opens.
 async function expectScopeCurrency(page: Page, label: string) {
-  await page.getByRole('button', { name: 'Metric definitions', exact: true }).click()
+  await reportMenu(page, 'Metric definitions')
   await expect(page.getByTestId('metric-definitions')).toContainText(label)
 }
 

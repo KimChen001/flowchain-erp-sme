@@ -1,13 +1,13 @@
 import { OverviewAttention } from "./OverviewAttention";
-import { StatusChip, listTableCardsRef, statusToneOf } from "../../components/ui/listLayout";
+import { RowMenu, StatusChip, listTableCardsRef, statusToneOf } from "../../components/ui/listLayout";
 import { analyticsCopy, analyticsSentence, reportStatusCopy } from "./analyticsCopy";
-import { ReportDateInput } from "./ReportDateInput";
+import { ReportFilterBar } from "./ReportFilterBar";
 import { ReportTruncationNotice } from "./ReportTruncationNotice";
 import { dateRangeLabel, reportWorkbook } from "./reportWorkbook";
 import { metricCurrency, metricDisplayValue, metricStateLabel } from "./metricDisplay";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useDialogFocus } from "../../components/ui/useDialogFocus";
-import { ArrowUpRight, BookmarkPlus, ChevronDown, ChevronUp, Download, Info, LayoutGrid, RefreshCw, RotateCcw, SlidersHorizontal, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, ChevronUp, RefreshCw, RotateCcw, Sparkles, X } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
 import { VisualCard } from "./VisualCard";
 import { useAssistantOn } from "../ai-assistant/aiRuntimeGateway";
@@ -39,7 +39,7 @@ const REPORT_ENGLISH: Record<string, string> = {
   "库存分析": "Inventory analytics", "查看在手库存与存在短缺的 SKU": "Review on-hand inventory and SKUs with shortages", "风险库存": "Inventory at risk",
   "发票分析": "Invoice analytics", "采购发票分析": "Supplier invoice analytics", "查看已提交采购发票金额": "Review submitted supplier invoice amounts", "待处理发票": "Open invoices",
   "供应商分析": "Supplier analytics", "查看供应商记录与已承诺采购支出": "Review supplier records and committed purchasing spend", "供应商绩效": "Supplier performance",
-  "调整当前视图": "Customize view", "指标口径": "Metric definitions", "导出": "Export", "保存视图": "Save view", "开始日期": "Start date", "结束日期": "End date", "公司": "Company", "比较方式": "Comparison", "不比较": "No comparison", "上期": "Previous period", "同比": "Year over year", "更多筛选": "More filters", "清除筛选": "Clear filters",
+  "调整当前视图": "Customize view", "指标口径": "Metric definitions", "导出": "Export", "保存视图": "Save view", "开始日期": "Start date", "结束日期": "End date", "公司": "Company", "比较方式": "Comparison", "不比较": "No comparison", "上期": "Previous period", "同比": "Year over year", "筛选": "Filters", "移除筛选": "Remove filter", "清除筛选": "Clear filters",
   "全部公司": "All companies", "全部仓库": "All warehouses", "全部供应商": "All suppliers", "全部客户": "All customers", "全部品类": "All categories", "全部币种": "All currencies", "仓库": "Warehouse", "供应商": "Supplier", "客户": "Customer", "品类": "Category", "币种": "Currency",
   "点击图形可筛选当前看板": "Select the chart to filter this dashboard", "受控业务数据": "Governed business data", "查看业务明细": "View business details", "当前范围暂无真实业务记录。可以调整筛选、创建业务数据，或在本地加载演示场景。": "No business records are available for this range. Adjust the filters, create business data, or load the local demo scenario.",
   "更新于": "Updated", "范围": "Range", "来源": "Source", "完整性": "Completeness", "个业务筛选": "business filters", "数据范围说明": "Data scope notes", "当前筛选没有显示图表": "No charts are visible for the current filters", "恢复默认图表": "Restore default charts", "导出五表工作簿": "Export five-sheet workbook", "条筛选后明细，与 KPI、图表和导出口径一致": "filtered records, aligned with the KPIs, charts, and export",
@@ -69,6 +69,7 @@ const VIEW_COPY: Record<DashboardView, { label: string; subtitle: string; detail
 // Filters the report service applies. An old link or saved view may still carry
 // others (company, warehouse, risk); they are not shown as active filters.
 // stock and match: a KPI's drill-through to the rows it counts (design audit L6-05).
+const menuItemClass = "w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
 const APPLIED_FILTER_KEYS = ["from", "to", "supplier", "customer", "currency", "status", "stock", "match"];
 // Where a drill goes, the filters it understands: a report page takes them all;
 // a list page only those it reads, so it never shows a filter it ignores as
@@ -205,7 +206,7 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
   const confirmDialog = useConfirm();
   const navigate = useNavigate(); const [params, setParams] = useSearchParams();
   const [report, setReport] = useState<GovernedReport | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(""); const [errorCode, setErrorCode] = useState("");
-  const [more, setMore] = useState(false); const [methodOpen, setMethodOpen] = useState(false); const [customOpen, setCustomOpen] = useState(false);
+  const [methodOpen, setMethodOpen] = useState(false); const [customOpen, setCustomOpen] = useState(false);
   const customDrawer = useRef<HTMLElement>(null);
   useDialogFocus(customOpen, customDrawer, () => setCustomOpen(false));
   // Only filters the report service applies are offered. Company, warehouse,
@@ -221,7 +222,7 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
   const comparison = params.get("comparison") === "none" ? "none" : "previous_period";
   const bounded = Boolean(report?.dataScope.from && report?.dataScope.to);
   const visibleFilterEntries = useMemo(() => [...params.entries()].filter(([key]) => APPLIED_FILTER_KEYS.includes(key)), [params]);
-  // The dates show in their own inputs, so only the other filters get a chip.
+  // The bar says the dates itself, so only the other filters are named here.
   const filterChips = visibleFilterEntries.filter(([key]) => key !== "from" && key !== "to");
   const hiddenChartIds = useMemo(() => knownChartIds((params.get("hiddenCharts") || "").split(",").filter(Boolean), report?.charts), [params, report]);
   const chartOrderIds = useMemo(() => (params.get("chartOrder") || "").split(",").filter(Boolean), [params]);
@@ -367,13 +368,28 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
 
   return <div className="space-y-3" data-testid="bi-dashboard" data-view={view}>{confirmDialog.element}
     <div className="sr-only"><h1>{copy(VIEW_COPY[view].label)}</h1><p>{copy(view === "overview" ? "See what changed. Focus on what needs attention." : VIEW_COPY[view].subtitle)}</p></div>
-    {/* One filter row (design §13, V2): the date presets as a segmented
-        control, the dates, the comparison, More filters; chips below it. */}
-    <Card className="p-3" data-testid="bi-global-filters"><div className="flex flex-wrap items-center gap-2"><div className="inline-flex flex-wrap rounded-lg p-0.5" style={{ background: A.gray6 }} role="group" aria-label={copy("Date range")}>{(view === "suppliers" ? SUPPLIER_DATE_PRESETS : DATE_PRESETS).map(([preset, label]) => { const range = presetRange(preset, today); const active = range ? params.get("from") === range.from && params.get("to") === range.to : !params.get("from") && !params.get("to"); return <button key={preset} type="button" aria-pressed={active} onClick={() => applyDates(range)} className="h-7 rounded-md px-2.5 text-[11px] font-medium transition max-sm:h-9" style={active ? { background: "#ffffff", color: A.blue, boxShadow: "0 1px 2px rgba(15,23,42,0.1)" } : { color: A.gray1 }}>{copy(label)}</button>; })}</div><div className="flex items-center gap-1.5"><ReportDateInput className="h-8 w-[7.25rem]" label={copy("开始日期")} value={params.get("from") || ""} language={language} onChange={value => setFilter("from", value)} /><span aria-hidden="true" style={{ color: A.gray2 }}>–</span><ReportDateInput className="h-8 w-[7.25rem]" label={copy("结束日期")} value={params.get("to") || ""} language={language} onChange={value => setFilter("to", value)} /></div>{bounded && <label className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: A.gray1 }}>{copy("Compare with")}<select aria-label={copy("Compare with")} value={comparison} onChange={(event) => setFilter("comparison", event.target.value, "previous_period")} className="h-8 rounded-lg px-2 text-[11px]" style={{ background: A.gray6, color: A.label }}><option value="previous_period">{copy("Previous period")}</option><option value="none">{copy("No comparison")}</option></select></label>}<button onClick={() => setMore((value) => !value)} aria-expanded={more} className="h-8 px-3 rounded-lg text-xs font-medium" style={{ background: A.gray6, color: A.blue }}><SlidersHorizontal size={13} className="inline mr-1" />{copy("更多筛选")} {more ? <ChevronUp size={12} className="inline" /> : <ChevronDown size={12} className="inline" />}</button><div className="ml-auto flex items-center gap-1">{visibleFilterEntries.length > 0 && <button onClick={() => setParams({}, { replace: true })} className="h-8 rounded-lg px-2 text-[11px] font-medium hover:bg-blue-50" style={{ color: A.blue }}><RotateCcw size={11} className="inline mr-1" />{copy("清除筛选")}</button>}<button onClick={() => setCustomOpen(true)} aria-label={copy("调整当前视图")} title={copy("调整当前视图")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100 disabled:opacity-50" style={{ color: A.gray1 }}><LayoutGrid size={15} /></button><button onClick={() => setMethodOpen((value) => !value)} aria-expanded={methodOpen} aria-label={copy("指标口径")} title={copy("指标口径")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100 disabled:opacity-50" style={{ color: A.gray1 }}><Info size={15} /></button><button onClick={exportCurrent} disabled={exporting} aria-label={copy("导出")} title={copy("导出")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100 disabled:opacity-50" style={{ color: A.gray1 }}><Download size={15} /></button><button onClick={saveView} aria-label={copy("保存视图")} title={copy("保存视图")} className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100 disabled:opacity-50" style={{ color: A.gray1 }}><BookmarkPlus size={15} /></button></div></div>{more && <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-3">{(["supplier", "customer", "currency"] as const).map((key) => <label key={key} className="text-[11px] font-medium" style={{ color: A.gray1 }}>{copy(({ supplier: "供应商", customer: "客户", currency: "币种" })[key])}<select aria-label={copy(({ supplier: "供应商", customer: "客户", currency: "币种" })[key])} value={params.get(key) || runtimeOptions[key][0]} onChange={(event) => setFilter(key, event.target.value)} className="mt-1 h-8 w-full rounded-lg px-2" style={{ background: A.gray6 }}>{runtimeOptions[key].map((option) => <option key={option} value={option}>{copy(option)}</option>)}</select></label>)}</div>}{filterChips.length > 0 && <div className="mt-2 flex flex-wrap items-center gap-1.5">{filterChips.map(([key, value]) => <Chip key={key} label={`${language === "en-US" ? FILTER_LABELS_EN[key] : FILTER_LABELS[key]}: ${filterValueLabel(key, value)} ×`} color={A.blue} bg="#f0f6ff" />)}</div>}</Card>
+    <ReportFilterBar
+      periods={(view === "suppliers" ? SUPPLIER_DATE_PRESETS : DATE_PRESETS).map(([key, label]) => ({ key, label, range: presetRange(key, today) }))}
+      from={params.get("from") || ""}
+      to={params.get("to") || ""}
+      onDates={applyDates}
+      onFilter={setFilter}
+      onClear={() => setParams({}, { replace: true })}
+      comparison={bounded ? comparison : undefined}
+      fields={(["supplier", "customer", "currency"] as const).map((key) => ({ key, label: copy(({ supplier: "供应商", customer: "客户", currency: "币种" })[key]), value: params.get(key) || runtimeOptions[key][0], options: runtimeOptions[key] }))}
+      chips={filterChips.map(([key, value]) => ({ key, label: `${language === "en-US" ? FILTER_LABELS_EN[key] : FILTER_LABELS[key]}: ${filterValueLabel(key, value)}` }))}
+      copy={copy}
+      menu={<RowMenu label={copy("更多")} testId="report-more">
+        <button type="button" className={menuItemClass} onClick={exportCurrent} disabled={exporting}>{copy("导出")}</button>
+        <button type="button" className={menuItemClass} onClick={saveView}>{copy("保存视图")}</button>
+        <button type="button" className={menuItemClass} onClick={() => setCustomOpen(true)}>{copy("调整当前视图")}</button>
+        <button type="button" className={menuItemClass} onClick={() => setMethodOpen(true)}>{copy("指标口径")}</button>
+      </RowMenu>}
+    />
     {customOpen && <div className="fc-overlay-enter fixed inset-0 z-50 bg-slate-950/20" onMouseDown={(event) => { if (event.currentTarget === event.target) setCustomOpen(false); }}><aside ref={customDrawer} tabIndex={-1} role="dialog" aria-modal="true" aria-label={copy("调整当前视图")} className="fc-drawer-enter outline-none ml-auto h-full w-full max-w-md overflow-y-auto bg-white p-5 shadow-2xl" data-testid="dashboard-configuration"><div className="flex items-start justify-between"><div><h2 className="text-base font-semibold">{copy("调整当前视图")}</h2><p className="mt-1 text-xs" style={{ color: A.sub }}>{copy("调整图表显示与顺序；结果会保留在当前 URL。")}</p></div><button aria-label={copy("关闭调整当前视图")} onClick={() => setCustomOpen(false)} className="rounded-lg p-2 hover:bg-slate-100"><X size={16} /></button></div>{Boolean(report?.rankings.length) && <label className="mt-5 block text-xs font-medium">{copy("排行榜显示数量")}<select aria-label={copy("排行榜显示数量")} value={params.get("topN") || "10"} onChange={(event) => setFilter("topN", event.target.value, "10")} className="mt-1 h-9 w-full rounded-lg px-2" style={{ background: A.gray6 }}><option value="5">Top 5</option><option value="10">Top 10</option><option value="20">Top 20</option></select></label>}{report && <div className="mt-5 space-y-2" data-testid="chart-configuration"><div className="text-xs font-semibold">{copy("图表显示与顺序")}</div>{orderedCharts.map((chart, index) => <div key={chart.id} className="flex items-center rounded-lg p-2" style={{ background: A.gray6 }}><label className="flex flex-1 items-center gap-2 text-xs"><input type="checkbox" checked={!hiddenChartIds.includes(chart.id)} onChange={() => toggleChart(chart.id)} />{copy(chart.title)}<span className="text-slate-500">{copy(hiddenChartIds.includes(chart.id) ? "Hidden" : "Visible")}</span></label>{orderedCharts.length > 1 && <><button type="button" title={`${copy("Move up")} ${copy(chart.title)}`} aria-label={`${copy("Move up")} ${copy(chart.title)}`} disabled={index === 0} onClick={() => moveChart(chart.id, -1)} className="rounded-md p-1.5 hover:bg-white disabled:opacity-30"><ChevronUp size={14} /><span className="sr-only">{copy("上移")}</span></button><button type="button" title={`${copy("Move down")} ${copy(chart.title)}`} aria-label={`${copy("Move down")} ${copy(chart.title)}`} disabled={index === orderedCharts.length - 1} onClick={() => moveChart(chart.id, 1)} className="rounded-md p-1.5 hover:bg-white disabled:opacity-30"><ChevronDown size={14} /><span className="sr-only">{copy("下移")}</span></button></>}</div>)}<button type="button" onClick={resetLayout} className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-xs"><RotateCcw size={12} className="mr-1 inline" />{copy("恢复默认布局")}</button></div>}</aside></div>}
     {/* On request only: what the figures cover and how each is counted. */}
     {report && <Reveal open={methodOpen}><Card className="p-4" data-testid="metric-definitions">
-      <h2 className="text-sm font-semibold">{copy("指标口径")}</h2>
+      <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">{copy("指标口径")}</h2><button type="button" aria-label={copy("关闭")} onClick={() => setMethodOpen(false)} className="-mr-1 rounded-lg p-1.5 hover:bg-slate-100 max-sm:p-2.5"><X size={15} /></button></div>
       <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">{([
         [copy("更新于"), formatDateTime(report.generatedAt)],
         [copy("范围"), dateRangeLabel(report.dataScope.from, report.dataScope.to, copy, (day) => formatCalendarDay(day, locale))],

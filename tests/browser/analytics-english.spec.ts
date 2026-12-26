@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import * as XLSX from 'xlsx';
 import { readFile } from 'node:fs/promises';
 import { buildRuntimeGovernedReport } from '../../server/domain/runtime-report-read-model.mjs';
+import { openReportFilters, reportMenu } from './report-page';
 
 async function login(page: Page, language = 'en-US') {
   const response = await page.request.post('/api/auth/login', { data: { email: 'manager@example.com', name: 'Ignored', company: 'Ignored' } });
@@ -19,15 +20,17 @@ test('every analytics page, definitions, customization and workbook uses English
     // A page with records shows its data scope notes; a page with none shows
     // one empty state in place of its charts, notes and table.
     await expect(dashboard.getByTestId('reports-data-scope-limitations').or(dashboard.getByTestId('report-empty-state')).first()).toBeVisible();
-    await dashboard.getByRole('button', { name: 'Metric definitions', exact: true }).click();
+    await reportMenu(page, 'Metric definitions');
     await expect(dashboard.getByTestId('metric-definitions')).toBeVisible();
     await expect(dashboard).not.toContainText(/[\u3400-\u9fff]/);
-    await dashboard.getByRole('button', { name: 'Customize view', exact: true }).click();
+    await reportMenu(page, 'Customize view');
     await expect(page.getByRole('dialog')).not.toContainText(/[\u3400-\u9fff]/);
     await page.getByRole('button', { name: 'Close customization' }).click();
+    await openReportFilters(page);
     await expect(dashboard.getByRole('textbox', { name: 'Start date' })).toHaveAttribute('placeholder', 'YYYY-MM-DD');
+    await expect(dashboard).not.toContainText(/[\u3400-\u9fff]/);
     const pending = page.waitForEvent('download');
-    await dashboard.getByRole('button', { name: 'Export', exact: true }).click();
+    await reportMenu(page, 'Export');
     const download = await pending;
     expect(download.suggestedFilename()).not.toMatch(/[\u3400-\u9fff]/);
     const workbook = XLSX.read(await readFile((await download.path())!), { type: 'buffer' });
@@ -52,9 +55,12 @@ test('a report page fits a laptop half screen, and says its scope only when aske
   for (const name of ['Currency', 'Unit', 'Open']) await expect(table.getByRole('columnheader', { name, exact: true })).toHaveCount(0);
   expect(await table.evaluate(element => element.scrollWidth - element.parentElement!.clientWidth)).toBeLessThanOrEqual(0);
   await expect(dashboard.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
-  // Range, currency, source and counts are in the panel the info button opens.
+  // The periods, Filters and the menu stand on one row.
+  const bar = page.getByTestId('bi-global-filters');
+  expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(64);
+  // Range, currency, source and counts are in the panel the menu opens.
   await expect(page.getByTestId('report-record-counts')).toHaveCount(0);
-  await dashboard.getByRole('button', { name: 'Metric definitions', exact: true }).click();
+  await reportMenu(page, 'Metric definitions');
   await expect(page.getByTestId('report-record-counts')).toContainText('2 purchase orders');
   await expect(page.getByTestId('metric-definitions')).toContainText('All dates');
 });
@@ -139,7 +145,7 @@ test('a populated overview reads in words across areas, and a view saved with th
   // What stands out is said by the assistant, not on the page (owner, 2026-12-22).
   await expect(dashboard).not.toContainText('the last whole month');
   // The old ids hide nothing and do not count against keeping one chart visible.
-  await dashboard.getByRole('button', { name: 'Customize view', exact: true }).click();
+  await reportMenu(page, 'Customize view');
   const drawer = page.getByTestId('chart-configuration');
   // The boxes follow the page link, which updates after the click, so each is clicked and then read.
   for (const title of ['On time and in full by month', 'Committed purchase orders by supplier', 'Purchases and sales by month']) {
@@ -173,6 +179,10 @@ test('populated procurement dashboard uses readable status labels and filters by
   await chart.getByTestId('visual-data-table').getByRole('button', { name: 'Partially received', exact: true }).click();
   await expect(page).toHaveURL(/status=partially_received/);
   await expect(page.getByTestId('bi-global-filters')).toContainText('Status: Partially received');
+  // A filter is taken off with its chip.
+  await page.getByRole('button', { name: 'Remove filter: Status: Partially received' }).click();
+  await expect(page).not.toHaveURL(/status=/);
+  await openReportFilters(page);
   const start = page.getByRole('textbox', { name: 'Start date' });
   await start.fill('2026-02-30');
   await expect(start).toHaveJSProperty('validationMessage', 'Dates must use YYYY-MM-DD.');
@@ -193,20 +203,27 @@ test('a date range sets the flow figures against the previous period, in neutral
   // Open orders are a state as of today, so they are not compared.
   await expect(page.getByTestId('report-kpi-open_po_count')).toContainText('As of today');
   await expect(page.getByTestId('report-kpi-open_po_count').getByTestId('report-kpi-change')).toHaveCount(0);
-  await page.getByTestId('bi-global-filters').getByLabel('Compare with', { exact: true }).selectOption('none');
+  // Dates that are none of the periods are named under the row.
+  const filterBar = page.getByTestId('bi-global-filters');
+  await expect(filterBar.getByTestId('report-filter-chips')).toContainText(/2026.*2026/);
+  await openReportFilters(page);
+  await filterBar.getByLabel('Compare with', { exact: true }).selectOption('none');
   await expect(page).toHaveURL(/comparison=none/);
   await expect(spend.getByTestId('report-kpi-change')).toHaveCount(0);
+  await filterBar.getByRole('button', { name: 'Remove filter: No comparison' }).click();
+  await expect(spend.getByTestId('report-kpi-change')).toHaveText('+100.0%');
 });
 
 test('analytics pages offer only filters the report applies and promise no missing metrics', async ({ page }) => {
   await login(page);
   await page.goto('/app/reports/overview?company=Acme&warehouse=Main&category=Bolts&comparison=year_over_year');
   const filters = page.getByTestId('bi-global-filters');
+  await expect(filters.getByRole('textbox')).toHaveCount(0);
+  await openReportFilters(page);
   await expect(filters.getByRole('textbox', { name: 'Start date' })).toBeVisible();
   await expect(filters.getByLabel('Company', { exact: true })).toHaveCount(0);
   await expect(filters.getByLabel('Comparison', { exact: true })).toHaveCount(0);
   await expect(filters).not.toContainText(/Company:|Warehouse:|Category:/);
-  await filters.getByRole('button', { name: /More filters/ }).click();
   for (const label of ['Supplier', 'Customer', 'Currency']) await expect(filters.getByLabel(label, { exact: true })).toBeVisible();
   for (const label of ['Warehouse', 'Category']) await expect(filters.getByLabel(label, { exact: true })).toHaveCount(0);
   for (const [view, subtitle] of [['procurement?view=analytics', 'Track committed purchasing spend and open purchase orders'], ['finance', 'Review submitted supplier invoice amounts'], ['suppliers', 'Review supplier records and committed purchasing spend']]) {
@@ -275,7 +292,7 @@ test('inventory report shows translated stock status codes in English and Chines
     await expect(dashboard).not.toContainText(/below_safety_stock|out_of_stock|below_reorder_point/);
     if (language === 'en-US') {
       const pending = page.waitForEvent('download');
-      await dashboard.getByRole('button', { name: 'Export', exact: true }).click();
+      await reportMenu(page, 'Export');
       const workbook = XLSX.read(await readFile((await (await pending).path())!), { type: 'buffer' });
       const details = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets['Detail data']);
       expect(details.map(row => [row.SKU, row['Item name'], row.Unit, row['Stock status'], row.Risk])).toEqual([['TST-001', 'Flow Controller', 'pcs', 'Below safety stock', 'High'], ['TST-003', 'Shipping Carton', 'pcs', 'Out of stock', 'Medium']]);

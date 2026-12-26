@@ -59,7 +59,8 @@ to each order.
   download, a CSV download (plain numbers, UTF-8) and View business details.
 - In a treemap, selecting a supplier drills into its items; the breadcrumb returns.
 - Date presets (this month, last 3 months, year to date, last 12 months, all
-  dates) use the workspace timezone.
+  dates) use the workspace timezone. Exact dates, the comparison and the other
+  filters open under them with Filters.
 - KPI sparklines show monthly committed amounts (one currency) or counts, and need
   two dated months. Rate KPIs show a bar from 0 to 100%.
 - What stands out on a page is said by the assistant when it is opened there, in up to

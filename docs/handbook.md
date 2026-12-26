@@ -563,8 +563,8 @@ analytics** and the **Report library**.
 
 **On every dashboard:**
 - **Dates.** The presets are This month, Last 3 months, Year to date, Last 12 months and All dates. The supplier page ends with Last 90 days instead of All dates.
-- **Filters.** **More filters** offers Supplier, Customer and Currency, and **Clear filters** clears them.
-- **Page controls.** **Customize view**, **Metric definitions**, **Export** (a workbook of five sheets) and **Save view**.
+- **Filters.** **Filters** opens the exact start and end dates, **Compare with**, Supplier, Customer and Currency. What is set stands under the row; click one to take it off, or **Clear filters** for all.
+- **Page controls**, under **⋯** (**More** on a phone): **Export** (a workbook of five sheets), **Save view**, **Customize view** and **Metric definitions**.
 - **Compare with.**
   - **Previous period** compares the range with the period of the same length before it. It is offered when the range has a start and an end date.
   - Six figures are compared: committed purchase order amount, sales order amount and count, invoice amount, on-time deliveries, and suppliers with committed orders.
