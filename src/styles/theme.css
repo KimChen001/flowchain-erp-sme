@@ -338,9 +338,10 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 
-/* From a tablet up the tabs stay at the top while the page scrolls. */
+/* From a tablet up the tabs stay at the top while the page scrolls: against
+   the header, past the page's own 24 px of padding, so no row shows above them. */
 @media (min-width: 640px) {
-  .fc-module-subnav { position: sticky; top: 0; z-index: 35; background: rgba(255,255,255,.88); backdrop-filter: saturate(1.8) blur(16px); }
+  .fc-module-subnav { position: sticky; top: -25px; z-index: 35; background: rgba(255,255,255,.88); backdrop-filter: saturate(1.8) blur(16px); }
 }
 
 /* Tables with a sticky Actions column on the right: the column is marked off
