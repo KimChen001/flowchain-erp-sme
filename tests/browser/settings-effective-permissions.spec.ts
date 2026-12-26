@@ -99,6 +99,41 @@ test("a legacy manager made Workspace Administrator in Roles can edit company se
   await expect(page.getByTestId("readiness-setup").getByRole("link").nth(1)).toHaveAttribute("href", "/app/settings/company");
 });
 
+test("a document template opens in place, and Save comes with the first change", async ({ page, request }) => {
+  const admin = await login(request, "admin@example.com");
+  await session(page, admin);
+  await forceLanguage(page, "en-US");
+  await page.goto("/app/settings/company");
+  const save = page.getByTestId("document-template-save");
+  const letterhead = page.getByTestId("document-template-letterhead");
+  await expect(letterhead).toContainText("Workspace company name");
+  await expect(page.getByLabel("Phone", { exact: true })).toHaveCount(0);
+  await expect(save).toHaveCount(0);
+
+  await page.getByTestId("document-template-letterhead-toggle").click();
+  await page.getByLabel("Phone", { exact: true }).fill("020 7946 0000");
+  // One row at a time; what was typed stays while its row is closed.
+  await page.getByTestId("document-template-invoice-toggle").click();
+  await expect(page.getByLabel("Phone", { exact: true })).toHaveCount(0);
+  await expect(letterhead).toContainText("020 7946 0000");
+  await page.getByTestId("document-template-invoice-column-tax").check();
+  await save.click();
+  await expect(save).toHaveCount(0);
+  await expect(page.getByTestId("document-template-settings").getByRole("status")).toHaveText("Saved");
+
+  await page.reload();
+  await expect(letterhead).toContainText("020 7946 0000");
+  await expect(page.getByTestId("document-template-invoice")).toContainText("Tax per line");
+  // Put both back for the specs that run after this one.
+  await page.getByTestId("document-template-letterhead-toggle").click();
+  await page.getByLabel("Phone", { exact: true }).fill("");
+  await page.getByTestId("document-template-invoice-toggle").click();
+  await page.getByTestId("document-template-invoice-column-tax").uncheck();
+  await save.click();
+  await expect(letterhead).toContainText("Workspace company name");
+  await expect(save).toHaveCount(0);
+});
+
 test("a legacy admin reduced to Read-only Viewer cannot edit company settings", async ({ page, request }) => {
   const { reduced } = await setUpUsers(request);
   const value = await login(request, reduced);
@@ -114,6 +149,10 @@ test("a legacy admin reduced to Read-only Viewer cannot edit company settings", 
   await expect(page.getByLabel("Timezone", { exact: true })).toBeDisabled();
   await expect(page.getByTestId("settings-save")).toHaveCount(0);
   await expect(page.getByTestId("workspace-read-only")).toHaveText("Your roles do not include Manage workspace settings, so these settings are view only.");
+  // A document template still opens to be read; its form is locked.
+  await page.getByTestId("document-template-letterhead-toggle").click();
+  await expect(page.getByLabel("Letterhead company name", { exact: true })).toBeDisabled();
+  await expect(page.getByTestId("document-template-save")).toHaveCount(0);
   // The server refuses it as well.
   const workspace = await (await request.get("/api/workspace", auth(value.token))).json();
   const refused = await request.patch("/api/workspace", { ...auth(value.token), data: { ...workspace, companyName: "Forged" } });
