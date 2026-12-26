@@ -117,7 +117,7 @@ const COPY: Record<string, [string, string]> = {
   noSuppliers: ["No supplier deliveries in this period.", "本期没有供应商交付记录。"],
   notSentTitle: ["Not sent to supplier", "未下达"],
   notSentNote: ["Approved but not issued to the supplier, with nothing received: not counted in any figure.", "已批准但尚未下达，且没有收货：不计入任何指标。"],
-  deliveryCount: ["{n} deliveries", "{n} 次交付"], deliveryCountOne: ["1 delivery", "1 次交付"], tooFew: ["{count}, too few for percentages", "{count}，太少，不显示百分比"],
+  overdueShort: ["{n} overdue", "{n} 次逾期"], deliveryCount: ["{n} deliveries", "{n} 次交付"], deliveryCountOne: ["1 delivery", "1 次交付"], tooFew: ["{count}, too few for percentages", "{count}，太少，不显示百分比"],
   showFigures: ["Show {name}'s figures", "展开 {name} 的指标"], hideFigures: ["Hide {name}'s figures", "收起 {name} 的指标"],
 };
 
@@ -515,7 +515,7 @@ function SupplierLine({ row, limitations, open, onToggle }: { row: SupplierScore
   const deliveries = tr("deliveryCount", { n: row.sampleSize });
   const detail = row.sampleStatus === "no_obligations"
     ? row.waitingCount ? tr("waiting", { n: row.waitingCount }) : tr("noDeliveries")
-    : [ok ? deliveries : tr("tooFew", { count: deliveries }), row.overdueUndeliveredCount ? tr("overdueCount", { n: row.overdueUndeliveredCount }) : ""].filter(Boolean).join(" · ");
+    : [ok ? deliveries : tr("tooFew", { count: deliveries }), row.overdueUndeliveredCount ? tr("overdueShort", { n: row.overdueUndeliveredCount }) : ""].filter(Boolean).join(" · ");
   const rates = [["onTime", row.metrics.onTime], ["otif", row.metrics.otif], ["inFull", row.metrics.inFull]] as const;
   return (
     <li className="fc-task" data-testid={`supplier-performance-row-${row.supplierId}`}>
