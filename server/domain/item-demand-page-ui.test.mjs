@@ -77,6 +77,11 @@ test('without an item the page shows the overview; the catalog list answers a se
     assert.ok(overview.includes(`"${key}"`), key)
     assert.equal(copy.split(`    ${key}: "`).length, 3, key)
   }
-  // On a phone the two extra columns are left out.
-  assert.equal(overview.split('max-sm:hidden').length - 1, 4)
+  // Four columns fit half a laptop screen; what stands under the demand
+  // pattern and the shipped quantity is left out on a phone.
+  assert.equal(overview.split('<th ').length - 1, 4)
+  assert.equal(overview.split('max-sm:hidden').length - 1, 2)
+  // A class and a pattern narrow the list, each count following the other.
+  assert.ok(overview.includes('count={inPattern.filter((row) => row.abc === value).length}'))
+  assert.ok(overview.includes('count={inClass.filter((row) => row.pattern === value).length}'))
 })
