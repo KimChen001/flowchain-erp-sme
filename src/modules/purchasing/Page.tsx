@@ -1306,12 +1306,13 @@ export default function PurchasingOrdersPage({
   // Open orders whose expected arrival is before today in the workspace's timezone.
   // The workspace's day from the server, as Today counts from (design audit B3).
   const today = workspaceToday;
-  const daysLate = (order: PurchaseOrder) => {
+  const daysPastDue = (order: PurchaseOrder) => {
     const due = dueOf(order);
-    if (!today || !due || !summary?.openPurchaseOrderIds?.includes(order.po)) return 0;
+    if (!today || !due) return 0;
     const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${String(due).slice(0, 10)}T00:00:00Z`)) / 86_400_000);
     return Number.isFinite(days) && days > 0 ? days : 0;
   };
+  const daysLate = (order: PurchaseOrder) => summary?.openPurchaseOrderIds?.includes(order.po) ? daysPastDue(order) : 0;
   const poLineHistoryKeys = new Map((viewMode === "detail" && selectedPO?.lines ? selectedPO.lines : []).map((line) => [line.poLineId, priceHistoryKey({ itemId: line.itemId, unit: line.unit, currency: line.currency || selectedPO?.currency })]));
   const poPriceHistory = usePriceHistory([...poLineHistoryKeys.values()], { excludePurchaseOrderId: selectedPO?.po });
   const sourceOptions = Array.from(new Set(orders.map((order) => order.source || "manual"))).sort();
@@ -1459,13 +1460,16 @@ export default function PurchasingOrdersPage({
     const delayed = delayRisk.delayed && !["cancelled", "closed", "fully_received", "已取消", "已关闭", "已完成"].includes(String(selectedPO.status));
     // Today chases an issued or partly received order that is open and due
     // before the workspace day; only then does the page point there.
-    const chasedOnToday = todayChasesOrder(purchaseOrderStatusCode(selectedPO.status), Boolean(openOrderIds?.has(selectedPO.po)), dueOf(selectedPO) ? String(dueOf(selectedPO)) : null, workspaceToday);
-    // Late to arrive: said under the expected arrival, how late and how much.
-    const lateBy = daysLate(selectedPO);
-    const delayNote = <span className="font-medium text-red-700" data-testid="po-late-note">{[
-      lateBy > 0 ? say(lateBy === 1 ? "1 day late" : `${formatNumber(lateBy)} days late`, `逾期 ${formatNumber(lateBy)} 天`) : say("Some lines are late", "有逾期行"),
-      say(`${formatNumber(delayRisk.openQty)} still to receive`, `仍有 ${formatNumber(delayRisk.openQty)} 未收`),
-    ].join(" · ")}</span>;
+    // An order opened by its address comes without the list's open orders: it
+    // is open while something is left to receive.
+    const stillOpen = openOrderIds ? openOrderIds.has(selectedPO.po) : delayRisk.openQty > 0;
+    const chasedOnToday = todayChasesOrder(purchaseOrderStatusCode(selectedPO.status), stillOpen, dueOf(selectedPO) ? String(dueOf(selectedPO)) : null, workspaceToday);
+    // Late to arrive: said under the expected arrival. How much is still to
+    // come is the next action beside it.
+    const lateBy = daysPastDue(selectedPO);
+    const delayNote = <span className="font-medium text-red-700" data-testid="po-late-note">{lateBy > 0
+      ? say(lateBy === 1 ? "1 day late" : `${formatNumber(lateBy)} days late`, `逾期 ${formatNumber(lateBy)} 天`)
+      : say("Some lines are late", "有逾期行")}</span>;
     const firstGrn = grns[0];
     const firstInvoice = invoices[0];
     const issued = issueDateField(selectedPO);
