@@ -90,7 +90,8 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await expect(page.locator("main").first()).not.toContainText("LOCAL-DEMO-PO-001-LINE-001");
   await expect(page.getByText("LOCAL-DEMO-GRN-001", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("LOCAL-DEMO-INV-001", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("金额差异", { exact: true }).first()).toBeVisible();
+  // A line of the match differs, so the match is open from the start.
+  await expect(page.getByTestId("po-match-lines")).toContainText("金额差异");
   // LOCAL-DEMO-INV-001 stores the price_variance code; the page shows its label.
   await expect(page.getByText("价格差异", { exact: true }).first()).toBeVisible();
   await expect(page.locator("body")).not.toContainText("price_variance");
