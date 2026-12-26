@@ -85,6 +85,7 @@ test('supplier prices, orders to receive and print templates fit it, and a list 
   for (const [path, tables] of [
     ['src/modules/master-data/ItemSupplierPricesPage.tsx', 1],
     ['src/modules/procurement/ReceivablePurchaseOrderChooser.tsx', 1],
+    ['src/modules/procurement/OrderFulfillmentLinesPage.tsx', 1],
     ['src/modules/master-data/StandardMasterTables.tsx', 1],
   ]) assert.equal((read(path).match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
   // Only when nothing is recorded and nothing is filtered: a filter that finds nothing keeps its search.

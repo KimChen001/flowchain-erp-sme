@@ -1,12 +1,13 @@
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
-import { AlertTriangle, ClipboardList, FileClock, Truck } from "lucide-react";
+import { AlertTriangle, ChevronDown, ClipboardList, FileClock, Truck } from "lucide-react";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ListCard, ListSearchCard, ListStateBlock, ListStateRow, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, type StatusTone } from "../../components/ui/listLayout";
-import { tableBodyTextClass, tableLinkClass, tableScrollClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, type StatusTone } from "../../components/ui/listLayout";
+import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { Reveal } from "../../components/motion/Motion";
 import { POStatusPill } from "../purchasing/components/POStatusPill";
 import { apiJson } from "../../lib/api-client";
 import { useI18n } from "../../i18n/I18n";
@@ -14,7 +15,7 @@ import { formatLocaleAmount } from "../../lib/format";
 import { earlierReceivedQuantity } from "../../domain/receiving/earlierReceived";
 import { unitLabel } from "../../i18n/unitLabels";
 import { procurementErrorText } from "./procurementErrors";
-import { ListPager, useMediaQuery, usePagedRows } from "./listPaging";
+import { ListPager, usePagedRows } from "./listPaging";
 import type {
   PurchaseOrder,
   PurchaseOrderLine,
@@ -276,19 +277,22 @@ export function OrderFulfillmentLinesPage() {
   const counts = useMemo(() => Object.fromEntries(VIEWS.map((next) => [next, rows.filter(inView[next]).length])) as Record<View, number>, [rows]);
   const count = (next: View) => (state === "loaded" ? String(counts[next]) : "—");
   const { page, pageRows, setPage } = usePagedRows(filtered, PAGE_SIZE, `${view}|${supplier}|${query.trim().toLowerCase()}`);
-  // Below 768 px the lines are cards; only one of the two is drawn.
-  const wide = useMediaQuery("(min-width: 768px)");
+  // The lines opened in place. One that was closed again stays drawn, so it can slide shut.
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
+  const toggle = (id: string) => setOpened((now) => ({ ...now, [id]: !now[id] }));
+  // A click anywhere on the line but its links opens it, in place of the
+  // list's own click, which would leave for the order.
+  const clickRow = (event: MouseEvent, id: string) => {
+    if ((event.target as HTMLElement).closest("a, button") || window.getSelection()?.toString()) return;
+    event.stopPropagation();
+    toggle(id);
+  };
   const reset = () => {
     setQuery("");
     setSupplier("");
     setView("open");
   };
-  const columns = 10;
-  const headClass = `${thClass} !px-3 align-bottom`;
-  // Number headers wrap ("Received, not invoiced"), so the columns are as wide as their numbers.
-  const headRightClass = `${thRightClass} !px-3 !whitespace-normal align-bottom max-w-[96px] leading-tight`;
-  const cellClass = "px-3 py-3 whitespace-nowrap";
-  const numberClass = "px-3 py-3 whitespace-nowrap text-right tabular-nums";
+  const columns = 6;
 
   return (
     <div className="space-y-5" data-testid="procurement-order-fulfillment-lines">
@@ -343,21 +347,16 @@ export function OrderFulfillmentLinesPage() {
         shown={pageRows.length}
         testId="order-fulfillment-line-list"
       >
-        {wide ? (
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[1040px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${headClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{copy("采购订单")}</th>
-                <th className={headClass} style={{ color: A.gray1 }}>{copy("物料 / SKU")}</th>
-                <th className={headRightClass} style={{ color: A.gray1 }}>{copy("PO 行金额")}</th>
-                <th className={headRightClass} style={{ color: A.gray1 }}>{copy("订购")}</th>
-                <th className={headRightClass} style={{ color: A.gray1 }}>{copy("已收")}</th>
-                <th className={headRightClass} style={{ color: A.gray1 }}>{copy("已开票")}</th>
-                <th className={headRightClass} style={{ color: A.gray1 }}>{copy("待收")}</th>
-                <th className={headRightClass} style={{ color: A.gray1 }}>{copy("已收未票")}</th>
-                <th className={headRightClass} style={{ color: A.gray1 }}>{copy("金额差异")}</th>
-                <th className={`${headClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{say("Status and documents", "履约状态与单据")}</th>
+                <th className={`${thClass} w-[30%]`} style={{ color: A.gray1 }}>{copy("采购订单")}</th>
+                <th className={`${thClass} w-[26%]`} style={{ color: A.gray1 }}>{copy("物料 / SKU")}</th>
+                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("已收")}</th>
+                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("待收")}</th>
+                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("已开票")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{say("Status", "状态")}</th>
               </tr>
             </thead>
             <tbody>
@@ -369,82 +368,65 @@ export function OrderFulfillmentLinesPage() {
               {state === "loaded" && rows.length > 0 && filtered.length === 0 && (
                 <ListStateRow colSpan={columns} state="empty" title={copy("当前筛选条件下没有订单行")} detail={say("Choose All order lines or clear the search.", "可以切换到“全部订单行”或清除搜索条件。")} />
               )}
-              {state === "loaded" && pageRows.map((row, index) => (
-                <tr key={row.id} data-testid={`fulfillment-line-${row.id}`} className={listRowClass} style={listRowStyle(index, pageRows.length)}>
-                  <td className={`${cellClass} sticky left-0 z-10 max-w-[180px] bg-white`} title={row.id}>
-                    <BusinessEntityLink entityType="purchase_order" entityId={row.poId} number={row.poNumber} className={tableLinkClass} />
-                    <div className="truncate text-[11px]"><SupplierDisplay row={row} /></div>
-                    <div className="mt-1 flex items-center gap-1.5 text-[11px]">
-                      <span style={{ color: A.gray2 }}>{say(`Line ${row.lineNumber}`, `第 ${row.lineNumber} 行`)}</span>
-                      <POStatusPill status={row.poStatus} />
-                    </div>
-                  </td>
-                  <td className={`${cellClass} max-w-[155px]`}>
-                    <div className="truncate font-medium" style={{ color: A.label }} title={row.itemName || undefined}>{row.itemName || "—"}</div>
-                    <div className="font-mono text-[11px]" style={{ color: A.sub }}>{row.sku || "—"}</div>
-                  </td>
-                  <td className={numberClass}>{money(row.lineAmount, row.currency, locale)}</td>
-                  <td className={`${numberClass} font-semibold`} style={{ color: A.label }}>{quantity(row.orderedQuantity, row.unit, locale, language)}</td>
-                  <td className={numberClass}>{quantity(row.receivedQuantity, row.unit, locale, language)}</td>
-                  <td className={numberClass}>{quantity(row.invoicedQuantity, row.unit, locale, language)}</td>
-                  <td className={numberClass} style={{ color: row.remainingToReceive > 0 ? A.label : A.gray2 }}>{quantity(row.remainingToReceive, row.unit, locale, language)}</td>
-                  <td className={`${numberClass}${row.receivedNotInvoiced > 0 ? " font-semibold text-amber-700" : ""}`} style={row.receivedNotInvoiced > 0 ? undefined : { color: A.gray2 }}>{quantity(row.receivedNotInvoiced, row.unit, locale, language)}</td>
-                  <td className={`${numberClass}${row.varianceAmount !== 0 ? " font-semibold text-red-700" : ""}`} style={row.varianceAmount !== 0 ? undefined : { color: A.gray2 }}>{money(row.varianceAmount, row.currency, locale)}</td>
-                  <td className={`${cellClass} sticky right-0 z-10 min-w-[170px] bg-white`}>
-                    <StatusChip label={copy(row.status)} tone={FULFILLMENT_TONE[row.status]} />
-                    <div className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-[11px]">
-                      <span style={{ color: A.sub }}>{say("Receipt", "收货")}</span>
-                      <EvidenceLinks row={row} type="receiving" />
-                      <span style={{ color: A.sub }}>{say("Invoice", "发票")}</span>
-                      <EvidenceLinks row={row} type="invoice" />
-                    </div>
-                  </td>
-                </tr>
-              ))}
+              {state === "loaded" && pageRows.map((row, index) => {
+                const open = Boolean(opened[row.id]);
+                const amount = (value: number) => quantity(value, row.unit, locale, language);
+                const facts: Array<[string, ReactNode]> = [
+                  [copy("PO 行金额"), money(row.lineAmount, row.currency, locale)],
+                  [copy("已收未票"), amount(row.receivedNotInvoiced)],
+                  [copy("金额差异"), <span className={row.varianceAmount !== 0 ? "text-red-700" : ""}>{money(row.varianceAmount, row.currency, locale)}</span>],
+                  [say("Receipts", "收货单"), <EvidenceLinks row={row} type="receiving" />],
+                  [say("Supplier invoices", "采购发票"), <EvidenceLinks row={row} type="invoice" />],
+                  [say("Order status", "订单状态"), <POStatusPill status={row.poStatus} />],
+                ];
+                return (
+                  <Fragment key={row.id}>
+                    <tr data-testid={`fulfillment-line-${row.id}`} className={`${listRowClass} cursor-pointer`} style={open ? undefined : listRowStyle(index, pageRows.length)} onClick={(event) => clickRow(event, row.id)}>
+                      <td className={`${tdNameClass} w-[30%] min-w-[150px] max-w-0`}>
+                        <RecordCell title={[row.poNumber, row.supplier].filter(Boolean).join(" · ")} under={[<SupplierDisplay key="supplier" row={row} />]} tail={say(`Line ${row.lineNumber}`, `第 ${row.lineNumber} 行`)}>
+                          <BusinessEntityLink entityType="purchase_order" entityId={row.poId} number={row.poNumber} className={tableLinkClass} />
+                        </RecordCell>
+                      </td>
+                      <td className={`${tdNameClass} w-[26%] min-w-[130px] max-w-0`}>
+                        <RecordCell title={[row.itemName, row.sku].filter(Boolean).join(" · ")} under={[row.sku]}>{row.itemName || row.sku || "—"}</RecordCell>
+                      </td>
+                      <td className={tdNumericRightClass}>
+                        <div>{amount(row.receivedQuantity)}</div>
+                        <div className="text-xs font-normal" style={{ color: A.sub }}>{say(`of ${amount(row.orderedQuantity)}`, `订购 ${amount(row.orderedQuantity)}`)}</div>
+                      </td>
+                      <td className={`${tdNumericRightClass}${row.remainingToReceive > 0 ? " font-semibold" : ""}`} style={{ color: row.remainingToReceive > 0 ? A.label : A.gray2 }}>{amount(row.remainingToReceive)}</td>
+                      <td className={tdNumericRightClass}>{amount(row.invoicedQuantity)}</td>
+                      <td className={tdNowrapClass}>
+                        <span className="flex items-center justify-between gap-2">
+                          <StatusChip label={copy(row.status)} tone={FULFILLMENT_TONE[row.status]} />
+                          <button type="button" className="-my-1 rounded-md p-1 hover:bg-slate-100 max-sm:p-2" onClick={() => toggle(row.id)} aria-expanded={open} aria-label={say(`Details of ${row.poNumber}, line ${row.lineNumber}`, `${row.poNumber} 第 ${row.lineNumber} 行明细`)} data-testid={`fulfillment-line-toggle-${row.id}`}>
+                            <ChevronDown size={14} aria-hidden="true" className={`transition-[rotate] duration-200 ${open ? "rotate-180" : ""}`} style={{ color: A.gray1 }} />
+                          </button>
+                        </span>
+                      </td>
+                    </tr>
+                    {row.id in opened && (
+                      <tr data-testid={`fulfillment-line-detail-${row.id}`} style={open ? listRowStyle(index, pageRows.length) : undefined}>
+                        <td colSpan={columns} className="!p-0">
+                          <Reveal open={open}>
+                            <dl className="grid grid-cols-2 gap-x-6 gap-y-3 px-4 pb-4 pt-1 sm:grid-cols-3">
+                              {facts.map(([label, value]) => (
+                                <div key={label} className="min-w-0">
+                                  <dt className="fc-caption font-medium">{label}</dt>
+                                  <dd className="mt-1 break-words text-xs font-semibold" style={{ color: A.label }}>{value}</dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </Reveal>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>
-        ) : (
-        <div className="divide-y">
-          {state === "loading" && <ListStateBlock state="loading" />}
-          {state === "error" && <ListStateBlock state="error" title={copy("订单履约明细加载失败")} detail={procurementErrorText(error, language, ["Try again in a moment.", "请稍后重试。"])} onRetry={() => void load()} />}
-          {state === "loaded" && pageRows.map((row) => (
-            <article key={row.id} data-testid={`fulfillment-line-mobile-${row.id}`} className="p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <BusinessEntityLink entityType="purchase_order" entityId={row.poId} number={row.poNumber} />
-                  <div className="mt-1 text-xs font-medium">{say(`Line ${row.lineNumber}`, `第 ${row.lineNumber} 行`)} · {row.itemName || row.sku}</div>
-                  <div className="mt-1 break-words text-xs" style={{ color: A.sub }}>
-                    <SupplierDisplay row={row} /> · {row.sku || copy("SKU 待补齐")}
-                  </div>
-                </div>
-                <StatusChip label={copy(row.status)} tone={FULFILLMENT_TONE[row.status]} />
-              </div>
-              <div className="mt-4 grid grid-cols-2 gap-4 text-xs sm:grid-cols-4">
-                <div><div style={{ color: A.sub }}>{copy("订购")}</div><div className="mt-1 font-semibold">{quantity(row.orderedQuantity, row.unit, locale, language)}</div></div>
-                <div><div style={{ color: A.sub }}>{copy("已收")}</div><div className="mt-1 font-semibold">{quantity(row.receivedQuantity, row.unit, locale, language)}</div></div>
-                <div><div style={{ color: A.sub }}>{copy("已开票")}</div><div className="mt-1 font-semibold">{quantity(row.invoicedQuantity, row.unit, locale, language)}</div></div>
-                <div><div style={{ color: A.sub }}>{copy("PO 行金额")}</div><div className="mt-1 font-semibold">{money(row.lineAmount, row.currency, locale)}</div></div>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
-                <span>{copy("待收")} <strong>{quantity(row.remainingToReceive, row.unit, locale, language)}</strong></span>
-                <span>{copy("已收未票")} <strong>{quantity(row.receivedNotInvoiced, row.unit, locale, language)}</strong></span>
-                <span>{copy("金额差异")} <strong className={row.varianceAmount !== 0 ? "text-red-700" : ""}>{money(row.varianceAmount, row.currency, locale)}</strong></span>
-              </div>
-              <div className="mt-4 grid gap-3 text-xs sm:grid-cols-2">
-                <div><div style={{ color: A.sub }}>{copy("收货证据")}</div><EvidenceLinks row={row} type="receiving" /></div>
-                <div><div style={{ color: A.sub }}>{copy("发票证据")}</div><EvidenceLinks row={row} type="invoice" /></div>
-              </div>
-            </article>
-          ))}
-          {state === "loaded" && filtered.length === 0 && (
-            <div className="px-4 py-12 text-center text-sm" style={{ color: A.sub }}>
-              {/* Worded apart from the table's state rows, so a page reads one of each. */}
-              {rows.length === 0 ? say("No purchase order lines yet", "暂无采购订单行") : say("No lines match these filters", "没有符合条件的订单行")}
-            </div>
-          )}
-        </div>
-        )}
         {state === "loaded" && <ListPager page={page} pageSize={PAGE_SIZE} total={filtered.length} onPage={setPage} testId="order-fulfillment-line-pager" />}
       </ListCard>
     </div>
