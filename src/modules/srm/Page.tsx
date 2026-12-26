@@ -715,7 +715,7 @@ export default function SupplierMasterPage({
                         {!r.approved && <StatusChip label={copy("Not approved")} tone="warning" />}
                         {!r.active && <StatusChip label={copy("停用")} tone="neutral" />}
                       </div>}
-                      {relationshipHistory.state !== "hidden" && relationshipHistoryKey(r) && <PriceHistoryFacts compact history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
+                      {relationshipHistory.state !== "hidden" && relationshipHistoryKey(r) && <PriceHistoryFacts history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
                     </td>
                     <td className={tdNumericRightClass}>{r.leadTimeDays == null ? "—" : formatNumber(r.leadTimeDays)}</td>
                     <td className={tdNumericRightClass}>{r.minimumOrderQuantity == null ? "—" : formatNumber(r.minimumOrderQuantity)}</td>

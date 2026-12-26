@@ -35,8 +35,6 @@ function runtimeIssues(page: Page) {
 
 async function selectLine(page: Page, lineId: string, quantity: string, unitPrice: string) {
   const row = page.getByTestId(`rfq-response-editor-line-${lineId}`);
-  const checkbox = row.getByRole("checkbox", { name: `选择 ${lineName(lineId)}` });
-  if (!(await checkbox.isChecked())) await checkbox.check();
   await row.getByLabel(`报价数量 ${lineName(lineId)}`).fill(quantity);
   await row.getByLabel(`单价 ${lineName(lineId)}`).fill(unitPrice);
 }
@@ -60,7 +58,7 @@ test("the response editor shows the item's earlier PO prices beside the unit pri
   await page.goto(`/app/procurement/rfq/${RFQ_ID}`);
   await page.getByTestId(`rfq-response-action-${SUPPLIER_B}`).click();
   const firstRow = page.getByTestId(`rfq-response-editor-line-${LINE_1}`);
-  await expect(page.getByTestId(`rfq-response-price-history-${LINE_1}`)).toContainText("上次采购订单价 CN¥90.00 / 件 · PO-0031 · Sep 14, 2026 · Acme");
+  await expect(page.getByTestId(`rfq-response-price-history-${LINE_1}`)).toContainText("上次采购 CN¥90.00 / 件 · PO-0031 · Sep 14, 2026 · Acme");
   await expect(firstRow.getByLabel(`单价 ${lineName(LINE_1)}`)).toHaveValue("");
   expect(historyKeys[0]).toContain(`LOCAL-DEMO-ITEM-001|pcs|CNY`);
 });
@@ -83,15 +81,24 @@ test("planned Supplier progresses draft to submitted revisions with one idempote
   await expect(page.getByTestId("rfq-response-action-LOCAL-DEMO-SUP-004")).toHaveCount(0);
   await page.getByTestId(`rfq-response-action-${SUPPLIER_B}`).click();
   await expect(page.getByLabel("提交模式", { exact: true })).toHaveCount(0);
-  await expect(page.getByTestId("rfq-supplier-response-editor")).toContainText("保存草稿不会记录为供应商已响应");
-  await expect(page.getByTestId("rfq-supplier-response-editor")).toContainText("正式提交需要覆盖全部询价单行项目");
+  // The dialog names the supplier and the RFQ, never the supplier's id.
+  const dialog = page.getByRole("dialog", { name: "录入报价" });
+  await expect(dialog).toContainText("草稿不算供应商已报价，提交后才算。");
+  await expect(dialog).not.toContainText(SUPPLIER_B);
   // A first response starts from the RFQ's requested quantities, labelled as
   // such; prices are never prefilled.
   const firstRow = page.getByTestId(`rfq-response-editor-line-${LINE_1}`);
   await expect(firstRow.getByLabel(`报价数量 ${lineName(LINE_1)}`)).not.toHaveValue("");
   await expect(page.getByTestId(`rfq-response-prefill-quantity-${LINE_1}`)).toHaveText("来自询价单");
   await expect(firstRow.getByLabel(`单价 ${lineName(LINE_1)}`)).toHaveValue("");
+  await expect(page.getByTestId("rfq-response-total")).toContainText("—");
   await selectLine(page, LINE_1, "10.0000", "12.3456");
+  await expect(page.getByTestId("rfq-response-total")).toContainText("CN¥123.456");
+  // A quote is submitted whole; the lines still without a price are named.
+  await page.getByTestId("rfq-response-submit").click();
+  await expect(page.getByTestId("rfq-response-error")).toHaveText(/第 [\d、]+ 行还没有单价。请补上，或先保存草稿。/);
+  expect(commands).toEqual([]);
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/quote-form-desk.png` });
 
   let firstAttempt = true;
   await page.route(`**${initialPath}`, async (route) => {
@@ -193,6 +200,21 @@ test("submitted quotation preserves date-only values and surfaces a real stale-v
   await page.goto("/app/procurement/rfq/LOCAL-DEMO-RFQ-CLOSED");
   await expect(page.getByTestId("canonical-rfq-detail")).toContainText("询价单已关闭，不再录入供应商报价。");
   await expect(page.getByTestId(`rfq-response-action-${SUPPLIER_B}`)).toHaveCount(0);
+});
+
+test("the quote form fits a phone: lines as cards, buttons on one line each", async ({ page, request }) => {
+  await login(page, request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/app/procurement/rfq/${RFQ_ID}`);
+  await page.getByTestId(`rfq-response-action-${SUPPLIER_A}`).click();
+  const editor = page.getByTestId("rfq-response-line-editor");
+  await expect(editor.getByLabel(`单价 ${lineName(LINE_2)}`)).toBeVisible();
+  expect(await editor.evaluate((element) => [element, ...element.querySelectorAll("div")].every((node) => node.scrollWidth <= node.clientWidth + 1))).toBe(true);
+  for (const id of ["rfq-response-save-draft", "rfq-response-submit"]) {
+    const box = await page.getByTestId(id).boundingBox();
+    expect(box && box.height <= 40 && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+  }
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/quote-form-phone.png` });
 });
 
 test("response editor renders explicit command failures safely", async ({ page, request }) => {

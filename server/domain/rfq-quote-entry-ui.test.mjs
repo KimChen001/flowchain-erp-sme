@@ -12,18 +12,18 @@ const dialog = read('src/modules/procurement/RfqSupplierResponseDialog.tsx')
 const detail = read('src/modules/procurement/CanonicalRfqDetailPage.tsx')
 const numbers = read('src/lib/documentNumbers.tsx')
 
-test('typing a unit price includes the line; the error names the Include column and comes into view', () => {
-  assert.match(dialog, /const includes = field === "unitPrice" && value !== "";/)
-  assert.match(dialog, /\.\.\.\(includes \? \{ selected: true \} : \{\}\)/)
-  assert.match(dialog, /"Tick at least one RFQ line in the Include column\."/)
-  assert.doesNotMatch(dialog, /before saving a draft/)
+test('a line is quoted once it has a unit price; the error names the lines without one and comes into view', () => {
+  assert.match(dialog, /const isQuoted = \(line: RfqResponseLineInput\) => line\.unitPrice\.trim\(\) !== "";/)
+  assert.match(dialog, /lines: lines\.filter\(isQuoted\)\.map\(/)
+  assert.match(dialog, /`No unit price on line \$\{unpriced\.join\(", "\)\} yet\. Enter it, or save a draft\.`/)
+  assert.doesNotMatch(dialog, /type="checkbox"|before saving a draft/)
   assert.match(dialog, /errorRef\.current\?\.scrollIntoView\?\.\(\{ block: "nearest" \}\)/)
   assert.match(dialog, /<div ref=\{errorRef\} role="alert"/)
 })
 
 test('the line inputs are named by position, never by the line id', () => {
   assert.match(dialog, /const lineName = tr\(`第 \$\{index \+ 1\} 行`, `line \$\{index \+ 1\}`\);/)
-  for (const [zh, en] of [['选择', 'Select'], ['报价数量', 'Quoted quantity'], ['单价', 'Unit price'], ['行交期', 'Line delivery date']]) {
+  for (const [zh, en] of [['报价数量', 'Quoted quantity'], ['单价', 'Unit price'], ['行交期', 'Line delivery date']]) {
     assert.ok(dialog.includes(`aria-label={\`\${tr("${zh}", "${en}")} \${lineName}\`}`), en)
   }
   assert.doesNotMatch(dialog, /aria-label=\{`[^`]*\$\{line\.id\}`\}/)
