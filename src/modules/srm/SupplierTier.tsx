@@ -143,7 +143,7 @@ export function TierForm({ supplier, onSaved, onCancel, className = "" }: { supp
 
 // One line of the card: its name, what is recorded, and the action on the right.
 function PanelLine({ name, action, children }: { name: string; action?: React.ReactNode; children: React.ReactNode }) {
-  return <div className="flex flex-wrap items-start gap-x-4 gap-y-1 border-t py-3 first:border-t-0 first:pt-0" style={{ borderColor: A.border }}>
+  return <div className="flex flex-wrap items-start gap-x-4 gap-y-1 border-t py-3 first:border-t-0 first:pt-0 last:pb-0" style={{ borderColor: A.border }}>
     <h2 className="fc-caption w-full pt-0.5 font-medium sm:w-32" style={{ color: A.gray2 }}>{name}</h2>
     <div className="min-w-0 flex-1 text-xs leading-5" style={{ color: A.label }}>{children}</div>
     {action}
@@ -205,9 +205,9 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged, children }: { 
       </PanelLine>
     </div>
 
-    {editing === "tier" && <TierForm className="mb-3 mt-1" supplier={supplier} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); await onChanged(); }} />}
+    {editing === "tier" && <TierForm className="mt-4" supplier={supplier} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); await onChanged(); }} />}
 
-    {editing === "owner" && <form noValidate data-testid="supplier-owner-form" className="mb-3 mt-1 space-y-3 rounded-lg border p-4" onSubmit={(event) => { event.preventDefault(); submitOwner(); }}>
+    {editing === "owner" && <form noValidate data-testid="supplier-owner-form" className="mt-4 space-y-3 rounded-lg border p-4" onSubmit={(event) => { event.preventDefault(); submitOwner(); }}>
       <label htmlFor="supplier-owner-select" className={fieldLabelClass} style={fieldLabelStyle}>{t("Business owner")}</label>
       <select id="supplier-owner-select" value={ownerChoice} onChange={(event) => setOwnerChoice(event.target.value)} disabled={owners === null} style={fieldControlStyle}>
         <option value="">{t("No owner")}</option>
@@ -221,7 +221,7 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged, children }: { 
       </div>
     </form>}
 
-    {(history.length > 1 || history[0]?.kind === "owner") && <section className="border-t pt-3" style={{ borderColor: A.border }}>
+    {(history.length > 1 || history[0]?.kind === "owner") && <section className="mt-3 border-t pt-3" style={{ borderColor: A.border }}>
       <button type="button" data-testid="supplier-tier-history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)} className="flex items-center gap-1 text-xs font-medium text-blue-600">
         {t("Tier and owner history")} · {history.length}
         <ChevronDown size={14} aria-hidden="true" className={`transition-transform duration-200 ${historyOpen ? "rotate-180" : ""}`} />

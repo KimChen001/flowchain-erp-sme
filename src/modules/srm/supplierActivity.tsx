@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
 import { A, Card, FoldCard } from "../../components/ui";
 import { EntityLink } from "../../components/business/EntityLink";
@@ -34,6 +35,7 @@ export type SupplierActivity = {
 // English source copy with its Chinese translation.
 const COPY: Record<string, [string, string]> = {
   loading: ["Loading…", "正在加载…"],
+  more: ["Show {n} more", "再显示 {n} 条"], fewer: ["Show fewer", "收起"],
   loadFailed: ["Could not load this supplier's records.", "无法加载该供应商的记录。"],
   retry: ["Retry", "重试"],
   ordersHidden: ["Purchase orders are hidden for your role.", "你的角色看不到采购订单。"],
@@ -122,6 +124,13 @@ const Note = ({ children, testId }: { children: React.ReactNode; testId?: string
   <p data-testid={testId} className="mt-2 text-xs" style={{ color: A.sub }}>{children}</p>
 );
 
+// The newest records first; the rest of what was read opens under them.
+const FIRST_RECORDS = 6;
+const RecordRow = ({ index, count, testId, children }: { index: number; count: number; testId: string; children: React.ReactNode }) => (
+  <motion.tr initial={index < FIRST_RECORDS ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.2, delay: Math.max(0, index - FIRST_RECORDS) * 0.015 }}
+    className={listRowClass} style={listRowStyle(index, count)} data-testid={testId}>{children}</motion.tr>
+);
+
 // The two detail cards, what needs following up first. Their titles and empty
 // texts come from the page, which keeps its existing copy. A card with nothing
 // in it is one line; orders and invoices share one card and a switch.
@@ -132,6 +141,14 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
   const { issueText } = useSupplierIssueText();
   const { data, error, loading, reload } = useSupplierActivity(supplierId);
   const [shown, setShown] = useState<"orders" | "invoices">("orders");
+  const [all, setAll] = useState(false);
+  const firstOf = <Row,>(rows: Row[]) => (all ? rows : rows.slice(0, FIRST_RECORDS));
+  const moreButton = (count: number) => count > FIRST_RECORDS ? (
+    <button type="button" data-testid="supplier-records-more" aria-expanded={all} onClick={() => setAll(!all)} className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg py-2 text-xs font-medium text-blue-600 hover:bg-slate-50">
+      {all ? t("fewer") : t("more", { n: count - FIRST_RECORDS })}
+      <ChevronDown size={14} aria-hidden="true" className={`transition-transform duration-200 ${all ? "rotate-180" : ""}`} />
+    </button>
+  ) : null;
   const orders = data?.purchaseOrders;
   const invoices = data?.invoices;
   const issues = data?.issues;
@@ -165,7 +182,7 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
           <LayoutGroup id="supplier-records">
             <div role="tablist" aria-label={titles.orders} className="flex gap-1">
               {(["orders", "invoices"] as const).map((kind) => (
-                <button key={kind} type="button" role="tab" aria-selected={shown === kind} data-testid={`supplier-records-${kind}`} onClick={() => setShown(kind)}
+                <button key={kind} type="button" role="tab" aria-selected={shown === kind} data-testid={`supplier-records-${kind}`} onClick={() => { setShown(kind); setAll(false); }}
                   className={`relative whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium ${shown === kind ? "text-blue-700" : "text-slate-600 hover:bg-slate-100"}`}>
                   {shown === kind && <motion.span layoutId="supplier-records-pill" className="fc-subnav-pill" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} />}
                   <span className="relative">{t(kind)}</span>
@@ -184,18 +201,19 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
                 {data?.visibility.orderAmounts ? <th className={thRightClass}>{t("amount")}</th> : null}
               </tr></thead>
               <tbody>
-                {orders.rows.map((row, index) => (
-                  <tr key={row.id} className={listRowClass} style={listRowStyle(index, orders.rows.length)} data-testid="supplier-purchase-record">
+                {firstOf(orders.rows).map((row, index, shownRows) => (
+                  <RecordRow key={row.id} index={index} count={shownRows.length} testId="supplier-purchase-record">
                     <td className={tdIdClass}><EntityLink kind="purchase_order" id={row.id} number={row.orderNumber} className={tableLinkClass} /></td>
                     <td className={tdNowrapClass}>{f.day(row.date)}</td>
                     <td className={tdNowrapClass}><Status code={row.status} label={f.status(row.status)} /></td>
                     <td className={tdNowrapClass}>{f.day(row.promisedDate)}{row.overdueDays > 0 ? <div className="mt-0.5"><StatusChip label={row.overdueDays === 1 ? t("overdueByOne") : t("overdueBy", { n: f.number(row.overdueDays) })} tone="danger" /></div> : null}</td>
                     {data?.visibility.orderAmounts ? <td className={tdNumericRightClass}>{f.money(row.amount, row.currency)}</td> : null}
-                  </tr>
+                  </RecordRow>
                 ))}
               </tbody>
             </table>
-            {orders.total > orders.rows.length ? <Note>{t("latest", { shown: orders.rows.length, total: orders.total })}</Note> : null}
+            {moreButton(orders.rows.length)}
+            {(all || orders.rows.length <= FIRST_RECORDS) && orders.total > orders.rows.length ? <Note>{t("latest", { shown: orders.rows.length, total: orders.total })}</Note> : null}
             {!data?.visibility.orderAmounts ? <Note testId="supplier-order-amounts-hidden">{t("amountsHidden")}</Note> : null}
           </div>
         ) : null}
@@ -209,19 +227,20 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
                     {data.visibility.invoiceAmounts ? <th className={thRightClass}>{t("amount")}</th> : null}
                   </tr></thead>
                   <tbody>
-                    {invoices.rows.map((row, index) => (
-                      <tr key={row.id} className={listRowClass} style={listRowStyle(index, invoices.rows.length)} data-testid="supplier-invoice-record">
+                    {firstOf(invoices.rows).map((row, index, shownRows) => (
+                      <RecordRow key={row.id} index={index} count={shownRows.length} testId="supplier-invoice-record">
                         <td className={tdIdClass}><EntityLink kind="supplier_invoice" id={row.id} className={tableLinkClass}>{row.invoiceNumber}</EntityLink></td>
                         <td className={tdNowrapClass}>{f.day(row.invoiceDate)}</td>
                         {/* The status the invoice list shows: To pay, Partly paid or Paid once approved (design audit U-22). */}
                         <td className={tdNowrapClass} data-testid="supplier-invoice-record-status">{(() => { const shown = shownBillStatus(row); return <StatusChip label={billStatusLabel(shown)} tone={financeStatusTone(shown)} />; })()}</td>
                         <td className={tdNowrapClass}><Status code={row.matchStatus} label={f.status(row.matchStatus)} /></td>
                         {data.visibility.invoiceAmounts ? <td className={tdNumericRightClass}>{f.money(row.amount, row.currency)}</td> : null}
-                      </tr>
+                      </RecordRow>
                     ))}
                   </tbody>
                 </table>
-                {invoices.more ? <Note>{t("moreInvoices")}</Note> : null}
+                {moreButton(invoices.rows.length)}
+                {(all || invoices.rows.length <= FIRST_RECORDS) && invoices.more ? <Note>{t("moreInvoices")}</Note> : null}
                 {!data.visibility.invoiceAmounts ? <Note>{t("amountsHidden")}</Note> : null}
               </div>
             )}
