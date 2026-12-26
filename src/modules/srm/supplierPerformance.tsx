@@ -517,7 +517,7 @@ export function SupplierPerformancePanel({ supplierId }: { supplierId: string })
 }
 
 // Reports › Supplier analytics: one row per supplier.
-export function SupplierPerformanceTable() {
+export function SupplierPerformanceTable(_: { datesFromPage?: boolean } = {}) {
   const tr = useCopy();
   const { locale } = useI18n();
   const format = useFormat();
