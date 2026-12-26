@@ -605,9 +605,13 @@ export default function InventoryPage({
           ? <ListStateRow colSpan={colSpan} state="empty" title={emptyState.title} detail={emptyState.description} />
           : <ListStateRow colSpan={colSpan} state="empty" title={tr("noMatch")} />)
           : null;
-  // Which of several warehouses, and the bin.
-  const place = (row: { warehouseId?: string; defaultWarehouseId?: string; location?: string; locationKey?: string }) =>
-    [warehouseIds.length > 1 ? warehouseName(row.warehouseId || row.defaultWarehouseId) : "", row.location || row.locationKey].filter(Boolean).join(" · ");
+  // The warehouse and the bin, each only where the rows differ in it: with one
+  // warehouse and one bin the same words would stand on every row.
+  type Placed = { warehouseId?: string; defaultWarehouseId?: string; location?: string; locationKey?: string };
+  const binOf = (row: Placed) => row.location || row.locationKey || "";
+  const manyBins = new Set((rows as Placed[]).map(binOf)).size > 1;
+  const place = (row: Placed) =>
+    [warehouseIds.length > 1 ? warehouseName(row.warehouseId || row.defaultWarehouseId) : "", manyBins ? binOf(row) : ""].filter(Boolean).join(" · ");
   // `record`: the column that says what the row is, and takes the room the others leave.
   const head = (labels: Array<[string, "left" | "right"]>, record = 0) => (
     <thead>

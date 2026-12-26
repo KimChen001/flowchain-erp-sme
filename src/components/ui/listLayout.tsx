@@ -245,7 +245,8 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
             data-testid="list-search-filters-toggle"
           >
             <SlidersHorizontal size={13} />
-            {filtersOpen ? say("hideFilters") : activeFilters > 0 ? say("filters", { count: activeFilters }) : say("filtersNone")}
+            {/* On a phone the icon alone, so the search and the page's icons share its row. */}
+            <span className={filtersOpen || activeFilters > 0 ? "" : "max-sm:sr-only"}>{filtersOpen ? say("hideFilters") : activeFilters > 0 ? say("filters", { count: activeFilters }) : say("filtersNone")}</span>
           </button>
         )}
         {actions && <div ref={actionsRef} className="ml-auto flex flex-wrap items-center justify-end gap-1"><ListNarrowed.Provider value={narrowed}>{actions}</ListNarrowed.Provider></div>}

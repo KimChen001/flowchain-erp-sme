@@ -619,7 +619,7 @@ function InvoiceList() {
                 return (
                   <tr className={listRowClass} style={listRowStyle(index, data.items.length)} key={row.id} data-testid="customer-invoice-row">
                     <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
-                      <RecordCell title={[row.invoiceNumber, row.customerName, row.shipmentNumber].filter(Boolean).join(" · ")} under={[row.customerName, row.shipmentNumber]}>
+                      <RecordCell title={[row.invoiceNumber, row.customerName, row.shipmentNumber].filter(Boolean).join(" · ")} under={[<>{row.customerName}{row.shipmentNumber && <span className="max-lg:hidden"> · {row.shipmentNumber}</span>}</>]}>
                         <Link className={`${tableLinkClass} text-blue-600`} to={path}>{row.invoiceNumber}</Link>
                       </RecordCell>
                     </td>

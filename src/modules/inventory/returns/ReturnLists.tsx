@@ -98,7 +98,7 @@ export function ReturnList({ kind, only }: { kind: Kind; only?: ReturnKind }) {
   const filtered = Boolean(params.get("q") || params.get(statusKey) || (!only && params.get("returnType")));
   // The supplier or customer, and the warehouse, are under the number.
   const columns = [copy("Number"), ...(only ? [] : [copy("Type")]), kind === "requests" ? (supplier ? copy("Receipt") : only ? copy("Shipment") : copy("Receipt / shipment")) : copy("Return")];
-  const span = columns.length + 3;
+  const span = columns.length + 2;
   return (
     <div className="space-y-4" data-testid={only ? `${only}-list` : `return-${kind}-list`}>
       {!only && <ReturnTabs current={`/app/inventory/returns/${kind}`} />}
@@ -137,7 +137,6 @@ export function ReturnList({ kind, only }: { kind: Kind; only?: ReturnKind }) {
           <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead><tr style={listHeadRowStyle}>
               {columns.map((label, index) => <th key={label} className={`${thClass} ${index ? "" : "w-[40%]"}`} style={{ color: A.gray1 }}>{label}</th>)}
-              <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Lines")}</th>
               <th className={thClass} style={{ color: A.gray1 }}>{copy("Date")}</th>
               <th className={thClass} style={{ color: A.gray1 }}>{copy("Status")}</th>
             </tr></thead>
@@ -158,7 +157,6 @@ export function ReturnList({ kind, only }: { kind: Kind; only?: ReturnKind }) {
                     </td>
                     {!only && <td className={tdNowrapClass}>{codeLabel(type)}</td>}
                     <td className={tdNowrapClass}>{kind === "requests" ? row.sourceDocumentNumber || "—" : <Link className={tableLinkClass} to={returnRequestPath(request.id)}>{request.requestNumber}</Link>}</td>
-                    <td className={tdNumericRightClass}>{row.lineCount ?? row.lines?.length ?? "—"}</td>
                     <td className={tdNowrapClass}>{format.day(row.postedAt || row.requestedAt || row.createdAt || row.updatedAt)}</td>
                     <td className={tdNowrapClass}><ReturnStatus value={kind === "postings" ? (row.workflowStatus === "cancelled" ? "cancelled" : row.postingStatus) : row.workflowStatus} /></td>
                   </tr>

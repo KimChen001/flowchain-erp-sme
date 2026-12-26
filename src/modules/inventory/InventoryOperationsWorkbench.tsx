@@ -9,8 +9,8 @@ import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { LinkList } from "../../components/ui/LinkList";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
-import { ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
-import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, thClass } from "../../components/ui/workbenchTable";
+import { ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
+import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
 
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
@@ -204,7 +204,6 @@ function OperationList({
     transfer: {
       search: say("Search transfers", "查询库存调拨"),
       list: say("Transfer list", "库存调拨列表"),
-      context: say("From → to", "调出 → 调入"),
       newLabel: say("New transfer", "新建调拨"),
       url: "/api/inventory/transfers",
       key: "transfers",
@@ -214,7 +213,6 @@ function OperationList({
     count: {
       search: say("Search counts", "查询循环盘点"),
       list: say("Count list", "循环盘点列表"),
-      context: say("Warehouse", "仓库"),
       newLabel: say("New count", "新建盘点"),
       url: "/api/inventory/counts",
       key: "counts",
@@ -224,7 +222,6 @@ function OperationList({
     adjustment: {
       search: say("Search adjustments", "查询库存调整"),
       list: say("Adjustment list", "库存调整列表"),
-      context: say("Reason", "原因"),
       newLabel: say("New adjustment", "新建调整"),
       url: "/api/inventory/adjustments",
       key: "adjustments",
@@ -270,13 +267,12 @@ function OperationList({
     const haystack = [row[config.number], ...(row.skus || []), row.reasonCode, contextText(row)].filter(Boolean).join(" ").toLowerCase();
     return haystack.includes(needle);
   });
+  // The warehouses, or an adjustment's reason, are under the number.
   const columns = [
     say("Number", "单号"),
-    say("Status", "状态"),
-    config.context,
     say("SKUs", "物料"),
-    say("Lines", "行数"),
     say("Updated", "更新时间"),
+    say("Status", "状态"),
   ];
   const reset = () => {
     setQuery("");
@@ -314,10 +310,10 @@ function OperationList({
       </ListSearchCard>
       <ListCard title={config.list} total={state === "loaded" ? total : undefined} shown={shown.length}>
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[900px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                {columns.map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
+                {columns.map((label, index) => <th key={label} className={`${thClass} ${index ? "" : "w-[40%]"}`} style={{ color: A.gray1 }}>{label}</th>)}
               </tr>
             </thead>
             <tbody>
@@ -328,19 +324,19 @@ function OperationList({
               )}
               {state === "loaded" && shown.map((row, index) => (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, shown.length)}>
-                  <td className={tdIdClass}>
-                    <Link className={tableLinkClass} style={{ color: A.blue }} to={`${config.url.replace("/api", "/app")}/${encodeURIComponent(row.id)}`}>
-                      {row[config.number]}
-                    </Link>
+                  <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                    <RecordCell title={`${row[config.number]} · ${contextText(row)}`} under={[contextText(row)]}>
+                      <Link className={tableLinkClass} style={{ color: A.blue }} to={`${config.url.replace("/api", "/app")}/${encodeURIComponent(row.id)}`}>
+                        {row[config.number]}
+                      </Link>
+                    </RecordCell>
+                  </td>
+                  <td className={`${tdNowrapClass} max-w-[200px] truncate lg:max-w-none`} style={{ color: A.sub }} title={(row.skus || []).join(", ")}>{skuText(row)}</td>
+                  <td className={tdNowrapClass} style={{ color: A.sub }}>
+                    {row.updatedAt ? formatDateTimeInTimeZone(row.updatedAt, locale, timezone) : "—"}
                   </td>
                   <td className={tdNowrapClass}>
                     <Status value={documentStatus(row)} />
-                  </td>
-                  <td className={tdNameClass}>{contextText(row)}</td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }} title={(row.skus || []).join(", ")}>{skuText(row)}</td>
-                  <td className={tdNumericClass}>{row.lineCount}</td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }}>
-                    {row.updatedAt ? formatDateTimeInTimeZone(row.updatedAt, locale, timezone) : "—"}
                   </td>
                 </tr>
               ))}

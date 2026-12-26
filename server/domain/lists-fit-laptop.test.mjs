@@ -27,6 +27,25 @@ test('the purchasing lists fit a 750 px window: one column says what the record 
   }
 })
 
+test('the inventory, returns and sales invoice lists fit the same window, with no Details or View button', () => {
+  for (const [path, tables] of [
+    ['src/modules/inventory/Page.tsx', 5],
+    ['src/modules/inventory/returns/ReturnLists.tsx', 2],
+    ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 1],
+    ['src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 2],
+  ]) {
+    const page = read(path)
+    assert.equal((page.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
+    assert.match(page, /(?:w-\[40%\] min-w-\[156px\]|\$\{RECORD_WIDTH\}) max-w-0`\}>\s+(?:\{\/\*[^\n]*\n\s+)?<RecordCell/, path)
+    assert.doesNotMatch(page, /rowActionClass\.primary/, path)
+  }
+  // Two rows of one item differ by warehouse or bin, so that is never cut; where every row has the same one, it is left out.
+  const inventory = read('src/modules/inventory/Page.tsx')
+  assert.match(inventory, /const manyBins = new Set\(\(rows as Placed\[\]\)\.map\(binOf\)\)\.size > 1;/)
+  assert.match(inventory, /tail=\{place\(item\)\}/)
+  assert.match(read('src/components/ui/listLayout.tsx'), /<span className="shrink-0 whitespace-pre">/)
+})
+
 test('a click anywhere on a list row opens its record, and leaves the row\'s own buttons and selected text alone', () => {
   const layout = read('src/components/ui/listLayout.tsx')
   assert.match(layout, /target\.closest\("a, button, input, select, textarea, label, summary, details"\)\) return;/)

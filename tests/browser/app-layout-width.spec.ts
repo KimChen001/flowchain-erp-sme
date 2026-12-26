@@ -37,11 +37,14 @@ test("wide workbench layout is available across operational pages without page o
 });
 
 // Half a screen, or the page beside the assistant, leaves a list about 700 px.
-test("the purchasing lists fit a 750 px window, and a click anywhere on a row opens its record", async ({ page }) => {
+test("the lists of a 750 px window fit it, and a click anywhere on a row opens its record", async ({ page }) => {
   await openLoggedInApp(page);
   await page.setViewportSize({ width: 750, height: 900 });
-  for (const list of ["requests", "orders", "rfq", "receiving", "three-way-match", "bills"]) {
-    await page.goto(`/app/procurement/${list}`);
+  for (const list of [
+    ...["requests", "orders", "rfq", "receiving", "three-way-match", "bills"].map((name) => `procurement/${name}`),
+    "inventory/stock", "inventory/warnings", "inventory/movements",
+  ]) {
+    await page.goto(`/app/${list}`);
     const table = page.locator("main table[data-list-cards]").first();
     await expect(table).toBeVisible();
     await expect(table).not.toContainText(/Loading|加载中/);
