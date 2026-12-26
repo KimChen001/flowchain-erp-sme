@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ElementType, ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { AlertCircle, AlertTriangle, CheckCircle2, Coins, FileText, Inbox, Info, MessageSquareWarning, PauseCircle, Plus, Send, ShieldCheck, Wallet } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, ChevronRight, Coins, FileText, Inbox, Info, MessageSquareWarning, PauseCircle, Plus, Send, ShieldCheck, Wallet } from "lucide-react";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
@@ -20,7 +20,7 @@ import { creditReasonText } from "./creditReasons";
 import { financeStatusTone, shownBillStatus, shownPayableStatus } from "./FinanceControls";
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { PALETTE } from "../reports/charts/chartOptions";
-import { formatMetric } from "../reports/currencyFormatting.mjs";
+import { AgingOverview, amountsByCurrency, type LandingAging } from "./AgingOverview";
 
 // The landing's money, per currency (never added across currencies). A
 // reader who may not read the records gets readable: false and no rows; one
@@ -30,21 +30,12 @@ type LandingMoney = {
   amountsVisible: boolean;
   byCurrency: Array<{ currency: string; count: number; amount: string | null; dueSoonCount?: number; dueSoonAmount?: string | null }>;
 };
-type AgingGroup = {
-  currency: string;
-  count: number;
-  amount: string | null;
-  buckets: Array<{ bucket: "current" | "1_30" | "31_60" | "61_90" | "90_plus"; count: number; amount: string | null }>;
-};
-type AgingView = { readable: boolean; amountsVisible: boolean; groups: AgingGroup[] };
 type Landing = {
   dataSource: string;
   timezone?: string;
   cards: Record<string, number>;
   money?: { dueSoonDays: number; payables: LandingMoney; receivables: LandingMoney; overdueReceivables: LandingMoney };
-  // payables: to pay; heldForMatch: supplier invoices held by a match
-  // exception; payablesWithHeld: the two together, the payables aging's total.
-  aging?: { asOf: string; receivables: AgingView; payables: AgingView; heldForMatch?: AgingView; payablesWithHeld?: AgingView };
+  aging?: LandingAging;
   currencyLimitations: {
     currencies: string[];
     aggregationStatus: string;
@@ -155,203 +146,28 @@ const LANDING_COPY = {
   disputedReceivables: ["The customer has raised a dispute", "客户提出了争议"],
   supplierCredits: ["Raised from posted supplier returns", "由已过账的供应商退货生成"],
   customerCredits: ["Raised from posted customer returns", "由已过账的客户退货生成"],
-  otherItems: ["Other items", "其他事项"],
   // One line for the currency, in place of the old currency card.
   currencySingle: ["Amounts in {currency} · no currency conversion", "金额币种 {currency} · 未进行汇率折算"],
   currencyMulti: ["Amounts per currency ({currencies}) · never added together or converted", "金额按币种分别列示（{currencies}）· 不跨币种合计，不折算"],
   currencyNone: ["No amounts recorded yet · no currency conversion", "暂无金额记录 · 未进行汇率折算"],
-  // The aging strips: the aging page's buckets, by days past the due date.
-  agingTitle: ["Aging by days past due", "按逾期天数的账龄"],
-  agingCaption: ["Still owed, by days past the due date, as of {day} ({timezone})", "按到期日后天数统计的未结金额，截至 {day}（{timezone}）"],
-  receivablesAging: ["Receivables: owed to us", "应收：客户欠我们"],
-  payablesAging: ["Payables: we owe", "应付：我们欠供应商"],
-  // The payables aging's two rows (design audit L2-01): approved payables
-  // ("To pay", as the card above), and supplier invoices the three-way match
-  // held, which are owed but are not payables until approved.
-  toPayRow: ["To pay", "待付款"],
-  heldRow: ["Held (match exception)", "冻结（匹配例外）"],
-  heldNote: ["Held (match exception): supplier invoices received and recorded but held by a price or quantity difference. They are not in To pay until approved, and are aged here by their due date.", "冻结（匹配例外）：已收到并登记、但因价格或数量差异被扣住的采购发票。批准前不计入待付款，这里按到期日计入账龄。"],
-  openAging: ["Open receivables aging", "查看应收账龄"],
-  openPayables: ["Open payables", "查看应付款"],
-  current: ["Current", "未到期"],
-  days1: ["1–30 days", "1–30 天"],
-  days31: ["31–60 days", "31–60 天"],
-  days61: ["61–90 days", "61–90 天"],
-  days90: ["Over 90 days", "90 天以上"],
-  nothingOwed: ["Nothing is owed to us.", "暂无未收的应收款。"],
-  nothingToPay: ["Nothing to pay.", "暂无待付的应付款。"],
-  agingHidden: ["Not available to your role.", "当前角色无权查看。"],
-  agingCounts: ["Amounts hidden for your role; the bar shows the number of invoices.", "当前角色无权查看金额，条形按发票张数显示。"],
 } as const;
 type LandingCopyKey = keyof typeof LANDING_COPY;
 
-type AgingBucketKey = "current" | "1_30" | "31_60" | "61_90" | "90_plus";
-// The aging page's buckets in order, each with its label and palette colour:
-// teal while not yet due, then amber, orange, pink and red as it ages.
-const AGING_BUCKETS: ReadonlyArray<readonly [AgingBucketKey, LandingCopyKey, string]> = [
-  ["current", "current", PALETTE[1]],
-  ["1_30", "days1", PALETTE[2]],
-  ["31_60", "days31", PALETTE[7]],
-  ["61_90", "days61", PALETTE[4]],
-  ["90_plus", "days90", PALETTE[9]],
-];
-
-// One amount per currency, never added across currencies: "£1,200.00 ·
-// $300.00", in the app's money format. With nothing owed it reads zero in the
-// workspace's one currency, or a bare 0 when there is no single currency.
-export function amountsByCurrency(
-  rows: Array<{ currency: string; amount: string | null | undefined }>,
-  { locale, language, currencies = [] }: { locale: string; language: string; currencies?: string[] },
-) {
-  const shown = rows.filter((row) => row.amount !== null && row.amount !== undefined && Number.isFinite(Number(row.amount)));
-  if (!shown.length) return currencies.length === 1 ? formatMetric(0, "currency", currencies[0], { locale, language }) : "0";
-  return shown.map((row) => formatMetric(Number(row.amount), "currency", row.currency, { locale, language })).join(" · ");
-}
-
-// How wide each bucket is on an aging bar: its amount, or its invoice count
-// when amounts are hidden.
-export function agingWeights(group: AgingGroup, amountsVisible: boolean): Record<AgingBucketKey, number> {
-  const weights = { current: 0, "1_30": 0, "31_60": 0, "61_90": 0, "90_plus": 0 } as Record<AgingBucketKey, number>;
-  for (const row of group.buckets) {
-    const weight = amountsVisible ? Number(row.amount) : row.count;
-    weights[row.bucket] = Number.isFinite(weight) && weight > 0 ? weight : 0;
-  }
-  return weights;
-}
-
-// A low-traffic count, smaller than a metric card, shown even at 0 so the
-// page does not jump. It opens the list it counts.
-function QuietTile({ label, value, description, to, icon: Icon, color }: { label: string; value: number | undefined; description: string; to: string; icon: ElementType; color: string }) {
+// A count worth opening, one row each; only those with something in them.
+function CountRow({ label, value, description, to, icon: Icon, color }: { label: string; value: number; description: string; to: string; icon: ElementType; color: string }) {
   const { formatNumber } = useI18n();
-  const shown = value === undefined ? "—" : formatNumber(value);
   return (
     <Link
       to={to}
       title={description}
-      aria-label={`${label}: ${shown}, ${description}`}
-      className="group flex min-h-11 items-center gap-2 rounded-lg border bg-white px-3 py-2 outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500"
-      style={{ borderColor: A.border }}
+      aria-label={`${label}: ${formatNumber(value)}, ${description}`}
+      className="group flex min-h-11 items-center gap-3 px-4 outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 sm:px-5"
     >
-      <Icon size={14} strokeWidth={1.8} className="shrink-0" style={{ color }} />
-      <span className="min-w-0 flex-1 text-[12px] leading-4" style={{ color: A.sub }}>{label}</span>
-      <span className="shrink-0 text-[15px] font-semibold tabular-nums" style={{ color: A.label }}>{shown}</span>
+      <Icon size={15} strokeWidth={1.8} className="shrink-0" style={{ color }} />
+      <span className="min-w-0 flex-1 text-[13px]" style={{ color: A.label }}>{label}</span>
+      <span className="text-sm font-semibold tabular-nums" style={{ color: A.label }}>{formatNumber(value)}</span>
+      <ChevronRight size={14} aria-hidden="true" className="transition-transform duration-200 group-hover:translate-x-0.5" style={{ color: A.gray1 }} />
     </Link>
-  );
-}
-
-// The payables aging's second row: supplier invoices held by a match
-// exception (design audit L2-01), with the two rows' total.
-type HeldAging = { view: AgingView; total: AgingView; link: string };
-
-// One aging strip: a bar per currency split into the aging buckets, and each
-// bucket's amount (or count) under it, linking where that bucket is listed.
-// The payables strip passes `held`: its bar and total then cover what we owe
-// in all, and its buckets show two rows, To pay and Held (match exception),
-// each linking to the list it counts.
-function AgingStrip({
-  title,
-  view,
-  empty,
-  linkFor,
-  testId,
-  held,
-}: {
-  title: string;
-  view: AgingView;
-  empty: string;
-  linkFor: (bucket: AgingBucketKey, currency: string, single: boolean) => string;
-  testId: string;
-  held?: HeldAging;
-}) {
-  const { locale, language, formatNumber } = useI18n();
-  const say = (key: LandingCopyKey, values: Record<string, string> = {}) =>
-    LANDING_COPY[key][language === "en-US" ? 0 : 1].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
-  const invoices = (n: number) => say(n === 1 ? "invoiceOne" : "invoiceMany", { n: formatNumber(n) });
-  // The groups the bar and the total read: what we owe in all when held
-  // invoices are shown, else the view's own.
-  const totalView = held?.total ?? view;
-  const single = totalView.groups.length === 1;
-  const amountText = (amount: string | null, currency: string) => amountsByCurrency([{ currency, amount }], { locale, language });
-  const heldGroup = (currency: string) => held?.view.groups.find((entry) => entry.currency === currency && entry.count > 0);
-  const anyHeld = totalView.groups.some((group) => heldGroup(group.currency));
-  // One row of buckets: each bucket's amount (or count), linking to `link`.
-  const buckets = (group: AgingGroup | undefined, currency: string, amountsVisible: boolean, link: (bucket: AgingBucketKey) => string, rowTestId: string) => (
-    <ul className="grid grid-cols-1 gap-x-3 sm:grid-cols-5">
-      {AGING_BUCKETS.map(([bucket, labelKey, color]) => {
-        const row = group?.buckets.find((entry) => entry.bucket === bucket);
-        const count = row?.count || 0;
-        return (
-          <li key={bucket}>
-            <Link
-              to={link(bucket)}
-              className="flex min-h-9 items-center justify-between gap-2 rounded-md px-1.5 py-1 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500 sm:block sm:min-h-0"
-              data-testid={`${rowTestId}-${bucket}`}
-            >
-              <span className="flex items-center gap-1.5 text-[12px]" style={{ color: A.sub }}>
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />
-                {say(labelKey)}
-              </span>
-              <span className="text-right sm:mt-0.5 sm:block sm:text-left">
-                <span className="block text-[14px] font-semibold tabular-nums [overflow-wrap:anywhere]" style={{ color: count ? A.label : A.gray2 }}>
-                  {amountsVisible ? amountText(row?.amount ?? "0", currency) : formatNumber(count)}
-                </span>
-                {amountsVisible && <span className="block text-[11px]" style={{ color: A.gray2 }}>{invoices(count)}</span>}
-              </span>
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
-  );
-  // A row's name over its buckets, with its total: "Held (match exception) · £… · 27 invoices".
-  const rowTitle = (label: string, group: AgingGroup | undefined, currency: string, amountsVisible: boolean, to: string, rowTestId: string) => (
-    <Link to={to} className="inline-flex min-h-9 items-center gap-1 text-[12px] font-medium text-blue-600 hover:underline sm:min-h-0" data-testid={rowTestId}>
-      {label} · {amountsVisible ? `${amountText(group?.amount ?? "0", currency)} · ${invoices(group?.count || 0)}` : invoices(group?.count || 0)}
-    </Link>
-  );
-  return (
-    <section className="space-y-2" data-testid={testId}>
-      <div className="text-[13px] font-semibold" style={{ color: A.label }}>{title}</div>
-      {!view.readable ? (
-        <div className="text-[13px]" style={{ color: A.sub }}>{say("agingHidden")}</div>
-      ) : !totalView.groups.length ? (
-        <div className="text-[13px]" style={{ color: A.sub }}>{empty}</div>
-      ) : (
-        totalView.groups.map((group) => {
-          const weights = agingWeights(group, totalView.amountsVisible);
-          const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
-          const own = held ? view.groups.find((entry) => entry.currency === group.currency) : group;
-          const heldRow = heldGroup(group.currency);
-          return (
-            <div key={group.currency} className="space-y-2" data-testid={`${testId}-${group.currency}`}>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-[12px]" style={{ color: A.sub }}>
-                <span className="font-semibold" style={{ color: A.label }}>{group.currency}</span>
-                <span>{totalView.amountsVisible ? `${amountText(group.amount, group.currency)} · ${invoices(group.count)}` : invoices(group.count)}</span>
-              </div>
-              <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
-                {total > 0
-                  ? AGING_BUCKETS.map(([bucket, , color]) => weights[bucket] > 0 && (
-                      <span key={bucket} className="h-full" style={{ flexGrow: weights[bucket], flexBasis: 0, minWidth: 4, background: color }} />
-                    ))
-                  : <span className="h-full w-full" style={{ background: A.gray5 }} />}
-              </div>
-              {heldRow && rowTitle(say("toPayRow"), own, group.currency, view.amountsVisible, linkFor("current", group.currency, single), `${testId}-${group.currency}-to-pay`)}
-              {buckets(own, group.currency, view.amountsVisible, (bucket) => linkFor(bucket, group.currency, single), `${testId}-${group.currency}`)}
-              {held && heldRow && (
-                <>
-                  {rowTitle(say("heldRow"), heldRow, group.currency, held.view.amountsVisible, held.link, `${testId}-held-${group.currency}`)}
-                  {buckets(heldRow, group.currency, held.view.amountsVisible, () => held.link, `${testId}-held-${group.currency}`)}
-                </>
-              )}
-            </div>
-          );
-        })
-      )}
-      {view.readable && totalView.groups.length > 0 && !totalView.amountsVisible && (
-        <div className="text-[11px]" style={{ color: A.gray2 }}>{say("agingCounts")}</div>
-      )}
-      {anyHeld && <div className="text-[11px]" style={{ color: A.gray2 }} data-testid={`${testId}-held-note`}>{say("heldNote")}</div>}
-    </section>
   );
 }
 
@@ -399,14 +215,15 @@ export function FinanceLanding() {
   const toPay = amountTile(payables, toPayCount, "toPayCounted", "toPayNote", dueSoonText);
   const owed = amountTile(data.money?.receivables, data.cards.openReceivables, "owedCounted", "owedNote");
   const overdue = amountTile(data.money?.overdueReceivables, data.cards.overdueReceivables, "overdueCounted", "overdueNote");
-  // Each card opens the list it counts, with the same filter.
-  const quiet = [
+  // Each row opens the list it counts, with the same filter; one with
+  // nothing in it is left out (owner 12/26: no row of zeros).
+  const others = ([
     ["supplierInvoicesAwaitingMatch", t("finance.awaitingMatch"), say("awaitingMatch"), "/app/procurement/bills?status=submitted", Inbox, A.orange],
     ["customerInvoicesAwaitingIssue", t("finance.awaitingIssue"), say("awaitingIssue"), "/app/sales/invoices?status=approved", Send, A.blue],
     ["disputedReceivables", t("finance.disputedReceivables"), say("disputedReceivables"), "/app/finance/receivables?disputeStatus=open", MessageSquareWarning, A.orange],
     ["supplierCreditMemos", t("finance.supplierCredits"), say("supplierCredits"), "/app/finance/credits", FileText, A.purple],
     ["customerCreditNotes", t("finance.customerCredits"), say("customerCredits"), "/app/finance/customer-credit-notes", FileText, A.purple],
-  ] as const;
+  ] as const).filter(([key]) => (data.cards[key] ?? 0) > 0);
   const currencyLine = currencies.length > 1
     ? say("currencyMulti", { currencies: currencies.join(language === "en-US" ? ", " : "、") })
     : currencies.length === 1
@@ -414,13 +231,6 @@ export function FinanceLanding() {
       : say("currencyNone");
   const timezone = data.timezone || "";
   const asOfDay = data.aging ? formatCalendarDay(todayInTimeZone(timezone || undefined, new Date(data.aging.asOf)), locale) : "";
-  // A receivables bucket opens the aging page, for its currency when there
-  // are several; the aging page takes no bucket filter. A payables bucket
-  // opens the payables still owed, or those overdue once past due.
-  const receivableLink = (_bucket: AgingBucketKey, currency: string, single: boolean) =>
-    single ? "/app/finance/aging" : `/app/finance/aging?currency=${encodeURIComponent(currency)}`;
-  const payableLink = (bucket: AgingBucketKey) =>
-    bucket === "current" ? "/app/finance/payables?status=outstanding" : "/app/finance/payables?status=overdue";
   return (
     <div className="space-y-4" data-testid="operational-finance-landing">
       {/* Drawn only when amounts are in more than one currency; with one, the
@@ -435,39 +245,14 @@ export function FinanceLanding() {
         <ActionableMetricCard label={t("finance.overdueReceivables")} value={overdue.value} description={overdue.description} to="/app/finance/receivables?status=overdue" icon={AlertTriangle} color={A.red} />
         <ActionableMetricCard label={t("finance.matchExceptions")} value={String(data.cards.matchExceptions || 0)} description={say("matchExceptions")} to="/app/procurement/bills?status=exception" icon={AlertCircle} color={A.orange} />
       </div>
-      {data.aging && (
-        <Card className="space-y-4 p-4" data-testid="finance-aging">
-          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-            <div>
-              <div className="text-[14px] font-semibold" style={{ color: A.label }}>{say("agingTitle")}</div>
-              <div className="text-[12px]" style={{ color: A.sub }}>{say("agingCaption", { day: asOfDay, timezone })}</div>
-            </div>
-            <div className="flex flex-wrap gap-x-3 text-[12px] font-medium">
-              <Link to="/app/finance/aging" className="text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{say("openAging")}</Link>
-              <Link to="/app/finance/payables?status=outstanding" className="text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{say("openPayables")}</Link>
-            </div>
-          </div>
-          <AgingStrip title={say("receivablesAging")} view={data.aging.receivables} empty={say("nothingOwed")} linkFor={receivableLink} testId="finance-aging-receivables" />
-          {/* Supplier invoices held by a match exception are owed too: a row of
-              their own, opening the supplier invoices held, and in the total. */}
-          <AgingStrip
-            title={say("payablesAging")}
-            view={data.aging.payables}
-            empty={say("nothingToPay")}
-            linkFor={payableLink}
-            testId="finance-aging-payables"
-            held={data.aging.heldForMatch && data.aging.payablesWithHeld ? { view: data.aging.heldForMatch, total: data.aging.payablesWithHeld, link: "/app/procurement/bills?status=exception" } : undefined}
-          />
+      {data.aging && <AgingOverview aging={data.aging} day={asOfDay} />}
+      {others.length > 0 && (
+        <Card className="divide-y divide-slate-100 overflow-hidden" data-testid="finance-overview-secondary">
+          {others.map(([key, label, description, to, icon, color]) => (
+            <CountRow key={key} label={label} value={data.cards[key] ?? 0} description={description} to={to} icon={icon} color={color} />
+          ))}
         </Card>
       )}
-      <div className="space-y-2">
-        <div className="text-[12px] font-medium" style={{ color: A.sub }}>{say("otherItems")}</div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" data-testid="finance-overview-secondary">
-          {quiet.map(([key, label, description, to, icon, color]) => (
-            <QuietTile key={key} label={label} value={data.cards[key] ?? 0} description={description} to={to} icon={icon} color={color} />
-          ))}
-        </div>
-      </div>
       {/* The page's one notice, as a caption: nothing here pays or collects money. */}
       <div className="flex items-start gap-1.5 text-[12px]" style={{ color: A.sub }} data-testid="finance-overview-notice">
         <Info size={13} className="mt-0.5 shrink-0" />

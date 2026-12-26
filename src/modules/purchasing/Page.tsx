@@ -1459,9 +1459,12 @@ export default function PurchasingOrdersPage({
     // Today chases an issued or partly received order that is open and due
     // before the workspace day; only then does the page point there.
     const chasedOnToday = todayChasesOrder(purchaseOrderStatusCode(selectedPO.status), Boolean(openOrderIds?.has(selectedPO.po)), dueOf(selectedPO) ? String(dueOf(selectedPO)) : null, workspaceToday);
-    const delayNote = delayed
-      ? say(`Was due ${day(selectedPO.eta)}; ${formatNumber(delayRisk.openQty)} still to receive.`, `应于 ${day(selectedPO.eta)} 到货，仍有 ${formatNumber(delayRisk.openQty)} 未收。`)
-      : !selectedPO.eta ? say("No expected arrival date recorded.", "未记录预计到货日期。") : say("Nothing overdue to receive.", "没有逾期未收的数量。");
+    // Late to arrive: said under the expected arrival, how late and how much.
+    const lateBy = daysLate(selectedPO);
+    const delayNote = <span className="font-medium text-red-700" data-testid="po-late-note">{[
+      lateBy > 0 ? say(lateBy === 1 ? "1 day late" : `${formatNumber(lateBy)} days late`, `逾期 ${formatNumber(lateBy)} 天`) : say("Some lines are late", "有逾期行"),
+      say(`${formatNumber(delayRisk.openQty)} still to receive`, `仍有 ${formatNumber(delayRisk.openQty)} 未收`),
+    ].join(" · ")}</span>;
     const firstGrn = grns[0];
     const firstInvoice = invoices[0];
     const issued = issueDateField(selectedPO);
@@ -1504,7 +1507,10 @@ export default function PurchasingOrdersPage({
       { label: copy("采购负责人"), value: selectedPO.owner },
       ...(selectedPO.importedNumber ? [{ label: say("Earlier number", "原单号"), value: selectedPO.importedNumber }, { label: say("Order date", "下单日期"), value: day(selectedPO.orderDate) }, { label: say("Imported", "导入日期"), value: day(selectedPO.created) }] : [{ label: copy("创建日期"), value: day(selectedPO.created) }]),
       ...(selectedPO.importedNumber && !selectedPO.issuedAt ? [] : [{ label: issued.label, value: day(issued.value) }]),
-      { label: copy("预计到货"), value: day(selectedPO.eta) },
+      // A late order says so here, not in a field of its own (owner 12/26).
+      // The follow-up to the supplier is drafted on Today (decision cards); a
+      // late order's page says where, with a link (product review 2026-11-20).
+      { label: copy("预计到货"), value: day(selectedPO.eta), helper: !delayed ? undefined : chasedOnToday ? <>{delayNote}{" "}<Link to="/app/overview/risks#today-decisions" className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" data-testid="po-late-follow-up">{say("Follow up with the supplier on Today", "在今日页催办供应商")}</Link></> : delayNote },
       { label: copy("目标仓库"), value: poLines[0]?.warehouse || warehouseName(selectedPO.warehouseId) || copy("目标仓库待补齐") },
       { label: copy("订单金额"), value: fmt(poAmount(selectedPO)) },
       ...(receiptStatusRepeatsOrder ? [] : [{ label: copy("收货状态"), value: statusChip(receivedStatus(selectedPO, facts)) }]),
@@ -1513,10 +1519,6 @@ export default function PurchasingOrdersPage({
       // Paid, partly paid or outstanding on the approved supplier invoices, with the amounts.
       { label: say("Payment", "付款"), value: <StatusChip label={paymentStateLabel(payment.state, language)} tone={PAYMENT_TONES[payment.state]} testId="po-payment-status" />, helper: paymentAmountsText(payment, orderWords) || undefined },
       { label: copy("当前下一步"), value: <span data-testid="po-next-action">{nextAction}</span> },
-      // Plain words: is anything late to arrive? The note says what.
-      // The follow-up to the supplier is drafted on Today (decision cards); a
-      // late order's page says where, with a link (product review 2026-11-20).
-      ...(delayed ? [{ label: say("Late deliveries", "逾期未到"), value: <StatusChip label={say("Some lines are late", "有逾期行")} tone="warning" />, helper: chasedOnToday ? <>{delayNote}{" "}<Link to="/app/overview/risks#today-decisions" className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" data-testid="po-late-follow-up">{say("Follow up with the supplier on Today", "在今日页催办供应商")}</Link></> : delayNote }] : []),
     ];
     const lineLabel = poLineLabel;
     const qty = (value: number, unit: string) => `${formatNumber(value)} ${unitLabel(unit, language, value)}`;
