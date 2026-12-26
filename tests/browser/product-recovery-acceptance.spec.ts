@@ -255,10 +255,10 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await page.goto("/app/inventory/movements");
   // The movement names its receipt and shows the quantity without the stored
   // scale, with the unit it was recorded in (design audit L3-28): pcs is 件
-  // on this Chinese page.
+  // on this Chinese page. Stock in is a plus, stock out a minus.
   const receipt = page.getByRole("row").filter({ hasText: "LOCAL-DEMO-GRN-001" });
   await expect(receipt).toContainText("TST-001");
-  await expect(receipt.getByRole("cell", { name: "20 件", exact: true })).toBeVisible();
+  await expect(receipt.getByRole("cell", { name: "+20 件", exact: true })).toBeVisible();
   for (const recent of ["LOCAL-DEMO-GRN-012", "LOCAL-DEMO-GRN-013"]) await expect(page.getByRole("row").filter({ hasText: recent })).toContainText("TST-004");
   await expect(page.getByRole("row").filter({ hasText: "TST-004" }).first()).toBeVisible();
   await expect(page.getByText(/STATIC-|SKU-01100/)).toHaveCount(0);
