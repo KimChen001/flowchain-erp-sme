@@ -470,7 +470,9 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   ];
   const shownLinks = links.filter((link) => link.count > 0);
   // The timeline closed: its newest event.
-  const lastEvent = shownEvents[shownEvents.length - 1];
+  // The timeline's one line says what someone last did (posted, reversed),
+  // before the stock and order lines the system wrote at the same moment.
+  const lastEvent = [...shownEvents].reverse().find((event) => event.type === "audit") || shownEvents[shownEvents.length - 1];
   const reconciliationTable = <div id="receiving-reconciliation-table" className={tableScrollClass} ref={listTableCardsRef}><table className={tableMinSmClass}>
         <thead><tr style={listHeadRowStyle}>{reconciliationColumns.map(([label, numeric]) => <th key={label} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
         <tbody>{reconciliationEntries.map((entry, index) => <tr key={`${entry.sku}-${entry.warehouseId || ''}-${entry.locationKey}`} className={listRowClass} style={listRowStyle(index, reconciliationEntries.length)}>
