@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
-import { A } from "../../components/ui";
+import { A, Card } from "../../components/ui";
 import { apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { exportWorkbookSheets } from "../../lib/excel/excelWorkbookService";
@@ -94,8 +94,8 @@ export default function SupplierReplyExport() {
   }
 
   return (
-    <div className="rounded-xl border p-4" data-testid="supplier-reply-export">
-      <h2 className="text-lg font-semibold">{say(COPY.title)}</h2>
+    <Card className="p-5" data-testid="supplier-reply-export">
+      <h2 className="text-[15px] font-semibold">{say(COPY.title)}</h2>
       <p className="mt-1 max-w-3xl text-sm text-slate-500">{say(COPY.intro)}</p>
       <p className="mt-1 max-w-3xl text-sm text-slate-500">{say(COPY.privacy)}</p>
       <div className="mt-3 flex flex-wrap items-end gap-3">
@@ -113,6 +113,6 @@ export default function SupplierReplyExport() {
       </div>
       <p className="mt-2 text-xs text-slate-500">{say(COPY.defaultWindow)}</p>
       {status && <p role="status" className="mt-2 text-sm" style={{ color: status.tone === "error" ? A.red : status.tone === "warn" ? A.orange : A.green }}>{status.text}</p>}
-    </div>
+    </Card>
   );
 }

@@ -433,8 +433,9 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
    its arrow leans the way it goes. */
 .fc-link-line { display: grid; align-items: center; column-gap: 12px; grid-template-columns: 8px minmax(0, 1fr) auto 16px; min-height: 52px; padding: 8px 12px; border-radius: 10px; transition: background-color 160ms ease; }
 .fc-link-icon-line { grid-template-columns: 32px minmax(0, 1fr) auto 16px; min-height: 56px; }
-.fc-link-line:hover { background: #f7f9fc; }
-.fc-link-line:active { background: #eef2f8; }
+a.fc-link-line:hover { background: #f7f9fc; }
+a.fc-link-line:active { background: #eef2f8; }
+div.fc-link-line { grid-template-columns: 8px minmax(0, 1fr) auto; min-height: 44px; }
 .fc-link-icon { display: flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 9px; background: #eff6ff; color: #2563eb; }
 .fc-link-dot { width: 8px; height: 8px; border-radius: 999px; }
 .fc-link-go { color: #94a3b8; transition: translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1), color 160ms ease; }

@@ -9,7 +9,7 @@ const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), '
 
 test('a line is one link as a whole, with nothing to press inside it', () => {
   const list = read('src/components/ui/LinkList.tsx')
-  assert.match(list, /<Link to=\{to\} className=\{`fc-link-line /)
+  assert.match(list, /\{to \? <Link to=\{to\} className=\{`\$\{shape\} !no-underline`\}/)
   assert.doesNotMatch(list, /<button|onClick/)
   // The icon, the dot and the arrow are drawing only.
   assert.equal(list.match(/aria-hidden="true"/g)?.length, 3)

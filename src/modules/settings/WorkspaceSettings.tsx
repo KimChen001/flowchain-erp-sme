@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Save, ShieldCheck } from "lucide-react";
+import { Save } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { A, Card } from "../../components/ui";
+import { LinkList } from "../../components/ui/LinkList";
 import { isTranslationKey, useI18n } from "../../i18n/I18n";
 import AuthorizationWorkbench from "./AuthorizationWorkbench";
 import DocumentTemplateSettings from "./DocumentTemplateSettings";
@@ -295,6 +296,27 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   // effective permissions, not the legacy profile role.
   if (view === "roles") return <div className="space-y-5"><WorkspaceMembers /><AuthorizationWorkbench /></div>;
 
+  // What is still to set up, each line opening the page that settles it, then
+  // the server's own checks, what needs attention first.
+  if (view === "readiness") {
+    const setup = [
+      { key: "profile", to: "/app/settings/profile", title: t("settings.profileSection"), ok: Boolean(profile.profileCompletedAt) },
+      { key: "company", to: "/app/settings/company", title: t("settings.workspaceSection"), ok: Boolean(workspace.workspaceCompletedAt) },
+      { key: "warehouse-access", to: "/app/settings/warehouse-access", title: t("settings.accessSection"), ok: ownWarehouseIds.size > 0 },
+    ];
+    const tone = (status: string) => status === "pass" ? A.green : status === "fail" ? A.red : A.orange;
+    const rank = (status: string) => status === "fail" ? 0 : status === "pass" ? 2 : 1;
+    return <div className="space-y-4" data-testid="workspace-settings-readiness">
+      {notice && <div role="status" className="rounded-lg bg-slate-50 p-3 text-sm">{notice}</div>}
+      <Card className="p-1.5"><LinkList testId="readiness-setup" items={setup.map(({ ok, ...item }) => ({ ...item, dot: ok ? A.green : A.orange, end: <span style={{ color: ok ? A.sub : A.orange }}>{ok ? t("settings.ready") : t("settings.needsSetup")}</span> }))} /></Card>
+      {canReadDiagnostics && diagnostics && <Card className="p-1.5" data-testid="admin-diagnostics">
+        <div className="flex items-baseline justify-between gap-3 px-3 pb-1 pt-2" title={formatDateTime(diagnostics.generatedAt)}><h2 className="text-[15px] font-semibold leading-6">{language === "en-US" ? "Workspace checks" : "工作区检查"}</h2><span className="text-xs" style={{ color: tone(diagnostics.overall) }}>{diagnosticWord("overall", diagnostics.overall)}</span></div>
+        <LinkList items={[...diagnostics.checks].sort((a, b) => rank(a.status) - rank(b.status)).map(check => ({ key: check.id, title: diagnosticWord("check", check.id), detail: check.detail ? diagnosticDetail(check.detail, language) : undefined, dot: tone(check.status), end: <span style={{ color: check.status === "pass" ? A.sub : tone(check.status) }}>{diagnosticWord("status", check.status)}</span> }))} />
+      </Card>}
+      {canExportSupplierReplies && <SupplierReplyExport />}
+    </div>;
+  }
+
   const settingsCard = <Card className="p-5" data-testid={`workspace-settings-${view}`}>
     <div className={`flex flex-wrap items-start justify-between gap-3 ${(view === "profile" || view === "company") ? "" : "hidden"}`}>
       <p className="max-w-3xl text-sm text-slate-500">{view === "profile"
@@ -342,16 +364,6 @@ export default function WorkspaceSettings({ view }: { view: string }) {
         const defaultWarehouseId = scopeTarget ? scopeTarget.defaultWarehouseId : profile.defaultWarehouseId;
         return <tr key={warehouse.id} className="border-t"><td className="p-2">{warehouse.code} · {warehouse.name}{warehouse.status !== "active" && <span className="text-slate-500"> · {t("settings.warehouseInactive")}</span>}</td><td className="text-center">{canManageUsers && scopeTarget ? <select aria-label={`${warehouse.code} ${t("settings.warehouseScope")}`} className={field} value={access} onChange={event => setUsers(rows => rows.map(user => user.id === scopeTarget.id ? { ...user, warehouseScopes: [...user.warehouseScopes.filter(scope => scope.warehouseId !== warehouse.id), ...(event.target.value ? [{ warehouseId: warehouse.id, accessLevel: event.target.value }] : [])] } : user))}><option value="">{t("settings.noAccess")}</option><option value="read">{t("settings.read")}</option><option value="operate">{t("settings.operate")}</option></select> : accessName(access)}</td><td className="text-center">{defaultWarehouseId === warehouse.id ? "✓" : "—"}</td></tr>;
       })}</tbody></table>
-    </div>}
-
-    {view === "readiness" && <div className="space-y-4">
-      <div className="grid gap-3 md:grid-cols-3">{[
-        [t("settings.profileSection"), Boolean(profile.profileCompletedAt)],
-        [t("settings.workspaceSection"), Boolean(workspace.workspaceCompletedAt)],
-        [t("settings.accessSection"), ownWarehouseIds.size > 0],
-      ].map(([label, ok]) => <div key={String(label)} className="rounded-xl border p-4"><ShieldCheck size={18} color={ok ? A.green : A.orange} /><div className="mt-2 font-semibold">{label}</div><div className="text-sm text-slate-500">{ok ? t("settings.ready") : t("settings.needsSetup")}</div></div>)}</div>
-      {canReadDiagnostics && diagnostics && <div className="rounded-xl border p-4" data-testid="admin-diagnostics"><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">{language === "en-US" ? "Workspace checks" : "工作区检查"}</h2><span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium">{diagnosticWord("overall", diagnostics.overall)}</span></div><div className="mt-3 grid gap-2 md:grid-cols-2">{diagnostics.checks.map(check => <div key={check.id} className="rounded-lg bg-slate-50 p-3 text-sm"><span className="font-semibold" style={{ color: check.status === "pass" ? A.green : check.status === "fail" ? A.red : A.orange }}>{diagnosticWord("status", check.status)}</span> · <span>{diagnosticWord("check", check.id)}</span>{check.detail ? <span className="block text-xs text-slate-500">{diagnosticDetail(check.detail, language)}</span> : null}</div>)}</div><div className="mt-3 text-xs text-slate-500">{formatDateTime(diagnostics.generatedAt)}</div></div>}
-      {canExportSupplierReplies && <SupplierReplyExport />}
     </div>}
   </Card>;
   // The letterhead and document templates sit with the company they print.

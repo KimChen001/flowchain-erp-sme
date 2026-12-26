@@ -9,7 +9,8 @@ import { A } from "./index";
 // cards). Styled with Today's list (theme.css .fc-task).
 export type LinkListItem = {
   key: string;
-  to: string;
+  // Left out for a line that only says how something stands.
+  to?: string;
   title: React.ReactNode;
   detail?: React.ReactNode;
   icon?: React.ElementType;
@@ -22,19 +23,25 @@ export type LinkListItem = {
 export function LinkList({ items, testId }: { items: LinkListItem[]; testId?: string }) {
   return (
     <ul className="fc-task-list" data-testid={testId}>
-      {items.map(({ key, to, title, detail, icon: Icon, dot, end, kind }) => (
-        <li key={key} className="fc-task" data-kind={kind}>
-          <Link to={to} className={`fc-link-line !no-underline${Icon ? " fc-link-icon-line" : ""}`} style={{ color: A.label }}>
+      {items.map(({ key, to, title, detail, icon: Icon, dot, end, kind }) => {
+        const shape = `fc-link-line${Icon ? " fc-link-icon-line" : ""}`;
+        const line = (
+          <>
             {Icon ? <span className="fc-link-icon" aria-hidden="true"><Icon size={16} /></span> : <span className="fc-link-dot" style={{ background: dot || A.gray3 }} aria-hidden="true" />}
             <span className="min-w-0">
               <span className="block text-[13px] font-semibold leading-5">{title}</span>
               {detail && <span className="block text-[12px] leading-[18px] sm:truncate" style={{ color: A.sub }}>{detail}</span>}
             </span>
             {end ? <span className="whitespace-nowrap text-[12px] leading-[18px] tabular-nums">{end}</span> : <span />}
-            <ChevronRight size={16} className="fc-link-go" aria-hidden="true" />
-          </Link>
-        </li>
-      ))}
+            {to ? <ChevronRight size={16} className="fc-link-go" aria-hidden="true" /> : null}
+          </>
+        );
+        return (
+          <li key={key} className="fc-task" data-kind={kind}>
+            {to ? <Link to={to} className={`${shape} !no-underline`} style={{ color: A.label }}>{line}</Link> : <div className={shape}>{line}</div>}
+          </li>
+        );
+      })}
     </ul>
   );
 }

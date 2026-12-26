@@ -94,6 +94,9 @@ test("a legacy manager made Workspace Administrator in Roles can edit company se
 
   await page.goto("/app/settings/readiness");
   await expect(page.getByTestId("admin-diagnostics")).toBeVisible();
+  // Each thing to set up opens the page that settles it.
+  await expect(page.getByTestId("readiness-setup").getByRole("link")).toHaveCount(3);
+  await expect(page.getByTestId("readiness-setup").getByRole("link").nth(1)).toHaveAttribute("href", "/app/settings/company");
 });
 
 test("a legacy admin reduced to Read-only Viewer cannot edit company settings", async ({ page, request }) => {
