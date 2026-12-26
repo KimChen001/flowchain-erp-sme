@@ -66,7 +66,7 @@ const COPY: Record<string, [string, string]> = {
   performance: ["Performance", "绩效"],
   details: ["Details", "资料"],
   title: ["Supplier performance", "供应商绩效"],
-  subtitle: ["How well deliveries kept to the date first on the PO.", "交付是否赶上采购订单上最初的日期。"],
+  subtitle: ["Against the date first on the PO.", "按采购订单上最初的日期计。"],
   basisNote: ["It may be the buyer's need date, not one the supplier confirmed.", "该日期可能是采购方的需求日期，供应商未必确认过。"],
   from: ["From", "开始日期"], to: ["To", "结束日期"], graceDays: ["Grace days", "宽限天数"],
   last30: ["30 days", "30 天"], last90: ["90 days", "90 天"], last180: ["180 days", "180 天"], last365: ["12 months", "12 个月"],
