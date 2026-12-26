@@ -11,7 +11,7 @@ import { supplierCopy } from "./supplierCopy";
 import { SupplierReliabilityCard } from "./SupplierReliabilityCard";
 import { TierChip, TierForm, type Tier } from "./SupplierTier";
 import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
-import { METRIC_HEADER_TIPS, sortSuppliersBy, useSupplierMetricCells, type SupplierSort } from "./supplierMetrics";
+import { METRIC_HEADER_TIPS, MetricHeader, sortSuppliersBy, useSupplierMetricCells, type SupplierSort } from "./supplierMetrics";
 
 // Supplier evaluation (owner decision 2026-10-09): each supplier's indicators
 // (spend over 12 months, open and overdue POs, on time and OTIF over 90 days,
@@ -233,7 +233,7 @@ export default function SupplierEvaluationPage() {
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
                   <th className={`${thClass} align-bottom`} style={{ color: A.gray1 }}>{t("Supplier")}</th>
-                  {METRIC_HEADERS.map((label) => <th key={label} title={METRIC_HEADER_TIPS[label] ? t(METRIC_HEADER_TIPS[label]) : undefined} className={`${thClass} align-bottom !whitespace-normal !px-3 min-w-[64px] max-w-[120px] text-right`} style={{ color: A.gray1 }}>{t(label)}</th>)}
+                  {METRIC_HEADERS.map((label) => <th key={label} title={METRIC_HEADER_TIPS[label] ? t(METRIC_HEADER_TIPS[label]) : undefined} className={`${thClass} align-bottom !whitespace-normal !px-3 min-w-[64px] max-w-[120px] text-right`} style={{ color: A.gray1 }}><MetricHeader label={t(label)} /></th>)}
                   <th className={`${thClass} align-bottom`} style={{ color: A.gray1 }}>{t("Tier")}</th>
                 </tr>
               </thead>

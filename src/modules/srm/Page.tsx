@@ -25,7 +25,7 @@ import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { exportRowsToCsv } from "../../lib/data-export";
-import { METRIC_HEADER_TIPS } from "./supplierMetrics";
+import { METRIC_HEADER_TIPS, MetricHeader } from "./supplierMetrics";
 import { DataImportLink } from "../master-data/DataImportLink";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { SupplierContractsPanel } from "../contracts/SupplierContractsPanel";
@@ -868,7 +868,7 @@ export default function SupplierMasterPage({
                   ].map((h) => (
                     <th key={copy(h)} title={METRIC_HEADER_TIPS[h] ? copy(METRIC_HEADER_TIPS[h]) : undefined} className={`${thClass} align-bottom${WRAPPED_HEADERS.has(h) ? ` !whitespace-normal ${SHORT_HEADERS.has(h) ? "min-w-[64px]" : "min-w-[84px] sm:max-[1439px]:min-w-[72px]"} max-w-[120px]` : ""}${NUMERIC_HEADERS.has(h) ? " !px-3 text-right sm:max-[1439px]:!px-2" : ""}`} style={{ color: A.gray1 }}>
                       {/* One supplier per row: the singular, not the Suppliers module name. */}
-                      {h === "供应商" ? (language === "en-US" ? "Supplier" : "供应商") : h === "操作" ? <span className="sr-only">{copy(h)}</span> : copy(h)}
+                      {h === "供应商" ? (language === "en-US" ? "Supplier" : "供应商") : h === "操作" ? <span className="sr-only">{copy(h)}</span> : <MetricHeader label={copy(h)} />}
                     </th>
                   ))}
                 </tr>

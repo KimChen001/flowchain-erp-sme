@@ -9,7 +9,7 @@ import { formatCalendarDay } from "../../lib/format";
 import { SUPPLIER_RELIABILITY_ROUTE, supplierReliabilityResponseSchema } from "../../../shared/supplier-reliability-contract.mjs";
 import { supplierCopy } from "./supplierCopy";
 import {
-  outcomeParts, reliabilityRows, reliabilityScope,
+  outcomeParts, reliabilityRows, reliabilityScope, uneventfulOrders,
   type OutcomePart, type ReliabilityReplies, type ReliabilityRevisions, type SupplierReliability,
 } from "./supplierReliability";
 
@@ -148,6 +148,7 @@ export function SupplierReliabilityCard({ suppliers, loadKey = 0, hidden = false
   const showReplies = data?.visibility.replies ?? false;
   const headers = [...(showRevisions ? REVISION_HEADERS : []), ...(showReplies ? REPLY_HEADERS : [])];
   const rows = data ? reliabilityRows(suppliers, data) : { listed: [], quiet: 0 };
+  const uneventful = data ? uneventfulOrders(rows.listed, data) : null;
   // What a quiet supplier lacks, in the parts this reader may see.
   const scope = data ? reliabilityScope(data.visibility) : "both";
   const emptyText = scope === "orders" ? t("No orders due in these 90 days.") : scope === "replies" ? t("No replies in these 90 days.") : t("No orders due and no supplier replies in these 90 days.");
@@ -159,12 +160,10 @@ export function SupplierReliabilityCard({ suppliers, loadKey = 0, hidden = false
 
   return (
     <Card data-testid="supplier-reliability">
-      <div className="px-5 py-3.5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
-        <div className="text-sm font-semibold" style={{ color: A.label }}>{t("Promised dates and supplier replies, 90 days")}</div>
-        <div className="mt-0.5 text-[11px]" style={{ color: A.sub }} data-testid="supplier-reliability-note">
-          {data ? `${t("{from} to {to}.", { from: formatCalendarDay(data.window.from, locale), to: formatCalendarDay(data.window.to, locale) })} ` : ""}
-          {t("A measure of its own: on time and OTIF above stay on each order's original promise.")}
-        </div>
+      {/* How it is counted is in the title's tooltip; the page shows the days. */}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 px-4 py-3.5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
+        <div className="text-sm font-semibold" style={{ color: A.label }} title={t("A measure of its own: on time and OTIF above stay on each order's original promise.")}>{t("Promised dates and supplier replies, 90 days")}</div>
+        {data && <div className="text-xs" style={{ color: A.sub }} data-testid="supplier-reliability-note">{t("{from} to {to}", { from: formatCalendarDay(data.window.from, locale), to: formatCalendarDay(data.window.to, locale) })}</div>}
       </div>
       {failed ? (
         <p role="alert" className="px-5 py-4 text-xs" style={{ color: A.danger }}>{t("Promised-date changes and replies could not be loaded. Refresh to try again.")}</p>
@@ -172,9 +171,15 @@ export function SupplierReliabilityCard({ suppliers, loadKey = 0, hidden = false
         <div className="p-6 text-center text-xs" style={{ color: A.sub }}>{t("Loading…")}</div>
       ) : rows.listed.length === 0 ? (
         <p className="px-5 py-6 text-center text-xs" style={{ color: A.sub }} data-testid="supplier-reliability-empty">{emptyText}</p>
+      ) : uneventful !== null ? (
+        <p className="px-4 py-3.5 text-sm" style={{ color: A.label }} data-testid="supplier-reliability-uneventful">
+          {showReplies
+            ? uneventful === 1 ? t("1 order due. No promised date changed and no supplier replied.") : t("{n} orders due. No promised date changed and no supplier replied.", { n: uneventful })
+            : uneventful === 1 ? t("1 order due. No promised date changed.") : t("{n} orders due. No promised date changed.", { n: uneventful })}
+        </p>
       ) : (
         <div className={tableScrollClass} ref={listTableCardsRef}>
-          <table className={`w-full min-w-[660px] text-left ${tableBodyTextClass}`} data-testid="supplier-reliability-table">
+          <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass} sm:max-lg:[&_:is(th,td)]:!px-2 sm:max-lg:[&_tr>:first-child]:!pl-4`} data-testid="supplier-reliability-table">
             <thead>
               <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
                 <th className={`${thClass} align-bottom`} style={{ color: A.gray1 }}>{t("Supplier")}</th>
@@ -199,7 +204,7 @@ export function SupplierReliabilityCard({ suppliers, loadKey = 0, hidden = false
           </table>
         </div>
       )}
-      {data && !failed && rows.listed.length > 0 && rows.quiet > 0 ? (
+      {data && !failed && rows.listed.length > 0 && uneventful === null && rows.quiet > 0 ? (
         <p className="px-5 pb-3 pt-2 text-[11px]" style={{ color: A.sub }} data-testid="supplier-reliability-quiet">{quietText(rows.quiet)}</p>
       ) : null}
     </Card>

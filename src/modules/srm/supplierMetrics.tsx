@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { A } from "../../components/ui";
 import { useI18n } from "../../i18n/I18n";
 import { useWorkspaceCurrency } from "../../lib/useWorkspaceCurrency";
@@ -72,6 +73,12 @@ export const METRIC_HEADER_TIPS: Readonly<Record<string, string>> = {
   "OTIF, 90 days": OTIF_HEADER_TIP,
   "Open issues": "Receipts with rejections and invoice variances still open. Overdue orders are counted under Overdue POs.",
 };
+
+// "On time, 90 days" as a column header: two lines at most, broken at the comma.
+export function MetricHeader({ label }: { label: string }) {
+  const parts = label.split(/(?<=,) /);
+  return <>{parts.length === 1 ? label : parts.map((part, index) => <Fragment key={part}>{index > 0 && " "}<span className="whitespace-nowrap">{part}</span></Fragment>)}</>;
+}
 
 export type SupplierSort = "name" | "spend" | "open" | "overdue" | "onTime" | "otif" | "issues";
 

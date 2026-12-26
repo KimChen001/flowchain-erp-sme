@@ -79,7 +79,8 @@ test.describe("promised dates and supplier replies on Supplier evaluation", () =
 
     const block = page.getByTestId("supplier-reliability");
     await expect(block).toContainText("Promised dates and supplier replies, 90 days");
-    await expect(page.getByTestId("supplier-reliability-note")).toContainText("A measure of its own: on time and OTIF above stay on each order's original promise.");
+    // How it is counted is the title's tooltip, not text on the page.
+    await expect(block.getByText("Promised dates and supplier replies, 90 days")).toHaveAttribute("title", "A measure of its own: on time and OTIF above stay on each order's original promise.");
     // Below the indicator table, whose on time and OTIF columns are as before.
     // A long table scrolls inside a box at most a window tall (src/styles/theme.css,
     // list tables from 640 px), so the block is measured against that box: the
@@ -122,6 +123,18 @@ test.describe("promised dates and supplier replies on Supplier evaluation", () =
       : `${rest.length} suppliers with no orders due and no replies in these 90 days are not listed.`);
   });
 
+  test("orders due with no date changed and no reply are one line, not a table of zeros", async ({ page, request }) => {
+    const auth = await signIn(page, request);
+    await useLanguage(page, "en-US");
+    const [first, second] = await suppliersOf(request, auth);
+    const steady = (orders: number) => ({ ...quiet, revisions: { ...quiet.revisions, orders, perOrder: orders >= 5 ? 0 : null } });
+    await stubReliability(page, () => ({ json: reliability({ [first.id]: steady(8), [second.id]: steady(4) }) }));
+    await page.goto("/app/master-data/supplier-evaluation");
+    await expect(page.getByTestId("supplier-reliability-uneventful")).toHaveText("12 orders due. No promised date changed and no supplier replied.");
+    await expect(page.getByTestId("supplier-reliability-table")).toHaveCount(0);
+    await expect(page.getByTestId("supplier-reliability-quiet")).toHaveCount(0);
+  });
+
   test("in Chinese the words translate, and numbers and dates follow the workspace's regional format", async ({ page, request }) => {
     const auth = await signIn(page, request);
     // A Chinese interface in a workspace written in British format.
@@ -134,7 +147,7 @@ test.describe("promised dates and supplier replies on Supplier evaluation", () =
     await expect(block).toContainText("承诺交期变更与供应商回复（90 天）");
     await expect(block.locator("thead th")).toHaveText(["供应商", "到期订单", "每单交期变更次数", "平均变动天数", "收到的回复", "给出交期的回复", "回复处理结果"]);
     // The window in the workspace's format (en-GB), not the interface's (zh-CN: 2026年8月23日).
-    await expect(page.getByTestId("supplier-reliability-note")).toContainText("23 Aug 2026 至 20 Nov 2026。");
+    await expect(page.getByTestId("supplier-reliability-note")).toHaveText("23 Aug 2026 至 20 Nov 2026");
     const row = block.getByTestId(`supplier-reliability-row-${first.id}`);
     // A count in a tooltip sentence is grouped in that format too.
     await expect(row.locator("td").nth(2).locator("span")).toHaveAttribute("title", "到期订单：1,250。有交期变更的订单：3。交期变更：5。");
