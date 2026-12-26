@@ -129,7 +129,7 @@ function mapOrder(row = {}) {
     ? '订单已暂停，需要复核交付条件和后续处理。'
     : deliveryRiskLevel === 'high'
       ? '订单数量尚未被库存预留或履约记录覆盖，存在交付缺口。'
-      : '当前 PostgreSQL 订单、预留和履约记录未显示交付缺口。'
+      : '当前订单、预留和履约记录未显示交付缺口。'
   const dataLimitations = [
     'inventory_availability_not_joined',
     ...(shortageQty > 0 ? ['purchase_supply_not_joined'] : []),

@@ -19,7 +19,7 @@ test("disabled returns capability remains readable and fail-closed", async ({
   }, session);
 
   await page.goto("/app/inventory/returns/requests/new");
-  await expect(page.getByTestId("capability-route-blocked")).toContainText("能力暂不可用");
+  await expect(page.getByTestId("capability-route-blocked")).toContainText("页面暂不可用");
   await expect(page.getByTestId("capability-route-blocked")).toContainText("你有访问权限，但此功能在当前工作区未开启。");
   await expect(page.getByTestId("return-request-create")).toHaveCount(0);
   // Nothing offers a return that cannot be made.
@@ -27,7 +27,7 @@ test("disabled returns capability remains readable and fail-closed", async ({
   await expect(page.getByTestId("receiving-workbench")).toBeVisible();
   await expect(page.getByTestId("start-return")).toHaveCount(0);
   await page.goto("/app/inventory/quarantine");
-  await expect(page.getByTestId("capability-route-blocked")).toContainText("能力暂不可用");
+  await expect(page.getByTestId("capability-route-blocked")).toContainText("页面暂不可用");
   await expect(page.getByTestId("quarantine-inventory-workbench")).toHaveCount(0);
 
   const denied = await request.post("/api/returns/requests", {

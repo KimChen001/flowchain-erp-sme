@@ -64,7 +64,7 @@ test("workspace language, locale, timezone, persistence, and disabled capability
   await page.getByTestId("settings-save").click();
   await expect(page.getByRole("heading", { name: "Company & workspace", exact: true })).toBeVisible();
   await page.goto("/app/finance");
-  await expect(page.getByTestId("capability-route-blocked")).toContainText("Capability unavailable");
+  await expect(page.getByTestId("capability-route-blocked")).toContainText("Page not available");
   await expect(page.getByTestId("capability-route-blocked")).toContainText("You have access, but this feature is turned off for this workspace.");
   await expect(page.getByTestId("capability-route-blocked")).not.toContainText("当前不可进入");
 });

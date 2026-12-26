@@ -14,11 +14,11 @@ test("disabled inventory operations fail closed in UI and API", async ({
   }, session);
   await page.goto("/app/inventory/operations");
   await expect(page.getByTestId("capability-route-blocked")).toContainText(
-    "能力暂不可用",
+    "页面暂不可用",
   );
   await page.goto("/app/inventory/transfers/new");
   await expect(page.getByTestId("capability-route-blocked")).toContainText(
-    "能力暂不可用",
+    "页面暂不可用",
   );
   const mutation = await request.post("/api/inventory/adjustments", {
     headers: { Authorization: `Bearer ${session.token}` },

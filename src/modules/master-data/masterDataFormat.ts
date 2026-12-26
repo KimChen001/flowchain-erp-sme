@@ -58,7 +58,7 @@ const zh: Record<string, string> = {
   "Open Warehouses & access": "打开仓库与权限",
   "No warehouses yet. Add them in Settings › Warehouses & access.": "暂无仓库，请在“设置 › 仓库与权限”中添加。",
   "Bins listed here hold stock. To add a location before stock arrives, use Settings › Warehouses & access.": "这里列出存有库存的库位。如需在到货前新增库位，请到“设置 › 仓库与权限”。",
-  "These are the built-in print layouts. To change what prints (the letterhead, document titles, columns and the notes on each document), use Settings › Company & workspace › Documents.": "这些是系统内置的打印版式。如需修改打印内容（抬头、单据标题、列和各单据上的说明），请到“设置 › 公司与工作区 › 单据文件”。",
+  "To change what prints, use Settings › Company & workspace › Documents.": "如需修改打印内容，请到“设置 › 公司与工作区 › 单据文件”。",
   "Open document settings": "打开单据设置",
   "No preferred supplier": "无首选供应商", "Active items without a supplier to order from": "没有可下单供应商的启用物料",
   "Item search": "物料查询", "Search items by SKU, name, status, type and category.": "按 SKU、名称、状态、类型和分类查询物料。",

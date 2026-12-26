@@ -19,7 +19,7 @@ test("finance direct URL is blocked while its database capability is disabled", 
   await authenticate(page);
   await page.goto("/app/finance/payables");
   const blocked = page.getByTestId("capability-route-blocked");
-  await expect(blocked).toContainText("能力暂不可用");
+  await expect(blocked).toContainText("页面暂不可用");
   await expect(blocked).toContainText("你有访问权限，但此功能在当前工作区未开启。");
 });
 
