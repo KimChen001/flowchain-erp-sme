@@ -125,6 +125,11 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await expect(page.getByTestId("po-next-action")).toHaveText("等待付款");
   await expect(page.getByTestId("po-payment-status")).toHaveText("待付款");
   await expect(page.getByTestId("po-progress")).toContainText("全部收货");
+  // Nothing in the match needs anyone, so it is one line until it is opened.
+  await expect(page.getByTestId("po-match-lines-fold")).toContainText("已匹配");
+  await expect(page.getByTestId("po-match-lines")).toHaveCount(0);
+  await page.getByTestId("po-match-lines-toggle").click();
+  await expect(page.getByTestId("po-match-lines")).toBeVisible();
 
   await page.goto("/app/procurement/orders/LOCAL-DEMO-PO-002?focus=receiving-invoice-variance");
   await expect(page.getByTestId("po-fulfillment-focus")).toHaveAttribute("data-focus-highlight", "true");

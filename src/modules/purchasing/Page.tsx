@@ -912,6 +912,7 @@ function matchStatusForLine(row: Omit<MatchEvidenceRow, "status" | "suggestedAct
   return "已匹配";
 }
 
+const NOTHING_TO_DO: [string, string] = ["Nothing to do", "无需处理"];
 const LINE_VARIANCE_STATUSES = new Set(["数量差异", "价格差异", "金额差异"]);
 function suggestedActionForStatus(status: string, invoiceGap = 0): [string, string] {
   if (status === "缺少收货") return ["Record the receipt", "登记收货"];
@@ -921,7 +922,7 @@ function suggestedActionForStatus(status: string, invoiceGap = 0): [string, stri
   if (status === "差异已驳回") return ["Ask the supplier for a corrected invoice", "请供应商更正发票"];
   // Matched so far; the rest of what was received is still to be invoiced.
   if (invoiceGap > MATCH_QTY_EPSILON) return ["Record the supplier invoice for the rest", "为其余数量录入采购发票"];
-  return ["Nothing to do", "无需处理"];
+  return NOTHING_TO_DO;
 }
 
 function buildMatchRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts): MatchEvidenceRow[] {
@@ -1596,9 +1597,9 @@ export default function PurchasingOrdersPage({
         <Sub><span data-testid="po-match-invoices">{row.invoiceIds.length ? <>{say(row.invoiceIds.length > 1 ? "Invoices: " : "Invoice: ", "发票：")}{someNumbers(row.invoiceIds.map(invoiceNumberFor))}</> : say("Invoice: none yet", "发票：尚无")}</span></Sub>
       </> },
       { key: "quantity", label: say("Quantity", "数量"), width: 150, render: (row) => <>
-        <div className="whitespace-nowrap">{copy("订购数量")} {formatNumber(row.poQty)}</div>
-        <div className="whitespace-nowrap">{copy("已收数量")} {formatNumber(row.receivedQty)}</div>
-        <div className="whitespace-nowrap">{copy("开票数量")} {formatNumber(row.invoiceQty)}</div>
+        <div className="whitespace-nowrap">{say("Ordered", "订购")} {formatNumber(row.poQty)}</div>
+        <div className="whitespace-nowrap">{say("Received", "已收")} {formatNumber(row.receivedQty)}</div>
+        <div className="whitespace-nowrap">{say("Invoiced", "已开票")} {formatNumber(row.invoiceQty)}</div>
         {/* Still to receive on the order: information, not a match variance. */}
         {row.receivingGap > 0 ? <Sub>{say(`${formatNumber(row.receivingGap)} still to receive`, `仍待收货 ${formatNumber(row.receivingGap)}`)}</Sub> : null}
         {row.qtyVariance > 0
@@ -1624,7 +1625,7 @@ export default function PurchasingOrdersPage({
         <StatusChip label={copy("未收货")} tone="neutral" />
       </> : <>
         {statusChip(row.status)}
-        <Sub>{say(...row.suggestedAction)}</Sub>
+        {row.suggestedAction[0] !== NOTHING_TO_DO[0] ? <Sub>{say(...row.suggestedAction)}</Sub> : null}
       </> },
     ];
 
@@ -1727,7 +1728,7 @@ export default function PurchasingOrdersPage({
           ref={fulfillmentFocusRef}
           data-testid="po-fulfillment-focus"
           data-focus-highlight={highlightedArea === "receiving-invoice-variance" || highlightedArea === "receiving" || highlightedArea === "invoice" || highlightedArea === "exception" ? "true" : "false"}
-          className={`scroll-mt-20 space-y-3 rounded-xl transition-all ${highlightedArea && highlightedArea !== "evidence" ? "-mx-2 p-2" : ""}`}
+          className={`scroll-mt-20 space-y-4 rounded-xl transition-all ${highlightedArea && highlightedArea !== "evidence" ? "-mx-2 p-2" : ""}`}
           style={highlightedArea && highlightedArea !== "evidence" ? { background: "#fff8e6", boxShadow: `0 0 0 2px ${A.orange}55` } : undefined}
         >
           {highlightedArea && highlightedArea !== "evidence" ? (

@@ -536,7 +536,7 @@ button.rounded-lg, a.rounded-lg, .fc-metric-card { transition-property: color, b
 .fc-open-rows tr[data-card-row="record"]:has(> [data-card-role="title"] a[href]):active:not(:has(a:active, button:active, summary:active, input:active, label:active)) > td { background-color: #e0edff; }
 @media (hover: hover) {
   /* The first cell keeps its own ground while the table scrolls under it: it takes the row's colour too. */
-  .fc-open-rows tr[data-card-row="record"]:hover:not(:active) > td:first-child { background-color: #f9fbff; }
+  .fc-module-content tr[class*="hover:bg-blue-50/40"]:hover:not(:active) > td:first-child { background-color: #f9fbff; }
   .fc-open-rows tr[data-card-row="record"]:hover > [data-card-role="title"] a[href]:first-of-type { text-decoration: underline; }
 }
 /* Reset comes in when a filter does, and leaves its place free. */
