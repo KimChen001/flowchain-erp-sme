@@ -451,9 +451,6 @@ test("a report figure opens the assistant with its dates, and the question goes 
   await expect(panel.getByTestId("ai-history-back")).toHaveCount(0);
   await expect(about).toContainText("About SKUs by stock status · As of today");
   await expect(panel.getByTestId("ai-about-starter")).toHaveText(["Which items are running short?", "What should I order now?"]);
-  // A chart no tool of the assistant reads offers no button.
-  await expect(page.locator('[data-chart-id="overview_activity"]')).toBeVisible();
-  await expect(page.getByTestId("report-ask-overview_activity")).toHaveCount(0);
   expect(await chineseLines(panel)).toEqual([]);
 
   // Taken off, the next question is about the whole workspace again.

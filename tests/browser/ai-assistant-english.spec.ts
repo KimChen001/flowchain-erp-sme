@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { buildRuntimeGovernedReport } from "../../server/domain/runtime-report-read-model.mjs";
 
 // The assistant on the US walkthrough: visible, its layout on a phone, an
 // English notice when it cannot answer here, English recovery messages, and
@@ -211,6 +212,42 @@ test("the assistant opens with what needs attention, and a line asks about it", 
   await newConversation(panel, "New conversation");
   await expect(panel.getByTestId("ai-empty-prompt-chip")).toHaveCount(4);
   await expect(lines).toHaveCount(0);
+});
+
+// On a report it says what stands out there instead, in the page's own figures;
+// the page has no cards of findings (owner, 2026-12-22).
+test("on a report the assistant opens with what stands out there, and a line opens its records", async ({ page }) => {
+  await signIn(page);
+  await withModel(page);
+  const order = (id: string, orderDate: string, totalAmount: number, supplierName: string) => ({ id, status: "issued", orderDate, currency: "USD", totalAmount, supplierName, lines: [] });
+  const sold = (id: string, orderDate: string, totalAmount: number) => ({ id, status: "confirmed", orderDate, currency: "USD", totalAmount, customerName: "Northwind", lines: [{ sku: "A", unit: "pcs", orderedQuantity: 1, fulfilledQuantity: 1 }] });
+  const records = {
+    purchaseOrders: [order("PO-1", "2026-08-10", 500, "Acme Components"), order("PO-2", "2026-09-10", 300, "Acme Components"), order("PO-3", "2026-09-12", 200, "Bolt Supply")],
+    salesOrders: [sold("SO-1", "2026-08-11", 700), sold("SO-2", "2026-09-11", 400)],
+    items: [{ id: "ITEM-A", itemId: "ITEM-A", sku: "A", itemName: "A", safetyStock: 10, reorderPoint: 20 }],
+    inventoryItems: [{ sku: "A", itemId: "ITEM-A", onHandQuantity: 8, reservedQuantity: 0, unit: "pcs" }],
+    supplierInvoices: [], suppliers: [], customers: [], receipts: [], dataLimitations: [],
+  };
+  await page.route("**/api/reports/query", (route) => route.fulfill({ json: buildRuntimeGovernedReport(records, route.request().postDataJSON()) }));
+  await page.goto("/app/reports/overview");
+  await expect(page.getByTestId("report-kpi-sales_order_amount")).toContainText("$1,100.00");
+  await expect(page.getByTestId("bi-dashboard")).not.toContainText("the last whole month");
+  await page.getByTestId("ai-assistant-toggle").click();
+  const panel = page.getByTestId("ai-assistant-panel");
+  const findings = panel.getByTestId("ai-report-finding");
+  // What needs attention comes first.
+  await expect(findings).toHaveText([
+    "1 item is below safety stock on hand.",
+    "2026-09, the last whole month: $400.00 in sales orders and $500.00 in committed purchases.",
+    "Acme Components has the most committed purchase orders: 2.",
+  ]);
+  await expect(panel.getByTestId("ai-attention")).toHaveCount(0);
+  await expect(panel.getByTestId("ai-empty-prompt-chip")).toHaveCount(2);
+  expect(await chineseLines(panel)).toEqual([]);
+  await findings.first().click();
+  await expect(page).toHaveURL(/\/app\/inventory\/warnings\?signal=below_safety/);
+  // Away from the report they are gone.
+  await expect(findings).toHaveCount(0);
 });
 
 // A page that works figures out has no method paragraphs: its button asks the

@@ -37,6 +37,7 @@ const UNIT_LABELS: Record<string, [string, string, string]> = (() => {
   add(["can", "cans"], ["can", "cans", "罐"]);
   add(["drum", "drums"], ["drum", "drums", "桶"]);
   add(["tube", "tubes"], ["tube", "tubes", "支"]);
+  add(["day", "days"], ["day", "days", "天"]);
   return labels;
 })();
 

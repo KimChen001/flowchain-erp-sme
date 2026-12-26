@@ -131,10 +131,11 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
       ? <button type="button" className={tool} title={copy("Close focus mode")} aria-label={copy("Close focus mode")} onClick={() => setFocused(false)}><X size={15} color={A.gray1} /></button>
       : <button type="button" className={tool} title={copy("Focus mode")} aria-label={`${copy("Focus mode")}: ${title}`} disabled={empty} onClick={() => setFocused(true)}><Maximize2 size={14} color={A.gray1} /></button>}
   </div>;
+  const note = (inFocus: boolean) => (inFocus ? chart.description : chart.brief || chart.description);
   const header = (inFocus: boolean) => <div className="flex items-start justify-between gap-3">
     <div className="min-w-0">
       <h2 className={`${inFocus ? "text-base" : "text-sm"} font-semibold`} style={{ color: A.label }}>{title}</h2>
-      {chart.description && <p className="mt-0.5 text-[11px] leading-4" style={{ color: A.gray2 }}>{copy(chart.description)}</p>}
+      {note(inFocus) && <p className="mt-0.5 text-[11px] leading-4" style={{ color: A.gray2 }}>{copy(note(inFocus)!)}</p>}
     </div>
     {toolbar(inFocus)}
   </div>;
@@ -143,9 +144,10 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
     <button type="button" onClick={() => onDrill(chart.drilldownPath)} className="text-[11px] font-medium max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" style={{ color: A.blue }}>{copy("View business details")}</button>
   </div>;
   return <>
-    <Card className={`min-w-0 p-4 ${className}`} data-chart-title={title} data-chart-type={chart.type} data-chart-id={chart.id}>
+    <Card className={`flex min-w-0 flex-col p-4 ${className}`} data-chart-title={title} data-chart-type={chart.type} data-chart-id={chart.id}>
       {header(false)}
-      <div className="mt-3"><VisualBody chart={chart} context={context} height={height} mode={mode} chartRef={chartRef} onCrossFilter={onCrossFilter} /></div>
+      {/* Cards in a row are equally tall: the chart sits in the middle and the links line up. */}
+      <div className="mt-3 flex flex-1 flex-col justify-center"><VisualBody chart={chart} context={context} height={height} mode={mode} chartRef={chartRef} onCrossFilter={onCrossFilter} /></div>
       {footer}
     </Card>
     {focused && <div className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]" onMouseDown={event => { if (event.currentTarget === event.target) setFocused(false); }}>
