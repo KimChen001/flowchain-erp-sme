@@ -246,9 +246,9 @@ function pie(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
     ...base(chart),
     tooltip: tooltip({ trigger: "item", formatter: (param: TooltipParam) => `${param.marker}${escape(param.name)}<br/><b>${escape(ctx.format(num(param.value), unit, chart.currencyCode))}</b>&nbsp;·&nbsp;${param.percent ?? 0}%` }),
     legend: legend(ctx, { top: "auto", bottom: 0, left: "center" }),
-    ...(donut ? { title: { text: ctx.compact(total, unit, chart.currencyCode), subtext: ctx.copy("Total"), left: "center", top: "40%", itemGap: 2, textStyle: { fontSize: ctx.large ? 26 : 20, fontWeight: 650, color: INK }, subtextStyle: { fontSize: 11, color: SUB } } } : {}),
+    ...(donut ? { title: { text: ctx.compact(total, unit, chart.currencyCode), subtext: ctx.copy("Total"), left: "center", top: "33%", itemGap: 2, textStyle: { fontSize: ctx.large ? 26 : 20, fontWeight: 650, color: INK }, subtextStyle: { fontSize: 11, color: SUB } } } : {}),
     series: [{
-      type: "pie", radius: donut ? ["42%", "60%"] : ["0%", "60%"], center: ["50%", "45%"], padAngle: donut ? 2 : 0, avoidLabelOverlap: true,
+      type: "pie", radius: donut ? ["52%", "74%"] : ["0%", "60%"], center: ["50%", donut ? "41%" : "45%"], padAngle: donut ? 2 : 0, avoidLabelOverlap: true,
       itemStyle: { borderRadius: donut ? 4 : 2, borderColor: "#fff", borderWidth: 2 }, label: { show: false }, labelLine: { show: false },
       emphasis: { scale: true, scaleSize: 6 },
       data: rows.map((row, index) => ({ name: ctx.category(chart, String(row.name ?? "")), value: num(row.value), filterValue: filterValueOf(row), itemStyle: { color: colorFor(String(row.name ?? ""), index, chart.colors?.length ? chart.colors : PALETTE) } })),
@@ -624,7 +624,7 @@ export function chartHeight(chart: ReportChart) {
   if (chart.type === "horizontal_bar" || (chart.type === "stacked_bar" && chart.orientation === "horizontal")) return Math.max(260, rows * 30 + 56);
   if (chart.type === "heatmap") return Math.max(250, rows * 36 + 88);
   // A donut with its legend beneath: one more legend row for every three parts.
-  if (chart.type === "donut") return 270 + Math.ceil(Math.min(rows, 12) / 3) * 22;
+  if (chart.type === "donut") return 212 + Math.ceil(Math.min(rows, 12) / 3) * 22;
   if (chart.type === "funnel") return Math.max(200, rows * 44 + 16);
   if (chart.type === "waterfall") return Math.max(240, rows * 40 + 56);
   if (chart.type === "calendar") return 210;

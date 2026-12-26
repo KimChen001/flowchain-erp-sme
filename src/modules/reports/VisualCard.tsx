@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import { useDialogFocus } from "../../components/ui/useDialogFocus";
 import type { ECElementEvent } from "echarts/core";
-import { ArrowUpRight, BarChart3, Download, ImageDown, Maximize2, Sparkles, Table2, X } from "lucide-react";
+import { ArrowUpRight, BarChart3, Download, ImageDown, Maximize2, MoreHorizontal, Sparkles, Table2, X } from "lucide-react";
 import { toast } from "sonner";
 import { A, Card } from "../../components/ui";
-import { RowMenu } from "../../components/ui/listLayout";
+import { RowPopover } from "../../components/ui/listLayout";
 import type { ReportChart } from "./governedReports";
 import { EChart, type EChartHandle } from "./charts/EChart";
 import { chartHeight, chartIsEmpty, chartOption, type ChartContext } from "./charts/chartOptions";
@@ -136,9 +136,9 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
   </div>;
   const cardTools = <div className="-mr-1.5 -mt-1.5 flex shrink-0 items-center gap-0.5">
     {onAsk && !empty && <button type="button" className={tool} title={copy("Ask about this")} aria-label={`${copy("Ask about this")}: ${title}`} data-testid={`report-ask-${chart.id}`} onClick={onAsk}><Sparkles size={14} color={A.blue} /></button>}
-    {!empty && <RowMenu label={`${copy("Chart options")}: ${title}`} testId={`report-chart-menu-${chart.id}`}>
+    {!empty && <RowPopover summary={<><MoreHorizontal size={16} color={A.gray1} aria-hidden="true" /><span className="sr-only">{copy("Chart options")}: {title}</span></>} summaryClassName={`${tool} inline-flex cursor-pointer list-none`} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={`report-chart-menu-${chart.id}`}>
       {[...tools, { key: "focus", icon: Maximize2, label: "Focus mode", disabled: false, run: () => setFocused(true) }].filter(item => !item.disabled).map(({ key, icon: Icon, label, run }) => <button key={key} type="button" aria-label={`${copy(label)}: ${title}`} onClick={run} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50 max-sm:min-h-9"><Icon size={14} color={A.gray1} aria-hidden="true" />{copy(label)}</button>)}
-    </RowMenu>}
+    </RowPopover>}
   </div>;
   const note = (inFocus: boolean) => (inFocus ? chart.description : chart.brief || chart.description);
   const header = (inFocus: boolean) => <div className="flex items-start justify-between gap-3">

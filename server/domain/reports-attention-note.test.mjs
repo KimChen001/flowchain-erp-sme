@@ -9,7 +9,7 @@ const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), '
 
 test('the attention note says Items to reorder ignores the filters, in both languages', () => {
   const note = "Items to reorder is today's list, whatever the filters."
-  assert.ok(read('src/modules/reports/OverviewAttention.tsx').includes(`{copy("${note}")}`))
+  assert.ok(read('src/modules/reports/OverviewAttention.tsx').includes(`copy("${note}")`))
   const copy = read('src/modules/reports/analyticsCopy.ts')
   assert.ok(copy.includes(`"${note}": '“待补货物料”按今日的补货清单计，不随筛选变化。',`))
   // The reorder card reads the reorder list, not the filtered rows.
