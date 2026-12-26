@@ -48,7 +48,13 @@ test('the document page names itself in the breadcrumb, hides reconciliation bef
 
 test('the customer page shows its orders, invoices and balance, offers a new order and says "Back" once (finding 13)', () => {
   const page = read('src/components/business/BusinessEntityDetailPage.tsx')
-  assert.match(page, /\{customer && <CustomerRelatedRecords customer=\{customer\} \/>\}/)
+  assert.match(page, /\{customer && <CustomerRelatedRecords customer=\{customer\} owed=\{owed\} \/>\}/)
+  // What it owes is a fact under its name, not a card that says "None".
+  assert.match(page, /<dl[^>]*>\s*\{customer && <CustomerBalanceFacts customer=\{customer\} owed=\{owed\} \/>\}/)
+  // One card says what the record is: no box per field, no field without a value, and no card for comments or history that are not there.
+  assert.match(page, /value != null && value !== "" && value !== false/)
+  assert.doesNotMatch(page, /No comments|No history recorded|background: A\.gray6/)
+  assert.match(page, /\{history\.length > 0 && \(/)
   assert.match(page, /\{customer && <CustomerNewOrderAction customer=\{customer\} \/>\}/)
   assert.equal(page.split('{returnLabel}</Link>').length - 1, 2, 'one back link above the record, one on the not-found card')
   const related = read('src/components/business/CustomerRelatedRecords.tsx')
