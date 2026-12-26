@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { RefreshCw } from "lucide-react";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { A, Card } from "../../components/ui";
-import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, tdClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { unitLabel } from "../../i18n/unitLabels";
 import { formatCalendarDay, formatInstantDay } from "../business-documents/documentFormat";
@@ -54,13 +54,13 @@ const zh: Record<string, string> = {
   // The line-by-line match.
   "Match by line": "按行匹配",
   "Item": "物料", "Ordered": "订购", "Received": "已收", "Invoiced": "开票",
-  "Invoice price": "发票单价", "PO {amount}": "订单 {amount}", "Expected {amount}": "应开 {amount}", "Invoiced (net)": "发票金额（不含税）", "Variance": "差异",
+  "Price": "单价", "PO {amount}": "订单 {amount}", "Expected {amount}": "应开 {amount}", "Amount": "金额", "Variance": "差异",
   "{qty} still to receive": "仍待收货 {qty}", "{qty} more than received": "超出已收 {qty}", "{qty} received, not invoiced": "已收未开票 {qty}",
   "Price variance {amount}": "价格差异 {amount}", "Quantity over received {amount}": "超收开票 {amount}",
   "Matched": "已匹配", "Price variance": "价格差异", "Amount variance": "金额差异", "Invoiced more than received": "开票数量超出已收",
   "Price and quantity variance": "价格与数量差异", "PO line not found": "未找到采购订单行",
   "Expected at PO prices": "按订单价应开金额", "Invoiced, net of tax": "发票金额（不含税）", "Tax": "税额", "Invoice total": "发票总额（含税）",
-  "One or more invoice lines differ from the purchase order price or the quantity received. Review the variance before proceeding.": "有发票行与采购订单单价或已收数量不一致，请复核差异后再处理。",
+  "Some lines differ from the order price or the quantity received.": "有发票行与订单单价或已收数量不一致。",
   "The variance recorded on the invoice is {amount}; the lines above add up to a different amount.": "发票上记录的差异金额为 {amount}，与上方各行合计不一致。",
   "This match has no line detail, so only the invoice amount and variance are shown.": "该匹配没有行明细，仅显示发票金额和差异。",
   "Amounts are hidden for your role.": "你的角色无法查看金额。",
@@ -147,14 +147,14 @@ type MatchDocument = ProcurementDocument & {
   restrictedFields?: string[];
 };
 
-// Line status codes from the read model, with their label and tone.
-const LINE_STATUS: Record<string, { label: string; tone: StatusTone }> = {
-  matched: { label: "Matched", tone: "success" },
-  price_variance: { label: "Price variance", tone: "danger" },
-  amount_variance: { label: "Amount variance", tone: "danger" },
-  quantity_variance: { label: "Invoiced more than received", tone: "danger" },
-  price_and_quantity_variance: { label: "Price and quantity variance", tone: "danger" },
-  po_line_unavailable: { label: "PO line not found", tone: "warning" },
+// Line status codes from the read model, with their label.
+const LINE_STATUS: Record<string, string> = {
+  matched: "Matched",
+  price_variance: "Price variance",
+  amount_variance: "Amount variance",
+  quantity_variance: "Invoiced more than received",
+  price_and_quantity_variance: "Price and quantity variance",
+  po_line_unavailable: "PO line not found",
 };
 
 const MONEY_EPSILON = 0.005;
@@ -222,8 +222,8 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
               <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Ordered")}</th>
               <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Received")}</th>
               <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Invoiced")}</th>
-              <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Invoice price")}</th>
-              <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Invoiced (net)")}</th>
+              <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Price")}</th>
+              <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Amount")}</th>
               <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Variance")}</th>
             </tr>
           </thead>
@@ -233,7 +233,8 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
               const lineGap = finite(line.receivingGapQty) ? line.receivingGapQty : 0;
               const over = finite(line.quantityVariance) ? line.quantityVariance : 0;
               const notInvoiced = finite(line.uninvoicedReceivedQty) ? line.uninvoicedReceivedQty : 0;
-              const subClass = "mt-0.5 text-[11px] font-normal leading-4";
+              // Wraps under its figure, so a line with differences is no wider than one without.
+              const subClass = "mt-0.5 whitespace-normal text-[11px] font-normal leading-4";
               // What the order says stands under the invoice's figure where the two differ.
               const priceDiffers = finite(line.poUnitPrice) && line.poUnitPrice !== line.invoiceUnitPrice;
               const amountDiffers = finite(line.varianceAmount) && Math.abs(line.varianceAmount) >= MONEY_EPSILON;
@@ -270,8 +271,9 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
                     {finite(line.quantityVarianceAmount) && line.quantityVarianceAmount >= MONEY_EPSILON
                       ? <div className={subClass} style={{ color: A.sub }}>{copy("Quantity over received {amount}", { amount: amount(line.quantityVarianceAmount) })}</div>
                       : null}
-                    <div className={`flex justify-end font-normal ${line.status === "matched" ? "" : "mt-1"}`} data-testid="three-way-match-line-status">
-                      {status ? <StatusChip label={copy(status.label)} tone={status.tone} /> : line.status ? <StatusChip label={copy(line.status)} tone={statusToneOf(line.status)} /> : null}
+                    {/* More invoiced than received is said under the invoiced quantity. */}
+                    <div className={line.status === "matched" ? "flex justify-end font-normal" : `${subClass} text-red-700`} data-testid="three-way-match-line-status">
+                      {line.status === "matched" ? <StatusChip label={copy("Matched")} tone="success" /> : line.status === "quantity_variance" && over > 0 ? null : status ? copy(status) : line.status ? copy(line.status) : null}
                     </div>
                   </td>
                 </tr>
@@ -392,7 +394,7 @@ export function ProcurementDocumentDetailPage({
   // With lines, the reason comes from them; the stored reason speaks of PO and
   // invoice totals.
   const blockingReason = varianceApproved ? "" : matchLines
-    ? match?.lineMatchStatus === "variance" ? "One or more invoice lines differ from the purchase order price or the quantity received. Review the variance before proceeding." : ""
+    ? match?.lineMatchStatus === "variance" ? "Some lines differ from the order price or the quantity received." : ""
     : storedReason;
 
   return (
