@@ -20,7 +20,7 @@ test('the table fits the card of a 750 px window', () => {
 test('the supplier column holds the name over the code and the owner, and narrows on a small window', () => {
   const cell = lines.find((line) => line.includes('row.supplierName, under') && line.includes('<td'))
   assert.ok(cell, 'supplier cell not found')
-  assert.match(cell, /max-w-\[160px\] min-\[900px\]:max-w-\[280px\]/)
+  assert.match(cell, /max-w-\[150px\] min-\[900px\]:max-w-\[280px\]/)
   assert.match(page, /const under = \[row\.supplierCode, row\.businessOwner\?\.name\]/)
 })
 
