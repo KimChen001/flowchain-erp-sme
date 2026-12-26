@@ -327,7 +327,7 @@ function RiskOrder({ order, open, onToggle }: { order: SalesOrder; open: boolean
   return (
     <li className="fc-task" data-testid={`delivery-risk-${order.salesOrderId}`}>
       <div
-        className="fc-task-line"
+        className="fc-task-line fc-task-plain"
         data-open={open ? "" : undefined}
         onClick={(event) => {
           if ((event.target as HTMLElement).closest("a,button") || window.getSelection()?.toString()) return;
@@ -348,7 +348,7 @@ function RiskOrder({ order, open, onToggle }: { order: SalesOrder; open: boolean
         </button>
       </div>
       <Reveal open={open}>
-        <div className="fc-task-under pb-3">
+        <div className="fc-task-under pb-3 pt-1">
           <p className={small} style={{ color: A.sub }} data-testid={`delivery-risk-reason-${order.salesOrderId}`}>{riskReason(order, say, copy)}</p>
           <ul className="mt-1 divide-y divide-slate-100" data-testid={`delivery-risk-lines-${order.salesOrderId}`}>
             {rows.map((line) => (
@@ -405,7 +405,8 @@ function RiskView() {
 
       {!risks.error && (
         <Card>
-          <div className="px-4 pt-3 sm:px-5">
+          {/* The count is in the cards above; the words here are for a screen reader. */}
+          <div className={risks.loading ? "px-4 pt-3 sm:px-5" : "sr-only"}>
             <div className="sr-only">
               <SectionHeader title={copy("交付风险查询")} />
               <p>{say("Shortage is what is not yet reserved or shipped. Stock on hand and incoming purchases are not counted here.", "缺口指尚未预留或发货的数量，此处未计入在手库存和在途采购。")}</p>

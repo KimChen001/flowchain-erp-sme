@@ -423,6 +423,10 @@ div:has(> div > [data-testid="app-main"]) > header { position: relative; z-index
 @container (min-width: 820px) {
   .fc-task-line { grid-template-columns: 8px minmax(0, 1fr) auto auto 32px; grid-template-areas: "dot text due act more"; }
 }
+/* A line with a date and no button: the date takes the button's place. */
+@container (min-width: 540px) {
+  .fc-task-line.fc-task-plain { grid-template-columns: 8px minmax(0, 1fr) auto 32px; grid-template-areas: "dot text due more"; }
+}
 /* The reorder list's lines: a tick box for the dot, and the stock bar. */
 .fc-stock-tick { grid-area: dot; }
 .fc-stock-bar { grid-area: bar; min-width: 0; }

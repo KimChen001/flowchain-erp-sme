@@ -95,8 +95,8 @@ const COPY: Record<string, [string, string]> = {
   withheldOne: ["1 delivery received in a warehouse you cannot see is left out of every figure.", "有 1 次交付在你无权查看的仓库收货，未计入任何指标。"],
   notRecorded: ["{n} received lines have no original promise recorded and are not counted.", "有 {n} 个已收货订单行没有记录原始承诺交期，未计入统计。"],
   notRecordedOne: ["1 received line has no original promise recorded and is not counted.", "有 1 个已收货订单行没有记录原始承诺交期，未计入统计。"],
-  pending: ["{n} deliveries still have a line open with a shortfall: not in full yet, and left out of the in-full rate until every line is fully received or closed.", "有 {n} 次交付仍有订单行未收齐且未关闭：尚未足量，在各行收齐或关闭前不计入足量率。"],
-  pendingOne: ["1 delivery still has a line open with a shortfall: not in full yet, and left out of the in-full rate until every line is fully received or closed.", "有 1 次交付仍有订单行未收齐且未关闭：尚未足量，在各行收齐或关闭前不计入足量率。"],
+  pending: ["The {n} not in full yet are left out of this rate.", "尚未足量的 {n} 次不计入该比率。"],
+  pendingOne: ["The 1 not in full yet is left out of this rate.", "尚未足量的 1 次不计入该比率。"],
   revisedNote: ["{n} lines had their promised date revised after the PO was issued.", "有 {n} 个订单行在下达后修改过承诺交期。"],
   revisedNoteOne: ["1 line had its promised date revised after the PO was issued.", "有 1 个订单行在下达后修改过承诺交期。"],
   hiddenInvoices: ["Price variances are hidden: you cannot view supplier invoices.", "价格差异已隐藏：你没有查看采购发票的权限。"],
@@ -263,7 +263,7 @@ function rejectionText(row: SupplierScorecardRow, format: ReturnType<typeof useF
 }
 
 const small = "text-[12px] leading-[18px]";
-const behindLine = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,220px)_120px_88px]";
+const behindLine = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 sm:grid-cols-[minmax(0,1fr)_auto_120px_88px]";
 
 // One delivery: its PO, when it was due and arrived, what became of it, and
 // its lines. A line says when it arrived only where the lines differ.
@@ -315,9 +315,8 @@ function Drilldown({ row, metric, name }: { row: SupplierScorecardRow; metric: M
   const orders = metric === "notSent" ? row.notSentPurchaseOrders || [] : [];
   const invoices = metric === "priceVariances" ? row.invoices : [];
   return (
-    <div role="region" aria-label={metric === "all" || metric === "notSent" ? name : tr("drilldown", { metric: name })} className="px-3 pb-3" data-testid="supplier-performance-drilldown" data-metric={metric}>
-      {range && <p className={small} style={{ color: A.sub }} data-testid="supplier-performance-range">{range}</p>}
-      {metric === "inFull" && row.inFullPendingCount > 0 && <p className={small} style={{ color: A.sub }}>{tr("pending", { n: row.inFullPendingCount })}</p>}
+    <div role="region" aria-label={metric === "all" || metric === "notSent" ? name : tr("drilldown", { metric: name })} className="px-3 pb-3 pt-2" data-testid="supplier-performance-drilldown" data-metric={metric}>
+      {range && <p className={small} style={{ color: A.sub }}><span data-testid="supplier-performance-range">{range}</span>{metric === "inFull" && row.inFullPendingCount > 0 ? ` ${tr("pending", { n: row.inFullPendingCount })}` : ""}</p>}
       {metric === "notSent" && <p className={small} style={{ color: A.sub }}>{tr("notSentNote")}</p>}
       {!deliveries.length && !orders.length && !invoices.length && <p className={small} style={{ color: A.sub }}>{tr("noDrilldown")}</p>}
       {shown.length > 0 && <ul className={list}>{shown.map((delivery) => <DeliveryItem key={delivery.obligationId} delivery={delivery} metric={metric} />)}</ul>}

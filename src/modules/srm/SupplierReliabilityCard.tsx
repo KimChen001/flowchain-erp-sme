@@ -174,7 +174,7 @@ export function SupplierReliabilityCard({ suppliers, loadKey = 0, hidden = false
         <p className="px-5 py-6 text-center text-xs" style={{ color: A.sub }} data-testid="supplier-reliability-empty">{emptyText}</p>
       ) : (
         <div className={tableScrollClass} ref={listTableCardsRef}>
-          <table className={`w-full min-w-[690px] text-left ${tableBodyTextClass}`} data-testid="supplier-reliability-table">
+          <table className={`w-full min-w-[660px] text-left ${tableBodyTextClass}`} data-testid="supplier-reliability-table">
             <thead>
               <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
                 <th className={`${thClass} align-bottom`} style={{ color: A.gray1 }}>{t("Supplier")}</th>
@@ -187,7 +187,7 @@ export function SupplierReliabilityCard({ suppliers, loadKey = 0, hidden = false
                 const cells = [...(showRevisions ? revisionCells(row?.revisions ?? null) : []), ...(showReplies ? replyCells(row?.replies ?? null) : [])];
                 return (
                   <tr key={supplier.id} className={listRowClass} data-testid={`supplier-reliability-row-${supplier.id}`} style={{ borderBottom: index < rows.listed.length - 1 ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
-                    <td className={`${tdNameClass} max-w-[220px]`} title={supplier.supplierName}>
+                    <td className={`${tdNameClass} max-w-[160px] min-[900px]:max-w-[280px]`} title={supplier.supplierName}>
                       <EntityLink kind="supplier" id={supplier.id} className={`${tableLinkClass} block truncate`}>{supplier.supplierName}</EntityLink>
                       <div className="truncate text-xs" style={{ color: A.sub }}>{supplier.supplierCode}</div>
                     </td>

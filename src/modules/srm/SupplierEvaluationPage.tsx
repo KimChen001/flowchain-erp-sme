@@ -229,7 +229,7 @@ export default function SupplierEvaluationPage() {
             {/* Who the supplier is takes one column (its name over its code and
                 owner) and the tier is its own button, so the six indicators
                 and the tier fit beside each other from a tablet up. */}
-            <table className={`w-full min-w-[690px] text-left ${tableBodyTextClass}`} data-testid="supplier-evaluation-table">
+            <table className={`w-full min-w-[660px] text-left ${tableBodyTextClass}`} data-testid="supplier-evaluation-table">
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
                   <th className={`${thClass} align-bottom`} style={{ color: A.gray1 }}>{t("Supplier")}</th>
@@ -244,7 +244,7 @@ export default function SupplierEvaluationPage() {
                   return (
                     <Fragment key={row.id}>
                       <tr className={listRowClass} data-testid={`supplier-evaluation-row-${row.id}`} style={{ borderBottom: index < shown.length - 1 || editing === row.id ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
-                        <td className={`${tdNameClass} max-w-[220px]`} title={[row.supplierName, under].join(" · ")}>
+                        <td className={`${tdNameClass} max-w-[160px] min-[900px]:max-w-[280px]`} title={[row.supplierName, under].join(" · ")}>
                           <EntityLink kind="supplier" id={row.id} className={`${tableLinkClass} block truncate`}>{row.supplierName}</EntityLink>
                           <div className="truncate text-xs" style={{ color: A.sub }}>{under}</div>
                           {row.status !== "active" && <div className="mt-0.5"><StatusChip label={t(STATUS_LABEL[row.status])} tone={statusToneOf(row.status)} /></div>}
