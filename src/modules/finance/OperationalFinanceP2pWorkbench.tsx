@@ -809,7 +809,7 @@ function FinanceList({
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={thClass} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
+                  <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("poReceipt")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("invoiceDate")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.amount")}</th>
@@ -878,7 +878,7 @@ function FinanceList({
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={thClass} style={{ color: A.gray1 }}>{tr("payableNumber")}</th>
+                  <th className={`${thClass} w-[45%]`} style={{ color: A.gray1 }}>{tr("payableNumber")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("dueDate")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("outstanding")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{t("finance.status")}</th>

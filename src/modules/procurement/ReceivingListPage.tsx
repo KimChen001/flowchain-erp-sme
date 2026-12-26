@@ -151,7 +151,7 @@ export function ReceivingListPage() {
             <thead>
               <tr style={listHeadRowStyle}>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("收货单", "Receipt")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("采购订单", "Purchase order")}</th>
+                <th className={`${thClass} w-[45%]`} style={{ color: A.gray1 }}>{tr("采购订单", "Purchase order")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{tr("合格", "Accepted")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("到货日期", "Arrival date")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("状态", "Status")}</th>

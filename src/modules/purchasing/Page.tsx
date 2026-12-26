@@ -1880,7 +1880,7 @@ export default function PurchasingOrdersPage({
           <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} data-testid="po-list-table">
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={thClass} style={{ color: A.gray1 }}>{say("PO number", "采购订单号")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{say("PO number", "采购订单号")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("状态")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{say("Expected", "预计到货")}</th>

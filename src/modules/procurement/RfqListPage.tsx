@@ -202,7 +202,7 @@ export function RfqListPage() {
             <thead>
               <tr style={listHeadRowStyle}>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("rfq")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("subject")}</th>
+                <th className={`${thClass} w-full`} style={{ color: A.gray1 }}>{tr("subject")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("quotes")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("due")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("status")}</th>

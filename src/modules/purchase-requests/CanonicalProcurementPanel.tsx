@@ -1455,7 +1455,9 @@ export default function CanonicalProcurementPanel({
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  {[tr("requestNumber"), tr("item"), tr("needBy")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
+                  <th className={thClass} style={{ color: A.gray1 }}>{tr("requestNumber")}</th>
+                  <th className={`${thClass} w-full`} style={{ color: A.gray1 }}>{tr("item")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{tr("needBy")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("amount")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("status")}</th>
                   <th aria-label={tr("actions")} />

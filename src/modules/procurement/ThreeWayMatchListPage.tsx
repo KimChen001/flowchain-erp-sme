@@ -165,7 +165,7 @@ export function ThreeWayMatchListPage() {
           <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} data-testid="three-way-match-table">
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("match")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{tr("match")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("documents")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{tr("invoiceAmount")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{tr("varianceAmount")}</th>
