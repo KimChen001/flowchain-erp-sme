@@ -42,7 +42,7 @@ export function ActionableMetricCard({
             narrow (two cards to a row on a phone) and wraps rather than run
             past the card; short values keep the KPI size. */}
         <div className="@container min-w-0">
-          <div className={`fc-kpi-value [overflow-wrap:anywhere] ${value.length > 9 ? "@max-[200px]:text-[18px] @max-[200px]:leading-6 @max-[135px]:text-[16px] @max-[135px]:leading-5" : ""}`} style={{ color: color === A.red && value !== "0" ? A.red : A.label }}>{value}</div>
+          <div className={`fc-kpi-value [overflow-wrap:anywhere] ${value.length > 9 ? "@max-[200px]:text-[18px] @max-[200px]:leading-6 @max-[135px]:text-[16px] @max-[135px]:leading-5" : ""}`} style={{ color: color === A.red && /[1-9]/.test(value) ? A.red : A.label }}>{value}</div>
           <div className="fc-label" style={{ color: A.sub }}>{copy(label)}</div>
         </div>
       </Card>
