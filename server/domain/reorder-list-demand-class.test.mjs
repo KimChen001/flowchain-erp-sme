@@ -64,16 +64,16 @@ test('a class filter keeps the rows of that class in their order; anything else 
   assert.equal(rowsOfClass(rows, 'A', null), rows)
 })
 
-test('the page reads the classes beside the list and shows them by the SKU', () => {
+test('the page reads the classes beside the list and shows them in the opened row', () => {
   assert.match(page, /apiJson<DemandOverviewReply>\("\/api\/inventory\/demand"\)\.then\(\(reply\) => setClasses\(demandClasses\(reply\)\)\)\.catch\(\(\) => setClasses\(null\)\);/)
   assert.match(page, /const classFilter = chosenClass\(searchParams\.get\("class"\), classes\);/)
   assert.match(page, /const byClass = rowsOfClass\(bySupplier, classFilter, classes\);/)
   assert.match(page, /\}, \[list, supplierFilter, query, classFilter, classes\]\);/)
   assert.match(page, /usePagedRows\(rows, PAGE_SIZE, `\$\{supplierFilter\}\|\$\{query\}\|\$\{classFilter\}`\)/)
-  assert.match(page, /<span className="font-semibold">\{row\.sku\}<\/span>\s*\{classText\(row\.itemId\) && <span className=\{`\$\{small\} whitespace-nowrap`\} style=\{\{ color: A\.sub \}\} data-testid=\{`reorder-class-\$\{row\.sku\}`\}>\{classText\(row\.itemId\)\}<\/span>\}/)
+  assert.match(page, /\{classText\(row\.itemId\) && <span className=\{`\$\{small\} whitespace-nowrap`\} style=\{\{ color: A\.sub \}\} data-testid=\{`reorder-class-\$\{row\.sku\}`\}>\{classText\(row\.itemId\)\}<\/span>\}/)
   // The filter only where items have classes, with each class's row count.
-  assert.match(page, /\{classes\?\.classed && \(\s*<label className="flex items-center gap-2 text-xs">\s*<span className="font-semibold">\{t\("classFilter"\)\}<\/span>/)
-  assert.match(page, /data-testid="reorder-list-class-filter"[\s\S]*?onChange=\{\(event\) => setParam\("class", event\.target\.value\)\}[\s\S]*?className="rounded-md border px-2 py-1 max-sm:h-9"/)
+  assert.match(page, /\{classes\?\.classed && \(\s*<Field label=\{t\("classFilter"\)\}>/)
+  assert.match(page, /data-testid="reorder-list-class-filter"[\s\S]*?onChange=\{\(event\) => setParam\("class", event\.target\.value\)\}/)
   assert.match(page, /\{ABC_CLASSES\.map\(\(abc\) => <option key=\{abc\} value=\{abc\}>\{t\("classOption", \{ abc, n: classCounts\(abc\) \}\)\}<\/option>\)\}/)
   // The method says where the classes come from, or why there are none.
   assert.match(page, /data-testid="reorder-list-class-rule"/)

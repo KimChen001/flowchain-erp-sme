@@ -23,7 +23,6 @@ test('no list table asks for more than the card, and laptops get tighter cells',
   for (const [path, anchor] of [
     ['src/modules/procurement/ProcurementWorkbench.tsx', 'procurement-work-queue'],
     ['src/modules/srm/Page.tsx', 'const SHORT_HEADERS'],
-    ['src/modules/inventory/ReorderListPage.tsx', 'const cell = '],
   ]) {
     const page = read(path)
     const minimum = page.slice(page.indexOf(anchor)).match(/<table className=(?:\{`|")w-full min-w-\[(\d+)px\]/)

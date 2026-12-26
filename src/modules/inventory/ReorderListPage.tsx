@@ -667,7 +667,7 @@ export default function ReorderListPage() {
               title={t("search")}
               activeFilters={[supplierFilter, classFilter].filter(Boolean).length}
               actions={<>
-                <button type="button" onClick={() => load()} aria-label={t("refresh")} className="rounded-md p-2" style={{ color: A.blue }}><RefreshCw size={14} /></button>
+                <button type="button" onClick={() => load()} aria-label={t("refresh")} className="rounded-md p-2 max-sm:hidden" style={{ color: A.blue }}><RefreshCw size={14} /></button>
                 {/* The rows shown, in a spreadsheet, as on the other lists. */}
                 <span data-testid="reorder-list-export"><ExportButton onClick={exportRows} /></span>
               </>}
