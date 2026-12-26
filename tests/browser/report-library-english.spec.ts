@@ -88,7 +88,7 @@ test('the overdue purchase orders line opens the overdue scope of the open purch
   await library.getByRole('link', { name: 'Overdue purchase orders' }).click();
   await expect(page).toHaveURL(/\/app\/reports\/procurement\?scope=overdue/);
   const report = page.getByTestId('open-purchase-orders-report');
-  await expect(report.getByRole('button', { name: 'Overdue', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(report.getByRole('button', { name: /^Overdue \d+$/ })).toHaveAttribute('aria-pressed', 'true');
   await report.getByText('Metric definitions', { exact: true }).click();
   await expect(report).toContainText('Drafts, orders pending approval, and rejected, cancelled or fully received orders are excluded.');
   await expect(report).not.toContainText('Drafts awaiting completion are included');
