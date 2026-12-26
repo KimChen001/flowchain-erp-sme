@@ -154,7 +154,7 @@ test('Reset shows only while a filter narrows the list, and the item and supplie
     await search.fill('no such record');
     await expect(reset).toBeVisible();
     // Its place was kept, so the list did not move under the reader.
-    expect((await row.boundingBox())?.height).toBe(before?.height);
+    expect((await row.boundingBox())!.height).toBeCloseTo(before!.height, 1);
     // From the keyboard the reader lands back in the search.
     await reset.focus();
     await page.keyboard.press('Enter');

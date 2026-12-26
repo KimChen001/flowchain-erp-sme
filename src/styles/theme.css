@@ -319,6 +319,13 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
   }
 }
 
+/* A table that ends its card is cut to the card's round corners: its sticky
+   first cell is painted white, and a row under the pointer is tinted. */
+.fc-module-content .overflow-x-auto:last-child:has(> table) {
+  border-bottom-left-radius: calc(var(--radius) + 3px);
+  border-bottom-right-radius: calc(var(--radius) + 3px);
+}
+
 /* The numbers above a list: one row that they share evenly, so none stands
    alone under the others. Two to a row on a phone, where an odd last one
    takes the whole row. */
