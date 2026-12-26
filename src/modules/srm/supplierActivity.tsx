@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { A, Card } from "../../components/ui";
+import { LayoutGroup, motion } from "motion/react";
+import { A, Card, FoldCard } from "../../components/ui";
 import { EntityLink } from "../../components/business/EntityLink";
 import { apiJson } from "../../lib/api-client";
 import { useI18n } from "../../i18n/I18n";
@@ -40,12 +41,11 @@ const COPY: Record<string, [string, string]> = {
   latest: ["The latest {shown} of {total} purchase orders.", "显示最近 {shown} 张，共 {total} 张采购订单。"],
   po: ["Purchase order", "采购订单"], date: ["Date", "日期"], status: ["Status", "状态"], promised: ["Promised", "承诺交期"], amount: ["Amount", "金额"],
   overdueBy: ["{n} days overdue", "逾期 {n} 天"], overdueByOne: ["1 day overdue", "逾期 1 天"],
-  invoices: ["Supplier invoices", "采购发票"], invoice: ["Invoice", "发票"], match: ["Match", "匹配"],
+  orders: ["Purchase orders", "采购订单"], invoices: ["Supplier invoices", "采购发票"], invoice: ["Invoice", "发票"], match: ["Match", "匹配"],
   invoicesHidden: ["Supplier invoices are hidden for your role.", "你的角色看不到采购发票。"],
   noInvoices: ["No supplier invoices yet.", "暂无采购发票。"],
   moreInvoices: ["Showing the latest 20 invoices.", "仅显示最近 20 张发票。"],
   issuesHidden: ["Hidden for your role: you cannot read the records behind these signals.", "你的角色不可见：你无法查看这些信号对应的记录。"],
-  order: ["Most overdue first, then the oldest open. The same order as the assistant.", "逾期最久的在前，其次是最早未结的，与 AI 助手的顺序一致。"],
   po_overdue: ["Purchase order {n} days overdue", "采购订单逾期 {n} 天"], po_overdue_one: ["Purchase order 1 day overdue", "采购订单逾期 1 天"],
   grn_rejected_qty: ["Receipt with {qty} rejected", "收货拒收 {qty}"],
   invoice_variance: ["Invoice variance {amount}", "发票差异 {amount}"],
@@ -122,31 +122,61 @@ const Note = ({ children, testId }: { children: React.ReactNode; testId?: string
   <p data-testid={testId} className="mt-2 text-xs" style={{ color: A.sub }}>{children}</p>
 );
 
-// The two detail cards. Their titles and empty texts come from the page,
-// which keeps its existing copy.
+// The two detail cards, what needs following up first. Their titles and empty
+// texts come from the page, which keeps its existing copy. A card with nothing
+// in it is one line; orders and invoices share one card and a switch.
 export function SupplierActivityCards({ supplierId, titles, empty }: { supplierId: string; titles: { orders: string; risks: string }; empty: { orders: string; risks: string } }) {
   const t = useCopy();
   const f = useSupplierActivityFormat();
   const billStatusLabel = useFinanceStatusLabel();
   const { issueText } = useSupplierIssueText();
   const { data, error, loading, reload } = useSupplierActivity(supplierId);
-  const status = (testId: string) => (loading && !data
-    ? <Note testId={`${testId}-loading`}>{t("loading")}</Note>
-    : error
-      ? <div role="alert" className="mt-2 flex items-center gap-2 text-xs" style={{ color: A.danger }}>{t("loadFailed")}<button type="button" className="underline" onClick={reload}>{t("retry")}</button></div>
-      : null);
+  const [shown, setShown] = useState<"orders" | "invoices">("orders");
   const orders = data?.purchaseOrders;
   const invoices = data?.invoices;
   const issues = data?.issues;
   const issueDate = (issue: Issue) => (issue.when.date ? t(issue.when.kind === "open" ? "since" : "due", { date: f.day(issue.when.date) }) : "");
+  if (!data) {
+    const line = error
+      ? <span role="alert" style={{ color: A.danger }}>{t("loadFailed")} <button type="button" className="underline" onClick={reload}>{t("retry")}</button></span>
+      : loading ? t("loading") : null;
+    return <FoldCard title={titles.orders} line={line} data-testid="supplier-purchase-records" />;
+  }
+  const nothingBought = orders && !orders.rows.length && invoices && !invoices.rows.length;
   return (
     <>
-      <Card className="p-4 sm:p-5" data-testid="supplier-purchase-records">
-        <h2 className="fc-section-title" style={{ color: A.label }}>{titles.orders}</h2>
-        {status("supplier-purchase-records")}
-        {data && !orders ? <Note testId="supplier-orders-hidden">{t("ordersHidden")}</Note> : null}
-        {orders && !orders.rows.length ? <div className="py-8 text-center text-xs" style={{ color: A.sub }}>{empty.orders}</div> : null}
-        {orders && orders.rows.length ? (
+      {!issues || !issues.length
+        ? <FoldCard title={titles.risks} line={issues ? empty.risks : <span data-testid="supplier-risks-hidden">{t("issuesHidden")}</span>} data-testid="supplier-risks" />
+        : <Card className="p-4 sm:p-5" data-testid="supplier-risks">
+          <h2 className="fc-section-title" style={{ color: A.label }}>{titles.risks}</h2>
+          <ul className="mt-3 space-y-2 text-xs">
+            {issues.map((issue) => (
+              <li key={issue.id} className="flex flex-wrap items-baseline gap-x-2" data-testid="supplier-risk">
+                <EntityLink kind={issue.entityType} id={issue.entityId} className="font-medium text-blue-600">{issue.label}</EntityLink>
+                <span>{issueText(issue)}</span>
+                {issueDate(issue) ? <span style={{ color: A.sub }}>{issueDate(issue)}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </Card>}
+      {nothingBought ? <FoldCard title={titles.orders} line={empty.orders} data-testid="supplier-purchase-records" /> : <Card className="p-4 sm:p-5" data-testid="supplier-purchase-records">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h2 className="fc-section-title" style={{ color: A.label }}>{titles.orders}</h2>
+          <LayoutGroup id="supplier-records">
+            <div role="tablist" aria-label={titles.orders} className="flex gap-1">
+              {(["orders", "invoices"] as const).map((kind) => (
+                <button key={kind} type="button" role="tab" aria-selected={shown === kind} data-testid={`supplier-records-${kind}`} onClick={() => setShown(kind)}
+                  className={`relative whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium ${shown === kind ? "text-blue-700" : "text-slate-600 hover:bg-slate-100"}`}>
+                  {shown === kind && <motion.span layoutId="supplier-records-pill" className="fc-subnav-pill" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} />}
+                  <span className="relative">{t(kind)}</span>
+                </button>
+              ))}
+            </div>
+          </LayoutGroup>
+        </div>
+        {shown === "orders" && !orders ? <Note testId="supplier-orders-hidden">{t("ordersHidden")}</Note> : null}
+        {shown === "orders" && orders && !orders.rows.length ? <Note>{empty.orders}</Note> : null}
+        {shown === "orders" && orders && orders.rows.length ? (
           <div className={`mt-3 ${tableScrollClass}`} ref={listTableCardsRef}>
             <table className={`w-full ${tableBodyTextClass}`}>
               <thead><tr style={{ ...listHeadRowStyle, color: A.gray1 }}>
@@ -169,11 +199,10 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
             {!data?.visibility.orderAmounts ? <Note testId="supplier-order-amounts-hidden">{t("amountsHidden")}</Note> : null}
           </div>
         ) : null}
-        {data ? (
-          <div className="mt-4" data-testid="supplier-invoice-records">
-            <h3 className="text-[13px] font-semibold leading-5" style={{ color: A.label }}>{t("invoices")}</h3>
+        {shown === "invoices" ? (
+          <div data-testid="supplier-invoice-records">
             {!invoices ? <Note testId="supplier-invoices-hidden">{t("invoicesHidden")}</Note> : !invoices.rows.length ? <Note>{t("noInvoices")}</Note> : (
-              <div className={`mt-2 ${tableScrollClass}`} ref={listTableCardsRef}>
+              <div className={`mt-3 ${tableScrollClass}`} ref={listTableCardsRef}>
                 <table className={`w-full ${tableBodyTextClass}`}>
                   <thead><tr style={{ ...listHeadRowStyle, color: A.gray1 }}>
                     <th className={thClass}>{t("invoice")}</th><th className={thClass}>{t("date")}</th><th className={thClass}>{t("status")}</th><th className={thClass}>{t("match")}</th>
@@ -198,27 +227,7 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
             )}
           </div>
         ) : null}
-      </Card>
-      <Card className="p-4 sm:p-5" data-testid="supplier-risks">
-        <h2 className="fc-section-title" style={{ color: A.label }}>{titles.risks}</h2>
-        {status("supplier-risks")}
-        {data && !issues ? <Note testId="supplier-risks-hidden">{t("issuesHidden")}</Note> : null}
-        {issues && !issues.length ? <div className="py-8 text-center text-xs" style={{ color: A.sub }}>{empty.risks}</div> : null}
-        {issues && issues.length ? (
-          <>
-            <ul className="mt-3 space-y-2 text-xs">
-              {issues.map((issue) => (
-                <li key={issue.id} className="flex flex-wrap items-baseline gap-x-2" data-testid="supplier-risk">
-                  <EntityLink kind={issue.entityType} id={issue.entityId} className="font-medium text-blue-600">{issue.label}</EntityLink>
-                  <span>{issueText(issue)}</span>
-                  {issueDate(issue) ? <span style={{ color: A.sub }}>{issueDate(issue)}</span> : null}
-                </li>
-              ))}
-            </ul>
-            <Note>{t("order")}</Note>
-          </>
-        ) : null}
-      </Card>
+      </Card>}
     </>
   );
 }
