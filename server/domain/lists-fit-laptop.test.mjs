@@ -33,7 +33,7 @@ test('the line tables of a request, a receipt, an RFQ and a supplier fit it too'
     ['src/modules/procurement/CanonicalRfqDetailPage.tsx', 2],
   ]) assert.equal((read(path).match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
   // Earlier prices are under the supplied item, not a column of their own.
-  assert.match(read('src/modules/srm/Page.tsx'), /<\/EntityLink>[\s\S]{0,700}testId=\{`supplied-item-price-history-\$\{r\.itemId\}`\}/)
+  assert.match(read('src/modules/srm/Page.tsx'), /<\/EntityLink>[\s\S]{0,1200}testId=\{`supplied-item-price-history-\$\{r\.itemId\}`\}/)
 })
 
 test('the inventory, returns and sales invoice lists fit the same window, with no Details or View button', () => {

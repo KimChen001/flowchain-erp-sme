@@ -706,15 +706,15 @@ export default function SupplierMasterPage({
                   <Fragment key={r.relationshipId}>
                   <tr className={listRowClass} style={listRowStyle(index, suppliedItems.pageRows.length)}>
                     <td className={`${tdClass} min-w-[160px]`}>
-                      <EntityLink kind="item" id={r.itemId} className={tableLinkClass}>
-                        {r.item?.sku || r.itemId} · {r.item?.itemName || ""}
-                      </EntityLink>
-                      {/* In use and approved is the usual case, so only what differs says so. */}
-                      {(r.preferred || !r.approved || !r.active) && <div className="mt-1 flex flex-wrap gap-1.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <EntityLink kind="item" id={r.itemId} className={tableLinkClass}>
+                          {r.item?.sku || r.itemId} · {r.item?.itemName || ""}
+                        </EntityLink>
+                        {/* In use and approved is the usual case, so only what differs says so. */}
                         {r.preferred && <StatusChip label={copy("Preferred")} tone="info" />}
                         {!r.approved && <StatusChip label={copy("Not approved")} tone="warning" />}
                         {!r.active && <StatusChip label={copy("停用")} tone="neutral" />}
-                      </div>}
+                      </div>
                       {relationshipHistory.state !== "hidden" && relationshipHistoryKey(r) && <PriceHistoryFacts history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
                     </td>
                     <td className={tdNumericRightClass}>{r.leadTimeDays == null ? "—" : formatNumber(r.leadTimeDays)}</td>
