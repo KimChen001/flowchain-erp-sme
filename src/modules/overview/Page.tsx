@@ -418,13 +418,16 @@ function RuntimeHomepage() {
                           <Link to={item.href} className="p-1 max-sm:p-2.5" aria-label={labelOf(item)}><ArrowRight size={16} /></Link>
                         </li>
                       ))}
-                      {rows.length > GROUP_ROWS ? (
+                      {total > rows.length || rows.length > GROUP_ROWS ? (
                         <li className="px-3 py-2">
-                          <button type="button" className={`text-xs font-medium text-blue-600 hover:underline ${PHONE_TAP}`} onClick={() => setFullKinds((full) => ({ ...full, [kind]: !full[kind] }))} data-testid="today-work-group-all">
-                            {fullKinds[kind] ? t("showFewer") : t("showAll", { n: rows.length })}
-                          </button>
-                          {/* More than the page was sent: the list has them all. */}
-                          {total > rows.length ? <Link to={KIND_LISTS[kind]} className={`ml-4 text-xs ${LINK} ${PHONE_TAP}`} data-testid="today-work-group-list">{t("openList", { n: total })}</Link> : null}
+                          {/* More than the page was sent: its list page has them all. */}
+                          {total > rows.length ? (
+                            <Link to={KIND_LISTS[kind]} className={`text-xs ${LINK} ${PHONE_TAP}`} data-testid="today-work-group-list">{t("openList", { n: total })}</Link>
+                          ) : (
+                            <button type="button" className={`text-xs font-medium text-blue-600 hover:underline ${PHONE_TAP}`} onClick={() => setFullKinds((full) => ({ ...full, [kind]: !full[kind] }))} data-testid="today-work-group-all">
+                              {fullKinds[kind] ? t("showFewer") : t("showAll", { n: rows.length })}
+                            </button>
+                          )}
                         </li>
                       ) : null}
                     </ul>

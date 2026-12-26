@@ -939,7 +939,7 @@ function FinanceList({
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id} data-testid="supplier-credit-row">
                       <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
                         <RecordCell title={[row.creditMemoNumber, row.supplierName].filter(Boolean).join(" · ")} under={[row.supplierName]}>
-                          <Link className={tableLinkClass} to={creditPath("supplier", id)}>{String(row.creditMemoNumber || id)}</Link>
+                          <Link className="font-semibold text-blue-600 hover:underline" to={creditPath("supplier", id)}>{String(row.creditMemoNumber || id)}</Link>
                         </RecordCell>
                       </td>
                       {/* The invoice it lowers, and the return or the reason under it. */}
