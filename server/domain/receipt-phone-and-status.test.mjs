@@ -39,7 +39,9 @@ test('a posted or reversed receipt shows one status, and its creation reads Reco
 test('the receipt page shows the rejection reason, turns its lines into cards on a phone and puts Post first', () => {
   assert.match(page, /data-testid="receiving-line-rejection-reason"/)
   assert.match(page, /ref=\{listTableCardsRef\} data-testid="receiving-lines"/)
-  assert.match(page, /data-card-title=\{label === itemColumn \? "" : undefined\}/)
+  // The item and its SKU are the first column, so they title the card; a column that is nothing on every line is left out.
+  assert.match(page, /const showRejected = detail\.lines\.some\(\(line\) => some\(line\.rejectedQuantity\)\);/)
+  assert.match(page, /const showBefore = detail\.lines\.some\(\(line\) => some\(line\.previouslyReceivedQuantity\)\);/)
   // The next step comes before Print: Submit for a draft, Post once submitted.
   const actions = page.slice(page.indexOf('The next step first'))
   const at = (marker) => actions.indexOf(marker)

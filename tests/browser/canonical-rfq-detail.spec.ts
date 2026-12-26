@@ -132,7 +132,7 @@ test("direct RFQ refresh uses only the encoded exact endpoint", async ({ page, r
   });
 
   await page.goto(`/app/procurement/rfq/${encodeURIComponent(RFQ_ID)}`);
-  await expect(page.getByTestId("rfq-line-LOCAL-DEMO-RFQL-001")).toContainText("第 1 行");
+  await expect(page.getByTestId("rfq-line-LOCAL-DEMO-RFQL-001")).toContainText("50 件");
   await expect(page.getByTestId("rfq-quotation-LOCAL-DEMO-QUOTE-001")).toContainText("Acme Components");
   await page.reload();
   await expect(page.getByTestId("rfq-quotation-line-LOCAL-DEMO-REVLINE-002")).toBeVisible();

@@ -1333,14 +1333,14 @@ export default function CanonicalProcurementPanel({
           ]}
         >
         <ListCard title={tr("lines")}>
-          {/* Fits a 1440 px window: the item, supplier, place and notes wrap
-              to two lines instead of widening the table; on a phone each line
-              is a card (ListCard). */}
+          {/* Fits a 750 px window: a line's note is under its item, and the
+              place it goes to under its date; on a phone each line is a card
+              (ListCard). */}
           <div className={tableScrollClass}>
-            <table className={`w-full min-w-[860px] text-left ${tableBodyTextClass}`} data-testid="pr-detail-lines">
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} data-testid="pr-detail-lines">
               <thead>
                 <tr style={listHeadRowStyle}>
-                  {[tr("item"), tr("supplier"), tr("quantityPrice"), tr("needBy"), tr("deliverTo"), copy("行级内部备注")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
+                  {[tr("item"), tr("supplier"), tr("quantityPrice"), tr("needBy")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("amount")}</th>
                 </tr>
               </thead>
@@ -1350,6 +1350,8 @@ export default function CanonicalProcurementPanel({
                     <td className={`${tdClass} min-w-[150px] max-w-[240px]`}>
                       <div className="line-clamp-2 font-medium" style={{ color: A.label }} title={line.itemNameSnapshot}>{line.itemNameSnapshot || "—"}</div>
                       <div className="text-[11px]" style={{ color: A.sub }}>{line.sku || tr("nonCatalog")}</div>
+                      {/* Two lines in the table; whole on a phone card, where there is no tooltip to read the rest. */}
+                      {line.internalLineComment && <div className="mt-1 text-[11px]" style={{ color: A.sub }}><div className="line-clamp-2 max-sm:line-clamp-none max-sm:whitespace-normal max-sm:break-words" title={line.internalLineComment} data-testid="pr-detail-line-note">{line.internalLineComment}</div></div>}
                     </td>
                     <td className={`${tdClass} min-w-[130px] max-w-[220px]`}>
                       <div>{line.supplierSnapshot?.supplierName || line.supplierId || "—"}</div>
@@ -1361,10 +1363,10 @@ export default function CanonicalProcurementPanel({
                         ? `${quantityText(line)} × ${line.estimatedUnitPrice === null || line.estimatedUnitPrice === undefined || line.estimatedUnitPrice === "" ? "—" : formatUnitPrice(Number(line.estimatedUnitPrice), line.currency || selected.defaultCurrency, locale)}`
                         : copy("金额 / 服务型")}
                     </td>
-                    <td className={tdNowrapClass} style={{ color: A.sub }}>{dayText(line.needByDate || selected.defaultNeedByDate)}</td>
-                    <td className={`${tdClass} min-w-[110px] max-w-[200px]`}>{warehouseName(line.targetWarehouseId) || "—"}</td>
-                    {/* Two lines in the table; whole on a phone card, where there is no tooltip to read the rest. */}
-                    <td className={`${tdClass} min-w-[150px] max-w-[240px] max-sm:max-w-none`}><div className="line-clamp-2 max-sm:line-clamp-none max-sm:whitespace-normal max-sm:break-words" title={line.internalLineComment} data-testid="pr-detail-line-note">{line.internalLineComment || "—"}</div></td>
+                    <td className={tdNowrapClass}>
+                      {dayText(line.needByDate || selected.defaultNeedByDate)}
+                      {warehouseName(line.targetWarehouseId) && <div className="max-w-[160px] truncate text-[11px]" style={{ color: A.sub }} title={`${tr("deliverTo")}: ${warehouseName(line.targetWarehouseId)}`}>{warehouseName(line.targetWarehouseId)}</div>}
+                    </td>
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{amount(line.estimatedAmount, line.currency || selected.defaultCurrency)}</td>
                   </tr>
                 ))}

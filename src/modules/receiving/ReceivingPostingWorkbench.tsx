@@ -10,7 +10,7 @@ import { useRouteAvailability } from "../../app/routeAvailability";
 import { A, Card, FoldCard, useConfirm } from "../../components/ui";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
-import { listTableCardsRef, tableMinSmClass, tableScrollClass, tdClass, tdIdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { tableBodyTextClass, listTableCardsRef, tableScrollClass, tdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useI18n } from "../../i18n/I18n";
@@ -449,15 +449,19 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   // other than the receipt's warehouse, which the header already names.
   const warehouseKey = (warehouse?: { id?: string; name?: string; code?: string } | null) => warehouse ? warehouse.id || warehouse.code || warehouse.name || "" : "";
   const showLineWarehouse = detail.lines.some((line) => warehouseKey(line.warehouse) !== warehouseKey(grn.warehouse));
-  // On a phone each line is a card (listTableCardsRef) titled by its item.
-  const itemColumn = say("Item", "物料");
+  // Columns that would hold the same nothing on every line are left out:
+  // received before, rejected, and a posted quantity equal to the accepted one.
+  const some = (value: unknown) => /[1-9]/.test(String(value ?? ""));
+  const showBefore = detail.lines.some((line) => some(line.previouslyReceivedQuantity));
+  const showRejected = detail.lines.some((line) => some(line.rejectedQuantity));
+  const showPosted = grn.postingStatus === "posted" && detail.lines.some((line) => Number(line.currentlyAppliedQuantity || 0) !== Number(line.documentAcceptedQuantity || 0));
   // A posted receipt counts only the receipts posted before it, and what was
   // still open right after it; one not posted (or reversed) shows everything
   // posted so far and what is open now (receiptLineProgress on the server).
   const lineColumns: Array<[string, boolean]> = [
-    ["SKU", false], [itemColumn, false], [say("Ordered", "订购"), true], [say("Received before", "此前已收"), true],
-    [say("Accepted", "本单合格"), true], [say("Posted qty", "已过账数量"), true], [say("Rejected", "拒收"), true],
-    [grn.postingStatus === "posted" ? say("Open after", "本单后未收") : say("Open", "未收"), true], ...(showLineWarehouse ? [[say("Warehouse", "仓库"), false] as [string, boolean]] : []), [say("Location", "库位"), false], [say("Unit", "单位"), false],
+    [say("Item", "物料"), false], [say("Ordered", "订购"), true], ...(showBefore ? [[say("Received before", "此前已收"), true] as [string, boolean]] : []),
+    [say("Accepted", "本单合格"), true], ...(showPosted ? [[say("Posted qty", "已过账数量"), true] as [string, boolean]] : []), ...(showRejected ? [[say("Rejected", "拒收"), true] as [string, boolean]] : []),
+    [grn.postingStatus === "posted" ? say("Open after", "本单后未收") : say("Open", "未收"), true], ...(showLineWarehouse ? [[say("Warehouse", "仓库"), false] as [string, boolean]] : []), [say("Location", "库位"), false],
   ];
   // Every balance matching its movements is said in one line; the table
   // opens on request. Any difference shows the table at once.
@@ -465,7 +469,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     ? say("The balance matches its movements.", "该库存余额与库存移动一致。")
     : say(`All ${reconciliationEntries.length} balances match their movements.`, `全部 ${reconciliationEntries.length} 个库存余额与库存移动一致。`);
   const reconciliationColumns: Array<[string, boolean]> = [
-    ["SKU", false], [say("Warehouse", "仓库"), false], [say("Location", "库位"), false], [say("Calculated from movements", "按库存移动计算"), true],
+    ["SKU", false], [say("Calculated from movements", "按库存移动计算"), true],
     [say("Recorded balance", "账面余额"), true], [say("Difference", "差异"), true], [say("Status", "状态"), false],
   ];
   const shownLinks = links.filter((link) => link.count > 0);
@@ -473,12 +477,10 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   // The timeline's one line says what someone last did (posted, reversed),
   // before the stock and order lines the system wrote at the same moment.
   const lastEvent = [...shownEvents].reverse().find((event) => event.type === "audit") || shownEvents[shownEvents.length - 1];
-  const reconciliationTable = <div id="receiving-reconciliation-table" className={tableScrollClass} ref={listTableCardsRef}><table className={tableMinSmClass}>
+  const reconciliationTable = <div id="receiving-reconciliation-table" className={tableScrollClass} ref={listTableCardsRef}><table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
         <thead><tr style={listHeadRowStyle}>{reconciliationColumns.map(([label, numeric]) => <th key={label} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
         <tbody>{reconciliationEntries.map((entry, index) => <tr key={`${entry.sku}-${entry.warehouseId || ''}-${entry.locationKey}`} className={listRowClass} style={listRowStyle(index, reconciliationEntries.length)}>
-          <td className={tdIdClass}>{entry.sku}</td>
-          <td className={tdClass}>{warehouseName(entry.warehouseId) || say("No warehouse", "未指定仓库")}</td>
-          <td className={tdNowrapClass}>{recordedLocation(entry.sku, entry.locationKey)}</td>
+          <td className={tdNowrapClass}><div className="font-medium tabular-nums">{entry.sku}</div><div className="text-xs" style={{ color: A.sub }}>{warehouseName(entry.warehouseId) || say("No warehouse", "未指定仓库")} · {recordedLocation(entry.sku, entry.locationKey)}</div></td>
           <td className={tdNumericRightClass}>{qty(entry.calculatedQuantity)}</td>
           <td className={tdNumericRightClass}>{entry.recordedQuantity == null ? unavailable : qty(entry.recordedQuantity)}</td>
           <td className={`${tdNumericRightClass} ${entry.differenceQuantity != null && /[1-9]/.test(entry.differenceQuantity) ? 'text-red-700' : ''}`}>{qty(entry.differenceQuantity)}</td>
@@ -522,24 +524,22 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
 
     <section className={`overflow-hidden ${CARD}`} style={cardStyle}>
       <div className="border-b px-4 py-3"><h2 className="fc-section-title" style={sectionTitleStyle}>{say("Receiving lines", "收货明细")}</h2></div>
-      <div className={tableScrollClass} ref={listTableCardsRef} data-testid="receiving-lines"><table className={tableMinSmClass}>
-        <thead><tr style={listHeadRowStyle}>{lineColumns.map(([label, numeric]) => <th key={label} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }} data-card-title={label === itemColumn ? "" : undefined}>{label}</th>)}</tr></thead>
+      <div className={tableScrollClass} ref={listTableCardsRef} data-testid="receiving-lines"><table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
+        <thead><tr style={listHeadRowStyle}>{lineColumns.map(([label, numeric], index) => <th key={label} className={`${numeric ? thRightClass : thClass} ${index ? "" : "w-[36%]"}`} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
         <tbody>{detail.lines.map((line, index) => <tr key={line.id} className={listRowClass} style={listRowStyle(index, detail.lines.length)}>
-          <td className={tdIdClass}>{line.sku}</td>
-          <td className={tdNowrapClass}><div className="max-w-[320px] truncate max-sm:max-w-none max-sm:whitespace-normal max-sm:font-semibold" title={line.itemName}>{line.itemName}</div></td>
+          <td className={`${tdClass} w-[36%] min-w-[156px]`}><div className="font-medium" style={{ color: A.label }}>{line.itemName || line.sku}</div>{line.itemName && <div className="text-xs tabular-nums" style={{ color: A.sub }}>{line.sku}</div>}</td>
           <td className={tdNumericRightClass}>{qty(line.orderedQuantity)}</td>
-          <td className={tdNumericRightClass}>{qty(line.previouslyReceivedQuantity)}</td>
-          <td className={`${tdNumericRightClass} font-semibold text-teal-700`}>{qty(line.documentAcceptedQuantity)}</td>
-          <td className={tdNumericRightClass}>{qty(line.currentlyAppliedQuantity)}</td>
+          {showBefore && <td className={tdNumericRightClass}>{qty(line.previouslyReceivedQuantity)}</td>}
+          <td className={`${tdNumericRightClass} font-semibold text-teal-700`}>{qty(line.documentAcceptedQuantity)}{line.unit ? ` ${unitLabel(line.unit, language, Number(line.documentAcceptedQuantity || 0))}` : ""}</td>
+          {showPosted && <td className={tdNumericRightClass}>{qty(line.currentlyAppliedQuantity)}</td>}
           {/* The reason recorded for a rejected quantity sits under it, as recorded. */}
-          <td className={tdNumericRightClass}>
+          {showRejected && <td className={tdNumericRightClass}>
             {qty(line.rejectedQuantity)}
             {line.rejectionReason && /[1-9]/.test(line.rejectedQuantity || "") ? <div className="ml-auto mt-0.5 max-w-[240px] whitespace-normal text-xs font-normal max-sm:ml-0" style={{ color: A.sub }} data-testid="receiving-line-rejection-reason">{say("Reason: ", "原因：")}{line.rejectionReason}</div> : null}
-          </td>
+          </td>}
           <td className={tdNumericRightClass}>{qty(line.remainingReceivableQuantity)}</td>
           {showLineWarehouse && <td className={`${tdClass} min-w-[140px]`}>{line.warehouse?.name || line.warehouse?.code || unavailable}</td>}
           <td className={tdNowrapClass}>{line.location || "—"}</td>
-          <td className={tdNowrapClass}>{line.unit ? unitLabel(line.unit, language) : "—"}</td>
         </tr>)}</tbody>
       </table></div>
     </section>

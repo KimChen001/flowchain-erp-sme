@@ -693,8 +693,6 @@ export default function SupplierMasterPage({
                     ["Lead time (days)", true],
                     ["MOQ", true],
                     ["参考价格", true],
-                    ...(relationshipHistory.state === "hidden" ? [] : [["Earlier PO prices", false]]),
-                    ["状态", false],
                     ...(writes.items ? [["操作", false]] : []),
                   ] as Array<[string, boolean]>).map(([h, numeric]) => (
                     <th key={h} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>
@@ -711,23 +709,17 @@ export default function SupplierMasterPage({
                       <EntityLink kind="item" id={r.itemId} className={tableLinkClass}>
                         {r.item?.sku || r.itemId} · {r.item?.itemName || ""}
                       </EntityLink>
+                      {/* In use and approved is the usual case, so only what differs says so. */}
+                      {(r.preferred || !r.approved || !r.active) && <div className="mt-1 flex flex-wrap gap-1.5">
+                        {r.preferred && <StatusChip label={copy("Preferred")} tone="info" />}
+                        {!r.approved && <StatusChip label={copy("Not approved")} tone="warning" />}
+                        {!r.active && <StatusChip label={copy("停用")} tone="neutral" />}
+                      </div>}
+                      {relationshipHistory.state !== "hidden" && relationshipHistoryKey(r) && <PriceHistoryFacts compact history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
                     </td>
                     <td className={tdNumericRightClass}>{r.leadTimeDays == null ? "—" : formatNumber(r.leadTimeDays)}</td>
                     <td className={tdNumericRightClass}>{r.minimumOrderQuantity == null ? "—" : formatNumber(r.minimumOrderQuantity)}</td>
                     <td className={tdNumericRightClass}>{r.referencePrice === null || r.referencePrice === undefined ? "—" : poPrice(String(r.referencePrice), r.currency)}</td>
-                    {relationshipHistory.state === "hidden" ? null : (
-                      <td className={`${tdClass} min-w-[200px]`}>
-                        {relationshipHistoryKey(r) && <PriceHistoryFacts compact history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
-                      </td>
-                    )}
-                    {/* An item in use is the usual case, so only one switched off says so. */}
-                    <td className={tdClass}>
-                      <div className="flex flex-wrap gap-1.5">
-                        {r.preferred && <StatusChip label={copy("Preferred")} tone="info" />}
-                        {r.approved ? <StatusChip label={copy("Approved")} tone="success" /> : <StatusChip label={copy("Not approved")} tone="warning" />}
-                        {!r.active && <StatusChip label={copy("停用")} tone="neutral" />}
-                      </div>
-                    </td>
                     {writes.items && <td className={tdNowrapClass}>
                       <div className="flex gap-1.5">
                         <button
@@ -744,7 +736,7 @@ export default function SupplierMasterPage({
                   </tr>
                   {writes.items && editingTerms === r.relationshipId && (
                     <SuppliedItemTermsRow
-                      colSpan={5 + (relationshipHistory.state === "hidden" ? 0 : 1) + 1}
+                      colSpan={5}
                       itemLabel={`${r.item?.sku || r.itemId}${r.item?.itemName ? ` · ${r.item.itemName}` : ""}`}
                       currency={r.currency || ""}
                       terms={{ leadTimeDays: r.leadTimeDays, minimumOrderQuantity: r.minimumOrderQuantity, referencePrice: r.referencePrice === undefined || r.referencePrice === null || r.referencePrice === 0 ? null : Number(r.referencePrice) }}
