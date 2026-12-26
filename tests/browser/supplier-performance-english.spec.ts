@@ -56,7 +56,7 @@ test("the supplier Performance tab shows on time against the date on the PO and 
   await expect(drilldown).toHaveAccessibleName("Deliveries behind On time vs the date on the PO");
   await expect(drilldown.locator("li")).toHaveCount(6);
   await expect(drilldown.locator("li").first()).toContainText(/\d+ days? late/);
-  await expect(drilldown.locator("li").last()).toContainText("On time");
+  await expect(drilldown.locator("li").last()).toContainText(/On time|Early/);
   // How sure the rate is shows with its deliveries, not under every figure.
   await expect(drilldown.getByTestId("supplier-performance-range")).toHaveText(/^From 6 deliveries, the true rate is likely between [\d.]+% and [\d.]+% \(95% range\)\.$/);
   await panel.getByTestId("supplier-performance-lines").click();
@@ -101,12 +101,18 @@ test("Reports › Supplier analytics lists every supplier's performance for the 
   const table = page.getByTestId("supplier-performance-table");
   await expect(table.getByTestId("supplier-performance-basis")).toContainText("may be the buyer's need date");
   const northstar = table.getByTestId("supplier-performance-row-LOCAL-DEMO-SUP-005");
-  await expect(northstar).toContainText("66.7%");
-  await expect(northstar).toContainText("100%");
-  await expect(northstar).toContainText("83.3%");
-  await expect(table.getByTestId("supplier-performance-row-LOCAL-DEMO-SUP-001")).toContainText("Fewer than 5 deliveries");
-  await northstar.getByRole("button", { name: "View lines" }).click();
-  await expect(table.getByTestId("supplier-performance-figures")).toBeVisible();
+  await expect(northstar).toContainText("6 deliveries");
+  await expect(northstar.getByRole("definition")).toContainText(["66.7%", "50%"]);
+  await expect(table.getByTestId("supplier-performance-row-LOCAL-DEMO-SUP-001")).toContainText("too few for percentages");
+  // A supplier opens in place to all its figures, against the current date too.
+  const open = northstar.getByTestId("supplier-performance-open-LOCAL-DEMO-SUP-005");
+  await expect(open).toHaveAccessibleName(/^Show .+'s figures$/);
+  await open.click();
+  await expect(open).toHaveAttribute("aria-expanded", "true");
+  await expect(northstar.getByTestId("supplier-performance-on-time")).toContainText("vs current date 100% (6/6)");
+  await expect(northstar.getByTestId("supplier-performance-otif")).toContainText("vs current date 83.3% (5/6)");
+  // It fits the page: nothing to scroll sideways to.
+  expect(await table.evaluate((node) => [...node.querySelectorAll("*")].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowX) && el.scrollWidth > el.clientWidth + 1).length)).toBe(0);
   const text = await table.innerText();
   expect(text.split(/\n+/).filter((line) => CJK.test(line))).toEqual([]);
 });

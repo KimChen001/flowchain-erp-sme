@@ -132,12 +132,12 @@ test.describe("promised dates and supplier replies on Supplier evaluation", () =
     await page.goto("/app/master-data/supplier-evaluation");
     const block = page.getByTestId("supplier-reliability");
     await expect(block).toContainText("承诺交期变更与供应商回复（90 天）");
-    await expect(block.locator("thead th")).toHaveText(["供应商编号", "供应商名称", "到期订单", "每单交期变更次数", "平均变动天数", "收到的回复", "给出交期的回复", "回复处理结果"]);
+    await expect(block.locator("thead th")).toHaveText(["供应商", "到期订单", "每单交期变更次数", "平均变动天数", "收到的回复", "给出交期的回复", "回复处理结果"]);
     // The window in the workspace's format (en-GB), not the interface's (zh-CN: 2026年8月23日).
     await expect(page.getByTestId("supplier-reliability-note")).toContainText("23 Aug 2026 至 20 Nov 2026。");
     const row = block.getByTestId(`supplier-reliability-row-${first.id}`);
     // A count in a tooltip sentence is grouped in that format too.
-    await expect(row.locator("td").nth(2).locator("span")).toHaveAttribute("title", "到期订单：1,250。有交期变更的订单：3。交期变更：5。");
+    await expect(row.locator("td").nth(1).locator("span")).toHaveAttribute("title", "到期订单：1,250。有交期变更的订单：3。交期变更：5。");
     await expect(row.getByTestId("supplier-reliability-moved")).toHaveText("+4.2 天80% 为推迟");
     await expect(row.getByTestId("supplier-reliability-outcomes")).toHaveText("已记录 3 · 手动记录 1 · 未记录 1 · 待处理 1");
     expect((await row.getByTestId("supplier-reliability-outcomes").getAttribute("title"))!.split("\n").slice(0, 3)).toEqual(["按读取结果记录：2", "修改后记录：1", "手动记录：1"]);

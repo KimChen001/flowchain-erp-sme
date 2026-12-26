@@ -1,12 +1,10 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, ChevronDown } from "lucide-react";
 import { motion } from "motion/react";
 import { useSearchParams } from "react-router";
 import { A, Card, SegmentedControl } from "../../components/ui";
 import { Reveal } from "../../components/motion/Motion";
-import { listTableCardsRef, tableBodyTextClass } from "../../components/ui/workbenchTable";
-import { typography } from "../../components/ui/typography";
-import { RefreshButton, listButtonClass, listHeadRowStyle } from "../../components/ui/listLayout";
+import { RefreshButton, listButtonClass } from "../../components/ui/listLayout";
 import { EntityLink } from "../../components/business/EntityLink";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { useI18n } from "../../i18n/I18n";
@@ -79,9 +77,9 @@ const COPY: Record<string, [string, string]> = {
   periodTooLong: ["The period can cover at most {n} days. Choose a shorter range.", "统计期最多 {n} 天，请选择更短的范围。"],
   graceInvalid: ["Grace days must be a whole number from 0 to {n}.", "宽限天数必须是 0 到 {n} 之间的整数。"],
   supplier: ["Supplier", "供应商"], lines: ["Deliveries", "交付次数"],
-  onTime: ["On time", "准时率"], onTimeOriginal: ["On time vs the date on the PO", "按采购订单日期准时率"], onTimeCurrentFull: ["On time vs current date", "按当前日期准时率"],
+  onTime: ["On time", "准时率"], onTimeOriginal: ["On time vs the date on the PO", "按采购订单日期准时率"],
   overdueCount: ["{n} overdue with a line not received", "{n} 次交付逾期，有行未到货"], overdueCountOne: ["1 overdue with a line not received", "1 次交付逾期，有行未到货"],
-  inFull: ["In full", "足量率"], otif: ["OTIF", "OTIF"], otifOriginal: ["OTIF vs the date on the PO", "按采购订单日期 OTIF"], otifCurrentFull: ["OTIF vs current date", "按当前日期 OTIF"], pendingCount: ["{n} not in full yet", "{n} 次交付尚未足量"], early: ["Early", "过早到货"], rejection: ["Rejection rate", "拒收率"],
+  inFull: ["In full", "足量率"], otif: ["OTIF", "OTIF"], otifOriginal: ["OTIF vs the date on the PO", "按采购订单日期 OTIF"], pendingCount: ["{n} not in full yet", "{n} 次交付尚未足量"], early: ["Early", "过早到货"], rejection: ["Rejection rate", "拒收率"],
   averageDelay: ["Average delay", "平均延迟"], priceVariances: ["Price variances", "价格差异"],
   insufficient: ["Fewer than 5 deliveries", "交付少于 5 次"], noDeliveries: ["No deliveries due in this period with a date on the PO", "本期没有按采购订单日期应交付的记录"],
   // Enough deliveries, but fewer than 5 of them settled for this figure.
@@ -119,7 +117,8 @@ const COPY: Record<string, [string, string]> = {
   noSuppliers: ["No supplier deliveries in this period.", "本期没有供应商交付记录。"],
   notSentTitle: ["Not sent to supplier", "未下达"],
   notSentNote: ["Approved but not issued to the supplier, with nothing received: not counted in any figure.", "已批准但尚未下达，且没有收货：不计入任何指标。"],
-  view: ["View lines", "查看订单行"],
+  deliveryCount: ["{n} deliveries", "{n} 次交付"], deliveryCountOne: ["1 delivery", "1 次交付"], tooFew: ["{count}, too few for percentages", "{count}，太少，不显示百分比"],
+  showFigures: ["Show {name}'s figures", "展开 {name} 的指标"], hideFigures: ["Hide {name}'s figures", "收起 {name} 的指标"],
 };
 
 // A message with a count n of 1 takes its "One" form when it has one ("1 day",
@@ -241,15 +240,6 @@ const DELIVERY_ORDER: Record<Exclude<MetricKey, "priceVariances" | "notSent">, (
 function deliveriesBehind(row: SupplierScorecardRow, metric: keyof typeof DELIVERY_ORDER) {
   const order = DELIVERY_ORDER[metric];
   return (row.obligations || []).filter((delivery) => order(delivery) !== null).sort((a, b) => Number(order(a)) - Number(order(b)));
-}
-
-// Fewer than 5 deliveries in all is an insufficient sample. With enough
-// deliveries, a rate can still lack 5 settled ones of its own (in full waits
-// for open shortfalls, OTIF for deliveries still inside their window).
-function rateText(metric: LineRate | { rate: number | null }, sampleStatus: string, format: ReturnType<typeof useFormat>, tr: ReturnType<typeof useCopy>) {
-  if (sampleStatus !== "ok") return tr("insufficient");
-  if (metric.rate === null) return tr("fewerSettled");
-  return format.percent(metric.rate);
 }
 
 // The quantity rate for one SKU in one unit; otherwise the share of receipt
@@ -380,8 +370,9 @@ function SupplierFigures({ row, limitations }: { row: SupplierScorecardRow; limi
   const ok = row.sampleStatus === "ok";
   const none = row.sampleStatus === "no_obligations";
   type Figure = { metric: MetricKey; testId: string; label: string; value: string; detail?: string; rate?: number | null; current?: number | null };
-  // A rate without enough deliveries is a dash: the line above, or its own
-  // detail, says why.
+  // A rate without enough deliveries is a dash: the line above says so, or its
+  // own detail where enough came in but fewer than 5 are settled (in full waits
+  // for open shortfalls, OTIF for deliveries still inside their window).
   const rate = (metric: "onTime" | "inFull" | "otif" | "early", testId: string, label: string, details: string[] = [], current?: LineRate): Figure => {
     const figure = m[metric];
     const moved = ok && current && current.rate !== null && current.rate !== figure.rate;
@@ -515,15 +506,57 @@ export function SupplierPerformancePanel({ supplierId }: { supplierId: string })
   );
 }
 
-// Reports › Supplier analytics: one row per supplier.
+// One supplier on the report: its rates side by side with the others', and
+// everything behind them when the line opens.
+function SupplierLine({ row, limitations, open, onToggle }: { row: SupplierScorecardRow; limitations: string[]; open: boolean; onToggle: () => void }) {
+  const tr = useCopy();
+  const format = useFormat();
+  const ok = row.sampleStatus === "ok";
+  const deliveries = tr("deliveryCount", { n: row.sampleSize });
+  const detail = row.sampleStatus === "no_obligations"
+    ? row.waitingCount ? tr("waiting", { n: row.waitingCount }) : tr("noDeliveries")
+    : [ok ? deliveries : tr("tooFew", { count: deliveries }), row.overdueUndeliveredCount ? tr("overdueCount", { n: row.overdueUndeliveredCount }) : ""].filter(Boolean).join(" · ");
+  const rates = [["onTime", row.metrics.onTime], ["otif", row.metrics.otif], ["inFull", row.metrics.inFull]] as const;
+  return (
+    <li className="fc-task" data-testid={`supplier-performance-row-${row.supplierId}`}>
+      <div
+        className="fc-rate-line"
+        data-open={open ? "" : undefined}
+        onClick={(event) => {
+          if ((event.target as HTMLElement).closest("a,button") || window.getSelection()?.toString()) return;
+          onToggle();
+        }}
+      >
+        <div className="fc-rate-text">
+          <EntityLink kind="supplier" id={row.supplierId} className="text-sm font-medium text-blue-600 hover:underline">{row.supplierName}</EntityLink>
+          <div className="text-[12px] leading-[18px] tabular-nums" style={{ color: A.sub }}>{detail}</div>
+        </div>
+        <dl className="fc-rate-figures">
+          {rates.map(([key, metric]) => (
+            <div key={key}>
+              <dt>{tr(key)}</dt>
+              <dd style={{ color: ok && metric.rate !== null ? A.label : A.gray2 }}>
+                {key === "onTime" && ok && metric.rate !== null && <RateBar rate={metric.rate} current={row.metrics.onTimeCurrent.rate} />}
+                {ok ? format.percent(metric.rate) : "—"}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <button type="button" className="fc-task-more" aria-expanded={open} aria-label={tr(open ? "hideFigures" : "showFigures", { name: row.supplierName })} onClick={onToggle} data-testid={`supplier-performance-open-${row.supplierId}`}>
+          <ChevronDown size={16} aria-hidden="true" />
+        </button>
+      </div>
+      <Reveal open={open}><div className="pb-3 pt-1 sm:pl-3"><SupplierFigures row={row} limitations={limitations} /></div></Reveal>
+    </li>
+  );
+}
+
+// Reports › Supplier analytics: one line per supplier.
 export function SupplierPerformanceTable(_: { datesFromPage?: boolean } = {}) {
   const tr = useCopy();
-  const { locale } = useI18n();
-  const format = useFormat();
   const [period, setPeriod] = useUrlPeriod();
   const { data, error, loading, reload } = useSupplierScorecard(period);
   const [open, setOpen] = useState<string | null>(null);
-  const cell = (row: SupplierScorecardRow, value: string) => (row.sampleStatus === "ok" ? value : tr("insufficient"));
   return (
     <Card className="p-4" data-testid="supplier-performance-table">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -533,37 +566,15 @@ export function SupplierPerformanceTable(_: { datesFromPage?: boolean } = {}) {
         </div>
         <div className="flex items-center gap-2"><GraceDays value={period.graceDays} onChange={(graceDays) => setPeriod({ ...period, graceDays })} /><RefreshButton onClick={reload} /></div>
       </div>
-      {loading ? <p className="py-6 text-center text-xs" style={{ color: A.sub }}>{tr("loading")}</p>
-        : error ? <div role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-800"><ScorecardError failure={error} onRetry={reload} /></div>
-        : !data?.suppliers.length ? <p className="py-6 text-center text-xs" style={{ color: A.sub }}>{tr("noSuppliers")}</p>
+      {error ? <div role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-800"><ScorecardError failure={error} onRetry={reload} /></div>
+        : !data ? <p className="py-6 text-center text-xs" style={{ color: A.sub }}>{tr("loading")}</p>
+        : !data.suppliers.length ? <p className="py-6 text-center text-xs" style={{ color: A.sub }}>{tr("noSuppliers")}</p>
         : (
-          <div className="mt-3 overflow-x-auto" ref={listTableCardsRef}>
-            <table className={`w-full min-w-[980px] ${tableBodyTextClass}`}>
-              <thead><tr style={listHeadRowStyle}>{[tr("supplier"), tr("lines"), tr("onTimeOriginal"), tr("onTimeCurrentFull"), tr("inFull"), tr("otifOriginal"), tr("otifCurrentFull"), tr("early"), tr("rejection"), tr("averageDelay"), tr("priceVariances"), ""].map((header, index) => <th key={`${header}-${index}`} className={`p-2 text-left ${typography.tableHeader}`} style={{ color: A.gray1 }}>{header}</th>)}</tr></thead>
-              <tbody>
-                {data.suppliers.map((row) => (
-                  <Fragment key={row.supplierId}>
-                    <tr className="border-t" data-testid={`supplier-performance-row-${row.supplierId}`}>
-                      <td className="whitespace-nowrap p-2"><EntityLink kind="supplier" id={row.supplierId}>{row.supplierName}</EntityLink></td>
-                      <td className="p-2 tabular-nums">{row.sampleSize}</td>
-                      {row.sampleStatus === "ok" ? <>
-                        <td className="p-2 tabular-nums">{cell(row, format.percent(row.metrics.onTime.rate))}</td>
-                        <td className="p-2 tabular-nums">{cell(row, format.percent(row.metrics.onTimeCurrent.rate))}</td>
-                        <td className="p-2 tabular-nums">{rateText(row.metrics.inFull, row.sampleStatus, format, tr)}</td>
-                        <td className="p-2 tabular-nums">{rateText(row.metrics.otif, row.sampleStatus, format, tr)}</td>
-                        <td className="p-2 tabular-nums">{cell(row, format.percent(row.metrics.otifCurrent.rate))}</td>
-                        <td className="p-2 tabular-nums">{cell(row, format.percent(row.metrics.early.rate))}</td>
-                        <td className="p-2 tabular-nums">{rejectionText(row, format, tr)}</td>
-                      </> : <td colSpan={7} className="p-2" style={{ color: A.gray2 }}>{tr("insufficient")}</td>}
-                      <td className="whitespace-nowrap p-2 tabular-nums">{row.metrics.averageDelayDays.value === null ? "—" : tr("days", { n: format.number(row.metrics.averageDelayDays.value) })}</td>
-                      <td className="p-2 tabular-nums">{row.metrics.priceVariances.visible ? format.number(row.metrics.priceVariances.count) : tr("hidden")}</td>
-                      <td className="whitespace-nowrap p-2"><button type="button" onClick={() => setOpen(open === row.supplierId ? null : row.supplierId)} style={{ color: A.blue }} aria-expanded={open === row.supplierId}>{tr("view")}</button></td>
-                    </tr>
-                    {open === row.supplierId && <tr><td colSpan={12} className="p-2"><SupplierFigures row={row} limitations={data.limitations} /></td></tr>}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
+          <div className={`@container mt-2 transition-opacity duration-200 ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
+            <div className="fc-rate-line fc-rate-head" aria-hidden="true"><span className="fc-rate-text">{tr("supplier")}</span><div className="fc-rate-figures"><span>{tr("onTime")}</span><span>{tr("otif")}</span><span>{tr("inFull")}</span></div></div>
+            <ul className="fc-task-list">
+              {data.suppliers.map((row) => <SupplierLine key={row.supplierId} row={row} limitations={data.limitations} open={open === row.supplierId} onToggle={() => setOpen(open === row.supplierId ? null : row.supplierId)} />)}
+            </ul>
           </div>
         )}
     </Card>
