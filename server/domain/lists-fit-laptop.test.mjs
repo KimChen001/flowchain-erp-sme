@@ -21,7 +21,7 @@ test('the purchasing lists fit a 750 px window: one column says what the record 
     const page = read(path)
     assert.equal((page.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
     // The record's column takes the room the others leave, and cuts its text short.
-    assert.match(page, /w-(?:full|\[4[05]%\]) max-w-0`\}>\s+<RecordCell/, path)
+    assert.match(page, /w-(?:full|\[4[05]%\] min-w-\[156px\]) max-w-0`\}>\s+<RecordCell/, path)
     // Payables, in the finance file, keep theirs for now.
     if (tables === 1) assert.doesNotMatch(page, /rowActionClass\.primary/, path)
   }

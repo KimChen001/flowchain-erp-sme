@@ -833,7 +833,7 @@ function FinanceList({
                   const quantityDifference = Array.isArray(row.openExceptionTypes) && row.openExceptionTypes.includes("quantity");
                   return (
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id}>
-                      <td className={`${tdNameClass} w-[40%] max-w-0`}>
+                      <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
                         <RecordCell title={[row.invoiceNumber || id, row.supplierName].filter(Boolean).join(" · ")} under={[row.supplierName]}>
                           <EntityLink kind="supplier_invoice" id={id} className={tableLinkClass}>{String(row.invoiceNumber || id)}</EntityLink>
                         </RecordCell>
@@ -895,7 +895,7 @@ function FinanceList({
                   const next = actionsOf(row);
                   return (
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id} data-testid="payable-row">
-                      <td className={`${tdNameClass} w-[45%] max-w-0`}>
+                      <td className={`${tdNameClass} w-[45%] min-w-[156px] max-w-0`}>
                         <RecordCell title={[row.supplierName, row.supplierInvoiceNumber].filter(Boolean).join(" · ")} under={[row.supplierName, row.supplierInvoiceNumber]}>
                           {billId
                             ? <Link to={billFromPayables(billId)} className={`fc-entity-link font-semibold text-blue-600 underline-offset-2 ${tableLinkClass}`}>{String(row.obligationNumber || id)}</Link>

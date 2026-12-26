@@ -30,8 +30,9 @@ import { DocumentShell } from "../../components/document/DocumentShell";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { EntityLink } from "../../components/business/EntityLink";
+import { Reveal } from "../../components/motion/Motion";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -375,7 +376,7 @@ const COPY = {
   convertDraft: ["Each order starts as a draft and goes for purchase order approval.", "每张订单以草稿开始，需经采购订单审批。"],
   combineSelect: ["Select {number} to combine", "选择 {number} 进行合并"],
   combineSelected: ["{count} approved requests selected", "已选 {count} 张已批准申请"],
-  combineHint: ["Select two or more approved requests for one supplier to put them on one purchase order.", "选择同一供应商的两张或以上已批准申请，合并为一张采购订单。"],
+  combineHint: ["Tick two or more for the same supplier to put them on one purchase order.", "勾选同一供应商的两张或以上申请，可合并为一张采购订单。"],
   combineAction: ["Combine into one order", "合并为一张订单"],
   combineClear: ["Clear selection", "清除选择"],
   combineTitleOne: ["Combine {count} requests into one purchase order?", "将 {count} 张申请合并为一张采购订单？"],
@@ -1234,7 +1235,6 @@ export default function CanonicalProcurementPanel({
   );
   const paged = usePagedRows(shownRows, PR_LIST_PAGE_SIZE, JSON.stringify([filters, statusFilter]));
   const selectedIds = rows.filter((pr) => combineIds.includes(pr.id) && combinable(pr)).map((pr) => pr.id);
-  const anyCombinable = rows.some(combinable);
   const toggleSelected = (id: string) => setCombineIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
   const resetFilters = () => {
     setFilters({ number: "", item: "", requester: "" });
@@ -1437,21 +1437,20 @@ export default function CanonicalProcurementPanel({
 
         {/* Total: the requests the filters match; shown: those on this page (design audit U-14). */}
         <ListCard title={tr("listTitle")} total={loaded ? shownRows.length : undefined} shown={paged.pageRows.length} all={loaded ? rows.length : undefined} testId="purchase-request-list">
-          {anyCombinable && (
-            <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-xs" style={{ color: A.sub }} data-testid="pr-combine-bar">
-              <span>{selectedIds.length ? tr("combineSelected").replace("{count}", String(selectedIds.length)) : tr("combineHint")}</span>
-              {selectedIds.length > 0 && (
-                <>
-                  <button type="button" className={listButtonClass.primary} disabled={selectedIds.length < 2 || combining} onClick={() => void combineSelected(selectedIds)} data-testid="pr-combine-action">
-                    {tr("combineAction")}
-                  </button>
-                  <button type="button" className={listButtonClass.secondary} onClick={() => setCombineIds([])} data-testid="pr-combine-clear">
-                    {tr("combineClear")}
-                  </button>
-                </>
-              )}
+          {/* Comes in with the first box ticked. */}
+          <Reveal open={selectedIds.length > 0}>
+            <div className="flex flex-wrap items-center gap-2 bg-blue-50/60 px-4 py-2 text-xs" style={{ color: A.sub }} data-testid="pr-combine-bar">
+              <span>{selectedIds.length > 1 ? tr("combineSelected").replace("{count}", String(selectedIds.length)) : tr("combineHint")}</span>
+              <span className="ml-auto flex gap-2">
+                <button type="button" className={listButtonClass.primary} disabled={selectedIds.length < 2 || combining} onClick={() => void combineSelected(selectedIds)} data-testid="pr-combine-action">
+                  {tr("combineAction")}
+                </button>
+                <button type="button" className={listButtonClass.outline} onClick={() => setCombineIds([])} data-testid="pr-combine-clear">
+                  {tr("combineClear")}
+                </button>
+              </span>
             </div>
-          )}
+          </Reveal>
           <div className={tableScrollClass}>
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
@@ -1483,6 +1482,7 @@ export default function CanonicalProcurementPanel({
                             checked={combineIds.includes(pr.id)}
                             onChange={() => toggleSelected(pr.id)}
                             aria-label={tr("combineSelect").replace("{number}", numberOf(pr))}
+                            title={tr("combineHint")}
                             data-testid={`pr-combine-select-${pr.id}`}
                           />
                         )}
@@ -1521,10 +1521,10 @@ export default function CanonicalProcurementPanel({
                           </div>
                         ) : null}
                       </td>
-                      <td className={`${tdNowrapClass} !py-1 text-right`}>
+                      <td className={rowMenuCellClass}>
                         {/* The row opens the request; when it has steps left, a More
                             menu holds them by the detail page's names (design audit U-10). */}
-                        <div className="flex items-center justify-end max-sm:justify-start">
+                        <div className="inline-flex">
                           {rowActions.length > 0 && (
                             <RowMenu label={tr("more")} testId={`pr-row-more-${pr.id}`}>
                               {[...rowActions].sort((a, b) => Number(DETAIL_PRIMARY.has(b)) - Number(DETAIL_PRIMARY.has(a))).map((action) => (

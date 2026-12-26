@@ -74,7 +74,7 @@ import {
 } from "../../components/ui/workbenchTable";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { DataImportLink } from "../master-data/DataImportLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { BILLABLE_PO_STATUSES, PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderActionNotes, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
@@ -1883,7 +1883,7 @@ export default function PurchasingOrdersPage({
                 <th className={thClass} style={{ color: A.gray1 }}>{say("PO number", "采购订单号")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("状态")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{copy("预计到货")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{say("Expected", "预计到货")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{receiptInvoiceLabel}</th>
                 <th aria-label={copy("操作")} />
               </tr>
@@ -1904,7 +1904,7 @@ export default function PurchasingOrdersPage({
                 const menuItemClass = "w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50 max-sm:min-h-9";
                 return (
                   <tr key={order.po} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
-                    <td className={`${tdNameClass} w-[40%] max-w-0`}>
+                    <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
                       <RecordCell title={[order.supplier, order.owner].filter(Boolean).join(" · ")} under={[order.supplier, order.owner]}>
                         <BusinessEntityLink entityType="purchase_order" entityId={order.po} number={purchaseOrderNumber(order)} className={tableLinkClass} />
                       </RecordCell>
@@ -1921,8 +1921,8 @@ export default function PurchasingOrdersPage({
                       <div style={{ color: evidenceTextColor(received) }}>{copy(received)}</div>
                       <div className="text-xs" style={{ color: evidenceTextColor(invoiced) }}>{copy(invoiced)}</div>
                     </td>
-                    <td className={`${tdNowrapClass} !py-1`}>
-                      <div className="flex items-center justify-end max-sm:justify-start">
+                    <td className={rowMenuCellClass}>
+                      <div className="inline-flex">
                         <RowMenu label={copy("更多")} testId={`po-row-more-${order.po}`}>
                           {/* What can be done next on the order, by the detail page's rules, then where to look. */}
                           {entryRules.canReceive(order.status) && <button type="button" data-testid={`po-row-receive-${order.po}`} onClick={() => routerNavigate(receiveOrderPath(order.po))} className={`${menuItemClass} font-semibold text-blue-700`}>{say("Receive", "收货")}</button>}

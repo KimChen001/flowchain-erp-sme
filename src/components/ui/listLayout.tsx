@@ -76,6 +76,9 @@ export const rowActionClass = {
 // A row's More: three dots on a desk, the word on a phone's card.
 const rowMenuClass = `${rowActionSize} text-slate-500 hover:bg-slate-100 hover:text-slate-900 sm:h-8 sm:w-8 sm:!px-0 max-sm:bg-slate-100 max-sm:text-slate-700`;
 
+// The narrow last column that holds it.
+export const rowMenuCellClass = "w-12 whitespace-nowrap py-1 pr-2 text-right max-sm:text-left";
+
 // Whether anything in the search row narrows the list. Outside a search row
 // it is taken as so.
 const ListNarrowed = createContext(true);

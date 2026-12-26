@@ -384,6 +384,20 @@ div:has(> div > [data-testid="app-main"]) > header { position: relative; z-index
     background-color: #fff;
     box-shadow: inset -1px 0 0 rgba(15, 23, 42, 0.08), 10px 0 12px -12px rgba(15, 23, 42, 0.45);
   }
+  /* Its edge shows once the table is scrolled sideways; a table that fits has none. */
+  @supports (animation-timeline: scroll()) {
+    .fc-module-content table:not(.print-data-table) tr > th:first-child,
+    .fc-module-content table:not(.print-data-table) tr > td:first-child:not([colspan]) {
+      box-shadow: none;
+      animation: fc-sticky-edge linear both;
+      animation-timeline: scroll(nearest inline);
+      animation-range: 0 24px;
+    }
+  }
+}
+@keyframes fc-sticky-edge {
+  from { box-shadow: inset -1px 0 0 transparent, 10px 0 12px -12px transparent; }
+  to { box-shadow: inset -1px 0 0 rgba(15, 23, 42, 0.08), 10px 0 12px -12px rgba(15, 23, 42, 0.45); }
 }
 
 /* A list of things to do (Today): one line each, parted by a hairline, with a
@@ -505,8 +519,11 @@ button.rounded-lg, a.rounded-lg, .fc-metric-card { transition-property: color, b
 /* A list row opens its record on a click anywhere: its number answers the
    pointer, and the row darkens while it is pressed. */
 .fc-open-rows tr[data-card-row="record"]:has(> [data-card-role="title"] a[href]) { cursor: pointer; }
-.fc-open-rows tr[data-card-row="record"]:has(> [data-card-role="title"] a[href]):active:not(:has(a:active, button:active, summary:active, input:active, label:active)) { background-color: #e0edff; }
+.fc-open-rows tr[data-card-row="record"]:has(> [data-card-role="title"] a[href]):active:not(:has(a:active, button:active, summary:active, input:active, label:active)),
+.fc-open-rows tr[data-card-row="record"]:has(> [data-card-role="title"] a[href]):active:not(:has(a:active, button:active, summary:active, input:active, label:active)) > td { background-color: #e0edff; }
 @media (hover: hover) {
+  /* The first cell keeps its own ground while the table scrolls under it: it takes the row's colour too. */
+  .fc-open-rows tr[data-card-row="record"]:hover:not(:active) > td:first-child { background-color: #f9fbff; }
   .fc-open-rows tr[data-card-row="record"]:hover > [data-card-role="title"] a[href]:first-of-type { text-decoration: underline; }
 }
 /* Reset comes in when a filter does, and leaves its place free. */

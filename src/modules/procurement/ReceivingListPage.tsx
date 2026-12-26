@@ -174,7 +174,7 @@ export function ReceivingListPage() {
                       </BusinessEntityLink>
                     </RecordCell>
                   </td>
-                  <td className={`${tdNameClass} w-[45%] max-w-0`}>
+                  <td className={`${tdNameClass} w-[45%] min-w-[156px] max-w-0`}>
                     <RecordCell title={row.supplierName || undefined} under={[row.supplierName]}>
                       <BusinessEntityLink entityType="purchase_order" entityId={row.poId} number={row.poNumber}>
                         {row.poId || "—"}

@@ -185,7 +185,7 @@ export function ThreeWayMatchListPage() {
                 const variance = Number(row.varianceAmount || 0);
                 return (
                   <tr key={row.id} className={`${listRowClass} align-top`} style={listRowStyle(index, paged.pageRows.length)} data-testid="three-way-match-row">
-                    <td className={`${tdNameClass} w-[40%] max-w-0`}>
+                    <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
                       <RecordCell title={[invoiceOf(row), row.supplierName].filter(Boolean).join(" · ")} under={[row.supplierName || tr("noSupplier")]}>
                         <BusinessEntityLink entityType="three_way_match" entityId={row.id} className={tableLinkClass}>{invoiceOf(row)}</BusinessEntityLink>
                       </RecordCell>
