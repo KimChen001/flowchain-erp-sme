@@ -360,7 +360,7 @@ function PositionBar({ row, t }: { row: ReorderRow; t: Copy }) {
     <div className="fc-stock-bar" data-testid="reorder-position" title={t("positionOfPoint", { position: withUnit(row.position, row.unit, t.language), point: withUnit(row.reorderPoint, row.unit, t.language) })}>
       <div className="flex items-baseline justify-between gap-2 whitespace-nowrap tabular-nums">
         <span className="text-xs font-semibold">{withUnit(row.position, row.unit, t.language)}</span>
-        <span className={small} style={{ color: row.shortfall > 0 ? A.orange : A.sub }}>{row.shortfall > 0 ? t("shortBy", { value: withUnit(row.shortfall, row.unit, t.language) }) : t("notShort")}</span>
+        <span className={small} style={{ color: row.shortfall > 0 ? A.orange : A.sub }}>{row.shortfall > 0 ? t("shortBy", { value: withUnit(row.shortfall, row.unit, t.language) }) : row.position > row.reorderPoint ? t("aboveBy", { value: withUnit(oneDecimal(row.position - row.reorderPoint), row.unit, t.language) }) : t("atPoint")}</span>
       </div>
       <div className="relative mt-1 h-1.5 rounded-full" style={{ background: "#e8edf3" }} aria-hidden="true">
         <motion.div className="h-full origin-left rounded-full" style={{ width: `${filled}%`, background: row.orderNow ? A.orange : A.blue }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }} />
@@ -705,12 +705,12 @@ export default function ReorderListPage() {
           ) : (
             <Card className="@container p-1.5">
               {/* The list's first line: tick the page, or what to do with the rows ticked. */}
-              <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1 pl-3 pr-2 text-xs">
-                <input type="checkbox" checked={pageAllSelected} onChange={(event) => toggle(pageIds, event.target.checked)} aria-label={t("selectPage")} data-testid="reorder-select-page" />
+              <div className="flex min-h-11 items-center gap-x-3 py-1 pl-3 pr-2 text-xs">
+                <input type="checkbox" className="shrink-0" checked={pageAllSelected} onChange={(event) => toggle(pageIds, event.target.checked)} aria-label={t("selectPage")} data-testid="reorder-select-page" />
                 {selectedRows.length === 0 ? (
                   <span style={{ color: A.sub }} data-testid="reorder-list-count">{t.count("rowCount", rows.length)}{dueNow ? ` · ${t("dueNow", { n: dueNow })}` : ""}</span>
                 ) : (
-                  <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.18 }} className="flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="reorder-selection">
+                  <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.18 }} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" data-testid="reorder-selection">
                     <span className="font-semibold" data-testid="reorder-selection-count">{t.count("selectedCount", selectedRows.length)}</span>
                     {selectedRows.length > PREFILL_LINES_MAX ? (
                       <span style={{ color: A.orange }}>{t("batchRequestTooMany", { max: PREFILL_LINES_MAX })}</span>
