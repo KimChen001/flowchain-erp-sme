@@ -585,7 +585,7 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
   await expect(row).toContainText(order.orderNumber);
   await expect(row).toContainText("2 行");
   await expect(row).toContainText("待过账");
-  await row.getByRole("link", { name: "查看" }).click();
+  await row.getByRole("link", { name: number }).click();
   await expect(page.getByTestId("shipment-workbench")).toBeVisible();
 
   // The stock goes back for the specs after this one.

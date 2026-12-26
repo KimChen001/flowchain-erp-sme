@@ -235,7 +235,7 @@ test.describe("sales delivery risks with the trial orders", () => {
     // 12 × $58 + 8 × $26.50 + 20 × $12.
     await expect(listed).toContainText("$1,148.00");
     await expect(listed).not.toContainText("Not set");
-    await expect(page.getByRole("columnheader")).toHaveText(["Order number", "Customer", "Status", "Order amount", "Promised date", "Ordered / reserved / fulfilled", "Invoicing", "Actions"]);
+    await expect(page.getByRole("columnheader")).toHaveText(["Order number", "Status", "Order amount", "Promised date", "Shipped / invoiced"]);
     await expectEnglish(page);
   });
 

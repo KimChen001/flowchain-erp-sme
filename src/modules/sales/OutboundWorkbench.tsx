@@ -56,8 +56,7 @@ import {
   tableLinkClass,
   tableMinSmClass,
   tableScrollClass,
-  tdActionClass,
-  tdIdClass,
+  tdNameClass,
   tdNowrapClass,
   tdNumericClass,
   tdNumericRightClass,
@@ -70,7 +69,7 @@ import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { DataImportLink } from "../master-data/DataImportLink";
-import { ExportButton, ListCard, ListSearchCard, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
 import { changeSentences, type OrderChanges } from "./orderChange";
 import { ORDER_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { SalesOrderChangePanel } from "./SalesOrderChangePanel";
@@ -712,7 +711,6 @@ const ORDER_LIST_PAGE_SIZE = 50;
 
 function OrderList() {
   const workspace = useWorkspaceCurrency();
-  const stamp = useStamp();
   const { locale } = useI18n();
   const [params, setParams] = useSearchParams(),
     [data, setData] = useState<{
@@ -833,23 +831,23 @@ function OrderList() {
       </>
     );
   };
-  // How far the order's shipped goods are invoiced: a chip, and the counts in
-  // the order's unit when its lines share one. "—" for a reader who may not
-  // read customer invoices (the server sends no figure then).
+  // How far the order's shipped goods are invoiced, with the counts in the
+  // order's unit when its lines share one. Nothing for an order that has not
+  // shipped, or for a reader who may not read customer invoices (the server
+  // sends no figure then).
   const { language } = useI18n();
   const invoicingCell = (row: Order) => {
-    if (row.invoicedQuantity === null || row.invoicedQuantity === undefined) return <span style={{ color: A.sub }}>—</span>;
+    if (row.invoicedQuantity === null || row.invoicedQuantity === undefined) return null;
     const state = invoicingState(row.fulfilledQuantity, row.invoicedQuantity),
       units = [...new Set((row.lines || []).map((line) => line.unit).filter(Boolean))];
+    if (state === "nothing_shipped") return null;
     return (
-      <>
-        <StatusChip label={say(...INVOICING_STATES[state].label)} tone={INVOICING_STATES[state].tone} />
-        {state === "partly_invoiced" && (
-          <div className="mt-1 text-[11px]" style={{ color: A.sub }}>
-            {invoicingProgressText(row.fulfilledQuantity, row.invoicedQuantity, units.length === 1 ? units[0] : null, language)}
-          </div>
-        )}
-      </>
+      <span
+        className={INVOICING_STATES[state].tone === "warning" ? "text-amber-700" : "text-slate-500"}
+        title={state === "partly_invoiced" ? invoicingProgressText(row.fulfilledQuantity, row.invoicedQuantity, units.length === 1 ? units[0] : null, language) : undefined}
+      >
+        {say(...INVOICING_STATES[state].label)}
+      </span>
     );
   };
   // The currencies the workspace's orders use; before the server lists them,
@@ -989,18 +987,17 @@ function OrderList() {
         ) : undefined}
       >
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[1080px] text-left ${tableBodyTextClass}`}>
+          {/* The order's number with its customer under it takes the room the
+              other columns leave, so the list fits a narrow window. */}
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{copy("订单号")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{copy("客户")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{copy("订单号")}</th>
                 {/* The order's one status, the first line of a phone card. */}
                 <th className={thClass} style={{ color: A.gray1 }} data-card-status="">{copy("状态")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("承诺交期")}</th>
-                <th className={`${thRightClass} !whitespace-normal`} style={{ color: A.gray1 }}>{copy("订购 / 预留 / 履约")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{say("Invoicing", "开票")}</th>
-                <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{copy("操作")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{say("Shipped / invoiced", "发货 / 开票")}</th>
               </tr>
             </thead>
             <tbody>
@@ -1009,16 +1006,13 @@ function OrderList() {
                   hint = salesOrderStageHint(row, stage);
                 return (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, data.orders.length)}>
-                  <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                    <BusinessEntityLink entityType="sales_order" entityId={row.id} className={`${tableLinkClass} ${phoneTapClass}`}>
-                      {row.orderNumber}
-                    </BusinessEntityLink>
-                    <div className="text-[11px] font-normal" style={{ color: A.sub }}>
-                      {row.importedHistory ? say(`Imported · ${row.importedNumber}`, `已导入 · ${row.importedNumber}`) : `${copy("更新时间")} ${stamp(row.updatedAt)}`}
-                    </div>
+                  <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                    <RecordCell title={row.customerName} under={[row.importedHistory ? say(`Imported ${row.importedNumber}`, `已导入 ${row.importedNumber}`) : null, row.customerName]}>
+                      <BusinessEntityLink entityType="sales_order" entityId={row.id} number={row.orderNumber} className={`${tableLinkClass} ${phoneTapClass}`}>
+                        {row.orderNumber}
+                      </BusinessEntityLink>
+                    </RecordCell>
                   </td>
-                  {/* The whole name, wrapped when long, never cut off. */}
-                  <td className="min-w-[150px] max-w-[300px] whitespace-normal px-4 py-3">{row.customerName}</td>
                   <td className={tdNowrapClass} data-testid={`sales-order-status-${row.id}`}>
                     <StatusChip label={say(...SALES_ORDER_STAGES[stage].label)} tone={SALES_ORDER_STAGES[stage].tone} />
                     {hint && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>{say(...hint)}</div>}
@@ -1027,21 +1021,10 @@ function OrderList() {
                   <td className={tdNowrapClass} style={{ color: row.promisedDate ? A.label : A.sub }}>
                     {row.promisedDate ? formatCalendarDay(row.promisedDate, locale) : say("Not set", "未设置")}
                   </td>
-                  <td className={tdNumericRightClass}>
-                    <span className="font-semibold" style={{ color: A.label }}>{formatQuantity(row.orderedQuantity)}</span>
-                    <span style={{ color: A.sub }}> / {formatQuantity(row.reservedQuantity)} / {formatQuantity(row.fulfilledQuantity)}</span>
-                    <div className="text-[11px]" style={{ color: A.sub }}>
-                      {say(`${row.totalLines} ${row.totalLines === 1 ? "line" : "lines"} · ${row.currency}`, `${row.totalLines} 行 · ${row.currency}`)}
-                    </div>
-                  </td>
-                  <td className="min-w-[130px] max-w-[170px] whitespace-normal px-4 py-3" data-testid={`sales-order-invoicing-${row.id}`}>{invoicingCell(row)}</td>
-                  <td className={`${tdActionClass} sticky right-0 z-10 !min-w-0 bg-white`}>
-                    <Link
-                      className={rowActionClass.primary}
-                      to={`/app/sales/orders/${encodeURIComponent(row.id)}`}
-                    >
-                      {copy("查看")}
-                    </Link>
+                  {/* What went out and what was billed, in words; colour only where someone has to look. */}
+                  <td className={tdNowrapClass}>
+                    <div className="tabular-nums">{say(`${formatQuantity(row.fulfilledQuantity)} of ${formatQuantity(row.orderedQuantity)}`, `${formatQuantity(row.fulfilledQuantity)} / ${formatQuantity(row.orderedQuantity)}`)}</div>
+                    <div className="text-xs" data-testid={`sales-order-invoicing-${row.id}`}>{invoicingCell(row)}</div>
                   </td>
                 </tr>
                 );
@@ -3488,18 +3471,15 @@ function ShipmentList() {
       </ListSearchCard>
       <ListCard title={say("Shipment list", "发货单列表")} total={data?.total} shown={data?.shipments.length}>
         <div className={tableScrollClass} ref={listTableCardsRef}>
-          <table className={`w-full min-w-[1040px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{say("Shipment", "发货单")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{say("Sales order", "销售订单")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{say("Shipment", "发货单")}</th>
                 {/* The shipment's one status, the first line of a phone card. */}
                 <th className={thClass} style={{ color: A.gray1 }} data-card-status="">{say("Status", "状态")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{say("Lines", "发货行")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{say("Quantity", "数量")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{say("Warehouse", "仓库")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{say("Posted", "过账日期")}</th>
-                <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{say("Actions", "操作")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{say("Warehouse", "仓库")}</th>
               </tr>
             </thead>
             <tbody>
@@ -3507,42 +3487,34 @@ function ShipmentList() {
                 const state = shipmentStatus(row);
                 return (
                   <tr key={row.id} className={listRowClass} style={listRowStyle(index, data.shipments.length)} data-testid={`shipment-row-${row.id}`}>
-                    <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                      <Link to={`/app/sales/shipments/${encodeURIComponent(row.id)}`} className={`${tableLinkClass} ${phoneTapClass}`}>
-                        {row.shipmentNumber}
-                      </Link>
-                      <div className="text-[11px] font-normal" style={{ color: A.sub }}>{say("Created", "创建")} {day(row.createdAt)}</div>
-                    </td>
-                    <td className="min-w-[180px] max-w-[280px] whitespace-normal px-4 py-3">
-                      <Link to={`/app/sales/orders/${encodeURIComponent(row.salesOrderId)}`} className={tableLinkClass}>
-                        {row.salesOrderNumber || "—"}
-                      </Link>
-                      <div className="text-[11px]" style={{ color: A.sub }}>{row.customerName || ""}</div>
+                    <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                      <RecordCell
+                        title={[row.salesOrderNumber, row.customerName].filter(Boolean).join(" · ")}
+                        under={[
+                          row.salesOrderNumber && <Link key="order" to={`/app/sales/orders/${encodeURIComponent(row.salesOrderId)}`} className="hover:text-blue-600 hover:underline">{row.salesOrderNumber}</Link>,
+                          row.customerName,
+                        ]}
+                      >
+                        <Link to={`/app/sales/shipments/${encodeURIComponent(row.id)}`} className={`${tableLinkClass} text-blue-600 ${phoneTapClass}`}>
+                          {row.shipmentNumber}
+                        </Link>
+                      </RecordCell>
                     </td>
                     <td className={tdNowrapClass}>
                       <StatusChip label={status(state)} tone={SHIPMENT_TONE[state] || "neutral"} />
                     </td>
-                    <td className="min-w-[160px] max-w-[260px] whitespace-normal px-4 py-3">
-                      {say(`${row.lineCount} ${row.lineCount === 1 ? "line" : "lines"}`, `${row.lineCount} 行`)}
-                      <div className="text-[11px]" style={{ color: A.sub }}>
-                        {row.skus.slice(0, 3).join(", ")}
-                        {row.skus.length > 3 ? say(` and ${row.skus.length - 3} more`, ` 等 ${row.skus.length} 个`) : ""}
-                      </div>
+                    <td className={tdNumericRightClass}>
+                      <div>{row.quantity == null ? "—" : quantityWithUnit(row.quantity, row.unit, language)}</div>
+                      <div className="text-xs" style={{ color: A.sub }} title={row.skus.join(", ")}>{say(`${row.lineCount} ${row.lineCount === 1 ? "line" : "lines"}`, `${row.lineCount} 行`)}</div>
                     </td>
-                    <td className={tdNumericRightClass}>{row.quantity == null ? "—" : quantityWithUnit(row.quantity, row.unit, language)}</td>
-                    <td className="min-w-[120px] max-w-[220px] whitespace-normal px-4 py-3">{row.warehouseIds.map((warehouseId) => warehouseName(warehouseId)).join(", ") || "—"}</td>
                     <td className={tdNowrapClass}>
                       {row.postingStatus === "reversed"
                         ? say(`Reversed ${day(row.reversedAt)}`, `${day(row.reversedAt)} 冲销`)
                         : row.postedAt
                           ? day(row.postedAt)
-                          : "—"}
+                          : <span style={{ color: A.sub }}>{say(`Created ${day(row.createdAt)}`, `${day(row.createdAt)} 创建`)}</span>}
                     </td>
-                    <td className={`${tdActionClass} sticky right-0 z-10 !min-w-0 bg-white`}>
-                      <Link className={rowActionClass.primary} to={`/app/sales/shipments/${encodeURIComponent(row.id)}`}>
-                        {copy("查看")}
-                      </Link>
-                    </td>
+                    <td className="min-w-[110px] max-w-[180px] whitespace-normal px-4 py-3">{row.warehouseIds.map((warehouseId) => warehouseName(warehouseId)).join(", ") || "—"}</td>
                   </tr>
                 );
               })}

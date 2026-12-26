@@ -106,8 +106,6 @@ const ALLOWED = [
   { file: 'src/modules/sales/Page.tsx', text: '/已完成|已交付/' },
   // The read API's fallback customer name, compared before it is translated.
   { file: 'src/modules/sales/Page.tsx', text: '未命名客户', line: /order\.customerName === "未命名客户"/ },
-  // Data limitation labels by code; limitationLabel() is shown through copy().
-  { file: 'src/modules/sales/Page.tsx', within: 'limitationLabel' },
   // Error and warning text kept in state and shown through copy() when rendered.
   { file: 'src/modules/sales/Page.tsx', text: '当前未读取到销售订单记录，请检查工作区数据或刷新后重试。' },
   { file: 'src/modules/sales/Page.tsx', text: '当前暂未读取到完整证据链，请返回销售订单列表或切换业务对象后重试。' },

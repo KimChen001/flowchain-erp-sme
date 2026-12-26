@@ -1,20 +1,19 @@
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { useI18n } from "../../i18n/I18n";
 import { salesDemandEnglish } from "./salesDemandCopy";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Boxes, ChevronDown, ClipboardList, FileText, PackageSearch, ShoppingCart, Truck, Users } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Boxes, ChevronDown, ClipboardList, PackageSearch } from "lucide-react";
 import { ApiError, apiJson } from "../../lib/api-client";
-import { DocumentNumber } from "../../lib/documentNumbers";
 import { formatCalendarDay } from "../../lib/format";
 import { unitLabel } from "../../i18n/unitLabels";
-import { A, Card, Chip, Field, SectionHeader, inputStyle } from "../../components/ui";
+import { A, Card, Field, SectionHeader, inputStyle } from "../../components/ui";
 import EvidenceGraphPanel, { type EvidenceGraphResponse, type EvidenceNavigate } from "../../components/evidence/EvidenceGraphPanel";
 import { Reveal } from "../../components/motion/Motion";
 import { ReturnList } from "../inventory/returns/ReturnLists";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ListCard, ListSearchCard, ListStateRow, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateRow, RecordCell, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
 import { ListPager } from "../procurement/listPaging";
 import {
   tableBodyTextClass,
@@ -22,7 +21,6 @@ import {
   tdNumericRightClass,
   thRightClass,
   tableScrollClass,
-  tdIdClass,
   tdNameClass,
   tdNowrapClass,
   thClass,
@@ -143,20 +141,6 @@ const ORDER_STATUS_LABELS: Record<string, string> = {
   "on_hold": "已暂停",
 };
 
-function limitationLabel(code: string) {
-  return ({
-    missing_inventory_allocation: "当前工作区缺少完整库存分配记录",
-    missing_purchase_order_links: "当前工作区缺少完整采购订单关联",
-    missing_receiving_records: "当前工作区缺少完整收货记录",
-    missing_supplier_risk_records: "当前工作区缺少完整供应商风险记录",
-    current_workspace_data_limited: "当前数据范围有限，需人工复核",
-    record_not_found: "未找到对应记录",
-    inventory_availability_not_joined: "尚未关联权威库存可用量",
-    purchase_supply_not_joined: "尚未关联采购在途与供应商交付承诺",
-    risk_summary_aggregates_multiple_lines: "风险数量为多明细行汇总",
-  } as Record<string, string>)[code] || code;
-}
-
 // The risk reason by level, in plain words; another reason is shown as sent.
 function riskReason(order: SalesOrder, say: (english: string, chinese: string) => string, copy: (label: string) => string) {
   if (order.deliveryRiskLevel === "blocked") return say("The order is on hold.", "订单已暂停。");
@@ -268,7 +252,7 @@ export default function SalesDemandPage(props: SalesDemandPageProps) {
   return <SalesDemandCore {...props} />;
 }
 
-function SalesDemandCore({ initialView, focus, onNavigate }: SalesDemandPageProps) {
+function SalesDemandCore({ initialView, focus }: SalesDemandPageProps) {
   const view = viewFromInitial(initialView);
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedOrderId, setSelectedOrderId] = useState(() => searchParams.get("orderId") || "");
@@ -304,7 +288,7 @@ function SalesDemandCore({ initialView, focus, onNavigate }: SalesDemandPageProp
     }
   }, [focus?.entityId, focus?.entityType]);
 
-  if (view === "evidence") return <EvidenceChainView selectedOrderId={selectedOrderId} onSelectOrder={selectEvidenceOrder} onNavigate={onNavigate} />;
+  if (view === "evidence") return <EvidenceChainView selectedOrderId={selectedOrderId} onSelectOrder={selectEvidenceOrder} />;
   return <RiskView />;
 }
 
@@ -433,15 +417,12 @@ function RiskView() {
 function EvidenceChainView({
   selectedOrderId,
   onSelectOrder,
-  onNavigate,
 }: {
   selectedOrderId: string;
   onSelectOrder: (orderId: string) => void;
-  onNavigate?: EvidenceNavigate;
 }) {
   const { copy, say, customerLabel, itemLabel, itemParts } = useSalesCopy();
   const qty = useQty();
-  const hasSelectedOrder = Boolean(selectedOrderId);
   const [graph, setGraph] = useState<EvidenceGraphResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -450,11 +431,13 @@ function EvidenceChainView({
   const [risk, setRisk] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
-  const evidenceRef = useRef<HTMLDivElement>(null);
   // The list is searched, filtered and read a page at a time on the server,
   // so every order in the workspace can be reached, however many there are.
   const search = useSettled(query.trim());
   const list = useOrderPage({ q: search, risk, orderStatus: status }, page, EVIDENCE_PAGE_SIZE, true);
+  // The rows opened since the page was read: a closed one stays, shut, so it
+  // can close the way it opened.
+  const [opened, setOpened] = useState<Record<string, true>>({});
   const current = Math.min(page, list.pages);
   // The chosen order: from the page when it is there, else read by itself.
   const [chosenOrder, setChosenOrder] = useState<SalesOrder | null>(null);
@@ -498,16 +481,6 @@ function EvidenceChainView({
     return () => { alive = false; };
   }, [selectedOrderId]);
 
-  const returnContext = selectedOrder ? {
-    sourceModule: "sales",
-    sourceRoute: "sales:evidence",
-    sourceEntityType: "sales_order",
-    sourceEntityId: selectedOrder.salesOrderId,
-    sourceLabel: say(`Sales order ${selectedNumber}`, `销售订单 ${selectedNumber}`),
-    returnLabel: say(`Back to sales order ${selectedNumber}`, `返回销售订单 ${selectedNumber}`),
-    originIntent: "evidenceGraph",
-  } : null;
-
   function retry() {
     if (!selectedOrderId) return;
     setGraph(null);
@@ -519,65 +492,40 @@ function EvidenceChainView({
       .finally(() => setLoading(false));
   }
 
-  const fallbackSummary = selectedOrder ? (
-    <Card className="p-4">
-      <SectionHeader title={copy("工作区关联摘要")} right={<Chip label={copy("需人工复核")} color={A.orange} bg="#fff8f0" />} />
-      <div className="grid grid-cols-1 gap-1.5 text-[11px] leading-5">
-        <div className="flex items-center gap-1.5" style={{ color: A.gray1 }}><ClipboardList size={12} />{copy("销售订单：")}{customerLabel(selectedOrder)} · {copy(orderStatusLabel(selectedOrder))}</div>
-        <div className="flex items-center gap-1.5" style={{ color: A.gray1 }}><PackageSearch size={12} />{copy("SKU库存：")}{selectedOrder.sku} / {itemLabel(selectedOrder)}{copy("· 已预留")}{qty(selectedOrder.reservedQty)}{copy("· 缺口")}{qty(selectedOrder.shortageQty)}</div>
-        <div className="flex items-center gap-1.5" style={{ color: A.gray1 }}><ShoppingCart size={12} />{copy("采购订单：")}{selectedOrder.linkedPurchaseOrders.length ? selectedOrder.linkedPurchaseOrders.map((po, index) => <span key={po.id}>{index ? "; " : ""}<DocumentNumber type="purchase_order" id={po.id} number={po.number} /> {po.status || ""}</span>) : copy("暂无完整采购订单关联")}</div>
-        <div className="flex items-center gap-1.5" style={{ color: A.gray1 }}><Users size={12} />{copy("供应商：")}{selectedOrder.linkedSuppliers.map((supplier) => `${supplier.name}${supplier.risk ? ` · ${supplier.risk}` : ""}`).join("; ") || copy("暂无完整供应商记录")}</div>
-        <div className="flex items-center gap-1.5" style={{ color: A.gray1 }}><Truck size={12} />{copy("收货单：")}{selectedOrder.linkedReceivingDocs.map((grn) => `${grn.id} ${grn.status || ""}`).join("; ") || copy("暂无完整收货记录")}</div>
-        <div className="flex items-center gap-1.5" style={{ color: A.gray1 }}><FileText size={12} />{copy("发票财务：按当前采购和收货记录人工追溯")}</div>
-        <div className="flex items-center gap-1.5" style={{ color: A.gray1 }}><AlertTriangle size={12} />{copy("异常工单：")}{selectedOrder.linkedExceptionCases.join("; ") || copy("暂无关联异常工单")}</div>
-      </div>
-      <p className="mt-3 text-[11px] leading-5" style={{ color: A.sub }}>{copy("当前仅显示工作区内可追溯的关联摘要，需人工复核。")}</p>
-    </Card>
-  ) : null;
-
   const reset = () => { setQuery(""); setRisk(""); setStatus(""); setPage(1); };
-  const choose = (orderId: string) => {
-    onSelectOrder(orderId);
-    requestAnimationFrame(() => evidenceRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  const toggle = (orderId: string) => onSelectOrder(orderId === selectedOrderId ? "" : orderId);
+  const clickRow = (event: React.MouseEvent, orderId: string) => {
+    if ((event.target as HTMLElement).closest("a, button") || window.getSelection()?.toString()) return;
+    event.stopPropagation();
+    toggle(orderId);
   };
+  useEffect(() => { if (selectedOrderId) setOpened((before) => ({ ...before, [selectedOrderId]: true })); }, [selectedOrderId]);
+  const panel = <EvidenceGraphPanel graph={graph} loading={loading} error={error === RESTRICTED_GRAPH ? t("evidence.restricted") : copy(error)} onRetry={retry} />;
+  // An order opened from another page may not be on this page of the list.
+  const elsewhere = Boolean(selectedOrderId) && !list.loading && !list.orders.some((order) => order.salesOrderId === selectedOrderId);
   // A new search starts again from the first page.
   useEffect(() => { setPage(1); }, [search]);
 
   return (
     <div className="space-y-5">
-      {hasSelectedOrder && (
-        <div ref={evidenceRef} className="scroll-mt-4 space-y-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="text-sm font-semibold" style={{ color: A.label }}>{selectedNumber ? say(`Evidence for sales order ${selectedNumber}`, `销售订单 ${selectedNumber} 的证据`) : say("Evidence for the sales order", "销售订单的证据")}</div>
+      {elsewhere && (
+        <Card className="p-4" data-testid="evidence-elsewhere">
+          <div className="mb-1 flex items-center justify-between gap-3">
+            <div className="min-w-0 text-sm">
+              <EntityLink kind="sales_order" id={selectedOrderId}>{selectedNumber || copy("销售订单")}</EntityLink>
+              {selectedOrder && <span className="ml-2 text-xs" style={{ color: A.sub }}>{customerLabel(selectedOrder)}</span>}
+            </div>
             <button type="button" onClick={() => onSelectOrder("")} className={listButtonClass.secondary}>{say("Close", "关闭")}</button>
           </div>
-          <EvidenceGraphPanel
-            graph={graph}
-            loading={loading}
-            error={error === RESTRICTED_GRAPH ? t("evidence.restricted") : copy(error)}
-            onNavigate={onNavigate}
-            onRetry={retry}
-            onBack={() => onNavigate?.("sales")}
-            onReturnList={() => onNavigate?.("sales")}
-            onReturnSource={() => onNavigate?.("sales", { entityType: "sales_order", entityId: selectedOrderId }, { returnTo: "sales:evidence", entityLabel: say(`Sales order ${selectedNumber}`, `销售订单 ${selectedNumber}`), returnContext })}
-            sourceLabel={selectedOrder ? say(`Sales order ${selectedNumber}`, `销售订单 ${selectedNumber}`) : ""}
-            returnContext={returnContext}
-            returnTo="sales:evidence"
-            showReturnPath={false}
-            showNavigationHints={false}
-          />
-          {error && fallbackSummary}
-        </div>
+          {panel}
+        </Card>
       )}
 
       <ListSearchCard
         title={copy("订单证据查询")}
         subtitle={copy("选择销售订单后读取其真实关联记录、风险信号和数据限制。")}
         activeFilters={[risk, status].filter(Boolean).length}
-        actions={<>
-          <StatusChip label={copy("只读证据")} tone="info" />
-          <ResetButton onClick={reset} />
-        </>}
+        actions={<ResetButton onClick={reset} />}
       >
         <Field label={say("Search", "搜索")}>
           <input aria-label={say("Search sales orders", "搜索销售订单")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={say("Order, customer or SKU", "订单、客户或 SKU")} style={inputStyle} />
@@ -600,51 +548,60 @@ function EvidenceChainView({
 
       <ListCard title={say("Sales orders", "销售订单")} total={list.loading ? undefined : list.total} shown={list.orders.length}>
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[960px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={thClass} style={{ color: A.gray1 }}>{copy("销售订单")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{copy("客户")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{copy("SKU / 物料")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{copy("状态")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{copy("交付风险")}</th>
+                <th className={`${thClass} w-[35%]`} style={{ color: A.gray1 }}>{copy("销售订单")}</th>
+                <th className={`${thClass} w-[35%]`} style={{ color: A.gray1 }}>{copy("SKU / 物料")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{copy("缺口")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{copy("操作")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{copy("状态")}</th>
               </tr>
             </thead>
             <tbody>
-              {list.loading && list.orders.length === 0 && <ListStateRow colSpan={7} state="loading" />}
-              {list.error && <ListStateRow colSpan={7} state="error" title={copy(list.error)} onRetry={list.retry} />}
-              {!list.loading && !list.error && list.orders.length === 0 && <ListStateRow colSpan={7} state="empty" title={search || risk || status ? say("No sales orders match these filters", "没有符合筛选条件的销售订单") : copy("当前工作区暂无销售订单记录。后续可通过订单导入或业务数据接入生成销售订单视图。")} />}
+              {list.loading && list.orders.length === 0 && <ListStateRow colSpan={4} state="loading" />}
+              {list.error && <ListStateRow colSpan={4} state="error" title={copy(list.error)} onRetry={list.retry} />}
+              {!list.loading && !list.error && list.orders.length === 0 && <ListStateRow colSpan={4} state="empty" title={search || risk || status ? say("No sales orders match these filters", "没有符合筛选条件的销售订单") : copy("当前工作区暂无销售订单记录。后续可通过订单导入或业务数据接入生成销售订单视图。")} />}
               {list.orders.map((order, index) => {
-                const chosen = selectedOrderId === order.salesOrderId;
+                const open = selectedOrderId === order.salesOrderId;
+                const number = orderNumberOf(order);
                 return (
-                  <tr key={order.salesOrderId} className={listRowClass} style={{ ...listRowStyle(index, list.orders.length), background: chosen ? "#f0f6ff" : undefined }}>
-                    <td className={tdIdClass}><EntityLink kind="sales_order" id={order.salesOrderId} className={tableLinkClass}>{orderNumberOf(order)}</EntityLink></td>
-                    {/* The whole name, wrapped when long, never cut off. */}
-                    <td className="min-w-[200px] max-w-[320px] whitespace-normal px-4 py-3">{customerLabel(order)}</td>
-                    <td className={tdNameClass}>
-                      <EntityLink kind="item" id={order.itemId} className={tableLinkClass}>{order.sku}</EntityLink>
-                      {/* A long name is cut; how many more items there are is not. */}
-                      <div className="flex max-w-[260px] text-[11px]" style={{ color: A.sub }} title={itemLabel(order)}>
-                        <span className="truncate">{itemParts(order).name}</span>
-                        <span className="shrink-0 whitespace-pre">{itemParts(order).more}</span>
-                      </div>
-                    </td>
-                    <td className={tdNowrapClass}><StatusChip label={copy(orderStatusLabel(order))} tone={statusToneOf(order.statusLabel)} /></td>
-                    <td className={tdNowrapClass}><StatusChip label={copy(order.deliveryRiskLabel)} tone={RISK_TONE[order.deliveryRiskLevel] || "neutral"} /></td>
-                    <td className={`${tdNumericRightClass}${order.shortageQty > 0 ? " font-semibold text-red-700" : ""}`} style={order.shortageQty > 0 ? undefined : { color: A.gray2 }}>{qty(order.shortageQty)}</td>
-                    <td className={tdNowrapClass}>
-                      <button
-                        type="button"
-                        onClick={() => choose(order.salesOrderId)}
-                        disabled={chosen}
-                        className={`${rowActionClass.primary} disabled:cursor-default disabled:bg-slate-100 disabled:text-slate-500`}
-                      >
-                        {copy(chosen ? "已选择" : "查看证据")}
-                      </button>
-                    </td>
-                  </tr>
+                  <Fragment key={order.salesOrderId}>
+                    <tr className={`${listRowClass} cursor-pointer`} style={open ? undefined : listRowStyle(index, list.orders.length)} onClick={(event) => clickRow(event, order.salesOrderId)} data-testid={`evidence-row-${order.salesOrderId}`}>
+                      <td className={`${tdNameClass} w-[35%] min-w-[156px] max-w-0`}>
+                        <RecordCell title={customerLabel(order)} under={[customerLabel(order)]}>
+                          <EntityLink kind="sales_order" id={order.salesOrderId} className={tableLinkClass}>{number}</EntityLink>
+                        </RecordCell>
+                      </td>
+                      <td className={`${tdNameClass} w-[35%] min-w-[156px] max-w-0`}>
+                        <EntityLink kind="item" id={order.itemId} className={tableLinkClass}>{order.sku}</EntityLink>
+                        {/* A long name is cut; how many more items there are is not. */}
+                        <div className="flex text-xs" style={{ color: A.sub }} title={itemLabel(order)}>
+                          <span className="truncate">{itemParts(order).name}</span>
+                          <span className="shrink-0 whitespace-pre">{itemParts(order).more}</span>
+                        </div>
+                      </td>
+                      <td className={`${tdNumericRightClass}${order.shortageQty > 0 ? " font-semibold text-red-700" : ""}`} style={order.shortageQty > 0 ? undefined : { color: A.gray2 }}>{qty(order.shortageQty)}</td>
+                      {/* The delivery risk is said when there is one. */}
+                      <td className={tdNowrapClass}>
+                        <span className="flex items-center justify-between gap-2">
+                          <span className="inline-flex flex-wrap gap-1">
+                            <StatusChip label={copy(orderStatusLabel(order))} tone={statusToneOf(order.statusLabel)} />
+                            {order.deliveryRiskLevel !== "low" && <StatusChip label={copy(order.deliveryRiskLabel)} tone={RISK_TONE[order.deliveryRiskLevel] || "neutral"} />}
+                          </span>
+                          <button type="button" className="-my-1 rounded-md p-1 hover:bg-slate-100 max-sm:p-2" onClick={() => toggle(order.salesOrderId)} aria-expanded={open} aria-label={`${copy("查看证据")} ${number}`} data-testid={`evidence-open-${order.salesOrderId}`}>
+                            <ChevronDown size={14} aria-hidden="true" className={`transition-[rotate] duration-200 ${open ? "rotate-180" : ""}`} style={{ color: A.gray1 }} />
+                          </button>
+                        </span>
+                      </td>
+                    </tr>
+                    {(open || order.salesOrderId in opened) && (
+                      <tr data-testid={`evidence-detail-${order.salesOrderId}`} style={open ? listRowStyle(index, list.orders.length) : undefined}>
+                        <td colSpan={4} className="!p-0">
+                          <Reveal open={open}><div className="px-4 pb-4 pt-1">{panel}</div></Reveal>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })}
             </tbody>

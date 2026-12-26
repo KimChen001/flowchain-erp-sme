@@ -160,7 +160,28 @@ test('sales risk and evidence views translate system reasons and preserve custom
   await expect(page.locator('tbody')).toContainText('Shortage risk');
   await expect(page.getByRole('row', { name: /SO-SHIPPED/ })).toContainText('Fulfilled');
   await expect(page.locator('tbody')).not.toContainText('Completed');
+  // The evidence opens under its row, and closes the same way.
+  await page.route('**/api/evidence-graph/sales-order/SO-TEST', route => route.fulfill({ json: {
+    anchor: { id: 'SO-TEST', type: 'sales_order', label: 'SO-TEST', summary: '' },
+    nodes: [
+      { id: 'SO-TEST', type: 'sales_order', label: 'SO-TEST' },
+      { id: 'ITEM-1', type: 'item', label: 'Control module', status: 'active' },
+      { id: 'ITEM-1', type: 'inventory_item', label: 'Control module', status: 'active', route: '/app/inventory/items/ITEM-1' },
+    ],
+    riskSignals: [{ label: '低库存', severity: 'medium', summary: 'Control module 需要复核。' }],
+    dataLimitations: ['inventory_scoped_to_reader_warehouses'],
+  } }));
+  await page.getByTestId('evidence-row-SO-TEST').getByText('Shortage risk').click();
+  await expect(page).toHaveURL(/orderId=SO-TEST/);
+  const evidence = page.getByTestId('evidence-detail-SO-TEST');
+  await expect(evidence.getByTestId('evidence-risk-signal')).toHaveText('Low stock · Control module needs review.');
+  await expect(evidence.getByTestId('evidence-records').getByRole('listitem')).toHaveText(['ItemControl module', 'StockControl module']);
+  await expect(evidence.getByRole('link', { name: 'Control module', exact: true })).toHaveAttribute('href', /^\/app\/inventory\/items\/ITEM-1\?returnTo=/);
+  await expect(evidence).toContainText('Inventory covers only the warehouses you can see.');
   await expectEnglish(page);
+  await page.getByTestId('evidence-open-SO-TEST').click();
+  await expect(page.getByTestId('evidence-graph-panel')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/orderId=/);
   customerName = '示例客户';
   await page.reload();
   await expect(page.locator('tbody')).toContainText('示例客户');
