@@ -62,11 +62,15 @@ export function PageSkeleton({ label }: { label: string }) {
 // What opens below a row: it grows from nothing and closes the same way, so the
 // eye sees where it came from. Closed, it is not in the page.
 export function Reveal({ open, children }: { open: boolean; children: React.ReactNode }) {
+  // Opened again while still closing, it starts afresh: without this the
+  // closing content comes back, a cancelled form with what was typed in it.
+  const [last, setLast] = React.useState({ open, opening: 0 });
+  if (last.open !== open) setLast({ open, opening: last.opening + (open ? 1 : 0) });
   return (
     <AnimatePresence initial={false}>
       {open ? (
         <motion.div className="overflow-hidden" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22, ease: EASE }}>
-          {children}
+          <React.Fragment key={last.opening}>{children}</React.Fragment>
         </motion.div>
       ) : null}
     </AnimatePresence>
