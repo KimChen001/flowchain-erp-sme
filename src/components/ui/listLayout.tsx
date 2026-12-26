@@ -112,12 +112,17 @@ function narrows(control: HTMLInputElement | HTMLSelectElement) {
 
 // A record in a list's first column: its name, with its code and what else
 // says which one it is on a second line.
-export function RecordCell({ children, under, title }: { children: React.ReactNode; under?: Array<React.ReactNode>; title?: string }) {
+// `tail` closes the line under it and is never cut: what tells two rows of
+// the same record apart, such as the bin.
+export function RecordCell({ children, under, tail, title }: { children: React.ReactNode; under?: Array<React.ReactNode>; tail?: string; title?: string }) {
   const parts = (under || []).filter((part) => part !== null && part !== undefined && part !== "");
+  const line = parts.map((part, index) => <React.Fragment key={index}>{index ? " · " : ""}{part}</React.Fragment>);
   return (
     <div className="min-w-0" title={title}>
       <div className="truncate font-medium" style={{ color: A.label }}>{children}</div>
-      {parts.length > 0 && <div className="truncate text-xs font-normal" style={{ color: A.sub }}>{parts.map((part, index) => <React.Fragment key={index}>{index ? " · " : ""}{part}</React.Fragment>)}</div>}
+      {tail
+        ? <div className="flex min-w-0 text-xs font-normal" style={{ color: A.sub }}>{parts.length > 0 && <span className="truncate">{line}</span>}<span className="shrink-0 whitespace-pre">{parts.length ? " · " : ""}{tail}</span></div>
+        : parts.length > 0 && <div className="truncate text-xs font-normal" style={{ color: A.sub }}>{line}</div>}
     </div>
   );
 }

@@ -15,7 +15,7 @@ import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { A, Card, Field, FoldCard, inputStyle, useConfirm } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, metricGridClass, rowActionClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, metricGridClass } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
@@ -596,22 +596,19 @@ function InvoiceList() {
       {!enabled && <Notice>{t("finance.capabilityDisabled")}</Notice>}
       <ListCard title={tr("invoiceList")} total={data.total} shown={data.items.length} testId="customer-invoice-list">
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[980px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={headClass("left", true)} style={{ color: A.gray1 }}>{tr("number")}</th>
-                <th className={headClass()} style={{ color: A.gray1 }}>{tr("customer")}</th>
-                <th className={headClass()} style={{ color: A.gray1 }}>{tr("shipment")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{tr("number")}</th>
                 <th className={headClass()} style={{ color: A.gray1 }}>{tr("dueDate")}</th>
                 <th className={headClass("right")} style={{ color: A.gray1 }}>{tr("amount")}</th>
                 <th className={headClass()} style={{ color: A.gray1 }}>{tr("status")}</th>
-                <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
               </tr>
             </thead>
             <tbody>
               {!data.items.length && (filtered()
-                ? <ListStateRow colSpan={7} state="empty" title={tr("noMatch")} />
-                : <ListStateRow colSpan={7} state="empty" title={tr("emptyInvoices")} detail={tr("emptyInvoicesDetail")} />)}
+                ? <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />
+                : <ListStateRow colSpan={4} state="empty" title={tr("emptyInvoices")} detail={tr("emptyInvoicesDetail")} />)}
               {data.items.map((row, index) => {
                 const next = row.availableActions.filter((action) => action !== "cancel").map((action) => t(`finance.action.${action}` as Parameters<typeof t>[0]));
                 const path = `/app/sales/invoices/${encodeURIComponent(row.id)}`;
@@ -621,19 +618,16 @@ function InvoiceList() {
                 const pastDue = (shown === "to_be_paid" || shown === "partially_settled") && Boolean(row.dueDate) && String(row.dueDate).slice(0, 10) < today;
                 return (
                   <tr className={listRowClass} style={listRowStyle(index, data.items.length)} key={row.id} data-testid="customer-invoice-row">
-                    <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                      <Link className={`${tableLinkClass} text-blue-600`} to={path}>{row.invoiceNumber}</Link>
+                    <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                      <RecordCell title={[row.invoiceNumber, row.customerName, row.shipmentNumber].filter(Boolean).join(" · ")} under={[row.customerName, row.shipmentNumber]}>
+                        <Link className={`${tableLinkClass} text-blue-600`} to={path}>{row.invoiceNumber}</Link>
+                      </RecordCell>
                     </td>
-                    <td className={`${tdNameClass} max-w-[220px] truncate`} title={row.customerName}>{row.customerName}</td>
-                    <td className={tdNowrapClass} style={{ color: A.sub }}>{row.shipmentNumber || row.shipmentId}</td>
                     <td className={tdNowrapClass} style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }}>{formatCalendarDay(row.dueDate, locale)}</td>
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</td>
                     <td className={tdNowrapClass}>
                       <StatusChip status={shown} />
                       <NextHint to={path} steps={next} />
-                    </td>
-                    <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                      <Link className={rowActionClass.primary} to={`/app/sales/invoices/${encodeURIComponent(row.id)}`}>{tr("view")}</Link>
                     </td>
                   </tr>
                 );
@@ -685,21 +679,19 @@ function Receivables() {
       <Notice testId="receivables-notice">{t("finance.noCollection")}</Notice>
       <ListCard title={tr("receivableList")} total={data.total} shown={data.items.length} testId="receivable-list">
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[960px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={headClass("left", true)} style={{ color: A.gray1 }}>{tr("number")}</th>
-                <th className={headClass()} style={{ color: A.gray1 }}>{tr("customer")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{tr("number")}</th>
                 <th className={headClass()} style={{ color: A.gray1 }}>{tr("dueDate")}</th>
                 <th className={headClass("right")} style={{ color: A.gray1 }}>{tr("outstanding")}</th>
                 <th className={headClass()} style={{ color: A.gray1 }}>{tr("status")}</th>
-                <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
               </tr>
             </thead>
             <tbody>
               {!data.items.length && (filtered()
-                ? <ListStateRow colSpan={6} state="empty" title={tr("noMatch")} />
-                : <ListStateRow colSpan={6} state="empty" title={tr("emptyReceivables")} detail={tr("emptyReceivablesDetail")} />)}
+                ? <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />
+                : <ListStateRow colSpan={4} state="empty" title={tr("emptyReceivables")} detail={tr("emptyReceivablesDetail")} />)}
               {data.items.map((row, index) => {
                 // Only a step a page offers, as a link to it: recording the
                 // payment, on the invoice. Disputes and external references
@@ -709,13 +701,14 @@ function Receivables() {
                 const pastDue = receivablePastDue(row, today);
                 return (
                   <tr className={listRowClass} style={listRowStyle(index, data.items.length)} key={row.id} data-testid="receivable-row">
-                    <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                      {invoicePath
-                        ? <Link className={`${tableLinkClass} text-blue-600`} to={invoicePath}>{row.customerInvoiceNumber || row.obligationNumber}</Link>
-                        : row.customerInvoiceNumber || row.obligationNumber}
+                    <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
                       {/* The receivable reads as its invoice number; its own AR- number stays on its detail (design audit L7-38). */}
+                      <RecordCell title={[row.customerInvoiceNumber || row.obligationNumber, row.customerName].filter(Boolean).join(" · ")} under={[row.customerName]}>
+                        {invoicePath
+                          ? <Link className={`${tableLinkClass} text-blue-600`} to={invoicePath}>{row.customerInvoiceNumber || row.obligationNumber}</Link>
+                          : row.customerInvoiceNumber || row.obligationNumber}
+                      </RecordCell>
                     </td>
-                    <td className={`${tdNameClass} max-w-[220px] truncate`} title={row.customerName}>{row.customerName || "—"}</td>
                     <td className={tdNowrapClass} style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }}>{formatCalendarDay(row.dueDate, locale)}</td>
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.outstandingAmount, row.currency, locale)}</td>
                     <td className={tdNowrapClass}>
@@ -730,9 +723,6 @@ function Receivables() {
                       )}
                       {/* Each step is taken on the invoice, where the receivable's actions are. */}
                       {invoicePath && <NextHint to={invoicePath} steps={next} />}
-                    </td>
-                    <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                      {invoicePath ? <Link className={rowActionClass.primary} to={invoicePath}>{tr("view")}</Link> : <span style={{ color: A.gray2 }}>—</span>}
                     </td>
                   </tr>
                 );

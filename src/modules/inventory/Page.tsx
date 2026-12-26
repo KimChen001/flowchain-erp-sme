@@ -11,11 +11,11 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { fetchAllListRows } from "../../lib/listExport";
 import { toast } from "sonner";
-import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { useReorderListCopy } from "./reorderListCopy";
 import { useRouteAvailability } from "../../app/routeAvailability";
@@ -107,6 +107,7 @@ const MOVEMENT_PAGE_SIZE = 50;
 // The other lists (balances, warnings, lots, serials) hold every row in the
 // browser, so search and the cards count them all, and draw 50 at a time.
 const LIST_PAGE_SIZE = 50;
+const RECORD_WIDTH = "w-[40%] min-w-[156px]";
 // Every type and warehouse in the list, from the server, for the menus.
 type MovementFacets = { movementTypes: Array<{ code: string; count: number }>; warehouseIds: string[] };
 
@@ -198,13 +199,11 @@ const COPY = {
   serialList: ["Serial number list", "序列号列表"],
   exceptionList: ["Exception list", "异常列表"],
   skuItem: ["SKU / item", "SKU / 物料"],
-  warehouseLocation: ["Warehouse / location", "仓库 / 库位"],
   onHand: ["On hand", "在手量"],
   reservedQty: ["Reserved", "预留量"],
   available: ["Available", "可用量"],
   safetyReorder: ["Safety stock / reorder point", "安全库存 / 再订货点"],
-  actions: ["Actions", "操作"],
-  details: ["Details", "详情"],
+  safetyReorderShort: ["Safety / reorder", "安全 / 再订货"],
   type: ["Type", "类型"],
   source: ["Source document", "来源单据"],
   quantityIn: ["In", "入库"],
@@ -606,13 +605,17 @@ export default function InventoryPage({
           ? <ListStateRow colSpan={colSpan} state="empty" title={emptyState.title} detail={emptyState.description} />
           : <ListStateRow colSpan={colSpan} state="empty" title={tr("noMatch")} />)
           : null;
-  const head = (labels: Array<[string, "left" | "right"]>) => (
+  // Which of several warehouses, and the bin.
+  const place = (row: { warehouseId?: string; defaultWarehouseId?: string; location?: string; locationKey?: string }) =>
+    [warehouseIds.length > 1 ? warehouseName(row.warehouseId || row.defaultWarehouseId) : "", row.location || row.locationKey].filter(Boolean).join(" · ");
+  // `record`: the column that says what the row is, and takes the room the others leave.
+  const head = (labels: Array<[string, "left" | "right"]>, record = 0) => (
     <thead>
       <tr style={listHeadRowStyle}>
         {labels.map(([label, align], index) => (
           <th
             key={label}
-            className={`${align === "right" ? thRightClass : thClass} ${index === 0 ? "sticky left-0 z-20 bg-white" : ""}`}
+            className={`${align === "right" ? thRightClass : thClass} ${index === record ? RECORD_WIDTH : ""}`}
             style={{ color: A.gray1 }}
           >
             {label}
@@ -741,7 +744,7 @@ export default function InventoryPage({
                 [tr("available"), view === "overview" ? formatQuantity(selected.availableQuantity ?? "0") : formatQuantity(quantity(selected))],
                 [tr("safetyReorder"), `${threshold(selected.safetyStock)} / ${threshold(selected.reorderPoint)}`],
               ] as const).map(([label, value]) => (
-                <div key={label} className="rounded-lg bg-slate-50 px-3 py-2">
+                <div key={label}>
                   <div style={{ color: A.sub }}>{label}</div>
                   <div className="mt-0.5 text-sm font-semibold tabular-nums" style={{ color: A.label }}>{value}</div>
                 </div>
@@ -755,10 +758,10 @@ export default function InventoryPage({
         <ListCard title={tr(listTitle)} total={state === "ready" ? (narrowed ? visible.length : listAll) : undefined} all={state === "ready" && narrowed ? listAll : undefined} shown={drawn.length} testId={`inventory-${view}-list`}>
           <div className={tableScrollClass}>
             {balances && (
-              <table className={`w-full min-w-[1000px] text-left ${tableBodyTextClass}`}>
-                {head([[tr("skuItem"), "left"], [tr("warehouseLocation"), "left"], [tr("onHand"), "right"], [tr("reservedQty"), "right"], [tr("available"), "right"], [tr("safetyReorder"), "right"], [tr("status"), "left"], [tr("actions"), "left"]])}
+              <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+                {head([[tr("skuItem"), "left"], [tr("onHand"), "right"], [tr("reservedQty"), "right"], [tr("available"), "right"], [tr("safetyReorderShort"), "right"], [tr("status"), "left"]])}
                 <tbody>
-                  {stateRow(8)}
+                  {stateRow(6)}
                   {state === "ready" && (drawn as Item[]).map((item, index) => {
                     const stock = stockStateOf(item);
                     return (
@@ -768,16 +771,13 @@ export default function InventoryPage({
                         className={listRowClass}
                         style={listRowStyle(index, drawn.length)}
                       >
-                        <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                          <EntityLink kind="item" id={item.itemId || item.sku} className={tableLinkClass}>{item.sku}</EntityLink>
-                          <div className="max-w-[220px] truncate text-[11px] font-normal" style={{ color: A.sub }}>{item.itemName || item.name || "—"}</div>
-                        </td>
-                        <td className={tdNameClass}>
-                          {warehouseName(item.warehouseId || item.defaultWarehouseId) || "—"}
-                          <div className="text-[11px]" style={{ color: A.sub }}>{item.location || item.locationKey || "—"}</div>
+                        <td className={`${tdNameClass} ${RECORD_WIDTH} max-w-0`}>
+                          <RecordCell title={[item.sku, item.itemName || item.name, place(item)].filter(Boolean).join(" · ")} under={[item.itemName || item.name]} tail={place(item)}>
+                            <EntityLink kind="item" id={item.itemId || item.sku} className={tableLinkClass}>{item.sku}</EntityLink>
+                          </RecordCell>
                         </td>
                         <td className={tdNumericRightClass}>{formatQuantity(item.onHandQuantity ?? "0")} {unitLabel(item.unit, language, Number(item.onHandQuantity ?? 0))}</td>
-                        <td className={tdNumericRightClass}>{formatQuantity(item.reservedQuantity ?? "0")}</td>
+                        <td className={tdNumericRightClass} style={{ color: Number(item.reservedQuantity || 0) ? A.label : A.gray2 }}>{formatQuantity(item.reservedQuantity ?? "0")}</td>
                         <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>
                           {view === "overview" ? formatQuantity(item.availableQuantity ?? "0") : formatQuantity(quantity(item))}
                         </td>
@@ -792,13 +792,10 @@ export default function InventoryPage({
                                 ? <StatusChip label={tr("belowSafetyRow")} tone={signals.get(item.sku)?.coveredByOpenOrders ? "info" : "danger"} />
                                 : stock === "on_order"
                                   ? <span title={tr("onOrderNote")} data-testid={`inventory-on-order-${item.sku}`}><StatusChip label={tr("onOrder")} tone="info" /></span>
-                                  : <StatusChip label={tr("sufficient")} tone="success" />}
+                                  : <span style={{ color: A.sub }}>{tr("sufficient")}</span>}
                           {stock !== "replenish" && signals.get(item.sku)?.coveredByOpenOrders && (
                             <div className="mt-0.5 text-[11px]" style={{ color: A.sub }} data-testid={`inventory-covered-${item.sku}`}>{tr("coveredShort")}</div>
                           )}
-                        </td>
-                        <td className={tdNowrapClass}>
-                          <button type="button" className={rowActionClass.primary} onClick={() => setSelectedSku(item.sku)}>{tr("details")}</button>
                         </td>
                       </tr>
                     );
@@ -807,43 +804,43 @@ export default function InventoryPage({
               </table>
             )}
             {view === "movements" && (
-              <table className={`w-full min-w-[1000px] text-left ${tableBodyTextClass}`}>
-                {head([[tr("type"), "left"], [tr("source"), "left"], [tr("skuItem"), "left"], [tr("warehouseLocation"), "left"], [tr("quantityIn"), "right"], [tr("quantityOut"), "right"], [tr("date"), "left"], [tr("status"), "left"]])}
+              <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+                {head([[tr("type"), "left"], [tr("skuItem"), "left"], [tr("quantity"), "right"], [tr("date"), "left"]], 1)}
                 <tbody>
-                  {stateRow(8)}
-                  {state === "ready" && (drawn as Movement[]).map((row, index) => (
+                  {stateRow(4)}
+                  {state === "ready" && (drawn as Movement[]).map((row, index) => {
+                    // One signed quantity: in is a plus, out a minus.
+                    const moved = Number(row.quantityIn || 0) - Number(row.quantityOut || 0);
+                    return (
                     <tr key={row.movementId || index} className={listRowClass} style={listRowStyle(index, drawn.length)}>
-                      {/* The movement's own id is an internal UUID; show what moved it instead. */}
-                      <td className={`${tdNowrapClass} sticky left-0 z-10 bg-white font-medium`} style={{ color: A.label }}>{movementTypeLabel(row.movementType || "", language, row.reason)}</td>
-                      <td className={tdNowrapClass}>{sourceDocument(row)}</td>
-                      <td className={tdNameClass}>
-                        <EntityLink kind="item" id={row.sku} className={tableLinkClass}>{row.sku}</EntityLink>
-                        {row.itemName && <div className="max-w-[200px] truncate text-[11px]" style={{ color: A.sub }}>{row.itemName}</div>}
+                      {/* The movement's own id is an internal UUID; show what moved it instead, and its status only when it is not posted. */}
+                      <td className={tdNowrapClass}>
+                        <RecordCell under={[sourceDocument(row), row.status && row.status !== "posted" ? statusLabel(row.status) : null]}>{movementTypeLabel(row.movementType || "", language, row.reason)}</RecordCell>
                       </td>
-                      <td className={tdNameClass}>
-                        {warehouseName(row.warehouseId) || "—"}
-                        <div className="text-[11px]" style={{ color: A.sub }}>{row.location || "—"}</div>
+                      <td className={`${tdNameClass} ${RECORD_WIDTH} max-w-0`}>
+                        <RecordCell title={[row.sku, row.itemName, place(row)].filter(Boolean).join(" · ")} under={[row.itemName]} tail={place(row)}>
+                          <EntityLink kind="item" id={row.sku} className={tableLinkClass}>{row.sku}</EntityLink>
+                        </RecordCell>
                       </td>
-                      <td className={tdNumericRightClass} style={{ color: Number(row.quantityIn || 0) ? "#0f766e" : A.gray2 }}>{Number(row.quantityIn || 0) ? `${formatQuantity(row.quantityIn)}${row.unit ? ` ${unitLabel(row.unit, language, Number(row.quantityIn))}` : ""}` : "—"}</td>
-                      <td className={tdNumericRightClass} style={{ color: Number(row.quantityOut || 0) ? A.label : A.gray2 }}>{Number(row.quantityOut || 0) ? `${formatQuantity(row.quantityOut)}${row.unit ? ` ${unitLabel(row.unit, language, Number(row.quantityOut))}` : ""}` : "—"}</td>
+                      <td className={`${tdNumericRightClass} font-semibold`} style={{ color: moved > 0 ? "#0f766e" : moved < 0 ? A.label : A.gray2 }}>
+                        {moved ? `${moved > 0 ? "+" : "−"}${formatQuantity(Math.abs(moved))}${row.unit ? ` ${unitLabel(row.unit, language, Math.abs(moved))}` : ""}` : "—"}
+                      </td>
                       <td className={tdNowrapClass} style={{ color: A.sub }}>{formatDateTimeInTimeZone(row.date, locale, timezone)}</td>
-                      <td className={tdNowrapClass}><StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} /></td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             )}
             {view === "lots" && (
-              <table className={`w-full min-w-[900px] text-left ${tableBodyTextClass}`}>
-                {head([[tr("lot"), "left"], [tr("skuItem"), "left"], [tr("warehouse"), "left"], [tr("quantity"), "right"], [tr("expiry"), "left"], [tr("status"), "left"]])}
+              <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+                {head([[tr("lot"), "left"], [tr("warehouse"), "left"], [tr("quantity"), "right"], [tr("expiry"), "left"], [tr("status"), "left"]])}
                 <tbody>
-                  {stateRow(6)}
+                  {stateRow(5)}
                   {state === "ready" && (drawn as Lot[]).map((row, index) => (
                     <tr key={row.lotId || row.lot || index} className={listRowClass} style={listRowStyle(index, drawn.length)}>
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>{row.lotId || row.lot || "—"}</td>
-                      <td className={tdNameClass}>
-                        <EntityLink kind="item" id={row.sku} className={tableLinkClass}>{row.sku}</EntityLink>
-                        {row.itemName && <div className="text-[11px]" style={{ color: A.sub }}>{row.itemName}</div>}
+                      <td className={`${tdNameClass} ${RECORD_WIDTH} max-w-0`}>
+                        <RecordCell title={[row.lotId || row.lot, row.sku, row.itemName].filter(Boolean).join(" · ")} under={[row.sku && <EntityLink kind="item" id={row.sku} className={tableLinkClass}>{row.sku}</EntityLink>, row.itemName]}>{row.lotId || row.lot || "—"}</RecordCell>
                       </td>
                       <td className={tdNowrapClass}>{warehouseName(row.warehouseId) || "—"}</td>
                       <td className={tdNumericRightClass}>{formatQuantity(row.quantity ?? 0)}</td>
@@ -855,14 +852,15 @@ export default function InventoryPage({
               </table>
             )}
             {view === "serials" && (
-              <table className={`w-full min-w-[760px] text-left ${tableBodyTextClass}`}>
-                {head([[tr("serial"), "left"], [tr("skuItem"), "left"], [tr("warehouse"), "left"], [tr("status"), "left"]])}
+              <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+                {head([[tr("serial"), "left"], [tr("warehouse"), "left"], [tr("status"), "left"]])}
                 <tbody>
-                  {stateRow(4)}
+                  {stateRow(3)}
                   {state === "ready" && (drawn as Serial[]).map((row, index) => (
                     <tr key={row.serialId || row.sn || index} className={listRowClass} style={listRowStyle(index, drawn.length)}>
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>{row.serialId || row.sn || "—"}</td>
-                      <td className={tdNameClass}><EntityLink kind="item" id={row.sku} className={tableLinkClass}>{row.sku}</EntityLink></td>
+                      <td className={`${tdNameClass} ${RECORD_WIDTH} max-w-0`}>
+                        <RecordCell title={[row.serialId || row.sn, row.sku].filter(Boolean).join(" · ")} under={[row.sku && <EntityLink kind="item" id={row.sku} className={tableLinkClass}>{row.sku}</EntityLink>]}>{row.serialId || row.sn || "—"}</RecordCell>
+                      </td>
                       <td className={tdNowrapClass}>{warehouseName(row.warehouseId) || "—"}</td>
                       <td className={tdNowrapClass}><StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} /></td>
                     </tr>
@@ -871,19 +869,17 @@ export default function InventoryPage({
               </table>
             )}
             {view === "exceptions" && (
-              <table className={`w-full min-w-[900px] text-left ${tableBodyTextClass}`}>
-                {head([[tr("exception"), "left"], [tr("skuItem"), "left"], [tr("impact"), "right"], [tr("reason"), "left"], [tr("status"), "left"]])}
+              <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+                {head([[tr("exception"), "left"], [tr("impact"), "right"], [tr("reason"), "left"], [tr("status"), "left"]])}
                 <tbody>
-                  {stateRow(5)}
+                  {stateRow(4)}
                   {state === "ready" && (drawn as InventoryException[]).map((row, index) => (
                     <tr key={row.id || index} className={listRowClass} style={listRowStyle(index, drawn.length)}>
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>{row.id}</td>
-                      <td className={tdNameClass}>
-                        <EntityLink kind="item" id={row.sku} className={tableLinkClass}>{row.sku}</EntityLink>
-                        {row.itemName && <div className="text-[11px]" style={{ color: A.sub }}>{row.itemName}</div>}
+                      <td className={`${tdNameClass} ${RECORD_WIDTH} max-w-0`}>
+                        <RecordCell title={[row.id, row.sku, row.itemName].filter(Boolean).join(" · ")} under={[row.sku && <EntityLink kind="item" id={row.sku} className={tableLinkClass}>{row.sku}</EntityLink>, row.itemName]}>{row.id}</RecordCell>
                       </td>
                       <td className={tdNumericRightClass}>{row.quantityImpact === undefined ? "—" : formatQuantity(row.quantityImpact)}</td>
-                      <td className={`${tdNameClass} max-w-[320px] truncate`} title={row.reason ? copy(row.reason) : undefined}>{row.reason ? copy(row.reason) : "—"}</td>
+                      <td className={`${tdNameClass} max-w-[220px] truncate`} title={row.reason ? copy(row.reason) : undefined}>{row.reason ? copy(row.reason) : "—"}</td>
                       <td className={tdNowrapClass}><StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} /></td>
                     </tr>
                   ))}
