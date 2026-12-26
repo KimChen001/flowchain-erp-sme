@@ -259,7 +259,7 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
         <div className="text-sm font-semibold">{t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}</div>
         <p className="mt-0.5 text-xs text-slate-500">{t(kind === "payable" ? "finance.paymentNoMoney" : "finance.receiptNoMoney")}</p>
       </div>
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("finance.paymentDate")} required error={problems.fields.date}>
           <input type="date" data-testid="payment-date" className={`${field} w-full`} value={paymentDate} max={today()} onChange={(event) => edit(setPaymentDate)(event.target.value)} />
         </Field>
@@ -274,7 +274,7 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
         <Field label={t("finance.paymentReference")} error={problems.fields.reference}>
           <input data-testid="payment-reference" maxLength={120} className={`${field} w-full`} value={reference} placeholder={t("finance.paymentReferenceHint")} onChange={(event) => edit(setReference)(event.target.value)} />
         </Field>
-        <div className="md:col-span-2">
+        <div className="sm:col-span-2">
           <Field label={t("finance.paymentNote")} error={problems.fields.note}>
             <input data-testid="payment-note" maxLength={500} className={`${field} w-full`} value={note} onChange={(event) => edit(setNote)(event.target.value)} />
           </Field>

@@ -215,7 +215,7 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
       <h2 className="sr-only">{copy("Match by line")}</h2>
       {/* On a phone each invoice line is a card (listTableCardsRef), not a table to scroll sideways. */}
       <div ref={listTableCardsRef} className={`-mx-4 border-t sm:-mx-5 ${tableScrollClass}`} style={{ borderColor: A.border }}>
-        <table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
+        <table className={`w-full min-w-[600px] ${tableBodyTextClass} sm:[&_tr>:first-child]:!pl-5 sm:[&_tr>:last-child]:!pr-5`}>
           <thead>
             <tr style={listHeadRowStyle}>
               <th scope="col" className={`${thClass} w-[30%] min-w-[156px]`} style={{ color: A.gray1 }}>{copy("Item")}</th>
@@ -281,7 +281,8 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
         </table>
       </div>
 
-      <dl className="ml-auto mt-3 w-full max-w-xs text-sm" data-testid="three-way-match-summary">
+      {/* One line that agrees already says the total. */}
+      {summary.length + lines.length > 2 && <dl className="ml-auto mt-3 w-full max-w-xs text-sm" data-testid="three-way-match-summary">
         {summary.map((row) => (
           <div key={row.testId} className={`flex items-baseline justify-between gap-4 py-1 ${row.strong ? `font-semibold ${summary.length > 1 ? "border-t border-slate-200" : ""}` : ""}`} data-testid={row.testId}>
             <dt className={row.strong ? "" : "text-xs"} style={row.strong ? undefined : { color: A.sub }}>
@@ -291,7 +292,7 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
             <dd className="whitespace-nowrap text-right tabular-nums">{row.value}</dd>
           </div>
         ))}
-      </dl>
+      </dl>}
     </section>
   );
 }

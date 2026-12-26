@@ -58,8 +58,19 @@ test("a supplier invoice goes from receipt to an approved, held payable on scree
   await run(page, "invoice-approve");
   const payable = page.getByTestId("supplier-invoice-payable");
   await expect(payable).toContainText("AP-UI-INV-001");
-  await run(page, "payable-hold", "Waiting for a credit note");
+  // A hold is asked for in a dialog; its reason can be left out.
+  await page.getByTestId("payable-hold").click();
+  const hold = page.getByTestId("payable-hold-dialog");
+  await expect(hold).toContainText("UI-INV-001");
+  await expect(hold.getByTestId("payable-hold-dialog-confirm")).not.toHaveAttribute("aria-disabled", "true");
+  await hold.getByTestId("payable-hold-dialog-field").fill("Waiting for a credit note");
+  await hold.getByTestId("payable-hold-dialog-confirm").click();
   await expect(page.getByTestId("payable-release")).toBeVisible();
+  await expect(page.getByTestId("payment-record")).toHaveCount(0);
+  await expect(page.getByTestId("supplier-invoice-pay")).toHaveCount(0);
+  await page.getByTestId("payable-release").click();
+  await page.getByTestId("payable-release-dialog-confirm").click();
+  await expect(page.getByTestId("supplier-invoice-pay")).toBeVisible();
   // No step offers anything once the invoice is approved.
   await expect(page.getByTestId("invoice-cancel")).toHaveCount(0);
 });
@@ -189,7 +200,7 @@ test("a price difference is one difference, approved with one note", async ({ pa
   await expect(page.getByTestId("supplier-invoice-payable")).toBeVisible();
   // Approved, nothing paid yet: the invoice reads "To pay".
   await expect(page.getByTestId("supplier-invoice-status")).toContainText(/To pay|待付款/);
-  await expect(page.getByTestId("supplier-invoice-next")).toContainText(/Next|下一步/);
+  await expect(page.getByTestId("supplier-invoice-pay")).toBeVisible();
 });
 
 test("a second bill numbered as a format variant is flagged, dismissed with a reason, then approved", async ({ page }) => {

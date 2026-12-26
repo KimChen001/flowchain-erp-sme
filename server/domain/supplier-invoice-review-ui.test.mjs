@@ -143,10 +143,11 @@ test('the new invoice form never says "No receipt yet" above listed receipts and
 
 test('the invoice page shows its dates, payment state and next step, and returns to payables', () => {
   const screens = read('src/modules/finance/SupplierInvoiceScreens.tsx')
-  for (const testId of ['supplier-invoice-date', 'supplier-invoice-due-date', 'supplier-invoice-currency-fact', 'supplier-invoice-next', 'back-to-payables']) assert.match(screens, new RegExp(`data-testid="${testId}"`))
+  for (const testId of ['supplier-invoice-date', 'supplier-invoice-due-date', 'supplier-invoice-total-fact', 'supplier-invoice-currency-fact', 'supplier-invoice-pay', 'supplier-invoice-next', 'back-to-payables']) assert.match(screens, new RegExp(`data-testid="${testId}"`))
   assert.match(screens, /data\.paymentStatus \?\? \(payable && \["settled", "partially_settled"\]\.includes\(payable\.status\) \? payable\.status : null\)/)
   assert.match(screens, /const shownStatus = shownBillStatus\(\{ \.\.\.data, paymentStatus \}\)/)
-  assert.match(screens, /money\(payable\.originalAmount \?\? data\.totalAmount/)
+  // One heading for the payments: the status, the payable's number and what is owed.
+  assert.doesNotMatch(screens, /t\("finance\.payables"\)\} ·/)
   const list = read('src/modules/finance/OperationalFinanceP2pWorkbench.tsx')
   assert.match(list, /\?returnTo=\$\{encodeURIComponent\(`\$\{location\.pathname\}\$\{location\.search\}`\)\}/)
   // The receipt reads by its GRN number, else "Receipt", never its id.

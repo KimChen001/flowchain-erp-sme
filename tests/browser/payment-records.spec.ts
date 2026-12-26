@@ -60,12 +60,18 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
   await run(page, "invoice-approve");
 
   const payable = page.getByTestId("supplier-invoice-payable");
-  await expect(payable.getByTestId("payment-records-empty")).toBeVisible();
+  // Nothing paid yet: the payable's number and what is owed, on one line.
+  await expect(payable.getByTestId("payment-totals")).toHaveText(/^AP-UI-PAY-BILL · (Outstanding|未结) \S+$/);
   // One state, one word: "To pay" at the top of the invoice and on its payable.
-  await expect(payable.getByTestId("supplier-invoice-payable-total")).toContainText(/To pay|待付款/);
-  await expect(payable.getByTestId("supplier-invoice-payable-total")).not.toContainText(/Approved|已批准/);
-  // With nothing left to do on the invoice itself, it points to the payment.
-  await expect(page.getByTestId("supplier-invoice-next")).toContainText(/Next: record the payment|下一步：登记付款/);
+  await expect(payable.getByTestId("supplier-invoice-payable-status")).toContainText(/To pay|待付款/);
+  await expect(payable.getByTestId("supplier-invoice-payable-status")).not.toContainText(/Approved|已批准/);
+  // With nothing left to do on the invoice itself, its step is the payment:
+  // the button at the top opens the same form below.
+  await expect(page.getByTestId("supplier-invoice-pay")).toHaveText(/^(Record payment|登记付款)$/);
+  await page.getByTestId("supplier-invoice-pay").click();
+  await expect(payable.getByTestId("payment-record-panel")).toBeVisible();
+  await expect(payable.getByTestId("payment-record")).toHaveCount(0);
+  await payable.getByTestId("payment-record-panel").getByRole("button", { name: /^(Cancel|取消)$/ }).click();
   // The form follows the form standard: required marks, the amount as the
   // currency writes it, a bank transfer by default, and Confirm that checks
   // the fields itself, with the message under the field.
@@ -142,7 +148,7 @@ test("a customer payment settles the receivable of an issued invoice", async ({ 
   await expect(receivable).toContainText(`AR-${invoiceNumber}`);
   // Issued, nothing received yet: the invoice reads To be paid and points to the payment.
   await expect(page.getByTestId("customer-invoice-status")).toContainText(/To be paid|待收款/);
-  await expect(page.getByTestId("customer-invoice-next")).toBeVisible();
+  await expect(page.getByTestId("customer-invoice-pay")).toBeVisible();
   await recordPayment(page, { reference: "WIRE-77", status: /Paid|已结清/ });
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: /Customer payment of .+ recorded|已登记收款 / })).toBeVisible();
   await expect(receivable.getByTestId("payment-row")).toHaveCount(1);

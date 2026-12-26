@@ -421,7 +421,7 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   }
   // With no step of its own left, the invoice points to recording the
   // payment, and never says "No action is available" next to an action.
-  await expect(page.getByTestId("customer-invoice-next")).toContainText(/Next: record the payment received|下一步：登记收款/);
+  await expect(page.getByTestId("customer-invoice-pay")).toHaveText(/^(Record payment received|登记收款)$/);
   await expect(page.getByTestId("customer-invoice-actions")).not.toContainText(/当前状态下没有可执行的操作|No action is available/);
   // Issued and nothing received: the header reads To be paid, and Overdue past its due date.
   await expect(page.getByTestId("customer-invoice-status")).toContainText(/To be paid|待收款/);
@@ -435,9 +435,8 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   expect(uiIssued.status).toBe("issued");
   expect(uiIssued.receivable.obligationNumber).toBe(`AR-${uiNumber}`);
   // Due 2026-07-10 and still owed: the receivable reads overdue, as it does
-  // in the receivables list, and its due date is red.
+  // in the receivables list, and the invoice's due date is red.
   await expect(page.getByTestId("customer-invoice-receivable-status")).toHaveText(/^(已逾期|Overdue)$/);
-  await expect(page.getByTestId("customer-invoice-receivable-due")).toHaveCSS("color", "rgb(185, 28, 28)");
   await expect(page.getByTestId("customer-invoice-due-date")).toHaveCSS("color", "rgb(185, 28, 28)");
 
   await page.goto("/app/finance/overview");
