@@ -7,8 +7,8 @@ import { purchaseOrderStatusCode } from "../purchasing/filters";
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ListCard, ListSearchCard, ListStateRow, PrimaryButton, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf } from "../../components/ui/listLayout";
-import { tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass, tableBodyTextClass } from "../../components/ui/workbenchTable";
+import { ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { tableLinkClass, tableScrollClass, tdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass, tableBodyTextClass } from "../../components/ui/workbenchTable";
 import { procurementApi } from "./procurementApi";
 import { ListPager, usePagedRows } from "./listPaging";
 import type { ProcurementNavigate, ProcurementWorkItem } from "./procurementTypes";
@@ -45,16 +45,8 @@ const COPY = {
   newRequest: ["New purchase request", "新建采购申请"],
   listTitle: ["Work queue", "待办队列"],
   document: ["Document", "单据"],
-  item: ["Item", "物料"],
-  supplier: ["Supplier", "供应商"],
-  due: ["Need by / ETA / due", "需求日期 / 预计到货 / 到期日"],
+  due: ["Due", "日期"],
   amount: ["Amount", "金额"],
-  attention: ["Needs attention", "需关注"],
-  actions: ["Actions", "操作"],
-  view: ["View", "查看"],
-  request: ["Purchase request", "采购申请"],
-  order: ["Purchase order", "采购订单"],
-  invoice: ["Supplier invoice", "采购发票"],
   billsOrder: ["Bills {order}", "对应 {order}"],
   requests: ["Purchase requests", "采购申请"],
   orders: ["Purchase orders", "采购订单"],
@@ -249,60 +241,50 @@ export function ProcurementWorkbench(_props: { onNavigate?: ProcurementNavigate 
 
       <ListCard title={tr("listTitle")} total={ready ? shown.length : undefined} all={ready ? rows.length : undefined} shown={paged.pageRows.length} testId="procurement-work-queue">
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[1080px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("document")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("item")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("supplier")}</th>
+                <th className={`${thClass} w-full max-w-0`} style={{ color: A.gray1 }}>{tr("document")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("status")}</th>
-                <th className={`${thClass} !whitespace-normal`} style={{ color: A.gray1 }}>{tr("due")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{tr("due")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{tr("amount")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("attention")}</th>
-                <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
               </tr>
             </thead>
             <tbody>
-              {(state === "loading" || (state === "loaded" && !workspaceToday)) && <ListStateRow colSpan={8} state="loading" />}
-              {state === "error" && <ListStateRow colSpan={8} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
+              {(state === "loading" || (state === "loaded" && !workspaceToday)) && <ListStateRow colSpan={4} state="loading" />}
+              {state === "error" && <ListStateRow colSpan={4} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
               {ready && shown.length === 0 && (
                 rows.length === 0
-                  ? <ListStateRow colSpan={8} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
-                  : <ListStateRow colSpan={8} state="empty" title={tr("noMatch")} />
+                  ? <ListStateRow colSpan={4} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
+                  : <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />
               )}
-              {ready && paged.pageRows.map((row, index) => (
-                <tr key={`${row.kind}:${row.id}`} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
-                  <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                    <EntityLink kind={row.kind} id={row.id} number={row.number} className={tableLinkClass} />
-                    <div className="text-[11px] font-normal" style={{ color: A.sub }}>{tr(row.kind === "purchase_request" ? "request" : row.kind === "supplier_invoice" ? "invoice" : "order")}</div>
-                  </td>
-                  <td className={`${tdNameClass} max-w-[200px]`}>
-                    {/* A held invoice names the order it bills. */}
-                    {row.kind === "supplier_invoice"
-                      ? <div className="truncate" style={{ color: A.sub }}>{row.orderNumber ? tr("billsOrder").replace("{order}", row.orderNumber) : "—"}</div>
-                      : <div className="truncate font-medium" style={{ color: A.label }} title={row.item}>{row.item || "—"}</div>}
-                    {row.moreLines ? <div className="text-[11px]" style={{ color: A.sub }}>{tr("moreLines").replace("{count}", String(row.moreLines))}</div> : null}
-                  </td>
-                  <td className={`${tdNameClass} max-w-[180px] truncate`} title={row.supplier}>{row.supplier || <span style={{ color: A.gray2 }}>—</span>}</td>
-                  <td className={tdNowrapClass}>
-                    <StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} />
-                    {row.transmissionStatus && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>{statusLabel(row.transmissionStatus)}</div>}
-                  </td>
-                  {/* A late order's expected arrival, or a held invoice past its due date, reads red. */}
-                  <td className={`${tdNowrapClass} ${row.daysLate ? "font-medium" : ""}`} style={{ color: row.daysLate ? A.red : A.sub }}>{row.dueDate ? formatCalendarDay(row.dueDate, locale) : "—"}</td>
-                  <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row)}</td>
-                  {/* Signals wrap onto lines of their own, so the table fits and the sticky
-                      Actions column does not cover them. */}
-                  <td className={`${tdClass} min-w-[130px] [&_.fc-status-chip]:whitespace-normal`}>
-                    {row.signals?.length ? <div className="flex flex-wrap gap-1">{row.signals.map(signal => signal === "overdue"
-                      ? <StatusChip key={signal} testId={`workbench-late-${row.id}`} label={row.daysLate === 1 ? tr("lateOne") : tr("late").replace("{n}", String(row.daysLate))} tone="danger" />
-                      : <StatusChip key={signal} label={signal in COPY ? tr(signal as keyof typeof COPY) : signal} tone="warning" />)}</div> : <span style={{ color: A.gray2 }}>—</span>}
-                  </td>
-                  <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                    <EntityLink kind={row.kind} id={row.id} className={`${rowActionClass.primary} !no-underline`}>{tr("view")}</EntityLink>
-                  </td>
-                </tr>
-              ))}
+              {ready && paged.pageRows.map((row, index) => {
+                // A held invoice names the order it bills; the rest name their first item.
+                const about = row.kind === "supplier_invoice"
+                  ? row.orderNumber && tr("billsOrder").replace("{order}", row.orderNumber)
+                  : [row.item, row.moreLines ? tr("moreLines").replace("{count}", String(row.moreLines)) : ""].filter(Boolean).join(" ");
+                const others = (row.signals || []).filter((signal) => signal !== "overdue");
+                return (
+                  <tr key={`${row.kind}:${row.id}`} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
+                    <td className={`${tdClass} w-full max-w-0`}>
+                      <RecordCell title={[about, row.supplier].filter(Boolean).join(" · ")} under={[about, row.supplier]}>
+                        <EntityLink kind={row.kind} id={row.id} number={row.number} className={tableLinkClass} />
+                      </RecordCell>
+                    </td>
+                    <td className={tdNowrapClass}>
+                      <StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} />
+                      {others.map((signal) => <div key={signal} className="mt-1 text-xs font-medium" style={{ color: A.orange }}>{signal in COPY ? tr(signal as keyof typeof COPY) : signal}</div>)}
+                      {row.transmissionStatus && <div className="mt-1 text-xs" style={{ color: A.sub }}>{statusLabel(row.transmissionStatus)}</div>}
+                    </td>
+                    {/* A late order's expected arrival, or a held invoice past its due date, reads red. */}
+                    <td className={tdNowrapClass} style={{ color: row.daysLate ? A.red : A.sub }}>
+                      <div className={row.daysLate ? "font-medium" : undefined}>{row.dueDate ? formatCalendarDay(row.dueDate, locale) : "—"}</div>
+                      {row.signals?.includes("overdue") && <div className="mt-0.5"><StatusChip testId={`workbench-late-${row.id}`} label={row.daysLate === 1 ? tr("lateOne") : tr("late").replace("{n}", String(row.daysLate))} tone="danger" /></div>}
+                    </td>
+                    <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -340,8 +340,9 @@ function useLineName() {
 }
 
 // The order's lines as one table, a row per line: what was ordered, received
-// and invoiced, the price, the date expected and one status. A line's earlier
-// prices sit under its name; its source request or RFQ only when it has one.
+// and invoiced, the date expected with one status under it, and the amount
+// with its price. A line's earlier prices sit under its name; its source
+// request or RFQ only when it has one.
 // Below 640 px the shared phone layout turns each row into a card.
 // A second chip only when the line needs attention beyond its status: billed
 // before receipt, or received and not yet billed.
@@ -363,13 +364,13 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory, closeAction }: {
     line.sourceRfqLine && line.sourceRfqLine !== "未经询价" ? `${say("Quoted in", "询价")} ${line.sourceRfqLine}` : "",
   ].filter(Boolean).join(" · ");
   const headers = [
-    [say("Line", "行"), "left"], [say("Item", "物料"), "left"], [say("Ordered", "订购"), "right"], [say("Received", "已收"), "right"],
-    [say("Invoiced", "已开票"), "right"], [say("Unit price", "单价"), "right"], [say("Amount", "金额"), "right"], [say("Expected", "预计到货"), "left"], [say("Status", "状态"), "left"],
+    [say("Item", "物料"), "left"], [say("Ordered", "订购"), "right"], [say("Received", "已收"), "right"],
+    [say("Invoiced", "已开票"), "right"], [say("Expected", "预计到货"), "left"], [say("Amount", "金额"), "right"],
   ] as const;
   return (
     <Card className="overflow-hidden p-0">
       <div className={tableScrollClass} data-testid="po-line-cards" ref={listTableCardsRef}>
-        <table className={`w-full min-w-[900px] ${tableBodyTextClass}`}>
+        <table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
           <thead><tr style={listHeadRowStyle}>{headers.map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
           <tbody>
             {rows.map((line, index) => {
@@ -377,11 +378,10 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory, closeAction }: {
               const from = source(line);
               return (
                 <tr key={line.poLineId} className={`${listRowClass} align-top`} style={listRowStyle(index, rows.length)}>
-                  <td className={tdNowrapClass}><span className="font-semibold tabular-nums" style={{ color: A.blue }} title={line.poLineId} data-testid="po-line-name">{lineName(line.lineNumber)}</span></td>
-                  <td className="min-w-[240px] max-w-[380px] px-4 py-3">
-                    <div className="font-semibold" style={{ color: A.label }}>{line.sku} · {line.itemName}</div>
+                  <td className="min-w-[160px] px-4 py-3">
+                    <div className="font-medium" style={{ color: A.label }}>{line.sku} · {line.itemName}</div>
+                    <div className="mt-0.5 text-[11px]" style={{ color: A.sub }}><span title={line.poLineId} data-testid="po-line-name">{lineName(line.lineNumber)}</span>{from ? ` · ${from}` : ""}</div>
                     {line.supplierOverride ? <div className="mt-1"><SupplierOverrideFlag override={line.supplierOverride} testId="po-line-supplier-override" /></div> : null}
-                    {from ? <div className="mt-0.5 text-[11px]" style={{ color: A.sub }}>{from}</div> : null}
                     {warehouses.size > 1 && line.warehouse ? <div className="mt-0.5 text-[11px]" style={{ color: A.sub }}>{say("To", "送至")} {line.warehouse}</div> : null}
                     {priceHistory?.(line.poLineId)}
                   </td>
@@ -392,20 +392,20 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory, closeAction }: {
                     {line.closedQty > 0 ? <div className="text-[11px]" style={{ color: A.sub }} data-testid="po-line-closed-remainder">{say(`${formatNumber(line.closedQty)} closed`, `已关闭 ${formatNumber(line.closedQty)}`)}</div> : null}
                   </td>
                   <td className={tdNumericRightClass}>{qty(line.invoicedQty, line.unit)}</td>
-                  {/* Up to 4 decimals when the price has them, so quantity × price is the amount (fresh walk 11/18). */}
-                  <td className={tdNumericRightClass}>{formatUnitPrice(line.unitPrice, line.currency || currency, locale)}</td>
-                  <td className={`${tdNumericRightClass} font-semibold`}>{fmt(line.lineAmount)}</td>
                   <td className={tdNowrapClass}>
                     <div>{day(line.promisedDate)}</div>
                     {line.requiredDate && line.requiredDate !== line.promisedDate ? <div className="text-[11px]" style={{ color: A.sub }}>{say("Needed", "需求")} {day(line.requiredDate)}</div> : null}
-                  </td>
-                  <td className={tdNowrapClass}>
-                    <div className="flex flex-col items-start gap-1">
+                    <div className="mt-1 flex flex-col items-start gap-1">
                       {statusChip(line.status)}
                       {LINE_ATTENTION_RISKS.has(line.risk) ? <StatusChip label={copy(line.risk)} tone={evidenceTone(line.risk)} /> : null}
                       {line.closedQty > 0 && line.closeReason ? <div className="max-w-[120px] whitespace-normal break-words text-[11px]" style={{ color: A.sub }} data-testid="po-line-close-reason">{line.closeReason}</div> : null}
                       {closeAction?.(line, qty(line.remainingQty, line.unit))}
                     </div>
+                  </td>
+                  <td className={tdNumericRightClass}>
+                    <div className="font-semibold">{fmt(line.lineAmount)}</div>
+                    {/* Up to 4 decimals when the price has them, so quantity × price is the amount (fresh walk 11/18). */}
+                    <div className="text-[11px]" style={{ color: A.sub }}>{say(`${formatUnitPrice(line.unitPrice, line.currency || currency, locale)} each`, `单价 ${formatUnitPrice(line.unitPrice, line.currency || currency, locale)}`)}</div>
                   </td>
                 </tr>
               );

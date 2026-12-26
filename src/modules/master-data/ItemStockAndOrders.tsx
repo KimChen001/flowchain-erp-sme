@@ -235,7 +235,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
         right={link("inventory:movements", `/app/inventory/movements?sku=${encodeURIComponent(sku)}`, movements.total ? say(`All ${movements.total} movements`, `全部 ${movements.total} 条流水`) : text("allMovements"))}
       >
         {none(movements, text("noMovements")) || <div className={tableScrollClass}>
-          <table className={`w-full min-w-[720px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
                 {[text("date"), text("type"), text("warehouse"), text("document")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
@@ -268,7 +268,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
           testId="item-open-orders"
         >
           {none(orders, text("noOrders")) || <div className={tableScrollClass}>
-            <table className={`w-full min-w-[720px] text-left ${tableBodyTextClass}`}>
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
                   {[text("order"), text("status"), text("customer"), text("promised")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}

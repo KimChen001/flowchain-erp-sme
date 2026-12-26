@@ -261,7 +261,7 @@ const LIST_COPY = {
   agingByCurrency: ["By currency", "按币种"],
   agingCaption: ["Aged by due date ({timezone}), each currency on its own.", "按到期日（{timezone}）计算账龄，各币种分别统计。"],
   agingCurrency: ["Currency", "币种"],
-  agingCount: ["Receivables", "应收笔数"],
+  agingCount: ["{count} receivables", "{count} 笔应收"],
   current: ["Current", "未到期"],
   days1: ["1–30 days", "1–30 天"],
   days31: ["31–60 days", "31–60 天"],
@@ -761,21 +761,19 @@ function Aging() {
       <ListCard title={tr("agingByCurrency")} testId="receivables-aging-by-currency">
         <div className="px-5 pt-3 text-xs" style={{ color: A.sub }}>{tr("agingCaption", { timezone: data.timezone })}</div>
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[900px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={headClass("left", true)} style={{ color: A.gray1 }}>{tr("agingCurrency")}</th>
-                <th className={headClass("right")} style={{ color: A.gray1 }}>{tr("agingCount")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{tr("agingCurrency")}</th>
                 {buckets.map(([label]) => <th key={label} className={headClass("right")} style={{ color: A.gray1 }}>{label}</th>)}
                 <th className={headClass("right")} style={{ color: A.gray1 }}>{tr("total")}</th>
               </tr>
             </thead>
             <tbody>
-              {!data.groups.length && <ListStateRow colSpan={8} state="empty" title={tr("emptyAging")} detail={tr("emptyAgingDetail")} />}
+              {!data.groups.length && <ListStateRow colSpan={7} state="empty" title={tr("emptyAging")} detail={tr("emptyAgingDetail")} />}
               {data.groups.map((group, index) => (
                 <tr className={listRowClass} style={listRowStyle(index, data.groups.length)} key={group.currency}>
-                  <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>{group.currency}</td>
-                  <td className={tdNumericRightClass}>{group.count}</td>
+                  <td className={tdIdClass}>{group.currency}<div className="text-xs font-normal" style={{ color: A.sub }}>{tr("agingCount", { count: group.count })}</div></td>
                   {buckets.map(([label, key]) => (
                     <td key={label} className={tdNumericRightClass} style={{ color: Number(group[key]) ? (key === "current" ? A.label : PAST_DUE_COLOR) : A.gray2 }}>
                       {money(group[key], group.currency, locale)}
