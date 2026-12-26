@@ -37,6 +37,10 @@ export function isCancelledInvoice(invoice: Pick<StoryInvoice, "workflowStatus" 
 // example variance_approved); "已解决" on older records.
 const RESOLVED_MATCH_STATUS = /approved|^resolved$|已批准|已解决/i;
 
+// Matched, any difference being within the workspace's tolerance: the amount
+// stays on record and nothing is left to review (MATCHED_STATUS on the server).
+const MATCHED_STATUS = /^(matched|auto_matched)$|自动匹配|已匹配/i;
+
 // Whether an invoice's variance still needs a decision. A variance is settled
 // once every match exception on it is approved, which the server may also say
 // in the match status, and which an approved invoice implies: an invoice with
@@ -51,6 +55,7 @@ export function invoiceVarianceState(invoice: StoryInvoice): VarianceState {
     if (exceptions.rejected > 0) return "rejected";
     if (exceptions.approved > 0) return "approved";
   }
+  if (MATCHED_STATUS.test(String(invoice.matchStatus || "").trim())) return "none";
   return "open";
 }
 
