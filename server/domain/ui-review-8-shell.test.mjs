@@ -27,6 +27,8 @@ test('the assistant has one entry, its floating button', async () => {
 test('the public data note keeps to one line until it is opened (owner 11/13)', async () => {
   const note = await read('src/app/PublicDataNote.tsx')
   assert.ok(note.includes('<p className={open ? undefined : "truncate"}'))
+  // It stands on Today only; the header's label opens it on any page (owner 12/26).
+  assert.ok(note.includes('if (!asked && (!home || hidden)) return null;'))
   assert.ok(note.includes('className={`flex gap-2.5 ${open ? "items-start" : "items-center"}`}'))
   // "What is assumed" sits on the same line, before the hide button.
   assert.ok(note.includes('className="shrink-0 whitespace-nowrap text-xs font-semibold text-sky-800'))
