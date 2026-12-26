@@ -5,7 +5,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Coins, FileText, Inbox, Info,
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, metricGridClass, statusToneOf, useListCopy } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, metricGridClass, rowActionClass, statusToneOf, useListCopy } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ListPager } from "../procurement/listPaging";
@@ -518,6 +518,8 @@ const LIST_COPY = {
   due: ["Due", "到期"],
   dueDate: ["Due date", "到期日"],
   outstanding: ["Outstanding", "未付金额"],
+  view: ["View", "查看"],
+  actions: ["Actions", "操作"],
   next: ["Next", "下一步"],
   noMatch: ["No supplier invoices match these filters", "没有符合筛选条件的采购发票"],
   noRows: ["Nothing matches these filters", "没有符合筛选条件的记录"],
@@ -872,7 +874,7 @@ function FinanceList({
           ) : payables ? (
             // The payables list reads like the receivables list: the payable
             // with its supplier and bill, the due date (red once past due), what
-            // is still owed, and the status with the next step.
+            // is still owed, the status with the next step, and View.
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
@@ -880,10 +882,11 @@ function FinanceList({
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("dueDate")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("outstanding")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{t("finance.status")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{tr("actions")}</th>
                 </tr>
               </thead>
               <tbody>
-                {emptyRow(4)}
+                {emptyRow(5)}
                 {rows.map((row, index) => {
                   const id = String(row.id || "");
                   const billId = String(row.supplierInvoiceId || "");
@@ -907,6 +910,9 @@ function FinanceList({
                           {pastDue && <StatusChip label={statusText("overdue")} tone="danger" />}
                         </div>
                         {next.length > 0 && <div className="mt-1 hidden text-[11px] sm:block" style={{ color: A.sub }}>{tr("next")}{colon}{next.join(" · ")}</div>}
+                      </td>
+                      <td className={tdNowrapClass}>
+                        {billId ? <Link to={billFromPayables(billId)} className={`${rowActionClass.primary} !no-underline`}>{tr("view")}</Link> : <span style={{ color: A.gray2 }}>—</span>}
                       </td>
                     </tr>
                   );

@@ -540,7 +540,7 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   // Payables have the receivables page's cards and Actions column.
   await expect(payables.getByTestId("payable-metrics").getByRole("link")).toHaveCount(4);
   await expect(payables.getByRole("columnheader", { name: /^(Actions|操作)$/ })).toBeVisible();
-  await expect(payables.getByTestId("payable-row").filter({ hasText: "AP-BROWSER-EXACT" }).getByRole("link", { name: "AP-BROWSER-EXACT" })).toBeVisible();
+  await expect(payables.getByTestId("payable-row").filter({ hasText: "AP-BROWSER-EXACT" }).getByRole("link", { name: /^(View|查看)$/ })).toBeVisible();
   const payableSearch = payables.getByRole("searchbox", { name: /^(Search|搜索)$/ });
   await payableSearch.fill("AP-BROWSER-VARIANCE");
   await payableSearch.press("Enter");
