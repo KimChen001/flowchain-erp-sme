@@ -177,6 +177,11 @@ test("a long list is drawn 50 rows at a time in rank order, with the true total,
   await expect(rows).toHaveCount(20);
   await expect(rows.last()).toHaveAttribute("data-testid", "reorder-row-RL-120");
   await expect(pager.getByRole("button", { name: "Next" })).toBeDisabled();
+  // Scrolled down, the tabs sit against the header: no row shows above them.
+  await pager.scrollIntoViewIfNeeded();
+  const [tabs, main] = [(await page.getByTestId("module-subnav").boundingBox())!, (await page.getByTestId("app-main").boundingBox())!];
+  expect(tabs.y).toBeLessThanOrEqual(main.y);
+  expect(tabs.y + tabs.height).toBeGreaterThan(main.y + 30);
 
   // SUP-1 has 80 of the rows: back to page 1, its first row first.
   await page.getByTestId("reorder-list-supplier-filter").selectOption("SUP-1");
