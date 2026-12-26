@@ -311,7 +311,6 @@ const DETAIL_COPY = {
   cancelledBecause: ["Cancelled: {reason}", "已取消：{reason}"],
   paymentReceived: ["Payment received · {amount}", "收款 · {amount}"],
   paymentVoided: ["Payment voided · {amount}", "收款已作废 · {amount}"],
-  nextPayment: ["Next: record the payment received", "下一步：登记收款"],
   paidInFull: ["Paid in full. Nothing else to do.", "已全额收款，无需其他操作。"],
   fullyCredited: ["Fully credited. Nothing else to do.", "已全额贷记，无需其他操作。"],
   cancelDraft: ["Cancel draft", "取消草稿"],
@@ -1286,6 +1285,8 @@ function InvoiceDetail() {
   const say = useDetailCopy();
   const dialog = useConfirm();
   const [actionError, setActionError] = useState("");
+  // The payment form, opened from the header or from the payments below.
+  const [paying, setPaying] = useState(false);
   const canOpenRoute = useRouteAvailability();
   const id = decodeURIComponent(window.location.pathname.split("/").filter(Boolean).at(-1) || "");
   const [data, setData] = useState<any>(null);
@@ -1367,12 +1368,10 @@ function InvoiceDetail() {
       setActionError(reason instanceof ApiError && reason.code === "CUSTOMER_INVOICE_STATUS_INVALID" ? say("cancelNotAllowed") : apiErrorView(reason, language, DETAIL_COPY.cancelFailed).message);
     }
   };
-  // Up to the receivable, with the focus on recording the payment.
-  const goToPayment = (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    const card = document.getElementById("customer-invoice-receivable");
-    card?.scrollIntoView({ behavior: "smooth", block: "start" });
-    card?.querySelector<HTMLElement>('[data-testid="payment-record"]')?.focus({ preventScroll: true });
+  // Down to the receivable, with its payment form open.
+  const goToPayment = () => {
+    setPaying(true);
+    document.getElementById("customer-invoice-receivable")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   // The invoice's history: each step with when it happened, then the
   // payments recorded against its receivable.
@@ -1421,7 +1420,7 @@ function InvoiceDetail() {
             {steps.includes("submit") && <TwoStepAction label={t("finance.action.submit")} testId="customer-invoice-submit" oneStep previewUrl={`${base}/submit-preview`} runUrl={`${base}/submit`} payload={version} onDone={done("toastSubmitted")} />}
             {steps.includes("approve") && <TwoStepAction label={t("finance.action.approve")} testId="customer-invoice-approve" oneStep previewUrl={`${base}/approve-preview`} runUrl={`${base}/approve`} payload={version} onDone={done("toastApproved")} />}
             {steps.includes("issue") && <TwoStepAction label={t("finance.action.issue")} testId="customer-invoice-issue" oneStep previewUrl={`${base}/issue-preview`} runUrl={`${base}/issue`} payload={version} onDone={done("toastIssued")} />}
-            {nextOnReceivable && <a href="#customer-invoice-receivable" onClick={goToPayment} className={`${listButtonClass.primary}`} data-testid="customer-invoice-next">{say("nextPayment")}</a>}
+            {nextOnReceivable && <button type="button" onClick={goToPayment} className={listButtonClass.primary} data-testid="customer-invoice-pay">{t("finance.action.record_receivable_payment")}</button>}
             {paidInFull && <span className="text-xs text-slate-500" data-testid="customer-invoice-no-actions">{say(fullyCredited(receivable) ? "fullyCredited" : "paidInFull")}</span>}
             {nothingToDo && <span className="text-xs text-slate-500" data-testid="customer-invoice-no-actions">{t("finance.noActions")}</span>}
           </div>
@@ -1509,16 +1508,12 @@ function InvoiceDetail() {
       <InvoiceCredits kind="customer" invoiceId={data.id} credits={data.customerCreditNotes || []} />
 
       {receivable && (
-        <Card className="space-y-3 p-5" data-testid="customer-invoice-receivable" id="customer-invoice-receivable">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* What is still owed is said with the payments below. */}
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="font-semibold">{t("finance.receivables")} · {receivable.obligationNumber || receivable.id}</h3>
-              <span data-testid="customer-invoice-receivable-status"><StatusChip status={receivableChip(receivable, today)} /></span>
-            </div>
-            <div className="text-xs" style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }} data-testid="customer-invoice-receivable-due">{t("finance.dueDate")} {formatCalendarDay(receivable.dueDate, locale)}</div>
-          </div>
-          <PaymentRecords kind="receivable" obligation={receivable} onDone={load} />
+        <Card className="p-5" data-testid="customer-invoice-receivable" id="customer-invoice-receivable">
+          {/* The due date is with the invoice's own facts above. */}
+          <PaymentRecords
+            kind="receivable" obligation={receivable} number={receivable.obligationNumber || receivable.id} open={paying} onOpenChange={setPaying} onDone={load}
+            status={<span data-testid="customer-invoice-receivable-status"><StatusChip status={receivableChip(receivable, today)} /></span>}
+          />
         </Card>
       )}
 

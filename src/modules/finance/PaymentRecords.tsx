@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { A, Field } from "../../components/ui";
@@ -301,21 +301,50 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
 // A failed payment request in the reader's language, never the server's own words.
 const PAYMENT_FAILED = ["Could not record the payment. Check the amount and date, then try again.", "付款记录失败，请检查金额和日期后重试。"] as const;
 
-export function PaymentRecords({ kind, obligation, onDone }: {
-  kind: "payable" | "receivable"; obligation: PaymentObligation; onDone: () => void;
+// The payment section of an invoice: one heading with where the payment
+// stands, one line with the record and what is owed, and the steps beside it.
+// The payments recorded so far follow, and the form opens under them.
+export function PaymentRecords({ kind, obligation, number, status, line, steps, open, onOpenChange, onDone }: {
+  kind: "payable" | "receivable"; obligation: PaymentObligation;
+  /** The payable or receivable's own number. */
+  number: string;
+  /** Its status chip. */
+  status: ReactNode;
+  /** Said in place of the amounts, when nothing is owed any more. */
+  line?: ReactNode;
+  /** Steps beside Record payment, such as a hold. */
+  steps?: ReactNode;
+  /** The page's own Record payment button opens the same form. */
+  open: boolean; onOpenChange: (open: boolean) => void;
+  onDone: () => void;
 }) {
   const { t, locale } = useI18n();
-  const [open, setOpen] = useState(false);
   const payments = obligation.payments || [];
   const canRecord = (obligation.availableActions || []).includes("record_payment");
   const base = `/api/finance/${kind === "payable" ? "payables" : "receivables"}/${encodeURIComponent(obligation.id)}/payments`;
+  const paid = Number(obligation.paidAmount || 0) > 0;
+  const settled = paid && obligation.outstandingAmount !== null && Number(obligation.outstandingAmount) === 0;
+  const amounts = [
+    paid ? `${t(kind === "payable" ? "finance.paidSoFar" : "finance.receivedSoFar")} ${money(obligation.paidAmount, obligation.currency, locale)}` : "",
+    settled ? "" : `${t("finance.outstanding")} ${money(obligation.outstandingAmount, obligation.currency, locale)}`,
+  ].filter(Boolean).join(" · ");
   return (
     <div className="space-y-3" data-testid="payment-records">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-semibold">{t(kind === "payable" ? "finance.paymentsMade" : "finance.paymentsReceived")}</h4>
-        <div className="text-xs text-slate-500" data-testid="payment-totals">
-          {t(kind === "payable" ? "finance.paidSoFar" : "finance.receivedSoFar")} {money(obligation.paidAmount, obligation.currency, locale)}
-          {" · "}{t("finance.outstanding")} {money(obligation.outstandingAmount, obligation.currency, locale)}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="fc-section-title" style={{ color: A.label }}>{t(kind === "payable" ? "finance.paymentsMade" : "finance.paymentsReceived")}</h2>
+            {status}
+          </div>
+          <p className="mt-1 text-xs tabular-nums" style={{ color: A.sub }} data-testid="payment-totals">{number}{" · "}{line ?? amounts}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {steps}
+          {canRecord && !open && (
+            <button type="button" data-testid="payment-record" className={listButtonClass.secondary} onClick={() => onOpenChange(true)}>
+              {t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}
+            </button>
+          )}
         </div>
       </div>
       {payments.length ? (
@@ -363,17 +392,8 @@ export function PaymentRecords({ kind, obligation, onDone }: {
           </table>
         </div>
       ) : null}
-      {/* What has been paid so far, or nothing yet, and the way to add one: one row. */}
-      {(!payments.length || (canRecord && !open)) && <div className="flex flex-wrap items-center justify-between gap-2">
-        {payments.length ? <span /> : <p className="text-xs text-slate-500" data-testid="payment-records-empty">{t(kind === "payable" ? "finance.noPaymentsMade" : "finance.noPaymentsReceived")}</p>}
-        {canRecord && !open && (
-          <button type="button" data-testid="payment-record" className={listButtonClass.primary} onClick={() => setOpen(true)}>
-            {t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}
-          </button>
-        )}
-      </div>}
       <Reveal open={canRecord && open}>
-        <RecordPaymentForm kind={kind} obligation={obligation} onClose={() => setOpen(false)} onDone={() => { setOpen(false); onDone(); }} />
+        <RecordPaymentForm kind={kind} obligation={obligation} onClose={() => onOpenChange(false)} onDone={() => { onOpenChange(false); onDone(); }} />
       </Reveal>
     </div>
   );

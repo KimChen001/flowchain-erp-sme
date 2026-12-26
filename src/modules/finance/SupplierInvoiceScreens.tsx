@@ -1102,8 +1102,8 @@ function billReadFailure(reason: unknown): BillReadFailure {
 // dialog, as cancelling a customer invoice, a receipt or a PO does (design
 // audit U-17; it was an in-page panel): the server's preview first, then the
 // step.
-function ReasonedStep({ previewUrl, runUrl, version, label, tone, testId, title, description, keep, reasonLabel, done, failed, onDone }: {
-  previewUrl: string; runUrl: string; version: Record<string, unknown>; label: string; tone: "danger" | "secondary"; testId: string;
+function ReasonedStep({ previewUrl, runUrl, version, label, tone, testId, title, description, keep, reasonLabel, reasonOptional = false, done, failed, onDone }: {
+  previewUrl: string; runUrl: string; version: Record<string, unknown>; label: string; tone: "danger" | "secondary" | "primary"; testId: string; reasonOptional?: boolean;
   title: string; description: string; keep: string; reasonLabel: string; done: string; failed: readonly [string, string]; onDone: () => void;
 }) {
   const { t, language } = useI18n();
@@ -1115,11 +1115,12 @@ function ReasonedStep({ previewUrl, runUrl, version, label, tone, testId, title,
     const reason = await dialog.prompt({
       title,
       description,
-      tone: "danger",
+      // Holding or releasing a payment can be undone; the others cannot.
+      tone: reasonOptional ? "primary" : "danger",
       confirmLabel: label,
       cancelLabel: keep,
       testId: `${testId}-dialog`,
-      field: { label: reasonLabel, maxLength: 500 },
+      field: { label: reasonLabel, maxLength: 500, required: !reasonOptional },
     });
     if (reason === null) return;
     const body = { ...version, reason, resolution: reason };
@@ -1161,6 +1162,8 @@ export function SupplierInvoiceDetail() {
   // Why the first read failed; a failed reload after an action keeps the bill
   // on screen and shows the error above it instead.
   const [failure, setFailure] = useState<BillReadFailure | null>(null);
+  // The payment form, opened from the header or from the payments below.
+  const [paying, setPaying] = useState(false);
   const load = useCallback(() => {
     setFailure(null);
     void apiJson(`/api/finance/supplier-invoices/${encodeURIComponent(id)}`)
@@ -1241,13 +1244,17 @@ export function SupplierInvoiceDetail() {
   const shownStatus = shownBillStatus({ ...data, paymentStatus });
   // When the invoice has no step of its own left, the payable's is the next one.
   const invoiceSteps = actions.filter((action) => !["link_receipt", "revise", "dismiss_duplicate", "reverse_approval"].includes(action)).length;
-  const nextOnPayable = payableActions.includes("record_payment")
-    ? say("Next: record the payment", "下一步：登记付款")
-    : payableActions.includes("release")
+  const canPay = payableActions.includes("record_payment");
+  const nextOnPayable = payableActions.includes("release")
       ? say("Next: release the hold, then record the payment", "下一步：解除暂停后登记付款")
       : payableActions.length
         ? say("Next: see the payable below", "下一步：查看下方应付款")
         : "";
+  const matched = Boolean(data.match && matchClear(data.match));
+  const noDuplicates = Boolean(data.duplicateChecks && duplicatesClear(data.duplicateChecks));
+  // The facts fill their rows: four or five in one, six in two rows of three.
+  const factColumns = { 4: "sm:grid-cols-4", 5: "sm:grid-cols-5", 6: "sm:grid-cols-3 lg:grid-cols-6" }[4 + Number(matched) + Number(noDuplicates)];
+  const matchLink = (text: string) => <BusinessEntityLink entityType="three_way_match" entityId={`MATCH-${data.id}`}>{text}</BusinessEntityLink>;
   return (
     <div className="space-y-4" data-testid="supplier-invoice-detail">
       {fromPayables
@@ -1255,8 +1262,8 @@ export function SupplierInvoiceDetail() {
         : <BackToListLink list="bills" />}
       {error && <Notice>{error}</Notice>}
       <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
+        <div>
+          <div className="min-w-0">
             {/* The status beside the number, as on every detail page (design audit U-17). */}
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="fc-page-title" style={{ color: A.label }}>{data.invoiceNumber}</h1>
@@ -1270,19 +1277,17 @@ export function SupplierInvoiceDetail() {
               {data.supplierName || "—"}
               {" · "}{t("finance.purchaseOrder")} {data.relatedPoId ? <BusinessEntityLink entityType="purchase_order" entityId={data.relatedPoId} number={data.relatedPoNumber || data.poNumber} /> : "—"}
               {" · "}{t("finance.receipt")} {data.relatedGrnId ? <BusinessEntityLink entityType="receiving_doc" entityId={data.relatedGrnId}>{data.relatedGrnNumber || data.relatedGrnId}</BusinessEntityLink> : data.awaitingReceipt ? <span className="font-medium text-amber-700">{t("finance.awaitingReceipt")}</span> : "—"}
-              {data.relatedPoId && <>{" · "}<BusinessEntityLink entityType="three_way_match" entityId={`MATCH-${data.id}`}>{t("finance.threeWayMatch")}</BusinessEntityLink></>}
+              {data.relatedPoId && !matched && <>{" · "}{matchLink(t("finance.threeWayMatch"))}</>}
             </p>
             {/* The facts as the PO and request overviews show them: a grey label over a semibold value. */}
-            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))]" data-testid="supplier-invoice-facts">
+            <dl className={`mt-4 grid grid-cols-2 gap-x-4 gap-y-3 ${factColumns}`} data-testid="supplier-invoice-facts">
+              <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{say("Total", "合计")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-total-fact">{money(data.totalAmount, data.currency, locale)}</dd></div>
               <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.invoiceDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-date">{formatCalendarDay(data.invoiceDate, locale)}</dd></div>
               <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.dueDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-due-date">{formatCalendarDay(data.dueDate, locale)}</dd></div>
               <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.currency")}</dt><dd className={FACT_VALUE} style={{ color: A.label }} data-testid="supplier-invoice-currency-fact">{data.currency || "—"}</dd></div>
-              {data.match && matchClear(data.match) && <div data-testid="supplier-invoice-match"><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.threeWayMatch")}</dt><dd className="mt-1"><StatusChip status="matched" /></dd></div>}
-              {data.duplicateChecks && duplicatesClear(data.duplicateChecks) && <div data-testid="supplier-invoice-duplicates"><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.duplicates.title")}</dt><dd className={FACT_VALUE} style={{ color: A.label }} title={t("finance.duplicates.none", { days: data.duplicateChecks.windowDays })} data-testid="duplicate-none">{say("None found", "未发现重复")}</dd></div>}
+              {matched && <div data-testid="supplier-invoice-match"><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.threeWayMatch")}</dt><dd className={FACT_VALUE}>{data.relatedPoId ? matchLink(say("Matched", "已匹配")) : say("Matched", "已匹配")}</dd></div>}
+              {noDuplicates && <div data-testid="supplier-invoice-duplicates"><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.duplicates.title")}</dt><dd className={FACT_VALUE} style={{ color: A.label }} title={t("finance.duplicates.none", { days: data.duplicateChecks.windowDays })} data-testid="duplicate-none">{say("None found", "未发现重复")}</dd></div>}
             </dl>
-          </div>
-          <div className="text-right">
-            <strong>{money(data.totalAmount, data.currency, locale)}</strong>
           </div>
         </div>
         {inException && <VarianceReason invoice={data} />}
@@ -1306,7 +1311,9 @@ export function SupplierInvoiceDetail() {
             failed={["The supplier invoice could not be cancelled. Try again.", "采购发票取消失败，请重试。"]}
             onDone={load}
           />}
-          {!invoiceSteps && (nextOnPayable
+          {!invoiceSteps && (canPay
+            ? <button type="button" className={listButtonClass.primary} onClick={(event) => { setPaying(true); scrollToCard("supplier-invoice-payable")(event); }} data-testid="supplier-invoice-pay">{t("finance.action.record_payment")}</button>
+            : nextOnPayable
             ? <a href="#supplier-invoice-payable" onClick={scrollToCard("supplier-invoice-payable")} className={`self-center text-sm font-semibold text-blue-600 hover:underline ${phoneTapClass}`} data-testid="supplier-invoice-next">{nextOnPayable}</a>
             : <span className="text-xs text-slate-500" data-testid="supplier-invoice-no-actions">{payable?.status === "settled" ? fullyCredited(payable) ? say("Fully credited. Nothing else to do.", "已全额贷记，无需其他操作。") : say("Paid in full. Nothing else to do.", "已全额付款，无需其他操作。") : t("finance.noActions")}</span>)}
           {payable && !["cancelled", "settled"].includes(payable.status) && <CreateInvoiceCredit kind="supplier" invoiceId={data.id} />}
@@ -1326,7 +1333,7 @@ export function SupplierInvoiceDetail() {
       {data.duplicateChecks && !duplicatesClear(data.duplicateChecks) && <DuplicateChecks invoice={data} checks={data.duplicateChecks} canDismiss={actions.includes("dismiss_duplicate")} onDone={load} />}
 
       <Card className="p-5">
-        <h2 className="fc-section-title mb-3" style={{ color: A.label }}>{t("finance.lines")}</h2>
+        <h2 className="sr-only">{t("finance.lines")}</h2>
         {/* Phones show each line as a card (listTableCardsRef): the item first. */}
         <div className="overflow-x-auto" ref={listTableCardsRef}>
           <table className={`w-full min-w-[640px] ${tableBodyTextClass}`} data-testid="supplier-invoice-lines-table">
@@ -1354,36 +1361,42 @@ export function SupplierInvoiceDetail() {
       <InvoiceCredits kind="supplier" invoiceId={data.id} credits={data.supplierCreditMemos || []} />
 
       {payable && (
-        <Card className="space-y-3 p-5" data-testid="supplier-invoice-payable" id="supplier-invoice-payable">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.payables")} · {payable.obligationNumber || payable.id}</h2>
-            {/* The payable's total stays here; what is paid and still owed is under it. */}
-            <div className="flex items-center gap-2" data-testid="supplier-invoice-payable-total"><strong>{money(payable.originalAmount ?? data.totalAmount, payable.currency, locale)}</strong><StatusChip status={fullyCredited(payable) ? "credited" : shownPayableStatus(payable.status)} /></div>
-          </div>
-          {payable.notReceivedAmount !== null && payable.notReceivedAmount !== undefined && Number(payable.notReceivedAmount) > 0 && (
-            <p className="text-xs text-slate-600" data-testid="supplier-invoice-payable-not-received">{say(`Covers what was received: ${money(payable.notReceivedAmount, payable.currency, locale)} invoiced for goods not received is not payable.`, `按已收数量生成：发票中未收到货物的 ${money(payable.notReceivedAmount, payable.currency, locale)} 不付款。`)}</p>
-          )}
-          {/* Cancelled when its approval was reversed: nothing to pay, only why. */}
-          {payable.status === "cancelled"
-            ? <p className="text-xs text-slate-600" data-testid="supplier-invoice-payable-cancelled">{payable.cancellationReason ? say(`Approval reversed: ${payable.cancellationReason}`, `已撤销审批：${payable.cancellationReason}`) : say("Nothing to pay.", "无需付款。")}</p>
-            : <PaymentRecords kind="payable" obligation={payable} onDone={load} />}
-          <div className="flex flex-wrap gap-2">
-            {/* No export exists yet, so "Mark export ready" leads nowhere and stays hidden (design audit L2-15). */}
-            {payableActions.filter((action) => action !== "record_payment" && action !== "mark_export_ready").map((action) => (
-              <TwoStepAction
-                key={action}
-                label={t(action === "hold" ? "finance.action.hold" : "finance.action.release")}
-                testId={`payable-${action}`}
-                // Recording the payment is the main step; releasing a hold leads to it.
-                tone={action === "release" ? "primary" : "secondary"}
-                previewUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/${action}-preview`}
-                runUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/${action}`}
-                payload={() => ({ expectedVersion: payable.version })}
-                reasonLabel={t("finance.reason")}
+        <Card className="p-5" data-testid="supplier-invoice-payable" id="supplier-invoice-payable">
+          <PaymentRecords
+            kind="payable" obligation={payable} number={payable.obligationNumber || payable.id} open={paying} onOpenChange={setPaying} onDone={load}
+            status={<span data-testid="supplier-invoice-payable-status"><StatusChip status={fullyCredited(payable) ? "credited" : shownPayableStatus(payable.status)} /></span>}
+            // Cancelled when its approval was reversed: nothing to pay, only why.
+            line={payable.status === "cancelled"
+              ? <span data-testid="supplier-invoice-payable-cancelled">{payable.cancellationReason ? say(`Approval reversed: ${payable.cancellationReason}`, `已撤销审批：${payable.cancellationReason}`) : say("Nothing to pay.", "无需付款。")}</span>
+              : undefined}
+            // No export exists yet, so "Mark export ready" leads nowhere and stays hidden (design audit L2-15).
+            steps={<>
+              {payableActions.includes("hold") && !paying && <ReasonedStep
+                previewUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/hold-preview`} runUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/hold`}
+                version={{ expectedVersion: payable.version }} testId="payable-hold" tone="secondary" reasonOptional
+                label={t("finance.action.hold")} reasonLabel={t("finance.reason")} keep={say("Do not hold", "不暂停")}
+                title={say(`Hold the payment of ${data.invoiceNumber}?`, `暂停 ${data.invoiceNumber} 的付款？`)}
+                description={say("No payment can be recorded until it is released.", "解除暂停前不能登记付款。")}
+                done={say(`Payment of ${data.invoiceNumber} on hold`, `已暂停 ${data.invoiceNumber} 的付款`)}
+                failed={["The payment could not be put on hold. Try again.", "暂停付款失败，请重试。"]}
                 onDone={load}
-              />
-            ))}
-          </div>
+              />}
+              {/* Releasing the hold leads to the payment. */}
+              {payableActions.includes("release") && <ReasonedStep
+                previewUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/release-preview`} runUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/release`}
+                version={{ expectedVersion: payable.version }} testId="payable-release" tone="primary" reasonOptional
+                label={t("finance.action.release")} reasonLabel={t("finance.reason")} keep={say("Keep the hold", "继续暂停")}
+                title={say(`Release ${data.invoiceNumber} for payment?`, `解除 ${data.invoiceNumber} 的付款暂停？`)}
+                description={say("Its payment can then be recorded.", "之后可以登记付款。")}
+                done={say(`${data.invoiceNumber} released`, `已解除 ${data.invoiceNumber} 的暂停`)}
+                failed={["The hold could not be released. Try again.", "解除暂停失败，请重试。"]}
+                onDone={load}
+              />}
+            </>}
+          />
+          {payable.notReceivedAmount !== null && payable.notReceivedAmount !== undefined && Number(payable.notReceivedAmount) > 0 && (
+            <p className="mt-2 text-xs text-slate-600" data-testid="supplier-invoice-payable-not-received">{say(`Covers what was received: ${money(payable.notReceivedAmount, payable.currency, locale)} invoiced for goods not received is not payable.`, `按已收数量生成：发票中未收到货物的 ${money(payable.notReceivedAmount, payable.currency, locale)} 不付款。`)}</p>
+          )}
         </Card>
       )}
     </div>
