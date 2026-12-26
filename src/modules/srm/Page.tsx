@@ -705,8 +705,6 @@ export default function SupplierMasterPage({
                 <tr style={listHeadRowStyle}>
                   {([
                     ["SKU", false],
-                    ["Preferred", false],
-                    ["Approved", false],
                     ["Lead time (days)", true],
                     ["MOQ", true],
                     ["参考价格", true],
@@ -729,8 +727,6 @@ export default function SupplierMasterPage({
                         {r.item?.sku || r.itemId} · {r.item?.itemName || ""}
                       </EntityLink>
                     </td>
-                    <td className={tdNowrapClass}>{r.preferred ? <StatusChip label={copy("Preferred")} tone="info" /> : "—"}</td>
-                    <td className={tdNowrapClass}>{r.approved ? <StatusChip label={copy("Approved")} tone="success" /> : <StatusChip label={copy("Not approved")} tone="warning" />}</td>
                     <td className={tdNumericRightClass}>{r.leadTimeDays == null ? "—" : formatNumber(r.leadTimeDays)}</td>
                     <td className={tdNumericRightClass}>{r.minimumOrderQuantity == null ? "—" : formatNumber(r.minimumOrderQuantity)}</td>
                     <td className={tdNumericRightClass}>{r.referencePrice === null || r.referencePrice === undefined ? "—" : poPrice(String(r.referencePrice), r.currency)}</td>
@@ -739,8 +735,13 @@ export default function SupplierMasterPage({
                         {relationshipHistoryKey(r) && <PriceHistoryFacts compact history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
                       </td>
                     )}
-                    <td className={tdNowrapClass}>
-                      <StatusChip label={copy(r.active ? "启用" : "停用")} tone={r.active ? "success" : "neutral"} />
+                    {/* An item in use is the usual case, so only one switched off says so. */}
+                    <td className={tdClass}>
+                      <div className="flex flex-wrap gap-1.5">
+                        {r.preferred && <StatusChip label={copy("Preferred")} tone="info" />}
+                        {r.approved ? <StatusChip label={copy("Approved")} tone="success" /> : <StatusChip label={copy("Not approved")} tone="warning" />}
+                        {!r.active && <StatusChip label={copy("停用")} tone="neutral" />}
+                      </div>
                     </td>
                     {writes.items && <td className={tdNowrapClass}>
                       <div className="flex gap-1.5">
@@ -775,7 +776,7 @@ export default function SupplierMasterPage({
                   </tr>
                   {writes.items && editingTerms === r.relationshipId && (
                     <SuppliedItemTermsRow
-                      colSpan={7 + (relationshipHistory.state === "hidden" ? 0 : 1) + 1}
+                      colSpan={5 + (relationshipHistory.state === "hidden" ? 0 : 1) + 1}
                       itemLabel={`${r.item?.sku || r.itemId}${r.item?.itemName ? ` · ${r.item.itemName}` : ""}`}
                       currency={r.currency || ""}
                       terms={{ leadTimeDays: r.leadTimeDays, minimumOrderQuantity: r.minimumOrderQuantity, referencePrice: r.referencePrice === undefined || r.referencePrice === null || r.referencePrice === 0 ? null : Number(r.referencePrice) }}

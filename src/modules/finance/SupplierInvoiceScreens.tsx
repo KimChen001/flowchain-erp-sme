@@ -723,14 +723,14 @@ function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { i
   const stale = checks.reviews.filter((review) => review.stale);
   return (
     <Card className="space-y-3 p-5" data-testid="supplier-invoice-duplicates">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.duplicates.title")}</h2>
-        <span className="text-xs text-slate-500" data-testid="duplicate-window">{t("finance.duplicates.window", { days: checks.windowDays })}</span>
-      </div>
+      <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.duplicates.title")}</h2>
       {checks.notChecked.map((code) => <p key={code} className="text-xs text-amber-700" data-testid={`duplicate-not-checked-${code}`}>{notCheckedText[code] || code}</p>)}
       {checks.possibleHidden && <p className="text-xs text-slate-500" data-testid="duplicate-amount-hidden">{t("finance.duplicates.amountHidden")}</p>}
-      {showNone && numberChecked && <p className="text-sm text-slate-500" data-testid="duplicate-none-number">{t("finance.duplicates.noneNumber")}</p>}
-      {showNone && amountChecked && <p className="text-sm text-slate-500" data-testid="duplicate-none-amount">{t("finance.duplicates.noneAmount", { days: checks.windowDays })}</p>}
+      {showNone && (numberChecked || amountChecked) && (
+        <p className="text-sm text-slate-500" data-testid="duplicate-none">
+          {t(numberChecked && amountChecked ? "finance.duplicates.none" : numberChecked ? "finance.duplicates.noneNumber" : "finance.duplicates.noneAmount", { days: checks.windowDays })}
+        </p>
+      )}
       {checks.flags.map((flag) => (
         <div key={`${flag.kind}-${flag.otherInvoiceId}`} className={`space-y-2 rounded-xl p-3 text-sm ${flag.status === "open" ? "border border-amber-200 bg-amber-50" : "bg-slate-50"}`} data-testid="duplicate-flag" data-kind={flag.kind} data-status={flag.status}>
           <div className="flex flex-wrap items-center justify-between gap-2">

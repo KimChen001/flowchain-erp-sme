@@ -373,7 +373,7 @@ function RuntimeHomepage() {
                     >
                       {/* A fixed column, so every kind starts at the same place;
                           on a phone the date sits under the kind instead. */}
-                      <span className="hidden w-36 shrink-0 sm:block"><span className="inline-block max-w-full rounded px-2 py-1 text-xs font-medium" style={tone(head)}>{dateText(head)}</span></span>
+                      <span className="hidden w-44 shrink-0 sm:block"><span className="inline-block max-w-full rounded px-2 py-1 text-xs font-medium" style={tone(head)}>{dateText(head)}</span></span>
                       <span className="min-w-0 flex-1 text-sm font-medium">
                         <span>{t(`kind_${kind}` as TodayCopyKey)}</span>
                         {/* Rows the response left out are counted once, under the list ("{n} more are not shown"). */}

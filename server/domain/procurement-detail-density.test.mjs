@@ -33,6 +33,8 @@ test('a PO with nothing received or invoiced does not list a match row per line'
   const purchasing = await read('src/modules/purchasing/Page.tsx')
   assert.match(purchasing, /const nothingToMatch = grnRows\.length === 0 && invoiceRows\.length === 0/)
   assert.match(purchasing, /data-match-state="nothing-yet"/)
+  // Receipts, invoices and matching then share one line, not three empty cards.
+  assert.match(purchasing, /\{nothingToMatch \? \(\s*<div>\s*<SectionTitle title=\{say\("Receipts, invoices and matching"/)
   // A line not yet received and not invoiced is waiting, in gray, not the
   // orange of a receipt missing behind an invoice.
   assert.match(purchasing, /row\.status === "缺少收货" && row\.receivedQty === 0 && !invoiced\(row\)/)

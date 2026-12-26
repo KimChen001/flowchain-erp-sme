@@ -397,7 +397,6 @@ const COPY = {
   currency: ["Currency", "币种"],
   defaultNeedBy: ["Default need by", "默认需求日期"],
   changes: ["Changes", "变更记录"],
-  history: ["Changes to this request", "申请变更记录"],
   historyEmpty: ["No changes recorded for this request yet.", "此申请暂无变更记录。"],
   more: ["More", "更多"],
   // L1-31: the item field's label in both languages.
@@ -1392,7 +1391,6 @@ export default function CanonicalProcurementPanel({
           <DocumentHistoryPanel
             entityType="purchaseRequest"
             entityId={selected.id}
-            title={tr("history")}
             emptyText={tr("historyEmpty")}
             refreshKey={`${selected.version}:${selected.status}`}
           />
