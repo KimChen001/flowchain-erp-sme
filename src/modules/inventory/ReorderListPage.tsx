@@ -734,7 +734,7 @@ export default function ReorderListPage() {
                         {columns.map((key, index) => (
                           <th key={key} className={`${index === 0 ? firstCell : index === columns.length - 1 ? `${lastCell} sticky right-0 z-20 bg-white` : cell} !py-2.5 text-left align-bottom`} data-card-title={key === "colItem" ? "" : undefined}>
                             {index === 0 ? (
-                              <label className="inline-flex items-center gap-1.5">
+                              <label className="inline-flex items-center gap-1.5 font-semibold sm:text-xs">
                                 <input type="checkbox" checked={pageAllSelected} onChange={(event) => toggle(pageIds, event.target.checked)} aria-label={t("selectPage")} data-testid="reorder-select-page" />
                                 {t(key as ReorderListCopyKey)}
                               </label>
@@ -761,7 +761,7 @@ export default function ReorderListPage() {
                           <tr key={row.itemId} data-testid={`reorder-row-${row.sku}`} style={{ borderBottom: `1px solid ${A.border}` }} className="align-top">
                             <td className={`${firstCell} whitespace-nowrap`} data-testid="reorder-order-by">
                               <div className="max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2">
-                                <label className="inline-flex items-center gap-1.5 font-semibold max-sm:min-h-9">
+                                <label className="inline-flex items-center gap-1.5 font-semibold max-sm:min-h-9 sm:text-xs">
                                   <input type="checkbox" checked={selected.has(row.itemId)} onChange={(event) => toggle([row.itemId], event.target.checked)} aria-label={t("selectRow", { sku: row.sku })} data-testid={`reorder-select-${row.sku}`} />
                                   {formatDay(row.orderByDate, locale)}
                                 </label>
@@ -774,7 +774,7 @@ export default function ReorderListPage() {
                             </td>
                             <td className={cell}>
                               {/* Wide enough for a late purchase order note on two lines. */}
-                              <div className="sm:w-[12.5rem]">
+                              <div className="sm:w-[12.5rem] sm:max-[1439px]:w-[10.25rem]">
                                 {/* The SKU, then its class and demand type on the same line when there is room. */}
                                 <div className="flex flex-wrap items-baseline gap-x-1.5">
                                   <span className="font-semibold">{row.sku}</span>
