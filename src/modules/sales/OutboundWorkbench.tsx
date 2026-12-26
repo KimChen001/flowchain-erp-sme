@@ -1007,7 +1007,7 @@ function OrderList() {
                 return (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, data.orders.length)}>
                   <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
-                    <RecordCell title={row.customerName} under={[row.importedHistory ? say(`Imported ${row.importedNumber}`, `已导入 ${row.importedNumber}`) : null, row.customerName]}>
+                    <RecordCell title={row.customerName} under={[row.importedHistory ? <span key="imported">{say(`Imported ${row.importedNumber}`, `已导入 ${row.importedNumber}`)}</span> : null, row.customerName]}>
                       <BusinessEntityLink entityType="sales_order" entityId={row.id} number={row.orderNumber} className={`${tableLinkClass} ${phoneTapClass}`}>
                         {row.orderNumber}
                       </BusinessEntityLink>
