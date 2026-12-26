@@ -64,7 +64,7 @@ test("the supplier Performance tab shows on time against the date on the PO and 
   drilldown = drilldownOf("all");
   const revised = drilldown.getByTestId("supplier-performance-line-LOCAL-DEMO-PO-033-LINE-001");
   await expect(revised).toContainText("Revised to");
-  await expect(drilldown.locator("li").filter({ has: revised })).toContainText(/\d+ days? late/);
+  await expect(drilldown.locator("li").filter({ has: page.getByTestId("supplier-performance-line-LOCAL-DEMO-PO-033-LINE-001") })).toContainText(/\d+ days? late/);
   await expect(drilldown.getByTestId("supplier-performance-line-LOCAL-DEMO-PO-023-LINE-001")).toHaveCount(0);
 
   // PO-023 is listed apart, as not sent to the supplier.
