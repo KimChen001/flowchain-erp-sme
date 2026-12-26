@@ -240,10 +240,10 @@ test("RFQ list and comparison use English when the user selects English", async 
   const detail = page.getByTestId("canonical-rfq-detail");
   await expect(detail).toContainText("Compare supplier quotations");
   await expect(detail).toContainText("RFQ line items");
-  await expect(detail.getByTestId("rfq-suppliers")).toContainText(/Suppliers\d+ invited · \d+ quoted · \d+ awaiting response/);
-  await expect(detail).toContainText("Supplier quotations");
+  await expect(detail.getByTestId("rfq-suppliers")).toContainText(/Suppliers and quotes\d+ invited · \d+ quoted · \d+ awaiting response/);
   await expect(detail).not.toContainText("About these records");
   await expect(detail).not.toContainText(/比较供应商报价|供应商报价|家已邀请|自行发送/);
+  await detail.getByRole("button", { name: /^Open .+'s quote$/ }).first().click();
   await detail.getByRole("button", { name: "Add quote revision" }).first().click();
   const editor = page.getByTestId("rfq-supplier-response-editor");
   await expect(editor).toContainText(/This becomes quote revision \d+; quote revision \d+ stays as it is\./);

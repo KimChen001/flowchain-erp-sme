@@ -26,10 +26,12 @@ test("an RFQ participant's states are status chips in the shared tones", () => {
   }
 
   const page = read('src/modules/procurement/CanonicalRfqDetailPage.tsx')
-  // Both states are chips; a response state that says the same is shown once.
-  assert.ok(page.includes('<ParticipantStates supplierId={supplier.supplierId} participation={statusLabel(supplier.status, PARTICIPATION_STATUS_LABELS, language)} participationCode={supplier.status} response={statusLabel(supplier.responseState, RESPONSE_STATE_LABELS, language)} responseCode={supplier.responseState} />'))
-  assert.ok(page.includes('<StatusChip label={participation} tone={statusToneOf(participationCode)} />'))
-  assert.ok(page.includes('{response !== participation && <StatusChip label={response} tone={statusToneOf(responseCode)} />}'))
+  // One list of suppliers: each has one chip for where it stands, "Quoted" once
+  // its quote is submitted, and one that says the same is shown once.
+  assert.ok(page.includes('<SupplierState supplier={supplier} quotation={quotation} rfqStatus={rfqStatus} />'))
+  assert.ok(page.includes('chips.push(quotation.status === "submitted" ? [language === "en-US" ? "Quoted" : "已报价", "response_recorded"]'))
+  assert.ok(page.includes('chips.findIndex(([other]) => other === label) === index).map(([label, code]) => <StatusChip key={label} label={label} tone={statusToneOf(code)} />)'))
+  assert.ok(!page.includes('data-testid="rfq-quotations"'))
   // The plain grey and bold lines are gone, and the page keeps no tone table.
   assert.ok(!page.includes('<div className="mt-1 font-medium">{statusLabel(supplier.responseState'))
   assert.doesNotMatch(page, /TONES\b|participantTone/)

@@ -41,9 +41,9 @@ test('the RFQ page lets its links look up the request and order numbers', () => 
 })
 
 test('a quotation is named by its supplier, not its id, and nothing lists it a second time', () => {
-  assert.ok(detail.includes('{quotation.supplierName || quotation.supplierId || tr("未提供", "Not provided")}'))
+  assert.ok(detail.includes('const name = supplier.supplierName || quotation?.supplierName || tr("未提供名称", "Name not provided");'))
   assert.doesNotMatch(detail, />\{quotation\.id\}</)
-  // The request and the order open from the header, the quotations are in their table.
+  // The request and the order open from the header, the quotations are in the suppliers' list.
   assert.doesNotMatch(detail, /relatedEvidence/)
   assert.match(detail, /entityType="purchase_request" entityId=\{record\.linkedPr\}/)
   assert.match(detail, /entityType="purchase_order" entityId=\{record\.linkedPo\}/)

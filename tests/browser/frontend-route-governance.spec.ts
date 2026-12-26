@@ -668,7 +668,7 @@ test("RFQ list links to the canonical exact-read detail route", async ({
   await expect(page).toHaveURL(/\/app\/procurement\/rfq\/RFQ-TEST-001$/);
   await expect(page.getByTestId("canonical-rfq-detail")).toContainText("Route semantics test");
   await expect(page.getByTestId("rfq-lines")).toContainText("没有行项目");
-  await expect(page.getByTestId("rfq-quotations")).toContainText("没有报价记录");
+  await expect(page.getByTestId("rfq-suppliers")).toContainText("没有供应商参与记录");
   expect(detailReads).toBe(1);
   await expect(page.getByTestId("route-not-implemented")).toHaveCount(0);
 });

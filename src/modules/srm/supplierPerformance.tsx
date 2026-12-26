@@ -559,13 +559,12 @@ export function SupplierPerformanceTable(_: { datesFromPage?: boolean } = {}) {
   const [open, setOpen] = useState<string | null>(null);
   return (
     <Card className="p-4" data-testid="supplier-performance-table">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="flex flex-wrap items-center gap-x-4"><h2 className="text-sm font-semibold">{tr("title")}</h2><Definition /></div>
-          <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("subtitle")}{data?.rules.promiseBasis === "po_date" && <span data-testid="supplier-performance-basis"> {tr("basisNote")}</span>}</p>
-        </div>
-        <div className="flex items-center gap-2"><GraceDays value={period.graceDays} onChange={(graceDays) => setPeriod({ ...period, graceDays })} /><RefreshButton onClick={reload} /></div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <h2 className="text-sm font-semibold">{tr("title")}</h2>
+        <Definition />
+        <div className="ml-auto flex items-center gap-2"><GraceDays value={period.graceDays} onChange={(graceDays) => setPeriod({ ...period, graceDays })} /><RefreshButton onClick={reload} /></div>
       </div>
+      <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("subtitle")}{data?.rules.promiseBasis === "po_date" && <span data-testid="supplier-performance-basis"> {tr("basisNote")}</span>}</p>
       {error ? <div role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-800"><ScorecardError failure={error} onRetry={reload} /></div>
         : !data ? <p className="py-6 text-center text-xs" style={{ color: A.sub }}>{tr("loading")}</p>
         : !data.suppliers.length ? <p className="py-6 text-center text-xs" style={{ color: A.sub }}>{tr("noSuppliers")}</p>
