@@ -202,16 +202,26 @@ for (const path of [
   "/app/procurement/orders/LOCAL-DEMO-PO-002",
   "/app/procurement/rfq/LOCAL-DEMO-RFQ-AWARD-001",
   "/app/procurement/receiving/LOCAL-DEMO-GRN-001",
-  "/app/inventory/stock",
-  "/app/inventory/movements",
 ]) {
   test(`${path} names the warehouse instead of showing its id`, async ({ page }) => {
     await signIn(page);
     const { options } = await (await page.request.get("/api/master-data/warehouses/select", { headers: await authHeaders(page) })).json();
     const warehouse = options.find((option: { id: string }) => option.id === "LOCAL-DEMO-WH-001").label;
     await page.goto(path);
-    // Not an <option>: the inventory pages also list it in the Warehouse filter.
-    await expect(page.getByText(warehouse).and(page.locator(":not(option)")).first()).toBeVisible();
+    await expect(page.getByText(warehouse).first()).toBeVisible();
+    await expect(page.locator("main").first()).not.toContainText("LOCAL-DEMO-WH-001");
+  });
+}
+
+// With one warehouse the rows leave its name out: it would stand on every one.
+for (const path of ["/app/inventory/stock", "/app/inventory/movements"]) {
+  test(`${path} names the warehouse in its filter and never shows its id`, async ({ page }) => {
+    await signIn(page);
+    const { options } = await (await page.request.get("/api/master-data/warehouses/select", { headers: await authHeaders(page) })).json();
+    const warehouse = options.find((option: { id: string }) => option.id === "LOCAL-DEMO-WH-001").label;
+    await page.goto(path);
+    await expect(page.locator("main tbody tr a[href]").first()).toBeVisible();
+    await expect(page.locator('main option[value="LOCAL-DEMO-WH-001"]').first()).toHaveText(warehouse);
     await expect(page.locator("main").first()).not.toContainText("LOCAL-DEMO-WH-001");
   });
 }
