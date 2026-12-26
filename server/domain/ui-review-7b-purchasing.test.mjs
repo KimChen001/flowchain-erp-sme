@@ -112,11 +112,10 @@ test('finding 1, 4, 6, 7, 11: the PO says paid of the whole order, offers no inv
   // 1: the payment stage knows the order's amount and what is not invoiced.
   assert.match(page, /return paymentSummary\(invoices\.map\(storyInvoice\), \{ ordered: poAmount\(po\), notInvoiced: notInvoicedOnPo\(po, facts\) \}\)/)
   assert.match(page, /paymentAmountsText\(payment, words, \{ brief: true \}\)/)
-  // 4: hidden in the header, the row menu and the action notes once every line is invoiced.
+  // 4: hidden in the header and the row menu once every line is invoiced.
   assert.match(page, /BILLABLE_PO_STATUSES\.has\(selectedPO\.status\) && !selectedPOFullyInvoiced && <span/)
   assert.match(page, /entryRules\.canRecordBill\(order\.status\) && !fullyInvoiced\(order, facts\) && <button/)
-  assert.match(page, /nothingToInvoice: selectedPOFullyInvoiced/)
-  assert.match(actions, /if \(rules\.canRecordBill\(status\) && !nothingToInvoice\) notes\.push\(tr\("billNote"\)\)/)
+  assert.doesNotMatch(actions, /billNote|receiveNote/)
   // 6: the invoice step's label fits one line on a phone.
   assert.match(page, /\{ label: "开票", done: invoiced, warning: invoice === "发票差异", helper: invoice \}/)
   assert.match(page, /"开票": "Invoice"/)

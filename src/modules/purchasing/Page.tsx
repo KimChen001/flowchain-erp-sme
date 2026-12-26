@@ -33,6 +33,7 @@ import {
   Card,
   DocumentHistoryPanel,
   Field,
+  FoldCard,
   inputStyle,
   RecoveryActions,
   SectionHeader,
@@ -1027,41 +1028,48 @@ function PoProgress({ steps }: { steps: TimelineStep[] }) {
   );
 }
 
-// Receipt, invoice and match lines: fixed columns that fit beside the sidebar
-// at 1440px, headers that wrap, the first column pinned when a narrower
-// window scrolls, and an empty state in its own card instead of a row spread
-// across hidden columns. Below 640 px each row is a card (listTableCardsRef):
-// the first column names it, the status column sits beside it, the other
-// cells follow with their column names.
+// The order's receipts, its supplier invoices and their match. The lines above
+// already say what was received and invoiced, so each is a name and one line
+// about it; its lines open under them on a click, when something in them needs
+// someone, or when a link on the page points here.
+function EvidenceFold({ title, line, startOpen = false, reveal, testId, children }: { title: string; line: React.ReactNode; startOpen?: boolean; reveal: boolean; testId: string; children?: React.ReactNode }) {
+  const [open, setOpen] = useState(startOpen);
+  useEffect(() => { if (reveal) setOpen(true); }, [reveal]);
+  return <FoldCard title={title} line={line} open={open} onToggle={() => setOpen(!open)} toggleTestId={`${testId}-toggle`} data-testid={`${testId}-fold`}>{children}</FoldCard>;
+}
+
+// Receipt, invoice and match lines: fixed columns that fit a 750 px window.
+// Below 640 px each row is a card (listTableCardsRef): the first column names
+// it, the status column sits beside it, the other cells follow with their
+// column names.
 type EvidenceColumn<T> = { key: string; label: string; width: number; align?: "right"; render: (row: T) => React.ReactNode };
 const evidenceHeadClass = `px-3 py-2.5 align-bottom ${typography.tableHeader}`;
-function EvidenceTable<T>({ columns, rows, rowKey, emptyText, testId }: { columns: EvidenceColumn<T>[]; rows: T[]; rowKey: (row: T, index: number) => string; emptyText: string; testId: string }) {
-  if (!rows.length) return <Card className="px-4 py-6 text-center text-xs" style={{ color: A.gray2 }} data-testid={testId}>{emptyText}</Card>;
+function EvidenceTable<T>({ columns, rows, rowKey, testId }: { columns: EvidenceColumn<T>[]; rows: T[]; rowKey: (row: T, index: number) => string; testId: string }) {
   const minWidth = columns.reduce((sum, column) => sum + column.width, 0);
   return (
-    <Card className="overflow-hidden" data-testid={testId}>
+    <div className="-mx-5 -mb-5" style={{ borderTop: `0.5px solid ${A.border}` }} data-testid={testId}>
       <div className={tableScrollClass} ref={listTableCardsRef}>
         <table className={`w-full table-fixed text-left ${tableBodyTextClass}`} style={{ minWidth }}>
           <colgroup>{columns.map((column) => <col key={column.key} style={{ width: column.width }} />)}</colgroup>
           <thead>
             <tr style={listHeadRowStyle}>
-              {columns.map((column, index) => (
-                <th key={column.key} scope="col" className={`${evidenceHeadClass} ${column.align === "right" ? "text-right" : "text-left"} ${index === 0 ? "sticky left-0 z-10 bg-white" : ""}`} style={{ color: A.gray1 }}>{column.label}</th>
+              {columns.map((column) => (
+                <th key={column.key} scope="col" className={`${evidenceHeadClass} ${column.align === "right" ? "text-right" : "text-left"}`} style={{ color: A.gray1 }}>{column.label}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {rows.map((row, rowIndex) => (
               <tr key={rowKey(row, rowIndex)} className={listRowClass} style={listRowStyle(rowIndex, rows.length)}>
-                {columns.map((column, index) => (
-                  <td key={column.key} className={`px-3 py-2.5 align-top ${column.align === "right" ? "text-right tabular-nums" : ""} ${index === 0 ? "sticky left-0 z-[1] bg-white" : ""}`} style={{ color: A.label }}>{column.render(row)}</td>
+                {columns.map((column) => (
+                  <td key={column.key} className={`px-3 py-2.5 align-top ${column.align === "right" ? "text-right tabular-nums" : ""}`} style={{ color: A.label }}>{column.render(row)}</td>
                 ))}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -1280,7 +1288,7 @@ export default function PurchasingOrdersPage({
   // A fully invoiced order offers no supplier invoice entry, nor its note.
   const selectedPOFullyInvoiced = selectedPO ? fullyInvoiced(selectedPO, facts) : false;
   const orderRevisions = useOrderRevisions(selectedPO?.po || "", selectedPO?.version, Boolean(selectedPO?.revisionCount || selectedPO?.pendingChange));
-  const actionNotes = usePurchaseOrderActionNotes({ status: selectedPO?.status || "", version: selectedPO?.version, nothingToInvoice: selectedPOFullyInvoiced });
+  const actionNotes = usePurchaseOrderActionNotes({ status: selectedPO?.status || "", version: selectedPO?.version });
   // Which rows of the list may offer Receive and Record supplier invoice.
   const entryRules = usePurchaseOrderEntryRules();
   // Open orders whose expected arrival is before today in the workspace's timezone.
@@ -1507,67 +1515,60 @@ export default function PurchasingOrdersPage({
       {numbers.length > 2 ? ` ${say(`+${formatNumber(numbers.length - 2)} more`, `等 ${formatNumber(numbers.length)} 张`)}` : null}
     </>;
     const grnColumns: EvidenceColumn<GrnEvidenceRow>[] = [
-      { key: "grn", label: say("Receipt", "收货单"), width: 180, render: (row) => <>
+      { key: "grn", label: say("Receipt", "收货单"), width: 190, render: (row) => <>
         <button type="button" className={`${tableLinkClass} ${evidenceLinkClass} whitespace-nowrap text-blue-600`} onClick={() => openReceipt(row.grn)} data-testid="po-receipt-number">{row.receiptNumber}</button>
-        <Sub><span className="whitespace-nowrap" title={lineIdTitle(row.grnLineId)}>{lineName(row.grnLineNumber)}</span></Sub>
-      </> },
-      { key: "poLine", label: say("PO line", "采购订单行"), width: 184, render: (row) => <>
-        <div className="whitespace-nowrap">{lineLabel(row.poLineId)}</div>
-        <Sub>{copy(row.sku)}</Sub>
+        <Sub><span title={lineIdTitle(row.grnLineId)}>{lineLabel(row.poLineId)} · {copy(row.sku)}</span></Sub>
       </> },
       // Accepted into stock, with what was rejected beside it.
-      { key: "receivedQty", label: copy("收货数量"), width: 130, align: "right", render: (row) => <span data-testid="po-receipt-quantity">
+      { key: "receivedQty", label: copy("收货数量"), width: 110, align: "right", render: (row) => <span data-testid="po-receipt-quantity">
         <span className="whitespace-nowrap">{qty(row.acceptedQty, row.unit)}</span>
         {row.rejectedQty > 0 ? <> <span className="whitespace-nowrap">{say(`(${formatNumber(row.rejectedQty)} rejected)`, `（拒收 ${formatNumber(row.rejectedQty)}）`)}</span></> : null}
       </span> },
-      { key: "arrived", label: copy("收货日期"), width: 130, render: (row) => <>
+      { key: "arrived", label: copy("收货日期"), width: 120, render: (row) => <>
         <div className="whitespace-nowrap">{day(row.arrived) || "—"}</div>
         <Sub>{copy(row.receiver)}</Sub>
       </> },
       // The accepted quantity at the PO price, to the cent.
-      { key: "lineAmount", label: copy("行金额"), width: 130, align: "right", render: (row) => <>
+      { key: "lineAmount", label: copy("行金额"), width: 110, align: "right", render: (row) => <>
         <div className="whitespace-nowrap" data-testid="po-receipt-amount">{fmt(hideAmounts ? null : amountOrNull(row.lineAmount))}</div>
         <Sub><span className="whitespace-nowrap">{fmt(hideAmounts ? null : amountOrNull(row.unitPrice))} / {unitLabel(row.unit, language, 1)}</span></Sub>
       </> },
-      { key: "status", label: copy("收货状态"), width: 150, render: (row) => <>
+      { key: "status", label: copy("收货状态"), width: 160, render: (row) => <>
         <StatusChip label={codeLabel(row.receiptStatus)} tone={statusToneOf(row.receiptStatus)} />
-        <Sub>{say("QC: ", "质检：")}{copy(row.qcStatus)}</Sub>
+        {/* A line that passed says nothing about it. */}
+        {row.qcStatus !== "通过" ? <Sub>{say("QC: ", "质检：")}{copy(row.qcStatus)}</Sub> : null}
         {/* The rejected quantity with the reason recorded on the receipt, and the way to it. */}
         {row.rejectedQty > 0 ? <Sub>
           <span data-testid="po-receipt-rejection">{say(`${formatNumber(row.rejectedQty)} rejected: `, `拒收 ${formatNumber(row.rejectedQty)}：`)}{row.rejectionReason || say("no reason recorded", "未记录原因")}</span>
           {" · "}<button type="button" className={`${evidenceLinkClass} text-blue-600 hover:underline`} onClick={() => openReceipt(row.grn)}>{say("View receipt", "查看收货单")}</button>
         </Sub> : null}
+        {/* The supplier invoice lines that name this receipt line, by number. */}
+        <Sub><span className="break-words" title={row.invoiceLineIds.length ? lineIdTitle(row.invoiceLineIds[0]) : undefined} data-testid="po-receipt-invoice">{row.invoiceLineIds.length
+          ? <>{invoiceLineLabel(row.invoiceLineIds[0])}{row.invoiceLineIds.length > 1 ? say(` +${formatNumber(row.invoiceLineIds.length - 1)} more`, ` 等 ${formatNumber(row.invoiceLineIds.length)} 行`) : ""}</>
+          : say("Not invoiced yet", "尚未开票")}</span></Sub>
       </> },
-      // The supplier invoice lines that name this receipt line, by number.
-      { key: "invoiceLine", label: say("Invoice line", "发票行"), width: 172, render: (row) => row.invoiceLineIds.length ? <>
-        <div className="break-words" title={lineIdTitle(row.invoiceLineIds[0])} data-testid="po-receipt-invoice">{invoiceLineLabel(row.invoiceLineIds[0])}{row.invoiceLineIds.length > 1 ? say(` +${formatNumber(row.invoiceLineIds.length - 1)} more`, ` 等 ${formatNumber(row.invoiceLineIds.length)} 行`) : ""}</div>
-        <Sub>{say("Counted in the invoice match", "已计入发票匹配")}</Sub>
-      </> : <div style={{ color: A.sub }} data-testid="po-receipt-invoice">{say("Not invoiced yet", "尚未开票")}</div> },
     ];
     const invoiceColumns: EvidenceColumn<InvoiceEvidenceRow>[] = [
-      { key: "invoice", label: say("Supplier invoice", "采购发票"), width: 172, render: (row) => <>
+      { key: "invoice", label: say("Supplier invoice", "采购发票"), width: 190, render: (row) => <>
         {canOpenInvoice
           ? <button type="button" className={`${tableLinkClass} ${evidenceLinkClass} whitespace-nowrap text-blue-600`} onClick={() => openInvoice(row.invoiceNumber)} data-testid="po-invoice-number">{row.displayNumber}</button>
           : <span className="whitespace-nowrap font-medium" style={{ color: A.blue }} data-testid="po-invoice-number">{row.displayNumber}</span>}
-        <Sub><span className="whitespace-nowrap" title={lineIdTitle(row.invoiceLineId)}>{lineName(row.invoiceLineNumber)}</span></Sub>
+        <Sub><span title={lineIdTitle(row.invoiceLineId)}>{lineLabel(row.poLineId)} · {copy(row.sku)}</span></Sub>
+        <Sub><span title={lineIdTitle(row.grnLineId)}>{say("Receipt: ", "收货：")}{receiptLineLabel(row.grnLineId) || say("not linked", "未关联")}</span></Sub>
       </> },
-      { key: "poLine", label: say("PO line", "采购订单行"), width: 200, render: (row) => <>
-        <div className="whitespace-nowrap">{lineLabel(row.poLineId)}</div>
-        <Sub>{copy(row.sku)}</Sub>
-        <Sub><span className="whitespace-nowrap" title={lineIdTitle(row.grnLineId)}>{say("Receipt: ", "收货：")}{receiptLineLabel(row.grnLineId) || say("not linked", "未关联")}</span></Sub>
-      </> },
-      { key: "quantity", label: copy("开票数量"), width: 120, align: "right", render: (row) => <>
+      { key: "quantity", label: copy("开票数量"), width: 110, align: "right", render: (row) => <>
         <div className="whitespace-nowrap">{qty(row.quantity, row.unit)}</div>
         <Sub><span className="whitespace-nowrap">@ {formatCurrencyAmount(row.unitPrice, row.currency)}</span></Sub>
       </> },
-      { key: "invoiceAmount", label: copy("发票金额"), width: 120, align: "right", render: (row) => <span className="whitespace-nowrap">{formatCurrencyAmount(row.invoiceAmount, row.currency)}</span> },
-      { key: "totalAmount", label: say("Total incl. tax", "含税总额"), width: 140, align: "right", render: (row) => {
+      { key: "invoiceAmount", label: copy("发票金额"), width: 140, align: "right", render: (row) => {
         // What is paid on this invoice, once it is approved for payment.
         const paid = paymentSummary([{ hasVariance: false, payment: row.payment }]);
         const paidText = paymentAmountsText(paid, storyWords(language, formatNumber, row.currency));
         return <>
-          <div className="whitespace-nowrap font-medium">{formatCurrencyAmount(row.totalAmount, row.currency)}</div>
-          <Sub><span className="whitespace-nowrap">{copy("税额")} {formatCurrencyAmount(row.taxAmount, row.currency)}</span></Sub>
+          <div className="whitespace-nowrap font-medium">{formatCurrencyAmount(row.invoiceAmount, row.currency)}</div>
+          {/* Without tax the amount is the total. */}
+          {row.taxAmount ? <Sub><span className="whitespace-nowrap">{copy("税额")} {formatCurrencyAmount(row.taxAmount, row.currency)}</span></Sub> : null}
+          {row.taxAmount ? <Sub><span className="whitespace-nowrap">{say("Total", "合计")} {formatCurrencyAmount(row.totalAmount, row.currency)}</span></Sub> : null}
           {/* "Paid", or what is paid and still open; the state alone when amounts are hidden. */}
           {paid.state !== "none" ? <Sub><span data-testid="po-invoice-payment">{paid.state === "paid" || !paidText ? paymentStateLabel(paid.state, language) : paidText}</span></Sub> : null}
         </>;
@@ -1576,52 +1577,50 @@ export default function PurchasingOrdersPage({
         <div className="whitespace-nowrap">{day(row.invoiceDate) || "—"}</div>
         <Sub><span className="whitespace-nowrap">{say("Due", "到期")} {day(row.dueDate) || "—"}</span></Sub>
       </> },
-      { key: "matchStatus", label: copy("匹配状态"), width: 160, render: (row) => <>
+      { key: "matchStatus", label: copy("匹配状态"), width: 130, render: (row) => <>
         {statusChip(row.matchState)}
         {row.hasVariance ? <Sub>{copy(row.varianceType)}{row.varianceAmount ? <> · <span className="whitespace-nowrap">{formatCurrencyAmount(row.varianceAmount, row.currency)}</span></> : null}</Sub> : null}
       </> },
     ];
     // Price and amount differences only mean something once the line is invoiced.
     const invoiced = (row: MatchEvidenceRow) => row.invoiceQty > 0 || !["尚未开票", ""].includes(row.invoiceLineId);
+    const waiting = (row: MatchEvidenceRow) => row.status === "缺少收货" && row.receivedQty === 0 && !invoiced(row);
     const matchMoney = (value: number) => fmt(hideAmounts ? null : value);
     // A variance with its sign: +$200.00 over the PO price, -$50.00 under it.
     const signedMoney = (value: number) => (hideAmounts ? fmt(null) : `${value >= MATCH_MONEY_EPSILON ? "+" : ""}${fmt(Math.abs(value) < MATCH_MONEY_EPSILON ? 0 : value)}`);
     const matchColumns: EvidenceColumn<MatchEvidenceRow>[] = [
       // The line with every receipt and supplier invoice on it, by number.
-      { key: "poLine", label: say("PO line", "采购订单行"), width: 200, render: (row) => <>
+      { key: "poLine", label: say("PO line", "采购订单行"), width: 160, render: (row) => <>
         <div className="whitespace-nowrap">{lineLabel(row.poLineId)}</div>
         <Sub><span data-testid="po-match-receipts">{row.receiptIds.length ? <>{say(row.receiptIds.length > 1 ? "Receipts: " : "Receipt: ", "收货：")}{someNumbers(row.receiptIds.map(receiptNumberFor))}</> : say("Receipt: none yet", "收货：尚无")}</span></Sub>
         <Sub><span data-testid="po-match-invoices">{row.invoiceIds.length ? <>{say(row.invoiceIds.length > 1 ? "Invoices: " : "Invoice: ", "发票：")}{someNumbers(row.invoiceIds.map(invoiceNumberFor))}</> : say("Invoice: none yet", "发票：尚无")}</span></Sub>
       </> },
-      { key: "poQty", label: copy("订购数量"), width: 80, align: "right", render: (row) => formatNumber(row.poQty) },
-      { key: "receivedQty", label: copy("已收数量"), width: 104, align: "right", render: (row) => <>
-        {formatNumber(row.receivedQty)}
+      { key: "quantity", label: say("Quantity", "数量"), width: 150, render: (row) => <>
+        <div className="whitespace-nowrap">{copy("订购数量")} {formatNumber(row.poQty)}</div>
+        <div className="whitespace-nowrap">{copy("已收数量")} {formatNumber(row.receivedQty)}</div>
+        <div className="whitespace-nowrap">{copy("开票数量")} {formatNumber(row.invoiceQty)}</div>
         {/* Still to receive on the order: information, not a match variance. */}
         {row.receivingGap > 0 ? <Sub>{say(`${formatNumber(row.receivingGap)} still to receive`, `仍待收货 ${formatNumber(row.receivingGap)}`)}</Sub> : null}
-      </> },
-      { key: "invoiceQty", label: copy("开票数量"), width: 120, align: "right", render: (row) => <>
-        {formatNumber(row.invoiceQty)}
         {row.qtyVariance > 0
           ? <Sub>{say(`${formatNumber(row.qtyVariance)} more than received`, `超出已收 ${formatNumber(row.qtyVariance)}`)}</Sub>
           : row.invoiceGap > 0 && invoiced(row) ? <Sub>{say(`${formatNumber(row.invoiceGap)} received, not invoiced`, `已收未开票 ${formatNumber(row.invoiceGap)}`)}</Sub> : null}
       </> },
-      { key: "unitPrice", label: copy("单价"), width: 130, align: "right", render: (row) => <>
+      { key: "unitPrice", label: copy("单价"), width: 110, align: "right", render: (row) => <>
         <div className="whitespace-nowrap">{say("PO", "订单")} {matchMoney(row.poUnitPrice)}</div>
-        <Sub><span className="whitespace-nowrap">{say("Invoice", "发票")} {invoiced(row) ? matchMoney(row.invoiceUnitPrice) : "—"}</span></Sub>
+        <div className="whitespace-nowrap">{say("Invoice", "发票")} {invoiced(row) ? matchMoney(row.invoiceUnitPrice) : "—"}</div>
       </> },
-      // The invoiced quantity at the PO price against what was invoiced, net of tax.
-      { key: "amount", label: say("Amount (net)", "金额（不含税）"), width: 144, align: "right", render: (row) => invoiced(row) ? <>
+      // The invoiced quantity at the PO price against what was invoiced, net
+      // of tax, and the difference when there is one.
+      { key: "amount", label: say("Amount (net)", "金额（不含税）"), width: 140, align: "right", render: (row) => invoiced(row) ? <>
         <div className="whitespace-nowrap">{say("Expected", "应开")} {matchMoney(row.expectedAmount)}</div>
-        <Sub><span className="whitespace-nowrap">{say("Invoiced", "发票")} {matchMoney(row.invoiceAmount)}</span></Sub>
-        {row.taxAmount ? <Sub><span className="whitespace-nowrap">{copy("税额")} {matchMoney(row.taxAmount)}</span></Sub> : null}
-      </> : "—" },
-      { key: "amountVariance", label: copy("金额差异"), width: 130, align: "right", render: (row) => invoiced(row) ? <>
-        <div className="whitespace-nowrap font-medium">{signedMoney(row.amountVariance)}</div>
+        <div className="whitespace-nowrap">{say("Invoiced", "发票")} {matchMoney(row.invoiceAmount)}</div>
+        {Math.abs(row.amountVariance) >= MATCH_MONEY_EPSILON ? <div className="whitespace-nowrap font-semibold">{copy("金额差异")} {signedMoney(row.amountVariance)}</div> : null}
         {Math.abs(row.priceVariance) >= MATCH_MONEY_EPSILON ? <Sub><span className="whitespace-nowrap">{say("Price", "价格")} {signedMoney(row.priceVariance)}</span></Sub> : null}
+        {row.taxAmount ? <Sub><span className="whitespace-nowrap">{copy("税额")} {matchMoney(row.taxAmount)}</span></Sub> : null}
       </> : "—" },
       // A line with nothing received and nothing invoiced is simply waiting:
       // gray, not the orange of a receipt missing behind an invoice.
-      { key: "status", label: copy("匹配状态"), width: 164, render: (row) => row.status === "缺少收货" && row.receivedQty === 0 && !invoiced(row) ? <>
+      { key: "status", label: copy("匹配状态"), width: 130, render: (row) => waiting(row) ? <>
         <StatusChip label={copy("未收货")} tone="neutral" />
       </> : <>
         {statusChip(row.status)}
@@ -1631,6 +1630,25 @@ export default function PurchasingOrdersPage({
 
     // Nothing received and nothing invoiced: the match reads as one sentence.
     const nothingToMatch = grnRows.length === 0 && invoiceRows.length === 0;
+    // Each part in one line: which record, or how many, and how much.
+    const noneYet = say("None yet", "暂无");
+    const units = new Set(grnRows.map((row) => row.unit));
+    const rejected = grnRows.reduce((sum, row) => sum + row.rejectedQty, 0);
+    const receiptsLine = [
+      grns.length === 1 ? receiptNumberOf(grns[0]) : say(`${formatNumber(grns.length)} receipts`, `${formatNumber(grns.length)} 张`),
+      units.size === 1 ? qty(grnRows.reduce((sum, row) => sum + row.acceptedQty, 0), grnRows[0].unit) : "",
+      rejected > 0 ? say(`${formatNumber(rejected)} rejected`, `拒收 ${formatNumber(rejected)}`) : "",
+      grns.length === 1 ? day(grns[0].arrived) : "",
+    ].filter(Boolean).join(" · ");
+    const invoiceCurrencies = new Set(invoiceRows.map((row) => row.currency));
+    const invoicesLine = [
+      invoices.length === 1 ? invoiceNumberOf(invoices[0]) : say(`${formatNumber(invoices.length)} invoices`, `${formatNumber(invoices.length)} 张`),
+      invoiceCurrencies.size === 1 && !hideAmounts ? formatCurrencyAmount(roundCents(invoiceRows.reduce((sum, row) => sum + row.totalAmount, 0)), invoiceRows[0].currency) : "",
+    ].filter(Boolean).join(" · ");
+    // "Matched" when every line is; else how many are what.
+    const matchCounts = [...matchRows.reduce((counts, row) => { const label = copy(waiting(row) ? "未收货" : row.status); return counts.set(label, (counts.get(label) || 0) + 1); }, new Map<string, number>())];
+    const matchLine = matchCounts.length === 1 ? matchCounts[0][0] : matchCounts.map(([label, count]) => `${label} ${formatNumber(count)}`).join(" · ");
+    const matchNeedsReview = matchRows.some((row) => LINE_VARIANCE_STATUSES.has(row.status) || row.status === "已票未收" || row.status === "差异已驳回");
 
     // The order's number is the heading with its status beside it; "Purchase
     // order · supplier" under it; the next steps sit in the same header card.
@@ -1654,7 +1672,7 @@ export default function PurchasingOrdersPage({
           {/* The step that moves the order on is the one blue button; the
               document and supplier invoice entry sit to the right. */}
           <div className="flex flex-wrap items-center gap-2">
-            <PurchaseOrderReceiveAction poId={selectedPO.po} status={selectedPO.status} showNote={false} />
+            <PurchaseOrderReceiveAction poId={selectedPO.po} status={selectedPO.status} />
             <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} showNote={false}>
               <PurchaseOrderDraftEdit poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} onChanged={loadWorkbench} />
               {unsentRevision(selectedPO) && <PurchaseOrderRevisionSent poId={selectedPO.po} number={selectedPONumber} version={selectedPO.version} revisionNumber={selectedPO.revisionNumber || 0} onChanged={loadWorkbench} />}
@@ -1709,7 +1727,7 @@ export default function PurchasingOrdersPage({
           ref={fulfillmentFocusRef}
           data-testid="po-fulfillment-focus"
           data-focus-highlight={highlightedArea === "receiving-invoice-variance" || highlightedArea === "receiving" || highlightedArea === "invoice" || highlightedArea === "exception" ? "true" : "false"}
-          className="-mx-2 scroll-mt-20 space-y-5 rounded-xl p-2 transition-all"
+          className={`scroll-mt-20 space-y-3 rounded-xl transition-all ${highlightedArea && highlightedArea !== "evidence" ? "-mx-2 p-2" : ""}`}
           style={highlightedArea && highlightedArea !== "evidence" ? { background: "#fff8e6", boxShadow: `0 0 0 2px ${A.orange}55` } : undefined}
         >
           {highlightedArea && highlightedArea !== "evidence" ? (
@@ -1721,37 +1739,15 @@ export default function PurchasingOrdersPage({
             </Card>
           ) : null}
         {!nothingToMatch && <>
-        <div>
-          <SectionTitle title={say("Receipt lines", "收货明细行")} />
-          <EvidenceTable
-            testId="po-receipt-lines"
-            rows={grnRows}
-            rowKey={(row) => `${row.grn}:${row.grnLineId}`}
-            emptyText={say("No receipts for this PO yet.", "该采购订单暂无收货记录。")}
-            columns={grnColumns}
-          />
-        </div>
-
-        <div>
-          <SectionTitle title={say("Supplier invoice lines", "采购发票明细行")} />
-          <EvidenceTable
-            testId="po-invoice-lines"
-            rows={invoiceRows}
-            rowKey={(row) => `${row.invoiceNumber}:${row.invoiceLineId}`}
-            emptyText={copy("当前采购订单暂无发票行。")}
-            columns={invoiceColumns}
-          />
-        </div>
-        <div>
-          <SectionTitle title={copy("三单匹配")} />
-          <EvidenceTable
-            testId="po-match-lines"
-            rows={matchRows}
-            rowKey={(row) => row.poLineId}
-            emptyText={copy("当前采购订单没有明细行。")}
-            columns={matchColumns}
-          />
-        </div>
+        <EvidenceFold key={`receipts:${selectedPO.po}`} testId="po-receipt-lines" title={say("Receipts", "收货")} line={grnRows.length ? receiptsLine : noneYet} reveal={Boolean(highlightedArea)}>
+          {grnRows.length > 0 && <EvidenceTable testId="po-receipt-lines" rows={grnRows} rowKey={(row) => `${row.grn}:${row.grnLineId}`} columns={grnColumns} />}
+        </EvidenceFold>
+        <EvidenceFold key={`invoices:${selectedPO.po}`} testId="po-invoice-lines" title={say("Supplier invoices", "采购发票")} line={invoiceRows.length ? invoicesLine : noneYet} reveal={Boolean(highlightedArea)}>
+          {invoiceRows.length > 0 && <EvidenceTable testId="po-invoice-lines" rows={invoiceRows} rowKey={(row) => `${row.invoiceNumber}:${row.invoiceLineId}`} columns={invoiceColumns} />}
+        </EvidenceFold>
+        <EvidenceFold key={`match:${selectedPO.po}:${matchNeedsReview}`} testId="po-match-lines" title={copy("三单匹配")} line={matchLine} startOpen={matchNeedsReview} reveal={Boolean(highlightedArea)}>
+          <EvidenceTable testId="po-match-lines" rows={matchRows} rowKey={(row) => row.poLineId} columns={matchColumns} />
+        </EvidenceFold>
         </>}
         </section>}
 
