@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { backfillTenantAuthorization } from '../../server/auth/authorization-backfill.mjs'
+import { buildDemandOverview, readDemandOverview } from '../../server/domain/item-demand-overview.mjs'
 import { createPrismaClient } from '../../server/persistence/prisma-client.mjs'
 import { createDatabaseRepositoryRegistry } from '../../server/repositories/adapter-registry.mjs'
 import { handleInventoryRoute } from '../../server/routes/inventory.routes.mjs'
@@ -129,6 +130,22 @@ test('the demand page reads weekly shipments and one-week-ahead forecasts for an
     assert.equal(eastOverview.status, 200)
     assert.deepEqual([eastOverview.body.status, eastOverview.body.reason, eastOverview.body.rows], ['unavailable', 'warehouse_scope', []])
     assert.equal((await call('finance', null)).status, 403)
+
+    // The database adds the shipments up by week. Counted one by one they give
+    // the same figures, with sales just before and after a week ends in New
+    // York (which are both the next day in UTC), today's, and those of the day
+    // before the year begins.
+    const moments = ['2026-09-28T03:30:00Z', '2026-09-28T04:30:00Z', '2026-10-05T03:59:00Z', '2026-10-05T04:01:00Z', '2025-10-06T03:59:00Z', '2025-10-06T04:01:00Z', '2026-03-08T06:59:00Z', '2026-03-08T07:01:00Z']
+    for (const [index, moment] of moments.entries()) {
+      await ship(20 + index, '2026-09-01', 1 + index, { itemId: 'ID-ITEM-B' })
+      await prisma.shipmentDocument.update({ where: { id: `ID-SHIP-${20 + index}` }, data: { postedAt: new Date(moment) } })
+    }
+    const scope = { today: '2026-10-05', timeZone: 'America/New_York' }
+    const { status, ...summed } = await readDemandOverview({ prisma, tenantId, ...scope })
+    assert.equal(status, 'ok')
+    const lines = await prisma.shipmentLine.findMany({ where: { shipment: { tenantId, postingStatus: 'posted', postedAt: { gte: new Date('2025-10-05T00:00:00Z'), lt: new Date('2026-10-06T12:00:00Z') } } }, include: { shipment: true, salesOrderLine: { include: { salesOrder: true } } } })
+    const items = await prisma.item.findMany({ where: { tenantId }, select: { id: true, sku: true, name: true, unit: true }, orderBy: { sku: 'asc' } })
+    assert.deepEqual(summed, buildDemandOverview({ items, ...scope, lines: lines.map((line) => ({ itemId: line.itemId, unit: line.unit, quantity: Number(line.postedQuantity), postedAt: line.shipment.postedAt.toISOString(), unitPrice: line.salesOrderLine.unitPrice, currency: line.salesOrderLine.salesOrder.currency })) }))
   } finally {
     await prisma.$disconnect()
   }
