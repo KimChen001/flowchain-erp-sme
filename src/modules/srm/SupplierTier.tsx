@@ -208,9 +208,9 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged, children }: { 
       </PanelLine>
     </div>
 
-    {editing === "tier" && <TierForm className="mt-4" supplier={supplier} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); await onChanged(); }} />}
+    <Reveal open={editing === "tier"}><TierForm className="mt-4" supplier={supplier} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); await onChanged(); }} /></Reveal>
 
-    {editing === "owner" && <form noValidate data-testid="supplier-owner-form" className="mt-4 space-y-3 rounded-lg border p-4" onSubmit={(event) => { event.preventDefault(); submitOwner(); }}>
+    <Reveal open={editing === "owner"}><form noValidate data-testid="supplier-owner-form" className="mt-4 space-y-3 rounded-lg border p-4" onSubmit={(event) => { event.preventDefault(); submitOwner(); }}>
       <label htmlFor="supplier-owner-select" className={fieldLabelClass} style={fieldLabelStyle}>{t("Business owner")}</label>
       <select id="supplier-owner-select" value={ownerChoice} onChange={(event) => setOwnerChoice(event.target.value)} disabled={owners === null} style={fieldControlStyle}>
         <option value="">{t("No owner")}</option>
@@ -222,7 +222,7 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged, children }: { 
         <button type="button" onClick={() => setEditing(null)} className={listButtonClass.secondary}>{t("Cancel")}</button>
         <button type="submit" disabled={saving || owners === null} className={listButtonClass.primary}>{t(saving ? "Saving…" : "Save owner")}</button>
       </div>
-    </form>}
+    </form></Reveal>
 
     {(history.length > 1 || history[0]?.kind === "owner") && <section className="mt-3 border-t pt-3" style={{ borderColor: A.border }}>
       <button type="button" data-testid="supplier-tier-history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)} className="flex items-center gap-1 text-xs font-medium text-blue-600">
