@@ -693,7 +693,8 @@ function poTimeline(po: PurchaseOrder, facts: ProcurementRuntimeFacts, day: (val
   // Brief: the invoice step beside it already says what is not invoiced.
   const paymentNote = paymentAmountsText(payment, words, { brief: true }) || paymentStateLabel(payment.state, words.language);
   const steps: Array<{ label: string; done: boolean; warning?: boolean; helper: React.ReactNode }> = [
-    { label: "下单", done: placed, helper: placed ? day(po.orderDate || po.created) : poActionText(nextActionForPo(po, facts), words) },
+    // Not placed yet: the overview's next action says what it waits on.
+    { label: "下单", done: placed, helper: placed ? day(po.orderDate || po.created) : null },
     { label: "收货", done: received, warning: receipt === "异常处理", helper: receipt },
     // "开票" / "Invoice": short enough for one line on a phone with five steps.
     { label: "开票", done: invoiced, warning: invoice === "发票差异", helper: invoice },
@@ -1494,10 +1495,6 @@ export default function PurchasingOrdersPage({
       ...(firstInvoice ? [{ key: "invoice", label: copy("查看采购发票"), onClick: focusFulfillmentEvidence }] : []),
       ...(firstGrn || firstInvoice ? [{ key: "match", label: copy("查看三单匹配"), onClick: focusFulfillmentEvidence }] : []),
     ];
-    // The order status ("Partially received") already says what a receiving
-    // status of the same words would (compared in English, where the two
-    // vocabularies share their labels).
-    const receiptStatusRepeatsOrder = pageCopy(receivedStatus(selectedPO, facts), "en-US") === workspaceCopy(String(selectedPO.status), "en-US");
     const orderWords = words(selectedPO.currency);
     const nextAction = poActionText(nextActionForPo(selectedPO, facts), orderWords);
     const payment = paymentOf(selectedPO, facts);
@@ -1513,11 +1510,10 @@ export default function PurchasingOrdersPage({
       { label: copy("预计到货"), value: day(selectedPO.eta), helper: !delayed ? undefined : chasedOnToday ? <>{delayNote}{" "}<Link to="/app/overview/risks#today-decisions" className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" data-testid="po-late-follow-up">{say("Follow up with the supplier on Today", "在今日页催办供应商")}</Link></> : delayNote },
       { label: copy("目标仓库"), value: poLines[0]?.warehouse || warehouseName(selectedPO.warehouseId) || copy("目标仓库待补齐") },
       { label: copy("订单金额"), value: fmt(poAmount(selectedPO)) },
-      ...(receiptStatusRepeatsOrder ? [] : [{ label: copy("收货状态"), value: statusChip(receivedStatus(selectedPO, facts)) }]),
-      { label: copy("发票状态"), value: statusChip(invoiceStatus(selectedPO, facts)) },
-      { label: copy("匹配状态"), value: statusChip(matchStatus(selectedPO, facts)) },
-      // Paid, partly paid or outstanding on the approved supplier invoices, with the amounts.
-      { label: say("Payment", "付款"), value: <StatusChip label={paymentStateLabel(payment.state, language)} tone={PAYMENT_TONES[payment.state]} testId="po-payment-status" />, helper: paymentAmountsText(payment, orderWords) || undefined },
+      // How far receiving, invoicing and matching got is on the step line below,
+      // in the same words. Payment is here once there is something to pay:
+      // paid, partly paid or outstanding, with the amounts.
+      ...(payment.state === "none" ? [] : [{ label: say("Payment", "付款"), value: <StatusChip label={paymentStateLabel(payment.state, language)} tone={PAYMENT_TONES[payment.state]} testId="po-payment-status" />, helper: paymentAmountsText(payment, orderWords) || undefined }]),
       { label: copy("当前下一步"), value: <span data-testid="po-next-action">{nextAction}</span> },
     ];
     const lineLabel = poLineLabel;
