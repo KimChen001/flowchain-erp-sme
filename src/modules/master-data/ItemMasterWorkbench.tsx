@@ -155,6 +155,15 @@ const fields: Array<[keyof MasterItem, string, string]> = [
   ["comments", "管理备注", "text"],
 ];
 
+// The item page names the SKU and the name in its title, and leaves out these
+// descriptive fields when they are blank; Edit item shows every field.
+const TITLE_FIELDS = new Set<keyof MasterItem>(["sku", "itemName"]);
+const OPTIONAL_FIELDS = new Set<keyof MasterItem>(["shortName", "brand", "specification", "taxCodeId", "barcode", "manufacturerPartNumber", "comments"]);
+
+export function itemPageFields(item: MasterItem) {
+  return fields.filter(([key]) => !TITLE_FIELDS.has(key) && !(OPTIONAL_FIELDS.has(key) && !String(item[key] ?? "").trim()));
+}
+
 function normalizeMasterItem(item: Partial<MasterItem> & Record<string, unknown>): MasterItem {
   const text = (value: unknown, fallback = "") => String(value ?? "").trim() || fallback;
   const number = (value: unknown, fallback = 0) => {
@@ -477,9 +486,6 @@ export default function ItemMasterWorkbench({
               </ItemTitle>
               <StatusChip label={statusLabel(selected.status)} tone={selected.status === "active" ? "success" : "neutral"} />
             </div>
-            <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="item-detail-version">
-              v{selected.version}
-            </p>
           </div>
           {canEdit && (
             <button
@@ -493,7 +499,7 @@ export default function ItemMasterWorkbench({
           )}
         </div>
         <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-          {fields.map(([key, label]) => (
+          {itemPageFields(selected).map(([key, label]) => (
             <div key={key} className="rounded-lg bg-slate-50 p-3">
               <div className="text-[11px] text-slate-500">{copy(label)}</div>
               <div className="mt-1 text-xs font-medium">

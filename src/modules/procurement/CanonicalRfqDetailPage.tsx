@@ -184,6 +184,8 @@ function RelatedEvidence({ record }: { record: ProcurementRfqDocument }) {
   );
 }
 
+// The current revision's status, total, date and lines are the row's own, so
+// here it is only named; an earlier one shows them.
 function RevisionSummary({ revision, currency }: { revision: ProcurementQuotationRevision; currency: string }) {
   const { language, locale } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
@@ -192,12 +194,12 @@ function RevisionSummary({ revision, currency }: { revision: ProcurementQuotatio
     <div className="border-t py-2 first:border-t-0 first:pt-0" data-testid={`rfq-revision-${revision.id}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-medium">{tr(`报价修订 ${revision.revisionNumber}`, `Quote revision ${revision.revisionNumber}`)} · {revision.isLatest ? tr("当前版本", "Current") : tr("历史版本", "Earlier")}</span>
-        <span>{statusLabel(revision.status, QUOTATION_STATUS_LABELS, language)} · <span className="whitespace-nowrap tabular-nums">{money(revision.quotedAmount, revision.currency || currency, locale)}</span></span>
+        {!revision.isLatest && <span>{statusLabel(revision.status, QUOTATION_STATUS_LABELS, language)} · <span className="whitespace-nowrap tabular-nums">{money(revision.quotedAmount, revision.currency || currency, locale)}</span></span>}
       </div>
       <div className="mt-1 text-[11px]" style={{ color: A.sub }}>
-        <span className="whitespace-nowrap">{when(revision.submittedAt || revision.createdAt)}</span> · {revision.source ? REVISION_SOURCE_LABELS[revision.source]?.[language === "en-US" ? 1 : 0] || revision.source : tr("未提供来源", "Source not provided")}
+        {!revision.isLatest && <><span className="whitespace-nowrap">{when(revision.submittedAt || revision.createdAt)}</span> · </>}{revision.source ? REVISION_SOURCE_LABELS[revision.source]?.[language === "en-US" ? 1 : 0] || revision.source : tr("未提供来源", "Source not provided")}
       </div>
-      {revision.lines.map((line) => (
+      {!revision.isLatest && revision.lines.map((line) => (
         <div key={line.id} className="mt-1 text-[11px]" style={{ color: A.sub }} data-testid={`rfq-revision-line-${line.id}`}>
           {line.sku || line.itemName || line.itemId || line.id} · {number(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))} · {money(line.unitPrice, revision.currency || currency, locale)}
         </div>
@@ -213,8 +215,7 @@ function QuotationRow({ quotation, currency, index, count }: { quotation: Procur
   const { day, when } = useRfqDates();
   return (
     <tr className={`${listRowClass} align-top`} style={listRowStyle(index, count)} data-testid={`rfq-quotation-${quotation.id}`}>
-      <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{quotation.id}</td>
-      <td className="px-4 py-3"><div>{quotation.supplierName || quotation.supplierId || tr("未提供", "Not provided")}</div>{quotation.lines.length > 0 && <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: A.sub }}>{quotation.lines.map((line) => <div key={line.id} data-testid={`rfq-quotation-line-${line.id}`}>{line.sku || line.itemName || line.itemId || line.id} · {number(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))} · <span className="whitespace-nowrap">{money(line.unitPrice, quotation.currency || currency, locale)}</span></div>)}</div>}</td>
+      <td className="px-4 py-3"><div className="font-medium">{quotation.supplierName || quotation.supplierId || tr("未提供", "Not provided")}</div>{quotation.lines.length > 0 && <div className="mt-1 space-y-0.5 text-[11px]" style={{ color: A.sub }}>{quotation.lines.map((line) => <div key={line.id} data-testid={`rfq-quotation-line-${line.id}`}>{line.sku || line.itemName || line.itemId || line.id} · {number(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))} · <span className="whitespace-nowrap">{money(line.unitPrice, quotation.currency || currency, locale)}</span></div>)}</div>}</td>
       <td className="px-4 py-3">{hasAuthority ? <StatusChip label={statusLabel(quotation.status, QUOTATION_STATUS_LABELS, language)} tone={statusToneOf(quotation.status)} /> : <StatusChip label={tr("缺少报价修订", "Quote revision missing")} tone="warning" />}</td>
       <td className="whitespace-nowrap px-4 py-3 text-right font-medium tabular-nums">{hasAuthority ? money(quotation.quotedAmount, quotation.currency || currency, locale) : tr("不可用", "Unavailable")}</td>
       <td className="px-4 py-3">{hasAuthority ? <><div className="whitespace-nowrap">{when(quotation.submittedAt)}</div><div className="mt-1 text-[11px]" style={{ color: A.sub }}>{tr("交期", "Delivery")}: <span className="whitespace-nowrap">{quotation.deliveryDate ? day(quotation.deliveryDate) : tr("未提供", "Not provided")}</span></div><div className="text-[11px]" style={{ color: A.sub }}>{tr("付款", "Payment")}: {quotation.paymentTerms || tr("未提供", "Not provided")} · {tr("有效期", "Valid until")}: <span className="whitespace-nowrap">{quotation.validity ? day(quotation.validity) : tr("未提供", "Not provided")}</span></div></> : <div style={{ color: A.sub }}>{tr("尚无可用的报价条款", "No quotation terms recorded")}</div>}</td>
@@ -377,7 +378,7 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
 
       <Card className="overflow-hidden" data-testid="rfq-quotations">
         <div className="flex items-center justify-between gap-3 border-b p-4"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("供应商报价", "Supplier quotations")}</h2><span className="text-xs" style={{ color: A.sub }}>{tr(`${record.quotations.length} 条报价 · 以最新的报价修订为当前版本`, `${record.quotations.length} quotations · the latest quote revision is current`)}</span></div>
-        {record.quotations.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有报价记录。", "This RFQ has no quotation records.")}</div> : <div className={tableScrollClass} ref={listTableCardsRef}><table className={`w-full min-w-[960px] text-left ${tableBodyTextClass}`}><thead><tr style={listHeadRowStyle}>{([[tr("报价 ID", "Quotation ID")], [tr("供应商", "Supplier")], [tr("状态", "Status")], [tr("报价总额", "Quoted total"), "right"], [tr("提交时间", "Submitted at")], [tr("修订记录", "Revisions")]] as const).map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead><tbody>{record.quotations.map((quotation, index) => <QuotationRow key={quotation.id} quotation={quotation} currency={record.currency || ""} index={index} count={record.quotations.length} />)}</tbody></table></div>}
+        {record.quotations.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有报价记录。", "This RFQ has no quotation records.")}</div> : <div className={tableScrollClass} ref={listTableCardsRef}><table className={`w-full min-w-[820px] text-left ${tableBodyTextClass}`}><thead><tr style={listHeadRowStyle}>{([[tr("供应商", "Supplier")], [tr("状态", "Status")], [tr("报价总额", "Quoted total"), "right"], [tr("提交时间", "Submitted at")], [tr("修订记录", "Revisions")]] as const).map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead><tbody>{record.quotations.map((quotation, index) => <QuotationRow key={quotation.id} quotation={quotation} currency={record.currency || ""} index={index} count={record.quotations.length} />)}</tbody></table></div>}
       </Card>
 
       {recordNotes.length > 0 && <Card className="p-4" data-testid="rfq-data-limitations">

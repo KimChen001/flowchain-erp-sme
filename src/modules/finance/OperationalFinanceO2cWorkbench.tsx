@@ -1469,7 +1469,8 @@ function InvoiceDetail() {
       </Card>
 
       {/* The lines read as a table on wide screens and as one card per line on
-          phones (listTableCardsRef): the item first, the amount next to it.
+          phones (listTableCardsRef): the item first, the amount last, as on a
+          supplier invoice.
           The subtotal, tax and total follow, in the invoice's currency. */}
       <Card className="p-5" data-testid="customer-invoice-lines">
         <h3 className="mb-3 font-semibold">{t("finance.lines")}</h3>
@@ -1478,10 +1479,10 @@ function InvoiceDetail() {
             <thead>
               <tr style={listHeadRowStyle}>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("item")}</th>
-                <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.amount")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.quantity")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.unitPrice")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.tax")}</th>
+                <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.amount")}</th>
               </tr>
             </thead>
             <tbody>
@@ -1491,10 +1492,10 @@ function InvoiceDetail() {
                     <span className="font-medium tabular-nums" style={{ color: A.label }}>{line.sku}</span>
                     {line.itemName && <span style={{ color: A.sub }}> · {line.itemName}</span>}
                   </td>
-                  <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(line.totalAmount, data.currency, locale)}</td>
                   <td className={tdNumericRightClass}>{formatQuantity(line.quantity)}{line.unit ? ` ${unitLabel(line.unit, language, Number(line.quantity))}` : ""}</td>
                   <td className={tdNumericRightClass}>{money(line.unitPrice, data.currency, locale)}</td>
                   <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, data.currency, locale)}</td>
+                  <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(line.totalAmount, data.currency, locale)}</td>
                 </tr>
               ))}
             </tbody>
