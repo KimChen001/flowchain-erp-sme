@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { apiJson } from "../../lib/api-client";
-import { A, Card, Field, inputStyle } from "../../components/ui";
-import { ListSearchCard, ListStateBlock, RefreshButton, ResetButton, StatusChip, listButtonClass, statusToneOf } from "../../components/ui/listLayout";
+import { A, Field, inputStyle } from "../../components/ui";
+import { ListCard, ListSearchCard, ListStateBlock, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import {
-  listTableCardsRef,
   tableBodyTextClass,
   tableLinkClass,
   tableScrollClass,
-  tdIdClass,
   tdNameClass,
   tdNowrapClass,
   tdNumericRightClass,
@@ -17,6 +15,7 @@ import {
 import { EntityLink } from "../../components/business/EntityLink";
 import { DataImportLink } from "./DataImportLink";
 import { ListPager } from "../procurement/listPaging";
+import { formatLocaleAmount } from "../../lib/format";
 import { NOT_PROVIDED, useMasterDataCopy } from "./masterDataCopy";
 
 // Supplier prices (owner decision 2026-10-09): every item-supplier link across
@@ -113,7 +112,7 @@ export default function ItemSupplierPricesPage() {
   const number = (value: number, digits = 0) => value.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: Math.max(digits, 4) });
   const muted = (title: string) => <span title={title} style={{ color: A.gray2 }}>{NOT_PROVIDED}</span>;
   const price = (row: LinkRow) => {
-    if (row.referencePrice !== null) return number(row.referencePrice, 2);
+    if (row.referencePrice !== null) return formatLocaleAmount(row.referencePrice, row.currency, locale, { minimumFractionDigits: 2 });
     return row.restrictedFields?.includes("referencePrice") ? muted(copy("Hidden for your role")) : muted(copy("Not recorded"));
   };
 
@@ -146,15 +145,7 @@ export default function ItemSupplierPricesPage() {
           </Field>
       </ListSearchCard>
 
-      <Card>
-        <div className="flex items-center gap-3 px-4 py-3.5 sm:px-5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
-          <div>
-            <div className="text-sm font-semibold" style={{ color: A.label }}>{copy("Supplier price list")}</div>
-            <div className="mt-0.5 text-[11px]" style={{ color: A.sub }} data-testid="item-supplier-prices-count">
-              {ready ? copy(total === 1 ? "1 link, {shown} shown" : "{total} links, {shown} shown", { total: number(total), shown: number(rows.length) }) : NOT_PROVIDED}
-            </div>
-          </div>
-        </div>
+      <ListCard title={copy("Supplier price list")} total={ready ? total : undefined} shown={rows.length}>
         {!pricesVisible && <p className="px-4 pt-3 text-[11px] sm:px-5" style={{ color: A.sub }} data-testid="item-supplier-prices-hidden">{copy("Reference prices are hidden for your role.")}</p>}
         {truncated && <p className="px-4 pt-1 text-[11px] text-amber-700 sm:px-5">{copy("Not every link could be read at once. Choose a supplier or an item to see all of its links.")}</p>}
         {/* Loading, a load error and nothing to show as every list shows them. */}
@@ -165,49 +156,57 @@ export default function ItemSupplierPricesPage() {
         ) : rows.length === 0 ? (
           <ListStateBlock state="empty" title={copy(filtered ? "No supplier prices match these filters" : "No supplier prices yet")} detail={copy(filtered ? "Reset the filters to see every link." : "Link items to a supplier under Supplied items on the supplier's page, or import a file of item–supplier links.")} testId="item-supplier-prices-empty" />
         ) : (
-          <div className={tableScrollClass} ref={listTableCardsRef}>
-            <table className={`w-full min-w-[1040px] text-left ${tableBodyTextClass}`} data-testid="item-supplier-prices-table">
+          <div className={tableScrollClass}>
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} data-testid="item-supplier-prices-table">
               <thead>
-                <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
-                  <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>SKU</th>
-                  {["Supplier", "Supplier SKU"].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{copy(label)}</th>)}
+                <tr style={listHeadRowStyle}>
+                  <th className={`${thClass} w-[34%]`} style={{ color: A.gray1 }}>{copy("Item")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{copy("Supplier")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Reference price")}</th>
-                  <th className={thClass} style={{ color: A.gray1 }}>{copy("Currency")}</th>
-                  {["MOQ", "Lead time"].map((label) => <th key={label} className={thRightClass} style={{ color: A.gray1 }}>{copy(label)}</th>)}
-                  {["Sourcing", "Status"].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{copy(label)}</th>)}
+                  <th className={thClass} style={{ color: A.gray1 }}>{copy("Status")}</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row, index) => (
-                  <tr key={row.relationshipId} data-testid="item-supplier-price-row" className="transition-colors hover:bg-blue-50/40" style={{ borderBottom: index < rows.length - 1 ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
-                    <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                      <EntityLink kind="item" id={row.itemId} className={tableLinkClass}>{row.item.sku}</EntityLink>
-                      <div className="max-w-[200px] truncate text-[11px] font-normal" style={{ color: A.sub }} title={row.item.itemName}>{row.item.itemName || NOT_PROVIDED}</div>
-                    </td>
-                    <td className={`${tdNameClass} max-w-[220px]`} title={row.supplier.supplierName}>
-                      <EntityLink kind="supplier" id={row.supplierId} className={tableLinkClass}>{row.supplier.supplierName}</EntityLink>
-                      <div className="text-[11px]" style={{ color: A.sub }}>{row.supplier.supplierCode}</div>
-                    </td>
-                    <td className={tdNowrapClass} style={{ color: A.sub }}>{row.supplierSku || NOT_PROVIDED}</td>
-                    <td className={tdNumericRightClass} data-testid="item-supplier-price">{price(row)}</td>
-                    <td className={tdNowrapClass}>{row.currency || NOT_PROVIDED}</td>
-                    <td className={tdNumericRightClass}>{row.minimumOrderQuantity === null ? muted(copy("Not recorded")) : number(row.minimumOrderQuantity)}</td>
-                    <td className={tdNumericRightClass}>{row.leadTimeDays === null ? muted(copy("Not recorded")) : copy("{count} days", { count: number(row.leadTimeDays) })}</td>
-                    <td className={tdNowrapClass}>
-                      <div className="flex flex-wrap items-center gap-1">
-                        {row.preferred && <StatusChip label={copy("Preferred")} tone="info" />}
-                        {row.approved ? <StatusChip label={copy("Approved")} tone="success" /> : <StatusChip label={copy("Not approved")} tone="warning" />}
-                      </div>
-                    </td>
-                    <td className={tdNowrapClass}><StatusChip label={copy(row.active ? "Active" : "Inactive")} tone={statusToneOf(row.active ? "active" : "inactive")} /></td>
-                  </tr>
-                ))}
+                {rows.map((row, index) => {
+                  // Only what is recorded, under the price it goes with.
+                  const terms = [
+                    row.minimumOrderQuantity === null ? "" : `${copy("MOQ")} ${number(row.minimumOrderQuantity)}`,
+                    row.leadTimeDays === null ? "" : copy("{count} days", { count: number(row.leadTimeDays) }),
+                  ].filter(Boolean).join(" · ");
+                  return (
+                    <tr key={row.relationshipId} data-testid="item-supplier-price-row" className={listRowClass} style={listRowStyle(index, rows.length)}>
+                      <td className={`${tdNameClass} w-[34%] min-w-[156px] max-w-0`}>
+                        <RecordCell title={[row.item.sku, row.item.itemName].filter(Boolean).join(" · ")} under={[row.item.itemName]}>
+                          <EntityLink kind="item" id={row.itemId} className={tableLinkClass}>{row.item.sku}</EntityLink>
+                        </RecordCell>
+                      </td>
+                      <td className={`${tdNameClass} w-[34%] min-w-[156px] max-w-0`}>
+                        <RecordCell title={[row.supplier.supplierName, row.supplier.supplierCode, row.supplierSku].filter(Boolean).join(" · ")} under={[row.supplier.supplierCode, row.supplierSku]}>
+                          <EntityLink kind="supplier" id={row.supplierId} className={tableLinkClass}>{row.supplier.supplierName}</EntityLink>
+                        </RecordCell>
+                      </td>
+                      <td className={tdNumericRightClass}>
+                        <div className="font-semibold" data-testid="item-supplier-price">{price(row)}</div>
+                        {terms ? <div className="text-xs font-normal" style={{ color: A.sub }}>{terms}</div> : null}
+                      </td>
+                      {/* What sets a link apart; one that is simply approved says so. */}
+                      <td className={tdNowrapClass}>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {row.preferred && <StatusChip label={copy("Preferred")} tone="info" />}
+                          {!row.approved && <StatusChip label={copy("Not approved")} tone="warning" />}
+                          {!row.active && <StatusChip label={copy("Inactive")} tone={statusToneOf("inactive")} />}
+                          {row.approved && row.active && !row.preferred && <StatusChip label={copy("Approved")} tone="success" />}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
         {!error && rows.length > 0 && <ListPager page={page} pageSize={PAGE_SIZE} total={total} onPage={(next) => void load(next)} testId="item-supplier-prices-pager" />}
-      </Card>
+      </ListCard>
     </div>
   );
 }

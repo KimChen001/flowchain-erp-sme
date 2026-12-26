@@ -11,7 +11,7 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { fetchAllListRows } from "../../lib/listExport";
 import { toast } from "sonner";
@@ -632,6 +632,10 @@ export default function InventoryPage({
   const searchSubtitle = view === "overview" ? tr("searchBalancesSubtitle") : view === "warnings" ? tr("searchWarningsSubtitle") : view === "movements" ? tr("searchMovementsSubtitle") : tr("searchTrackedSubtitle");
   const listTitle = { overview: "balanceList", warnings: "warningList", movements: "movementList", lots: "lotList", serials: "serialList", exceptions: "exceptionList" }[view] as keyof typeof COPY | undefined;
 
+  // Movements, lots, serial numbers and exceptions before the first one; the
+  // balances keep their cards and their export.
+  if (state === "ready" && !balances && base.length === 0 && !activeFilters.length && !(view === "movements" && (movementQuery || movementType || warehouse)))
+    return <NothingYet title={emptyState.title} detail={emptyState.description} testId={`inventory-${view}-none`} />;
   return (
     <div className="space-y-5">
       {view === "warnings" && (

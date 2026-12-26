@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { A, Card, Field, inputStyle, useConfirm } from "../../components/ui";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FieldError, FormActionBar, FormHeader, FormSection, focusFirstInvalid, formGridClass, invalidProps } from "../../components/ui/formLayout";
-import { RetryButton, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
+import { NothingYet, RetryButton, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, tdClass, tdIdClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { useI18n } from "../../i18n/I18n";
@@ -186,11 +186,9 @@ export const fullyCredited = (row: { paymentStatus?: string | null } | null | un
 // The credit note lists before the first one: what starts one, and the way there.
 export function NoCreditsYet({ title, detail, to, action }: { title: string; detail: string; to: string; action: string }) {
   return (
-    <Card className="px-6 py-12 text-center" data-testid="no-credits-yet">
-      <p className="text-sm font-semibold" style={{ color: A.label }}>{title}</p>
-      <p className="mt-1 text-xs" style={{ color: A.sub }}>{detail}</p>
-      <Link className={`${listButtonClass.secondary} mt-4 !no-underline`} to={to}>{action}</Link>
-    </Card>
+    <NothingYet title={title} detail={detail} testId="no-credits-yet">
+      <Link className={`${listButtonClass.secondary} !no-underline`} to={to}>{action}</Link>
+    </NothingYet>
   );
 }
 

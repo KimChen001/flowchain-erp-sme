@@ -81,6 +81,19 @@ test('Today\'s recent documents fit it as well, and a credit note list with noth
   assert.equal(payables.match(/\{tr\("next"\)\}/g).length, 1)
 })
 
+test('supplier prices, orders to receive and print templates fit it, and a list with no record yet is one card', () => {
+  for (const [path, tables] of [
+    ['src/modules/master-data/ItemSupplierPricesPage.tsx', 1],
+    ['src/modules/procurement/ReceivablePurchaseOrderChooser.tsx', 1],
+    ['src/modules/master-data/StandardMasterTables.tsx', 1],
+  ]) assert.equal((read(path).match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
+  // Only when nothing is recorded and nothing is filtered: a filter that finds nothing keeps its search.
+  assert.match(read('src/modules/inventory/returns/ReturnLists.tsx'), /const nothingYet = Boolean\(data\) && !error && !filtered && !Number\(data\.total \|\| 0\) && !rows\.length;/)
+  assert.match(read('src/modules/inventory/InventoryOperationsWorkbench.tsx'), /if \(state === "loaded" && !rows\.length\) return/)
+  assert.match(read('src/modules/inventory/Page.tsx'), /if \(state === "ready" && !balances && base\.length === 0 && !activeFilters\.length && !\(view === "movements" && \(movementQuery \|\| movementType \|\| warehouse\)\)\)\s+return <NothingYet/)
+  assert.match(read('src/modules/finance/CreditScreens.tsx'), /<NothingYet title=\{title\} detail=\{detail\} testId="no-credits-yet">/)
+})
+
 test('a click anywhere on a list row opens its record, and leaves the row\'s own buttons and selected text alone', () => {
   const layout = read('src/components/ui/listLayout.tsx')
   assert.match(layout, /target\.closest\("a, button, input, select, textarea, label, summary, details"\)\) return;/)

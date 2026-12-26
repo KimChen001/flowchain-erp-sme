@@ -4,7 +4,7 @@ import { LayoutGroup, motion } from "motion/react";
 import { Link, NavLink, useSearchParams } from "react-router";
 import { A, Field, inputStyle } from "../../../components/ui";
 import { EntityLink } from "../../../components/business/EntityLink";
-import { ListCard, ListSearchCard, ListStateRow, RecordCell, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../../components/ui/workbenchTable";
 import { apiJson } from "../../../lib/api-client";
 import { usePermissionSet } from "../../../lib/usePermissionSet";
@@ -99,18 +99,21 @@ export function ReturnList({ kind, only }: { kind: Kind; only?: ReturnKind }) {
   // The supplier or customer, and the warehouse, are under the number.
   const columns = [copy("Number"), ...(only ? [] : [copy("Type")]), kind === "requests" ? (supplier ? copy("Receipt") : only ? copy("Shipment") : copy("Receipt / shipment")) : copy("Return")];
   const span = columns.length + 2;
+  const newReturn = kind === "requests" && enabled(data?.capabilities) && permissions?.has("returns.request.create")
+    ? <Link to={`/app/inventory/returns/requests/new${only ? `?type=${only}` : ""}`} className={listButtonClass.primary} data-testid="new-return"><Plus size={13} />{copy("New return")}</Link>
+    : null;
+  const nothingYet = Boolean(data) && !error && !filtered && !Number(data.total || 0) && !rows.length;
   return (
     <div className="space-y-4" data-testid={only ? `${only}-list` : `return-${kind}-list`}>
       {!only && <ReturnTabs current={`/app/inventory/returns/${kind}`} />}
       <ReadOnly capabilities={data?.capabilities} />
+      {nothingYet ? <NothingYet title={copy("No returns yet")} detail={kind === "requests" ? copy("Start one from a posted receipt or shipment.") : undefined}>{newReturn}</NothingYet> : <>
       <ListSearchCard
         title={searchTitle}
         activeFilters={[params.get(statusKey), !only && params.get("returnType")].filter(Boolean).length}
         actions={<>
           <ResetButton onClick={reset} />
-          {kind === "requests" && enabled(data?.capabilities) && permissions?.has("returns.request.create") && (
-            <Link to={`/app/inventory/returns/requests/new${only ? `?type=${only}` : ""}`} className={listButtonClass.primary} data-testid="new-return"><Plus size={13} />{copy("New return")}</Link>
-          )}
+          {newReturn}
         </>}
       >
         <Field label={copy("Search")}>
@@ -143,7 +146,7 @@ export function ReturnList({ kind, only }: { kind: Kind; only?: ReturnKind }) {
             <tbody>
               {!data && !error && <ListStateRow colSpan={span} state="loading" />}
               {error && <ListStateRow colSpan={span} state="error" title={failureLines(returnsCopy, error)[0].text} onRetry={retry} />}
-              {data && !error && !rows.length && <ListStateRow colSpan={span} state="empty" title={filtered ? copy("Nothing matches these filters") : copy("No returns yet")} detail={!filtered && kind === "requests" ? copy("Start one from a posted receipt or shipment.") : undefined} />}
+              {data && !error && !rows.length && <ListStateRow colSpan={span} state="empty" title={copy("Nothing matches these filters")} />}
               {!error && rows.map((row, index) => {
                 const request = row.request || row;
                 const [number, to] = kind === "requests" ? [row.requestNumber, returnRequestPath(row.id)] : kind === "authorizations" ? [row.authorizationNumber, returnAuthorizationPath(row.id)] : [row.postingNumber, returnPostingPath(row.id)];
@@ -167,6 +170,7 @@ export function ReturnList({ kind, only }: { kind: Kind; only?: ReturnKind }) {
         </div>
         {data && !error && <ListPager page={page} pageSize={PAGE_SIZE} total={Number(data.total || 0)} onPage={(value) => set("page", String(value))} testId="returns-pager" />}
       </ListCard>
+      </>}
     </div>
   );
 }
@@ -185,6 +189,7 @@ export function QuarantineList() {
   return (
     <div className="space-y-4" data-testid="quarantine-inventory-workbench">
       <ReadOnly capabilities={data ? { "return-posting": data.capability } : undefined} />
+      {data && !error && !params.get("sku") && !params.get("warehouseId") && !total && !rows.length ? <NothingYet title={copy("Nothing is in quarantine")} detail={copy("Held apart from available stock; it cannot be reserved or sold.")} /> : <>
       <ListSearchCard title={copy("Quarantine search")} subtitle={copy("Held apart from available stock; it cannot be reserved or sold.")} actions={<ResetButton onClick={reset} />}>
         <Field label="SKU"><input style={inputStyle} value={params.get("sku") || ""} onChange={(event) => set("sku", event.target.value)} /></Field>
       </ListSearchCard>
@@ -200,7 +205,7 @@ export function QuarantineList() {
             <tbody>
               {!data && !error && <ListStateRow colSpan={4} state="loading" />}
               {error && <ListStateRow colSpan={4} state="error" title={failureLines(returnsCopy, error)[0].text} onRetry={retry} />}
-              {data && !error && !rows.length && <ListStateRow colSpan={4} state="empty" title={params.get("sku") ? copy("Nothing matches these filters") : copy("Nothing is in quarantine")} />}
+              {data && !error && !rows.length && <ListStateRow colSpan={4} state="empty" title={copy("Nothing matches these filters")} />}
               {!error && rows.map((row, index) => (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, rows.length)}>
                   <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
@@ -216,6 +221,7 @@ export function QuarantineList() {
         </div>
         {data && !error && <ListPager page={page} pageSize={PAGE_SIZE} total={total} onPage={(value) => set("page", String(value))} testId="quarantine-pager" />}
       </ListCard>
+      </>}
     </div>
   );
 }

@@ -229,7 +229,7 @@ export default function SupplierEvaluationPage() {
             {/* Who the supplier is takes one column (its name over its code and
                 owner) and the tier is its own button, so the six indicators
                 and the tier fit beside each other from a tablet up. */}
-            <table className={`w-full min-w-[660px] text-left ${tableBodyTextClass}`} data-testid="supplier-evaluation-table">
+            <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass} sm:max-lg:[&_:is(th,td)]:!px-2 sm:max-lg:[&_tr>:first-child]:!pl-4`} data-testid="supplier-evaluation-table">
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
                   <th className={`${thClass} align-bottom`} style={{ color: A.gray1 }}>{t("Supplier")}</th>

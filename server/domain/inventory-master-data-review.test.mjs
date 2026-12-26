@@ -86,7 +86,7 @@ test('warehouse and print template lists fit a phone', async () => {
   // Columns no warehouse fills are left out; "Available" only when one is not.
   assert.match(tables, /\{ label: "Available", show: warehouses\.some\(\(item\) => !item\.available\)/)
   const standard = await read('src/modules/master-data/StandardMasterTables.tsx')
-  assert.match(standard, /<div className=\{tableScrollClass\} ref=\{listTableCardsRef\}>\s*<table className=\{`w-full min-w-\[820px\]/)
+  assert.match(standard, /<div className=\{tableScrollClass\} ref=\{listTableCardsRef\}>\s*<table className=\{`w-full min-w-\[600px\]/)
   // Changing a customer's status sits in the row menu.
   assert.match(standard, /<RowMenu label=\{say\("More", "更多"\)\} testId=\{`customer-row-more-\$\{item\.code\}`\}>/)
 })

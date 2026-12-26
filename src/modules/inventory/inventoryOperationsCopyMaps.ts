@@ -21,7 +21,6 @@ export const english: Record<string, string> = {
   "过账状态": "Posting status",
   "行数": "Lines",
   "更新时间": "Updated",
-  "暂无正式记录": "No records yet",
   "创建失败": "Could not create the document",
   "调拨单号": "Transfer number",
   "物料": "Item",

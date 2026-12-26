@@ -248,18 +248,17 @@ export function PrintTemplateTable({ templates }: { templates: PrintTemplateCata
   return (
     // Phone rows become cards, as on the other master data lists.
     <div className={tableScrollClass} ref={listTableCardsRef}>
-      <table className={`w-full min-w-[820px] text-left ${tableBodyTextClass}`}>
+      <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
         <thead><tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
-          {["Template name", "Document type", "Default", "Last updated", "Actions"].map((item) => <th key={item} className={thClass} style={{ color: A.gray1 }}>{copy(item)}</th>)}
+          {["Template name", "Last updated", "Status", "Actions"].map((item, index) => <th key={item} className={`${thClass} ${index ? "" : "w-[45%]"}`} style={{ color: A.gray1 }}>{copy(item)}</th>)}
         </tr></thead>
         <tbody>{templates.map((item, index) => {
           const name = copy(item.name);
           return (
             <tr key={item.id} className="transition-colors hover:bg-blue-50/40" style={{ borderBottom: index < templates.length - 1 ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
-              <td className={`${tdNameClass} font-medium`} style={{ color: A.label }}>{name}</td>
-              <td className={tdNowrapClass} style={{ color: A.sub }}>{copy(item.documentType)}</td>
-              <td className={tdNowrapClass}><Chip label={copy(item.isDefault ? "Default" : "Custom")} color={item.isDefault ? A.green : A.blue} bg={item.isDefault ? "#f0faf4" : "#f0f6ff"} /></td>
+              <td className={`${tdNameClass} w-[45%] min-w-[156px] max-w-0`}><RecordCell title={`${name} · ${copy(item.documentType)}`} under={[copy(item.documentType)]}>{name}</RecordCell></td>
               <td className={tdNowrapClass} style={{ color: A.sub }}>{updated(item.updatedAt)}</td>
+              <td className={tdNowrapClass}><Chip label={copy(item.isDefault ? "Default" : "Custom")} color={item.isDefault ? A.green : A.blue} bg={item.isDefault ? "#f0faf4" : "#f0f6ff"} /></td>
               <td className={tdNowrapClass}>
                 <div className="flex items-center gap-1.5">
                   <RowPopover summary={<><Eye size={12} />{copy("Preview")}</>} summaryClassName="flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-900" panelClassName="w-64 p-3" testId={`print-template-preview-${item.id}`}><div className="font-semibold">{name}</div><div className="mt-2 text-slate-500">{copy("Document type: {value}", { value: copy(item.documentType) })}</div><div className="mt-1 text-slate-500">{copy("Updated: {value}", { value: updated(item.updatedAt) })}</div></RowPopover>

@@ -760,7 +760,7 @@ function Aging() {
       <ListCard title={tr("agingByCurrency")} testId="receivables-aging-by-currency">
         <div className="px-5 pt-3 text-xs" style={{ color: A.sub }}>{tr("agingCaption", { timezone: data.timezone })}</div>
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass} sm:max-lg:[&_:is(th,td)]:!px-2 sm:max-lg:[&_tr>:first-child]:!pl-4`}>
             <thead>
               <tr style={listHeadRowStyle}>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("agingCurrency")}</th>

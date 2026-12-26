@@ -9,7 +9,7 @@ import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { LinkList } from "../../components/ui/LinkList";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
-import { ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
 
@@ -205,6 +205,7 @@ function OperationList({
       search: say("Search transfers", "查询库存调拨"),
       list: say("Transfer list", "库存调拨列表"),
       newLabel: say("New transfer", "新建调拨"),
+      none: say("No transfers yet", "还没有调拨"),
       url: "/api/inventory/transfers",
       key: "transfers",
       number: "transferNumber",
@@ -214,6 +215,7 @@ function OperationList({
       search: say("Search counts", "查询循环盘点"),
       list: say("Count list", "循环盘点列表"),
       newLabel: say("New count", "新建盘点"),
+      none: say("No counts yet", "还没有盘点"),
       url: "/api/inventory/counts",
       key: "counts",
       number: "countNumber",
@@ -223,6 +225,7 @@ function OperationList({
       search: say("Search adjustments", "查询库存调整"),
       list: say("Adjustment list", "库存调整列表"),
       newLabel: say("New adjustment", "新建调整"),
+      none: say("No adjustments yet", "还没有库存调整"),
       url: "/api/inventory/adjustments",
       key: "adjustments",
       number: "adjustmentNumber",
@@ -278,6 +281,16 @@ function OperationList({
     setQuery("");
     setStatus("");
   };
+  const start = <>
+    {kind === "adjustment" ? <DataImportLink type="opening-stock" className={listButtonClass.secondary} /> : null}
+    <Link className={listButtonClass.primary} to={config.newPath} data-testid={`inventory-${kind}-new`}>
+      <Plus size={13} />
+      {config.newLabel}
+    </Link>
+  </>;
+  if (state === "loaded" && !rows.length) return (
+    <div data-testid={`inventory-${kind}-list`}><NothingYet title={config.none}>{start}</NothingYet></div>
+  );
   return (
     <div className="space-y-5" data-testid={`inventory-${kind}-list`}>
       <ListSearchCard
@@ -285,11 +298,7 @@ function OperationList({
         actions={<>
           <ResetButton onClick={reset} />
           <RefreshButton onClick={() => setReload((value) => value + 1)} />
-          {kind === "adjustment" ? <DataImportLink type="opening-stock" className={listButtonClass.secondary} /> : null}
-          <Link className={listButtonClass.primary} to={config.newPath} data-testid={`inventory-${kind}-new`}>
-            <Plus size={13} />
-            {config.newLabel}
-          </Link>
+          {start}
         </>}
       >
         <Field label={say("Search", "搜索")}>
@@ -320,7 +329,7 @@ function OperationList({
               {state === "loading" && <ListStateRow colSpan={columns.length} state="loading" />}
               {state === "error" && <ListStateRow colSpan={columns.length} state="error" title={say("The list could not be loaded", "列表加载失败")} detail={say("Try again in a moment.", "请稍后重试。")} onRetry={() => setReload((value) => value + 1)} />}
               {state === "loaded" && shown.length === 0 && (
-                <ListStateRow colSpan={columns.length} state="empty" title={rows.length ? say("No records match these filters.", "没有符合条件的记录。") : copy("暂无正式记录")} />
+                <ListStateRow colSpan={columns.length} state="empty" title={say("No records match these filters.", "没有符合条件的记录。")} />
               )}
               {state === "loaded" && shown.map((row, index) => (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, shown.length)}>

@@ -426,6 +426,18 @@ export function ListStateBlock({ testId, ...content }: ListState) {
   );
 }
 
+// A list before its first record: one card that says so, with the way to
+// start, in place of a search over an empty table.
+export function NothingYet({ title, detail, children, testId = "nothing-yet" }: { title: string; detail?: string; children?: React.ReactNode; testId?: string }) {
+  return (
+    <Card className="px-6 py-12 text-center" data-testid={testId}>
+      <p className="text-sm font-semibold" style={{ color: A.label }}>{title}</p>
+      {detail && <p className="mx-auto mt-1 max-w-md text-xs" style={{ color: A.sub }}>{detail}</p>}
+      {children && <div className="mt-4 flex flex-wrap justify-center gap-2">{children}</div>}
+    </Card>
+  );
+}
+
 export const listHeadRowStyle: React.CSSProperties = { borderBottom: "0.5px solid rgba(0,0,0,0.06)" };
 export const listRowClass = "transition-colors hover:bg-blue-50/40";
 export const listRowStyle = (index: number, count: number): React.CSSProperties => ({
