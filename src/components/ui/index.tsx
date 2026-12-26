@@ -308,18 +308,17 @@ export function Card({
   );
 }
 
-export function KpiCard({ label, value, sub, delta, positive, icon: Icon, color }: {
+// A number and its name, as ActionableMetricCard shows them; `sub` is on
+// hover and read out. `icon` and `color` are no longer drawn.
+export function KpiCard({ label, value, sub, delta, positive }: {
   label: string; value: string; sub?: string; delta?: string; positive?: boolean;
-  icon: React.ElementType; color?: string;
+  icon?: React.ElementType; color?: string;
 }) {
   const copy = useWorkspaceCopy();
-  const c = color ?? A.blue;
   return (
-    <Card className="p-4 flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: `${c}12` }}>
-          <Icon size={15} style={{ color: c }} strokeWidth={1.8} />
-        </div>
+    <Card className="fc-metric px-3.5 py-2.5" title={sub ? copy(sub) : undefined}>
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="fc-kpi-value" style={{ color: A.label }}>{value}</div>
         {delta !== undefined && (
           <div className="flex items-center gap-0.5 text-xs font-medium"
             style={{ color: positive ? A.green : A.red }}>
@@ -328,11 +327,8 @@ export function KpiCard({ label, value, sub, delta, positive, icon: Icon, color 
           </div>
         )}
       </div>
-      <div>
-        <div className="fc-kpi-value" style={{ color: A.label }}>{value}</div>
-        <div className="fc-label mt-0.5" style={{ color: A.sub }}>{copy(label)}</div>
-        {sub && <div className="fc-caption mt-0.5" style={{ color: A.gray2 }}>{copy(sub)}</div>}
-      </div>
+      <div className="fc-label" style={{ color: A.sub }}>{copy(label)}</div>
+      {sub && <span className="sr-only">{copy(sub)}</span>}
     </Card>
   );
 }
@@ -432,7 +428,18 @@ const isElement = (node: React.ReactNode): node is React.ReactElement<ControlPro
 // `error` shows its message right under the control, tied to it with
 // aria-describedby, and sets aria-invalid. The form standard is in
 // formLayout.tsx.
-export function Field({ label, children, hint, required = false, error }: { label: string; children: React.ReactNode; hint?: string; required?: boolean; error?: string | null }) {
+type FieldProps = { label: string; children: React.ReactNode; hint?: string; required?: boolean; error?: string | null };
+
+// A list's filter row draws a Field its own way (listLayout.tsx), also one that
+// a page's own component returns.
+export const FieldDrawing = React.createContext<((field: FieldProps) => React.ReactNode) | null>(null);
+
+export function Field(props: FieldProps) {
+  const draw = React.useContext(FieldDrawing);
+  return draw ? <>{draw(props)}</> : <LabelledField {...props} />;
+}
+
+function LabelledField({ label, children, hint, required = false, error }: FieldProps) {
   const copy = useWorkspaceCopy();
   const fallbackId = useId();
   const nodes = React.Children.toArray(children);

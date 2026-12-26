@@ -343,10 +343,10 @@ function RiskView() {
 
       {!risks.error && (
         <Card>
-          <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4" style={{ borderBottom: `1px solid ${A.border}` }}>
-            <div>
+          <div className="px-4 py-2.5 sm:px-5" style={{ borderBottom: `1px solid ${A.border}` }}>
+            <div className="sr-only">
               <SectionHeader title={copy("交付风险查询")} />
-              <p className="mt-1 text-xs" style={{ color: A.sub }}>{say("Shortage is what is not yet reserved or shipped. Stock on hand and incoming purchases are not counted here.", "缺口指尚未预留或发货的数量，此处未计入在手库存和在途采购。")}</p>
+              <p>{say("Shortage is what is not yet reserved or shipped. Stock on hand and incoming purchases are not counted here.", "缺口指尚未预留或发货的数量，此处未计入在手库存和在途采购。")}</p>
             </div>
             <span className="text-xs" style={{ color: A.sub }}>{risks.loading ? copy("正在读取销售订单…") : say(`${risks.total} ${risks.total === 1 ? "order" : "orders"} at risk`, `${risks.total} 条风险订单`)}</span>
           </div>

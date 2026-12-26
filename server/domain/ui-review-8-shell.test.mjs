@@ -32,9 +32,10 @@ test('the public data note keeps to one line until it is opened (owner 11/13)', 
   assert.ok(note.includes('className="shrink-0 whitespace-nowrap text-xs font-semibold text-sky-800'))
 })
 
-test("Today's tab row is its header: the title is read out, not drawn again (owner 11/13)", async () => {
+test('a page its tab already names is read out, not drawn again (owner 11/13, 12/26)', async () => {
   const shell = await read('src/components/navigation/ModuleShell.tsx')
-  assert.ok(shell.includes('{showPageHeader && route.moduleId === "overview" ? ('))
+  assert.ok(shell.includes('const namedByTab = hasTabs && activeMenuId === route.id && subRoutes.some((item) => item.id === route.id);'))
+  assert.ok(shell.includes('{showPageHeader && namedByTab ? ('))
   assert.ok(shell.includes('<h1 className="sr-only" data-testid="page-title">{routeLabel(route)}</h1>'))
 })
 
@@ -69,11 +70,9 @@ test('cut-off text in a list shows in full on hover', async () => {
 
 test("Today's tiles are drawn like the cards on the list pages", async () => {
   const page = await read('src/modules/overview/Page.tsx')
-  assert.match(page, /icon: ListChecks, color: A\.blue/)
-  assert.match(page, /icon: AlarmClock, color: A\.red/)
   // Count first, then its name, as ActionableMetricCard reads.
   // The count reads "—" until Today has loaded (UI review 10).
-  assert.match(page, /<div className=\{TILE_VALUE\}>\{overview \? tile\.value : "—"\}<\/div>\s*<div className="fc-label mt-0\.5"/)
+  assert.match(page, /<div className=\{TILE_VALUE\}>\{overview \? tile\.value : "—"\}<\/div>\s*<div className="fc-label"/)
 })
 
 test('a page that is not available here always offers a way on', async () => {

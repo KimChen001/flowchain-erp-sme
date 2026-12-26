@@ -21,7 +21,10 @@ test("deep links, refresh, browser history and registry-driven shell stay synchr
   await expect(page.getByTestId("module-title")).toHaveText("库存");
   await expect(page.getByTestId("page-title")).toHaveText("库存预警");
   await expect(page.getByTestId("module-subnav").getByRole("link", { name: "库存预警" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByTestId("app-breadcrumb").locator("[aria-current='page']")).toHaveText("库存预警");
+  // The tab names the page: no trail, and the title is read out, not drawn.
+  await expect(page.getByTestId("app-breadcrumb")).toHaveCount(0);
+  await expect(page.getByTestId("page-title")).toHaveClass(/sr-only/);
+  await expect(page).toHaveTitle("库存预警 · FlowChain");
   await page.reload();
   await expect(page).toHaveURL(/\/app\/inventory\/warnings$/);
   await expect(page.getByTestId("page-title")).toHaveText("库存预警");
@@ -33,16 +36,24 @@ test("deep links, refresh, browser history and registry-driven shell stay synchr
   await expect(page).toHaveURL(/\/app\/inventory\/movements$/);
 });
 
-test("breadcrumb parents are links while current page is not a link", async ({ page }) => {
+test("a page is named once, and its numbers stand in one row above the list (owner 12/26)", async ({ page }) => {
   await authenticate(page);
-  await page.goto("/app/procurement/orders");
-  const breadcrumb = page.getByTestId("app-breadcrumb");
-  await expect(breadcrumb.getByRole("link", { name: "今日" })).toBeVisible();
-  await expect(breadcrumb.getByRole("link", { name: "采购", exact: true })).toBeVisible();
-  await expect(breadcrumb.locator("[aria-current='page']")).toHaveText("采购订单");
-  await expect(breadcrumb.getByRole("link", { name: "采购订单" })).toHaveCount(0);
-  await breadcrumb.getByRole("link", { name: "采购", exact: true }).click();
-  await expect(page).toHaveURL(/\/app\/procurement\/workbench$/);
+  await page.setViewportSize({ width: 1010, height: 900 });
+  await page.goto("/app/procurement/workbench");
+  const subnav = page.getByTestId("module-subnav");
+  await expect(subnav.getByRole("link", { name: "采购工作台", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("app-breadcrumb")).toHaveCount(0);
+  await expect(page.getByTestId("page-title")).toHaveClass(/sr-only/);
+  // Every card shares the first card's row, so none stands alone.
+  const cards = page.getByTestId("metric-card");
+  await expect(cards.first()).toBeVisible();
+  const tops = await cards.evaluateAll((all) => all.map((card) => Math.round(card.getBoundingClientRect().top)));
+  expect(tops.length).toBeGreaterThan(2);
+  expect(new Set(tops).size).toBe(1);
+  // A page no tab names keeps its title.
+  await page.goto("/app/inventory/transfers");
+  await expect(page.getByTestId("page-title")).toBeVisible();
+  await expect(page.getByTestId("page-title")).not.toHaveClass(/sr-only/);
 });
 
 test("unknown child paths offer module-aware recovery to the default route", async ({ page }) => {

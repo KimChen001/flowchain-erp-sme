@@ -1,12 +1,15 @@
 import React, { useLayoutEffect, useRef, useState, useId } from "react";
-import { FileSpreadsheet, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { A, Card } from "./index";
+import { ChevronDown, FileSpreadsheet, Plus, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
+import { A, Card, Field, FieldDrawing } from "./index";
+import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { listTableCardsRef } from "./workbenchTable";
 import { useI18n } from "../../i18n/I18n";
 
 // The list page layout every procurement tab shares, taken from the purchase
-// order list: metric cards, a search card with labelled filters, then a list
-// card holding the table. Callers pass copy already in the interface language.
+// order list: a row of numbers, a row with the search, the filters and the
+// page's buttons, then a list card holding the table. The tab above names the
+// page, so none of the three carries a title of its own (owner 12/26).
+// Callers pass copy already in the interface language.
 
 const COPY = {
   reset: ["Reset", "重置"],
@@ -21,7 +24,8 @@ const COPY = {
   hideFilters: ["Hide filters", "收起筛选"],
 } as const;
 
-// The metric cards above a list: two per row on phones, four from 1024 px.
+// The numbers above a list: two per row on phones, else one row that they
+// share evenly (.fc-metric in theme.css).
 export const metricGridClass = "grid grid-cols-2 gap-3 lg:grid-cols-4";
 
 export function useListCopy() {
@@ -53,6 +57,9 @@ export const listButtonClass = {
   danger: `inline-flex h-8 items-center gap-1.5 rounded-lg bg-red-50 px-3 max-sm:h-9 ${buttonType} text-red-700 hover:bg-red-100 disabled:opacity-50`,
 };
 
+// Refresh and Export, on every list: an icon, with its name on hover.
+const iconButtonClass = "inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 active:bg-slate-200 max-sm:h-9 max-sm:w-9";
+
 // Buttons inside a table row: the main one tinted, the others neutral. On a
 // phone the row is a card and these are thumb targets: at least 36 px tall,
 // with room between them (theme.css spaces the card's action row).
@@ -73,12 +80,12 @@ export function ResetButton({ onClick }: { onClick: () => void }) {
 
 export function RefreshButton({ onClick }: { onClick: () => void }) {
   const say = useListCopy();
-  return <button type="button" onClick={onClick} className={listButtonClass.secondary}><RefreshCw size={13} />{say("refresh")}</button>;
+  return <button type="button" onClick={onClick} className={iconButtonClass} aria-label={say("refresh")} title={say("refresh")}><RefreshCw size={14} /></button>;
 }
 
 export function ExportButton({ onClick }: { onClick: () => void }) {
   const say = useListCopy();
-  return <button type="button" onClick={onClick} className={listButtonClass.export}><FileSpreadsheet size={13} />{say("export")}</button>;
+  return <button type="button" onClick={onClick} className={iconButtonClass} aria-label={say("export")} title={say("export")}><FileSpreadsheet size={14} /></button>;
 }
 
 // Retry under a page that could not read its record: the secondary button
@@ -93,6 +100,59 @@ export function PrimaryButton({ onClick, children, testId }: { onClick: () => vo
   return <button type="button" onClick={onClick} className={listButtonClass.primary} data-testid={testId}><Plus size={13} />{children}</button>;
 }
 
+type ControlProps = { id?: string; type?: string; placeholder?: string; className?: string; style?: React.CSSProperties; ref?: React.Ref<HTMLSelectElement> };
+const filterBoxClass = "h-8 rounded-lg border border-slate-200 bg-white text-[13px] leading-5 max-md:h-9";
+
+// A choice in the filter row: it shows its own name until something is
+// chosen, then the choice, in blue. The real select lies over it, unseen, so
+// the keyboard, a screen reader and a phone's own picker work as before.
+function FilterSelect({ name, select }: { name: string; select: React.ReactElement<ControlProps> }) {
+  const fallbackId = useId();
+  const id = select.props.id || fallbackId;
+  const ref = useRef<HTMLSelectElement>(null);
+  const [chosen, setChosen] = useState("");
+  useLayoutEffect(() => {
+    const element = ref.current;
+    setChosen(element && element.selectedIndex > 0 ? element.selectedOptions[0]?.text || "" : "");
+  });
+  return (
+    <div className={`relative inline-flex max-w-56 items-center gap-1 px-2.5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500 ${filterBoxClass} ${chosen ? "!border-blue-200 !bg-blue-50 font-medium text-blue-700" : "text-slate-700 hover:bg-slate-50"}`} data-testid="list-filter">
+      <label htmlFor={id} className="sr-only">{name}</label>
+      <span aria-hidden="true" className="truncate">{chosen || name}</span>
+      <ChevronDown size={13} aria-hidden="true" className="opacity-60" />
+      {React.cloneElement(select, { id, ref, className: "absolute inset-0 h-full w-full cursor-pointer opacity-0", style: undefined })}
+    </div>
+  );
+}
+
+// One field of the filter row, without a label above it: a text field says
+// what it takes, a date keeps its name beside it.
+function FilterField({ field, first }: { field: React.ReactNode; first: boolean }) {
+  const copy = useWorkspaceCopy();
+  const fallbackId = useId();
+  if (!React.isValidElement<{ label: string; children: React.ReactNode }>(field) || field.type !== Field) {
+    return <FieldDrawing.Provider value={(props) => <FilterField field={<Field {...props} />} first={first} />}>{field}</FieldDrawing.Provider>;
+  }
+  const name = copy(field.props.label);
+  const control = React.isValidElement<ControlProps>(field.props.children) ? field.props.children : null;
+  if (control?.type === "select") return <FilterSelect name={name} select={control} />;
+  const size = first ? "w-full min-w-48 flex-1 md:max-w-80 lg:min-w-40" : "w-36";
+  if (control?.type !== "input") return <div className={`${size} [&>div>label:first-child]:sr-only`}><FieldDrawing.Provider value={null}>{field}</FieldDrawing.Provider></div>;
+  const id = control.props.id || fallbackId;
+  const date = control.props.type === "date";
+  // A sample number (PO-202611-0001) does not say what the field is.
+  const hint = control.props.placeholder;
+  return (
+    <div className={date ? "inline-flex items-center gap-1.5" : `relative ${size}`}>
+      <label htmlFor={id} className={date ? "text-xs text-slate-600" : "sr-only"}>{name}</label>
+      {first && !date && <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />}
+      {React.cloneElement(control, { id, style: undefined, placeholder: !hint || /\d/.test(hint) ? name : hint, className: `${filterBoxClass} ${date ? "px-2" : `w-full ${first ? "pl-8 pr-2.5" : "px-2.5"}`}` })}
+    </div>
+  );
+}
+
+// The search, the filters and the page's buttons in one row that wraps.
+// `title` and `subtitle` are read out, not drawn: the tab names the page.
 // Below 768 px only the first field (the search) shows; the other filters
 // open from a Filters button. The button counts the filters in use
 // (`activeFilters`), never the fields it hides, so "Filters (2)" means two
@@ -109,31 +169,27 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
   const moreFiltersId = useId();
   const [first, ...rest] = React.Children.toArray(children);
   return (
-    <Card className="p-4 sm:p-5">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="fc-section-title" style={{ color: A.label }}>{title}</h2>
-          {subtitle && <div className="mt-1 text-xs" style={{ color: A.sub }}>{subtitle}</div>}
-        </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    <Card className="fc-list-search p-2.5">
+      <h2 className="sr-only">{title}</h2>
+      {subtitle && <p className="sr-only">{subtitle}</p>}
+      <div className="flex flex-wrap items-center gap-2" data-testid="list-search-fields">
+        <FilterField field={first} first />
+        {rest.length > 0 && <div id={moreFiltersId} className={filtersOpen ? "contents" : "hidden md:contents"} data-testid="list-search-more-filters">{rest.map((field, index) => <FilterField key={index} field={field} first={false} />)}</div>}
+        {rest.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            aria-controls={moreFiltersId}
+            onClick={() => setFiltersOpen((open) => !open)}
+            className={`md:hidden ${listButtonClass.secondary}`}
+            data-testid="list-search-filters-toggle"
+          >
+            <SlidersHorizontal size={13} />
+            {filtersOpen ? say("hideFilters") : activeFilters > 0 ? say("filters", { count: activeFilters }) : say("filtersNone")}
+          </button>
+        )}
+        {actions && <div className="ml-auto flex flex-wrap items-center justify-end gap-1">{actions}</div>}
       </div>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4" data-testid="list-search-fields">
-        {first}
-        {rest.length > 0 && <div id={moreFiltersId} className={filtersOpen ? "contents" : "hidden md:contents"} data-testid="list-search-more-filters">{rest}</div>}
-      </div>
-      {rest.length > 0 && (
-        <button
-          type="button"
-          aria-expanded={filtersOpen}
-          aria-controls={moreFiltersId}
-          onClick={() => setFiltersOpen((open) => !open)}
-          className={`mt-3 md:hidden ${listButtonClass.secondary}`}
-          data-testid="list-search-filters-toggle"
-        >
-          <SlidersHorizontal size={13} />
-          {filtersOpen ? say("hideFilters") : activeFilters > 0 ? say("filters", { count: activeFilters }) : say("filtersNone")}
-        </button>
-      )}
     </Card>
   );
 }
@@ -154,10 +210,12 @@ export function ListCard({ title, total, all, shown, right, children, testId }: 
   const say = useListCopy();
   return (
     <Card data-testid={testId}>
-      <div className="flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
-        <div>
-          <div className="text-sm font-semibold" style={{ color: A.label }}>{title}</div>
-          {total !== undefined && <div className="mt-0.5 text-[11px]" style={{ color: A.sub }} data-testid="list-count">{all !== undefined && all !== total ? say("matching", { total, all, shown: shown ?? total }) : say("shown", { total, shown: shown ?? total })}</div>}
+      {/* Under a search row the title only repeats the tab, so theme.css
+          leaves it to screen readers (.fc-list-title). */}
+      <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{title}</div>
+          {total !== undefined && <div className="text-xs" style={{ color: A.sub }} data-testid="list-count">{all !== undefined && all !== total ? say("matching", { total, all, shown: shown ?? total }) : say("shown", { total, shown: shown ?? total })}</div>}
         </div>
         {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
       </div>

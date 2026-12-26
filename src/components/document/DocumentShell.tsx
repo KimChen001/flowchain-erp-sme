@@ -142,7 +142,7 @@ export function OverviewFields({ fields, testId = "po-overview" }: { fields: Ove
 // over a semibold value, two columns on a phone, four from 1024 px.
 export function OverviewFieldGrid({ fields, className = "", testId }: { fields: OverviewField[]; className?: string; testId?: string }) {
   return (
-    <dl className={`grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-4 ${className}`} data-testid={testId}>
+    <dl className={`grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))] ${className}`} data-testid={testId}>
       {fields.map((field) => (
         <div key={field.label} className="min-w-0">
           <dt className="fc-caption font-medium" style={{ color: A.gray2 }}>{field.label}</dt>
