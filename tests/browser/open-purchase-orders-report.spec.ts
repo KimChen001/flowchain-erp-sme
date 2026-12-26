@@ -29,7 +29,8 @@ test('English report pages through every row, preserves scope on links and expor
   await page.setViewportSize({ width: 728, height: 900 });
   await expect(page.getByTestId('open-po-table').getByRole('columnheader', { name: 'Order date' })).toBeHidden();
   expect(await page.getByTestId('open-po-table').evaluate(table => table.scrollWidth - table.parentElement!.clientWidth)).toBeLessThanOrEqual(0);
-  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByTestId('open-po-table').getByRole('columnheader', { name: 'Order date' })).toBeVisible();
   await expect(report).toContainText('Showing 1–25 of 61');
   await report.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(report).toContainText('Showing 26–50 of 61');
