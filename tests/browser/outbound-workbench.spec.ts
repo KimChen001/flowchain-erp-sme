@@ -86,15 +86,10 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await expect(page.getByTestId("outbound-preview-result")).not.toContainText("inventoryMovements");
   await expect(page.getByTestId("confirm-outbound-action")).toHaveText("确认预留");
   await page.getByTestId("confirm-outbound-action").click();
-  await expect(page.getByTestId("availability-balance")).toContainText(
-    "在手 10",
-  );
-  await expect(page.getByTestId("availability-balance")).toContainText(
-    "预留 4",
-  );
-  await expect(page.getByTestId("availability-balance")).toContainText(
-    "可用 6",
-  );
+  // The line says what is available, what makes it up, and where it is.
+  const available = page.getByTestId("sales-order-lines-table").locator("tbody tr").first().locator("td").last();
+  await expect(available).toContainText(/^6在手 10，已预留 4/);
+  await expect(available.getByTestId("availability-balance")).toContainText("A-01");
   await page.getByTestId("smart-link-reservation").focus();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#reservations$/);
@@ -110,12 +105,7 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByLabel("释放原因").fill("Playwright release");
   await page.getByTestId("outbound-preview").click();
   await page.getByTestId("confirm-outbound-action").click();
-  await expect(page.getByTestId("availability-balance")).toContainText(
-    "预留 3",
-  );
-  await expect(page.getByTestId("availability-balance")).toContainText(
-    "可用 7",
-  );
+  await expect(available).toContainText(/^7在手 10，已预留 3/);
 
   await page.getByTestId("open-shipment-draft").click();
   await page.getByLabel("销售订单行").selectOption({ index: 1 });
@@ -280,7 +270,7 @@ test("warehouse permissions and stale versions fail closed in the browser runtim
     localStorage.setItem("flowchain:current-user", JSON.stringify(user));
   }, viewer);
   await page.goto("/app/sales/orders/outbound-browser-permission-order");
-  await expect(page.getByTestId("availability-balance")).toContainText("只读");
+  await expect(page.getByTestId("availability-view-only")).toContainText("只读");
   await expect(page.getByTestId("open-reserve")).toHaveCount(0);
 
   const readManager = await login("readonly@example.com");

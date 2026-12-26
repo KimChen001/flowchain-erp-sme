@@ -399,6 +399,26 @@ function Collapsible({
     </>
   );
 }
+// Where a line's available stock is, under the line's figure. One place holds
+// all of it, so it is only named; with more places, or a total this reader may
+// not see, each says how much it has.
+function StockPlaces({ balances, total }: { balances: Balance[]; total: string | null | undefined }) {
+  const place = usePlace();
+  const all = balances.length === 1 && total != null;
+  return (
+    <div className="whitespace-normal text-xs text-slate-500">
+      <Collapsible total={balances.length} few={3} testId="availability-show-all">
+        {(count) => balances.slice(0, count).map((b) => (
+          <div key={b.id} data-testid="availability-balance">
+            {place(b.warehouseId, b.location)}
+            {!all && <>: <span className="tabular-nums">{formatQuantity(b.availableQuantity)}</span></>}
+            {!b.selectable && ` · ${say("view only, no access to this warehouse", "只读，无此仓库的操作权限")}`}
+          </div>
+        ))}
+      </Collapsible>
+    </div>
+  );
+}
 // An order's own lines (an order can hold 169) draw 50 at a time with the
 // shared pager; on a phone each line is a card, so all of them at once made
 // the page tens of thousands of pixels tall.
@@ -2248,7 +2268,9 @@ function OrderDetail({ id }: { id: string }) {
   const roleViewOnly = ((a.blockingReasonCodes as string[]) || []).includes("PERMISSION_DENIED"),
     balanceRows = data.availability.flatMap((row) =>
       row.balances.map((balance) => ({ lineId: row.salesOrderLineId, sku: lineSku(row.salesOrderLineId), balance })),
-    );
+    ),
+    // Only an order still to be reserved or shipped says where its stock is.
+    listsPlaces = !shippedInFull && !ended;
   // What a fulfillment check is about: an order line, a stock balance, a
   // reservation or a shipment, by SKU, place or number.
   const checkSubject = (check: ReconciliationCheck) => {
@@ -2821,6 +2843,7 @@ function OrderDetail({ id }: { id: string }) {
                       <td className={tdNumericRightClass} key={i}>
                         {value == null ? "—" : formatQuantity(value)}
                         {under && <div className="text-xs" style={{ color: A.sub }}>{under}</div>}
+                        {i === cells.length - 1 && listsPlaces && av && <StockPlaces balances={av.balances} total={av.totalAvailable} />}
                       </td>
                     ))}
                   </tr>
@@ -2830,37 +2853,8 @@ function OrderDetail({ id }: { id: string }) {
           </table>
         </div>
         )}</PagedRows>
-        {/* Each stock balance for a line: where it is, its quantities and,
-            when this user may not use it, why. Only an order still to be
-            reserved or shipped lists them; the table above has the totals. */}
-        {!shippedInFull && !ended && balanceRows.length > 0 && (
-          <div className="mt-4" data-testid="availability-balances">
-            <h3 className="text-xs font-semibold text-slate-600">{say("Stock by location", "按库位的库存")}</h3>
-            <Collapsible total={balanceRows.length} testId="availability-show-all">
-              {(count) =>
-                balanceRows.slice(0, count).map(({ sku, lineId, balance: b }) => (
-                  <div
-                    data-testid="availability-balance"
-                    className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-slate-50 px-4 py-2 text-xs md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_repeat(3,minmax(0,0.8fr))_minmax(0,2fr)]"
-                    key={`${lineId}-${b.id}`}
-                  >
-                    <span className="font-medium text-slate-700">{sku}</span>
-                    <span>{place(b.warehouseId, b.location)}</span>
-                    <span className="tabular-nums">{copy("在手 {n}").replace("{n}", formatQuantity(b.onHandQuantity))}</span>
-                    <span className="tabular-nums">{copy("预留 {n}").replace("{n}", formatQuantity(b.reservedQuantity))}</span>
-                    <span className="tabular-nums">{copy("可用 {n}").replace("{n}", formatQuantity(b.availableQuantity))}</span>
-                    <span className="text-slate-500">
-                      {!b.selectable
-                        ? say("View only: no access to this warehouse", "只读：无此仓库的操作权限")
-                        : roleViewOnly
-                          ? say("View only: your role cannot reserve or ship", "只读：当前角色不能预留或发货")
-                          : ""}
-                    </span>
-                  </div>
-                ))
-              }
-            </Collapsible>
-          </div>
+        {listsPlaces && roleViewOnly && balanceRows.length > 0 && (
+          <p className="mt-2 text-xs text-slate-500" data-testid="availability-view-only">{say("View only: your role cannot reserve or ship.", "只读：当前角色不能预留或发货。")}</p>
         )}
       </Section>
       {recordSections.map((section) =>

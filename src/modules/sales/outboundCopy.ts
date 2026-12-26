@@ -75,9 +75,6 @@ export const outboundEnglish: Record<string, string> = {
   "当前订单的库存、预留与履约事实一致。": "Inventory, reservations, and fulfillment for this order are consistent.",
   "当前订单存在需要人工复核的对账差异。": "This order has reconciliation differences to review.",
   "默认库位": "Default location",
-  "在手 {n}": "On hand {n}",
-  "预留 {n}": "Reserved {n}",
-  "可用 {n}": "Available {n}",
   "参考号：{id}": "Reference: {id}",
   // What a failed request shows when its code has no message of its own.
   "未找到该记录，可能已被删除。": "This record was not found. It may have been removed.",
