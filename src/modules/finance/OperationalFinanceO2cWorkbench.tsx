@@ -9,7 +9,7 @@ import { fetchAllListRows } from "../../lib/listExport";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { apiErrorView, type ApiErrorView } from "../../lib/apiErrorText";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
-import { CreateInvoiceCredit, InvoiceCredits, creditPath, fullyCredited } from "./CreditScreens";
+import { CreateInvoiceCredit, InvoiceCredits, NoCreditsYet, creditPath, fullyCredited } from "./CreditScreens";
 import { creditReasonText } from "./creditReasons";
 import { StatusChip, TwoStepAction, shownCustomerInvoiceStatus, useFinanceStatusLabel } from "./FinanceControls";
 import { PaymentRecords } from "./PaymentRecords";
@@ -282,6 +282,7 @@ const LIST_COPY = {
   emptyCredits: ["No credit notes yet", "暂无贷项通知单"],
   // Not yet raised from these pages (design audit L2-02), so the empty list
   // does not promise one.
+  openReturns: ["Customer returns", "客户退货"],
   emptyCreditsDetail: ["Open a posted customer return to create one.", "打开已过账的客户退货单即可新建。"],
   loadFailed: ["Could not load this finance page. Try again.", "财务页面加载失败，请重试。"],
   invoiceFailed: ["Could not create the invoice. Check the shipment and lines, then try again.", "无法创建发票，请检查发货单和明细后重试。"],
@@ -695,10 +696,6 @@ function Receivables() {
                 ? <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />
                 : <ListStateRow colSpan={4} state="empty" title={tr("emptyReceivables")} detail={tr("emptyReceivablesDetail")} />)}
               {data.items.map((row, index) => {
-                // Only a step a page offers, as a link to it: recording the
-                // payment, on the invoice. Disputes and external references
-                // have no screen yet, so they are not offered as a next step.
-                const next = row.availableActions.filter((action) => action === "record_payment").map((action) => t(RECEIVABLE_ACTION_KEYS[action]));
                 const invoicePath = row.customerInvoiceId ? `/app/sales/invoices/${encodeURIComponent(row.customerInvoiceId)}` : "";
                 const pastDue = receivablePastDue(row, today);
                 return (
@@ -723,8 +720,6 @@ function Receivables() {
                           {t("finance.externalUnverified")}
                         </div>
                       )}
-                      {/* Each step is taken on the invoice, where the receivable's actions are. */}
-                      {invoicePath && <NextHint to={invoicePath} steps={next} />}
                     </td>
                   </tr>
                 );
@@ -800,6 +795,11 @@ function CreditNotes() {
   const { data, error, load } = useFinanceList<CreditNote>("/api/finance/customer-credit-notes");
   if (error) return <Notice title={error.code}>{error.message}</Notice>;
   if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data.items.length && !filtered()) return (
+    <div data-testid="customer-credit-notes">
+      <NoCreditsYet title={tr("emptyCredits")} detail={tr("emptyCreditsDetail")} to="/app/sales/returns" action={tr("openReturns")} />
+    </div>
+  );
   return (
     <div className="space-y-5" data-testid="customer-credit-notes">
       <Filters
@@ -811,31 +811,36 @@ function CreditNotes() {
       />
       <ListCard title={tr("creditList")} total={data.total} shown={data.items.length}>
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[900px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={headClass("left", true)} style={{ color: A.gray1 }}>{tr("creditNumber")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{tr("creditNumber")}</th>
                 <th className={headClass()} style={{ color: A.gray1 }}>{tr("invoice")}</th>
-                <th className={headClass()} style={{ color: A.gray1 }}>{tr("customer")}</th>
-                <th className={headClass()} style={{ color: A.gray1 }}>{tr("returnPosting")}</th>
                 <th className={headClass("right")} style={{ color: A.gray1 }}>{tr("amount")}</th>
                 <th className={headClass()} style={{ color: A.gray1 }}>{tr("status")}</th>
               </tr>
             </thead>
             <tbody>
-              {!data.items.length && (filtered()
-                ? <ListStateRow colSpan={6} state="empty" title={tr("noMatch")} />
-                : <ListStateRow colSpan={6} state="empty" title={tr("emptyCredits")} detail={tr("emptyCreditsDetail")} />)}
-              {data.items.map((row, index) => (
-                <tr className={listRowClass} style={listRowStyle(index, data.items.length)} key={row.id}>
-                  <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}><Link className="font-semibold text-blue-600 hover:underline" to={creditPath("customer", row.id)}>{row.creditNoteNumber}</Link></td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }}>{row.customerInvoiceNumber || "—"}</td>
-                  <td className={`${tdNameClass} max-w-[220px] truncate`} title={row.customerName}>{row.customerName}</td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }}>{row.returnPostingNumber || (row.reasonCode ? creditReasonText("customer", row.reasonCode, language) : "—")}</td>
-                  <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</td>
-                  <td className={tdNowrapClass}><StatusChip status={row.status} /></td>
-                </tr>
-              ))}
+              {!data.items.length && <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />}
+              {data.items.map((row, index) => {
+                const why = row.returnPostingNumber || (row.reasonCode ? creditReasonText("customer", row.reasonCode, language) : "");
+                return (
+                  <tr className={listRowClass} style={listRowStyle(index, data.items.length)} key={row.id} data-testid="customer-credit-row">
+                    <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                      <RecordCell title={[row.creditNoteNumber, row.customerName].filter(Boolean).join(" · ")} under={[row.customerName]}>
+                        <Link className="font-semibold text-blue-600 hover:underline" to={creditPath("customer", row.id)}>{row.creditNoteNumber}</Link>
+                      </RecordCell>
+                    </td>
+                    {/* The invoice it lowers, and the return or the reason under it. */}
+                    <td className={tdNowrapClass}>
+                      <span className="font-medium">{row.customerInvoiceNumber || "—"}</span>
+                      {why ? <div className="text-xs" style={{ color: A.sub }}>{why}</div> : null}
+                    </td>
+                    <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</td>
+                    <td className={tdNowrapClass}><StatusChip status={row.status} /></td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

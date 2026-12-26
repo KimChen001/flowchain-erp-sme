@@ -250,6 +250,7 @@ export function buildHomeOverview(context, { now = new Date(), timeZone = DEFAUL
     timeZone,
     workItems: work.items,
     workTotal: work.total,
+    workByKind: work.byKind || {},
     overdue: work.overdue,
     todayChanges,
     recentDocuments,

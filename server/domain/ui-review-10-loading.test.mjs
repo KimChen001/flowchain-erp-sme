@@ -10,7 +10,8 @@ const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8
 test('counts read "—" until their first answer arrives, never a 0 that is not true yet', async () => {
   const today = await read('src/modules/overview/Page.tsx')
   assert.match(today, /\{overview \? tile\.value : "—"\}/)
-  assert.match(today, /\{overview \? t\("changesCount", \{ n: overview\.todayChanges \?\? 0 \}\) : "—"\}/)
+  // How many changed today shows only when some did.
+  assert.match(today, /\{\(overview\?\.todayChanges \?\? 0\) > 0 \? <div [^>]*>\{t\("changesCount", \{ n: overview\?\.todayChanges \?\? 0 \}\)\}<\/div> : null\}/)
 
   const items = await read('src/modules/master-data/ItemMasterWorkbench.tsx')
   assert.match(items, /description=\{loaded \? copy\("\{count\} active"/)

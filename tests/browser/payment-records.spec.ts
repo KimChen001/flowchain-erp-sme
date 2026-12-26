@@ -121,7 +121,7 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
   // Bills to pay link back to their bill, which opens at its payment card
   // and links back to the payables.
   await page.goto("/app/finance/payables");
-  await page.getByTestId("operational-finance-payable-list").getByRole("link", { name: "AP-UI-PAY-BILL" }).click();
+  await page.getByTestId("operational-finance-payable-list").getByRole("link", { name: "UI-PAY-BILL" }).click();
   await expect(page).toHaveURL(/\/app\/procurement\/bills\/[0-9a-f-]{36}\?returnTo=%2Fapp%2Ffinance%2Fpayables$/);
   await expect(page.getByTestId("supplier-invoice-payable")).toBeInViewport();
   await page.getByTestId("back-to-payables").click();

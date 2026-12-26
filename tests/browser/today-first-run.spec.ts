@@ -62,7 +62,7 @@ test("a new workspace shows where to start and only the reorder list's work", as
   // Overdue does (design audit L6-03); nothing is set aside on a first day.
   await expect(root.getByTestId("today-tile-all")).toContainText(`${overview.workTotal}Needs action`);
   await expect(root.getByTestId("today-tile-overdue")).toContainText("0Overdue");
-  await expect(root.getByTestId("today-changes")).toContainText("0 updated today");
+  await expect(root.getByTestId("today-changes")).not.toContainText("updated today");
   // With nothing changed, the note says so instead of showing today's date.
   await expect(root.getByTestId("today-changes-note")).toHaveText("Nothing changed today");
   if (waiting.length) await expect(root.getByTestId("today-decision").first()).toContainText("Reorder now");

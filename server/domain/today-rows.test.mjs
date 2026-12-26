@@ -71,7 +71,7 @@ test('groups hold every row of a kind, in the order of each kind\'s earliest row
 test('Today groups its work by kind, links a reorder row to its request and asks for the overview once', () => {
   const page = read('src/modules/overview/Page.tsx')
   assert.ok(page.includes('const groups = groupsByKind(shown);'))
-  assert.ok(page.includes('data-testid="today-work-group" data-kind={kind} data-count={rows.length}'))
+  assert.ok(page.includes('data-testid="today-work-group" data-kind={kind} data-count={total}'))
   assert.ok(page.includes('aria-expanded={open}'))
   assert.ok(page.includes('const listed = fullKinds[kind] ? rows : rows.slice(0, GROUP_ROWS);'))
   assert.match(page, /data-testid="today-reorder-request"/)

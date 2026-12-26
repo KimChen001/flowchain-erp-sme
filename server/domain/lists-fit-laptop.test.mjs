@@ -18,14 +18,13 @@ test('the purchasing lists fit a 750 px window: one column says what the record 
     ['src/modules/procurement/RfqListPage.tsx', 1],
     ['src/modules/procurement/ReceivingListPage.tsx', 1],
     ['src/modules/procurement/ThreeWayMatchListPage.tsx', 1],
-    ['src/modules/finance/OperationalFinanceP2pWorkbench.tsx', 3],
+    ['src/modules/finance/OperationalFinanceP2pWorkbench.tsx', 4],
   ]) {
     const page = read(path)
     assert.equal((page.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
     // The record's column takes the room the others leave, and cuts its text short.
     assert.match(page, /w-(?:full|\[4[05]%\] min-w-\[156px\]) max-w-0`\}>\s+<RecordCell/, path)
-    // Payables, in the finance file, keep theirs for now.
-    if (!path.includes('/finance/')) assert.doesNotMatch(page, /rowActionClass\.primary/, path)
+    assert.doesNotMatch(page, /rowActionClass\.primary/, path)
   }
 })
 
@@ -51,8 +50,8 @@ test('the inventory, returns and sales invoice lists fit the same window, with n
     ['src/modules/inventory/Page.tsx', 5],
     ['src/modules/inventory/returns/ReturnLists.tsx', 2],
     ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 1],
-    // Sales invoices, receivables and their aging.
-    ['src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 3],
+    // Sales invoices, receivables, their aging and customer credit notes.
+    ['src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 4],
   ]) {
     const page = read(path)
     assert.equal((page.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
@@ -64,6 +63,22 @@ test('the inventory, returns and sales invoice lists fit the same window, with n
   assert.match(inventory, /const manyBins = new Set\(\(rows as Placed\[\]\)\.map\(binOf\)\)\.size > 1;/)
   assert.match(inventory, /tail=\{place\(item\)\}/)
   assert.match(read('src/components/ui/listLayout.tsx'), /<span className="shrink-0 whitespace-pre">/)
+})
+
+test('Today\'s recent documents fit it as well, and a credit note list with nothing in it is one card', () => {
+  const today = read('src/modules/overview/Page.tsx')
+  assert.match(today, /<table className=\{`w-full min-w-\[600px\][^\n]*data-testid="recent-documents"/)
+  assert.match(today, /under=\{\[<span key="type" data-testid="recent-document-type">\{type\}<\/span>, row\.partner\]\}/)
+  // theme.css places a dot at the top of its row; in a one-line row it is centred.
+  assert.match(today, /fc-task-dot !mt-0 shrink-0 !self-center/)
+  for (const [path, to] of [['P2p', 'procurement'], ['O2c', 'sales']]) {
+    const page = read(`src/modules/finance/OperationalFinance${path}Workbench.tsx`)
+    assert.match(page, new RegExp(`<NoCreditsYet [^\\n]*to="/app/${to}/returns" action=\\{tr\\("openReturns"\\)\\} />`), path)
+  }
+  // A payable is named by its supplier invoice's number, and no row repeats the steps its invoice page has.
+  const payables = read('src/modules/finance/OperationalFinanceP2pWorkbench.tsx')
+  assert.match(payables, /String\(row\.supplierInvoiceNumber \|\| row\.obligationNumber \|\| id\)/)
+  assert.equal(payables.match(/\{tr\("next"\)\}/g).length, 1)
 })
 
 test('a click anywhere on a list row opens its record, and leaves the row\'s own buttons and selected text alone', () => {

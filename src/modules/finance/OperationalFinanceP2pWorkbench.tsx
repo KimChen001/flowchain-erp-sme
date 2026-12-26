@@ -15,7 +15,8 @@ import { exportRowsToCsv } from "../../lib/data-export";
 import { fetchAllListRows } from "../../lib/listExport";
 import { apiErrorView, type ApiErrorView } from "../../lib/apiErrorText";
 import { formatCalendarDay, todayInTimeZone } from "../../lib/format";
-import { creditPath } from "./CreditScreens";
+import { NoCreditsYet, creditPath } from "./CreditScreens";
+import { creditReasonText } from "./creditReasons";
 import { financeStatusTone, shownBillStatus, shownPayableStatus } from "./FinanceControls";
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { PALETTE } from "../reports/charts/chartOptions";
@@ -534,11 +535,8 @@ const LIST_COPY = {
   matchSearch: ["Match exception search", "匹配异常查询"],
   matchSearchSubtitle: ["Price and quantity differences found when matching invoices.", "发票匹配时发现的价格和数量差异。"],
   searchRecord: ["Number or supplier, then Enter", "单号或供应商，按回车查询"],
-  payableNumber: ["Payable", "应付单"],
   creditNumber: ["Credit note", "贷项通知单"],
   exceptionNumber: ["Exception", "异常"],
-  supplierOrReturn: ["Supplier / return", "供应商 / 退货"],
-  nextStep: ["Next step", "下一步"],
   // What each list shows, and when its first record appears.
   emptyInvoice: ["No supplier invoices yet", "暂无采购发票"],
   emptyInvoiceDetail: ["Supplier invoices appear here once you enter one against a purchase order and its receipt.", "按采购订单和收货登记采购发票后，会显示在这里。"],
@@ -546,13 +544,13 @@ const LIST_COPY = {
   emptyPayableDetail: ["A payable is recorded when a supplier invoice is approved, and stays here until it is paid in full.", "采购发票批准后会生成应付款，并在全额付款前一直显示在这里。"],
   emptyCredit: ["No supplier credit notes yet", "暂无供应商贷项通知单"],
   emptyCreditDetail: ["Open a posted supplier return to create one.", "打开已过账的供应商退货单即可新建。"],
+  openReturns: ["Supplier returns", "供应商退货"],
   emptyMatch: ["No match exceptions", "暂无匹配异常"],
   emptyMatchDetail: ["Price or quantity differences found when a supplier invoice is matched to its purchase order and receipt appear here.", "采购发票与采购订单、收货核对时发现的价格或数量差异会显示在这里。"],
   // A receipt whose GRN number could not be read: named, never by its id.
   receipt: ["Receipt", "收货单"],
   toReview: ["To review", "待复核"],
   rejected: ["Rejected", "已驳回"],
-  reviewOnInvoice: ["Review it on the supplier invoice", "在采购发票上复核"],
 } as const;
 
 // The statuses each list's filter offers, besides those on the page.
@@ -701,6 +699,13 @@ function FinanceList({
     credit: [tr("emptyCredit"), tr("emptyCreditDetail")],
     match: [tr("emptyMatch"), tr("emptyMatchDetail")],
   }[kind];
+  // Nothing recorded yet: one line and the way to the first one, not a search
+  // over an empty table.
+  if (kind === "credit" && !rows.length && !anyFilter) return (
+    <div data-testid="operational-finance-credit-list">
+      <NoCreditsYet title={empty[0]} detail={empty[1]} to="/app/procurement/returns" action={tr("openReturns")} />
+    </div>
+  );
   const searchField = (placeholder: string) => (
     <Field label={tr("search")}>
       <input
@@ -871,20 +876,20 @@ function FinanceList({
             </table>
           ) : payables ? (
             // The payables list reads like the receivables list: the payable
-            // with its supplier and bill, the due date (red once past due), what
-            // is still owed, the status with the next step, and View.
+            // by its invoice number with its supplier, the due date (red once
+            // past due), what is still owed and the status. A row opens the
+            // invoice, where the payment is recorded.
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={`${thClass} w-[45%]`} style={{ color: A.gray1 }}>{tr("payableNumber")}</th>
+                  <th className={`${thClass} w-[45%]`} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("dueDate")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("outstanding")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{t("finance.status")}</th>
-                  <th className={thClass} style={{ color: A.gray1 }}>{tr("actions")}</th>
                 </tr>
               </thead>
               <tbody>
-                {emptyRow(5)}
+                {emptyRow(4)}
                 {rows.map((row, index) => {
                   const id = String(row.id || "");
                   const billId = String(row.supplierInvoiceId || "");
@@ -892,14 +897,14 @@ function FinanceList({
                   // "credited" when credit notes took off all of it.
                   const shownStatus = shownPayableStatus(row.paymentStatus || rawStatus);
                   const pastDue = PAYABLE_OPEN_STATUSES.includes(rawStatus) && Number(row.outstandingAmount ?? 1) !== 0 && Boolean(row.dueDate) && String(row.dueDate).slice(0, 10) < today;
-                  const next = actionsOf(row);
                   return (
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id} data-testid="payable-row">
                       <td className={`${tdNameClass} w-[45%] min-w-[156px] max-w-0`}>
-                        <RecordCell title={[row.supplierName, row.supplierInvoiceNumber].filter(Boolean).join(" · ")} under={[row.supplierName, row.supplierInvoiceNumber]}>
+                        {/* Its own AP- number, the invoice's with a prefix, stays on the invoice page. */}
+                        <RecordCell title={[row.supplierInvoiceNumber, row.supplierName, row.obligationNumber].filter(Boolean).join(" · ")} under={[row.supplierName]}>
                           {billId
-                            ? <Link to={billFromPayables(billId)} className={`fc-entity-link font-semibold text-blue-600 underline-offset-2 ${tableLinkClass}`}>{String(row.obligationNumber || id)}</Link>
-                            : String(row.obligationNumber || id)}
+                            ? <Link to={billFromPayables(billId)} className={`fc-entity-link font-semibold text-blue-600 underline-offset-2 ${tableLinkClass}`}>{String(row.supplierInvoiceNumber || row.obligationNumber || id)}</Link>
+                            : String(row.supplierInvoiceNumber || row.obligationNumber || id)}
                         </RecordCell>
                       </td>
                       <td className={tdNowrapClass} style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }}>{formatCalendarDay(row.dueDate, locale)}</td>
@@ -909,11 +914,41 @@ function FinanceList({
                           <StatusChip label={statusText(shownStatus)} tone={statusToneOf(shownStatus)} />
                           {pastDue && <StatusChip label={statusText("overdue")} tone="danger" />}
                         </div>
-                        {next.length > 0 && <div className="mt-1 hidden text-[11px] sm:block" style={{ color: A.sub }}>{tr("next")}{colon}{next.join(" · ")}</div>}
                       </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : kind === "credit" ? (
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+              <thead>
+                <tr style={listHeadRowStyle}>
+                  <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{tr("creditNumber")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
+                  <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.amount")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{t("finance.status")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {emptyRow(4)}
+                {rows.map((row, index) => {
+                  const id = String(row.id || "");
+                  const why = row.returnPostingNumber || (row.reasonCode ? creditReasonText("supplier", row.reasonCode, language) : "");
+                  return (
+                    <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id} data-testid="supplier-credit-row">
+                      <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                        <RecordCell title={[row.creditMemoNumber, row.supplierName].filter(Boolean).join(" · ")} under={[row.supplierName]}>
+                          <Link className={tableLinkClass} to={creditPath("supplier", id)}>{String(row.creditMemoNumber || id)}</Link>
+                        </RecordCell>
+                      </td>
+                      {/* The invoice it lowers, and the return or the reason under it. */}
                       <td className={tdNowrapClass}>
-                        {billId ? <Link to={billFromPayables(billId)} className={`${rowActionClass.primary} !no-underline`}>{tr("view")}</Link> : <span style={{ color: A.gray2 }}>—</span>}
+                        {row.supplierInvoiceId ? <EntityLink kind="supplier_invoice" id={String(row.supplierInvoiceId)} className="font-medium">{String(row.supplierInvoiceNumber || tr("receipt"))}</EntityLink> : <span style={{ color: A.gray2 }}>—</span>}
+                        {why ? <div className="text-xs" style={{ color: A.sub }}>{why}</div> : null}
                       </td>
+                      <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</td>
+                      <td className={tdNowrapClass}><StatusChip label={statusText(statusOf(row))} tone={statusToneOf(statusOf(row))} /></td>
                     </tr>
                   );
                 })}
@@ -923,60 +958,39 @@ function FinanceList({
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr(kind === "credit" ? "creditNumber" : "exceptionNumber")}</th>
-                  <th className={thClass} style={{ color: A.gray1 }}>{kind === "credit" ? tr("supplierOrReturn") : t("finance.invoiceNumber")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{tr("exceptionNumber")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.amount")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{t("finance.status")}</th>
-                  <th className={thClass} style={{ color: A.gray1 }}>{tr("nextStep")}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row, index) => {
-                  const id = String(value(row, "id") || "");
-                  // A match exception reads as its kind of difference, in the interface language.
-                  const label = String(
-                    (kind === "match"
-                      ? (row.exceptionType ? matchExceptionLabel(row.exceptionType, language) : value(row, "matchNumber"))
-                      : value(row, "creditMemoNumber")) || id,
-                  );
-                  const source = String(
-                    (kind === "match"
-                      ? value(row, "invoiceNumber", "supplierInvoiceId")
-                      : value(
-                          row,
-                          "supplierName",
-                          "supplierInvoiceNumber",
-                          "returnPostingNumber",
-                          "supplierInvoiceId",
-                        )) || "—",
-                  );
+                  const id = String(row.id || "");
+                  // It reads as its kind of difference, in the interface language.
+                  const label = String((row.exceptionType ? matchExceptionLabel(row.exceptionType, language) : row.matchNumber) || id);
+                  const invoice = String(value(row, "invoiceNumber", "supplierInvoiceId") || "—");
                   const amount = value(row, "totalAmount", "varianceValue");
-                  const rawStatus = statusOf(row);
-                  // A match exception is reviewed on its supplier invoice: open
-                  // reads "To review", and the invoice number opens it.
-                  const matchRow = kind === "match";
-                  const shownStatus = matchRow && rawStatus === "open" ? tr("toReview") : matchRow && rawStatus === "rejected" ? tr("rejected") : statusText(rawStatus);
-                  const tone = matchRow && rawStatus === "open" ? "warning" : statusToneOf(rawStatus);
+                  // It is reviewed on its supplier invoice, which its number opens.
+                  const status = statusOf(row);
+                  const open = status === "open";
                   return (
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id}>
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>{matchRow ? label : <Link className={tableLinkClass} to={creditPath("supplier", id)}>{label}</Link>}</td>
-                      <td className={tdNameClass}>{matchRow && row.supplierInvoiceId ? <EntityLink kind="supplier_invoice" id={String(row.supplierInvoiceId)} className={tableLinkClass}>{source}</EntityLink> : source}</td>
+                      <td className={tdIdClass}>{label}</td>
+                      <td className={tdNameClass}>{row.supplierInvoiceId ? <EntityLink kind="supplier_invoice" id={String(row.supplierInvoiceId)} className={tableLinkClass}>{invoice}</EntityLink> : invoice}</td>
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>
                         {/* A quantity difference is a quantity, not money. */}
-                        {matchRow && row.exceptionType === "quantity"
+                        {row.exceptionType === "quantity"
                           ? amount === null || amount === undefined || !Number.isFinite(Number(amount)) ? "—" : formatNumber(Number(amount))
                           : money(amount, value(row, "currency"), locale)}
                       </td>
                       <td className={tdNowrapClass}>
-                        <StatusChip label={shownStatus} tone={tone} />
-                      </td>
-                      <td className={tdNowrapClass} style={{ color: A.sub }}>
-                        {matchRow ? (rawStatus === "open" ? tr("reviewOnInvoice") : "—") : actionsOf(row).join(" · ") || "—"}
+                        <StatusChip label={open ? tr("toReview") : status === "rejected" ? tr("rejected") : statusText(status)} tone={open ? "warning" : statusToneOf(status)} />
                       </td>
                     </tr>
                   );
                 })}
-                {emptyRow(5)}
+                {emptyRow(4)}
               </tbody>
             </table>
           )}

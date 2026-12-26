@@ -1,32 +1,31 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { todayRowsNotShown } from '../../src/modules/overview/todayRows.ts'
+import { todayKindCount } from '../../src/modules/overview/todayRows.ts'
 
 // Product review 2026-11-20: Today said "{n} more are not shown here" where n
 // was the decision cards already shown above it, and "Nothing needs action
 // right now" while decisions waited; Priorities counted the decisions and
 // listed none of them.
 const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
-const row = (kind, recordId) => ({ kind, recordId })
 
-test('rows not shown are the server\'s rows beyond the list, never the decision cards', () => {
-  const listed = [row('purchase_order_overdue', 'PO-1'), row('reorder_now', 'SKU-1'), row('supplier_invoice_held', 'SI-1')]
-  // Three rows, all listed; two became decision cards: nothing is hidden.
-  assert.equal(todayRowsNotShown({ workTotal: 3, workItems: listed }, new Set(['purchase_order_overdue:PO-1', 'reorder_now:SKU-1'])), 0)
-  // The server has 10 and sent 3: 7 are not shown.
-  assert.equal(todayRowsNotShown({ workTotal: 10, workItems: listed }, new Set()), 7)
-  // Two of the 7 beyond the list are decision cards (shown above): 5.
-  assert.equal(todayRowsNotShown({ workTotal: 10, workItems: listed }, new Set(['purchase_order_overdue:PO-9', 'reorder_now:SKU-9', 'reorder_now:SKU-1'])), 5)
-  // No total sent, or no overview: nothing claimed.
-  assert.equal(todayRowsNotShown({ workItems: listed }, new Set()), 0)
-  assert.equal(todayRowsNotShown(null, new Set()), 0)
+test('a kind of work counts all its rows, also those past the ones sent, less its decision cards', () => {
+  const overview = { workByKind: { purchase_order_overdue: 9, reorder_now: 3 } }
+  assert.equal(todayKindCount(overview, 'purchase_order_overdue', 4, new Set()), 9)
+  // Two of the nine are decision cards, shown above; another kind's do not count.
+  assert.equal(todayKindCount(overview, 'purchase_order_overdue', 4, new Set(['purchase_order_overdue:PO-1', 'purchase_order_overdue:PO-9', 'reorder_now:SKU-1'])), 7)
+  // Never fewer than the page lists, and those it lists when no count was sent.
+  assert.equal(todayKindCount(overview, 'reorder_now', 3, new Set(['reorder_now:SKU-9'])), 3)
+  assert.equal(todayKindCount({}, 'reorder_now', 2, new Set()), 2)
+  assert.equal(todayKindCount(null, 'reorder_now', 0, new Set()), 0)
 })
 
-test('Today\'s list says so when only decisions wait, and counts only rows beyond the list', () => {
+test('Today\'s list says so when only decisions wait, and has no line about rows that are not shown', () => {
   const page = read('src/modules/overview/Page.tsx')
-  assert.match(page, /const notShown = todayRowsNotShown\(overview, decisionKeys\)/)
-  assert.match(page, /\{t\("moreNotShown", \{ n: notShown \}\)\}/)
+  // Rows past those sent are counted in their own group, whose list has them; no line that leads nowhere.
+  assert.match(page, /const total = filter === "all" \? todayKindCount\(overview, kind, rows\.length, decisionKeys\) : rows\.length;/)
+  assert.match(page, /\{total > rows\.length \? <Link to=\{KIND_LISTS\[kind\]\}[^\n]*data-testid="today-work-group-list">\{t\("openList", \{ n: total \}\)\}<\/Link> : null\}/)
+  assert.doesNotMatch(page, /not-shown|moreNotShown/)
   assert.doesNotMatch(page, /workTotal - items\.length/)
   assert.match(page, /waiting\.length \? t\("noOtherWork"\) : t\("noWork"\)/)
   // The Overdue view says the same when overdue decisions wait above.

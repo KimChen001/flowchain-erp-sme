@@ -501,7 +501,7 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await expect(page.getByTestId("finance-overview-secondary").getByRole("link", { name: /^(有争议的应收款|Disputed receivables): 0,/ })).toBeVisible();
   await page.getByTestId("finance-overview-cards").getByRole("link", { name: /^(待付款|To pay):/ }).click();
   await expect(page).toHaveURL(/\/app\/finance\/payables\?status=outstanding$/);
-  await expect(page.getByTestId("operational-finance-payable-list")).toContainText("AP-BROWSER-EXACT");
+  await expect(page.getByTestId("operational-finance-payable-list")).toContainText("SUP-INV-BROWSER-EXACT");
   await page.goto("/app/finance/overview");
   // The currency card is one line now.
   await expect(page.getByTestId("finance-currency-limitation")).toContainText(
@@ -530,19 +530,20 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await expect(page.getByTestId("supplier-invoice-match")).not.toContainText(/line-level match exception/);
   await page.goto("/app/finance/payables");
   const payables = page.getByTestId("operational-finance-payable-list");
-  await expect(payables).toContainText("AP-BROWSER-EXACT");
+  await expect(payables).toContainText("SUP-INV-BROWSER-EXACT");
   await expect(payables.getByText(/^(Approved supplier invoices to pay|按单号、供应商和状态查询待付款的已批准采购发票)/)).toBeVisible();
-  // Payables have the receivables page's cards and Actions column.
+  // The receivables page's cards, and rows named by the invoice they are paid on.
   await expect(payables.getByTestId("payable-metrics").getByRole("link")).toHaveCount(4);
-  await expect(payables.getByRole("columnheader", { name: /^(Actions|操作)$/ })).toBeVisible();
-  await expect(payables.getByTestId("payable-row").filter({ hasText: "AP-BROWSER-EXACT" }).getByRole("link", { name: /^(View|查看)$/ })).toBeVisible();
+  await expect(payables.getByRole("columnheader")).toHaveCount(4);
+  await expect(payables.getByTestId("payable-row").filter({ hasText: "SUP-INV-BROWSER-EXACT" }).getByRole("link", { name: "SUP-INV-BROWSER-EXACT" })).toBeVisible();
   // A row nobody has paid on reads "To pay", as the card above and its invoice do.
-  await expect(payables.getByTestId("payable-row").filter({ hasText: "AP-BROWSER-VARIANCE" })).toContainText(/To pay|待付款/);
+  await expect(payables.getByTestId("payable-row").filter({ hasText: "SUP-INV-BROWSER-VARIANCE" })).toContainText(/To pay|待付款/);
+  // Its own AP- number still finds it.
   const payableSearch = payables.getByRole("searchbox", { name: /^(Search|搜索)$/ });
   await payableSearch.fill("AP-BROWSER-VARIANCE");
   await payableSearch.press("Enter");
   await expect(payables.getByTestId("payable-row")).toHaveCount(1);
-  await expect(payables.getByTestId("payable-row")).toContainText("AP-BROWSER-VARIANCE");
+  await expect(payables.getByTestId("payable-row")).toContainText("SUP-INV-BROWSER-VARIANCE");
   await page.goto("/app/finance/credits");
   await expect(page.getByTestId("operational-finance-credit-list")).toContainText(
     "SUP-CREDIT-BROWSER-001",

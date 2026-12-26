@@ -183,6 +183,17 @@ export function InvoiceCredits({ kind, invoiceId, credits }: { kind: CreditKind;
 // obligationPaymentState, which a role that sees no amounts gets too).
 export const fullyCredited = (row: { paymentStatus?: string | null } | null | undefined) => row?.paymentStatus === "credited";
 
+// The credit note lists before the first one: what starts one, and the way there.
+export function NoCreditsYet({ title, detail, to, action }: { title: string; detail: string; to: string; action: string }) {
+  return (
+    <Card className="px-6 py-12 text-center" data-testid="no-credits-yet">
+      <p className="text-sm font-semibold" style={{ color: A.label }}>{title}</p>
+      <p className="mt-1 text-xs" style={{ color: A.sub }}>{detail}</p>
+      <Link className={`${listButtonClass.secondary} mt-4 !no-underline`} to={to}>{action}</Link>
+    </Card>
+  );
+}
+
 // Among an invoice's actions: a credit without a return. The page shows it
 // while something is still owed on the invoice.
 export function CreateInvoiceCredit({ kind, invoiceId }: { kind: CreditKind; invoiceId: string }) {
