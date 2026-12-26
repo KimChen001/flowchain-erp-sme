@@ -24,7 +24,7 @@ test('Today\'s list says so when only decisions wait, and has no line about rows
   const page = read('src/modules/overview/Page.tsx')
   // Rows past those sent are counted in their own group, whose list has them; no line that leads nowhere.
   assert.match(page, /const total = filter === "all" \? todayKindCount\(overview, kind, rows\.length, decisionKeys\) : rows\.length;/)
-  assert.match(page, /\{total > rows\.length \? \(\s+<Link to=\{KIND_LISTS\[kind\]\}[^\n]*data-testid="today-work-group-list">\{t\("openList", \{ n: total \}\)\}<\/Link>/)
+  assert.match(page, /\{total > rows\.length \? \(\s+<Link to=\{KIND_LISTS\[kind\]\}[^\n]*data-testid="today-work-group-list">\{t\("openList"\)\}<\/Link>/)
   assert.doesNotMatch(page, /not-shown|moreNotShown/)
   assert.doesNotMatch(page, /workTotal - items\.length/)
   assert.match(page, /waiting\.length \? t\("noOtherWork"\) : t\("noWork"\)/)

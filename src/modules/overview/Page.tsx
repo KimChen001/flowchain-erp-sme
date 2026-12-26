@@ -33,12 +33,12 @@ type WorkKind =
   | "contract_notice_due" | "contract_ending" | "contract_past_end";
 // The list that has every row of a kind, for the ones past those listed here.
 const KIND_LISTS: Record<WorkKind, string> = {
-  purchase_order_overdue: "/app/procurement/orders", purchase_order_due: "/app/procurement/orders", purchase_order_to_approve: "/app/procurement/orders",
-  purchase_order_change_to_approve: "/app/procurement/orders", draft_purchase_order: "/app/procurement/orders", reorder_now: "/app/inventory/reorder",
+  purchase_order_overdue: "/app/procurement/orders?overdue=true", purchase_order_due: "/app/procurement/orders?status=open", purchase_order_to_approve: "/app/procurement/orders?status=pending_approval",
+  purchase_order_change_to_approve: "/app/procurement/orders", draft_purchase_order: "/app/procurement/orders?status=draft", reorder_now: "/app/inventory/reorder",
   bill_exception: "/app/procurement/bills?status=exception", bill_to_approve: "/app/procurement/bills?status=matched", bill_to_match: "/app/procurement/bills?status=submitted", bill_awaiting_receipt: "/app/procurement/bills",
   customer_invoice_to_issue: "/app/sales/invoices?status=approved", receivable_overdue: "/app/finance/receivables?status=overdue", payable_overdue: "/app/finance/payables?status=overdue",
-  sales_order_to_reserve: "/app/sales/orders", sales_order_to_ship: "/app/sales/orders",
-  purchase_request_to_approve: "/app/procurement/requests", purchase_request_to_convert: "/app/procurement/requests",
+  sales_order_to_reserve: "/app/sales/orders?status=unshipped", sales_order_to_ship: "/app/sales/orders?status=unshipped",
+  purchase_request_to_approve: "/app/procurement/requests?status=submitted", purchase_request_to_convert: "/app/procurement/requests?status=approved",
   contract_notice_due: "/app/contracts", contract_ending: "/app/contracts", contract_past_end: "/app/contracts",
 };
 type WorkItem = {
@@ -422,7 +422,7 @@ function RuntimeHomepage() {
                         <li className="px-3 py-2">
                           {/* More than the page was sent: its list page has them all. */}
                           {total > rows.length ? (
-                            <Link to={KIND_LISTS[kind]} className={`text-xs ${LINK} ${PHONE_TAP}`} data-testid="today-work-group-list">{t("openList", { n: total })}</Link>
+                            <Link to={KIND_LISTS[kind]} className={`text-xs ${LINK} ${PHONE_TAP}`} data-testid="today-work-group-list">{t("openList")}</Link>
                           ) : (
                             <button type="button" className={`text-xs font-medium text-blue-600 hover:underline ${PHONE_TAP}`} onClick={() => setFullKinds((full) => ({ ...full, [kind]: !full[kind] }))} data-testid="today-work-group-all">
                               {fullKinds[kind] ? t("showFewer") : t("showAll", { n: rows.length })}
