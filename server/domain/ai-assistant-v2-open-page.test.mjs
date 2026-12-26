@@ -88,7 +88,8 @@ test('the supplier notes state the scorecard\'s rules, in the words the page sho
     assert.ok(notes.includes(english) && notes.includes(chinese), english)
   }
   for (const label of ['Not sent to supplier', 'vs current date', 'Price variances']) {
-    assert.ok(panel.includes(`["${label}"`), label)
+    // "vs current date" is followed by its rate on the page.
+    assert.ok(panel.includes(`["${label}"`) || panel.includes(`["${label} {`), label)
     assert.ok(notes.includes(label), label)
   }
 })

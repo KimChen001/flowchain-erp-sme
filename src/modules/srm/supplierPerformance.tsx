@@ -282,7 +282,7 @@ function DeliveryItem({ delivery, metric }: { delivery: ScorecardObligation; met
       <div className={`flex flex-wrap items-baseline gap-x-3 ${small}`}>
         <span className="text-[13px] font-semibold"><EntityLink kind="purchase_order" id={delivery.purchaseOrderId} /></span>
         <span style={{ color: A.sub }}>{[tr("dueOn", { date: format.day(delivery.originalPromisedDate) }), together ? arrived(delivery.lines[0]?.firstReceiptDay ?? null) : ""].filter(Boolean).join(" · ")}</span>
-        <span className="ml-auto">{outcome.map(([word, missed], index) => <span key={word} style={{ color: missed ? A.orange : A.sub }}>{index ? " · " : ""}{word}</span>)}</span>
+        <span className="sm:ml-auto">{outcome.map(([word, missed], index) => <span key={word} style={{ color: missed ? A.orange : A.sub }}>{index ? " · " : ""}{word}</span>)}</span>
       </div>
       {delivery.lines.map((line) => (
         <div key={line.purchaseOrderLineId} className={`mt-1 ${behindLine} ${small}`} style={{ color: A.sub }} data-testid={`supplier-performance-line-${line.purchaseOrderLineId}`}>

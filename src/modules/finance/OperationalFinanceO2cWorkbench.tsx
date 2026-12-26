@@ -13,7 +13,7 @@ import { StatusChip, TwoStepAction, shownCustomerInvoiceStatus, useFinanceStatus
 import { PaymentRecords } from "./PaymentRecords";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
-import { A, Card, Field, inputStyle, useConfirm } from "../../components/ui";
+import { A, Card, Field, FoldCard, inputStyle, useConfirm } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, metricGridClass, rowActionClass } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
@@ -1396,6 +1396,10 @@ function InvoiceDetail() {
   ].filter((entry) => entry.at).sort((left, right) => String(left.at).localeCompare(String(right.at)));
   // Oldest first: the server lists them newest first, so the same day keeps the order they were recorded in.
   const payments: any[] = (receivable?.payments || []).slice().reverse().sort((left: any, right: any) => String(left.paymentDate).localeCompare(String(right.paymentDate)));
+  const paymentText = (payment: any) => say(payment.status === "voided" ? "paymentVoided" : "paymentReceived", { amount: money(payment.amount, payment.currency, locale) });
+  const lastPayment = payments[payments.length - 1];
+  const lastEntry = historyEntries[historyEntries.length - 1];
+  const lastStep = lastPayment ? `${paymentText(lastPayment)} · ${formatCalendarDay(lastPayment.paymentDate, locale)}` : lastEntry ? `${lastEntry.label} · ${formatDateTimeInTimeZone(lastEntry.at, locale, timezone)}` : undefined;
   const fact = "text-xs";
   return (
     <div className="space-y-4" data-testid="customer-invoice-detail">
@@ -1473,7 +1477,7 @@ function InvoiceDetail() {
           supplier invoice.
           The subtotal, tax and total follow, in the invoice's currency. */}
       <Card className="p-5" data-testid="customer-invoice-lines">
-        <h3 className="mb-3 font-semibold">{t("finance.lines")}</h3>
+        <h3 className="sr-only">{t("finance.lines")}</h3>
         <div className={tableScrollClass} ref={listTableCardsRef}>
           <table className={`w-full text-left ${tableBodyTextClass}`}>
             <thead>
@@ -1514,19 +1518,19 @@ function InvoiceDetail() {
       {receivable && (
         <Card className="space-y-3 p-5" data-testid="customer-invoice-receivable" id="customer-invoice-receivable">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-semibold">{t("finance.receivables")} · {receivable.obligationNumber || receivable.id}</h3>
-            <div className="flex items-center gap-2">
-              <strong>{money(receivable.outstandingAmount, receivable.currency, locale)}</strong>
+            {/* What is still owed is said with the payments below. */}
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-semibold">{t("finance.receivables")} · {receivable.obligationNumber || receivable.id}</h3>
               <span data-testid="customer-invoice-receivable-status"><StatusChip status={receivableChip(receivable, today)} /></span>
             </div>
+            <div className="text-xs" style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }} data-testid="customer-invoice-receivable-due">{t("finance.dueDate")} {formatCalendarDay(receivable.dueDate, locale)}</div>
           </div>
-          <div className="text-xs" style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }} data-testid="customer-invoice-receivable-due">{t("finance.dueDate")} {formatCalendarDay(receivable.dueDate, locale)}</div>
           <PaymentRecords kind="receivable" obligation={receivable} onDone={load} />
         </Card>
       )}
 
-      {historyEntries.length + payments.length > 0 && <Card className="p-5" data-testid="customer-invoice-history">
-        <h3 className="mb-3 font-semibold">{say("history")}</h3>
+      {/* The last step says how it stands; the rest opens under it. */}
+      {historyEntries.length + payments.length > 0 && <FoldCard title={say("history")} line={lastStep} toggleTestId="customer-invoice-history-toggle" data-testid="customer-invoice-history">
         <ol className="space-y-2 text-sm">
           {historyEntries.map((entry) => (
             <li key={entry.key} className="border-l-2 pl-3" style={{ borderColor: entry.key === "cancelled" ? "#fca5a5" : A.border }} data-testid={`customer-invoice-history-${entry.key}`}>
@@ -1537,13 +1541,13 @@ function InvoiceDetail() {
           {payments.map((payment) => (
             <li key={payment.id} className="border-l-2 pl-3" style={{ borderColor: A.border }} data-testid="customer-invoice-history-payment">
               <div className="font-medium" style={{ color: payment.status === "voided" ? A.sub : A.label }}>
-                {say(payment.status === "voided" ? "paymentVoided" : "paymentReceived", { amount: money(payment.amount, payment.currency, locale) })}
+                {paymentText(payment)}
               </div>
               <div className="text-xs" style={{ color: A.sub }}>{formatCalendarDay(payment.paymentDate, locale)}{payment.reference ? ` · ${payment.reference}` : ""}</div>
             </li>
           ))}
         </ol>
-      </Card>}
+      </FoldCard>}
       {dialog.element}
     </div>
   );

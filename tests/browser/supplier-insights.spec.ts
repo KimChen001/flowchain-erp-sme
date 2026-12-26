@@ -74,8 +74,8 @@ test('Supplier evaluation filters by tier, and a manager sets a tier there with 
   await expect(row(brook).getByTestId('supplier-tier-chip')).toHaveText('Tier 2');
   await expect(row(alder).getByTestId('supplier-tier-chip')).toHaveText('Not tiered');
   // The indicators sit beside the tier: no orders yet, so no spend and no open POs.
-  await expect(row(alder).locator('td').nth(3)).toHaveText('CN¥0.00');
-  await expect(row(alder).locator('td').nth(4)).toHaveText('0');
+  await expect(row(alder).locator('td').nth(1)).toHaveText('CN¥0.00');
+  await expect(row(alder).locator('td').nth(2)).toHaveText('0');
   await expect(page.getByTestId('supplier-evaluation-count')).toHaveText('2 suppliers, 2 shown');
 
   // Tier is a dropdown filter.
@@ -111,7 +111,7 @@ test('Supplier evaluation filters by tier, and a manager sets a tier there with 
   await viewer.getByLabel('Search suppliers', { exact: true }).fill(String(stamp));
   const viewerRow = viewer.getByRole('row').filter({ hasText: alder });
   await expect(viewerRow.getByTestId('supplier-tier-chip')).toHaveText('Tier 1');
-  await expect(viewerRow.locator('td').nth(3)).toHaveText('—');
+  await expect(viewerRow.locator('td').nth(1)).toHaveText('—');
   await expect(viewer.getByTestId('supplier-evaluation-set-tier')).toHaveCount(0);
 
   // In Chinese the tabs and the tier filter read in Chinese.

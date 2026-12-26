@@ -181,7 +181,8 @@ test('suppliers, their evaluation and contracts use the shared search card; the 
     assert.match(source, /<ResetButton onClick=\{resetFilters\} \/>/, file)
     assert.doesNotMatch(source, /<h2 className="fc-section-title"[^>]*>\{(copy|t)\("(Supplier|Contract) search"\)\}<\/h2>/, file)
   }
-  assert.match(read('src/modules/srm/SupplierEvaluationPage.tsx'), /className=\{rowActionClass\.neutral\}>/)
+  // The tier is its own button in the evaluation table: no column of buttons.
+  assert.match(read('src/modules/srm/SupplierEvaluationPage.tsx'), /data-testid="supplier-evaluation-set-tier"[^\n]*\n\s+<TierChip tier=\{row\.tier\} short \/>/)
   const form = read('src/modules/contracts/ContractForm.tsx')
   assert.match(form, /<RequiredNote \/>/)
   assert.doesNotMatch(form, /Required fields/)

@@ -276,6 +276,9 @@ test("a draft customer invoice is cancelled with a reason and its shipment is fr
   await expect(page.getByTestId("customer-invoice-status")).toContainText(/Cancelled|已取消/);
   await expect(page.getByTestId("customer-invoice-cancel")).toHaveCount(0);
   await expect(page.getByTestId("customer-invoice-submit")).toHaveCount(0);
+  // The last step is on the closed history; opening it lists them all.
+  await expect(page.getByTestId("customer-invoice-history")).toContainText("Raised against the wrong shipment");
+  await page.getByTestId("customer-invoice-history-toggle").click();
   await expect(page.getByTestId("customer-invoice-history-cancelled")).toContainText("Raised against the wrong shipment");
 
   // The shipment is offered again, at all it has left to invoice.

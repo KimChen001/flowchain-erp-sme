@@ -148,6 +148,7 @@ test("a customer payment settles the receivable of an issued invoice", async ({ 
   await expect(page.getByTestId("customer-invoice-status")).toContainText(/Paid|已结清/);
   await expect(page.getByTestId("customer-invoice-status")).not.toContainText(/Issued|已开具/);
   await expect(page.getByTestId("customer-invoice-no-actions")).toContainText(/Paid in full|已全额收款/);
+  await page.getByTestId("customer-invoice-history-toggle").click();
   await expect(page.getByTestId("customer-invoice-history-payment")).toContainText("WIRE-77");
 
   // The invoice list says Paid too, and its Paid filter lists it.

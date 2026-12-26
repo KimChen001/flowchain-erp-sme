@@ -187,8 +187,11 @@ test.describe("sales delivery risks with the trial orders", () => {
     await signIn(page);
     await page.goto("/app/sales/risks");
     await settle(page);
-    const multiLine = page.getByRole("row", { name: /LOCAL-TRIAL-SO-101/ });
+    const multiLine = page.getByTestId("delivery-risk-LOCAL-TRIAL-SO-101");
     await expect(multiLine).toContainText("Harbor Supply Co");
+    // Closed, a line says how many of its lines are short; it opens to them.
+    await expect(multiLine).toContainText("3 of 3 lines short");
+    await page.getByTestId("delivery-risk-open-LOCAL-TRIAL-SO-101").click();
     // UI review 8b, finding 15: each short line with its own SKU and
     // quantities, never three SKUs added up; plain words; a reorder link.
     for (const sku of ["TST-001", "TST-002", "TST-003"]) await expect(page.getByTestId("delivery-risk-lines-LOCAL-TRIAL-SO-101")).toContainText(sku);
@@ -200,9 +203,10 @@ test.describe("sales delivery risks with the trial orders", () => {
     await expect(page.getByText("Stock on hand and incoming purchases are not counted here.")).toHaveCount(1);
     await expect(multiLine).not.toContainText("Data limitations");
     await expect(page.getByTestId("delivery-risk-reorder-LOCAL-TRIAL-SO-101")).toHaveAttribute("href", "/app/inventory/reorder");
-    const onHold = page.getByRole("row", { name: /LOCAL-TRIAL-SO-102/ });
+    const onHold = page.getByTestId("delivery-risk-LOCAL-TRIAL-SO-102");
     await expect(onHold).toContainText("Lakeside Outfitters");
     await expect(onHold).toContainText("Blocked");
+    await page.getByTestId("delivery-risk-open-LOCAL-TRIAL-SO-102").click();
     await expect(onHold).toContainText("The order is on hold.");
     // The first card counts every order in the list's own term: "Sales orders".
     await expect(page.getByRole("link", { name: /^Sales orders: [\d,]+,/ })).toBeVisible();
@@ -240,16 +244,18 @@ test.describe("sales delivery risks with the trial orders", () => {
     await page.goto("/app/sales/risks");
     await settle(page);
     await expect(page.getByText("交付风险查询", { exact: true })).toBeVisible();
-    const multiLine = page.getByRole("row", { name: /LOCAL-TRIAL-SO-101/ });
+    const multiLine = page.getByTestId("delivery-risk-LOCAL-TRIAL-SO-101");
+    await page.getByTestId("delivery-risk-open-LOCAL-TRIAL-SO-101").click();
     // Each line by its SKU, as in English (UI review 8b, finding 15).
     for (const sku of ["TST-001", "TST-002", "TST-003"]) await expect(page.getByTestId("delivery-risk-lines-LOCAL-TRIAL-SO-101")).toContainText(sku);
     await expect(multiLine).toContainText("高风险");
     await expect(multiLine).toContainText("订单有部分数量尚未预留或发货。");
     await expect(page.getByText("此处未计入在手库存和在途采购。")).toHaveCount(1);
     await expect(multiLine).toContainText("补货清单");
-    const onHold = page.getByRole("row", { name: /LOCAL-TRIAL-SO-102/ });
+    const onHold = page.getByTestId("delivery-risk-LOCAL-TRIAL-SO-102");
     await expect(onHold).toContainText("Lakeside Outfitters");
     await expect(onHold).toContainText("已阻塞");
+    await page.getByTestId("delivery-risk-open-LOCAL-TRIAL-SO-102").click();
     await expect(onHold).toContainText("订单已暂停。");
     await expect(page.locator("main").first()).not.toContainText(/Unnamed customer|Blocked|and 2 more/);
 

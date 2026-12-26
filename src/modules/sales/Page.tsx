@@ -343,7 +343,7 @@ function RiskOrder({ order, open, onToggle }: { order: SalesOrder; open: boolean
           <div className={small} style={{ color: A.sub }}><span className="font-medium" style={{ color }}>{copy(order.deliveryRiskLabel)}</span> · {summary}</div>
         </div>
         <span className="fc-task-due" style={{ color: A.sub }}>{order.promisedDate ? say(`Promised ${formatCalendarDay(order.promisedDate, locale)}`, `承诺 ${formatCalendarDay(order.promisedDate, locale)}`) : copy("待确认")}</span>
-        <button type="button" className="fc-task-more" aria-expanded={open} aria-label={say(open ? "Hide the lines" : "Show the lines", open ? "收起明细" : "展开明细")} onClick={onToggle} data-testid={`delivery-risk-open-${order.salesOrderId}`}>
+        <button type="button" className="fc-task-more" aria-expanded={open} aria-label={open ? say("Hide the lines", "收起明细") : say("Show the lines", "展开明细")} onClick={onToggle} data-testid={`delivery-risk-open-${order.salesOrderId}`}>
           <ChevronDown size={16} aria-hidden="true" />
         </button>
       </div>

@@ -95,7 +95,7 @@ test("the supplier performance panel and table show the PO-date basis in both la
   assert.match(definition[2], /原始承诺交期是采购订单下达给供应商或首次收货时订单上的日期/)
   assert.doesNotMatch(panel, /审批时的日期|when it was approved/)
   assert.doesNotMatch(panel, /even before it is sent|即使尚未发送给供应商/)
-  assert.deepEqual(copy('notSent'), ['Not sent to supplier: {n}', '未下达：{n} 张'])
+  assert.deepEqual(copy('notSentTitle'), ['Not sent to supplier', '未下达'])
   assert.match(panel, /a line closed with nothing received counts as late/)
   // Settled-sample and waiting copy is distinct from "Fewer than 5 deliveries".
   assert.deepEqual(copy('fewerSettled'), ['Fewer than 5 settled deliveries', '已判定的交付少于 5 次'])

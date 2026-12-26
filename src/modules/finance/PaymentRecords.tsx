@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
-import { CheckCircle2, Info } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import { A, Field } from "../../components/ui";
+import { Reveal } from "../../components/motion/Motion";
 import { FormActionBar, focusFirstInvalid } from "../../components/ui/formLayout";
 import { listTableCardsRef, tableBodyTextClass } from "../../components/ui/workbenchTable";
 import { typography } from "../../components/ui/typography";
@@ -253,8 +254,11 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
     </>
   ) : null;
   return (
-    <div ref={formRef} className="space-y-3 rounded-xl border border-slate-200 p-3" data-testid="payment-record-panel">
-      <div className="text-sm font-semibold">{t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}</div>
+    <div ref={formRef} className="space-y-3 border-t border-slate-100 pt-3" data-testid="payment-record-panel">
+      <div>
+        <div className="text-sm font-semibold">{t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}</div>
+        <p className="mt-0.5 text-xs text-slate-500">{t(kind === "payable" ? "finance.paymentNoMoney" : "finance.receiptNoMoney")}</p>
+      </div>
       <div className="grid gap-3 md:grid-cols-3">
         <Field label={t("finance.paymentDate")} required error={problems.fields.date}>
           <input type="date" data-testid="payment-date" className={`${field} w-full`} value={paymentDate} max={today()} onChange={(event) => edit(setPaymentDate)(event.target.value)} />
@@ -314,10 +318,6 @@ export function PaymentRecords({ kind, obligation, onDone }: {
           {" · "}{t("finance.outstanding")} {money(obligation.outstandingAmount, obligation.currency, locale)}
         </div>
       </div>
-      <div className="flex gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-        <Info className="mt-0.5 shrink-0" size={14} />
-        <span>{t(kind === "payable" ? "finance.paymentNoMoney" : "finance.receiptNoMoney")}</span>
-      </div>
       {payments.length ? (
         // Phones show each payment as a card (listTableCardsRef): the date first.
         <div className="overflow-x-auto" ref={listTableCardsRef}>
@@ -362,17 +362,19 @@ export function PaymentRecords({ kind, obligation, onDone }: {
             </tbody>
           </table>
         </div>
-      ) : (
-        <p className="text-xs text-slate-500" data-testid="payment-records-empty">{t(kind === "payable" ? "finance.noPaymentsMade" : "finance.noPaymentsReceived")}</p>
-      )}
-      {canRecord && !open && (
-        <button type="button" data-testid="payment-record" className={listButtonClass.primary} onClick={() => setOpen(true)}>
-          {t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}
-        </button>
-      )}
-      {canRecord && open && (
+      ) : null}
+      {/* What has been paid so far, or nothing yet, and the way to add one: one row. */}
+      {(!payments.length || (canRecord && !open)) && <div className="flex flex-wrap items-center justify-between gap-2">
+        {payments.length ? <span /> : <p className="text-xs text-slate-500" data-testid="payment-records-empty">{t(kind === "payable" ? "finance.noPaymentsMade" : "finance.noPaymentsReceived")}</p>}
+        {canRecord && !open && (
+          <button type="button" data-testid="payment-record" className={listButtonClass.primary} onClick={() => setOpen(true)}>
+            {t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}
+          </button>
+        )}
+      </div>}
+      <Reveal open={canRecord && open}>
         <RecordPaymentForm kind={kind} obligation={obligation} onClose={() => setOpen(false)} onDone={() => { setOpen(false); onDone(); }} />
-      )}
+      </Reveal>
     </div>
   );
 }

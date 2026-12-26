@@ -30,36 +30,48 @@ test("the supplier Performance tab shows on time against the date on the PO and 
   await page.goto("/app/master-data/suppliers/LOCAL-DEMO-SUP-005");
   await page.getByTestId("supplier-tab-performance").click();
   const panel = page.getByTestId("supplier-performance-panel");
-  await expect(panel.getByRole("heading", { name: "Supplier performance" })).toBeVisible();
+  // The tab is its title, so the panel says it to a screen reader only.
+  await expect(panel).toHaveAccessibleName("Supplier performance");
+  await expect(panel.getByRole("heading")).toHaveCount(0);
   // Until suppliers confirm dates, the measure names the date on the PO.
   await expect(panel.getByTestId("supplier-performance-basis")).toHaveText("It may be the buyer's need date, not one the supplier confirmed.");
   const onTime = panel.getByTestId("supplier-performance-on-time");
-  await expect(onTime).toContainText("On time vs the date on the PO · vs current date");
-  await expect(onTime).toContainText("66.7% · 100%");
-  await expect(onTime).toContainText("4/6 · 6/6");
+  await expect(onTime).toContainText("On time vs the date on the PO");
+  await expect(onTime).toContainText("66.7%");
+  // Against the current date only where a revised date makes it another rate.
+  await expect(onTime).toContainText("4/6 · vs current date 100% (6/6)");
   await expect(onTime).not.toContainText("overdue");
   const otif = panel.getByTestId("supplier-performance-otif");
-  await expect(otif).toContainText("OTIF vs the date on the PO · vs current date");
-  await expect(otif).toContainText("50% · 83.3%");
+  await expect(otif).toContainText("OTIF vs the date on the PO");
+  await expect(otif).toContainText("50%");
+  await expect(otif).toContainText("vs current date 83.3% (5/6)");
   await expect(panel).toContainText("2 lines had their promised date revised after the PO was issued.");
 
-  // The figure drills down to its deliveries and their lines: the re-promised
-  // orders are marked.
+  // A figure opens in place to its deliveries and their lines, the ones that
+  // missed it first; the re-promised orders are marked. One is open at a time.
+  const drilldownOf = (metric: string) => panel.locator(`[data-testid="supplier-performance-drilldown"][data-metric="${metric}"]`);
   await onTime.click();
-  const drilldown = panel.getByTestId("supplier-performance-drilldown");
-  await expect(drilldown).toContainText("Deliveries behind On time vs the date on the PO");
+  await expect(onTime).toHaveAttribute("aria-expanded", "true");
+  let drilldown = drilldownOf("onTime");
+  await expect(drilldown).toHaveAccessibleName("Deliveries behind On time vs the date on the PO");
+  await expect(drilldown.locator("li")).toHaveCount(6);
+  await expect(drilldown.locator("li").first()).toContainText(/\d+ days? late/);
+  await expect(drilldown.locator("li").last()).toContainText("On time");
   // How sure the rate is shows with its deliveries, not under every figure.
   await expect(drilldown.getByTestId("supplier-performance-range")).toHaveText(/^From 6 deliveries, the true rate is likely between [\d.]+% and [\d.]+% \(95% range\)\.$/);
   await panel.getByTestId("supplier-performance-lines").click();
+  await expect(drilldown).toHaveCount(0);
+  drilldown = drilldownOf("all");
   const revised = drilldown.getByTestId("supplier-performance-line-LOCAL-DEMO-PO-033-LINE-001");
-  await expect(revised).toContainText("Revised");
-  await expect(revised).toContainText("Late");
+  await expect(revised).toContainText("Revised to");
+  await expect(drilldown.locator("li").filter({ has: revised })).toContainText(/\d+ days? late/);
   await expect(drilldown.getByTestId("supplier-performance-line-LOCAL-DEMO-PO-023-LINE-001")).toHaveCount(0);
 
   // PO-023 is listed apart, as not sent to the supplier.
   await panel.getByTestId("supplier-performance-not-sent").click();
-  await expect(panel.getByTestId("supplier-performance-not-sent")).toHaveText("Not sent to supplier: 1");
-  await expect(drilldown.getByRole("heading", { name: "Not sent to supplier" })).toBeVisible();
+  await expect(panel.getByTestId("supplier-performance-not-sent")).toHaveText("Not sent to supplier1");
+  drilldown = drilldownOf("notSent");
+  await expect(drilldown).toHaveAccessibleName("Not sent to supplier");
   await expect(drilldown.getByTestId("supplier-performance-not-sent-LOCAL-DEMO-PO-023-LINE-001")).toContainText("TST-005");
 
   // Where the assistant does not answer, the definition unfolds on the page.
@@ -68,9 +80,16 @@ test("the supplier Performance tab shows on time against the date on the PO and 
   await expect(panel.getByTestId("supplier-performance-definition")).toContainText("may be the buyer's need date");
 
   // A shorter period has too few deliveries for percentages.
-  await panel.getByRole("button", { name: "Last 30 days" }).click();
-  await expect(panel.getByTestId("supplier-performance-insufficient")).toContainText("Fewer than 5 deliveries · 3 deliveries");
-  await expect(panel.getByTestId("supplier-performance-on-time")).toContainText("Fewer than 5 deliveries");
+  await panel.getByRole("button", { name: "30 days", exact: true }).click();
+  await expect(panel.getByTestId("supplier-performance-insufficient")).toHaveText("Fewer than 5 deliveries, so no percentages.");
+  await expect(panel.getByTestId("supplier-performance-lines")).toContainText("3");
+  await expect(panel.getByTestId("supplier-performance-on-time")).toContainText("—");
+  await expect(panel.getByTestId("supplier-performance-on-time")).not.toContainText("%");
+
+  // The dates themselves, and the grace days, open from the period's button.
+  await panel.getByTestId("supplier-performance-scope").click();
+  await panel.getByLabel("Grace days").selectOption("3");
+  await expect(panel.getByTestId("supplier-performance-scope")).toContainText("3 grace days");
 
   const text = await panel.innerText();
   expect(text.split(/\n+/).filter((line) => CJK.test(line))).toEqual([]);
@@ -97,14 +116,14 @@ test("the Performance tab reads in Chinese with the same figures and number form
   await page.goto("/app/master-data/suppliers/LOCAL-DEMO-SUP-005");
   await page.getByTestId("supplier-tab-performance").click();
   const panel = page.getByTestId("supplier-performance-panel");
-  await expect(panel.getByRole("heading", { name: "供应商绩效" })).toBeVisible();
+  await expect(panel).toHaveAccessibleName("供应商绩效");
   await expect(panel.getByTestId("supplier-performance-basis")).toContainText("采购方的需求日期");
   const onTime = panel.getByTestId("supplier-performance-on-time");
-  await expect(onTime).toContainText("按采购订单日期准时率 · 按当前日期");
+  await expect(onTime).toContainText("按采购订单日期准时率");
   // Language changes the copy, not the workspace's number format.
-  await expect(onTime).toContainText("66.7% · 100%");
+  await expect(onTime).toContainText("按当前日期 100%（6/6）");
   await expect(panel.getByTestId("supplier-performance-otif")).toContainText("按采购订单日期 OTIF");
-  await expect(panel.getByTestId("supplier-performance-not-sent")).toHaveText("未下达：1 张");
+  await expect(panel.getByTestId("supplier-performance-not-sent")).toHaveText("未下达1");
   await panel.getByTestId("supplier-performance-definition-toggle").click();
   await expect(panel.getByTestId("supplier-performance-definition")).toContainText("原始承诺交期");
   await expect(panel.getByTestId("supplier-performance-definition")).toContainText("采购方的需求日期");
