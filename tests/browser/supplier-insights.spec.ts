@@ -151,7 +151,7 @@ test('Supplier prices lists every item-supplier link and hides the reference pri
   await expect(row).toHaveCount(1);
   await expect(row.getByRole('link', { name: `PRC-${stamp}` })).toHaveAttribute('href', `/app/master-data/items/${itemId}`);
   await expect(row.getByRole('link', { name: `Cedar Valves ${stamp}` })).toHaveAttribute('href', `/app/master-data/suppliers/${supplier.id}`);
-  await expect(row.getByTestId('item-supplier-price')).toHaveText('12.50');
+  await expect(row.getByTestId('item-supplier-price')).toHaveText('$12.50');
   await expect(row).toContainText(`CV-${stamp}`);
   await expect(row).toContainText('9 days');
   await expect(row).toContainText('Preferred');
