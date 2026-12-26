@@ -188,6 +188,12 @@ test("a long list is drawn 50 rows at a time in rank order, with the true total,
   await expect(pager).toContainText("Page 1 of 2 · 80 results");
   await expect(rows).toHaveCount(50);
   await expect(rows.first()).toHaveAttribute("data-testid", "reorder-row-RL-002");
+
+  // The header's own menu opens over the tabs held against it.
+  await pager.scrollIntoViewIfNeeded();
+  await page.locator("header button").last().click();
+  await page.getByRole("button", { name: "My profile" }).click();
+  await expect(page).toHaveURL(/\/app\/settings\/profile/);
 });
 
 test("on a phone each row is a short card, its figures open in two columns", async ({ page }) => {
