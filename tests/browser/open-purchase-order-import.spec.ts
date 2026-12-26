@@ -253,7 +253,7 @@ test('sales history is imported, counts in demand, and is removed as a whole fil
   await shot(page, 's3-order-en')
   const orderUrl = page.url()
   await page.goto('/app/sales/orders')
-  await expect(page.getByText('Imported · SALE-1', { exact: true })).toBeVisible()
+  await expect(page.getByText('Imported SALE-1', { exact: true })).toBeVisible()
   await shot(page, 's4-list-en')
 
   await page.goto('/app/inventory/demand?item=browser-import-item')
@@ -269,7 +269,7 @@ test('sales history is imported, counts in demand, and is removed as a whole fil
   await page.goto(orderUrl)
   await expect(page.getByTestId('sales-order-imported')).toHaveCount(0)
   await page.goto('/app/sales/orders')
-  await expect(page.getByText(/^Imported · /)).toHaveCount(0)
+  await expect(page.getByText(/^Imported /)).toHaveCount(0)
 })
 
 test('the sales history import reads in Chinese and fits a phone', async ({ page }) => {
