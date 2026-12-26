@@ -33,7 +33,7 @@ const COPY = {
   priceAboveZero: ["Enter a price above zero, or leave it blank.", "价格请输入大于 0 的数，或留空。"],
 } as const;
 
-export function SuppliedItemTermsRow({ colSpan, itemLabel, currency, terms, priceHidden, onSave, onCancel }: {
+export function SuppliedItemTermsRow({ colSpan, itemLabel, currency, terms, priceHidden, onSave, onCancel, actions }: {
   colSpan: number;
   itemLabel: string;
   currency: string;
@@ -43,6 +43,8 @@ export function SuppliedItemTermsRow({ colSpan, itemLabel, currency, terms, pric
   priceHidden: boolean;
   onSave: (changes: Partial<SuppliedItemTerms>) => Promise<boolean>;
   onCancel: () => void;
+  // What else can be done with the item, on the right of Save.
+  actions?: React.ReactNode;
 }) {
   const { language, locale } = useI18n();
   const say = (key: keyof typeof COPY, values: Record<string, string> = {}) =>
@@ -99,9 +101,10 @@ export function SuppliedItemTermsRow({ colSpan, itemLabel, currency, terms, pric
         <p className="mt-1 text-xs" style={{ color: problems.length ? A.danger : A.sub }} role={problems.length ? "alert" : undefined}>
           {problems.length ? problems.map((problem) => say(problem)).join(" ") : say(nothing ? "nothingChanged" : "blank")}
         </p>
-        <div className="mt-2 flex gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <button type="button" className={rowActionClass.neutral} disabled={saving} onClick={onCancel}>{say("cancel")}</button>
           <button type="button" className={rowActionClass.primary} disabled={saving || problems.length > 0 || nothing} onClick={() => void save()} data-testid="supplied-item-terms-save">{say(saving ? "saving" : "save")}</button>
+          {actions ? <span className="ml-auto flex gap-2">{actions}</span> : null}
         </div>
       </td>
     </tr>

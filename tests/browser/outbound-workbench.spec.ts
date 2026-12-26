@@ -557,11 +557,16 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
   await expect(page.getByTestId("sales-order-progress")).toBeVisible();
   await expect(page.getByTestId("sales-order-step-ordered")).toHaveAttribute("data-status", "done");
   await expect(page.getByTestId("sales-order-step-reserved")).toHaveAttribute("data-status", "current");
+  // Nothing shipped is said once: a count of 0 has no "No shipments" after it.
+  await expect(page.getByTestId("smart-link-shipment-none")).toHaveText(/^(Shipments|发货单) 0\s*$/);
+  await expect(page.getByTestId("smart-link-inventory_movement-none")).toHaveText(/^(Inventory movements|库存流水) 0\s*$/);
   await page.getByTestId("open-reserve-all").click();
   await expect(page.getByTestId("bulk-plan").getByRole("listitem")).toHaveCount(2);
   await expect(page.getByTestId("confirm-reserve-all")).toBeEnabled();
   await page.getByTestId("confirm-reserve-all").click();
   await expect(page.getByTestId("sales-order-step-reserved")).toHaveAttribute("data-status", "done");
+  // A finished step does not repeat its own name under it.
+  await expect(page.getByTestId("sales-order-step-reserved")).toHaveText(/^(Reserved|预留)$/);
 
   await page.getByTestId("open-ship-all").click();
   await expect(page.getByTestId("bulk-plan").getByRole("listitem")).toHaveCount(2);

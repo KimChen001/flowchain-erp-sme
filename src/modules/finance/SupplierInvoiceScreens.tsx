@@ -696,6 +696,12 @@ function DuplicateApprovalDetail({ issue }: { issue: Issue }) {
 // flag with a reason or cancels this bill; nothing is held on its own. Once
 // this bill is past approval (approved, held or cancelled) its flags are
 // shown for information.
+// Every check was run and found nothing: the header says so in a word. The
+// card is for what a reader has to look at.
+const duplicatesClear = (checks: DuplicateChecksData) =>
+  !checks.flags.length && !checks.notChecked.length && !checks.possibleHidden && !checks.reviews.some((review) => review.stale);
+const matchClear = (match: any) => match?.status === "matched" && !(match.exceptions || []).length;
+
 function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { id: string; version: number; invoiceNumber?: string }; checks: DuplicateChecksData; canDismiss: boolean; onDone: () => void }) {
   const { t, locale, language } = useI18n();
   const base = `/api/finance/supplier-invoices/${encodeURIComponent(invoice.id)}`;
@@ -723,14 +729,14 @@ function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { i
   const stale = checks.reviews.filter((review) => review.stale);
   return (
     <Card className="space-y-3 p-5" data-testid="supplier-invoice-duplicates">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.duplicates.title")}</h2>
-        <span className="text-xs text-slate-500" data-testid="duplicate-window">{t("finance.duplicates.window", { days: checks.windowDays })}</span>
-      </div>
+      <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.duplicates.title")}</h2>
       {checks.notChecked.map((code) => <p key={code} className="text-xs text-amber-700" data-testid={`duplicate-not-checked-${code}`}>{notCheckedText[code] || code}</p>)}
       {checks.possibleHidden && <p className="text-xs text-slate-500" data-testid="duplicate-amount-hidden">{t("finance.duplicates.amountHidden")}</p>}
-      {showNone && numberChecked && <p className="text-sm text-slate-500" data-testid="duplicate-none-number">{t("finance.duplicates.noneNumber")}</p>}
-      {showNone && amountChecked && <p className="text-sm text-slate-500" data-testid="duplicate-none-amount">{t("finance.duplicates.noneAmount", { days: checks.windowDays })}</p>}
+      {showNone && (numberChecked || amountChecked) && (
+        <p className="text-sm text-slate-500" data-testid="duplicate-none">
+          {t(numberChecked && amountChecked ? "finance.duplicates.none" : numberChecked ? "finance.duplicates.noneNumber" : "finance.duplicates.noneAmount", { days: checks.windowDays })}
+        </p>
+      )}
       {checks.flags.map((flag) => (
         <div key={`${flag.kind}-${flag.otherInvoiceId}`} className={`space-y-2 rounded-xl p-3 text-sm ${flag.status === "open" ? "border border-amber-200 bg-amber-50" : "bg-slate-50"}`} data-testid="duplicate-flag" data-kind={flag.kind} data-status={flag.status}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1239,7 +1245,7 @@ export function SupplierInvoiceDetail() {
       {error && <Notice>{error}</Notice>}
       <Card className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             {/* The status beside the number, as on every detail page (design audit U-17). */}
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="fc-page-title" style={{ color: A.label }}>{data.invoiceNumber}</h1>
@@ -1256,10 +1262,12 @@ export function SupplierInvoiceDetail() {
               {data.relatedPoId && <>{" · "}<BusinessEntityLink entityType="three_way_match" entityId={`MATCH-${data.id}`}>{t("finance.threeWayMatch")}</BusinessEntityLink></>}
             </p>
             {/* The facts as the PO and request overviews show them: a grey label over a semibold value. */}
-            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3" data-testid="supplier-invoice-facts">
+            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))]" data-testid="supplier-invoice-facts">
               <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.invoiceDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-date">{formatCalendarDay(data.invoiceDate, locale)}</dd></div>
               <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.dueDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-due-date">{formatCalendarDay(data.dueDate, locale)}</dd></div>
               <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.currency")}</dt><dd className={FACT_VALUE} style={{ color: A.label }} data-testid="supplier-invoice-currency-fact">{data.currency || "—"}</dd></div>
+              {data.match && matchClear(data.match) && <div data-testid="supplier-invoice-match"><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.threeWayMatch")}</dt><dd className="mt-1"><StatusChip status="matched" /></dd></div>}
+              {data.duplicateChecks && duplicatesClear(data.duplicateChecks) && <div data-testid="supplier-invoice-duplicates"><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.duplicates.title")}</dt><dd className={FACT_VALUE} style={{ color: A.label }} title={t("finance.duplicates.none", { days: data.duplicateChecks.windowDays })} data-testid="duplicate-none">{say("None found", "未发现重复")}</dd></div>}
             </dl>
           </div>
           <div className="text-right">
@@ -1285,7 +1293,7 @@ export function SupplierInvoiceDetail() {
         </div>
       </Card>
 
-      {data.duplicateChecks && <DuplicateChecks invoice={data} checks={data.duplicateChecks} canDismiss={actions.includes("dismiss_duplicate")} onDone={load} />}
+      {data.duplicateChecks && !duplicatesClear(data.duplicateChecks) && <DuplicateChecks invoice={data} checks={data.duplicateChecks} canDismiss={actions.includes("dismiss_duplicate")} onDone={load} />}
 
       <Card className="p-5">
         <h2 className="fc-section-title mb-3" style={{ color: A.label }}>{t("finance.lines")}</h2>
@@ -1311,7 +1319,7 @@ export function SupplierInvoiceDetail() {
         </div>
       </Card>
 
-      {data.match && <MatchCard invoice={data} onDone={load} />}
+      {data.match && !matchClear(data.match) && <MatchCard invoice={data} onDone={load} />}
 
       {payable && (
         <Card className="space-y-3 p-5" data-testid="supplier-invoice-payable" id="supplier-invoice-payable">

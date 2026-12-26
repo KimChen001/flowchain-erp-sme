@@ -36,21 +36,25 @@ test('a manager sets a tier with a reason and an owner; the list shows no tier a
   await expect(row(strategic).getByTestId('supplier-tier-chip')).toHaveCount(0);
   await expect(page.getByRole('columnheader', { name: 'Tier', exact: true })).toHaveCount(0);
 
-  // The tier needs a reason; the panel says what each tier means.
+  // The tier needs a reason; the form says what each tier means.
   await page.goto(`/app/master-data/suppliers/${strategicId}`);
   const panel = page.getByTestId('supplier-tier-panel');
-  await expect(panel).toContainText('Nobody has decided yet.');
+  await expect(panel.getByTestId('supplier-tier-name')).toHaveText('Not tiered');
   await panel.getByTestId('supplier-change-tier').click();
   const form = panel.getByTestId('supplier-tier-form');
+  await expect(form).toContainText('Nobody has decided yet.');
   await form.getByLabel('Tier 1 · Strategic', { exact: true }).check();
   await form.getByRole('button', { name: 'Save tier' }).click();
   await expect(form.getByText('Enter a reason of 3 to 500 characters.', { exact: true })).toBeVisible();
   await form.getByLabel('Reason').fill('Only approved source of the drive motor');
   await form.getByRole('button', { name: 'Save tier' }).click();
   await expect(form).toHaveCount(0);
-  await expect(panel.getByTestId('supplier-tier-chip')).toHaveText('Tier 1 · Strategic');
+  await expect(panel.getByTestId('supplier-tier-name')).toHaveText('Tier 1 · Strategic');
   await expect(panel.getByTestId('supplier-tier-reason')).toHaveText('Only approved source of the drive motor');
-  await expect(panel.getByTestId('supplier-tier-history')).toContainText('Not tiered → Tier 1');
+  // One change says no more than the line above, so there is no history yet.
+  await expect(panel.getByTestId('supplier-tier-history-toggle')).toHaveCount(0);
+  // Today's reason stands above; the panel says it once.
+  await expect(panel.getByText('Only approved source of the drive motor')).toHaveCount(1);
   await expect(panel).not.toContainText(/[㐀-鿿]/);
 
   // The owner comes from the workspace's active users.
@@ -58,6 +62,8 @@ test('a manager sets a tier with a reason and an owner; the list shows no tier a
   await panel.getByLabel('Business owner', { exact: true }).selectOption({ label: userName });
   await panel.getByRole('button', { name: 'Save owner' }).click();
   await expect(panel.getByTestId('supplier-owner')).toHaveText(userName);
+  await panel.getByTestId('supplier-tier-history-toggle').click();
+  await expect(panel.getByTestId('supplier-tier-history')).toContainText('Not tiered → Tier 1');
   await expect(panel.getByTestId('supplier-tier-history')).toContainText(`No owner → ${userName}`);
 
   // Back on the list: Managed by me picks it out.
@@ -79,16 +85,15 @@ test('the tier panel reads in Chinese, and read-only users cannot change it', as
   expect(set.status()).toBe(200);
   await page.goto(`/app/master-data/suppliers/${id}`);
   const panel = page.getByTestId('supplier-tier-panel');
-  await expect(panel.getByTestId('supplier-tier-chip')).toHaveText('二级 · 核心');
-  await expect(panel).toContainText('常用的已批准来源，有替代来源或影响有限。');
+  await expect(panel.getByTestId('supplier-tier-name')).toHaveText('二级 · 核心');
+  await expect(panel.getByTitle('常用的已批准来源，有替代来源或影响有限。')).toBeVisible();
   await expect(panel.getByTestId('supplier-change-tier')).toHaveText('调整层级');
-  await expect(panel.getByTestId('supplier-tier-history')).toContainText('未分级 → 二级');
 
   const viewer = await page.context().newPage();
   await login(viewer, 'en-US', 'viewer');
   await viewer.goto(`/app/master-data/suppliers/${id}`);
   const readOnly = viewer.getByTestId('supplier-tier-panel');
-  await expect(readOnly.getByTestId('supplier-tier-chip')).toHaveText('Tier 2 · Core');
+  await expect(readOnly.getByTestId('supplier-tier-name')).toHaveText('Tier 2 · Core');
   await expect(readOnly.getByTestId('supplier-change-tier')).toHaveCount(0);
   await expect(readOnly.getByTestId('supplier-change-owner')).toHaveCount(0);
 });

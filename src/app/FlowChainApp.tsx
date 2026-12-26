@@ -1420,8 +1420,8 @@ export default function FlowChainApp() {
             <span className="fc-label min-w-0 truncate font-medium" style={{ color: A.label }} title={workspaceName || user.company}>
               {workspaceName || user.company}
             </span>
-            {/* On a phone only a dot shows; its words stay for assistive technology. */}
-            {localStatus && <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-100 px-1.5 py-1 text-xs font-semibold leading-none text-amber-800 sm:px-2 sm:py-0.5 sm:leading-5" title={(() => { const badge = LOCAL_BADGE_COPY[language === "en-US" ? "en-US" : "zh-CN"]; return `${badge.user} ${user.email} · ${badge.data} ${localStatus.publicData ? localStatus.publicData.dataset.toUpperCase() : badge.none} · ${localStatus.universalIntakeEnabled ? badge.intakeOn : badge.intakeOff}`; })()}><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-600 sm:hidden" /><span className="sr-only sm:not-sr-only sm:whitespace-nowrap">{language === "en-US" ? "Local development" : "本地开发"}</span></span>}
+            {/* Below a desktop width only a dot shows; its words stay for assistive technology. */}
+            {localStatus && <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-100 px-1.5 py-1 text-xs font-semibold leading-none text-amber-800 lg:px-2 lg:py-0.5 lg:leading-5" title={(() => { const badge = LOCAL_BADGE_COPY[language === "en-US" ? "en-US" : "zh-CN"]; return `${badge.user} ${user.email} · ${badge.data} ${localStatus.publicData ? localStatus.publicData.dataset.toUpperCase() : badge.none} · ${localStatus.universalIntakeEnabled ? badge.intakeOn : badge.intakeOff}`; })()}><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-600 lg:hidden" /><span className="sr-only lg:not-sr-only lg:whitespace-nowrap">{language === "en-US" ? "Local development" : "本地开发"}</span></span>}
             {localStatus?.publicData && (
               <button
                 type="button"

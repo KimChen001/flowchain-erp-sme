@@ -17,11 +17,13 @@ const routeFor: Record<EntityKind, (id: string) => string> = {
   contract: (id) => `/app/contracts/${encodeURIComponent(id)}`,
 };
 
-// `number`: the document number when the payload carries it (purchase requests, RFQs and purchase orders).
+// `number`: the document number people read, when the payload carries it.
 export function EntityLink({ kind, id, number, children, className = "" }: { kind: EntityKind; id?: string | null; number?: string | null; children?: ReactNode; className?: string }) {
   const value = String(id || "").trim();
-  // Purchase requests, RFQs and purchase orders are shown by their number; the id stays in the link.
-  const shown = useDocumentNumber(isDocumentNumberType(kind) ? kind : null, value, number) || value;
+  // Purchase requests, RFQs and purchase orders are shown by their number, looked up when the payload has none;
+  // any other record by the number it is given (a supplier invoice in the workbench). The id stays in the link.
+  const documentNumber = useDocumentNumber(isDocumentNumberType(kind) ? kind : null, value, number);
+  const shown = (isDocumentNumberType(kind) ? documentNumber : String(number || "").trim()) || value;
   const text = children === undefined || children === null || children === value ? shown : children;
   if (!value) return <span className={className}>{children}</span>;
   return <Link className={`fc-entity-link font-semibold text-blue-600 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 ${className}`} to={routeFor[kind](value)}>{text}</Link>;

@@ -1,13 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { apiJson } from "../../lib/api-client";
 import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
+import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
-import { ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, thClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
 
@@ -1714,7 +1715,6 @@ function OperationDetail({
     ...(total !== null ? [[say("Total quantity", "合计数量"), quantityText(total, [...units][0])] as [string, string]] : []),
     ...(samePlace ? [[say("Warehouse / location", "仓库 / 库位"), samePlace] as [string, string]] : []),
     [say("Posted", "过账时间"), document.postedAt ? formatDateTimeInTimeZone(document.postedAt, locale, timezone) : say("Not posted", "未过账")],
-    ...(document.notes ? [[say("Notes", "备注"), String(document.notes)] as [string, string]] : []),
   ];
   const itemCell = (line: any) => (
     <td className="px-3 py-2">
@@ -1757,30 +1757,21 @@ function OperationDetail({
   return (
     <div className="space-y-4" data-testid={`inventory-${kind}-workbench`}>
       {dialog.element}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="fc-page-title" style={{ color: A.label }}>{title}</h1>
-          <div className="mt-2 flex gap-2">
-            <Status value={documentStatus(document)} />
-          </div>
-        </div>
-        <Link
-          className={listButtonClass.secondary}
-          to={`/app/inventory/${kind === "transfer" ? "transfers" : kind === "count" ? "counts" : "adjustments"}`}
-        >
-          {copy("返回列表")}
-        </Link>
-      </div>
+      <Link
+        className={backLinkClass}
+        to={`/app/inventory/${kind === "transfer" ? "transfers" : kind === "count" ? "counts" : "adjustments"}`}
+      >
+        <ArrowLeft size={13} />{copy("返回列表")}
+      </Link>
       <ReadOnly entry={entry} />
+      {/* One header card, as on every record page: number, status and facts. */}
       <Card className="p-5" data-testid="inventory-operation-facts">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs lg:grid-cols-4">
-          {facts.map(([label, value]) => (
-            <div key={label} className={label === say("Notes", "备注") ? "col-span-2" : ""}>
-              <dt style={{ color: A.sub }}>{label}</dt>
-              <dd className="mt-1 font-medium" style={{ color: A.label }}>{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="fc-page-title" style={{ color: A.label }}>{title}</h1>
+          <Status value={documentStatus(document)} />
+        </div>
+        <OverviewFieldGrid className="mt-4" fields={facts.map(([label, value]) => ({ label, value }))} />
+        {document.notes ? <p className="mt-3 text-xs leading-5" style={{ color: A.sub }}>{String(document.notes)}</p> : null}
       </Card>
       {kind === "count" && (
         <Card className="p-5">

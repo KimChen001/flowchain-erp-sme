@@ -155,7 +155,7 @@ const COPY = {
   noneAvailable: ["Nothing available", "无可用库存"],
   noneAvailableNote: ["Items with a warning and no stock available", "有预警且没有可用库存的物料"],
   searchBalances: ["Inventory search", "库存查询"],
-  searchBalancesSubtitle: ["Only posted stock is shown. Search by SKU or item, warehouse and stock status.", "仅显示已过账的库存记录。可按 SKU 或物料、仓库和库存状态查询。"],
+  searchBalancesSubtitle: ["Only posted stock is shown.", "仅显示已过账的库存记录。"],
   searchWarnings: ["Warning search", "预警查询"],
   searchWarningsSubtitle: ["Items to reorder, and items below their safety stock.", "需要补货的物料，以及低于安全库存的物料。"],
   searchMovements: ["Movement search", "流水查询"],

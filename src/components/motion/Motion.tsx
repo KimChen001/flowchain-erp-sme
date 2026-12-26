@@ -1,6 +1,6 @@
 import React from "react";
-import { MotionConfig, motion, useReducedMotionConfig } from "motion/react";
-import { A } from "../ui";
+import { AnimatePresence, MotionConfig, motion, useReducedMotionConfig } from "motion/react";
+import { A } from "../ui/tokens";
 
 // Motion across the app is quiet and short: content fades in with a small
 // rise, the active section tab slides, and dialogs scale in. With the
@@ -56,5 +56,19 @@ export function PageSkeleton({ label }: { label: string }) {
         <div className="mt-4 space-y-3">{[0, 1, 2, 3, 4, 5].map((item) => block("h-4 w-full", item))}</div>
       </div>
     </div>
+  );
+}
+
+// What opens below a row: it grows from nothing and closes the same way, so the
+// eye sees where it came from. Closed, it is not in the page.
+export function Reveal({ open, children }: { open: boolean; children: React.ReactNode }) {
+  return (
+    <AnimatePresence initial={false}>
+      {open ? (
+        <motion.div className="overflow-hidden" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.22, ease: EASE }}>
+          {children}
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }

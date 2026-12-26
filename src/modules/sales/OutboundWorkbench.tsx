@@ -2283,6 +2283,10 @@ function OrderDetail({ id }: { id: string }) {
             ? say(`${unpaid} ${unpaid === 1 ? "invoice" : "invoices"} to be paid`, `${unpaid} 张发票待收款`)
             : "",
   };
+  // A note adds to its step's name: a finished step does not say its name
+  // again, and an order not shipped yet says so once, under Shipped.
+  for (const key of ["reserved", "invoiced", "paid"] as const) if (stepDone(key)) progressNotes[key] = "";
+  if (invoicing === "nothing_shipped") progressNotes.invoiced = "";
   const sectionBody: Record<string, () => React.ReactNode> = {
     reservations: () => (
       <Section id="reservations" title={copy("预留记录")} key="reservations">
@@ -2534,7 +2538,7 @@ function OrderDetail({ id }: { id: string }) {
                         `${total.unpriced} of ${data.lines.length} lines ${total.unpriced === 1 ? "has" : "have"} no unit price · Priced lines ${money(total.amount)}`,
                         `${data.lines.length} 行中有 ${total.unpriced} 行没有单价 · 已定价行 ${money(total.amount)}`,
                       )
-                    : say("Ordered quantity × unit price", "订购数量 × 单价")
+                    : ""
             }
           >
             {!data.lines.length
@@ -2650,14 +2654,18 @@ function OrderDetail({ id }: { id: string }) {
                 ))}
               </span>
             ) : (
+              // "Shipments 0" says it; a reason follows only when it adds to
+              // the count (no balance in the warehouses you may see).
               <span
                 aria-disabled="true"
-                title={link.unavailableReason ? copy(link.unavailableReason) : ""}
+                data-testid={`smart-link-${link.targetType}-none`}
                 className="rounded-lg border px-3 py-2 text-sm text-slate-500"
                 key={link.id}
               >
                 {copy(link.label)} {link.count ?? ""}
-                <span className="ml-1 text-xs">{link.unavailableReason ? copy(link.unavailableReason) : ""}</span>
+                {link.unavailableReason && (link.count !== 0 || link.targetType === "inventory_balance") && (
+                  <span className="ml-1 text-xs">{copy(link.unavailableReason)}</span>
+                )}
               </span>
             ),
           )}

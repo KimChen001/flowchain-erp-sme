@@ -40,8 +40,6 @@ import {
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import {
   DocumentShell,
-  DocumentTotals,
-  OverviewFields,
   type OverviewField,
   type TimelineStep,
 } from "../../components/document/DocumentShell";
@@ -1483,10 +1481,8 @@ export default function PurchasingOrdersPage({
     const nextAction = poActionText(nextActionForPo(selectedPO, facts), orderWords);
     const payment = paymentOf(selectedPO, facts);
     const overviewFields: OverviewField[] = [
-      { label: combinedRequests.length > 1 ? say("Source PRs (combined)", "来源采购申请（合并）") : say("Source PR", "来源采购申请"), value: combinedRequests.length > 1 ? combinedRequests.map((entry) => entry.number).join(", ") : selectedPO.sourceRequest ? sourceRequestNumber : copy("未从采购申请创建") },
-      // A PO need not come from a request or an RFQ: neither is a gap (owner, 2026-11-03).
-      { label: copy("来源询价单"), value: selectedPO.sourceRfq ? sourceRfqNumber : copy(selectedPO.sourceRequest ? "未经询价，由采购申请创建" : "未经询价") },
-      { label: supplierLabel, value: selectedPO.supplier },
+      // The request and the RFQ it came from are the links above; the supplier
+      // stands under the number.
       { label: copy("采购负责人"), value: selectedPO.owner },
       ...(selectedPO.importedNumber ? [{ label: say("Earlier number", "原单号"), value: selectedPO.importedNumber }, { label: say("Order date", "下单日期"), value: day(selectedPO.orderDate) }, { label: say("Imported", "导入日期"), value: day(selectedPO.created) }] : [{ label: copy("创建日期"), value: day(selectedPO.created) }]),
       ...(selectedPO.importedNumber && !selectedPO.issuedAt ? [] : [{ label: issued.label, value: day(issued.value) }]),
@@ -1502,7 +1498,7 @@ export default function PurchasingOrdersPage({
       // Plain words: is anything late to arrive? The note says what.
       // The follow-up to the supplier is drafted on Today (decision cards); a
       // late order's page says where, with a link (product review 2026-11-20).
-      { label: say("Late deliveries", "逾期未到"), value: <StatusChip label={delayed ? say("Some lines are late", "有逾期行") : say("None", "无")} tone={delayed ? "warning" : "success"} />, helper: chasedOnToday ? <>{delayNote}{" "}<Link to="/app/overview/risks#today-decisions" className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" data-testid="po-late-follow-up">{say("Follow up with the supplier on Today", "在今日页催办供应商")}</Link></> : delayNote },
+      ...(delayed ? [{ label: say("Late deliveries", "逾期未到"), value: <StatusChip label={say("Some lines are late", "有逾期行")} tone="warning" />, helper: chasedOnToday ? <>{delayNote}{" "}<Link to="/app/overview/risks#today-decisions" className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" data-testid="po-late-follow-up">{say("Follow up with the supplier on Today", "在今日页催办供应商")}</Link></> : delayNote }] : []),
     ];
     const lineLabel = poLineLabel;
     const qty = (value: number, unit: string) => `${formatNumber(value)} ${unitLabel(unit, language, value)}`;
@@ -1649,13 +1645,13 @@ export default function PurchasingOrdersPage({
         statusTone={poStatusToneOf(selectedPO.status)}
         subtitle={selectedPO.supplier}
         header={<div className="space-y-3" data-testid="po-header-actions">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {relatedLinks.length > 0 && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <nav aria-label={say("Related records", "相关单据")} className="flex flex-wrap items-center gap-x-4 gap-y-1">
               {relatedLinks.map((link) => (
                 <button key={link.key} type="button" onClick={link.onClick} className={relatedLinkClass}>{link.label}</button>
               ))}
             </nav>
-          </div>
+          </div>}
           {/* The step that moves the order on is the one blue button; the
               document and supplier invoice entry sit to the right. */}
           <div className="flex flex-wrap items-center gap-2">
@@ -1683,13 +1679,10 @@ export default function PurchasingOrdersPage({
           </div>
           {actionNotes.length ? <p className="text-[11px] leading-4" style={{ color: A.sub }} data-testid="po-action-notes">{actionNotes.join(" ")}</p> : null}
         </div>}
+        facts={overviewFields}
+        factsTestId="po-overview"
       >
         <PurchaseOrderWaitingChange order={orderRevisions} number={selectedPONumber} onChanged={loadWorkbench} />
-
-        <div>
-          <SectionTitle title={copy("概览")} />
-          <OverviewFields fields={overviewFields} />
-        </div>
 
         <PoProgress steps={poTimeline(selectedPO, facts, day, orderWords)} />
 
@@ -1712,11 +1705,12 @@ export default function PurchasingOrdersPage({
         <PurchaseOrderRevisionHistory order={orderRevisions} />
         <SupplierReplies orderId={selectedPO.po} orderStatus={String(selectedPO.status || "")} entry="order" onRecorded={loadWorkbench} />
 
-        <section
+        {/* Nothing received or invoiced yet: the step line above says so. */}
+        {(!nothingToMatch || highlightedArea) && <section
           ref={fulfillmentFocusRef}
           data-testid="po-fulfillment-focus"
           data-focus-highlight={highlightedArea === "receiving-invoice-variance" || highlightedArea === "receiving" || highlightedArea === "invoice" || highlightedArea === "exception" ? "true" : "false"}
-          className="scroll-mt-20 space-y-5 rounded-xl p-2 transition-all"
+          className="-mx-2 scroll-mt-20 space-y-5 rounded-xl p-2 transition-all"
           style={highlightedArea && highlightedArea !== "evidence" ? { background: "#fff8e6", boxShadow: `0 0 0 2px ${A.orange}55` } : undefined}
         >
           {highlightedArea && highlightedArea !== "evidence" ? (
@@ -1727,8 +1721,9 @@ export default function PurchasingOrdersPage({
               </div>
             </Card>
           ) : null}
+        {!nothingToMatch && <>
         <div>
-          <SectionTitle title={say("Receipt lines", "收货明细行")} right={<span className="text-xs" style={{ color: A.sub }}>{copy("对照采购订单查看实收、质检和差异记录。")}</span>} />
+          <SectionTitle title={say("Receipt lines", "收货明细行")} />
           <EvidenceTable
             testId="po-receipt-lines"
             rows={grnRows}
@@ -1749,52 +1744,24 @@ export default function PurchasingOrdersPage({
           />
         </div>
         <div>
-          <SectionTitle title={copy("三单匹配")} right={nothingToMatch ? null : <span className="text-xs" style={{ color: A.sub }}>{say("One row per PO line: invoiced vs PO price and received quantity", "按采购订单行核对：开票对照订单价与已收数量")}</span>} />
-          {nothingToMatch && matchRows.length ? (
-            <Card className="p-4 text-xs leading-5" style={{ color: A.sub }} data-testid="po-match-lines" data-match-state="nothing-yet">
-              {matchRows.length === 1 ? say(
-                "Nothing to match yet. The line is matched once its goods are received and the supplier invoice is recorded.",
-                "尚无可匹配。该行在收货并录入供应商发票后进行匹配。",
-              ) : say(
-                `Nothing to match yet. Each of the ${formatNumber(matchRows.length)} lines is matched once its goods are received and the supplier invoice is recorded.`,
-                `尚无可匹配。${formatNumber(matchRows.length)} 行均在收货并录入供应商发票后逐行匹配。`,
-              )}
-            </Card>
-          ) : (
-            <EvidenceTable
-              testId="po-match-lines"
-              rows={matchRows}
-              rowKey={(row) => row.poLineId}
-              emptyText={copy("当前采购订单没有明细行。")}
-              columns={matchColumns}
-            />
-          )}
-        </div>
-
-        </section>
-
-
-        <DocumentTotals
-          totals={[
-            { label: copy("订单金额"), value: fmt(poAmount(selectedPO)), tone: "info" },
-            { label: say("PO lines", "采购订单行"), value: formatNumber(poLines.length) },
-            { label: say("Receipt lines", "收货行"), value: formatNumber(grnRows.length), tone: grnRows.length ? "success" : undefined },
-            { label: say("Invoice lines", "发票行"), value: formatNumber(invoiceRows.length), tone: invoiceRows.length ? "success" : undefined },
-          ]}
-          columns={4}
-        />
-
-
-        <div>
-          <SectionTitle title={copy("变更记录")} />
-          <DocumentHistoryPanel
-            entityType="purchaseOrder"
-            entityId={selectedPO.po}
-            title={copy("订单变更记录")}
-            emptyText="此订单暂无变更记录。收货和发票见上方。"
-            refreshKey={selectedPO.lastAuditId || selectedPO.auditTrailIds?.join(",") || selectedPO.status}
+          <SectionTitle title={copy("三单匹配")} />
+          <EvidenceTable
+            testId="po-match-lines"
+            rows={matchRows}
+            rowKey={(row) => row.poLineId}
+            emptyText={copy("当前采购订单没有明细行。")}
+            columns={matchColumns}
           />
         </div>
+        </>}
+        </section>}
+
+        <DocumentHistoryPanel
+          title={copy("变更记录")}
+          entityType="purchaseOrder"
+          entityId={selectedPO.po}
+          refreshKey={selectedPO.lastAuditId || selectedPO.auditTrailIds?.join(",") || selectedPO.status}
+        />
 
       </DocumentShell>
       </div>

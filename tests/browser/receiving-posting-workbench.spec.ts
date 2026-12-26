@@ -106,12 +106,17 @@ test('receiving workbench posts and reverses through real PostgreSQL APIs', asyn
   await page.getByTestId('reversal-reason').fill('Playwright correction verification')
   await page.getByTestId('confirm-receiving-action').click()
   await expect(page.getByText('Reversed', { exact: true }).first()).toBeVisible()
+  // The timeline is one line until opened.
+  await page.getByTestId('receiving-evidence-toggle').click()
   await expect(page.getByTestId('evidence-event').filter({ hasText: 'Receipt posting' })).toBeVisible()
   await expect(page.getByTestId('evidence-event').filter({ hasText: 'Receipt reversal' })).toBeVisible()
 
   await page.reload()
   await expect(page.getByTestId('receiving-workbench')).toBeVisible()
   await expect(page.getByText('Reversed', { exact: true }).first()).toBeVisible()
+  // Its one line names what was last done, not the last stock line written.
+  await expect(page.getByTestId('receiving-evidence')).toContainText(/Receipt GRN-BROWSER-001 reversed/)
+  await page.getByTestId('receiving-evidence-toggle').click()
   await expect(page.getByText(/Receipt reversal/)).toBeVisible()
 
   await page.getByText('Kim', { exact: true }).click()

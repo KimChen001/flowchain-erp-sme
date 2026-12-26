@@ -26,13 +26,15 @@ test('a unit at the end of a chart category is shown in the interface language',
 test('report tools and Today details are 36 px on a phone', () => {
   assert.ok(card.includes('const tool = "rounded-md p-1.5 transition hover:bg-slate-100 disabled:opacity-30 max-sm:inline-flex max-sm:h-9 max-sm:w-9 max-sm:items-center max-sm:justify-center";'))
   assert.ok(card.includes('className="text-[11px] font-medium max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" style={{ color: A.blue }}>{copy("View business details")}</button>'))
-  assert.ok(today.includes('className="flex shrink-0 items-center gap-0.5 text-xs font-medium text-blue-600 max-sm:min-h-9" aria-expanded={open}'))
+  assert.ok(today.includes('className="fc-task-more" aria-expanded={open}'))
+  assert.match(read('src/styles/theme.css'), /@media \(max-width: 639\.98px\) \{[^@]*\.fc-task-more \{ width: 36px; height: 36px; \}/)
 })
 
-test("the receipt's show details toggle is 36 px on a phone", () => {
+test("the receipt's matched balances open from the whole line", () => {
   const receipt = read('src/modules/receiving/ReceivingPostingWorkbench.tsx')
-  const toggle = receipt.split('\n').find((line) => line.includes('data-testid="receiving-reconciliation-toggle"'))
-  assert.ok(toggle.includes('className="text-sm font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center"'))
+  assert.match(receipt, /<FoldCard [^\n]*toggleTestId="receiving-reconciliation-toggle"/)
+  // The line is a 48 px button across the card.
+  assert.ok(read('src/components/ui/index.tsx').includes('className="flex w-full items-center gap-3 rounded-xl px-5 py-3.5 text-left transition-colors hover:bg-slate-50">'))
 })
 
 // The assistant panel pass (12/21): the thumbs (24 px), the feedback form, the

@@ -20,7 +20,8 @@ test('the three-way match and supplier invoice read pages have one header card, 
   const page = await read('src/modules/procurement/ProcurementDocumentDetailPage.tsx')
   assert.doesNotMatch(page, /"Three-way match details"\)/)
   assert.match(page, /data-testid="procurement-document-heading">\{heading\}<\/h1>\s*\{statusChip\(/)
-  assert.match(page, /data-testid="procurement-document-note">\{readOnlyNote\}<\/p>/)
+  // What the page cannot do is said to a screen reader only.
+  assert.match(page, /<p className="sr-only" data-testid="procurement-document-note">\{readOnlyNote\}<\/p>/)
 })
 
 test('the supplier header sits above its tabs, so every tab keeps the name, tier, status and actions', async () => {

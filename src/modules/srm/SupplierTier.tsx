@@ -3,7 +3,9 @@ import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { A, Card } from "../../components/ui";
 import { RequiredMark, fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
-import { listButtonClass } from "../../components/ui/listLayout";
+import { listButtonClass, rowActionClass } from "../../components/ui/listLayout";
+import { Reveal } from "../../components/motion/Motion";
+import { ChevronDown } from "lucide-react";
 import { useI18n } from "../../i18n/I18n";
 import { SUPPLIER_TIER_DEFINITIONS } from "../../../shared/supplier-tiers.mjs";
 import { supplierCopy } from "./supplierCopy";
@@ -139,16 +141,32 @@ export function TierForm({ supplier, onSaved, onCancel, className = "" }: { supp
   </form>;
 }
 
-export function SupplierTierPanel({ supplier, canEdit, onChanged }: { supplier: SupplierTierFields; canEdit: boolean; onChanged: () => void | Promise<void> }) {
+// One line of the card: its name, what is recorded, and the action on the right.
+function PanelLine({ name, action, children }: { name: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return <div className="flex flex-wrap items-start gap-x-4 gap-y-1 border-t py-3 first:border-t-0 first:pt-0 last:pb-0" style={{ borderColor: A.border }}>
+    <h2 className="fc-caption w-full pt-0.5 font-medium sm:w-32" style={{ color: A.gray2 }}>{name}</h2>
+    <div className="min-w-0 flex-1 text-xs leading-5" style={{ color: A.label }}>{children}</div>
+    {action}
+  </div>;
+}
+
+// The supplier's recorded facts (`children`), its tier and its owner in one
+// card, one line each. The changes behind them are a line that opens, drawn
+// only when they say more than the lines above.
+export function SupplierTierPanel({ supplier, canEdit, onChanged, children }: { supplier: SupplierTierFields; canEdit: boolean; onChanged: () => void | Promise<void>; children?: React.ReactNode }) {
   const { language, formatDateTime } = useI18n();
   const t = (value: string) => supplierCopy(value, language);
   const calendarDay = useCalendarDay();
   const [editing, setEditing] = useState<"tier" | "owner" | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [owners, setOwners] = useState<Person[] | null>(null);
   const [ownerChoice, setOwnerChoice] = useState(supplier.businessOwner?.id || "");
   const [errors, setErrors] = useState<FieldError[]>([]);
   const [saving, setSaving] = useState(false);
   const history = supplier.tierHistory || [];
+  // The panel above gives today's reason; the change that set it does not say
+  // it a second time. Earlier reasons stay in the history.
+  const saidAbove = supplier.tierReason ? history.findIndex((row) => row.kind !== "owner" && row.reason === supplier.tierReason) : -1;
   const person = (value: Person | null | undefined) => value?.name || t("Workspace setup");
 
   const openOwner = async () => {
@@ -174,32 +192,25 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged }: { supplier: 
   const generalErrors = errors.filter((error) => !error.field || error.field !== "businessOwnerId");
 
   return <Card className="p-4 sm:p-5" data-testid="supplier-tier-panel">
-    <div className="grid gap-5 md:grid-cols-2">
-      <section className="min-w-0">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{t("Tier")}</h2>
-          {canEdit && editing !== "tier" && <button type="button" data-testid="supplier-change-tier" onClick={() => setEditing("tier")} className={listButtonClass.secondary}>{t("Change tier")}</button>}
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2"><TierChip tier={supplier.tier} /></div>
-        <p className="mt-2 text-xs leading-5" style={{ color: A.sub }}>{t(TIER_OPTIONS.find((option) => option.tier === supplier.tier)?.meaning || "")}</p>
-        {supplier.tierReason && <p className="mt-2 text-xs leading-5"><span className="font-semibold">{t("Reason")}: </span><span data-testid="supplier-tier-reason">{supplier.tierReason}</span></p>}
-        {supplier.tierSetAt && <p className="mt-1 text-xs" style={{ color: A.sub }}>{t("Set by")} {person(supplier.tierSetBy)} · {formatDateTime(supplier.tierSetAt)}</p>}
-        {supplier.tierReviewedAt && supplier.tierReviewedAt !== supplier.tierSetAt && <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="supplier-tier-reviewed">{t("Last reviewed")} {formatDateTime(supplier.tierReviewedAt)}</p>}
-        {supplier.tierNextReviewOn && <p className="mt-1 text-xs" data-testid="supplier-tier-next-review-on">{t("Next review on")} {calendarDay(supplier.tierNextReviewOn)}</p>}
-      </section>
-      <section className="min-w-0">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{t("Business owner")}</h2>
-          {canEdit && editing !== "owner" && <button type="button" data-testid="supplier-change-owner" onClick={openOwner} className={listButtonClass.secondary}>{t("Change owner")}</button>}
-        </div>
-        <p className="mt-2 text-sm" data-testid="supplier-owner">{supplier.businessOwner?.name || t("No owner")}</p>
-        <p className="mt-1 text-xs" style={{ color: A.sub }}>{t("The person who manages this supplier relationship.")}</p>
-      </section>
+    {children ? <div className="mb-4">{children}</div> : null}
+    <div className={children ? "border-t pt-3" : ""} style={{ borderColor: A.border }}>
+      <PanelLine name={t("Tier")} action={canEdit && editing !== "tier" && <button type="button" data-testid="supplier-change-tier" onClick={() => setEditing("tier")} className={rowActionClass.neutral}>{t("Change tier")}</button>}>
+        <span title={t(TIER_OPTIONS.find((option) => option.tier === supplier.tier)?.meaning || "")}><span className="font-semibold" data-testid="supplier-tier-name">{t(tierLabel(supplier.tier))}</span></span>
+        {supplier.tierReason && <p data-testid="supplier-tier-reason">{supplier.tierReason}</p>}
+        {(supplier.tierSetAt || supplier.tierNextReviewOn) && <p style={{ color: A.sub }}>
+          {supplier.tierSetAt && <span>{t("Set by")} {person(supplier.tierSetBy)} · {formatDateTime(supplier.tierSetAt)}</span>}
+          {supplier.tierReviewedAt && supplier.tierReviewedAt !== supplier.tierSetAt && <span data-testid="supplier-tier-reviewed"> · {t("Last reviewed")} {formatDateTime(supplier.tierReviewedAt)}</span>}
+          {supplier.tierNextReviewOn && <span data-testid="supplier-tier-next-review-on">{supplier.tierSetAt ? " · " : ""}{t("Next review on")} {calendarDay(supplier.tierNextReviewOn)}</span>}
+        </p>}
+      </PanelLine>
+      <PanelLine name={t("Business owner")} action={canEdit && editing !== "owner" && <button type="button" data-testid="supplier-change-owner" onClick={openOwner} className={rowActionClass.neutral}>{t("Change owner")}</button>}>
+        <span className="font-semibold" data-testid="supplier-owner">{supplier.businessOwner?.name || t("No owner")}</span>
+      </PanelLine>
     </div>
 
-    {editing === "tier" && <TierForm className="mt-5" supplier={supplier} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); await onChanged(); }} />}
+    <Reveal open={editing === "tier"}><TierForm className="mt-4" supplier={supplier} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); await onChanged(); }} /></Reveal>
 
-    {editing === "owner" && <form noValidate data-testid="supplier-owner-form" className="mt-5 space-y-3 rounded-lg border p-4" onSubmit={(event) => { event.preventDefault(); submitOwner(); }}>
+    <Reveal open={editing === "owner"}><form noValidate data-testid="supplier-owner-form" className="mt-4 space-y-3 rounded-lg border p-4" onSubmit={(event) => { event.preventDefault(); submitOwner(); }}>
       <label htmlFor="supplier-owner-select" className={fieldLabelClass} style={fieldLabelStyle}>{t("Business owner")}</label>
       <select id="supplier-owner-select" value={ownerChoice} onChange={(event) => setOwnerChoice(event.target.value)} disabled={owners === null} style={fieldControlStyle}>
         <option value="">{t("No owner")}</option>
@@ -211,21 +222,24 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged }: { supplier: 
         <button type="button" onClick={() => setEditing(null)} className={listButtonClass.secondary}>{t("Cancel")}</button>
         <button type="submit" disabled={saving || owners === null} className={listButtonClass.primary}>{t(saving ? "Saving…" : "Save owner")}</button>
       </div>
-    </form>}
+    </form></Reveal>
 
-    {history.length > 0 && <section className="mt-5">
-      <h3 className="text-[13px] font-semibold leading-5" style={{ color: A.label }}>{t("Tier and owner history")}</h3>
-      <ol data-testid="supplier-tier-history" className="mt-2 space-y-2">
+    {(history.length > 1 || history[0]?.kind === "owner") && <section className="mt-3 border-t pt-3" style={{ borderColor: A.border }}>
+      <button type="button" data-testid="supplier-tier-history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)} className="flex items-center gap-1 text-xs font-medium text-blue-600">
+        {t("Tier and owner history")} · {history.length}
+        <ChevronDown size={14} aria-hidden="true" className={`transition-transform duration-200 ${historyOpen ? "rotate-180" : ""}`} />
+      </button>
+      <Reveal open={historyOpen}><ol data-testid="supplier-tier-history" className="mt-3 space-y-2">
         {history.map((row, index) => <li key={index} className="border-l-2 pl-3 text-xs" style={{ borderColor: A.border }}>
           <div style={{ color: A.sub }}>{formatDateTime(row.at)} · {person(row.by)}</div>
           {row.kind === "tier"
-            ? <div><span className="font-semibold">{t(shortTierLabel(row.fromTier ?? null))} → {t(shortTierLabel(row.toTier ?? null))}</span>{row.acceptedSuggestion ? ` · ${t("Suggestion accepted")}` : ""}{row.reason ? <span>: {row.reason}</span> : null}</div>
+            ? <div><span className="font-semibold">{t(shortTierLabel(row.fromTier ?? null))} → {t(shortTierLabel(row.toTier ?? null))}</span>{row.acceptedSuggestion ? ` · ${t("Suggestion accepted")}` : ""}{row.reason && index !== saidAbove ? <span>: {row.reason}</span> : null}</div>
             : row.kind === "review"
-              ? <div data-testid="supplier-tier-history-review"><span className="font-semibold">{t("Reviewed, kept {tier}").replace("{tier}", t(shortTierLabel(row.tier ?? null)))}</span>{row.reason ? <span>: {row.reason}</span> : null}</div>
+              ? <div data-testid="supplier-tier-history-review"><span className="font-semibold">{t("Reviewed, kept {tier}").replace("{tier}", t(shortTierLabel(row.tier ?? null)))}</span>{row.reason && index !== saidAbove ? <span>: {row.reason}</span> : null}</div>
               : <div><span className="font-semibold">{t("Business owner")}</span>: {row.fromOwner?.name || t("No owner")} → {row.toOwner?.name || t("No owner")}</div>}
           {row.kind !== "owner" && row.nextReviewOn ? <div style={{ color: A.sub }}>{t("Next review on")} {calendarDay(row.nextReviewOn)}</div> : null}
         </li>)}
-      </ol>
+      </ol></Reveal>
     </section>}
   </Card>;
 }

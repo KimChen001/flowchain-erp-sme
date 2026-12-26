@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { ChevronDown, ChevronRight, Sparkles } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { Check, ChevronDown, ChevronRight, Sparkles } from "lucide-react";
+import { Reveal } from "../../components/motion/Motion";
 import { A, Card } from "../../components/ui";
 import { listButtonClass, rowActionClass } from "../../components/ui/listLayout";
 import { useI18n } from "../../i18n/I18n";
@@ -161,24 +163,38 @@ export function DecisionSection({ decisions, overdueOnly, ...rest }: Omit<Shared
   const shown = all ? waiting : waiting.slice(0, SHOWN);
   const setAside = decisions.setAside || [];
   return (
-    <Card className="p-5" data-testid="today-decisions">
-      <div className="flex items-start gap-2">
-        <Sparkles size={16} className="mt-0.5 shrink-0" style={{ color: "#2563eb" }} aria-hidden />
-        <div>
-          <h2 className="text-sm font-semibold">{waiting.length ? t("welcomeTitle", { n: waiting.length }) : t("title")}</h2>
-          {/* Said only when a card is there to click. */}
-          {waiting.length ? <p className="mt-0.5 text-xs" style={{ color: A.sub }}>{shared.canDecide ? t("note") : t("readOnly")}</p> : null}
-        </div>
+    <Card className="p-2 sm:p-3" data-testid="today-decisions">
+      {/* One line; that nothing happens before a click is read out and on
+          hover, and only a reader who cannot decide is told so (owner 12/26). */}
+      <div className="flex flex-wrap items-baseline gap-x-2 px-3 pb-1 pt-2" title={waiting.length && shared.canDecide ? t("note") : undefined}>
+        <h2 className="text-[15px] font-semibold leading-6">{t("title")}</h2>
+        {waiting.length ? <span className="text-[15px] leading-6 tabular-nums" style={{ color: A.sub }} data-testid="today-decisions-count">{waiting.length}</span> : null}
+        {waiting.length ? <p className={shared.canDecide ? "sr-only" : "w-full text-xs"} style={{ color: A.sub }}>{shared.canDecide ? t("note") : t("readOnly")}</p> : null}
       </div>
       {waiting.length === 0 ? (
         <p className="py-6 text-center text-sm" style={{ color: A.sub }} data-testid="today-decisions-empty">{t("none")}</p>
       ) : (
-        <ul className="mt-3 space-y-2" data-testid="today-decision-list">
-          {shown.map((entry) => <DecisionCard key={entry.key} entry={entry} email={decisions.supplierEmail?.canSend ? decisions.supplierEmail : null} {...shared} />)}
+        <ul className="fc-task-list" data-testid="today-decision-list">
+          {/* A row that is settled, or filtered out, closes up and the rows
+              below move into its place. */}
+          <AnimatePresence initial={false}>
+            {shown.map((entry, index) => (
+              <motion.li
+                key={entry.key}
+                className="fc-task overflow-hidden"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1, transition: { duration: 0.22, delay: Math.min(Math.max(0, index - SHOWN), 10) * 0.02 } }}
+                exit={{ height: 0, opacity: 0, transition: { duration: 0.24 } }}
+                {...decisionRowProps(entry)}
+              >
+                <DecisionCard entry={entry} email={decisions.supplierEmail?.canSend ? decisions.supplierEmail : null} {...shared} />
+              </motion.li>
+            ))}
+          </AnimatePresence>
         </ul>
       )}
       {waiting.length > SHOWN ? (
-        <button type="button" className="mt-2 text-xs font-medium text-blue-600" onClick={() => setAll((value) => !value)} data-testid="today-decisions-more">
+        <button type="button" className="mx-1 mt-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-blue-600 transition-colors hover:bg-blue-50" aria-expanded={all} onClick={() => setAll((value) => !value)} data-testid="today-decisions-more">
           {all ? t("fewerDecisions") : t("moreDecisions", { n: waiting.length - SHOWN })}
         </button>
       ) : null}
@@ -246,7 +262,7 @@ export function TodayDecisionCards({ keys: named, more: namedMore = 0, limit = 3
       <ul className="space-y-2">
         {keys.map((key) => {
           const entry = waiting.get(key);
-          if (entry) return <DecisionCard key={key} entry={entry} email={decisions?.supplierEmail?.canSend ? decisions.supplierEmail : null} {...shared} />;
+          if (entry) return <li key={key} className="fc-task rounded-xl border border-slate-200 bg-white" {...decisionRowProps(entry)}><DecisionCard entry={entry} email={decisions?.supplierEmail?.canSend ? decisions.supplierEmail : null} {...shared} /></li>;
           const settled = aside.get(key);
           return (
             <li key={key} className="rounded-lg border px-3 py-2 text-xs" style={{ borderColor: A.gray4, color: A.sub }} data-testid="ai-decision-settled">
@@ -260,6 +276,13 @@ export function TodayDecisionCards({ keys: named, more: namedMore = 0, limit = 3
   );
 }
 
+// What a decision's list item says of itself, for the tests and for links.
+const decisionRowProps = (entry: WaitingEntry) => ({ "data-testid": "today-decision", "data-kind": entry.row.kind, "data-draft": entry.draft?.type || "", "data-key": entry.key });
+
+// How long a settled row shows its tick before Today is read again and the
+// row closes up.
+const SETTLED_MS = 900;
+
 function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, today, day, dateText, tone, kindLabel, labelOf, onChanged }: Shared & { entry: WaitingEntry; email: SupplierEmail | null }) {
   const t = useDecisionCopy();
   const { row, draft } = entry;
@@ -268,6 +291,9 @@ function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, tod
   const [mode, setMode] = useState<null | "not_now" | "not_needed">(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [settled, setSettled] = useState(false);
+  // Read again and still waiting: the row is a task again.
+  useEffect(() => { setSettled(false); }, [entry]);
 
   const run = async (work: () => Promise<string | null | void>) => {
     setBusy(true);
@@ -275,7 +301,9 @@ function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, tod
     try {
       const done = await work();
       if (done) setMessage(done);
-      onChanged();
+      setOpen(false);
+      setSettled(true);
+      window.setTimeout(onChanged, SETTLED_MS);
     } catch (error) {
       if (error instanceof ApiError && error.code === "DECISION_ALREADY_MADE") { setMessage(t("stale")); onChanged(); }
       else if (error instanceof CardMessage) setMessage(t("failed", { message: error.message }));
@@ -284,17 +312,43 @@ function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, tod
       setBusy(false);
     }
   };
-  // One line until Details opens it: the card's short fact and main button
-  // stay on the line; why, the message, "Not now" and "Not needed" are under
-  // Details. The body stays mounted, so an edited message survives closing it.
+  // One line until it is opened, by a click anywhere on it or by its arrow:
+  // the short fact and the main button stay on the line; why, the message,
+  // "Not now" and "Not needed" open below. The body stays mounted, so an
+  // edited message survives closing it.
   const [open, setOpen] = useState(false);
-  const toggle = (
-    <button type="button" className="flex shrink-0 items-center gap-0.5 text-xs font-medium text-blue-600 max-sm:min-h-9" aria-expanded={open} onClick={() => setOpen((value) => !value)} data-testid="decision-details">
-      {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-      {open ? t("hideDetails") : t("details")}
-    </button>
-  );
-  const view: View = { open, toggle, onOpen: () => setOpen(true) };
+  const view: View = {
+    open,
+    onOpen: () => setOpen(true),
+    line: (short, primary) => (
+      <div
+        className="fc-task-line"
+        data-open={open ? "" : undefined}
+        data-settled={settled ? "" : undefined}
+        onClick={(event) => {
+          if (settled || (event.target as HTMLElement).closest("a,button,input,select,textarea,label") || window.getSelection()?.toString()) return;
+          setOpen((value) => !value);
+        }}
+      >
+        <span className="fc-task-dot" style={{ color: tone(row).color }} aria-hidden>
+          {settled ? <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 24 }} className="fc-task-tick"><Check size={11} strokeWidth={3.5} /></motion.span> : null}
+        </span>
+        <div className="fc-task-text">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-sm font-medium" style={{ color: A.label }}>{kindLabel(row)}</span>
+            <Link to={row.href} className={`text-[13px] ${LINK}`}>{labelOf(row)}</Link>
+            {entry.returned ? <span className="text-xs font-medium text-amber-700">{t("returned")}</span> : null}
+          </div>
+          {settled && message ? <div className="text-xs leading-5 text-teal-700" role="status">{message}</div> : row.name || short ? <div className="truncate text-xs leading-5" style={{ color: A.sub }} title={row.name || undefined}>{row.name}{row.name && short ? " · " : ""}{short}</div> : null}
+        </div>
+        <span className="fc-task-due" style={{ color: row.overdueDays > 0 ? tone(row).color : A.sub }}>{settled ? null : dateText(row)}</span>
+        <div className="fc-task-act">{open || settled ? null : primary}</div>
+        <button type="button" className="fc-task-more" aria-expanded={open} aria-label={open ? t("hideDetails") : t("details")} onClick={() => setOpen((value) => !value)} data-testid="decision-details">
+          <ChevronDown size={16} aria-hidden />
+        </button>
+      </div>
+    ),
+  };
   // "Not now" and "Not needed", at the end of the card's row of actions.
   const aside = canDecide ? (
     <>
@@ -304,13 +358,7 @@ function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, tod
   ) : null;
 
   return (
-    <li className="rounded-lg border px-3 py-2.5" style={{ borderColor: A.gray4 }} data-testid="today-decision" data-kind={row.kind} data-draft={draft?.type || ""} data-key={entry.key}>
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        <span className="inline-block shrink-0 rounded px-2 py-0.5 text-xs font-medium" style={tone(row)}>{dateText(row)}</span>
-        <span className="shrink-0 text-sm font-medium">{kindLabel(row)}</span>
-        <Link to={row.href} className={`shrink-0 text-xs ${LINK}`}>{labelOf(row)}</Link>
-        {row.name ? <span className="max-w-[14rem] truncate text-xs" style={{ color: A.sub }} title={row.name}>{row.name}</span> : null}
-        {entry.returned ? <span className="shrink-0 rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-700">{t("returned")}</span> : null}
+    <div className="@container">
       {draft?.type === "purchase_request" ? <ReorderBody draft={draft} row={row} day={day} busy={busy} canDecide={canDecide} aside={aside} {...view} />
         : draft?.type === "supplier_follow_up" ? <FollowUpBody draft={draft} row={row} day={day} busy={busy} canDecide={canDecide} aside={aside} email={email} {...view} onChased={(text) => run(async () => {
           try { await navigator.clipboard.writeText(text); } catch { throw new CardMessage(t("copyFailed")); }
@@ -345,34 +393,26 @@ function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, tod
             return t("created", { numbers: orders.map((order) => order.orderNumber || order.number || order.id).join(", ") });
           })} />
             : <GenericBody aside={aside} {...view} />}
-      </div>
+      <div className="fc-task-under">
       {/* Back after a follow-up: the supplier may have answered it since. */}
-      {takesSupplierReply(entry) ? <div className="mt-1.5"><SupplierReplies orderId={row.recordId} entry="today" onRecorded={onChanged} /></div> : null}
-      {open && mode === "not_now" ? <NotNowForm today={today} busy={busy} onCancel={() => setMode(null)} onSave={(returnOn) => run(async () => { await decide(entry.key, { option: "not_now", returnOn }); setMode(null); })} /> : null}
-      {open && mode === "not_needed" ? <NotNeededForm busy={busy} onCancel={() => setMode(null)} onSave={(reasonCode, note) => run(async () => { await decide(entry.key, { option: "not_needed", reasonCode, note }); setMode(null); })} /> : null}
-      {message ? <p className="mt-2 text-xs" style={{ color: A.sub }} role="status">{message}</p> : null}
-    </li>
+      {takesSupplierReply(entry) ? <div className="pb-2"><SupplierReplies orderId={row.recordId} entry="today" onRecorded={onChanged} /></div> : null}
+      <Reveal open={open && mode === "not_now"}><NotNowForm today={today} busy={busy} onCancel={() => setMode(null)} onSave={(returnOn) => run(async () => { await decide(entry.key, { option: "not_now", returnOn }); setMode(null); })} /></Reveal>
+      <Reveal open={open && mode === "not_needed"}><NotNeededForm busy={busy} onCancel={() => setMode(null)} onSave={(reasonCode, note) => run(async () => { await decide(entry.key, { option: "not_needed", reasonCode, note }); setMode(null); })} /></Reveal>
+      {message && !settled ? <p className="pb-2.5 text-xs" style={{ color: A.sub }} role="status">{message}</p> : null}
+      </div>
+    </div>
   );
 }
 
-// Whether a card is open, its Details button, and a way to open it (a main
-// button that needs the details, Review and send, opens them first).
-type View = { open: boolean; toggle: ReactNode; onOpen: () => void };
-// On the card's one line: the fact that decides it, then its main button and
-// Details on the right. Open, Details stays on the line and the rest drops below.
-function Short({ children }: { children: ReactNode }) {
-  return <span className="min-w-0 truncate text-xs" style={{ color: A.sub }}>· {children}</span>;
+// Whether a card is open, a way to open it (a main button that needs the
+// details, Review and send, opens them first), and its line: the fact that
+// decides it and its main button. Open, the button moves to the actions below.
+type View = { open: boolean; onOpen: () => void; line: (short: ReactNode, primary?: ReactNode) => ReactNode };
+function Below({ open, children }: { open: boolean; children: ReactNode }) {
+  return <Reveal open={open}><div className="fc-task-under pb-3">{children}</div></Reveal>;
 }
-function LineEnd({ children }: { children: ReactNode }) {
-  return <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">{children}</div>;
-}
-function Below({ children }: { children: ReactNode }) {
-  return <div className="w-full">{children}</div>;
-}
-function GenericBody({ aside, open, toggle }: View & { aside: ReactNode }) {
-  if (!aside) return null;
-  if (!open) return <LineEnd>{toggle}</LineEnd>;
-  return <><LineEnd>{toggle}</LineEnd><Below><Actions aside={aside} /></Below></>;
+function GenericBody({ aside, open, line }: View & { aside: ReactNode }) {
+  return <>{line(null)}<Below open={open}><Actions aside={aside} /></Below></>;
 }
 
 function Prepared({ children }: { children: ReactNode }) {
@@ -395,7 +435,7 @@ function Actions({ children, aside }: { children?: ReactNode; aside: ReactNode }
   );
 }
 
-function ReorderBody({ draft, row, day, busy, canDecide, aside, open, toggle }: View & { draft: ReorderDraft; row: TodayRow; day: (value: string) => string; busy: boolean; canDecide: boolean; aside: ReactNode }) {
+function ReorderBody({ draft, row, day, busy, canDecide, aside, open, line }: View & { draft: ReorderDraft; row: TodayRow; day: (value: string) => string; busy: boolean; canDecide: boolean; aside: ReactNode }) {
   const t = useDecisionCopy();
   const qty = (value: number | null) => (value === null ? "—" : `${formatQuantity(value)}${draft.unit ? ` ${unitLabel(draft.unit, t.language, value)}` : ""}`);
   const supplier = draft.supplier?.name || "";
@@ -412,11 +452,10 @@ function ReorderBody({ draft, row, day, busy, canDecide, aside, open, toggle }: 
   if (draft.quantity !== null) params.set("quantity", String(draft.quantity));
   if (draft.supplier?.id) params.set("suppliers", draft.supplier.id);
   const primary = canDecide ? <Link to={`/app/procurement/requests?${params.toString()}`} aria-disabled={busy} className={BUTTON.primary} data-testid="decision-primary">{t("reviewRequest")}</Link> : null;
-  if (!open) return <><Short>{draft.quantity === null ? t("reorderShortNoQuantity") : t("reorderShort", { qty: qty(draft.quantity) })}</Short><LineEnd>{primary}{toggle}</LineEnd></>;
   return (
     <>
-      <LineEnd>{toggle}</LineEnd>
-      <Below>
+      {line(draft.quantity === null ? t("reorderShortNoQuantity") : t("reorderShort", { qty: qty(draft.quantity) }), primary)}
+      <Below open={open}>
         <Prepared>{prepared}{draft.raisedToMinimum && draft.supplier?.minimumOrderQuantity ? <span className="text-xs" style={{ color: A.sub }}> {t("raisedToMinimum", { shortfall: qty(draft.shortfall), minimum: qty(draft.supplier.minimumOrderQuantity) })}</span> : null}</Prepared>
         <Basis>{t("reorderBasis", { position: qty(draft.position), reorderPoint: qty(draft.reorderPoint) })}{row.actionHref ? <> <Link to={row.actionHref} className={LINK}>↗</Link></> : null}</Basis>
         <Actions aside={aside}>{primary}</Actions>
@@ -425,7 +464,7 @@ function ReorderBody({ draft, row, day, busy, canDecide, aside, open, toggle }: 
   );
 }
 
-function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased, onSend, open, toggle, onOpen }: View & { draft: FollowUpDraft; row: TodayRow; day: (value: string) => string; busy: boolean; canDecide: boolean; aside: ReactNode; email: SupplierEmail | null; onChased: (text: string) => void; onSend: (mail: { to: string; subject: string; body: string; recipientNotOnRecord: boolean }) => void }) {
+function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased, onSend, open, line, onOpen }: View & { draft: FollowUpDraft; row: TodayRow; day: (value: string) => string; busy: boolean; canDecide: boolean; aside: ReactNode; email: SupplierEmail | null; onChased: (text: string) => void; onSend: (mail: { to: string; subject: string; body: string; recipientNotOnRecord: boolean }) => void }) {
   const t = useDecisionCopy();
   const { language } = useI18n();
   const [mailLanguage, setMailLanguage] = useState<"en-US" | "zh-CN">(language === "zh-CN" ? "zh-CN" : "en-US");
@@ -458,18 +497,15 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased
   const qty = (value: number | null, unit: string | null) => (value === null ? "—" : `${formatQuantity(value)}${unit ? ` ${unitLabel(unit, t.language, value)}` : ""}`);
   const first = draft.lines[0];
   const linesLeft = draft.lines.length + draft.moreLines;
-  if (!open) {
-    const short = linesLeft === 1 && first ? t("followUpShortOne", { sku: first.sku || "—", qty: qty(first.remaining, first.unit) }) : t("followUpShort", { n: linesLeft });
-    // Review and send needs the message, so it opens the card first.
-    const primary = !canDecide ? null : email
+  const short = linesLeft === 1 && first ? t("followUpShortOne", { sku: first.sku || "—", qty: qty(first.remaining, first.unit) }) : t("followUpShort", { n: linesLeft });
+  // Review and send needs the message, so it opens the card first.
+  const primary = !canDecide ? null : email
       ? <button type="button" disabled={busy} className={BUTTON.primary} onClick={() => { onOpen(); setShowMessage(true); setStep("text"); }} data-testid="decision-primary">{t("reviewAndSend")}</button>
       : <button type="button" disabled={busy} className={BUTTON.primary} onClick={() => onChased(text)} data-testid="decision-primary">{t("copyAndChased")}</button>;
-    return <><Short>{short}</Short><LineEnd>{primary}{toggle}</LineEnd></>;
-  }
   return (
     <>
-      <LineEnd>{toggle}</LineEnd>
-      <Below>
+      {line(short, primary)}
+      <Below open={open}>
       <Prepared>{t("followUpDraft", { supplier: draft.supplier.name || row.name || "—" })}</Prepared>
       <Basis>
         {linesLeft === 1 && first
@@ -481,8 +517,7 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased
         {showMessage ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
         {showMessage ? t("hideMessage") : t("showMessage")}
       </button>
-      {showMessage ? (
-        <>
+      <Reveal open={showMessage}>
           <div className="mt-2 flex items-center gap-2 text-xs" style={{ color: A.sub }}>
             <span>{t("followUpLanguage")}</span>
             {(["en-US", "zh-CN"] as const).map((code) => (
@@ -498,8 +533,7 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased
             data-testid="decision-follow-up-text"
           />
           <p className="mt-1 text-[11px]" style={{ color: A.sub }}>{email ? t("followUpSendNote") : t("followUpNotSent")}</p>
-        </>
-      ) : null}
+      </Reveal>
       {email && step === "text" ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" data-testid="decision-send-text">
           <span style={{ color: A.sub }}>{t("confirmText")}</span>
@@ -542,14 +576,13 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased
 // the card opens the order to send it (print or save the PO, then mark it
 // issued there). Opening a page decides nothing, so anyone who sees the card
 // gets the button, as with "Open the request".
-function SendOrderBody({ draft, row, day, aside, open, toggle }: View & { draft: SendOrderDraft; row: TodayRow; day: (value: string) => string; aside: ReactNode }) {
+function SendOrderBody({ draft, row, day, aside, open, line }: View & { draft: SendOrderDraft; row: TodayRow; day: (value: string) => string; aside: ReactNode }) {
   const t = useDecisionCopy();
   const primary = <Link to={`/app/procurement/orders/${encodeURIComponent(draft.purchaseOrderId)}`} className={BUTTON.primary} data-testid="decision-primary">{t("openOrder")}</Link>;
-  if (!open) return <><Short>{t("sendOrderShort")}</Short><LineEnd>{primary}{toggle}</LineEnd></>;
   return (
     <>
-      <LineEnd>{toggle}</LineEnd>
-      <Below>
+      {line(t("sendOrderShort"), primary)}
+      <Below open={open}>
         <Prepared>{t("sendOrderDraft", { supplier: draft.supplier.name || row.name || "—" })}</Prepared>
         <Basis>{t("sendOrderBasis", { date: draft.dueDate ? day(draft.dueDate) : "—" })}</Basis>
         <Actions aside={aside}>{primary}</Actions>
@@ -558,7 +591,7 @@ function SendOrderBody({ draft, row, day, aside, open, toggle }: View & { draft:
   );
 }
 
-function InvoiceExceptionBody({ draft, row, busy, canDecide, aside, onContacted, open, toggle }: View & { draft: InvoiceExceptionDraft; row: TodayRow; busy: boolean; canDecide: boolean; aside: ReactNode; onContacted: (text: string) => void }) {
+function InvoiceExceptionBody({ draft, row, busy, canDecide, aside, onContacted, open, line }: View & { draft: InvoiceExceptionDraft; row: TodayRow; busy: boolean; canDecide: boolean; aside: ReactNode; onContacted: (text: string) => void }) {
   const t = useDecisionCopy();
   const { language, locale } = useI18n();
   const [mailLanguage, setMailLanguage] = useState<"en-US" | "zh-CN">(language === "zh-CN" ? "zh-CN" : "en-US");
@@ -608,14 +641,12 @@ function InvoiceExceptionBody({ draft, row, busy, canDecide, aside, onContacted,
   const contact = <button type="button" disabled={busy} className={draft.step === "ask_supplier" ? BUTTON.primary : BUTTON.secondary} onClick={() => onContacted(text)} data-testid={draft.step === "ask_supplier" ? "decision-primary" : "decision-copy"}>{t("copyAndContacted")}</button>;
   const primary = !canDecide ? null : draft.step === "review_price" ? openInvoice : draft.step === "wait_receipt" ? openOrder || openInvoice : contact;
   // Asking the supplier is one way to settle a difference; accepting or
-  // rejecting it is the other, on the invoice, so both are on the line
-  // (design audit L7-13: the card offered only the message).
-  const second = canDecide && draft.step === "ask_supplier" ? openInvoice : null;
-  if (!open) return <><Short>{short}</Short><LineEnd>{primary}{second}{toggle}</LineEnd></>;
+  // rejecting it is the other, on the invoice, which the line's own number
+  // opens (design audit L7-13).
   return (
     <>
-      <LineEnd>{toggle}</LineEnd>
-      <Below>
+      {line(short, primary)}
+      <Below open={open}>
         <Prepared>{t(`invoiceStep_${draft.step}` as DecisionCopyKey)}</Prepared>
         <ul className="mt-1 space-y-1 text-xs" data-testid="decision-invoice-differences">
           {draft.differences.map((entry) => (
@@ -631,8 +662,7 @@ function InvoiceExceptionBody({ draft, row, busy, canDecide, aside, onContacted,
           {showMessage ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
           {showMessage ? t("hideMessage") : t("showInvoiceMessage")}
         </button>
-        {showMessage ? (
-          <>
+        <Reveal open={showMessage}>
             <div className="mt-2 flex items-center gap-2 text-xs" style={{ color: A.sub }}>
               <span>{t("followUpLanguage")}</span>
               {(["en-US", "zh-CN"] as const).map((code) => (
@@ -641,8 +671,7 @@ function InvoiceExceptionBody({ draft, row, busy, canDecide, aside, onContacted,
             </div>
             <textarea className="mt-2 w-full rounded-md border p-2 font-mono text-xs leading-5" style={{ borderColor: A.gray4 }} rows={Math.min(14, text.split("\n").length + 1)} value={text} onChange={(event) => setEdited({ language: mailLanguage, text: event.target.value })} data-testid="decision-invoice-message" />
             <p className="mt-1 text-[11px]" style={{ color: A.sub }}>{t("followUpNotSent")}</p>
-          </>
-        ) : null}
+        </Reveal>
         <Actions aside={aside}>
           {!canDecide ? openInvoice
             : draft.step === "ask_supplier" ? <>{contact}{openInvoice}</>
@@ -670,7 +699,7 @@ function useOrderPreview(requestId: string, version: number, enabled: boolean, l
   return preview;
 }
 
-function ConversionBody({ draft, row, busy, canDecide, aside, onCreate, open, toggle, onOpen }: View & { draft: ConversionDraft; row: TodayRow; busy: boolean; canDecide: boolean; aside: ReactNode; onCreate: () => void }) {
+function ConversionBody({ draft, row, busy, canDecide, aside, onCreate, open, line, onOpen }: View & { draft: ConversionDraft; row: TodayRow; busy: boolean; canDecide: boolean; aside: ReactNode; onCreate: () => void }) {
   const t = useDecisionCopy();
   const fields = (codes: string[]) => codes.map((code) => t(`field_${code}` as DecisionCopyKey)).join(t.language === "zh-CN" ? "、" : ", ");
   const ready = canDecide && draft.missing.length === 0 && draft.orders.length > 0;
@@ -698,11 +727,10 @@ function ConversionBody({ draft, row, busy, canDecide, aside, onCreate, open, to
     )
     : createButton;
   const openRequest = <Link to={row.href} className={BUTTON.secondary}>{t("openRequest")}</Link>;
-  if (!open) return <><Short>{t.count("convertDraft", draft.orders.length)}</Short><LineEnd>{ready ? createButton : openRequest}{toggle}</LineEnd></>;
   return (
     <>
-      <LineEnd>{toggle}</LineEnd>
-      <Below>
+      {line(t.count("convertDraft", draft.orders.length), ready ? createButton : openRequest)}
+      <Below open={open}>
         <Prepared>{plan ? t.count(approved ? "willCreateApproved" : "willCreateDraft", plan.orders.length) : t.count("convertDraft", draft.orders.length)}</Prepared>
         {plan ? (
           <>

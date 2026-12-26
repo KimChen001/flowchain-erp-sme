@@ -20,11 +20,10 @@ test('the price history beside a row is one line, naming the supplier only when 
   assert.match(purchasing, /excludesThisOrder compact supplierId=\{selectedPO\.supplierId\}/)
 })
 
-test('a long order with one unchanged promised date reads as one sentence until opened', async () => {
+test('unchanged promised dates read as one line until opened', async () => {
   const promises = await read('src/modules/purchasing/components/PurchaseOrderPromiseDates.tsx')
-  assert.match(promises, /const FOLD_AFTER = 3/)
   assert.match(promises, /data-testid="po-promise-summary"/)
-  assert.match(promises, /aria-expanded=\{!folded\}/)
+  assert.match(promises, /open=\{!folded\}/)
   // A revision or a moved date shows the table again.
   assert.match(promises, /!po\.promiseRevisions\.length/)
 })
@@ -32,7 +31,9 @@ test('a long order with one unchanged promised date reads as one sentence until 
 test('a PO with nothing received or invoiced does not list a match row per line', async () => {
   const purchasing = await read('src/modules/purchasing/Page.tsx')
   assert.match(purchasing, /const nothingToMatch = grnRows\.length === 0 && invoiceRows\.length === 0/)
-  assert.match(purchasing, /data-match-state="nothing-yet"/)
+  // The step line says nothing is received or invoiced yet; no empty card repeats it.
+  assert.match(purchasing, /\{\(!nothingToMatch \|\| highlightedArea\) && <section/)
+  assert.doesNotMatch(purchasing, /Nothing received or invoiced on this order yet/)
   // A line not yet received and not invoiced is waiting, in gray, not the
   // orange of a receipt missing behind an invoice.
   assert.match(purchasing, /row\.status === "缺少收货" && row\.receivedQty === 0 && !invoiced\(row\)/)

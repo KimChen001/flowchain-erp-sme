@@ -26,7 +26,7 @@ function signedInName() {
   }
 }
 import { A, Card, DocumentHistoryPanel, Field, inputStyle, SectionHeader, useConfirm } from "../../components/ui";
-import { DocumentShell, OverviewFields } from "../../components/document/DocumentShell";
+import { DocumentShell } from "../../components/document/DocumentShell";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { EntityLink } from "../../components/business/EntityLink";
@@ -391,14 +391,11 @@ const COPY = {
   // The detail page in the PO's layout (design audit U-09).
   moduleLabel: ["Purchase request", "采购申请"],
   notFound: ["Purchase request not found.", "未找到采购申请。"],
-  overview: ["Overview", "概览"],
   estimatedTotal: ["Estimated total", "预计总额"],
   department: ["Department", "部门"],
   currency: ["Currency", "币种"],
   defaultNeedBy: ["Default need by", "默认需求日期"],
   changes: ["Changes", "变更记录"],
-  history: ["Changes to this request", "申请变更记录"],
-  historyEmpty: ["No changes recorded for this request yet.", "此申请暂无变更记录。"],
   more: ["More", "更多"],
   // L1-31: the item field's label in both languages.
   skuOrOther: ["SKU / other", "SKU / 其他"],
@@ -1305,7 +1302,7 @@ export default function CanonicalProcurementPanel({
       return void act(selected, action);
     };
     const departmentName = departments.find((option) => option.id === selected.departmentId)?.label;
-    // The PO's header card and overview (DocumentShell, OverviewFields): the
+    // The PO's header card and overview (DocumentShell): the
     // number with its status, "Purchase request · requester", the steps in the
     // card, then the facts the form asked for (design audit U-09, U-17).
     return (
@@ -1325,16 +1322,16 @@ export default function CanonicalProcurementPanel({
               {detailActions.filter((action) => !DETAIL_PRIMARY.has(action)).map(detailButton)}
             </div>
           ) : undefined}
-        >
-        <div>
-          <SectionHeader title={tr("overview")} />
-          <OverviewFields testId="pr-overview" fields={[
+          factsTestId="pr-overview"
+          facts={[
             { label: tr("estimatedTotal"), value: amount(selected.totalAmount, selected.defaultCurrency) },
             { label: tr("department"), value: departmentName ? copy(departmentName) : selected.departmentId || "—" },
             { label: tr("currency"), value: selected.defaultCurrency || "—" },
             { label: tr("defaultNeedBy"), value: dayText(selected.defaultNeedByDate) },
-          ]} />
-        </div>
+            // The orders it became; a request without one says nothing.
+            ...(selected.linkedPurchaseOrderIds?.length ? [{ label: copy("关联采购订单"), value: <span className="flex flex-wrap gap-x-2">{selected.linkedPurchaseOrderIds.map((id) => <EntityLink key={id} kind="purchase_order" id={id} className="text-blue-600" />)}</span> }] : []),
+          ]}
+        >
         <ListCard title={tr("lines")}>
           {/* Fits a 1440 px window: the item, supplier, place and notes wrap
               to two lines instead of widening the table; on a phone each line
@@ -1375,28 +1372,12 @@ export default function CanonicalProcurementPanel({
             </table>
           </div>
         </ListCard>
-        <Card className="p-5">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{copy("关联采购订单")}</h2>
-          {!selected.linkedPurchaseOrderIds?.length ? (
-            <div className="py-8 text-center text-xs" style={{ color: A.sub }}>{copy("暂无关联采购订单")}</div>
-          ) : (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {selected.linkedPurchaseOrderIds.map((id) => (
-                <EntityLink key={id} kind="purchase_order" id={id} className="text-sm text-blue-600" />
-              ))}
-            </div>
-          )}
-        </Card>
-        <div>
-          <SectionHeader title={tr("changes")} />
-          <DocumentHistoryPanel
-            entityType="purchaseRequest"
-            entityId={selected.id}
-            title={tr("history")}
-            emptyText={tr("historyEmpty")}
-            refreshKey={`${selected.version}:${selected.status}`}
-          />
-        </div>
+        <DocumentHistoryPanel
+          title={tr("changes")}
+          entityType="purchaseRequest"
+          entityId={selected.id}
+          refreshKey={`${selected.version}:${selected.status}`}
+        />
         </DocumentShell>
         {confirmDialog.element}
         {canRequestQuotes && quotesFor === selected.id && <NewRfqDialog request={selected} onClose={() => setQuotesFor("")} />}

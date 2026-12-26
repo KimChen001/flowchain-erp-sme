@@ -36,7 +36,7 @@ test('the public data note keeps to one line until it is opened (owner 11/13)', 
 
 test('a page its tab already names is read out, not drawn again (owner 11/13, 12/26)', async () => {
   const shell = await read('src/components/navigation/ModuleShell.tsx')
-  assert.ok(shell.includes('const namedByTab = hasTabs && activeMenuId === route.id && subRoutes.some((item) => item.id === route.id);'))
+  assert.ok(shell.includes('const namedByTab = hasTabs && (activeMenuId === route.id && subRoutes.some((item) => item.id === route.id) || NAMED_BY_OWN_SWITCH.has(route.id));'))
   assert.ok(shell.includes('{showPageHeader && namedByTab ? ('))
   assert.ok(shell.includes('<h1 className="sr-only" data-testid="page-title">{routeLabel(route)}</h1>'))
 })
@@ -74,7 +74,7 @@ test("Today's tiles are drawn like the cards on the list pages", async () => {
   const page = await read('src/modules/overview/Page.tsx')
   // Count first, then its name, as ActionableMetricCard reads.
   // The count reads "—" until Today has loaded (UI review 10).
-  assert.match(page, /<div className=\{TILE_VALUE\}>\{overview \? tile\.value : "—"\}<\/div>\s*<div className="fc-label"/)
+  assert.match(page, /<div className=\{TILE_VALUE\}>\{overview \? tile\.value : "—"\}<\/div>\s*<div className="fc-label relative"/)
 })
 
 test('a page that is not available here always offers a way on', async () => {

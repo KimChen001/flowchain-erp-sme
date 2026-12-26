@@ -44,7 +44,7 @@ const zh: Record<string, string> = {
   "Ask an administrator for access if you need to see it.": "如需查看，请联系管理员开通权限。",
   "This document cannot be read right now. Try again.": "该单据加载失败，请重试。",
   "The service or network could not be reached. Try again in a moment.": "暂时无法连接服务，请稍后重试。",
-  "No linked supplier": "未关联供应商", "Supplier": "供应商", "Purchase order": "采购订单", "Receipt": "收货单",
+  "Supplier": "供应商", "Purchase order": "采购订单", "Receipt": "收货单",
   "Supplier invoice": "采购发票", "Three-way match": "三单匹配", "Invoice status": "发票状态", "Match status": "匹配状态",
   "PO amount": "采购订单金额", "Invoice amount": "发票金额", "Variance amount": "差异金额", "Currency": "币种",
   "Invoice date": "发票日期", "Due date": "到期日",
@@ -71,7 +71,6 @@ const zh: Record<string, string> = {
   // The page heading and the way to the invoice, where a variance is resolved.
   "Three-way match · {invoice}": "三单匹配 · {invoice}", "Supplier invoice · {invoice}": "采购发票 · {invoice}",
   "Line {n}": "第 {n} 行",
-  "Variances are reviewed and resolved on the supplier invoice.": "差异在采购发票上复核和处理。",
   "Resolve it on the supplier invoice": "到采购发票上处理差异",
   // Every difference approved: nothing left to resolve.
   "Differences approved on {invoice}.": "差异已在 {invoice} 上批准。",
@@ -442,15 +441,15 @@ export function ProcurementDocumentDetailPage({
         ) : (
           <>
             {/* One header card, as on the other detail pages: the heading with its
-                status beside it, the supplier, what this page does, and Refresh. */}
+                status beside it, its facts, and Refresh. */}
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="fc-page-title" style={{ color: A.label }} title={record.id || documentId} data-testid="procurement-document-heading">{heading}</h1>
                   {statusChip(status === "—" ? undefined : status)}
                 </div>
-                <p className="mt-1 text-xs" style={{ color: A.sub }}>{record.supplierName || copy("No linked supplier")}</p>
-                <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="procurement-document-note">{readOnlyNote}</p>
+                {/* Said to a screen reader; the page has no button that would suggest otherwise. */}
+                <p className="sr-only" data-testid="procurement-document-note">{readOnlyNote}</p>
               </div>
               <button type="button" onClick={() => void load()} className={listButtonClass.secondary}>
                 <RefreshCw size={14} />
@@ -458,7 +457,7 @@ export function ProcurementDocumentDetailPage({
               </button>
             </div>
 
-            <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-4">
+            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))]">
               <Fact label={copy("Supplier")}>
                 <BusinessEntityLink entityType="supplier" entityId={record.supplierId}>{record.supplierName || record.supplierId || "—"}</BusinessEntityLink>
               </Fact>
@@ -483,9 +482,7 @@ export function ProcurementDocumentDetailPage({
                   <Fact label={copy("Invoice status")}>{statusChip(record.invoiceStatus)}</Fact>
                   <Fact label={copy("Match status")}>{statusChip(record.matchStatus)}</Fact>
                 </>
-              ) : (
-                <Fact label={copy("Match status")}>{statusChip(status === "—" ? undefined : status)}</Fact>
-              )}
+              ) : null}
               {!matchLines && <Fact label={copy("Invoice amount")}>{money(invoiceTotal, record.currency, locale)}</Fact>}
               {!matchLines && <Fact label={copy("Variance amount")}>{money(recordedVariance, record.currency, locale)}</Fact>}
               <Fact label={copy("Currency")}>{record.currency || "—"}</Fact>
@@ -505,9 +502,6 @@ export function ProcurementDocumentDetailPage({
               <div className="mt-4 rounded-lg bg-teal-50 px-3 py-3 text-sm text-teal-900" data-testid="three-way-match-variance-approved">
                 {invoiceNumber ? copy("Differences approved on {invoice}.", { invoice: invoiceNumber }) : copy("Differences approved on the supplier invoice.")}
               </div>
-            )}
-            {!blockingReason && !varianceApproved && canResolveOnInvoice && (
-              <p className="mt-4 text-xs" style={{ color: A.sub }}>{copy("Variances are reviewed and resolved on the supplier invoice.")}</p>
             )}
             {matchLines && match ? (
               <LineMatch match={match} invoiceTotal={invoiceTotal} currency={match.currency || record.currency} copy={copy} locale={locale} />

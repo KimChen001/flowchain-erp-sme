@@ -75,7 +75,9 @@ test("PostgreSQL RFQ list opens the exact canonical detail and preserves browser
   await expect(line).not.toContainText("LOCAL-DEMO-WH-001");
 
   const quotation = page.getByTestId("rfq-quotation-LOCAL-DEMO-QUOTE-001");
+  // Named by its supplier; the quotation's internal id is not shown.
   await expect(quotation).toContainText("Acme Components");
+  await expect(quotation).not.toContainText("LOCAL-DEMO-QUOTE-001");
   await expect(quotation).toContainText("已提交");
   await expect(quotation).toContainText("4,900");
   await expect(quotation).toContainText(/Jan 5, 2030, \d{1,2}:30\s?[AP]M/);
@@ -131,7 +133,7 @@ test("direct RFQ refresh uses only the encoded exact endpoint", async ({ page, r
 
   await page.goto(`/app/procurement/rfq/${encodeURIComponent(RFQ_ID)}`);
   await expect(page.getByTestId("rfq-line-LOCAL-DEMO-RFQL-001")).toContainText("第 1 行");
-  await expect(page.getByTestId("canonical-rfq-detail")).toContainText("LOCAL-DEMO-QUOTE-001");
+  await expect(page.getByTestId("rfq-quotation-LOCAL-DEMO-QUOTE-001")).toContainText("Acme Components");
   await page.reload();
   await expect(page.getByTestId("rfq-quotation-line-LOCAL-DEMO-REVLINE-002")).toBeVisible();
 
