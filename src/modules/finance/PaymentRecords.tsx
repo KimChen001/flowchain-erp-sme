@@ -290,6 +290,7 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
       {/* Cancel · Record payment, on the right; Record payment checks the form and asks the server first. */}
       <FormActionBar
         onCancel={onClose}
+        inCard
         submit={{ label: t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment"), onClick: () => void confirm(), busy, testId: "payment-confirm" }}
         message={message}
         messageTestId="payment-errors"

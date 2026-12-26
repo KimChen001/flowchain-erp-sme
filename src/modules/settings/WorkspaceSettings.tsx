@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Save } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
-import { A, Card } from "../../components/ui";
+import { A, Card, Field } from "../../components/ui";
 import { LinkList } from "../../components/ui/LinkList";
 import { isTranslationKey, useI18n } from "../../i18n/I18n";
 import AuthorizationWorkbench from "./AuthorizationWorkbench";
@@ -97,27 +97,31 @@ function SettingSelect({ label, value, options, onChange, disabled = false, lock
   const { t } = useI18n();
   if (locked) {
     const current = options.find(option => option.value === value)?.label || value;
-    return <div className="text-sm" data-testid="setting-locked">
-      <span className="mb-1 flex items-center gap-2 font-medium" style={{ color: A.label }}>{label}<span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600">{t("settings.currencyLockedShort")}</span></span>
-      <div aria-label={label} aria-readonly="true" role="textbox" className="w-full rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">{current}</div>
-      <p className="mt-1 text-xs text-slate-500">{locked}</p>
+    return <div data-testid="setting-locked">
+      <Field label={label} hint={locked}>
+        <div aria-label={label} aria-readonly="true" role="textbox" className="w-full rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-700">{current}</div>
+      </Field>
     </div>;
   }
-  return <label className="text-sm">
-    <span className="mb-1 block font-medium" style={{ color: A.label }}>{label}</span>
+  return <Field label={label}>
     <select aria-label={label} className={`${field} ${disabled ? "bg-slate-50 text-slate-500" : ""}`} value={value} onChange={event => onChange(event.target.value)} disabled={disabled}>
       {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
     </select>
-  </label>;
+  </Field>;
 }
 
+// Cancel and Save come with the first change and go once it is saved, which a
+// short line then says.
 function SaveActions({ state, onCancel, onSave }: { state: SaveState; onCancel: () => void; onSave: () => void }) {
   const { t, locale } = useI18n();
   const savedAt = state === "success" ? new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date()) : "";
+  if (state === "saved") return null;
+  if (state === "success") return <span role="status" className="text-xs leading-9" style={{ color: A.sub }}>{t("settings.savedAt", { time: savedAt })}</span>;
   return <div className="flex flex-wrap items-center justify-end gap-2">
-    {state === "dirty" && <button type="button" className={`${button} border border-slate-200 bg-white`} onClick={onCancel}>{t("settings.cancel")}</button>}
-    <button type="button" data-testid="settings-save" className={`${button} text-white`} style={{ background: A.blue }} disabled={!["dirty", "saving"].includes(state) || state === "saving"} onClick={onSave}>
-      <Save size={15} />{state === "saving" ? t("settings.saving") : state === "dirty" ? t("settings.save") : state === "success" ? t("settings.savedAt", { time: savedAt }) : state === "failure" ? t("settings.saveFailed") : t("settings.saved")}
+    {state === "failure" && <span role="alert" className="text-xs text-red-600">{t("settings.saveFailed")}</span>}
+    <button type="button" className={`${button} border border-slate-200 bg-white`} disabled={state === "saving"} onClick={onCancel}>{t("settings.cancel")}</button>
+    <button type="button" data-testid="settings-save" className={`${button} text-white`} style={{ background: A.blue }} disabled={state === "saving"} onClick={onSave}>
+      <Save size={15} />{state === "saving" ? t("settings.saving") : t("settings.save")}
     </button>
   </div>;
 }
@@ -327,25 +331,25 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     </div>
     {notice && <div role="status" className="my-3 rounded-lg bg-slate-50 p-3 text-sm">{notice}</div>}
 
-    {view === "profile" && <div className="mt-4 grid gap-4 md:grid-cols-2">
-      <label>{t("settings.profileName")}<input className={field} value={profile.name} onChange={event => setProfile({ ...profile, name: event.target.value })} /></label>
-      <label>{t("settings.jobTitle")}<input className={field} value={profile.jobTitle || ""} onChange={event => setProfile({ ...profile, jobTitle: event.target.value })} /></label>
-      <label>{t("settings.email")}<input className={`${field} bg-slate-50`} value={profile.email} readOnly /></label>
-      <label>{t("settings.role")}<input data-testid="profile-roles" className={`${field} bg-slate-50`} value={assignedRoles.map(roleName).join(", ") || t("settings.none")} readOnly /></label>
-      <label>{t("settings.interfaceLanguage")}<select aria-label={t("settings.interfaceLanguage")} className={field} value={profile.languagePreference || ""} onChange={event => setProfile({ ...profile, languagePreference: (event.target.value || null) as Profile["languagePreference"] })}><option value="">{t("settings.followWorkspace")}</option>{languageOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-      <label className="flex items-start gap-2 text-sm md:col-span-2"><input data-testid="profile-approval-emails" type="checkbox" className="mt-1" checked={profile.approvalEmailsEnabled !== false} onChange={event => setProfile({ ...profile, approvalEmailsEnabled: event.target.checked })} /><span>{t("settings.approvalEmails")}<span className="block text-xs text-slate-500">{t("settings.approvalEmailsHint")}</span></span></label>
-      <label>{t("settings.defaultWarehouse")}<select aria-label={t("settings.defaultWarehouse")} className={field} value={profile.defaultWarehouseId || ""} onChange={event => setProfile({ ...profile, defaultWarehouseId: event.target.value })}><option value="">{t("settings.none")}</option>{warehouses.filter(item => item.status === "active" && ownWarehouseIds.has(item.id)).map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+    {view === "profile" && <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <Field label={t("settings.profileName")}><input className={field} value={profile.name} onChange={event => setProfile({ ...profile, name: event.target.value })} /></Field>
+      <Field label={t("settings.jobTitle")}><input className={field} value={profile.jobTitle || ""} onChange={event => setProfile({ ...profile, jobTitle: event.target.value })} /></Field>
+      <Field label={t("settings.email")}><input className={`${field} bg-slate-50`} value={profile.email} readOnly /></Field>
+      <Field label={t("settings.role")}><input data-testid="profile-roles" className={`${field} bg-slate-50`} value={assignedRoles.map(roleName).join(", ") || t("settings.none")} readOnly /></Field>
+      <Field label={t("settings.interfaceLanguage")}><select aria-label={t("settings.interfaceLanguage")} className={field} value={profile.languagePreference || ""} onChange={event => setProfile({ ...profile, languagePreference: (event.target.value || null) as Profile["languagePreference"] })}><option value="">{t("settings.followWorkspace")}</option>{languageOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field>
+      <Field label={t("settings.defaultWarehouse")}><select aria-label={t("settings.defaultWarehouse")} className={field} value={profile.defaultWarehouseId || ""} onChange={event => setProfile({ ...profile, defaultWarehouseId: event.target.value })}><option value="">{t("settings.none")}</option>{warehouses.filter(item => item.status === "active" && ownWarehouseIds.has(item.id)).map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></Field>
+      <label className="flex items-start gap-2 text-sm sm:col-span-2"><input data-testid="profile-approval-emails" type="checkbox" className="mt-1" checked={profile.approvalEmailsEnabled !== false} onChange={event => setProfile({ ...profile, approvalEmailsEnabled: event.target.checked })} /><span>{t("settings.approvalEmails")}<span className="block text-xs text-slate-500">{t("settings.approvalEmailsHint")}</span></span></label>
     </div>}
 
-    {view === "company" && <div className="mt-4 grid gap-4 md:grid-cols-2">
-      <label>{t("settings.companyName")}<input className={field} value={workspace.companyName} disabled={!canEditWorkspace} onChange={event => setWorkspace({ ...workspace, companyName: event.target.value, legalName: event.target.value })} /></label>
-      <label>{t("settings.workspaceName")}<input className={field} value={workspace.workspaceName} disabled={!canEditWorkspace} onChange={event => setWorkspace({ ...workspace, workspaceName: event.target.value, name: event.target.value })} /></label>
+    {view === "company" && <div className="mt-4 grid gap-4 sm:grid-cols-2">
+      <Field label={t("settings.companyName")}><input className={field} value={workspace.companyName} disabled={!canEditWorkspace} onChange={event => setWorkspace({ ...workspace, companyName: event.target.value, legalName: event.target.value })} /></Field>
+      <Field label={t("settings.workspaceName")}><input className={field} value={workspace.workspaceName} disabled={!canEditWorkspace} onChange={event => setWorkspace({ ...workspace, workspaceName: event.target.value, name: event.target.value })} /></Field>
       <SettingSelect label={t("settings.timezone")} value={workspace.timezone} options={timezoneOptions} disabled={!canEditWorkspace} locked={workspace.timezoneLocked ? t("settings.timezoneLocked") : ""} onChange={value => setWorkspace({ ...workspace, timezone: value })} />
       <SettingSelect label={t("settings.currency")} value={workspace.baseCurrency} options={currencyOptions} disabled={!canEditWorkspace} locked={workspace.baseCurrencyLocked ? t("settings.currencyLocked") : ""} onChange={value => setWorkspace({ ...workspace, baseCurrency: value })} />
       <SettingSelect label={t("settings.locale")} value={workspace.locale} options={localeOptions} disabled={!canEditWorkspace} onChange={value => setWorkspace({ ...workspace, locale: value as Workspace["locale"] })} />
       <SettingSelect label={t("settings.defaultLanguage")} value={workspace.defaultLanguage} options={languageOptions} disabled={!canEditWorkspace} onChange={value => setWorkspace({ ...workspace, defaultLanguage: value as Workspace["defaultLanguage"] })} />
-      {!canEditWorkspace && <p data-testid="workspace-read-only" className="text-sm text-amber-700 md:col-span-2">{t("settings.workspaceOnly")}</p>}
-      <div data-testid="locale-format-preview" className="rounded-lg bg-slate-50 p-3 text-sm md:col-span-2">
+      {!canEditWorkspace && <p data-testid="workspace-read-only" className="text-sm text-amber-700 sm:col-span-2">{t("settings.workspaceOnly")}</p>}
+      <div data-testid="locale-format-preview" className="rounded-lg bg-slate-50 p-3 text-sm sm:col-span-2">
         {new Intl.DateTimeFormat(workspace.locale, { dateStyle: "medium", timeStyle: "short", timeZone: workspace.timezone }).format(new Date("2026-07-17T08:30:00Z"))}
         {" · "}
         {new Intl.NumberFormat(workspace.locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(1234567.89)}

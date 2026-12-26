@@ -1336,7 +1336,7 @@ export function SupplierInvoiceDetail() {
         <h2 className="sr-only">{t("finance.lines")}</h2>
         {/* Phones show each line as a card (listTableCardsRef): the item first. */}
         <div className="overflow-x-auto" ref={listTableCardsRef}>
-          <table className={`w-full min-w-[640px] ${tableBodyTextClass}`} data-testid="supplier-invoice-lines-table">
+          <table className={`w-full min-w-[600px] ${tableBodyTextClass}`} data-testid="supplier-invoice-lines-table">
             <thead><tr className="text-left" style={{ ...listHeadRowStyle, color: A.gray1 }}><th className={`py-2 pr-3 ${typography.tableHeader}`} data-card-title="">{say("Item", "物料")}</th><th className={`py-2 pr-3 ${typography.tableHeader} text-right`}>{t("finance.quantity")}</th><th className={`py-2 pr-3 ${typography.tableHeader} text-right`}>{t("finance.unitPrice")}</th><th className={`py-2 pr-3 ${typography.tableHeader} text-right`}>{t("finance.tax")}</th><th className={`py-2 text-right ${typography.tableHeader}`}>{t("finance.amount")}</th></tr></thead>
             <tbody>
               {(data.lines || []).map((line: any, index: number) => {

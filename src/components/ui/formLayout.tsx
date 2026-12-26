@@ -206,13 +206,15 @@ export type FormAction = { label: string; onClick: () => void; busy?: boolean; d
 // Cancel · Save draft · Submit, the primary action last. `message` is about
 // the whole form (see 4 above): it sits left of the buttons, so the bar stays
 // one row on wide screens; `messageTestId` names it for tests.
-export function FormActionBar({ onCancel, draft, submit, message, messageTestId, testId }: {
+export function FormActionBar({ onCancel, draft, submit, message, messageTestId, testId, inCard = false }: {
   onCancel: () => void;
   draft?: FormAction;
   submit: FormAction;
   message?: React.ReactNode;
   messageTestId?: string;
   testId?: string;
+  /** A short form that opens inside a card: the buttons follow it, with no box of their own. */
+  inCard?: boolean;
 }) {
   const say = useFormCopy();
   const busy = Boolean(draft?.busy || submit.busy);
@@ -227,9 +229,8 @@ export function FormActionBar({ onCancel, draft, submit, message, messageTestId,
       {action.busy ? say("saving") : action.label}
     </button>
   );
-  return (
-    // Above a line table's header (z 31, theme.css), below an open picker (35).
-    <div className="form-action-bar sticky bottom-0 z-[32] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-white p-3 shadow-sm max-sm:pr-16 sm:px-4" style={{ borderColor: A.border, "--form-action-bar-page": A.bg } as React.CSSProperties} data-testid={testId}>
+  const content = (
+    <>
       {message && (
         <div role="alert" className="flex min-w-0 flex-1 basis-60 items-start gap-1.5 text-xs leading-5 text-red-700" data-testid={messageTestId}>
           <AlertCircle size={14} className="mt-[3px] shrink-0" aria-hidden="true" />
@@ -241,6 +242,13 @@ export function FormActionBar({ onCancel, draft, submit, message, messageTestId,
         {draft && button(draft, false)}
         {button(submit, true)}
       </div>
+    </>
+  );
+  if (inCard) return <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid={testId}>{content}</div>;
+  return (
+    // Above a line table's header (z 31, theme.css), below an open picker (35).
+    <div className="form-action-bar sticky bottom-0 z-[32] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-white p-3 shadow-sm max-sm:pr-16 sm:px-4" style={{ borderColor: A.border, "--form-action-bar-page": A.bg } as React.CSSProperties} data-testid={testId}>
+      {content}
     </div>
   );
 }

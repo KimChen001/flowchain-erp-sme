@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { FileText, Save } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { ChevronDown, Save } from "lucide-react";
 import { DOCUMENT_SETTINGS_LIMITS, validateDocumentSettings, type DocumentSettings } from "../../../shared/business-documents.mjs";
-import { A, Card } from "../../components/ui";
+import { Reveal } from "../../components/motion/Motion";
+import { A, Card, Field } from "../../components/ui";
 import { useI18n } from "../../i18n/I18n";
 import { ApiError } from "../../lib/api-client";
 import { fetchDocumentSettings, saveDocumentSettings } from "./settingsRuntime";
@@ -65,6 +66,35 @@ function saveFailure(t: Translate, error: unknown) {
   return t("settings.saveFailed");
 }
 
+// One template as a row: its name, what is set in it, and the form below once
+// it is opened. The row opens for readers too; only the form is locked.
+function TemplateRow({ title, line, open, onToggle, disabled, testId, children }: {
+  title: string; line: string; open: boolean; onToggle: () => void; disabled: boolean; testId: string; children: ReactNode;
+}) {
+  const bodyId = useId();
+  return (
+    <section className="border-t" style={{ borderColor: A.border }} data-testid={testId}>
+      <h3>
+        <button type="button" aria-expanded={open} aria-controls={open ? bodyId : undefined} data-testid={`${testId}-toggle`} onClick={onToggle}
+          className="flex w-full items-center gap-3 px-5 py-3 text-left transition-colors hover:bg-slate-50">
+          <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+            <span className="block shrink-0 text-sm font-medium sm:w-40" style={{ color: A.label }}>{title}</span>
+            <span className="mt-0.5 block min-w-0 truncate text-xs font-normal leading-5 sm:mt-0" style={{ color: A.sub }}>{line}</span>
+          </span>
+          <ChevronDown size={16} aria-hidden="true" className={`shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} style={{ color: A.gray2 }} />
+        </button>
+      </h3>
+      <Reveal open={open}>
+        <fieldset id={bodyId} disabled={disabled} className="grid gap-4 px-5 pb-5 pt-1 sm:grid-cols-2">{children}</fieldset>
+      </Reveal>
+    </section>
+  );
+}
+
+function Check({ checked, onChange, testId, children }: { checked: boolean; onChange: (checked: boolean) => void; testId?: string; children: ReactNode }) {
+  return <label className="flex items-start gap-2 text-sm leading-5"><input type="checkbox" className="mt-[3px]" data-testid={testId} checked={checked} onChange={(event) => onChange(event.target.checked)} /><span>{children}</span></label>;
+}
+
 // Letterhead, purchase order and invoice templates for printed documents, under
 // Settings › Company & workspace. Whoever may manage workspace settings
 // edits them; everyone else sees them read-only. The server checks the
@@ -77,6 +107,7 @@ export default function DocumentTemplateSettings({ canEdit }: { canEdit: boolean
   const [state, setState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [failure, setFailure] = useState("");
   const [loadFailed, setLoadFailed] = useState(false);
+  const [opened, setOpened] = useState<"" | "letterhead" | "purchaseOrder" | "customerInvoice">("");
 
   useEffect(() => {
     fetchDocumentSettings()
@@ -110,117 +141,102 @@ export default function DocumentTemplateSettings({ canEdit }: { canEdit: boolean
     }
   };
   const cancel = () => { if (saved) { setDraft(saved); setAddressText(saved.letterhead.addressLines.join("\n")); setState("idle"); } };
-  const count = (value: string, max: number) => <span className="text-xs text-slate-500">{t("documents.templates.count", { count: value.length, max })}</span>;
+  // The length says something only once the text comes near its limit.
+  const count = (value: string, max: number) => value.length > max * 0.8 ? <p className="text-right text-xs tabular-nums" style={{ color: A.sub }}>{t("documents.templates.count", { count: value.length, max })}</p> : null;
+  const toggle = (key: typeof opened) => () => setOpened(opened === key ? "" : key);
+  // What each row says while closed: what is filled in, not how it works.
+  const listed = (parts: Array<string | false | null | undefined>, none: string) => parts.map((part) => (part || "").trim()).filter(Boolean).join(" · ") || none;
+  const lines = {
+    letterhead: listed([draft.letterhead.companyName, addressText.split(/\r?\n/)[0], draft.letterhead.phone, draft.letterhead.email], t("documents.templates.letterheadPlain")),
+    purchaseOrder: listed([...COLUMN_KEYS.filter((key) => draft.purchaseOrder.columns[key]).map((key) => t(`documents.templates.column.${key}` as TranslationKey)), draft.purchaseOrder.signatureBlock && t("documents.templates.signatureShort")], t("documents.templates.standardColumns")),
+    customerInvoice: listed([draft.customerInvoice.columns.tax && t("documents.templates.column.tax"), draft.customerInvoice.showPaymentSummary && t("documents.templates.balanceShort")], t("documents.templates.standardColumns")),
+  };
 
   return (
-    <Card className="p-5" data-testid="document-template-settings">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-semibold"><FileText size={18} />{t("documents.templates.title")}</h2>
-          <p className="mt-1 text-sm text-slate-500">{t("documents.templates.description")}</p>
-        </div>
-        {canEdit && (
+    <Card data-testid="document-template-settings">
+      <div className="flex min-h-16 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3">
+        <h2 className="fc-section-title" title={t("documents.templates.description")} style={{ color: A.label }}>{t("documents.templates.title")}</h2>
+        {canEdit && (dirty || state === "saving") ? (
           <div className="flex flex-wrap items-center gap-2">
-            {dirty && <button type="button" className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold" onClick={cancel}>{t("settings.cancel")}</button>}
-            <button type="button" data-testid="document-template-save" disabled={!dirty || Boolean(error) || state === "saving"} onClick={() => void save()} className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ background: A.blue }}>
-              <Save size={15} />{state === "saving" ? t("settings.saving") : dirty ? t("settings.save") : t("settings.saved")}
+            <button type="button" disabled={state === "saving"} className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold" onClick={cancel}>{t("settings.cancel")}</button>
+            <button type="button" data-testid="document-template-save" disabled={Boolean(error) || state === "saving"} onClick={() => void save()} className="inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ background: A.blue }}>
+              <Save size={15} />{state === "saving" ? t("settings.saving") : t("settings.save")}
             </button>
           </div>
-        )}
+        ) : state === "saved" ? <span role="status" className="text-xs" style={{ color: A.sub }}>{t("settings.saved")}</span> : null}
       </div>
-      {!canEdit && <p data-testid="document-template-read-only" className="mt-3 text-sm text-amber-700">{t("settings.workspaceOnly")}</p>}
-      {error && <p role="alert" data-testid="document-template-error" className="mt-3 text-sm text-red-600">{error}</p>}
-      {state === "failed" && <p role="status" data-testid="document-template-save-failed" className="mt-3 text-sm text-red-600">{failure || t("settings.saveFailed")}</p>}
+      {!canEdit && <p data-testid="document-template-read-only" className="px-5 pb-3 text-sm text-amber-700">{t("settings.workspaceOnly")}</p>}
+      {error && <p role="alert" data-testid="document-template-error" className="px-5 pb-3 text-sm text-red-600">{error}</p>}
+      {state === "failed" && <p role="status" data-testid="document-template-save-failed" className="px-5 pb-3 text-sm text-red-600">{failure || t("settings.saveFailed")}</p>}
 
-      <fieldset disabled={!canEdit} className="mt-5 space-y-6">
-        <label className="block max-w-sm text-sm">{t("documents.templates.documentLanguage")}
-          <select aria-label={t("documents.templates.documentLanguage")} className={`${field} mt-1`} value={draft.documentLanguage} onChange={(event) => { setDraft({ ...draft, documentLanguage: event.target.value === "zh-CN" ? "zh-CN" : "en-US" }); setState("idle"); }}>
-            <option value="en-US">{t("settings.english")} — en-US</option>
-            <option value="zh-CN">{t("settings.chinese")} — zh-CN</option>
-          </select>
-        </label>
+      <label className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-5 py-3 text-sm font-medium" style={{ borderColor: A.border, color: A.label }}>{t("documents.templates.documentLanguage")}
+        <select aria-label={t("documents.templates.documentLanguage")} disabled={!canEdit} className={`${field} font-normal sm:!w-56`} value={draft.documentLanguage} onChange={(event) => { setDraft({ ...draft, documentLanguage: event.target.value === "zh-CN" ? "zh-CN" : "en-US" }); setState("idle"); }}>
+          <option value="en-US">{t("settings.english")} — en-US</option>
+          <option value="zh-CN">{t("settings.chinese")} — zh-CN</option>
+        </select>
+      </label>
 
-        <section>
-          <h3 className="mb-3 font-medium" style={{ color: A.label }}>{t("documents.templates.letterhead")}</h3>
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="text-sm">{t("documents.templates.companyName")}
-              <input className={`${field} mt-1`} value={draft.letterhead.companyName || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.companyName} onChange={(event) => letterhead({ companyName: event.target.value })} />
-              <span className="mt-1 block text-xs text-slate-500">{t("documents.templates.companyNameHelp")}</span>
-            </label>
-            <label className="text-sm">{t("documents.templates.addressLines", { max: DOCUMENT_SETTINGS_LIMITS.addressLines })}
-              <textarea data-testid="document-template-address" rows={4} className={`${field} mt-1`} value={addressText} onChange={(event) => { setAddressText(event.target.value); setState("idle"); }} />
-            </label>
-            <label className="text-sm">{t("documents.templates.phone")}<input className={`${field} mt-1`} value={draft.letterhead.phone || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.phone} onChange={(event) => letterhead({ phone: event.target.value })} /></label>
-            <label className="text-sm">{t("documents.templates.email")}<input type="email" className={`${field} mt-1`} value={draft.letterhead.email || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.email} onChange={(event) => letterhead({ email: event.target.value })} /></label>
-            <label className="text-sm">{t("documents.templates.taxId")}<input className={`${field} mt-1`} value={draft.letterhead.taxId || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.taxId} onChange={(event) => letterhead({ taxId: event.target.value })} /></label>
-          </div>
-        </section>
+      <TemplateRow title={t("documents.templates.letterhead")} line={lines.letterhead} open={opened === "letterhead"} onToggle={toggle("letterhead")} disabled={!canEdit} testId="document-template-letterhead">
+        <Field label={t("documents.templates.companyName")} hint={t("documents.templates.companyNameHelp")}>
+          <input className={field} value={draft.letterhead.companyName || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.companyName} onChange={(event) => letterhead({ companyName: event.target.value })} />
+        </Field>
+        <Field label={t("documents.templates.taxId")}><input className={field} value={draft.letterhead.taxId || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.taxId} onChange={(event) => letterhead({ taxId: event.target.value })} /></Field>
+        <Field label={t("documents.templates.phone")}><input className={field} value={draft.letterhead.phone || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.phone} onChange={(event) => letterhead({ phone: event.target.value })} /></Field>
+        <Field label={t("documents.templates.email")}><input type="email" className={field} value={draft.letterhead.email || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.email} onChange={(event) => letterhead({ email: event.target.value })} /></Field>
+        <div className="sm:col-span-2">
+          <Field label={t("documents.templates.addressLines", { max: DOCUMENT_SETTINGS_LIMITS.addressLines })}>
+            <textarea data-testid="document-template-address" rows={3} className={field} value={addressText} onChange={(event) => { setAddressText(event.target.value); setState("idle"); }} />
+          </Field>
+        </div>
+      </TemplateRow>
 
-        <section>
-          <h3 className="mb-3 font-medium" style={{ color: A.label }}>{t("documents.templates.purchaseOrder")}</h3>
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="text-sm">{t("documents.templates.poTitle")}
-              <input className={`${field} mt-1`} value={draft.purchaseOrder.title || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.title} onChange={(event) => purchaseOrder({ title: event.target.value })} />
-              <span className="mt-1 block text-xs text-slate-500">{t("documents.templates.poTitleHelp")}</span>
-            </label>
-            <div className="text-sm">
-              <div>{t("documents.templates.columns")}</div>
-              <div className="mt-2 flex flex-wrap gap-4">
-                {COLUMN_KEYS.map((key) => (
-                  <label key={key} className="flex items-center gap-2">
-                    <input type="checkbox" data-testid={`document-template-column-${key}`} checked={draft.purchaseOrder.columns[key]} onChange={(event) => purchaseOrder({ columns: { ...draft.purchaseOrder.columns, [key]: event.target.checked } })} />
-                    {t(`documents.templates.column.${key}` as TranslationKey)}
-                  </label>
-                ))}
-              </div>
-              <label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={draft.purchaseOrder.signatureBlock} onChange={(event) => purchaseOrder({ signatureBlock: event.target.checked })} />{t("documents.templates.signatureBlock")}</label>
-            </div>
-            <label className="text-sm md:col-span-2">{t("documents.templates.termsText")}
-              <textarea data-testid="document-template-terms" rows={4} className={`${field} mt-1`} value={draft.purchaseOrder.termsText} onChange={(event) => purchaseOrder({ termsText: event.target.value })} />
-              <span className="mt-1 flex justify-between gap-3 text-xs text-slate-500"><span>{t("documents.templates.termsHelp")}</span>{count(draft.purchaseOrder.termsText, DOCUMENT_SETTINGS_LIMITS.termsText)}</span>
-            </label>
-            <label className="text-sm md:col-span-2">{t("documents.templates.footerText")}
-              <textarea rows={2} className={`${field} mt-1`} value={draft.purchaseOrder.footerText} onChange={(event) => purchaseOrder({ footerText: event.target.value })} />
-              <span className="mt-1 flex justify-end">{count(draft.purchaseOrder.footerText, DOCUMENT_SETTINGS_LIMITS.footerText)}</span>
-            </label>
-          </div>
-        </section>
+      <TemplateRow title={t("documents.templates.purchaseOrder")} line={lines.purchaseOrder} open={opened === "purchaseOrder"} onToggle={toggle("purchaseOrder")} disabled={!canEdit} testId="document-template-purchase-order">
+        <Field label={t("documents.templates.poTitle")} hint={t("documents.templates.poTitleHelp")}>
+          <input className={field} value={draft.purchaseOrder.title || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.title} onChange={(event) => purchaseOrder({ title: event.target.value })} />
+        </Field>
+        <div role="group" aria-label={t("documents.templates.columns")} className="grid content-start gap-x-4 gap-y-2.5 sm:grid-cols-2 sm:pt-8">
+          {COLUMN_KEYS.map((key) => (
+            <Check key={key} testId={`document-template-column-${key}`} checked={draft.purchaseOrder.columns[key]} onChange={(checked) => purchaseOrder({ columns: { ...draft.purchaseOrder.columns, [key]: checked } })}>{t(`documents.templates.column.${key}` as TranslationKey)}</Check>
+          ))}
+          <Check checked={draft.purchaseOrder.signatureBlock} onChange={(checked) => purchaseOrder({ signatureBlock: checked })}>{t("documents.templates.signatureShort")}</Check>
+        </div>
+        <Field label={t("documents.templates.termsText")}>
+          <textarea data-testid="document-template-terms" rows={3} className={field} value={draft.purchaseOrder.termsText} onChange={(event) => purchaseOrder({ termsText: event.target.value })} />
+          {count(draft.purchaseOrder.termsText, DOCUMENT_SETTINGS_LIMITS.termsText)}
+        </Field>
+        <Field label={t("documents.templates.footerText")}>
+          <textarea rows={3} className={field} value={draft.purchaseOrder.footerText} onChange={(event) => purchaseOrder({ footerText: event.target.value })} />
+          {count(draft.purchaseOrder.footerText, DOCUMENT_SETTINGS_LIMITS.footerText)}
+        </Field>
+      </TemplateRow>
 
-        {/* The customer invoice: printed once issued; FlowChain adds no payment terms or bank details of its own. */}
-        <section className="rounded-xl border border-slate-200 p-4" data-testid="document-template-invoice">
-          <h3 className="mb-3 font-medium" style={{ color: A.label }}>{t("documents.templates.customerInvoice")}</h3>
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="text-sm">{t("documents.templates.poTitle")}
-              <input data-testid="document-template-invoice-title" className={`${field} mt-1`} value={draft.customerInvoice.title || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.title} onChange={(event) => customerInvoice({ title: event.target.value })} />
-              <span className="mt-1 block text-xs text-slate-500">{t("documents.templates.invoiceTitleHelp")}</span>
-            </label>
-            <div className="text-sm">
-              <div>{t("documents.templates.columns")}</div>
-              <label className="mt-2 flex items-center gap-2">
-                <input type="checkbox" data-testid="document-template-invoice-column-tax" checked={draft.customerInvoice.columns.tax} onChange={(event) => customerInvoice({ columns: { ...draft.customerInvoice.columns, tax: event.target.checked } })} />
-                {t("documents.templates.column.tax")}
-              </label>
-              <label className="mt-3 flex items-center gap-2">
-                <input type="checkbox" data-testid="document-template-invoice-payment-summary" checked={draft.customerInvoice.showPaymentSummary} onChange={(event) => customerInvoice({ showPaymentSummary: event.target.checked })} />
-                {t("documents.templates.showPaymentSummary")}
-              </label>
-              <span className="mt-1 block text-xs text-slate-500">{t("documents.templates.paymentSummaryHelp")}</span>
-            </div>
-            <label className="text-sm md:col-span-2">{t("documents.templates.paymentInstructions")}
-              <textarea data-testid="document-template-invoice-payment-instructions" rows={3} className={`${field} mt-1`} value={draft.customerInvoice.paymentInstructions} onChange={(event) => customerInvoice({ paymentInstructions: event.target.value })} />
-              <span className="mt-1 flex justify-between gap-3 text-xs text-slate-500"><span>{t("documents.templates.paymentInstructionsHelp")}</span>{count(draft.customerInvoice.paymentInstructions, DOCUMENT_SETTINGS_LIMITS.paymentInstructions)}</span>
-            </label>
-            <label className="text-sm md:col-span-2">{t("documents.templates.termsText")}
-              <textarea data-testid="document-template-invoice-terms" rows={3} className={`${field} mt-1`} value={draft.customerInvoice.termsText} onChange={(event) => customerInvoice({ termsText: event.target.value })} />
-              <span className="mt-1 flex justify-between gap-3 text-xs text-slate-500"><span>{t("documents.templates.invoiceTermsHelp")}</span>{count(draft.customerInvoice.termsText, DOCUMENT_SETTINGS_LIMITS.termsText)}</span>
-            </label>
-            <label className="text-sm md:col-span-2">{t("documents.templates.footerText")}
-              <textarea rows={2} className={`${field} mt-1`} value={draft.customerInvoice.footerText} onChange={(event) => customerInvoice({ footerText: event.target.value })} />
-              <span className="mt-1 flex justify-end">{count(draft.customerInvoice.footerText, DOCUMENT_SETTINGS_LIMITS.footerText)}</span>
-            </label>
-          </div>
-        </section>
-      </fieldset>
+      {/* The customer invoice: printed once issued; FlowChain adds no payment terms or bank details of its own. */}
+      <TemplateRow title={t("documents.templates.customerInvoice")} line={lines.customerInvoice} open={opened === "customerInvoice"} onToggle={toggle("customerInvoice")} disabled={!canEdit} testId="document-template-invoice">
+        <Field label={t("documents.templates.poTitle")} hint={t("documents.templates.invoiceTitleHelp")}>
+          <input data-testid="document-template-invoice-title" className={field} value={draft.customerInvoice.title || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.title} onChange={(event) => customerInvoice({ title: event.target.value })} />
+        </Field>
+        <div role="group" aria-label={t("documents.templates.columns")} className="grid content-start gap-2.5 sm:pt-8">
+          <Check testId="document-template-invoice-column-tax" checked={draft.customerInvoice.columns.tax} onChange={(checked) => customerInvoice({ columns: { ...draft.customerInvoice.columns, tax: checked } })}>{t("documents.templates.column.tax")}</Check>
+          <Check testId="document-template-invoice-payment-summary" checked={draft.customerInvoice.showPaymentSummary} onChange={(checked) => customerInvoice({ showPaymentSummary: checked })}>
+            {t("documents.templates.showPaymentSummary")}
+            <span className="mt-0.5 block text-xs" style={{ color: A.sub }}>{t("documents.templates.paymentSummaryHelp")}</span>
+          </Check>
+        </div>
+        <div className="sm:col-span-2">
+          <Field label={t("documents.templates.paymentInstructions")}>
+            <textarea data-testid="document-template-invoice-payment-instructions" rows={3} className={field} value={draft.customerInvoice.paymentInstructions} onChange={(event) => customerInvoice({ paymentInstructions: event.target.value })} />
+            {count(draft.customerInvoice.paymentInstructions, DOCUMENT_SETTINGS_LIMITS.paymentInstructions)}
+          </Field>
+        </div>
+        <Field label={t("documents.templates.termsText")}>
+          <textarea data-testid="document-template-invoice-terms" rows={3} className={field} value={draft.customerInvoice.termsText} onChange={(event) => customerInvoice({ termsText: event.target.value })} />
+          {count(draft.customerInvoice.termsText, DOCUMENT_SETTINGS_LIMITS.termsText)}
+        </Field>
+        <Field label={t("documents.templates.footerText")}>
+          <textarea rows={3} className={field} value={draft.customerInvoice.footerText} onChange={(event) => customerInvoice({ footerText: event.target.value })} />
+          {count(draft.customerInvoice.footerText, DOCUMENT_SETTINGS_LIMITS.footerText)}
+        </Field>
+      </TemplateRow>
     </Card>
   );
 }
