@@ -136,7 +136,7 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
   </div>;
   const cardTools = <div className="-mr-1.5 -mt-1.5 flex shrink-0 items-center gap-0.5">
     {onAsk && !empty && <button type="button" className={tool} title={copy("Ask about this")} aria-label={`${copy("Ask about this")}: ${title}`} data-testid={`report-ask-${chart.id}`} onClick={onAsk}><Sparkles size={14} color={A.blue} /></button>}
-    {!empty && <RowPopover summary={<><MoreHorizontal size={16} color={A.gray1} aria-hidden="true" /><span className="sr-only">{copy("Chart options")}: {title}</span></>} summaryClassName={`${tool} inline-flex cursor-pointer list-none`} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={`report-chart-menu-${chart.id}`}>
+    {!empty && <RowPopover summary={<><MoreHorizontal size={16} color={A.gray1} aria-hidden="true" /><span className="sr-only">{copy("Chart options")}: {title}</span></>} summaryClassName={`${tool} inline-flex`} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={`report-chart-menu-${chart.id}`}>
       {[...tools, { key: "focus", icon: Maximize2, label: "Focus mode", disabled: false, run: () => setFocused(true) }].filter(item => !item.disabled).map(({ key, icon: Icon, label, run }) => <button key={key} type="button" aria-label={`${copy(label)}: ${title}`} onClick={run} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50 max-sm:min-h-9"><Icon size={14} color={A.gray1} aria-hidden="true" />{copy(label)}</button>)}
     </RowPopover>}
   </div>;
@@ -144,8 +144,8 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
   const header = (inFocus: boolean) => <div className="flex items-start justify-between gap-3">
     <div className="min-w-0">
       <h2 className={`${inFocus ? "text-base" : "text-sm"} font-semibold`} style={{ color: A.label }}>
-        <button type="button" onClick={() => onDrill(chart.drilldownPath)} title={copy("View business details")} className="group text-left transition-colors hover:text-blue-600 max-sm:min-h-9">
-          {title}<span className="sr-only">: {copy("View business details")}</span><ArrowUpRight size={14} aria-hidden="true" className="ml-1 inline text-slate-300 transition-colors group-hover:text-blue-600" />
+        <button type="button" onClick={() => onDrill(chart.drilldownPath)} title={copy("View business details")} aria-label={`${title}: ${copy("View business details")}`} className="group text-left transition-colors hover:text-blue-600 max-sm:min-h-9">
+          {title}<ArrowUpRight size={14} aria-hidden="true" className="ml-1 inline text-slate-300 transition-colors group-hover:text-blue-600" />
         </button>
       </h2>
       {note(inFocus) && <p className="mt-0.5 text-[11px] leading-4" style={{ color: A.gray2 }}>{copy(note(inFocus)!)}</p>}

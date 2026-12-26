@@ -26,8 +26,8 @@ test('a unit at the end of a chart category is shown in the interface language',
 test('report tools and Today details are 36 px on a phone', () => {
   assert.ok(card.includes('const tool = "rounded-md p-1.5 transition hover:bg-slate-100 disabled:opacity-30 max-sm:inline-flex max-sm:h-9 max-sm:w-9 max-sm:items-center max-sm:justify-center";'))
 // The title opens the records, and the rest is in one menu (12/26 Reports pass).
-  assert.ok(card.includes('title={copy("View business details")} className="group text-left transition-colors hover:text-blue-600 max-sm:min-h-9"'))
-  assert.ok(card.includes('summaryClassName={`${tool} inline-flex cursor-pointer list-none`}'))
+  assert.ok(card.includes('aria-label={`${title}: ${copy("View business details")}`} className="group text-left transition-colors hover:text-blue-600 max-sm:min-h-9"'))
+  assert.ok(card.includes('summaryClassName={`${tool} inline-flex`}'))
   assert.ok(card.includes('hover:bg-slate-50 max-sm:min-h-9"><Icon'))
   assert.ok(today.includes('className="fc-task-more" aria-expanded={open}'))
   assert.match(read('src/styles/theme.css'), /@media \(max-width: 639\.98px\) \{[^@]*\.fc-task-more \{ width: 36px; height: 36px; \}/)

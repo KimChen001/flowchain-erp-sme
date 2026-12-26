@@ -36,6 +36,29 @@ test('every analytics page, definitions, customization and workbook uses English
   }
 });
 
+test('a report page fits a laptop half screen, and says its scope only when asked', async ({ page }) => {
+  await login(page);
+  await page.setViewportSize({ width: 728, height: 900 });
+  await page.route('**/api/reports/query', async route => {
+    const order = (id: string, lines: Array<{ sku: string; quantity: number; unit: string }>) => ({ id, supplierName: 'Supplier of long-named components (assumed)', status: 'issued', currency: 'USD', totalAmount: 1234.5, orderDate: '2026-09-10', createdAt: '2026-09-10T12:00:00Z', lines });
+    const context = { purchaseOrders: [order('PO-202609-0001', [{ sku: 'A-1', quantity: 20, unit: 'pcs' }]), order('PO-202609-0002', [{ sku: 'A-1', quantity: 2, unit: 'pcs' }, { sku: 'B-2', quantity: 3, unit: 'pcs' }])], salesOrders: [], suppliers: [], items: [], inventoryItems: [], supplierInvoices: [], receipts: [], purchaseRequests: [], currencyContext: 'USD' };
+    await route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON()) });
+  });
+  await page.goto('/app/reports/overview');
+  const dashboard = page.getByTestId('bi-dashboard');
+  const table = dashboard.locator('table').last();
+  // The unit stands beside its quantity; the amount carries the currency.
+  await expect(table.getByRole('row', { name: /PO-202609-0001/ })).toContainText('20 pcs');
+  for (const name of ['Currency', 'Unit', 'Open']) await expect(table.getByRole('columnheader', { name, exact: true })).toHaveCount(0);
+  expect(await table.evaluate(element => element.scrollWidth - element.parentElement!.clientWidth)).toBeLessThanOrEqual(0);
+  await expect(dashboard.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+  // Range, currency, source and counts are in the panel the info button opens.
+  await expect(page.getByTestId('report-record-counts')).toHaveCount(0);
+  await dashboard.getByRole('button', { name: 'Metric definitions', exact: true }).click();
+  await expect(page.getByTestId('report-record-counts')).toContainText('2 purchase orders');
+  await expect(page.getByTestId('metric-definitions')).toContainText('All dates');
+});
+
 test('overview covers each area, and its figures and charts open their tabs with the date scope', async ({ page }) => {
   await login(page);
   const overview = '/app/reports/overview?from=2026-01-01&to=2026-12-31';
@@ -142,6 +165,10 @@ test('populated procurement dashboard uses readable status labels and filters by
   await expect(chart).toContainText('Partially received');
   await expect(page.getByTestId('bi-dashboard')).not.toContainText('partially_received');
   // The chart's data table lists each slice as a filter, as selecting the slice does.
+  // It is in the chart's one menu, with the downloads and the focus view.
+  await expect(chart.getByRole('button', { name: 'Show data: Purchase order status' })).toBeHidden();
+  await chart.locator('summary').click();
+  await expect(chart.getByRole('button', { name: 'Focus mode: Purchase order status' })).toBeVisible();
   await chart.getByRole('button', { name: 'Show data: Purchase order status' }).click();
   await chart.getByTestId('visual-data-table').getByRole('button', { name: 'Partially received', exact: true }).click();
   await expect(page).toHaveURL(/status=partially_received/);
@@ -239,12 +266,12 @@ test('inventory report shows translated stock status codes in English and Chines
     const dashboard = page.getByTestId('bi-dashboard');
     await expect(dashboard.getByRole('columnheader', { name: labels.header, exact: true })).toBeVisible();
     const ldm1 = dashboard.locator('tr', { hasText: 'TST-001' });
-    await expect(ldm1.locator('td').nth(7)).toHaveText('3');
-    await expect(ldm1.locator('td').nth(8)).toHaveText(labels.belowSafety);
-    await expect(ldm1.locator('td').nth(9)).toHaveText(labels.high);
+    await expect(ldm1.locator('td').nth(6)).toHaveText('3');
+    await expect(ldm1.locator('td').nth(7)).toHaveText(labels.belowSafety);
+    await expect(ldm1.locator('td').nth(8)).toHaveText(labels.high);
     const ldm3 = dashboard.locator('tr', { hasText: 'TST-003' });
-    await expect(ldm3.locator('td').nth(8)).toHaveText(labels.outOfStock);
-    await expect(ldm3.locator('td').nth(9)).toHaveText(labels.medium);
+    await expect(ldm3.locator('td').nth(7)).toHaveText(labels.outOfStock);
+    await expect(ldm3.locator('td').nth(8)).toHaveText(labels.medium);
     await expect(dashboard).not.toContainText(/below_safety_stock|out_of_stock|below_reorder_point/);
     if (language === 'en-US') {
       const pending = page.waitForEvent('download');

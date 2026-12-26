@@ -28,6 +28,12 @@ function collectRuntimeErrors(page: Page) {
   return errors
 }
 
+// The scope of the figures is in the panel the info button opens.
+async function expectScopeCurrency(page: Page, label: string) {
+  await page.getByRole('button', { name: 'Metric definitions', exact: true }).click()
+  await expect(page.getByTestId('metric-definitions')).toContainText(label)
+}
+
 test('reports overview presents a business-safe empty amount state', async ({ page }) => {
   await authenticate(page)
   const errors = collectRuntimeErrors(page)
@@ -64,7 +70,7 @@ test('reports overview renders an unfiltered single-currency scope safely', asyn
   })
   await page.goto('/app/reports/overview')
   await expect(page.getByTestId('bi-dashboard')).toHaveAttribute('data-view', 'overview')
-  await expect(page.getByText('Currency: Chinese yuan (CNY)')).toBeVisible()
+  await expectScopeCurrency(page, 'Chinese yuan (CNY)')
   await expect(page.getByRole('button', { name: /Committed PO amount/ })).toContainText(/¥\s?100/)
   await expect(page.getByText('Business overview module failed')).toHaveCount(0)
   expect(errors.join('\n')).not.toContain('Invalid currency code')
@@ -90,7 +96,7 @@ test('reports overview localizes a USD scope for the English workspace', async (
   })
   await page.goto('/app/reports/overview')
   await expect(page.getByTestId('bi-dashboard')).toHaveAttribute('data-view', 'overview')
-  await expect(page.getByText('Currency: US dollar (USD)')).toBeVisible()
+  await expectScopeCurrency(page, 'US dollar (USD)')
   await expect(page.getByRole('button', { name: /Committed PO amount/ })).toContainText(/\$100/)
   await expect(page.locator('body')).not.toContainText('美元')
   expect(errors.join('\n')).not.toContain('Invalid currency code')
@@ -136,7 +142,7 @@ test('a money metric is shown in its own currency, not the dashboard currency', 
   })
   await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(context, { ...route.request().postDataJSON(), measures: ['sales_order_count', 'purchase_order_amount'] }) }))
   await page.goto('/app/reports/sales')
-  await expect(page.getByText('Currency: US dollar (USD)')).toBeVisible()
+  await expectScopeCurrency(page, 'US dollar (USD)')
   await expect(page.getByRole('button', { name: /Committed PO amount/ })).toContainText(/€300/)
   expect(errors.join('\n')).not.toContain('Invalid currency code')
 })
