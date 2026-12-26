@@ -1467,7 +1467,7 @@ export default function PurchasingOrdersPage({
     // Late to arrive: said under the expected arrival. How much is still to
     // come is the next action beside it.
     const lateBy = daysPastDue(selectedPO);
-    const delayNote = <span className="font-medium text-red-700" data-testid="po-late-note">{lateBy > 0
+    const delayNote = <span className="block font-medium text-red-700" data-testid="po-late-note">{lateBy > 0
       ? say(lateBy === 1 ? "1 day late" : `${formatNumber(lateBy)} days late`, `逾期 ${formatNumber(lateBy)} 天`)
       : say("Some lines are late", "有逾期行")}</span>;
     const firstGrn = grns[0];
