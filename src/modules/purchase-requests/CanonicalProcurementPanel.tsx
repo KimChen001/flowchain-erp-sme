@@ -379,7 +379,7 @@ const COPY = {
   combineOneMore: ["Tick one more for the same supplier to combine them", "再勾选一张同一供应商的申请即可合并"],
   combineHint: ["Tick two or more for the same supplier to put them on one purchase order.", "勾选同一供应商的两张或以上申请，可合并为一张采购订单。"],
   combineAction: ["Combine into one order", "合并为一张订单"],
-  combineClear: ["Clear selection", "清除选择"],
+  combineClear: ["Clear", "清除"],
   combineTitleOne: ["Combine {count} requests into one purchase order?", "将 {count} 张申请合并为一张采购订单？"],
   combineTitleMany: ["Combine {count} requests into {orders} purchase orders?", "将 {count} 张申请合并为 {orders} 张采购订单？"],
   combineBody: ["Lines stay as they are, each with its request number. One order per delivery place. Cancelling the order returns every request to approved.", "各行保持不变并保留申请编号；每个收货地点一张订单。取消订单后所有申请恢复为已批准。"],
@@ -1539,12 +1539,13 @@ export default function CanonicalProcurementPanel({
             </table>
           </div>
           {/* Comes up at the foot of the window with the first box ticked, so it is
-              in sight wherever in the list the box is; clear of the assistant's button. */}
-          <div className="pointer-events-none sticky bottom-3 z-30 flex justify-center pl-3 pr-[72px] sm:pr-40">
+              in sight wherever in the list the box is; clear of the assistant's
+              button. Below zero: the page keeps 80 to 96 px free under its content. */}
+          <div className="pointer-events-none sticky -bottom-[76px] z-30 flex justify-center pl-3 pr-[72px] sm:pr-40">
             <Reveal open={selectedIds.length > 0}>
               <div className="pointer-events-auto my-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-slate-900 py-2 pl-4 pr-2 text-[13px] text-white" data-testid="pr-combine-bar" role="status">
                 <span>{selectedIds.length > 1 ? tr("combineSelected").replace("{count}", String(selectedIds.length)) : tr("combineOneMore")}</span>
-                <span className="flex items-center gap-1">
+                <span className="flex items-center gap-1 whitespace-nowrap">
                   {selectedIds.length > 1 && (
                     <button type="button" className={listButtonClass.primary} disabled={combining} onClick={() => void combineSelected(selectedIds)} data-testid="pr-combine-action">
                       {tr("combineAction")}
