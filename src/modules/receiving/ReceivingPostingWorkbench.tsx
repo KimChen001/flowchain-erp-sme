@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
-import { ArrowRight, Loader2, Printer, X } from "lucide-react";
+import { Loader2, Printer } from "lucide-react";
 import { RequiredMark, fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useRouteAvailability } from "../../app/routeAvailability";
-import { A, Card, FoldCard, FoldList, useConfirm } from "../../components/ui";
+import { A, Card, FoldCard, FoldList, Modal, useConfirm } from "../../components/ui";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { RowMenu, StatusChip, listButtonClass, rowMenuItemClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { tableBodyTextClass, listTableCardsRef, tableScrollClass, tdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
@@ -17,7 +17,7 @@ import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { statusCodeLabel } from "../../i18n/statusLabels";
-import { RecordBillAction } from "../../components/business/BillingEntryActions";
+import { RecordBillAction, useMayRecordBill } from "../../components/business/BillingEntryActions";
 import { ReturnAction } from "../../components/business/ReturnAction";
 import PrintLayoutEditor from "../print-layout/PrintLayoutEditor";
 import { adaptReceivingDetailSheet } from "../print-layout/printDataAdapters";
@@ -84,7 +84,7 @@ const ERROR_COPY: Record<string, Pair> = {
   RECEIVING_VERSION_CONFLICT: ["The receipt was changed by someone else. Data was refreshed; review again.", "收货单已被他人修改，数据已刷新，请重新复核。"],
   IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD: ["This confirmation was already used for a different request. Start a new review.", "该确认已用于其他请求，请重新开始复核。"],
   RECEIVING_ALREADY_REVERSED: ["This receipt has already been reversed. Data was refreshed.", "该收货单已冲销，数据已刷新。"],
-  RECEIVING_REVERSAL_NOT_SAFE: ["Reversal is blocked: the received stock has already been used or the balance is too low.", "无法冲销：已收库存已被使用或余额不足。"],
+  RECEIVING_REVERSAL_NOT_SAFE: ["Some of these goods have already left stock, so the receipt cannot be reversed.", "部分已收货物已出库，不能冲销该收货单。"],
 };
 
 // Review dialog notes by code. In English the server's message is shown,
@@ -100,7 +100,7 @@ const ISSUE_COPY: Record<string, Pair> = {
   RECEIVING_OVER_RECEIPT: ["Accepted quantity exceeds the remaining purchase order quantity.", "合格数量超过采购订单的剩余数量。"],
   RECEIVING_UNIT_MISMATCH: ["A line is in a unit other than its item's stock unit, and no conversion is recorded, so it cannot be posted.", "有明细的单位不是物料的库存单位，且未记录换算关系，不能过账。"],
   RECEIVING_VALIDATION_FAILED: ["The receipt does not meet the posting rules.", "收货单不符合过账规则，请检查其状态和明细。"],
-  RECEIVING_REVERSAL_NOT_SAFE: ["Reversal is blocked: the received stock has already been used or the balance is too low.", "无法冲销：已收库存已被使用或余额不足。"],
+  RECEIVING_REVERSAL_NOT_SAFE: ["Some of these goods have already left stock, so the receipt cannot be reversed.", "部分已收货物已出库，不能冲销该收货单。"],
 };
 
 // The smart links the server names, shown in the interface language. The
@@ -150,14 +150,26 @@ const HEADER_BUTTON = {
   secondary: `${listButtonClass.secondary} disabled:opacity-50`,
 };
 
+// What posting or reversing changes, one line per record: its name, where it
+// is, and two figures. The first heading says what the lines are.
+function ImpactTable({ head, rows, testId }: { head: [string, string, string]; rows: Array<[string, React.ReactNode, string, string]>; testId?: string }) {
+  if (!rows.length) return null;
+  return <table className="w-full text-sm">
+    <thead><tr className="border-b border-slate-200">{head.map((label, index) => <th key={label} className={`py-2 text-xs font-semibold ${index ? "pl-3 text-right" : "text-left"}`} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
+    <tbody>{rows.map(([name, place, ...figures], row) => <tr key={`${name}-${row}`} style={listRowStyle(row, rows.length)} data-testid={testId}>
+      <td className="py-2 align-top"><div className="font-medium" style={{ color: A.label }}>{name}</div>{place && <div className="text-xs" style={{ color: A.sub }}>{place}</div>}</td>
+      {figures.map((figure, index) => <td key={index} className="whitespace-nowrap py-2 pl-3 text-right align-top tabular-nums">{figure}</td>)}
+    </tr>)}</tbody>
+  </table>;
+}
+
+// What the page has to say, one plain line under the buttons.
+const NOTE = "mt-2 text-xs text-slate-500";
+
 const RECORD_LINK = "text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9 disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline";
 
-// The post / reverse preview dialog's footer, sized like ConfirmDialog's.
-const BUTTON = {
-  primary: "inline-flex h-9 items-center gap-1.5 rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50",
-  secondary: "inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50",
-  danger: "inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50",
-};
+// The post / reverse dialog's Cancel, sized like ConfirmDialog's.
+const DIALOG_CANCEL = "inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
 
 const text = (value: unknown) => (typeof value === "string" || typeof value === "number" ? String(value) : "");
 const record = (value: unknown): Record<string, unknown> => (value && typeof value === "object" ? value as Record<string, unknown> : {});
@@ -179,6 +191,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   const sayPair = (pair: Pair) => say(pair[0], pair[1]);
   const draftCopy = (key: string) => sayPair(DRAFT_COPY[key]);
   const confirmDialog = useConfirm();
+  const mayRecordBill = useMayRecordBill();
   const warehouseName = useWarehouseNames();
   const navigate = useNavigate();
   const permissions = usePermissionSet();
@@ -419,15 +432,11 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   // reads "ready to post" there and would contradict it.
   const settled = grn.postingStatus === "posted" || grn.postingStatus === "reversed";
   // The receipt's status sits beside its number, as on a PO (design audit
-  // U-17): the posting status once posted or reversed, else the workflow;
-  // before posting the facts still show both.
+  // U-17): the posting status once posted or reversed, else the workflow,
+  // which says "Draft" or "Ready to post".
   const headerStatus = settled ? grn.postingStatus : grn.workflowStatus;
-  const statusFacts: Array<[string, React.ReactNode]> = settled
-    ? []
-    : [[say("Workflow", "流程状态"), chip(grn.workflowStatus)], [say("Posting", "过账状态"), chip(grn.postingStatus)]];
   const facts: Array<[string, React.ReactNode]> = [
-    ...statusFacts,
-    [say("PO fulfillment", "订单履约"), chip(detail.purchaseOrder.fulfillmentStatus)],
+    [say("PO fulfillment", "订单履约"), statusText(detail.purchaseOrder.fulfillmentStatus)],
     [say("Warehouse", "仓库"), grn.warehouse?.name || (grn.importedHistory ? "—" : unavailable)],
     [say("Receiver", "收货人"), grn.receiver || "—"],
     [say("Accepted", "合格"), qty(detail.postingSummary.acceptedQuantity)],
@@ -489,35 +498,39 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
         </tr>)}</tbody>
       </table></div>;
   const actionButton = canOfferAction && <button data-testid="receiving-primary-action" onClick={() => void openPreview(operation)} className={operation === "post" ? HEADER_BUTTON.primary : `${rowMenuItemClass} text-red-700`}>{operation === "post" ? say("Post receipt", "过账入库") : say("Reverse receipt", "冲销收货")}</button>;
+  // The next step first and the one blue button (Submit for a draft, Post once
+  // submitted, then what is left to receive, then the invoice).
+  const rest = restToReceive(detail);
+  const canRecordInvoice = mayRecordBill && detail.availableActions.canRecordInvoice;
+  const hasButton = Boolean(detail.availableActions.canSubmit || detail.availableActions.canEditDraft || (operation === "post" && canOfferAction) || rest || canRecordInvoice);
+  const buttons = <>
+    {detail.availableActions.canSubmit && <button data-testid="receiving-submit-draft" disabled={saving} onClick={() => void submitDraft()} className={HEADER_BUTTON.primary}>{saving ? draftCopy("submitting") : draftCopy("submitDraft")}</button>}
+    {operation === "post" && actionButton}
+    {detail.availableActions.canEditDraft && <a data-testid="receiving-edit-draft" href={`/app/procurement/receiving/${encodeURIComponent(docId)}/edit`} className={HEADER_BUTTON.secondary}>{draftCopy("editDraft")}</a>}
+    {rest && <button type="button" data-testid="receiving-receive-rest" onClick={() => navigate(receiveRestPath(detail))} className={HEADER_BUTTON.primary}>{draftCopy("receiveRest")}</button>}
+    {/* Next once all has arrived, and gone once what arrived is invoiced. */}
+    {canRecordInvoice && <RecordBillAction receiptId={grn.id} primary={!rest} />}
+  </>;
+  // The rest waits behind the dots, which stand beside the number when there
+  // is no button; cancelling or reversing the receipt comes last, in red.
+  const menu = <RowMenu label={say("More", "更多")} testId="receiving-more">
+    <button data-testid="receiving-print-sheet" aria-label={say(`Print receive sheet ${grn.documentNumber}`, `打印入库单 ${grn.documentNumber}`)} onClick={() => setPrinting(true)} className={rowMenuItemClass}><Printer size={13} />{say("Print receive sheet", "打印入库单")}</button>
+    {detail.availableActions.canViewReversal && <button onClick={() => { const link = links.find((item) => item.label === 'Reversal'); if (link?.enabled) onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link' }); }} className={rowMenuItemClass}>{say("View reversal", "查看冲销")}</button>}
+    {grn.postingStatus === 'posted' && <ReturnAction receiptId={grn.id} />}
+    {detail.availableActions.canCancel && <button data-testid="receiving-cancel" disabled={saving} onClick={() => void cancelReceipt()} className={`${rowMenuItemClass} text-red-700`}>{draftCopy("cancelReceipt")}</button>}
+    {operation === "reverse" && actionButton}
+  </RowMenu>;
   return <div className="space-y-4" data-testid="receiving-workbench">
     <BackToListLink list="receiving" />
     {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert" title={errorCode}>{error}</div>}
     <section className={`${CARD} p-5`} style={cardStyle}>
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div><div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{grn.documentNumber}</h1><StatusChip label={statusText(headerStatus)} tone={statusToneOf(headerStatus)} testId="receipt-status" /></div><p className="mt-1 text-xs" style={{ color: A.sub }}>{grn.supplier?.name || say("Unknown supplier", "未知供应商")} · {say("Purchase order", "采购订单")} <a className="font-semibold text-blue-600 hover:underline" href={`/app/procurement/orders/${encodeURIComponent(detail.purchaseOrder.id)}`}><DocumentNumber type="purchase_order" id={detail.purchaseOrder.id} number={detail.purchaseOrder.number} /></a></p></div>
-        {/* The next step first (Submit for a draft, Post once submitted), then
-            the other non-destructive actions; cancelling or reversing the
-            receipt comes last, tinted red. */}
-        <div className="flex flex-wrap items-center gap-2">
-          {detail.availableActions.canSubmit && <button data-testid="receiving-submit-draft" disabled={saving} onClick={() => void submitDraft()} className={HEADER_BUTTON.primary}>{saving ? draftCopy("submitting") : draftCopy("submitDraft")}</button>}
-          {operation === "post" && actionButton}
-          {detail.availableActions.canEditDraft && <a data-testid="receiving-edit-draft" href={`/app/procurement/receiving/${encodeURIComponent(docId)}/edit`} className={HEADER_BUTTON.secondary}>{draftCopy("editDraft")}</a>}
-          {restToReceive(detail) && <button type="button" data-testid="receiving-receive-rest" onClick={() => navigate(receiveRestPath(detail))} className={HEADER_BUTTON.secondary}>{draftCopy("receiveRest")}</button>}
-          {/* Next once all has arrived, and gone once what arrived is invoiced. */}
-          {detail.availableActions.canRecordInvoice && <RecordBillAction receiptId={grn.id} primary={!restToReceive(detail)} />}
-          <RowMenu label={say("More", "更多")} testId="receiving-more">
-            <button data-testid="receiving-print-sheet" aria-label={say(`Print receive sheet ${grn.documentNumber}`, `打印入库单 ${grn.documentNumber}`)} onClick={() => setPrinting(true)} className={rowMenuItemClass}><Printer size={13} />{say("Print receive sheet", "打印入库单")}</button>
-            {detail.availableActions.canViewReversal && <button onClick={() => { const link = links.find((item) => item.label === 'Reversal'); if (link?.enabled) onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link' }); }} className={rowMenuItemClass}>{say("View reversal", "查看冲销")}</button>}
-            {grn.postingStatus === 'posted' && <ReturnAction receiptId={grn.id} />}
-            {detail.availableActions.canCancel && <button data-testid="receiving-cancel" disabled={saving} onClick={() => void cancelReceipt()} className={`${rowMenuItemClass} text-red-700`}>{draftCopy("cancelReceipt")}</button>}
-            {operation === "reverse" && actionButton}
-          </RowMenu>
-        </div>
-      </div>
-      {detail.availableActions.canSubmit && <div className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{draftCopy("draftNote")}</div>}
-      {operation === "post" && canOfferAction && capability?.enabled && !detail.availableActions.canSubmit && <div className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800" data-testid="receiving-ready-note">{draftCopy("readyNote")}</div>}
-      {grn.importedHistory && <p className="mt-4 text-sm" style={{ color: A.sub }} data-testid="receiving-imported-note">{say("Imported with its purchase order: received before this workspace started, so it adds nothing to stock.", "随采购订单导入：这批货在启用本工作区之前已收，不增加库存。")}</p>}
-      {!capability?.enabled && <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{say("Read-only. Receipt posting is turned off for this workspace; an administrator can turn it on.", "只读。当前工作区未开启收货过账，可由管理员开启。")}</div>}
+      <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{grn.documentNumber}</h1><StatusChip label={statusText(headerStatus)} tone={statusToneOf(headerStatus)} testId="receipt-status" />{!hasButton && menu}</div>
+      <p className="mt-1 text-xs" style={{ color: A.sub }}>{grn.supplier?.name || say("Unknown supplier", "未知供应商")} · {say("Purchase order", "采购订单")} <a className="font-semibold text-blue-600 hover:underline" href={`/app/procurement/orders/${encodeURIComponent(detail.purchaseOrder.id)}`}><DocumentNumber type="purchase_order" id={detail.purchaseOrder.id} number={detail.purchaseOrder.number} /></a></p>
+      {hasButton && <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="receiving-actions">{buttons}{menu}</div>}
+      {detail.availableActions.canSubmit && <p className={NOTE}>{draftCopy("draftNote")}</p>}
+      {operation === "post" && canOfferAction && capability?.enabled && !detail.availableActions.canSubmit && <p className={NOTE} data-testid="receiving-ready-note">{draftCopy("readyNote")}</p>}
+      {grn.importedHistory && <p className={NOTE} data-testid="receiving-imported-note">{say("Imported with its purchase order: received before this workspace started, so it adds nothing to stock.", "随采购订单导入：这批货在启用本工作区之前已收，不增加库存。")}</p>}
+      {!capability?.enabled && <p className={NOTE}>{say("Read-only. Receipt posting is turned off for this workspace; an administrator can turn it on.", "只读。当前工作区未开启收货过账，可由管理员开启。")}</p>}
       <OverviewFieldGrid className="mt-5" fields={facts.map(([label, value]) => ({ label, value }))} />
     </section>
 
@@ -561,18 +574,25 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     </FoldList>
 
     {/* A reversal that cannot be done shows only why, and the return where that is the way. */}
-    {preview && <div className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" data-testid="impact-preview"><div className="fc-dialog-enter max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
-      <div className="flex items-start justify-between"><div><h2 className="fc-modal-title" style={{ color: A.label }}>{preview.operation === 'post' ? say('Review receipt posting', '复核收货过账') : say('Review receipt reversal', '复核收货冲销')}</h2>{!reversalBlocked && <p className="text-sm text-slate-500">{say("Nothing is recorded until you confirm.", "确认前不会记录任何变更。")}</p>}</div><button type="button" aria-label={say("Close", "关闭")} onClick={() => setPreview(null)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-gray-100 max-sm:h-9 max-sm:w-9" style={{ color: A.gray1 }}><X size={15} /></button></div>
-      {preview.blockingIssues.map((issue, index) => <div key={`${issue.code}-${index}`} className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{issueText(issue)}{issue.code === "RECEIVING_REVERSAL_BLOCKED_BY_INVOICE" ? <div className="mt-2 empty:hidden"><ReturnAction receiptId={grn.id} /></div> : null}</div>)}
-      {!reversalBlocked && <>
-      {preview.warnings.map((issue, index) => <div key={`${issue.code}-${index}`} className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{issueText(issue)}</div>)}
-      <h3 className="fc-section-title mt-5" style={{ color: A.label }}>{say("Inventory impact", "库存影响")}</h3>{preview.inventoryImpacts.map((impact, index) => <div key={index} className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg bg-slate-50 p-3 text-sm"><span>{impact.sku}<br/><small>{warehouseName(impact.warehouseId)} / {impact.location || say('No location', '未指定库位')}</small></span><ArrowRight size={16}/><span data-testid="balance-impact">{say("On hand", "在手")} {qty(impact.onHandBefore)} → {qty(impact.onHandAfter)}<br/>{say("Available", "可用")} {qty(impact.availableBefore)} → {qty(impact.availableAfter)}</span></div>)}
-      <h3 className="fc-section-title mt-5" style={{ color: A.label }}>{say("Purchase order impact", "采购订单影响")}</h3>{preview.purchaseOrderImpacts.map((impact, index) => <div key={index} className="mt-2 rounded-lg bg-slate-50 p-3 text-sm" title={impact.poLineId}>{poLineName(impact.poLineId)}: {qty(impact.receivedBefore)} → {qty(impact.receivedAfter)} · {say("Remaining", "剩余")} {qty(impact.remainingAfter)}</div>)}
-      <div className="mt-4 rounded-lg border p-3 text-sm">{say("PO fulfillment", "订单履约")} {statusText(preview.statusImpact.poFulfillmentBefore)} → {statusText(preview.statusImpact.poFulfillmentAfter)} · {say(`${preview.factsToCreate.inventoryMovementCount} inventory movement(s), ${preview.factsToCreate.auditEventCount} audit event(s)`, `${preview.factsToCreate.inventoryMovementCount} 条库存移动，${preview.factsToCreate.auditEventCount} 条审计记录`)}</div>
-      {preview.operation === 'reverse' && <label className={`mt-4 ${fieldLabelClass}`} style={fieldLabelStyle}><span className="inline-flex items-baseline gap-0.5">{say("Reversal reason", "冲销原因")}<RequiredMark /></span><textarea data-testid="reversal-reason" aria-required="true" value={reason} onChange={(event) => setReason(event.target.value)} style={fieldControlStyle} rows={3}/></label>}
-      </>}
-      <div className="mt-5 flex justify-end gap-2"><button className={BUTTON.secondary} onClick={() => setPreview(null)}>{reversalBlocked ? say("Close", "关闭") : say("Cancel", "取消")}</button>{!reversalBlocked && <button data-testid="confirm-receiving-action" disabled={!preview.allowed || saving || (preview.operation === 'reverse' && !reason.trim())} onClick={() => void confirm()} className={`inline-flex h-9 items-center rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40 ${preview.operation === 'reverse' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}>{saving ? say('Saving…', '正在保存…') : preview.operation === 'post' ? say('Confirm posting', '确认过账') : say('Confirm reversal', '确认冲销')}</button>}</div>
-    </div></div>}
+    {preview && <Modal open onClose={() => setPreview(null)} width={640}
+      title={preview.operation === "post" ? say(`Post ${documentNumber}`, `过账 ${documentNumber}`) : reversalBlocked ? say(`${documentNumber} cannot be reversed`, `${documentNumber} 不能冲销`) : say(`Reverse ${documentNumber}`, `冲销 ${documentNumber}`)}
+      footer={<><button className={DIALOG_CANCEL} onClick={() => setPreview(null)}>{reversalBlocked ? say("Close", "关闭") : say("Cancel", "取消")}</button>{!reversalBlocked && <button data-testid="confirm-receiving-action" disabled={!preview.allowed || saving || (preview.operation === 'reverse' && !reason.trim())} onClick={() => void confirm()} className={`inline-flex h-9 items-center rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40 ${preview.operation === 'reverse' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}>{saving ? say('Saving…', '正在保存…') : preview.operation === 'post' ? say('Confirm posting', '确认过账') : say('Confirm reversal', '确认冲销')}</button>}</>}>
+      <div className="space-y-4" data-testid="impact-preview">
+        {[...new Set(preview.blockingIssues.map(issueText))].map((text) => <p key={text} className="text-sm text-red-700">{text}</p>)}
+        {preview.blockingIssues.some((issue) => issue.code === "RECEIVING_REVERSAL_BLOCKED_BY_INVOICE") && <div className="empty:hidden"><ReturnAction receiptId={grn.id} /></div>}
+        {!reversalBlocked && <>
+          {/* The reason first: below the figures it would be out of sight. */}
+          {preview.operation === 'reverse' && <label className={fieldLabelClass} style={fieldLabelStyle}><span className="inline-flex items-baseline gap-0.5">{say("Reversal reason", "冲销原因")}<RequiredMark /></span><textarea data-testid="reversal-reason" aria-required="true" value={reason} onChange={(event) => setReason(event.target.value)} style={fieldControlStyle} rows={3}/></label>}
+          {preview.warnings.filter((issue) => issue.code !== "REVERSAL_REASON_REQUIRED_ON_CONFIRM").map((issue, index) => <p key={`${issue.code}-${index}`} className="text-sm text-amber-700">{issueText(issue)}</p>)}
+          {/* What changes, as before → after: the stock first, then the order. */}
+          <ImpactTable testId="balance-impact" head={[say("Stock", "库存"), say("On hand", "在手"), say("Available", "可用")]}
+            rows={preview.inventoryImpacts.map((impact) => [detail.lines.find((line) => line.sku === impact.sku)?.itemName || impact.sku, <>{impact.sku} · {warehouseName(impact.warehouseId)} / <span className="whitespace-nowrap">{impact.location || say("No location", "未指定库位")}</span></>, `${qty(impact.onHandBefore)} → ${qty(impact.onHandAfter)}`, `${qty(impact.availableBefore)} → ${qty(impact.availableAfter)}`])} />
+          <ImpactTable head={[say("Purchase order", "采购订单"), say("Received", "已收"), say("Remaining", "剩余")]}
+            rows={preview.purchaseOrderImpacts.map((impact) => [poLineName(impact.poLineId), "", `${qty(impact.receivedBefore)} → ${qty(impact.receivedAfter)}`, qty(impact.remainingAfter)])} />
+          {preview.statusImpact.poFulfillmentBefore !== preview.statusImpact.poFulfillmentAfter && <p className="text-sm" style={{ color: A.sub }}>{say("PO fulfillment", "订单履约")}: {statusText(preview.statusImpact.poFulfillmentBefore)} → {statusText(preview.statusImpact.poFulfillmentAfter)}</p>}
+        </>}
+      </div>
+    </Modal>}
     {confirmDialog.element}
     {printing && <PrintLayoutEditor open documentType="receive_sheet" documentNo={grn.documentNumber || grn.id} data={adaptReceivingDetailSheet(detail, { quantity: (value) => formatDecimal(value, locale), rejectedLabel: (qty) => t("printLayout.rejectedQty", { qty }), day: (instant) => formatInstantDay(instant, locale, timezone) })} onClose={() => setPrinting(false)} />}
   </div>;

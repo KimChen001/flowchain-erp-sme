@@ -132,10 +132,12 @@ export function DocumentShell({
 export type OverviewField = { label: string; value: React.ReactNode; helper?: React.ReactNode; testId?: string };
 // They stand in the header card, with no card or heading of their own: a grey
 // label over a semibold value, two columns on a phone, as many as fit above.
+const FACT_COLUMNS: Record<number, string> = { 5: "sm:grid-cols-3 lg:grid-cols-5", 6: "sm:grid-cols-3 xl:grid-cols-6", 8: "sm:grid-cols-4" };
 export function OverviewFieldGrid({ fields, className = "", testId }: { fields: OverviewField[]; className?: string; testId?: string }) {
   return (
-    // Eight facts are two rows of four at any width, not a row and one left over.
-    <dl className={`grid grid-cols-2 gap-x-4 gap-y-3 ${fields.length === 8 ? "sm:grid-cols-4" : "sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))]"} ${className}`} data-testid={testId}>
+    // Five, six and eight facts fill their rows at any width: no row of four
+    // with one or two left over.
+    <dl className={`grid grid-cols-2 gap-x-4 gap-y-3 ${FACT_COLUMNS[fields.length] || "sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))]"} ${className}`} data-testid={testId}>
       {fields.map((field) => (
         <div key={field.label} className="min-w-0">
           <dt className="fc-caption font-medium" style={{ color: A.gray2 }}>{field.label}</dt>
