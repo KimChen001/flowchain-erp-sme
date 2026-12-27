@@ -227,7 +227,7 @@ records are skipped, never changed.
 stock, open purchase orders, then purchase order history. For each type:
 1. **Download template**. Headers in English or Chinese are both accepted.
 2. Fill in your rows, keep the header row, and save as CSV (UTF-8) or XLSX.
-3. **Choose file**, then **Check file**. Nothing is saved yet. Each row shows whether it will be created, skipped because it exists, or refused for an error.
+3. Drop the file on the page, or **Choose file**. It is checked at once and nothing is saved yet. Each row shows whether it will be created, skipped because it exists, or refused for an error.
 4. **Import {n} rows**. Rows with errors are never imported.
 5. **Download results** keeps a copy of what happened to each row.
 
