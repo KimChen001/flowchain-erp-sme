@@ -12,6 +12,7 @@ import { aiSkillSpendPeriod } from './ai-skill-spend-analysis.mjs'
 import { isDay } from './change-breakdown.mjs'
 import { reportReadAccessFor, scopeBusinessContext } from './report-read-access.mjs'
 import { searchRuntimeBusinessContext } from './runtime-business-search.mjs'
+import { withSearchMatches } from '../services/business-search-matches.mjs'
 import { buildRuntimeInventoryAllocation } from './runtime-inventory-allocation-read-model.mjs'
 import { readBusinessContext } from '../services/runtime-business-read-service.mjs'
 import { CONTRACT_STATES } from '../../shared/contract-status.mjs'
@@ -105,8 +106,9 @@ const searchRecords = defineAiTool({
   required: ['query'],
   available: (_facts, context) => Boolean(context?.actor),
   async run(args, { context }) {
-    const { business } = await scopedBusiness(context)
-    const results = searchRuntimeBusinessContext(business, args.query, { limit: AI_TOOL_LIMITS.maxRows })
+    const { access, allocationContext, business } = await scopedBusiness(context)
+    const found = await withSearchMatches(allocationContext, args.query, { repositories: context.routeContext?.repositories, tenantId: context.tenantId })
+    const results = searchRuntimeBusinessContext(found === allocationContext ? business : scopeBusinessContext(found, access), args.query, { limit: AI_TOOL_LIMITS.maxRows })
     return aiToolList(results.map((row) => ({ type: row.entityType, number: row.number || row.entityId, ...(row.earlierNumber ? { earlierNumber: row.earlierNumber } : {}), name: row.label, status: row.status || null, ref: aiToolRef(row.entityType, row.entityId, NAMED_RECORDS.has(row.entityType) ? row.label : row.number || row.entityId) })), args.limit)
   },
 })
