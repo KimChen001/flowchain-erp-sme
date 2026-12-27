@@ -5,6 +5,7 @@ import { AI_ASSISTANT_V2_UI_TOOLS } from '../../server/domain/ai-assistant-v2-ui
 import { resolveProvisionedActor } from '../../server/domain/pilot-identity.mjs'
 import { createRfqAwardDecisionService } from '../../server/domain/rfq-award-decision-service.mjs'
 import { createPrismaClient } from '../../server/persistence/prisma-client.mjs'
+import { getDirectProcurementDocument, mapPurchaseRequest } from '../../server/repositories/db-procurement-read-repository.mjs'
 import { createDbMasterDataRepository } from '../../server/repositories/db-master-data-repository.mjs'
 import { createProcurementRequestCommandService } from '../../server/services/procurement-request-command-service.mjs'
 
@@ -45,22 +46,24 @@ test.before(async () => {
 test.after(async () => { await prisma?.$disconnect() })
 
 // An approved request, its RFQ collecting quotes, North Supply's quote at
-// `price` for 10, and (unless award is false) the award to that quote.
-async function rfqWithQuote(key, { award = true, price = '11.0000', delivery = '2026-12-10' } = {}) {
-  const pr = await commands.createPurchaseRequest({ idempotencyKey: `${key}-pr`, lines: [line()] }, admin)
+// `price` for 10 on each line (one per warehouse), and (unless award is
+// false) the award to that quote.
+async function rfqWithQuote(key, { award = true, price = '11.0000', delivery = '2026-12-10', warehouses = ['AP-WH'] } = {}) {
+  const pr = await commands.createPurchaseRequest({ idempotencyKey: `${key}-pr`, lines: warehouses.map((targetWarehouseId) => line({ targetWarehouseId })) }, admin)
   await commands.transitionPurchaseRequest(pr.id, 'submit', { expectedVersion: 1 }, admin)
   await commands.transitionPurchaseRequest(pr.id, 'approve', { expectedVersion: 2 }, admin)
   const { rfq } = await commands.createRfqFromPurchaseRequest(pr.id, { expectedVersion: 3, invitedSupplierIds: ['AP-HARBOR', 'AP-NORTH'] }, admin)
   await prisma.rfq.update({ where: { id: rfq.id }, data: { status: 'collecting_quotes' } })
-  const [rfqLine] = await prisma.rfqLine.findMany({ where: { rfqId: rfq.id } })
-  const amount = (Number(price) * 10).toFixed(4)
+  const rfqLines = await prisma.rfqLine.findMany({ where: { rfqId: rfq.id } })
+  const lineAmount = (Number(price) * 10).toFixed(4)
+  const amount = (Number(price) * 10 * rfqLines.length).toFixed(4)
   const quotationId = `${key}-quote`
   const revisionId = `${key}-revision`
   await prisma.supplierQuotation.create({ data: { id: quotationId, tenantId, rfqId: rfq.id, supplierId: 'AP-NORTH', status: 'submitted', currency: 'USD', quotedAmount: amount } })
   await prisma.supplierQuotationRevision.create({ data: {
     id: revisionId, tenantId, quotationId, revisionNumber: 1, status: 'submitted', currency: 'USD', quotedAmount: amount, source: 'test',
     deliveryDate: new Date(`${delivery}T00:00:00Z`),
-    lines: { create: [{ id: `${key}-revision-line`, rfqLineId: rfqLine.id, quantity: '10.0000', unitPrice: price, amount }] },
+    lines: { create: rfqLines.map((rfqLine, index) => ({ id: `${key}-revision-line${index || ''}`, rfqLineId: rfqLine.id, quantity: '10.0000', unitPrice: price, amount: lineAmount })) },
   } })
   if (award) {
     await awards.createAwardDecision(rfq.id, {
@@ -113,6 +116,11 @@ test('confirming makes the order from the award, closes the RFQ and converts the
   assert.equal(result.rfq.status, 'closed')
   const request = await prisma.purchaseRequest.findUnique({ where: { id: pr.id } })
   assert.deepEqual([request.status, request.linkedPoId, request.metadata.procurementPath], ['converted', order.id, 'rfq'])
+  // The request names its orders, and its own history has both steps.
+  assert.deepEqual(request.metadata.linkedPurchaseOrderIds, [order.id])
+  const history = await prisma.auditLog.findMany({ where: { tenantId, entityType: 'PurchaseRequest', entityId: pr.id, action: { in: ['rfq_created_from_purchase_request', 'purchase_request_converted_to_purchase_orders'] } }, orderBy: { createdAt: 'asc' } })
+  assert.deepEqual(history.map((entry) => entry.action), ['rfq_created_from_purchase_request', 'purchase_request_converted_to_purchase_orders'])
+  assert.ok(history[0].summary.includes(rfq.number) && history[1].summary.includes(order.number))
 
   const audits = await prisma.auditLog.findMany({ where: { tenantId, action: { in: ['purchase_order_created_from_rfq_award', 'rfq_award_converted_to_purchase_order'] }, OR: [{ entityId: order.id }, { entityId: rfq.id }] } })
   assert.deepEqual(audits.map((entry) => entry.action).sort(), ['purchase_order_created_from_rfq_award', 'rfq_award_converted_to_purchase_order'])
@@ -125,6 +133,24 @@ test('confirming makes the order from the award, closes the RFQ and converts the
   const after = await commands.previewPurchaseOrderFromAward(rfq.id, admin)
   assert.equal(after.issues[0].code, 'DOWNSTREAM_OBJECT_ALREADY_EXISTS')
   assert.match(after.issues[0].message, new RegExp(order.number))
+})
+
+test('an award for two warehouses makes two orders, and the RFQ and its request name both', async () => {
+  await prisma.warehouse.create({ data: { id: 'AP-WH-2', tenantId, code: 'AP-WH-2', name: 'Second', status: 'active' } })
+  await prisma.userWarehouseScope.create({ data: { id: 'ap-scope-2', tenantId, userId: 'ap-admin', warehouseId: 'AP-WH-2', accessLevel: 'operate' } })
+  const { pr, rfq } = await rfqWithQuote('two', { warehouses: ['AP-WH', 'AP-WH-2'] })
+  const { createdPurchaseOrders } = await commands.createPurchaseOrderFromAward(rfq.id, {}, admin)
+  const ids = createdPurchaseOrders.map((order) => order.id).sort()
+  assert.equal(ids.length, 2)
+  const page = await getDirectProcurementDocument(prisma, 'rfq', rfq.id, tenantId)
+  assert.deepEqual([...page.linkedPurchaseOrderIds].sort(), ids)
+  const request = await prisma.purchaseRequest.findUnique({ where: { id: pr.id }, include: { lines: true } })
+  assert.deepEqual([...mapPurchaseRequest(request).linkedPurchaseOrderIds].sort(), ids)
+  // A request ordered through an RFQ before its orders were listed: the first.
+  const { linkedPurchaseOrderIds, ...metadata } = request.metadata
+  assert.equal(linkedPurchaseOrderIds.length, 2)
+  assert.deepEqual(mapPurchaseRequest({ ...request, metadata }).linkedPurchaseOrderIds, [request.linkedPoId])
+  assert.deepEqual(mapPurchaseRequest({ ...request, linkedPoId: null, metadata }).linkedPurchaseOrderIds, [])
 })
 
 // The price just agreed is the one the next request should start from. The

@@ -358,7 +358,7 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {canOpen && <button type="button" disabled={busy !== null} onClick={() => void transition("open")} className={listButtonClass.primary} data-testid="rfq-open-button"><Play size={14} />{tr("开启询价", "Open RFQ")}</button>}
-            <RfqPurchaseOrderAction rfqId={record.id || ""} rfqNumber={rfqNumber} status={record.status} awarded={Boolean(award)} canCreate={canTransition} linkedPoId={record.linkedPo} linkedPoNumber={record.poNumber} />
+            <RfqPurchaseOrderAction rfqId={record.id || ""} rfqNumber={rfqNumber} status={record.status} awarded={Boolean(award)} canCreate={canTransition} linkedPoId={record.linkedPo} linkedPoNumber={record.poNumber} linkedPoIds={record.linkedPurchaseOrderIds} />
             {canCompare && <Link
               className={compareIsNext ? listButtonClass.primary : listButtonClass.secondary}
               data-testid="rfq-comparison-link"

@@ -410,6 +410,8 @@ export type ProcurementDocument = {
   relatedPo?: string;
   linkedPr?: string;
   linkedPo?: string;
+  // Every order of the document, when it has more than its first (linkedPo).
+  linkedPurchaseOrderIds?: string[];
   po?: string;
   poId?: string;
   supplierName?: string;

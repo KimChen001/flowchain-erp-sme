@@ -32,9 +32,9 @@ test('the RFQ pages read the award order preview, then create the order with its
 
 test('the button is offered only for an awarded RFQ collecting quotes; an RFQ with an order links it at any status', () => {
   assert.match(action, /canCreate && awarded && status === "collecting_quotes"/)
-  assert.match(action, /const orderLink = linkedPoId && <Link /)
+  assert.match(action, /\{orderIds\.map\(\(id\) => <OrderLink key=\{id\} id=\{id\}/)
   assert.match(action, /\{ready && <button type="button" [^\n]*data-testid="rfq-create-po-button"/)
-  assert.match(action, /data-testid="rfq-purchase-order-link" to=\{`\/app\/procurement\/orders\/\$\{encodeURIComponent\(linkedPoId\)\}`\}/)
+  assert.match(action, /data-testid="rfq-purchase-order-link" to=\{`\/app\/procurement\/orders\/\$\{encodeURIComponent\(id\)\}`\}/)
   assert.match(action, /tr\(`采购订单 \$\{orderNumber\}`, `Purchase order \$\{orderNumber\}`\)/)
   assert.match(action, /tr\("生成采购订单", "Create purchase order"\)/)
   assert.match(detail, /linkedPoId=\{record\.linkedPo\}/)

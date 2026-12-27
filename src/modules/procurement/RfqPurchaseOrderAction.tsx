@@ -175,7 +175,14 @@ function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose, onCreated }: { rfqI
   );
 }
 
-export function RfqPurchaseOrderAction({ rfqId, rfqNumber, status, awarded, canCreate, linkedPoId, linkedPoNumber, linkClassName = listButtonClass.secondary, onCreated }: {
+function OrderLink({ id, number, className }: { id: string; number?: string | null; className: string }) {
+  const { language } = useI18n();
+  const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
+  const orderNumber = useDocumentNumber("purchase_order", id, number) || id;
+  return <Link className={className} data-testid="rfq-purchase-order-link" to={`/app/procurement/orders/${encodeURIComponent(id)}`}><ExternalLink size={13} />{tr(`采购订单 ${orderNumber}`, `Purchase order ${orderNumber}`)}</Link>;
+}
+
+export function RfqPurchaseOrderAction({ rfqId, rfqNumber, status, awarded, canCreate, linkedPoId, linkedPoNumber, linkedPoIds = [], linkClassName = listButtonClass.secondary, onCreated }: {
   rfqId: string;
   rfqNumber: string;
   status: string | null | undefined;
@@ -183,6 +190,8 @@ export function RfqPurchaseOrderAction({ rfqId, rfqNumber, status, awarded, canC
   canCreate: boolean;
   linkedPoId?: string | null;
   linkedPoNumber?: string | null;
+  // Every order, when the award made one per warehouse.
+  linkedPoIds?: string[];
   linkClassName?: string;
   // What follows a created order, in place of opening its page (the assistant's card).
   onCreated?: (orders: CreatedOrders) => void;
@@ -190,15 +199,14 @@ export function RfqPurchaseOrderAction({ rfqId, rfqNumber, status, awarded, canC
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const [open, setOpen] = useState(false);
-  const orderNumber = useDocumentNumber("purchase_order", linkedPoId, linkedPoNumber) || linkedPoId || "";
+  const orderIds = [...new Set([linkedPoId, ...linkedPoIds])].filter((id): id is string => Boolean(id));
   const ready = rfqOrderReady(status, awarded, canCreate);
-  if (!ready && !linkedPoId) return null;
+  if (!ready && !orderIds.length) return null;
   // Both when its order was cancelled and the RFQ can be ordered again.
-  const orderLink = linkedPoId && <Link className={linkClassName} data-testid="rfq-purchase-order-link" to={`/app/procurement/orders/${encodeURIComponent(linkedPoId)}`}><ExternalLink size={13} />{tr(`采购订单 ${orderNumber}`, `Purchase order ${orderNumber}`)}</Link>;
   return (
     <>
       {ready && <button type="button" className={listButtonClass.primary} data-testid="rfq-create-po-button" onClick={() => setOpen(true)}><FilePlus2 size={14} />{tr("生成采购订单", "Create purchase order")}</button>}
-      {orderLink}
+      {orderIds.map((id) => <OrderLink key={id} id={id} number={id === linkedPoId ? linkedPoNumber : null} className={linkClassName} />)}
       {open && <RfqPurchaseOrderDialog rfqId={rfqId} rfqNumber={rfqNumber} onClose={() => setOpen(false)} onCreated={onCreated} />}
     </>
   );

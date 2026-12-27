@@ -190,6 +190,9 @@ function withRequesterName(request, names) {
   return name ? { ...request, requesterName: name } : request
 }
 
+// Every order a request or RFQ became; the row itself names only the first.
+const linkedOrderIds = (ids, first) => (asArray(ids).length ? asArray(ids) : [text(first)].filter(Boolean))
+
 export function mapPurchaseRequest(record = {}, { timeZone } = {}) {
   const line = firstLine(record)
   const meta = metadata(record)
@@ -242,7 +245,8 @@ export function mapPurchaseRequest(record = {}, { timeZone } = {}) {
     // A PR whose lines use different currencies has no single total.
     totalAmount: nullableNumber(record.amount),
     procurementPath: text(meta.procurementPath, 'undecided'),
-    linkedPurchaseOrderIds: asArray(meta.linkedPurchaseOrderIds),
+    // Requests ordered through an RFQ before 12/27/2026 recorded only the first order.
+    linkedPurchaseOrderIds: linkedOrderIds(meta.linkedPurchaseOrderIds, record.linkedPoId),
     lines,
     sourceSku: text(line.sku || meta.sku),
     sourceName: text(line.itemName || meta.itemName),
@@ -477,6 +481,7 @@ function mapRfqDetail(record = {}, quotations = [], participations = [], { timeZ
     status: canonicalStatus('rfq', record.status),
     statusRaw: text(record.status) || null,
     description: text(recordMeta.description) || null,
+    linkedPurchaseOrderIds: linkedOrderIds(recordMeta.purchaseOrderIds, record.linkedPoId),
     lines,
     suppliers: {
       participantCount: knownParticipants.length,

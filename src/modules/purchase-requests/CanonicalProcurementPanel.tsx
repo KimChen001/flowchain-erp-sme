@@ -32,7 +32,7 @@ import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { EntityLink } from "../../components/business/EntityLink";
 import { Reveal } from "../../components/motion/Motion";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -163,6 +163,9 @@ type PR = {
   totalAmount: number;
   lines: Line[];
   linkedPurchaseOrderIds?: string[];
+  // The RFQ it went out for quotes on.
+  linkedRfq?: string;
+  rfqNumber?: string;
   // Older requests recorded a name here rather than a user id.
   requester?: string;
   // "automation": a standing instruction of the requester drafted it.
@@ -396,6 +399,7 @@ const COPY = {
   moduleLabel: ["Purchase request", "采购申请"],
   notFound: ["Purchase request not found.", "未找到采购申请。"],
   estimatedTotal: ["Estimated total", "预计总额"],
+  rfq: ["RFQ", "询价单"],
   department: ["Department", "部门"],
   currency: ["Currency", "币种"],
   defaultNeedBy: ["Default need by", "默认需求日期"],
@@ -1329,18 +1333,19 @@ export default function CanonicalProcurementPanel({
           facts={[
             { label: tr("estimatedTotal"), value: amount(selected.totalAmount, selected.defaultCurrency) },
             { label: tr("department"), value: departmentName ? copy(departmentName) : selected.departmentId || "—" },
-            { label: tr("currency"), value: selected.defaultCurrency || "—" },
+            // The total already shows the currency; lines in several currencies have no total.
+            ...(selected.defaultCurrency && typeof selected.totalAmount !== "number" ? [{ label: tr("currency"), value: selected.defaultCurrency }] : []),
             { label: tr("defaultNeedBy"), value: dayText(selected.defaultNeedByDate) },
-            // The orders it became; a request without one says nothing.
+            // The RFQ it went out on and the orders it became; a request without one says nothing.
+            ...(selected.linkedRfq ? [{ label: tr("rfq"), value: <EntityLink kind="rfq" id={selected.linkedRfq} number={selected.rfqNumber} className="text-blue-600" /> }] : []),
             ...(selected.linkedPurchaseOrderIds?.length ? [{ label: copy("关联采购订单"), value: <span className="flex flex-wrap gap-x-2">{selected.linkedPurchaseOrderIds.map((id) => <EntityLink key={id} kind="purchase_order" id={id} className="text-blue-600" />)}</span> }] : []),
           ]}
         >
-        <ListCard title={tr("lines")}>
+        <Card className="overflow-hidden">
           {/* Fits a 750 px window: a line's note is under its item, and the
-              place it goes to under its date; on a phone each line is a card
-              (ListCard). */}
-          <div className={tableScrollClass}>
-            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} data-testid="pr-detail-lines">
+              place it goes to under its date; on a phone each line is a card. */}
+          <div className={tableScrollClass} ref={listTableCardsRef}>
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} aria-label={tr("lines")} data-testid="pr-detail-lines">
               <thead>
                 <tr style={listHeadRowStyle}>
                   {[tr("item"), tr("supplier"), tr("quantityPrice"), tr("needBy")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
@@ -1376,7 +1381,7 @@ export default function CanonicalProcurementPanel({
               </tbody>
             </table>
           </div>
-        </ListCard>
+        </Card>
         <DocumentHistoryPanel
           title={tr("changes")}
           entityType="purchaseRequest"
