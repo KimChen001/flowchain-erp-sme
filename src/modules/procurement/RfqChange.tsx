@@ -66,7 +66,7 @@ export function RfqDueDate({ record, overdue, editable, onChanged }: ChangeProps
   if (draft === null) return (
     <span className="inline-flex flex-wrap items-baseline gap-x-2">
       <span style={overdue ? { color: A.red } : undefined} data-testid="rfq-due-date">{shown}{overdue && <span className="font-normal"> · {tr("已过期", "Overdue")}</span>}</span>
-      {editable && <button type="button" className="font-medium text-blue-600 hover:underline max-sm:min-h-9" data-testid="rfq-due-date-change" onClick={() => { change.setError(""); setDraft(record.dueDate && record.dueDate >= workspaceToday ? record.dueDate : ""); }}>{tr("更改", "Change")}</button>}
+      {editable && <button type="button" className="!text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9" data-testid="rfq-due-date-change" onClick={() => { change.setError(""); setDraft(record.dueDate && record.dueDate >= workspaceToday ? record.dueDate : ""); }}>{tr("更改", "Change")}</button>}
     </span>
   );
   const invalid = !draft || Boolean(workspaceToday && draft < workspaceToday);
@@ -136,7 +136,7 @@ export function RfqInviteSupplier({ record, onChanged }: ChangeProps) {
       {!open && <button type="button" className="flex w-full items-center gap-2 px-4 py-3 text-left text-[13px] font-medium text-blue-600 hover:bg-slate-50" data-testid="rfq-invite-supplier-open" onClick={() => { change.setError(""); setLoadError(""); setOpen(true); }}><Plus size={14} aria-hidden="true" />{tr("邀请其他供应商", "Invite another supplier")}</button>}
       <Reveal open={open}>
         <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-          <select ref={selectRef} aria-label={tr("要邀请的供应商", "Supplier to invite")} value={chosen} disabled={change.busy || !suppliers} onChange={(event) => { change.setError(""); setChosen(event.target.value); }} style={{ ...inputStyle, width: "auto" }} className="min-w-0 flex-1 basis-56 sm:max-w-80" data-testid="rfq-invite-supplier-select">
+          <select ref={selectRef} aria-label={tr("要邀请的供应商", "Supplier to invite")} value={chosen} disabled={change.busy || !suppliers} onChange={(event) => { change.setError(""); setChosen(event.target.value); }} style={{ ...inputStyle, width: "auto" }} className="min-w-0 flex-1 basis-40 sm:max-w-80" data-testid="rfq-invite-supplier-select">
             <option value="">{suppliers ? free.length ? tr("选择供应商", "Choose a supplier") : tr("没有其他已启用的供应商", "No other active supplier") : tr("正在读取供应商…", "Loading suppliers…")}</option>
             {before.length > 0 && <optgroup label={tr("曾采购过这些物料", "Ordered these items from before")}>{before.map(option)}</optgroup>}
             {before.length > 0 && others.length > 0 ? <optgroup label={tr("其他供应商", "Other suppliers")}>{others.map(option)}</optgroup> : others.map(option)}
