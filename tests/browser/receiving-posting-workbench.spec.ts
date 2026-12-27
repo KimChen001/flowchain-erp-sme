@@ -65,11 +65,11 @@ test('receiving workbench posts and reverses through real PostgreSQL APIs', asyn
   await expect(page.getByTestId('receiving-workbench')).toBeVisible()
   await expect(page.getByText('Kim', { exact: true })).toBeVisible()
   await expect(page.getByText('Operations manager', { exact: true }).first()).toBeVisible()
-  await expect(page.getByText('Workflow').first()).toBeVisible()
-  await expect(page.getByText('Approved', { exact: true }).first()).toBeVisible()
-  await expect(page.getByText('Posting', { exact: true }).first()).toBeVisible()
-  // "Not posted", as the receiving cards and filters say (design audit U-21).
-  await expect(page.getByText('Not posted', { exact: true }).first()).toBeVisible()
+  // One status beside the number, before posting as after it; what is left to
+  // do is the button and the line under it.
+  await expect(page.getByTestId('receipt-status')).toHaveText('Approved')
+  await expect(page.getByText('Workflow', { exact: true })).toHaveCount(0)
+  await expect(page.getByTestId('receiving-ready-note')).toContainText('Post the receipt to add the accepted quantity to stock')
 
   // The receive sheet prints from the receipt: its number, the line and the
   // receiver as recorded. The print rules apply only while the editor is open.
@@ -105,7 +105,9 @@ test('receiving workbench posts and reverses through real PostgreSQL APIs', asyn
   await expect(page.getByTestId('receipt-status')).toHaveText('Posted')
 
   await receiptMenuAction(page, 'receiving-primary-action')
-  await expect(page.getByText('Review receipt reversal')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Reverse GRN-BROWSER-001' })).toBeVisible()
+  // The button waits for the reason, which stands above the figures.
+  await expect(page.getByTestId('confirm-receiving-action')).toBeDisabled()
   await page.getByTestId('reversal-reason').fill('Playwright correction verification')
   await page.getByTestId('confirm-receiving-action').click()
   await expect(page.getByText('Reversed', { exact: true }).first()).toBeVisible()

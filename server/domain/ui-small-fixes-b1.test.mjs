@@ -92,7 +92,7 @@ test('a receipt blocked by its invoice offers the return only where there is one
   assert.doesNotMatch(policy, /use a supplier return/)
   const page = await read('src/modules/receiving/ReceivingPostingWorkbench.tsx')
   assert.doesNotMatch(page + policy, /not available in FlowChain yet|暂不支持向供应商退货/)
-  assert.match(page, /issue\.code === "RECEIVING_REVERSAL_BLOCKED_BY_INVOICE" \? <div className="mt-2 empty:hidden"><ReturnAction receiptId=\{grn\.id\} \/>/)
+  assert.match(page, /issue\.code === "RECEIVING_REVERSAL_BLOCKED_BY_INVOICE"\) && <div className="empty:hidden"><ReturnAction receiptId=\{grn\.id\} \/>/)
 })
 
 // U-01: the workbench sent ?new=1, which the request page ignores.

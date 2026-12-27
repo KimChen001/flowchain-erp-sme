@@ -35,14 +35,20 @@ function EntryButton({ testId, label, note, to, showNote, primary = false }: { t
   );
 }
 
+/** Whether this reader may record a supplier invoice here. */
+export function useMayRecordBill() {
+  const permissions = usePermissionSet();
+  const canOpenRoute = useRouteAvailability();
+  return Boolean(permissions?.has("finance.supplier_invoice.create")) && canOpenRoute("procurement:bill-new");
+}
+
 // "Record bill" on a purchase order or a posted receipt.
 export function RecordBillAction({ purchaseOrderId, receiptId, showNote = false, primary = false }: { purchaseOrderId?: string; receiptId?: string; showNote?: boolean; primary?: boolean }) {
   const { language } = useI18n();
   const tr = (key: keyof typeof COPY) => COPY[key][language === "en-US" ? 0 : 1];
-  const permissions = usePermissionSet();
-  const canOpenRoute = useRouteAvailability();
+  const allowed = useMayRecordBill();
   const source = receiptId ? `receipt=${encodeURIComponent(receiptId)}` : purchaseOrderId ? `po=${encodeURIComponent(purchaseOrderId)}` : "";
-  if (!source || !permissions?.has("finance.supplier_invoice.create") || !canOpenRoute("procurement:bill-new")) return null;
+  if (!source || !allowed) return null;
   return <EntryButton testId="record-bill" label={tr("recordBill")} note={tr("recordBillNote")} to={`/app/procurement/bills/new?${source}`} showNote={showNote} primary={primary} />;
 }
 

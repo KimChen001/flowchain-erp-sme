@@ -289,7 +289,7 @@ export async function buildReceivingReversalPlan({ prisma, tenantId, receivingDo
       // history cannot be checked. Refuse rather than guess.
       blockingIssues.push(issue('RECEIVING_REVERSAL_NOT_SAFE', 'The receipt movement could not be located in its inventory ledger.', 409, { movementId: movement.id, reason: 'receipt_missing_from_location_ledger' }))
     } else if (replay.lowest < ZERO) {
-      blockingIssues.push(issue('RECEIVING_REVERSAL_NOT_SAFE', 'Later inventory movements depend on this receipt, so reversing it would leave the location ledger negative.', 409, { movementId: movement.id, reason: 'later_consumption_depends_on_receipt', firstShortfallMovementId: replay.lowestAtMovementId, lowestOnHandWithoutReceipt: receivingDecimalString(replay.lowest) }))
+      blockingIssues.push(issue('RECEIVING_REVERSAL_NOT_SAFE', 'Some of these goods have already left stock, so the receipt cannot be reversed.', 409, { movementId: movement.id, reason: 'later_consumption_depends_on_receipt', firstShortfallMovementId: replay.lowestAtMovementId, lowestOnHandWithoutReceipt: receivingDecimalString(replay.lowest) }))
     }
     if (consumedSerial || consumedLot) blockingIssues.push(issue('RECEIVING_REVERSAL_NOT_SAFE', 'Downstream inventory consumption makes this receiving reversal unsafe.', 409, { movementId: movement.id, consumedSerialId: consumedSerial?.id, consumedLotId: consumedLot?.id }))
     const quantity = safeUnits(movement.quantityIn, blockingIssues, `Movement ${movement.id} quantityIn`)
@@ -297,7 +297,7 @@ export async function buildReceivingReversalPlan({ prisma, tenantId, receivingDo
     const balance = await prisma.inventoryBalance.findUnique({ where: balanceWhere({ tenantId, sku: movement.sku, warehouseId: movement.warehouseId, locationKey }) })
     const onHandBefore = receivingDecimalUnits(balance?.onHandQuantity || 0)
     const availableBefore = receivingDecimalUnits(balance?.availableQuantity || 0)
-    if (!balance || onHandBefore < quantity || availableBefore < quantity) blockingIssues.push(issue('RECEIVING_REVERSAL_NOT_SAFE', `Balance for ${movement.sku} is insufficient.`))
+    if (!balance || onHandBefore < quantity || availableBefore < quantity) blockingIssues.push(issue('RECEIVING_REVERSAL_NOT_SAFE', `Not enough of ${movement.sku} is left in stock.`))
     inventoryImpacts.push({ sku: movement.sku, warehouseId: movement.warehouseId, location: movement.location || '', locationKey, originalMovementId: movement.id, postingBatchId: movement.postingBatchId, onHandBefore: receivingDecimalString(onHandBefore), onHandDelta: receivingDecimalString(-quantity), onHandAfter: receivingDecimalString(onHandBefore - quantity), availableBefore: receivingDecimalString(availableBefore), availableDelta: receivingDecimalString(-quantity), availableAfter: receivingDecimalString(availableBefore - quantity) })
     const receivingLine = receivingLines.get(movement.sourceDocumentLineId)
     const poLine = poLines.get(receivingLine?.purchaseOrderLineId)
