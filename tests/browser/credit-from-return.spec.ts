@@ -73,7 +73,9 @@ test("a supplier invoice that billed returned goods is credited, matched again a
   await shot(page, "en-approve");
   await page.getByTestId("credit-approve-dialog-confirm").click();
   await expect(page.getByTestId("credit-status")).toHaveText("Approved");
-  await expect(page.getByTestId("credit-actions").getByRole("button")).toHaveCount(0);
+  // Nothing is left to do: no button and no menu.
+  await expect(page.getByTestId("credit-actions")).toHaveCount(0);
+  await expect(page.getByTestId("credit-more")).toHaveCount(0);
 
   // The credit settles the difference: matched again, the bill to pay is what
   // was kept.
@@ -135,6 +137,7 @@ test("a customer credit note starts from the return, is numbered by FlowChain, a
   await shot(page, "zh-new");
   await page.getByTestId("credit-save").click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(/^CM-\d{6}-0001$/);
+  await page.getByTestId("credit-more").locator("summary").click();
   await page.getByTestId("credit-cancel").click();
   await page.getByTestId("credit-cancel-dialog-field").fill("数量有误");
   await shot(page, "zh-cancel");

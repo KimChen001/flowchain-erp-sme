@@ -249,3 +249,12 @@ test('#21 one Chinese word for on hand: 在手 as on the inventory pages', () =>
     assert.doesNotMatch(source, /在库量|现有量|"现有 \{n\}"/, file)
   }
 })
+
+test('a credit note starts like the other record pages: one blue button, the rest behind the dots', () => {
+  const page = read('src/modules/finance/CreditScreens.tsx')
+  const detail = page.slice(page.indexOf('export function CreditDetail('))
+  assert.match(detail, /<RowMenu label=\{say\("More", "更多"\)\} testId="credit-more">/)
+  assert.equal(detail.split('listButtonClass.primary').length - 1, 1)
+  assert.doesNotMatch(detail, /listButtonClass\.danger/)
+  assert.match(detail, /<h2 className="sr-only">\{say\("Lines", "明细"\)\}<\/h2>/)
+})
