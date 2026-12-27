@@ -48,6 +48,9 @@ const zh: Record<string, string> = {
   "Default supplier": "默认供应商", "Default tax code": "默认税码",
   // The items list page.
   "New item": "新建物料", "Edit item": "编辑物料", "Search items": "搜索物料",
+  // The item form.
+  "Basic information": "基本信息", "Stock and reordering": "库存与补货", "Purchasing": "采购", "More details": "更多资料", "Brand, barcode, tax code, notes": "品牌、条码、税码、备注",
+  "Purchasable": "可采购", "Inventory item": "库存物料", "Save item": "保存物料", "Item saved": "物料已保存",
   "Items": "物料总数", "{count} active": "{count} 个启用", "Inactive items": "停用物料",
   "Kept for history, not offered on new documents": "保留历史记录，新单据中不再提供",
   "No reorder point": "未设再订货点", "Active items the reorder list cannot check": "补货清单无法检查的启用物料",
