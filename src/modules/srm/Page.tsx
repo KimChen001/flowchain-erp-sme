@@ -15,7 +15,7 @@ import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { Reveal } from "../../components/motion/Motion";
 import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, rowMenuItemClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, rowMenuCellClass, rowMenuItemClass } from "../../components/ui/listLayout";
 import { EntityLink } from "../../components/business/EntityLink";
 import { useI18n } from "../../i18n/I18n";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
@@ -901,7 +901,7 @@ export default function SupplierMasterPage({
                     <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{onTimeCell(insightOf(row.id))}</td>
                     <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{otifCell(insightOf(row.id))}</td>
                     <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{count(insightOf(row.id)?.openIssues)}</td>
-                    {writes.suppliers && <td className={`${tdNowrapClass} text-right`}>
+                    {writes.suppliers && <td className={rowMenuCellClass}>
                       <RowMenu label={language === "en-US" ? "More" : "更多"} testId={`supplier-row-more-${row.supplierCode}`}>
                         <button type="button" onClick={() => startEdit(row)} className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50">{copy("编辑")}</button>
                         <button type="button" onClick={() => void toggle(row)} className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50">{copy(row.status === "active" ? "Set inactive" : "Set active")}</button>

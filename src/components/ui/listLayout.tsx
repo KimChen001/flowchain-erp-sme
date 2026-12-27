@@ -73,11 +73,11 @@ export const rowActionClass = {
   danger: `${rowActionSize} bg-red-50 text-red-700 hover:bg-red-100`,
 };
 
-// A row's More: three dots on a desk, the word on a phone's card.
-const rowMenuClass = `${rowActionSize} text-slate-500 hover:bg-slate-100 hover:text-slate-900 sm:h-8 sm:w-8 sm:!px-0 max-sm:bg-slate-100 max-sm:text-slate-700`;
+// A row's More: three dots, its name for a screen reader.
+const rowMenuClass = `${rowActionSize} h-8 w-8 !px-0 text-slate-500 hover:bg-slate-100 hover:text-slate-900 max-sm:w-9`;
 
 // The narrow last column that holds it.
-export const rowMenuCellClass = "w-12 whitespace-nowrap py-1 pr-2 text-right max-sm:text-left";
+export const rowMenuCellClass = "fc-menu-cell w-12 whitespace-nowrap py-1 pr-2 text-right";
 
 // Whether anything in the search row narrows the list. Outside a search row
 // it is taken as so.
@@ -308,7 +308,7 @@ export { listTableCardsRef };
 // the page scrolls.
 export function RowMenu({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
   return (
-    <RowPopover summary={<><MoreHorizontal size={16} aria-hidden="true" className="max-sm:hidden" /><span className="sm:sr-only">{label}</span></>} summaryClassName={rowMenuClass} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={testId}>
+    <RowPopover summary={<><MoreHorizontal size={16} aria-hidden="true" /><span className="sr-only">{label}</span></>} summaryClassName={rowMenuClass} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={testId}>
       <InRowMenu.Provider value={true}>{children}</InRowMenu.Provider>
     </RowPopover>
   );

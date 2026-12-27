@@ -553,13 +553,14 @@ button.fc-reset[data-idle] { visibility: hidden; opacity: 0; scale: 0.9; }
    the card. An important rule in an earlier layer wins over the utilities'. */
 @layer base {
   @media (max-width: 639.98px) {
-    table[data-list-cards] tr[data-card-row="record"] > [data-card-role][data-label] { padding-left: 124px !important; padding-right: 0 !important; }
+    table[data-list-cards] tr[data-card-row="record"] > [data-card-role][data-label] { padding-inline: 0 !important; }
   }
 }
 
 /* Phones (below 640 px): a list table shows each row as a card. The first
-   line holds the record's number or name and its status, the other cells
-   follow as label/value pairs and the row's actions come last. The roles and
+   line holds the record's number or name, its status and its menu; the other
+   cells follow one after the other as label and value, as many to a line as
+   fit, and the row's buttons come last. The roles and
    labels (the column headers) are set by listTableCardsRef in
    src/components/ui/listLayout.tsx; wider screens keep the table. */
 @media (max-width: 639.98px) {
@@ -570,17 +571,17 @@ button.fc-reset[data-idle] { visibility: hidden; opacity: 0; scale: 0.9; }
   table[data-list-cards] tr[data-card-row="full"],
   table[data-list-cards] tr[data-card-row="full"] > [data-card-role="full"] { display: block; }
   table[data-list-cards] tr[data-card-row="record"] {
-    display: grid;
-    /* The title (a document number) keeps at least 45% of the card, so a
-       wide status cell beside it can never squeeze it to one character. */
-    grid-template-columns: auto minmax(45%, 1fr) auto;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    row-gap: 6px;
+    gap: 3px 14px;
     padding: 12px 16px;
   }
+  /* What follows the first line starts under it. */
+  table[data-list-cards] tr[data-card-row="record"]::after { content: ""; order: -1; flex: 0 0 100%; height: 0; }
   table[data-list-cards] tr[data-card-row="record"] > [data-card-role] {
     display: block;
-    grid-column: 1 / -1;
+    flex: 0 0 100%;
     position: relative !important;
     left: auto !important;
     right: auto !important;
@@ -594,24 +595,42 @@ button.fc-reset[data-idle] { visibility: hidden; opacity: 0; scale: 0.9; }
     white-space: normal !important;
     overflow-wrap: anywhere;
   }
-  table[data-list-cards] tr[data-card-row="record"] > [data-card-role="select"] { grid-column: 1; order: -3; margin-right: 10px; }
-  table[data-list-cards] tr[data-card-row="record"] > [data-card-role="title"] { grid-column: 2; order: -2; }
-  table[data-list-cards] tr[data-card-row="record"] > [data-card-role="status"] { grid-column: 3; order: -1; justify-self: end; margin-left: 12px; }
+  table[data-list-cards] tr[data-card-row="record"] > [data-card-role="select"] { flex: none; order: -5; margin-right: -4px; }
+  table[data-list-cards] tr[data-card-row="record"] > [data-card-role="title"] {
+    order: -4;
+    /* The title (a document number) keeps at least 45% of the card, so a
+       wide status cell beside it can never squeeze it to one character. */
+    flex: 1 1 0;
+    min-width: 45% !important;
+  }
+  table[data-list-cards] tr[data-card-row="record"] > [data-card-role="status"] { flex: 0 1 auto; order: -3; margin-left: auto; }
+  /* A cell that only holds the row's menu stands in the corner. */
+  table[data-list-cards] tr[data-card-row="record"] > .fc-menu-cell[data-card-role="actions"] { flex: none; order: -2; margin: -6px -8px -6px -10px; padding: 0 !important; }
   table[data-list-cards] tr[data-card-row="record"] > [data-card-role="actions"] { order: 1; padding-top: 4px !important; }
   /* Thumb targets on a card: keep 8 px between row buttons (Approve beside Reject). */
   table[data-list-cards] tr[data-card-row="record"] > [data-card-role="actions"] .flex { gap: 8px; }
   table[data-list-cards] tr[data-card-row="record"] > [data-card-role="actions"]:empty { display: none; }
-  table[data-list-cards] tr[data-card-row="record"] > [data-card-role][data-label] { padding-left: 124px !important; min-height: 20px; }
+  table[data-list-cards] tr[data-card-row="record"] > [data-card-role][data-label] {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: baseline;
+    align-self: baseline;
+    column-gap: 6px;
+    max-width: 100% !important;
+    min-height: 20px;
+  }
+  table[data-list-cards] tr[data-card-row="record"] > [data-card-role][data-label] > * { margin-top: 0; }
   table[data-list-cards] tr[data-card-row="record"] > [data-label]::before {
     content: attr(data-label);
-    float: left;
-    width: 112px;
-    margin-left: -124px;
     color: #6e6e73;
+    font-size: 12px;
     font-weight: 400;
-    text-align: left;
     white-space: normal;
   }
+  /* A cell to fill in keeps a line of its own, its label on the left. */
+  table[data-list-cards] tr[data-card-row="record"] > [data-card-role][data-label]:has(input:not([type="checkbox"]), select, textarea) { flex: 0 0 100%; flex-wrap: nowrap; }
+  table[data-list-cards] tr[data-card-row="record"] > [data-label]:has(input:not([type="checkbox"]), select, textarea)::before { flex: 0 0 112px; }
 }
 
 /* Laptops (640 to 1439 px wide): 12 px instead of 16 px beside every table cell,

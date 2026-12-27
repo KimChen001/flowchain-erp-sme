@@ -397,7 +397,7 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory, closeAction }: {
                   <td className={tdNowrapClass}>
                     <div>{day(line.promisedDate)}</div>
                     {line.requiredDate && line.requiredDate !== line.promisedDate ? <div className="text-[11px]" style={{ color: A.sub }}>{say("Needed", "需求")} {day(line.requiredDate)}</div> : null}
-                    <div className="mt-1 flex flex-col items-start gap-1">
+                    <div className="mt-1 flex flex-col items-start gap-1 max-sm:flex-row max-sm:flex-wrap max-sm:items-center">
                       {statusChip(line.status)}
                       {LINE_ATTENTION_RISKS.has(line.risk) ? <StatusChip label={copy(line.risk)} tone={evidenceTone(line.risk)} /> : null}
                       {line.closedQty > 0 && line.closeReason ? <div className="max-w-[120px] whitespace-normal break-words text-[11px]" style={{ color: A.sub }} data-testid="po-line-close-reason">{line.closeReason}</div> : null}

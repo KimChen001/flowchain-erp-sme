@@ -616,7 +616,8 @@ export default function ItemMasterWorkbench({
                       : <span style={{ color: A.gray2 }}>{NOT_PROVIDED}</span>}
                   </td>
                   {canEdit && (
-                    <td className={`${tdNowrapClass} text-right`}>
+                    // fc-menu-cell: on a phone card it stands in the corner.
+                    <td className={`fc-menu-cell ${tdNowrapClass} text-right`}>
                       <button type="button" className={rowActionClass.neutral} aria-label={`${copy("编辑")} ${item.sku}`} onClick={() => { setSelected(item); startEditing(item); }}>{copy("编辑")}</button>
                     </td>
                   )}

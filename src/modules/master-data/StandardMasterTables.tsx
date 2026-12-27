@@ -11,7 +11,7 @@ import { BusinessEntityLink } from "../../components/business/BusinessEntityLink
 import type { CustomerMaster, PrintTemplateCatalogItem } from "./standardData";
 import { orNotProvided, paymentTermLabel, useMasterDataCopy } from "./masterDataCopy";
 import { useMasterDataWriteAccess } from "./writeAccess";
-import { RecordCell, RowMenu, RowPopover, StatusChip, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
+import { RecordCell, RowMenu, RowPopover, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
 
 function creditStyle(status: string) {
@@ -218,8 +218,8 @@ export function CustomerTable({ customers, onChanged, creating = false, onCreati
                   </td>}
                   <td className={tdNowrapClass} style={{ color: A.sub }}>{orNotProvided(paymentTermLabel(item.paymentTerms, language))}</td>
                   {someCredit && <td className={tdNowrapClass}>{item.creditStatus ? <Chip label={copy(item.creditStatus)} color={credit.color} bg={credit.bg} /> : orNotProvided(item.creditStatus)}</td>}
-                  <td className={`${tdNowrapClass} text-right`}>
-                    <div className="flex items-center gap-1.5 sm:justify-end">
+                  <td className={rowMenuCellClass}>
+                    <div className="inline-flex">
                       {/* Changing the status sits in the row's menu, as on the purchase order list. */}
                       {canEdit && item.id ? (
                         <RowMenu label={say("More", "更多")} testId={`customer-row-more-${item.code}`}>

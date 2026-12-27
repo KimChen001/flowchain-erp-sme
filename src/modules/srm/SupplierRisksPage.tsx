@@ -138,7 +138,7 @@ export default function SupplierRisksPage() {
             <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`} data-testid="supplier-risks-table">
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
-                  {["Date", "Supplier", "Issue", "Document"].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{t(label)}</th>)}
+                  {["Date", "Supplier", "Issue", "Document"].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }} data-card-title={label === "Supplier" ? "" : undefined}>{t(label)}</th>)}
                   <th className={thRightClass} style={{ color: A.gray1 }}>{t("Days overdue")}</th>
                 </tr>
               </thead>
