@@ -75,7 +75,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByLabel("销售订单行").selectOption({ index: 1 });
   await page.getByLabel("库存余额").selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("4.0000");
-  await page.getByTestId("outbound-preview").click();
   // The preview says what will happen in plain words, not as raw JSON.
   await expect(page.getByTestId("outbound-preview-result")).toContainText(
     "将发生的变更",
@@ -101,12 +100,12 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await moreAction(page, "open-release");
   await page.getByLabel("预留记录", { exact: true }).selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("1.0000");
-  // No reason is prefilled: the release asks for one before its preview.
+  // No reason is prefilled: the release asks for one before it runs.
   await expect(page.getByLabel("释放原因")).toHaveValue("");
-  await page.getByTestId("outbound-preview").click();
-  await expect(page.getByText("请输入释放原因。")).toBeVisible();
+  await page.getByTestId("confirm-outbound-action").click();
+  await expect(page.getByLabel("释放原因")).toHaveAccessibleDescription("请输入释放原因。");
+  await expect(page.getByLabel("释放原因")).toBeFocused();
   await page.getByLabel("释放原因").fill("Playwright release");
-  await page.getByTestId("outbound-preview").click();
   await page.getByTestId("confirm-outbound-action").click();
   await expect(available).toContainText(/^7在手 10，已预留 3/);
 
@@ -114,8 +113,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByLabel("销售订单行").selectOption({ index: 1 });
   await page.getByLabel("预留记录", { exact: true }).selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("3.0000");
-  await expect(page.getByTestId("shipment-number-on-save")).toHaveText("发货单号：保存时自动生成");
-  await page.getByTestId("outbound-preview").click();
   await page.getByTestId("confirm-outbound-action").click();
   const cancelledNumber = await createdShipmentNumber(page);
   await page.getByText(cancelledNumber, { exact: true }).click();
@@ -123,7 +120,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByTestId("shipment-more").locator("summary").click();
   await page.getByTestId("open-cancel-shipment").click();
   await page.getByLabel("操作原因").fill("Playwright draft cancelled");
-  await page.getByTestId("shipment-preview").click();
   await page.getByTestId("confirm-shipment-action").click();
   await expect(page.getByText("已取消", { exact: true }).first()).toBeVisible();
 
@@ -133,7 +129,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByLabel("销售订单行").selectOption({ index: 1 });
   await page.getByLabel("预留记录", { exact: true }).selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("3.0000");
-  await page.getByTestId("outbound-preview").click();
   await page.getByTestId("confirm-outbound-action").click();
   const postedNumber = await createdShipmentNumber(page);
   expect(postedNumber).not.toBe(cancelledNumber);
@@ -173,7 +168,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByText(postedNumber, { exact: true }).click();
   // Posting is one confirmation: the dialog reads its preview as it opens.
   await page.getByTestId("open-post").click();
-  await expect(page.getByTestId("shipment-preview")).toHaveCount(0);
   await expect(page.getByTestId("confirm-shipment-action")).toBeEnabled();
   await page.getByTestId("confirm-shipment-action").dblclick();
   await expect(page.getByText("已过账", { exact: true }).first()).toBeVisible();
@@ -216,7 +210,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByTestId("shipment-more").locator("summary").click();
   await page.getByTestId("open-reverse").click();
   await page.getByLabel("操作原因").fill("Playwright reversal");
-  await page.getByTestId("shipment-preview").click();
   await page.getByTestId("confirm-shipment-action").click();
   await expect(page.getByText("已冲销", { exact: true }).first()).toBeVisible();
   await openRecord(page, "movements");
@@ -335,7 +328,6 @@ test("warehouse permissions and stale versions fail closed in the browser runtim
   await kimPage.getByLabel("销售订单行").selectOption({ index: 1 });
   await kimPage.getByLabel("库存余额").selectOption({ index: 1 });
   await kimPage.getByLabel("交易数量").fill("1.0000");
-  await kimPage.getByTestId("outbound-preview").click();
   await kimPage.getByTestId("confirm-outbound-action").click();
   await expect(kimPage.getByRole("alert")).toContainText("订单已发生变化");
   await kimContext.close();
@@ -399,17 +391,16 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(reserve.getByLabel("Quantity", { exact: true })).toHaveValue("2");
   // More than is available is named under the field, with the figure, before any request.
   await reserve.getByLabel("Quantity", { exact: true }).fill("12");
-  await page.getByTestId("outbound-preview").click();
   await expect(reserve.getByTestId("outbound-quantity-error")).toHaveText(/^Only \d+ ea available at 华东成品仓 \/ A-01\. Reserve that much or less\.$/);
   await reserve.getByLabel("Quantity", { exact: true }).fill("2");
   await expect(reserve.getByTestId("outbound-dialog-cancel")).toHaveText("Cancel");
-  await expect(reserve).toContainText("Preview first to see what will change.");
-  await page.getByTestId("outbound-preview").click();
+  // What will happen is said without a button to press first.
+  await expect(reserve.getByRole("button", { name: "Preview" })).toHaveCount(0);
   await expect(page.getByTestId("outbound-preview-result")).toContainText("What will happen");
   await expect(page.getByTestId("outbound-preview-sentence")).toHaveText(
     "Reserves 2 ea of OUT-BROWSER-SKU at 华东成品仓 / A-01. Available stock there goes down by 2.",
   );
-  await expect(reserve.locator("details summary")).toHaveText("Technical details");
+  await expect(reserve).not.toContainText("Technical details");
   await expect(reserve).not.toContainText("inventoryMovements");
   await expect(reserve).not.toContainText("确认执行");
   await expect(reserve).not.toContainText("预览");
@@ -440,9 +431,7 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(reservation).toHaveText("Free 2 ea · 华东成品仓 / A-01");
   await expect(reservation).not.toContainText(reservationId);
   await expect(draft.getByLabel("Quantity", { exact: true })).toHaveValue("2");
-  await expect(draft.getByTestId("shipment-number-on-save")).toHaveText("Shipment number: assigned when you save");
   await expect(draft).not.toContainText("API");
-  await page.getByTestId("outbound-preview").click();
   await expect(page.getByTestId("outbound-preview-sentence")).toHaveText(
     "Creates a shipment for 2 ea of OUT-BROWSER-SKU from 华东成品仓 / A-01. Stock does not change until the shipment is posted.",
   );
@@ -466,7 +455,6 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   // One confirmation: the dialog reads what posting moves as it opens.
   await page.getByTestId("open-post").click();
   const post = page.getByRole("dialog", { name: "Post shipment" });
-  await expect(post.getByTestId("shipment-preview")).toHaveCount(0);
   await expect(page.getByTestId("outbound-preview-sentence")).toHaveText(
     "Ships 2 ea of OUT-BROWSER-SKU from 华东成品仓 / A-01. On hand and reserved both go down by 2.",
   );
