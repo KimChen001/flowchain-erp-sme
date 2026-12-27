@@ -109,7 +109,7 @@ export async function previewOrderChange(client, { tenantId, order: asked, lines
   const bySku = new Map()
   for (const line of found.lines) bySku.set(fold(line.sku), [...(bySku.get(fold(line.sku)) || []), line])
   const twice = wanted.find((line) => (bySku.get(fold(line.sku)) || []).length > 1)
-  if (twice) refuse('SKU_ON_TWO_LINES', `${number} has more than one line for ${twice.sku}, so the line is chosen on the order's page with "Change order".`)
+  if (twice) refuse('SKU_ON_TWO_LINES', `${number} has more than one line for ${twice.sku}, so the line is chosen on the order's page with "Change order" in its ⋯ menu.`)
   const fresh = wanted.filter((line) => !bySku.has(fold(line.sku)))
   const items = fresh.length ? await client.item.findMany({ where: { tenantId, status: 'active', sku: { in: fresh.map((line) => text(line.sku)), mode: 'insensitive' } }, select: { id: true, sku: true, name: true, unit: true } }) : []
   const itemOf = new Map(items.map((item) => [fold(item.sku), item]))
