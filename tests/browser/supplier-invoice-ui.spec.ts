@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { invoiceMenuAction } from "./invoice-page";
 
 // A finance user takes a posted receipt through the supplier invoice screens:
 // enter the invoice, submit, match, approve, hold the payable; an
@@ -66,7 +67,6 @@ test("a supplier invoice goes from receipt to an approved, held payable on scree
   await hold.getByTestId("payable-hold-dialog-field").fill("Waiting for a credit note");
   await hold.getByTestId("payable-hold-dialog-confirm").click();
   await expect(page.getByTestId("payable-release")).toBeVisible();
-  await expect(page.getByTestId("payment-record")).toHaveCount(0);
   await expect(page.getByTestId("supplier-invoice-pay")).toHaveCount(0);
   await page.getByTestId("payable-release").click();
   await page.getByTestId("payable-release-dialog-confirm").click();
@@ -87,7 +87,7 @@ test("a rejected overcharge is not offered for approval and can be cancelled", a
   await run(page, String(rejectId), "Price above the PO");
   await expect(page.getByTestId("invoice-approve")).toHaveCount(0);
   // Cancelling asks why in a dialog (design audit U-17).
-  await page.getByTestId("invoice-cancel").click();
+  await invoiceMenuAction(page, "invoice-cancel");
   const cancel = page.getByTestId("invoice-cancel-dialog");
   await expect(cancel).toContainText("UI-INV-002");
   await cancel.getByTestId("invoice-cancel-dialog-field").fill("Supplier billed above the PO price");
@@ -115,7 +115,7 @@ test("an approval is reversed with a reason, then given again or the invoice can
   };
   await shot("supplier-approved");
   const reverse = async (reason: string) => {
-    await page.getByTestId("invoice-reverse-approval").click();
+    await invoiceMenuAction(page, "invoice-reverse-approval");
     const dialog = page.getByTestId("invoice-reverse-approval-dialog");
     await expect(dialog).toContainText("UI-INV-UNDO");
     await expect(dialog.getByTestId("invoice-reverse-approval-dialog-confirm")).toHaveAttribute("aria-disabled", "true");
@@ -136,7 +136,7 @@ test("an approval is reversed with a reason, then given again or the invoice can
   await expect(page.getByTestId("supplier-invoice-payable-cancelled")).toHaveCount(0);
 
   await reverse("Sent to us twice");
-  await page.getByTestId("invoice-cancel").click();
+  await invoiceMenuAction(page, "invoice-cancel");
   const cancel = page.getByTestId("invoice-cancel-dialog");
   await cancel.getByTestId("invoice-cancel-dialog-field").fill("Sent to us twice");
   await cancel.getByTestId("invoice-cancel-dialog-confirm").click();

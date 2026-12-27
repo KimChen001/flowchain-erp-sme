@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
-import { A, Field } from "../../components/ui";
+import { A, Field, useFoldTitleClass } from "../../components/ui";
 import { Reveal } from "../../components/motion/Motion";
 import { FormActionBar, focusFirstInvalid } from "../../components/ui/formLayout";
 import { listTableCardsRef, tableBodyTextClass } from "../../components/ui/workbenchTable";
@@ -11,7 +11,7 @@ import { ApiError, apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { StatusChip, TwoStepAction, field } from "./FinanceControls";
-import { listButtonClass, listHeadRowStyle, listRowStyle } from "../../components/ui/listLayout";
+import { listHeadRowStyle, listRowStyle } from "../../components/ui/listLayout";
 
 // Payments made or received outside FlowChain, recorded on a bill to pay or a
 // receivable (docs/bills-invoices-and-accounting-handoff.md, step 2). Each
@@ -320,6 +320,7 @@ export function PaymentRecords({ kind, obligation, number, status, line, steps, 
   onDone: () => void;
 }) {
   const { t, locale } = useI18n();
+  const titleClass = useFoldTitleClass();
   const payments = obligation.payments || [];
   const canRecord = (obligation.availableActions || []).includes("record_payment");
   const base = `/api/finance/${kind === "payable" ? "payables" : "receivables"}/${encodeURIComponent(obligation.id)}/payments`;
@@ -331,22 +332,15 @@ export function PaymentRecords({ kind, obligation, number, status, line, steps, 
   ].filter(Boolean).join(" · ");
   return (
     <div className="space-y-3" data-testid="payment-records">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="fc-section-title" style={{ color: A.label }}>{t(kind === "payable" ? "finance.paymentsMade" : "finance.paymentsReceived")}</h2>
-            {status}
-          </div>
-          <p className="mt-1 text-xs tabular-nums" style={{ color: A.sub }} data-testid="payment-totals">{number}{" · "}{line ?? amounts}</p>
+      {/* A line of the page's records, its payments under it. The header's
+          button opens the form here. */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+          <h2 className={titleClass} style={{ color: A.label }}>{t(kind === "payable" ? "finance.paymentsMade" : "finance.paymentsReceived")}</h2>
+          <p className="text-xs leading-5 tabular-nums" style={{ color: A.sub }} data-testid="payment-totals">{number}{" · "}{line ?? amounts}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {steps}
-          {canRecord && !open && (
-            <button type="button" data-testid="payment-record" className={listButtonClass.secondary} onClick={() => onOpenChange(true)}>
-              {t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}
-            </button>
-          )}
-        </div>
+        {status}
+        {steps}
       </div>
       {payments.length ? (
         // Phones show each payment as a card (listTableCardsRef): the date first.

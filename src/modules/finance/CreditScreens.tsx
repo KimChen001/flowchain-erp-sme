@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
-import { A, Card, Field, inputStyle, useConfirm } from "../../components/ui";
+import { A, Card, Field, FoldShell, inputStyle, useConfirm, useFoldTitleClass } from "../../components/ui";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FieldError, FormActionBar, FormHeader, FormSection, focusFirstInvalid, formGridClass, invalidProps } from "../../components/ui/formLayout";
-import { NothingYet, RetryButton, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
+import { NothingYet, RetryButton, listButtonClass, useActionClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, tdClass, tdIdClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { useI18n } from "../../i18n/I18n";
@@ -144,8 +144,8 @@ type OpenReturn = { returnPostingId: string; returnNumber: string; lines: Array<
 // that have none yet. Finance works from the invoice and may not open returns.
 export function InvoiceCredits({ kind, invoiceId, credits }: { kind: CreditKind; invoiceId: string; credits: Array<{ id: string; status: string; currency: string; totalAmount?: string | null; reasonCode?: string | null; creditMemoNumber?: string; creditNoteNumber?: string }> }) {
   const { language, say, money, quantity } = useCreditText();
-  const permissions = usePermissionSet();
-  const mayCreate = Boolean(permissions?.has(creditPermission(kind, "read")) && permissions.has(creditPermission(kind, "create")));
+  const mayCreate = useMayCreateCredit(kind);
+  const titleClass = useFoldTitleClass();
   const [returns, setReturns] = useState<OpenReturn[]>([]);
   useEffect(() => {
     setReturns([]);
@@ -157,9 +157,9 @@ export function InvoiceCredits({ kind, invoiceId, credits }: { kind: CreditKind;
   }, [kind, invoiceId, mayCreate]);
   if (!credits.length && !returns.length) return null;
   return (
-    <Card className="p-5" data-testid="invoice-credits">
-      <h2 className="fc-section-title mb-3" style={{ color: A.label }}>{say("Credit notes", "贷项通知单")}</h2>
-      <ul className="space-y-2 text-sm">
+    <FoldShell className="gap-4 px-5 py-3.5 sm:flex" data-testid="invoice-credits">
+      <h2 className={titleClass} style={{ color: A.label }}>{say("Credit notes", "贷项通知单")}</h2>
+      <ul className="min-w-0 flex-1 space-y-2 text-xs leading-5 max-sm:mt-2">
         {credits.map((row) => (
           <li key={row.id} className="flex flex-wrap items-center gap-2">
             <Link className={`${linkClass} tabular-nums`} to={creditPath(kind, row.id)}>{row.creditMemoNumber || row.creditNoteNumber}</Link>
@@ -175,7 +175,7 @@ export function InvoiceCredits({ kind, invoiceId, credits }: { kind: CreditKind;
           </li>
         ))}
       </ul>
-    </Card>
+    </FoldShell>
   );
 }
 
@@ -194,11 +194,16 @@ export function NoCreditsYet({ title, detail, to, action }: { title: string; det
 
 // Among an invoice's actions: a credit without a return. The page shows it
 // while something is still owed on the invoice.
+export function useMayCreateCredit(kind: CreditKind) {
+  const permissions = usePermissionSet();
+  return Boolean(permissions?.has(creditPermission(kind, "read")) && permissions.has(creditPermission(kind, "create")));
+}
+
 export function CreateInvoiceCredit({ kind, invoiceId }: { kind: CreditKind; invoiceId: string }) {
   const { say } = useCreditText();
-  const permissions = usePermissionSet();
-  if (!permissions?.has(creditPermission(kind, "read")) || !permissions.has(creditPermission(kind, "create"))) return null;
-  return <Link className={`${listButtonClass.secondary} !no-underline`} to={newCreditPath(kind, "", invoiceId)} data-testid="invoice-create-credit">{say("Create credit note", "新建贷项通知单")}</Link>;
+  const actionClass = useActionClass();
+  if (!useMayCreateCredit(kind)) return null;
+  return <Link className={`${actionClass} !no-underline`} to={newCreditPath(kind, "", invoiceId)} data-testid="invoice-create-credit">{say("Create credit note", "新建贷项通知单")}</Link>;
 }
 
 function LoadFailed({ error, retry }: { error: unknown; retry: () => void }) {

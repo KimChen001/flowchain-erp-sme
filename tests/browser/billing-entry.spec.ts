@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { invoiceMenuAction } from "./invoice-page";
 
 // Bills start from a purchase order, before or after its goods arrive, and
 // invoices from shipped goods (docs/bills-invoices-and-accounting-handoff.md):
@@ -322,7 +323,7 @@ test("a draft customer invoice is cancelled with a reason and its shipment is fr
   expect(entry.postedShipments[0].invoiceable).toBe(false);
 
   // Cancel draft asks why; the reason is required (Confirm waits for it).
-  await page.getByTestId("customer-invoice-cancel").click();
+  await invoiceMenuAction(page, "customer-invoice-cancel");
   const dialog = page.getByTestId("customer-invoice-cancel-dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId("customer-invoice-cancel-dialog-field")).toHaveAttribute("aria-required", "true");
@@ -360,7 +361,7 @@ test("an approved customer invoice that was never issued is cancelled with a rea
   const cancel = page.getByTestId("customer-invoice-cancel");
   await expect(cancel).toHaveText(/Cancel invoice|取消发票/);
   if (process.env.FLOWCHAIN_SHOTS) await page.screenshot({ path: `${process.env.FLOWCHAIN_SHOTS}/customer-approved.png` });
-  await cancel.click();
+  await invoiceMenuAction(page, "customer-invoice-cancel");
   const dialog = page.getByTestId("customer-invoice-cancel-dialog");
   await dialog.getByTestId("customer-invoice-cancel-dialog-field").fill("Price agreed last week is missing");
   await dialog.getByTestId("customer-invoice-cancel-dialog-confirm").click();

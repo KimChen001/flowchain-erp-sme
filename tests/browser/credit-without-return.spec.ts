@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { invoiceMenuAction } from "./invoice-page";
 
 // Credit notes without a return (order changes and reverse flows design 4.4):
 // given from the invoice page for a reason. The reason decides what is asked:
@@ -45,9 +46,9 @@ test("a supplier invoice is credited for a price error, then in full as a duplic
   await api("post", `${bills}/${id}/match`, { expectedVersion: 1, idempotencyKey: "reason-ui-match" });
   await api("post", `${bills}/${id}/approve`, { expectedVersion: 2, idempotencyKey: "reason-ui-approve" });
   await page.reload();
-  await expect(page.getByTestId("invoice-create-credit")).toBeVisible();
+  await expect(page.getByTestId("invoice-create-credit")).toHaveCount(1);
   await shot(page, "en-invoice");
-  await page.getByTestId("invoice-create-credit").click();
+  await invoiceMenuAction(page, "invoice-create-credit");
 
   const form = page.getByTestId("new-credit");
   await expect(form.getByTestId("credit-invoice")).toHaveText("UI-BILL-REASON");
@@ -105,7 +106,7 @@ test("a supplier invoice is credited for a price error, then in full as a duplic
   // What is left goes as a duplicate: nothing to enter but the number.
   await page.getByTestId("credit-invoice-link").click();
   await expect(page.getByTestId("invoice-credits")).toContainText("Price error");
-  await page.getByTestId("invoice-create-credit").click();
+  await invoiceMenuAction(page, "invoice-create-credit");
   await page.getByTestId("credit-reason").selectOption({ label: "Duplicate invoice" });
   await expect(form.getByTestId("credit-line")).toHaveCount(1);
   await expect(form.getByTestId("credit-line").locator("input")).toHaveCount(0);
@@ -145,7 +146,7 @@ test("a customer invoice cancelled by a credit note leaves its shipment to be in
 
   await page.goto(`/app/sales/invoices/${invoice.id}`);
   await shot(page, "zh-invoice");
-  await page.getByTestId("invoice-create-credit").click();
+  await invoiceMenuAction(page, "invoice-create-credit");
   // FlowChain numbers a customer credit note itself.
   await expect(page.getByTestId("new-credit")).toBeVisible();
   await expect(page.getByTestId("credit-number")).toHaveCount(0);
