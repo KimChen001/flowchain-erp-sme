@@ -1014,7 +1014,7 @@ const STEP_COLORS: Record<TimelineStep["status"], string> = { done: A.success, c
 function PoProgress({ steps }: { steps: TimelineStep[] }) {
   const copy = usePageCopy();
   return (
-    <Card className="p-4" data-testid="po-progress">
+    <Card className="p-4 max-sm:px-2" data-testid="po-progress">
       {/* Five steps fit a phone: no sideways scroll, the labels wrap. */}
       <div>
         <ol className="grid" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
@@ -1022,7 +1022,7 @@ function PoProgress({ steps }: { steps: TimelineStep[] }) {
             const color = STEP_COLORS[step.status];
             const next = steps[index + 1];
             return (
-              <li key={step.label} className="relative px-1 text-center sm:px-2" aria-current={step.status === "current" ? "step" : undefined}>
+              <li key={step.label} className="relative text-center sm:px-2" aria-current={step.status === "current" ? "step" : undefined}>
                 {next ? <span aria-hidden className="absolute left-1/2 top-[7px] h-0.5 w-full" style={{ background: next.status === "pending" ? A.gray4 : color }} /> : null}
                 <span aria-hidden className="relative mx-auto block h-4 w-4 rounded-full" style={{ background: color, boxShadow: `0 0 0 3px ${color}22` }} />
                 <div className="mt-2 text-xs font-semibold leading-4" style={{ color: step.status === "pending" ? A.gray1 : A.label }}>{copy(step.label)}</div>
