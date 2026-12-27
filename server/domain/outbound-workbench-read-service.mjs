@@ -1202,5 +1202,58 @@ export function createOutboundWorkbenchReadService({
       capabilities,
     };
   }
-  return { orderWorkbench, shipmentWorkbench, listShipments };
+  // An order's shipments and customer invoices, for its evidence chain. The
+  // rules are the order page's: a shipment only when every allocation of it is
+  // in the reader's warehouses, an invoice only with its shipment, and each
+  // kind only with the permission its own page asks for. partial says that
+  // some of the order's shipments are in other warehouses.
+  async function orderDocuments(id, context) {
+    const actor = await resolveProvisionedActor(
+      prisma,
+      context?.identity || context,
+    );
+    assertAuthorized({ actor, permission: "sales_order.read", tenantId: actor.tenantId });
+    const seesShipments = permission(actor, "shipment.read"),
+      seesInvoices = permission(actor, "finance.customer_invoice.read");
+    if (!seesShipments && !seesInvoices) return { shipments: [], invoices: [], partial: false };
+    const where = { tenantId: actor.tenantId, salesOrderId: text(id) };
+    const all = await prisma.shipmentDocument.findMany({
+      where,
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: {
+        id: true, shipmentNumber: true, workflowStatus: true, postingStatus: true,
+        lines: { select: { allocations: { select: { warehouseId: true } } } },
+      },
+    });
+    const visible = all.filter((shipment) =>
+      shipment.lines.flatMap((line) => line.allocations).every((allocation) => canRead(actor, allocation.warehouseId)),
+    );
+    const invoices = seesInvoices && visible.length
+      ? await prisma.customerInvoice.findMany({
+          where: { ...where, shipmentId: { in: visible.map((row) => row.id) } },
+          orderBy: [{ invoiceDate: "asc" }, { invoiceNumber: "asc" }],
+          select: { id: true, invoiceNumber: true, status: true, shipmentId: true, receivableObligation: { select: OBLIGATION_STATE_SELECT } },
+        })
+      : [];
+    return {
+      // One status each, as the lists show it: a shipment cancelled, else
+      // posted or reversed, else where its draft stands; an issued invoice by
+      // where its payment stands.
+      shipments: seesShipments
+        ? visible.map((row) => ({
+            id: row.id,
+            number: row.shipmentNumber,
+            status: row.workflowStatus === "cancelled" || row.postingStatus === "unposted" ? row.workflowStatus : row.postingStatus,
+          }))
+        : [],
+      invoices: invoices.map((row) => ({
+        id: row.id,
+        number: row.invoiceNumber,
+        shipmentId: row.shipmentId,
+        status: (row.status === "issued" && customerInvoicePaymentStatus(row.status, obligationPaymentState(row.receivableObligation))) || row.status,
+      })),
+      partial: visible.length < all.length,
+    };
+  }
+  return { orderWorkbench, shipmentWorkbench, listShipments, orderDocuments };
 }

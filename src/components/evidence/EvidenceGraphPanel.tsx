@@ -10,6 +10,7 @@ import { businessEntityRouteRegistry, type BusinessEntityType } from "../busines
 import { useBackLabel } from "../navigation/backLabel";
 import type { CanonicalFocusTarget } from "../../lib/evidenceLinks";
 import { useI18n } from "../../i18n/I18n";
+import { documentStatusLabel, statusCodeLabel } from "../../i18n/statusLabels";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { EVIDENCE_ROWS_SHOWN, evidenceRows, foldsEvidence } from "./evidenceRecords";
 
@@ -65,6 +66,8 @@ const typeLabels: Record<string, string> = {
   supplier: "供应商",
   supplier_invoice: "采购发票",
   exception_case: "异常工单",
+  shipment: "发货单",
+  customer_invoice: "销售发票",
 };
 
 const limitationLabels: Record<string, string> = {
@@ -81,6 +84,7 @@ const limitationLabels: Record<string, string> = {
   invoice_runtime_has_no_records: "当前工作区暂无可关联的发票记录",
   // business-read-context-service: a reader limited to some warehouses.
   inventory_scoped_to_reader_warehouses: "库存仅包含你可查看的仓库",
+  shipments_scoped_to_reader_warehouses: "其他仓库的发货单未列出",
 };
 
 // English display copy for this panel. Record labels and summaries from the API
@@ -100,6 +104,8 @@ const english: Record<string, string> = {
   "当前工作区暂无可关联的收货记录": "No receiving records in this workspace can be linked.",
   "当前工作区暂无可关联的发票记录": "No invoice records in this workspace can be linked.",
   "库存仅包含你可查看的仓库": "Inventory covers only the warehouses you can see.",
+  "其他仓库的发货单未列出": "Shipments from other warehouses are not listed.",
+  "发货单": "Shipment", "销售发票": "Customer invoice",
   "需复核": "Needs review", "没有关联的记录。": "No linked records.",
   "正在读取证据链...": "Loading evidence...", "低库存": "Low stock", "接近安全库存": "Near safety stock", "缺货": "Out of stock", "阻塞": "Blocked", "异常": "Exception",
 };
@@ -135,7 +141,8 @@ export default function EvidenceGraphPanel({ graph, loading, error, onRetry }: {
   onRetry?: () => void;
 }) {
   const t = useEvidenceCopy();
-  const { t: say } = useI18n();
+  const { t: say, language } = useI18n();
+  const stateLabel = (type: string, state: string) => documentStatusLabel(type, state, language) || statusCodeLabel(state, language) || t(state);
   // The order whose whole list was asked for; another order opens folded.
   const [wholeOf, setWholeOf] = useState("");
   const restId = useId();
@@ -154,7 +161,7 @@ export default function EvidenceGraphPanel({ graph, loading, error, onRetry }: {
     <li key={key} className="flex min-h-9 items-center gap-3 py-1.5">
       <span className="w-24 shrink-0" style={{ color: A.sub }}>{t(typeLabels[type] || "业务记录")}</span>
       <span className="min-w-0 flex-1 truncate"><RecordLink node={node} /></span>
-      {state && <StatusChip label={t(state)} tone={statusToneOf(state)} />}
+      {state && <StatusChip label={stateLabel(type, state)} tone={statusToneOf(state)} />}
     </li>
   );
   return (

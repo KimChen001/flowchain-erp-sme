@@ -5,8 +5,10 @@ const typeAliases = { sales_order: 'sales_order', customer_order: 'sales_order',
 const collectionType = {
   items: 'item', suppliers: 'supplier', inventoryItems: 'inventory_item', salesOrders: 'sales_order', purchaseRequests: 'purchase_request',
   rfqs: 'rfq', purchaseOrders: 'purchase_order', receipts: 'receiving_doc', supplierInvoices: 'supplier_invoice',
+  // The anchor order's own, which the route reads for it (orderDocuments).
+  orderShipments: 'shipment', orderInvoices: 'customer_invoice',
 }
-const sourceByType = { item: 'masterData.itemRuntime', supplier: 'masterData.supplierRuntime', inventory_item: 'inventoryRuntime', sales_order: 'salesOrders', purchase_request: 'procurementRuntime', rfq: 'procurementRuntime', purchase_order: 'procurementRuntime', receiving_doc: 'procurementRuntime', supplier_invoice: 'procurementRuntime' }
+const sourceByType = { item: 'masterData.itemRuntime', supplier: 'masterData.supplierRuntime', inventory_item: 'inventoryRuntime', sales_order: 'salesOrders', purchase_request: 'procurementRuntime', rfq: 'procurementRuntime', purchase_order: 'procurementRuntime', receiving_doc: 'procurementRuntime', supplier_invoice: 'procurementRuntime', shipment: 'salesOrders', customer_invoice: 'operationalFinance' }
 
 function idOf(type, row) {
   if (type === 'item' || type === 'inventory_item') return text(row.sku || row.itemId || row.id)
@@ -21,11 +23,12 @@ function idOf(type, row) {
 
 function routeFor(type, id) {
   const key = encodeURIComponent(id)
-  return ({ item: '/app/master-data/items', supplier: '/app/master-data/suppliers', inventory_item: '/app/inventory/items', sales_order: '/app/sales/orders', purchase_request: '/app/procurement/requests', rfq: '/app/procurement/rfq', purchase_order: '/app/procurement/orders', receiving_doc: '/app/procurement/receiving', supplier_invoice: '/app/finance/invoices' })[type] + `/${key}`
+  return ({ item: '/app/master-data/items', supplier: '/app/master-data/suppliers', inventory_item: '/app/inventory/items', sales_order: '/app/sales/orders', purchase_request: '/app/procurement/requests', rfq: '/app/procurement/rfq', purchase_order: '/app/procurement/orders', receiving_doc: '/app/procurement/receiving', supplier_invoice: '/app/finance/invoices', shipment: '/app/sales/shipments', customer_invoice: '/app/sales/invoices' })[type] + `/${key}`
 }
 
 function labelOf(type, row, id) {
   if (type === 'sales_order') return text(row.orderNumber || row.customerName || id)
+  if (type === 'shipment' || type === 'customer_invoice') return text(row.number || id)
   if (type === 'item' || type === 'inventory_item') return text(row.itemName || row.name || row.sku || id)
   return text(row.name || row.supplierName || row.customerName || row.title || row.invoiceNumber || id)
 }
@@ -83,6 +86,13 @@ export function buildRuntimeEvidenceIndex(context) {
     if (key && !itemByKey.has(key)) itemByKey.set(key, find('item', idOf('item', row)))
   }
   const itemNode = key => find('item', key) || itemByKey.get(text(key).toLowerCase())
+
+  // What an order was shipped and invoiced with, before what is on it.
+  for (const row of array(context.orderShipments)) addEdge(find('sales_order', row.salesOrderId), find('shipment', row.id), 'shipped_by')
+  for (const row of array(context.orderInvoices)) {
+    addEdge(find('sales_order', row.salesOrderId), find('customer_invoice', row.id), 'invoiced_by')
+    addEdge(find('shipment', row.shipmentId), find('customer_invoice', row.id), 'invoiced_by')
+  }
 
   // Every line's item, in the order of the lines. An order's own SKU is only
   // its first line's.
@@ -142,8 +152,8 @@ export function buildRuntimeEvidenceGraph(context, { entityType, entityId } = {}
   const place = new Map([...connectedIds].map((id, index) => [id, index]))
   const selectedNodes = nodes.filter(node => connectedIds.has(node.entityId)).sort((a, b) => place.get(a.entityId) - place.get(b.entityId))
   const selectedEdges = edges.filter(edge => connectedIds.has(edge.from) && connectedIds.has(edge.to))
-  const relatedRecords = { salesOrders: [], purchaseRequests: [], rfqs: [], purchaseOrders: [], receivingDocs: [], supplierInvoices: [], suppliers: [], items: [], inventoryItems: [] }
-  const bucket = { sales_order: 'salesOrders', purchase_request: 'purchaseRequests', rfq: 'rfqs', purchase_order: 'purchaseOrders', receiving_doc: 'receivingDocs', supplier_invoice: 'supplierInvoices', supplier: 'suppliers', item: 'items', inventory_item: 'inventoryItems' }
+  const relatedRecords = { salesOrders: [], purchaseRequests: [], rfqs: [], purchaseOrders: [], receivingDocs: [], supplierInvoices: [], suppliers: [], items: [], inventoryItems: [], shipments: [], customerInvoices: [] }
+  const bucket = { sales_order: 'salesOrders', purchase_request: 'purchaseRequests', rfq: 'rfqs', purchase_order: 'purchaseOrders', receiving_doc: 'receivingDocs', supplier_invoice: 'supplierInvoices', supplier: 'suppliers', item: 'items', inventory_item: 'inventoryItems', shipment: 'shipments', customer_invoice: 'customerInvoices' }
   for (const node of selectedNodes.filter(node => node !== anchor)) relatedRecords[bucket[node.entityType]]?.push({ id: node.entityId, label: node.label, entityType: node.entityType, canonicalRoute: node.canonicalRoute, sourceRepository: node.sourceRepository })
   const riskSignals = selectedNodes
     .filter(node => /blocked|high|shortage|low.stock|高风险|低库存|阻塞|异常|缺货/i.test(`${node.status} ${node.riskLevel} ${node.riskLabel}`))

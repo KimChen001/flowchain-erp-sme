@@ -34,7 +34,13 @@ test('a warning that is not about one listed item stays above the list', () => {
   const nodes = [anchor, ...item('A', '低库存'), { id: 'PO-1', type: 'purchase_order', status: 'blocked' }]
   const { rows, signals } = evidenceRows({ anchor, nodes, riskSignals: [signal('低库存', 'A'), signal('缺货', 'SO-1'), signal('blocked', 'PO-1'), signal('低库存', 'X'), signal('异常')] })
   assert.deepEqual(signals.map((row) => row.affectedNodes), [['SO-1'], ['PO-1'], ['X'], []])
-  assert.deepEqual(rows.map((row) => row.state), ['低库存', 'blocked'])
+  assert.deepEqual(rows.map((row) => row.state), ['blocked', '低库存'])
+})
+
+test('what an order was shipped and invoiced with comes before its items', () => {
+  const nodes = [anchor, ...item('A'), ...item('B', '低库存'), { id: 'DN-1', type: 'shipment', status: 'posted' }, { id: 'AR-1', type: 'customer_invoice', status: 'to_be_paid' }]
+  const { rows } = evidenceRows({ anchor, nodes, riskSignals: [signal('低库存', 'B')] })
+  assert.deepEqual(rows.map((row) => row.node.id), ['DN-1', 'AR-1', 'B', 'A'])
 })
 
 test('a list folds only when that saves more than two lines', () => {

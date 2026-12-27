@@ -20,8 +20,8 @@ export const foldsEvidence = (count: number) => count > EVIDENCE_ROWS_SHOWN + 2;
 
 // One line a record. An item and its stock are one line, which opens the stock
 // where the reader may see it. A warning about one item stands on that item's
-// line, not above the list. Those lines come first, and the rest keep the
-// order's own order.
+// line, not above the list. What the order was shipped and invoiced with comes
+// first, then the items at risk, then the rest in the order's own order.
 export function evidenceRows<Node extends EvidenceNode, Signal extends EvidenceSignal>(graph: { anchor?: EvidenceNode; nodes?: Node[]; riskSignals?: Signal[] }) {
   const rows: Array<{ key: string; type: string; node: Node; state: string }> = [];
   const items = new Map<string, (typeof rows)[number]>();
@@ -44,5 +44,6 @@ export function evidenceRows<Node extends EvidenceNode, Signal extends EvidenceS
     return !row;
   });
   const atRisk = (row: (typeof rows)[number]) => row.type === "item" && Boolean(row.state);
-  return { rows: [...rows.filter(atRisk), ...rows.filter((row) => !atRisk(row))], signals };
+  const isItem = (row: (typeof rows)[number]) => row.type === "item";
+  return { rows: [...rows.filter((row) => !isItem(row)), ...rows.filter(atRisk), ...rows.filter((row) => isItem(row) && !atRisk(row))], signals };
 }
