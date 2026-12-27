@@ -457,6 +457,8 @@ try {
     NODE_ENV: "development",
     ...usTrialFlags,
     ...contractFlags,
+    // An order change card for a sales order saves only with outbound on.
+    ...(assistantV2Showcase ? { FLOWCHAIN_ENABLE_DB_OUTBOUND_POSTING: "true" } : {}),
   });
   await execFileAsync(process.execPath, [prismaCli, "migrate", "deploy"], {
     cwd: root,

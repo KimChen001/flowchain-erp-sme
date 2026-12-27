@@ -435,7 +435,9 @@ test(
         specialist,
       );
       assert.equal(creditPreview.allowed, true);
-      assert.equal(creditPreview.creditNote.totalAmount, "25.0000");
+      // The amounts show only to a role that may read them.
+      assert.equal(creditPreview.creditNote.totalAmount, null);
+      assert.equal((await command.previewCustomerCreditNote(creditInput, manager)).creditNote.totalAmount, "25.0000");
       assert.equal(creditPreview.refundExecution, false);
       const credit = await command.createCustomerCreditNote(
         { ...creditInput, idempotencyKey: "create-customer-credit-cny" },

@@ -181,3 +181,46 @@ test("an invoice that does not exist shows the page's own notice inside the app"
   await expect(page.getByTestId("invoice-document-unavailable")).toHaveText("This invoice was not found in this workspace.");
   await expect(page.getByTestId("not-found-recovery")).toHaveCount(0);
 });
+
+// The assistant's invoice card (offer_record_actions on a customer invoice):
+// the answer is stubbed, the card reads and changes the real invoice with the
+// user's own clicks. It uses the CNY shipment; the test above bills the USD one.
+test("a draft customer invoice is submitted, approved and issued from its card in the chat", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/app/sales/invoices/new?shipment=finance-browser-shipment-CNY");
+  await page.getByTestId("customer-invoice-due").fill("2026-11-15");
+  await page.getByTestId("customer-invoice-create").click();
+  await expect(page).toHaveURL(/\/app\/sales\/invoices\/[0-9a-f-]{36}$/);
+  const id = String(new URL(page.url()).pathname.split("/").at(-1));
+  const number = (await page.getByTestId("customer-invoice-detail").getByRole("heading", { name: /^CI-/ }).innerText()).trim();
+
+  const invoiceRef = { type: "customer_invoice", id, label: number };
+  const parts = [
+    { type: "text_delta", partId: "p1", text: `You can submit ${number} in the card below.` },
+    { type: "ui", partId: "p2", component: "invoice_actions", schemaVersion: 1, props: { ref: invoiceRef, steps: ["submit"] }, refs: [invoiceRef] },
+    { type: "answer", status: 200, body: { answerSource: "assistant_v2", language: "en-US", conclusion: { title: "", summary: "" }, parts: [{ id: "p1", type: "text" }, { id: "p2", type: "ui", component: "invoice_actions" }] } },
+  ];
+  const stream = [{ type: "start", threadId: "thr_ci", messageId: "msg_ci", model: "stub", language: "en-US" }, ...parts].map((event, seq) => JSON.stringify({ v: 2, seq, ...event })).join("\n");
+  await page.route("**/api/ai-runtime/readiness", (route) => route.fulfill({ json: { assistantV2: true, setup: null } }));
+  await page.route("**/api/ai-runtime/respond", (route) => route.fulfill({ status: 200, contentType: "application/x-ndjson", body: `${stream}\n` }));
+  await page.goto("/app/sales/invoices");
+  await page.getByTestId("ai-assistant-toggle").click();
+  await page.getByTestId("ai-assistant-input").fill(`Can ${number} go out?`);
+  await page.getByTestId("ai-assistant-send").click();
+
+  const card = page.getByTestId("ai-v2-invoice-actions");
+  await expect(card.getByTestId("ai-v2-customer-invoice-line")).toHaveCount(1);
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  // One step at a time, each on its own click.
+  await run(page, "ai-v2-customer-invoice-submit");
+  await expect(card.getByTestId("ai-v2-customer-invoice-approve")).toBeVisible();
+  await run(page, "ai-v2-customer-invoice-approve");
+  await expect(card.getByTestId("ai-v2-customer-invoice-issue")).toBeVisible();
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/ci-issue.png` });
+  await run(page, "ai-v2-customer-invoice-issue");
+  await expect(card).toContainText("Waiting for the customer's payment");
+
+  // The invoice itself is issued, with its receivable.
+  await page.goto(`/app/sales/invoices/${id}`);
+  await expect(page.getByTestId("customer-invoice-receivable")).toContainText(`AR-${number}`);
+});

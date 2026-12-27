@@ -13,6 +13,8 @@ export type ReportChartType = "line" | "bar" | "horizontal_bar" | "area" | "stac
 export type ReportMeasure = { key: string; kind?: "bar" | "line"; unit: string; axis: number | "x" | "y" | "size"; label?: string };
 export type ReportChart = {
   id: string; title: string; type: ReportChartType; data?: Array<Record<string, string | number | null | undefined>>; series?: Array<{ key: string; label: string; data: Array<{ period: string; value: number | null }> }>; categoryKey?: string; valueKey?: string; seriesKeys?: string[]; valueFormat?: string; unit?: string; stack?: boolean; orientation?: string; legend?: boolean; tooltip?: boolean; colors?: string[]; drilldownPath: string; crossFilter?: string | null; emptyState?: string;
+  /** One line for the card; the enlarged chart shows the whole description. */
+  brief?: string;
   description?: string; currencyCode?: string | null; measures?: ReportMeasure[]; totals?: string[]; breakdown?: Record<string, Array<{ name: string; value: number }>>;
   range?: [string, string]; links?: Array<{ source: string; target: string; value: number }>; targets?: string[]; guides?: { x: number | null; y: number | null };
   detail?: { count: number; total: number; exception?: number; pending?: number }; statusLabels?: boolean; limitations?: string[];
@@ -29,8 +31,9 @@ export type ReportColumnDefinition = { key: string; label: string; type: string;
 export type GovernedReport = {
   totalRecords?: number;
   /** Subjects the server read only up to a row limit whose cut changes this dashboard; totals over them may be low.
-   * figuresComplete: the figures still count every record (total of them); only the table and download are cut. */
-  truncatedSubjects?: Array<{ subject: string; limit: number; figuresComplete?: boolean; openDemandComplete?: boolean; total?: number }>;
+   * figuresComplete: the figures still count every record (total of them), except open demand when
+   * openDemandComplete is false; listComplete: the table and download list every record too. */
+  truncatedSubjects?: Array<{ subject: string; limit: number; figuresComplete?: boolean; openDemandComplete?: boolean; listComplete?: boolean; total?: number }>;
   attention?: Array<{ id: string; label: string; count: number; path: string; action: string }>;
   /** The overview's two stock signals, as the inventory pages count them; the position figures are null when the reorder list cannot judge. */
   stockSignals?: { needsReplenishment: number | null; belowSafetyOnHand: number; coveredByOpenOrders: number | null };

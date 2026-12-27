@@ -85,7 +85,10 @@ export function labelListTable(table: HTMLTableElement) {
     setAttribute(row, "data-card-row", "record");
     let column = 0;
     for (const cell of cells) {
-      const role = column === selectColumn ? "select" : column === titleColumn ? "title" : column === statusColumn ? "status" : isActions(column) ? "actions" : "field";
+      // Buttons across several columns are the row's commands, not the value
+      // of the first of them.
+      const commands = cell.colSpan > 1 && Boolean(cell.querySelector("button"));
+      const role = column === selectColumn ? "select" : column === titleColumn ? "title" : column === statusColumn ? "status" : commands || isActions(column) ? "actions" : "field";
       setAttribute(cell, "data-card-role", role);
       if (role === "field" && labels[column]) setAttribute(cell, "data-label", labels[column]);
       else cell.removeAttribute("data-label");

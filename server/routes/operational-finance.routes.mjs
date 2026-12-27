@@ -14,6 +14,7 @@ import { createInternalSettlementReadService } from "../domain/internal-settleme
 import { createInternalTransferCommandService } from "../domain/internal-transfer-command-service.mjs";
 import { createAdvanceApplicationCommandService } from "../domain/advance-application-command-service.mjs";
 import { createPaymentRecordCommandService } from "../domain/payment-record-command-service.mjs";
+import { createCreditDocumentReadService } from "../domain/credit-document-read-service.mjs";
 import { createCustomerInvoiceDocumentReadService } from "../domain/customer-invoice-document-read-service.mjs";
 import { PilotIdentityError } from "../domain/pilot-identity.mjs";
 import { getPrismaClient } from "../persistence/prisma-client.mjs";
@@ -123,6 +124,7 @@ async function services(ctx) {
     transferCommand: ctx.internalTransferCommandService || createInternalTransferCommandService({ prisma, env }),
     advanceCommand: ctx.advanceApplicationCommandService || createAdvanceApplicationCommandService({ prisma, env }),
     payment: ctx.paymentRecordCommandService || createPaymentRecordCommandService({ prisma, env }),
+    creditRead: ctx.creditDocumentReadService || createCreditDocumentReadService({ prisma, capabilities: capabilities(env) }),
     invoiceDocuments: ctx.customerInvoiceDocumentReadService || createCustomerInvoiceDocumentReadService({ prisma, env }),
   };
 }
@@ -132,7 +134,7 @@ export async function handleOperationalFinanceRoute(ctx) {
   if (!path.startsWith("/api/finance/")) return false;
   if (!ensureBoundary(ctx)) return true;
   try {
-    const { read, command, o2cRead, o2cCommand, settlementRead, settlementCommand, transferCommand, advanceCommand, payment, invoiceDocuments } = await services(ctx);
+    const { read, command, o2cRead, o2cCommand, settlementRead, settlementCommand, transferCommand, advanceCommand, payment, creditRead, invoiceDocuments } = await services(ctx);
     if (ctx.req.method === "GET" && path === "/api/finance/entry-data") {
       const [p2p, o2c, settlement] = await Promise.all([
         // ?po=, ?receipt= or ?supplier=: the supplier invoice form (L2-12).
@@ -281,6 +283,24 @@ export async function handleOperationalFinanceRoute(ctx) {
       ctx.send(ctx.res, 200, await o2cRead.aging(query(ctx.url), ctx));
       return true;
     }
+    // What a posted return can be credited for: ?return=<return posting id>.
+    // What an invoice can be credited for, with or without a return: ?supplierInvoice=<id> or
+    // ?customerInvoice=<id>.
+    if (ctx.req.method === "GET" && path === "/api/finance/credit-entry") {
+      const kind = ["supplier", "customer"].find((side) => ctx.url.searchParams.get(`${side}Invoice`));
+      if (kind) {
+        ctx.send(ctx.res, 200, await creditRead.invoiceCreditEntry(kind, ctx.url.searchParams.get(`${kind}Invoice`), ctx));
+        return true;
+      }
+      ctx.send(ctx.res, 200, await creditRead.creditEntry(ctx.url.searchParams.get("return"), ctx));
+      return true;
+    }
+    const creditDetailMatch = path.match(/^\/api\/finance\/(supplier-credit-memos|customer-credit-notes)\/([^/]+)$/);
+    if (creditDetailMatch && ctx.req.method === "GET") {
+      const kind = creditDetailMatch[1] === "supplier-credit-memos" ? "supplier" : "customer";
+      ctx.send(ctx.res, 200, await creditRead.creditDetail(kind, decodeURIComponent(creditDetailMatch[2]), ctx));
+      return true;
+    }
     if (
       ctx.req.method === "GET" &&
       path === "/api/finance/customer-credit-notes"
@@ -424,6 +444,17 @@ export async function handleOperationalFinanceRoute(ctx) {
           ctx.res,
           200,
           await command.cancelSupplierInvoice(invoiceId, body, ctx),
+        );
+        return true;
+      }
+      if (ctx.req.method === "POST" && (action === "reverse-approval-preview" || action === "reverse-approval")) {
+        if (!ensureCapability(ctx, "supplier-invoice")) return true;
+        ctx.send(
+          ctx.res,
+          200,
+          action === "reverse-approval-preview"
+            ? await command.previewReverseSupplierInvoiceApproval(invoiceId, body, ctx)
+            : await command.reverseSupplierInvoiceApproval(invoiceId, body, ctx),
         );
         return true;
       }

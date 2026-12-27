@@ -109,7 +109,8 @@ test('calendar days show the day entered, also west of UTC', async () => {
 
 test('customer invoice and receivable due dates are shown as calendar days', async () => {
   const source = await readFile(new URL('../../src/modules/finance/OperationalFinanceO2cWorkbench.tsx', import.meta.url), 'utf8')
-  assert.equal((source.match(/formatCalendarDay\(\w+\.dueDate, locale\)/g) || []).length, 4)
+  // The invoice page says its due date once, with the invoice's own facts.
+  assert.equal((source.match(/formatCalendarDay\(\w+\.dueDate, locale\)/g) || []).length, 3)
   // No local-time date formatting is left on the page.
   assert.doesNotMatch(source, /new Intl\.DateTimeFormat\(locale, \{ dateStyle: "medium" \}\)/)
 })

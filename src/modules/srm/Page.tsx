@@ -8,12 +8,14 @@ import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
 import { sortSuppliersBy, useSupplierMetricCells } from "./supplierMetrics";
 import { Fragment, useEffect, useState, useRef } from "react";
 import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
-import { ArrowLeft, Pencil, Plus, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
+import { OverviewFieldGrid } from "../../components/document/DocumentShell";
+import { Reveal } from "../../components/motion/Motion";
 import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
-import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RefreshButton, ResetButton, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass } from "../../components/ui/listLayout";
+import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, rowMenuCellClass, rowMenuItemClass } from "../../components/ui/listLayout";
 import { EntityLink } from "../../components/business/EntityLink";
 import { useI18n } from "../../i18n/I18n";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
@@ -23,7 +25,7 @@ import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { exportRowsToCsv } from "../../lib/data-export";
-import { METRIC_HEADER_TIPS } from "./supplierMetrics";
+import { METRIC_HEADER_TIPS, MetricHeader } from "./supplierMetrics";
 import { DataImportLink } from "../master-data/DataImportLink";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { SupplierContractsPanel } from "../contracts/SupplierContractsPanel";
@@ -122,7 +124,9 @@ const empty = (currency = "") => ({
 const statusLabel = { draft: "草稿", active: "启用", inactive: "停用" };
 // The list's long metric headers wrap to two lines; the list scrolls
 // sideways with the code and actions columns kept in view, as on purchase orders.
-const WRAPPED_HEADERS = new Set(["经营品类", "Business owner", "Spend, 12 months", "Open POs", "Overdue POs", "On time, 90 days", "OTIF, 90 days", "Open issues"]);
+const WRAPPED_HEADERS = new Set(["Spend, 12 months", "Open POs", "Overdue POs", "On time, 90 days", "OTIF, 90 days", "Open issues"]);
+// Two short words: narrow enough that the whole table fits a 1440 px screen.
+const SHORT_HEADERS = new Set(["Open POs", "Open issues"]);
 const NUMERIC_HEADERS = new Set(["Spend, 12 months", "Open POs", "Overdue POs", "On time, 90 days", "OTIF, 90 days", "Open issues"]);
 // A supplier's supplied items drawn at a time; the pager under the table
 // gives the true total.
@@ -297,7 +301,7 @@ export default function SupplierMasterPage({
         `/api/master-data/suppliers/${encodeURIComponent(id)}`,
       );
       const normalizedSupplier = normalizeSupplier(supplier);
-      if (normalizedSupplier.id !== selected?.id) setDetailTab("details");
+      if (normalizedSupplier.id !== selected?.id) { setDetailTab("details"); setAddingItem(false); }
       setSelected(normalizedSupplier);
       const [rels, catalog] = await Promise.allSettled([
         request<{ relationships: Relationship[] }>(
@@ -461,6 +465,7 @@ export default function SupplierMasterPage({
         },
       );
       await openDetail(selected.id);
+      setAddingItem(false);
     } catch (e: any) {
       toast.error(failure(e));
     }
@@ -489,6 +494,8 @@ export default function SupplierMasterPage({
   };
   // The supplied item whose terms are open for editing, by relationship id.
   const [editingTerms, setEditingTerms] = useState<string | null>(null);
+  // The add-item form, closed until asked for.
+  const [addingItem, setAddingItem] = useState(false);
   const insightOf = (id: string): SupplierInsight | undefined => insights?.suppliers[id];
   const sortedRows = sortSuppliersBy(rows, sortBy, insightOf, spendCurrency);
   // The suppliers the filters and tab show, in the list's order (product
@@ -521,6 +528,27 @@ export default function SupplierMasterPage({
   const relationshipHistory = usePriceHistory([...relationships.map(relationshipHistoryKey), relationFormHistoryKey]);
   // One page of supplied items; another supplier starts again at page 1.
   const suppliedItems = usePagedRows(relationships, SUPPLIED_ITEM_PAGE_SIZE, selected?.id || "");
+  // What is recorded about the supplier; an empty field is left out.
+  const recordedFacts = (selected ? [
+    ["Short name", selected.shortName],
+    ["Business type", selected.businessType],
+    ["Categories", (selected.categories || []).join(listSeparator)],
+    ["Contact name", selected.contactName],
+    ["Phone", selected.telephone],
+    ["Email", selected.email],
+    ["Address", selected.address],
+    ["Postal / ZIP code", selected.postalCode],
+    ["Default currency", selected.defaultCurrency],
+    ["Payment terms", selected.paymentTermsId ? termName(selected.paymentTermsId) : ""],
+    ["Settlement method", selected.settlementMethod],
+    ["Business registration ID", selected.creditCode],
+    ["Tax ID", selected.taxIdentificationNumber],
+    ["Bank name", selected.bankName],
+    ["Account holder", selected.bankAccountName],
+    ["Account number", selected.bankAccountNumber],
+  ] as Array<[string, string]> : [])
+    .filter(([, value]) => String(value || "").trim())
+    .map(([label, value]) => ({ label: copy(label), value }));
   if (showForm) return <SupplierForm form={form} editing={!!editing} saving={saving} errors={fieldErrors} currencyWarning={currencyWarning} workspaceCurrency={workspaceCurrency} paymentTerms={paymentTerms} onChange={(key, value) => { setForm((current: any) => ({ ...current, [key]: value })); setFieldErrors(current => current.filter(error => error.field !== key)); }} onSave={save} onCancel={() => setShowForm(false)} />;
   if (selected)
     return (
@@ -532,21 +560,22 @@ export default function SupplierMasterPage({
         >
           <ArrowLeft size={13} />
           {detailBack.label}</button>
-        {/* The header card sits above the tabs, so every tab keeps the supplier's name (UI review 11). */}
-        <Card className="p-5" data-testid="supplier-detail-header">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        {/* The header card carries the tabs, so every tab keeps the supplier's name (UI review 11). */}
+        <Card className="overflow-hidden" data-testid="supplier-detail-header">
+          <div className="flex items-start justify-between gap-3 px-5 pt-5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="fc-page-title">{selected.supplierName}</h1>
-                <TierChip tier={selected.tier} />
-                <StatusChip label={copy(statusLabel[selected.status])} tone={statusToneOf(selected.status)} />
+                {selected.tier && <TierChip tier={selected.tier} />}
+                {/* In use is the usual case, so only a supplier that is not says so. */}
+                {selected.status !== "active" && <StatusChip label={copy(statusLabel[selected.status])} tone={statusToneOf(selected.status)} />}
               </div>
               <div className="mt-1 text-xs" style={{ color: A.sub }}>
                 {selected.supplierCode}
               </div>
             </div>
           {writes.suppliers && (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
                 onClick={() => startEdit(selected)}
@@ -554,82 +583,44 @@ export default function SupplierMasterPage({
               >
                 <Pencil size={13} />
                 {copy("编辑")}</button>
-              <button
-                type="button"
-                onClick={() => void toggle(selected)}
-                className={selected.status === "active" ? listButtonClass.danger : listButtonClass.secondary}
-              >
-                {copy(selected.status === "active" ? "Set inactive" : "Set active")}
-              </button>
+              <RowMenu label={en ? "More" : "更多"} testId="supplier-more">
+                <button type="button" data-testid="supplier-toggle-active" onClick={() => void toggle(selected)} className={`${rowMenuItemClass}${selected.status === "active" ? " text-red-700" : ""}`}>
+                  {copy(selected.status === "active" ? "Set inactive" : "Set active")}
+                </button>
+              </RowMenu>
             </div>
           )}
           </div>
-        </Card>
-        <div role="tablist" aria-label={selected.supplierName} className="flex gap-1 overflow-x-auto border-b" style={{ borderColor: A.border }}>
-          {(canReadContracts ? (["details", "performance", "contracts"] as const) : (["details", "performance"] as const)).map((tab) => (
-            <button key={tab} type="button" role="tab" aria-selected={detailTab === tab} data-testid={`supplier-tab-${tab}`} onClick={() => setDetailTab(tab)}
-              className="shrink-0 whitespace-nowrap px-3 py-2 text-xs font-semibold max-sm:min-h-9" style={{ color: detailTab === tab ? A.blue : A.gray1, borderBottom: detailTab === tab ? `2px solid ${A.blue}` : "2px solid transparent" }}>
-              {tab === "contracts" ? contractCopy("Contracts", language) : supplierPerformanceTabLabel(language, tab)}
-            </button>
-          ))}
-        </div>
-        {detailTab === "performance" ? <SupplierPerformancePanel supplierId={selected.id} /> : detailTab === "contracts" && canReadContracts ? <SupplierContractsPanel supplierId={selected.id} /> : <>
-        <Card className="p-4 sm:p-5">
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-            {([
-              ["基本信息", [
-                ["Short name", selected.shortName],
-                ["Business type", selected.businessType],
-                ["Categories", (selected.categories || []).join(listSeparator)],
-              ]],
-              ["联系与地址", [
-                ["Contact name", selected.contactName],
-                ["Phone", selected.telephone],
-                ["Email", selected.email],
-                ["Address", selected.address],
-                ["Postal / ZIP code", selected.postalCode],
-              ]],
-              ["商业条款", [
-                ["Default currency", selected.defaultCurrency],
-                ["Payment terms", selected.paymentTermsId ? termName(selected.paymentTermsId) : ""],
-                ["Settlement method", selected.settlementMethod],
-              ]],
-              ["财税与银行", [
-                ["Business registration ID", selected.creditCode],
-                ["Tax ID", selected.taxIdentificationNumber],
-                ["Bank name", selected.bankName],
-                ["Account holder", selected.bankAccountName],
-                ["Account number", selected.bankAccountNumber],
-              ]],
-            ] as Array<[string, Array<[string, string]>]>).map(([title, facts]) => {
-              // Empty fields are left out; a section with none says so once.
-              const recorded = facts.filter(([, value]) => String(value || "").trim());
-              return (
-                <section key={copy(title)}>
-                  <h2 className="text-[13px] font-semibold leading-5" style={{ color: A.label }}>{copy(title)}</h2>
-                  {recorded.length ? (
-                    // Each fact as the PO overview shows one: a grey label over a semibold value.
-                    <dl className="mt-2 space-y-2">
-                      {recorded.map(([label, value]) => (
-                        <div key={label} className="min-w-0">
-                          <dt className="fc-caption font-medium" style={{ color: A.gray2 }}>{copy(label)}</dt>
-                          <dd className="mt-0.5 break-words text-xs font-semibold" style={{ color: A.label }}>{value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  ) : (
-                    <p className="mt-2 text-xs leading-5" style={{ color: A.sub }}>{copy("Not recorded")}</p>
-                  )}
-                </section>
-              );
-            })}
+          <div role="tablist" aria-label={selected.supplierName} className="mt-3 flex gap-5 overflow-x-auto px-5">
+            {(canReadContracts ? (["details", "performance", "contracts"] as const) : (["details", "performance"] as const)).map((tab) => (
+              <button key={tab} type="button" role="tab" aria-selected={detailTab === tab} data-testid={`supplier-tab-${tab}`} onClick={() => setDetailTab(tab)}
+                className="shrink-0 whitespace-nowrap py-2.5 text-xs font-semibold" style={{ color: detailTab === tab ? A.blue : A.gray1, borderBottom: detailTab === tab ? `2px solid ${A.blue}` : "2px solid transparent" }}>
+                {tab === "contracts" ? contractCopy("Contracts", language) : supplierPerformanceTabLabel(language, tab)}
+              </button>
+            ))}
           </div>
         </Card>
-        <SupplierTierPanel supplier={selected} canEdit={writes.suppliers} onChanged={async () => { await openDetail(selected.id); await load(); }} />
-        <Card className="p-4 sm:p-5">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{copy("可供应物料")}</h2>
+        {detailTab === "performance" ? <SupplierPerformancePanel supplierId={selected.id} /> : detailTab === "contracts" && canReadContracts ? <SupplierContractsPanel supplierId={selected.id} /> : <>
+        <SupplierActivityCards
+          supplierId={selected.id}
+          titles={{ orders: copy("采购记录"), risks: copy("风险与异常") }}
+          empty={{ orders: copy("暂无采购交易记录"), risks: copy("暂无风险或异常") }}
+          lead={<>
+          {/* What is recorded, in one grid; an empty field is left out. */}
+          {recordedFacts.length > 0 && <div className="px-5 py-4"><OverviewFieldGrid fields={recordedFacts} /></div>}
+          <SupplierTierPanel supplier={selected} canEdit={writes.suppliers} onChanged={async () => { await openDetail(selected.id); await load(); }} />
+          </>}
+        />
+        <Card className="overflow-hidden">
+          <div className="px-5 py-3">
+          <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
+            <h2 className="fc-section-title" style={{ color: A.label }}>{copy("可供应物料")}</h2>
+            {relationships.length === 0 && <span className="text-xs" style={{ color: A.sub }}>{copy("暂无可供应物料")}</span>}
+            {writes.items && <button type="button" data-testid="supplied-item-form-toggle" aria-expanded={addingItem} onClick={() => setAddingItem(!addingItem)} className={`${listButtonClass.secondary} ml-auto`}>
+              {addingItem ? copy("Cancel") : <><Plus size={13} />{copy("Add supplied item")}</>}</button>}
+          </div>
           {relationshipLimitation && <p role="alert" className="mt-2 text-xs text-amber-700">{copy("Supplied-item links are currently unavailable.")}</p>}
-          {writes.items && <div className="mt-3 grid items-end gap-2 md:grid-cols-[minmax(0,2fr)_auto_minmax(0,1fr)_auto]">
+          {writes.items && <Reveal open={addingItem}><div className="grid items-end gap-2 px-0.5 pb-1 pt-3 md:grid-cols-[minmax(0,2fr)_auto_minmax(0,1fr)_auto]">
             <Field label={copy("Item")}>
             <select
               aria-label={copy("Select item")}
@@ -691,31 +682,26 @@ export default function SupplierMasterPage({
             >
               <Plus size={13} />
               {copy("Add supplied item")}</button>
-          </div>}
+          </div></Reveal>}
           {/* The picked item's earlier prices, under the row so the row stays level. */}
-          {writes.items && relationFormHistoryKey && <div className="mt-2"><PriceHistoryFacts history={relationshipHistory.histories.get(relationFormHistoryKey)} state={relationshipHistory.state} testId="supplied-item-form-price-history" /></div>}
-          {relationships.length === 0 ? (
-            <div className="py-8 text-center text-xs" style={{ color: A.sub }}>
-              {copy("暂无可供应物料")}</div>
-          ) : (
-            <div className="mt-3">
+          {writes.items && addingItem && relationFormHistoryKey && <div className="mt-2"><PriceHistoryFacts history={relationshipHistory.histories.get(relationFormHistoryKey)} state={relationshipHistory.state} testId="supplied-item-form-price-history" /></div>}
+          </div>
+          {relationships.length === 0 ? null : (
+            <div>
             <div className={tableScrollClass} ref={listTableCardsRef}>
             <table className={`w-full ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
                   {([
-                    ["SKU", false],
-                    ["Preferred", false],
-                    ["Approved", false],
-                    ["Lead time (days)", true],
+                    ["Item", false],
+                    ["Lead time", true],
                     ["MOQ", true],
                     ["参考价格", true],
-                    ...(relationshipHistory.state === "hidden" ? [] : [["Earlier PO prices", false]]),
-                    ["状态", false],
                     ...(writes.items ? [["操作", false]] : []),
                   ] as Array<[string, boolean]>).map(([h, numeric]) => (
-                    <th key={h} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>
-                      {copy(h)}
+                    // On a phone card the arrow stands in the corner, where a status would.
+                    <th key={h} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }} data-card-status={h === "操作" ? "" : undefined}>
+                      {h === "操作" ? <span className="sr-only">{copy(h)}</span> : copy(h)}
                     </th>
                   ))}
                 </tr>
@@ -725,63 +711,48 @@ export default function SupplierMasterPage({
                   <Fragment key={r.relationshipId}>
                   <tr className={listRowClass} style={listRowStyle(index, suppliedItems.pageRows.length)}>
                     <td className={`${tdClass} min-w-[160px]`}>
-                      <EntityLink kind="item" id={r.itemId} className={tableLinkClass}>
-                        {r.item?.sku || r.itemId} · {r.item?.itemName || ""}
-                      </EntityLink>
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <EntityLink kind="item" id={r.itemId} className={tableLinkClass}>
+                          {r.item?.sku || r.itemId} · {r.item?.itemName || ""}
+                        </EntityLink>
+                        {/* In use and approved is the usual case, so only what differs says so. */}
+                        {r.preferred && <span className="text-xs" style={{ color: A.sub }}>{copy("Preferred")}</span>}
+                        {!r.approved && <StatusChip label={copy("Not approved")} tone="warning" />}
+                        {!r.active && <StatusChip label={copy("停用")} tone="neutral" />}
+                      </div>
+                      {relationshipHistory.state !== "hidden" && relationshipHistoryKey(r) && <PriceHistoryFacts history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
                     </td>
-                    <td className={tdNowrapClass}>{r.preferred ? <StatusChip label={copy("Preferred")} tone="info" /> : "—"}</td>
-                    <td className={tdNowrapClass}>{r.approved ? <StatusChip label={copy("Approved")} tone="success" /> : <StatusChip label={copy("Not approved")} tone="warning" />}</td>
-                    <td className={tdNumericRightClass}>{r.leadTimeDays == null ? "—" : formatNumber(r.leadTimeDays)}</td>
+                    <td className={tdNumericRightClass}>{r.leadTimeDays == null ? "—" : copy(r.leadTimeDays === 1 ? "1 day" : "{n} days").replace("{n}", formatNumber(r.leadTimeDays))}</td>
                     <td className={tdNumericRightClass}>{r.minimumOrderQuantity == null ? "—" : formatNumber(r.minimumOrderQuantity)}</td>
                     <td className={tdNumericRightClass}>{r.referencePrice === null || r.referencePrice === undefined ? "—" : poPrice(String(r.referencePrice), r.currency)}</td>
-                    {relationshipHistory.state === "hidden" ? null : (
-                      <td className={`${tdClass} min-w-[200px]`}>
-                        {relationshipHistoryKey(r) && <PriceHistoryFacts compact history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
-                      </td>
-                    )}
-                    <td className={tdNowrapClass}>
-                      <StatusChip label={copy(r.active ? "启用" : "停用")} tone={r.active ? "success" : "neutral"} />
-                    </td>
-                    {writes.items && <td className={tdNowrapClass}>
-                      <div className="flex gap-1.5">
-                        {!r.preferred && (
-                          <button
-                            type="button"
-                            className={rowActionClass.primary}
-                            onClick={() =>
-                              updateRelationship(r, { preferred: true })
-                            }
-                          >
-                            {copy("设为首选")}</button>
-                        )}
-                        <button
-                          type="button"
-                          className={rowActionClass.neutral}
-                          data-testid="supplied-item-edit-terms"
-                          aria-expanded={editingTerms === r.relationshipId}
-                          onClick={() => setEditingTerms((current) => (current === r.relationshipId ? null : r.relationshipId))}
-                        >
-                          {EDIT_TERMS_LABEL[language === "zh-CN" ? 1 : 0]}
-                        </button>
-                        <button
-                          type="button"
-                          className={r.active ? rowActionClass.danger : rowActionClass.neutral}
-                          onClick={() => void toggleRelationship(r)}
-                        >
-                          {copy(r.active ? "Set inactive" : "Set active")}
-                        </button>
-                      </div>
+                    {writes.items && <td className={`${tdNowrapClass} w-px text-right`}>
+                      {/* The terms open under the row and close again. */}
+                      <button
+                        type="button"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-200/60 max-sm:h-9 max-sm:w-9"
+                        data-testid="supplied-item-edit-terms"
+                        aria-label={`${EDIT_TERMS_LABEL[language === "zh-CN" ? 1 : 0]} ${r.item?.sku || r.itemId}`}
+                        title={EDIT_TERMS_LABEL[language === "zh-CN" ? 1 : 0]}
+                        aria-expanded={editingTerms === r.relationshipId}
+                        onClick={() => setEditingTerms((current) => (current === r.relationshipId ? null : r.relationshipId))}
+                      >
+                        <ChevronDown size={16} aria-hidden="true" className={`transition-[rotate] duration-200 ${editingTerms === r.relationshipId ? "rotate-180" : ""}`} />
+                      </button>
                     </td>}
                   </tr>
                   {writes.items && editingTerms === r.relationshipId && (
                     <SuppliedItemTermsRow
-                      colSpan={7 + (relationshipHistory.state === "hidden" ? 0 : 1) + 1}
+                      colSpan={5}
                       itemLabel={`${r.item?.sku || r.itemId}${r.item?.itemName ? ` · ${r.item.itemName}` : ""}`}
                       currency={r.currency || ""}
                       terms={{ leadTimeDays: r.leadTimeDays, minimumOrderQuantity: r.minimumOrderQuantity, referencePrice: r.referencePrice === undefined || r.referencePrice === null || r.referencePrice === 0 ? null : Number(r.referencePrice) }}
                       priceHidden={(r.restrictedFields || []).includes("referencePrice")}
                       onSave={(changes) => updateRelationship(r, changes)}
                       onCancel={() => setEditingTerms(null)}
+                      actions={<>
+                        {!r.preferred && <button type="button" className={rowActionClass.neutral} data-testid="supplied-item-set-preferred" onClick={() => updateRelationship(r, { preferred: true })}>{copy("设为首选")}</button>}
+                        <button type="button" className={r.active ? rowActionClass.danger : rowActionClass.neutral} data-testid="supplied-item-toggle-active" onClick={() => void toggleRelationship(r)}>{copy(r.active ? "Set inactive" : "Set active")}</button>
+                      </>}
                     />
                   )}
                   </Fragment>
@@ -789,17 +760,12 @@ export default function SupplierMasterPage({
               </tbody>
             </table>
             </div>
-            <div className="-mx-5 -mb-5">
+            {relationships.length > SUPPLIED_ITEM_PAGE_SIZE && <div>
               <ListPager page={suppliedItems.page} pageSize={SUPPLIED_ITEM_PAGE_SIZE} total={relationships.length} onPage={suppliedItems.setPage} testId="supplied-item-pager" />
-            </div>
+            </div>}
             </div>
           )}
         </Card>
-        <SupplierActivityCards
-          supplierId={selected.id}
-          titles={{ orders: copy("采购记录"), risks: copy("风险与异常") }}
-          empty={{ orders: copy("暂无采购交易记录"), risks: copy("暂无风险或异常") }}
-        />
         </>}
         {confirmDialog.element}
       </div>
@@ -893,62 +859,53 @@ export default function SupplierMasterPage({
           </div>
         </div>
           <div className={tableScrollClass}>
-            <table className={`w-full min-w-[1140px] text-left ${tableBodyTextClass}`}>
+            <table className={`w-full min-w-[660px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
                   {[
                     "供应商",
-                    "经营品类",
-                    "Business owner",
                     "Spend, 12 months",
                     "Open POs",
                     "Overdue POs",
                     "On time, 90 days",
                     "OTIF, 90 days",
                     "Open issues",
-                    "状态",
                     ...(writes.suppliers ? ["操作"] : []),
                   ].map((h) => (
-                    <th key={copy(h)} title={METRIC_HEADER_TIPS[h] ? copy(METRIC_HEADER_TIPS[h]) : undefined} className={`${thClass} align-bottom${WRAPPED_HEADERS.has(h) ? " !whitespace-normal min-w-[84px] max-w-[120px]" : ""}${NUMERIC_HEADERS.has(h) ? " text-right" : ""}${h === "供应商" ? " sticky left-0 z-20 bg-white" : h === "操作" ? " sticky right-0 z-20 bg-white" : ""}`} style={{ color: A.gray1 }}>
+                    <th key={copy(h)} title={METRIC_HEADER_TIPS[h] ? copy(METRIC_HEADER_TIPS[h]) : undefined} className={`${thClass} align-bottom${WRAPPED_HEADERS.has(h) ? ` !whitespace-normal ${SHORT_HEADERS.has(h) ? "min-w-[64px]" : "min-w-[84px] sm:max-[1439px]:min-w-[72px]"} max-w-[120px]` : ""}${NUMERIC_HEADERS.has(h) ? " !px-3 text-right sm:max-[1439px]:!px-2" : ""}`} style={{ color: A.gray1 }}>
                       {/* One supplier per row: the singular, not the Suppliers module name. */}
-                      {h === "供应商" ? (language === "en-US" ? "Supplier" : "供应商") : copy(h)}
+                      {h === "供应商" ? (language === "en-US" ? "Supplier" : "供应商") : h === "操作" ? <span className="sr-only">{copy(h)}</span> : <MetricHeader label={copy(h)} />}
                     </th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {error ? <ListStateRow colSpan={writes.suppliers ? 11 : 10} state="error" title={copy("供应商数据加载失败")} onRetry={load} />
-                  : loading && rows.length === 0 ? <ListStateRow colSpan={writes.suppliers ? 11 : 10} state="loading" />
-                  : rows.length === 0 ? <ListStateRow colSpan={writes.suppliers ? 11 : 10} state="empty" title={copy(filtersApplied ? "没有符合筛选条件的供应商" : "暂无供应商")} detail={!filtersApplied && writes.suppliers ? copy("点击“新增供应商”开始维护供应商资料。") : undefined} />
+                {error ? <ListStateRow colSpan={writes.suppliers ? 8 : 7} state="error" title={copy("供应商数据加载失败")} onRetry={load} />
+                  : loading && rows.length === 0 ? <ListStateRow colSpan={writes.suppliers ? 8 : 7} state="loading" />
+                  : rows.length === 0 ? <ListStateRow colSpan={writes.suppliers ? 8 : 7} state="empty" title={copy(filtersApplied ? "没有符合筛选条件的供应商" : "暂无供应商")} detail={!filtersApplied && writes.suppliers ? copy("点击“新增供应商”开始维护供应商资料。") : undefined} />
                   : null}
                 {!error && supplierPage.pageRows.map((row, index) => (
                   <tr key={row.id} className={listRowClass} style={listRowStyle(index, supplierPage.pageRows.length)}>
-                    <td className={`${tdIdClass} sticky left-0 z-10 max-w-[240px] bg-white`}>
-                      <EntityLink kind="supplier" id={row.id} className={tableLinkClass}>
-                        {row.supplierCode}
-                      </EntityLink>
-                      <div className="truncate text-[11px] font-medium" style={{ color: A.label }} title={row.supplierName}>{row.supplierName}</div>
+                    <td className={`${tdNameClass} w-full max-w-0`}>
+                      {/* Who the supplier is takes one column: its code, what it
+                          sells and who looks after it under its name. */}
+                      <RecordCell title={[row.supplierName, row.supplierCode, (row.categories || []).join(listSeparator), row.businessOwner?.name].filter(Boolean).join(" · ")} under={[row.supplierCode, (row.categories || []).join(listSeparator), row.businessOwner?.name]}>
+                        <EntityLink kind="supplier" id={row.id} className={tableLinkClass}>{row.supplierName}</EntityLink>
+                        {/* A supplier in use is the usual case, so only one that is not says so. */}
+                        {row.status !== "active" && <span className="ml-2"><StatusChip label={copy(statusLabel[row.status])} tone={statusToneOf(row.status)} /></span>}
+                      </RecordCell>
                     </td>
-                    <td className={`${tdNameClass} max-w-[200px] truncate`} style={{ color: A.sub }}>
-                      {(row.categories || []).join(listSeparator) || "—"}
-                    </td>
-                    <td className={tdNowrapClass} style={{ color: A.sub }}>{row.businessOwner?.name || "—"}</td>
-                    <td className={tdNumericRightClass}>{spendCell(insightOf(row.id))}</td>
-                    <td className={tdNumericRightClass}>{count(insightOf(row.id)?.openPos)}</td>
-                    <td className={tdNumericRightClass}>{count(insightOf(row.id)?.overduePos)}</td>
-                    <td className={tdNumericRightClass}>{onTimeCell(insightOf(row.id))}</td>
-                    <td className={tdNumericRightClass}>{otifCell(insightOf(row.id))}</td>
-                    <td className={tdNumericRightClass}>{count(insightOf(row.id)?.openIssues)}</td>
-                    <td className={tdNowrapClass}>
-                      <StatusChip label={copy(statusLabel[row.status])} tone={statusToneOf(row.status)} />
-                    </td>
-                    {writes.suppliers && <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                      <div className="flex items-center gap-1.5">
-                        <button type="button" onClick={() => startEdit(row)} className={rowActionClass.primary}>{copy("编辑")}</button>
-                        <button type="button" onClick={() => void toggle(row)} className={row.status === "active" ? rowActionClass.danger : rowActionClass.neutral}>
-                          {copy(row.status === "active" ? "Set inactive" : "Set active")}
-                        </button>
-                      </div>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{spendCell(insightOf(row.id))}</td>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{count(insightOf(row.id)?.openPos)}</td>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{count(insightOf(row.id)?.overduePos)}</td>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{onTimeCell(insightOf(row.id))}</td>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{otifCell(insightOf(row.id))}</td>
+                    <td className={`${tdNumericRightClass} !px-3 sm:max-[1439px]:!px-2`}>{count(insightOf(row.id)?.openIssues)}</td>
+                    {writes.suppliers && <td className={rowMenuCellClass}>
+                      <RowMenu label={language === "en-US" ? "More" : "更多"} testId={`supplier-row-more-${row.supplierCode}`}>
+                        <button type="button" onClick={() => startEdit(row)} className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50">{copy("编辑")}</button>
+                        <button type="button" onClick={() => void toggle(row)} className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50">{copy(row.status === "active" ? "Set inactive" : "Set active")}</button>
+                      </RowMenu>
                     </td>}
                   </tr>
                 ))}

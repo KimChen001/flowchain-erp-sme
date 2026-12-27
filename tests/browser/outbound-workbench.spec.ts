@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { moreAction, openRecord } from "./outbound-page";
 // The item field searches on the server as it is typed (design audit A4,
 // L4-01); the first suggestion is chosen.
 async function pickFirstItem(page: Page, label: string | RegExp) {
@@ -86,22 +87,19 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await expect(page.getByTestId("outbound-preview-result")).not.toContainText("inventoryMovements");
   await expect(page.getByTestId("confirm-outbound-action")).toHaveText("确认预留");
   await page.getByTestId("confirm-outbound-action").click();
-  await expect(page.getByTestId("availability-balance")).toContainText(
-    "在手 10",
-  );
-  await expect(page.getByTestId("availability-balance")).toContainText(
-    "预留 4",
-  );
-  await expect(page.getByTestId("availability-balance")).toContainText(
-    "可用 6",
-  );
-  await page.getByTestId("smart-link-reservation").focus();
+  // The line says what is available, what makes it up, and where it is.
+  const available = page.getByTestId("sales-order-lines-table").locator("tbody tr").first().locator("td").last();
+  await expect(available).toContainText(/^6在手 10，已预留 4/);
+  await expect(available.getByTestId("availability-balance")).toContainText("A-01");
+  // The reservations are one line until they are opened, by keyboard too.
+  const reservations = page.getByTestId("record-reservations");
+  await expect(reservations.locator("table")).toHaveCount(0);
+  await reservations.getByRole("button", { name: "展开 预留记录" }).focus();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/#reservations$/);
-  await expect(page.locator("#reservations")).toBeVisible();
+  await expect(reservations.locator("tbody tr")).toHaveCount(1);
 
-  await page.getByRole("button", { name: "释放预留" }).click();
-  await page.getByLabel("预留记录").selectOption({ index: 1 });
+  await moreAction(page, "open-release");
+  await page.getByLabel("预留记录", { exact: true }).selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("1.0000");
   // No reason is prefilled: the release asks for one before its preview.
   await expect(page.getByLabel("释放原因")).toHaveValue("");
@@ -110,16 +108,11 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByLabel("释放原因").fill("Playwright release");
   await page.getByTestId("outbound-preview").click();
   await page.getByTestId("confirm-outbound-action").click();
-  await expect(page.getByTestId("availability-balance")).toContainText(
-    "预留 3",
-  );
-  await expect(page.getByTestId("availability-balance")).toContainText(
-    "可用 7",
-  );
+  await expect(available).toContainText(/^7在手 10，已预留 3/);
 
   await page.getByTestId("open-shipment-draft").click();
   await page.getByLabel("销售订单行").selectOption({ index: 1 });
-  await page.getByLabel("预留记录").selectOption({ index: 1 });
+  await page.getByLabel("预留记录", { exact: true }).selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("3.0000");
   await expect(page.getByTestId("shipment-number-on-save")).toHaveText("发货单号：保存时自动生成");
   await page.getByTestId("outbound-preview").click();
@@ -136,14 +129,14 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByRole("link", { name: /SO-/ }).click();
   await page.getByTestId("open-shipment-draft").click();
   await page.getByLabel("销售订单行").selectOption({ index: 1 });
-  await page.getByLabel("预留记录").selectOption({ index: 1 });
+  await page.getByLabel("预留记录", { exact: true }).selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("3.0000");
   await page.getByTestId("outbound-preview").click();
   await page.getByTestId("confirm-outbound-action").click();
   const postedNumber = await createdShipmentNumber(page);
   expect(postedNumber).not.toBe(cancelledNumber);
   // Putting the order on hold asks first, as cancelling does.
-  await page.getByTestId("hold-sales-order").click();
+  await moreAction(page, "hold-sales-order");
   await expect(page.getByTestId("hold-order-dialog")).toContainText("暂停订单 SO-");
   await page.getByTestId("hold-order-dialog-confirm").click();
   await expect(page.getByText("暂停", { exact: true }).first()).toBeVisible();
@@ -172,7 +165,7 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByRole("button", { name: "恢复" }).click();
   // Resumed: the order can be held again, and its one status says how far
   // reserving got (design audit L7-42: the header shows one status).
-  await expect(page.getByTestId("hold-sales-order")).toBeVisible();
+  await expect(page.getByTestId("hold-sales-order")).toHaveCount(1);
   await expect(page.getByTestId("sales-order-statuses")).toContainText("部分预留");
   await page.getByText(postedNumber, { exact: true }).click();
   // Posting is one confirmation: the dialog reads its preview as it opens.
@@ -181,11 +174,13 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await expect(page.getByTestId("confirm-shipment-action")).toBeEnabled();
   await page.getByTestId("confirm-shipment-action").dblclick();
   await expect(page.getByText("已过账", { exact: true }).first()).toBeVisible();
+  await openRecord(page, "movements");
   await expect(page.getByTestId("shipment-movement").first()).toContainText("销售出库");
   const postedShipmentUrl = page.url();
 
   await page.goto(orderUrl);
-  await page.getByTestId("smart-link-inventory_movement").click();
+  await openRecord(page, "movements");
+  await page.getByTestId("order-movements-link").click();
   await expect(page).toHaveURL(
     /\/app\/inventory\/movements\?.*relatedSalesOrderId=/,
   );
@@ -203,7 +198,7 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   ).toBeVisible();
 
   await page.goto(orderUrl);
-  await page.getByTestId("smart-link-inventory_balance").click();
+  await page.getByTestId("line-stock-link").click();
   await expect(page).toHaveURL(
     /\/app\/inventory\/stock\?.*sku=OUT-BROWSER-SKU/,
   );
@@ -220,6 +215,7 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByTestId("shipment-preview").click();
   await page.getByTestId("confirm-shipment-action").click();
   await expect(page.getByText("已冲销", { exact: true }).first()).toBeVisible();
+  await openRecord(page, "movements");
   await expect(page.getByTestId("shipment-movement").last()).toContainText("出库冲销");
   await expect(page.getByTestId("open-reverse")).toHaveCount(0);
   await page.reload();
@@ -280,7 +276,7 @@ test("warehouse permissions and stale versions fail closed in the browser runtim
     localStorage.setItem("flowchain:current-user", JSON.stringify(user));
   }, viewer);
   await page.goto("/app/sales/orders/outbound-browser-permission-order");
-  await expect(page.getByTestId("availability-balance")).toContainText("只读");
+  await expect(page.getByTestId("availability-view-only")).toContainText("只读");
   await expect(page.getByTestId("open-reserve")).toHaveCount(0);
 
   const readManager = await login("readonly@example.com");
@@ -419,9 +415,14 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
 
   const workbench = await (await request.get(`/api/sales/orders/${encodeURIComponent(order.id)}/workbench`, { headers })).json();
   const reservationId = workbench.reservations[0].id as string;
-  await expect(page.locator("#reservations")).toContainText("华东成品仓");
-  await expect(page.locator("#reservations")).not.toContainText(reservationId);
-  await expect(page.locator("#reservations")).not.toContainText("outbound-browser-warehouse");
+  const reservations = await openRecord(page, "reservations");
+  await expect(reservations).toContainText("华东成品仓");
+  await expect(reservations).not.toContainText(reservationId);
+  await expect(reservations).not.toContainText("outbound-browser-warehouse");
+  // One record is open at a time; the timeline's line names the last event.
+  await expect(page.getByTestId("record-timeline")).toContainText("Stock reserved");
+  await openRecord(page, "timeline");
+  await expect(reservations.locator("table")).toHaveCount(0);
   await expect(page.getByTestId("outbound-timeline")).toContainText("Stock reserved");
   // The quantity with its unit, the reservation by where it is.
   await expect(page.getByTestId("outbound-timeline")).toContainText("2 ea · 华东成品仓 / A-01");
@@ -478,14 +479,17 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(page.getByTestId("open-reverse")).not.toHaveClass(/bg-red-600/);
   const reverseBox = await page.getByTestId("open-reverse").boundingBox();
   expect(reverseBox?.height || 0).toBeLessThanOrEqual(40);
+  await openRecord(page, "movements");
   await expect(page.getByTestId("shipment-movement")).toContainText("Shipment");
   await expect(page.getByTestId("shipment-movement")).toContainText("华东成品仓 / A-01 · 2 ea shipped out");
   await expect(page.getByTestId("shipment-movement")).not.toContainText("In 0");
+  await openRecord(page, "timeline");
   await expect(page.getByTestId("outbound-timeline")).toContainText("Stock shipped out");
   await expect(page.getByTestId("outbound-timeline")).not.toContainText("发货出库流水已创建");
 
   // The order's timeline reads in the order things happened, on one clock.
   await page.goto(`/app/sales/orders/${encodeURIComponent(order.id)}`);
+  await openRecord(page, "timeline");
   const timeline = await page.getByTestId("outbound-timeline").innerText();
   const at = (title: string) => timeline.indexOf(title);
   expect(at("Stock reserved")).toBeGreaterThanOrEqual(0);
@@ -513,9 +517,13 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(lines.locator("table")).toHaveAttribute("data-list-cards", "");
   await expect(lines.locator('td[data-card-role="title"]')).toContainText("OUT-BROWSER-SKU");
   await expect(lines.locator('td[data-label="Ordered"]')).toHaveText("2");
+  // On half a laptop screen no table of the order runs past its card.
+  await page.setViewportSize({ width: 728, height: 900 });
+  await expect.poll(() => page.locator("main table").evaluateAll((tables) => Math.max(...tables.map((table) => table.scrollWidth - table.parentElement!.clientWidth)))).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(lines.locator('td[data-label="Fulfilled"]')).toBeVisible();
-  await expect(page.locator('#reservations td[data-card-role="status"]')).toBeVisible();
-  await expect(page.locator('#movements td[data-card-role="title"]').first()).toHaveText(deliveryNumber);
+  await expect((await openRecord(page, "reservations")).locator('td[data-card-role="status"]')).toBeVisible();
+  await expect((await openRecord(page, "movements")).locator('td[data-card-role="title"]').first()).toHaveText(deliveryNumber);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(2);
 });
@@ -557,11 +565,17 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
   await expect(page.getByTestId("sales-order-progress")).toBeVisible();
   await expect(page.getByTestId("sales-order-step-ordered")).toHaveAttribute("data-status", "done");
   await expect(page.getByTestId("sales-order-step-reserved")).toHaveAttribute("data-status", "current");
+  // Nothing shipped is said once, in the line that names the next step.
+  await expect(page.getByTestId("sales-order-empty-records")).toContainText(/No reservations, shipments or inventory movements yet|暂无预留记录、发货单和库存流水/);
+  await expect(page.locator("#shipments")).toHaveCount(0);
+  await expect(page.getByTestId("record-reservations")).toHaveCount(0);
   await page.getByTestId("open-reserve-all").click();
   await expect(page.getByTestId("bulk-plan").getByRole("listitem")).toHaveCount(2);
   await expect(page.getByTestId("confirm-reserve-all")).toBeEnabled();
   await page.getByTestId("confirm-reserve-all").click();
   await expect(page.getByTestId("sales-order-step-reserved")).toHaveAttribute("data-status", "done");
+  // A finished step does not repeat its own name under it.
+  await expect(page.getByTestId("sales-order-step-reserved")).toHaveText(/^(Reserved|预留)$/);
 
   await page.getByTestId("open-ship-all").click();
   await expect(page.getByTestId("bulk-plan").getByRole("listitem")).toHaveCount(2);
@@ -580,7 +594,7 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
   await expect(row).toContainText(order.orderNumber);
   await expect(row).toContainText("2 行");
   await expect(row).toContainText("待过账");
-  await row.getByRole("link", { name: "查看" }).click();
+  await row.getByRole("link", { name: number }).click();
   await expect(page.getByTestId("shipment-workbench")).toBeVisible();
 
   // The stock goes back for the specs after this one.
@@ -590,4 +604,93 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
     data: { expectedOrderVersion: current.order.version, reason: "Browser test done", idempotencyKey: "browser-ship-all-cancel" },
   });
   expect(cancelled.ok()).toBeTruthy();
+});
+
+// The assistant's sales order card (offer_record_actions on a sales order):
+// the answer is stubbed, the card reads and changes the real order with the
+// user's own clicks, from the draft to the posted shipment.
+test("an order is confirmed, reserved, put on a shipment and posted from its card in the chat", async ({ page, request }) => {
+  const login = await request.post("/api/auth/login", { data: { email: "kim@example.com", name: "Kim", company: "Browser Company" } });
+  expect(login.ok()).toBeTruthy();
+  const session = await login.json();
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem("flowchain:auth-token", token);
+    localStorage.setItem("flowchain:current-user", JSON.stringify(user));
+  }, session);
+  const headers = { Authorization: `Bearer ${session.token}` };
+  const send = async (path: string, data: Record<string, unknown>) => {
+    const reply = await request.post(path, { headers, data });
+    expect(reply.ok(), `${path}: ${await reply.text()}`).toBeTruthy();
+    return reply.json();
+  };
+  const { order } = await send("/api/sales/orders", {
+    customerId: "CUST-PW-ID",
+    currency: "USD",
+    idempotencyKey: "browser-card-create",
+    lines: [
+      { itemId: "outbound-browser-item", quantity: "1", unitPrice: "5" },
+      { itemId: "outbound-browser-item", quantity: "2", unitPrice: "6" },
+    ],
+  });
+  const orderPath = `/api/sales/orders/${encodeURIComponent(order.id)}`;
+  const read = async () => (await request.get(`${orderPath}/workbench`, { headers })).json();
+
+  const orderRef = { type: "sales_order", id: order.id, label: order.orderNumber };
+  const parts = [
+    { type: "text_delta", partId: "p1", text: `You can confirm ${order.orderNumber} in the card below.` },
+    { type: "ui", partId: "p2", component: "sales_order_actions", schemaVersion: 1, props: { ref: orderRef, steps: ["confirm"] }, refs: [orderRef] },
+    { type: "answer", status: 200, body: { answerSource: "assistant_v2", language: "en-US", conclusion: { title: "", summary: "" }, parts: [{ id: "p1", type: "text" }, { id: "p2", type: "ui", component: "sales_order_actions" }] } },
+  ];
+  const stream = [{ type: "start", threadId: "thr_order", messageId: "msg_order", model: "stub", language: "en-US" }, ...parts].map((event, seq) => JSON.stringify({ v: 2, seq, ...event })).join("\n");
+  await page.route("**/api/ai-runtime/readiness", (route) => route.fulfill({ json: { assistantV2: true, setup: null } }));
+  await page.route("**/api/ai-runtime/respond", (route) => route.fulfill({ status: 200, contentType: "application/x-ndjson", body: `${stream}\n` }));
+  await page.goto("/app/sales/orders");
+  await page.getByTestId("ai-assistant-toggle").click();
+  await page.getByTestId("ai-assistant-input").fill("Can this order ship today?");
+  await page.getByTestId("ai-assistant-send").click();
+
+  const card = page.getByTestId("ai-v2-sales-order-actions");
+  const shot = async (name: string) => { if (process.env.ORDER_CARD_SHOTS) await page.screenshot({ path: `${process.env.ORDER_CARD_SHOTS}/${name}.png` }); };
+  await expect(card.getByTestId("ai-v2-sales-row")).toHaveCount(2);
+  // The card fits the panel: nothing in it scrolls sideways.
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await shot("1-draft");
+  await card.getByTestId("ai-v2-sales-confirm").click();
+  await expect(card.getByTestId("ai-v2-sales-reserve")).toBeVisible();
+  await shot("2-reserve");
+
+  // The order changes elsewhere meanwhile: nothing is reserved from the old
+  // reading, the card says so, reads the order again, and the next try works.
+  const held = await send(`${orderPath}/hold`, { expectedOrderVersion: (await read()).order.version, idempotencyKey: "browser-card-hold" });
+  await send(`${orderPath}/resume`, { expectedOrderVersion: held.order.version, idempotencyKey: "browser-card-resume" });
+  await card.getByTestId("ai-v2-sales-reserve").click();
+  await expect(card.getByTestId("ai-v2-sales-reserve-panel")).toContainText(/The order has changed|订单已发生变化/);
+  expect((await read()).reservations).toHaveLength(0);
+  await shot("3-changed-elsewhere");
+  await card.getByTestId("ai-v2-sales-reserve-confirm").click();
+  await expect(card.getByTestId("ai-v2-sales-ship")).toBeVisible();
+  await expect(card.getByTestId("ai-v2-sales-reserve-step")).toHaveCount(0);
+  await shot("4-ship");
+  await card.getByTestId("ai-v2-sales-ship").click();
+
+  // One shipment for both lines; posting it asks once more.
+  const toPost = card.getByTestId("ai-v2-sales-post-step");
+  await expect(toPost).toContainText(/DN-\d{6}-\d{4,}/);
+  await expect(toPost.getByTestId("ai-v2-sales-row")).toHaveCount(2);
+  await toPost.getByTestId("ai-v2-sales-post").click();
+  await expect(toPost.getByTestId("ai-v2-sales-post-note")).toBeVisible();
+  await shot("5-post");
+  expect((await read()).shipments[0].postingStatus).toBe("unposted");
+  await toPost.getByTestId("ai-v2-sales-post-confirm").click();
+  await expect(card).toContainText(/Shipped in full|已全部发货/);
+  await shot("6-done");
+
+  const after = await read();
+  expect(after.shipments).toHaveLength(1);
+  expect(after.shipments[0].postingStatus).toBe("posted");
+  expect(after.lines.map((line: { fulfilledQuantity: string }) => Number(line.fulfilledQuantity))).toEqual([1, 2]);
+  // The stock goes back for the specs after this one: reversed, it is still
+  // reserved for the order until the order is cancelled.
+  await send(`/api/sales/shipments/${encodeURIComponent(after.shipments[0].id)}/reverse`, { expectedShipmentVersion: after.shipments[0].version, reason: "Browser test done", idempotencyKey: "browser-card-reverse" });
+  await send(`${orderPath}/cancel`, { expectedOrderVersion: (await read()).order.version, reason: "Browser test done", idempotencyKey: "browser-card-cancel" });
 });

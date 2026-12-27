@@ -20,14 +20,15 @@ test('a purchase request\'s detail uses the PO\'s header, overview and change hi
   // The PO's header card and overview grid, now shared.
   assert.match(panel, /<DocumentShell\s+title=\{numberOf\(selected\)\}\s+moduleLabel=\{tr\("moduleLabel"\)\}/)
   assert.match(panel, /moduleLabel: \["Purchase request", "采购申请"\]/)
-  assert.match(panel, /<OverviewFields testId="pr-overview" fields=\{\[/)
+  assert.match(panel, /factsTestId="pr-overview"\s+facts=\{\[/)
+  assert.match(orders, /facts=\{overviewFields\}\s+factsTestId="po-overview"/)
   for (const key of ['estimatedTotal', 'department', 'currency', 'defaultNeedBy']) assert.match(panel, new RegExp(`label: tr\\("${key}"\\)`), key)
-  assert.match(orders, /OverviewFields,\n\s+type OverviewField,/)
-  assert.doesNotMatch(orders, /^function OverviewFields/m)
-  assert.match(read('src/components/document/DocumentShell.tsx'), /export function OverviewFields\(\{ fields, testId = "po-overview" \}/)
+  // The facts stand in the header card, with no heading or card of their own.
+  assert.match(read('src/components/document/DocumentShell.tsx'), /\{facts\?\.length \? <OverviewFieldGrid className="mt-5" fields=\{facts\} testId=\{factsTestId\} \/> : null\}/)
+  assert.doesNotMatch(panel, /tr\("overview"\)|暂无关联采购订单/)
   // The change history the request's commands write (entityType PurchaseRequest,
   // matched in any case since batch B1), with a label for each action.
-  assert.match(panel, /<DocumentHistoryPanel\s+entityType="purchaseRequest"\s+entityId=\{selected\.id\}/)
+  assert.match(panel, /<DocumentHistoryPanel\s+title=\{tr\("changes"\)\}\s+entityType="purchaseRequest"\s+entityId=\{selected\.id\}/)
   const ui = read('src/components/ui/index.tsx')
   for (const action of ['created', 'updated', 'submit', 'approve', 'reject', 'withdraw', 'cancel', 'converted_to_purchase_orders']) {
     assert.match(ui, new RegExp(`  purchase_request_${action}: \\["[^"]+", "[^"]+"\\],`), action)
@@ -42,9 +43,9 @@ test('a purchase request\'s detail uses the PO\'s header, overview and change hi
   assert.match(read('src/modules/procurement/BackToListLink.tsx'), /requests: \{ to: "\/app\/procurement\/requests", label: \["Back to purchase requests", "返回采购申请列表"\] \}/)
 })
 
-test('a request row has one blue View and a More menu with the detail page\'s step names (U-10)', () => {
+test('a request row opens by its number and has a More menu with the detail page\'s step names (U-10)', () => {
   assert.doesNotMatch(panel, /ROW_ACTION_TONE/)
-  assert.match(panel, /<EntityLink kind="purchase_request" id=\{pr\.id\} className=\{`\$\{rowActionClass\.primary\} !font-medium !no-underline`\}>\{tr\("view"\)\}<\/EntityLink>/)
+  assert.match(panel, /<EntityLink kind="purchase_request" id=\{pr\.id\} number=\{numberOf\(pr\)\} className=\{tableLinkClass\} \/>/)
   assert.match(panel, /<RowMenu label=\{tr\("more"\)\} testId=\{`pr-row-more-\$\{pr\.id\}`\}>/)
   // "Submit for approval" on the row too, as on the detail page and the PO.
   const menu = panel.slice(panel.indexOf('<RowMenu label={tr("more")}'), panel.indexOf('</RowMenu>'))
@@ -93,24 +94,24 @@ test('the request list pages like the PO list, counts what the filters match and
 test('the PO list keeps its page on Refresh and tells an empty workspace from an empty filter (U-15)', () => {
   assert.match(orders, /if \(!loadedForAddress\) \{\n\s+return <Card className="p-12 text-center text-sm" data-testid="po-loading-state">/)
   assert.doesNotMatch(orders, /if \(loading \|\| !loadedForAddress\)/)
-  assert.match(orders, /\{filtered\.length === 0 && \(orders\.length === 0\n\s+\? <ListStateRow colSpan=\{8\} state="empty" title=\{say\("No purchase orders yet", "暂无采购订单"\)\}/)
+  assert.match(orders, /\{filtered\.length === 0 && \(orders\.length === 0\n\s+\? <ListStateRow colSpan=\{6\} state="empty" title=\{say\("No purchase orders yet", "暂无采购订单"\)\}/)
 })
 
-test('"View three-way match" opens that order\'s matches, Match review the matches that differ, and each match has View (U-20)', () => {
+test('"View three-way match" opens that order\'s matches, Match review the matches that differ, and each match opens by its number (U-20)', () => {
   assert.match(orders, /routerNavigate\(`\/app\/procurement\/three-way-match\?q=\$\{encodeURIComponent\(purchaseOrderNumber\(order\)\)\}`\)/)
   assert.match(orders, /to="\/app\/procurement\/three-way-match\?result=variance" icon=\{ShieldCheck\}/)
   assert.doesNotMatch(orders, /bills\?status=exception/)
   const match = read('src/modules/procurement/ThreeWayMatchListPage.tsx')
   assert.match(match, /const \[query, setQuery\] = useState\(\(\) => searchParams\.get\("q"\) \|\| ""\);/)
-  assert.match(match, /<Link to=\{`\/app\/procurement\/three-way-match\/\$\{encodeURIComponent\(row\.id \|\| ""\)\}`\} className=\{rowActionClass\.primary\} data-testid="three-way-match-view">\{tr\("view"\)\}<\/Link>/)
+  assert.match(match, /<BusinessEntityLink entityType="three_way_match" entityId=\{row\.id\} className=\{tableLinkClass\}>\{invoiceOf\(row\)\}<\/BusinessEntityLink>/)
 })
 
 test('a supplier\'s invoices read as the invoice list reads them: To pay, Partly paid, Paid (U-22)', () => {
   const activity = read('src/modules/srm/supplierActivity.tsx')
   assert.match(activity, /const shown = shownBillStatus\(row\); return <StatusChip label=\{billStatusLabel\(shown\)\} tone=\{financeStatusTone\(shown\)\} \/>;/)
   const insights = read('server/domain/supplier-insights.mjs')
-  assert.match(insights, /payableObligation: \{ select: \{ status: true \} \}/)
-  assert.match(insights, /paymentStatus: billPaymentStatus\(row\.status, row\.payableObligation\?\.status\),/)
+  assert.match(insights, /payableObligation: \{ select: OBLIGATION_STATE_SELECT \}/)
+  assert.match(insights, /paymentStatus: billPaymentStatus\(row\.status, obligationPaymentState\(row\.payableObligation\)\),/)
   // The rule the invoice list uses.
   assert.equal(billPaymentStatus('approved', 'open'), null)
   assert.equal(billPaymentStatus('approved', 'approved'), 'to_pay')
@@ -119,15 +120,16 @@ test('a supplier\'s invoices read as the invoice list reads them: To pay, Partly
   assert.equal(billPaymentStatus('submitted', 'approved'), null)
 })
 
-test('on a phone a metric card is its number and name, and a form keeps the assistant\'s corner free (W-05, W-06)', () => {
+test('a metric card is its number and name at every width, and a form keeps the assistant\'s corner free (W-05, W-06)', () => {
   const card = read('src/components/cards/ActionableMetricCard.tsx')
-  assert.match(card, /<div className="flex items-center justify-between max-sm:hidden">/)
-  assert.match(card, /<div className="fc-caption mt-1 max-sm:hidden"/)
-  // The description is still read out in the card's label.
+  // No icon, arrow or line of explanation (owner 12/26); what the number
+  // counts is on hover and read out in the card's label.
+  assert.doesNotMatch(card, /ArrowUpRight|fc-caption/)
+  assert.match(card, /title=\{copy\(description\)\}/)
   assert.match(card, /aria-label=\{`\$\{copy\(label\)\}: \$\{value\}, \$\{copy\(description\)\}`\}/)
   // The assistant's button is 48 px, 12 px from the corner (Panel.tsx).
   assert.match(read('src/modules/ai-assistant/Panel.tsx'), /fixed bottom-3 right-3 z-40 flex h-12 w-12/)
-  assert.match(read('src/components/ui/formLayout.tsx'), /sticky bottom-0 z-10 [^"]*max-sm:pr-16/)
+  assert.match(read('src/components/ui/formLayout.tsx'), /sticky bottom-0 z-\[32\] [^"]*max-sm:pr-16/)
 })
 
 test('every list counts what its filters match, says out of how many, and pages (U-14, W-04)', () => {
@@ -179,7 +181,8 @@ test('suppliers, their evaluation and contracts use the shared search card; the 
     assert.match(source, /<ResetButton onClick=\{resetFilters\} \/>/, file)
     assert.doesNotMatch(source, /<h2 className="fc-section-title"[^>]*>\{(copy|t)\("(Supplier|Contract) search"\)\}<\/h2>/, file)
   }
-  assert.match(read('src/modules/srm/SupplierEvaluationPage.tsx'), /className=\{rowActionClass\.neutral\}>/)
+  // The tier is its own button in the evaluation table: no column of buttons.
+  assert.match(read('src/modules/srm/SupplierEvaluationPage.tsx'), /data-testid="supplier-evaluation-set-tier"[^\n]*\n\s+<TierChip tier=\{row\.tier\} short \/>/)
   const form = read('src/modules/contracts/ContractForm.tsx')
   assert.match(form, /<RequiredNote \/>/)
   assert.doesNotMatch(form, /Required fields/)

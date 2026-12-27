@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDetailCrumb } from "../navigation/detailCrumb";
-import { ArrowLeft, Clock3, FileText } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { AppRouteDefinition } from "../../app/routeRegistry";
 import { apiJson } from "../../lib/api-client";
@@ -11,10 +11,12 @@ import { useI18n } from "../../i18n/I18n";
 import { DELIVERY_NOTES } from "../../modules/sales/deliveryData";
 import { SIGN_RECEIPTS } from "../../modules/sales/receiptData";
 import { INVENTORY_ADJUSTMENTS } from "../../modules/inventory/adjustmentData";
-import { A, Card, Chip, SectionHeader } from "../ui";
+import { A, Card, SectionHeader } from "../ui";
+import { StatusChip, backLinkClass, listButtonClass, statusToneOf } from "../ui/listLayout";
+import { useRouteAvailability } from "../../app/routeAvailability";
 import { BusinessEntityLink } from "./BusinessEntityLink";
 import { businessEntityCopy } from "./businessEntityCopy";
-import { CustomerNewOrderAction, CustomerRelatedRecords, type CustomerSummary } from "./CustomerRelatedRecords";
+import { CustomerBalanceFacts, CustomerNewOrderAction, CustomerRelatedRecords, useCustomerOwed, type CustomerSummary } from "./CustomerRelatedRecords";
 import { businessEntityRouteRegistry, type BusinessEntityType } from "./businessEntityRoutes";
 
 type RecordValue = Record<string, unknown>;
@@ -45,11 +47,13 @@ const LABELS: Record<string, [string, string]> = {
   label: ["Name", "名称"], rate: ["Rate", "税率"], taxType: ["Tax type", "税种"], region: ["Region", "地区"],
   isDefault: ["Default", "默认"], days: ["Days", "天数"], contact: ["Contact", "联系人"], phone: ["Phone", "电话"],
   email: ["Email", "邮箱"], address: ["Address", "地址"], paymentTerms: ["Payment terms", "付款条款"], paymentTermsId: ["Payment terms", "付款条款"], creditStatus: ["Credit status", "信用状态"],
+  country: ["Country", "国家/地区"],
 };
 
 // Internal bookkeeping fields that are not business information.
 // The row version and tenant are bookkeeping, not business information.
-const HIDDEN_KEYS = new Set(["lines", "history", "invoices", "sourceType", "parentId", "version", "tenantId"]);
+// Status is beside the name, and comments are under the fields.
+const HIDDEN_KEYS = new Set(["lines", "history", "invoices", "sourceType", "parentId", "recordId", "version", "tenantId", "status", "comments", "notes"]);
 
 // Stored codes shown as labels. The stored value itself is never changed.
 const VALUE_LABELS: Record<string, [string, string]> = {
@@ -63,9 +67,8 @@ const CODE_KEYS = new Set(["status", "matchStatus", "settlementStatus", "taxType
 const COPY = {
   yes: ["Yes", "是"], no: ["No", "否"], notRecorded: ["Not recorded", "未记录"], loading: ["Loading {label}…", "正在读取 {label}…"], notFound: ["{label} {id} was not found", "未找到 {label} {id}"],
   notFoundHint: ["This number does not exist, so it is shown as missing instead of as a link.", "该编号不存在，已按缺失对象处理，没有伪装为可用链接。"],
-  related: ["Related records", "关联业务对象"], back: ["Back to {label} {id}", "返回 {label} {id}"], details: ["Details", "业务信息"],
-  lines: ["Lines", "行级明细"], comments: ["Comments", "备注"], noComments: ["No comments.", "暂无备注。"], history: ["History", "操作历史"],
-  noHistory: ["No history recorded for this record.", "暂无操作记录。"], historyUpdate: ["Status updated", "业务状态更新"], system: ["System", "系统"],
+  related: ["Related records", "关联业务对象"], back: ["Back to {label} {id}", "返回 {label} {id}"], stockHere: ["Stock here", "查看库存"],
+  lines: ["Lines", "行级明细"], history: ["History", "操作历史"], historyUpdate: ["Status updated", "业务状态更新"], system: ["System", "系统"],
 } satisfies Record<string, [string, string]>;
 
 const MONEY_KEYS = /amount|subtotal|tax|total|balance|price|spend/i;
@@ -172,7 +175,8 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
   const lines = useMemo(() => Array.isArray(record?.lines) ? record?.lines as RecordValue[] : [], [record]);
   const history = useMemo(() => Array.isArray(record?.history) ? record?.history as RecordValue[] : [], [record]);
   // The internal id is left out when the record has a code or a name to go by.
-  const fields = useMemo(() => record ? Object.entries(record).filter(([key, value]) => !HIDDEN_KEYS.has(key) && typeof value !== "object" && !(key === "id" && [record.code, record.customerCode, record.supplierCode, record.sku, record.name, record.warehouseName, record.label].some((named) => typeof named === "string" && named.trim()))) : [], [record]);
+  // A field without a value is left out, except terms, which say so.
+  const fields = useMemo(() => record ? Object.entries(record).filter(([key, value]) => !HIDDEN_KEYS.has(key) && typeof value !== "object" && (NOT_RECORDED_KEYS.has(key) || (value != null && value !== "" && value !== false)) && !(key === "id" && [record.code, record.customerCode, record.supplierCode, record.sku, record.name, record.warehouseName, record.label].some((named) => typeof named === "string" && named.trim()))) : [], [record]);
   const links = useMemo(() => record ? relatedLinks(entityType, record) : [], [entityType, record]);
   const recordCurrency = String(record?.currency || record?.defaultCurrency || "");
   // A purchase request, RFQ or purchase order is named by its document number; the id stays in the address.
@@ -181,7 +185,7 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
   // its code beside the type; the id stays in the address.
   const nameOf = (value: unknown) => typeof value === "string" && value.trim() ? value.trim() : "";
   const recordName = isDocumentNumberType(entityType) ? "" : nameOf(record?.name) || nameOf(record?.customerName) || nameOf(record?.supplierName) || nameOf(record?.itemName) || nameOf(record?.warehouseName) || nameOf(record?.label);
-  const recordCode = nameOf(record?.code) || nameOf(record?.customerCode) || nameOf(record?.supplierCode) || nameOf(record?.sku);
+  const recordCode = nameOf(record?.code) || nameOf(record?.customerCode) || nameOf(record?.supplierCode) || nameOf(record?.sku) || (entityType === "payment_term" || entityType === "tax_code" ? nameOf(record?.id) : "");
   const heading = recordName || shownId;
   useDetailCrumb(record ? heading : null);
   // A customer's page also shows its orders, invoices and balance, and starts
@@ -189,35 +193,65 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
   const customer: CustomerSummary | null = entityType === "customer" && record
     ? { id: String(record.id || id), code: recordCode, name: recordName, status: String(record.status || "active") }
     : null;
+  const owed = useCustomerOwed(customer);
+  const canOpenRoute = useRouteAvailability();
+  // What the heading already says is not said again as a field.
+  const facts = fields.filter(([key, value]) => ![heading, recordCode].includes(String(value)) && !(key === "type" && (entityType === "warehouse" || entityType === "bin")));
+  const remark = nameOf(record?.comments) || nameOf(record?.notes);
 
   if (loading) return <Card className="p-8" data-testid="business-entity-detail"><div className="animate-pulse text-sm" style={{ color: A.gray1 }}>{text("loading", { label: entityLabel })}</div></Card>;
   if (!record) return <Card className="p-8" data-testid="business-entity-detail"><Link to={returnTo} className="text-sm text-blue-600 hover:underline">← {returnLabel}</Link><h2 className="mt-5 text-lg font-semibold">{text("notFound", { label: entityLabel, id: shownId })}</h2><p className="mt-2 text-sm" style={{ color: A.gray1 }}>{text("notFoundHint")}</p></Card>;
 
+  const status = String(record.status || record.matchStatus || record.settlementStatus || "active");
+  const format = { locale, currency: recordCurrency, zh, timezone };
   return (
     <div className="space-y-4" data-testid="business-entity-detail" data-entity-type={entityType}>
-      <Link to={returnTo} className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:underline focus-visible:ring-2 focus-visible:ring-blue-500 rounded"><ArrowLeft size={15} />{returnLabel}</Link>
+      <Link to={returnTo} className={backLinkClass}><ArrowLeft size={13} />{returnLabel}</Link>
       <Card className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><div className="fc-caption" style={{ color: A.gray2 }}>{entityLabel}{recordName && recordCode ? ` · ${recordCode}` : ""}</div><h1 className="fc-page-title mt-1 tabular-nums" style={{ color: A.label }}>{heading}</h1></div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Chip label={formatValue("status", record.status || record.matchStatus || record.settlementStatus || "active", { locale, currency: recordCurrency, zh, timezone })} color={A.blue} bg="#f0f6ff" />
-            {customer && <CustomerNewOrderAction customer={customer} />}
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <h1 className="fc-page-title tabular-nums" style={{ color: A.label }}>{heading}</h1>
+              <StatusChip label={formatValue("status", status, format)} tone={statusToneOf(status)} />
+            </div>
+            <div className="mt-1 text-xs" style={{ color: A.sub }}>{entityLabel}{recordName && recordCode && recordCode !== heading ? ` · ${recordCode}` : ""}</div>
           </div>
+          {customer && <CustomerNewOrderAction customer={customer} />}
+          {entityType === "warehouse" && canOpenRoute("inventory:stock") && <Link to={`/app/inventory/stock?warehouseId=${encodeURIComponent(String(record.id || id))}`} className={listButtonClass.secondary}>{text("stockHere")}</Link>}
         </div>
+        {(customer || facts.length > 0) && (
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))]">
+            {customer && <CustomerBalanceFacts customer={customer} owed={owed} />}
+            {facts.map(([key, value]) => (
+              <div key={key} className="min-w-0">
+                <dt className="fc-caption font-medium" style={{ color: A.gray2 }}>{fieldLabel(key)}</dt>
+                <dd className="mt-1 break-words text-xs font-semibold" style={{ color: A.label }}>{formatValue(key, value, format)}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+        {remark && <p className="mt-4 text-xs leading-5" style={{ color: A.sub }}>{remark}</p>}
       </Card>
 
-      {customer && <CustomerRelatedRecords customer={customer} />}
+      {customer && <CustomerRelatedRecords customer={customer} owed={owed} />}
 
       {links.length > 0 && <Card className="p-5"><SectionHeader title={text("related")} /><div className="flex flex-wrap gap-2">{links.map((link) => <BusinessEntityLink key={`${link.type}-${link.id}`} entityType={link.type} entityId={link.id} returnLabel={text("back", { label: entityLabel, id: shownId })} className="inline-flex rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs">{businessEntityCopy(link.label, language)} · {isDocumentNumberType(link.type) ? <DocumentNumber type={link.type} id={link.id} /> : link.id}</BusinessEntityLink>)}</div></Card>}
 
-      <Card className="p-5"><SectionHeader title={text("details")} /><div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">{fields.map(([key, value]) => <div key={key} className="rounded-lg p-3" style={{ background: A.gray6 }}><div className="fc-caption" style={{ color: A.gray2 }}>{fieldLabel(key)}</div><div className="mt-1 break-words text-sm font-medium" style={{ color: A.label }}>{formatValue(key, value, { locale, currency: recordCurrency, zh, timezone })}</div></div>)}</div></Card>
-
       {lines.length > 0 && <Card><div className="px-5 pt-5"><SectionHeader title={text("lines")} /></div><div className="overflow-x-auto"><table className="w-full min-w-[900px] text-xs"><thead><tr style={{ borderBottom: `1px solid ${A.border}` }}>{Object.keys(lines[0]).slice(0, 10).map((key) => <th key={key} className="px-4 py-3 text-left font-semibold whitespace-nowrap" style={{ color: A.gray1 }}>{fieldLabel(key)}</th>)}</tr></thead><tbody>{lines.map((line, index) => <tr key={String(line.lineId || index)} style={{ borderBottom: `1px solid ${A.border}` }}>{Object.keys(lines[0]).slice(0, 10).map((key) => <td key={key} className="px-4 py-3 whitespace-nowrap" style={{ color: A.label }}>{formatValue(key, line[key], { locale, currency: String(line.currency || recordCurrency), zh, timezone })}</td>)}</tr>)}</tbody></table></div></Card>}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="p-5"><SectionHeader title={text("comments")} /><p className="text-sm leading-6" style={{ color: A.sub }}>{String(record.comments || record.notes || text("noComments"))}</p></Card>
-        <Card className="p-5"><SectionHeader title={text("history")} />{history.length ? <div className="space-y-2">{history.map((item, index) => <div key={index} className="rounded-lg p-3 text-xs" style={{ background: A.gray6 }}><div className="font-semibold" style={{ color: A.label }}>{String(item.action || text("historyUpdate"))}</div><div className="mt-1" style={{ color: A.gray2 }}>{String(item.time || item.date || "—")} · {String(item.operator || record.owner || text("system"))}</div></div>)}</div> : <div className="rounded-lg p-3 text-xs" style={{ background: A.gray6, color: A.gray1 }}>{text("noHistory")}</div>}</Card>
-      </div>
+      {history.length > 0 && (
+        <Card className="p-5">
+          <SectionHeader title={text("history")} />
+          <ol className="space-y-3 text-xs">
+            {history.map((item, index) => (
+              <li key={index}>
+                <div className="font-semibold" style={{ color: A.label }}>{String(item.action || text("historyUpdate"))}</div>
+                <div className="mt-0.5" style={{ color: A.sub }}>{String(item.time || item.date || "—")} · {String(item.operator || record.owner || text("system"))}</div>
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
       {/* "Back to …" is said once, above the record. */}
     </div>
   );

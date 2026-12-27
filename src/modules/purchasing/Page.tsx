@@ -33,19 +33,19 @@ import {
   Card,
   DocumentHistoryPanel,
   Field,
+  FoldCard,
+  FoldList,
   inputStyle,
   RecoveryActions,
-  SectionHeader,
 } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import {
   DocumentShell,
-  DocumentTotals,
-  OverviewFields,
   type OverviewField,
   type TimelineStep,
 } from "../../components/document/DocumentShell";
 import { poDelayedRisk } from "../../domain/contextual-ai";
+import { invoiceLineVariance } from "../../domain/invoices/lineVariance";
 import { earlierReceivedQuantity } from "../../domain/receiving/earlierReceived";
 import { grnLinesOf } from "../../domain/receiving/helpers";
 import { lineRemaining, lineStatusLabel, poLinesOf, poTotals, toNumber } from "../../domain/purchasing/helpers";
@@ -59,14 +59,13 @@ import {
   type PurchaseOrderWorkbenchFilters,
 } from "./filters";
 import { POStatusPill, poStatusToneOf } from "./components/POStatusPill";
+import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 
 const PO_LIST_PAGE_SIZE = 50;
 import {
   tableLinkClass,
   tableScrollClass,
-  tdActionClass,
-  tdIdClass,
   tdNameClass,
   tdNowrapClass,
   tdNumericRightClass,
@@ -77,12 +76,12 @@ import {
 } from "../../components/ui/workbenchTable";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { DataImportLink } from "../master-data/DataImportLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
-import { BILLABLE_PO_STATUSES, PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderActionNotes, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
-import { RecordBillAction } from "../../components/business/BillingEntryActions";
+import { PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderActionNotes, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
 import { PurchaseOrderChange } from "./components/PurchaseOrderChange";
+import { ORDER_CHANGED_EVENT } from "./orderChanged";
 import { PurchaseOrderRevisionHistory, PurchaseOrderRevisionSent, PurchaseOrderWaitingChange, useOrderRevisions } from "./components/PurchaseOrderRevisions";
 import { PurchaseOrderDraftEdit } from "./components/PurchaseOrderDraftEdit";
 import { PurchaseOrderPromiseDates } from "./components/PurchaseOrderPromiseDates";
@@ -301,6 +300,11 @@ function evidenceTone(status: string): StatusTone {
   return EVIDENCE_TONES[status] ?? (/差异/.test(status) ? "danger" : /风险/.test(status) ? "warning" : statusToneOf(status));
 }
 
+const evidenceTextColor = (status: string) => ["danger", "warning"].includes(evidenceTone(status)) ? STATUS_TONE_COLORS[evidenceTone(status)].color : A.sub;
+
+// Match states the receipt and invoice words already tell, or that ask nothing.
+const MATCH_SAYS_NOTHING_NEW = new Set(["尚无可匹配", "无需匹配", "缺少发票", "缺少收货", "已匹配", "待匹配", "差异已批准"]);
+
 // A derived state as a chip, in the interface language of this render.
 function EvidenceChip({ status }: { status: string }) {
   const copy = usePageCopy();
@@ -338,8 +342,9 @@ function useLineName() {
 }
 
 // The order's lines as one table, a row per line: what was ordered, received
-// and invoiced, the price, the date expected and one status. A line's earlier
-// prices sit under its name; its source request or RFQ only when it has one.
+// and invoiced, the date expected with one status under it, and the amount
+// with its price. A line's earlier prices sit under its name; its source
+// request or RFQ only when it has one.
 // Below 640 px the shared phone layout turns each row into a card.
 // A second chip only when the line needs attention beyond its status: billed
 // before receipt, or received and not yet billed.
@@ -361,13 +366,13 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory, closeAction }: {
     line.sourceRfqLine && line.sourceRfqLine !== "未经询价" ? `${say("Quoted in", "询价")} ${line.sourceRfqLine}` : "",
   ].filter(Boolean).join(" · ");
   const headers = [
-    [say("Line", "行"), "left"], [say("Item", "物料"), "left"], [say("Ordered", "订购"), "right"], [say("Received", "已收"), "right"],
-    [say("Invoiced", "已开票"), "right"], [say("Unit price", "单价"), "right"], [say("Amount", "金额"), "right"], [say("Expected", "预计到货"), "left"], [say("Status", "状态"), "left"],
+    [say("Item", "物料"), "left"], [say("Ordered", "订购"), "right"], [say("Received", "已收"), "right"],
+    [say("Invoiced", "已开票"), "right"], [say("Expected", "预计到货"), "left"], [say("Amount", "金额"), "right"],
   ] as const;
   return (
     <Card className="overflow-hidden p-0">
       <div className={tableScrollClass} data-testid="po-line-cards" ref={listTableCardsRef}>
-        <table className={`w-full min-w-[960px] ${tableBodyTextClass}`}>
+        <table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
           <thead><tr style={listHeadRowStyle}>{headers.map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
           <tbody>
             {rows.map((line, index) => {
@@ -375,11 +380,10 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory, closeAction }: {
               const from = source(line);
               return (
                 <tr key={line.poLineId} className={`${listRowClass} align-top`} style={listRowStyle(index, rows.length)}>
-                  <td className={tdNowrapClass}><span className="font-semibold tabular-nums" style={{ color: A.blue }} title={line.poLineId} data-testid="po-line-name">{lineName(line.lineNumber)}</span></td>
-                  <td className="min-w-[240px] max-w-[380px] px-4 py-3">
-                    <div className="font-semibold" style={{ color: A.label }}>{line.sku} · {line.itemName}</div>
+                  <td className="min-w-[160px] px-4 py-3">
+                    <div className="font-medium" style={{ color: A.label }}>{line.sku} · {line.itemName}</div>
+                    <div className="mt-0.5 text-[11px]" style={{ color: A.sub }}><span title={line.poLineId} data-testid="po-line-name">{lineName(line.lineNumber)}</span>{from ? ` · ${from}` : ""}</div>
                     {line.supplierOverride ? <div className="mt-1"><SupplierOverrideFlag override={line.supplierOverride} testId="po-line-supplier-override" /></div> : null}
-                    {from ? <div className="mt-0.5 text-[11px]" style={{ color: A.sub }}>{from}</div> : null}
                     {warehouses.size > 1 && line.warehouse ? <div className="mt-0.5 text-[11px]" style={{ color: A.sub }}>{say("To", "送至")} {line.warehouse}</div> : null}
                     {priceHistory?.(line.poLineId)}
                   </td>
@@ -390,20 +394,20 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory, closeAction }: {
                     {line.closedQty > 0 ? <div className="text-[11px]" style={{ color: A.sub }} data-testid="po-line-closed-remainder">{say(`${formatNumber(line.closedQty)} closed`, `已关闭 ${formatNumber(line.closedQty)}`)}</div> : null}
                   </td>
                   <td className={tdNumericRightClass}>{qty(line.invoicedQty, line.unit)}</td>
-                  {/* Up to 4 decimals when the price has them, so quantity × price is the amount (fresh walk 11/18). */}
-                  <td className={tdNumericRightClass}>{formatUnitPrice(line.unitPrice, line.currency || currency, locale)}</td>
-                  <td className={`${tdNumericRightClass} font-semibold`}>{fmt(line.lineAmount)}</td>
                   <td className={tdNowrapClass}>
                     <div>{day(line.promisedDate)}</div>
                     {line.requiredDate && line.requiredDate !== line.promisedDate ? <div className="text-[11px]" style={{ color: A.sub }}>{say("Needed", "需求")} {day(line.requiredDate)}</div> : null}
-                  </td>
-                  <td className={tdNowrapClass}>
-                    <div className="flex flex-col items-start gap-1">
+                    <div className="mt-1 flex flex-col items-start gap-1 max-sm:flex-row max-sm:flex-wrap max-sm:items-center">
                       {statusChip(line.status)}
                       {LINE_ATTENTION_RISKS.has(line.risk) ? <StatusChip label={copy(line.risk)} tone={evidenceTone(line.risk)} /> : null}
                       {line.closedQty > 0 && line.closeReason ? <div className="max-w-[120px] whitespace-normal break-words text-[11px]" style={{ color: A.sub }} data-testid="po-line-close-reason">{line.closeReason}</div> : null}
                       {closeAction?.(line, qty(line.remainingQty, line.unit))}
                     </div>
+                  </td>
+                  <td className={tdNumericRightClass}>
+                    <div className="font-semibold">{fmt(line.lineAmount)}</div>
+                    {/* Up to 4 decimals when the price has them, so quantity × price is the amount (fresh walk 11/18). */}
+                    <div className="text-[11px]" style={{ color: A.sub }}>{say(`${formatUnitPrice(line.unitPrice, line.currency || currency, locale)} each`, `单价 ${formatUnitPrice(line.unitPrice, line.currency || currency, locale)}`)}</div>
                   </td>
                 </tr>
               );
@@ -689,7 +693,8 @@ function poTimeline(po: PurchaseOrder, facts: ProcurementRuntimeFacts, day: (val
   // Brief: the invoice step beside it already says what is not invoiced.
   const paymentNote = paymentAmountsText(payment, words, { brief: true }) || paymentStateLabel(payment.state, words.language);
   const steps: Array<{ label: string; done: boolean; warning?: boolean; helper: React.ReactNode }> = [
-    { label: "下单", done: placed, helper: placed ? day(po.orderDate || po.created) : poActionText(nextActionForPo(po, facts), words) },
+    // Not placed yet: the overview's next action says what it waits on.
+    { label: "下单", done: placed, helper: placed ? day(po.orderDate || po.created) : null },
     { label: "收货", done: received, warning: receipt === "异常处理", helper: receipt },
     // "开票" / "Invoice": short enough for one line on a phone with five steps.
     { label: "开票", done: invoiced, warning: invoice === "发票差异", helper: invoice },
@@ -861,7 +866,15 @@ function buildInvoiceRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts): In
       varianceType: invoice.varianceType,
       varianceAmount: invoice.varianceAmount,
     }];
-    return invoiceLines.map((line, index) => ({
+    const single = invoiceLines.length === 1;
+    const differences = invoiceLines.map((line) => invoiceLineVariance(invoice, line, (po.lines || []).find((entry) => entry.poLineId === line.poLine)?.unitPrice));
+    // The lines the invoice's difference comes from carry it. When no line shows
+    // one (a quantity difference, or prices hidden), each names its type only.
+    const located = differences.some(Boolean);
+    return invoiceLines.map((line, index) => {
+      const varianceAmount = differences[index] || (single ? toNumber(invoice.varianceAmount) : 0);
+      const typed = isNoInvoiceVariance(line.varianceType) && (varianceAmount || !located) ? invoice.varianceType : line.varianceType;
+      return {
       currency: invoice.currency,
       invoiceNumber: invoice.invoiceNumber,
       displayNumber: invoiceNumberOf(invoice),
@@ -881,12 +894,13 @@ function buildInvoiceRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts): In
       invoiceDate: invoice.invoiceDate,
       dueDate: invoice.dueDate,
       matchState: invoiceMatchState(invoice),
-      varianceType: invoiceVarianceLabelKey(line.varianceType || invoice.varianceType),
-      varianceAmount: toNumber(line.varianceAmount ?? invoice.varianceAmount),
-      hasVariance: story.hasVariance,
+      varianceType: invoiceVarianceLabelKey(typed),
+      varianceAmount,
+      hasVariance: story.hasVariance && !isNoInvoiceVariance(typed),
       payment: story.payment ?? null,
-      risk: isNoInvoiceVariance(line.varianceType || invoice.varianceType) ? "低风险" : "需人工复核",
-    }));
+      risk: isNoInvoiceVariance(typed) ? "低风险" : "需人工复核",
+      };
+    });
   });
 }
 
@@ -909,6 +923,7 @@ function matchStatusForLine(row: Omit<MatchEvidenceRow, "status" | "suggestedAct
   return "已匹配";
 }
 
+const NOTHING_TO_DO: [string, string] = ["Nothing to do", "无需处理"];
 const LINE_VARIANCE_STATUSES = new Set(["数量差异", "价格差异", "金额差异"]);
 function suggestedActionForStatus(status: string, invoiceGap = 0): [string, string] {
   if (status === "缺少收货") return ["Record the receipt", "登记收货"];
@@ -918,7 +933,7 @@ function suggestedActionForStatus(status: string, invoiceGap = 0): [string, stri
   if (status === "差异已驳回") return ["Ask the supplier for a corrected invoice", "请供应商更正发票"];
   // Matched so far; the rest of what was received is still to be invoiced.
   if (invoiceGap > MATCH_QTY_EPSILON) return ["Record the supplier invoice for the rest", "为其余数量录入采购发票"];
-  return ["Nothing to do", "无需处理"];
+  return NOTHING_TO_DO;
 }
 
 function buildMatchRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts): MatchEvidenceRow[] {
@@ -991,10 +1006,6 @@ function dataLimitations() {
   ];
 }
 
-function SectionTitle({ title, right }: { title: string; right?: React.ReactNode }) {
-  return <SectionHeader title={title} right={right} />;
-}
-
 
 const STEP_COLORS: Record<TimelineStep["status"], string> = { done: A.success, current: A.blue, warning: A.orange, blocked: A.red, pending: A.gray3 };
 
@@ -1003,7 +1014,7 @@ const STEP_COLORS: Record<TimelineStep["status"], string> = { done: A.success, c
 function PoProgress({ steps }: { steps: TimelineStep[] }) {
   const copy = usePageCopy();
   return (
-    <Card className="p-4" data-testid="po-progress">
+    <Card className="p-4 max-sm:px-2" data-testid="po-progress">
       {/* Five steps fit a phone: no sideways scroll, the labels wrap. */}
       <div>
         <ol className="grid" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
@@ -1011,7 +1022,7 @@ function PoProgress({ steps }: { steps: TimelineStep[] }) {
             const color = STEP_COLORS[step.status];
             const next = steps[index + 1];
             return (
-              <li key={step.label} className="relative px-1 text-center sm:px-2" aria-current={step.status === "current" ? "step" : undefined}>
+              <li key={step.label} className="relative text-center sm:px-2" aria-current={step.status === "current" ? "step" : undefined}>
                 {next ? <span aria-hidden className="absolute left-1/2 top-[7px] h-0.5 w-full" style={{ background: next.status === "pending" ? A.gray4 : color }} /> : null}
                 <span aria-hidden className="relative mx-auto block h-4 w-4 rounded-full" style={{ background: color, boxShadow: `0 0 0 3px ${color}22` }} />
                 <div className="mt-2 text-xs font-semibold leading-4" style={{ color: step.status === "pending" ? A.gray1 : A.label }}>{copy(step.label)}</div>
@@ -1025,41 +1036,48 @@ function PoProgress({ steps }: { steps: TimelineStep[] }) {
   );
 }
 
-// Receipt, invoice and match lines: fixed columns that fit beside the sidebar
-// at 1440px, headers that wrap, the first column pinned when a narrower
-// window scrolls, and an empty state in its own card instead of a row spread
-// across hidden columns. Below 640 px each row is a card (listTableCardsRef):
-// the first column names it, the status column sits beside it, the other
-// cells follow with their column names.
+// The order's receipts, its supplier invoices and their match. The lines above
+// already say what was received and invoiced, so each is a name and one line
+// about it; its lines open under them on a click, when something in them needs
+// someone, or when a link on the page points here.
+function EvidenceFold({ title, line, startOpen = false, reveal, testId, children }: { title: string; line: React.ReactNode; startOpen?: boolean; reveal: boolean; testId: string; children?: React.ReactNode }) {
+  const [open, setOpen] = useState(startOpen);
+  useEffect(() => { if (reveal) setOpen(true); }, [reveal]);
+  return <FoldCard title={title} line={line} open={open} onToggle={() => setOpen(!open)} toggleTestId={`${testId}-toggle`} data-testid={`${testId}-fold`}>{children}</FoldCard>;
+}
+
+// Receipt, invoice and match lines: fixed columns that fit a 750 px window.
+// Below 640 px each row is a card (listTableCardsRef): the first column names
+// it, the status column sits beside it, the other cells follow with their
+// column names.
 type EvidenceColumn<T> = { key: string; label: string; width: number; align?: "right"; render: (row: T) => React.ReactNode };
 const evidenceHeadClass = `px-3 py-2.5 align-bottom ${typography.tableHeader}`;
-function EvidenceTable<T>({ columns, rows, rowKey, emptyText, testId }: { columns: EvidenceColumn<T>[]; rows: T[]; rowKey: (row: T, index: number) => string; emptyText: string; testId: string }) {
-  if (!rows.length) return <Card className="px-4 py-6 text-center text-xs" style={{ color: A.gray2 }} data-testid={testId}>{emptyText}</Card>;
+function EvidenceTable<T>({ columns, rows, rowKey, testId }: { columns: EvidenceColumn<T>[]; rows: T[]; rowKey: (row: T, index: number) => string; testId: string }) {
   const minWidth = columns.reduce((sum, column) => sum + column.width, 0);
   return (
-    <Card className="overflow-hidden" data-testid={testId}>
+    <div className="-mx-5 -mb-5" style={{ borderTop: `0.5px solid ${A.border}` }} data-testid={testId}>
       <div className={tableScrollClass} ref={listTableCardsRef}>
         <table className={`w-full table-fixed text-left ${tableBodyTextClass}`} style={{ minWidth }}>
           <colgroup>{columns.map((column) => <col key={column.key} style={{ width: column.width }} />)}</colgroup>
           <thead>
             <tr style={listHeadRowStyle}>
-              {columns.map((column, index) => (
-                <th key={column.key} scope="col" className={`${evidenceHeadClass} ${column.align === "right" ? "text-right" : "text-left"} ${index === 0 ? "sticky left-0 z-10 bg-white" : ""}`} style={{ color: A.gray1 }}>{column.label}</th>
+              {columns.map((column) => (
+                <th key={column.key} scope="col" className={`${evidenceHeadClass} ${column.align === "right" ? "text-right" : "text-left"}`} style={{ color: A.gray1 }}>{column.label}</th>
               ))}
             </tr>
           </thead>
           <tbody>
             {rows.map((row, rowIndex) => (
               <tr key={rowKey(row, rowIndex)} className={listRowClass} style={listRowStyle(rowIndex, rows.length)}>
-                {columns.map((column, index) => (
-                  <td key={column.key} className={`px-3 py-2.5 align-top ${column.align === "right" ? "text-right tabular-nums" : ""} ${index === 0 ? "sticky left-0 z-[1] bg-white" : ""}`} style={{ color: A.label }}>{column.render(row)}</td>
+                {columns.map((column) => (
+                  <td key={column.key} className={`px-3 py-2.5 align-top ${column.align === "right" ? "text-right tabular-nums" : ""}`} style={{ color: A.label }}>{column.render(row)}</td>
                 ))}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -1181,6 +1199,12 @@ export default function PurchasingOrdersPage({
   }, [canonicalDetailId]);
 
   useEffect(() => loadWorkbench(), [loadWorkbench]);
+  // A change saved in the assistant beside the page shows here too.
+  useEffect(() => {
+    const reread = () => { loadWorkbench(); };
+    window.addEventListener(ORDER_CHANGED_EVENT, reread);
+    return () => window.removeEventListener(ORDER_CHANGED_EVENT, reread);
+  }, [loadWorkbench]);
 
   useEffect(() => {
     setSelectedId(canonicalDetailId);
@@ -1278,18 +1302,19 @@ export default function PurchasingOrdersPage({
   // A fully invoiced order offers no supplier invoice entry, nor its note.
   const selectedPOFullyInvoiced = selectedPO ? fullyInvoiced(selectedPO, facts) : false;
   const orderRevisions = useOrderRevisions(selectedPO?.po || "", selectedPO?.version, Boolean(selectedPO?.revisionCount || selectedPO?.pendingChange));
-  const actionNotes = usePurchaseOrderActionNotes({ status: selectedPO?.status || "", version: selectedPO?.version, nothingToInvoice: selectedPOFullyInvoiced });
+  const actionNotes = usePurchaseOrderActionNotes({ status: selectedPO?.status || "", version: selectedPO?.version });
   // Which rows of the list may offer Receive and Record supplier invoice.
   const entryRules = usePurchaseOrderEntryRules();
   // Open orders whose expected arrival is before today in the workspace's timezone.
   // The workspace's day from the server, as Today counts from (design audit B3).
   const today = workspaceToday;
-  const daysLate = (order: PurchaseOrder) => {
+  const daysPastDue = (order: PurchaseOrder) => {
     const due = dueOf(order);
-    if (!today || !due || !summary?.openPurchaseOrderIds?.includes(order.po)) return 0;
+    if (!today || !due) return 0;
     const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${String(due).slice(0, 10)}T00:00:00Z`)) / 86_400_000);
     return Number.isFinite(days) && days > 0 ? days : 0;
   };
+  const daysLate = (order: PurchaseOrder) => summary?.openPurchaseOrderIds?.includes(order.po) ? daysPastDue(order) : 0;
   const poLineHistoryKeys = new Map((viewMode === "detail" && selectedPO?.lines ? selectedPO.lines : []).map((line) => [line.poLineId, priceHistoryKey({ itemId: line.itemId, unit: line.unit, currency: line.currency || selectedPO?.currency })]));
   const poPriceHistory = usePriceHistory([...poLineHistoryKeys.values()], { excludePurchaseOrderId: selectedPO?.po });
   const sourceOptions = Array.from(new Set(orders.map((order) => order.source || "manual"))).sort();
@@ -1338,11 +1363,6 @@ export default function PurchasingOrdersPage({
   function resetFilters() {
     setFilters(defaultPurchaseOrderWorkbenchFilters);
     setSearchParams({}, { replace: true });
-  }
-
-  function openDetail(poId: string) {
-    setSelectedId(poId);
-    routerNavigate(`/app/procurement/orders/${encodeURIComponent(poId)}`);
   }
 
   function returnToList() {
@@ -1403,12 +1423,6 @@ export default function PurchasingOrdersPage({
     navigateOrderWithReturn(selectedPO, moduleId, focusTarget, label);
   }
 
-  function focusFulfillmentEvidence() {
-    setHighlightedArea("receiving-invoice-variance");
-    fulfillmentFocusRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    window.setTimeout(() => setHighlightedArea(""), 5000);
-  }
-
   // The day the PO was issued to the supplier, in the workspace timezone.
   // "Issue date not recorded" only for a PO that was issued; a PO not issued
   // yet, or received straight from approval, says so instead. An imported order
@@ -1442,18 +1456,22 @@ export default function PurchasingOrdersPage({
     const delayed = delayRisk.delayed && !["cancelled", "closed", "fully_received", "已取消", "已关闭", "已完成"].includes(String(selectedPO.status));
     // Today chases an issued or partly received order that is open and due
     // before the workspace day; only then does the page point there.
-    const chasedOnToday = todayChasesOrder(purchaseOrderStatusCode(selectedPO.status), Boolean(openOrderIds?.has(selectedPO.po)), dueOf(selectedPO) ? String(dueOf(selectedPO)) : null, workspaceToday);
-    const delayNote = delayed
-      ? say(`Was due ${day(selectedPO.eta)}; ${formatNumber(delayRisk.openQty)} still to receive.`, `应于 ${day(selectedPO.eta)} 到货，仍有 ${formatNumber(delayRisk.openQty)} 未收。`)
-      : !selectedPO.eta ? say("No expected arrival date recorded.", "未记录预计到货日期。") : say("Nothing overdue to receive.", "没有逾期未收的数量。");
-    const firstGrn = grns[0];
-    const firstInvoice = invoices[0];
+    // An order opened by its address comes without the list's open orders: it
+    // is open while something is left to receive.
+    const stillOpen = openOrderIds ? openOrderIds.has(selectedPO.po) : delayRisk.openQty > 0;
+    const chasedOnToday = todayChasesOrder(purchaseOrderStatusCode(selectedPO.status), stillOpen, dueOf(selectedPO) ? String(dueOf(selectedPO)) : null, workspaceToday);
+    // Late to arrive: said under the expected arrival. How much is still to
+    // come is the next action beside it.
+    const lateBy = daysPastDue(selectedPO);
+    const delayNote = <span className="block font-medium text-red-700" data-testid="po-late-note">{lateBy > 0
+      ? say(lateBy === 1 ? "1 day late" : `${formatNumber(lateBy)} days late`, `逾期 ${formatNumber(lateBy)} 天`)
+      : say("Some lines are late", "有逾期行")}</span>;
     const issued = issueDateField(selectedPO);
     const openReceipt = (grnId: string) => navigateWithReturn("procurement:receiving", { entityType: "receiving_doc", entityId: grnId }, grnId);
     const canOpenInvoice = canOpenRoute("procurement:bills");
     const openInvoice = (invoiceNumber: string) => navigateWithReturn("procurement:bills", { entityType: "supplier_invoice", entityId: invoiceNumber }, invoiceNumber);
-    // Links to the records this order came from or led to; the order's own
-    // actions are the buttons below them.
+    // Links to the records this order came from; those it led to are lines of
+    // the list under the order, and its own actions the buttons below.
     // A combined order links each of its requests.
     const combinedRequests = (selectedPO.sourceRequestIds || []).map((id, index) => ({ id, number: selectedPO.sourceRequestNumbers?.[index] || id }));
     const relatedLinks = [
@@ -1471,38 +1489,40 @@ export default function PurchasingOrdersPage({
         label: `${say("Source RFQ", "来源询价单")} ${sourceRfqNumber}`,
         onClick: () => navigateWithReturn("procurement:rfq", { entityType: "rfq", entityId: selectedPO.sourceRfq }, sourceRfqNumber),
       }] : []),
-      ...(firstGrn ? [{ key: "receiving", label: copy("查看收货单"), onClick: () => openReceipt(firstGrn.grn) }] : []),
-      ...(firstInvoice ? [{ key: "invoice", label: copy("查看采购发票"), onClick: focusFulfillmentEvidence }] : []),
-      ...(firstGrn || firstInvoice ? [{ key: "match", label: copy("查看三单匹配"), onClick: focusFulfillmentEvidence }] : []),
     ];
-    // The order status ("Partially received") already says what a receiving
-    // status of the same words would (compared in English, where the two
-    // vocabularies share their labels).
-    const receiptStatusRepeatsOrder = pageCopy(receivedStatus(selectedPO, facts), "en-US") === workspaceCopy(String(selectedPO.status), "en-US");
+    // Beside the workflow buttons: the supplier's invoice, which can arrive
+    // before or after the goods (none once every line is invoiced), and the
+    // order as a document to print or save, which the buyer sends. One is in
+    // the row when it comes next, the document of an approved order or the
+    // invoice of a received one; until then it is in the menu.
+    const receivable = entryRules.canReceive(selectedPO.status);
+    const approved = purchaseOrderStatusCode(selectedPO.status) === "approved";
+    const otherSteps = [
+      ...(entryRules.canRecordBill(selectedPO.status) && !selectedPOFullyInvoiced ? [{ testId: "record-bill", label: say("Record supplier invoice", "录入采购发票"), to: recordBillPath(selectedPO.po), shown: !receivable && !approved, next: true }] : []),
+      ...(canOpenRoute("procurement:order-document") ? [{ testId: "po-open-document", label: t("documents.openPo"), to: `/app/procurement/orders/${encodeURIComponent(selectedPO.po)}/document`, shown: approved || !receivable, next: false }] : []),
+    ];
+    const stepsShown = otherSteps.filter((step) => step.shown);
+    const stepsInMenu = otherSteps.filter((step) => !step.shown);
     const orderWords = words(selectedPO.currency);
     const nextAction = poActionText(nextActionForPo(selectedPO, facts), orderWords);
     const payment = paymentOf(selectedPO, facts);
     const overviewFields: OverviewField[] = [
-      { label: combinedRequests.length > 1 ? say("Source PRs (combined)", "来源采购申请（合并）") : say("Source PR", "来源采购申请"), value: combinedRequests.length > 1 ? combinedRequests.map((entry) => entry.number).join(", ") : selectedPO.sourceRequest ? sourceRequestNumber : copy("未从采购申请创建") },
-      // A PO need not come from a request or an RFQ: neither is a gap (owner, 2026-11-03).
-      { label: copy("来源询价单"), value: selectedPO.sourceRfq ? sourceRfqNumber : copy(selectedPO.sourceRequest ? "未经询价，由采购申请创建" : "未经询价") },
-      { label: supplierLabel, value: selectedPO.supplier },
+      // The request and the RFQ it came from are the links above; the supplier
+      // stands under the number.
       { label: copy("采购负责人"), value: selectedPO.owner },
       ...(selectedPO.importedNumber ? [{ label: say("Earlier number", "原单号"), value: selectedPO.importedNumber }, { label: say("Order date", "下单日期"), value: day(selectedPO.orderDate) }, { label: say("Imported", "导入日期"), value: day(selectedPO.created) }] : [{ label: copy("创建日期"), value: day(selectedPO.created) }]),
       ...(selectedPO.importedNumber && !selectedPO.issuedAt ? [] : [{ label: issued.label, value: day(issued.value) }]),
-      { label: copy("预计到货"), value: day(selectedPO.eta) },
-      { label: copy("目标仓库"), value: poLines[0]?.warehouse || warehouseName(selectedPO.warehouseId) || copy("目标仓库待补齐") },
-      { label: copy("订单金额"), value: fmt(poAmount(selectedPO)) },
-      ...(receiptStatusRepeatsOrder ? [] : [{ label: copy("收货状态"), value: statusChip(receivedStatus(selectedPO, facts)) }]),
-      { label: copy("发票状态"), value: statusChip(invoiceStatus(selectedPO, facts)) },
-      { label: copy("匹配状态"), value: statusChip(matchStatus(selectedPO, facts)) },
-      // Paid, partly paid or outstanding on the approved supplier invoices, with the amounts.
-      { label: say("Payment", "付款"), value: <StatusChip label={paymentStateLabel(payment.state, language)} tone={PAYMENT_TONES[payment.state]} testId="po-payment-status" />, helper: paymentAmountsText(payment, orderWords) || undefined },
-      { label: copy("当前下一步"), value: <span data-testid="po-next-action">{nextAction}</span> },
-      // Plain words: is anything late to arrive? The note says what.
+      // A late order says so here, not in a field of its own (owner 12/26).
       // The follow-up to the supplier is drafted on Today (decision cards); a
       // late order's page says where, with a link (product review 2026-11-20).
-      { label: say("Late deliveries", "逾期未到"), value: <StatusChip label={delayed ? say("Some lines are late", "有逾期行") : say("None", "无")} tone={delayed ? "warning" : "success"} />, helper: chasedOnToday ? <>{delayNote}{" "}<Link to="/app/overview/risks#today-decisions" className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" data-testid="po-late-follow-up">{say("Follow up with the supplier on Today", "在今日页催办供应商")}</Link></> : delayNote },
+      { label: copy("预计到货"), value: day(selectedPO.eta), helper: !delayed ? undefined : chasedOnToday ? <>{delayNote}{" "}<Link to="/app/overview/risks#today-decisions" className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" data-testid="po-late-follow-up">{say("Follow up with the supplier on Today", "在今日页催办供应商")}</Link></> : delayNote },
+      { label: copy("目标仓库"), value: poLines[0]?.warehouse || warehouseName(selectedPO.warehouseId) || copy("目标仓库待补齐") },
+      { label: copy("订单金额"), value: fmt(poAmount(selectedPO)) },
+      // How far receiving, invoicing and matching got is on the step line below,
+      // in the same words. Payment is here once there is something to pay:
+      // paid, partly paid or outstanding, with the amounts.
+      ...(payment.state === "none" ? [] : [{ label: say("Payment", "付款"), value: <StatusChip label={paymentStateLabel(payment.state, language)} tone={PAYMENT_TONES[payment.state]} testId="po-payment-status" />, helper: paymentAmountsText(payment, orderWords) || undefined }]),
+      { label: copy("当前下一步"), value: <span data-testid="po-next-action">{nextAction}</span> },
     ];
     const lineLabel = poLineLabel;
     const qty = (value: number, unit: string) => `${formatNumber(value)} ${unitLabel(unit, language, value)}`;
@@ -1512,67 +1532,60 @@ export default function PurchasingOrdersPage({
       {numbers.length > 2 ? ` ${say(`+${formatNumber(numbers.length - 2)} more`, `等 ${formatNumber(numbers.length)} 张`)}` : null}
     </>;
     const grnColumns: EvidenceColumn<GrnEvidenceRow>[] = [
-      { key: "grn", label: say("Receipt", "收货单"), width: 180, render: (row) => <>
+      { key: "grn", label: say("Receipt", "收货单"), width: 190, render: (row) => <>
         <button type="button" className={`${tableLinkClass} ${evidenceLinkClass} whitespace-nowrap text-blue-600`} onClick={() => openReceipt(row.grn)} data-testid="po-receipt-number">{row.receiptNumber}</button>
-        <Sub><span className="whitespace-nowrap" title={lineIdTitle(row.grnLineId)}>{lineName(row.grnLineNumber)}</span></Sub>
-      </> },
-      { key: "poLine", label: say("PO line", "采购订单行"), width: 200, render: (row) => <>
-        <div className="whitespace-nowrap">{lineLabel(row.poLineId)}</div>
-        <Sub>{copy(row.sku)}</Sub>
+        <Sub><span title={lineIdTitle(row.grnLineId)}>{lineLabel(row.poLineId)} · {copy(row.sku)}</span></Sub>
       </> },
       // Accepted into stock, with what was rejected beside it.
-      { key: "receivedQty", label: copy("收货数量"), width: 130, align: "right", render: (row) => <span data-testid="po-receipt-quantity">
+      { key: "receivedQty", label: copy("收货数量"), width: 110, align: "right", render: (row) => <span data-testid="po-receipt-quantity">
         <span className="whitespace-nowrap">{qty(row.acceptedQty, row.unit)}</span>
         {row.rejectedQty > 0 ? <> <span className="whitespace-nowrap">{say(`(${formatNumber(row.rejectedQty)} rejected)`, `（拒收 ${formatNumber(row.rejectedQty)}）`)}</span></> : null}
       </span> },
-      { key: "arrived", label: copy("收货日期"), width: 130, render: (row) => <>
+      { key: "arrived", label: copy("收货日期"), width: 120, render: (row) => <>
         <div className="whitespace-nowrap">{day(row.arrived) || "—"}</div>
         <Sub>{copy(row.receiver)}</Sub>
       </> },
       // The accepted quantity at the PO price, to the cent.
-      { key: "lineAmount", label: copy("行金额"), width: 130, align: "right", render: (row) => <>
+      { key: "lineAmount", label: copy("行金额"), width: 110, align: "right", render: (row) => <>
         <div className="whitespace-nowrap" data-testid="po-receipt-amount">{fmt(hideAmounts ? null : amountOrNull(row.lineAmount))}</div>
         <Sub><span className="whitespace-nowrap">{fmt(hideAmounts ? null : amountOrNull(row.unitPrice))} / {unitLabel(row.unit, language, 1)}</span></Sub>
       </> },
-      { key: "status", label: copy("收货状态"), width: 150, render: (row) => <>
+      { key: "status", label: copy("收货状态"), width: 160, render: (row) => <>
         <StatusChip label={codeLabel(row.receiptStatus)} tone={statusToneOf(row.receiptStatus)} />
-        <Sub>{say("QC: ", "质检：")}{copy(row.qcStatus)}</Sub>
+        {/* A line that passed says nothing about it. */}
+        {row.qcStatus !== "通过" ? <Sub>{say("QC: ", "质检：")}{copy(row.qcStatus)}</Sub> : null}
         {/* The rejected quantity with the reason recorded on the receipt, and the way to it. */}
         {row.rejectedQty > 0 ? <Sub>
           <span data-testid="po-receipt-rejection">{say(`${formatNumber(row.rejectedQty)} rejected: `, `拒收 ${formatNumber(row.rejectedQty)}：`)}{row.rejectionReason || say("no reason recorded", "未记录原因")}</span>
           {" · "}<button type="button" className={`${evidenceLinkClass} text-blue-600 hover:underline`} onClick={() => openReceipt(row.grn)}>{say("View receipt", "查看收货单")}</button>
         </Sub> : null}
+        {/* The supplier invoice lines that name this receipt line, by number. */}
+        <Sub><span className="break-words" title={row.invoiceLineIds.length ? lineIdTitle(row.invoiceLineIds[0]) : undefined} data-testid="po-receipt-invoice">{row.invoiceLineIds.length
+          ? <>{invoiceLineLabel(row.invoiceLineIds[0])}{row.invoiceLineIds.length > 1 ? say(` +${formatNumber(row.invoiceLineIds.length - 1)} more`, ` 等 ${formatNumber(row.invoiceLineIds.length)} 行`) : ""}</>
+          : say("Not invoiced yet", "尚未开票")}</span></Sub>
       </> },
-      // The supplier invoice lines that name this receipt line, by number.
-      { key: "invoiceLine", label: say("Invoice line", "发票行"), width: 180, render: (row) => row.invoiceLineIds.length ? <>
-        <div className="break-words" title={lineIdTitle(row.invoiceLineIds[0])} data-testid="po-receipt-invoice">{invoiceLineLabel(row.invoiceLineIds[0])}{row.invoiceLineIds.length > 1 ? say(` +${formatNumber(row.invoiceLineIds.length - 1)} more`, ` 等 ${formatNumber(row.invoiceLineIds.length)} 行`) : ""}</div>
-        <Sub>{say("Counted in the invoice match", "已计入发票匹配")}</Sub>
-      </> : <div style={{ color: A.sub }} data-testid="po-receipt-invoice">{say("Not invoiced yet", "尚未开票")}</div> },
     ];
     const invoiceColumns: EvidenceColumn<InvoiceEvidenceRow>[] = [
-      { key: "invoice", label: say("Supplier invoice", "采购发票"), width: 180, render: (row) => <>
+      { key: "invoice", label: say("Supplier invoice", "采购发票"), width: 190, render: (row) => <>
         {canOpenInvoice
           ? <button type="button" className={`${tableLinkClass} ${evidenceLinkClass} whitespace-nowrap text-blue-600`} onClick={() => openInvoice(row.invoiceNumber)} data-testid="po-invoice-number">{row.displayNumber}</button>
           : <span className="whitespace-nowrap font-medium" style={{ color: A.blue }} data-testid="po-invoice-number">{row.displayNumber}</span>}
-        <Sub><span className="whitespace-nowrap" title={lineIdTitle(row.invoiceLineId)}>{lineName(row.invoiceLineNumber)}</span></Sub>
+        <Sub><span title={lineIdTitle(row.invoiceLineId)}>{lineLabel(row.poLineId)} · {copy(row.sku)}</span></Sub>
+        <Sub><span title={lineIdTitle(row.grnLineId)}>{say("Receipt: ", "收货：")}{receiptLineLabel(row.grnLineId) || say("not linked", "未关联")}</span></Sub>
       </> },
-      { key: "poLine", label: say("PO line", "采购订单行"), width: 210, render: (row) => <>
-        <div className="whitespace-nowrap">{lineLabel(row.poLineId)}</div>
-        <Sub>{copy(row.sku)}</Sub>
-        <Sub><span className="whitespace-nowrap" title={lineIdTitle(row.grnLineId)}>{say("Receipt: ", "收货：")}{receiptLineLabel(row.grnLineId) || say("not linked", "未关联")}</span></Sub>
-      </> },
-      { key: "quantity", label: copy("开票数量"), width: 120, align: "right", render: (row) => <>
+      { key: "quantity", label: copy("开票数量"), width: 110, align: "right", render: (row) => <>
         <div className="whitespace-nowrap">{qty(row.quantity, row.unit)}</div>
         <Sub><span className="whitespace-nowrap">@ {formatCurrencyAmount(row.unitPrice, row.currency)}</span></Sub>
       </> },
-      { key: "invoiceAmount", label: copy("发票金额"), width: 120, align: "right", render: (row) => <span className="whitespace-nowrap">{formatCurrencyAmount(row.invoiceAmount, row.currency)}</span> },
-      { key: "totalAmount", label: say("Total incl. tax", "含税总额"), width: 140, align: "right", render: (row) => {
+      { key: "invoiceAmount", label: copy("发票金额"), width: 140, align: "right", render: (row) => {
         // What is paid on this invoice, once it is approved for payment.
         const paid = paymentSummary([{ hasVariance: false, payment: row.payment }]);
         const paidText = paymentAmountsText(paid, storyWords(language, formatNumber, row.currency));
         return <>
-          <div className="whitespace-nowrap font-medium">{formatCurrencyAmount(row.totalAmount, row.currency)}</div>
-          <Sub><span className="whitespace-nowrap">{copy("税额")} {formatCurrencyAmount(row.taxAmount, row.currency)}</span></Sub>
+          <div className="whitespace-nowrap font-medium">{formatCurrencyAmount(row.invoiceAmount, row.currency)}</div>
+          {/* Without tax the amount is the total. */}
+          {row.taxAmount ? <Sub><span className="whitespace-nowrap">{copy("税额")} {formatCurrencyAmount(row.taxAmount, row.currency)}</span></Sub> : null}
+          {row.taxAmount ? <Sub><span className="whitespace-nowrap">{say("Total", "合计")} {formatCurrencyAmount(row.totalAmount, row.currency)}</span></Sub> : null}
           {/* "Paid", or what is paid and still open; the state alone when amounts are hidden. */}
           {paid.state !== "none" ? <Sub><span data-testid="po-invoice-payment">{paid.state === "paid" || !paidText ? paymentStateLabel(paid.state, language) : paidText}</span></Sub> : null}
         </>;
@@ -1581,61 +1594,78 @@ export default function PurchasingOrdersPage({
         <div className="whitespace-nowrap">{day(row.invoiceDate) || "—"}</div>
         <Sub><span className="whitespace-nowrap">{say("Due", "到期")} {day(row.dueDate) || "—"}</span></Sub>
       </> },
-      { key: "matchStatus", label: copy("匹配状态"), width: 160, render: (row) => <>
+      { key: "matchStatus", label: copy("匹配状态"), width: 130, render: (row) => <>
         {statusChip(row.matchState)}
         {row.hasVariance ? <Sub>{copy(row.varianceType)}{row.varianceAmount ? <> · <span className="whitespace-nowrap">{formatCurrencyAmount(row.varianceAmount, row.currency)}</span></> : null}</Sub> : null}
       </> },
     ];
     // Price and amount differences only mean something once the line is invoiced.
     const invoiced = (row: MatchEvidenceRow) => row.invoiceQty > 0 || !["尚未开票", ""].includes(row.invoiceLineId);
+    const waiting = (row: MatchEvidenceRow) => row.status === "缺少收货" && row.receivedQty === 0 && !invoiced(row);
     const matchMoney = (value: number) => fmt(hideAmounts ? null : value);
     // A variance with its sign: +$200.00 over the PO price, -$50.00 under it.
     const signedMoney = (value: number) => (hideAmounts ? fmt(null) : `${value >= MATCH_MONEY_EPSILON ? "+" : ""}${fmt(Math.abs(value) < MATCH_MONEY_EPSILON ? 0 : value)}`);
     const matchColumns: EvidenceColumn<MatchEvidenceRow>[] = [
       // The line with every receipt and supplier invoice on it, by number.
-      { key: "poLine", label: say("PO line", "采购订单行"), width: 220, render: (row) => <>
+      { key: "poLine", label: say("PO line", "采购订单行"), width: 160, render: (row) => <>
         <div className="whitespace-nowrap">{lineLabel(row.poLineId)}</div>
         <Sub><span data-testid="po-match-receipts">{row.receiptIds.length ? <>{say(row.receiptIds.length > 1 ? "Receipts: " : "Receipt: ", "收货：")}{someNumbers(row.receiptIds.map(receiptNumberFor))}</> : say("Receipt: none yet", "收货：尚无")}</span></Sub>
         <Sub><span data-testid="po-match-invoices">{row.invoiceIds.length ? <>{say(row.invoiceIds.length > 1 ? "Invoices: " : "Invoice: ", "发票：")}{someNumbers(row.invoiceIds.map(invoiceNumberFor))}</> : say("Invoice: none yet", "发票：尚无")}</span></Sub>
       </> },
-      { key: "poQty", label: copy("订购数量"), width: 80, align: "right", render: (row) => formatNumber(row.poQty) },
-      { key: "receivedQty", label: copy("已收数量"), width: 110, align: "right", render: (row) => <>
-        {formatNumber(row.receivedQty)}
+      { key: "quantity", label: say("Quantity", "数量"), width: 150, render: (row) => <>
+        <div className="whitespace-nowrap">{say("Ordered", "订购")} {formatNumber(row.poQty)}</div>
+        <div className="whitespace-nowrap">{say("Received", "已收")} {formatNumber(row.receivedQty)}</div>
+        <div className="whitespace-nowrap">{say("Invoiced", "已开票")} {formatNumber(row.invoiceQty)}</div>
         {/* Still to receive on the order: information, not a match variance. */}
         {row.receivingGap > 0 ? <Sub>{say(`${formatNumber(row.receivingGap)} still to receive`, `仍待收货 ${formatNumber(row.receivingGap)}`)}</Sub> : null}
-      </> },
-      { key: "invoiceQty", label: copy("开票数量"), width: 120, align: "right", render: (row) => <>
-        {formatNumber(row.invoiceQty)}
         {row.qtyVariance > 0
           ? <Sub>{say(`${formatNumber(row.qtyVariance)} more than received`, `超出已收 ${formatNumber(row.qtyVariance)}`)}</Sub>
           : row.invoiceGap > 0 && invoiced(row) ? <Sub>{say(`${formatNumber(row.invoiceGap)} received, not invoiced`, `已收未开票 ${formatNumber(row.invoiceGap)}`)}</Sub> : null}
       </> },
-      { key: "unitPrice", label: copy("单价"), width: 130, align: "right", render: (row) => <>
+      { key: "unitPrice", label: copy("单价"), width: 110, align: "right", render: (row) => <>
         <div className="whitespace-nowrap">{say("PO", "订单")} {matchMoney(row.poUnitPrice)}</div>
-        <Sub><span className="whitespace-nowrap">{say("Invoice", "发票")} {invoiced(row) ? matchMoney(row.invoiceUnitPrice) : "—"}</span></Sub>
+        <div className="whitespace-nowrap">{say("Invoice", "发票")} {invoiced(row) ? matchMoney(row.invoiceUnitPrice) : "—"}</div>
       </> },
-      // The invoiced quantity at the PO price against what was invoiced, net of tax.
-      { key: "amount", label: say("Amount (net)", "金额（不含税）"), width: 160, align: "right", render: (row) => invoiced(row) ? <>
+      // The invoiced quantity at the PO price against what was invoiced, net
+      // of tax, and the difference when there is one.
+      { key: "amount", label: say("Amount (net)", "金额（不含税）"), width: 140, align: "right", render: (row) => invoiced(row) ? <>
         <div className="whitespace-nowrap">{say("Expected", "应开")} {matchMoney(row.expectedAmount)}</div>
-        <Sub><span className="whitespace-nowrap">{say("Invoiced", "发票")} {matchMoney(row.invoiceAmount)}</span></Sub>
-        {row.taxAmount ? <Sub><span className="whitespace-nowrap">{copy("税额")} {matchMoney(row.taxAmount)}</span></Sub> : null}
-      </> : "—" },
-      { key: "amountVariance", label: copy("金额差异"), width: 140, align: "right", render: (row) => invoiced(row) ? <>
-        <div className="whitespace-nowrap font-medium">{signedMoney(row.amountVariance)}</div>
+        <div className="whitespace-nowrap">{say("Invoiced", "发票")} {matchMoney(row.invoiceAmount)}</div>
+        {Math.abs(row.amountVariance) >= MATCH_MONEY_EPSILON ? <div className="whitespace-nowrap font-semibold">{copy("金额差异")} {signedMoney(row.amountVariance)}</div> : null}
         {Math.abs(row.priceVariance) >= MATCH_MONEY_EPSILON ? <Sub><span className="whitespace-nowrap">{say("Price", "价格")} {signedMoney(row.priceVariance)}</span></Sub> : null}
+        {row.taxAmount ? <Sub><span className="whitespace-nowrap">{copy("税额")} {matchMoney(row.taxAmount)}</span></Sub> : null}
       </> : "—" },
       // A line with nothing received and nothing invoiced is simply waiting:
       // gray, not the orange of a receipt missing behind an invoice.
-      { key: "status", label: copy("匹配状态"), width: 170, render: (row) => row.status === "缺少收货" && row.receivedQty === 0 && !invoiced(row) ? <>
+      { key: "status", label: copy("匹配状态"), width: 130, render: (row) => waiting(row) ? <>
         <StatusChip label={copy("未收货")} tone="neutral" />
       </> : <>
         {statusChip(row.status)}
-        <Sub>{say(...row.suggestedAction)}</Sub>
+        {row.suggestedAction[0] !== NOTHING_TO_DO[0] ? <Sub>{say(...row.suggestedAction)}</Sub> : null}
       </> },
     ];
 
     // Nothing received and nothing invoiced: the match reads as one sentence.
     const nothingToMatch = grnRows.length === 0 && invoiceRows.length === 0;
+    // Each part in one line: which record, or how many, and how much.
+    const noneYet = say("None yet", "暂无");
+    const units = new Set(grnRows.map((row) => row.unit));
+    const rejected = grnRows.reduce((sum, row) => sum + row.rejectedQty, 0);
+    const receiptsLine = [
+      grns.length === 1 ? receiptNumberOf(grns[0]) : say(`${formatNumber(grns.length)} receipts`, `${formatNumber(grns.length)} 张`),
+      units.size === 1 ? qty(grnRows.reduce((sum, row) => sum + row.acceptedQty, 0), grnRows[0].unit) : "",
+      rejected > 0 ? say(`${formatNumber(rejected)} rejected`, `拒收 ${formatNumber(rejected)}`) : "",
+      grns.length === 1 ? day(grns[0].arrived) : "",
+    ].filter(Boolean).join(" · ");
+    const invoiceCurrencies = new Set(invoiceRows.map((row) => row.currency));
+    const invoicesLine = [
+      invoices.length === 1 ? invoiceNumberOf(invoices[0]) : say(`${formatNumber(invoices.length)} invoices`, `${formatNumber(invoices.length)} 张`),
+      invoiceCurrencies.size === 1 && !hideAmounts ? formatCurrencyAmount(roundCents(invoiceRows.reduce((sum, row) => sum + row.totalAmount, 0)), invoiceRows[0].currency) : "",
+    ].filter(Boolean).join(" · ");
+    // "Matched" when every line is; else how many are what.
+    const matchCounts = [...matchRows.reduce((counts, row) => { const label = copy(waiting(row) ? "未收货" : row.status); return counts.set(label, (counts.get(label) || 0) + 1); }, new Map<string, number>())];
+    const matchLine = matchCounts.length === 1 ? matchCounts[0][0] : matchCounts.map(([label, count]) => `${label} ${formatNumber(count)}`).join(" · ");
+    const matchNeedsReview = matchRows.some((row) => LINE_VARIANCE_STATUSES.has(row.status) || row.status === "已票未收" || row.status === "差异已驳回");
 
     // The order's number is the heading with its status beside it; "Purchase
     // order · supplier" under it; the next steps sit in the same header card.
@@ -1649,153 +1679,93 @@ export default function PurchasingOrdersPage({
         statusTone={poStatusToneOf(selectedPO.status)}
         subtitle={selectedPO.supplier}
         header={<div className="space-y-3" data-testid="po-header-actions">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {relatedLinks.length > 0 && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <nav aria-label={say("Related records", "相关单据")} className="flex flex-wrap items-center gap-x-4 gap-y-1">
               {relatedLinks.map((link) => (
                 <button key={link.key} type="button" onClick={link.onClick} className={relatedLinkClass}>{link.label}</button>
               ))}
             </nav>
-          </div>
-          {/* The step that moves the order on is the one blue button; the
-              document and supplier invoice entry sit to the right. */}
+          </div>}
+          {/* The step that moves the order on is the one blue button; what can
+              wait is behind the dots. */}
           <div className="flex flex-wrap items-center gap-2">
-            <PurchaseOrderReceiveAction poId={selectedPO.po} status={selectedPO.status} showNote={false} />
+            <PurchaseOrderReceiveAction poId={selectedPO.po} status={selectedPO.status} />
             <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} showNote={false}>
               <PurchaseOrderDraftEdit poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} onChanged={loadWorkbench} />
               {unsentRevision(selectedPO) && <PurchaseOrderRevisionSent poId={selectedPO.po} number={selectedPONumber} version={selectedPO.version} revisionNumber={selectedPO.revisionNumber || 0} onChanged={loadWorkbench} />}
               <PurchaseOrderChange poId={selectedPO.po} number={selectedPONumber} status={purchaseOrderStatusCode(selectedPO.status)} changePending={Boolean(selectedPO.pendingChange)} onChanged={loadWorkbench} />
             </PurchaseOrderWorkflowActions>
-            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-              {/* A bill can arrive before or after the goods; none once every line is invoiced. */}
-              {BILLABLE_PO_STATUSES.has(selectedPO.status) && !selectedPOFullyInvoiced && <span className="inline-flex"><RecordBillAction purchaseOrderId={selectedPO.po} /></span>}
-              {/* The PO as a document to print or save as PDF; the buyer sends it. */}
-              {canOpenRoute("procurement:order-document") && (
-                <button
-                  type="button"
-                  data-testid="po-open-document"
-                  onClick={() => routerNavigate(`/app/procurement/orders/${encodeURIComponent(selectedPO.po)}/document`)}
-                  className={poSecondaryButtonClass}
-                >
-                  {t("documents.openPo")}
-                </button>
-              )}
-            </div>
+            {stepsShown.map((step) => <button key={step.testId} type="button" data-testid={step.testId} onClick={() => routerNavigate(step.to)} className={step.next ? listButtonClass.primary : poSecondaryButtonClass}>{step.label}</button>)}
+            {stepsInMenu.length > 0 && <RowMenu label={copy("更多")} testId="po-more">
+              {stepsInMenu.map((step) => <button key={step.testId} type="button" data-testid={step.testId} onClick={() => routerNavigate(step.to)} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50">{step.label}</button>)}
+            </RowMenu>}
           </div>
           {actionNotes.length ? <p className="text-[11px] leading-4" style={{ color: A.sub }} data-testid="po-action-notes">{actionNotes.join(" ")}</p> : null}
         </div>}
+        facts={overviewFields}
+        factsTestId="po-overview"
       >
         <PurchaseOrderWaitingChange order={orderRevisions} number={selectedPONumber} onChanged={loadWorkbench} />
-
-        <div>
-          <SectionTitle title={copy("概览")} />
-          <OverviewFields fields={overviewFields} />
-        </div>
 
         <PoProgress steps={poTimeline(selectedPO, facts, day, orderWords)} />
 
         <div>
-          <SectionTitle title={say("PO line items", "采购订单明细行")} right={<span className="text-xs" style={{ color: A.sub }}>{say(`${formatNumber(poLines.length)} ${poLines.length === 1 ? "line" : "lines"}`, `${formatNumber(poLines.length)} 行`)}</span>} />
+          {/* The columns say what they are, so the name is for a screen reader. */}
+          <h2 className="sr-only">{say("PO line items", "采购订单明细行")}</h2>
           <PurchaseOrderLineCards
             rows={poLines}
             currency={selectedPO.currency}
             closeAction={(line, quantity) => closableLines.has(line.poLineId) ? <PurchaseOrderLineClose poId={selectedPO.po} version={selectedPO.version} lineId={line.poLineId} item={line.sku} quantity={quantity} onChanged={loadWorkbench} /> : null}
             priceHistory={(poLineId) => poLineHistoryKeys.get(poLineId) ? (
               <div className="mt-1">
-                <PriceHistoryFacts history={poPriceHistory.histories.get(poLineHistoryKeys.get(poLineId) || "")} state={poPriceHistory.state} testId={`po-line-price-history-${poLineId}`} excludesThisOrder compact supplierId={selectedPO.supplierId} />
+                <PriceHistoryFacts history={poPriceHistory.histories.get(poLineHistoryKeys.get(poLineId) || "")} state={poPriceHistory.state} testId={`po-line-price-history-${poLineId}`} excludesThisOrder supplierId={selectedPO.supplierId} />
               </div>
             ) : null}
           />
         </div>
 
+        <FoldList data-testid="po-records">
         {/* Read again when the order changes, as recording a supplier reply's dates does. */}
         <PurchaseOrderPromiseDates key={`${selectedPO.po}:${selectedPO.version ?? ""}`} poId={selectedPO.po} onChanged={loadWorkbench} />
         <PurchaseOrderRevisionHistory order={orderRevisions} />
         <SupplierReplies orderId={selectedPO.po} orderStatus={String(selectedPO.status || "")} entry="order" onRecorded={loadWorkbench} />
 
-        <section
+        {/* Nothing received or invoiced yet: the step line above says so. */}
+        {(!nothingToMatch || highlightedArea) && <section
           ref={fulfillmentFocusRef}
           data-testid="po-fulfillment-focus"
           data-focus-highlight={highlightedArea === "receiving-invoice-variance" || highlightedArea === "receiving" || highlightedArea === "invoice" || highlightedArea === "exception" ? "true" : "false"}
-          className="scroll-mt-20 space-y-5 rounded-xl p-2 transition-all"
-          style={highlightedArea && highlightedArea !== "evidence" ? { background: "#fff8e6", boxShadow: `0 0 0 2px ${A.orange}55` } : undefined}
+          className="scroll-mt-20 divide-y divide-slate-100 transition-colors duration-300"
+          style={highlightedArea && highlightedArea !== "evidence" ? { background: "rgba(37,99,235,0.06)" } : undefined}
         >
           {highlightedArea && highlightedArea !== "evidence" ? (
-            <Card className="p-3" style={{ background: "#fffaf0", borderColor: `${A.orange}55` }}>
-              <div className="text-xs font-semibold" style={{ color: A.orange }}>{copy("AI 已定位：收货、发票差异与建议下一步")}</div>
+            <div className="px-5 py-3">
+              <div className="text-xs font-semibold" style={{ color: A.label }}>{copy("AI 已定位：收货、发票差异与建议下一步")}</div>
               <div className="mt-1 text-[11px] leading-5" style={{ color: A.gray1 }}>
                 {copy(receivedStatus(selectedPO, facts))} · {copy(invoiceStatus(selectedPO, facts))}{copy("· 建议：")}{nextAction}
               </div>
-            </Card>
+            </div>
           ) : null}
-        <div>
-          <SectionTitle title={say("Receipt lines", "收货明细行")} right={<span className="text-xs" style={{ color: A.sub }}>{copy("对照采购订单查看实收、质检和差异记录。")}</span>} />
-          <EvidenceTable
-            testId="po-receipt-lines"
-            rows={grnRows}
-            rowKey={(row) => `${row.grn}:${row.grnLineId}`}
-            emptyText={say("No receipts for this PO yet.", "该采购订单暂无收货记录。")}
-            columns={grnColumns}
-          />
-        </div>
+        {!nothingToMatch && <>
+        <EvidenceFold key={`receipts:${selectedPO.po}`} testId="po-receipt-lines" title={say("Receipts", "收货")} line={grnRows.length ? receiptsLine : noneYet} reveal={Boolean(highlightedArea)}>
+          {grnRows.length > 0 && <EvidenceTable testId="po-receipt-lines" rows={grnRows} rowKey={(row) => `${row.grn}:${row.grnLineId}`} columns={grnColumns} />}
+        </EvidenceFold>
+        <EvidenceFold key={`invoices:${selectedPO.po}`} testId="po-invoice-lines" title={say("Supplier invoices", "采购发票")} line={invoiceRows.length ? invoicesLine : noneYet} reveal={Boolean(highlightedArea)}>
+          {invoiceRows.length > 0 && <EvidenceTable testId="po-invoice-lines" rows={invoiceRows} rowKey={(row) => `${row.invoiceNumber}:${row.invoiceLineId}`} columns={invoiceColumns} />}
+        </EvidenceFold>
+        <EvidenceFold key={`match:${selectedPO.po}:${matchNeedsReview}`} testId="po-match-lines" title={copy("三单匹配")} line={matchLine} startOpen={matchNeedsReview} reveal={Boolean(highlightedArea)}>
+          <EvidenceTable testId="po-match-lines" rows={matchRows} rowKey={(row) => row.poLineId} columns={matchColumns} />
+        </EvidenceFold>
+        </>}
+        </section>}
 
-        <div>
-          <SectionTitle title={say("Supplier invoice lines", "采购发票明细行")} />
-          <EvidenceTable
-            testId="po-invoice-lines"
-            rows={invoiceRows}
-            rowKey={(row) => `${row.invoiceNumber}:${row.invoiceLineId}`}
-            emptyText={copy("当前采购订单暂无发票行。")}
-            columns={invoiceColumns}
-          />
-        </div>
-        <div>
-          <SectionTitle title={copy("三单匹配")} right={nothingToMatch ? null : <span className="text-xs" style={{ color: A.sub }}>{say("One row per PO line: invoiced vs PO price and received quantity", "按采购订单行核对：开票对照订单价与已收数量")}</span>} />
-          {nothingToMatch && matchRows.length ? (
-            <Card className="p-4 text-xs leading-5" style={{ color: A.sub }} data-testid="po-match-lines" data-match-state="nothing-yet">
-              {matchRows.length === 1 ? say(
-                "Nothing to match yet. The line is matched once its goods are received and the supplier invoice is recorded.",
-                "尚无可匹配。该行在收货并录入供应商发票后进行匹配。",
-              ) : say(
-                `Nothing to match yet. Each of the ${formatNumber(matchRows.length)} lines is matched once its goods are received and the supplier invoice is recorded.`,
-                `尚无可匹配。${formatNumber(matchRows.length)} 行均在收货并录入供应商发票后逐行匹配。`,
-              )}
-            </Card>
-          ) : (
-            <EvidenceTable
-              testId="po-match-lines"
-              rows={matchRows}
-              rowKey={(row) => row.poLineId}
-              emptyText={copy("当前采购订单没有明细行。")}
-              columns={matchColumns}
-            />
-          )}
-        </div>
-
-        </section>
-
-
-        <DocumentTotals
-          totals={[
-            { label: copy("订单金额"), value: fmt(poAmount(selectedPO)), tone: "info" },
-            { label: say("PO lines", "采购订单行"), value: formatNumber(poLines.length) },
-            { label: say("Receipt lines", "收货行"), value: formatNumber(grnRows.length), tone: grnRows.length ? "success" : undefined },
-            { label: say("Invoice lines", "发票行"), value: formatNumber(invoiceRows.length), tone: invoiceRows.length ? "success" : undefined },
-          ]}
-          columns={4}
+        <DocumentHistoryPanel
+          title={copy("变更记录")}
+          entityType="purchaseOrder"
+          entityId={selectedPO.po}
+          refreshKey={selectedPO.lastAuditId || selectedPO.auditTrailIds?.join(",") || selectedPO.status}
         />
-
-
-        <div>
-          <SectionTitle title={copy("变更记录")} />
-          <DocumentHistoryPanel
-            entityType="purchaseOrder"
-            entityId={selectedPO.po}
-            title={copy("订单变更记录")}
-            emptyText="此订单暂无变更记录。收货和发票见上方。"
-            refreshKey={selectedPO.lastAuditId || selectedPO.auditTrailIds?.join(",") || selectedPO.status}
-          />
-        </div>
-
+        </FoldList>
       </DocumentShell>
       </div>
     );
@@ -1909,39 +1879,41 @@ export default function PurchasingOrdersPage({
 
       <ListCard title={copy("采购订单列表")} total={filtered.length} shown={paged.pageRows.length} all={orders.length}>
         <div className={tableScrollClass}>
-          {/* Fixed column widths that fit beside the sidebar at 1440px, so the
-              pinned Actions column never covers the last data column. */}
-          <table className={`w-full min-w-[1150px] table-fixed text-left ${tableBodyTextClass}`}>
+          {/* The order's number with its supplier and buyer under it takes the
+              room the other columns leave, so the list fits a narrow window. */}
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} data-testid="po-list-table">
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} sticky left-0 z-20 w-[160px] bg-white`} style={{ color: A.gray1 }}>{say("PO number", "采购订单号")}</th>
-                <th className={`${thClass} w-[180px]`} style={{ color: A.gray1 }}>{supplierLabel}</th>
-                <th className={`${thClass} w-[130px]`} style={{ color: A.gray1 }}>{copy("状态")}</th>
-                <th className={`${thClass} w-[100px]`} style={{ color: A.gray1 }}>{copy("采购负责人")}</th>
-                <th className={`${thRightClass} w-[120px]`} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
-                <th className={`${thClass} w-[120px]`} style={{ color: A.gray1 }}>{copy("预计到货")}</th>
-                <th className={`${thClass} w-[220px]`} style={{ color: A.gray1 }}>{receiptInvoiceLabel}</th>
-                <th className={`${thClass} sticky right-0 z-20 w-[120px] bg-white`} style={{ color: A.gray1 }}>{copy("操作")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{say("PO number", "采购订单号")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{copy("状态")}</th>
+                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{say("Expected", "预计到货")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{receiptInvoiceLabel}</th>
+                <th aria-label={copy("操作")} />
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 && (orders.length === 0
-                ? <ListStateRow colSpan={8} state="empty" title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} />
-                : <ListStateRow colSpan={8} state="empty" title={copy("当前工作区没有符合条件的采购订单。")} />
+                ? <ListStateRow colSpan={6} state="empty" title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} />
+                : <ListStateRow colSpan={6} state="empty" title={copy("当前工作区没有符合条件的采购订单。")} />
               )}
               {paged.pageRows.map((order, index) => {
                 const firstGrn = grnsForPo(order.po, facts)[0];
                 const firstInvoice = invoicesForPo(order.po, facts)[0];
                 const late = daysLate(order);
+                const received = receivedStatus(order, facts);
+                const match = matchStatus(order, facts);
+                // The match in place of the invoice's state when it says more.
+                const invoiced = MATCH_SAYS_NOTHING_NEW.has(match) ? invoiceStatus(order, facts) : match;
                 const menuItemClass = "w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50 max-sm:min-h-9";
                 return (
                   <tr key={order.po} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
-                    <td className={`${tdIdClass} sticky left-0 z-10 truncate bg-white`}>
-                      <BusinessEntityLink entityType="purchase_order" entityId={order.po} number={purchaseOrderNumber(order)} className={tableLinkClass} />
+                    <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                      <RecordCell title={[order.supplier, order.owner].filter(Boolean).join(" · ")} under={[order.supplier, order.owner]}>
+                        <BusinessEntityLink entityType="purchase_order" entityId={order.po} number={purchaseOrderNumber(order)} className={tableLinkClass} />
+                      </RecordCell>
                     </td>
-                    <td className={`${tdNameClass} truncate font-medium`} title={order.supplier}><BusinessEntityLink entityType="supplier" entityId={order.supplierId}>{order.supplier}</BusinessEntityLink></td>
                     <td className={tdNowrapClass}><POStatusPill status={order.status} /></td>
-                    <td className={`${tdNowrapClass} truncate`} style={{ color: A.sub }} title={order.owner}>{order.owner}</td>
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{formatCurrencyAmount(poAmount(order), order.currency)}</td>
                     {/* An open order past its expected arrival reads red, with how many days late. */}
                     <td className={tdNowrapClass} style={{ color: late ? A.red : A.sub }}>
@@ -1949,16 +1921,12 @@ export default function PurchasingOrdersPage({
                       {late ? <div className="mt-0.5" data-testid={`po-late-${order.po}`}><StatusChip label={say(late === 1 ? "1 day late" : `${formatNumber(late)} days late`, `逾期 ${formatNumber(late)} 天`)} tone="danger" /></div> : null}
                     </td>
                     <td className={tdNowrapClass}>
-                      {/* Receipt and invoice side by side; the match only when there is one to read. */}
-                      <div className="flex flex-wrap items-center gap-1">
-                        {statusChip(receivedStatus(order, facts))}
-                        {statusChip(invoiceStatus(order, facts))}
-                      </div>
-                      {matchStatus(order, facts) !== "尚无可匹配" ? <div className="mt-1 truncate text-[11px] text-slate-500" title={copy(matchStatus(order, facts))}>{copy(matchStatus(order, facts))}</div> : null}
+                      {/* What came in and what was billed, in words; colour only where someone has to look. */}
+                      <div style={{ color: evidenceTextColor(received) }}>{copy(received)}</div>
+                      <div className="text-xs" style={{ color: evidenceTextColor(invoiced) }}>{copy(invoiced)}</div>
                     </td>
-                    <td className={`${tdActionClass} sticky right-0 z-10 !min-w-0 bg-white`}>
-                      <div className="flex items-center gap-1.5">
-                        <button onClick={() => openDetail(order.po)} className={rowActionClass.primary}>{copy("查看")}</button>
+                    <td className={rowMenuCellClass}>
+                      <div className="inline-flex">
                         <RowMenu label={copy("更多")} testId={`po-row-more-${order.po}`}>
                           {/* What can be done next on the order, by the detail page's rules, then where to look. */}
                           {entryRules.canReceive(order.status) && <button type="button" data-testid={`po-row-receive-${order.po}`} onClick={() => routerNavigate(receiveOrderPath(order.po))} className={`${menuItemClass} font-semibold text-blue-700`}>{say("Receive", "收货")}</button>}

@@ -1,0 +1,49 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+
+// The Reorder list is a list of lines, as Today's is, not a table of eight
+// columns (owner 12/26: no boxes in boxes, rows that open in place). A line
+// says what to order, how far the stock position is from the reorder point and
+// by when; every input behind it is one press away.
+
+const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+const page = read('src/modules/inventory/ReorderListPage.tsx')
+const copy = read('src/modules/inventory/reorderListCopy.ts')
+const theme = read('src/styles/theme.css')
+const between = (from, to) => page.slice(page.indexOf(from), page.indexOf(to, page.indexOf(from)))
+
+test('a row is one line in Today\'s list style, with no table to scroll sideways', () => {
+  assert.doesNotMatch(page, /<table|overflow-x-auto|useMediaQuery/)
+  assert.match(page, /<ul className="fc-task-list" data-testid="reorder-rows">/)
+  assert.match(page, /className="fc-task-line fc-stock-line"/)
+  // The lines size by the card, not the window.
+  assert.match(page, /<Card className="@container p-1\.5">/)
+  for (const width of ['540px', '820px']) assert.match(theme, new RegExp(`@container \\(min-width: ${width}\\) \\{\\s*\\.fc-task-line\\.fc-stock-line`))
+})
+
+test('what needs a person\'s eye stays on the closed line', () => {
+  const line = between('className="fc-task-line fc-stock-line"', '<Reveal open={open}>')
+  for (const id of ['reorder-flags', 'reorder-requested', 'reorder-order-by', '`reorder-create-request-', '`reorder-select-', '`reorder-open-']) assert.ok(line.includes(id), id)
+  assert.match(line, /<PositionBar row=\{row\} t=\{t\} \/>/)
+  // The whole line opens, but a press on its button, link or tick box does only that.
+  assert.match(line, /closest\("a,button,input,label"\)/)
+  assert.match(line, /aria-expanded=\{open\} aria-label=\{t\(open \? "closeRow" : "openRow", \{ sku: row\.sku \}\)\}/)
+})
+
+test('an opened row prints every input the date is worked out from', () => {
+  const facts = between('<Reveal open={open}>', '</Reveal>')
+  for (const id of ['reorder-stock', 'reorder-point', 'reorder-demand', 'reorder-supplier', 'reorder-quantity', '`reorder-class-', '`reorder-order-up-to-', '`reorder-order-minimum-']) assert.ok(facts.includes(id), id)
+  assert.match(page, /\[\["colOnHand", row\.onHand\], \["colReserved", row\.reserved\], \["colIncoming", row\.incoming\], \["colRequested", row\.requested \?\? 0\], \["colBackorders", row\.backorders \?\? 0\], \["colPosition", row\.position\]\]/)
+  assert.match(facts, /<SuggestedReorderPoint /)
+})
+
+test('the bar says in words how far the position is from the reorder point, in both languages', () => {
+  const bar = between('function PositionBar', 'function Fact')
+  for (const key of ['positionOfPoint', 'shortBy', 'aboveBy', 'atPoint']) {
+    assert.ok(bar.includes(`"${key}"`), key)
+    assert.equal(copy.match(new RegExp(`\\b${key}: "`, 'g'))?.length, 2, key)
+  }
+  // The drawing itself is left out for a screen reader.
+  assert.match(bar, /aria-hidden="true"/)
+})

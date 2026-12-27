@@ -74,6 +74,7 @@ jobs:
       - run: npm run test:db:item-demand
       - run: npm run test:db:supplier-tiers
       - run: npm run test:db:decision-items
+      - run: npm run test:db:automation-rules
       - run: npm run test:db:supplier-replies
       - run: npm run test:db:supplier-insights
       - run: npm run test:db:item-supplier-links
@@ -207,7 +208,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [walkthrough, shell, operations]
+        shard: [walkthrough, assistant, shell, purchasing, operations]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -226,6 +227,10 @@ jobs:
         if: ${{ matrix.shard == 'walkthrough' && !cancelled() && steps.browser-setup.outcome == 'success' }}
         env:
           PRODUCT_RECOVERY_GROUP: walkthrough
+      - run: npm run test:browser:product-recovery
+        if: ${{ matrix.shard == 'assistant' && !cancelled() && steps.browser-setup.outcome == 'success' }}
+        env:
+          PRODUCT_RECOVERY_GROUP: assistant
       - run: npm run test:browser:english
         if: ${{ matrix.shard == 'walkthrough' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:product-recovery
@@ -237,23 +242,23 @@ jobs:
       - run: npm run test:browser:authorization
         if: ${{ matrix.shard == 'shell' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:receiving
-        if: ${{ matrix.shard == 'operations' && !cancelled() && steps.browser-setup.outcome == 'success' }}
+        if: ${{ matrix.shard == 'purchasing' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:reports
         if: ${{ matrix.shard == 'operations' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:outbound
         if: ${{ matrix.shard == 'operations' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:canonical-rfq-detail
-        if: ${{ matrix.shard == 'operations' && !cancelled() && steps.browser-setup.outcome == 'success' }}
+        if: ${{ matrix.shard == 'purchasing' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:canonical-rfq-comparison
-        if: ${{ matrix.shard == 'operations' && !cancelled() && steps.browser-setup.outcome == 'success' }}
+        if: ${{ matrix.shard == 'purchasing' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:canonical-rfq-supplier-response
-        if: ${{ matrix.shard == 'operations' && !cancelled() && steps.browser-setup.outcome == 'success' }}
+        if: ${{ matrix.shard == 'purchasing' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:inventory-operations
-        if: ${{ matrix.shard == 'operations' && !cancelled() && steps.browser-setup.outcome == 'success' }}
+        if: ${{ matrix.shard == 'purchasing' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:returns-quarantine
-        if: ${{ matrix.shard == 'operations' && !cancelled() && steps.browser-setup.outcome == 'success' }}
+        if: ${{ matrix.shard == 'purchasing' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:intake
-        if: ${{ matrix.shard == 'operations' && !cancelled() && steps.browser-setup.outcome == 'success' }}
+        if: ${{ matrix.shard == 'purchasing' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:operational-finance
         if: ${{ matrix.shard == 'operations' && !cancelled() && steps.browser-setup.outcome == 'success' }}
       - run: npm run test:browser:mobile-operations

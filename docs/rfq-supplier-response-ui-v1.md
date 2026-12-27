@@ -24,11 +24,11 @@ If authorization context loading fails, the UI exposes no response action. Backe
 
 ## Draft and submitted behavior
 
-`保存草稿` requires at least one quoted RFQ line and permits partial line coverage. A draft does not mark a planned or internally invited Supplier as formally responded, and the server persists `submittedAt = null`.
+A line is part of the quote once it has a unit price. `保存草稿` requires at least one quoted RFQ line and permits partial line coverage. A draft does not mark a planned or internally invited Supplier as formally responded, and the server persists `submittedAt = null`.
 
-`记录并提交报价` requires every authoritative RFQ line exactly once, a positive quantity, a non-negative unit price, and a three-letter currency. Frontend validation provides immediate feedback, while backend 422 validation remains authoritative.
+`提交报价` requires every authoritative RFQ line exactly once, a positive quantity, a non-negative unit price, and a three-letter currency. Frontend validation provides immediate feedback, while backend 422 validation remains authoritative.
 
-RFQ line ID, SKU, item, requested quantity, and unit are read-only source facts. Users edit only quoted quantity, unit price, and optional line delivery date, plus currency and optional commercial terms. The UI sends quantities and prices as strings. It does not send line amount, quotation total, or a calculated total. Decimal(18,4) calculation remains server authority.
+RFQ line ID, SKU, item, requested quantity, and unit are read-only source facts. Users edit only quoted quantity, unit price, and optional line delivery date, plus currency and optional commercial terms. The UI sends quantities and prices as strings. It shows a total of the lines typed so far, for the user to check against the supplier's quote, and does not send it or any line amount. Decimal(18,4) calculation remains server authority.
 
 ## Append-only revisions and expectedVersion
 

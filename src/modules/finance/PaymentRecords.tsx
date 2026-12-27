@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
-import { CheckCircle2, Info } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
-import { A, Field } from "../../components/ui";
+import { A, Field, useFoldTitleClass } from "../../components/ui";
+import { Reveal } from "../../components/motion/Motion";
 import { FormActionBar, focusFirstInvalid } from "../../components/ui/formLayout";
 import { listTableCardsRef, tableBodyTextClass } from "../../components/ui/workbenchTable";
 import { typography } from "../../components/ui/typography";
@@ -10,7 +11,7 @@ import { ApiError, apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { StatusChip, TwoStepAction, field } from "./FinanceControls";
-import { listButtonClass, listHeadRowStyle, listRowStyle } from "../../components/ui/listLayout";
+import { listHeadRowStyle, listRowStyle } from "../../components/ui/listLayout";
 
 // Payments made or received outside FlowChain, recorded on a bill to pay or a
 // receivable (docs/bills-invoices-and-accounting-handoff.md, step 2). Each
@@ -253,9 +254,12 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
     </>
   ) : null;
   return (
-    <div ref={formRef} className="space-y-3 rounded-xl border border-slate-200 p-3" data-testid="payment-record-panel">
-      <div className="text-sm font-semibold">{t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}</div>
-      <div className="grid gap-3 md:grid-cols-3">
+    <div ref={formRef} className="space-y-3 border-t border-slate-100 pt-3" data-testid="payment-record-panel">
+      <div>
+        <div className="text-sm font-semibold">{t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}</div>
+        <p className="mt-0.5 text-xs text-slate-500">{t(kind === "payable" ? "finance.paymentNoMoney" : "finance.receiptNoMoney")}</p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
         <Field label={t("finance.paymentDate")} required error={problems.fields.date}>
           <input type="date" data-testid="payment-date" className={`${field} w-full`} value={paymentDate} max={today()} onChange={(event) => edit(setPaymentDate)(event.target.value)} />
         </Field>
@@ -270,7 +274,7 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
         <Field label={t("finance.paymentReference")} error={problems.fields.reference}>
           <input data-testid="payment-reference" maxLength={120} className={`${field} w-full`} value={reference} placeholder={t("finance.paymentReferenceHint")} onChange={(event) => edit(setReference)(event.target.value)} />
         </Field>
-        <div className="md:col-span-2">
+        <div className="sm:col-span-2">
           <Field label={t("finance.paymentNote")} error={problems.fields.note}>
             <input data-testid="payment-note" maxLength={500} className={`${field} w-full`} value={note} onChange={(event) => edit(setNote)(event.target.value)} />
           </Field>
@@ -286,6 +290,7 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
       {/* Cancel · Record payment, on the right; Record payment checks the form and asks the server first. */}
       <FormActionBar
         onCancel={onClose}
+        inCard
         submit={{ label: t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment"), onClick: () => void confirm(), busy, testId: "payment-confirm" }}
         message={message}
         messageTestId="payment-errors"
@@ -297,26 +302,45 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
 // A failed payment request in the reader's language, never the server's own words.
 const PAYMENT_FAILED = ["Could not record the payment. Check the amount and date, then try again.", "付款记录失败，请检查金额和日期后重试。"] as const;
 
-export function PaymentRecords({ kind, obligation, onDone }: {
-  kind: "payable" | "receivable"; obligation: PaymentObligation; onDone: () => void;
+// The payment section of an invoice: one heading with where the payment
+// stands, one line with the record and what is owed, and the steps beside it.
+// The payments recorded so far follow, and the form opens under them.
+export function PaymentRecords({ kind, obligation, number, status, line, steps, open, onOpenChange, onDone }: {
+  kind: "payable" | "receivable"; obligation: PaymentObligation;
+  /** The payable or receivable's own number. */
+  number: string;
+  /** Its status chip. */
+  status: ReactNode;
+  /** Said in place of the amounts, when nothing is owed any more. */
+  line?: ReactNode;
+  /** Steps beside Record payment, such as a hold. */
+  steps?: ReactNode;
+  /** The page's own Record payment button opens the same form. */
+  open: boolean; onOpenChange: (open: boolean) => void;
+  onDone: () => void;
 }) {
   const { t, locale } = useI18n();
-  const [open, setOpen] = useState(false);
+  const titleClass = useFoldTitleClass();
   const payments = obligation.payments || [];
   const canRecord = (obligation.availableActions || []).includes("record_payment");
   const base = `/api/finance/${kind === "payable" ? "payables" : "receivables"}/${encodeURIComponent(obligation.id)}/payments`;
+  const paid = Number(obligation.paidAmount || 0) > 0;
+  const settled = paid && obligation.outstandingAmount !== null && Number(obligation.outstandingAmount) === 0;
+  const amounts = [
+    paid ? `${t(kind === "payable" ? "finance.paidSoFar" : "finance.receivedSoFar")} ${money(obligation.paidAmount, obligation.currency, locale)}` : "",
+    settled ? "" : `${t("finance.outstanding")} ${money(obligation.outstandingAmount, obligation.currency, locale)}`,
+  ].filter(Boolean).join(" · ");
   return (
     <div className="space-y-3" data-testid="payment-records">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-sm font-semibold">{t(kind === "payable" ? "finance.paymentsMade" : "finance.paymentsReceived")}</h4>
-        <div className="text-xs text-slate-500" data-testid="payment-totals">
-          {t(kind === "payable" ? "finance.paidSoFar" : "finance.receivedSoFar")} {money(obligation.paidAmount, obligation.currency, locale)}
-          {" · "}{t("finance.outstanding")} {money(obligation.outstandingAmount, obligation.currency, locale)}
+      {/* A line of the page's records, its payments under it. The header's
+          button opens the form here. */}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+          <h2 className={titleClass} style={{ color: A.label }}>{t(kind === "payable" ? "finance.paymentsMade" : "finance.paymentsReceived")}</h2>
+          <p className="text-xs leading-5 tabular-nums" style={{ color: A.sub }} data-testid="payment-totals">{number}{" · "}{line ?? amounts}</p>
         </div>
-      </div>
-      <div className="flex gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
-        <Info className="mt-0.5 shrink-0" size={14} />
-        <span>{t(kind === "payable" ? "finance.paymentNoMoney" : "finance.receiptNoMoney")}</span>
+        {status}
+        {steps}
       </div>
       {payments.length ? (
         // Phones show each payment as a card (listTableCardsRef): the date first.
@@ -362,17 +386,10 @@ export function PaymentRecords({ kind, obligation, onDone }: {
             </tbody>
           </table>
         </div>
-      ) : (
-        <p className="text-xs text-slate-500" data-testid="payment-records-empty">{t(kind === "payable" ? "finance.noPaymentsMade" : "finance.noPaymentsReceived")}</p>
-      )}
-      {canRecord && !open && (
-        <button type="button" data-testid="payment-record" className={listButtonClass.primary} onClick={() => setOpen(true)}>
-          {t(kind === "payable" ? "finance.action.record_payment" : "finance.action.record_receivable_payment")}
-        </button>
-      )}
-      {canRecord && open && (
-        <RecordPaymentForm kind={kind} obligation={obligation} onClose={() => setOpen(false)} onDone={() => { setOpen(false); onDone(); }} />
-      )}
+      ) : null}
+      <Reveal open={canRecord && open}>
+        <RecordPaymentForm kind={kind} obligation={obligation} onClose={() => onOpenChange(false)} onDone={() => { onOpenChange(false); onDone(); }} />
+      </Reveal>
     </div>
   );
 }

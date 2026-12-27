@@ -2,15 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
-import { ArrowRight, Link2, Loader2, Printer, ShieldCheck, X } from "lucide-react";
+import { ArrowRight, Loader2, Printer, X } from "lucide-react";
 import { RequiredMark, fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useRouteAvailability } from "../../app/routeAvailability";
-import { A, Card, useConfirm } from "../../components/ui";
+import { A, Card, FoldCard, FoldList, useConfirm } from "../../components/ui";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
-import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
-import { listTableCardsRef, tableMinSmClass, tableScrollClass, tdClass, tdIdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { RowMenu, StatusChip, listButtonClass, rowMenuItemClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { tableBodyTextClass, listTableCardsRef, tableScrollClass, tdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useI18n } from "../../i18n/I18n";
@@ -94,7 +94,7 @@ const ISSUE_COPY: Record<string, Pair> = {
   REVERSAL_REASON_REQUIRED_ON_CONFIRM: ["A reversal reason is required when confirming.", "确认冲销前请填写冲销原因。"],
   RECEIVING_REVERSAL_BLOCKED_BY_RETURN: ["A supplier return is based on this receipt, so it cannot be reversed. Cancel the return first, reversing its dispatch if it was posted.", "已有供应商退货基于此收货单，不能冲销。请先取消该退货；如退货已出库，先冲销其出库。"],
   RECEIVING_IMPORTED_HISTORY: ["This receipt was imported with its purchase order and moved no stock, so it cannot be reversed.", "该收货单随采购订单一起导入，没有变动库存，因此不能冲销。"],
-  RECEIVING_REVERSAL_BLOCKED_BY_INVOICE: ["A supplier invoice already claims this receipt, so it can no longer be reversed. To correct what was received, resolve it on that supplier invoice first; returning goods to a supplier is not available in FlowChain yet.", "已有采购发票关联此收货单，无法冲销。如需更正收货数量，请先在该采购发票上处理；FlowChain 暂不支持向供应商退货。"],
+  RECEIVING_REVERSAL_BLOCKED_BY_INVOICE: ["A supplier invoice already claims this receipt, so it can no longer be reversed. To correct what was received, resolve it on that supplier invoice first.", "已有采购发票关联此收货单，无法冲销。如需更正收货数量，请先在该采购发票上处理。"],
   RECEIVING_ALREADY_POSTED: ["This receipt has already been posted.", "该收货单已过账。"],
   RECEIVING_ALREADY_REVERSED: ["This receipt has already been reversed.", "该收货单已冲销。"],
   RECEIVING_OVER_RECEIPT: ["Accepted quantity exceeds the remaining purchase order quantity.", "合格数量超过采购订单的剩余数量。"],
@@ -142,15 +142,15 @@ const AUDIT_COPY: Record<string, Pair> = {
 // border and shadow of every other detail page).
 const CARD = "rounded-xl border bg-white";
 const cardStyle = { borderColor: A.border, boxShadow: "0 1px 2px rgba(15,23,42,0.04)" };
-const sectionTitleStyle = { color: A.label };
 
 // The receipt header's buttons: the one look of every detail page's actions
 // (listLayout.tsx; Cancel and Reverse as danger, design audit U-17).
 const HEADER_BUTTON = {
   primary: listButtonClass.primary,
   secondary: `${listButtonClass.secondary} disabled:opacity-50`,
-  danger: listButtonClass.danger,
 };
+
+const RECORD_LINK = "text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9 disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline";
 
 // The post / reverse preview dialog's footer, sized like ConfirmDialog's.
 const BUTTON = {
@@ -191,6 +191,8 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   const [links, setLinks] = useState<Link[]>([]);
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   // Timeline groups a person opened to read line by line.
+  // Until someone opens or closes it, open when a balance does not match.
+  const [reconciliationChoice, setReconciliationChoice] = useState<boolean | null>(null);
   const [openEventGroups, setOpenEventGroups] = useState<Set<string>>(() => new Set());
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [loading, setLoading] = useState(true);
@@ -203,7 +205,6 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   const [saving, setSaving] = useState(false);
   const [printing, setPrinting] = useState(false);
   // The reconciliation table, when every balance matches, opens on request.
-  const [showReconciliation, setShowReconciliation] = useState(false);
 
   // Reads the receipt again; returns it, or null when it could not be read.
   const refresh = useCallback(async (): Promise<Detail | null> => {
@@ -237,8 +238,8 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
 
   const operation = detail?.availableActions.primaryAction === "reverse" ? "reverse" : "post";
   const capability = operation === "post" ? detail?.capabilities.posting : detail?.capabilities.reversal;
+  const reversalBlocked = preview?.operation === "reverse" && !preview.allowed;
   const canOfferAction = detail?.availableActions.primaryAction === "post" || detail?.availableActions.primaryAction === "reverse";
-  const totals = useMemo(() => ({ movement: links.find((item) => item.label === "Movements")?.count, balances: links.find((item) => item.label === "Balances")?.count }), [links]);
 
   async function submitDraft() {
     if (!detail) return;
@@ -330,10 +331,13 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   // "Recorded" even though the server counts it among the facts.
   const eventKind = (event: TimelineEvent) =>
     event.type === "audit" ? say("Change", "变更") : event.postedFact && event.event !== "receiving_created" ? say("Posted", "已过账") : say("Recorded", "已记录");
-  // Lot and serial numbers are the one limitation a user can act on.
-  const notes = detail.limitations.some((item) => /lot\/serial/i.test(item))
-    ? [say("Lot and serial numbers are not recorded on receipts yet.", "收货暂不记录批次号和序列号。")]
-    : [];
+  // The kind of fact and who did it. Posted changes are the usual case and
+  // say so by their figures, so only the others are marked.
+  const eventNote = (event: TimelineEvent) => {
+    const kind = eventKind(event);
+    const note = [kind === say("Posted", "已过账") ? "" : kind, event.actorName].filter(Boolean).join(" · ");
+    return note ? <div className="text-[11px] text-slate-500">{note}</div> : null;
+  };
   const grn = detail.receivingDocument;
   // A PO line named by its item and its position on this receipt, not its id.
   const poLineName = (poLineId?: string) => {
@@ -408,9 +412,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   // receipt line recorded it when the line can be found.
   const recordedLocation = (sku: string, locationKey: string) =>
     detail.lines.find((line) => line.sku === sku && String(line.location || "").trim().toLowerCase() === locationKey)?.location || locationKey || "—";
-  const reconciliationReason = reconciliation?.status === "unavailable" && !reconciliation.entries.length
-    ? say("Nothing from this receipt has been posted to inventory yet.", "该收货单尚未过账入库，暂无可核对的库存。")
-    : reconciliation?.reason || say("Reconciliation is unavailable.", "暂无库存核对结果。");
+  const reconciliationReason = reconciliation?.reason || say("Reconciliation is unavailable.", "暂无库存核对结果。");
   // Before posting, the workflow (draft, ready to post, cancelled) and the
   // posting status both count. Once posted or reversed, the posting status
   // is the receipt's one status, as on the receipt list: the workflow still
@@ -428,47 +430,65 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     [say("PO fulfillment", "订单履约"), chip(detail.purchaseOrder.fulfillmentStatus)],
     [say("Warehouse", "仓库"), grn.warehouse?.name || (grn.importedHistory ? "—" : unavailable)],
     [say("Receiver", "收货人"), grn.receiver || "—"],
+    [say("Accepted", "合格"), qty(detail.postingSummary.acceptedQuantity)],
+    ...(/[1-9]/.test(String(detail.postingSummary.rejectedQuantity ?? "")) ? [[say("Rejected", "拒收"), qty(detail.postingSummary.rejectedQuantity)]] as Array<[string, React.ReactNode]> : []),
     // An imported receipt has the day it arrived, and no time or posting of its own.
     ...(grn.importedHistory ? [[say("Received on", "收货日期"), grn.arrivedAt ? formatCalendarDay(String(grn.arrivedAt).slice(0, 10), locale) : "—"]] as Array<[string, React.ReactNode]> : [[say("Arrived", "到货时间"), stamp(grn.arrivedAt)],
     [grn.postingStatus === "reversed" ? say("Reversed", "冲销时间") : say("Posted", "过账时间"), stamp(grn.reversedAt || grn.postedAt)]] as Array<[string, React.ReactNode]>),
   ];
-  // One row of totals under the header facts; the posting status is already
-  // among the header facts, so it is not repeated here.
-  const summary: Array<[string, React.ReactNode]> = [
-    [say("Total accepted", "合格总数"), qty(detail.postingSummary.acceptedQuantity)],
-    [say("Total rejected", "拒收总数"), qty(detail.postingSummary.rejectedQuantity)],
-    // One imported with its order moved no stock: there is nothing to count.
-    ...(grn.importedHistory ? [] : [[say("Movements", "库存移动"), totals.movement === undefined ? "—" : String(totals.movement)],
-    [say("Affected balances", "影响的库存余额"), totals.balances === undefined ? "—" : String(totals.balances)],
-    [say("Reconciliation", "库存核对"), reconciliation ? chip(reconciliation.status) : unavailable]] as Array<[string, React.ReactNode]>),
-  ];
+  const reconciliationEntries = reconciliation?.entries || [];
+  const allBalancesMatch = reconciliation?.status === "matched" && reconciliationEntries.length > 0 && reconciliationEntries.every((entry) => entry.status === "matched");
   // The lines' warehouse column shows only when a line is stored somewhere
   // other than the receipt's warehouse, which the header already names.
   const warehouseKey = (warehouse?: { id?: string; name?: string; code?: string } | null) => warehouse ? warehouse.id || warehouse.code || warehouse.name || "" : "";
   const showLineWarehouse = detail.lines.some((line) => warehouseKey(line.warehouse) !== warehouseKey(grn.warehouse));
-  // On a phone each line is a card (listTableCardsRef) titled by its item.
-  const itemColumn = say("Item", "物料");
+  // Columns that would hold the same nothing on every line are left out:
+  // received before, rejected, and a posted quantity equal to the accepted one.
+  const some = (value: unknown) => /[1-9]/.test(String(value ?? ""));
+  const showBefore = detail.lines.some((line) => some(line.previouslyReceivedQuantity));
+  const showRejected = detail.lines.some((line) => some(line.rejectedQuantity));
+  const showPosted = grn.postingStatus === "posted" && detail.lines.some((line) => Number(line.currentlyAppliedQuantity || 0) !== Number(line.documentAcceptedQuantity || 0));
   // A posted receipt counts only the receipts posted before it, and what was
   // still open right after it; one not posted (or reversed) shows everything
   // posted so far and what is open now (receiptLineProgress on the server).
   const lineColumns: Array<[string, boolean]> = [
-    ["SKU", false], [itemColumn, false], [say("Ordered", "订购"), true], [say("Received before", "此前已收"), true],
-    [say("Accepted", "本单合格"), true], [say("Posted qty", "已过账数量"), true], [say("Rejected", "拒收"), true],
-    [grn.postingStatus === "posted" ? say("Open after this receipt", "本单后未收") : say("Open", "未收"), true], ...(showLineWarehouse ? [[say("Warehouse", "仓库"), false] as [string, boolean]] : []), [say("Location", "库位"), false], [say("Unit", "单位"), false],
+    [say("Item", "物料"), false], [say("Ordered", "订购"), true], ...(showBefore ? [[say("Received before", "此前已收"), true] as [string, boolean]] : []),
+    [say("Accepted", "本单合格"), true], ...(showPosted ? [[say("Posted qty", "已过账数量"), true] as [string, boolean]] : []), ...(showRejected ? [[say("Rejected", "拒收"), true] as [string, boolean]] : []),
+    [grn.postingStatus === "posted" ? say("Open after", "本单后未收") : say("Open", "未收"), true], ...(showLineWarehouse ? [[say("Warehouse", "仓库"), false] as [string, boolean]] : []), [say("Location", "库位"), false],
   ];
+  // One imported with its order moved no stock, and one not posted has not
+  // yet: neither has a balance to check.
+  const showReconciliation = !grn.importedHistory && (reconciliationEntries.length > 0 || grn.postingStatus === "posted");
+  const reconciliationOpen = reconciliationChoice ?? !allBalancesMatch;
   // Every balance matching its movements is said in one line; the table
   // opens on request. Any difference shows the table at once.
-  const reconciliationEntries = reconciliation?.entries || [];
-  const allBalancesMatch = reconciliation?.status === "matched" && reconciliationEntries.length > 0 && reconciliationEntries.every((entry) => entry.status === "matched");
   const matchedSummary = reconciliationEntries.length === 1
     ? say("The balance matches its movements.", "该库存余额与库存移动一致。")
     : say(`All ${reconciliationEntries.length} balances match their movements.`, `全部 ${reconciliationEntries.length} 个库存余额与库存移动一致。`);
-  const showReconciliationTable = reconciliationEntries.length > 0 && (!allBalancesMatch || showReconciliation);
   const reconciliationColumns: Array<[string, boolean]> = [
-    ["SKU", false], [say("Warehouse", "仓库"), false], [say("Location", "库位"), false], [say("Calculated from movements", "按库存移动计算"), true],
+    ["SKU", false], [say("From movements", "按库存移动计算"), true],
     [say("Recorded balance", "账面余额"), true], [say("Difference", "差异"), true], [say("Status", "状态"), false],
   ];
-  const actionButton = canOfferAction && <button data-testid="receiving-primary-action" onClick={() => void openPreview(operation)} className={operation === "post" ? HEADER_BUTTON.primary : HEADER_BUTTON.danger}>{operation === "post" ? say("Post receipt", "过账入库") : say("Reverse receipt", "冲销收货")}</button>;
+  // The records it made open from the line that is about them.
+  const recordLinks = (labels: string[]) => {
+    const shown = links.filter((link) => labels.includes(link.label) && link.count > 0);
+    return shown.length ? <nav className="mt-3 flex flex-wrap gap-x-4 gap-y-1" aria-label={say("Related records", "关联记录")}>{shown.map((link) => <button key={link.label} type="button" disabled={!link.enabled} title={link.enabled ? undefined : linkUnavailableText(link)} onClick={() => onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link', entityLabel: link.label })} className={RECORD_LINK}>{LINK_COPY[link.label] ? sayPair(LINK_COPY[link.label]) : link.label} · {link.count}</button>)}</nav> : null;
+  };
+  // The timeline closed: its newest event.
+  // The timeline's one line says what someone last did (posted, reversed),
+  // before the stock and order lines the system wrote at the same moment.
+  const lastEvent = [...shownEvents].reverse().find((event) => event.type === "audit") || shownEvents[shownEvents.length - 1];
+  const reconciliationTable = <div id="receiving-reconciliation-table" className={`-mx-5 border-t border-slate-100 ${tableScrollClass}`} ref={listTableCardsRef}><table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
+        <thead><tr style={listHeadRowStyle}>{reconciliationColumns.map(([label, numeric]) => <th key={label} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
+        <tbody>{reconciliationEntries.map((entry, index) => <tr key={`${entry.sku}-${entry.warehouseId || ''}-${entry.locationKey}`} className={listRowClass} style={listRowStyle(index, reconciliationEntries.length)}>
+          <td className={tdNowrapClass}><div className="font-medium tabular-nums">{entry.sku}</div><div className="text-xs" style={{ color: A.sub }}>{warehouseName(entry.warehouseId) || say("No warehouse", "未指定仓库")} · {recordedLocation(entry.sku, entry.locationKey)}</div></td>
+          <td className={tdNumericRightClass}>{qty(entry.calculatedQuantity)}</td>
+          <td className={tdNumericRightClass}>{entry.recordedQuantity == null ? unavailable : qty(entry.recordedQuantity)}</td>
+          <td className={`${tdNumericRightClass} ${entry.differenceQuantity != null && /[1-9]/.test(entry.differenceQuantity) ? 'text-red-700' : ''}`}>{qty(entry.differenceQuantity)}</td>
+          <td className={tdNowrapClass}>{chip(entry.status)}</td>
+        </tr>)}</tbody>
+      </table></div>;
+  const actionButton = canOfferAction && <button data-testid="receiving-primary-action" onClick={() => void openPreview(operation)} className={operation === "post" ? HEADER_BUTTON.primary : `${rowMenuItemClass} text-red-700`}>{operation === "post" ? say("Post receipt", "过账入库") : say("Reverse receipt", "冲销收货")}</button>;
   return <div className="space-y-4" data-testid="receiving-workbench">
     <BackToListLink list="receiving" />
     {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert" title={errorCode}>{error}</div>}
@@ -481,14 +501,16 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
         <div className="flex flex-wrap items-center gap-2">
           {detail.availableActions.canSubmit && <button data-testid="receiving-submit-draft" disabled={saving} onClick={() => void submitDraft()} className={HEADER_BUTTON.primary}>{saving ? draftCopy("submitting") : draftCopy("submitDraft")}</button>}
           {operation === "post" && actionButton}
-          <button data-testid="receiving-print-sheet" aria-label={say(`Print receive sheet ${grn.documentNumber}`, `打印入库单 ${grn.documentNumber}`)} onClick={() => setPrinting(true)} className={HEADER_BUTTON.secondary}><Printer size={13} />{say("Print receive sheet", "打印入库单")}</button>
           {detail.availableActions.canEditDraft && <a data-testid="receiving-edit-draft" href={`/app/procurement/receiving/${encodeURIComponent(docId)}/edit`} className={HEADER_BUTTON.secondary}>{draftCopy("editDraft")}</a>}
-          {detail.availableActions.canViewReversal && <button onClick={() => { const link = links.find((item) => item.label === 'Reversal'); if (link?.enabled) onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link' }); }} className={HEADER_BUTTON.secondary}>{say("View reversal", "查看冲销")}</button>}
           {restToReceive(detail) && <button type="button" data-testid="receiving-receive-rest" onClick={() => navigate(receiveRestPath(detail))} className={HEADER_BUTTON.secondary}>{draftCopy("receiveRest")}</button>}
           {grn.postingStatus === 'posted' && <RecordBillAction receiptId={grn.id} />}
-          {grn.postingStatus === 'posted' && <ReturnAction receiptId={grn.id} />}
-          {detail.availableActions.canCancel && <button data-testid="receiving-cancel" disabled={saving} onClick={() => void cancelReceipt()} className={HEADER_BUTTON.danger}>{draftCopy("cancelReceipt")}</button>}
-          {operation === "reverse" && actionButton}
+          <RowMenu label={say("More", "更多")} testId="receiving-more">
+            <button data-testid="receiving-print-sheet" aria-label={say(`Print receive sheet ${grn.documentNumber}`, `打印入库单 ${grn.documentNumber}`)} onClick={() => setPrinting(true)} className={rowMenuItemClass}><Printer size={13} />{say("Print receive sheet", "打印入库单")}</button>
+            {detail.availableActions.canViewReversal && <button onClick={() => { const link = links.find((item) => item.label === 'Reversal'); if (link?.enabled) onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link' }); }} className={rowMenuItemClass}>{say("View reversal", "查看冲销")}</button>}
+            {grn.postingStatus === 'posted' && <ReturnAction receiptId={grn.id} />}
+            {detail.availableActions.canCancel && <button data-testid="receiving-cancel" disabled={saving} onClick={() => void cancelReceipt()} className={`${rowMenuItemClass} text-red-700`}>{draftCopy("cancelReceipt")}</button>}
+            {operation === "reverse" && actionButton}
+          </RowMenu>
         </div>
       </div>
       {detail.availableActions.canSubmit && <div className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{draftCopy("draftNote")}</div>}
@@ -496,78 +518,59 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
       {grn.importedHistory && <p className="mt-4 text-sm" style={{ color: A.sub }} data-testid="receiving-imported-note">{say("Imported with its purchase order: received before this workspace started, so it adds nothing to stock.", "随采购订单导入：这批货在启用本工作区之前已收，不增加库存。")}</p>}
       {!capability?.enabled && <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{say("Read-only. Receipt posting is turned off for this workspace; an administrator can turn it on.", "只读。当前工作区未开启收货过账，可由管理员开启。")}</div>}
       <OverviewFieldGrid className="mt-5" fields={facts.map(([label, value]) => ({ label, value }))} />
-      <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t pt-3" data-testid="receiving-summary">
-        {summary.map(([name, value]) => <div key={name} className="flex items-center gap-2"><dt className="text-xs" style={{ color: A.sub }}>{name}</dt><dd className="text-sm font-semibold tabular-nums">{value}</dd></div>)}
-      </dl>
     </section>
 
     <section className={`overflow-hidden ${CARD}`} style={cardStyle}>
-      <div className="border-b px-4 py-3"><h2 className="fc-section-title" style={sectionTitleStyle}>{say("Receiving lines", "收货明细")}</h2></div>
-      <div className={tableScrollClass} ref={listTableCardsRef} data-testid="receiving-lines"><table className={tableMinSmClass}>
-        <thead><tr style={listHeadRowStyle}>{lineColumns.map(([label, numeric]) => <th key={label} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }} data-card-title={label === itemColumn ? "" : undefined}>{label}</th>)}</tr></thead>
+      {/* The columns say what they are, so the name is for a screen reader. */}
+      <h2 className="sr-only">{say("Receiving lines", "收货明细")}</h2>
+      <div className={tableScrollClass} ref={listTableCardsRef} data-testid="receiving-lines"><table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
+        <thead><tr style={listHeadRowStyle}>{lineColumns.map(([label, numeric], index) => <th key={label} className={`${numeric ? thRightClass : thClass} ${index ? "" : "w-[36%]"}`} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
         <tbody>{detail.lines.map((line, index) => <tr key={line.id} className={listRowClass} style={listRowStyle(index, detail.lines.length)}>
-          <td className={tdIdClass}>{line.sku}</td>
-          <td className={tdNowrapClass}><div className="max-w-[320px] truncate max-sm:max-w-none max-sm:whitespace-normal max-sm:font-semibold" title={line.itemName}>{line.itemName}</div></td>
+          <td className={`${tdClass} w-[36%] min-w-[156px]`}><div className="font-medium" style={{ color: A.label }}>{line.itemName || line.sku}</div>{line.itemName && <div className="text-xs tabular-nums" style={{ color: A.sub }}>{line.sku}</div>}</td>
           <td className={tdNumericRightClass}>{qty(line.orderedQuantity)}</td>
-          <td className={tdNumericRightClass}>{qty(line.previouslyReceivedQuantity)}</td>
-          <td className={`${tdNumericRightClass} font-semibold text-teal-700`}>{qty(line.documentAcceptedQuantity)}</td>
-          <td className={tdNumericRightClass}>{qty(line.currentlyAppliedQuantity)}</td>
+          {showBefore && <td className={tdNumericRightClass}>{qty(line.previouslyReceivedQuantity)}</td>}
+          <td className={`${tdNumericRightClass} font-semibold text-teal-700`}>{qty(line.documentAcceptedQuantity)}{line.unit ? ` ${unitLabel(line.unit, language, Number(line.documentAcceptedQuantity || 0))}` : ""}</td>
+          {showPosted && <td className={tdNumericRightClass}>{qty(line.currentlyAppliedQuantity)}</td>}
           {/* The reason recorded for a rejected quantity sits under it, as recorded. */}
-          <td className={tdNumericRightClass}>
+          {showRejected && <td className={tdNumericRightClass}>
             {qty(line.rejectedQuantity)}
             {line.rejectionReason && /[1-9]/.test(line.rejectedQuantity || "") ? <div className="ml-auto mt-0.5 max-w-[240px] whitespace-normal text-xs font-normal max-sm:ml-0" style={{ color: A.sub }} data-testid="receiving-line-rejection-reason">{say("Reason: ", "原因：")}{line.rejectionReason}</div> : null}
-          </td>
+          </td>}
           <td className={tdNumericRightClass}>{qty(line.remainingReceivableQuantity)}</td>
           {showLineWarehouse && <td className={`${tdClass} min-w-[140px]`}>{line.warehouse?.name || line.warehouse?.code || unavailable}</td>}
           <td className={tdNowrapClass}>{line.location || "—"}</td>
-          <td className={tdNowrapClass}>{line.unit ? unitLabel(line.unit, language) : "—"}</td>
         </tr>)}</tbody>
       </table></div>
     </section>
 
-    <section className={`${CARD} p-4`} style={cardStyle}><h2 className="fc-section-title mb-3 flex items-center gap-2" style={sectionTitleStyle}><Link2 size={16} />{say("Related records", "关联记录")}</h2><div className="flex flex-wrap gap-2">{links.map((link) => <button key={link.label} disabled={!link.enabled} title={link.enabled ? undefined : linkUnavailableText(link)} onClick={() => onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link', entityLabel: link.label })} className={`${listButtonClass.secondary} disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-slate-50`}>{LINK_COPY[link.label] ? sayPair(LINK_COPY[link.label]) : link.label} · {link.count}</button>)}</div></section>
+    <FoldList>
+    {showReconciliation && <FoldCard title={say("Stock check", "库存核对")} open={reconciliationOpen} onToggle={() => setReconciliationChoice(!reconciliationOpen)} toggleTestId="receiving-reconciliation-toggle" data-testid="receiving-reconciliation"
+      line={allBalancesMatch ? <span data-testid="receiving-reconciliation-summary">{matchedSummary}</span> : reconciliationEntries.length ? statusText(reconciliation?.status) : reconciliationReason}>{reconciliationEntries.length ? <>{reconciliationTable}{recordLinks(["Movements", "Balances"])}</> : undefined}</FoldCard>}
 
-    {!grn.importedHistory && <section className={`overflow-hidden ${CARD}`} style={cardStyle} data-testid="receiving-reconciliation">
-      <div className="flex items-center gap-2 border-b px-4 py-3"><h2 className="fc-section-title" style={sectionTitleStyle}>{say("Inventory reconciliation", "库存核对")}</h2>{reconciliation && chip(reconciliation.status)}</div>
-      {allBalancesMatch && <div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm${showReconciliation ? " border-b" : ""}`}>
-        <span data-testid="receiving-reconciliation-summary">{matchedSummary}</span>
-        <button type="button" data-testid="receiving-reconciliation-toggle" aria-expanded={showReconciliation} aria-controls={showReconciliation ? "receiving-reconciliation-table" : undefined} onClick={() => setShowReconciliation((open) => !open)} className="text-sm font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{showReconciliation ? say("Hide details", "收起明细") : say("Show details", "显示明细")}</button>
-      </div>}
-      {showReconciliationTable ? <div id="receiving-reconciliation-table" className={tableScrollClass} ref={listTableCardsRef}><table className={tableMinSmClass}>
-        <thead><tr style={listHeadRowStyle}>{reconciliationColumns.map(([label, numeric]) => <th key={label} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
-        <tbody>{reconciliationEntries.map((entry, index) => <tr key={`${entry.sku}-${entry.warehouseId || ''}-${entry.locationKey}`} className={listRowClass} style={listRowStyle(index, reconciliationEntries.length)}>
-          <td className={tdIdClass}>{entry.sku}</td>
-          <td className={tdClass}>{warehouseName(entry.warehouseId) || say("No warehouse", "未指定仓库")}</td>
-          <td className={tdNowrapClass}>{recordedLocation(entry.sku, entry.locationKey)}</td>
-          <td className={tdNumericRightClass}>{qty(entry.calculatedQuantity)}</td>
-          <td className={tdNumericRightClass}>{entry.recordedQuantity == null ? unavailable : qty(entry.recordedQuantity)}</td>
-          <td className={`${tdNumericRightClass} ${entry.differenceQuantity != null && /[1-9]/.test(entry.differenceQuantity) ? 'text-red-700' : ''}`}>{qty(entry.differenceQuantity)}</td>
-          <td className={tdNowrapClass}>{chip(entry.status)}</td>
-        </tr>)}</tbody>
-      </table></div> : !reconciliationEntries.length && <div className="p-4 text-sm text-slate-500">{reconciliationReason}</div>}
-    </section>}
-
-    <section id="evidence" className={`${CARD} p-4`} style={cardStyle}><h2 className="fc-section-title mb-3 flex items-center gap-2" style={sectionTitleStyle}><ShieldCheck size={16} />{say("Evidence timeline", "证据时间线")}</h2><div className="space-y-3">{shownEvents.length ? eventGroups.map((group) => {
-      const eventRow = (event: TimelineEvent) => <div key={event.id} className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(event.occurredAt)}</div><div><div className="text-sm font-medium">{eventLabel(event)}</div><div className="text-[11px] text-slate-500">{eventKind(event)}{event.actorName ? ` · ${event.actorName}` : ''}</div></div></div>;
+    <FoldCard id="evidence" title={say("Timeline", "时间线")} line={lastEvent ? `${eventLabel(lastEvent)} · ${stamp(lastEvent.occurredAt)}` : say("No evidence connected.", "暂无关联证据。")} data-testid="receiving-evidence" toggleTestId="receiving-evidence-toggle">{lastEvent ? <div className="space-y-3">{eventGroups.map((group) => {
+      const eventRow = (event: TimelineEvent) => <div key={event.id} className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(event.occurredAt)}</div><div><div className="text-sm font-medium">{eventLabel(event)}</div>{eventNote(event)}</div></div>;
       if (group.events.length <= EVENT_GROUP_AFTER) return group.events.map(eventRow);
       const first = group.events[0];
       const open = openEventGroups.has(group.key);
       return <div key={group.key} className="space-y-3" data-testid="evidence-event-group">
-        <div className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(first.occurredAt)}</div><div className="min-w-0 flex-1"><div className="text-sm font-medium">{eventGroupLabel(group.events)}</div><div className="text-[11px] text-slate-500">{eventKind(first)}{first.actorName ? ` · ${first.actorName}` : ''}</div></div><button type="button" aria-expanded={open} data-testid="evidence-event-group-toggle" onClick={() => toggleEventGroup(group.key)} className="h-7 shrink-0 self-start rounded-md px-2 text-xs font-medium text-blue-600 hover:bg-blue-50 max-sm:h-9">{open ? say("Hide lines", "收起") : say("Show lines", "展开")}</button></div>
+        <div className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(first.occurredAt)}</div><div className="min-w-0 flex-1"><div className="text-sm font-medium">{eventGroupLabel(group.events)}</div>{eventNote(first)}</div><button type="button" aria-expanded={open} data-testid="evidence-event-group-toggle" onClick={() => toggleEventGroup(group.key)} className="h-7 shrink-0 self-start rounded-md px-2 text-xs font-medium text-blue-600 hover:bg-blue-50 max-sm:h-9">{open ? say("Hide lines", "收起") : say("Show lines", "展开")}</button></div>
         {open ? <div className="ml-4 space-y-3">{group.events.map(eventRow)}</div> : null}
       </div>;
-    }) : <div className="text-sm text-slate-500">{say("No evidence connected.", "暂无关联证据。")}</div>}</div></section>
-    {notes.length > 0 && <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" data-testid="receiving-notes">{notes.join(' ')}</div>}
+    })}{recordLinks(["Audit"])}</div> : undefined}</FoldCard>
+    </FoldList>
 
+    {/* A reversal that cannot be done shows only why, and the return where that is the way. */}
     {preview && <div className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" data-testid="impact-preview"><div className="fc-dialog-enter max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">
-      <div className="flex items-start justify-between"><div><h2 className="fc-modal-title" style={{ color: A.label }}>{preview.operation === 'post' ? say('Review receipt posting', '复核收货过账') : say('Review receipt reversal', '复核收货冲销')}</h2><p className="text-sm text-slate-500">{say("Nothing is recorded until you confirm.", "确认前不会记录任何变更。")}</p></div><button type="button" aria-label={say("Close", "关闭")} onClick={() => setPreview(null)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-gray-100 max-sm:h-9 max-sm:w-9" style={{ color: A.gray1 }}><X size={15} /></button></div>
-      {preview.blockingIssues.map((issue, index) => <div key={`${issue.code}-${index}`} className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{issueText(issue)}</div>)}
+      <div className="flex items-start justify-between"><div><h2 className="fc-modal-title" style={{ color: A.label }}>{preview.operation === 'post' ? say('Review receipt posting', '复核收货过账') : say('Review receipt reversal', '复核收货冲销')}</h2>{!reversalBlocked && <p className="text-sm text-slate-500">{say("Nothing is recorded until you confirm.", "确认前不会记录任何变更。")}</p>}</div><button type="button" aria-label={say("Close", "关闭")} onClick={() => setPreview(null)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-gray-100 max-sm:h-9 max-sm:w-9" style={{ color: A.gray1 }}><X size={15} /></button></div>
+      {preview.blockingIssues.map((issue, index) => <div key={`${issue.code}-${index}`} className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{issueText(issue)}{issue.code === "RECEIVING_REVERSAL_BLOCKED_BY_INVOICE" ? <div className="mt-2 empty:hidden"><ReturnAction receiptId={grn.id} /></div> : null}</div>)}
+      {!reversalBlocked && <>
       {preview.warnings.map((issue, index) => <div key={`${issue.code}-${index}`} className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{issueText(issue)}</div>)}
       <h3 className="fc-section-title mt-5" style={{ color: A.label }}>{say("Inventory impact", "库存影响")}</h3>{preview.inventoryImpacts.map((impact, index) => <div key={index} className="mt-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-lg bg-slate-50 p-3 text-sm"><span>{impact.sku}<br/><small>{warehouseName(impact.warehouseId)} / {impact.location || say('No location', '未指定库位')}</small></span><ArrowRight size={16}/><span data-testid="balance-impact">{say("On hand", "在手")} {qty(impact.onHandBefore)} → {qty(impact.onHandAfter)}<br/>{say("Available", "可用")} {qty(impact.availableBefore)} → {qty(impact.availableAfter)}</span></div>)}
       <h3 className="fc-section-title mt-5" style={{ color: A.label }}>{say("Purchase order impact", "采购订单影响")}</h3>{preview.purchaseOrderImpacts.map((impact, index) => <div key={index} className="mt-2 rounded-lg bg-slate-50 p-3 text-sm" title={impact.poLineId}>{poLineName(impact.poLineId)}: {qty(impact.receivedBefore)} → {qty(impact.receivedAfter)} · {say("Remaining", "剩余")} {qty(impact.remainingAfter)}</div>)}
       <div className="mt-4 rounded-lg border p-3 text-sm">{say("PO fulfillment", "订单履约")} {statusText(preview.statusImpact.poFulfillmentBefore)} → {statusText(preview.statusImpact.poFulfillmentAfter)} · {say(`${preview.factsToCreate.inventoryMovementCount} inventory movement(s), ${preview.factsToCreate.auditEventCount} audit event(s)`, `${preview.factsToCreate.inventoryMovementCount} 条库存移动，${preview.factsToCreate.auditEventCount} 条审计记录`)}</div>
       {preview.operation === 'reverse' && <label className={`mt-4 ${fieldLabelClass}`} style={fieldLabelStyle}><span className="inline-flex items-baseline gap-0.5">{say("Reversal reason", "冲销原因")}<RequiredMark /></span><textarea data-testid="reversal-reason" aria-required="true" value={reason} onChange={(event) => setReason(event.target.value)} style={fieldControlStyle} rows={3}/></label>}
-      <div className="mt-5 flex justify-end gap-2"><button className={BUTTON.secondary} onClick={() => setPreview(null)}>{say("Cancel", "取消")}</button><button data-testid="confirm-receiving-action" disabled={!preview.allowed || saving || (preview.operation === 'reverse' && !reason.trim())} onClick={() => void confirm()} className={`inline-flex h-9 items-center rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40 ${preview.operation === 'reverse' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}>{saving ? say('Saving…', '正在保存…') : preview.operation === 'post' ? say('Confirm posting', '确认过账') : say('Confirm reversal', '确认冲销')}</button></div>
+      </>}
+      <div className="mt-5 flex justify-end gap-2"><button className={BUTTON.secondary} onClick={() => setPreview(null)}>{reversalBlocked ? say("Close", "关闭") : say("Cancel", "取消")}</button>{!reversalBlocked && <button data-testid="confirm-receiving-action" disabled={!preview.allowed || saving || (preview.operation === 'reverse' && !reason.trim())} onClick={() => void confirm()} className={`inline-flex h-9 items-center rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40 ${preview.operation === 'reverse' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}>{saving ? say('Saving…', '正在保存…') : preview.operation === 'post' ? say('Confirm posting', '确认过账') : say('Confirm reversal', '确认冲销')}</button>}</div>
     </div></div>}
     {confirmDialog.element}
     {printing && <PrintLayoutEditor open documentType="receive_sheet" documentNo={grn.documentNumber || grn.id} data={adaptReceivingDetailSheet(detail, { quantity: (value) => formatDecimal(value, locale), rejectedLabel: (qty) => t("printLayout.rejectedQty", { qty }), day: (instant) => formatInstantDay(instant, locale, timezone) })} onClose={() => setPrinting(false)} />}

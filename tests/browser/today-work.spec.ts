@@ -26,7 +26,7 @@ async function signIn(page: Page, language: "en-US" | "zh-CN" = "en-US") {
 
 type WorkItem = { kind: string; recordId: string; label: string; date: string | null; overdueDays: number; href: string };
 type Decisions = { available: boolean; waiting?: Array<{ key: string; row: WorkItem; draft: any }>; setAside?: Array<{ key: string; row: WorkItem }> };
-type Overview = { today: string; workItems: WorkItem[]; workTotal: number; overdue: number; todayChanges: number; firstRun: unknown; decisions: Decisions; recentDocuments: Array<{ type: string; number: string; updatedAt: string }> };
+type Overview = { today: string; workItems: WorkItem[]; workTotal: number; workByKind: Record<string, number>; overdue: number; todayChanges: number; firstRun: unknown; decisions: Decisions; recentDocuments: Array<{ type: string; number: string; updatedAt: string }> };
 
 // The rows with a decision card, or set aside, leave Today's work
 // (DecisionCards.tsx); the tiles count what is left.
@@ -38,6 +38,8 @@ function split(overview: Overview) {
   return {
     waiting,
     work,
+    // All of a kind, also the rows past those sent.
+    ofKind: (kind: string) => overview.workByKind[kind] - [...keys].filter((key) => key.startsWith(`${kind}:`)).length,
     // Needs action and Overdue count the same rows: the work and its decisions,
     // less those set aside (design audit L6-03).
     workTotal: overview.workTotal - new Set(aside.map((entry) => entry.key)).size,
@@ -93,7 +95,7 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   await expect(root.getByTestId("today-tiles").locator("button")).toHaveCount(2);
   await expect(root.getByTestId("today-tile-all")).toContainText(`${parts.workTotal}Needs action`);
   await expect(root.getByTestId("today-tile-overdue")).toContainText(`${parts.overdue}Overdue`);
-  await expect(root.getByTestId("today-changes")).toContainText(`${overview.todayChanges} updated today`);
+  await expect(root.getByTestId("today-changes")).toContainText(overview.todayChanges ? `${overview.todayChanges} updated today` : /Last change|Nothing changed today/);
   await expect(root).not.toContainText(/Assigned to me|Risk exceptions|Changes today|No work items/);
   // The page is named as the sidebar names it; the tab row is its header.
   await expect(page.getByTestId("page-title")).toHaveText("Today");
@@ -104,7 +106,7 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   const groups = list.getByTestId("today-work-group");
   const group = (kind: string) => list.locator(`[data-testid="today-work-group"][data-kind="${kind}"]`);
   expect(await groups.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-kind")))).toEqual(kinds);
-  for (const kind of kinds) await expect(group(kind)).toHaveAttribute("data-count", String(parts.work.filter((item) => item.kind === kind).length));
+  for (const kind of kinds) await expect(group(kind)).toHaveAttribute("data-count", String(parts.ofKind(kind)));
   await expect(list.getByTestId("today-work-item")).toHaveCount(0);
 
   // Opening the first kind lists its rows, ten at first, the most overdue
@@ -188,7 +190,7 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   // first, so on the seeded walkthrough the bills written last lead; one
   // date and time format.
   const table = root.getByTestId("recent-documents");
-  const types = await table.locator("tbody tr td:first-child").allInnerTexts();
+  const types = await table.getByTestId("recent-document-type").allInnerTexts();
   const labels: Record<string, string> = { purchase_request: "Purchase request", rfq: "RFQ", purchase_order: "Purchase order", receipt: "Receipt", supplier_invoice: "Supplier invoice", sales_order: "Sales order", customer_invoice: "Customer invoice" };
   expect(types).toEqual(overview.recentDocuments.map((row) => labels[row.type]));
   expect(overview.recentDocuments.some((row) => ["receipt", "supplier_invoice", "sales_order", "customer_invoice"].includes(row.type))).toBe(true);
@@ -232,7 +234,7 @@ test("Today stays in Chinese for a Chinese reader, with the same rows", async ({
   await expect(root.getByText("今日需处理", { exact: true })).toBeVisible();
   await expect(root.getByTestId("today-tile-all")).toContainText(`${split(overview).workTotal}待处理`);
   await expect(root.getByTestId("today-decisions")).toContainText("等你决定");
-  await expect(root.getByTestId("today-changes")).toContainText(`今日更新 ${overview.todayChanges} 张`);
+  await expect(root.getByTestId("today-changes")).toContainText(overview.todayChanges ? `今日更新 ${overview.todayChanges} 张` : /最后更改于|今天没有更改/);
   await expect(page.getByTestId("page-title")).toHaveText("今日");
   await expect(root.getByText("销售订单待预留", { exact: true })).toBeVisible();
   const salesGroup = root.locator('[data-testid="today-work-group"][data-kind="sales_order_to_reserve"]');

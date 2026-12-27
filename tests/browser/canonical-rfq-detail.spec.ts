@@ -74,28 +74,35 @@ test("PostgreSQL RFQ list opens the exact canonical detail and preserves browser
   await expect(line).toContainText(options.find((option: { id: string }) => option.id === "LOCAL-DEMO-WH-001").label);
   await expect(line).not.toContainText("LOCAL-DEMO-WH-001");
 
-  const quotation = page.getByTestId("rfq-quotation-LOCAL-DEMO-QUOTE-001");
+  // One line per supplier, with its quote on it, named by the supplier; the
+  // quotation's internal id is not shown.
+  const quotation = page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-001");
   await expect(quotation).toContainText("Acme Components");
-  await expect(quotation).toContainText("已提交");
+  await expect(quotation).not.toContainText("LOCAL-DEMO-QUOTE-001");
+  await expect(quotation).toContainText("已报价");
   await expect(quotation).toContainText("4,900");
   await expect(quotation).toContainText(/Jan 5, 2030, \d{1,2}:30\s?[AP]M/);
+  // The line opens in place to the quoted lines and every revision.
+  await expect(page.getByTestId("rfq-quotation-line-LOCAL-DEMO-REVLINE-002")).toHaveCount(0);
+  await quotation.click();
+  await expect(page.getByTestId("rfq-quote-open-LOCAL-DEMO-SUP-001")).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByTestId("rfq-quotation-line-LOCAL-DEMO-REVLINE-002")).toContainText("TST-001 · 50 件");
   await expect(page.getByTestId("rfq-revision-LOCAL-DEMO-REV-002")).toContainText("报价修订 2 · 当前版本");
   await expect(page.getByTestId("rfq-revision-LOCAL-DEMO-REV-001")).toContainText("报价修订 1 · 历史版本");
   await expect(page.getByTestId("rfq-revision-line-LOCAL-DEMO-REVLINE-001")).toContainText("100");
+  // Every quote is typed in by a buyer, so no revision says so.
+  await expect(page.getByTestId("canonical-rfq-detail")).not.toContainText(/内部录入|未提供来源/);
 
-  await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-001")).toContainText("已记录响应");
   await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-002")).toContainText("暂无响应");
   await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-003")).toContainText("已拒绝");
   await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-004")).toContainText("已撤回");
 
-  const evidence = page.getByTestId("rfq-related-evidence");
-  await expect(evidence).toContainText("LOCAL-DEMO-PR-001");
-  await expect(evidence).toContainText("LOCAL-DEMO-PO-001");
-  // A quotation is named by its supplier there, not by its id.
-  await expect(evidence).toContainText("Acme Components供应商报价");
-  await expect(evidence).not.toContainText("LOCAL-DEMO-QUOTE-001");
-  await expect(evidence.getByRole("link", { name: "打开记录" })).toHaveCount(2);
+  // The request and the order open from the header; no list below repeats them
+  // or the quotations.
+  await expect(detail.getByRole("link", { name: "LOCAL-DEMO-PR-001" })).toHaveCount(1);
+  await expect(detail.getByRole("link", { name: "LOCAL-DEMO-PO-001" })).toHaveCount(1);
+  await expect(detail).not.toContainText("LOCAL-DEMO-QUOTE-001");
+  await expect(detail).not.toContainText("历史报价修订只读");
 
   // Nothing is wrong with this RFQ's records, so the page has no notes on them.
   await expect(page.getByTestId("rfq-data-limitations")).toHaveCount(0);
@@ -130,9 +137,10 @@ test("direct RFQ refresh uses only the encoded exact endpoint", async ({ page, r
   });
 
   await page.goto(`/app/procurement/rfq/${encodeURIComponent(RFQ_ID)}`);
-  await expect(page.getByTestId("rfq-line-LOCAL-DEMO-RFQL-001")).toContainText("第 1 行");
-  await expect(page.getByTestId("canonical-rfq-detail")).toContainText("LOCAL-DEMO-QUOTE-001");
+  await expect(page.getByTestId("rfq-line-LOCAL-DEMO-RFQL-001")).toContainText("50 件");
+  await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-001")).toContainText("Acme Components");
   await page.reload();
+  await page.getByTestId("rfq-quote-open-LOCAL-DEMO-SUP-001").click();
   await expect(page.getByTestId("rfq-quotation-line-LOCAL-DEMO-REVLINE-002")).toBeVisible();
 
   expect(documentRequests).toEqual([exactRfqPath(RFQ_ID), exactRfqPath(RFQ_ID)]);
@@ -157,7 +165,6 @@ test("encoded empty RFQ remains a valid authoritative record with subsection emp
   const detail = page.getByTestId("canonical-rfq-detail");
   await expect(detail).toContainText("Valid RFQ without lines or quotations");
   await expect(page.getByTestId("rfq-lines")).toContainText("当前询价单没有行项目");
-  await expect(page.getByTestId("rfq-quotations")).toContainText("当前询价单没有报价记录");
   await expect(page.getByTestId("rfq-suppliers")).toContainText("当前询价单没有供应商参与记录");
   await expect(detail).not.toContainText("LOCAL-DEMO-QUOTE-001");
   await expect(detail).not.toContainText("Acme Components");

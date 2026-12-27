@@ -44,6 +44,7 @@ const prisma = {
   tenant: { findUnique: async () => ({ timezone: 'Europe/London' }) },
   user: { findFirst: async () => structuredClone(user) },
   supplierInvoice: inMemoryModel(raw),
+  payableObligation: inMemoryModel([]),
   financeMatchException: inMemoryModel([]),
 }
 // Each invoice as GET /api/procurement/documents serves it to the workbench.

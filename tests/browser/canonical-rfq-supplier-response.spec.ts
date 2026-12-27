@@ -35,14 +35,22 @@ function runtimeIssues(page: Page) {
 
 async function selectLine(page: Page, lineId: string, quantity: string, unitPrice: string) {
   const row = page.getByTestId(`rfq-response-editor-line-${lineId}`);
-  const checkbox = row.getByRole("checkbox", { name: `选择 ${lineName(lineId)}` });
-  if (!(await checkbox.isChecked())) await checkbox.check();
   await row.getByLabel(`报价数量 ${lineName(lineId)}`).fill(quantity);
   await row.getByLabel(`单价 ${lineName(lineId)}`).fill(unitPrice);
 }
 
-async function quotationFor(page: Page, supplierName: string) {
-  return page.getByTestId(/^rfq-quotation-/).filter({ hasText: supplierName });
+// A supplier's quote opens under its line: its lines and revisions.
+async function openQuote(page: Page, supplierId: string) {
+  // Once a quote is saved the page is read again, with every line closed.
+  await expect(page.getByTestId("rfq-supplier-response-editor")).toHaveCount(0);
+  const toggle = page.getByTestId(`rfq-quote-open-${supplierId}`);
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  return page.getByTestId("rfq-suppliers").locator("tr").filter({ has: page.getByTestId(/^rfq-quotation-line-/) });
+}
+
+async function revise(page: Page, supplierId: string) {
+  await openQuote(page, supplierId);
+  await page.getByTestId(`rfq-response-action-${supplierId}`).click();
 }
 
 test("the response editor shows the item's earlier PO prices beside the unit price and never fills it", async ({ page, request }) => {
@@ -60,7 +68,7 @@ test("the response editor shows the item's earlier PO prices beside the unit pri
   await page.goto(`/app/procurement/rfq/${RFQ_ID}`);
   await page.getByTestId(`rfq-response-action-${SUPPLIER_B}`).click();
   const firstRow = page.getByTestId(`rfq-response-editor-line-${LINE_1}`);
-  await expect(page.getByTestId(`rfq-response-price-history-${LINE_1}`)).toContainText("上次采购订单价 CN¥90.00 / 件 · PO-0031 · Sep 14, 2026 · Acme");
+  await expect(page.getByTestId(`rfq-response-price-history-${LINE_1}`)).toContainText("上次采购 CN¥90.00 / 件 · PO-0031 · Sep 14, 2026 · Acme");
   await expect(firstRow.getByLabel(`单价 ${lineName(LINE_1)}`)).toHaveValue("");
   expect(historyKeys[0]).toContain(`LOCAL-DEMO-ITEM-001|pcs|CNY`);
 });
@@ -83,15 +91,24 @@ test("planned Supplier progresses draft to submitted revisions with one idempote
   await expect(page.getByTestId("rfq-response-action-LOCAL-DEMO-SUP-004")).toHaveCount(0);
   await page.getByTestId(`rfq-response-action-${SUPPLIER_B}`).click();
   await expect(page.getByLabel("提交模式", { exact: true })).toHaveCount(0);
-  await expect(page.getByTestId("rfq-supplier-response-editor")).toContainText("保存草稿不会记录为供应商已响应");
-  await expect(page.getByTestId("rfq-supplier-response-editor")).toContainText("正式提交需要覆盖全部询价单行项目");
+  // The dialog names the supplier and the RFQ, never the supplier's id.
+  const dialog = page.getByRole("dialog", { name: "录入报价" });
+  await expect(dialog).toContainText("草稿不算供应商已报价，提交后才算。");
+  await expect(dialog).not.toContainText(SUPPLIER_B);
   // A first response starts from the RFQ's requested quantities, labelled as
   // such; prices are never prefilled.
   const firstRow = page.getByTestId(`rfq-response-editor-line-${LINE_1}`);
   await expect(firstRow.getByLabel(`报价数量 ${lineName(LINE_1)}`)).not.toHaveValue("");
   await expect(page.getByTestId(`rfq-response-prefill-quantity-${LINE_1}`)).toHaveText("来自询价单");
   await expect(firstRow.getByLabel(`单价 ${lineName(LINE_1)}`)).toHaveValue("");
+  await expect(page.getByTestId("rfq-response-total")).toContainText("—");
   await selectLine(page, LINE_1, "10.0000", "12.3456");
+  await expect(page.getByTestId("rfq-response-total")).toContainText("CN¥123.456");
+  // A quote is submitted whole; the lines still without a price are named.
+  await page.getByTestId("rfq-response-submit").click();
+  await expect(page.getByTestId("rfq-response-error")).toHaveText(/第 [\d、]+ 行还没有单价。请补上，或先保存草稿。/);
+  expect(commands).toEqual([]);
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/quote-form-desk.png` });
 
   let firstAttempt = true;
   await page.route(`**${initialPath}`, async (route) => {
@@ -111,24 +128,24 @@ test("planned Supplier progresses draft to submitted revisions with one idempote
   await expect(page.getByTestId("rfq-response-notice")).toContainText("报价已保存");
   await page.unroute(`**${initialPath}`);
 
-  const supplierBRevision1 = await quotationFor(page, "Summit Packaging");
-  await expect(supplierBRevision1).toContainText("报价修订 1 · 当前版本");
-  await expect(page.getByTestId(`rfq-participant-${SUPPLIER_B}`)).toContainText("计划参与");
+  const supplierBRevision1 = await openQuote(page, SUPPLIER_B);
+  await expect(supplierBRevision1).toHaveCount(1);
+  await expect(page.getByTestId(`rfq-participant-${SUPPLIER_B}`)).toContainText("不完整");
   const initialCommands = commands.filter((command) => command.path === initialPath);
   expect(initialCommands).toHaveLength(2);
   expect(initialCommands.every((command) => command.method === "POST")).toBeTruthy();
   expect(initialCommands[0].key).toBeTruthy();
   expect(initialCommands[1].key).toBe(initialCommands[0].key);
 
-  await page.getByTestId(`rfq-response-action-${SUPPLIER_B}`).click();
+  await revise(page, SUPPLIER_B);
   await expect(page.getByTestId("rfq-supplier-response-editor")).toContainText("报价修订 1");
   await selectLine(page, LINE_2, "25.0000", "39.5000");
   await page.getByTestId("rfq-response-submit").click();
   await expect(page.getByTestId("rfq-response-notice")).toBeVisible();
-  const supplierBRevision2 = await quotationFor(page, "Summit Packaging");
+  const supplierBRevision2 = await openQuote(page, SUPPLIER_B);
   await expect(supplierBRevision2).toContainText("报价修订 2 · 当前版本");
   await expect(supplierBRevision2).toContainText("报价修订 1 · 历史版本");
-  await expect(page.getByTestId(`rfq-participant-${SUPPLIER_B}`)).toContainText("已记录响应");
+  await expect(page.getByTestId(`rfq-participant-${SUPPLIER_B}`)).toContainText("已报价");
 
   expect(commands.some((command) => command.path === appendPath(SUPPLIER_B) && command.method === "POST")).toBeTruthy();
   expect(documentReads.filter((path) => path === detailPath()).length).toBeGreaterThanOrEqual(3);
@@ -139,7 +156,7 @@ test("planned Supplier progresses draft to submitted revisions with one idempote
 test("submitted quotation preserves date-only values and surfaces a real stale-version conflict", async ({ page, request }) => {
   const session = await login(page, request);
   await page.goto(`/app/procurement/rfq/${RFQ_ID}`);
-  await page.getByTestId(`rfq-response-action-${SUPPLIER_A}`).click();
+  await revise(page, SUPPLIER_A);
   await expect(page.getByLabel(`报价数量 ${lineName(LINE_1)}`)).toHaveValue(UNSAFE_SCALED_DECIMAL);
   await expect(page.getByLabel(`单价 ${lineName(LINE_1)}`)).toHaveValue("1.0000");
   await page.getByLabel("报价有效期").fill("2030-03-31");
@@ -147,7 +164,7 @@ test("submitted quotation preserves date-only values and surfaces a real stale-v
   await selectLine(page, LINE_2, "25.0000", "41.0000");
   await page.getByLabel(`行交期 ${lineName(LINE_2)}`).fill("2030-02-18");
   await page.getByTestId("rfq-response-submit").click();
-  const supplierARevision3 = await quotationFor(page, "Acme Components");
+  const supplierARevision3 = await openQuote(page, SUPPLIER_A);
   await expect(supplierARevision3).toContainText("报价修订 3 · 当前版本");
   await expect(supplierARevision3).toContainText("报价修订 2 · 历史版本");
   const detailAfterAppend = await request.get(detailPath(), { headers: { Authorization: `Bearer ${session.token}` } });
@@ -166,7 +183,7 @@ test("submitted quotation preserves date-only values and surfaces a real stale-v
   expect(previousRevision.lines[0].deliveryDate).toBe("");
 
   await page.reload();
-  await page.getByTestId(`rfq-response-action-${SUPPLIER_A}`).click();
+  await revise(page, SUPPLIER_A);
   await expect(page.getByLabel("报价有效期")).toHaveValue("2030-03-31");
   await expect(page.getByLabel("整体交付日期")).toHaveValue("2030-02-20");
   await expect(page.getByLabel(`行交期 ${lineName(LINE_2)}`)).toHaveValue("2030-02-18");
@@ -188,11 +205,26 @@ test("submitted quotation preserves date-only values and surfaces a real stale-v
   await page.getByTestId("rfq-response-submit").click();
   await expect(page.getByTestId("rfq-response-error")).toContainText("报价已被其他操作更新，请重新加载最新版本后再继续。");
   await page.getByRole("button", { name: "重新加载" }).click();
-  await expect(await quotationFor(page, "Acme Components")).toContainText("报价修订 4 · 当前版本");
+  await expect(await openQuote(page, SUPPLIER_A)).toContainText("报价修订 4 · 当前版本");
 
   await page.goto("/app/procurement/rfq/LOCAL-DEMO-RFQ-CLOSED");
   await expect(page.getByTestId("canonical-rfq-detail")).toContainText("询价单已关闭，不再录入供应商报价。");
   await expect(page.getByTestId(`rfq-response-action-${SUPPLIER_B}`)).toHaveCount(0);
+});
+
+test("the quote form fits a phone: lines as cards, buttons on one line each", async ({ page, request }) => {
+  await login(page, request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/app/procurement/rfq/${RFQ_ID}`);
+  await revise(page, SUPPLIER_A);
+  const editor = page.getByTestId("rfq-response-line-editor");
+  await expect(editor.getByLabel(`单价 ${lineName(LINE_2)}`)).toBeVisible();
+  expect(await editor.evaluate((element) => [element, ...element.querySelectorAll("div")].every((node) => node.scrollWidth <= node.clientWidth + 1))).toBe(true);
+  for (const id of ["rfq-response-save-draft", "rfq-response-submit"]) {
+    const box = await page.getByTestId(id).boundingBox();
+    expect(box && box.height <= 40 && box.x >= 0 && box.x + box.width <= 390).toBe(true);
+  }
+  if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/quote-form-phone.png` });
 });
 
 test("response editor renders explicit command failures safely", async ({ page, request }) => {
@@ -207,7 +239,7 @@ test("response editor renders explicit command failures safely", async ({ page, 
   ];
   for (const item of cases) {
     await page.goto(`/app/procurement/rfq/${RFQ_ID}`);
-    await page.getByTestId(`rfq-response-action-${SUPPLIER_A}`).click();
+    await revise(page, SUPPLIER_A);
     await selectLine(page, LINE_2, "25.0000", "40.0000");
     const pattern = `**${appendPath(SUPPLIER_A)}`;
     await page.route(pattern, (route) => route.fulfill({ status: item.status, contentType: "application/json", body: JSON.stringify({ code: item.code }) }));
@@ -216,7 +248,7 @@ test("response editor renders explicit command failures safely", async ({ page, 
     await page.unroute(pattern);
   }
   await page.goto(`/app/procurement/rfq/${RFQ_ID}`);
-  await page.getByTestId(`rfq-response-action-${SUPPLIER_A}`).click();
+  await revise(page, SUPPLIER_A);
   await selectLine(page, LINE_2, "25.0000", "40.0000");
   const networkPattern = `**${appendPath(SUPPLIER_A)}`;
   await page.route(networkPattern, (route) => route.abort("failed"));

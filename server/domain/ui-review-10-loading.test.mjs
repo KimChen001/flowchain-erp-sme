@@ -10,15 +10,16 @@ const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8
 test('counts read "—" until their first answer arrives, never a 0 that is not true yet', async () => {
   const today = await read('src/modules/overview/Page.tsx')
   assert.match(today, /\{overview \? tile\.value : "—"\}/)
-  assert.match(today, /\{overview \? t\("changesCount", \{ n: overview\.todayChanges \?\? 0 \}\) : "—"\}/)
+  // How many changed today shows only when some did.
+  assert.match(today, /\{\(overview\?\.todayChanges \?\? 0\) > 0 \? <div [^>]*>\{t\("changesCount", \{ n: overview\?\.todayChanges \?\? 0 \}\)\}<\/div> : null\}/)
 
   const items = await read('src/modules/master-data/ItemMasterWorkbench.tsx')
   assert.match(items, /description=\{loaded \? copy\("\{count\} active"/)
-  assert.match(items, /\{loaded \? copy\(items\.length === 1 \? "1 item, \{shown\} shown"/)
+  assert.match(items, /<ListCard title=\{copy\("Item list"\)\} total=\{loaded \? shown\.length : undefined\}/)
 
   const prices = await read('src/modules/master-data/ItemSupplierPricesPage.tsx')
   assert.match(prices, /setTotal\(page\.total\);\s+setReady\(true\);/)
-  assert.match(prices, /\{ready \? copy\(total === 1 \? "1 link, \{shown\} shown"/)
+  assert.match(prices, /<ListCard title=\{copy\("Supplier price list"\)\} total=\{ready \? total : undefined\} shown=\{rows\.length\}>/)
 
   const evaluation = await read('src/modules/srm/SupplierEvaluationPage.tsx')
   assert.match(evaluation, /setCounts\(data\.counts \|\| null\);\s+setReady\(true\);/)

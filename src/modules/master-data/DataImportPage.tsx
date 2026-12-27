@@ -56,6 +56,7 @@ const TYPES: Array<{ type: DataImportType; label: string }> = [
   { type: "opening-stock", label: "Opening stock" },
   { type: "open-purchase-orders", label: "Open purchase orders" },
   { type: "purchase-order-history", label: "Purchase order history" },
+  { type: "sales-order-history", label: "Sales order history" },
 ];
 // A long file is counted in full, but only this many rows are drawn.
 const DRAWN_ROWS = 500;
@@ -105,7 +106,8 @@ export default function DataImportPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const history = type === "purchase-order-history";
+  const sales = type === "sales-order-history";
+  const history = type === "purchase-order-history" || sales;
   const orders = type === "open-purchase-orders" || history;
   const columns = DATA_IMPORT_COLUMNS[type];
   const columnLabel = (key: string) => {
@@ -180,7 +182,7 @@ export default function DataImportPage() {
   const runImport = async () => {
     if (!preview) return;
     const rows = preview.rows.filter((row) => row.action !== "error").map(({ rowNumber, values }) => ({ rowNumber, values }));
-    // The lines of one purchase order stay in one request.
+    // The lines of one order stay in one request.
     const chunks = importChunks(rows, preview.chunkSize || 200, orders ? (row) => String(row.values.orderNumber || "") : undefined);
     let done = 0;
     const collected: CommitResult = { rows: [], documents: [] };
@@ -233,13 +235,13 @@ export default function DataImportPage() {
     if (!existing) return "";
     if (existing.reason === "IN_OPENING_DRAFT" && existing.document) return copy("Already in draft {number}", { number: existing.document.number });
     if (existing.reason === "STOCK_RECORD_HAS_STOCK") return copy("This location already holds stock.");
-    if (existing.document?.type === "purchase_order") return existing.document.number;
+    if (existing.document?.type === "purchase_order" || existing.document?.type === "sales_order") return existing.document.number;
     return existing.entity?.label || "";
   };
   const currencyNote = (details?: Record<string, string | boolean | null>) => {
     if (!details || !("currency" in details)) return "";
     if (!details.currency) return copy("Not recorded");
-    const source = details.currencySource === "workspace" ? copy("Workspace currency") : details.currencySource === "supplier" ? copy("Supplier's default currency") : copy("From the file");
+    const source = details.currencySource === "workspace" ? copy("Workspace currency") : details.currencySource === "supplier" ? copy("Supplier's default currency") : details.currencySource === "customer" ? copy("Customer's currency") : copy("From the file");
     return `${details.currency} · ${source}`;
   };
 
@@ -278,7 +280,7 @@ export default function DataImportPage() {
       <div>
         <h2 className="fc-section-title" style={{ color: A.label }}>{copy("Import a file")}</h2>
         <p className="mt-1 text-xs" style={{ color: A.sub }}>{copy("Create records from a CSV or XLSX file. Existing records are skipped, never changed.")}</p>
-        <p className="mt-0.5 text-xs" style={{ color: A.sub }}>{copy("Import in this order: items, suppliers, customers, item suppliers, opening stock, then purchase orders.")}</p>
+        <p className="mt-0.5 text-xs" style={{ color: A.sub }}>{copy("Import in this order: items, suppliers, customers, item suppliers, opening stock, then orders.")}</p>
       </div>
 
       <div role="tablist" aria-label={copy("Import data")} className="flex flex-wrap gap-1 border-b" style={{ borderColor: A.border }}>
@@ -291,7 +293,7 @@ export default function DataImportPage() {
       </div>
 
         {opening ? <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800" data-testid="data-import-opening-note">{copy("Opening stock is created as a draft adjustment. A person approves and posts it in Inventory.")}</p> : null}
-        {history ? <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800" data-testid="data-import-history-note">{copy("One row per order line, for orders finished in the last 24 months. They count in reports and prices, and move no stock.")}</p> : null}
+        {history ? <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800" data-testid="data-import-history-note">{copy(sales ? "One row per order line, for orders shipped in the last 24 months. They count in sales reports and demand, and move no stock." : "One row per order line, for orders finished in the last 24 months. They count in reports and prices, and move no stock.")}</p> : null}
         {orders && !history ? <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800" data-testid="data-import-open-orders-note">{copy("One row per order line. What was already received moves no stock here, so count it in your opening stock.")}</p> : null}
         <div className="flex flex-wrap items-end gap-3">
           <button type="button" className={secondary} onClick={() => void downloadTemplate()} data-testid="data-import-template">
@@ -358,7 +360,7 @@ export default function DataImportPage() {
                   <th className={thClass}>{copy("Row")}</th>
                   <th className={thClass}>{copy("Key")}</th>
                   <th className={thClass}>{copy("Action")}</th>
-                  {orders ? <><th className={thClass}>{copy("Supplier")}</th><th className={thClass}>{copy(history ? "Received" : "Still to come")}</th></> : null}
+                  {orders ? <><th className={thClass}>{copy(sales ? "Customer" : "Supplier")}</th><th className={thClass}>{copy(sales ? "Shipped" : history ? "Received" : "Still to come")}</th></> : null}
                   {opening ? <><th className={thClass}>{copy("Quantity")}</th><th className={thClass}>{copy("Unit")}</th><th className={thClass}>{copy("Stock record")}</th></> : null}
                   {type === "suppliers" || type === "customers" || type === "item-suppliers" || orders ? <th className={thClass}>{copy("Currency")}</th> : null}
                   <th className={thClass}>{copy("Issues")}</th>
@@ -376,8 +378,8 @@ export default function DataImportPage() {
                     </td>
                     {orders ? (
                       <>
-                        <td className="px-4 py-3">{row.details?.supplierCode || "—"}</td>
-                        <td className={tdNumericClass}>{quantityText(row.details?.[history ? "receivedQuantity" : "remainingQuantity"], row.details?.unit)}</td>
+                        <td className="px-4 py-3">{row.details?.[sales ? "customerCode" : "supplierCode"] || "—"}</td>
+                        <td className={tdNumericClass}>{quantityText(row.details?.[sales ? "shippedQuantity" : history ? "receivedQuantity" : "remainingQuantity"], row.details?.unit)}</td>
                       </>
                     ) : null}
                     {opening ? (
@@ -438,7 +440,7 @@ export default function DataImportPage() {
               <p className="text-slate-500">{copy("The number from your file stays on the order, and you can search by it. Download the results for the full list.")}</p>
               <ul className="mt-1 space-y-0.5">
                 {results.documents.slice(0, 20).map((document) => (
-                  <li key={document.id}>{oldNumbers.get(document.id)} → <Link className="font-semibold text-blue-600" to={`/app/procurement/orders/${encodeURIComponent(document.id)}`}>{document.number}</Link></li>
+                  <li key={document.id}>{oldNumbers.get(document.id)} → <Link className="font-semibold text-blue-600" to={`/app/${sales ? "sales" : "procurement"}/orders/${encodeURIComponent(document.id)}`}>{document.number}</Link></li>
                 ))}
               </ul>
             </div>
@@ -486,7 +488,7 @@ export default function DataImportPage() {
         </Card>
       ) : null}
 
-      {history ? <ImportedFiles refresh={results} allowed={allowed} /> : null}
+      {history ? <ImportedFiles key={type} type={type} refresh={results} allowed={allowed} /> : null}
     </div>
   );
 }

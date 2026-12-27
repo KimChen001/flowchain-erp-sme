@@ -35,7 +35,7 @@ test('the long inventory and master data lists draw 50 rows at a time with the s
 
   // The item list's count names the rows on the page, as the PO list does.
   const items = await read('src/modules/master-data/ItemMasterWorkbench.tsx')
-  assert.match(items, /shown: formatNumber\(paged\.pageRows\.length\)/)
+  assert.match(items, /all=\{items\.length\} shown=\{paged\.pageRows\.length\}/)
 })
 
 test('an inventory document page has a title, its facts once, and pages its lines and movements', async () => {
@@ -86,7 +86,7 @@ test('warehouse and print template lists fit a phone', async () => {
   // Columns no warehouse fills are left out; "Available" only when one is not.
   assert.match(tables, /\{ label: "Available", show: warehouses\.some\(\(item\) => !item\.available\)/)
   const standard = await read('src/modules/master-data/StandardMasterTables.tsx')
-  assert.match(standard, /<div className=\{tableScrollClass\} ref=\{listTableCardsRef\}>\s*<table className=\{`w-full min-w-\[820px\]/)
+  assert.match(standard, /<div className=\{tableScrollClass\} ref=\{listTableCardsRef\}>\s*<table className=\{`w-full min-w-\[600px\]/)
   // Changing a customer's status sits in the row menu.
   assert.match(standard, /<RowMenu label=\{say\("More", "更多"\)\} testId=\{`customer-row-more-\$\{item\.code\}`\}>/)
 })
@@ -95,12 +95,23 @@ test('a phone card keeps its title readable beside a long status', async () => {
   // A status cell holding a chip and a "Next: …" line squeezed the receivable
   // number to one character per line (39,973 px on a phone).
   const theme = await read('src/styles/theme.css')
-  assert.match(theme, /grid-template-columns: auto minmax\(45%, 1fr\) auto;/)
+  assert.match(theme, /\[data-card-role="title"\] \{[^}]*flex: 1 1 0;\s*min-width: 45% !important;/)
   for (const file of ['src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 'src/modules/finance/OperationalFinanceP2pWorkbench.tsx']) {
     const source = await read(file)
     assert.doesNotMatch(source, /<div className="mt-1 text-\[11px\]" style=\{\{ color: A\.sub \}\}>\{tr\("next"\)\}/, file)
     assert.match(source, /className="mt-1 hidden text-\[11px\] sm:block"/, file)
   }
+})
+
+test('a phone card runs its facts on, and keeps a row menu in the corner', async () => {
+  const theme = await read('src/styles/theme.css')
+  // As many facts to a line as fit; one to fill in keeps a line of its own.
+  assert.match(theme, /> \[data-card-role\]\[data-label\] \{\s*display: flex;\s*flex: 0 1 auto;/)
+  assert.match(theme, /\[data-label\]:has\(input:not\(\[type="checkbox"\]\), select, textarea\) \{ flex: 0 0 100%;/)
+  assert.match(theme, /> \.fc-menu-cell\[data-card-role="actions"\] \{ flex: none; order: -2;/)
+  const layout = await read('src/components/ui/listLayout.tsx')
+  assert.match(layout, /rowMenuCellClass = "fc-menu-cell /)
+  for (const file of ['src/modules/purchasing/Page.tsx', 'src/modules/purchase-requests/CanonicalProcurementPanel.tsx', 'src/modules/srm/Page.tsx', 'src/modules/master-data/StandardMasterTables.tsx']) assert.match(await read(file), /<td className=\{rowMenuCellClass\}>/, file)
 })
 
 test('row buttons are thumb targets on a phone card', async () => {

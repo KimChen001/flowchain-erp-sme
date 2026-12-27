@@ -46,7 +46,7 @@ const COPY = {
   needBy: ["Need by", "需求日期"],
   lineSupplier: ["Supplier on the request", "申请中的供应商"],
   suppliers: ["Suppliers to invite", "邀请的供应商"],
-  suppliersHint: ["The suppliers on the request, each item's preferred supplier and the suppliers each item was last ordered from start ticked. Untick any, or add another active supplier.", "已勾选申请中的供应商、各物料的首选供应商，以及各物料最近下过单的供应商；可以取消勾选，或添加其他启用的供应商。"],
+  suppliersHint: ["Suppliers on the request, preferred or ordered from before are ticked. Untick any, or add another.", "已勾选申请中的、首选的和以前下过单的供应商；可以取消勾选，或添加其他供应商。"],
   orderedBefore: ["Ordered before for {items} (last {number}, {date})", "曾为 {items} 下单（最近 {number}，{date}）"],
   orderedBeforeNoNumber: ["Ordered before for {items} (last on {date})", "曾为 {items} 下单（最近 {date}）"],
   pastOrdersLoading: ["Checking who these items were ordered from before…", "正在查看这些物料以前向哪些供应商下过单…"],

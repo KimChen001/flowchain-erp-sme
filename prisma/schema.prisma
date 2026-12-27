@@ -24,6 +24,8 @@ model Tenant {
 
   knowledgeDocuments                    AiKnowledgeDocument[]
   aiUsageMonthly                        AiUsageMonthly[]
+  automationRules                       AutomationRule[]
+  automationRuns                        AutomationRun[]
   users                                 User[]
   suppliers                             Supplier[]
   items                                 Item[]
@@ -576,6 +578,7 @@ model User {
   suppliersOwned       Supplier[]                  @relation("SupplierBusinessOwner")
   supplierTiersSet     Supplier[]                  @relation("SupplierTierSetBy")
   decisionItemsDecided DecisionItem[]              @relation("DecisionItemDecidedBy")
+  automationRules      AutomationRule[]            @relation("AutomationRuleOwner")
   invitationsSent      WorkspaceInvitation[]       @relation("InvitationInviter")
   invitationsAccepted  WorkspaceInvitation[]       @relation("InvitationAcceptor")
   workspaceSessions    WorkspaceSession[]
@@ -1309,6 +1312,7 @@ model DataImportBatch {
 
   tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   purchaseOrders PurchaseOrder[]
+  salesOrders    SalesOrder[]
 
   @@index([tenantId, importType, createdAt])
 }
@@ -1749,7 +1753,10 @@ model SupplierCreditMemo {
   tenantId             String
   creditMemoNumber     String
   supplierInvoiceId    String
-  returnPostingId      String
+  // The posted return it is based on, or, without one, the reason it is given for.
+  returnPostingId      String?
+  reasonCode           String?
+  reasonNote           String?
   supplierId           String?
   supplierNameSnapshot String?
   currency             String
@@ -1769,7 +1776,7 @@ model SupplierCreditMemo {
 
   tenant          Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   supplierInvoice SupplierInvoice          @relation(fields: [supplierInvoiceId], references: [id], onDelete: Restrict)
-  returnPosting   ReturnPostingDocument    @relation(fields: [returnPostingId], references: [id], onDelete: Restrict)
+  returnPosting   ReturnPostingDocument?   @relation(fields: [returnPostingId], references: [id], onDelete: Restrict)
   lines           SupplierCreditMemoLine[]
 
   @@unique([tenantId, creditMemoNumber])
@@ -1782,7 +1789,7 @@ model SupplierCreditMemoLine {
   id                    String  @id
   supplierCreditMemoId  String
   supplierInvoiceLineId String
-  returnPostingLineId   String
+  returnPostingLineId   String?
   quantity              Decimal @db.Decimal(18, 4)
   unitPrice             Decimal @db.Decimal(18, 4)
   lineAmount            Decimal @db.Decimal(18, 4)
@@ -1793,7 +1800,7 @@ model SupplierCreditMemoLine {
 
   supplierCreditMemo  SupplierCreditMemo  @relation(fields: [supplierCreditMemoId], references: [id], onDelete: Cascade)
   supplierInvoiceLine SupplierInvoiceLine @relation(fields: [supplierInvoiceLineId], references: [id], onDelete: Restrict)
-  returnPostingLine   ReturnPostingLine   @relation(fields: [returnPostingLineId], references: [id], onDelete: Restrict)
+  returnPostingLine   ReturnPostingLine?  @relation(fields: [returnPostingLineId], references: [id], onDelete: Restrict)
 
   @@unique([supplierCreditMemoId, supplierInvoiceLineId, returnPostingLineId], map: "SupplierCreditMemoLine_memo_invoice_return_key")
   @@index([supplierInvoiceLineId])
@@ -2796,7 +2803,10 @@ model CustomerCreditNote {
   tenantId             String
   creditNoteNumber     String
   customerInvoiceId    String
-  returnPostingId      String
+  // The posted return it is based on, or, without one, the reason it is given for.
+  returnPostingId      String?
+  reasonCode           String?
+  reasonNote           String?
   customerId           String?
   customerNameSnapshot String
   currency             String
@@ -2816,7 +2826,7 @@ model CustomerCreditNote {
 
   tenant          Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   customerInvoice CustomerInvoice          @relation(fields: [customerInvoiceId], references: [id], onDelete: Restrict)
-  returnPosting   ReturnPostingDocument    @relation(fields: [returnPostingId], references: [id], onDelete: Restrict)
+  returnPosting   ReturnPostingDocument?   @relation(fields: [returnPostingId], references: [id], onDelete: Restrict)
   lines           CustomerCreditNoteLine[]
 
   @@unique([tenantId, creditNoteNumber])
@@ -2829,7 +2839,7 @@ model CustomerCreditNoteLine {
   id                    String  @id
   customerCreditNoteId  String
   customerInvoiceLineId String
-  returnPostingLineId   String
+  returnPostingLineId   String?
   quantity              Decimal @db.Decimal(18, 4)
   unitPrice             Decimal @db.Decimal(18, 4)
   lineAmount            Decimal @db.Decimal(18, 4)
@@ -2840,7 +2850,7 @@ model CustomerCreditNoteLine {
 
   customerCreditNote  CustomerCreditNote  @relation(fields: [customerCreditNoteId], references: [id], onDelete: Cascade)
   customerInvoiceLine CustomerInvoiceLine @relation(fields: [customerInvoiceLineId], references: [id], onDelete: Restrict)
-  returnPostingLine   ReturnPostingLine   @relation(fields: [returnPostingLineId], references: [id], onDelete: Restrict)
+  returnPostingLine   ReturnPostingLine?  @relation(fields: [returnPostingLineId], references: [id], onDelete: Restrict)
 
   @@unique([customerCreditNoteId, customerInvoiceLineId, returnPostingLineId], map: "CustomerCreditNoteLine_note_invoice_return_key")
   @@index([customerInvoiceLineId])
@@ -3473,16 +3483,27 @@ model SalesOrder {
   currency          String
   version           Int       @default(0)
   metadata          Json?
+  // Set only on a finished order imported from the system used before: the day
+  // it was placed there (at 12:00 UTC), how it came in ("history_import"), its
+  // number there and the file it came in with. The day of any other order is
+  // the day it was entered (createdAt).
+  orderDate         DateTime?
+  source            String?
+  importedNumber    String?
+  importBatchId     String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
   tenant           Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  importBatch      DataImportBatch?       @relation(fields: [importBatchId], references: [id], onDelete: Restrict)
   lines            SalesOrderLine[]
   reservations     InventoryReservation[]
   shipments        ShipmentDocument[]
   customerInvoices CustomerInvoice[]
 
   @@unique([tenantId, orderNumber])
+  @@unique([tenantId, importedNumber])
+  @@index([importBatchId])
   @@index([tenantId, workflowStatus])
   @@index([tenantId, reservationStatus])
   @@index([tenantId, fulfillmentStatus])
@@ -3503,6 +3524,9 @@ model SalesOrderLine {
   amount            Decimal? @db.Decimal(18, 4)
   version           Int      @default(0)
   metadata          Json?
+  // On an imported order's line, the day fulfilledQuantity left (at 12:00 UTC):
+  // it has no shipment document. Demand reads count it by this day.
+  importedShippedOn DateTime?
 
   salesOrder           SalesOrder             @relation(fields: [salesOrderId], references: [id], onDelete: Restrict)
   item                 Item                   @relation(fields: [itemId], references: [id], onDelete: Restrict)
@@ -3511,6 +3535,7 @@ model SalesOrderLine {
   customerInvoiceLines CustomerInvoiceLine[]
 
   @@index([salesOrderId])
+  @@index([importedShippedOn])
   @@index([itemId, sku])
 }
 
@@ -3764,6 +3789,61 @@ model AiConversationTurn {
   conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
   @@unique([conversationId, seq])
+}
+
+// A standing instruction (docs/ai-onboarding-and-automation-design.md §4): one
+// of a closed set of templates with typed parameters, run with its owner's
+// permissions. version counts the edits of what it does; sourceText is the
+// owner's own sentence.
+model AutomationRule {
+  id           String          @id
+  tenantId     String
+  ownerId      String
+  template     String
+  parameters   Json            @default("{}")
+  trigger      Json
+  limits       Json
+  state        String          @default("on")
+  pauseReason  String?
+  version      Int             @default(1)
+  sourceText   String?
+  // When it was last switched on or changed: it is due only from then on, and
+  // the runs before it do not pause it again.
+  switchedOnAt DateTime        @default(now())
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  tenant       Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  owner        User            @relation("AutomationRuleOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  runs         AutomationRun[]
+
+  @@index([tenantId, state])
+  @@index([ownerId])
+}
+
+// One run of a standing instruction for one period: what it made, what it left
+// out and why, the limits it hit and any error code. periodKey is the day a
+// scheduled run is for, or "manual:<key>" for a run a person asked for.
+model AutomationRun {
+  id          String         @id
+  tenantId    String
+  ruleId      String
+  ruleVersion Int
+  periodKey   String
+  state       String         @default("running")
+  attempts    Int            @default(1)
+  counts      Json           @default("{}")
+  documents   Json           @default("[]")
+  leftOut     Json           @default("[]")
+  limitsHit   Json           @default("[]")
+  limitations Json           @default("[]")
+  errorCode   String?
+  startedAt   DateTime       @default(now())
+  finishedAt  DateTime?
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rule        AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, ruleId, periodKey])
+  @@index([ruleId, startedAt])
 }
 
 // Document number sequences (shared/document-numbering.mjs): the last number

@@ -181,8 +181,8 @@ QC-01 "Quality check".
 **Numbering rules** (in effect). Documents are numbered PREFIX-YYYYMM-NNNN:
 - The server assigns the number when the document is saved; nobody types it.
 - The sequence restarts each month in workspace time and grows past four digits when needed.
-- The prefixes are PR, RFQ, PO, GRN, SO, DN, CI, CT, TR, CC and ADJ.
-- Supplier invoices keep the supplier's own number. Returns and credit notes are not numbered yet: their rows (RR, RA, RP, CM) are marked not in effect.
+- The prefixes are PR, RFQ, PO, GRN, SO, DN, CI, CT, TR, CC and ADJ, and for returns RR (the return), RA (its approval) and RP (its stock movement).
+- Supplier invoices keep the supplier's own number. A customer credit note gets a CM number; a supplier credit note keeps the supplier's own.
 - Only the prefix can be changed (1–8 letters or digits), by an administrator.
 - The page lists **Document**, **Prefix**, **Format this month** and **Status**.
 
@@ -219,19 +219,19 @@ records are skipped, never changed.
 **Who can import:**
 - Items, item suppliers and suppliers need a role that manages them: Workspace
   administrator, Operations manager, Operations specialist or Procurement specialist.
-- Customers and opening stock need a Workspace administrator, Operations
+- Customers, sales order history and opening stock need a Workspace administrator, Operations
   manager or Operations specialist. Opening stock also needs **Operate** access to each warehouse in the file.
-- Open purchase orders need a Workspace administrator or Operations manager, who may approve purchase orders.
+- Open purchase orders and purchase order history need a Workspace administrator or Operations manager, who may approve purchase orders.
 
 **Order and steps.** Import items, suppliers, customers, item suppliers, opening
-stock, then open purchase orders. For each type:
+stock, open purchase orders, then purchase order history. For each type:
 1. **Download template**. Headers in English or Chinese are both accepted.
 2. Fill in your rows, keep the header row, and save as CSV (UTF-8) or XLSX.
 3. **Choose file**, then **Check file**. Nothing is saved yet. Each row shows whether it will be created, skipped because it exists, or refused for an error.
 4. **Import {n} rows**. Rows with errors are never imported.
 5. **Download results** keeps a copy of what happened to each row.
 
-**Limits:** 2 MB, 2,000 rows and 50 columns per file.
+**Limits:** 2 MB, 2,000 rows (10,000 for order history) and 50 columns per file.
 
 | File | Required columns | Useful optional columns |
 | --- | --- | --- |
@@ -240,7 +240,9 @@ stock, then open purchase orders. For each type:
 | Customers | Customer code, Customer name | Contact, Email, Payment terms, Currency, Country, Credit status |
 | Item suppliers | SKU, Supplier code | Supplier SKU, Reference price, Currency, Minimum order quantity, Lead time (days), Preferred |
 | Opening stock | SKU, Warehouse code, Location, Quantity | Unit |
+| Sales order history | Sales order number, Customer code, Order date, SKU, Ordered quantity, Unit price, Shipped quantity, Shipped date | Promised date, Currency (else the customer's), Unit |
 | Open purchase orders | PO number, Supplier code, Order date, SKU, Ordered quantity, Unit price | Promised date, Received quantity, Received date, Currency (else the supplier's default), Warehouse code, Unit |
+| Purchase order history | The same as open purchase orders | The same |
 
 The item import has no order-up-to level or lot size column; set those on the
 item form (section 6).
@@ -255,6 +257,14 @@ had payment terms keeps its own.
 
 Only then does the quantity appear in the inventory balances. No cost is recorded.
 
+**Sales order history** is for orders shipped in the last 24 months, so that
+demand is known from the first day. Import the items and customers first, and
+write one row for each line:
+- They count in sales reports, and in demand by the day they shipped: the reorder list, the forecast and the assistant use them. Those pages say **Includes imported sales history.**
+- They move no stock and create no invoice. They come in closed, and cannot be reopened or changed.
+- An order that still has something to ship, or on which nothing was shipped, is refused.
+- **Imported files** lists each file. **Remove** takes a whole file out again within 30 days, unless something recorded since, such as an invoice, belongs to one of its orders.
+
 **Open purchase orders** are orders your suppliers already have and still owe
 you something on. Write one row for each line, and repeat the PO number, supplier
 and order date on every row of the order. Dates are written YYYY-MM-DD:
@@ -263,6 +273,11 @@ and order date on every row of the order. Dates are written YYYY-MM-DD:
 - What you had already received is recorded as a past receipt. It adds nothing to stock, because opening stock counts it, and it cannot be reversed. Receive the rest in the usual way.
 - An order is imported whole. If one of its rows has an error, none of its rows is imported.
 - Reports and price history date the order by its order date, not by the day of the import.
+
+**Purchase order history** is for orders that are already finished. They come in
+closed, with their past receipts, and change no stock. They may go back 24
+months. **Imported files** lists each file, and a file can be removed as a whole within 30 days while nothing
+entered in FlowChain points at its orders.
 
 ### Setting up from the chat
 
@@ -338,7 +353,7 @@ supplier quotes. Once the award is recorded, **Create purchase order** shows the
 order at the awarded quote's prices and creates it when you confirm; the
 assistant does not offer it:
 - **New RFQ** on the list, or **Request quotes** on an approved request's page, starts one from an approved request with no open RFQ. Choose the request, tick the suppliers to invite (those on its lines and each item's preferred supplier start ticked; you can add others), and set the due date (7 days from today, or the need-by date if sooner). **Create RFQ** makes a draft RFQ with the request's lines.
-- A draft RFQ offers **Open RFQ**, which marks its suppliers invited and sends them nothing. **Record quotation** on a supplier's card then records its quote (typing a unit price includes that line), and the first submitted quote moves the RFQ to collecting quotes, which the award needs.
+- A draft RFQ offers **Open RFQ**, which marks its suppliers invited and sends them nothing. **Record quotation** on a supplier's line then records its quote (typing a unit price includes that line), and the first submitted quote moves the RFQ to collecting quotes, which the award needs.
 - A draft or open one offers **Cancel RFQ**. Its quotes stay on record, and its purchase request can then be turned into a purchase order.
 - The quote comparison marks **Lowest price** and **Earliest delivery** on each line when two or more eligible quotes share one currency, and gives an invited supplier without a quote its own **No quote received** column. Choosing a quote that is not the lowest total asks you to say why, and the award shows what it saves or costs against the last price paid.
 - That figure is kept with the award when it is recorded (**Recorded at award**), line by line with the order it was compared with, so later orders do not change it.
@@ -346,7 +361,7 @@ assistant does not offer it:
 - An invited status or date is FlowChain's own record; it does not show that an email reached the supplier.
 - Under each quoting supplier the comparison shows its delivery record for the last 90 days, as its supplier page does: **On time** and **OTIF**, or why there is no rate (fewer than 5 deliveries due). There is no combined score.
 - Under each quoted line the comparison shows the supplier's **MOQ in price list** when its item-supplier price records one, and marks **Below MOQ** when the quote is for less in the same unit. The quote stays in the comparison either way.
-- Each supplier card offers **Copy invitation** until the supplier quotes or the award is recorded. After the award, each supplier that quoted and was not chosen offers **Copy decline note**, which names no other supplier or price. You send both yourself; FlowChain sends nothing. The assistant can show the invitation as a card (section 8).
+- **Suppliers and quotes** lists each supplier once. A line offers **Copy invitation** until the supplier quotes or the award is recorded; a line with a quote opens to its lines, terms and earlier revisions, with **Add quote revision**. After the award, open a supplier that quoted and was not chosen to find **Copy decline note**, which names no other supplier or price. You send both yourself; FlowChain sends nothing. The assistant can show the invitation as a card (section 8).
 
 **4. Issue.**
 1. On the approved order choose **Open PO document**, then **Print or save as PDF**. **Document language** changes the language of one print.
@@ -360,9 +375,10 @@ assistant does not offer it:
 4. On the receipt choose **Post receipt**, then **Confirm posting**. Only accepted quantities become stock, and a partial delivery leaves the rest open.
 
 After posting:
-- **Reverse receipt** then **Confirm reversal** undoes a posted receipt, unless a supplier invoice already claims it.
+- **⋯ › Reverse receipt** then **Confirm reversal** undoes a posted receipt, unless a supplier invoice already claims it or a return is based on it.
+- **⋯ › Return to supplier** sends goods back (section 6, Returns).
 - Receipts are listed under **Purchasing › Receipts**, with the cards **Receipts**, **Posted**, **Not posted** and **With rejections**.
-- **Print receive sheet** prints a receipt, page by page with "Page n of m".
+- **⋯ › Print receive sheet** prints a receipt, page by page with "Page n of m".
 
 **6. Supplier invoice.**
 - Supplier invoices are under **Purchasing › Supplier invoices**. Choose **Record supplier invoice** on a posted receipt, or **New supplier invoice**.
@@ -394,6 +410,28 @@ tolerance counts as matched and keeps its small variance on record.
 
 FlowChain records payments; it never moves money.
 
+**An approval made by mistake.** On an approved supplier invoice, someone who may
+approve it can choose **⋯ › Reverse approval** and say why. The invoice goes back to
+its match, to be approved again or cancelled, and there is nothing to pay until
+it is approved again. It is offered only while nothing has followed the approval:
+no payment, hold, approved credit memo or accounting export.
+
+**A credit from the supplier without a return.** While something is still owed on
+an approved supplier invoice, **⋯ › Create credit note** on it records the
+supplier's credit note for a reason:
+1. Choose the **Reason** and enter the number on the supplier's credit note. **Other** needs a note.
+2. The reason decides what is entered:
+   - **Price error**, **Discount** and **Other** take an amount off the lines you choose. The tax follows the invoice; change it if the credit note says otherwise.
+   - **Invoiced, not received** takes a quantity at the invoiced price.
+   - **Duplicate invoice** credits everything left on the invoice.
+3. **Save draft**, then **Approve** (section 10). Approving takes the credit off what is owed; no money moves.
+
+Goods credited as not received or as a duplicate can be invoiced again. Goods
+returned after a price correction are credited at the corrected price.
+
+An invoice that credit notes took off in full reads **Credited**, not **Paid**,
+on its page and in the lists, where it has a status filter of its own.
+
 **In the research workspaces:**
 - Both have the twelve assumed purchase requests (section 1). M5's purchasing side stops at receipts: it has no supplier invoices or payments.
 - UCI has one supplier invoice per posted receipt, dated up to 5 days after it and due 30 days after the invoice, made through the app's own commands, with three stated differences picked by a fixed hash:
@@ -412,26 +450,41 @@ FlowChain records payments; it never moves money.
 4. A draft can be changed with **Edit draft**. **Confirm order** confirms it. Confirming needs a price on every line and an active customer from Customers whose credit status is not restricted.
 
 The order shows one status and its steps (ordered, reserved, shipped,
-invoiced, paid), and offers **Put on hold**, **Resume** and **Cancel order**.
+invoiced, paid). The next step is the button at the top; **Change order**,
+**Put on hold**, **Close remainder** and **Cancel order** are under **⋯**.
+Each shipment is one line with the invoices that bill
+it. **Reservations**, **Inventory movements** and **Timeline** open in place.
 
 **2. Reserve.**
 - **Reserve all lines** reserves every open line in one step.
 - **Reserve inventory** reserves one line: pick the warehouse and location, check the preview and confirm.
-- **Release reservation** gives the stock back.
+- **Release reservation**, under **⋯**, gives the stock back.
 
 **3. Ship.**
 - **Ship all reserved** drafts one shipment, with one DN number, for everything reserved. **Create shipment draft** drafts one line.
 - **Post shipment** takes the quantity out of stock.
-- **Reverse shipment** undoes it with a reason, unless a customer invoice holds it.
+- **Reverse shipment** undoes it with a reason, unless a customer invoice holds it or a return is based on it.
+- **Customer return** on a posted shipment takes goods back (section 6, Returns).
 - **Sales › Shipments** lists every shipment in the warehouses you can see, newest first, with search, a status filter, counts and **Export results**.
 
 **4. Customer invoice.**
 1. Customer invoices are under **Sales › Customer invoices**: **Create customer invoice** from a shipment, or **New customer invoice**. The price comes from the sales order and the number (CI-…) is assigned on save.
 2. **Preview** and **Create draft**, then **Submit**, **Approve** and **Issue invoice**. Someone other than the person who submitted it approves it. Issuing creates the receivable under **Payables & receivables › Receivables**.
 3. To send it: **Open invoice document**, then **Print or save as PDF**, and send it yourself. An approved invoice that is not yet issued prints marked "Not issued — do not send."
+4. **⋯ › Cancel invoice** asks why and is offered until the invoice is issued; an approved one takes someone who may approve it. The shipped goods can then be invoiced again.
 
 **5. Payment received.** On the issued invoice choose **Record payment
 received**.
+
+**6. Credit note without a return.** While something is still owed on an issued
+invoice, **⋯ › Create credit note** on it gives the customer a credit for a reason.
+FlowChain numbers it (CM-…):
+- **Price error**, **Goodwill** and **Other** take an amount off the lines you choose. The tax follows the invoice and can be changed. **Other** needs a note.
+- **Wrong quantity** takes a quantity at the invoiced price. The shipment stays invoiced.
+- **Cancel the invoice** credits everything left on it. Once approved, the shipment can be invoiced again.
+
+**Save draft**, then **Approve** (section 10). Goods that came back are credited
+from the return instead (section 6).
 
 **In the research workspaces:**
 - UCI has one shipped sales order per public invoice, each with an issued
@@ -471,6 +524,33 @@ received**.
   - **Adopt suggested reorder points ({n})** lists each change, then sets each item's reorder point to its suggestion (never the TimesFM figure) as audited item updates.
 - **Ordering.** Nothing is ordered automatically: **Create purchase request** opens a prefilled request to check and submit.
 
+**Returns** (**Inventory › Returns**; also **Purchasing › Supplier returns** and
+**Sales › Customer returns**). Goods go back from the document that moved them:
+1. On a posted receipt choose **⋯ › Return to supplier**, or on a posted shipment **Customer return**. **New return** on the list lets you choose the document there.
+2. Enter a **Return quantity** on each line that goes back. **Can go back** is what was received or shipped, less what other returns already cover. Choose a **Reason**: damaged, wrong item, quality problem, more than ordered, or other. For a supplier return also choose what the **Supplier gives**: a credit for the goods, or replacement goods. A replacement puts the returned quantity back on order.
+3. Choose **Submit return**, or **Save as draft**. The number (RR-…) is assigned on save.
+4. Someone else who may approve it (section 10) chooses **Approve** or **Reject**. A supplier return names where the goods leave from: available stock or quarantine.
+5. Choose **Send the goods back** or **Receive the goods**, with the location. Posting it changes stock. Goods sent back leave stock; goods a customer returns go into **quarantine**.
+
+**Quarantined inventory** lists goods held apart from available stock: they
+cannot be reserved or sold. **Release from quarantine** on the return needs an
+approval of its own, then moves them to available stock.
+
+- One return can be carried out in parts. **Close the rest** ends an approval whose remainder will not move.
+- A posted stock movement of a return can be reversed with a reason.
+- A supplier invoice is matched against what was received less what went back, and a customer invoice cannot bill goods the customer returned.
+
+**Credit note for a return.** Once the goods have gone back and they are on an
+approved invoice, the return page and the invoice page both offer **Create
+credit note**:
+1. The lines are the returned goods, at the price they were invoiced at with their share of the invoiced tax. Credit less by changing the **Credit quantity**.
+2. For a supplier return enter the number on the supplier's credit note. FlowChain numbers a customer credit note itself.
+3. **Save draft**, then **Approve** (section 10). Approving takes the credit off what is owed on the invoice; no money moves. A draft can be cancelled with a reason, and the goods can then be credited again.
+
+A credit larger than what is still owed on the invoice cannot be approved:
+record the refund in your accounting system. Replacement goods are not credited.
+For a credit without a return, such as a price error, see sections 4 and 5.
+
 A reorder point covers the whole item. If you can see only some warehouses, the
 list does not check items against it, and says so. You see and change stock
 only in warehouses you have access to (section 10).
@@ -483,14 +563,14 @@ analytics** and the **Report library**.
 
 **On every dashboard:**
 - **Dates.** The presets are This month, Last 3 months, Year to date, Last 12 months and All dates. The supplier page ends with Last 90 days instead of All dates.
-- **Filters.** **More filters** offers Supplier, Customer and Currency, and **Clear filters** clears them.
-- **Page controls.** **Customize view**, **Metric definitions**, **Export** (a workbook of five sheets) and **Save view**.
+- **Filters.** **Filters** opens the exact start and end dates, **Compare with**, Supplier, Customer and Currency. What is set stands under the row; click one to take it off, or **Clear filters** for all.
+- **Page controls**, under **⋯**: **Export** (a workbook of five sheets), **Save view**, **Customize view** and **Metric definitions**.
 - **Compare with.**
   - **Previous period** compares the range with the period of the same length before it. It is offered when the range has a start and an end date.
   - Six figures are compared: committed purchase order amount, sales order amount and count, invoice amount, on-time deliveries, and suppliers with committed orders.
   - The change shows as a neutral blue badge. With no earlier figure the card says "No figure for the previous period". A figure that is a state, such as open orders, says "As of today".
 - **Drilling down.** Each KPI opens the records it counts, so the rows match the figure.
-- **Key findings.** The band above the charts states up to four findings from the page's own figures, largest change first, each with **Open the records →**. On the Business overview, the items needing attention sit with them, above the charts.
+- **What stands out.** Open the assistant on a dashboard: it starts with up to three lines from the page's own figures, what needs attention first, and a line opens its records. On the Business overview, the items needing attention sit above the charts.
 - **Charts.**
   - Colors follow the brand palette, and status colors keep their meaning: teal done, blue in progress, orange waiting, red a problem, grey draft, cancelled or closed.
   - Statuses are shown as segmented bars, stages as stage bars, and ordered → received → invoiced as a horizontal bridge.
@@ -538,6 +618,7 @@ the language it prints in. Firefox and Safari print no page numbers.
 
 - Open it with the **AI assistant** button at the bottom right of every page. It is one assistant for the whole workspace, whichever page you are on.
 - On a wide screen it docks on the right and the page narrows; **Expand assistant** and **Collapse assistant** change its width. On a narrow screen it opens over the page, and on a phone it fills the screen. The × minimizes it, and **New conversation** starts again.
+- **Conversation history** opens an earlier conversation, or deletes one. They are kept for 90 days after they were last used, and only you can open them.
 - It knows the record of the page you are on, and uses it only when the question points to it ("this PO").
 - **Explain this page**, on **Reorder list** and **Demand & forecast**, and **Explain these figures**, on **Supplier performance**, open the assistant and ask what the page tells you and what to do first. The assistant knows how the page works its figures out, and can go on to the next step, such as the purchase request. Where the assistant does not answer, the same place reads **How this is worked out** and opens the method on the page.
 - It answers in the language of your question, English or Chinese. Dates and numbers keep the workspace's regional format in both languages, for example "18 Nov 2026" in UCI and "Nov 18, 2026" in M5.
@@ -563,7 +644,7 @@ Other limits:
 - a question is at most 8,000 characters;
 - 30 questions per person per 10 minutes;
 - an answer may cost at most $0.20 of model use;
-- a conversation is kept for 2 hours or 20 turns. When the server no longer has it, the answer works from your last few questions and answers, and says so.
+- the assistant remembers a conversation for 2 hours or 20 turns. After that, the answer works from your last few questions and answers, and says so.
 
 ### What it can answer
 
@@ -614,6 +695,15 @@ suggested one, for up to 10 items.
 - An item someone changed in the meantime is shown again with its current value, never overwritten.
 - It needs a role that may edit items.
 
+**Order change card.** Ask the assistant to change an approved purchase order or
+a confirmed sales order ("raise TST-003 on PO-202612-0003 to 350"): quantities,
+prices, lines to add or take off, and a sales order's promised date.
+- Each line shows what it is now and what it becomes. The numbers are the ones you typed, or a sum worked out from them ("10 more").
+- **Check and save** opens the order's own **Change order** window filled in. Edit it, say why, and save there; nothing changes before that.
+- A purchase order that gets bigger waits for approval, as it does from the order's page. An open order page reads itself again.
+- When the order cannot change that way, for example below what was received or invoiced, the assistant says why and shows no card.
+- It needs a role that may edit orders of that kind.
+
 **Decision cards.** The same cards as **Waiting for your decision** on Today
 (section 4), with the same buttons. The assistant's first screen shows them.
 
@@ -645,8 +735,9 @@ Each model call sends:
 - a context line: the answer language, the workspace's day, currency and time zone, the page's record, how the open page works its figures out (**Reorder list**, **Demand & forecast**, with what it shows you, and **Supplier performance**), what your role cannot see, and, when the server no longer had the conversation, up to three earlier questions and answers;
 - for questions about documents, the matching passages.
 
-FlowChain's own log keeps codes and counts per answer, never the words. One
-exception is local: the walkthrough also writes the question, the answer and
+Your questions and the answers are kept in the workspace for 90 days, for
+**Conversation history**. The audit log keeps codes and counts per answer,
+never the words. One exception is local: the walkthrough also writes the question, the answer and
 any note of a rated answer to a file in its data folder, so a marked answer can
 become an evaluation case. Details are in
 [AI workspace access](ai-workspace-access.md).
@@ -722,8 +813,9 @@ from the assistant's tools.
 
 An administrator manages people in **System administration › Users & roles**:
 - **Create invitation** for a teammate's email with a role, then **Copy link** and send it yourself. It works once and expires in 3 days; FlowChain does not email it.
-- Changing a role asks to confirm and signs the person out, so the new role applies.
+- Open a member to tick or untick their roles, or to disable them. Changing a role asks to confirm and signs the person out, so the new role applies.
 - Disabling a person signs them out and keeps their history.
+- Open a role to change it: its permissions are listed by module, and **Find a permission** looks one up by name.
 - Custom roles can be made with **Create role** or **Copy role**. You can grant only permissions you hold yourself, and cannot give yourself a role.
 
 The standard roles:
@@ -769,14 +861,12 @@ administrator gives each person **Read** or **Operate** access per warehouse, or
 - **Menus & modules** under System administration changed nothing and was removed the same day.
 
 **Hidden or preview only:**
-- **Supplier credit notes.** They come only from supplier returns, which are switched off, so their card and tab under Payables & receivables are hidden.
-- **Review queue** and **Data intake** are previews. They are not in the menu, and a direct link shows "Capability unavailable".
+- **Review queue** and **Data intake** are previews. They are not in the menu, and a direct link shows "Page not available".
 - **Lots, serial numbers and inventory exceptions.** Nothing records them yet, so their lists have no tab and the item form hides their switches.
 
 **Not built yet.** These are designed and approved, and none is available:
-- **Changing an order.** A purchase order's quantities, prices and lines cannot change once it exists, and only a whole order can be closed. A sales order cannot be revised after confirmation or close its unshipped remainder.
-- **Importing past orders,** already finished. Open purchase orders can be imported (section 3).
-- **Reverse flows.** Returns and quarantine are built and tested but switched off. An approved supplier invoice cannot be reversed, an issued customer invoice cannot be cancelled, and there are no screens for credit notes, with or without a return.
+- **Changing a sales order.** It cannot be revised after confirmation or close its unshipped remainder.
+- **Reverse flows.** An issued customer invoice, or a supplier invoice that is paid or credited, can be corrected only by a credit note, and one that is paid in full not at all. Goods in quarantine cannot be scrapped.
 - **Report collaboration:** one set of metric definitions, change breakdowns, asking the assistant about a chart, a weekly brief and threshold alerts.
 
 The designs are in

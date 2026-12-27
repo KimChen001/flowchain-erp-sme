@@ -4,6 +4,7 @@
 // own functions and the asking user's access, never taken from the client,
 // which sends only the page's id and the item open on it.
 import { aiToolRef } from './ai-read-tool-contract.mjs'
+import { IMPORTED_SHIPMENTS_NOTE } from './imported-shipped-lines.mjs'
 import { readItemDemand } from './item-demand-forecast.mjs'
 import { readDemandOverview } from './item-demand-overview.mjs'
 import { forecastClientFromEnv } from './reorder-point-forecast.mjs'
@@ -43,6 +44,7 @@ function overviewFigures(overview) {
   return {
     itemsSold: overview.rows.length,
     itemsWithoutSales: overview.itemsWithoutSales,
+    ...(overview.includesImportedHistory ? { importedHistory: IMPORTED_SHIPMENTS_NOTE } : {}),
     ...(classed ? { itemsByClass: { A: overview.abc.a, B: overview.abc.b, C: overview.abc.c } } : { itemsByClass: 'Not classed: sales prices are missing or in several currencies.' }),
     itemsByDemandType: Object.fromEntries(Object.entries(DEMAND_TYPES).map(([pattern, name]) => [name, overview.patterns[pattern] || 0])),
     [classed ? 'largestBySalesValue' : 'soldInMostWeeks']: overview.rows.slice(0, LARGEST).map(row),
@@ -56,6 +58,7 @@ function itemFigures(demand, forecast) {
   return {
     item: { sku: item.sku, itemName: text(item.name).slice(0, 80), unit: item.unit, ref: aiToolRef('item', item.itemId, item.sku) },
     weeksOfHistory: historyWeeks,
+    ...(demand.includesImportedHistory ? { importedHistory: IMPORTED_SHIPMENTS_NOTE } : {}),
     lastWeeks: weeks.slice(-LAST_WEEKS).map((week) => ({ from: week.start, to: week.end, shipped: amount(week.shipped) })),
     ...(forecast?.status === 'ok' ? {
       forecast: {

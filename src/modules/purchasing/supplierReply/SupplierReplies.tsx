@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
-import { A, Card, SectionHeader } from "../../../components/ui";
+import { A, FoldShell, useFoldTitleClass } from "../../../components/ui";
 import { listButtonClass } from "../../../components/ui/listLayout";
 import { useI18n } from "../../../i18n/I18n";
 import { apiJson } from "../../../lib/api-client";
@@ -47,6 +47,7 @@ export function SupplierReplies({ orderId, orderStatus, entry, onRecorded }: {
   const permissions = usePermissionSet();
   const mayChange = Boolean(permissions?.has(REVISE));
   const canPaste = mayChange && (entry === "today" || PASTE_STATUSES.has(String(orderStatus || "")));
+  const titleClass = useFoldTitleClass();
   const [replies, setReplies] = useState<SupplierReplyCardData[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -161,15 +162,20 @@ export function SupplierReplies({ orderId, orderStatus, entry, onRecorded }: {
   const { featured, earlier } = featuredReplies(list);
   const latest = featured[0] || null;
   return (
-    // A section of the order page like its others: the title above, the card below.
+    // One line until there is a reply or one is being pasted.
     <section data-testid="supplier-replies">
-      <SectionHeader title={t("sectionTitle")} right={canPaste && !open ? <button type="button" className={BUTTON.outline} data-testid="supplier-reply-open" onClick={() => setOpen(true)}>{t("openFromOrder")}</button> : undefined} />
-      <Card className="p-4">
-      <p className="text-xs" style={{ color: A.sub }}>{t("sectionNote")}</p>
+      <FoldShell>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2">
+        <div className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+          <h2 className={titleClass} style={{ color: A.label }}>{t("sectionTitle")}</h2>
+          <span className="block min-w-0 text-xs leading-5" style={{ color: A.sub }}>{loadFailed ? t("loadFailed") : replies && !list.length ? t("none") : ""}</span>
+        </div>
+        {canPaste && !open ? <button type="button" className={BUTTON.outline} data-testid="supplier-reply-open" onClick={() => setOpen(true)}>{t("openFromOrder")}</button> : null}
+      </div>
+      {open || list.length ? <div className="px-5 pb-5">
+      {open ? <p className="text-xs" style={{ color: A.sub }}>{t("sectionNote")}</p> : null}
       {pasteForm(latest || null)}
-      {loadFailed ? <p className="mt-2 text-xs" style={{ color: A.sub }}>{t("loadFailed")}</p> : null}
-      {replies && !list.length && !open ? <p className="mt-2 text-xs" style={{ color: A.sub }}>{t("none")}</p> : null}
-      {featured.map((card) => <div key={`${card.id}:${card.orderVersion}:${card.state}`} className="mt-3"><SupplierReplyCard card={card} onChanged={changed} onRefused={refused(card.id)} notice={notices[card.id] || null} mayChange={mayChange} /></div>)}
+      {featured.map((card) => <div key={`${card.id}:${card.orderVersion}:${card.state}`} className="mt-3 first:mt-1"><SupplierReplyCard card={card} onChanged={changed} onRefused={refused(card.id)} notice={notices[card.id] || null} mayChange={mayChange} /></div>)}
       {earlier.length ? (
         <div className="mt-3">
           <button type="button" className="flex items-center gap-1 text-xs font-medium" style={{ color: A.gray1 }} aria-expanded={showEarlier} onClick={() => setShowEarlier(!showEarlier)}>
@@ -178,7 +184,8 @@ export function SupplierReplies({ orderId, orderStatus, entry, onRecorded }: {
           {showEarlier ? <div className="mt-2 space-y-2">{earlier.map((card) => <SupplierReplyCard key={`${card.id}:${card.orderVersion}:${card.state}`} card={card} onChanged={changed} onRefused={refused(card.id)} notice={notices[card.id] || null} mayChange={mayChange} />)}</div> : null}
         </div>
       ) : null}
-      </Card>
+      </div> : null}
+      </FoldShell>
     </section>
   );
 }

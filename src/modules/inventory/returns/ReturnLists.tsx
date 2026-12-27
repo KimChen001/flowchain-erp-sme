@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
+import { LayoutGroup, motion } from "motion/react";
 import { Link, NavLink, useSearchParams } from "react-router";
 import { A, Field, inputStyle } from "../../../components/ui";
-import { ListCard, ListSearchCard, ListStateRow, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../../components/ui/listLayout";
-import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../../components/ui/workbenchTable";
+import { EntityLink } from "../../../components/business/EntityLink";
+import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../../components/ui/listLayout";
+import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../../components/ui/workbenchTable";
 import { apiJson } from "../../../lib/api-client";
 import { usePermissionSet } from "../../../lib/usePermissionSet";
 import { useWarehouseNames } from "../../../lib/useWarehouseNames";
@@ -57,10 +59,16 @@ const TABS = [
 function ReturnTabs({ current }: { current: string }) {
   const { copy } = useReturnsCopy();
   return (
-    <nav className="flex gap-1 overflow-x-auto" aria-label={copy("Returns")} data-testid="returns-tabs">
+    // One switch, as on Today: the chosen one's background slides over.
+    <nav className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-xl bg-white p-1" style={{ border: `1px solid ${A.border}` }} aria-label={copy("Returns")} data-testid="returns-tabs">
+      <LayoutGroup id="returns-tabs">
       {TABS.map(([to, label]) => (
-        <NavLink key={to} to={to} aria-current={current === to ? "page" : undefined} className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-medium ${current === to ? "bg-blue-50 text-blue-700" : "text-slate-600 hover:bg-slate-100"}`}>{copy(label)}</NavLink>
+        <NavLink key={to} to={to} aria-current={current === to ? "page" : undefined} className={`relative whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-medium ${current === to ? "text-blue-700" : "text-slate-600 hover:bg-slate-100"}`}>
+          {current === to && <motion.span layoutId="returns-tab-pill" className="fc-subnav-pill" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} />}
+          <span className="relative">{copy(label)}</span>
+        </NavLink>
       ))}
+      </LayoutGroup>
     </nav>
   );
 }
@@ -88,20 +96,24 @@ export function ReturnList({ kind, only }: { kind: Kind; only?: ReturnKind }) {
   const searchTitle = { requests: copy("Return search"), authorizations: copy("Approval search"), postings: copy("Stock movement search") }[kind];
   const listTitle = { requests: copy("Return list"), authorizations: copy("Approval list"), postings: copy("Stock movement list") }[kind];
   const filtered = Boolean(params.get("q") || params.get(statusKey) || (!only && params.get("returnType")));
-  const columns = [copy("Number"), ...(only ? [] : [copy("Type")]), only ? (supplier ? copy("Supplier") : copy("Customer")) : copy("Supplier / customer"), kind === "requests" ? (supplier ? copy("Receipt") : only ? copy("Shipment") : copy("Receipt / shipment")) : copy("Return"), copy("Warehouse")];
-  const span = columns.length + 3;
+  // The supplier or customer, and the warehouse, are under the number.
+  const columns = [copy("Number"), ...(only ? [] : [copy("Type")]), kind === "requests" ? (supplier ? copy("Receipt") : only ? copy("Shipment") : copy("Receipt / shipment")) : copy("Return")];
+  const span = columns.length + 2;
+  const newReturn = kind === "requests" && enabled(data?.capabilities) && permissions?.has("returns.request.create")
+    ? <Link to={`/app/inventory/returns/requests/new${only ? `?type=${only}` : ""}`} className={listButtonClass.primary} data-testid="new-return"><Plus size={13} />{copy("New return")}</Link>
+    : null;
+  const nothingYet = Boolean(data) && !error && !filtered && !Number(data.total || 0) && !rows.length;
   return (
     <div className="space-y-4" data-testid={only ? `${only}-list` : `return-${kind}-list`}>
       {!only && <ReturnTabs current={`/app/inventory/returns/${kind}`} />}
       <ReadOnly capabilities={data?.capabilities} />
+      {nothingYet ? <NothingYet title={copy("No returns yet")} detail={kind === "requests" ? copy("Start one from a posted receipt or shipment.") : undefined}>{newReturn}</NothingYet> : <>
       <ListSearchCard
         title={searchTitle}
         activeFilters={[params.get(statusKey), !only && params.get("returnType")].filter(Boolean).length}
         actions={<>
           <ResetButton onClick={reset} />
-          {kind === "requests" && enabled(data?.capabilities) && permissions?.has("returns.request.create") && (
-            <Link to={`/app/inventory/returns/requests/new${only ? `?type=${only}` : ""}`} className={listButtonClass.primary} data-testid="new-return"><Plus size={13} />{copy("New return")}</Link>
-          )}
+          {newReturn}
         </>}
       >
         <Field label={copy("Search")}>
@@ -125,30 +137,29 @@ export function ReturnList({ kind, only }: { kind: Kind; only?: ReturnKind }) {
       </ListSearchCard>
       <ListCard title={listTitle} total={data ? Number(data.total || 0) : undefined} shown={rows.length}>
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[880px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead><tr style={listHeadRowStyle}>
-              {columns.map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
-              <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Lines")}</th>
+              {columns.map((label, index) => <th key={label} className={`${thClass} ${index ? "" : "w-[40%]"}`} style={{ color: A.gray1 }}>{label}</th>)}
               <th className={thClass} style={{ color: A.gray1 }}>{copy("Date")}</th>
               <th className={thClass} style={{ color: A.gray1 }}>{copy("Status")}</th>
             </tr></thead>
             <tbody>
               {!data && !error && <ListStateRow colSpan={span} state="loading" />}
               {error && <ListStateRow colSpan={span} state="error" title={failureLines(returnsCopy, error)[0].text} onRetry={retry} />}
-              {data && !error && !rows.length && <ListStateRow colSpan={span} state="empty" title={filtered ? copy("Nothing matches these filters") : copy("No returns yet")} detail={!filtered && kind === "requests" ? copy("Start one from a posted receipt or shipment.") : undefined} />}
+              {data && !error && !rows.length && <ListStateRow colSpan={span} state="empty" title={copy("Nothing matches these filters")} />}
               {!error && rows.map((row, index) => {
                 const request = row.request || row;
                 const [number, to] = kind === "requests" ? [row.requestNumber, returnRequestPath(row.id)] : kind === "authorizations" ? [row.authorizationNumber, returnAuthorizationPath(row.id)] : [row.postingNumber, returnPostingPath(row.id)];
                 const type = kind === "postings" ? row.postingType : request.returnType;
-                const warehouses: string[] = row.warehouseIds || [row.warehouseId].filter(Boolean);
+                const partner = request.partnerNameSnapshot || "";
+                const places = ((row.warehouseIds || [row.warehouseId].filter(Boolean)) as string[]).map(warehouseName).join(", ");
                 return (
                   <tr key={row.id} className={listRowClass} style={listRowStyle(index, rows.length)}>
-                    <td className={tdIdClass}><Link className={tableLinkClass} to={to}>{number}</Link></td>
+                    <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                      <RecordCell title={[number, partner, places].filter(Boolean).join(" · ")} under={[partner, places]}><Link className={tableLinkClass} to={to}>{number}</Link></RecordCell>
+                    </td>
                     {!only && <td className={tdNowrapClass}>{codeLabel(type)}</td>}
-                    <td className={`${tdNowrapClass} max-w-[220px] truncate`}>{request.partnerNameSnapshot || "—"}</td>
                     <td className={tdNowrapClass}>{kind === "requests" ? row.sourceDocumentNumber || "—" : <Link className={tableLinkClass} to={returnRequestPath(request.id)}>{request.requestNumber}</Link>}</td>
-                    <td className={tdClass}>{warehouses.map(warehouseName).join(", ") || "—"}</td>
-                    <td className={tdNumericRightClass}>{row.lineCount ?? row.lines?.length ?? "—"}</td>
                     <td className={tdNowrapClass}>{format.day(row.postedAt || row.requestedAt || row.createdAt || row.updatedAt)}</td>
                     <td className={tdNowrapClass}><ReturnStatus value={kind === "postings" ? (row.workflowStatus === "cancelled" ? "cancelled" : row.postingStatus) : row.workflowStatus} /></td>
                   </tr>
@@ -159,6 +170,7 @@ export function ReturnList({ kind, only }: { kind: Kind; only?: ReturnKind }) {
         </div>
         {data && !error && <ListPager page={page} pageSize={PAGE_SIZE} total={Number(data.total || 0)} onPage={(value) => set("page", String(value))} testId="returns-pager" />}
       </ListCard>
+      </>}
     </div>
   );
 }
@@ -177,27 +189,29 @@ export function QuarantineList() {
   return (
     <div className="space-y-4" data-testid="quarantine-inventory-workbench">
       <ReadOnly capabilities={data ? { "return-posting": data.capability } : undefined} />
+      {data && !error && !params.get("sku") && !params.get("warehouseId") && !total && !rows.length ? <NothingYet title={copy("Nothing is in quarantine")} detail={copy("Held apart from available stock; it cannot be reserved or sold.")} /> : <>
       <ListSearchCard title={copy("Quarantine search")} subtitle={copy("Held apart from available stock; it cannot be reserved or sold.")} actions={<ResetButton onClick={reset} />}>
         <Field label="SKU"><input style={inputStyle} value={params.get("sku") || ""} onChange={(event) => set("sku", event.target.value)} /></Field>
       </ListSearchCard>
       <ListCard title={copy("Quarantine list")} total={data ? total : undefined} shown={rows.length}>
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[720px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead><tr style={listHeadRowStyle}>
-              {["SKU", copy("Item"), copy("Warehouse"), copy("Location")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
-              <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Quantity in quarantine")}</th>
+              <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>SKU</th>
+              <th className={thClass} style={{ color: A.gray1 }}>{copy("Location")}</th>
+              <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Quantity")}</th>
               <th className={thClass} style={{ color: A.gray1 }}>{copy("Status")}</th>
             </tr></thead>
             <tbody>
-              {!data && !error && <ListStateRow colSpan={6} state="loading" />}
-              {error && <ListStateRow colSpan={6} state="error" title={failureLines(returnsCopy, error)[0].text} onRetry={retry} />}
-              {data && !error && !rows.length && <ListStateRow colSpan={6} state="empty" title={params.get("sku") ? copy("Nothing matches these filters") : copy("Nothing is in quarantine")} />}
+              {!data && !error && <ListStateRow colSpan={4} state="loading" />}
+              {error && <ListStateRow colSpan={4} state="error" title={failureLines(returnsCopy, error)[0].text} onRetry={retry} />}
+              {data && !error && !rows.length && <ListStateRow colSpan={4} state="empty" title={copy("Nothing matches these filters")} />}
               {!error && rows.map((row, index) => (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, rows.length)}>
-                  <td className={tdIdClass}>{row.sku}</td>
-                  <td className={tdClass}>{row.itemName}</td>
-                  <td className={tdNowrapClass}>{warehouseName(row.warehouseId)}</td>
-                  <td className={tdNowrapClass}>{row.location || "—"}</td>
+                  <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                    <RecordCell title={[row.sku, row.itemName].filter(Boolean).join(" · ")} under={[row.itemName]}><EntityLink kind="item" id={row.sku} className={tableLinkClass}>{row.sku}</EntityLink></RecordCell>
+                  </td>
+                  <td className={tdNowrapClass}>{[warehouseName(row.warehouseId), row.location].filter(Boolean).join(" · ") || "—"}</td>
                   <td className={`${tdNumericRightClass} font-semibold`}>{format.amount(row.quarantineQuantity, row.unit)}</td>
                   <td className={tdNowrapClass}><StatusChip label={codeLabel(row.status || "active")} tone={statusToneOf(row.status || "active")} /></td>
                 </tr>
@@ -207,6 +221,7 @@ export function QuarantineList() {
         </div>
         {data && !error && <ListPager page={page} pageSize={PAGE_SIZE} total={total} onPage={(value) => set("page", String(value))} testId="quarantine-pager" />}
       </ListCard>
+      </>}
     </div>
   );
 }

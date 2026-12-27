@@ -253,7 +253,7 @@ being short.
   when the user leaves Reports or starts a new conversation.
 - **The figure's topic** is listed once, in `shared/assistant-report-figures.mjs`. It
   sets which figures have the button, the starter questions, and which tools the
-  model is told to read. Record activity by month has no button: no tool reads it.
+  model is told to read.
 - **What is sent** is the figure's id, title, dates and filters
   (`activeContext.report`), never its value. The server adds the days the report
   compares with, and a note, to the turn's context message
@@ -479,6 +479,10 @@ Each point was seen on the overview and procurement dashboards at 1440 px on 202
 | Truncated supplier names, a paged donut legend (1/3), heavy grid lines | Full names, every status listed, light grid lines | Nothing hidden behind a click |
 | Key insights as one line of small text | A dark "Key findings" band: a large figure, one sentence and two links ("open the records", "ask why") per finding | The most useful text is the most visible |
 | Needs attention at the bottom; no word on missing data | Attention tiles, with a "Data to fix" note beside them | Gaps are visible (principle 4) |
+
+**Changed on 2026-12-22.** The owner asked for no cards of findings on report
+pages, so the "Key findings" band is gone. The same sentences are the
+assistant's first lines when it is opened on a dashboard.
 
 **Changes are neutral.** A rise in spend gets a blue badge, not green or red,
 because no target is set (principle 5). Red and orange mark status only:

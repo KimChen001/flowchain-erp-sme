@@ -95,7 +95,7 @@ function fakePrisma({ warehouses = [{ id: 'w1' }, { id: 'w2' }], items = [], shi
     calls,
     warehouse: { findMany: async () => warehouses },
     item: { findMany: async (args) => { calls.push(['item', args]); return items.slice(0, args.take ?? items.length) } },
-    shipmentLine: { findMany: async (args) => { calls.push(['shipmentLine', args]); return shipmentLines.slice(0, args.take ?? shipmentLines.length) } },
+    $queryRaw: async (strings, ...values) => { calls.push(['shipments', { sql: strings.join('?'), values }]); return shipmentLines },
   }
 }
 
@@ -103,18 +103,17 @@ test('the read is scoped to the tenant, needs every warehouse, and maps the pric
   const scoped = await readDemandOverview({ prisma: fakePrisma(), tenantId: 't1', warehouseIds: ['w1'], today: TODAY, timeZone: TZ })
   assert.equal(scoped.status, 'unavailable')
   assert.equal(scoped.reason, ITEM_DEMAND_REASONS.warehouseScope)
-  const shipmentLines = weeklyLines('a', repeat(5, 20)).map((line, index) => ({
-    id: `l${index}`, itemId: line.itemId, unit: line.unit, postedQuantity: String(line.quantity), shipment: { postedAt: new Date(line.postedAt) },
-    salesOrderLine: { unitPrice: '2.5', salesOrder: { currency: 'GBP' } },
+  const shipmentLines = weeklyLines('a', repeat(5, 20)).map((line) => ({
+    itemId: line.itemId, unit: line.unit, quantity: String(line.quantity), postedAt: new Date(line.postedAt), unitPrice: '2.5', currency: 'GBP',
   }))
   const prisma = fakePrisma({ items: [item('a')], shipmentLines })
   const overview = await readDemandOverview({ prisma, tenantId: 't1', warehouseIds: ['w1', 'w2'], today: TODAY, timeZone: TZ })
   assert.equal(overview.status, 'ok')
   assert.equal(overview.abc.currency, 'GBP')
   assert.equal(overview.rows[0].value, 250)
-  const [, lineArgs] = prisma.calls.find(([model]) => model === 'shipmentLine')
-  assert.equal(lineArgs.where.shipment.tenantId, 't1')
-  assert.equal(lineArgs.where.shipment.postingStatus, 'posted')
+  const [, query] = prisma.calls.find(([name]) => name === 'shipments')
+  assert.match(query.sql, /s\."tenantId" = \? AND s\."postingStatus" = 'posted'/)
+  assert.equal(query.values[0], 't1')
   assert.equal(prisma.calls.find(([model]) => model === 'item')[1].where.tenantId, 't1')
 })
 

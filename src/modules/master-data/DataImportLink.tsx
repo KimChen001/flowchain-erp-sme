@@ -5,7 +5,7 @@ import { Upload } from "lucide-react";
 import { apiJson, AUTH_TOKEN_KEY } from "../../lib/api-client";
 import { useDataImportCopy } from "./dataImportCopy";
 
-export type DataImportType = "items" | "suppliers" | "customers" | "item-suppliers" | "opening-stock" | "open-purchase-orders" | "purchase-order-history";
+export type DataImportType = "items" | "suppliers" | "customers" | "item-suppliers" | "opening-stock" | "open-purchase-orders" | "purchase-order-history" | "sales-order-history";
 
 // The permission of the manual form for each record type; the server checks
 // it again on every request.
@@ -17,6 +17,7 @@ export const DATA_IMPORT_PERMISSION: Record<DataImportType, string> = {
   "opening-stock": "inventory.adjustment.create",
   "open-purchase-orders": "procurement.purchase_order.approve",
   "purchase-order-history": "procurement.purchase_order.approve",
+  "sales-order-history": "sales_order.submit",
 };
 
 type Access = { enabled: boolean; permissions: Set<string> };
@@ -66,7 +67,7 @@ export function DataImportLink({ type, className }: { type: DataImportType; clas
       className={className || "inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700"}
     >
       <Upload size={13} />
-      {copy(type === "opening-stock" ? "Import opening stock" : type === "open-purchase-orders" ? "Import open orders" : "Import")}
+      {copy(type === "opening-stock" ? "Import opening stock" : type === "open-purchase-orders" ? "Import open orders" : type === "sales-order-history" ? "Import past orders" : "Import")}
     </Link>
   );
 }

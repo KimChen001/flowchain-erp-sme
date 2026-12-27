@@ -332,7 +332,10 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
   // The request's number is the workspace's next PR-YYYYMM-NNNN, assigned in
   // the creating transaction; a number the client sends is ignored and is
   // not part of the request fingerprint.
-  async function createPurchaseRequest(input = {}, context) {
+  // automation: { ruleId, ruleVersion, runId } of the standing instruction
+  // that drafts it (automation-service.mjs). It is an argument of its own and
+  // never read from input, so no request sent to the server can claim it.
+  async function createPurchaseRequest(input = {}, context, { automation = null } = {}) {
     const client = await db();
     const actor = await actorFor(client, context, PURCHASE_REQUEST_PERMISSIONS.create);
     const lines = await validateLines(input.lines, actor.tenantId);
@@ -360,19 +363,19 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
         // is recorded as the assistant's (design audit 2026-11-15, L5-24: every
         // chat request was "operations" and "manual").
         const departmentId = text(input.departmentId) || text(commandActor.user?.department) || "operations";
-        const source = suggestions?.origin === "ai_assistant" ? "ai_assistant" : "manual";
+        const source = automation ? "automation" : suggestions?.origin === "ai_assistant" ? "ai_assistant" : "manual";
         const created = await tx.purchaseRequest.create({
           data: {
             id, number, tenantId: commandActor.tenantId, status: PURCHASE_REQUEST_STATUS.DRAFT,
             requester: commandActor.user.id, supplierId: persisted.supplierId, supplierName: persisted.supplierName,
             requiredDate: needBy ? new Date(`${needBy}T00:00:00Z`) : null, amount: persisted.amount, currency,
             reason: text(input.reason) || null, source,
-            metadata: { version: 1, requesterId: commandActor.user.id, departmentId, procurementPath: "undecided", emergencyPurchase: Boolean(input.emergencyPurchase), singleSource: Boolean(input.singleSource), timeline: [timelineEntry("create", commandActor)] },
+            metadata: { version: 1, requesterId: commandActor.user.id, departmentId, procurementPath: "undecided", emergencyPurchase: Boolean(input.emergencyPurchase), singleSource: Boolean(input.singleSource), ...(automation ? { automation } : {}), timeline: [timelineEntry("create", commandActor)] },
             lines: { create: persisted.rows },
           },
         });
         const purchaseRequest = mapPurchaseRequest(await readRequest(tx, commandActor.tenantId, created.id));
-        return { result: purchaseRequest, entityType: "PurchaseRequest", entityId: created.id, audit: { action: "purchase_request_created", summary: `Created purchase request ${number}.`, metadata: { version: 1, number, amount: persisted.amount, currency, ...withOverrides(supplierOverrideAudit(persisted.rows)), ...(suggestions ? { suggestions } : {}) } } };
+        return { result: purchaseRequest, entityType: "PurchaseRequest", entityId: created.id, audit: { action: "purchase_request_created", summary: `Created purchase request ${number}.`, metadata: { version: 1, number, amount: persisted.amount, currency, ...withOverrides(supplierOverrideAudit(persisted.rows)), ...(suggestions ? { suggestions } : {}), ...(automation ? { automation } : {}) } } };
       },
     });
   }

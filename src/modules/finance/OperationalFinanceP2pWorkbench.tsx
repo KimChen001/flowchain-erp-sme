@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ElementType, ReactNode } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { AlertCircle, AlertTriangle, CheckCircle2, Coins, FileText, Inbox, Info, MessageSquareWarning, PauseCircle, Plus, Send, ShieldCheck, Wallet } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, ChevronRight, Coins, FileText, Inbox, Info, MessageSquareWarning, PauseCircle, Plus, Send, ShieldCheck, Wallet } from "lucide-react";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, metricGridClass, rowActionClass, statusToneOf, useListCopy } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, metricGridClass, rowActionClass, statusToneOf, useListCopy } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ListPager } from "../procurement/listPaging";
@@ -15,10 +15,12 @@ import { exportRowsToCsv } from "../../lib/data-export";
 import { fetchAllListRows } from "../../lib/listExport";
 import { apiErrorView, type ApiErrorView } from "../../lib/apiErrorText";
 import { formatCalendarDay, todayInTimeZone } from "../../lib/format";
-import { financeStatusTone, shownBillStatus } from "./FinanceControls";
+import { NoCreditsYet, creditPath } from "./CreditScreens";
+import { creditReasonText } from "./creditReasons";
+import { financeStatusTone, shownBillStatus, shownPayableStatus } from "./FinanceControls";
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { PALETTE } from "../reports/charts/chartOptions";
-import { formatMetric } from "../reports/currencyFormatting.mjs";
+import { AgingOverview, amountsByCurrency, type LandingAging } from "./AgingOverview";
 
 // The landing's money, per currency (never added across currencies). A
 // reader who may not read the records gets readable: false and no rows; one
@@ -28,21 +30,12 @@ type LandingMoney = {
   amountsVisible: boolean;
   byCurrency: Array<{ currency: string; count: number; amount: string | null; dueSoonCount?: number; dueSoonAmount?: string | null }>;
 };
-type AgingGroup = {
-  currency: string;
-  count: number;
-  amount: string | null;
-  buckets: Array<{ bucket: "current" | "1_30" | "31_60" | "61_90" | "90_plus"; count: number; amount: string | null }>;
-};
-type AgingView = { readable: boolean; amountsVisible: boolean; groups: AgingGroup[] };
 type Landing = {
   dataSource: string;
   timezone?: string;
   cards: Record<string, number>;
   money?: { dueSoonDays: number; payables: LandingMoney; receivables: LandingMoney; overdueReceivables: LandingMoney };
-  // payables: to pay; heldForMatch: supplier invoices held by a match
-  // exception; payablesWithHeld: the two together, the payables aging's total.
-  aging?: { asOf: string; receivables: AgingView; payables: AgingView; heldForMatch?: AgingView; payablesWithHeld?: AgingView };
+  aging?: LandingAging;
   currencyLimitations: {
     currencies: string[];
     aggregationStatus: string;
@@ -95,6 +88,7 @@ const tokenKeys: Record<string, TranslationKey> = {
   export_ready: "finance.status.export_ready",
   partially_settled: "finance.status.partially_settled",
   settled: "finance.status.settled",
+  credited: "finance.status.credited",
   open: "finance.status.open",
   overdue: "finance.status.overdue",
   reviewed: "finance.status.reviewed",
@@ -150,204 +144,30 @@ const LANDING_COPY = {
   matchExceptions: ["Supplier invoices held by a match exception: a price or quantity differs from the PO or receipt", "因匹配例外被扣住的采购发票：价格或数量与采购订单、收货不一致"],
   awaitingIssue: ["Approved, not yet sent to the customer", "已批准，尚未开具给客户"],
   disputedReceivables: ["The customer has raised a dispute", "客户提出了争议"],
+  supplierCredits: ["Raised from posted supplier returns", "由已过账的供应商退货生成"],
   customerCredits: ["Raised from posted customer returns", "由已过账的客户退货生成"],
-  otherItems: ["Other items", "其他事项"],
   // One line for the currency, in place of the old currency card.
   currencySingle: ["Amounts in {currency} · no currency conversion", "金额币种 {currency} · 未进行汇率折算"],
   currencyMulti: ["Amounts per currency ({currencies}) · never added together or converted", "金额按币种分别列示（{currencies}）· 不跨币种合计，不折算"],
   currencyNone: ["No amounts recorded yet · no currency conversion", "暂无金额记录 · 未进行汇率折算"],
-  // The aging strips: the aging page's buckets, by days past the due date.
-  agingTitle: ["Aging by days past due", "按逾期天数的账龄"],
-  agingCaption: ["Still owed, by days past the due date, as of {day} ({timezone})", "按到期日后天数统计的未结金额，截至 {day}（{timezone}）"],
-  receivablesAging: ["Receivables: owed to us", "应收：客户欠我们"],
-  payablesAging: ["Payables: we owe", "应付：我们欠供应商"],
-  // The payables aging's two rows (design audit L2-01): approved payables
-  // ("To pay", as the card above), and supplier invoices the three-way match
-  // held, which are owed but are not payables until approved.
-  toPayRow: ["To pay", "待付款"],
-  heldRow: ["Held (match exception)", "冻结（匹配例外）"],
-  heldNote: ["Held (match exception): supplier invoices received and recorded but held by a price or quantity difference. They are not in To pay until approved, and are aged here by their due date.", "冻结（匹配例外）：已收到并登记、但因价格或数量差异被扣住的采购发票。批准前不计入待付款，这里按到期日计入账龄。"],
-  openAging: ["Open receivables aging", "查看应收账龄"],
-  openPayables: ["Open payables", "查看应付款"],
-  current: ["Current", "未到期"],
-  days1: ["1–30 days", "1–30 天"],
-  days31: ["31–60 days", "31–60 天"],
-  days61: ["61–90 days", "61–90 天"],
-  days90: ["Over 90 days", "90 天以上"],
-  nothingOwed: ["Nothing is owed to us.", "暂无未收的应收款。"],
-  nothingToPay: ["Nothing to pay.", "暂无待付的应付款。"],
-  agingHidden: ["Not available to your role.", "当前角色无权查看。"],
-  agingCounts: ["Amounts hidden for your role; the bar shows the number of invoices.", "当前角色无权查看金额，条形按发票张数显示。"],
 } as const;
 type LandingCopyKey = keyof typeof LANDING_COPY;
 
-type AgingBucketKey = "current" | "1_30" | "31_60" | "61_90" | "90_plus";
-// The aging page's buckets in order, each with its label and palette colour:
-// teal while not yet due, then amber, orange, pink and red as it ages.
-const AGING_BUCKETS: ReadonlyArray<readonly [AgingBucketKey, LandingCopyKey, string]> = [
-  ["current", "current", PALETTE[1]],
-  ["1_30", "days1", PALETTE[2]],
-  ["31_60", "days31", PALETTE[7]],
-  ["61_90", "days61", PALETTE[4]],
-  ["90_plus", "days90", PALETTE[9]],
-];
-
-// One amount per currency, never added across currencies: "£1,200.00 ·
-// $300.00", in the app's money format. With nothing owed it reads zero in the
-// workspace's one currency, or a bare 0 when there is no single currency.
-export function amountsByCurrency(
-  rows: Array<{ currency: string; amount: string | null | undefined }>,
-  { locale, language, currencies = [] }: { locale: string; language: string; currencies?: string[] },
-) {
-  const shown = rows.filter((row) => row.amount !== null && row.amount !== undefined && Number.isFinite(Number(row.amount)));
-  if (!shown.length) return currencies.length === 1 ? formatMetric(0, "currency", currencies[0], { locale, language }) : "0";
-  return shown.map((row) => formatMetric(Number(row.amount), "currency", row.currency, { locale, language })).join(" · ");
-}
-
-// How wide each bucket is on an aging bar: its amount, or its invoice count
-// when amounts are hidden.
-export function agingWeights(group: AgingGroup, amountsVisible: boolean): Record<AgingBucketKey, number> {
-  const weights = { current: 0, "1_30": 0, "31_60": 0, "61_90": 0, "90_plus": 0 } as Record<AgingBucketKey, number>;
-  for (const row of group.buckets) {
-    const weight = amountsVisible ? Number(row.amount) : row.count;
-    weights[row.bucket] = Number.isFinite(weight) && weight > 0 ? weight : 0;
-  }
-  return weights;
-}
-
-// A low-traffic count, smaller than a metric card, shown even at 0 so the
-// page does not jump. It opens the list it counts.
-function QuietTile({ label, value, description, to, icon: Icon, color }: { label: string; value: number | undefined; description: string; to: string; icon: ElementType; color: string }) {
+// A count worth opening, one row each; only those with something in them.
+function CountRow({ label, value, description, to, icon: Icon, color }: { label: string; value: number; description: string; to: string; icon: ElementType; color: string }) {
   const { formatNumber } = useI18n();
-  const shown = value === undefined ? "—" : formatNumber(value);
   return (
     <Link
       to={to}
       title={description}
-      aria-label={`${label}: ${shown}, ${description}`}
-      className="group flex min-h-11 items-center gap-2 rounded-lg border bg-white px-3 py-2 outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500"
-      style={{ borderColor: A.border }}
+      aria-label={`${label}: ${formatNumber(value)}, ${description}`}
+      className="group flex min-h-11 items-center gap-3 px-4 outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 sm:px-5"
     >
-      <Icon size={14} strokeWidth={1.8} className="shrink-0" style={{ color }} />
-      <span className="min-w-0 flex-1 text-[12px] leading-4" style={{ color: A.sub }}>{label}</span>
-      <span className="shrink-0 text-[15px] font-semibold tabular-nums" style={{ color: A.label }}>{shown}</span>
+      <Icon size={15} strokeWidth={1.8} className="shrink-0" style={{ color }} />
+      <span className="min-w-0 flex-1 text-[13px]" style={{ color: A.label }}>{label}</span>
+      <span className="text-sm font-semibold tabular-nums" style={{ color: A.label }}>{formatNumber(value)}</span>
+      <ChevronRight size={14} aria-hidden="true" className="transition-transform duration-200 group-hover:translate-x-0.5" style={{ color: A.gray1 }} />
     </Link>
-  );
-}
-
-// The payables aging's second row: supplier invoices held by a match
-// exception (design audit L2-01), with the two rows' total.
-type HeldAging = { view: AgingView; total: AgingView; link: string };
-
-// One aging strip: a bar per currency split into the aging buckets, and each
-// bucket's amount (or count) under it, linking where that bucket is listed.
-// The payables strip passes `held`: its bar and total then cover what we owe
-// in all, and its buckets show two rows, To pay and Held (match exception),
-// each linking to the list it counts.
-function AgingStrip({
-  title,
-  view,
-  empty,
-  linkFor,
-  testId,
-  held,
-}: {
-  title: string;
-  view: AgingView;
-  empty: string;
-  linkFor: (bucket: AgingBucketKey, currency: string, single: boolean) => string;
-  testId: string;
-  held?: HeldAging;
-}) {
-  const { locale, language, formatNumber } = useI18n();
-  const say = (key: LandingCopyKey, values: Record<string, string> = {}) =>
-    LANDING_COPY[key][language === "en-US" ? 0 : 1].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
-  const invoices = (n: number) => say(n === 1 ? "invoiceOne" : "invoiceMany", { n: formatNumber(n) });
-  // The groups the bar and the total read: what we owe in all when held
-  // invoices are shown, else the view's own.
-  const totalView = held?.total ?? view;
-  const single = totalView.groups.length === 1;
-  const amountText = (amount: string | null, currency: string) => amountsByCurrency([{ currency, amount }], { locale, language });
-  const heldGroup = (currency: string) => held?.view.groups.find((entry) => entry.currency === currency && entry.count > 0);
-  const anyHeld = totalView.groups.some((group) => heldGroup(group.currency));
-  // One row of buckets: each bucket's amount (or count), linking to `link`.
-  const buckets = (group: AgingGroup | undefined, currency: string, amountsVisible: boolean, link: (bucket: AgingBucketKey) => string, rowTestId: string) => (
-    <ul className="grid grid-cols-1 gap-x-3 sm:grid-cols-5">
-      {AGING_BUCKETS.map(([bucket, labelKey, color]) => {
-        const row = group?.buckets.find((entry) => entry.bucket === bucket);
-        const count = row?.count || 0;
-        return (
-          <li key={bucket}>
-            <Link
-              to={link(bucket)}
-              className="flex min-h-9 items-center justify-between gap-2 rounded-md px-1.5 py-1 outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500 sm:block sm:min-h-0"
-              data-testid={`${rowTestId}-${bucket}`}
-            >
-              <span className="flex items-center gap-1.5 text-[12px]" style={{ color: A.sub }}>
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />
-                {say(labelKey)}
-              </span>
-              <span className="text-right sm:mt-0.5 sm:block sm:text-left">
-                <span className="block text-[14px] font-semibold tabular-nums [overflow-wrap:anywhere]" style={{ color: count ? A.label : A.gray2 }}>
-                  {amountsVisible ? amountText(row?.amount ?? "0", currency) : formatNumber(count)}
-                </span>
-                {amountsVisible && <span className="block text-[11px]" style={{ color: A.gray2 }}>{invoices(count)}</span>}
-              </span>
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
-  );
-  // A row's name over its buckets, with its total: "Held (match exception) · £… · 27 invoices".
-  const rowTitle = (label: string, group: AgingGroup | undefined, currency: string, amountsVisible: boolean, to: string, rowTestId: string) => (
-    <Link to={to} className="inline-flex min-h-9 items-center gap-1 text-[12px] font-medium text-blue-600 hover:underline sm:min-h-0" data-testid={rowTestId}>
-      {label} · {amountsVisible ? `${amountText(group?.amount ?? "0", currency)} · ${invoices(group?.count || 0)}` : invoices(group?.count || 0)}
-    </Link>
-  );
-  return (
-    <section className="space-y-2" data-testid={testId}>
-      <div className="text-[13px] font-semibold" style={{ color: A.label }}>{title}</div>
-      {!view.readable ? (
-        <div className="text-[13px]" style={{ color: A.sub }}>{say("agingHidden")}</div>
-      ) : !totalView.groups.length ? (
-        <div className="text-[13px]" style={{ color: A.sub }}>{empty}</div>
-      ) : (
-        totalView.groups.map((group) => {
-          const weights = agingWeights(group, totalView.amountsVisible);
-          const total = Object.values(weights).reduce((sum, weight) => sum + weight, 0);
-          const own = held ? view.groups.find((entry) => entry.currency === group.currency) : group;
-          const heldRow = heldGroup(group.currency);
-          return (
-            <div key={group.currency} className="space-y-2" data-testid={`${testId}-${group.currency}`}>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-[12px]" style={{ color: A.sub }}>
-                <span className="font-semibold" style={{ color: A.label }}>{group.currency}</span>
-                <span>{totalView.amountsVisible ? `${amountText(group.amount, group.currency)} · ${invoices(group.count)}` : invoices(group.count)}</span>
-              </div>
-              <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full" aria-hidden="true">
-                {total > 0
-                  ? AGING_BUCKETS.map(([bucket, , color]) => weights[bucket] > 0 && (
-                      <span key={bucket} className="h-full" style={{ flexGrow: weights[bucket], flexBasis: 0, minWidth: 4, background: color }} />
-                    ))
-                  : <span className="h-full w-full" style={{ background: A.gray5 }} />}
-              </div>
-              {heldRow && rowTitle(say("toPayRow"), own, group.currency, view.amountsVisible, linkFor("current", group.currency, single), `${testId}-${group.currency}-to-pay`)}
-              {buckets(own, group.currency, view.amountsVisible, (bucket) => linkFor(bucket, group.currency, single), `${testId}-${group.currency}`)}
-              {held && heldRow && (
-                <>
-                  {rowTitle(say("heldRow"), heldRow, group.currency, held.view.amountsVisible, held.link, `${testId}-held-${group.currency}`)}
-                  {buckets(heldRow, group.currency, held.view.amountsVisible, () => held.link, `${testId}-held-${group.currency}`)}
-                </>
-              )}
-            </div>
-          );
-        })
-      )}
-      {view.readable && totalView.groups.length > 0 && !totalView.amountsVisible && (
-        <div className="text-[11px]" style={{ color: A.gray2 }}>{say("agingCounts")}</div>
-      )}
-      {anyHeld && <div className="text-[11px]" style={{ color: A.gray2 }} data-testid={`${testId}-held-note`}>{say("heldNote")}</div>}
-    </section>
   );
 }
 
@@ -381,7 +201,8 @@ export function FinanceLanding() {
     if (totals?.amountsVisible)
       return { value: amounts(totals.byCurrency), description: [say(counted, { invoices: invoices(count ?? 0) }), extra].filter(Boolean).join(" · ") };
     const value = count === undefined ? "—" : String(count);
-    return totals ? { value, description: `${say(plain)} · ${say("amountHidden")}` } : { value, description: say(plain) };
+    // An amount this role may not see: the card says what it counts instead.
+    return totals ? { value: count === undefined ? "—" : invoices(count), description: `${say(plain)} · ${say("amountHidden")}` } : { value, description: say(plain) };
   };
   const payables = data.money?.payables;
   const dueSoonRows = (payables?.byCurrency || []).filter((row) => (row.dueSoonCount || 0) > 0);
@@ -394,13 +215,15 @@ export function FinanceLanding() {
   const toPay = amountTile(payables, toPayCount, "toPayCounted", "toPayNote", dueSoonText);
   const owed = amountTile(data.money?.receivables, data.cards.openReceivables, "owedCounted", "owedNote");
   const overdue = amountTile(data.money?.overdueReceivables, data.cards.overdueReceivables, "overdueCounted", "overdueNote");
-  // Each card opens the list it counts, with the same filter.
-  const quiet = [
+  // Each row opens the list it counts, with the same filter; one with
+  // nothing in it is left out (owner 12/26: no row of zeros).
+  const others = ([
     ["supplierInvoicesAwaitingMatch", t("finance.awaitingMatch"), say("awaitingMatch"), "/app/procurement/bills?status=submitted", Inbox, A.orange],
     ["customerInvoicesAwaitingIssue", t("finance.awaitingIssue"), say("awaitingIssue"), "/app/sales/invoices?status=approved", Send, A.blue],
     ["disputedReceivables", t("finance.disputedReceivables"), say("disputedReceivables"), "/app/finance/receivables?disputeStatus=open", MessageSquareWarning, A.orange],
+    ["supplierCreditMemos", t("finance.supplierCredits"), say("supplierCredits"), "/app/finance/credits", FileText, A.purple],
     ["customerCreditNotes", t("finance.customerCredits"), say("customerCredits"), "/app/finance/customer-credit-notes", FileText, A.purple],
-  ] as const;
+  ] as const).filter(([key]) => (data.cards[key] ?? 0) > 0);
   const currencyLine = currencies.length > 1
     ? say("currencyMulti", { currencies: currencies.join(language === "en-US" ? ", " : "、") })
     : currencies.length === 1
@@ -408,16 +231,11 @@ export function FinanceLanding() {
       : say("currencyNone");
   const timezone = data.timezone || "";
   const asOfDay = data.aging ? formatCalendarDay(todayInTimeZone(timezone || undefined, new Date(data.aging.asOf)), locale) : "";
-  // A receivables bucket opens the aging page, for its currency when there
-  // are several; the aging page takes no bucket filter. A payables bucket
-  // opens the payables still owed, or those overdue once past due.
-  const receivableLink = (_bucket: AgingBucketKey, currency: string, single: boolean) =>
-    single ? "/app/finance/aging" : `/app/finance/aging?currency=${encodeURIComponent(currency)}`;
-  const payableLink = (bucket: AgingBucketKey) =>
-    bucket === "current" ? "/app/finance/payables?status=outstanding" : "/app/finance/payables?status=overdue";
   return (
     <div className="space-y-4" data-testid="operational-finance-landing">
-      <div className="flex items-center gap-1.5 text-[12px]" style={{ color: A.sub }} data-testid="finance-currency-limitation">
+      {/* Drawn only when amounts are in more than one currency; with one, the
+          amounts show it themselves (owner 12/26). */}
+      <div className={currencies.length > 1 ? "flex items-center gap-1.5 text-[12px]" : "sr-only"} style={{ color: A.sub }} data-testid="finance-currency-limitation">
         <Coins size={13} className="shrink-0" />
         <span>{currencyLine}</span>
       </div>
@@ -427,39 +245,14 @@ export function FinanceLanding() {
         <ActionableMetricCard label={t("finance.overdueReceivables")} value={overdue.value} description={overdue.description} to="/app/finance/receivables?status=overdue" icon={AlertTriangle} color={A.red} />
         <ActionableMetricCard label={t("finance.matchExceptions")} value={String(data.cards.matchExceptions || 0)} description={say("matchExceptions")} to="/app/procurement/bills?status=exception" icon={AlertCircle} color={A.orange} />
       </div>
-      {data.aging && (
-        <Card className="space-y-4 p-4" data-testid="finance-aging">
-          <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
-            <div>
-              <div className="text-[14px] font-semibold" style={{ color: A.label }}>{say("agingTitle")}</div>
-              <div className="text-[12px]" style={{ color: A.sub }}>{say("agingCaption", { day: asOfDay, timezone })}</div>
-            </div>
-            <div className="flex flex-wrap gap-x-3 text-[12px] font-medium">
-              <Link to="/app/finance/aging" className="text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{say("openAging")}</Link>
-              <Link to="/app/finance/payables?status=outstanding" className="text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{say("openPayables")}</Link>
-            </div>
-          </div>
-          <AgingStrip title={say("receivablesAging")} view={data.aging.receivables} empty={say("nothingOwed")} linkFor={receivableLink} testId="finance-aging-receivables" />
-          {/* Supplier invoices held by a match exception are owed too: a row of
-              their own, opening the supplier invoices held, and in the total. */}
-          <AgingStrip
-            title={say("payablesAging")}
-            view={data.aging.payables}
-            empty={say("nothingToPay")}
-            linkFor={payableLink}
-            testId="finance-aging-payables"
-            held={data.aging.heldForMatch && data.aging.payablesWithHeld ? { view: data.aging.heldForMatch, total: data.aging.payablesWithHeld, link: "/app/procurement/bills?status=exception" } : undefined}
-          />
+      {data.aging && <AgingOverview aging={data.aging} day={asOfDay} />}
+      {others.length > 0 && (
+        <Card className="divide-y divide-slate-100 overflow-hidden" data-testid="finance-overview-secondary">
+          {others.map(([key, label, description, to, icon, color]) => (
+            <CountRow key={key} label={label} value={data.cards[key] ?? 0} description={description} to={to} icon={icon} color={color} />
+          ))}
         </Card>
       )}
-      <div className="space-y-2">
-        <div className="text-[12px] font-medium" style={{ color: A.sub }}>{say("otherItems")}</div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" data-testid="finance-overview-secondary">
-          {quiet.map(([key, label, description, to, icon, color]) => (
-            <QuietTile key={key} label={label} value={data.cards[key] ?? 0} description={description} to={to} icon={icon} color={color} />
-          ))}
-        </div>
-      </div>
       {/* The page's one notice, as a caption: nothing here pays or collects money. */}
       <div className="flex items-start gap-1.5 text-[12px]" style={{ color: A.sub }} data-testid="finance-overview-notice">
         <Info size={13} className="mt-0.5 shrink-0" />
@@ -515,48 +308,41 @@ const LIST_COPY = {
   due: ["Due", "到期"],
   dueDate: ["Due date", "到期日"],
   outstanding: ["Outstanding", "未付金额"],
-  next: ["Next", "下一步"],
   view: ["View", "查看"],
   actions: ["Actions", "操作"],
+  next: ["Next", "下一步"],
   noMatch: ["No supplier invoices match these filters", "没有符合筛选条件的采购发票"],
   noRows: ["Nothing matches these filters", "没有符合筛选条件的记录"],
   payableSearch: ["Payable search", "应付查询"],
   payableSearchSubtitle: ["Approved supplier invoices to pay, by number, supplier and status.", "按单号、供应商和状态查询待付款的已批准采购发票。"],
   creditSearch: ["Supplier credit note search", "供应商贷项通知单查询"],
-  creditSearchSubtitle: ["Credit notes raised from posted supplier returns.", "由已过账的供应商退货生成的贷项通知单。"],
+  creditSearchSubtitle: ["Credit notes raised from posted supplier returns. A credit note is not a refund received.", "由已过账的供应商退货生成的贷项通知单。贷项通知单不等于已收到退款。"],
   matchSearch: ["Match exception search", "匹配异常查询"],
   matchSearchSubtitle: ["Price and quantity differences found when matching invoices.", "发票匹配时发现的价格和数量差异。"],
   searchRecord: ["Number or supplier, then Enter", "单号或供应商，按回车查询"],
-  payableNumber: ["Payable", "应付单"],
   creditNumber: ["Credit note", "贷项通知单"],
   exceptionNumber: ["Exception", "异常"],
-  supplierOrReturn: ["Supplier / return", "供应商 / 退货"],
-  nextStep: ["Next step", "下一步"],
-  supplierCreditNoRefund: ["A supplier credit note does not record a refund from the supplier.", "供应商贷项通知单不代表已收到供应商退款。"],
   // What each list shows, and when its first record appears.
   emptyInvoice: ["No supplier invoices yet", "暂无采购发票"],
   emptyInvoiceDetail: ["Supplier invoices appear here once you enter one against a purchase order and its receipt.", "按采购订单和收货登记采购发票后，会显示在这里。"],
   emptyPayable: ["No payables yet", "暂无应付款"],
   emptyPayableDetail: ["A payable is recorded when a supplier invoice is approved, and stays here until it is paid in full.", "采购发票批准后会生成应付款，并在全额付款前一直显示在这里。"],
   emptyCredit: ["No supplier credit notes yet", "暂无供应商贷项通知单"],
-  // A credit note cannot be raised from these pages yet (design audit L2-02:
-  // the credit screens are planned), so the empty list does not say it will
-  // fill once a return is credited.
-  emptyCreditDetail: ["Supplier credit notes are recorded against a posted supplier return. They cannot be created from these pages yet.", "供应商贷项通知单需关联已过账的供应商退货，目前还不能在这些页面上新建。"],
+  emptyCreditDetail: ["Open a posted supplier return to create one.", "打开已过账的供应商退货单即可新建。"],
+  openReturns: ["Supplier returns", "供应商退货"],
   emptyMatch: ["No match exceptions", "暂无匹配异常"],
   emptyMatchDetail: ["Price or quantity differences found when a supplier invoice is matched to its purchase order and receipt appear here.", "采购发票与采购订单、收货核对时发现的价格或数量差异会显示在这里。"],
   // A receipt whose GRN number could not be read: named, never by its id.
   receipt: ["Receipt", "收货单"],
   toReview: ["To review", "待复核"],
   rejected: ["Rejected", "已驳回"],
-  reviewOnInvoice: ["Review it on the supplier invoice", "在采购发票上复核"],
 } as const;
 
 // The statuses each list's filter offers, besides those on the page.
 const STATUS_OPTIONS: Record<string, string[]> = {
   // to_pay, partially_settled and settled: approved invoices by payment state.
-  invoice: ["draft", "submitted", "matched", "exception", "approved", "to_pay", "partially_settled", "settled", "cancelled"],
-  payable: ["outstanding", "overdue", "approved", "export_ready", "held", "partially_settled", "settled", "cancelled"],
+  invoice: ["draft", "submitted", "matched", "exception", "approved", "to_pay", "partially_settled", "settled", "credited", "cancelled"],
+  payable: ["outstanding", "overdue", "approved", "export_ready", "held", "partially_settled", "settled", "credited", "cancelled"],
   credit: [],
   match: [],
 };
@@ -698,6 +484,13 @@ function FinanceList({
     credit: [tr("emptyCredit"), tr("emptyCreditDetail")],
     match: [tr("emptyMatch"), tr("emptyMatchDetail")],
   }[kind];
+  // Nothing recorded yet: one line and the way to the first one, not a search
+  // over an empty table.
+  if (kind === "credit" && !rows.length && !anyFilter) return (
+    <div data-testid="operational-finance-credit-list">
+      <NoCreditsYet title={empty[0]} detail={empty[1]} to="/app/procurement/returns" action={tr("openReturns")} />
+    </div>
+  );
   const searchField = (placeholder: string) => (
     <Field label={tr("search")}>
       <input
@@ -716,7 +509,7 @@ function FinanceList({
     <Field label={t("finance.status")}>
       <select aria-label={t("finance.status")} value={status} onChange={(event) => update({ status: event.target.value })} style={inputStyle}>
         <option value="">{tr("allStatuses")}</option>
-        {statuses.map((code) => <option key={code} value={code}>{statusText(code)}</option>)}
+        {statuses.map((code) => <option key={code} value={code}>{statusText(kind === "payable" ? shownPayableStatus(code) : code)}</option>)}
       </select>
     </Field>
   );
@@ -735,7 +528,7 @@ function FinanceList({
   return (
     <div className="space-y-5" data-testid={`operational-finance-${kind}-list`}>
       {invoices && (
-        // Six cards: three rows of two on a phone, two rows of three wider.
+        // Six cards: three rows of two on a phone, one row wider.
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-3" data-testid="supplier-invoice-metrics">
           <ActionableMetricCard label={tr("awaitingMatch")} value={count("submitted")} description={tr("awaitingMatchNote")} to="/app/procurement/bills?status=submitted" icon={Inbox} color={A.orange} />
           <ActionableMetricCard label={tr("exceptions")} value={count("exception")} description={tr("exceptionsNote")} to="/app/procurement/bills?status=exception" icon={AlertCircle} color={A.red} />
@@ -795,29 +588,24 @@ function FinanceList({
           {statusField}
         </ListSearchCard>
       )}
-      {/* Notices sit in one place on every finance list: between the search
-          card and the list they explain, one per page. */}
+      {/* What a payable or a credit note is stands in the search card's one
+          line; a box here is only for something to act on. */}
       {!enabled && <Warning>{t("finance.capabilityDisabled")}</Warning>}
-      {payables && <Warning testId="payables-notice">{t("finance.notPaid")}</Warning>}
-      {kind === "credit" && <Warning>{tr("supplierCreditNoRefund")}</Warning>}
       <ListCard title={title} total={data.total} shown={rows.length}>
         <div className={tableScrollClass}>
           {invoices ? (
-            <table className={`w-full min-w-[1080px] text-left ${tableBodyTextClass}`}>
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
-                  <th className={thClass} style={{ color: A.gray1 }}>{tr("supplier")}</th>
+                  <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("poReceipt")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("invoiceDate")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.amount")}</th>
-                  <th className={thRightClass} style={{ color: A.gray1 }}>{tr("variance")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{t("finance.status")}</th>
-                  <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
                 </tr>
               </thead>
               <tbody>
-                {emptyRow(8)}
+                {emptyRow(5)}
                 {rows.map((row, index) => {
                   const id = String(row.id || "");
                   // An invoice whose every match difference was approved is no
@@ -833,10 +621,11 @@ function FinanceList({
                   const quantityDifference = Array.isArray(row.openExceptionTypes) && row.openExceptionTypes.includes("quantity");
                   return (
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id}>
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                        <EntityLink kind="supplier_invoice" id={id} className={tableLinkClass}>{String(row.invoiceNumber || id)}</EntityLink>
+                      <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                        <RecordCell title={[row.invoiceNumber || id, row.supplierName].filter(Boolean).join(" · ")} under={[row.supplierName]}>
+                          <EntityLink kind="supplier_invoice" id={id} className={tableLinkClass}>{String(row.invoiceNumber || id)}</EntityLink>
+                        </RecordCell>
                       </td>
-                      <td className={`${tdNameClass} max-w-[200px] truncate`} title={row.supplierName}>{row.supplierName || "—"}</td>
                       <td className={tdNowrapClass}>
                         {row.relatedPoId ? <EntityLink kind="purchase_order" id={row.relatedPoId} number={row.relatedPoNumber || row.poNumber} className="font-medium" /> : <span style={{ color: A.gray2 }}>—</span>}
                         <div className="text-[11px]" style={{ color: A.sub }} data-testid="supplier-invoice-receipt-number">{row.relatedGrnId ? <EntityLink kind="receiving_doc" id={row.relatedGrnId} className="text-[11px] font-normal">{row.relatedGrnNumber || receiptNumbers.get(String(row.relatedGrnId)) || tr("receipt")}</EntityLink> : "—"}</div>
@@ -845,10 +634,14 @@ function FinanceList({
                         <div>{formatCalendarDay(row.invoiceDate, locale)}</div>
                         {row.dueDate && <div className="text-[11px]" style={{ color: A.sub }}>{tr("due")} {formatCalendarDay(row.dueDate, locale)}</div>}
                       </td>
-                      <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</td>
-                      <td className={tdNumericRightClass} style={{ color: varianceAmount || quantityDifference ? PAST_DUE_COLOR : A.sub }} data-testid="supplier-invoice-variance">
-                        {varianceAmount ? money(row.varianceAmount, row.currency, locale) : quantityDifference ? null : "—"}
-                        {quantityDifference && <div className="text-[11px]">{matchExceptionLabel("quantity", language)}</div>}
+                      <td className={tdNumericRightClass}>
+                        <span className="font-semibold" style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</span>
+                        {/* What it differs by, only when it does. */}
+                        {(varianceAmount || quantityDifference) ? (
+                          <div className="text-xs" style={{ color: PAST_DUE_COLOR }} data-testid="supplier-invoice-variance">
+                            {[varianceAmount ? `${tr("variance")} ${money(row.varianceAmount, row.currency, locale)}` : "", quantityDifference ? matchExceptionLabel("quantity", language) : ""].filter(Boolean).join(" · ")}
+                          </div>
+                        ) : null}
                       </td>
                       <td className={tdNowrapClass}>
                         <div className="flex flex-wrap items-center gap-1">
@@ -861,9 +654,6 @@ function FinanceList({
                         </div>
                         {next.length > 0 && <div className="mt-1 hidden text-[11px] sm:block" style={{ color: A.sub }}>{tr("next")}{colon}{next.join(" · ")}</div>}
                       </td>
-                      <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                        <EntityLink kind="supplier_invoice" id={id} className={`${rowActionClass.primary} !no-underline`}>{tr("view")}</EntityLink>
-                      </td>
                     </tr>
                   );
                 })}
@@ -871,111 +661,121 @@ function FinanceList({
             </table>
           ) : payables ? (
             // The payables list reads like the receivables list: the payable
-            // and its bill, the supplier, the due date (red once past due),
-            // what is still owed, the status with the next step, and View.
-            <table className={`w-full min-w-[960px] text-left ${tableBodyTextClass}`}>
+            // by its invoice number with its supplier, the due date (red once
+            // past due), what is still owed and the status. A row opens the
+            // invoice, where the payment is recorded.
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("payableNumber")}</th>
-                  <th className={thClass} style={{ color: A.gray1 }}>{tr("supplier")}</th>
+                  <th className={`${thClass} w-[45%]`} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("dueDate")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("outstanding")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{t("finance.status")}</th>
-                  <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
                 </tr>
               </thead>
               <tbody>
-                {emptyRow(6)}
+                {emptyRow(4)}
                 {rows.map((row, index) => {
                   const id = String(row.id || "");
                   const billId = String(row.supplierInvoiceId || "");
                   const rawStatus = statusOf(row);
+                  // "credited" when credit notes took off all of it.
+                  const shownStatus = shownPayableStatus(row.paymentStatus || rawStatus);
                   const pastDue = PAYABLE_OPEN_STATUSES.includes(rawStatus) && Number(row.outstandingAmount ?? 1) !== 0 && Boolean(row.dueDate) && String(row.dueDate).slice(0, 10) < today;
-                  const next = actionsOf(row);
                   return (
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id} data-testid="payable-row">
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                        {billId
-                          ? <Link to={billFromPayables(billId)} className={`fc-entity-link font-semibold text-blue-600 underline-offset-2 ${tableLinkClass}`}>{String(row.obligationNumber || id)}</Link>
-                          : String(row.obligationNumber || id)}
-                        {row.supplierInvoiceNumber && <div className="text-[11px] font-normal" style={{ color: A.sub }}>{row.supplierInvoiceNumber}</div>}
+                      <td className={`${tdNameClass} w-[45%] min-w-[156px] max-w-0`}>
+                        {/* Its own AP- number, the invoice's with a prefix, stays on the invoice page. */}
+                        <RecordCell title={[row.supplierInvoiceNumber, row.supplierName, row.obligationNumber].filter(Boolean).join(" · ")} under={[row.supplierName]}>
+                          {billId
+                            ? <Link to={billFromPayables(billId)} className={`fc-entity-link font-semibold text-blue-600 underline-offset-2 ${tableLinkClass}`}>{String(row.supplierInvoiceNumber || row.obligationNumber || id)}</Link>
+                            : String(row.supplierInvoiceNumber || row.obligationNumber || id)}
+                        </RecordCell>
                       </td>
-                      <td className={`${tdNameClass} max-w-[220px] truncate`} title={row.supplierName || undefined}>{row.supplierName || "—"}</td>
                       <td className={tdNowrapClass} style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }}>{formatCalendarDay(row.dueDate, locale)}</td>
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.outstandingAmount, row.currency, locale)}</td>
                       <td className={tdNowrapClass}>
                         <div className="flex flex-wrap items-center gap-1">
-                          <StatusChip label={statusText(rawStatus)} tone={statusToneOf(rawStatus)} />
+                          <StatusChip label={statusText(shownStatus)} tone={statusToneOf(shownStatus)} />
                           {pastDue && <StatusChip label={statusText("overdue")} tone="danger" />}
                         </div>
-                        {next.length > 0 && <div className="mt-1 hidden text-[11px] sm:block" style={{ color: A.sub }}>{tr("next")}{colon}{next.join(" · ")}</div>}
-                      </td>
-                      <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                        {billId ? <Link to={billFromPayables(billId)} className={`${rowActionClass.primary} !no-underline`}>{tr("view")}</Link> : <span style={{ color: A.gray2 }}>—</span>}
                       </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-          ) : (
-            <table className={`w-full min-w-[850px] text-left ${tableBodyTextClass}`}>
+          ) : kind === "credit" ? (
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr(kind === "credit" ? "creditNumber" : "exceptionNumber")}</th>
-                  <th className={thClass} style={{ color: A.gray1 }}>{kind === "credit" ? tr("supplierOrReturn") : t("finance.invoiceNumber")}</th>
+                  <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{tr("creditNumber")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.amount")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{t("finance.status")}</th>
-                  <th className={thClass} style={{ color: A.gray1 }}>{tr("nextStep")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {emptyRow(4)}
+                {rows.map((row, index) => {
+                  const id = String(row.id || "");
+                  const why = row.returnPostingNumber || (row.reasonCode ? creditReasonText("supplier", row.reasonCode, language) : "");
+                  return (
+                    <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id} data-testid="supplier-credit-row">
+                      <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                        <RecordCell title={[row.creditMemoNumber, row.supplierName].filter(Boolean).join(" · ")} under={[row.supplierName]}>
+                          <Link className="font-semibold text-blue-600 hover:underline" to={creditPath("supplier", id)}>{String(row.creditMemoNumber || id)}</Link>
+                        </RecordCell>
+                      </td>
+                      {/* The invoice it lowers, and the return or the reason under it. */}
+                      <td className={tdNowrapClass}>
+                        {row.supplierInvoiceId ? <EntityLink kind="supplier_invoice" id={String(row.supplierInvoiceId)} className="font-medium">{String(row.supplierInvoiceNumber || tr("receipt"))}</EntityLink> : <span style={{ color: A.gray2 }}>—</span>}
+                        {why ? <div className="text-xs" style={{ color: A.sub }}>{why}</div> : null}
+                      </td>
+                      <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</td>
+                      <td className={tdNowrapClass}><StatusChip label={statusText(statusOf(row))} tone={statusToneOf(statusOf(row))} /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : (
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+              <thead>
+                <tr style={listHeadRowStyle}>
+                  <th className={thClass} style={{ color: A.gray1 }}>{tr("exceptionNumber")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{t("finance.invoiceNumber")}</th>
+                  <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.amount")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{t("finance.status")}</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row, index) => {
-                  const id = String(value(row, "id") || "");
-                  // A match exception reads as its kind of difference, in the interface language.
-                  const label = String(
-                    (kind === "match"
-                      ? (row.exceptionType ? matchExceptionLabel(row.exceptionType, language) : value(row, "matchNumber"))
-                      : value(row, "creditMemoNumber")) || id,
-                  );
-                  const source = String(
-                    (kind === "match"
-                      ? value(row, "invoiceNumber", "supplierInvoiceId")
-                      : value(
-                          row,
-                          "supplierName",
-                          "supplierInvoiceNumber",
-                          "returnPostingNumber",
-                          "supplierInvoiceId",
-                        )) || "—",
-                  );
+                  const id = String(row.id || "");
+                  // It reads as its kind of difference, in the interface language.
+                  const label = String((row.exceptionType ? matchExceptionLabel(row.exceptionType, language) : row.matchNumber) || id);
+                  const invoice = String(value(row, "invoiceNumber", "supplierInvoiceId") || "—");
                   const amount = value(row, "totalAmount", "varianceValue");
-                  const rawStatus = statusOf(row);
-                  // A match exception is reviewed on its supplier invoice: open
-                  // reads "To review", and the invoice number opens it.
-                  const matchRow = kind === "match";
-                  const shownStatus = matchRow && rawStatus === "open" ? tr("toReview") : matchRow && rawStatus === "rejected" ? tr("rejected") : statusText(rawStatus);
-                  const tone = matchRow && rawStatus === "open" ? "warning" : statusToneOf(rawStatus);
+                  // It is reviewed on its supplier invoice, which its number opens.
+                  const status = statusOf(row);
+                  const open = status === "open";
                   return (
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id}>
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>{label}</td>
-                      <td className={tdNameClass}>{matchRow && row.supplierInvoiceId ? <EntityLink kind="supplier_invoice" id={String(row.supplierInvoiceId)} className={tableLinkClass}>{source}</EntityLink> : source}</td>
+                      <td className={tdIdClass}>{label}</td>
+                      <td className={tdNameClass}>{row.supplierInvoiceId ? <EntityLink kind="supplier_invoice" id={String(row.supplierInvoiceId)} className={tableLinkClass}>{invoice}</EntityLink> : invoice}</td>
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>
                         {/* A quantity difference is a quantity, not money. */}
-                        {matchRow && row.exceptionType === "quantity"
+                        {row.exceptionType === "quantity"
                           ? amount === null || amount === undefined || !Number.isFinite(Number(amount)) ? "—" : formatNumber(Number(amount))
                           : money(amount, value(row, "currency"), locale)}
                       </td>
                       <td className={tdNowrapClass}>
-                        <StatusChip label={shownStatus} tone={tone} />
-                      </td>
-                      <td className={tdNowrapClass} style={{ color: A.sub }}>
-                        {matchRow ? (rawStatus === "open" ? tr("reviewOnInvoice") : "—") : actionsOf(row).join(" · ") || "—"}
+                        <StatusChip label={open ? tr("toReview") : status === "rejected" ? tr("rejected") : statusText(status)} tone={open ? "warning" : statusToneOf(status)} />
                       </td>
                     </tr>
                   );
                 })}
-                {emptyRow(5)}
+                {emptyRow(4)}
               </tbody>
             </table>
           )}

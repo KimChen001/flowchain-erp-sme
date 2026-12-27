@@ -28,7 +28,7 @@ test('only approved requests, for someone who may create purchase orders, get a 
 })
 
 test('combining needs two or more requests, previews first and sends the previewed versions', () => {
-  assert.match(panel, /disabled=\{selectedIds\.length < 2 \|\| combining\}/)
+  assert.match(panel, /\{selectedIds\.length > 1 && \(\s+<button type="button" className=\{listButtonClass\.primary\} disabled=\{combining\} onClick=\{\(\) => void combineSelected\(selectedIds\)\}/)
   const flow = between('const combineSelected = async', 'const act = async')
   const previewAt = flow.indexOf('"/api/procurement/requests/combined-order-preview"')
   const confirmAt = flow.indexOf('confirmDialog.confirm(')
@@ -47,8 +47,8 @@ test('a combined order page names every request, and each line its own', () => {
   const page = readFileSync(new URL('../../src/modules/purchasing/Page.tsx', import.meta.url), 'utf8')
   assert.match(page, /sourcePrLine: line\.sourcePurchaseRequestNumber \|\| \(po\.sourceRequest \?/)
   assert.match(page, /\.\.\.\(combinedRequests\.length > 1 \? combinedRequests\.map\(\(entry\) => \(\{\s*key: `source-pr-\$\{entry\.id\}`/)
-  assert.match(page, /combinedRequests\.map\(\(entry\) => entry\.number\)\.join\(", "\)/)
-  assert.match(page, /say\("Source PRs \(combined\)", "来源采购申请（合并）"\)/)
+  // The links above the facts are where the requests stand; no fact repeats them.
+  assert.doesNotMatch(page, /Source PRs \(combined\)/)
   // The orders export lists them too.
   assert.match(page, /\(order\.sourceRequestIds\?\.length \?\? 0\) > 1 \? \(order\.sourceRequestIds \|\| \[\]\)\.map\(\(id, index\) => order\.sourceRequestNumbers\?\.\[index\] \|\| id\)\.join\(", "\)/)
   const repository = readFileSync(new URL('../repositories/db-procurement-read-repository.mjs', import.meta.url), 'utf8')
@@ -56,7 +56,7 @@ test('a combined order page names every request, and each line its own', () => {
 })
 
 test('the combine copy has English and Chinese, and each refusal names its request', () => {
-  for (const key of ['combineSelect', 'combineSelected', 'combineHint', 'combineAction', 'combineClear', 'combineTitleOne', 'combineTitleMany', 'combineBody', 'combineApproved', 'combinedOne', 'combinedMany']) {
+  for (const key of ['combineSelect', 'combineSelected', 'combineOneMore', 'combineHint', 'combineAction', 'combineClear', 'combineTitleOne', 'combineTitleMany', 'combineBody', 'combineApproved', 'combinedOne', 'combinedMany']) {
     const entry = panel.match(new RegExp(`\\n  ${key}: \\["([^"]+)", "([^"]+)"\\]`))
     assert.ok(entry, `copy for ${key}`)
     assert.match(entry[1], /^[\x20-\x7e]+$/, `${key} English`)

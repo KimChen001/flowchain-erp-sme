@@ -69,7 +69,9 @@ test('a receivable reads as its invoice number, without its AR- number under it 
 
 test('a sales order shows its order date and only an actionable consistency check (L7-43, L7-44)', async () => {
   const source = await read('src/modules/sales/OutboundWorkbench.tsx')
-  assert.match(source, /<HeaderFact label=\{say\("Order date", "下单日期"\)\}>\{data\.order\.createdAt \? formatInstantDay\(data\.order\.createdAt, locale, timezone\)/)
+  // The day the order was entered; an imported order keeps the day it was placed.
+  assert.match(source, /const orderDay = data\.order\.orderDate\s+\? formatCalendarDay\(data\.order\.orderDate, locale\)\s+: data\.order\.createdAt\s+\? formatInstantDay\(data\.order\.createdAt, locale, timezone\)/)
+  assert.match(source, /<HeaderFact label=\{say\("Order date", "下单日期"\)\}>\{orderDay \|\| "—"\}<\/HeaderFact>/)
   assert.match(source, /\{\(data\.reconciliation\.status === "mismatch" \|\| data\.reconciliation\.reasonCode === "PARTIAL_WAREHOUSE_SCOPE"\) && <Section id="reconciliation"/)
 })
 
@@ -81,13 +83,16 @@ test('a receipt opens by its number, and its commands use the loaded id (L1-24)'
   assert.doesNotMatch(page, /receiving\/\$\{encodeURIComponent\(receivingDocumentId\)\}\/(submit|cancel|impact-preview|edit)/)
 })
 
-// L1-17 = L8-28: the message sent people to supplier returns, which are off.
-test('a receipt blocked by its invoice says what to do instead of a supplier return', async () => {
+// L1-17 = L8-28: the message sent people to supplier returns when they were
+// off. It names the invoice only; the button to return the goods is beside it
+// where returns are on and the person may start one.
+test('a receipt blocked by its invoice offers the return only where there is one', async () => {
   const policy = await read('server/domain/receiving-transaction-policy.mjs')
-  assert.match(policy, /resolve it on that supplier invoice first; returning goods to a supplier is not available in FlowChain yet/)
+  assert.match(policy, /resolve it on that supplier invoice first\./)
   assert.doesNotMatch(policy, /use a supplier return/)
   const page = await read('src/modules/receiving/ReceivingPostingWorkbench.tsx')
-  assert.match(page, /FlowChain 暂不支持向供应商退货/)
+  assert.doesNotMatch(page + policy, /not available in FlowChain yet|暂不支持向供应商退货/)
+  assert.match(page, /issue\.code === "RECEIVING_REVERSAL_BLOCKED_BY_INVOICE" \? <div className="mt-2 empty:hidden"><ReturnAction receiptId=\{grn\.id\} \/>/)
 })
 
 // U-01: the workbench sent ?new=1, which the request page ignores.

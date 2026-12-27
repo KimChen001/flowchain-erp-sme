@@ -5,7 +5,7 @@ import { formatCurrencyAmount } from "../../../lib/format";
 import { usePermissionSet } from "../../../lib/usePermissionSet";
 import { useI18n } from "../../../i18n/I18n";
 import { unitLabel } from "../../../i18n/unitLabels";
-import { A, Card, SectionHeader } from "../../../components/ui";
+import { A, Card, FoldCard, SectionHeader } from "../../../components/ui";
 import { useConfirm } from "../../../components/ui/ConfirmDialog";
 import { StatusChip, listButtonClass } from "../../../components/ui/listLayout";
 import { procurementErrorCode, procurementErrorText } from "../../procurement/procurementErrors";
@@ -169,24 +169,27 @@ export function PurchaseOrderRevisionHistory({ order }: { order: OrderWithRevisi
   const format = new Intl.DateTimeFormat(locale, { timeZone: timezone, year: "numeric", month: "short", day: "numeric" });
   const day = (value: string) => format.format(new Date(value));
   const by = (revision: OrderRevision) => !revision.decidedByName || revision.status === "withdrawn" ? "" : revision.status === "rejected" ? tr("rejectedBy", { who: revision.decidedByName, note: revision.decisionNote || "—" }) : tr("approvedBy", { who: revision.decidedByName });
+  const dayOf = (revision: OrderRevision) => day(revision.decidedAt || revision.effectiveAt || revision.requestedAt);
+  const stateOf = (revision: OrderRevision) => tr(revision.status === "applied" ? (revision.sentAt ? "statusSent" : "statusUnsent") : revision.status === "rejected" ? "statusRejected" : "statusWithdrawn");
+  const latest = past[0];
   return (
-    <section data-testid="po-revisions">
-      <SectionHeader title={tr("history")} />
-      <Card className="px-4">
+    <FoldCard
+      title={tr("history")}
+      line={[latest.number ? tr("rev", { n: String(latest.number) }) : "", stateOf(latest), dayOf(latest)].filter(Boolean).join(" · ")}
+      data-testid="po-revisions"
+      toggleTestId="po-revisions-toggle"
+    >
         {past.map((revision, index) => (
-          <div key={revision.id} className="py-3" style={index ? { borderTop: `1px solid ${A.border}` } : undefined} data-testid="po-revision">
+          <div key={revision.id} className={index ? "mt-3 pt-3" : ""} style={index ? { borderTop: `1px solid ${A.border}` } : undefined} data-testid="po-revision">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               {revision.number ? <span className="text-[13px] font-semibold">{tr("rev", { n: String(revision.number) })}</span> : null}
-              {revision.status === "applied"
-                ? <StatusChip label={tr(revision.sentAt ? "statusSent" : "statusUnsent")} tone={revision.sentAt ? "success" : "warning"} />
-                : <StatusChip label={tr(revision.status === "rejected" ? "statusRejected" : "statusWithdrawn")} tone="neutral" />}
-              <span className="text-xs" style={{ color: A.sub }}>{day(revision.decidedAt || revision.effectiveAt || revision.requestedAt)}</span>
+              <StatusChip label={stateOf(revision)} tone={revision.status !== "applied" ? "neutral" : revision.sentAt ? "success" : "warning"} />
+              <span className="text-xs" style={{ color: A.sub }}>{dayOf(revision)}</span>
             </div>
             <div className="mt-1"><ChangeList revision={revision} words={words} testId="po-revision-changes" /></div>
             <p className="mt-1 text-xs" style={{ color: A.sub }}>{[tr(revision.requestedByName ? "asked" : "askedNoName", { who: revision.requestedByName || "", day: day(revision.requestedAt), reason: revision.reason }), by(revision)].filter(Boolean).join(" · ")}</p>
           </div>
         ))}
-      </Card>
-    </section>
+    </FoldCard>
   );
 }

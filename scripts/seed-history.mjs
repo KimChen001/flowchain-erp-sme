@@ -94,7 +94,8 @@ export const HISTORY_PERMISSIONS = ['inventory.adjustment.create', 'inventory.ad
 // Ships one confirmed sales order in full as of its day: reserve, draft and
 // post through the outbound commands. order = { id, offset, shippedAt,
 // lines: [{ id, quantity }] }. Resumes a run that stopped between the steps;
-// returns false when the order was already shipped or is not confirmed.
+// returns false when the order was already shipped (and so closed) or is not
+// confirmed.
 // ship: the order's lines to ship, the rest stay reserved (the public-data
 // seed's orders still being filled, design audit L4-34); [] reserves the
 // whole order and ships nothing.

@@ -64,7 +64,7 @@ test("workspace language, locale, timezone, persistence, and disabled capability
   await page.getByTestId("settings-save").click();
   await expect(page.getByRole("heading", { name: "Company & workspace", exact: true })).toBeVisible();
   await page.goto("/app/finance");
-  await expect(page.getByTestId("capability-route-blocked")).toContainText("Capability unavailable");
+  await expect(page.getByTestId("capability-route-blocked")).toContainText("Page not available");
   await expect(page.getByTestId("capability-route-blocked")).toContainText("You have access, but this feature is turned off for this workspace.");
   await expect(page.getByTestId("capability-route-blocked")).not.toContainText("当前不可进入");
 });
@@ -94,7 +94,7 @@ test("only the invoice matching tolerances and the AI switch save; settings noth
   await expect(salesOrderRule).toContainText("In effect");
   await expect(page.getByTestId("settings-numbering-rule-NUM-PO")).toContainText("In effect");
   await expect(page.getByTestId("settings-numbering-rule-NUM-RR")).toContainText("In effect");
-  await expect(page.getByTestId("settings-numbering-rule-NUM-CM")).toContainText("Not in effect yet");
+  await expect(page.getByTestId("settings-numbering-rule-NUM-CM")).toContainText("In effect");
   await expect(page.getByLabel("Prefix for Sales Order", { exact: true })).toBeEnabled();
   await expect(page.getByTestId("settings-save")).toBeVisible();
 
@@ -103,11 +103,14 @@ test("only the invoice matching tolerances and the AI switch save; settings noth
   await page.goto("/app/settings/ai");
   const aiModel = page.getByTestId("settings-ai-model");
   await expect(aiModel).toContainText("AI features");
-  await expect(aiModel).toContainText("In effect");
   await expect(page.getByTestId("settings-ai-model-status")).toContainText("No AI model is configured on this server.");
   const aiNotice = page.getByTestId("settings-not-in-effect");
   await expect(aiNotice).toContainText("Not in effect yet");
-  await expect(aiNotice.locator("input, select, textarea, button").first()).toBeDisabled();
+  // Closed until asked for; opened, it can be read but not changed.
+  await expect(aiNotice.locator("select")).toHaveCount(0);
+  await page.getByTestId("settings-not-in-effect-toggle").click();
+  await expect(aiNotice).toContainText("FlowChain does not use these settings yet");
+  await expect(aiNotice.locator("select").first()).toBeDisabled();
   const toggle = page.locator("#settings-ai-model-toggle");
   await expect(toggle).not.toBeChecked();
   await toggle.check();
@@ -124,8 +127,8 @@ test("only the invoice matching tolerances and the AI switch save; settings noth
   await page.goto("/app/settings/review");
   const tolerances = page.getByTestId("settings-review-tolerances");
   await expect(tolerances).toContainText("Invoice matching tolerances");
-  await expect(tolerances).toContainText("In effect");
   await expect(page.getByTestId("settings-not-in-effect")).toContainText("Not in effect yet");
+  await page.getByTestId("settings-not-in-effect-toggle").click();
   await expect(page.getByLabel("Amount review threshold", { exact: true })).toBeDisabled();
 
   const percentage = page.getByLabel("Unit price tolerance (%)", { exact: true });
@@ -167,7 +170,6 @@ test("not-in-effect settings and matching tolerances are translated into Chinese
   await page.goto("/app/settings/review");
   const tolerances = page.getByTestId("settings-review-tolerances");
   await expect(tolerances).toContainText("发票匹配容差");
-  await expect(tolerances).toContainText("已生效");
   await expect(page.getByLabel("单价容差（%）", { exact: true })).toBeEnabled();
   await expect(page.getByTestId("settings-not-in-effect")).toContainText("尚未生效");
   await expect(page.locator("body")).not.toContainText("Not in effect yet");

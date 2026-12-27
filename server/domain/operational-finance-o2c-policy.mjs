@@ -6,9 +6,9 @@ import { SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES } from "./outbound-transacti
 import {
   CREDIT_HOLDING_STATUSES,
   creditedQuantities,
-  proportionalTaxCap,
+  lineCreditRest,
 } from "./return-credit-rules.mjs";
-import { uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
+import { lessReleasedGoods, uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
 
 // A customer credit note may name an invoice that was approved, issued or is
 // disputed: one approved before it is issued is taken off the receivable when
@@ -140,8 +140,9 @@ export async function buildCustomerInvoicePlan({
         409,
       ),
     );
+  // Goods on an invoice that a credit note cancelled are open again.
   const previous = consumeExisting
-    ? await prisma.customerInvoiceLine.findMany({
+    ? await lessReleasedGoods({ prisma, tenantId, sourceDocumentType: "ShipmentDocument", lines: await prisma.customerInvoiceLine.findMany({
         where: {
           shipmentLineId: { in: lineIds },
           ...(currentInvoiceId
@@ -152,8 +153,8 @@ export async function buildCustomerInvoicePlan({
             status: { in: [...SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES] },
           },
         },
-        select: { shipmentLineId: true, quantity: true },
-      })
+        select: { id: true, shipmentLineId: true, quantity: true },
+      }) })
     : [];
   const previousByLine = new Map();
   for (const row of previous)
@@ -318,13 +319,6 @@ export async function buildCustomerCreditNotePlan({
   const creditNumber = text(input.creditNoteNumber);
   const currency = text(input.currency).toUpperCase();
   const requested = Array.isArray(input.lines) ? input.lines : [];
-  if (!creditNumber)
-    blockingIssues.push(
-      issue(
-        "CUSTOMER_CREDIT_NUMBER_REQUIRED",
-        "Customer credit note number is required.",
-      ),
-    );
   if (!/^[A-Z]{3}$/.test(currency))
     blockingIssues.push(
       issue(
@@ -408,6 +402,8 @@ export async function buildCustomerCreditNotePlan({
       customerInvoiceLineId: true,
       returnPostingLineId: true,
       quantity: true,
+      lineAmount: true,
+      enteredTaxAmount: true,
     },
   });
   // Lines of this credit count against each other as well.
@@ -478,7 +474,9 @@ export async function buildCustomerCreditNotePlan({
       credited.byInvoiceLine.set(invoiceLine.id, onInvoiceLine + quantity);
     }
     const pricingSource = text(row.pricingSource) || "original_invoice";
-    const originalPrice = units(invoiceLine.unitPrice);
+    // The invoice's price, or less after a credit that lowered it.
+    const rest = lineCreditRest(invoiceLine, prior.filter((entry) => entry.customerInvoiceLineId === invoiceLine.id), units);
+    const originalPrice = rest.unitPrice;
     let unitPrice = originalPrice;
     if (pricingSource === "manual_reviewed") {
       unitPrice = decimal(
@@ -502,20 +500,19 @@ export async function buildCustomerCreditNotePlan({
           "Credit amount must use original invoice price or an explicitly reviewed manual price.",
         ),
       );
-    const enteredTax = decimal(
-      row.enteredTaxAmount || "0",
-      blockingIssues,
-      `Credit note line ${index + 1} entered tax`,
-    );
     // Tax follows the invoice line's tax in proportion to the quantity credited.
     const taxCap =
       quantity === null
         ? null
-        : proportionalTaxCap(
-            units(invoiceLine.enteredTaxAmount || 0),
-            quantity,
-            units(invoiceLine.quantity),
-          );
+        : rest.taxFor(quantity, multiply(quantity, unitPrice || ZERO));
+    // "original_invoice": the invoice's own tax for that quantity.
+    const enteredTax = text(row.taxSource) === "original_invoice"
+      ? taxCap ?? ZERO
+      : decimal(
+          row.enteredTaxAmount || "0",
+          blockingIssues,
+          `Credit note line ${index + 1} entered tax`,
+        );
     if (enteredTax !== null && taxCap !== null && enteredTax > taxCap)
       blockingIssues.push(
         issue(
@@ -549,6 +546,7 @@ export async function buildCustomerCreditNotePlan({
     },
     returnPosting: { id: posting.id, postingNumber: posting.postingNumber },
     creditNote: {
+      // Empty until it is saved: FlowChain gives the number then.
       creditNoteNumber: creditNumber,
       currency,
       subtotalAmount: fixed(subtotal),

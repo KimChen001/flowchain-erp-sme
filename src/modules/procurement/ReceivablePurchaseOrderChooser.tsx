@@ -3,8 +3,8 @@ import { Link, useNavigate } from "react-router";
 import { ArrowLeft } from "lucide-react";
 import { A, Field, inputStyle } from "../../components/ui";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ListCard, ListSearchCard, ListStateRow, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf } from "../../components/ui/listLayout";
-import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { ListCard, ListSearchCard, ListStateRow, RecordCell, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf } from "../../components/ui/listLayout";
+import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -153,32 +153,33 @@ export function ReceivablePurchaseOrderChooser() {
 
       <ListCard title={tr("listTitle")} total={canReceive && state === "loaded" ? shown.length : undefined} shown={shown.length} all={canReceive && state === "loaded" ? orders.length : undefined} testId="receiving-po-chooser-list">
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[860px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                {[tr("purchaseOrder"), tr("supplier"), tr("expected"), tr("status")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
+                {[tr("purchaseOrder"), tr("expected"), tr("status")].map((label, index) => <th key={label} className={`${thClass} ${index ? "" : "w-[36%]"}`} style={{ color: A.gray1 }}>{label}</th>)}
                 <th className={thRightClass} style={{ color: A.gray1 }}>{tr("open")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("action")}</th>
               </tr>
             </thead>
             <tbody>
-              {permissions === null && <ListStateRow colSpan={6} state="loading" />}
-              {permissions !== null && !canReceive && <ListStateRow colSpan={6} state="empty" title={tr("cannotReceive")} detail={tr("cannotReceiveDetail")} />}
-              {canReceive && state === "loading" && <ListStateRow colSpan={6} state="loading" />}
-              {canReceive && state === "error" && <ListStateRow colSpan={6} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
+              {permissions === null && <ListStateRow colSpan={5} state="loading" />}
+              {permissions !== null && !canReceive && <ListStateRow colSpan={5} state="empty" title={tr("cannotReceive")} detail={tr("cannotReceiveDetail")} />}
+              {canReceive && state === "loading" && <ListStateRow colSpan={5} state="loading" />}
+              {canReceive && state === "error" && <ListStateRow colSpan={5} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
               {canReceive && state === "loaded" && shown.length === 0 && (
                 orders.length === 0
-                  ? <ListStateRow colSpan={6} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
-                  : <ListStateRow colSpan={6} state="empty" title={tr("noMatch")} />
+                  ? <ListStateRow colSpan={5} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
+                  : <ListStateRow colSpan={5} state="empty" title={tr("noMatch")} />
               )}
               {canReceive && state === "loaded" && shown.map((row, index) => (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, shown.length)} data-testid="receiving-po-chooser-row">
-                  <td className={tdIdClass}>
-                    {canOpenOrder ? <EntityLink kind="purchase_order" id={row.id} number={row.number} className={tableLinkClass} /> : <span className="font-medium">{row.number}</span>}
+                  <td className={`${tdNameClass} w-[36%] min-w-[156px] max-w-0`}>
+                    <RecordCell title={[row.number, row.supplier].filter(Boolean).join(" · ")} under={[row.supplier]}>
+                      {canOpenOrder ? <EntityLink kind="purchase_order" id={row.id} number={row.number} className={tableLinkClass} /> : <span className="font-medium">{row.number}</span>}
+                    </RecordCell>
                   </td>
-                  <td className={`${tdNameClass} max-w-[260px] truncate`} title={row.supplier}>{row.supplier || "—"}</td>
                   <td className={tdNowrapClass} style={{ color: A.sub }}>{row.eta ? formatCalendarDay(row.eta, locale) : "—"}</td>
-                  <td className={tdNameClass}><StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} /></td>
+                  <td className={tdNowrapClass}><StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} /></td>
                   <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>
                     {open(row)}
                   </td>

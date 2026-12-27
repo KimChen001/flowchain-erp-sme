@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import * as XLSX from 'xlsx'
+import { reportMenu } from './report-page'
 
 async function login(page: Page, language: 'en-US' | 'zh-CN') {
   const response = await page.request.post('/api/auth/login', { data: { email: 'manager@example.com', name: 'Ignored', company: 'Ignored' } })
@@ -54,6 +55,26 @@ test('a truncated report says which records are missing in Chinese', async ({ pa
   await expect(notice).toContainText('仅显示按名称排序的前 200 个供应商。 合计可能不完整。')
 })
 
+// The table read its own orders; only open demand stops at the latest ones.
+test('the sales notice names open demand alone when the table lists every order', async ({ page }) => {
+  for (const language of ['en-US', 'zh-CN'] as const) {
+    await page.unrouteAll()
+    await login(page, language)
+    await page.route('**/api/reports/query', async route => {
+      const response = await route.fetch()
+      const payload = await response.json()
+      payload.truncatedSubjects = [{ subject: 'sales_orders', limit: 500, figuresComplete: true, openDemandComplete: false, listComplete: true, total: 3548 }]
+      await route.fulfill({ response, json: payload })
+    })
+    await page.goto('/app/reports/sales')
+    const notice = page.getByTestId('reports-truncation-notice')
+    await expect(notice).toHaveAttribute('data-figures-complete', 'false')
+    await expect(notice).toContainText(language === 'en-US'
+      ? 'The figures count all 3,548 sales orders. Open demand counts only the latest 500 orders.'
+      : '各项数据统计了全部 3,548 张销售订单。 未履约需求仅统计最新的 500 张订单。')
+  }
+})
+
 // When the server counted every sales order from its totals, only the table
 // and the download are cut, and the notice says just that. A customer list
 // cut is named in words of its own.
@@ -70,11 +91,11 @@ test('sales figures over every order say only the table is cut, in English and C
     await page.goto('/app/reports/sales')
     const notice = page.getByTestId('reports-truncation-notice')
     if (language === 'en-US') {
-      await expect(notice).toContainText('The figures count all 3,548 sales orders. The details table and the download list the latest 500.')
+      await expect(notice).toContainText('The figures count all 3,548 sales orders. The details table and the download leave out older orders.')
       await expect(notice).toContainText('Showing the first 200 customers by name. Totals may be incomplete.')
       await expect(notice).not.toContainText(/[㐀-鿿]/)
     } else {
-      await expect(notice).toContainText('各项数据统计了全部 3,548 张销售订单；明细表和导出仅列出最新的 500 张。')
+      await expect(notice).toContainText('各项数据统计了全部 3,548 张销售订单。 明细表和导出不含较早的订单。')
       await expect(notice).toContainText('仅显示按名称排序的前 200 个客户。')
     }
   }
@@ -104,7 +125,7 @@ test('the workbook holds every row while the page loads only the first ones', as
   await expect(page.getByTestId('bi-dashboard')).not.toContainText('PO-EVERY-016')
   expect(asked.some(body => body.export)).toBe(false)
   const downloaded = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await reportMenu(page, 'Export')
   const workbook = XLSX.read(await readFile((await (await downloaded).path())!), { type: 'buffer' })
   expect(asked.at(-1)).toMatchObject({ export: true, filters: { currency: 'USD' } })
   const detail = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets['Detail data'])

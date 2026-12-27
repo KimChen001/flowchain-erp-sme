@@ -3,7 +3,7 @@
 // sending. Pure, so server/domain/supplied-item-terms.test.mjs can run it.
 
 // The row button that opens the terms form.
-export const EDIT_TERMS_LABEL = ["Edit terms", "编辑条件"] as const;
+export const EDIT_TERMS_LABEL = ["Edit", "编辑"] as const;
 
 export type SuppliedItemTerms = { leadTimeDays: number | null; minimumOrderQuantity: number | null; referencePrice: number | null };
 export type TermKey = keyof SuppliedItemTerms;

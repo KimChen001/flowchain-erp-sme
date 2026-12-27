@@ -46,11 +46,15 @@ test("RFQ detail opens authoritative comparison and preserves history without wr
   await expect(page.getByTestId("rfq-comparison-availability")).toHaveCount(0);
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-001")).toContainText("Acme Components");
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-002")).toContainText("Summit Packaging");
+  // Suppliers go by name, and what each price is set against wraps in its column.
+  await expect(page.getByTestId("canonical-rfq-comparison")).not.toContainText("LOCAL-DEMO-SUP-00");
   await expect(page.getByTestId("rfq-comparison-revision-LOCAL-DEMO-SUP-001")).toContainText("报价修订");
   await expect(page.getByTestId("rfq-comparison-responses")).not.toContainText("LOCAL-DEMO-QUOTE");
   await expect(page.getByTestId("rfq-comparison-line-LOCAL-DEMO-RFQL-001")).toContainText("CN¥98.00");
   await expect(page.getByTestId("rfq-comparison-line-LOCAL-DEMO-RFQL-001")).toContainText("CN¥97.50");
   await expect(page.getByTestId("rfq-comparison-line-LOCAL-DEMO-RFQL-001")).toContainText("Feb 18, 2030");
+  // Both quotes are complete, so no column repeats that on every row.
+  await expect(page.getByTestId("rfq-comparison-responses").getByRole("columnheader")).toHaveText(["供应商", "报价总额", "交付日期", "付款条款", "有效期", "报价修订"]);
   await expect(page.getByTestId("rfq-comparison-responses")).toContainText("NET45");
   await expect(page.getByTestId("rfq-comparison-responses")).toContainText("Mar 31, 2030");
   await expect(page.getByTestId("rfq-comparison-responses")).toContainText("Feb 20, 2030");
@@ -140,6 +144,9 @@ test("multi-currency comparison keeps every response visible without FX or ranki
   await page.goto("/app/procurement/rfq/LOCAL-DEMO-RFQ-COMPARISON-MIXED/comparison");
   await expect(page.getByTestId("rfq-comparison-availability")).toContainText("多币种，未折算");
   await expect(page.getByTestId("canonical-rfq-comparison")).toContainText("报价币种不同且未换算，总额不能直接比较。");
+  // Some quotes cannot be compared, so the table says which and why.
+  await expect(page.getByTestId("rfq-comparison-responses").getByRole("columnheader", { name: "比较资格" })).toBeVisible();
+  await expect(page.getByTestId("rfq-comparison-responses").getByRole("columnheader", { name: "行项目覆盖" })).toBeVisible();
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-001")).toContainText("可比较");
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-002")).toContainText("可比较");
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-003")).toContainText("尚未形成有效提交");
@@ -240,16 +247,16 @@ test("RFQ list and comparison use English when the user selects English", async 
   const detail = page.getByTestId("canonical-rfq-detail");
   await expect(detail).toContainText("Compare supplier quotations");
   await expect(detail).toContainText("RFQ line items");
-  await expect(detail.getByTestId("rfq-suppliers")).toContainText(/Suppliers\d+ invited · \d+ quoted · \d+ awaiting response/);
-  await expect(detail).toContainText("Supplier quotations");
+  await expect(detail.getByTestId("rfq-suppliers")).toContainText(/Suppliers and quotes\d+ invited · \d+ quoted · \d+ awaiting response/);
   await expect(detail).not.toContainText("About these records");
   await expect(detail).not.toContainText(/比较供应商报价|供应商报价|家已邀请|自行发送/);
+  await detail.getByRole("button", { name: /^Open .+'s quote$/ }).first().click();
   await detail.getByRole("button", { name: "Add quote revision" }).first().click();
   const editor = page.getByTestId("rfq-supplier-response-editor");
-  await expect(page.getByText(/Saving adds a quote revision\./)).toBeVisible();
+  await expect(editor).toContainText(/This becomes quote revision \d+; quote revision \d+ stays as it is\./);
   await expect(editor).toContainText("Quoted quantity");
-  await expect(page.getByRole("button", { name: "Record and submit quotation" })).toBeVisible();
-  await expect(editor).not.toContainText(/新增报价|报价数量|记录并提交报价/);
+  await expect(page.getByRole("button", { name: "Submit quote" })).toBeVisible();
+  await expect(editor).not.toContainText(/新增报价|报价数量|提交报价/);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
 
   await page.goto("/app/procurement/rfq");

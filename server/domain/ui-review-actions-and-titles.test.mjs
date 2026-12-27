@@ -84,7 +84,7 @@ test("detail page titles are one H1 in the shared page-title style", () => {
     // The status beside the title since design audit U-17.
     "src/modules/procurement/CanonicalRfqDetailPage.tsx": /<h1 className="fc-page-title">\{record\.title \|\| rfqNumber\}<\/h1>/,
     "src/modules/procurement/CanonicalRfqComparisonPage.tsx": /<h1 className="fc-page-title">\{comparison\.rfqTitle \|\| rfqNumber\}<\/h1>/,
-    "src/components/business/BusinessEntityDetailPage.tsx": /<h1 className="fc-page-title mt-1 tabular-nums"/,
+    "src/components/business/BusinessEntityDetailPage.tsx": /<h1 className="fc-page-title tabular-nums"/,
   };
   for (const [path, pattern] of Object.entries(titled)) assert.match(read(path), pattern, path);
   // The item is the H1 on its own page, an H2 when opened in place under the list's H1.

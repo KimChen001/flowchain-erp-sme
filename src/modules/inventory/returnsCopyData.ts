@@ -58,7 +58,6 @@ export const returnsChinese: Record<string, string> = {
   "No returns yet": "还没有退货",
   "Start one from a posted receipt or shipment.": "从已过账的收货单或发货单开始退货。",
   "Held apart from available stock; it cannot be reserved or sold.": "与可用库存分开存放，不能预留或销售。",
-  "Quantity in quarantine": "隔离数量",
   "Nothing is in quarantine": "没有隔离库存",
 
   // New return

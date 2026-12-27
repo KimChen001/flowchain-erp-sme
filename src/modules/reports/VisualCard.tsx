@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import { useDialogFocus } from "../../components/ui/useDialogFocus";
 import type { ECElementEvent } from "echarts/core";
-import { BarChart3, Download, ImageDown, Maximize2, Sparkles, Table2, X } from "lucide-react";
+import { ArrowUpRight, BarChart3, Download, ImageDown, Maximize2, MoreHorizontal, Sparkles, Table2, X } from "lucide-react";
 import { toast } from "sonner";
 import { A, Card } from "../../components/ui";
+import { RowPopover } from "../../components/ui/listLayout";
 import type { ReportChart } from "./governedReports";
 import { EChart, type EChartHandle } from "./charts/EChart";
 import { chartHeight, chartIsEmpty, chartOption, type ChartContext } from "./charts/chartOptions";
@@ -83,8 +84,9 @@ function VisualBody({ chart, context, height, mode, chartRef, onCrossFilter }: {
   return <EChart ref={chartRef} option={option} height={height} language={context.language} label={title} onClick={click} />;
 }
 
-// One report visual: the chart, or its data as a table, with a focus view, PNG
-// and CSV downloads and a link to the business records behind it.
+// One report visual: the chart, or its data as a table. Its title opens the
+// business records behind it; the data table, the downloads and the focus view
+// are in one menu.
 export function VisualCard({ chart, context, className = "", onDrill, onCrossFilter, onAsk }: VisualCardProps) {
   const { copy } = context;
   const [mode, setMode] = useState<"chart" | "table">("chart");
@@ -122,30 +124,43 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
   };
   // 36 px on a phone, like the rest of the app's row actions (12/21 Reports pass: they were 26 px).
   const tool = "rounded-md p-1.5 transition hover:bg-slate-100 disabled:opacity-30 max-sm:inline-flex max-sm:h-9 max-sm:w-9 max-sm:items-center max-sm:justify-center";
-  const toolbar = (inFocus: boolean) => <div className="flex shrink-0 items-center gap-0.5">
-    {onAsk && !inFocus && !empty && <button type="button" className={tool} title={copy("Ask about this")} aria-label={`${copy("Ask about this")}: ${title}`} data-testid={`report-ask-${chart.id}`} onClick={onAsk}><Sparkles size={14} color={A.blue} /></button>}
-    <button type="button" className={tool} title={copy(mode === "chart" ? "Show data" : "Show chart")} aria-label={`${copy(mode === "chart" ? "Show data" : "Show chart")}: ${title}`} aria-pressed={mode === "table"} disabled={empty} onClick={() => setMode(mode === "chart" ? "table" : "chart")}>{mode === "chart" ? <Table2 size={14} color={A.gray1} /> : <BarChart3 size={14} color={A.gray1} />}</button>
-    <button type="button" className={tool} title={copy("Download image")} aria-label={`${copy("Download image")}: ${title}`} disabled={empty || mode === "table"} onClick={downloadImage}><ImageDown size={14} color={A.gray1} /></button>
-    <button type="button" className={tool} title={copy("Download CSV")} aria-label={`${copy("Download CSV")}: ${title}`} disabled={empty} onClick={downloadCsv}><Download size={14} color={A.gray1} /></button>
-    {inFocus
-      ? <button type="button" className={tool} title={copy("Close focus mode")} aria-label={copy("Close focus mode")} onClick={() => setFocused(false)}><X size={15} color={A.gray1} /></button>
-      : <button type="button" className={tool} title={copy("Focus mode")} aria-label={`${copy("Focus mode")}: ${title}`} disabled={empty} onClick={() => setFocused(true)}><Maximize2 size={14} color={A.gray1} /></button>}
+  const tools = [
+    { key: "data", icon: mode === "chart" ? Table2 : BarChart3, label: mode === "chart" ? "Show data" : "Show chart", disabled: empty, run: () => setMode(mode === "chart" ? "table" : "chart") },
+    { key: "image", icon: ImageDown, label: "Download image", disabled: empty || mode === "table", run: () => void downloadImage() },
+    { key: "csv", icon: Download, label: "Download CSV", disabled: empty, run: downloadCsv },
+  ];
+  // The focus view has the room, so its tools stand side by side.
+  const focusTools = <div className="flex shrink-0 items-center gap-0.5">
+    {tools.map(({ key, icon: Icon, label, disabled, run }) => <button key={key} type="button" className={tool} title={copy(label)} aria-label={`${copy(label)}: ${title}`} disabled={disabled} onClick={run}><Icon size={14} color={A.gray1} /></button>)}
+    <button type="button" className={tool} title={copy("Close focus mode")} aria-label={copy("Close focus mode")} onClick={() => setFocused(false)}><X size={15} color={A.gray1} /></button>
   </div>;
+  const cardTools = <div className="-mr-1.5 -mt-1.5 flex shrink-0 items-center gap-0.5">
+    {onAsk && !empty && <button type="button" className={tool} title={copy("Ask about this")} aria-label={`${copy("Ask about this")}: ${title}`} data-testid={`report-ask-${chart.id}`} onClick={onAsk}><Sparkles size={14} color={A.blue} /></button>}
+    {!empty && <RowPopover summary={<><MoreHorizontal size={16} color={A.gray1} aria-hidden="true" /><span className="sr-only">{copy("Chart options")}: {title}</span></>} summaryClassName={`${tool} inline-flex`} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={`report-chart-menu-${chart.id}`}>
+      {[...tools, { key: "focus", icon: Maximize2, label: "Focus mode", disabled: false, run: () => setFocused(true) }].filter(item => !item.disabled).map(({ key, icon: Icon, label, run }) => <button key={key} type="button" aria-label={`${copy(label)}: ${title}`} onClick={run} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50 max-sm:min-h-9"><Icon size={14} color={A.gray1} aria-hidden="true" />{copy(label)}</button>)}
+    </RowPopover>}
+  </div>;
+  const note = (inFocus: boolean) => (inFocus ? chart.description : chart.brief || chart.description);
   const header = (inFocus: boolean) => <div className="flex items-start justify-between gap-3">
     <div className="min-w-0">
-      <h2 className={`${inFocus ? "text-base" : "text-sm"} font-semibold`} style={{ color: A.label }}>{title}</h2>
-      {chart.description && <p className="mt-0.5 text-[11px] leading-4" style={{ color: A.gray2 }}>{copy(chart.description)}</p>}
+      <h2 className={`${inFocus ? "text-base" : "text-sm"} font-semibold`} style={{ color: A.label }}>
+        <button type="button" onClick={() => onDrill(chart.drilldownPath)} title={copy("View business details")} aria-label={`${title}: ${copy("View business details")}`} className="group text-left transition-colors hover:text-blue-600 max-sm:min-h-9">
+          {title}<ArrowUpRight size={14} aria-hidden="true" className="ml-1 inline text-slate-300 transition-colors group-hover:text-blue-600" />
+        </button>
+      </h2>
+      {note(inFocus) && <p className="mt-0.5 text-[11px] leading-4" style={{ color: A.gray2 }}>{copy(note(inFocus)!)}</p>}
     </div>
-    {toolbar(inFocus)}
+    {inFocus ? focusTools : cardTools}
   </div>;
-  const footer = <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-    <div className="space-y-0.5">{partialNotes.map(note => <p key={note} className="text-[11px]" style={{ color: A.gray1 }} data-testid="visual-partial-note">{note}</p>)}{notes.map(note => <p key={note} className="text-[11px]" style={{ color: A.orange }}>{copy(note)}</p>)}{!notes.length && chart.crossFilter && chart.type !== "treemap" && <p className="text-[11px]" style={{ color: A.gray2 }}>{copy("Select the chart to filter this dashboard")}</p>}</div>
-    <button type="button" onClick={() => onDrill(chart.drilldownPath)} className="text-[11px] font-medium max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" style={{ color: A.blue }}>{copy("View business details")}</button>
-  </div>;
+  const footer = partialNotes.length + notes.length > 0 ? <div className="mt-2 space-y-0.5">
+    {partialNotes.map(note => <p key={note} className="text-[11px]" style={{ color: A.gray1 }} data-testid="visual-partial-note">{note}</p>)}
+    {notes.map(note => <p key={note} className="text-[11px]" style={{ color: A.orange }}>{copy(note)}</p>)}
+  </div> : null;
   return <>
-    <Card className={`min-w-0 p-4 ${className}`} data-chart-title={title} data-chart-type={chart.type} data-chart-id={chart.id}>
+    <Card className={`flex min-w-0 flex-col p-4 ${className}`} data-chart-title={title} data-chart-type={chart.type} data-chart-id={chart.id}>
       {header(false)}
-      <div className="mt-3"><VisualBody chart={chart} context={context} height={height} mode={mode} chartRef={chartRef} onCrossFilter={onCrossFilter} /></div>
+      {/* Cards in a row are equally tall: the chart sits in the middle. */}
+      <div className="mt-3 flex flex-1 flex-col justify-center"><VisualBody chart={chart} context={context} height={height} mode={mode} chartRef={chartRef} onCrossFilter={onCrossFilter} /></div>
       {footer}
     </Card>
     {focused && <div className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]" onMouseDown={event => { if (event.currentTarget === event.target) setFocused(false); }}>

@@ -78,7 +78,7 @@ export default function SupplierRisksPage() {
 
   return (
     <div className="space-y-5" data-testid="supplier-risks-page">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="fc-three-counts grid grid-cols-2 gap-3 lg:grid-cols-3">
         {KINDS.map((kind) => (
           <ActionableMetricCard
             key={kind.type}
@@ -113,16 +113,15 @@ export default function SupplierRisksPage() {
       </ListSearchCard>
 
       <Card>
-        <div className="flex items-center gap-3 px-4 py-3.5 sm:px-5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
+        <div className="flex min-h-11 items-center gap-3 px-4 py-2" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
           <div>
-            <div className="text-sm font-semibold" style={{ color: A.label }}>{t("Open issues")}</div>
-            <div className="mt-0.5 text-[11px]" style={{ color: A.sub }} data-testid="supplier-risks-count">
+            <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{t("Open issues")}</div>
+            <div className="text-xs" style={{ color: A.sub }} data-testid="supplier-risks-count">
               {data ? t(issues.length === 1 ? "1 issue, {shown} shown" : "{total} issues, {shown} shown").replace("{total}", String(issues.length)).replace("{shown}", String(shown.length)) : "—"}
             </div>
           </div>
         </div>
-        {data?.issues && <p className="px-4 pt-3 text-[11px] sm:px-5" style={{ color: A.sub }}>{t("Open issues only, earliest date first.")}</p>}
-        {hiddenKinds.length > 0 && <p className="px-4 pt-1 text-[11px] sm:px-5" style={{ color: A.sub }} data-testid="supplier-risks-partial">
+        {hiddenKinds.length > 0 && <p className="px-4 pt-3 text-xs" style={{ color: A.sub }} data-testid="supplier-risks-partial">
           {t("Some kinds of issue are hidden for your role: {kinds}.").replace("{kinds}", hiddenKinds.map((kind) => t(kind.label)).join(listSeparator))}
         </p>}
         {/* Loading, a load error and nothing to show as every list shows them. */}
@@ -136,10 +135,10 @@ export default function SupplierRisksPage() {
           <ListStateBlock state="empty" title={t(filtered ? "No issues match these filters" : "No open supplier issues")} detail={t(filtered ? "Reset the filters to see every open issue." : "Overdue purchase orders, receipts with rejections and invoice variances are listed here while they are open. Nothing needs following up now.")} testId="supplier-risks-empty" />
         ) : (
           <div className={tableScrollClass} ref={listTableCardsRef}>
-            <table className={`w-full min-w-[960px] text-left ${tableBodyTextClass}`} data-testid="supplier-risks-table">
+            <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`} data-testid="supplier-risks-table">
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
-                  {["Date", "Supplier", "Issue", "Document"].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{t(label)}</th>)}
+                  {["Date", "Supplier", "Issue", "Document"].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }} data-card-title={label === "Supplier" ? "" : undefined}>{t(label)}</th>)}
                   <th className={thRightClass} style={{ color: A.gray1 }}>{t("Days overdue")}</th>
                 </tr>
               </thead>
@@ -149,11 +148,11 @@ export default function SupplierRisksPage() {
                     <td className={tdNowrapClass} title={row.when.date ? t(row.when.kind === "overdue" ? "Promised date" : "Open since") : undefined}>
                       <span className="tabular-nums" data-testid="supplier-risk-date" data-date={row.when.date || ""}>{f.day(row.when.date)}</span>
                     </td>
-                    <td className={`${tdNameClass} max-w-[240px]`} title={row.supplierName}>
-                      <EntityLink kind="supplier" id={row.supplierId} className={tableLinkClass}>{row.supplierName}</EntityLink>
-                      <div className="text-[11px]" style={{ color: A.sub }}>{row.supplierCode}</div>
+                    <td className={`${tdNameClass} max-w-[180px]`} title={row.supplierName}>
+                      <EntityLink kind="supplier" id={row.supplierId} className={`${tableLinkClass} block truncate`}>{row.supplierName}</EntityLink>
+                      <div className="text-xs" style={{ color: A.sub }}>{row.supplierCode}</div>
                     </td>
-                    <td className={`${tdNameClass} max-w-[320px] truncate`} title={issueText(row)}>{issueText(row)}</td>
+                    <td className="px-4 py-3">{issueText(row)}</td>
                     <td className={tdNowrapClass}>
                       <EntityLink kind={row.entityType} id={row.entityId} className={tableLinkClass}>{row.label}</EntityLink>
                     </td>

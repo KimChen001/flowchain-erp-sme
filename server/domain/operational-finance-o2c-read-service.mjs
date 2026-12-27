@@ -4,10 +4,11 @@ import { escapeLikePattern } from "../persistence/like-pattern.mjs";
 import { NEWEST_DUE_FIRST, OperationalFinanceReadError, allOf, matchHeldInvoiceWhere, outstandingPayableWhere, pagedInGroups, whereAll } from "./operational-finance-read-service.mjs";
 import { financeFixed as fixed, financeUnits as units } from "./operational-finance-policy.mjs";
 import { paymentRecordsView } from "./payment-record-command-service.mjs";
+import { OBLIGATION_STATE_SELECT, obligationPaymentState, obligationStateWhere } from "./obligation-status-policy.mjs";
 import { CUSTOMER_NAMESPACE } from "./master-data-commands.mjs";
 import { DEFAULT_TENANT_TIMEZONE, tenantCalendarDay } from "./tenant-calendar-day.mjs";
 import { SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES } from "./outbound-transaction-policy.mjs";
-import { uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
+import { lessReleasedGoods, uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
 import { approvalAuthorIds, approverStanding, mayApprove } from "./self-approval.mjs";
 
 // Cancelling a customer invoice (cancel_customer_invoice) is the preparer's
@@ -16,9 +17,16 @@ import { approvalAuthorIds, approverStanding, mayApprove } from "./self-approval
 // withdraw one that was never issued.
 export const CANCEL_CUSTOMER_INVOICE_PERMISSION = "finance.customer_invoice.create";
 // A customer invoice that was never issued and holds no receivable: a draft,
-// or one submitted for approval. As on the supplier side, an approved invoice
-// is not cancelled, and an issued one never is: it has a receivable.
-export const CANCELLABLE_CUSTOMER_INVOICE_STATUSES = Object.freeze(["draft", "submitted"]);
+// one submitted for approval, or an approved one (decision RV4: before it is
+// issued the customer has nothing). An issued one never is: only a credit
+// note corrects it.
+export const CANCELLABLE_CUSTOMER_INVOICE_STATUSES = Object.freeze(["draft", "submitted", "approved"]);
+// Cancelling an approved one also undoes the approval, so it takes the right
+// to approve as well.
+export const cancelCustomerInvoicePermissions = (row) => [
+  CANCEL_CUSTOMER_INVOICE_PERMISSION,
+  ...(row?.status === "approved" ? ["finance.customer_invoice.approve"] : []),
+];
 export const canCancelCustomerInvoice = (row) =>
   CANCELLABLE_CUSTOMER_INVOICE_STATUSES.includes(String(row?.status ?? "")) && !row?.issuedAt;
 
@@ -33,6 +41,8 @@ export const CUSTOMER_INVOICE_PAYMENT_STATUSES = Object.freeze({
   to_be_paid: Object.freeze(["open", "overdue"]),
   partially_settled: Object.freeze(["partially_settled"]),
   settled: Object.freeze(["settled"]),
+  // Credit notes took off all of it (obligationPaymentState).
+  credited: Object.freeze(["credited"]),
 });
 export function customerInvoicePaymentStatus(invoiceStatus, receivableStatus) {
   if (String(invoiceStatus ?? "").trim() !== "issued" || !receivableStatus) return null;
@@ -40,7 +50,7 @@ export function customerInvoicePaymentStatus(invoiceStatus, receivableStatus) {
   return Object.keys(CUSTOMER_INVOICE_PAYMENT_STATUSES).find((state) => CUSTOMER_INVOICE_PAYMENT_STATUSES[state].includes(status)) || null;
 }
 // The invoices in one payment state, for the list's status filter and counts.
-const invoicePaymentWhere = (state) => ({ status: "issued", receivableObligation: { is: { status: { in: [...CUSTOMER_INVOICE_PAYMENT_STATUSES[state]] } } } });
+const invoicePaymentWhere = (state, fields) => ({ status: "issued", receivableObligation: { is: ["settled", "credited"].includes(state) ? obligationStateWhere(state, fields) : { status: { in: [...CUSTOMER_INVOICE_PAYMENT_STATUSES[state]] } } } });
 
 // Shipment lines already on a customer invoice: every invoice that holds its
 // shipment (submitted, approved, issued, disputed: what submitting checks),
@@ -125,8 +135,14 @@ function invoiceActions(actor, capability, row, standing = null) {
   // (design audit C4): the approval would refuse them.
   if (allowed("finance.customer_invoice.approve") && row.status === "submitted" && (!standing || mayApprove(standing, "customer_invoice", approvalAuthorIds("customer_invoice", row)))) actions.push("approve");
   if (allowed("finance.customer_invoice.issue") && row.status === "approved") actions.push("issue");
-  if (allowed(CANCEL_CUSTOMER_INVOICE_PERMISSION) && canCancelCustomerInvoice(row)) actions.push("cancel");
+  if (canCancelCustomerInvoice(row) && cancelCustomerInvoicePermissions(row).every(allowed)) actions.push("cancel");
   return actions;
+}
+
+// The steps this user may take on a customer invoice now, by the same rule as
+// its page: the invoice's card in the chat (ai-assistant-v2-ui-tools.mjs).
+export function customerInvoiceSteps(actor, row, standing = null) {
+  return invoiceActions(actor, { enabled: true }, row, standing);
 }
 
 function receivableActions(actor, capability, row) {
@@ -186,7 +202,7 @@ function invoiceSummary(row, actor, capabilities, standing = null) {
     status: row.status,
     // Once issued: to_be_paid, partially_settled or settled
     // (customerInvoicePaymentStatus), when the receivable's status was read.
-    paymentStatus: customerInvoicePaymentStatus(row.status, row.receivableObligation?.status),
+    paymentStatus: customerInvoicePaymentStatus(row.status, obligationPaymentState(row.receivableObligation)),
     version: row.version,
     availableActions: invoiceActions(
       actor,
@@ -207,6 +223,7 @@ function receivableSummary(row, actor, capabilities) {
     customerInvoiceNumber: row.customerInvoice?.invoiceNumber,
     customerId: row.customerInvoice?.customerId,
     customerName: row.customerInvoice?.customerNameSnapshot,
+    paymentStatus: obligationPaymentState(row),
     originalAmount: decimal(row.originalAmount),
     outstandingAmount: decimal(row.outstandingAmount),
     approvedCreditAmount: decimal(row.approvedCreditAmount),
@@ -239,6 +256,8 @@ function creditSummary(row, actor, capabilities) {
     customerInvoiceNumber: row.customerInvoice?.invoiceNumber,
     returnPostingId: row.returnPostingId,
     returnPostingNumber: row.returnPosting?.postingNumber,
+    // Why it was given, on a credit without a return.
+    reasonCode: row.reasonCode || null,
     customerId: row.customerId,
     customerName: row.customerNameSnapshot,
     subtotalAmount: decimal(row.subtotalAmount),
@@ -367,10 +386,10 @@ export function outstandingReceivableWhere() {
 
 // The receivables list's status filter: "overdue" and "outstanding" are
 // derived; any other value is the stored status.
-function receivableStatusWhere(status, asOf, timezone) {
+function receivableStatusWhere(status, asOf, timezone, fields) {
   if (status === "overdue") return overdueReceivableWhere(asOf, timezone);
   if (status === "outstanding") return outstandingReceivableWhere();
-  return status ? { status } : {};
+  return status ? obligationStateWhere(status, fields) : {};
 }
 
 export function createOperationalFinanceO2cReadService({
@@ -406,7 +425,7 @@ export function createOperationalFinanceO2cReadService({
     const status = text(query.status);
     const where = {
       tenantId: current.tenantId,
-      ...(CUSTOMER_INVOICE_PAYMENT_STATUSES[status] ? invoicePaymentWhere(status) : status ? { status } : {}),
+      ...(CUSTOMER_INVOICE_PAYMENT_STATUSES[status] ? invoicePaymentWhere(status, prisma.receivableObligation.fields) : status ? { status } : {}),
       ...(validCurrency(query.currency)
         ? { currency: text(query.currency).toUpperCase() }
         : {}),
@@ -433,8 +452,8 @@ export function createOperationalFinanceO2cReadService({
       prisma.customerInvoice.count({ where }),
       prisma.customerInvoice.findMany({
         where,
-        // The receivable's status alone, for the payment state.
-        include: { salesOrder: true, shipment: true, receivableObligation: { select: { status: true } } },
+        // Only what the payment state needs of the receivable.
+        include: { salesOrder: true, shipment: true, receivableObligation: { select: OBLIGATION_STATE_SELECT } },
         orderBy: [{ createdAt: "desc" }, { id: "asc" }],
         skip: paging.skip,
         take: paging.pageSize,
@@ -445,7 +464,7 @@ export function createOperationalFinanceO2cReadService({
       count({ status: "issued", receivableObligation: { is: overdueReceivableWhere(now(), timezone) } }),
       count(invoicePaymentWhere("to_be_paid")),
       count(invoicePaymentWhere("partially_settled")),
-      count(invoicePaymentWhere("settled")),
+      count(invoicePaymentWhere("settled", prisma.receivableObligation.fields)),
       // Every currency, for the currency filter: one page shows only some.
       prisma.customerInvoice.findMany({ where: { tenantId: current.tenantId }, distinct: ["currency"], select: { currency: true } }),
     ]);
@@ -559,7 +578,7 @@ export function createOperationalFinanceO2cReadService({
     const where = {
       tenantId: current.tenantId,
       ...whereAll(
-        receivableStatusWhere(text(query.status), asOf, timezone),
+        receivableStatusWhere(text(query.status), asOf, timezone, prisma.receivableObligation.fields),
         text(query.disputeStatus) ? { disputeStatus: text(query.disputeStatus) } : {},
         validCurrency(query.currency) ? { currency: text(query.currency).toUpperCase() } : {},
         // The invoice or receivable number, or the customer: the customer's
@@ -608,7 +627,7 @@ export function createOperationalFinanceO2cReadService({
       count(outstandingReceivableWhere()),
       count(overdueReceivableWhere(asOf, timezone)),
       count({ disputeStatus: "open" }),
-      count({ status: "settled" }),
+      count(obligationStateWhere("settled", prisma.receivableObligation.fields)),
       prisma.receivableObligation.findMany({ where: { tenantId: current.tenantId }, distinct: ["currency"], select: { currency: true } }),
     ]);
     return {
@@ -803,16 +822,17 @@ export function createOperationalFinanceO2cReadService({
     // name no payment term of the workspace instead of leaving the due date
     // blank without a word.
     const customerTermsText = new Map(customerRecords.map((record) => [String(record.payload?.id ?? ""), text(record.payload?.paymentTerms) || null]));
-    // What each shipment line is already invoiced for, and on which invoices.
+    // What each shipment line is already invoiced for, and on which invoices;
+    // the goods of an invoice that a credit note cancelled are open again.
     const lineIds = shipments.flatMap((row) => row.lines.map((line) => line.id));
     const onInvoices = lineIds.length
-      ? await prisma.customerInvoiceLine.findMany({
+      ? await lessReleasedGoods({ prisma, tenantId: current.tenantId, sourceDocumentType: "ShipmentDocument", lines: await prisma.customerInvoiceLine.findMany({
           where: {
             shipmentLineId: { in: lineIds },
             customerInvoice: { tenantId: current.tenantId, status: { in: [...ON_INVOICE_STATUSES] } },
           },
-          select: { shipmentLineId: true, quantity: true, customerInvoice: { select: { id: true, invoiceNumber: true, status: true } } },
-        })
+          select: { id: true, shipmentLineId: true, quantity: true, customerInvoice: { select: { id: true, invoiceNumber: true, status: true } } },
+        }) })
       : [];
     const invoicedByLine = new Map();
     const invoicesByLine = new Map();

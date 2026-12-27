@@ -287,6 +287,60 @@ costs at most an hour of delay, which is enough for purchasing work.
 - **Drafts:** existing documents with `source: "automation"` and the rule and run in `originEvidence`.
 - **Review codes:** read from each draft's later status; no new table until the L4 measure needs one.
 
+### 4.9 As built (2026-12-23)
+
+Built: the rule and run tables, the Reorder drafts template, the dry run and a
+run its owner asks for (`server/services/automation-service.mjs`), the timer
+that starts the due ones (`server/services/automation-timer.mjs`), and the list
+in the assistant (`src/modules/ai-assistant/v2/StandingInstructions.tsx`). All of
+it is off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`. Setting one up from
+a sentence in the chat comes next.
+
+The list, under More in the assistant:
+
+- What each does, when it runs next, how the last run went, the drafts nobody
+  has submitted or cancelled yet, and what was left out with its reason.
+- Run now and Switch on first show what it would do from today's records; the
+  second click does it. Switch off is one click.
+- Set one up asks for the day and the time, shows the same dry run with the
+  limits, and then switches it on. Change does the same for one that is on.
+- When the assistant opens it says in one line that drafts are ready to check,
+  that the last run did not finish, or that a rule paused itself. The line is
+  read from how things stand, so it goes when they are dealt with. Only the
+  rule's owner gets it.
+
+The timer, as §4.4 option A: once a minute, in the web process, by the
+workspace's own clock.
+
+- A period is a day of the workspace. Its run carries that day as its key, so it
+  runs once whatever restarts, however many servers there are, and on the days
+  the clocks change.
+- After a stop, the last period missed is made up at the start; older ones are not.
+- A rule counts from when it was switched on or last changed, so a rule moved from
+  Friday to Monday on a Wednesday does not make up the Monday before.
+- A failed run is tried again after 10 minutes, three times in all.
+- At a shutdown the server waits for the run under way. One that is cut off
+  anyway is finished at the next start and keeps the drafts it made.
+
+What differs from the sections above:
+
+| Section | Design | Built | Why |
+| --- | --- | --- | --- |
+| §4.2, §4.6 | The dry run is over the last period ("last Monday") | It runs on today's records | Past stock positions are not kept, so last Monday's list cannot be worked out again |
+| §4.6 | An administrator may raise the limits up to a workspace maximum | An owner may lower them; nobody can raise them yet | No maximum has been set |
+| §4.6 | A switch per workspace | Per rule and per server | An administrator sees every rule in the list and can switch each off; there are at most 20 |
+| §4.7 | A Today row per run | A line in the owner's chat | Owner, 2026-12-22: findings belong in the chat, not in cards on pages |
+| §4.8 | The rule and run in `originEvidence` | In the request's `metadata.automation` | A purchase request has no `originEvidence` field |
+
+What a run leaves out, always with its reason and never with a guess: an item set
+aside on Today, without a preferred approved supplier, bought in another unit
+than it is stocked in, without a recorded price or lead time, priced in another
+currency than the workspace's, refused by the purchase request rules, or beyond
+a limit. A request that would pass a limit is left out whole and the next one is
+still tried. A run pauses the rule when its owner is disabled, has lost one of
+the three permissions it needs, or no longer sees every warehouse, since a
+reorder point covers them all.
+
 ## 5. L4: when it may be offered
 
 L4 is not designed here. This design only records when the question may come back

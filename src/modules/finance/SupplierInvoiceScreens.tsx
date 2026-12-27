@@ -3,11 +3,11 @@ import type { MouseEvent } from "react";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
-import { A, Card, Field, inputStyle, useConfirm } from "../../components/ui";
+import { A, Card, Field, FoldList, FoldShell, inputStyle, useConfirm } from "../../components/ui";
 import { FieldError, FormActionBar, FormHeader, FormSection, focusFirstInvalid, formGridClass, invalidProps, useFormCopy, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
-import { StatusChip as ToneChip, listButtonClass, listHeadRowStyle, listRowStyle, type StatusTone, RetryButton } from "../../components/ui/listLayout";
-import { listTableCardsRef, tableBodyTextClass } from "../../components/ui/workbenchTable";
+import { RowMenu, StatusChip as ToneChip, useActionClass, listButtonClass, listHeadRowStyle, listRowStyle, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { listTableCardsRef, tableBodyTextClass, tdClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { typography } from "../../components/ui/typography";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { useI18n } from "../../i18n/I18n";
@@ -15,7 +15,8 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
-import { Notice, StatusChip, TwoStepAction, field, message, shownBillStatus } from "./FinanceControls";
+import { Notice, StatusChip, TwoStepAction, field, message, shownBillStatus, shownPayableStatus } from "./FinanceControls";
+import { CreateInvoiceCredit, InvoiceCredits, fullyCredited, useMayCreateCredit } from "./CreditScreens";
 import { PaymentRecords } from "./PaymentRecords";
 import { addCalendarDays } from "../../lib/prefill";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
@@ -28,7 +29,14 @@ import { knownCodeText } from "../../lib/apiErrorText";
 const REFUSALS: Record<string, readonly [string, string]> = {
   FINANCE_VERSION_CONFLICT: ["This record was changed by someone else. Refresh and try again.", "该记录已被他人修改，请刷新后重试。"],
   SUPPLIER_INVOICE_STATUS_INVALID: ["This supplier invoice's status does not allow this step. Refresh to see where it stands.", "当前状态的采购发票不能执行此操作，请刷新后查看。"],
-  SUPPLIER_INVOICE_HAS_CREDITS: ["A credit memo is recorded against this supplier invoice, so it cannot be cancelled.", "该采购发票已登记贷项通知单，不能取消。"],
+  SUPPLIER_INVOICE_HAS_CREDITS: ["A credit note is recorded against this supplier invoice, so it cannot be cancelled.", "该采购发票已登记贷项通知单，不能取消。"],
+  SUPPLIER_INVOICE_NOT_APPROVED: ["Only an approved supplier invoice can have its approval reversed.", "只有已批准的采购发票可以撤销审批。"],
+  SUPPLIER_INVOICE_REVERSAL_ON_HOLD: ["This supplier invoice is on hold. Release the hold first.", "该采购发票已暂停付款，请先解除暂停再撤销审批。"],
+  SUPPLIER_INVOICE_REVERSAL_PAID: ["A payment is recorded for this supplier invoice.", "该采购发票已登记付款，不能撤销审批。如付款登记有误，请先作废该付款。"],
+  SUPPLIER_INVOICE_REVERSAL_CREDITED: ["An approved credit note is taken off this supplier invoice.", "该采购发票已用已批准的贷项通知单抵减，不能撤销审批，请用新的贷项通知单更正。"],
+  SUPPLIER_INVOICE_REVERSAL_EXPORTED: ["This supplier invoice is ready for the accounting export.", "该采购发票已准备导出到会计系统，不能撤销审批，请用贷项通知单更正。"],
+  SUPPLIER_INVOICE_REVERSAL_SETTLEMENT: ["A settlement names this supplier invoice.", "已有结算单使用该采购发票，不能撤销审批。"],
+  SUPPLIER_INVOICE_REVERSAL_REASON_REQUIRED: ["Enter why the approval is reversed.", "请填写撤销审批的原因。"],
   SUPPLIER_INVOICE_RECEIPT_ALREADY_LINKED: ["This supplier invoice already names its receipt.", "该采购发票已关联收货单。"],
   SUPPLIER_INVOICE_RECEIPT_NOT_POSTED: ["The receipt is not posted or was reversed.", "该收货单未过账或已冲销。"],
   SUPPLIER_INVOICE_RECEIPT_OTHER_PO: ["The receipt belongs to another purchase order.", "该收货单属于其他采购订单。"],
@@ -138,7 +146,7 @@ export const firstUnbilledReceipt = <R extends { lines: Array<{ purchaseOrderLin
 // The entry form follows the form standard (components/ui/formLayout.tsx).
 // English source copy with its Chinese translation.
 const FORM_COPY: Record<string, [string, string]> = {
-  intro: ["Record the supplier’s invoice against a posted receipt, or against an open purchase order before the goods arrive. It is saved as a draft; submit it from its page.", "按已过账的收货单录入供应商发票；货物未到时，也可以先按采购订单录入。保存为草稿后，在发票页面提交。"],
+  intro: ["Choose the posted receipt, or the purchase order if the goods have not arrived yet.", "选择已过账的收货单；货物未到时，选择采购订单。"],
   details: ["Invoice details", "发票信息"],
   lines: ["Lines to invoice", "开票明细"],
   linesIntroReceipt: ["Each quantity starts at what was received. Clear a quantity to leave that line off this invoice.", "数量默认为已收数量。清空某行的数量，该行就不计入本张发票。"],
@@ -477,7 +485,7 @@ export function NewSupplierInvoice() {
         <div className={formGridClass}>
           <Field label={t("finance.supplier")} required error={problems.header.supplier}>
             <select data-testid="supplier-invoice-supplier" style={inputStyle} value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setPoId(""); setReceiptId(""); setLines({}); changed(); loadSupplierDocuments(event.target.value); }}>
-              <option value="">—</option>
+              <option value="">{t("ai.v2.form.pickSupplier")}</option>
               {entry.suppliers.map((row) => <option key={row.id} value={row.id}>{row.name}{row.code ? ` · ${row.code}` : ""}</option>)}
             </select>
           </Field>
@@ -633,7 +641,7 @@ function LinkReceipt({ invoice, onDone }: { invoice: { id: string; version: numb
 
 type DuplicateBill = { id: string; invoiceNumber: string; invoiceDate: string | null; totalAmount: string | null; currency: string; status: string; version?: number | null };
 type DuplicateReview = { id: string; otherInvoiceId: string; otherInvoice: DuplicateBill | null; kind: "likely" | "possible"; reason: string; dismissedByName: string; dismissedAt: string; stale: boolean };
-type DuplicateFlag = { kind: "likely" | "possible"; otherInvoiceId: string; otherInvoice: DuplicateBill | null; daysApart: number | null; windowDays: number; status: "open" | "dismissed" | "closed"; dismissal: DuplicateReview | null; otherSideDismissal?: DuplicateReview | null };
+export type DuplicateFlag = { kind: "likely" | "possible"; otherInvoiceId: string; otherInvoice: DuplicateBill | null; daysApart: number | null; windowDays: number; status: "open" | "dismissed" | "closed"; dismissal: DuplicateReview | null; otherSideDismissal?: DuplicateReview | null };
 type DuplicateChecksData = { windowDays: number; notChecked: string[]; possibleHidden: boolean; openCount: number; flags: DuplicateFlag[]; reviews: DuplicateReview[] };
 type DuplicateIssueFlag = Pick<DuplicateFlag, "kind" | "otherInvoiceId" | "otherInvoice" | "daysApart">;
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -647,7 +655,7 @@ const billDate = (value: string | null | undefined, locale: string) =>
     ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${value}T00:00:00.000Z`))
     : value || "—";
 
-const duplicateFlagLabel = (flag: Pick<DuplicateFlag, "kind" | "daysApart">, t: Translate) =>
+export const duplicateFlagLabel = (flag: Pick<DuplicateFlag, "kind" | "daysApart">, t: Translate) =>
   flag.kind === "likely" ? t("finance.duplicates.likely")
     : flag.daysApart === 0 ? t("finance.duplicates.possibleSameDay")
     : flag.daysApart === 1 ? t("finance.duplicates.possibleOneDay")
@@ -655,14 +663,14 @@ const duplicateFlagLabel = (flag: Pick<DuplicateFlag, "kind" | "daysApart">, t: 
 
 // The other bill as the approver reads it: number (a link), date, amount and
 // status. The amount is blank for a reader who cannot see amounts.
-function DuplicateOtherBill({ other, id }: { other: DuplicateBill | null; id: string }) {
+export function DuplicateOtherBill({ other, id }: { other: DuplicateBill | null; id: string }) {
   const { locale } = useI18n();
   if (!other) return <span>{id}</span>;
   return <><a className="font-medium text-blue-600 hover:underline" href={`/app/procurement/bills/${encodeURIComponent(other.id)}`}>{other.invoiceNumber}</a>{" · "}{billDate(other.invoiceDate, locale)}{" · "}{money(other.totalAmount, other.currency, locale)}{" "}<StatusChip status={other.status} /></>;
 }
 
 // The translated text of the duplicate issues the server returns.
-const duplicateIssueText = (t: Translate) => (code: string | undefined) =>
+export const duplicateIssueText = (t: Translate) => (code: string | undefined) =>
   code === "DUPLICATE_REVIEW_REQUIRED" ? t("finance.duplicates.reviewRequired")
     : code === "DUPLICATE_REVIEW_HIDDEN" ? t("finance.duplicates.reviewHidden")
     : code === "DUPLICATE_FLAG_NOT_FOUND" ? t("finance.duplicates.flagNotFound")
@@ -673,7 +681,7 @@ const duplicateIssueText = (t: Translate) => (code: string | undefined) =>
 
 // At the approval step: each open flag the approver can see, with the other
 // bill, so they need not look for it on the page.
-function DuplicateApprovalDetail({ issue }: { issue: Issue }) {
+export function DuplicateApprovalDetail({ issue }: { issue: Issue }) {
   const { t, language } = useI18n();
   if (issue.code !== "DUPLICATE_REVIEW_REQUIRED") return null;
   const flags = (issue.details as { flags?: DuplicateIssueFlag[] } | undefined)?.flags || [];
@@ -690,15 +698,46 @@ function DuplicateApprovalDetail({ issue }: { issue: Issue }) {
   );
 }
 
+// Dismisses one open flag with a reason (this page, and the assistant's
+// invoice card).
+export function DismissDuplicate({ invoice, flag, onDone }: { invoice: { id: string; version: number }; flag: DuplicateFlag; onDone: () => void }) {
+  const { t } = useI18n();
+  const base = `/api/finance/supplier-invoices/${encodeURIComponent(invoice.id)}`;
+  const baseIssueText = duplicateIssueText(t);
+  const issueText = (code: string | undefined) =>
+    code === "SUPPLIER_INVOICE_STATUS_INVALID" ? t("finance.duplicates.pastApproval")
+      : code === "FINANCE_VALIDATION_FAILED" ? t("finance.duplicates.nameFlag")
+      : baseIssueText(code);
+  return (
+    <TwoStepAction
+      label={t("finance.duplicates.dismiss")}
+      testId={`duplicate-dismiss-${flag.kind}`}
+      tone="secondary"
+      previewUrl={`${base}/duplicate-dismiss-preview`}
+      runUrl={`${base}/duplicate-dismiss`}
+      payload={() => ({ expectedVersion: invoice.version, otherInvoiceId: flag.otherInvoiceId, otherVersion: flag.otherInvoice?.version, kind: flag.kind })}
+      reasonLabel={t("finance.duplicates.dismissReason")}
+      reasonMaxLength={DUPLICATE_REASON_MAX}
+      issueText={issueText}
+      onDone={onDone}
+    />
+  );
+}
+
 // Another bill of the same supplier that may be the same invoice (plan item
 // C1): the same number once format is set aside, or the same amount in the
 // same currency within the printed number of days. The approver dismisses a
 // flag with a reason or cancels this bill; nothing is held on its own. Once
 // this bill is past approval (approved, held or cancelled) its flags are
 // shown for information.
+// Every check was run and found nothing: the header says so in a word. The
+// card is for what a reader has to look at.
+const duplicatesClear = (checks: DuplicateChecksData) =>
+  !checks.flags.length && !checks.notChecked.length && !checks.possibleHidden && !checks.reviews.some((review) => review.stale);
+const matchClear = (match: any) => match?.status === "matched" && !(match.exceptions || []).length;
+
 function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { id: string; version: number; invoiceNumber?: string }; checks: DuplicateChecksData; canDismiss: boolean; onDone: () => void }) {
   const { t, locale, language } = useI18n();
-  const base = `/api/finance/supplier-invoices/${encodeURIComponent(invoice.id)}`;
   const notCheckedText: Record<string, string> = {
     no_supplier: t("finance.duplicates.noSupplier"),
     no_date: t("finance.duplicates.noDate"),
@@ -707,11 +746,6 @@ function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { i
   };
   const dismissedText = (review: DuplicateReview) => t("finance.duplicates.dismissed", { name: review.dismissedByName, date: formatDateTimeInTimeZone(review.dismissedAt, locale), reason: review.reason });
   const otherSideText = (review: DuplicateReview) => t("finance.duplicates.otherSideDismissed", { name: review.dismissedByName, date: formatDateTimeInTimeZone(review.dismissedAt, locale), reason: review.reason });
-  const baseIssueText = duplicateIssueText(t);
-  const issueText = (code: string | undefined) =>
-    code === "SUPPLIER_INVOICE_STATUS_INVALID" ? t("finance.duplicates.pastApproval")
-      : code === "FINANCE_VALIDATION_FAILED" ? t("finance.duplicates.nameFlag")
-      : baseIssueText(code);
   const statusText = (flag: DuplicateFlag) =>
     flag.status === "open" ? t("finance.status.open")
       : flag.status === "dismissed" ? t("finance.duplicates.statusDismissed")
@@ -723,14 +757,14 @@ function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { i
   const stale = checks.reviews.filter((review) => review.stale);
   return (
     <Card className="space-y-3 p-5" data-testid="supplier-invoice-duplicates">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.duplicates.title")}</h2>
-        <span className="text-xs text-slate-500" data-testid="duplicate-window">{t("finance.duplicates.window", { days: checks.windowDays })}</span>
-      </div>
+      <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.duplicates.title")}</h2>
       {checks.notChecked.map((code) => <p key={code} className="text-xs text-amber-700" data-testid={`duplicate-not-checked-${code}`}>{notCheckedText[code] || code}</p>)}
       {checks.possibleHidden && <p className="text-xs text-slate-500" data-testid="duplicate-amount-hidden">{t("finance.duplicates.amountHidden")}</p>}
-      {showNone && numberChecked && <p className="text-sm text-slate-500" data-testid="duplicate-none-number">{t("finance.duplicates.noneNumber")}</p>}
-      {showNone && amountChecked && <p className="text-sm text-slate-500" data-testid="duplicate-none-amount">{t("finance.duplicates.noneAmount", { days: checks.windowDays })}</p>}
+      {showNone && (numberChecked || amountChecked) && (
+        <p className="text-sm text-slate-500" data-testid="duplicate-none">
+          {t(numberChecked && amountChecked ? "finance.duplicates.none" : numberChecked ? "finance.duplicates.noneNumber" : "finance.duplicates.noneAmount", { days: checks.windowDays })}
+        </p>
+      )}
       {checks.flags.map((flag) => (
         <div key={`${flag.kind}-${flag.otherInvoiceId}`} className={`space-y-2 rounded-xl p-3 text-sm ${flag.status === "open" ? "border border-amber-200 bg-amber-50" : "bg-slate-50"}`} data-testid="duplicate-flag" data-kind={flag.kind} data-status={flag.status}>
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -743,18 +777,7 @@ function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { i
           {flag.otherSideDismissal && <div className="text-xs text-slate-600" data-testid="duplicate-other-side-dismissal">{otherSideText(flag.otherSideDismissal)}</div>}
           {flag.status === "open" && canDismiss && (
             <div className="flex flex-wrap gap-2">
-              <TwoStepAction
-                label={t("finance.duplicates.dismiss")}
-                testId={`duplicate-dismiss-${flag.kind}`}
-                tone="secondary"
-                previewUrl={`${base}/duplicate-dismiss-preview`}
-                runUrl={`${base}/duplicate-dismiss`}
-                payload={() => ({ expectedVersion: invoice.version, otherInvoiceId: flag.otherInvoiceId, otherVersion: flag.otherInvoice?.version, kind: flag.kind })}
-                reasonLabel={t("finance.duplicates.dismissReason")}
-                reasonMaxLength={DUPLICATE_REASON_MAX}
-                issueText={issueText}
-                onDone={onDone}
-              />
+              <DismissDuplicate invoice={invoice} flag={flag} onDone={onDone} />
             </div>
           )}
         </div>
@@ -905,8 +928,9 @@ const ACCEPTED_AT_RECEIVED_CHIP: { label: [string, string]; tone: StatusTone } =
 // The three-way match of the bill: its status, one line on where the review
 // stands (counted here, in the interface language; the server's stored
 // sentence is not shown), and each line difference with its approve and
-// reject actions.
-function MatchCard({ invoice, onDone }: { invoice: any; onDone: () => void }) {
+// reject actions. `embedded`: inside the assistant's invoice card, which has
+// its own frame and says the status itself.
+export function MatchCard({ invoice, onDone, embedded = false }: { invoice: any; onDone: () => void; embedded?: boolean }) {
   const { t, language, locale, formatNumber } = useI18n();
   const say = (english: string, chinese: string) => (language === "en-US" ? english : chinese);
   const [followUpError, setFollowUpError] = useState("");
@@ -978,9 +1002,10 @@ function MatchCard({ invoice, onDone }: { invoice: any; onDone: () => void }) {
     }
   };
   const shownStatus = shownMatchStatus(match.status, exceptions);
+  const Frame = embedded ? "div" : Card;
   return (
-    <Card className="space-y-3 p-5" data-testid="supplier-invoice-match" id="supplier-invoice-match">
-      <div className="flex items-center justify-between gap-2"><h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.threeWayMatch")}</h2><StatusChip status={shownStatus} /></div>
+    <Frame className={embedded ? "space-y-2" : "space-y-3 p-5"} data-testid="supplier-invoice-match" id={embedded ? undefined : "supplier-invoice-match"}>
+      {!embedded && <div className="flex items-center justify-between gap-2"><h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.threeWayMatch")}</h2><StatusChip status={shownStatus} /></div>}
       {summary && <p className="text-sm text-slate-600" data-testid="supplier-invoice-match-summary">{summary}</p>}
       {followUpError && <Notice>{followUpError}</Notice>}
       {exceptions.map((entry) => {
@@ -1069,7 +1094,7 @@ function MatchCard({ invoice, onDone }: { invoice: any; onDone: () => void }) {
           </div>
         );
       })}
-    </Card>
+    </Frame>
   );
 }
 
@@ -1084,47 +1109,55 @@ function billReadFailure(reason: unknown): BillReadFailure {
   return "error";
 }
 
-// Cancelling a supplier invoice asks why in a dialog, as cancelling a
-// customer invoice, a receipt or a PO does (design audit U-17; it was an
-// in-page panel): the server's preview first, then the cancel.
-function CancelSupplierInvoice({ base, version, number, onDone }: { base: string; version: Record<string, unknown>; number: string; onDone: () => void }) {
+// Cancelling a supplier invoice, or taking its approval back, asks why in a
+// dialog, as cancelling a customer invoice, a receipt or a PO does (design
+// audit U-17; it was an in-page panel): the server's preview first, then the
+// step.
+function ReasonedStep({ previewUrl, runUrl, version, label, tone, testId, title, description, keep, reasonLabel, reasonOptional = false, done, failed, onDone, onError }: {
+  previewUrl: string; runUrl: string; version: Record<string, unknown>; label: string; tone: "danger" | "secondary" | "primary"; testId: string; reasonOptional?: boolean;
+  title: string; description: string; keep: string; reasonLabel: string; done: string; failed: readonly [string, string]; onDone: () => void;
+  /** Says a refusal on the page, for a step in a menu, which closes on a choice. */
+  onError?: (text: string) => void;
+}) {
   const { t, language } = useI18n();
-  const say = (english: string, chinese: string) => (language === "en-US" ? english : chinese);
   const dialog = useConfirm();
-  const [error, setError] = useState("");
+  const buttonClass = useActionClass(listButtonClass[tone]);
+  const [ownError, setOwnError] = useState("");
+  const error = onError ? "" : ownError, setError = onError || setOwnError;
   const [busy, setBusy] = useState(false);
-  const cancel = async () => {
+  const run = async () => {
     setError("");
     const reason = await dialog.prompt({
-      title: say(`Cancel ${number}?`, `取消 ${number}？`),
-      description: say("It will not be approved or paid. Its purchase order and receipt stay as they are.", "该发票将不会被批准或付款，其采购订单和收货单保持不变。"),
-      tone: "danger",
-      confirmLabel: t("finance.action.cancel"),
-      cancelLabel: say("Keep invoice", "保留发票"),
-      testId: "invoice-cancel-dialog",
-      field: { label: t("finance.cancelReason"), maxLength: 500 },
+      title,
+      description,
+      // Holding or releasing a payment can be undone; the others cannot.
+      tone: reasonOptional ? "primary" : "danger",
+      confirmLabel: label,
+      cancelLabel: keep,
+      testId: `${testId}-dialog`,
+      field: { label: reasonLabel, maxLength: 500, required: !reasonOptional },
     });
     if (reason === null) return;
     const body = { ...version, reason, resolution: reason };
     setBusy(true);
     try {
-      const plan = await apiJson<{ allowed: boolean; blockingIssues?: Array<{ code?: string; message?: string }> }>(`${base}/cancel-preview`, { method: "POST", body: JSON.stringify(body) });
+      const plan = await apiJson<{ allowed: boolean; blockingIssues?: Array<{ code?: string; message?: string }> }>(previewUrl, { method: "POST", body: JSON.stringify(body) });
       if (!plan.allowed) {
         setError((plan.blockingIssues?.[0] && issueText(plan.blockingIssues[0], language)) || t("finance.loadFailed"));
         return;
       }
-      await apiJson(`${base}/cancel`, { method: "POST", body: JSON.stringify({ ...body, idempotencyKey: createSecureClientMutationId("p2p") }) });
-      toast.success(say(`Cancelled ${number}`, `已取消 ${number}`));
+      await apiJson(runUrl, { method: "POST", body: JSON.stringify({ ...body, idempotencyKey: createSecureClientMutationId("p2p") }) });
+      toast.success(done);
       onDone();
     } catch (cause) {
-      setError(procurementErrorText(cause, language, ["The supplier invoice could not be cancelled. Try again.", "采购发票取消失败，请重试。"]));
+      setError(procurementErrorText(cause, language, failed));
     } finally {
       setBusy(false);
     }
   };
   return (
     <>
-      <button type="button" data-testid="invoice-cancel" disabled={busy} onClick={() => void cancel()} className={listButtonClass.danger}>{t("finance.action.cancel")}</button>
+      <button type="button" data-testid={testId} disabled={busy} onClick={() => void run()} className={`${buttonClass} ${tone === "danger" ? "text-red-700" : ""}`}>{label}</button>
       {error && <div className="w-full"><Notice>{error}</Notice></div>}
       {dialog.element}
     </>
@@ -1144,6 +1177,11 @@ export function SupplierInvoiceDetail() {
   // Why the first read failed; a failed reload after an action keeps the bill
   // on screen and shows the error above it instead.
   const [failure, setFailure] = useState<BillReadFailure | null>(null);
+  // The payment form, opened from the header or from the payments below.
+  const [paying, setPaying] = useState(false);
+  const mayCreateCredit = useMayCreateCredit("supplier");
+  // Why a step in the header was refused.
+  const [actionError, setActionError] = useState("");
   const load = useCallback(() => {
     setFailure(null);
     void apiJson(`/api/finance/supplier-invoices/${encodeURIComponent(id)}`)
@@ -1223,14 +1261,19 @@ export function SupplierInvoiceDetail() {
   const paymentStatus = data.paymentStatus ?? (payable && ["settled", "partially_settled"].includes(payable.status) ? payable.status : null);
   const shownStatus = shownBillStatus({ ...data, paymentStatus });
   // When the invoice has no step of its own left, the payable's is the next one.
-  const invoiceSteps = actions.filter((action) => !["link_receipt", "revise", "dismiss_duplicate"].includes(action)).length;
-  const nextOnPayable = payableActions.includes("record_payment")
-    ? say("Next: record the payment", "下一步：登记付款")
-    : payableActions.includes("release")
+  const invoiceSteps = actions.filter((action) => !["link_receipt", "revise", "dismiss_duplicate", "reverse_approval"].includes(action)).length;
+  const canPay = payableActions.includes("record_payment");
+  const mayCredit = mayCreateCredit && Boolean(payable) && !["cancelled", "settled"].includes(payable.status);
+  const nextOnPayable = payableActions.includes("release")
       ? say("Next: release the hold, then record the payment", "下一步：解除暂停后登记付款")
       : payableActions.length
         ? say("Next: see the payable below", "下一步：查看下方应付款")
         : "";
+  const matched = Boolean(data.match && matchClear(data.match));
+  const noDuplicates = Boolean(data.duplicateChecks && duplicatesClear(data.duplicateChecks));
+  // The facts fill their rows: four or five in one, six in two rows of three.
+  const factColumns = { 4: "sm:grid-cols-4", 5: "sm:grid-cols-5", 6: "sm:grid-cols-3 lg:grid-cols-6" }[4 + Number(matched) + Number(noDuplicates)];
+  const matchLink = (text: string) => <BusinessEntityLink entityType="three_way_match" entityId={`MATCH-${data.id}`}>{text}</BusinessEntityLink>;
   return (
     <div className="space-y-4" data-testid="supplier-invoice-detail">
       {fromPayables
@@ -1238,7 +1281,7 @@ export function SupplierInvoiceDetail() {
         : <BackToListLink list="bills" />}
       {error && <Notice>{error}</Notice>}
       <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
           <div className="min-w-0">
             {/* The status beside the number, as on every detail page (design audit U-17). */}
             <div className="flex flex-wrap items-center gap-2">
@@ -1246,26 +1289,60 @@ export function SupplierInvoiceDetail() {
               <span data-testid="supplier-invoice-status">
                 {readyToApprove
                   ? <ToneChip label={say("Variance approved, ready to approve", "差异已批准，待批准")} tone="warning" testId="supplier-invoice-ready-to-approve" />
-                  : <StatusChip status={shownStatus} />}
+                  : <StatusChip status={fullyCredited(payable) ? "credited" : shownStatus} />}
               </span>
             </div>
             <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="supplier-invoice-sources">
               {data.supplierName || "—"}
               {" · "}{t("finance.purchaseOrder")} {data.relatedPoId ? <BusinessEntityLink entityType="purchase_order" entityId={data.relatedPoId} number={data.relatedPoNumber || data.poNumber} /> : "—"}
               {" · "}{t("finance.receipt")} {data.relatedGrnId ? <BusinessEntityLink entityType="receiving_doc" entityId={data.relatedGrnId}>{data.relatedGrnNumber || data.relatedGrnId}</BusinessEntityLink> : data.awaitingReceipt ? <span className="font-medium text-amber-700">{t("finance.awaitingReceipt")}</span> : "—"}
-              {data.relatedPoId && <>{" · "}<BusinessEntityLink entityType="three_way_match" entityId={`MATCH-${data.id}`}>{t("finance.threeWayMatch")}</BusinessEntityLink></>}
+              {data.relatedPoId && !matched && <>{" · "}{matchLink(t("finance.threeWayMatch"))}</>}
             </p>
-            {/* The facts as the PO and request overviews show them: a grey label over a semibold value. */}
-            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3" data-testid="supplier-invoice-facts">
-              <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.invoiceDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-date">{formatCalendarDay(data.invoiceDate, locale)}</dd></div>
-              <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.dueDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-due-date">{formatCalendarDay(data.dueDate, locale)}</dd></div>
-              <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.currency")}</dt><dd className={FACT_VALUE} style={{ color: A.label }} data-testid="supplier-invoice-currency-fact">{data.currency || "—"}</dd></div>
-            </dl>
-          </div>
-          <div className="text-right">
-            <strong>{money(data.totalAmount, data.currency, locale)}</strong>
           </div>
         </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="supplier-invoice-actions" id="supplier-invoice-actions">
+          {actions.includes("submit") && <TwoStepAction label={t("finance.action.submit")} testId="invoice-submit" oneStep previewUrl={`${base}/submit-preview`} runUrl={`${base}/submit`} payload={() => version} onDone={load} />}
+          {/* An invoice the match held is matched again, e.g. after a late receipt (design audit L2-04). */}
+          {actions.includes("match") && <TwoStepAction label={data.status === "exception" ? say("Match again", "重新匹配") : t("finance.action.match")} testId="invoice-match" oneStep previewUrl={`${base}/match-preview`} runUrl={`${base}/match`} payload={() => version} onDone={load} />}
+          {actions.includes("approve") && <TwoStepAction label={t("finance.action.approve")} testId="invoice-approve" tone={inException ? "secondary" : "primary"} oneStep previewUrl={`${base}/approve-preview`} runUrl={`${base}/approve`} payload={() => version} issueText={duplicateIssueText(t)} issueDetail={(issue) => <DuplicateApprovalDetail issue={issue} />} onDone={() => { toast.success(say(`Approved ${data.invoiceNumber}`, `已批准 ${data.invoiceNumber}`)); load(); }} />}
+          {!invoiceSteps && (canPay
+            ? <button type="button" className={listButtonClass.primary} onClick={(event) => { setPaying(true); scrollToCard("supplier-invoice-payable")(event); }} data-testid="supplier-invoice-pay">{t("finance.action.record_payment")}</button>
+            : nextOnPayable
+            ? <a href="#supplier-invoice-payable" onClick={scrollToCard("supplier-invoice-payable")} className={`self-center text-sm font-semibold text-blue-600 hover:underline ${phoneTapClass}`} data-testid="supplier-invoice-next">{nextOnPayable}</a>
+            : <span className="text-xs text-slate-500" data-testid="supplier-invoice-no-actions">{payable?.status === "settled" ? fullyCredited(payable) ? say("Fully credited. Nothing else to do.", "已全额贷记，无需其他操作。") : say("Paid in full. Nothing else to do.", "已全额付款，无需其他操作。") : t("finance.noActions")}</span>)}
+          {(mayCredit || actions.includes("cancel") || actions.includes("reverse_approval")) && <RowMenu label={say("More", "更多")} testId="supplier-invoice-more">
+            {mayCredit && <CreateInvoiceCredit kind="supplier" invoiceId={data.id} />}
+          {/* Offered only while nothing has followed the approval (decision RV4). */}
+          {actions.includes("reverse_approval") && <ReasonedStep
+            previewUrl={`${base}/reverse-approval-preview`} runUrl={`${base}/reverse-approval`} version={version} testId="invoice-reverse-approval" tone="secondary"
+            label={say("Reverse approval", "撤销审批")} reasonLabel={say("Why is the approval reversed?", "为什么撤销审批？")} keep={say("Keep approval", "保留审批")}
+            title={say(`Reverse the approval of ${data.invoiceNumber}?`, `撤销 ${data.invoiceNumber} 的审批？`)}
+            description={say("It will no longer be payable. It can then be approved again or cancelled.", "该发票不再待付款，之后可以重新批准或取消。")}
+            done={say(`Approval of ${data.invoiceNumber} reversed`, `已撤销 ${data.invoiceNumber} 的审批`)}
+            failed={["The approval could not be reversed. Try again.", "撤销审批失败，请重试。"]}
+            onDone={load} onError={setActionError}
+          />}
+          {actions.includes("cancel") && <ReasonedStep
+            previewUrl={`${base}/cancel-preview`} runUrl={`${base}/cancel`} version={version} testId="invoice-cancel" tone="danger"
+            label={t("finance.action.cancel")} reasonLabel={t("finance.cancelReason")} keep={say("Keep invoice", "保留发票")}
+            title={say(`Cancel ${data.invoiceNumber}?`, `取消 ${data.invoiceNumber}？`)}
+            description={say("It will not be approved or paid. Its purchase order and receipt stay as they are.", "该发票将不会被批准或付款，其采购订单和收货单保持不变。")}
+            done={say(`Cancelled ${data.invoiceNumber}`, `已取消 ${data.invoiceNumber}`)}
+            failed={["The supplier invoice could not be cancelled. Try again.", "采购发票取消失败，请重试。"]}
+            onDone={load} onError={setActionError}
+          />}
+          </RowMenu>}
+        </div>
+        {actionError && <div className="mt-3"><Notice>{actionError}</Notice></div>}
+        {/* The facts as the PO and request overviews show them: a grey label over a semibold value. */}
+        <dl className={`mt-4 grid grid-cols-2 gap-x-4 gap-y-3 ${factColumns}`} data-testid="supplier-invoice-facts">
+          <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{say("Total", "合计")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-total-fact">{money(data.totalAmount, data.currency, locale)}</dd></div>
+          <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.invoiceDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-date">{formatCalendarDay(data.invoiceDate, locale)}</dd></div>
+          <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.dueDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-due-date">{formatCalendarDay(data.dueDate, locale)}</dd></div>
+          <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.currency")}</dt><dd className={FACT_VALUE} style={{ color: A.label }} data-testid="supplier-invoice-currency-fact">{data.currency || "—"}</dd></div>
+          {matched && <div data-testid="supplier-invoice-match"><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.threeWayMatch")}</dt><dd className={FACT_VALUE}>{data.relatedPoId ? matchLink(say("Matched", "已匹配")) : say("Matched", "已匹配")}</dd></div>}
+          {noDuplicates && <div data-testid="supplier-invoice-duplicates"><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.duplicates.title")}</dt><dd className={FACT_VALUE} style={{ color: A.label }} title={t("finance.duplicates.none", { days: data.duplicateChecks.windowDays })} data-testid="duplicate-none">{say("None found", "未发现重复")}</dd></div>}
+        </dl>
         {inException && <VarianceReason invoice={data} />}
         {data.awaitingReceipt && (
           <div className="mt-4 space-y-2" data-testid="supplier-invoice-awaiting-receipt">
@@ -1273,36 +1350,26 @@ export function SupplierInvoiceDetail() {
             {actions.includes("link_receipt") && <LinkReceipt invoice={data} onDone={load} />}
           </div>
         )}
-        <div className="mt-4 flex flex-wrap gap-2" data-testid="supplier-invoice-actions" id="supplier-invoice-actions">
-          {actions.includes("submit") && <TwoStepAction label={t("finance.action.submit")} testId="invoice-submit" oneStep previewUrl={`${base}/submit-preview`} runUrl={`${base}/submit`} payload={() => version} onDone={load} />}
-          {/* An invoice the match held is matched again, e.g. after a late receipt (design audit L2-04). */}
-          {actions.includes("match") && <TwoStepAction label={data.status === "exception" ? say("Match again", "重新匹配") : t("finance.action.match")} testId="invoice-match" oneStep previewUrl={`${base}/match-preview`} runUrl={`${base}/match`} payload={() => version} onDone={load} />}
-          {actions.includes("approve") && <TwoStepAction label={t("finance.action.approve")} testId="invoice-approve" tone={inException ? "secondary" : "primary"} oneStep previewUrl={`${base}/approve-preview`} runUrl={`${base}/approve`} payload={() => version} issueText={duplicateIssueText(t)} issueDetail={(issue) => <DuplicateApprovalDetail issue={issue} />} onDone={() => { toast.success(say(`Approved ${data.invoiceNumber}`, `已批准 ${data.invoiceNumber}`)); load(); }} />}
-          {actions.includes("cancel") && <CancelSupplierInvoice base={base} version={version} number={data.invoiceNumber} onDone={load} />}
-          {!invoiceSteps && (nextOnPayable
-            ? <a href="#supplier-invoice-payable" onClick={scrollToCard("supplier-invoice-payable")} className={`text-sm font-semibold text-blue-600 hover:underline ${phoneTapClass}`} data-testid="supplier-invoice-next">{nextOnPayable}</a>
-            : <span className="text-xs text-slate-500" data-testid="supplier-invoice-no-actions">{payable?.status === "settled" ? say("Paid in full. Nothing else to do.", "已全额付款，无需其他操作。") : t("finance.noActions")}</span>)}
-        </div>
       </Card>
 
-      {data.duplicateChecks && <DuplicateChecks invoice={data} checks={data.duplicateChecks} canDismiss={actions.includes("dismiss_duplicate")} onDone={load} />}
+      {data.duplicateChecks && !duplicatesClear(data.duplicateChecks) && <DuplicateChecks invoice={data} checks={data.duplicateChecks} canDismiss={actions.includes("dismiss_duplicate")} onDone={load} />}
 
-      <Card className="p-5">
-        <h2 className="fc-section-title mb-3" style={{ color: A.label }}>{t("finance.lines")}</h2>
+      <Card className="overflow-hidden">
+        <h2 className="sr-only">{t("finance.lines")}</h2>
         {/* Phones show each line as a card (listTableCardsRef): the item first. */}
         <div className="overflow-x-auto" ref={listTableCardsRef}>
-          <table className={`w-full min-w-[640px] ${tableBodyTextClass}`} data-testid="supplier-invoice-lines-table">
-            <thead><tr className="text-left" style={{ ...listHeadRowStyle, color: A.gray1 }}><th className={`py-2 pr-3 ${typography.tableHeader}`} data-card-title="">{say("Item", "物料")}</th><th className={`py-2 pr-3 ${typography.tableHeader} text-right`}>{t("finance.quantity")}</th><th className={`py-2 pr-3 ${typography.tableHeader} text-right`}>{t("finance.unitPrice")}</th><th className={`py-2 pr-3 ${typography.tableHeader} text-right`}>{t("finance.tax")}</th><th className={`py-2 text-right ${typography.tableHeader}`}>{t("finance.amount")}</th></tr></thead>
+          <table className={`w-full min-w-[600px] ${tableBodyTextClass}`} data-testid="supplier-invoice-lines-table">
+            <thead><tr className="text-left" style={{ ...listHeadRowStyle, color: A.gray1 }}><th className={thClass} data-card-title="">{say("Item", "物料")}</th><th className={thRightClass}>{t("finance.quantity")}</th><th className={thRightClass}>{t("finance.unitPrice")}</th><th className={thRightClass}>{t("finance.tax")}</th><th className={thRightClass}>{t("finance.amount")}</th></tr></thead>
             <tbody>
               {(data.lines || []).map((line: any, index: number) => {
                 const quantity = Number.isFinite(Number(line.quantity)) && line.quantity !== null && line.quantity !== "" ? Number(line.quantity) : null;
                 return (
                   <tr key={line.id} style={listRowStyle(index, (data.lines || []).length)}>
-                    <td className="py-2 pr-3">{line.sku} · {line.itemName}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{quantity === null ? "—" : `${formatNumber(quantity)}${line.unit ? ` ${unitLabel(line.unit, language, quantity)}` : ""}`}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{money(line.unitPrice, data.currency, locale)}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{money(line.enteredTaxAmount, data.currency, locale)}</td>
-                    <td className="py-2 text-right tabular-nums">{money(line.totalAmount, data.currency, locale)}</td>
+                    <td className={tdClass}>{line.sku} · {line.itemName}</td>
+                    <td className={tdNumericRightClass}>{quantity === null ? "—" : `${formatNumber(quantity)}${line.unit ? ` ${unitLabel(line.unit, language, quantity)}` : ""}`}</td>
+                    <td className={tdNumericRightClass}>{money(line.unitPrice, data.currency, locale)}</td>
+                    <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, data.currency, locale)}</td>
+                    <td className={`${tdNumericRightClass} font-semibold`}>{money(line.totalAmount, data.currency, locale)}</td>
                   </tr>
                 );
               })}
@@ -1311,38 +1378,50 @@ export function SupplierInvoiceDetail() {
         </div>
       </Card>
 
-      {data.match && <MatchCard invoice={data} onDone={load} />}
+      {data.match && !matchClear(data.match) && <MatchCard invoice={data} onDone={load} />}
 
+      <FoldList data-testid="supplier-invoice-records">
       {payable && (
-        <Card className="space-y-3 p-5" data-testid="supplier-invoice-payable" id="supplier-invoice-payable">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.payables")} · {payable.obligationNumber || payable.id}</h2>
-            {/* The payable's total stays here; what is paid and still owed is under it. */}
-            <div className="flex items-center gap-2" data-testid="supplier-invoice-payable-total"><strong>{money(payable.originalAmount ?? data.totalAmount, payable.currency, locale)}</strong><StatusChip status={payable.status} /></div>
-          </div>
-          {payable.notReceivedAmount !== null && payable.notReceivedAmount !== undefined && Number(payable.notReceivedAmount) > 0 && (
-            <p className="text-xs text-slate-600" data-testid="supplier-invoice-payable-not-received">{say(`Covers what was received: ${money(payable.notReceivedAmount, payable.currency, locale)} invoiced for goods not received is not payable.`, `按已收数量生成：发票中未收到货物的 ${money(payable.notReceivedAmount, payable.currency, locale)} 不付款。`)}</p>
-          )}
-          <PaymentRecords kind="payable" obligation={payable} onDone={load} />
-          <div className="flex flex-wrap gap-2">
-            {/* No export exists yet, so "Mark export ready" leads nowhere and stays hidden (design audit L2-15). */}
-            {payableActions.filter((action) => action !== "record_payment" && action !== "mark_export_ready").map((action) => (
-              <TwoStepAction
-                key={action}
-                label={t(action === "hold" ? "finance.action.hold" : "finance.action.release")}
-                testId={`payable-${action}`}
-                // Recording the payment is the main step; releasing a hold leads to it.
-                tone={action === "release" ? "primary" : "secondary"}
-                previewUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/${action}-preview`}
-                runUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/${action}`}
-                payload={() => ({ expectedVersion: payable.version })}
-                reasonLabel={t("finance.reason")}
+        <FoldShell className="scroll-mt-20 px-5 py-3.5" data-testid="supplier-invoice-payable" id="supplier-invoice-payable">
+          <PaymentRecords
+            kind="payable" obligation={payable} number={payable.obligationNumber || payable.id} open={paying} onOpenChange={setPaying} onDone={load}
+            status={<span data-testid="supplier-invoice-payable-status"><StatusChip status={fullyCredited(payable) ? "credited" : shownPayableStatus(payable.status)} /></span>}
+            // Cancelled when its approval was reversed: nothing to pay, only why.
+            line={payable.status === "cancelled"
+              ? <span data-testid="supplier-invoice-payable-cancelled">{payable.cancellationReason ? say(`Approval reversed: ${payable.cancellationReason}`, `已撤销审批：${payable.cancellationReason}`) : say("Nothing to pay.", "无需付款。")}</span>
+              : undefined}
+            // No export exists yet, so "Mark export ready" leads nowhere and stays hidden (design audit L2-15).
+            steps={<>
+              {payableActions.includes("hold") && !paying && <ReasonedStep
+                previewUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/hold-preview`} runUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/hold`}
+                version={{ expectedVersion: payable.version }} testId="payable-hold" tone="secondary" reasonOptional
+                label={t("finance.action.hold")} reasonLabel={t("finance.reason")} keep={say("Do not hold", "不暂停")}
+                title={say(`Hold the payment of ${data.invoiceNumber}?`, `暂停 ${data.invoiceNumber} 的付款？`)}
+                description={say("No payment can be recorded until it is released.", "解除暂停前不能登记付款。")}
+                done={say(`Payment of ${data.invoiceNumber} on hold`, `已暂停 ${data.invoiceNumber} 的付款`)}
+                failed={["The payment could not be put on hold. Try again.", "暂停付款失败，请重试。"]}
                 onDone={load}
-              />
-            ))}
-          </div>
-        </Card>
+              />}
+              {/* Releasing the hold leads to the payment. */}
+              {payableActions.includes("release") && <ReasonedStep
+                previewUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/release-preview`} runUrl={`/api/finance/payables/${encodeURIComponent(payable.id)}/release`}
+                version={{ expectedVersion: payable.version }} testId="payable-release" tone="primary" reasonOptional
+                label={t("finance.action.release")} reasonLabel={t("finance.reason")} keep={say("Keep the hold", "继续暂停")}
+                title={say(`Release ${data.invoiceNumber} for payment?`, `解除 ${data.invoiceNumber} 的付款暂停？`)}
+                description={say("Its payment can then be recorded.", "之后可以登记付款。")}
+                done={say(`${data.invoiceNumber} released`, `已解除 ${data.invoiceNumber} 的暂停`)}
+                failed={["The hold could not be released. Try again.", "解除暂停失败，请重试。"]}
+                onDone={load}
+              />}
+            </>}
+          />
+          {payable.notReceivedAmount !== null && payable.notReceivedAmount !== undefined && Number(payable.notReceivedAmount) > 0 && (
+            <p className="mt-2 text-xs text-slate-600" data-testid="supplier-invoice-payable-not-received">{say(`Covers what was received: ${money(payable.notReceivedAmount, payable.currency, locale)} invoiced for goods not received is not payable.`, `按已收数量生成：发票中未收到货物的 ${money(payable.notReceivedAmount, payable.currency, locale)} 不付款。`)}</p>
+          )}
+        </FoldShell>
       )}
+      <InvoiceCredits kind="supplier" invoiceId={data.id} credits={data.supplierCreditMemos || []} />
+      </FoldList>
     </div>
   );
 }

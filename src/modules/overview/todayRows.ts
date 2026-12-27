@@ -58,19 +58,20 @@ export function reorderRequestHref(request: ReorderRequest, reason: string, shor
   return `/app/procurement/requests?${params.toString()}`;
 }
 
-// How many of Today's rows are not on the page: the server lists its first
-// rows (workItems) of workTotal. A row that became a decision card or was set
-// aside is shown in its own section, so it is not "not shown", whether or not
-// it was among the rows listed. (Product review 2026-11-20: the count was
-// the tile less the list, so it counted the cards shown above.)
-export function todayRowsNotShown(
-  overview: { workTotal?: number; workItems?: Array<{ kind: string; recordId: string }> } | null | undefined,
+// How many rows of one kind Today's work has: the server's count, less the
+// rows of that kind that became a decision or were set aside (shown in their
+// own section). The response lists only the earliest rows, so this can be more
+// than are listed; without a count, those listed.
+export function todayKindCount(
+  overview: { workByKind?: Record<string, number> } | null | undefined,
+  kind: string,
+  listed: number,
   decisionKeys: Set<string>,
 ) {
-  const listed = overview?.workItems || [];
-  const listedKeys = new Set(listed.map((item) => `${item.kind}:${item.recordId}`));
-  const cardsBeyond = [...decisionKeys].filter((key) => !listedKeys.has(key)).length;
-  return Math.max(0, (overview?.workTotal ?? listed.length) - listed.length - cardsBeyond);
+  const total = overview?.workByKind?.[kind];
+  if (typeof total !== "number") return listed;
+  const decided = [...decisionKeys].filter((key) => key.startsWith(`${kind}:`)).length;
+  return Math.max(listed, total - decided);
 }
 
 // The counts Today's two tiles and the priorities summary show: Today's work

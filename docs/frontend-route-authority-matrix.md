@@ -17,11 +17,11 @@ backend-authorized.
 ## Classification summary
 
 - Core: 81
-- Extension: 51
+- Extension: 54
 - Internal: 0
 - Frozen: 12
 - Legacy: 15
-- Total: 159
+- Total: 162
 
 ## Default SME navigation
 
@@ -42,7 +42,7 @@ and Internal surfaces remain outside normal navigation.
 The classification summary and the executable route matrix below are
 regenerated with `node scripts/generate-route-authority-matrix.mjs`.
 
-The 159/159 frontend route stability audit verifies
+The 162/162 frontend route stability audit verifies
 resolution, shell rendering, no route-level 404 recovery, no render crash, and
 no observed API 5xx. It does not prove business semantics, data authority,
 permission correctness, capability correctness, or complete functionality.
@@ -189,6 +189,9 @@ classification and navigation metadata.
 | `finance:aging` | `/app/finance/aging` | 应收账龄 | `finance` | EXTENSION | SECONDARY | no | finance | `src/modules/finance` | /api/finance/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | receivable-obligation | finance.receivable.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
 | `finance:customer-credit-notes` | `/app/finance/customer-credit-notes` | 客户贷项通知单 | `finance` | EXTENSION | SECONDARY | no | finance | `src/modules/finance` | /api/finance/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | customer-credit-note | finance.customer_credit.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
 | `finance:credits` | `/app/finance/credits` | 供应商贷项 | `finance` | EXTENSION | SECONDARY | no | finance | `src/modules/finance` | /api/finance/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | supplier-credit-memo | finance.supplier_credit.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
+| `finance:credit-new` | `/app/finance/credits/new` | 新建供应商贷项通知单 | `finance` | EXTENSION | CONTEXTUAL | no | finance | `src/modules/finance` | /api/finance/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | supplier-credit-memo | finance.supplier_credit.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
+| `finance:customer-credit-note-new` | `/app/finance/customer-credit-notes/new` | 新建客户贷项通知单 | `finance` | EXTENSION | CONTEXTUAL | no | finance | `src/modules/finance` | /api/finance/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | customer-credit-note | finance.customer_credit.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
+| `finance:customer-credit-note-detail` | `/app/finance/customer-credit-notes/:id` | 客户贷项通知单详情 | `finance` | EXTENSION | CONTEXTUAL | no | finance | `src/modules/finance` | /api/finance/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | customer-credit-note | finance.customer_credit.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
 | `finance:reconciliation` | `/app/finance/reconciliation` | 对账单 | `finance` | FROZEN | HIDDEN | no | finance | `src/modules/finance` | /api/finance/* | Capability or direct-route boundary | UNAVAILABLE | UNAVAILABLE | cashbook | finance.cashbook.read | FROZEN_UNAVAILABLE | — | No authoritative enabled product capability is claimed. |
 | `finance:bank-statements` | `/app/finance/bank-statements` | 银行流水 | `finance` | EXTENSION | HIDDEN | yes | finance | `src/modules/finance` | /api/finance/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | bank-statement-reconciliation | finance.bank_statement.read | CAPABILITY_REQUIRED | — | Compatibility extension; not part of the default SME Core surface. |
 | `finance:bank-reconciliation` | `/app/finance/bank-reconciliation` | 银行对账 | `finance` | EXTENSION | HIDDEN | yes | finance | `src/modules/finance` | /api/finance/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | bank-statement-reconciliation | finance.bank_reconciliation.read | CAPABILITY_REQUIRED | — | Compatibility extension; not part of the default SME Core surface. |
@@ -201,7 +204,7 @@ classification and navigation metadata.
 | `finance:match-detail` | `/app/finance/three-way-match/:id` | 三单匹配详情 | `finance` | EXTENSION | CONTEXTUAL | no | three_way_match | `src/modules/finance` | /api/finance/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | three-way-match | finance.three_way_match.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
 | `finance:reconciliation-detail` | `/app/finance/reconciliation/:id` | 供应商对账详情 | `finance` | FROZEN | HIDDEN | no | reconciliation_statement | `src/modules/finance` | /api/finance/* | Capability or direct-route boundary | UNAVAILABLE | UNAVAILABLE | cashbook | finance.cashbook.read | FROZEN_UNAVAILABLE | — | No authoritative enabled product capability is claimed. |
 | `finance:settlement-detail` | `/app/finance/settlement/:id` | 结算单详情 | `finance` | FROZEN | HIDDEN | no | settlement_document | `src/modules/finance` | /api/finance/* | Capability or direct-route boundary | UNAVAILABLE | UNAVAILABLE | internal-settlement | finance.settlement.read | FROZEN_UNAVAILABLE | — | No authoritative enabled product capability is claimed. |
-| `finance:credit-memo-detail` | `/app/finance/credit-memos/:id` | 贷项通知详情 | `finance` | EXTENSION | CONTEXTUAL | no | credit_memo | `src/modules/finance` | /api/finance/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | supplier-credit-memo | finance.supplier_credit.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
+| `finance:credit-memo-detail` | `/app/finance/credit-memos/:id` | 供应商贷项通知单详情 | `finance` | EXTENSION | CONTEXTUAL | no | credit_memo | `src/modules/finance` | /api/finance/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | supplier-credit-memo | finance.supplier_credit.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
 | `mobile-operations` | `/app/mobile` | 移动任务 | `mobile-operations` | EXTENSION | SECONDARY | no | mobile-operations | `src/modules/mobile` | /api/mobile/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | mobile-operations | mobile.tasks.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
 | `mobile-operations:tasks` | `/app/mobile/tasks` | 任务箱 | `mobile-operations` | EXTENSION | SECONDARY | no | mobile-operations | `src/modules/mobile` | /api/mobile/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | mobile-operations | mobile.tasks.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
 | `mobile-operations:receiving` | `/app/mobile/receiving` | 移动收货 | `mobile-operations` | EXTENSION | SECONDARY | no | mobile-operations | `src/modules/mobile` | /api/mobile/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | mobile-operations | mobile.receiving.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |

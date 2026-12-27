@@ -1,6 +1,8 @@
 import {
+  outboundDecimalString as fixed,
   outboundDecimalUnits as units,
 } from "./outbound-transaction-policy.mjs";
+import { RELEASING_CREDIT_REASONS } from "./return-credit-rules.mjs";
 
 // The returns quantity ledger of a source document line (a shipment line or
 // a receiving line), shared by the return request, the reversal of the
@@ -26,11 +28,15 @@ const SOURCE_RULES = Object.freeze({
     postingType: "customer_return_receipt",
     creditLines: "customerCreditNoteLine",
     creditRelation: "customerCreditNote",
+    invoiceLineId: "customerInvoiceLineId",
+    releasing: RELEASING_CREDIT_REASONS.customer,
   },
   ReceivingDocument: {
     postingType: "supplier_return_dispatch",
     creditLines: "supplierCreditMemoLine",
     creditRelation: "supplierCreditMemo",
+    invoiceLineId: "supplierInvoiceLineId",
+    releasing: RELEASING_CREDIT_REASONS.supplier,
   },
 });
 
@@ -155,4 +161,35 @@ export async function uncreditedReturnedQuantities({
     result.set(lineId, { returned: quantity, credited: credited.get(lineId) || ZERO, uncredited: open > ZERO ? open : ZERO });
   }
   return result;
+}
+
+// The invoice lines given, with what each still claims: its quantity less what
+// a credit without a return took off it with the goods (a cancelled invoice, a
+// duplicate, goods billed and never received). Each line needs its id and
+// quantity; everything that counts invoiced quantities reads them through this,
+// so goods credited that way can be invoiced again.
+export async function lessReleasedGoods({
+  prisma,
+  tenantId,
+  sourceDocumentType,
+  lines,
+  statuses = ["approved"],
+}) {
+  const { creditLines, creditRelation, invoiceLineId, releasing } =
+    rulesFor(sourceDocumentType);
+  const ids = unique(lines.map((line) => line.id));
+  if (!ids.length) return lines;
+  const rows = await prisma[creditLines].findMany({
+    where: {
+      [invoiceLineId]: { in: ids },
+      [creditRelation]: { tenantId, status: { in: [...statuses] }, reasonCode: { in: [...releasing] } },
+    },
+    select: { [invoiceLineId]: true, quantity: true },
+  });
+  const released = new Map();
+  for (const row of rows) add(released, row[invoiceLineId], units(row.quantity));
+  return lines.map((line) => {
+    const quantity = units(line.quantity ?? 0) - (released.get(line.id) || ZERO);
+    return released.has(line.id) ? { ...line, quantity: fixed(quantity > ZERO ? quantity : ZERO) } : line;
+  });
 }

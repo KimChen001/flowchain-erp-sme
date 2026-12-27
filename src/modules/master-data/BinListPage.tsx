@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { RefreshCw, Search } from "lucide-react";
-import { A, Card, Field, inputStyle } from "../../components/ui";
+import { A, Field, inputStyle } from "../../components/ui";
+import { ListCard, ListSearchCard, ListStateBlock, RefreshButton, ResetButton, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import {
-  listTableCardsRef,
   tableBodyTextClass,
   tableLinkClass,
   tableScrollClass,
@@ -138,80 +137,58 @@ export default function BinListPage() {
 
   return (
     <div className="space-y-5" data-testid="bin-list-page">
-      <Card className="p-5">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="fc-section-title" style={{ color: A.label }}>{copy("Bin search")}</h2>
-            <div className="mt-1 text-xs" style={{ color: A.sub }}>{copy("Bins come from posted stock: every bin that holds a stock record is listed, with its warehouse.")}</div>
-            <div className="mt-1 text-xs" style={{ color: A.sub }} data-testid="bin-list-settings-signpost">
-              {copy("Bins listed here hold stock. To add a location before stock arrives, use Settings › Warehouses & access.")}
-              {canOpenRoute("settings:warehouse-access") && <>{" "}<Link to="/app/settings/warehouse-access" className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{copy("Open Warehouses & access")}</Link></>}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => { setSearch(""); setWarehouse(""); }} className="h-8 rounded-lg px-3 text-xs font-medium" style={{ background: A.gray6, color: A.label }}>
-              {copy("Reset")}
-            </button>
-            <button type="button" onClick={() => setReloadKey((key) => key + 1)} className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-medium" style={{ background: A.gray6, color: A.label }}>
-              <RefreshCw size={13} />{copy("Refresh")}
-            </button>
-          </div>
-        </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
-          <Field label={copy("Search")}>
-            <label className="flex items-center gap-2" style={{ ...inputStyle, paddingTop: 0, paddingBottom: 0 }}>
-              <Search size={14} style={{ color: A.gray2 }} />
-              <input value={search} onChange={(event) => setSearch(event.target.value)} aria-label={copy("Bin search")}
-                placeholder={copy("Bin or warehouse")} className="h-9 min-w-0 flex-1 bg-transparent outline-none" />
-            </label>
-          </Field>
-          <Field label={copy("Warehouse")}>
-            <select aria-label={copy("Warehouse")} value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
-              <option value="">{copy("All warehouses")}</option>
-              {warehouses.map((id) => <option key={id} value={id}>{warehouseName(id)}</option>)}
-            </select>
-          </Field>
-        </div>
-      </Card>
+      <ListSearchCard
+        title={copy("Bin search")}
+        subtitle={copy("Bins come from posted stock: every bin that holds a stock record is listed, with its warehouse.")}
+        activeFilters={warehouse ? 1 : 0}
+        actions={<>
+          <ResetButton onClick={() => { setSearch(""); setWarehouse(""); }} />
+          <RefreshButton onClick={() => setReloadKey((key) => key + 1)} />
+        </>}
+      >
+        <Field label={copy("Search")}>
+          <input value={search} onChange={(event) => setSearch(event.target.value)} aria-label={copy("Bin search")} placeholder={copy("Bin or warehouse")} style={inputStyle} />
+        </Field>
+        <Field label={copy("Warehouse")}>
+          <select aria-label={copy("Warehouse")} value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
+            <option value="">{copy("All warehouses")}</option>
+            {warehouses.map((id) => <option key={id} value={id}>{warehouseName(id)}</option>)}
+          </select>
+        </Field>
+      </ListSearchCard>
 
-      <Card>
-        <div className="flex items-center gap-3 px-5 py-3.5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
-          <div>
-            <div className="text-sm font-semibold" style={{ color: A.label }}>{copy("Bin list")}</div>
-            <div className="mt-0.5 text-[11px]" style={{ color: A.sub }}>
-              {state === "ready" ? copy(bins.length === 1 ? "1 bin, {shown} shown" : "{total} bins, {shown} shown", { total: bins.length, shown: shown.length }) : NOT_PROVIDED}
-            </div>
-          </div>
-        </div>
+      <p className="text-sm" style={{ color: A.sub }} data-testid="bin-list-settings-signpost">
+        {copy("Bins listed here hold stock. To add a location before stock arrives, use Settings › Warehouses & access.")}
+        {canOpenRoute("settings:warehouse-access") && <>{" "}<Link to="/app/settings/warehouse-access" className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{copy("Open Warehouses & access")}</Link></>}
+      </p>
+
+      <ListCard title={copy("Bin list")} total={state === "ready" ? shown.length : undefined} all={bins.length} shown={shown.length}>
         {truncated && state === "ready" ? (
-          <p className="px-5 pt-3 text-xs" style={{ color: A.orange }} data-testid="bin-list-truncated">
+          <p className="px-4 pt-3 text-xs" style={{ color: A.orange }} data-testid="bin-list-truncated">
             {copy("Read the first {count} stock records; bins beyond them are not listed.", { count: balances.length })}
           </p>
         ) : null}
         {state === "loading" ? (
-          <div className="px-6 py-12 text-center text-sm" style={{ color: A.sub }} aria-live="polite">{copy("Loading bins…")}</div>
+          <ListStateBlock state="loading" />
         ) : state === "error" ? (
-          <div className="px-6 py-12 text-center text-sm">
-            <div style={{ color: A.red }}>{copy("Could not load the bins.")}</div>
-            <button type="button" onClick={() => setReloadKey((key) => key + 1)} className="mt-3 text-xs text-blue-600">{copy("Try again")}</button>
-          </div>
+          <ListStateBlock state="error" title={copy("Could not load the bins.")} onRetry={() => setReloadKey((key) => key + 1)} />
         ) : shown.length === 0 ? (
           <div className="px-6 py-12 text-center text-sm" style={{ color: A.sub }}>
             {filtered ? copy("No records match these filters") : copy("No bins yet. A bin is listed once stock is received or opening stock is posted into it.")}
           </div>
         ) : (
-          <div className={tableScrollClass} ref={listTableCardsRef}>
-            <table className={`w-full min-w-[900px] text-left ${tableBodyTextClass}`} data-testid="bin-list-table">
+          <div className={tableScrollClass}>
+            <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`} data-testid="bin-list-table">
               <thead>
-                <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
+                <tr style={listHeadRowStyle}>
                   {["Bin", "Warehouse"].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{copy(label)}</th>)}
                   {["SKUs", "On hand", "Available"].map((label) => <th key={label} className={thRightClass} style={{ color: A.gray1 }}>{copy(label)}</th>)}
-                  {["Last updated", "Actions"].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{copy(label)}</th>)}
+                  <th className={thClass} style={{ color: A.gray1 }}>{copy("Last updated")}</th>
                 </tr>
               </thead>
               <tbody>
                 {shown.map((bin, index) => (
-                  <tr key={bin.key} className="transition-colors hover:bg-blue-50/40" style={{ borderBottom: index < shown.length - 1 ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
+                  <tr key={bin.key} className={listRowClass} style={listRowStyle(index, shown.length)}>
                     <td className={tdIdClass}>
                       {bin.location
                         ? <Link to={stockLink(bin)} className={tableLinkClass}>{bin.location}</Link>
@@ -222,16 +199,13 @@ export default function BinListPage() {
                     <td className={tdNumericRightClass}>{totals(bin.onHand)}</td>
                     <td className={tdNumericRightClass}>{totals(bin.available)}</td>
                     <td className={tdNowrapClass} style={{ color: A.sub }}>{formatDateTimeInTimeZone(bin.updatedAt || null, locale, timezone)}</td>
-                    <td className={tdNowrapClass}>
-                      {bin.locationKey ? <Link to={stockLink(bin)} className="rounded-md bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-600">{copy("View stock")}</Link> : <span style={{ color: A.gray2 }}>{NOT_PROVIDED}</span>}
-                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
-      </Card>
+      </ListCard>
     </div>
   );
 }

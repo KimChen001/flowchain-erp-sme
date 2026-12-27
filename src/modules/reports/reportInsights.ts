@@ -217,8 +217,10 @@ export function reportInsights(view: DashboardView, report: GovernedReport, { la
   }
 
   if (view === "inventory") {
-    const out = kpiById(report, "out_of_stock_sku");
-    if (out && out.currentValue) insights.push({ id: "out", tone: "attention", figure: String(out.currentValue), path: out.drilldownPath, text: zh ? `${out.currentValue} 个 SKU 已缺货。` : `${out.currentValue} ${plural(out.currentValue, "SKU is", "SKUs are")} out of stock.` });
+    // The figure when it is a card, else the stock status chart's count.
+    const outKpi = kpiById(report, "out_of_stock_sku");
+    const out = outKpi ? outKpi.currentValue : num(chartById(report, "inventory_stock_status")?.data?.find(row => row.name === "out_of_stock")?.value);
+    if (out) insights.push({ id: "out", tone: "attention", figure: String(out), path: outKpi?.drilldownPath || "/app/reports/inventory?stock=out_of_stock", text: zh ? `${out} 个 SKU 已缺货。` : `${out} ${plural(out, "SKU is", "SKUs are")} out of stock.` });
     const atpChart = chartById(report, "inventory_available_to_promise");
     const atp = atpChart?.data?.[0];
     const short = num(atp?.value);

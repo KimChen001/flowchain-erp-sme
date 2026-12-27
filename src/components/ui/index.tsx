@@ -1,10 +1,12 @@
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { useI18n } from "../../i18n/I18n";
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { motion } from "motion/react";
+import { Reveal } from "../motion/Motion";
 import { useDialogFocus } from "./useDialogFocus";
 import { readableOn } from "./contrast";
 export { contrastRatio, readableOn } from "./contrast";
-import { ArrowDownRight, ArrowLeft, ArrowUpRight, ChevronDown, History, Home, List, X } from "lucide-react";
+import { ArrowDownRight, ArrowLeft, ArrowUpRight, ChevronDown, Home, List, X } from "lucide-react";
 import { ApiError, apiJson } from "../../lib/api-client";
 import type { AuditEntry } from "../../types/scm";
 import { A } from "./tokens";
@@ -181,23 +183,76 @@ export function auditActorName(actor: unknown) {
   return "";
 }
 
+// The parts of a record page that most readers can skip, as the lines of one
+// card: their names in one column, what each says beside it. A part with
+// nothing to show leaves no line, and with none of them there is no card.
+const FoldListContext = createContext(false);
+export function FoldList({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <FoldListContext.Provider value={true}>
+      <div {...props} className="divide-y divide-slate-100 overflow-clip rounded-xl border bg-white empty:hidden" style={{ borderColor: A.border, boxShadow: "0 1px 2px rgba(15,23,42,0.04)" }}>{children}</div>
+    </FoldListContext.Provider>
+  );
+}
+
+// A line of the list above, or a card of its own anywhere else.
+export function FoldShell({ children, ...props }: React.HTMLAttributes<HTMLDivElement> & { children: React.ReactNode }) {
+  return useContext(FoldListContext) ? <div {...props}>{children}</div> : <Card {...props}>{children}</Card>;
+}
+export const useFoldTitleClass = () => (useContext(FoldListContext) ? "block shrink-0 text-sm font-medium sm:w-36" : "fc-section-title block shrink-0");
+
+// A part of a record page that most readers can skip: its name and one line
+// about it. The rest opens under them on a click, and closes the same way.
+export function FoldCard({ title, line, open, onToggle, toggleTestId, children, ...props }: Omit<React.HTMLAttributes<HTMLDivElement>, "title" | "onToggle"> & {
+  title: string;
+  line?: React.ReactNode;
+  // Left out, the card keeps its own state, closed at first.
+  open?: boolean;
+  onToggle?: () => void;
+  toggleTestId?: string;
+  // Left out, the line says it all and there is nothing to open.
+  children?: React.ReactNode;
+}) {
+  const [ownOpen, setOwnOpen] = useState(false);
+  const bodyId = useId();
+  const shown = open ?? ownOpen;
+  const titleClass = useFoldTitleClass();
+  const listed = useContext(FoldListContext);
+  const head = (
+    <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
+      <span className={titleClass} style={{ color: A.label }}>{title}</span>
+      {line ? <span className="mt-0.5 block min-w-0 text-xs font-normal leading-5 sm:mt-0" style={{ color: A.sub }}>{line}</span> : null}
+    </span>
+  );
+  return (
+    <FoldShell {...props}>
+      <h2>
+        {children ? (
+          <button type="button" aria-expanded={shown} aria-controls={shown ? bodyId : undefined} data-testid={toggleTestId} onClick={onToggle || (() => setOwnOpen(!ownOpen))}
+            className={`flex w-full items-center gap-3 px-5 py-3.5 text-left transition-colors hover:bg-slate-50 ${listed ? "focus-visible:-outline-offset-2" : "rounded-xl"}`}>
+            {head}
+            <ChevronDown size={16} aria-hidden="true" className={`shrink-0 transition-transform duration-200 ${shown ? "rotate-180" : ""}`} style={{ color: A.gray2 }} />
+          </button>
+        ) : <span className="flex px-5 py-3.5">{head}</span>}
+      </h2>
+      {children ? <Reveal open={shown}><div id={bodyId} className="px-5 pb-5">{children}</div></Reveal> : null}
+    </FoldShell>
+  );
+}
+
 export function DocumentHistoryPanel({
+  title,
   entityType,
   entityId,
-  title = "单据历史",
   refreshKey,
-  emptyText = "暂无历史记录。当前单据暂无操作记录，后续状态变更会自动记录。",
 }: {
+  title: string;
   entityType: AuditEntry["entityType"];
   entityId?: string;
-  title?: string;
   refreshKey?: string;
-  // The text when there are no entries, for a page that says what the panel tracks.
-  emptyText?: string;
 }) {
   const { formatDateTime, language } = useI18n();
   const [entries, setEntries] = useState<AuditEntry[]>([]);
-  const [loading, setLoading] = useState(false);
   // Why there is nothing to show, when it is not that nothing happened.
   const [problem, setProblem] = useState<"" | "refused" | "failed">("");
   const [openDetailId, setOpenDetailId] = useState<string | null>(null);
@@ -208,52 +263,54 @@ export function DocumentHistoryPanel({
       return;
     }
     let alive = true;
-    setLoading(true);
     const params = new URLSearchParams({ entityType: String(entityType), entityId, limit: "20" });
     apiJson<AuditEntry[]>(`/api/audit-log?${params.toString()}`)
       .then((data) => { if (alive) { setEntries(data); setProblem(""); } })
-      .catch((error) => { if (alive) { setEntries([]); setProblem(error instanceof ApiError && error.status === 403 ? "refused" : "failed"); } })
-      .finally(() => { if (alive) setLoading(false); });
+      .catch((error) => { if (alive) { setEntries([]); setProblem(error instanceof ApiError && error.status === 403 ? "refused" : "failed"); } });
     return () => { alive = false; };
   }, [entityType, entityId, refreshKey]);
 
   const statusText = (code: unknown) => (typeof code === "string" && code ? statusCodeLabel(code, language) || code : "");
+  const timeOf = (entry: AuditEntry) => (entry.timestamp && !Number.isNaN(new Date(entry.timestamp).getTime()) ? formatDateTime(entry.timestamp) : entry.timestamp || "—");
+  // The newest entry comes first: it is the line on the closed card.
+  const latest = entries[0];
+  // Nothing has changed: there is no card to say so.
+  if (!latest && !problem) return null;
+  const metadataOf = (entry: AuditEntry) => (entry.metadata || {}) as Record<string, unknown>;
+  const detailsOf = (entry: AuditEntry) => Object.entries(metadataOf(entry)).filter(([key, value]) => !AUDIT_TECHNICAL_KEYS.has(key) && value !== null && value !== undefined && value !== "");
+  // One plain entry is all on the card's line already.
+  const more = entries.length > 1 || entries.some((entry) => entry.reason || detailsOf(entry).length > 0);
 
   return (
-    <div className="rounded-xl p-3 mb-4" style={{ background: A.gray6, border: "1px solid rgba(0,0,0,0.05)" }} data-testid="document-history">
-      <div className="flex items-center justify-between mb-2">
-        <div className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: A.label }}>
-          <History size={12} /> {copy(title)}
-        </div>
-        <span className="fc-caption" style={{ color: A.gray2 }}>{loading ? copy("加载中") : problem ? "" : `${entries.length} ${copy("条记录")}`}</span>
-      </div>
-      {entries.length === 0 ? (
-        <div className="fc-caption leading-4" style={{ color: A.sub }}>
-          {problem === "refused" ? pairText(["Your role cannot see this history.", "你的角色无权查看此历史记录。"], language)
-            : problem ? pairText(["The history could not be loaded. Refresh to try again.", "历史记录加载失败，请刷新重试。"], language)
-            : copy(emptyText)}
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {entries.slice(0, 5).map((entry) => {
+    <FoldCard
+      title={title}
+      data-testid="document-history"
+      line={!latest
+        ? problem === "refused" ? pairText(["Your role cannot see this history.", "你的角色无权查看此历史记录。"], language)
+          : pairText(["The history could not be loaded. Refresh to try again.", "历史记录加载失败，请刷新重试。"], language)
+        : `${auditActionLabel(latest.action, language)} · ${timeOf(latest)}`}
+    >
+      {more ? (
+        <div>
+          {entries.map((entry) => {
             const id = entry.auditId || entry.id || `${entry.timestamp}-${entry.action}`;
-            const metadata = (entry.metadata || {}) as Record<string, unknown>;
+            const metadata = metadataOf(entry);
             const metadataSummary = auditMetadataSummary(metadata, language);
             const reason = entry.reason || (typeof metadata.reason === "string" ? metadata.reason : "");
             const from = statusText(entry.fromStatus ?? metadata.from);
             const to = statusText(entry.toStatus ?? metadata.to);
             const statusChange = from || to ? `${from || pairText(["New", "新建"], language)} → ${to || "—"}` : "";
             const actor = auditActorName(entry.actor);
-            const details = Object.entries(metadata).filter(([key, value]) => !AUDIT_TECHNICAL_KEYS.has(key) && value !== null && value !== undefined && value !== "");
+            const details = detailsOf(entry);
             return (
-              <div key={id} className="rounded-lg px-2.5 py-2" style={{ background: A.white }} data-testid="document-history-entry">
+              <div key={id} className="border-l-2 border-blue-200 pb-3 pl-3 last:pb-0" data-testid="document-history-entry">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-[11px] font-semibold" style={{ color: entry.action === "system_validation_blocked" ? A.red : A.label }}>
                       {auditActionLabel(entry.action, language)}
                     </div>
                     <div className="fc-caption mt-0.5" style={{ color: A.gray2 }}>
-                      {entry.timestamp && !Number.isNaN(new Date(entry.timestamp).getTime()) ? formatDateTime(entry.timestamp) : entry.timestamp || "—"}{actor ? ` · ${actor}` : ""}
+                      {timeOf(entry)}{actor ? ` · ${actor}` : ""}
                     </div>
                   </div>
                   {statusChange ? <span className="fc-caption shrink-0" style={{ color: A.blue }}>{statusChange}</span> : null}
@@ -289,8 +346,8 @@ export function DocumentHistoryPanel({
             );
           })}
         </div>
-      )}
-    </div>
+      ) : undefined}
+    </FoldCard>
   );
 }
 
@@ -308,18 +365,17 @@ export function Card({
   );
 }
 
-export function KpiCard({ label, value, sub, delta, positive, icon: Icon, color }: {
+// A number and its name, as ActionableMetricCard shows them; `sub` is on
+// hover and read out. `icon` and `color` are no longer drawn.
+export function KpiCard({ label, value, sub, delta, positive }: {
   label: string; value: string; sub?: string; delta?: string; positive?: boolean;
-  icon: React.ElementType; color?: string;
+  icon?: React.ElementType; color?: string;
 }) {
   const copy = useWorkspaceCopy();
-  const c = color ?? A.blue;
   return (
-    <Card className="p-4 flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <div className="w-8 h-8 rounded-lg flex items-center justify-center" style={{ background: `${c}12` }}>
-          <Icon size={15} style={{ color: c }} strokeWidth={1.8} />
-        </div>
+    <Card className="fc-metric px-3.5 py-2.5" title={sub ? copy(sub) : undefined}>
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="fc-kpi-value" style={{ color: A.label }}>{value}</div>
         {delta !== undefined && (
           <div className="flex items-center gap-0.5 text-xs font-medium"
             style={{ color: positive ? A.green : A.red }}>
@@ -328,11 +384,8 @@ export function KpiCard({ label, value, sub, delta, positive, icon: Icon, color 
           </div>
         )}
       </div>
-      <div>
-        <div className="fc-kpi-value" style={{ color: A.label }}>{value}</div>
-        <div className="fc-label mt-0.5" style={{ color: A.sub }}>{copy(label)}</div>
-        {sub && <div className="fc-caption mt-0.5" style={{ color: A.gray2 }}>{copy(sub)}</div>}
-      </div>
+      <div className="fc-label" style={{ color: A.sub }}>{copy(label)}</div>
+      {sub && <span className="sr-only">{copy(sub)}</span>}
     </Card>
   );
 }
@@ -341,15 +394,16 @@ export function SegmentedControl({ options, value, onChange }: {
   options: { label: string; value: string }[]; value: string; onChange: (v: string) => void;
 }) {
   const copy = useWorkspaceCopy();
+  const pill = React.useId();
   return (
     <div className="flex p-0.5 rounded-lg" style={{ background: A.gray5 }}>
       {options.map((opt) => (
-        <button key={opt.value} onClick={() => onChange(opt.value)}
-          className="px-3 py-1 rounded-md text-xs font-medium transition-all duration-150"
-          style={value === opt.value
-            ? { background: A.white, color: A.label, boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }
-            : { background: "transparent", color: A.sub }}>
-          {copy(opt.label)}
+        <button key={opt.value} type="button" aria-pressed={value === opt.value} onClick={() => onChange(opt.value)}
+          className="relative whitespace-nowrap px-3 py-1 rounded-md text-xs font-medium transition-colors duration-150"
+          style={{ color: value === opt.value ? A.label : A.sub }}>
+          {/* The white tile slides to the choice. */}
+          {value === opt.value && <motion.span layoutId={pill} className="absolute inset-0 rounded-md" style={{ background: A.white, boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }} transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} aria-hidden="true" />}
+          <span className="relative">{copy(opt.label)}</span>
         </button>
       ))}
     </div>
@@ -413,7 +467,7 @@ export function Modal({ open, onClose, title, subtitle, width = 560, children, f
           </button>
         </div>
         <div className="fc-body flex-1 overflow-auto px-6 py-5">{children}</div>
-        {footer && <div className="px-6 py-4 flex items-center justify-end gap-2"
+        {footer && <div className="px-6 py-4 flex flex-wrap items-center justify-end gap-2 [&_button]:whitespace-nowrap"
           style={{ borderTop: "0.5px solid rgba(0,0,0,0.06)", background: A.gray6 }}>{footer}</div>}
       </div>
     </div>
@@ -432,7 +486,18 @@ const isElement = (node: React.ReactNode): node is React.ReactElement<ControlPro
 // `error` shows its message right under the control, tied to it with
 // aria-describedby, and sets aria-invalid. The form standard is in
 // formLayout.tsx.
-export function Field({ label, children, hint, required = false, error }: { label: string; children: React.ReactNode; hint?: string; required?: boolean; error?: string | null }) {
+type FieldProps = { label: string; children: React.ReactNode; hint?: string; required?: boolean; error?: string | null };
+
+// A list's filter row draws a Field its own way (listLayout.tsx), also one that
+// a page's own component returns.
+export const FieldDrawing = React.createContext<((field: FieldProps) => React.ReactNode) | null>(null);
+
+export function Field(props: FieldProps) {
+  const draw = React.useContext(FieldDrawing);
+  return draw ? <>{draw(props)}</> : <LabelledField {...props} />;
+}
+
+function LabelledField({ label, children, hint, required = false, error }: FieldProps) {
   const copy = useWorkspaceCopy();
   const fallbackId = useId();
   const nodes = React.Children.toArray(children);

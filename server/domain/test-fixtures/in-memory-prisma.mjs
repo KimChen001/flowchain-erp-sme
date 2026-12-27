@@ -11,6 +11,9 @@
 //                         the row embeds); mode is ignored. Any other
 //                         operator throws, so a test never passes on a filter
 //                         the stand-in does not model.
+//   columns               a model's column references (Prisma's `fields`), so
+//                         equals can compare a column with another one of the
+//                         same row; inMemoryModel gives them as `fields`.
 //   inMemoryModel(rows)   a model with count, findMany ({ where, distinct,
 //                         select, orderBy, skip, take }), findFirst and
 //                         groupBy ({ by, where, _count: { _all } }). Relations
@@ -21,12 +24,15 @@
 
 const comparable = (value) => (value instanceof Date ? value.getTime() : typeof value === 'string' && /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value)
 
-function matchesField(value, condition) {
+export const columns = new Proxy({}, { get: (_, column) => ({ column }) })
+const operandOf = (operand, row) => (operand && typeof operand === 'object' && 'column' in operand ? row[operand.column] : operand)
+
+function matchesField(value, condition, row) {
   if (condition === null || typeof condition !== 'object' || condition instanceof Date) return comparable(value) === comparable(condition)
   if ('is' in condition) return condition.is === null ? !value : value ? matches(value, condition.is) : false
   return Object.entries(condition).every(([operator, operand]) => {
     if (operator === 'mode') return true
-    if (operator === 'equals') return comparable(value) === comparable(operand)
+    if (operator === 'equals') return comparable(value) === comparable(operandOf(operand, row))
     if (operator === 'in') return operand.includes(value)
     if (operator === 'notIn') return !operand.includes(value)
     if (operator === 'not') return operand === null ? value !== null && value !== undefined : comparable(value) !== comparable(operand)
@@ -46,7 +52,7 @@ export function matches(row, where = {}) {
     if (key === 'AND') return condition.every((part) => matches(row, part))
     if (key === 'OR') return condition.some((part) => matches(row, part))
     if (key === 'NOT') return !(Array.isArray(condition) ? condition.some((part) => matches(row, part)) : matches(row, condition))
-    return matchesField(row[key], condition)
+    return matchesField(row[key], condition, row)
   })
 }
 
@@ -81,6 +87,7 @@ export function inMemoryModel(rows) {
     return select ? found.map((row) => Object.fromEntries(Object.keys(select).map((key) => [key, row[key]]))) : found
   }
   return {
+    fields: columns,
     count: async ({ where } = {}) => filtered(where).length,
     findMany,
     findFirst: async (query = {}) => (await findMany({ ...query, take: 1 }))[0] || null,

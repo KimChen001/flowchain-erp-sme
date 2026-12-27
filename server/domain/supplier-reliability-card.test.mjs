@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { SUPPLIER_RELIABILITY_CONTRACT_VERSION, supplierReliabilityOutcomesSchema, supplierReliabilityResponseSchema } from '../../shared/supplier-reliability-contract.mjs'
-import { manualReplies, notRecordedReplies, openReplies, outcomeParts, recordedReplies, reliabilityRows, reliabilityScope } from '../../src/modules/srm/supplierReliability.ts'
+import { manualReplies, notRecordedReplies, openReplies, outcomeParts, recordedReplies, reliabilityRows, reliabilityScope, uneventfulOrders } from '../../src/modules/srm/supplierReliability.ts'
 import { supplierCopy, supplierCopyPairs } from '../../src/modules/srm/supplierCopy.ts'
 
 // The promised dates and supplier replies block on Supplier evaluation
@@ -36,6 +36,17 @@ test('the block lists suppliers with an order due or a reply, in the table\'s or
   const { listed, quiet } = reliabilityRows(shown, data)
   assert.deepEqual(listed.map((row) => row.id), ['sup-b', 'sup-a'])
   assert.equal(quiet, 2)
+})
+
+test('orders due with no date changed and no reply are one line, not a table of zeros', () => {
+  const data = response({ 'sup-a': { revisions: revisions(6), replies: replies(0) }, 'sup-b': { revisions: revisions(8), replies: replies(0) }, 'sup-quiet': { revisions: revisions(0), replies: replies(0) } })
+  assert.equal(uneventfulOrders(reliabilityRows(shown, data).listed, data), 14)
+  const replied = response({ ...data.suppliers, 'sup-b': { revisions: revisions(8), replies: replies(1) } })
+  assert.equal(uneventfulOrders(reliabilityRows(shown, replied).listed, replied), null)
+  const moved = response({ ...data.suppliers, 'sup-b': { revisions: revisions(8, { revisedOrders: 1, revisions: 1, movedLater: { count: 1, of: 1, share: null } }), replies: replies(0) } })
+  assert.equal(uneventfulOrders(reliabilityRows(shown, moved).listed, moved), null)
+  // A reader who may not see replies is not told that none came.
+  assert.match(card, /\{showReplies\s+\? uneventful === 1 \?/)
 })
 
 test('a part the reader may not read lists nobody by it, and the quiet line names only what they can see', () => {

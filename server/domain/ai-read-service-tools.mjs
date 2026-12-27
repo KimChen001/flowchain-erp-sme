@@ -3,6 +3,7 @@ import { capabilityForEnvironment } from './capability-registry.mjs'
 import { createContractReadService } from './contract-read-service.mjs'
 import { createOperationalFinanceO2cReadService } from './operational-finance-o2c-read-service.mjs'
 import { createPriceHistoryReadService } from './price-history-read-service.mjs'
+import { IMPORTED_SHIPMENTS_NOTE } from './imported-shipped-lines.mjs'
 import { allocationTruncatedSubjects, createReorderListReadService } from './reorder-list-read-service.mjs'
 import { DEMAND_WINDOW_DAYS } from './reorder-list.mjs'
 import { forecastClientFromEnv } from './reorder-point-forecast.mjs'
@@ -12,6 +13,7 @@ import { aiSkillSpendPeriod } from './ai-skill-spend-analysis.mjs'
 import { isDay } from './change-breakdown.mjs'
 import { reportReadAccessFor, scopeBusinessContext } from './report-read-access.mjs'
 import { searchRuntimeBusinessContext } from './runtime-business-search.mjs'
+import { withSearchMatches } from '../services/business-search-matches.mjs'
 import { buildRuntimeInventoryAllocation } from './runtime-inventory-allocation-read-model.mjs'
 import { readBusinessContext } from '../services/runtime-business-read-service.mjs'
 import { CONTRACT_STATES } from '../../shared/contract-status.mjs'
@@ -105,8 +107,9 @@ const searchRecords = defineAiTool({
   required: ['query'],
   available: (_facts, context) => Boolean(context?.actor),
   async run(args, { context }) {
-    const { business } = await scopedBusiness(context)
-    const results = searchRuntimeBusinessContext(business, args.query, { limit: AI_TOOL_LIMITS.maxRows })
+    const { access, allocationContext, business } = await scopedBusiness(context)
+    const found = await withSearchMatches(allocationContext, args.query, { repositories: context.routeContext?.repositories, tenantId: context.tenantId })
+    const results = searchRuntimeBusinessContext(found === allocationContext ? business : scopeBusinessContext(found, access), args.query, { limit: AI_TOOL_LIMITS.maxRows })
     return aiToolList(results.map((row) => ({ type: row.entityType, number: row.number || row.entityId, ...(row.earlierNumber ? { earlierNumber: row.earlierNumber } : {}), name: row.label, status: row.status || null, ref: aiToolRef(row.entityType, row.entityId, NAMED_RECORDS.has(row.entityType) ? row.label : row.number || row.entityId) })), args.limit)
   },
 })
@@ -264,6 +267,7 @@ const reorderList = defineAiTool({
         ref: aiToolRef('item', item.itemId, item.sku),
       })) } : {}),
       demandWindowDays: DEMAND_WINDOW_DAYS, dueWindowsInDays: [7, 30],
+      ...(list.includesImportedHistory ? { importedHistory: IMPORTED_SHIPMENTS_NOTE } : {}),
       ...page, total: windowed.length, shownFrom: page.rows.length ? offset + 1 : 0, shownTo: offset + page.rows.length, more: Math.max(0, windowed.length - offset - page.rows.length),
     }
   },

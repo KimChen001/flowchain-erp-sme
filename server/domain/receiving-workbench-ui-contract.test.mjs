@@ -10,16 +10,26 @@ test('receiving workbench exposes explicit loading, capability, conflict, post, 
   }
 })
 
-test('receiving workbench keeps the detail page compact: one totals row, no repeated warehouse, matched reconciliation folded', () => {
-  // The totals sit in one row under the header facts, without a second posting status.
-  assert.match(source, /data-testid="receiving-summary"/)
+test('receiving workbench keeps the detail page compact: totals among the facts, no repeated warehouse, matched reconciliation folded', () => {
+  // The totals are facts of the header, without a second posting status.
+  assert.match(source, /\[say\("Accepted", "合格"\), qty\(detail\.postingSummary\.acceptedQuantity\)\]/)
   assert.doesNotMatch(source, /"Posting status"/)
   // The lines' warehouse column shows only when a line differs from the receipt's warehouse.
   assert.match(source, /\.\.\.\(showLineWarehouse \? \[\[say\("Warehouse", "仓库"\), false\]/)
-  // Every balance matching is one line with a Show details toggle, closed at first.
-  assert.match(source, /const \[showReconciliation, setShowReconciliation\] = useState\(false\)/)
-  for (const marker of ['receiving-reconciliation-summary', 'receiving-reconciliation-toggle', 'Show details', 'Hide details', 'balances match their movements']) assert.ok(source.includes(marker), marker)
-  assert.match(source, /const showReconciliationTable = reconciliationEntries\.length > 0 && \(!allBalancesMatch \|\| showReconciliation\)/)
+  // Every balance matching is one line that opens, closed at first, and the
+  // totals do not say it a second time. Any difference shows the table at once.
+  for (const marker of ['receiving-reconciliation-summary', 'receiving-reconciliation-toggle', 'balances match their movements']) assert.ok(source.includes(marker), marker)
+  assert.match(source, /const reconciliationOpen = reconciliationChoice \?\? !allBalancesMatch;/)
+  assert.match(source, /const showReconciliation = !grn\.importedHistory && /)
+  // The records it made open from the line about them, only those with something to open.
+  assert.match(source, /links\.filter\(\(link\) => labels\.includes\(link\.label\) && link\.count > 0\)/)
+  assert.match(source, /recordLinks\(\["Movements", "Balances"\]\)/)
+  assert.match(source, /recordLinks\(\["Audit"\]\)/)
+  // Printing, returning and undoing wait in the menu, undoing last.
+  const menu = source.slice(source.indexOf('testId="receiving-more"'), source.indexOf('</RowMenu>'))
+  for (const marker of ['receiving-print-sheet', '<ReturnAction', 'receiving-cancel', '{operation === "reverse" && actionButton}']) assert.ok(menu.includes(marker), marker)
+  // The timeline is one line, its newest event, until opened.
+  assert.match(source, /<FoldCard id="evidence"/)
 })
 
 test('receiving workbench maps the stable command error vocabulary without raw database errors', () => {

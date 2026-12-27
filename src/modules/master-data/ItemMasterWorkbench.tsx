@@ -5,18 +5,17 @@ import { useDetailBack } from "../../components/navigation/useDetailBack";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 
 const ITEM_PAGE_SIZE = 50;
-import { AlertCircle, ArrowLeft, CheckCircle2, FileSpreadsheet, Package, Pencil, Plus, Truck } from "lucide-react";
+import { AlertCircle, ArrowLeft, CheckCircle2, Package, Pencil, Plus, Truck } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { toast } from "sonner";
+import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { RefreshButton, ResetButton, StatusChip, listButtonClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass } from "../../components/ui/listLayout";
 import {
-  listTableCardsRef,
   tableBodyTextClass,
   tableLinkClass,
   tableScrollClass,
-  tdIdClass,
   tdNameClass,
   tdNowrapClass,
   tdNumericRightClass,
@@ -154,6 +153,15 @@ const fields: Array<[keyof MasterItem, string, string]> = [
   ["manufacturerPartNumber", "制造商料号", "text"],
   ["comments", "管理备注", "text"],
 ];
+
+// The item page names the SKU and the name in its title, and leaves out these
+// descriptive fields when they are blank; Edit item shows every field.
+const TITLE_FIELDS = new Set<keyof MasterItem>(["sku", "itemName"]);
+const OPTIONAL_FIELDS = new Set<keyof MasterItem>(["shortName", "brand", "specification", "taxCodeId", "barcode", "manufacturerPartNumber", "comments"]);
+
+export function itemPageFields(item: MasterItem) {
+  return fields.filter(([key]) => !TITLE_FIELDS.has(key) && !(OPTIONAL_FIELDS.has(key) && !String(item[key] ?? "").trim()));
+}
 
 function normalizeMasterItem(item: Partial<MasterItem> & Record<string, unknown>): MasterItem {
   const text = (value: unknown, fallback = "") => String(value ?? "").trim() || fallback;
@@ -477,9 +485,6 @@ export default function ItemMasterWorkbench({
               </ItemTitle>
               <StatusChip label={statusLabel(selected.status)} tone={selected.status === "active" ? "success" : "neutral"} />
             </div>
-            <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="item-detail-version">
-              v{selected.version}
-            </p>
           </div>
           {canEdit && (
             <button
@@ -492,25 +497,15 @@ export default function ItemMasterWorkbench({
             </button>
           )}
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
-          {fields.map(([key, label]) => (
-            <div key={key} className="rounded-lg bg-slate-50 p-3">
-              <div className="text-[11px] text-slate-500">{copy(label)}</div>
-              <div className="mt-1 text-xs font-medium">
-                {detailValue(selected, key)}
-              </div>
-            </div>
-          ))}
-        </div>
-        <p className="mt-4 text-xs" style={{ color: A.sub }} data-testid="item-detail-suppliers-hint">
-          {copy("Suppliers for this item are added on each supplier's page, under Supplied items; Set as preferred there makes one the default.")}{" "}
-          <Link to="/app/master-data/suppliers" className="font-medium text-blue-600 hover:underline">{copy("Open suppliers")}</Link>
+        <OverviewFieldGrid className="mt-4" fields={itemPageFields(selected).map(([key, label]) => ({ label: copy(label), value: detailValue(selected, key) }))} />
+        {/* When it was made and last changed; its suppliers are set on their own pages. */}
+        <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs" style={{ color: A.sub }}>
+          <span>{copy("Created: {by} · {at}", { by: actorName(selected.createdBy), at: auditTime(selected.createdAt) })}</span>
+          {selected.updatedAt !== selected.createdAt && <span>{copy("Updated: {by} · {at}", { by: actorName(selected.updatedBy), at: auditTime(selected.updatedAt) })}</span>}
+          <span className="sm:ml-auto" data-testid="item-detail-suppliers-hint" title={copy("Suppliers for this item are added on each supplier's page, under Supplied items; Set as preferred there makes one the default.")}>
+            <Link to="/app/master-data/suppliers" className="font-medium text-blue-600 hover:underline">{copy("Open suppliers")}</Link>
+          </span>
         </p>
-        <div className="mt-4 text-xs text-slate-500">
-          {copy("Created: {by} · {at}", { by: actorName(selected.createdBy), at: auditTime(selected.createdAt) })}
-          <br />
-          {copy("Updated: {by} · {at}", { by: actorName(selected.updatedBy), at: auditTime(selected.updatedAt) })}
-        </div>
       </Card>
       {/* Its stock per warehouse, latest movements and orders still to ship. */}
       <ItemStockAndOrders itemId={selected.itemId} sku={selected.sku} baseUnit={selected.baseUnit} />
@@ -527,156 +522,112 @@ export default function ItemMasterWorkbench({
         <ActionableMetricCard label={copy("No preferred supplier")} value={loaded ? String(items.filter((item) => item.status === "active" && !item.defaultSupplierId).length) : "—"} description={copy("Active items without a supplier to order from")} to="/app/master-data/items?gap=supplier" icon={Truck} color={A.purple} />
       </div>
 
-      <Card className="p-5">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h2 className="fc-section-title" style={{ color: A.label }}>{copy("Item search")}</h2>
-            <div className="mt-1 text-xs" style={{ color: A.sub }}>{copy("Search items by SKU, name, status, type and category.")}</div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <ResetButton onClick={resetFilters} />
-            <RefreshButton onClick={() => { load().catch((cause) => setError(loadFailed(cause))); }} />
-            <button type="button" onClick={() => exportMasterDataCsv("items", { items: shown.map((item) => ({ ...item, preferredSupplierName: item.defaultSupplierId ? supplierLabel(item.defaultSupplierId) : "" })) }, copy)} className={listButtonClass.export}>
-              <FileSpreadsheet size={13} /> {copy("Export results")}
+      <ListSearchCard
+        title={copy("Item search")}
+        subtitle={copy("Search items by SKU, name, status, type and category.")}
+        activeFilters={[status, type, category, gap].filter(Boolean).length}
+        actions={<>
+          <ResetButton onClick={resetFilters} />
+          <RefreshButton onClick={() => { load().catch((cause) => setError(loadFailed(cause))); }} />
+          <ExportButton onClick={() => exportMasterDataCsv("items", { items: shown.map((item) => ({ ...item, preferredSupplierName: item.defaultSupplierId ? supplierLabel(item.defaultSupplierId) : "" })) }, copy)} />
+          <DataImportLink type="items" className={listButtonClass.secondary} />
+          {canEdit && (
+            <button
+              type="button"
+              className={listButtonClass.primary}
+              onClick={() => {
+                setSelected(null);
+                startEditing(null);
+              }}
+            >
+              <Plus size={13} />{copy("New item")}
             </button>
-            <DataImportLink type="items" className={listButtonClass.secondary} />
-            {canEdit && (
-              <button
-                type="button"
-                className={listButtonClass.primary}
-                onClick={() => {
-                  setSelected(null);
-                  startEditing(null);
-                }}
-              >
-                <Plus size={13} />{copy("New item")}
-              </button>
-            )}
-          </div>
-        </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-5">
-          <Field label={copy("Search")}>
-            <input aria-label={copy("Search items")} placeholder={copy("搜索 SKU 编码或物料名称")} value={query} onChange={(e) => setQuery(e.target.value)} style={inputStyle} />
-          </Field>
-          <Field label={copy("Status")}>
-            <select aria-label={copy("状态筛选")} value={status} onChange={(e) => setStatus(e.target.value)} style={inputStyle}>
-              <option value="">{copy("全部状态")}</option>
-              <option value="active">{copy("Active")}</option>
-              <option value="inactive">{copy("Inactive")}</option>
-            </select>
-          </Field>
-          <Field label={copy("Type")}>
-            <select aria-label={copy("Filter by type")} value={type} onChange={(e) => setType(e.target.value)} style={inputStyle}>
-              <option value="">{copy("All types")}</option>
-              {types.map((code) => <option key={code} value={code}>{typeLabel(code)}</option>)}
-            </select>
-          </Field>
-          <Field label={copy("Category")}>
-            <select aria-label={copy("Filter by category")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
-              <option value="">{copy("All categories")}</option>
-              {categories.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
-          </Field>
-          <Field label={copy("Setup gap")}>
-            <select aria-label={copy("Filter by setup gap")} value={gap} onChange={(e) => setParam("gap", e.target.value)} style={inputStyle}>
-              <option value="">{copy("All items")}</option>
-              <option value="reorder">{copy("No reorder point")}</option>
-              <option value="supplier">{copy("No preferred supplier")}</option>
-            </select>
-          </Field>
-        </div>
-      </Card>
+          )}
+        </>}
+      >
+        <Field label={copy("Search")}>
+          <input aria-label={copy("Search items")} placeholder={copy("搜索 SKU 编码或物料名称")} value={query} onChange={(e) => setQuery(e.target.value)} style={inputStyle} />
+        </Field>
+        <Field label={copy("Status")}>
+          <select aria-label={copy("状态筛选")} value={status} onChange={(e) => setStatus(e.target.value)} style={inputStyle}>
+            <option value="">{copy("全部状态")}</option>
+            <option value="active">{copy("Active")}</option>
+            <option value="inactive">{copy("Inactive")}</option>
+          </select>
+        </Field>
+        <Field label={copy("Type")}>
+          <select aria-label={copy("Filter by type")} value={type} onChange={(e) => setType(e.target.value)} style={inputStyle}>
+            <option value="">{copy("All types")}</option>
+            {types.map((code) => <option key={code} value={code}>{typeLabel(code)}</option>)}
+          </select>
+        </Field>
+        <Field label={copy("Category")}>
+          <select aria-label={copy("Filter by category")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
+            <option value="">{copy("All categories")}</option>
+            {categories.map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </Field>
+        <Field label={copy("Setup gap")}>
+          <select aria-label={copy("Filter by setup gap")} value={gap} onChange={(e) => setParam("gap", e.target.value)} style={inputStyle}>
+            <option value="">{copy("All items")}</option>
+            <option value="reorder">{copy("No reorder point")}</option>
+            <option value="supplier">{copy("No preferred supplier")}</option>
+          </select>
+        </Field>
+      </ListSearchCard>
 
-      <Card>
-        <div className="flex items-center gap-3 px-5 py-3.5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
-          <div>
-            <div className="text-sm font-semibold" style={{ color: A.label }}>{copy("Item list")}</div>
-            <div className="mt-0.5 text-[11px]" style={{ color: A.sub }}>{loaded ? copy(items.length === 1 ? "1 item, {shown} shown" : "{total} items, {shown} shown", { total: formatNumber(items.length), shown: formatNumber(paged.pageRows.length) }) : NOT_PROVIDED}</div>
-          </div>
-        </div>
-        {error && <p className="px-5 pt-3 text-xs text-red-600">{error}</p>}
-        <div className={tableScrollClass} ref={listTableCardsRef}>
-          <table className={`w-full min-w-[1080px] text-left ${tableBodyTextClass}`} data-testid="item-list-table">
+      <ListCard title={copy("Item list")} total={loaded ? shown.length : undefined} all={items.length} shown={paged.pageRows.length}>
+        {error && <p className="px-4 pt-3 text-xs text-red-600">{error}</p>}
+        <div className={tableScrollClass}>
+          {/* What an item is takes one column, so the figures to order by fit
+              beside it from a tablet up. */}
+          <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`} data-testid="item-list-table">
             <thead>
-              <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
-                <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>SKU</th>
-                {["Item name", "Category", "Unit"].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{copy(label)}</th>)}
-                {/* The long header wraps to two lines, as on the inventory balances page. */}
-                <th className={`${thRightClass} !whitespace-normal w-[130px]`} style={{ color: A.gray1 }}>{copy("Safety stock / reorder point")}</th>
+              <tr style={listHeadRowStyle}>
+                <th className={thClass} style={{ color: A.gray1 }}>{copy("Item")}</th>
+                <th className={`${thRightClass} !whitespace-normal min-w-[132px]`} style={{ color: A.gray1 }}>{copy("Safety stock / reorder point")}</th>
                 {["MOQ", "Lead time"].map((label) => <th key={label} className={thRightClass} style={{ color: A.gray1 }}>{copy(label)}</th>)}
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("Preferred supplier")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{copy("Status")}</th>
-                <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{copy("Actions")}</th>
+                {canEdit && <th className={thClass}><span className="sr-only">{copy("Actions")}</span></th>}
               </tr>
             </thead>
             <tbody>
+              {!loaded && !error && <ListStateRow colSpan={canEdit ? 6 : 5} state="loading" />}
               {loaded && !error && shown.length === 0 && (
-                <tr>
-                  <td colSpan={10} className="px-4 py-12 text-center text-sm" style={{ color: A.sub }}>
-                    {filtered ? copy("No items match these filters") : (
-                      <>
-                        <span className="font-semibold" style={{ color: A.label }}>{copy("暂无物料资料")}</span>
-                        <br />
-                        <span className="text-xs">{copy("Create an item or import a file of items to get started.")}</span>
-                      </>
-                    )}
-                  </td>
-                </tr>
+                <ListStateRow colSpan={canEdit ? 6 : 5} state="empty" title={copy(filtered ? "No items match these filters" : "暂无物料资料")} detail={filtered ? undefined : copy("Create an item or import a file of items to get started.")} />
               )}
               {paged.pageRows.map((item, index) => (
-                <tr key={item.itemId} className="transition-colors hover:bg-blue-50/40" style={{ borderBottom: index < paged.pageRows.length - 1 ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
-                  <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                    <EntityLink kind="item" id={item.itemId} className={tableLinkClass}>
-                      {item.sku}
-                    </EntityLink>
+                <tr key={item.itemId} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
+                  <td className={`${tdNameClass} w-full max-w-0`}>
+                    <RecordCell title={[item.sku, item.itemName, item.specification].filter(Boolean).join(" · ")} under={[item.itemName, item.category || copy("Uncategorized"), unitLabel(item.baseUnit)]}>
+                      <EntityLink kind="item" id={item.itemId} className={tableLinkClass}>{item.sku}</EntityLink>
+                      {/* An item in use is the usual case, so only one switched off says so. */}
+                      {item.status !== "active" && <span className="ml-2"><StatusChip label={statusLabel(item.status)} tone="neutral" /></span>}
+                    </RecordCell>
                   </td>
-                  <td className={`${tdNameClass} max-w-[260px]`} title={item.specification ? `${item.itemName} · ${item.specification}` : item.itemName}>
-                    <div className="truncate font-medium" style={{ color: A.label }}>{item.itemName}</div>
-                    {item.specification && <div className="truncate text-[11px]" style={{ color: A.sub }}>{item.specification}</div>}
-                  </td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }}>{item.category || copy("Uncategorized")}</td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }}>{unitLabel(item.baseUnit)}</td>
                   <td className={tdNumericRightClass}>
                     {quantity(item.safetyStock)} / {hasReorderPoint(item) ? quantity(item.reorderPoint) : <span title={copy("Not set: the reorder list does not check this item")} style={{ color: A.gray2 }}>{NOT_PROVIDED}</span>}
                   </td>
                   <td className={tdNumericRightClass}>{quantity(item.minimumOrderQuantity)}</td>
                   <td className={tdNumericRightClass}>{item.purchaseLeadTimeDays > 0 ? copy("{count} days", { count: quantity(item.purchaseLeadTimeDays) }) : <span style={{ color: A.gray2 }}>{NOT_PROVIDED}</span>}</td>
-                  <td className={`${tdNameClass} max-w-[200px] truncate`}>
+                  <td className={`${tdNameClass} max-w-[140px] truncate min-[900px]:max-w-[280px]`} title={item.defaultSupplierId ? supplierLabel(item.defaultSupplierId) : undefined}>
                     {item.defaultSupplierId
                       ? <EntityLink kind="supplier" id={item.defaultSupplierId} className={tableLinkClass}>{supplierLabel(item.defaultSupplierId)}</EntityLink>
                       : <span style={{ color: A.gray2 }}>{NOT_PROVIDED}</span>}
                   </td>
-                  <td className={tdNowrapClass}>
-                    {item.status === "active"
-                      ? <Chip label={statusLabel(item.status)} color={A.green} bg="#f0faf4" />
-                      : <Chip label={statusLabel(item.status)} color={A.gray1} bg={A.gray6} />}
-                  </td>
-                  <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                    <div className="flex items-center gap-1.5">
-                      <button type="button" onClick={() => setSelected(item)} className="rounded-md bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-600">
-                        {copy("View")}
-                      </button>
-                      {canEdit && (
-                        <button
-                          type="button"
-                          className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium"
-                          onClick={() => {
-                            setSelected(item);
-                            startEditing(item);
-                          }}
-                        >
-                          {copy("编辑")}
-                        </button>
-                      )}
-                    </div>
-                  </td>
+                  {canEdit && (
+                    // fc-menu-cell: on a phone card it stands in the corner.
+                    <td className={`fc-menu-cell ${tdNowrapClass} text-right`}>
+                      <button type="button" className={rowActionClass.neutral} aria-label={`${copy("编辑")} ${item.sku}`} onClick={() => { setSelected(item); startEditing(item); }}>{copy("编辑")}</button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         <ListPager page={paged.page} pageSize={ITEM_PAGE_SIZE} total={shown.length} onPage={paged.setPage} testId="item-list-pager" />
-      </Card>
+      </ListCard>
     </div>
   );
 }

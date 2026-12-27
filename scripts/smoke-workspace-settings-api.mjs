@@ -134,7 +134,7 @@ try {
 
   const settings = await request(base, "/api/settings-runtime", { token });
   // Supplier invoices keep the supplier's own number, so they have no rule.
-  for (const name of ["Return Request", "Return Authorization", "Return Posting", "Customer Invoice", "Credit Memo / Credit Note", "Purchase Order", "Sales Order"]) {
+  for (const name of ["Return Request", "Return Authorization", "Return Posting", "Customer Invoice", "Customer Credit Note", "Purchase Order", "Sales Order"]) {
     assert.ok(settings.numbering.rules.some(rule => rule.document === name), `missing numbering rule ${name}`);
   }
   for (const name of ["Return Authorization", "Supplier Invoice Match Exception", "Payable Approval", "Customer Credit Note Approval"]) {

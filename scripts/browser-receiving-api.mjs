@@ -5,6 +5,7 @@ import { createServer as createNetServer } from 'node:net'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import EmbeddedPostgres from 'embedded-postgres'
+import { CUSTOMER_NAMESPACE } from '../server/domain/master-data-commands.mjs'
 import { createPrismaClient } from '../server/persistence/prisma-client.mjs'
 import { answerLegacySignInThroughEmailLink, productionHarnessMailEnv, productionHarnessMailer } from './test-support/production-harness.mjs'
 import { createTempClusterDirectory } from './test-support/temp-cluster.mjs'
@@ -41,9 +42,11 @@ async function cleanup() {
 
 try {
   await pg.initialise(); await pg.start(); await pg.createDatabase(database)
-  Object.assign(process.env, { DATABASE_URL: url, DATABASE_URL_TEST: url, FLOWCHAIN_PERSISTENCE_MODE: 'database', FLOWCHAIN_ENABLE_DB_RECEIVING_POSTING: 'true', FLOWCHAIN_ENABLE_DATA_IMPORT: 'true', FLOWCHAIN_DEFAULT_TENANT_ID: tenantId, FLOWCHAIN_ALLOW_LOCAL_ACTOR_BOOTSTRAP: 'false', FLOWCHAIN_LOCAL_SESSION_SECRET: `browser-${randomUUID()}`, FLOWCHAIN_ATTACHMENT_STORAGE_PROVIDER: 'local', FLOWCHAIN_UPLOAD_STORAGE_DIR: join(directory, 'attachments'), FLOWCHAIN_ALLOW_TEST_TEMP_ATTACHMENT_STORAGE: 'true', FLOWCHAIN_COMMIT_SHA: 'receiving-browser-smoke', FLOWCHAIN_BRANCH: 'test/receiving-browser-smoke', FLOWCHAIN_ENABLE_DB_MOBILE_SYNC: 'false', SCM_API_PORT: String(apiPort), ...productionHarnessMailEnv(), NODE_ENV: 'production' })
+  Object.assign(process.env, { DATABASE_URL: url, DATABASE_URL_TEST: url, FLOWCHAIN_PERSISTENCE_MODE: 'database', FLOWCHAIN_ENABLE_DB_RECEIVING_POSTING: 'true', FLOWCHAIN_ENABLE_DATA_IMPORT: 'true', FLOWCHAIN_STANDING_INSTRUCTIONS: 'true', FLOWCHAIN_DEFAULT_TENANT_ID: tenantId, FLOWCHAIN_ALLOW_LOCAL_ACTOR_BOOTSTRAP: 'false', FLOWCHAIN_LOCAL_SESSION_SECRET: `browser-${randomUUID()}`, FLOWCHAIN_ATTACHMENT_STORAGE_PROVIDER: 'local', FLOWCHAIN_UPLOAD_STORAGE_DIR: join(directory, 'attachments'), FLOWCHAIN_ALLOW_TEST_TEMP_ATTACHMENT_STORAGE: 'true', FLOWCHAIN_COMMIT_SHA: 'receiving-browser-smoke', FLOWCHAIN_BRANCH: 'test/receiving-browser-smoke', FLOWCHAIN_ENABLE_DB_MOBILE_SYNC: 'false', SCM_API_PORT: String(apiPort), ...productionHarnessMailEnv(), NODE_ENV: 'production' })
   await execFileAsync(node, [prismaCli, 'migrate', 'deploy'], { cwd: root, env: process.env, maxBuffer: 10 * 1024 * 1024 })
   prisma = await createPrismaClient(process.env)
+  // Sales orders can be written here, as an imported one is shown to refuse it.
+  process.env.FLOWCHAIN_ENABLE_DB_OUTBOUND_POSTING = 'true'
   await prisma.tenant.create({ data: { id: tenantId, name: 'Receiving Browser Tenant' } })
   await prisma.user.create({ data: { id: actorId, tenantId, email, name: 'Kim', role: 'manager', jobTitle: 'Supply Chain Manager' } })
   await prisma.warehouse.create({ data: { id: 'browser-warehouse', tenantId, code: 'BROWSER-WH', name: 'Browser Warehouse', status: 'active' } })
@@ -51,6 +54,8 @@ try {
   await prisma.item.create({ data: { id: 'browser-item', tenantId, sku: 'BROWSER-SKU', name: 'Browser Item', unit: 'EA' } })
   // The item on the orders the open purchase order import brings in.
   await prisma.item.create({ data: { id: 'browser-import-item', tenantId, sku: 'BROWSER-IMPORT-SKU', name: 'Browser Pallet', unit: 'EA' } })
+  // The customer on the past sales orders the sales history import brings in.
+  await prisma.runtimeRecord.create({ data: { id: 'browser-import-customer', tenantId, namespace: CUSTOMER_NAMESPACE, recordKey: 'CUST-BROWSER', payload: { id: 'browser-import-customer', code: 'CUST-BROWSER', name: 'Redwood Retail', currency: 'USD', status: 'active' } } })
   // Master data for the purchase request to purchase order click-through.
   await prisma.supplier.create({ data: { id: 'browser-supplier', tenantId, code: 'SUP-BROWSER', name: 'Browser Packaging Supply', status: 'active', metadata: { defaultCurrency: 'USD' } } })
   await prisma.item.create({ data: { id: 'browser-pr-item', tenantId, sku: 'BROWSER-PR-SKU', name: 'Browser Carton', unit: 'EA', preferredSupplierId: 'browser-supplier', metadata: { defaultWarehouseId: 'browser-warehouse', referencePrice: '4.25' } } })
@@ -77,6 +82,13 @@ try {
     { id: 'browser-change-1', itemId: 'browser-crate', sku: 'BROWSER-CRATE', itemName: 'Browser Crate', orderedQuantity: '10', receivedQuantity: '4', unit: 'EA', unitPrice: '10', amount: '100' },
     { id: 'browser-change-2', sku: 'BROWSER-STRAP', itemName: 'Browser Strap', orderedQuantity: '5', receivedQuantity: '0', unit: 'EA', unitPrice: '10', amount: '50' },
   ] } } })
+  // Two items to order now, one of them without a price, for the standing instruction that drafts them.
+  const { saveItemSupplier } = await import('../server/domain/master-data-commands.mjs')
+  for (const [id, sku, name, referencePrice] of [['browser-tape', 'BROWSER-TAPE', 'Browser Tape', 4], ['browser-film', 'BROWSER-FILM', 'Browser Film', null]]) {
+    await prisma.item.create({ data: { id, tenantId, sku, name, unit: 'EA', reorderPoint: 20, orderUpToLevel: 50, metadata: { defaultWarehouseId: 'browser-warehouse' } } })
+    await prisma.inventoryBalance.create({ data: { id: `${id}-balance`, tenantId, itemId: id, sku, itemName: name, warehouseId: 'browser-warehouse', warehouseKey: 'browser-warehouse', location: 'A-01', locationKey: 'a-01', onHandQuantity: '5', reservedQuantity: '0', availableQuantity: '5', unit: 'EA' } })
+    await saveItemSupplier(prisma, id, null, { supplierId: 'browser-supplier', preferred: true, leadTimeDays: 7, minimumOrderQuantity: 1, referencePrice, currency: 'USD' }, actorId, { tenantId })
+  }
   const { createScmServer } = await import('../server/scm-api.mjs')
   // Production mode refuses the email-only sign-in; the harness answers it
   // through a real email-link confirm so the browser specs keep working.

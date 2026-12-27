@@ -34,7 +34,7 @@ test('the sales order list shows one status per order, never "Not reserved" for 
 
 test('every status the outbound policy can store gives one labelled status in both languages', () => {
   const shapes = [[[4, 0, 0]], [[4, 2, 0]], [[4, 4, 0]], [[4, 0, 2]], [[4, 2, 2]], [[4, 0, 4]], [[4, 0, 4], [3, 0, 0]], [[4, 4, 0], [3, 0, 0]], [[4, 0, 4], [3, 3, 0]]]
-  for (const workflowStatus of ['draft', 'confirmed', 'on_hold', 'cancelled']) {
+  for (const workflowStatus of ['draft', 'confirmed', 'on_hold', 'closed', 'cancelled']) {
     for (const quantities of shapes) {
       const lines = quantities.map(([orderedQuantity, reservedQuantity, fulfilledQuantity]) => ({ orderedQuantity, reservedQuantity, fulfilledQuantity }))
       const statuses = { workflowStatus, ...outboundOrderStatuses(lines) }

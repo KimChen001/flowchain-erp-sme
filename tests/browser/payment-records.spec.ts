@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { payButton } from "./invoice-page";
 
 // Payments made or received outside FlowChain are recorded on the bill or the
 // invoice they settle (docs/bills-invoices-and-accounting-handoff.md, step 2):
@@ -35,9 +36,11 @@ async function run(page: Page, id: string, reason?: string) {
 // outstanding), reads what it would leave and records it: one step, no
 // separate Preview (round 8b).
 async function recordPayment(page: Page, { amount, reference, status }: { amount?: (offered: number) => string; reference: string; status: RegExp }) {
-  await page.getByTestId("payment-record").click();
+  await payButton(page).click();
   await expect(page.getByTestId("payment-preview")).toHaveCount(0);
+  // Also straight after Cancel, the form offers what is outstanding.
   const field = page.getByTestId("payment-amount");
+  await expect(field).not.toHaveValue("");
   if (amount) await field.fill(amount(Number(await field.inputValue())));
   await page.getByTestId("payment-method").selectOption("check");
   await page.getByTestId("payment-reference").fill(reference);
@@ -60,13 +63,21 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
   await run(page, "invoice-approve");
 
   const payable = page.getByTestId("supplier-invoice-payable");
-  await expect(payable.getByTestId("payment-records-empty")).toBeVisible();
-  // With nothing left to do on the invoice itself, it points to the payment.
-  await expect(page.getByTestId("supplier-invoice-next")).toContainText(/Next: record the payment|下一步：登记付款/);
+  // Nothing paid yet: the payable's number and what is owed, on one line.
+  await expect(payable.getByTestId("payment-totals")).toHaveText(/^AP-UI-PAY-BILL · (Outstanding|未结) \S+$/);
+  // One state, one word: "To pay" at the top of the invoice and on its payable.
+  await expect(payable.getByTestId("supplier-invoice-payable-status")).toContainText(/To pay|待付款/);
+  await expect(payable.getByTestId("supplier-invoice-payable-status")).not.toContainText(/Approved|已批准/);
+  // With nothing left to do on the invoice itself, its step is the payment:
+  // the button at the top opens the same form below.
+  await expect(page.getByTestId("supplier-invoice-pay")).toHaveText(/^(Record payment|登记付款)$/);
+  await page.getByTestId("supplier-invoice-pay").click();
+  await expect(payable.getByTestId("payment-record-panel")).toBeVisible();
+  await payable.getByTestId("payment-record-panel").getByRole("button", { name: /^(Cancel|取消)$/ }).click();
   // The form follows the form standard: required marks, the amount as the
   // currency writes it, a bank transfer by default, and Confirm that checks
   // the fields itself, with the message under the field.
-  await page.getByTestId("payment-record").click();
+  await payButton(page).click();
   await expect(page.getByTestId("payment-amount")).toHaveValue(/^\d+\.\d{2}$/);
   await expect(page.getByTestId("payment-amount")).toHaveAttribute("aria-required", "true");
   // A bank transfer first; outside US dollars, no ACH.
@@ -89,7 +100,7 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
   // The form offers what is still outstanding: paying it settles the bill.
   await recordPayment(page, { reference: "CHK-1002", status: /Paid|已结清/ });
   await expect(payable.getByTestId("payment-row")).toHaveCount(2);
-  await expect(page.getByTestId("payment-record")).toHaveCount(0);
+  await expect(payButton(page)).toHaveCount(0);
   // Paid in full shows on the invoice too.
   await expect(page.getByTestId("supplier-invoice-status")).toContainText(/Paid|已结清/);
 
@@ -100,7 +111,7 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
   await expect(bounced).toContainText(/Voided|已作废/);
   await expect(bounced).toContainText("Check bounced");
   await expect(payable).toContainText(/Partly paid|部分付款/);
-  await expect(page.getByTestId("payment-record")).toBeVisible();
+  await expect(payButton(page)).toBeVisible();
 
   // The supplier invoice list says where the payment stands, not "Approved",
   // and its Partly paid card lists it.
@@ -112,7 +123,7 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
   // Bills to pay link back to their bill, which opens at its payment card
   // and links back to the payables.
   await page.goto("/app/finance/payables");
-  await page.getByTestId("operational-finance-payable-list").getByRole("link", { name: "AP-UI-PAY-BILL" }).click();
+  await page.getByTestId("operational-finance-payable-list").getByRole("link", { name: "UI-PAY-BILL" }).click();
   await expect(page).toHaveURL(/\/app\/procurement\/bills\/[0-9a-f-]{36}\?returnTo=%2Fapp%2Ffinance%2Fpayables$/);
   await expect(page.getByTestId("supplier-invoice-payable")).toBeInViewport();
   await page.getByTestId("back-to-payables").click();
@@ -139,7 +150,7 @@ test("a customer payment settles the receivable of an issued invoice", async ({ 
   await expect(receivable).toContainText(`AR-${invoiceNumber}`);
   // Issued, nothing received yet: the invoice reads To be paid and points to the payment.
   await expect(page.getByTestId("customer-invoice-status")).toContainText(/To be paid|待收款/);
-  await expect(page.getByTestId("customer-invoice-next")).toBeVisible();
+  await expect(page.getByTestId("customer-invoice-pay")).toBeVisible();
   await recordPayment(page, { reference: "WIRE-77", status: /Paid|已结清/ });
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: /Customer payment of .+ recorded|已登记收款 / })).toBeVisible();
   await expect(receivable.getByTestId("payment-row")).toHaveCount(1);
@@ -148,6 +159,7 @@ test("a customer payment settles the receivable of an issued invoice", async ({ 
   await expect(page.getByTestId("customer-invoice-status")).toContainText(/Paid|已结清/);
   await expect(page.getByTestId("customer-invoice-status")).not.toContainText(/Issued|已开具/);
   await expect(page.getByTestId("customer-invoice-no-actions")).toContainText(/Paid in full|已全额收款/);
+  await page.getByTestId("customer-invoice-history-toggle").click();
   await expect(page.getByTestId("customer-invoice-history-payment")).toContainText("WIRE-77");
 
   // The invoice list says Paid too, and its Paid filter lists it.

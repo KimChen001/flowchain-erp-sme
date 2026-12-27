@@ -14,7 +14,7 @@ type Props = {
   className?: string;
   exists?: boolean;
   returnLabel?: string;
-  /** The document number when the payload carries it (purchase requests, RFQs and purchase orders). */
+  /** The document number when the payload carries it; the link is named by it. */
   number?: string | null;
 };
 
@@ -26,7 +26,9 @@ export function BusinessEntityLink({ entityType, entityId, children, className =
   const backLabel = useBackLabel();
   const value = entityId?.trim();
   // Purchase requests, RFQs and purchase orders are shown by their number; the id stays in the link.
-  const shown = useDocumentNumber(isDocumentNumberType(entityType) ? entityType : null, value, number) || value;
+  const documentNumber = useDocumentNumber(isDocumentNumberType(entityType) ? entityType : null, value, number);
+  // Any other record is named by the number it is given.
+  const shown = (isDocumentNumberType(entityType) ? documentNumber : number?.trim()) || value;
   const text = children === undefined || children === null || children === value ? shown : children;
   if (!value || !exists) return <span className={className || undefined}>{value ? text : children ?? "—"}</span>;
   const route = businessEntityRouteRegistry[entityType];

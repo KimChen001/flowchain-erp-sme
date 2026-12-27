@@ -69,3 +69,40 @@ test('viewer and buyer mutations are denied and stable command errors are saniti
   await handleOutboundRoute(failed.ctx)
   assert.deepEqual(failed.response, { status: 422, payload: { code: 'RESERVATION_INSUFFICIENT_AVAILABLE', message: 'Insufficient available inventory.' } })
 })
+
+test('closing what is left of an order and reopening it pass the reason, version and signed identity', async () => {
+  const calls = []
+  const record = (name) => async (input, context) => { calls.push([name, input, context.identity.tenantId]); return { ok: name } }
+  const command = { previewSalesOrderRemainderClose: record('preview'), closeSalesOrderRemainder: record('close'), reopenSalesOrder: record('reopen') }
+  const body = { tenantId: 'forged', expectedOrderVersion: 4, reasonCode: 'cannot_supply', note: 'Out of season', idempotencyKey: 'idem-c' }
+  for (const action of ['close-preview', 'close', 'reopen']) {
+    const call = route({ path: `/api/sales/orders/SO%2F1/${action}`, body, command })
+    assert.equal(await handleOutboundRoute(call.ctx), true)
+    assert.equal(call.response.status, 200)
+  }
+  assert.deepEqual(calls, [
+    ['preview', { salesOrderId: 'SO/1' }, 'tenant-signed'],
+    ['close', { salesOrderId: 'SO/1', expectedOrderVersion: 4, reasonCode: 'cannot_supply', note: 'Out of season', idempotencyKey: 'idem-c' }, 'tenant-signed'],
+    ['reopen', { salesOrderId: 'SO/1', expectedOrderVersion: 4, idempotencyKey: 'idem-c' }, 'tenant-signed'],
+  ])
+  const off = route({ path: '/api/sales/orders/SO-1/close', env: { FLOWCHAIN_ENABLE_DB_OUTBOUND_POSTING: 'false' }, command })
+  await handleOutboundRoute(off.ctx)
+  assert.equal(off.response.payload.code, 'OUTBOUND_CAPABILITY_NOT_AVAILABLE')
+})
+
+test('changing a confirmed order passes only what was asked for, with the version and signed identity', async () => {
+  const calls = []
+  const command = { async changeSalesOrder(input, context) { calls.push([input, context.identity.tenantId]); return { ok: true } } }
+  const change = { reason: 'Customer asked', lines: [{ salesOrderLineId: 'L-1', quantity: '5' }], addedLines: [], promisedDate: '2027-02-01' }
+  const call = route({ path: '/api/sales/orders/SO%2F1/changes', body: { tenantId: 'forged', workflowStatus: 'closed', expectedOrderVersion: 4, idempotencyKey: 'idem-r', ...change }, command })
+  assert.equal(await handleOutboundRoute(call.ctx), true)
+  assert.equal(call.response.status, 200)
+  assert.deepEqual(calls, [[{ salesOrderId: 'SO/1', expectedOrderVersion: 4, idempotencyKey: 'idem-r', ...change }, 'tenant-signed']])
+  // A refusal says which field it is about, for the form to mark.
+  const refused = route({ path: '/api/sales/orders/SO-1/changes', body: change, command: { async changeSalesOrder() { throw new OutboundCommandError('SALES_ORDER_QUANTITY_BELOW_SHIPPED', '2 have shipped.', 422, [{ field: 'lines.0.quantity', shipped: '2.0000' }]) } } })
+  await handleOutboundRoute(refused.ctx)
+  assert.deepEqual([refused.response.status, refused.response.payload.code, refused.response.payload.details], [422, 'SALES_ORDER_QUANTITY_BELOW_SHIPPED', [{ field: 'lines.0.quantity', shipped: '2.0000' }]])
+  const off = route({ path: '/api/sales/orders/SO-1/changes', env: { FLOWCHAIN_ENABLE_DB_OUTBOUND_POSTING: 'false' }, command })
+  await handleOutboundRoute(off.ctx)
+  assert.equal(off.response.payload.code, 'OUTBOUND_CAPABILITY_NOT_AVAILABLE')
+})

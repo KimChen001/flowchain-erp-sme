@@ -24,8 +24,8 @@ test('the list shows metrics without tiers or suggestions, and metrics follow th
   await page.getByLabel('Search suppliers', { exact: true }).fill(String(stamp));
   const row = (name: string) => page.getByRole('row').filter({ hasText: name });
   await expect(row(source)).toHaveCount(1);
-  // Columns: supplier (code and name), categories, owner, spend, open POs, ...
-  await expect(row(source).locator('td').nth(3)).toHaveText('CN¥0.00');
+  // Columns: supplier (its code, categories and owner under its name), spend, open POs, ...
+  await expect(row(source).locator('td').nth(1)).toHaveText('CN¥0.00');
   await expect(row(source).getByTestId('supplier-tier-chip')).toHaveCount(0);
   await expect(page.getByTestId('supplier-suggestion-differs')).toHaveCount(0);
   await expect(page.getByTestId('supplier-review-suggestions-open')).toHaveCount(0);
@@ -43,8 +43,8 @@ test('the list shows metrics without tiers or suggestions, and metrics follow th
   await viewer.goto('/app/master-data/suppliers');
   await viewer.getByLabel('Search suppliers', { exact: true }).fill(String(stamp));
   const viewerRow = viewer.getByRole('row').filter({ hasText: source });
-  await expect(viewerRow.locator('td').nth(3)).toHaveText('—');
-  await expect(viewerRow.locator('td').nth(4)).toHaveText('0');
+  await expect(viewerRow.locator('td').nth(1)).toHaveText('—');
+  await expect(viewerRow.locator('td').nth(2)).toHaveText('0');
 });
 
 async function createSupplier(page: Page, headers: Record<string, string>, code: string, name: string) {
@@ -74,8 +74,8 @@ test('Supplier evaluation filters by tier, and a manager sets a tier there with 
   await expect(row(brook).getByTestId('supplier-tier-chip')).toHaveText('Tier 2');
   await expect(row(alder).getByTestId('supplier-tier-chip')).toHaveText('Not tiered');
   // The indicators sit beside the tier: no orders yet, so no spend and no open POs.
-  await expect(row(alder).locator('td').nth(3)).toHaveText('CN¥0.00');
-  await expect(row(alder).locator('td').nth(4)).toHaveText('0');
+  await expect(row(alder).locator('td').nth(1)).toHaveText('CN¥0.00');
+  await expect(row(alder).locator('td').nth(2)).toHaveText('0');
   await expect(page.getByTestId('supplier-evaluation-count')).toHaveText('2 suppliers, 2 shown');
 
   // Tier is a dropdown filter.
@@ -111,7 +111,7 @@ test('Supplier evaluation filters by tier, and a manager sets a tier there with 
   await viewer.getByLabel('Search suppliers', { exact: true }).fill(String(stamp));
   const viewerRow = viewer.getByRole('row').filter({ hasText: alder });
   await expect(viewerRow.getByTestId('supplier-tier-chip')).toHaveText('Tier 1');
-  await expect(viewerRow.locator('td').nth(3)).toHaveText('—');
+  await expect(viewerRow.locator('td').nth(1)).toHaveText('—');
   await expect(viewer.getByTestId('supplier-evaluation-set-tier')).toHaveCount(0);
 
   // In Chinese the tabs and the tier filter read in Chinese.
@@ -151,7 +151,7 @@ test('Supplier prices lists every item-supplier link and hides the reference pri
   await expect(row).toHaveCount(1);
   await expect(row.getByRole('link', { name: `PRC-${stamp}` })).toHaveAttribute('href', `/app/master-data/items/${itemId}`);
   await expect(row.getByRole('link', { name: `Cedar Valves ${stamp}` })).toHaveAttribute('href', `/app/master-data/suppliers/${supplier.id}`);
-  await expect(row.getByTestId('item-supplier-price')).toHaveText('12.50');
+  await expect(row.getByTestId('item-supplier-price')).toHaveText('$12.50');
   await expect(row).toContainText(`CV-${stamp}`);
   await expect(row).toContainText('9 days');
   await expect(row).toContainText('Preferred');

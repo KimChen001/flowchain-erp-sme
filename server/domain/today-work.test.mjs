@@ -68,6 +68,9 @@ function firstDay(now = MORNING, overrides = {}) {
 test('a purchase order due today with 20 of 50 still to come is due today, not overdue', () => {
   const work = firstDay()
   assert.equal(work.today, '2026-10-07')
+  // How many of each kind: these few rows are all sent, so they are the count.
+  assert.ok(work.items.length > 1 && work.items.length === work.total)
+  assert.deepEqual(work.byKind, Object.fromEntries([...new Set(work.items.map((item) => item.kind))].map((kind) => [kind, work.items.filter((item) => item.kind === kind).length])))
   const order = work.items.find((item) => item.recordId === 'PO-ID-1')
   assert.equal(order.kind, 'purchase_order_due')
   assert.equal(order.label, 'PO-42AA497A')

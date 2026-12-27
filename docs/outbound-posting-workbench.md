@@ -47,6 +47,8 @@ Unposted draft/ready shipments can be cancelled with reason and preview. Dealloc
 
 A draft, confirmed or on-hold sales order with no posted shipment can be cancelled (`sales_order.cancel`, reason required) through `POST /api/sales/orders/:id/cancel-preview` and `/cancel`. In one SERIALIZABLE transaction the order's unposted shipments are cancelled, every active reservation is released, the reserved quantity returns to available on its balance, and the order becomes `cancelled` with `not_reserved`. No inventory movement is written. An order with a posted shipment is refused with `SALES_ORDER_HAS_POSTED_SHIPMENTS`; reverse the shipment first. The order workbench returns `canCancel`.
 
+A confirmed or on-hold order that shipped in part can be closed for the rest (`sales_order.cancel`) through `POST /api/sales/orders/:id/close-preview` and `/close`, with a `reasonCode` (`customer_cancelled`, `cannot_supply`, `substituted` or `other`; a `note` is required for `other`). It releases stock as a cancellation does, keeps the ordered and shipped quantities, records each line's `closedQuantity`, and sets the order to `closed`. `POST /api/sales/orders/:id/reopen` takes that back and reserves nothing. Posting an order's last shipment also closes it, and reversing that shipment returns it to `confirmed`; a shipment of an order closed for the rest is reversed only after the order is reopened (`SALES_ORDER_REMAINDER_CLOSED`). A closed order has no open demand, and sales reports count what shipped of it. Orders shipped in full before this rule stay `confirmed`; every page shows both as Fulfilled. The workbench returns `canCloseRemainder` and `canReopen`.
+
 ## 11. Posting Preview
 
 The server preview shows InventoryBalance, reservation, order line, shipment status, and facts to create. Available does not fall again at posting because on-hand and reserved decrease together.
@@ -132,3 +134,16 @@ Outbound Smart Links target formal inventory balance or movement routes only whe
 ## 31. Warehouse-scoped audit projection
 
 Tenant-level lifecycle events remain visible only after warehouse identifiers and transaction metadata are removed. Reservation, shipment, and inventory transaction audit events are projected from authoritative reservation, allocation, balance, and movement facts. A multi-warehouse transaction event is visible only when the actor can read every involved warehouse. Hidden events contribute neither serialized IDs nor evidence and Smart Link counts, preventing timing and quantity inference.
+
+## 32. Changing a confirmed order
+
+A confirmed or on-hold order with something left to ship can be changed through `POST /api/sales/orders/:id/changes` (`sales_order.revise`, reason required): the quantity and unit price of a line, lines added and removed, and the promised date. It applies at once, since sales orders have no approval; `server/domain/sales-order-revision.mjs` holds the rules and `src/modules/sales/orderChange.ts` shows the same ones in the dialog.
+
+- A quantity cannot go below what shipped (`SALES_ORDER_QUANTITY_BELOW_SHIPPED`), nor below that plus what is on a shipment that is not posted (`SALES_ORDER_LINE_IN_SHIPMENT`).
+- Stock reserved beyond the new quantity is released in the same SERIALIZABLE transaction, newest reservation first. Nothing is reserved by a change.
+- A line on a customer invoice that is not cancelled keeps its price (`SALES_ORDER_PRICE_INVOICED`).
+- A line with nothing shipped can be removed while another stays (`SALES_ORDER_LINE_REQUIRED`). Its row is kept with quantity 0 and `metadata.removedAt`, because released reservations still point to it; the `SalesOrderLine_quantity_check` constraint allows 0 for such a row only. Order reads, demand and reports leave it out.
+- A restricted customer's order can become smaller, not bigger (`SALES_ORDER_CUSTOMER_RESTRICTED`).
+- When nothing is left to ship, the order closes as it does when its last shipment posts.
+
+The `sales_order_changed` audit record keeps the values before and after, and the order timeline says them in words. The workbench returns `canChange`.

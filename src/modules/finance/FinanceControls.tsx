@@ -37,6 +37,7 @@ const STATUS_KEYS: Record<string, TranslationKey> = {
   disputed: "finance.status.disputed",
   partially_settled: "finance.status.partially_settled",
   settled: "finance.status.settled",
+  credited: "finance.status.credited",
   recorded: "finance.status.recorded",
   voided: "finance.status.voided",
   variance_approved: "finance.status.variance_approved",
@@ -58,6 +59,10 @@ export const shownBillStatus = (row: { status?: unknown; matchStatus?: unknown; 
   if (status === "exception" && row.matchStatus === "variance_approved") return "variance_approved";
   return status;
 };
+
+// The status a payable shows: one with nothing paid yet reads "To pay", in
+// the word its invoice uses. The stored status (approved) does not change.
+export const shownPayableStatus = (status: unknown) => (status === "approved" ? "to_pay" : String(status || ""));
 
 // The status a customer invoice shows. Once issued, where its payment stands
 // (to_be_paid, partially_settled, settled): the server's paymentStatus, else
@@ -109,11 +114,13 @@ export function StatusChip({ status }: { status: string }) {
 // and Preview or Confirm with it empty puts that message under the field
 // without asking the server. note: one line on what confirming also does.
 // afterRun: a follow-up after the operation succeeded, given the same body.
-export function TwoStepAction({ label, testId, previewUrl, runUrl, payload, reasonLabel, reasonMaxLength, reasonRequired, note, afterRun, onDone, tone = "primary", issueText, issueDetail, oneStep = false }: {
+// onStale: someone else changed the record first (409), so the caller reads it
+// again; the panel keeps the message, and the next try sends the new version.
+export function TwoStepAction({ label, testId, previewUrl, runUrl, payload, reasonLabel, reasonMaxLength, reasonRequired, note, afterRun, onDone, onStale, tone = "primary", issueText, issueDetail, oneStep = false }: {
   label: string; testId: string; previewUrl: string; runUrl: string; payload: () => Record<string, unknown>;
   reasonLabel?: string; reasonMaxLength?: number; reasonRequired?: string; note?: ReactNode;
   afterRun?: (body: Record<string, unknown>) => Promise<void>;
-  onDone: () => void; tone?: "primary" | "secondary" | "danger";
+  onDone: () => void; onStale?: () => void; tone?: "primary" | "secondary" | "danger";
   issueText?: (code: string | undefined) => string | undefined;
   issueDetail?: (issue: Issue) => ReactNode;
   oneStep?: boolean;
@@ -186,6 +193,7 @@ export function TwoStepAction({ label, testId, previewUrl, runUrl, payload, reas
       return true;
     } catch (cause) {
       setError(cause instanceof ApiError ? failure(cause) : t("finance.loadFailed"));
+      if (cause instanceof ApiError && cause.status === 409) onStale?.();
       // The preview no longer holds (another change got there first): preview again before confirming.
       setPlan(null);
       return false;

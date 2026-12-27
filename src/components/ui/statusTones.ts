@@ -19,7 +19,7 @@ export type StatusTone = "success" | "warning" | "danger" | "info" | "neutral";
 const TONES: Record<StatusTone, string[]> = {
   success: [
     "approved", "matched", "variance_approved", "recorded", "auto_matched", "converted", "completed", "fully_received", "received",
-    "fully_reserved", "fully_fulfilled", "fulfilled", "delivered", "awarded", "settled", "paid", "resolved", "posted", "passed",
+    "fully_reserved", "fully_fulfilled", "fulfilled", "delivered", "awarded", "settled", "credited", "paid", "resolved", "posted", "passed",
     "active", "available", "ok", "low", "response_recorded",
     "已批准", "已审批", "已匹配", "自动匹配", "已完成", "已转换", "已解决", "已入库", "已收货",
     "read", // a supplier email's other order, read on its own order

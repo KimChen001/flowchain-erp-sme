@@ -24,7 +24,7 @@ When eligible responses use more than one currency, the page displays: “报价
 
 ## Order of the page
 
-Quotes by supplier (total, delivery, terms, coverage, eligibility, revision), then the line-by-line comparison, then suppliers without a quote, then the award. **Choose a quote** in the header goes to the award. Once the award is recorded it comes first. A banner shows only when something stands in the way of comparing: no eligible quote, only one, or more than one currency.
+Quotes by supplier (total, delivery, terms, coverage, eligibility, revision). Coverage and eligibility have a column only when some quote is incomplete or cannot be compared. Then the line-by-line comparison, then suppliers without a quote, then the award. **Choose a quote** in the header goes to the award. Once the award is recorded it comes first. A banner shows only when something stands in the way of comparing: no eligible quote, only one, or more than one currency.
 
 ## Participation context
 

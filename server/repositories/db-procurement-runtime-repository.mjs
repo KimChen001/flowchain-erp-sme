@@ -1,11 +1,12 @@
 import { isImportedHistory } from "../domain/imported-history.mjs";
 import { linesOnPurchaseOrder } from "../domain/open-purchase-order.mjs";
+import { escapeLikePattern } from "../persistence/like-pattern.mjs";
 import { getPrismaClient } from "../persistence/prisma-client.mjs";
 import { createDbProcurementCommandService } from "../domain/procurement-db-command-service.mjs";
 import { receivingDecimalString, receivingDecimalUnits } from "../domain/receiving-transaction-policy.mjs";
 import { mapPurchaseRequest, mapRfq } from "./db-procurement-read-repository.mjs";
 import { readClientTimezone } from "../domain/tenant-timezone.mjs";
-import { isPurchaseOrderPending, isPurchaseOrderReceivable } from "../domain/procurement-status-authority.mjs";
+import { PURCHASE_REQUEST_STATUS, RFQ_STATUS, isPurchaseOrderPending, isPurchaseOrderReceivable } from "../domain/procurement-status-authority.mjs";
 import { ALLOCATION_READ_LIMIT, findManyWithinLimit, requireTenantId } from "./repository-read-scope.mjs";
 import { PROCUREMENT_DOCUMENT_READ_LIMIT, readPurchaseOrders, readReceipts, readSupplierInvoices } from "./procurement-document-reads.mjs";
 import { procurementDocumentNumber } from "../../shared/document-numbering.mjs";
@@ -67,8 +68,8 @@ const mapReceipt = (row, poNumberOf = () => ({})) => ({ id: row.id, documentNumb
 const mapSupplierInvoice = (row, poNumberOf = () => ({})) => ({ id: row.id, invoiceNumber: row.invoiceNumber, supplierId: row.supplierId, supplierName: row.supplierName, poId: row.relatedPoId, ...poNumberOf(row.relatedPoId), receiptId: row.relatedGrnId, relatedPo: row.relatedPoId, relatedGrn: row.relatedGrnId, amount: decimal(row.amount), totalAmount: decimal(row.totalAmount), currency: row.currency, status: row.status, matchStatus: row.matchStatus, varianceAmount: decimal(row.varianceAmount), invoiceDate: iso(row.invoiceDate), dueDate: iso(row.dueDate), createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt), lines: row.lines.map(line => ({ id: line.id, purchaseOrderLineId: line.purchaseOrderLineId, receivingLineId: line.receivingLineId, itemId: line.itemId, sku: line.sku, itemName: line.itemName, quantity: decimal(line.quantity), unitPrice: decimal(line.unitPrice), amount: decimal(line.amount), unit: line.unit })) });
 
 // snapshot()'s reads, newest change first, each kind that had more than was
-// read reported to onTruncated: purchase requests and RFQs, at most 500 of
-// each, and every purchase order, receipt and supplier invoice
+// read reported to onTruncated: the latest 500 purchase requests and RFQs with
+// every older one still open, and every purchase order, receipt and supplier invoice
 // (procurement-document-reads.mjs, up to PROCUREMENT_DOCUMENT_READ_LIMIT).
 // Lines come in one order everywhere, by id as the single-document reads have
 // them: without it an edited line would move and "Line 1" would be another.
@@ -79,6 +80,24 @@ const snapshotBounds = (filters) => {
   const limit = boundedBy(filters, 500);
   return (subject) => ({ limit, subject, onTruncated: filters.onTruncated });
 };
+const FINISHED_REQUESTS = [PURCHASE_REQUEST_STATUS.CONVERTED, PURCHASE_REQUEST_STATUS.REJECTED, PURCHASE_REQUEST_STATUS.CANCELLED];
+const FINISHED_RFQS = [RFQ_STATUS.CLOSED, RFQ_STATUS.CANCELLED];
+// The most open documents read on top of the latest ones. Past it none are
+// added, so what was read is still "the latest".
+export const OLDER_OPEN_DOCUMENTS_MAX = 2000;
+// The latest rows, and every older one still open: a request that waited
+// longest for its approval was the first to fall off the list, so Today did
+// not show it and its items read as not requested. openComplete tells the
+// reader that only finished documents were left out.
+async function readLatestAndOpen(delegate, query, { limit, subject, onTruncated }, finished) {
+  let cut = false;
+  const latest = await findManyWithinLimit(delegate, query, { limit, subject, onTruncated: () => { cut = true; } });
+  if (!cut) return latest;
+  const older = await delegate.findMany({ ...query, where: { ...query.where, status: { notIn: finished }, id: { notIn: latest.map(row => row.id) } }, take: OLDER_OPEN_DOCUMENTS_MAX + 1 });
+  const openComplete = older.length <= OLDER_OPEN_DOCUMENTS_MAX;
+  onTruncated?.({ subject, limit, ...(openComplete ? { openComplete } : {}) });
+  return openComplete ? [...latest, ...older] : latest;
+}
 const documentBounds = (filters) => ({ limit: boundedBy(filters, PROCUREMENT_DOCUMENT_READ_LIMIT), onTruncated: filters.onTruncated });
 
 export function createDbProcurementRuntimeRepository({ prisma, env = process.env } = {}) {
@@ -121,8 +140,8 @@ export function createDbProcurementRuntimeRepository({ prisma, env = process.env
       const query = snapshotQuery(tenantId);
       const bounded = snapshotBounds(filters);
       const [requestRows, rfqRows, rows, receivingRows, invoiceRows] = await Promise.all([
-        findManyWithinLimit(dbClient.purchaseRequest, query, bounded("purchase_requests")),
-        findManyWithinLimit(dbClient.rfq, query, bounded("rfqs")),
+        readLatestAndOpen(dbClient.purchaseRequest, query, bounded("purchase_requests"), FINISHED_REQUESTS),
+        readLatestAndOpen(dbClient.rfq, query, bounded("rfqs"), FINISHED_RFQS),
         readPurchaseOrders(dbClient, tenantId, documentBounds(filters)),
         readReceipts(dbClient, tenantId, documentBounds(filters)),
         readSupplierInvoices(dbClient, tenantId, documentBounds(filters)),
@@ -144,6 +163,18 @@ export function createDbProcurementRuntimeRepository({ prisma, env = process.env
       const timeZone = await readClientTimezone(dbClient, tenantId);
       const withInstant = (mapped, row) => ({ ...mapped, updatedAtInstant: iso(row.updatedAt) });
       return { purchaseRequests: requestRows.map(row => withInstant(mapPurchaseRequest(row, { timeZone }), row)), rfqs: rfqRows.map(row => withInstant(mapRfq(row, quotations, participations, { timeZone }), row)), supplierQuotations: [], purchaseOrders: rows.map(mapPo), receipts, receivingDocs: receipts, supplierInvoices, documentLinks: [], procurementFollowups: [] };
+    },
+    // Purchase requests and RFQs whose number, id or (for an RFQ) title holds
+    // q, newest change first, as the search lists them: a search beyond the
+    // latest ones snapshot() reads. The RFQs carry no supplier counts.
+    async searchRequestsAndRfqs({ tenantId: tenant, q = "", limit = 50 } = {}) {
+      const tenantId = requireTenantId({ tenantId: tenant });
+      const contains = escapeLikePattern(text(q));
+      if (!contains) return { purchaseRequests: [], rfqs: [] };
+      const dbClient = await client();
+      const matching = (fields) => ({ ...snapshotQuery(tenantId), where: { tenantId, OR: fields.map(field => ({ [field]: { contains, mode: "insensitive" } })) }, take: limit });
+      const [requests, rfqs, timeZone] = await Promise.all([dbClient.purchaseRequest.findMany(matching(["number", "id"])), dbClient.rfq.findMany(matching(["number", "id", "title"])), readClientTimezone(dbClient, tenantId)]);
+      return { purchaseRequests: requests.map(row => mapPurchaseRequest(row, { timeZone })), rfqs: rfqs.map(row => mapRfq(row, [], [], { timeZone })) };
     },
     // The allocation model's incoming over every record (design audit
     // 2026-11-15, L15): every

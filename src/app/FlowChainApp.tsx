@@ -17,6 +17,7 @@ import {
   Lock,
   X,
   ChevronRight,
+  Database,
   Menu,
 } from "lucide-react";
 import { navGroups, navItems } from "./routes.tsx";
@@ -96,6 +97,7 @@ import ContractsPage from "../modules/contracts/Page";
 import AiPanel, { type ActiveContext } from "../modules/ai-assistant/Panel";
 import type { AboutReport } from "../modules/ai-assistant/v2/aboutReport";
 import { AssistantPageContext, type AssistantOpenPage } from "../modules/ai-assistant/PageHelp";
+import type { ReportFinding } from "../modules/ai-assistant/v2/ReportFindingRow";
 // The records the assistant's panel can name as the page's record.
 const ASSISTANT_RECORD_TYPES = new Set(["supplier", "item", "rfq", "purchase_request", "purchase_order", "sales_order", "supplier_invoice", "receiving_doc"]);
 import SalesDemandPage from "../modules/sales/Page";
@@ -736,7 +738,7 @@ export default function FlowChainApp() {
     ? hasRoutePermission(activeRoute, effectivePermissionCodes)
     : false;
   // Mirrors the route gate below so in-page links are hidden instead of
-  // landing on the "Access denied" or "Capability unavailable" screens.
+  // landing on the "Access denied" or "Page not available" screens.
   const canOpenRoute = useCallback(
     (routeId: string) => {
       // A moved route answers for the page it now redirects to.
@@ -849,7 +851,8 @@ export default function FlowChainApp() {
   // page" button asks (modules/ai-assistant/PageHelp.tsx).
   const [aiPage, setAiPage] = useState<AssistantOpenPage | null>(null);
   const [aiPageQuestion, setAiPageQuestion] = useState<{ text: string } | null>(null);
-  const assistantPage = useMemo(() => ({ setPage: setAiPage, ask: (text: string) => setAiPageQuestion({ text }) }), []);
+  const [aiFindings, setAiFindings] = useState<ReportFinding[]>([]);
+  const assistantPage = useMemo(() => ({ setPage: setAiPage, ask: (text: string) => setAiPageQuestion({ text }), setFindings: setAiFindings }), []);
 
   useEffect(() => {
     setAiActiveContext((current) => {
@@ -1396,9 +1399,10 @@ export default function FlowChainApp() {
 
       {/* Main column */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Topbar */}
+        {/* Topbar. Above a table's sticky header (z 31, theme.css), which
+            would otherwise cover the menus that open from here. */}
         <header
-          className="h-12 flex items-center justify-between px-3 sm:px-6 shrink-0 bg-white"
+          className="relative z-[35] h-12 flex items-center justify-between px-3 sm:px-6 shrink-0 bg-white"
           style={{
             borderBottom: `1px solid ${A.border}`,
           }}
@@ -1419,16 +1423,17 @@ export default function FlowChainApp() {
             <span className="fc-label min-w-0 truncate font-medium" style={{ color: A.label }} title={workspaceName || user.company}>
               {workspaceName || user.company}
             </span>
-            {/* On a phone only a dot shows; its words stay for assistive technology. */}
-            {localStatus && <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-100 px-1.5 py-1 text-xs font-semibold leading-none text-amber-800 sm:px-2 sm:py-0.5 sm:leading-5" title={(() => { const badge = LOCAL_BADGE_COPY[language === "en-US" ? "en-US" : "zh-CN"]; return `${badge.user} ${user.email} · ${badge.data} ${localStatus.publicData ? localStatus.publicData.dataset.toUpperCase() : badge.none} · ${localStatus.universalIntakeEnabled ? badge.intakeOn : badge.intakeOff}`; })()}><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-600 sm:hidden" /><span className="sr-only sm:not-sr-only sm:whitespace-nowrap">{language === "en-US" ? "Local development" : "本地开发"}</span></span>}
+            {/* Below a desktop width only a dot shows; its words stay for assistive technology. */}
+            {localStatus && <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-100 px-1.5 py-1 text-xs font-semibold leading-none text-amber-800 lg:px-2 lg:py-0.5 lg:leading-5" title={(() => { const badge = LOCAL_BADGE_COPY[language === "en-US" ? "en-US" : "zh-CN"]; return `${badge.user} ${user.email} · ${badge.data} ${localStatus.publicData ? localStatus.publicData.dataset.toUpperCase() : badge.none} · ${localStatus.universalIntakeEnabled ? badge.intakeOn : badge.intakeOff}`; })()}><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-600 lg:hidden" /><span className="sr-only lg:not-sr-only lg:whitespace-nowrap">{language === "en-US" ? "Local development" : "本地开发"}</span></span>}
             {localStatus?.publicData && (
               <button
                 type="button"
                 data-testid="public-data-pill"
-                className="hidden shrink-0 items-center rounded-full bg-sky-100 px-2 py-0.5 text-xs font-semibold leading-5 text-sky-800 hover:bg-sky-200 sm:inline-flex"
+                className="inline-flex shrink-0 items-center rounded-full bg-sky-100 px-1.5 py-1 text-xs font-semibold leading-5 text-sky-800 hover:bg-sky-200 sm:px-2 sm:py-0.5"
                 onClick={() => setPublicDataReopen((value) => value + 1)}
               >
-                {t("publicData.pill")}
+                <Database aria-hidden="true" size={14} className="sm:hidden" />
+                <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">{t("publicData.pill")}</span>
               </button>
             )}
           </div>
@@ -1773,7 +1778,7 @@ export default function FlowChainApp() {
           >
             {localStatus?.publicData && (
               <div className={`mx-auto w-full ${contentMaxWidthClass}`}>
-                <PublicDataNoteBanner note={localStatus.publicData} reopen={publicDataReopen} />
+                <PublicDataNoteBanner note={localStatus.publicData} reopen={publicDataReopen} page={location.pathname} home={activeRoute?.moduleId === "overview"} />
               </div>
             )}
             <div
@@ -1812,10 +1817,10 @@ export default function FlowChainApp() {
                     </Card>
                   ) : activeRoute.directAccessBehavior === "LEGACY_UNAVAILABLE" ? (
                     // The retired imports pages are an unavailable module: the same
-                    // "Capability unavailable" page, with no link onward.
+                    // "Page not available" page, with no link onward.
                     <Card className="p-10 text-center" data-testid="capability-route-blocked" data-legacy-route="true">
                       <Lock className="mx-auto text-slate-500" size={34} />
-                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Capability unavailable" : "能力暂不可用"}</h2>
+                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Page not available" : "页面暂不可用"}</h2>
                       <p className="mt-2 text-sm text-slate-500">{language === "en-US" ? "This page is no longer part of the product." : "该页面已不再属于产品功能。"}</p>
                     </Card>
                   ) : activeRoute.directAccessBehavior === "INTERNAL_ONLY" ? (
@@ -1829,7 +1834,7 @@ export default function FlowChainApp() {
                   ) : activeRoute.directAccessBehavior === "FROZEN_UNAVAILABLE" ? (
                     <Card className="p-10 text-center" data-testid="capability-route-blocked">
                       <Lock className="mx-auto text-slate-500" size={34} />
-                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Capability unavailable" : "能力暂不可用"}</h2>
+                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Page not available" : "页面暂不可用"}</h2>
                       <p className="mt-2 text-sm text-slate-500">{language === "en-US" ? "This part of FlowChain is not available." : "FlowChain 的这部分功能暂不提供。"}</p>
                       {blockedRouteLinks(activeRoute)}
                     </Card>
@@ -1873,7 +1878,7 @@ export default function FlowChainApp() {
                     capabilityAccess?.status === "blocked" ? (
                     <Card className="p-10 text-center" data-testid="capability-route-blocked">
                       <Lock className="mx-auto text-slate-500" size={34} />
-                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Capability unavailable" : "能力暂不可用"}</h2>
+                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Page not available" : "页面暂不可用"}</h2>
                       <p className="mt-2 text-sm text-slate-500">{language === "en-US" ? "You have access, but this feature is turned off for this workspace." : "你有访问权限，但此功能在当前工作区未开启。"}</p>
                       {blockedRouteLinks(activeRoute)}
                     </Card>
@@ -1924,6 +1929,7 @@ export default function FlowChainApp() {
                             "customer_invoice",
                             "three_way_match",
                             "contract",
+                            "credit_memo",
                           ].includes(activeRoute.entityType) ? (
                           <BusinessEntityDetailPage route={activeRoute} />
                         ) : (
@@ -1955,6 +1961,7 @@ export default function FlowChainApp() {
             activeContext={aiActiveContext || routeRecordContext}
             openSignal={aiOpenSignal}
             page={aiPage}
+            findings={aiFindings}
             pageQuestion={aiPageQuestion}
             onPageQuestionTaken={() => setAiPageQuestion(null)}
             userName={user.name}

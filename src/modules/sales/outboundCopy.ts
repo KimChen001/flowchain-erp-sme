@@ -75,9 +75,6 @@ export const outboundEnglish: Record<string, string> = {
   "当前订单的库存、预留与履约事实一致。": "Inventory, reservations, and fulfillment for this order are consistent.",
   "当前订单存在需要人工复核的对账差异。": "This order has reconciliation differences to review.",
   "默认库位": "Default location",
-  "在手 {n}": "On hand {n}",
-  "预留 {n}": "Reserved {n}",
-  "可用 {n}": "Available {n}",
   "参考号：{id}": "Reference: {id}",
   // What a failed request shows when its code has no message of its own.
   "未找到该记录，可能已被删除。": "This record was not found. It may have been removed.",
@@ -121,6 +118,13 @@ export const outboundEnglish: Record<string, string> = {
   "销售订单已暂停": "Sales order put on hold",
   "销售订单已恢复": "Sales order resumed",
   "销售订单已取消": "Sales order cancelled",
+  "销售订单剩余数量已关闭": "What was left of the sales order was closed",
+  "销售订单已重新打开": "Sales order reopened",
+  "销售订单已修改": "Sales order changed",
+  "已作为历史订单导入": "Imported as order history",
+  "已关闭": "Closed",
+  "该订单已在原系统中完成，不能在此更改。请新建订单。": "This order was finished in the system you used before, so it is not changed here. Enter a new order instead.",
+  "订单的剩余数量已关闭。如需冲销此发货，请先重新打开订单。": "What was left of this order is closed. Reopen the order to reverse this shipment.",
   // Quantity issues a reserve or delivery preview can report.
   "数量超过该订单行尚待预留的数量。": "That is more than this order line still needs reserved.",
   "预留数量不足，请调整数量。": "Not enough reserved stock for this quantity. Adjust the quantity.",
