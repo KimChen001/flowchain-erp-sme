@@ -54,7 +54,7 @@ test('the forms use those options, typing only when a list could not load', () =
   assert.match(item, /\.then\(\(result\) => setTaxCodeOptions\(taxCodeOptionsOf\(result\.taxCodes\)\)\)/)
   assert.match(read('src/modules/master-data/ItemForm.tsx'), /const linked = key === "defaultWarehouseId" \? warehouseOptions : key === "taxCodeId" \? taxCodeOptions : null;/)
   assert.match(item, /\.catch\(\(\) => setWarehouseOptions\(null\)\)/)
-  const customer = read('src/modules/master-data/StandardMasterTables.tsx')
+  const customer = read('src/modules/master-data/CustomerForm.tsx')
   assert.match(customer, /key === "currency" \? orderedCurrencyCodes\(workspaceCurrency, null, form\.currency\)/)
   assert.match(customer, /\.then\(\(result\) => setTermOptions\(paymentTermOptions\(result\.options\)\)\)/)
   assert.match(read('src/modules/master-data/masterDataFormat.ts'), /"not in the list": "不在列表中",/)

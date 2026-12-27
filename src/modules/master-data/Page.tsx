@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { useCameFrom } from "../../components/navigation/returnTo";
+import { CustomerForm } from "./CustomerForm";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ExportButton, ListCard, ListSearchCard, PrimaryButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
@@ -73,9 +75,16 @@ export default function MasterDataPage({
   const [tab, setTab] = useState<MasterDataTab>(initialView);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  // Creating customers needs master_data.customer.manage; the form opens in the list.
+  // Creating and editing customers needs master_data.customer.manage. The form
+  // takes the list's place and has an address of its own (?new=1, ?edit=code),
+  // so a customer's page can open it and the browser's Back closes it.
   const canEditCustomers = useMasterDataWriteAccess().customers;
-  const [creatingCustomer, setCreatingCustomer] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const cameFrom = useCameFrom();
+  const creatingCustomer = tab === "customers" && canEditCustomers && params.get("new") === "1";
+  const editingCode = tab === "customers" && canEditCustomers ? params.get("edit") || "" : "";
+  const closeCustomerForm = () => (cameFrom ? navigate(cameFrom.to, { replace: true }) : setParams({}, { replace: true }));
   const [masterData, setMasterData] = useState<MasterDataSnapshot>(emptyMasterData);
   const [loadStatus, setLoadStatus] = useState<AsyncDataStatus>("loading");
   const templateCatalog: PrintTemplateCatalogItem[] = PRINT_TEMPLATE_CATALOG;
@@ -87,7 +96,6 @@ export default function MasterDataPage({
     setTab(initialView);
     setSearch("");
     setStatusFilter("");
-    setCreatingCustomer(false);
   }, [initialView]);
 
   useEffect(() => { onActiveContextChange?.(null); }, [onActiveContextChange]);
@@ -141,6 +149,16 @@ export default function MasterDataPage({
     return <Card className="p-6"><h2 className="text-sm font-semibold" style={{ color: A.red }}>{copy("基础资料加载失败")}</h2><p className="mt-2 text-sm" style={{ color: A.sub }}>{copy(LOAD_ERRORS[loadStatus] || LOAD_ERRORS.server_error)}</p><button onClick={() => window.location.reload()} className="mt-4 rounded-lg bg-slate-100 px-3 py-2 text-sm">{copy("重新加载")}</button></Card>;
   }
 
+  const editedCustomer = editingCode ? masterData.customers.find((row) => row.code === editingCode) || null : null;
+  if (creatingCustomer || editedCustomer) return (
+    <CustomerForm
+      key={editingCode}
+      customer={editedCustomer}
+      onCancel={closeCustomerForm}
+      onSaved={() => { setReloadKey((key) => key + 1); closeCustomerForm(); }}
+    />
+  );
+
   const view = VIEWS[tab];
   const canExport = tab === "customers" || tab === "warehouses" || tab === "tax-codes" || tab === "payment-terms";
   const [all, shown, statusValues] =
@@ -167,7 +185,7 @@ export default function MasterDataPage({
           {canExport && <ExportButton onClick={exportCurrent} />}
           {tab === "customers" && <>
             <DataImportLink type="customers" className={listButtonClass.secondary} />
-            {canEditCustomers && !creatingCustomer && <PrimaryButton testId="customer-new" onClick={() => setCreatingCustomer(true)}>{copy("New customer")}</PrimaryButton>}
+            {canEditCustomers && <PrimaryButton testId="customer-new" onClick={() => setParams({ new: "1" })}>{copy("New customer")}</PrimaryButton>}
           </>}
         </>}
       >
@@ -192,13 +210,13 @@ export default function MasterDataPage({
         </p>
       )}
       <ListCard title={copy(view.list)} total={shown} all={all} shown={tab === "customers" ? customerPage.pageRows.length : shown} testId={`master-data-${tab}-list`}>
-        {shown === 0 && !creatingCustomer ? (
+        {shown === 0 ? (
           <div className="px-6 py-12 text-center text-sm" style={{ color: A.sub }}>
             {filtered ? copy("No records match these filters") : copy(view.empty)}
           </div>
         ) : tab === "customers" ? (
           <>
-            <CustomerTable customers={customerPage.pageRows} creating={creatingCustomer} onCreatingDone={() => setCreatingCustomer(false)} onChanged={() => setReloadKey((key) => key + 1)} />
+            <CustomerTable customers={customerPage.pageRows} onEdit={(code) => setParams({ edit: code })} onChanged={() => setReloadKey((key) => key + 1)} />
             <ListPager page={customerPage.page} pageSize={CUSTOMER_PAGE_SIZE} total={filteredCustomers.length} onPage={customerPage.setPage} testId="customer-pager" />
           </>
         ) : tab === "print-templates" ? (

@@ -12,6 +12,8 @@ const zh: Record<string, string> = {
   "No customers yet. Create or import customers to continue.": "暂无客户。请新建或导入客户后继续。",
   "New customer": "新建客户", "Currency": "币种", "Email": "邮箱", "Save customer": "保存客户", "Cancel": "取消",
   // Customer editing (design audit L4-06, L4-18, L4-26).
+  "Contact and address": "联系人与地址", "Payment and credit": "付款与信用", "Customer saved": "客户已保存",
+  "The code cannot change once the customer exists.": "客户创建后不能修改编号。",
   "Edit": "编辑", "Edit customer": "编辑客户", "Country": "国家或地区", "Not set": "未设置", "Save changes": "保存修改",
   "A restricted customer's sales orders cannot be confirmed.": "信用受限的客户，其销售订单无法确认。",
   "Another customer already has this name: {codes}": "已有客户使用这个名称：{codes}",

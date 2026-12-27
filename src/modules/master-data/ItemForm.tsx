@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { A, Field, FoldCard, inputStyle } from "../../components/ui";
-import { FormActionBar, FormHeader, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
+import { FormActionBar, FormHeader, FormSection, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
-import { knownCodeText } from "../../lib/apiErrorText";
+import { problemText, useRefusalFocus, type FormProblem, type ProblemWords } from "./formProblems";
 import { ITEM_FIELD_LABELS } from "./itemFields";
 import { linkedFieldOptions, type LinkedOption } from "./linkedFieldOptions";
 import { useMasterDataCopy } from "./masterDataCopy";
@@ -14,7 +14,6 @@ import { useMasterDataCopy } from "./masterDataCopy";
 // The form's values as typed: numbers stay text until saved, so an empty
 // field is sent as null ("not recorded"), never 0.
 export type ItemDraft = Record<string, string | boolean>;
-export type ItemProblem = { field?: string; code?: string; message?: string };
 
 const BASIC = ["sku", "itemName", "baseUnit", "itemType", "category"];
 const STOCK = ["defaultWarehouseId", "reorderPoint", "orderUpToLevel", "safetyStock"];
@@ -27,7 +26,7 @@ const NUMBERS = new Set(["reorderPoint", "orderUpToLevel", "safetyStock", "minim
 
 // The server's refusals (itemInputIssues, saveItemMaster) as the person reads
 // them, under the field each one names.
-const PROBLEMS: Record<string, readonly [english: string, chinese: string]> = {
+const PROBLEMS: ProblemWords = {
   SKU_REQUIRED: ["Enter a SKU.", "请填写 SKU。"],
   SKU_INVALID: ["Use at most 64 characters and no spaces.", "最多 64 个字符，不能有空格。"],
   NAME_REQUIRED: ["Enter an item name.", "请填写物料名称。"],
@@ -48,7 +47,7 @@ export function ItemForm({ sku, unitRecorded, draft, saving, problems, warehouse
   unitRecorded: boolean;
   draft: ItemDraft;
   saving: boolean;
-  problems: ItemProblem[];
+  problems: FormProblem[];
   warehouseOptions: LinkedOption[] | null;
   taxCodeOptions: LinkedOption[] | null;
   onChange: (key: string, value: string | boolean) => void;
@@ -59,22 +58,12 @@ export function ItemForm({ sku, unitRecorded, draft, saving, problems, warehouse
   const formCopy = useFormCopy();
   const editing = sku !== null;
   const formRef = useRef<HTMLFormElement>(null);
-  // Focus moves to the first field with a message after a save, not while
-  // the person types (typing clears that field's message).
-  const saveTried = useRef(false);
-  useEffect(() => {
-    if (!saveTried.current || !problems.length) return;
-    saveTried.current = false;
-    if (problems.some((problem) => problem.field)) focusFirstInvalid(formRef.current);
-  }, [problems]);
-  const save = () => { if (saving) return; saveTried.current = true; onSave(); };
+  const saveTried = useRefusalFocus(formRef, problems);
+  const save = () => { if (saving) return; saveTried(); onSave(); };
   // Open from the start when the item already has something there.
   const [moreOpen, setMoreOpen] = useState(() => MORE.some((key) => String(draft[key] ?? "").trim() !== ""));
   const required = (key: string) => (!editing && (key === "sku" || key === "baseUnit")) || key === "itemName" || (key === "baseUnit" && unitRecorded);
-  const problemText = (problem: ItemProblem) => {
-    const pair = problem.code ? PROBLEMS[problem.code] : undefined;
-    return pair ? pair[language === "en-US" ? 0 : 1] : knownCodeText(problem.code, language) || problem.message || formCopy("checkFields");
-  };
+  const words = (problem: FormProblem) => problemText(problem, PROBLEMS, language, formCopy("checkFields"));
   const field = (key: string) => {
     const label = copy(ITEM_FIELD_LABELS[key]);
     const problem = problems.find((row) => row.field === key);
@@ -86,7 +75,7 @@ export function ItemForm({ sku, unitRecorded, draft, saving, problems, warehouse
     const locked = editing && key === "sku";
     return (
       <div key={key} className={WIDE[key]}>
-        <Field label={label} required={required(key)} error={problem ? problemText(problem) : null} hint={locked ? copy("The SKU cannot change once the item exists.") : undefined}>
+        <Field label={label} required={required(key)} error={problem ? words(problem) : null} hint={locked ? copy("The SKU cannot change once the item exists.") : undefined}>
           {linked ? (
             <select data-testid={`item-field-${key}`} value={value} onChange={(event) => onChange(key, event.target.value)} style={inputStyle}>
               <option value="">{copy("Not set")}</option>
@@ -114,7 +103,7 @@ export function ItemForm({ sku, unitRecorded, draft, saving, problems, warehouse
   const general = problems.filter((problem) => !problem.field || !ITEM_FORM_FIELDS.includes(problem.field));
   const message = problems.length ? <>
     {general.length < problems.length && <div>{formCopy("checkFields")}</div>}
-    {general.map((problem, index) => <div key={index}>{problemText(problem)}</div>)}
+    {general.map((problem, index) => <div key={index}>{words(problem)}</div>)}
   </> : null;
   return (
     <form ref={formRef} noValidate data-testid="item-form" onSubmit={(event) => { event.preventDefault(); save(); }} className="space-y-5">
