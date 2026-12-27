@@ -5,13 +5,14 @@ type ErrorPair = readonly [english: string, chinese: string];
 // Recording a supplier's quote (rfq-supplier-response-command-service.mjs).
 const QUOTE_CHANGED: ErrorPair = ["This quote was changed elsewhere. Reload it before you go on.", "这份报价已在别处更改，请重新加载后再继续。"];
 const NOT_HERE: ErrorPair = ["This RFQ or supplier is no longer in this workspace.", "此工作区中已找不到该询价单或供应商。"];
+const STILL_SAVING: ErrorPair = ["The last save is still going through. Try again shortly.", "上一次保存还在处理，请稍后重试。"];
 export const RFQ_QUOTE_CODES: Record<string, ErrorPair> = {
   RFQ_RESPONSE_VERSION_CONFLICT: QUOTE_CHANGED,
   RFQ_RESPONSE_CONCURRENCY_CONFLICT: QUOTE_CHANGED,
   RFQ_RESPONSE_AGGREGATE_EXISTS: QUOTE_CHANGED,
   RFQ_RESPONSE_REVISION_AUTHORITY_MISSING: QUOTE_CHANGED,
   IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD: QUOTE_CHANGED,
-  COMMAND_EXECUTION_IN_PROGRESS: ["The last save is still going through. Try again shortly.", "上一次保存还在处理，请稍后重试。"],
+  COMMAND_EXECUTION_IN_PROGRESS: STILL_SAVING,
   RFQ_RESPONSE_AWARD_EXISTS: ["This RFQ has been awarded, so its quotes can no longer be changed.", "该询价单已授标，报价不能再更改。"],
   RFQ_RESPONSE_WORKFLOW_CONFLICT: ["This RFQ no longer takes quotes.", "该询价单已不再接受报价。"],
   RFQ_PARTICIPATION_WORKFLOW_CONFLICT: ["This supplier is marked as not quoting. Ask them again on the RFQ first.", "该供应商已标记为不报价，请先在询价单上重新询价。"],
@@ -27,6 +28,7 @@ export const RFQ_QUOTE_CODES: Record<string, ErrorPair> = {
 
 // Recording an award (rfq-award-decision-service.mjs).
 export const RFQ_AWARD_CODES: Record<string, ErrorPair> = {
+  COMMAND_EXECUTION_IN_PROGRESS: STILL_SAVING,
   RFQ_AWARD_REASON_REQUIRED: ["Say why you chose this quote.", "请说明选择这份报价的理由。"],
   RFQ_AWARD_REASON_TOO_LONG: ["Keep the reason to 2,000 characters.", "理由请不超过 2,000 个字符。"],
   RFQ_AWARD_ALREADY_EXISTS: ["This RFQ already has an award. Refresh to see it.", "该询价单已有授标，请刷新查看。"],
