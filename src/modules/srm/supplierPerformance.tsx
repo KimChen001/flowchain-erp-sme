@@ -552,7 +552,7 @@ function SupplierLine({ row, limitations, open, onToggle }: { row: SupplierScore
 }
 
 // Reports › Supplier analytics: one line per supplier.
-export function SupplierPerformanceTable(_: { datesFromPage?: boolean } = {}) {
+export function SupplierPerformanceTable() {
   const tr = useCopy();
   const [period, setPeriod] = useUrlPeriod();
   const { data, error, loading, reload } = useSupplierScorecard(period);
