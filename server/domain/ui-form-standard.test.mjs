@@ -20,7 +20,7 @@ test('the form standard sits beside the shared UI and covers sections, fields, r
     assert.match(layout, new RegExp(`export (function|const) ${name}\\b`), name)
   }
   assert.match(layout, /required: \["Required", "必填"\]/)
-  assert.match(layout, /formGridClass = "grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4"/)
+  assert.match(layout, /formGridClass = "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"/)
   // Cancel · Save draft · Submit, the primary action last.
   const bar = layout.slice(layout.indexOf('export function FormActionBar'))
   const order = ['say("cancel")', '{draft && button(draft, false)}', '{button(submit, true)}'].map((part) => bar.indexOf(part))
@@ -102,4 +102,22 @@ test('the purchase request, sales order, receipt, supplier invoice and supplier 
   }
   // A field path never reaches the person: errors without a message fall back to a sentence.
   assert.doesNotMatch(requests, /copy\(e\.message \|\| e\.field\)/)
+})
+
+test('what a form says before its fields is one line on the page, not a card of its own', () => {
+  const layout = read('src/components/ui/formLayout.tsx')
+  const header = layout.slice(layout.indexOf('export function FormHeader('), layout.indexOf('export function FormSection('))
+  assert.match(header, /if \(!children\) return \(\s*<div className="flex flex-wrap items-end justify-between/)
+  assert.match(header, /<RequiredNote className="" \/>/)
+  // The number the server gives is said there, never in a field or a line of its own.
+  for (const file of ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 'src/modules/sales/OutboundWorkbench.tsx', 'src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 'src/modules/procurement/ReceivingForm.tsx', 'src/modules/contracts/ContractForm.tsx'])
+    assert.match(read(file), /number=\{/, file)
+})
+
+// Half a laptop screen is about 730 px: a form there stands in two columns,
+// and a field meant to be wide goes wide at the same width as its grid.
+test('a form goes to two columns from 640 px, its wide fields with it', () => {
+  for (const file of ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 'src/modules/srm/SupplierForm.tsx', 'src/modules/contracts/ContractForm.tsx', 'src/modules/procurement/ReceivingForm.tsx', 'src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 'src/modules/sales/OutboundWorkbench.tsx', 'src/modules/purchase-requests/CanonicalProcurementPanel.tsx', 'src/modules/master-data/ItemMasterWorkbench.tsx', 'src/modules/settings/CustomFieldsSettings.tsx']) {
+    assert.doesNotMatch(read(file), /md:col-(span|start)-|gap-(x-5 gap-y-4|3|4) md:grid-cols-/, file)
+  }
 })

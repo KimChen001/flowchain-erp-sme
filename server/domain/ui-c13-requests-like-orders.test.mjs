@@ -193,7 +193,9 @@ test('suppliers, their evaluation and contracts use the shared search card; the 
   // The tier is its own button in the evaluation table: no column of buttons.
   assert.match(read('src/modules/srm/SupplierEvaluationPage.tsx'), /data-testid="supplier-evaluation-set-tier"[^\n]*\n\s+<TierChip tier=\{row\.tier\} short \/>/)
   const form = read('src/modules/contracts/ContractForm.tsx')
-  assert.match(form, /<RequiredNote \/>/)
+  // The form header the other forms have, which says "* Required" itself.
+  assert.match(form, /<FormHeader\n/)
+  assert.doesNotMatch(form, /bg-blue-50/)
   assert.doesNotMatch(form, /Required fields/)
   assert.match(form, /<FormActionBar\n\s+onCancel=\{onCancel\}\n\s+submit=\{\{ label: t\(editing \? "Save changes" : "Save draft"\), onClick: \(\) => void save\(\), busy: saving, testId: "contract-save" \}\}/)
   assert.match(form, /messageTestId="contract-form-error"/)

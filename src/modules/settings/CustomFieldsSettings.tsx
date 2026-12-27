@@ -82,13 +82,13 @@ export default function CustomFieldsSettings() {
 
     <Card className="p-5">
       <h3 className="font-semibold">Create draft field</h3>
-      <div className="mt-4 grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <label className="text-sm">Entity<select className={`${fieldClass} mt-1`} value={entityType} onChange={event => setEntityType(event.target.value)}><option>supplier</option><option>item</option><option>customer</option></select></label>
         <label className="text-sm">Stable fieldKey<input className={`${fieldClass} mt-1 font-mono`} value={fieldKey} onChange={event => setFieldKey(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))} placeholder="strategic_grade" /></label>
         <label className="text-sm">Label<input className={`${fieldClass} mt-1`} value={label} onChange={event => setLabel(event.target.value)} placeholder="Strategic Grade" /></label>
         <label className="text-sm">Type<select className={`${fieldClass} mt-1`} value={dataType} onChange={event => setDataType(event.target.value)}>{["text", "long_text", "integer", "decimal", "date", "boolean", "single_select"].map(type => <option key={type}>{type}</option>)}</select></label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={required} onChange={event => setRequired(event.target.checked)} />Required</label>
-        {dataType === "single_select" && <label className="text-sm md:col-span-2">Options (value|label)<textarea className={`${fieldClass} mt-1 font-mono`} rows={4} value={options} onChange={event => setOptions(event.target.value)} /></label>}
+        {dataType === "single_select" && <label className="text-sm sm:col-span-2">Options (value|label)<textarea className={`${fieldClass} mt-1 font-mono`} rows={4} value={options} onChange={event => setOptions(event.target.value)} /></label>}
       </div>
       <button data-testid="custom-field-create" type="button" disabled={busy || !fieldKey || !label} onClick={() => void create()} className={`${buttonClass} mt-4 text-white`} style={{ background: A.blue }}><Plus size={15} />Create draft</button>
     </Card>

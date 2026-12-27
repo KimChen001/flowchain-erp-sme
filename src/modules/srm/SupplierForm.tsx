@@ -52,7 +52,7 @@ export function SupplierForm({ form, editing, saving, errors, currencyWarning, w
         ? <select {...props}><option value="">{t('Not recorded')}</option>{termOptions.map(term => <option key={term.id} value={term.id}>{term.label === term.id ? term.id : `${term.label} (${term.id})`}</option>)}</select>
         // The code is locked once the supplier exists, as the server holds it (design audit L4-17).
         : <input {...props} disabled={editing && key === 'supplierCode'} type={key === 'email' ? 'email' : key === 'telephone' ? 'tel' : key === 'deliveryCycleDays' ? 'number' : 'text'} min={key === 'deliveryCycleDays' ? 0 : undefined} step={key === 'deliveryCycleDays' ? 1 : undefined} maxLength={500} />;
-    return <div key={key} className={WIDE.includes(key) ? 'md:col-span-2' : ''}>
+    return <div key={key} className={WIDE.includes(key) ? 'sm:col-span-2' : ''}>
       <Field label={t(label)} required={REQUIRED.includes(key)} error={error ? t(error.message || 'Check the highlighted fields.') : null} hint={hints[key] ? t(hints[key]) : undefined}>{control}</Field>
     </div>;
   }

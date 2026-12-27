@@ -380,7 +380,7 @@ export default function ItemMasterWorkbench({
           </div>
         </div>
         {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
-        <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {fields.map(([key, label, inputType]) => {
             // A field that names a warehouse or a tax code is chosen from the
             // workspace's own, not typed (the server wants the warehouse's id).

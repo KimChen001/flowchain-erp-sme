@@ -21,7 +21,7 @@ import { useI18n } from "../../i18n/I18n";
 //    FocusFirstField goes inside the form so focus starts on its first field.
 // 2. Fields. Every control sits in a Field with a visible label; the label
 //    names the control. Header fields use formGridClass: one column on
-//    phones, two from 768 px, four from 1024 px. A document line is a
+//    phones, two from 640 px, four from 1024 px. A document line is a
 //    FormLineCard holding its own grid, which is also one column on phones.
 //    A table of lines (a receipt against an order) keeps its table on wide
 //    screens; below 768 px each line becomes a FormLineCard with its fields
@@ -69,8 +69,8 @@ export function useFormCopy() {
   return (key: keyof typeof COPY) => COPY[key][language === "en-US" ? 0 : 1];
 }
 
-// Header fields: one column on phones, two from 768 px, four from 1024 px.
-export const formGridClass = "grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4";
+// Header fields: one column on phones, two from 640 px (half a laptop screen), four from 1024 px.
+export const formGridClass = "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4";
 
 export const requiredMarkClass = "text-[13px] leading-5 font-semibold text-blue-600";
 
@@ -86,10 +86,10 @@ export function RequiredMark() {
   return <span aria-hidden="true" className={requiredMarkClass}>*</span>;
 }
 
-export function RequiredNote() {
+export function RequiredNote({ className = "mt-3" }: { className?: string }) {
   const say = useFormCopy();
   return (
-    <p className="mt-3 text-xs" style={{ color: A.sub }} data-testid="form-required-note">
+    <p className={`${className} text-xs`} style={{ color: A.sub }} data-testid="form-required-note">
       <span className={requiredMarkClass}>*</span> {say("required")}
     </p>
   );
@@ -121,16 +121,21 @@ export function focusFirstInvalid(root?: HTMLElement | null) {
 
 // Leave out `title` when the page's h1 already names the form ("New sales
 // order"), so the title is not said twice.
-export function FormHeader({ title, intro, back, aside, children, testId }: {
+// It is a line on the page, not a card, unless it holds fields or facts of
+// its own (`children`).
+export function FormHeader({ title, intro, number, back, aside, children, testId }: {
   title?: string;
   intro?: React.ReactNode;
+  // Said instead of a number field: the server numbers it when it is saved.
+  number?: { text: string; testId: string };
   back?: { label: string; onClick: () => void };
   aside?: React.ReactNode;
   children?: React.ReactNode;
   testId?: string;
 }) {
-  return (
-    <Card className="p-4 sm:p-5" data-testid={testId}>
+  const numbered = number && <p className="text-xs" style={{ color: A.sub }} data-testid={number.testId}>{number.text}</p>;
+  const head = (
+    <>
       {back && (
         <button type="button" onClick={back.onClick} className="mb-3 inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9">
           <ArrowLeft size={13} />{back.label}
@@ -140,9 +145,21 @@ export function FormHeader({ title, intro, back, aside, children, testId }: {
         <div className="min-w-0">
           {title && <h2 className="mb-1 text-lg font-semibold" style={{ color: A.label }}>{title}</h2>}
           {intro && <div className="text-xs" style={{ color: A.sub }}>{intro}</div>}
+          {children && numbered ? <div className="mt-1">{numbered}</div> : null}
         </div>
-        {aside && <div className="flex flex-wrap items-center gap-2">{aside}</div>}
+        {children && aside ? <div className="flex flex-wrap items-center gap-2">{aside}</div> : null}
       </div>
+    </>
+  );
+  if (!children) return (
+    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 px-1" data-testid={testId}>
+      <div className="min-w-0 flex-1 basis-64">{head}</div>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1">{numbered}<RequiredNote className="" />{aside}</div>
+    </div>
+  );
+  return (
+    <Card className="p-4 sm:p-5" data-testid={testId}>
+      {head}
       {children}
       <RequiredNote />
     </Card>

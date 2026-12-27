@@ -110,7 +110,7 @@ export function TierForm({ supplier, onSaved, onCancel, className = "" }: { supp
   return <form noValidate data-testid="supplier-tier-form" className={`space-y-3 rounded-lg border p-4 ${className}`} onSubmit={(event) => { event.preventDefault(); submit(); }}>
     <fieldset>
       <legend className={fieldLabelClass} style={fieldLabelStyle}>{t("Tier")}</legend>
-      <div className="mt-2 grid gap-2 md:grid-cols-2">
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
         {TIER_OPTIONS.map((option) => <label key={String(option.tier)} className="flex cursor-pointer gap-2 rounded border p-3 text-xs" style={{ borderColor: tierChoice === option.tier ? A.blue : A.border }}>
           <input type="radio" name={`supplier-tier-${supplier.id}`} checked={tierChoice === option.tier} onChange={() => setTierChoice(option.tier)} aria-label={t(option.label)} />
           <span><span className="font-semibold">{t(option.label)}</span><br /><span style={{ color: A.sub }}>{t(option.meaning)}</span></span>

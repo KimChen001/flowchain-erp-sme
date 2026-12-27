@@ -1179,8 +1179,7 @@ function NewInvoice() {
           {onInvoices.invoices.some((invoice) => invoice.status === "draft") && <> {say("draftHolds")}</>}
         </Notice>
       )}
-      <FormHeader intro={say("intro")}>
-        <div className="mt-1 text-xs" style={{ color: A.sub }} data-testid="customer-invoice-number-on-save">{tr("numberOnSave")}</div>
+      <FormHeader intro={say("intro")} number={{ text: tr("numberOnSave"), testId: "customer-invoice-number-on-save" }}>
         {shipment && (
           <dl className="mt-4 grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4" data-testid="customer-invoice-source">
             <div><dt style={{ color: A.sub }}>{say("customer")}</dt><dd className="mt-1 font-medium">{shipment.customerName || "—"}</dd></div>
@@ -1199,7 +1198,7 @@ function NewInvoice() {
           </div>
         )}
         <div className={formGridClass}>
-          <div className="md:col-span-2">
+          <div className="sm:col-span-2">
             <Field label={t("finance.postedShipment")} required error={text(fieldIssue("shipment"))} hint={choices.length ? undefined : say("noShipments")}>
               <select
                 data-testid="customer-invoice-shipment"

@@ -605,12 +605,8 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
     <div ref={formRef} className="space-y-5" data-testid="transfer-create">
       <FocusFirstField />
       <ReadOnly entry={entry} />
-      <FormHeader intro={say("Saved as a draft. Stock moves when the transfer is posted.", "保存为草稿，过账后库存才会移动。")}>
-        {/* The server numbers the transfer (TR-YYYYMM-NNNN) when it is saved. */}
-        <p className="mt-3 text-xs" style={{ color: A.sub }} data-testid="transfer-number-on-save">
-          {say("Transfer number: assigned when you save", "调拨单号：保存时自动生成")}
-        </p>
-      </FormHeader>
+      <FormHeader intro={say("Saved as a draft. Stock moves when the transfer is posted.", "保存为草稿，过账后库存才会移动。")}
+        number={{ text: say("Transfer number: assigned when you save", "调拨单号：保存时自动生成"), testId: "transfer-number-on-save" }} />
       <FormSection
         title={say("Lines", "调拨行")}
         description={copy("If the target location has no stock record yet, posting creates it.")}
@@ -652,7 +648,7 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
                       {warehouseOptions}
                     </select>
                   </Field>
-                  <div className="md:col-span-2">
+                  <div className="lg:col-span-2">
                     <Field
                       label={copy("物料")} required error={shown[`${at}.itemId`]}
                       hint={line.sourceWarehouseId ? undefined : say("Items with stock in any of your warehouses. Choose the source warehouse to see its own.", "列出你所有仓库中有库存的物料；选择调出仓库后只列该仓库的物料。")}
@@ -848,12 +844,8 @@ function CountCreate({ entry }: { entry: Entry; refresh: () => void }) {
     <div ref={formRef} className="space-y-5" data-testid="count-create">
       <FocusFirstField />
       <ReadOnly entry={entry} />
-      <FormHeader intro={say("Takes a snapshot of the recorded quantities of the stock records you tick. Counters then enter what they find.", "为勾选的库存记录建立账面数量快照，盘点人随后录入实盘数量。")}>
-        {/* The server numbers the count (CC-YYYYMM-NNNN) when it is saved. */}
-        <p className="mt-3 text-xs" style={{ color: A.sub }} data-testid="count-number-on-save">
-          {say("Count number: assigned when you save", "盘点单号：保存时自动生成")}
-        </p>
-      </FormHeader>
+      <FormHeader intro={say("Takes a snapshot of the recorded quantities of the stock records you tick. Counters then enter what they find.", "为勾选的库存记录建立账面数量快照，盘点人随后录入实盘数量。")}
+        number={{ text: say("Count number: assigned when you save", "盘点单号：保存时自动生成"), testId: "count-number-on-save" }} />
       <FormSection title={say("Count details", "盘点信息")}>
         <div className={formGridClass}>
           <Field label={copy("仓库")} required error={shown.warehouseId}>
@@ -878,7 +870,7 @@ function CountCreate({ entry }: { entry: Entry; refresh: () => void }) {
           </Field>
           {/* A checkbox names itself; the top padding lines it up with the
               select beside it, under that field's label. */}
-          <div className="space-y-1.5 md:pt-[26px]">
+          <div className="space-y-1.5 sm:pt-[26px]">
             <label className="flex min-h-[37px] items-center gap-2 text-sm" style={{ color: A.label }}>
               <input
                 type="checkbox"
@@ -1130,12 +1122,8 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
     <div ref={formRef} className="space-y-5" data-testid="adjustment-create">
       <FocusFirstField />
       <ReadOnly entry={entry} />
-      <FormHeader intro={say("Saved as a draft. Stock changes when the adjustment is posted.", "保存为草稿，过账后库存数量才会变化。")}>
-        {/* The server numbers the adjustment (ADJ-YYYYMM-NNNN) when it is saved. */}
-        <p className="mt-3 text-xs" style={{ color: A.sub }} data-testid="adjustment-number-on-save">
-          {say("Adjustment number: assigned when you save", "调整单号：保存时自动生成")}
-        </p>
-      </FormHeader>
+      <FormHeader intro={say("Saved as a draft. Stock changes when the adjustment is posted.", "保存为草稿，过账后库存数量才会变化。")}
+        number={{ text: say("Adjustment number: assigned when you save", "调整单号：保存时自动生成"), testId: "adjustment-number-on-save" }} />
       <FormSection title={say("Adjustment details", "调整信息")}>
         <div className={formGridClass}>
           <Field label={copy("原因")} required error={shown.reasonCode}>
@@ -1198,7 +1186,7 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
               <FormLineCard key={index} label={say(`Line ${n}`, `第 ${n} 行`)} testId={`adjustment-line-${n}`}>
                 <div className={formGridClass}>
                   {reasonCode === "found_stock" && (
-                    <div className="md:col-span-2">
+                    <div className="sm:col-span-2">
                       <Field label={say("Stock record", "库存记录")}>
                         <select
                           aria-label={copy("Stock record for line {n}", { n })}
@@ -1220,7 +1208,7 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
                     </div>
                   )}
                   {line.mode === "existing" ? (
-                    <div className="md:col-span-2 md:col-start-1 lg:col-span-3">
+                    <div className="sm:col-span-2 sm:col-start-1 lg:col-span-3">
                       <Field label={copy("库存余额")} required error={shown[`${at}.inventoryBalanceId`]}>
                         <select
                           aria-label={copy("调整余额 {n}", { n })}
@@ -1244,7 +1232,7 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
                     </div>
                   ) : (
                     <>
-                      <div className="md:col-start-1">
+                      <div className="sm:col-start-1">
                         <Field label={copy("物料")} required error={shown[`${at}.itemId`]}>
                           <select
                             aria-label={copy("Adjustment item {n}", { n })}

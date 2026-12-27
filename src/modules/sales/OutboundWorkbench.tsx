@@ -1344,7 +1344,7 @@ function OrderLinesField({
             }}
             testId={`sales-order-line-${n}`}
           >
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-[2fr_1fr_1fr]">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[2fr_1fr_1fr]">
               <ItemPicker
                 label={say("Item", "物料")}
                 ariaLabel={say(`Item, line ${n}`, `物料（第 ${n} 行）`)}
@@ -1544,15 +1544,12 @@ function OrderEntry() {
           "Saved as a draft. The SKU, item name and unit are taken from Items when you save.",
           "保存为草稿。保存时会从物料资料带入 SKU、物料名称和单位。",
         )}
-      >
-        <p className="mt-3 text-xs text-slate-600" data-testid="sales-order-number-on-save">
-          {say("Order number: assigned when you save", "订单编号：保存时自动生成")}
-        </p>
-      </FormHeader>
+        number={{ text: say("Order number: assigned when you save", "订单编号：保存时自动生成"), testId: "sales-order-number-on-save" }}
+      />
       <FormSection title={say("Order details", "订单信息")}>
         <div className={formGridClass}>
           {/* Two columns wide, so the chosen customer's whole name shows. */}
-          <div className="md:col-span-2">
+          <div className="sm:col-span-2">
             <CustomerField
               customers={customers}
               value={customerId}
@@ -2909,7 +2906,7 @@ function OrderDetail({ id }: { id: string }) {
                 <div className="text-sm text-slate-500">{say("Loading…", "正在读取…")}</div>
               ) : (
                 <div className="space-y-3" data-testid="sales-order-edit-form">
-                  <div className="grid gap-3 md:grid-cols-2">
+                  <div className="grid gap-3 sm:grid-cols-2">
                     <CustomerField
                       customers={editEntry.customers || []}
                       value={editCustomerId}
