@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { A, Card, Field, FoldShell, inputStyle, useConfirm, useFoldTitleClass } from "../../components/ui";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FieldError, FormActionBar, FormHeader, FormSection, focusFirstInvalid, formGridClass, invalidProps } from "../../components/ui/formLayout";
-import { NothingYet, RetryButton, listButtonClass, useActionClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
+import { NothingYet, RetryButton, RowMenu, listButtonClass, rowMenuItemClass, useActionClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, tdClass, tdIdClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { useI18n } from "../../i18n/I18n";
@@ -710,20 +710,26 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
     );
   };
   const owed = data.invoice.owed;
+  const mayApprove = data.availableActions.includes("approve");
+  const dots = data.availableActions.includes("cancel") ? (
+    <RowMenu label={say("More", "更多")} testId="credit-more">
+      <button type="button" className={`${rowMenuItemClass} text-red-700`} disabled={busy} onClick={() => void cancel()} data-testid="credit-cancel">{say("Cancel credit note", "取消贷项通知单")}</button>
+    </RowMenu>
+  ) : null;
   return (
     <div className="space-y-4" data-testid="credit-detail">
       <BackLink to={supplier ? "/app/finance/credits" : "/app/finance/customer-credit-notes"}>{supplier ? say("Back to supplier credit notes", "返回供应商贷项通知单") : say("Back to customer credit notes", "返回客户贷项通知单")}</BackLink>
       <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title" style={{ color: A.label }}>{number}</h1><span data-testid="credit-status"><StatusChip status={data.status} /></span></div>
-            <p className="mt-1 text-xs" style={{ color: A.sub }}>{supplier ? say("Supplier credit note", "供应商贷项通知单") : say("Customer credit note", "客户贷项通知单")}</p>
+        {/* As on every record page: the number and its status, the next step
+            as the one blue button, and the rest behind the dots. */}
+        <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title" style={{ color: A.label }}>{number}</h1><span data-testid="credit-status"><StatusChip status={data.status} /></span>{!mayApprove && dots}</div>
+        <p className="mt-1 text-xs" style={{ color: A.sub }}>{supplier ? say("Supplier credit note", "供应商贷项通知单") : say("Customer credit note", "客户贷项通知单")}</p>
+        {mayApprove && (
+          <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="credit-actions">
+            <button type="button" className={listButtonClass.primary} disabled={busy} onClick={() => void approve()} data-testid="credit-approve">{say("Approve", "批准")}</button>
+            {dots}
           </div>
-          <div className="flex flex-wrap items-center gap-2" data-testid="credit-actions">
-            {data.availableActions.includes("cancel") && <button type="button" className={listButtonClass.danger} disabled={busy} onClick={() => void cancel()} data-testid="credit-cancel">{say("Cancel credit note", "取消贷项通知单")}</button>}
-            {data.availableActions.includes("approve") && <button type="button" className={listButtonClass.primary} disabled={busy} onClick={() => void approve()} data-testid="credit-approve">{say("Approve", "批准")}</button>}
-          </div>
-        </div>
+        )}
         <OverviewFieldGrid className="mt-5" fields={[
           { label: supplier ? say("Supplier", "供应商") : say("Customer", "客户"), value: data.partnerName || "—" },
           { label: say("Invoice", "发票"), value: <Link className={linkClass} to={invoicePath(kind, data.invoice.id)} data-testid="credit-invoice-link">{data.invoice.number}</Link> },
@@ -737,12 +743,12 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
         ]} />
         {problem && <div className="mt-4" data-testid="credit-problem"><Notice>{problem}</Notice></div>}
       </Card>
-      <Card>
-        <div className="border-b px-4 py-3"><h2 className="fc-section-title" style={{ color: A.label }}>{say("Lines", "明细")}</h2></div>
+      <Card className="overflow-hidden">
+        {/* The columns say what they are, so the name is for a screen reader. */}
+        <h2 className="sr-only">{say("Lines", "明细")}</h2>
         <div className={tableScrollClass} ref={listTableCardsRef}>
-          <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[560px] text-left ${tableBodyTextClass}`}>
             <thead><tr style={listHeadRowStyle}>
-              <th className={thClass} style={{ color: A.gray1 }}>SKU</th>
               <th className={thClass} style={{ color: A.gray1 }}>{say("Item", "物料")}</th>
               <th className={thRightClass} style={{ color: A.gray1 }}>{say("Quantity", "数量")}</th>
               <th className={thRightClass} style={{ color: A.gray1 }}>{say("Unit price", "单价")}</th>
@@ -751,8 +757,7 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
             </tr></thead>
             <tbody>{data.lines.map((line, index) => (
               <tr key={line.id} className={listRowClass} style={listRowStyle(index, data.lines.length)}>
-                <td className={tdIdClass}>{line.sku}</td>
-                <td className={tdClass}>{line.itemName}</td>
+                <td className={tdClass}><div className="font-medium" style={{ color: A.label }}>{line.itemName || line.sku}</div>{line.itemName && <div className="text-xs tabular-nums" style={{ color: A.sub }}>{line.sku}</div>}</td>
                 {/* An amount taken off the line has no quantity. */}
                 <td className={tdNumericRightClass}>{Number(line.quantity) > 0 ? quantity(line.quantity, line.unit) : "—"}</td>
                 <td className={tdNumericRightClass}>{Number(line.quantity) > 0 ? money(line.unitPrice, currency) : "—"}</td>
@@ -762,7 +767,7 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
             ))}</tbody>
           </table>
         </div>
-        <div className="flex justify-end gap-6 border-t px-4 py-3 text-sm font-semibold"><span>{say("Credit", "贷项合计")}</span><span className="tabular-nums" data-testid="credit-total">{total}</span></div>
+        <div className="flex justify-end gap-6 border-t px-3 py-3 text-sm font-semibold"><span>{say("Credit", "贷项合计")}</span><span className="tabular-nums" data-testid="credit-total">{total}</span></div>
       </Card>
       {dialog.element}
     </div>
