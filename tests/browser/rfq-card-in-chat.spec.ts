@@ -143,6 +143,13 @@ test("a quote is chosen, awarded and ordered from the RFQ's card in the chat", a
   await expect(page).toHaveURL(/\/comparison$/);
   await card.getByTestId("ai-v2-rfq-orders").getByTestId("ai-record-chip").click();
   await expect(page).toHaveURL(/\/app\/procurement\/orders\//);
+  // The order closed the RFQ: its page puts the chosen supplier first and says so.
+  await page.goto(`/app/procurement/rfq/${rfq.id}`);
+  const states = page.getByTestId(/^rfq-participant-states-/);
+  await expect(states.first()).toHaveAttribute("data-testid", "rfq-participant-states-LOCAL-DEMO-SUP-002");
+  await expect(states.first()).toHaveText("Awarded");
+  await expect(states.filter({ hasText: "Awarded" })).toHaveCount(1);
+  await shot(page, "rfq-page-closed");
 });
 
 test("the RFQ card fits a phone, and a quote changed meanwhile is shown again, not awarded", async ({ page, request }) => {

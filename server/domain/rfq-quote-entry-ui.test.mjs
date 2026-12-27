@@ -31,7 +31,7 @@ test('the line inputs are named by position, never by the line id', () => {
 
 test('the RFQ page lets its links look up the request and order numbers', () => {
   assert.match(detail, /entityId=\{record\.linkedPr\} number=\{record\.prNumber \|\| undefined\}/)
-  assert.match(detail, /entityId=\{record\.linkedPo\} number=\{record\.poNumber \|\| undefined\}/)
+  assert.match(detail, /linkedPoId=\{record\.linkedPo\} linkedPoNumber=\{record\.poNumber\}/)
   assert.doesNotMatch(detail, /useDocumentNumber\(/)
   // A number that is only the id is not remembered as the number.
   assert.match(numbers, /return value && value !== key \? value : "";/)
@@ -46,14 +46,18 @@ test('a quotation is named by its supplier, not its id, and nothing lists it a s
   // The request and the order open from the header, the quotations are in the suppliers' list.
   assert.doesNotMatch(detail, /relatedEvidence/)
   assert.match(detail, /entityType="purchase_request" entityId=\{record\.linkedPr\}/)
-  assert.match(detail, /entityType="purchase_order" entityId=\{record\.linkedPo\}/)
+  assert.match(detail, /<RfqPurchaseOrderAction [^\n]*linkedPoId=\{record\.linkedPo\}/)
 })
 
 test('a draft RFQ says to open it before recording quotes', () => {
   assert.match(detail, /record\.status === "draft" \? tr\("打开询价单后才能录入供应商报价。", "Open the RFQ to record supplier quotes\."\)/)
 })
 
-test('a closed or cancelled RFQ says why it takes no more quotes', () => {
-  assert.ok(detail.includes('record.status === "closed" ? tr("询价单已关闭，不再录入供应商报价。", "This RFQ is closed, so it takes no more supplier quotes.")'))
-  assert.ok(detail.includes('record.status === "cancelled" ? tr("询价单已取消，不再录入供应商报价。", "This RFQ was cancelled, so it takes no more supplier quotes.")'))
+test('a closed or cancelled RFQ says so in its status only, and a closed one still marks the chosen supplier', () => {
+  assert.doesNotMatch(detail, /takes no more supplier quotes/)
+  assert.ok(detail.includes('if (loaded.status === "collecting_quotes" || loaded.status === "closed") {'))
+  assert.ok(detail.includes('awarded={award?.supplierId === supplier.supplierId}'))
+  // It comes first in the list.
+  assert.ok(detail.includes('.sort((a, b) => Number(b.supplierId === award?.supplierId) - Number(a.supplierId === award?.supplierId))'))
+  assert.ok(detail.includes('{participants.map((supplier, index) => {'))
 })
