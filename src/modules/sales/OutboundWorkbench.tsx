@@ -1666,6 +1666,21 @@ function OrderDetail({ id }: { id: string }) {
     window.addEventListener(ORDER_CHANGED_EVENT, reread);
     return () => window.removeEventListener(ORDER_CHANGED_EVENT, reread);
   }, [refresh]);
+  // ?step=reserve, from the Delivery risk page: the order opens with its
+  // Reserve step, when this reader can take it. Asked once, then the address
+  // is the order's own again.
+  const [params, setParams] = useSearchParams(),
+    reserveAsked = params.get("step") === "reserve";
+  useEffect(() => {
+    if (!reserveAsked || !data) return;
+    const rest = new URLSearchParams(params);
+    rest.delete("step");
+    setParams(rest, { replace: true });
+    if (!data.availableActions.canReserve) return;
+    const lineIds = [...new Set(reserveAllPlan(data.lines, data.availability).allocations.map((row) => row.salesOrderLineId))];
+    start(lineIds.length > 1 ? "reserve_all" : "reserve");
+    if (lineIds.length === 1) chooseLine(lineIds[0], "reserve");
+  }, [reserveAsked, data]);
   const selectedLine = data?.lines.find((row) => row.id === selectedLineId),
     selectable = data?.availability
       .find((row) => row.salesOrderLineId === selectedLineId)
