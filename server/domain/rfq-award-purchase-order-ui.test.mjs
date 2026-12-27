@@ -18,7 +18,7 @@ test('the RFQ pages read the award order preview, then create the order with its
   assert.match(api, /apiJson<RfqPurchaseOrderPreview>\(`\/api\/procurement\/rfqs\/\$\{encodeURIComponent\(rfqId\)\}\/purchase-order-preview`\)/)
   assert.match(api, /`\/api\/procurement\/rfqs\/\$\{encodeURIComponent\(rfqId\)\}\/purchase-order`,\s*\{\s*method: "POST"/)
   assert.match(action, /procurementApi\.previewRfqPurchaseOrder\(rfqId\)/)
-  assert.match(action, /procurementApi\.createRfqPurchaseOrder\(rfqId, \{ idempotencyKey \}\)/)
+  assert.match(action, /procurementApi\.createRfqPurchaseOrder\(rfqId, savePrices \? \{ idempotencyKey: `\$\{idempotencyKey\}:prices`, savePrices \} : \{ idempotencyKey \}\)/)
   // Then the first created order's page.
   assert.match(action, /navigate\(`\/app\/procurement\/orders\/\$\{encodeURIComponent\(first\.id\)\}`\)/)
   for (const [name, page] of [['detail', detail], ['comparison', comparison]]) {
@@ -37,6 +37,13 @@ test('the button is offered only for an awarded RFQ collecting quotes; a closed 
   assert.match(action, /tr\(`采购订单 \$\{orderNumber\}`, `Purchase order \$\{orderNumber\}`\)/)
   assert.match(action, /tr\("生成采购订单", "Create purchase order"\)/)
   assert.match(detail, /linkedPoId=\{record\.linkedPo\}/)
+})
+
+test("the supplier's price list changes only when the buyer ticks it, with each price shown", () => {
+  assert.match(action, /const \[savePrices, setSavePrices\] = useState\(false\);/)
+  assert.match(action, /const priceChanges = issues\.length \? \[\] : plan\?\.priceChanges \?\? \[\];/)
+  assert.match(action, /priceChanges\.length > 0 && plan && <label [^\n]*data-testid="rfq-po-save-prices"/)
+  assert.match(action, /Also update \$\{plan\.supplierName \|\| plan\.supplierId\}'s price list/)
 })
 
 test('Confirm stays disabled while the preview has issues, and the first issue is shown', () => {

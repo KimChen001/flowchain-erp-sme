@@ -52,7 +52,7 @@ export const procurementApi = {
   // created), then the order itself once the buyer confirms it.
   previewRfqPurchaseOrder: (rfqId: string) =>
     apiJson<RfqPurchaseOrderPreview>(`/api/procurement/rfqs/${encodeURIComponent(rfqId)}/purchase-order-preview`),
-  createRfqPurchaseOrder: (rfqId: string, input: { idempotencyKey: string }) =>
+  createRfqPurchaseOrder: (rfqId: string, input: { idempotencyKey: string; savePrices?: boolean }) =>
     apiJson<RfqPurchaseOrderResult>(
       `/api/procurement/rfqs/${encodeURIComponent(rfqId)}/purchase-order`,
       {

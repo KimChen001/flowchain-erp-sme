@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { assertAuthorized } from "../auth/authorization-service.mjs";
+import { assertAuthorized, can } from "../auth/authorization-service.mjs";
 import { resolveProvisionedActor } from "../domain/pilot-identity.mjs";
 import {
   PR_TRANSITIONS,
@@ -24,6 +24,8 @@ import { procurementDocumentNumber } from "../../shared/document-numbering.mjs";
 import { sanitizeSuggestionTrail } from "../../shared/prefill-suggestions.mjs";
 import { mapPurchaseOrder, mapPurchaseRequest, mapRfq } from "../repositories/db-procurement-read-repository.mjs";
 import { RFQ_SUPPLIER_PARTICIPATION_STATUS } from "../domain/procurement-status-authority.mjs";
+import { listItemSupplierRecords, mapItemSupplierRecord, saveItemSupplierIn } from "../domain/master-data-commands.mjs";
+import { boughtInStockUnit } from "../domain/reorder-list.mjs";
 import { instantCalendarDay } from "../domain/tenant-calendar-day.mjs";
 import { readClientTimezone } from "../domain/tenant-timezone.mjs";
 import { approvalAuthorIds, selfApprovalCheck, selfApprovalRefusal } from "../domain/self-approval.mjs";
@@ -844,6 +846,36 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
     issues: plan.issues.map(({ code, message, details }) => ({ code, message, details })),
   });
 
+  // The awarded prices that differ from the supplier's price list, one per
+  // item: what saving them would change. An item quoted at two prices is left
+  // out, since neither is its price, and so is one bought in another unit: its
+  // list price is per that unit, and the order's lines are in the stock unit.
+  async function awardPriceChanges(client, tenantId, plan) {
+    const quoted = new Map();
+    for (const line of plan.issues.length ? [] : plan.groups.flatMap((group) => group.lines)) {
+      if (line.itemId && receivingDecimalUnits(line.unitPrice) > 0n) quoted.set(line.itemId, [...(quoted.get(line.itemId) || []), line]);
+    }
+    const changes = [];
+    for (const [itemId, lines] of quoted) {
+      if (new Set(lines.map((line) => line.unitPrice)).size > 1) continue;
+      const item = await client.item.findFirst({ where: { tenantId, id: itemId }, select: { sku: true, unit: true, preferredSupplierId: true, metadata: true } });
+      if (!item || !boughtInStockUnit(item, itemStockUnit(item))) continue;
+      const preferred = item.preferredSupplierId === plan.award.supplierId;
+      const [record] = await listItemSupplierRecords(client, tenantId, { itemId, supplierId: plan.award.supplierId });
+      const link = record ? mapItemSupplierRecord(record) : null;
+      // A preferred supplier without a row of its own keeps its price on the item.
+      const listed = link || (preferred ? { referencePrice: Number(item.metadata?.referencePrice ?? item.metadata?.purchasePrice ?? 0), currency: text(item.metadata?.purchaseCurrency) } : null);
+      const price = Number(lines[0].unitPrice);
+      const from = listed?.referencePrice ? { price: String(listed.referencePrice), currency: listed.currency || null } : null;
+      if (from && listed.referencePrice === price && (!listed.currency || listed.currency === plan.currency)) continue;
+      changes.push({ itemId, sku: lines[0].sku, itemName: lines[0].itemName, from, to: { price: String(price), currency: plan.currency }, link, preferred });
+    }
+    return changes;
+  }
+  // Saving a price is an item supplier write, and the list it changes shows
+  // prices, so both permissions are needed.
+  const maySavePrices = (actor) => ["master_data.item.manage", "procurement.prices.read"].every((permission) => can({ actor, permission, tenantId: actor.tenantId }));
+
   async function approvedRequestStatus(client, tenantId) {
     const tenant = await client.tenant.findUnique({ where: { id: tenantId }, select: { operationalSettings: true } });
     return mergeOperationalSettings(tenant?.operationalSettings).review.approvedRequestApprovesPurchaseOrder !== false;
@@ -857,23 +889,30 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
     const actor = await actorFor(client, context, PURCHASE_REQUEST_PERMISSIONS.createPurchaseOrders);
     const plan = await awardOrderPlan(client, actor.tenantId, id);
     const approvedWithRequest = await approvedRequestStatus(client, actor.tenantId);
-    return planView(plan, approvedWithRequest ? PURCHASE_ORDER_STATUS.APPROVED : PURCHASE_ORDER_STATUS.DRAFT);
+    return {
+      ...planView(plan, approvedWithRequest ? PURCHASE_ORDER_STATUS.APPROVED : PURCHASE_ORDER_STATUS.DRAFT),
+      priceChanges: maySavePrices(actor) ? (await awardPriceChanges(client, actor.tenantId, plan)).map(({ itemId, sku, itemName, from, to }) => ({ itemId, sku, itemName, from, to })) : [],
+    };
   }
 
   // Creates the purchase order from the RFQ's award, once the buyer confirms
   // the preview: the order is approved with its purchase request as a
   // request conversion is (D3), the RFQ closes with the order linked, and the
-  // request is converted with procurementPath "rfq".
+  // request is converted with procurementPath "rfq". With savePrices, the
+  // awarded prices also become the supplier's price list for those items, in
+  // the same transaction.
   async function createPurchaseOrderFromAward(id, input = {}, context) {
+    const savePrices = input.savePrices === true;
     return runCommand({
       context,
       permission: PURCHASE_REQUEST_PERMISSIONS.createPurchaseOrders,
       commandType: "rfq.create_purchase_order",
       idempotencyKey: input.idempotencyKey,
       derivedKey: `rfq.create_purchase_order:${text(id)}`,
-      payload: { id: text(id) },
+      payload: { id: text(id), ...(savePrices ? { savePrices } : {}) },
       attempts: 5,
       execute: async (tx, actor, { idempotencyKey }) => {
+        if (savePrices && !maySavePrices(actor)) fail("PRICE_LIST_NOT_PERMITTED", "Your role cannot change supplier prices.", 403);
         const found = await tx.rfq.findFirst({ where: { tenantId: actor.tenantId, OR: [{ id: text(id) }, { number: text(id) }] }, select: { id: true, sourceRequestId: true } });
         if (!found) fail("ENTITY_NOT_FOUND", "RFQ was not found.", 404);
         await tx.$queryRawUnsafe('SELECT "id" FROM "Rfq" WHERE "tenantId" = $1 AND "id" = $2 FOR UPDATE', actor.tenantId, found.id);
@@ -917,6 +956,11 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
           await tx.auditLog.create({ data: { id: idFactory(), tenantId: actor.tenantId, actorId: actor.user.id, source: "procurement_request_command_service", module: "procurement", action: "purchase_order_created_from_rfq_award", entityType: "PurchaseOrder", entityId: poId, summary: `Purchase order ${poNumber} created from the award of RFQ ${numberOf(rfq)}.`, metadata: { rfqId: rfq.id, rfqNumber: numberOf(rfq), awardDecisionId: award.id, purchaseRequestId: row.id, purchaseRequestNumber: numberOf(row), purchaseOrderNumber: poNumber, status } } });
           if (approvedWithRequest) await tx.auditLog.create({ data: { id: idFactory(), tenantId: actor.tenantId, actorId: requestApproval?.actorId || actor.user.id, source: "procurement_request_command_service", module: "procurement", action: "purchase_order_approved_with_request", entityType: "PurchaseOrder", entityId: poId, summary: `Purchase order ${poNumber} approved with purchase request ${numberOf(row)}.`, metadata: { purchaseRequestId: row.id, requestApprovedBy: requestApproval?.actorId || null, requestApprovedAt: requestApproval?.at || null } } });
           await tx.domainChangeFeed.create({ data: { tenantId: actor.tenantId, entityType: "PurchaseOrder", entityId: poId, operation: "upsert", entityVersion: 0, actorId: actor.user.id, source: "procurement_request_command_service", requestId: idempotencyKey, payloadHash: hash({ id: poId, version: 0, status }), sensitivityGroups: ["procurement_prices", "finance_partner_snapshot"], moduleKey: "procurement", authorizationClass: "procurement.purchase_order.read", resourceTenantId: actor.tenantId } });
+        }
+        const priceChanges = savePrices ? await awardPriceChanges(tx, actor.tenantId, plan) : [];
+        for (const { itemId, to, link, preferred } of priceChanges) {
+          // The item keeps the preferred supplier it has.
+          await saveItemSupplierIn(tx, itemId, link?.relationshipId || null, { referencePrice: Number(to.price), currency: to.currency, ...(preferred ? { preferred } : {}), ...(link ? { expectedVersion: link.version } : { supplierId: award.supplierId }) }, actor.user.id, { tenantId: actor.tenantId }, { note: `price awarded in ${numberOf(rfq)}` });
         }
         await tx.rfq.update({ where: { id: rfq.id }, data: {
           status: RFQ_STATUS.CLOSED, linkedPoId: purchaseOrderIds[0], awardedSupplier: supplier.name, supplierId: award.supplierId,

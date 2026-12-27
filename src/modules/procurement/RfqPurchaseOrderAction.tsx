@@ -57,7 +57,7 @@ type PreviewState = { state: "loading" } | { state: "loaded"; value: RfqPurchase
 
 function Fact({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="rounded-lg bg-slate-50 p-3">
+    <div className="min-w-0">
       <div className="text-xs" style={{ color: A.sub }}>{label}</div>
       <div className="mt-1 text-sm font-medium">{value}</div>
       {note && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>{note}</div>}
@@ -77,6 +77,8 @@ function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose, onCreated }: { rfqI
   const [failure, setFailure] = useState<{ reason: unknown } | null>(null);
   // One key per dialog: a second click or a retry after a lost reply makes no second order.
   const [idempotencyKey] = useState(() => globalThis.crypto.randomUUID());
+  // Whether the awarded prices also go to the supplier's price list.
+  const [savePrices, setSavePrices] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -90,6 +92,7 @@ function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose, onCreated }: { rfqI
   const plan = preview.state === "loaded" ? preview.value : null;
   const issues = plan?.issues ?? [];
   const lines = plan?.orders.flatMap((order) => order.lines) ?? [];
+  const priceChanges = issues.length ? [] : plan?.priceChanges ?? [];
   const ready = Boolean(plan) && issues.length === 0 && lines.length > 0;
   const day = (value: string | null) => (value ? formatCalendarDay(value, locale) : "—");
 
@@ -98,7 +101,7 @@ function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose, onCreated }: { rfqI
     setBusy(true);
     setFailure(null);
     try {
-      const result = await procurementApi.createRfqPurchaseOrder(rfqId, { idempotencyKey });
+      const result = await procurementApi.createRfqPurchaseOrder(rfqId, savePrices ? { idempotencyKey: `${idempotencyKey}:prices`, savePrices } : { idempotencyKey });
       const orders = result.createdPurchaseOrders || [];
       rememberDocumentNumbers("purchase_order", orders, (po) => [po.id, po.number]);
       const first = orders[0];
@@ -157,6 +160,14 @@ function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose, onCreated }: { rfqI
             ? tr("订单随采购申请一并批准；发给供应商后在订单页标记为已下达。", "The order starts approved, as its purchase request was. Send it to the supplier, then mark it issued on its page.")
             : tr("订单以草稿开始，需经采购订单审批。", "The order starts as a draft and goes for purchase order approval.")}</p>
         </>}
+        {priceChanges.length > 0 && plan && <label className="flex cursor-pointer items-start gap-2 text-[13px]" data-testid="rfq-po-save-prices">
+          <input type="checkbox" className="mt-1" checked={savePrices} disabled={busy} onChange={(event) => setSavePrices(event.target.checked)} />
+          <span className="min-w-0">
+            <span className="font-medium" style={{ color: A.label }}>{tr(`同时更新 ${plan.supplierName || plan.supplierId} 的价格表`, `Also update ${plan.supplierName || plan.supplierId}'s price list`)}</span>
+            {priceChanges.slice(0, 5).map((change) => <span key={change.itemId} className="block text-xs tabular-nums" style={{ color: A.sub }}>{change.sku || change.itemName || change.itemId}: {change.from ? `${rfqMoney(change.from.price, change.from.currency || plan.currency, locale)} → ` : ""}{rfqMoney(change.to.price, change.to.currency || plan.currency, locale)}</span>)}
+            {priceChanges.length > 5 && <span className="block text-xs" style={{ color: A.sub }}>{tr(`另有 ${priceChanges.length - 5} 项`, `and ${priceChanges.length - 5} more`)}</span>}
+          </span>
+        </label>}
         {issues.length > 0 && <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800" role="alert" data-testid="rfq-po-preview-issue"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{issueText(issues[0], language)}</div>}
         {failure && <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800" role="alert" data-testid="rfq-po-create-error"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{createErrorText(failure.reason, language)}</div>}
       </div>

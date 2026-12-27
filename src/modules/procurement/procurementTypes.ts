@@ -341,6 +341,15 @@ export type RfqPurchaseOrderPreview = {
   decisionReason: string | null;
   orders: Array<{ warehouseId: string | null; lines: RfqPurchaseOrderPreviewLine[] }>;
   issues: Array<{ code: string; message: string; details?: unknown[] }>;
+  /** The awarded prices that differ from the supplier's price list; none for a role that may not change it. */
+  priceChanges?: RfqPriceChange[];
+};
+export type RfqPriceChange = {
+  itemId: string;
+  sku: string | null;
+  itemName: string | null;
+  from: { price: string; currency: string | null } | null;
+  to: { price: string; currency: string | null };
 };
 // POST /api/procurement/rfqs/:id/purchase-order.
 export type RfqPurchaseOrderResult = {
