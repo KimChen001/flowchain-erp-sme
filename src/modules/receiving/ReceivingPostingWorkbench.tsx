@@ -7,9 +7,9 @@ import { RequiredMark, fieldControlStyle, fieldLabelClass, fieldLabelStyle } fro
 import { ApiError, apiJson } from "../../lib/api-client";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useRouteAvailability } from "../../app/routeAvailability";
-import { A, Card, FoldCard, useConfirm } from "../../components/ui";
+import { A, Card, FoldCard, FoldList, useConfirm } from "../../components/ui";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
-import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { RowMenu, StatusChip, listButtonClass, rowMenuItemClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { tableBodyTextClass, listTableCardsRef, tableScrollClass, tdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
@@ -142,15 +142,15 @@ const AUDIT_COPY: Record<string, Pair> = {
 // border and shadow of every other detail page).
 const CARD = "rounded-xl border bg-white";
 const cardStyle = { borderColor: A.border, boxShadow: "0 1px 2px rgba(15,23,42,0.04)" };
-const sectionTitleStyle = { color: A.label };
 
 // The receipt header's buttons: the one look of every detail page's actions
 // (listLayout.tsx; Cancel and Reverse as danger, design audit U-17).
 const HEADER_BUTTON = {
   primary: listButtonClass.primary,
   secondary: `${listButtonClass.secondary} disabled:opacity-50`,
-  danger: listButtonClass.danger,
 };
+
+const RECORD_LINK = "text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9 disabled:cursor-not-allowed disabled:text-slate-400 disabled:no-underline";
 
 // The post / reverse preview dialog's footer, sized like ConfirmDialog's.
 const BUTTON = {
@@ -191,6 +191,8 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   const [links, setLinks] = useState<Link[]>([]);
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   // Timeline groups a person opened to read line by line.
+  // Until someone opens or closes it, open when a balance does not match.
+  const [reconciliationChoice, setReconciliationChoice] = useState<boolean | null>(null);
   const [openEventGroups, setOpenEventGroups] = useState<Set<string>>(() => new Set());
   const [reconciliation, setReconciliation] = useState<Reconciliation | null>(null);
   const [loading, setLoading] = useState(true);
@@ -410,9 +412,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   // receipt line recorded it when the line can be found.
   const recordedLocation = (sku: string, locationKey: string) =>
     detail.lines.find((line) => line.sku === sku && String(line.location || "").trim().toLowerCase() === locationKey)?.location || locationKey || "—";
-  const reconciliationReason = reconciliation?.status === "unavailable" && !reconciliation.entries.length
-    ? say("Nothing from this receipt has been posted to inventory yet.", "该收货单尚未过账入库，暂无可核对的库存。")
-    : reconciliation?.reason || say("Reconciliation is unavailable.", "暂无库存核对结果。");
+  const reconciliationReason = reconciliation?.reason || say("Reconciliation is unavailable.", "暂无库存核对结果。");
   // Before posting, the workflow (draft, ready to post, cancelled) and the
   // posting status both count. Once posted or reversed, the posting status
   // is the receipt's one status, as on the receipt list: the workflow still
@@ -430,22 +430,14 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     [say("PO fulfillment", "订单履约"), chip(detail.purchaseOrder.fulfillmentStatus)],
     [say("Warehouse", "仓库"), grn.warehouse?.name || (grn.importedHistory ? "—" : unavailable)],
     [say("Receiver", "收货人"), grn.receiver || "—"],
+    [say("Accepted", "合格"), qty(detail.postingSummary.acceptedQuantity)],
+    ...(/[1-9]/.test(String(detail.postingSummary.rejectedQuantity ?? "")) ? [[say("Rejected", "拒收"), qty(detail.postingSummary.rejectedQuantity)]] as Array<[string, React.ReactNode]> : []),
     // An imported receipt has the day it arrived, and no time or posting of its own.
     ...(grn.importedHistory ? [[say("Received on", "收货日期"), grn.arrivedAt ? formatCalendarDay(String(grn.arrivedAt).slice(0, 10), locale) : "—"]] as Array<[string, React.ReactNode]> : [[say("Arrived", "到货时间"), stamp(grn.arrivedAt)],
     [grn.postingStatus === "reversed" ? say("Reversed", "冲销时间") : say("Posted", "过账时间"), stamp(grn.reversedAt || grn.postedAt)]] as Array<[string, React.ReactNode]>),
   ];
   const reconciliationEntries = reconciliation?.entries || [];
   const allBalancesMatch = reconciliation?.status === "matched" && reconciliationEntries.length > 0 && reconciliationEntries.every((entry) => entry.status === "matched");
-  // One row of totals under the header facts; the posting status is already
-  // among the header facts, so it is not repeated here.
-  const summary: Array<[string, React.ReactNode]> = [
-    [say("Total accepted", "合格总数"), qty(detail.postingSummary.acceptedQuantity)],
-    [say("Total rejected", "拒收总数"), qty(detail.postingSummary.rejectedQuantity)],
-    // One imported with its order moved no stock: there is nothing to count.
-    // The records it made are counted on their own links beside these totals.
-    // Balances that all match say so on their own line below.
-    ...(grn.importedHistory || allBalancesMatch ? [] : [[say("Reconciliation", "库存核对"), reconciliation ? chip(reconciliation.status) : unavailable]] as Array<[string, React.ReactNode]>),
-  ];
   // The lines' warehouse column shows only when a line is stored somewhere
   // other than the receipt's warehouse, which the header already names.
   const warehouseKey = (warehouse?: { id?: string; name?: string; code?: string } | null) => warehouse ? warehouse.id || warehouse.code || warehouse.name || "" : "";
@@ -464,21 +456,29 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     [say("Accepted", "本单合格"), true], ...(showPosted ? [[say("Posted qty", "已过账数量"), true] as [string, boolean]] : []), ...(showRejected ? [[say("Rejected", "拒收"), true] as [string, boolean]] : []),
     [grn.postingStatus === "posted" ? say("Open after", "本单后未收") : say("Open", "未收"), true], ...(showLineWarehouse ? [[say("Warehouse", "仓库"), false] as [string, boolean]] : []), [say("Location", "库位"), false],
   ];
+  // One imported with its order moved no stock, and one not posted has not
+  // yet: neither has a balance to check.
+  const showReconciliation = !grn.importedHistory && (reconciliationEntries.length > 0 || grn.postingStatus === "posted");
+  const reconciliationOpen = reconciliationChoice ?? !allBalancesMatch;
   // Every balance matching its movements is said in one line; the table
   // opens on request. Any difference shows the table at once.
   const matchedSummary = reconciliationEntries.length === 1
     ? say("The balance matches its movements.", "该库存余额与库存移动一致。")
     : say(`All ${reconciliationEntries.length} balances match their movements.`, `全部 ${reconciliationEntries.length} 个库存余额与库存移动一致。`);
   const reconciliationColumns: Array<[string, boolean]> = [
-    ["SKU", false], [say("Calculated from movements", "按库存移动计算"), true],
+    ["SKU", false], [say("From movements", "按库存移动计算"), true],
     [say("Recorded balance", "账面余额"), true], [say("Difference", "差异"), true], [say("Status", "状态"), false],
   ];
-  const shownLinks = links.filter((link) => link.count > 0);
+  // The records it made open from the line that is about them.
+  const recordLinks = (labels: string[]) => {
+    const shown = links.filter((link) => labels.includes(link.label) && link.count > 0);
+    return shown.length ? <nav className="mt-3 flex flex-wrap gap-x-4 gap-y-1" aria-label={say("Related records", "关联记录")}>{shown.map((link) => <button key={link.label} type="button" disabled={!link.enabled} title={link.enabled ? undefined : linkUnavailableText(link)} onClick={() => onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link', entityLabel: link.label })} className={RECORD_LINK}>{LINK_COPY[link.label] ? sayPair(LINK_COPY[link.label]) : link.label} · {link.count}</button>)}</nav> : null;
+  };
   // The timeline closed: its newest event.
   // The timeline's one line says what someone last did (posted, reversed),
   // before the stock and order lines the system wrote at the same moment.
   const lastEvent = [...shownEvents].reverse().find((event) => event.type === "audit") || shownEvents[shownEvents.length - 1];
-  const reconciliationTable = <div id="receiving-reconciliation-table" className={tableScrollClass} ref={listTableCardsRef}><table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
+  const reconciliationTable = <div id="receiving-reconciliation-table" className={`-mx-5 border-t border-slate-100 ${tableScrollClass}`} ref={listTableCardsRef}><table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
         <thead><tr style={listHeadRowStyle}>{reconciliationColumns.map(([label, numeric]) => <th key={label} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
         <tbody>{reconciliationEntries.map((entry, index) => <tr key={`${entry.sku}-${entry.warehouseId || ''}-${entry.locationKey}`} className={listRowClass} style={listRowStyle(index, reconciliationEntries.length)}>
           <td className={tdNowrapClass}><div className="font-medium tabular-nums">{entry.sku}</div><div className="text-xs" style={{ color: A.sub }}>{warehouseName(entry.warehouseId) || say("No warehouse", "未指定仓库")} · {recordedLocation(entry.sku, entry.locationKey)}</div></td>
@@ -488,7 +488,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
           <td className={tdNowrapClass}>{chip(entry.status)}</td>
         </tr>)}</tbody>
       </table></div>;
-  const actionButton = canOfferAction && <button data-testid="receiving-primary-action" onClick={() => void openPreview(operation)} className={operation === "post" ? HEADER_BUTTON.primary : HEADER_BUTTON.danger}>{operation === "post" ? say("Post receipt", "过账入库") : say("Reverse receipt", "冲销收货")}</button>;
+  const actionButton = canOfferAction && <button data-testid="receiving-primary-action" onClick={() => void openPreview(operation)} className={operation === "post" ? HEADER_BUTTON.primary : `${rowMenuItemClass} text-red-700`}>{operation === "post" ? say("Post receipt", "过账入库") : say("Reverse receipt", "冲销收货")}</button>;
   return <div className="space-y-4" data-testid="receiving-workbench">
     <BackToListLink list="receiving" />
     {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert" title={errorCode}>{error}</div>}
@@ -501,14 +501,16 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
         <div className="flex flex-wrap items-center gap-2">
           {detail.availableActions.canSubmit && <button data-testid="receiving-submit-draft" disabled={saving} onClick={() => void submitDraft()} className={HEADER_BUTTON.primary}>{saving ? draftCopy("submitting") : draftCopy("submitDraft")}</button>}
           {operation === "post" && actionButton}
-          <button data-testid="receiving-print-sheet" aria-label={say(`Print receive sheet ${grn.documentNumber}`, `打印入库单 ${grn.documentNumber}`)} onClick={() => setPrinting(true)} className={HEADER_BUTTON.secondary}><Printer size={13} />{say("Print receive sheet", "打印入库单")}</button>
           {detail.availableActions.canEditDraft && <a data-testid="receiving-edit-draft" href={`/app/procurement/receiving/${encodeURIComponent(docId)}/edit`} className={HEADER_BUTTON.secondary}>{draftCopy("editDraft")}</a>}
-          {detail.availableActions.canViewReversal && <button onClick={() => { const link = links.find((item) => item.label === 'Reversal'); if (link?.enabled) onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link' }); }} className={HEADER_BUTTON.secondary}>{say("View reversal", "查看冲销")}</button>}
           {restToReceive(detail) && <button type="button" data-testid="receiving-receive-rest" onClick={() => navigate(receiveRestPath(detail))} className={HEADER_BUTTON.secondary}>{draftCopy("receiveRest")}</button>}
           {grn.postingStatus === 'posted' && <RecordBillAction receiptId={grn.id} />}
-          {grn.postingStatus === 'posted' && <ReturnAction receiptId={grn.id} />}
-          {detail.availableActions.canCancel && <button data-testid="receiving-cancel" disabled={saving} onClick={() => void cancelReceipt()} className={HEADER_BUTTON.danger}>{draftCopy("cancelReceipt")}</button>}
-          {operation === "reverse" && actionButton}
+          <RowMenu label={say("More", "更多")} testId="receiving-more">
+            <button data-testid="receiving-print-sheet" aria-label={say(`Print receive sheet ${grn.documentNumber}`, `打印入库单 ${grn.documentNumber}`)} onClick={() => setPrinting(true)} className={rowMenuItemClass}><Printer size={13} />{say("Print receive sheet", "打印入库单")}</button>
+            {detail.availableActions.canViewReversal && <button onClick={() => { const link = links.find((item) => item.label === 'Reversal'); if (link?.enabled) onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link' }); }} className={rowMenuItemClass}>{say("View reversal", "查看冲销")}</button>}
+            {grn.postingStatus === 'posted' && <ReturnAction receiptId={grn.id} />}
+            {detail.availableActions.canCancel && <button data-testid="receiving-cancel" disabled={saving} onClick={() => void cancelReceipt()} className={`${rowMenuItemClass} text-red-700`}>{draftCopy("cancelReceipt")}</button>}
+            {operation === "reverse" && actionButton}
+          </RowMenu>
         </div>
       </div>
       {detail.availableActions.canSubmit && <div className="mt-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{draftCopy("draftNote")}</div>}
@@ -516,15 +518,11 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
       {grn.importedHistory && <p className="mt-4 text-sm" style={{ color: A.sub }} data-testid="receiving-imported-note">{say("Imported with its purchase order: received before this workspace started, so it adds nothing to stock.", "随采购订单导入：这批货在启用本工作区之前已收，不增加库存。")}</p>}
       {!capability?.enabled && <div className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{say("Read-only. Receipt posting is turned off for this workspace; an administrator can turn it on.", "只读。当前工作区未开启收货过账，可由管理员开启。")}</div>}
       <OverviewFieldGrid className="mt-5" fields={facts.map(([label, value]) => ({ label, value }))} />
-      <dl className="mt-4 flex flex-wrap items-center gap-x-6 gap-y-2 border-t pt-3" data-testid="receiving-summary">
-        {summary.map(([name, value]) => <div key={name} className="flex items-center gap-2"><dt className="text-xs" style={{ color: A.sub }}>{name}</dt><dd className="text-sm font-semibold tabular-nums">{value}</dd></div>)}
-      </dl>
-      {/* What it came from and what it made, each opening its records. */}
-      {shownLinks.length > 0 && <nav className="mt-3 flex flex-wrap gap-2" aria-label={say("Related records", "关联记录")} data-testid="receiving-links">{shownLinks.map((link) => <button key={link.label} disabled={!link.enabled} title={link.enabled ? undefined : linkUnavailableText(link)} onClick={() => onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link', entityLabel: link.label })} className={`${listButtonClass.secondary} disabled:cursor-not-allowed disabled:text-slate-400 disabled:hover:bg-slate-50`}>{LINK_COPY[link.label] ? sayPair(LINK_COPY[link.label]) : link.label} · {link.count}</button>)}</nav>}
     </section>
 
     <section className={`overflow-hidden ${CARD}`} style={cardStyle}>
-      <div className="border-b px-4 py-3"><h2 className="fc-section-title" style={sectionTitleStyle}>{say("Receiving lines", "收货明细")}</h2></div>
+      {/* The columns say what they are, so the name is for a screen reader. */}
+      <h2 className="sr-only">{say("Receiving lines", "收货明细")}</h2>
       <div className={tableScrollClass} ref={listTableCardsRef} data-testid="receiving-lines"><table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
         <thead><tr style={listHeadRowStyle}>{lineColumns.map(([label, numeric], index) => <th key={label} className={`${numeric ? thRightClass : thClass} ${index ? "" : "w-[36%]"}`} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
         <tbody>{detail.lines.map((line, index) => <tr key={line.id} className={listRowClass} style={listRowStyle(index, detail.lines.length)}>
@@ -545,12 +543,9 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
       </table></div>
     </section>
 
-    {!grn.importedHistory && (allBalancesMatch
-      ? <FoldCard title={say("Inventory reconciliation", "库存核对")} line={<span data-testid="receiving-reconciliation-summary">{matchedSummary}</span>} data-testid="receiving-reconciliation" toggleTestId="receiving-reconciliation-toggle">{reconciliationTable}</FoldCard>
-      : <section className={`overflow-hidden ${CARD}`} style={cardStyle} data-testid="receiving-reconciliation">
-        <div className="flex items-center gap-2 border-b px-4 py-3"><h2 className="fc-section-title" style={sectionTitleStyle}>{say("Inventory reconciliation", "库存核对")}</h2>{reconciliation && chip(reconciliation.status)}</div>
-        {reconciliationEntries.length ? reconciliationTable : <div className="p-4 text-sm text-slate-500">{reconciliationReason}</div>}
-      </section>)}
+    <FoldList>
+    {showReconciliation && <FoldCard title={say("Stock check", "库存核对")} open={reconciliationOpen} onToggle={() => setReconciliationChoice(!reconciliationOpen)} toggleTestId="receiving-reconciliation-toggle" data-testid="receiving-reconciliation"
+      line={allBalancesMatch ? <span data-testid="receiving-reconciliation-summary">{matchedSummary}</span> : reconciliationEntries.length ? statusText(reconciliation?.status) : reconciliationReason}>{reconciliationEntries.length ? <>{reconciliationTable}{recordLinks(["Movements", "Balances"])}</> : undefined}</FoldCard>}
 
     <FoldCard id="evidence" title={say("Timeline", "时间线")} line={lastEvent ? `${eventLabel(lastEvent)} · ${stamp(lastEvent.occurredAt)}` : say("No evidence connected.", "暂无关联证据。")} data-testid="receiving-evidence" toggleTestId="receiving-evidence-toggle">{lastEvent ? <div className="space-y-3">{eventGroups.map((group) => {
       const eventRow = (event: TimelineEvent) => <div key={event.id} className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(event.occurredAt)}</div><div><div className="text-sm font-medium">{eventLabel(event)}</div>{eventNote(event)}</div></div>;
@@ -561,7 +556,8 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
         <div className="flex gap-3 border-l-2 border-blue-200 pl-3" data-testid="evidence-event"><div className="w-40 shrink-0 text-xs tabular-nums text-slate-500">{stamp(first.occurredAt)}</div><div className="min-w-0 flex-1"><div className="text-sm font-medium">{eventGroupLabel(group.events)}</div>{eventNote(first)}</div><button type="button" aria-expanded={open} data-testid="evidence-event-group-toggle" onClick={() => toggleEventGroup(group.key)} className="h-7 shrink-0 self-start rounded-md px-2 text-xs font-medium text-blue-600 hover:bg-blue-50 max-sm:h-9">{open ? say("Hide lines", "收起") : say("Show lines", "展开")}</button></div>
         {open ? <div className="ml-4 space-y-3">{group.events.map(eventRow)}</div> : null}
       </div>;
-    })}</div> : undefined}</FoldCard>
+    })}{recordLinks(["Audit"])}</div> : undefined}</FoldCard>
+    </FoldList>
 
     {/* A reversal that cannot be done shows only why, and the return where that is the way. */}
     {preview && <div className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" data-testid="impact-preview"><div className="fc-dialog-enter max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl">

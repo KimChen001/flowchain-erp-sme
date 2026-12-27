@@ -309,10 +309,15 @@ export { listTableCardsRef };
 export function RowMenu({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
   return (
     <RowPopover summary={<><MoreHorizontal size={16} aria-hidden="true" className="max-sm:hidden" /><span className="sm:sr-only">{label}</span></>} summaryClassName={rowMenuClass} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={testId}>
-      {children}
+      <InRowMenu.Provider value={true}>{children}</InRowMenu.Provider>
     </RowPopover>
   );
 }
+const InRowMenu = createContext(false);
+export const rowMenuItemClass = "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left !text-[13px] font-normal !no-underline hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
+// An action that brings its own button (Return to supplier, Create credit
+// note) is a line of the menu it stands in, and its button anywhere else.
+export const useActionClass = (button: string = listButtonClass.secondary) => (useContext(InRowMenu) ? rowMenuItemClass : button);
 
 // A small panel opened from a row (a menu, a preview), placed like RowMenu.
 export function RowPopover({ summary, summaryClassName, panelClassName, closeOnClick = false, children, testId }: { summary: React.ReactNode; summaryClassName: string; panelClassName: string; closeOnClick?: boolean; children: React.ReactNode; testId?: string }) {

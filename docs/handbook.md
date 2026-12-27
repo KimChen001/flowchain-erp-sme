@@ -375,10 +375,10 @@ assistant does not offer it:
 4. On the receipt choose **Post receipt**, then **Confirm posting**. Only accepted quantities become stock, and a partial delivery leaves the rest open.
 
 After posting:
-- **Reverse receipt** then **Confirm reversal** undoes a posted receipt, unless a supplier invoice already claims it or a return is based on it.
-- **Return to supplier** sends goods back (section 6, Returns).
+- **⋯ › Reverse receipt** then **Confirm reversal** undoes a posted receipt, unless a supplier invoice already claims it or a return is based on it.
+- **⋯ › Return to supplier** sends goods back (section 6, Returns).
 - Receipts are listed under **Purchasing › Receipts**, with the cards **Receipts**, **Posted**, **Not posted** and **With rejections**.
-- **Print receive sheet** prints a receipt, page by page with "Page n of m".
+- **⋯ › Print receive sheet** prints a receipt, page by page with "Page n of m".
 
 **6. Supplier invoice.**
 - Supplier invoices are under **Purchasing › Supplier invoices**. Choose **Record supplier invoice** on a posted receipt, or **New supplier invoice**.
@@ -526,7 +526,7 @@ from the return instead (section 6).
 
 **Returns** (**Inventory › Returns**; also **Purchasing › Supplier returns** and
 **Sales › Customer returns**). Goods go back from the document that moved them:
-1. On a posted receipt choose **Return to supplier**, or on a posted shipment **Customer return**. **New return** on the list lets you choose the document there.
+1. On a posted receipt choose **⋯ › Return to supplier**, or on a posted shipment **Customer return**. **New return** on the list lets you choose the document there.
 2. Enter a **Return quantity** on each line that goes back. **Can go back** is what was received or shipped, less what other returns already cover. Choose a **Reason**: damaged, wrong item, quality problem, more than ordered, or other. For a supplier return also choose what the **Supplier gives**: a credit for the goods, or replacement goods. A replacement puts the returned quantity back on order.
 3. Choose **Submit return**, or **Save as draft**. The number (RR-…) is assigned on save.
 4. Someone else who may approve it (section 10) chooses **Approve** or **Reject**. A supplier return names where the goods leave from: available stock or quarantine.

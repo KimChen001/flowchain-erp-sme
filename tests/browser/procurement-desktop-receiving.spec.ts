@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { openReceiptRecord, receiptMenuAction } from './receipt-page'
 
 // Receives an issued PO on the desktop and posts the receipt against the real
 // PostgreSQL API started by scripts/browser-receiving-api.mjs, which enables
@@ -66,7 +67,9 @@ test('a manager receives an issued purchase order on the desktop and posts the r
   await expect(page.getByTestId('balance-impact')).toContainText('0 → 5')
   await page.getByTestId('confirm-receiving-action').click()
   await expect(page.getByText('Posted', { exact: true }).first()).toBeVisible()
+  await openReceiptRecord(page, 'reconciliation')
   await expect(page.getByText(/Movements · 1/)).toBeVisible()
+  await openReceiptRecord(page, 'evidence')
   await expect(page.getByText(/Audit · 4/)).toBeVisible()
   // Posted, it has one status: no "Workflow: Ready to post" beside "Posted".
   await expect(page.getByText('Workflow', { exact: true })).toHaveCount(0)
@@ -95,7 +98,7 @@ test('a manager receives an issued purchase order on the desktop and posts the r
   // then the PO is closed and offers no more receiving.
   const stray = await (await request.post('/api/procurement/receiving', { headers: { Authorization: `Bearer ${session.token}` }, data: { poId: 'browser-receive-po', warehouseId: 'browser-warehouse', idempotencyKey: `stray-${Date.now()}`, lines: [{ purchaseOrderLineId: po.lines[0].id, acceptedQuantity: '1', location: 'B-02' }] } })).json()
   await page.goto(`/app/procurement/receiving/${stray.entityId}`)
-  await page.getByTestId('receiving-cancel').click()
+  await receiptMenuAction(page, 'receiving-cancel')
   await page.getByTestId('confirm-dialog-field').fill('Started by mistake')
   await page.getByTestId('confirm-dialog-confirm').click()
   await expect(page.getByText('Cancelled', { exact: true }).first()).toBeVisible()

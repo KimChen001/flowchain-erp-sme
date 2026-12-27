@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { receiptMenuAction } from "./receipt-page";
 
 test.setTimeout(120_000);
 
@@ -120,7 +121,7 @@ test("goods come back from a customer, wait in quarantine and are released; good
   // From the receipt: goods leave available stock and never touch what is
   // reserved for customers.
   await page.goto("/app/procurement/receiving/returns-browser-receiving");
-  await page.getByTestId("start-return").click();
+  await receiptMenuAction(page, "start-return");
   await expect(page).toHaveURL(/\/returns\/requests\/new\?receipt=returns-browser-receiving$/);
   await expect(page.getByTestId("return-resolution")).toHaveValue("credit");
   const supplierUrl = await fillAndSubmit(page, "3", "quality");
@@ -233,7 +234,7 @@ test("a receipt its invoice holds cannot be reversed, and offers the return inst
     await route.fulfill({ response, json: { ...body, allowed: false, blockingIssues: [{ code: "RECEIVING_REVERSAL_BLOCKED_BY_INVOICE", message: "A supplier invoice already claims this receipt." }] } });
   });
   await page.goto("/app/procurement/receiving/returns-browser-receiving");
-  await page.getByTestId("receiving-primary-action").click();
+  await receiptMenuAction(page, "receiving-primary-action");
   const dialog = page.getByTestId("impact-preview");
   await expect(dialog).toContainText("请先在该采购发票上处理。");
   await expect(page.getByTestId("confirm-receiving-action")).toHaveCount(0);
