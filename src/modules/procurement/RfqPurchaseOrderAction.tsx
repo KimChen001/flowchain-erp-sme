@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, ExternalLink, FilePlus2 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { A, Modal } from "../../components/ui";
+import { useReturnQuery } from "../../components/navigation/returnTo";
 import { listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tdClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ApiError } from "../../lib/api-client";
@@ -179,7 +180,8 @@ function OrderLink({ id, number, className }: { id: string; number?: string | nu
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const orderNumber = useDocumentNumber("purchase_order", id, number) || id;
-  return <Link className={className} data-testid="rfq-purchase-order-link" to={`/app/procurement/orders/${encodeURIComponent(id)}`}><ExternalLink size={13} />{tr(`采购订单 ${orderNumber}`, `Purchase order ${orderNumber}`)}</Link>;
+  const returnQuery = useReturnQuery();
+  return <Link className={className} data-testid="rfq-purchase-order-link" to={`/app/procurement/orders/${encodeURIComponent(id)}${returnQuery()}`}><ExternalLink size={13} />{tr(`采购订单 ${orderNumber}`, `Purchase order ${orderNumber}`)}</Link>;
 }
 
 export function RfqPurchaseOrderAction({ rfqId, rfqNumber, status, awarded, canCreate, linkedPoId, linkedPoNumber, linkedPoIds = [], linkClassName = listButtonClass.secondary, onCreated }: {
