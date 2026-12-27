@@ -16,14 +16,20 @@ const COPY = {
   fromCustomer: ["Customer return", "客户退货"],
 } as const;
 
-export function ReturnAction({ receiptId, shipmentId }: { receiptId?: string; shipmentId?: string }) {
-  const { language } = useI18n();
+/** Whether this reader may start a return from a receipt or a shipment. */
+export function useMayReturn(from: "receipt" | "shipment") {
   const permissions = usePermissionSet();
   const canOpenRoute = useRouteAvailability();
+  return Boolean(permissions?.has("returns.request.create") && (from === "receipt" || permissions.has("returns.customer_request.manage")))
+    && canOpenRoute("inventory:return-request-new");
+}
+
+export function ReturnAction({ receiptId, shipmentId }: { receiptId?: string; shipmentId?: string }) {
+  const { language } = useI18n();
+  const allowed = useMayReturn(receiptId ? "receipt" : "shipment");
   const actionClass = useActionClass(`${listButtonClass.secondary} max-sm:h-9`);
   const source = receiptId ? `receipt=${encodeURIComponent(receiptId)}` : shipmentId ? `shipment=${encodeURIComponent(shipmentId)}` : "";
-  const allowed = permissions?.has("returns.request.create") && (receiptId || permissions.has("returns.customer_request.manage"));
-  if (!source || !allowed || !canOpenRoute("inventory:return-request-new")) return null;
+  if (!source || !allowed) return null;
   return (
     <Link to={`/app/inventory/returns/requests/new?${source}`} className={actionClass} data-testid="start-return">
       <Undo2 size={13} />

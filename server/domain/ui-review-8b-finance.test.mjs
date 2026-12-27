@@ -331,7 +331,7 @@ test('the invoice form and page: remaining quantities, the order by number, the 
   // The order by its number, linked; never its id.
   assert.match(source, /\{t\("finance\.shipmentsForOrder"\)\} <OrderLink id=\{orderFilter\} number=\{filterOrderNumber\} \/>/)
   // The link's name is the number too (the shared entity link names a sales order by id).
-  assert.match(source, /function OrderLink\(\{ id, number \}[^\n]*\n[^\n]*\n\s*return \(\n\s*<Link to=\{`\/app\/sales\/orders\/\$\{encodeURIComponent\(id\)\}`\}/)
+  assert.match(source, /function OrderLink\(\{ id, number \}[^\n]*\n[^\n]*\n[^\n]*\n\s*return \(\n\s*<Link to=\{`\/app\/sales\/orders\/\$\{encodeURIComponent\(id\)\}\$\{back\(\)\}`\}/)
   assert.doesNotMatch(source, /<strong>\{orderFilter\}<\/strong>/)
   // Terms the workspace does not have: said, linked, no due date made up.
   assert.match(source, /termsMissing: \["\{terms\} is not set up as a payment term, so the due date is not filled in\.", "\{terms\} 未设置为付款条款，因此未自动填写到期日。"\]/)

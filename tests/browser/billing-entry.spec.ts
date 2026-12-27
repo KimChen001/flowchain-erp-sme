@@ -290,7 +290,7 @@ test("an invoice opened from a sales order lists only that order's shipments", a
   await page.goto("/app/sales/invoices/new?salesOrder=finance-browser-sales-order-CNY");
   // The order by its number, linked to it; never its id.
   const filter = page.getByTestId("customer-invoice-order-filter");
-  await expect(filter.getByRole("link", { name: "SO-FIN-BROWSER-CNY", exact: true })).toHaveAttribute("href", "/app/sales/orders/finance-browser-sales-order-CNY");
+  await expect(filter.getByRole("link", { name: "SO-FIN-BROWSER-CNY", exact: true })).toHaveAttribute("href", /^\/app\/sales\/orders\/finance-browser-sales-order-CNY(\?|$)/);
   await expect(filter).not.toContainText("finance-browser-sales-order-CNY");
   await expect(page.getByTestId("customer-invoice-shipment")).toHaveValue("finance-browser-shipment-CNY");
   await expect(page.getByTestId("customer-invoice-shipment").locator("option")).toHaveCount(2);

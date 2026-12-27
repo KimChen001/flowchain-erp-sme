@@ -455,8 +455,9 @@ on its page and in the lists, where it has a status filter of its own.
 4. A draft can be changed with **Edit draft**. **Confirm order** confirms it. Confirming needs a price on every line and an active customer from Customers whose credit status is not restricted.
 
 The order shows one status and its steps (ordered, reserved, shipped,
-invoiced, paid). The next step is the button at the top; **Change order**,
-**Put on hold**, **Close remainder** and **Cancel order** are under **⋯**.
+invoiced, paid). The next step is the blue button under the number; whatever
+else can be done, such as **Change order**, **Put on hold**, **Close
+remainder** and **Cancel order**, is under **⋯**.
 Each shipment is one line with the invoices that bill
 it. **Reservations**, **Inventory movements** and **Timeline** open in place.
 
@@ -466,10 +467,10 @@ it. **Reservations**, **Inventory movements** and **Timeline** open in place.
 - **Release reservation**, under **⋯**, gives the stock back.
 
 **3. Ship.**
-- **Ship all reserved** drafts one shipment, with one DN number, for everything reserved. **Create shipment draft** drafts one line.
-- **Post shipment** takes the quantity out of stock.
-- **Reverse shipment** undoes it with a reason, unless a customer invoice holds it or a return is based on it.
-- **Customer return** on a posted shipment takes goods back (section 6, Returns).
+- **Ship all reserved** drafts one shipment, with one DN number, for everything reserved. **Create shipment draft** drafts one line. The order's button then opens that shipment.
+- **Post shipment**, on the shipment's page, takes the quantity out of stock.
+- **Reverse shipment**, under **⋯**, undoes it with a reason, unless a customer invoice holds it or a return is based on it.
+- **Customer return**, under **⋯** on a posted shipment, takes goods back (section 6, Returns).
 - **Sales › Shipments** lists every shipment in the warehouses you can see, newest first, with search, a status filter, counts and **Export results**.
 
 **4. Customer invoice.**

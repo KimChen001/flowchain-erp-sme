@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AlertTriangle, ArrowLeft, CheckCircle2, FilePlus2, FileText, MessageSquareWarning, Send, Wallet } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FilePlus2, FileText, MessageSquareWarning, Send, Wallet } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
@@ -17,11 +17,13 @@ import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { A, Card, Field, FoldCard, FoldList, FoldShell, inputStyle, useConfirm } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, RowMenu, backLinkClass, listButtonClass, rowMenuItemClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, metricGridClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, RowMenu, listButtonClass, rowMenuItemClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, metricGridClass } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { ListPager } from "../procurement/listPaging";
+import { BackToListLink } from "../procurement/BackToListLink";
+import { useReturnQuery } from "../../components/navigation/returnTo";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { addCalendarDays } from "../../lib/prefill";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
@@ -303,7 +305,7 @@ const DETAIL_COPY = {
   tax: ["Tax", "税额"],
   totalIn: ["Total ({currency})", "合计（{currency}）"],
   overdue: ["Overdue", "已逾期"],
-  history: ["History", "处理记录"], more: ["More", "更多"], backToInvoices: ["Back to customer invoices", "返回销售发票"],
+  history: ["History", "处理记录"], more: ["More", "更多"],
   created: ["Draft created", "创建草稿"],
   submitted: ["Submitted for approval", "提交审批"],
   approved: ["Approved", "批准"],
@@ -515,9 +517,10 @@ const headClass = (align: "left" | "right" = "left", first = false) =>
 // A sales order by its number, linked to it. Its id is only in the address:
 // the shared entity link names a sales order by id for screen readers.
 function OrderLink({ id, number }: { id?: string | null; number?: string | null }) {
+  const back = useReturnQuery();
   if (!id) return <>{number || "—"}</>;
   return (
-    <Link to={`/app/sales/orders/${encodeURIComponent(id)}`} className="font-semibold text-blue-600 underline-offset-2 hover:underline" data-testid="sales-order-link">
+    <Link to={`/app/sales/orders/${encodeURIComponent(id)}${back()}`} className="font-semibold text-blue-600 underline-offset-2 hover:underline" data-testid="sales-order-link">
       {number || id}
     </Link>
   );
@@ -1283,6 +1286,7 @@ function invoiceReadFailure(reason: unknown): InvoiceReadFailure {
 // issued here. Issuing opens the receivable; nothing on this page collects
 // money. Each step previews the server's plan before it runs.
 function InvoiceDetail() {
+  const back = useReturnQuery();
   const { t, locale, language, timezone, workspaceToday } = useI18n();
   const tr = useListCopyO2c();
   const say = useDetailCopy();
@@ -1395,7 +1399,7 @@ function InvoiceDetail() {
   return (
     <div className="space-y-4" data-testid="customer-invoice-detail">
       {error && <Notice title={error.code}>{error.message}</Notice>}
-      <Link to="/app/sales/invoices" data-testid="back-to-customer-invoices" className={backLinkClass}><ArrowLeft size={13} />{say("backToInvoices")}</Link>
+      <BackToListLink list="customer-invoices" />
       <Card className="p-5">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="fc-page-title" style={{ color: A.label }}>{data.invoiceNumber}</h1>
@@ -1455,7 +1459,7 @@ function InvoiceDetail() {
             <dt className={fact} style={{ color: A.gray2 }}>{say("shipment")}</dt>
             <dd className="mt-0.5 font-medium">
               {data.shipmentId
-                ? <Link className="font-semibold text-blue-600 hover:underline" to={`/app/sales/shipments/${encodeURIComponent(data.shipmentId)}`}>{data.shipmentNumber || data.shipmentId}</Link>
+                ? <Link className="font-semibold text-blue-600 hover:underline" to={`/app/sales/shipments/${encodeURIComponent(data.shipmentId)}${back()}`}>{data.shipmentNumber || data.shipmentId}</Link>
                 : "—"}
             </dd>
           </div>

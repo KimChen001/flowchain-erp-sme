@@ -120,13 +120,15 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   const cancelledNumber = await createdShipmentNumber(page);
   await page.getByText(cancelledNumber, { exact: true }).click();
   await expect(page.getByTestId("shipment-workbench")).toBeVisible();
-  await page.getByRole("button", { name: "取消草稿" }).click();
+  await page.getByTestId("shipment-more").locator("summary").click();
+  await page.getByTestId("open-cancel-shipment").click();
   await page.getByLabel("操作原因").fill("Playwright draft cancelled");
   await page.getByTestId("shipment-preview").click();
   await page.getByTestId("confirm-shipment-action").click();
   await expect(page.getByText("已取消", { exact: true }).first()).toBeVisible();
 
-  await page.getByRole("link", { name: /SO-/ }).click();
+  // Opened from the order, Back goes to the order.
+  await page.getByTestId("back-to-shipments").click();
   await page.getByTestId("open-shipment-draft").click();
   await page.getByLabel("销售订单行").selectOption({ index: 1 });
   await page.getByLabel("预留记录", { exact: true }).selectOption({ index: 1 });
@@ -142,7 +144,7 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await expect(page.getByText("暂停", { exact: true }).first()).toBeVisible();
   await page.getByText(postedNumber, { exact: true }).click();
   await expect(page.getByTestId("open-post")).toHaveCount(0);
-  const shipmentId = decodeURIComponent(page.url().split("/").pop() || "");
+  const shipmentId = decodeURIComponent(new URL(page.url()).pathname.split("/").pop() || "");
   const postingStateResponse = await request.get(
     `/api/sales/shipments/${shipmentId}/posting-state`,
     { headers: { Authorization: `Bearer ${session.token}` } },
@@ -161,8 +163,9 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   );
   expect(blockedPost.status()).toBe(409);
   expect((await blockedPost.json()).code).toBe("SALES_ORDER_ON_HOLD");
-  await page.getByRole("link", { name: /SO-/ }).click();
-  await page.getByRole("button", { name: "恢复" }).click();
+  // Opened from the order, Back goes to the order.
+  await page.getByTestId("back-to-shipments").click();
+  await page.getByTestId("resume-sales-order").click();
   // Resumed: the order can be held again, and its one status says how far
   // reserving got (design audit L7-42: the header shows one status).
   await expect(page.getByTestId("hold-sales-order")).toHaveCount(1);
@@ -210,6 +213,7 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   ).toContainText("7 个");
   await page.goto(postedShipmentUrl);
 
+  await page.getByTestId("shipment-more").locator("summary").click();
   await page.getByTestId("open-reverse").click();
   await page.getByLabel("操作原因").fill("Playwright reversal");
   await page.getByTestId("shipment-preview").click();
@@ -474,11 +478,12 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(page.getByTestId("shipment-status")).toContainText("Posted");
   await expect(page.getByTestId("shipment-date")).toContainText("Posted");
   await expect(page.getByTestId("shipment-workbench")).not.toContainText("Reversed —");
-  // Reversing is an undo beside the invoice, never the solid red main action.
-  await expect(page.getByTestId("open-reverse")).toHaveClass(/border-red-200/);
-  await expect(page.getByTestId("open-reverse")).not.toHaveClass(/bg-red-600/);
-  const reverseBox = await page.getByTestId("open-reverse").boundingBox();
-  expect(reverseBox?.height || 0).toBeLessThanOrEqual(40);
+  // Reversing is an undo: a red line of the menu, never the main action.
+  await expect(page.getByTestId("open-reverse")).toBeHidden();
+  await page.getByTestId("shipment-more").locator("summary").click();
+  await expect(page.getByTestId("open-reverse")).toBeVisible();
+  await expect(page.getByTestId("open-reverse")).toHaveClass(/text-red-700/);
+  await page.keyboard.press("Escape");
   await openRecord(page, "movements");
   await expect(page.getByTestId("shipment-movement")).toContainText("Shipment");
   await expect(page.getByTestId("shipment-movement")).toContainText("华东成品仓 / A-01 · 2 ea shipped out");
@@ -565,8 +570,9 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
   await expect(page.getByTestId("sales-order-progress")).toBeVisible();
   await expect(page.getByTestId("sales-order-step-ordered")).toHaveAttribute("data-status", "done");
   await expect(page.getByTestId("sales-order-step-reserved")).toHaveAttribute("data-status", "current");
-  // Nothing shipped is said once, in the line that names the next step.
-  await expect(page.getByTestId("sales-order-empty-records")).toContainText(/No reservations, shipments or inventory movements yet|暂无预留记录、发货单和库存流水/);
+  // One blue button: the next step. Reserving one line is in the menu.
+  await expect(page.getByTestId("sales-order-actions").locator("button.bg-blue-600")).toHaveCount(1);
+  await expect(page.getByTestId("open-reserve")).toBeHidden();
   await expect(page.locator("#shipments")).toHaveCount(0);
   await expect(page.getByTestId("record-reservations")).toHaveCount(0);
   await page.getByTestId("open-reserve-all").click();
@@ -585,6 +591,9 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
   // One shipment for the order, not one for each line.
   await expect(page.locator('#shipments a[href*="/app/sales/shipments/"]')).toHaveCount(1);
   await expect(page.getByTestId("open-ship-all")).toHaveCount(0);
+  // The next step is now that shipment, on its own page.
+  await page.getByTestId("open-draft-shipment").click();
+  await expect(page.getByTestId("open-post")).toBeVisible();
 
   // The Shipments tab under Sales lists it, with both lines.
   await page.getByTestId("module-subnav").getByRole("link", { name: "发货单" }).click();
