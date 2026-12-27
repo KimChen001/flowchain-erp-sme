@@ -7,10 +7,10 @@ import { readFileSync } from 'node:fs'
 
 const page = readFileSync(new URL('../../src/modules/procurement/CanonicalRfqComparisonPage.tsx', import.meta.url), 'utf8')
 
-test('the response summary shows the quote revision, not the quotation record id', () => {
+test('the comparison shows the quote revision, not the quotation record id', () => {
   assert.ok(!page.includes('>{response.quotationId}<'), 'the quotation record id is not rendered as text')
-  assert.ok(page.includes('tr("报价修订", "Quote revision")'), 'the column is named for the revision')
-  assert.ok(page.includes('data-testid={`rfq-comparison-revision-${response.supplierId}`}'))
+  assert.ok(page.includes('tr("报价修订", "Quote revision")'), 'the row is named for the revision')
+  assert.ok(page.includes('data-testid={`rfq-comparison-revision-${supplierId}`}'))
 })
 
 test('the savings count says "line has" for one line and "lines have" otherwise', () => {

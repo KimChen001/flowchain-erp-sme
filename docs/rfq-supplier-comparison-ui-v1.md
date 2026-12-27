@@ -24,11 +24,11 @@ When eligible responses use more than one currency, the page displays: “报价
 
 ## Order of the page
 
-Quotes by supplier (total, delivery, terms, coverage, eligibility, revision). Coverage and eligibility have a column only when some quote is incomplete or cannot be compared. Then the line-by-line comparison, then suppliers without a quote, then the award. **Choose a quote** in the header goes to the award. Once the award is recorded it comes first. A banner shows only when something stands in the way of comparing: no eligible quote, only one, or more than one currency.
+One table: a column for each quote, with its total, payment terms, valid-until date and revision, then a row for each RFQ line. Eligibility and coverage have a row only when some quote is incomplete or cannot be compared; terms and valid-until only when some quote has them; the quote's own delivery date only when a line of it says another. Invited suppliers without a quote are named under the table. **Choose** in a column opens the award under the table; nothing is chosen for the buyer. Once the award is recorded it comes first. A line under the title says what stands in the way of comparing: no eligible quote, only one, or more than one currency.
 
 ## Participation context
 
-The number of suppliers in the header and the `尚无报价的供应商` section use the same authoritative snapshot as the comparison response. This section only contains suppliers with an authoritative Participation record and no SupplierQuotation aggregate. Suppliers with draft, incomplete, withdrawn, or otherwise non-eligible quotations remain in the quotation response matrix and are not synthetic non-response rows. The section shows internal participation states and internal invitation timestamps only. It does not claim email delivery, portal acceptance, supplier login, or external submission, and it does not create synthetic quotation rows.
+The number of suppliers in the header and the `尚无报价` line under the table use the same authoritative snapshot as the comparison response. That line only names suppliers with an authoritative Participation record and no SupplierQuotation aggregate. Suppliers with draft, incomplete, withdrawn, or otherwise non-eligible quotations remain in the quotation response matrix and are not synthetic non-response rows. The line shows internal participation states and internal invitation timestamps only. It does not claim email delivery, portal acceptance, supplier login, or external submission, and it does not create synthetic quotation rows.
 
 ## Failure states and non-goals
 

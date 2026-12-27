@@ -48,16 +48,19 @@ test("RFQ detail opens authoritative comparison and preserves history without wr
   await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-002")).toContainText("Summit Packaging");
   // Suppliers go by name, and what each price is set against wraps in its column.
   await expect(page.getByTestId("canonical-rfq-comparison")).not.toContainText("LOCAL-DEMO-SUP-00");
-  await expect(page.getByTestId("rfq-comparison-revision-LOCAL-DEMO-SUP-001")).toContainText("报价修订");
-  await expect(page.getByTestId("rfq-comparison-responses")).not.toContainText("LOCAL-DEMO-QUOTE");
+  await expect(page.getByTestId("rfq-comparison-revision-LOCAL-DEMO-SUP-001")).toHaveText(/^\d+ · /);
+  await expect(page.getByTestId("rfq-comparison-line-matrix")).not.toContainText("LOCAL-DEMO-QUOTE");
   await expect(page.getByTestId("rfq-comparison-line-LOCAL-DEMO-RFQL-001")).toContainText("CN¥98.00");
   await expect(page.getByTestId("rfq-comparison-line-LOCAL-DEMO-RFQL-001")).toContainText("CN¥97.50");
   await expect(page.getByTestId("rfq-comparison-line-LOCAL-DEMO-RFQL-001")).toContainText("Feb 18, 2030");
-  // Both quotes are complete, so no column repeats that on every row.
-  await expect(page.getByTestId("rfq-comparison-responses").getByRole("columnheader")).toHaveText(["供应商", "报价总额", "交付日期", "付款条款", "有效期", "报价修订"]);
-  await expect(page.getByTestId("rfq-comparison-responses")).toContainText("NET45");
-  await expect(page.getByTestId("rfq-comparison-responses")).toContainText("Mar 31, 2030");
-  await expect(page.getByTestId("rfq-comparison-responses")).toContainText("Feb 20, 2030");
+  // One table: a column for each quote. Both are complete, so no row repeats that.
+  const table = page.getByTestId("rfq-comparison-line-matrix");
+  await expect(table.getByRole("table")).toHaveCount(1);
+  await expect(table.locator("tbody tr:not([data-testid^='rfq-comparison-line-']) th")).toHaveText(["报价总额", "交付日期", "付款条款", "有效期", "报价修订"]);
+  await expect(page.getByTestId("rfq-comparison-terms")).toContainText("NET45");
+  await expect(page.getByTestId("rfq-comparison-valid")).toContainText("Mar 31, 2030");
+  // The second quote's own date is not its line's, so both are shown.
+  await expect(page.getByTestId("rfq-comparison-delivery")).toContainText("Feb 20, 2030");
   await expect(page.getByTestId("canonical-rfq-comparison")).not.toContainText("Mar 30, 2030");
   await expect(page.getByTestId("canonical-rfq-comparison")).not.toContainText("Feb 17, 2030");
   await expect(page.getByTestId("rfq-comparison-non-response-LOCAL-DEMO-SUP-003")).toContainText("不报价");
@@ -65,11 +68,10 @@ test("RFQ detail opens authoritative comparison and preserves history without wr
   // Name comes from LOCAL_DEMO_SUPPLIERS in tests/fixtures/workspace/master-data.mjs, the
   // single authority for shared LOCAL-DEMO supplier master data.
   await expect(page.getByTestId("rfq-comparison-non-response-LOCAL-DEMO-SUP-005")).toContainText("Northstar Electronics");
-  const responseRows = await page.getByTestId("rfq-comparison-responses").locator("tbody > tr").allTextContents();
-  expect(responseRows[0]).toContain("Acme Components");
-  expect(responseRows[1]).toContain("Summit Packaging");
-  await expect(page.getByTestId("rfq-award-decision")).toBeVisible();
-  await expect(page.getByTestId("record-rfq-award")).toBeDisabled();
+  await expect(table.locator("thead th[data-testid]")).toContainText(["Acme Components", "Summit Packaging"]);
+  // Nothing is chosen for the buyer, so there is no award to record yet.
+  await expect(table.getByRole("button", { pressed: true })).toHaveCount(0);
+  await expect(page.getByTestId("rfq-award-decision")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /PO Conversion|转为 PO/i })).toHaveCount(0);
   expect(comparisonRequests).toEqual([exactComparisonPath(RFQ_ID)]);
   expect(allRequests.some((path) => path === "/api/procurement/documents?type=rfq")).toBeFalsy();
@@ -110,9 +112,7 @@ test("each quoted price is set against the item's own PO history as plain text, 
   await expect(row).toContainText("对比上次采购订单 CN¥90.00（PO-0031，Sep 14, 2026）：+8.9%；2 笔平均：CN¥91.00");
   await expect(row).toContainText("对比上次采购订单 CN¥90.00（PO-0031，Sep 14, 2026）：+8.3%；2 笔平均：CN¥91.00");
   await expect(row.locator("[data-quote-comparison]")).toHaveCount(2);
-  const responseRows = await page.getByTestId("rfq-comparison-responses").locator("tbody > tr").allTextContents();
-  expect(responseRows[0]).toContain("Acme Components");
-  expect(responseRows[1]).toContain("Summit Packaging");
+  await expect(page.getByTestId("rfq-comparison-line-matrix").locator("thead th[data-testid]")).toContainText(["Acme Components", "Summit Packaging"]);
   expect(historyRequests).toEqual([["LOCAL-DEMO-ITEM-001|pcs|CNY"]]);
   // A request for a better price is drafted for a person to send; FlowChain
   // sends nothing. It says what this supplier quoted and was last ordered from
@@ -150,19 +150,16 @@ test("multi-currency comparison keeps every response visible without FX or ranki
 
   await page.goto("/app/procurement/rfq/LOCAL-DEMO-RFQ-COMPARISON-MIXED/comparison");
   await expect(page.getByTestId("rfq-comparison-availability")).toContainText("多币种，未折算");
+  await expect(page.getByTestId("canonical-rfq-comparison")).toContainText("6 家中 3 家已报价");
   await expect(page.getByTestId("canonical-rfq-comparison")).toContainText("报价币种不同且未换算，总额不能直接比较。");
   // Some quotes cannot be compared, so the table says which and why.
-  await expect(page.getByTestId("rfq-comparison-responses").getByRole("columnheader", { name: "比较资格" })).toBeVisible();
-  await expect(page.getByTestId("rfq-comparison-responses").getByRole("columnheader", { name: "行项目覆盖" })).toBeVisible();
-  await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-001")).toContainText("可比较");
-  await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-002")).toContainText("可比较");
-  await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-003")).toContainText("尚未形成有效提交");
-  await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-004")).toContainText("历史报价");
-  await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-005")).toContainText("已撤回");
+  await expect(page.getByRole("rowheader", { name: "行项目覆盖" })).toBeVisible();
+  await expect(page.getByTestId("rfq-comparison-eligibility").getByRole("cell")).toContainText(["可比较", "可比较", "尚未形成有效提交", "历史报价", "已撤回"]);
+  // Only a quote that can be awarded can be chosen.
+  await expect(page.getByTestId("rfq-comparison-line-matrix").getByRole("button", { name: "选择", exact: true })).toHaveCount(2);
   await expect(page.getByTestId("rfq-comparison-non-response-LOCAL-DEMO-SUP-006")).toContainText("计划参与");
   await expect(page.getByTestId("rfq-comparison-cell-LOCAL-DEMO-RFQL-COMPARISON-MIXED-LOCAL-DEMO-SUP-005")).toContainText("未覆盖");
   await expect(page.getByTestId("rfq-comparison-line-matrix")).toContainText("未能对应到询价单行");
-  await expect(page.getByTestId("rfq-award-decision")).toBeVisible();
   await expect(page.getByRole("button", { name: /推荐|创建采购订单|转为 PO/i })).toHaveCount(0);
   expect(businessRequests.filter((request) => request.path.endsWith("/comparison"))).toEqual([{ method: "GET", path: exactComparisonPath("LOCAL-DEMO-RFQ-COMPARISON-MIXED") }]);
   expect(businessRequests.some((request) => /fx|exchange|currency-conversion/i.test(request.path))).toBeFalsy();
@@ -173,7 +170,7 @@ test("comparison renders empty, draft-only, single, and historical-only states",
   await login(page, request);
   for (const [id, availability, context] of [
     ["LOCAL-DEMO-RFQ EMPTY", "暂无可比较的有效报价", "尚无供应商参与记录"],
-    ["LOCAL-DEMO-RFQ-COMPARISON-NO-QUOTE", "暂无可比较的有效报价", "尚无报价的供应商"],
+    ["LOCAL-DEMO-RFQ-COMPARISON-NO-QUOTE", "暂无可比较的有效报价", "尚无报价"],
     ["LOCAL-DEMO-RFQ-COMPARISON-DRAFT", "暂无可比较的有效报价", "还没有哪份已提交的报价覆盖了全部行"],
     ["LOCAL-DEMO-RFQ-COMPARISON-SINGLE", "当前只有 1 个有效报价", "Acme Components"],
     ["LOCAL-DEMO-RFQ-COMPARISON-HISTORICAL", "暂无可比较的有效报价", "历史报价"],
@@ -182,7 +179,7 @@ test("comparison renders empty, draft-only, single, and historical-only states",
     await expect(page.getByTestId("rfq-comparison-availability")).toContainText(availability);
     await expect(page.getByTestId("canonical-rfq-comparison")).toContainText(context);
   }
-  await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-005")).toContainText("已撤回");
+  await expect(page.getByTestId("rfq-comparison-line-matrix")).toContainText("已撤回");
 });
 
 test("comparison page keeps explicit 401, 403, 404, 500 and network states", async ({ page, request }) => {
@@ -221,23 +218,35 @@ test("authorized user records an explicit reviewed award from the exact quotatio
   await login(page, request);
   await page.goto(`/app/procurement/rfq/${encodeURIComponent(RFQ_ID)}/comparison`);
   const panel = page.getByTestId("rfq-award-decision");
-  const sections = () => page.getByTestId("canonical-rfq-comparison").locator('[data-testid="rfq-comparison-responses"], [data-testid="rfq-comparison-line-matrix"], [data-testid="rfq-award-decision"]').evaluateAll((all) => all.map((section) => section.getAttribute("data-testid")));
-  await expect(panel).toBeVisible();
-  // The quotes come before the choice between them; the header's button goes to it.
-  expect(await sections()).toEqual(["rfq-comparison-responses", "rfq-comparison-line-matrix", "rfq-award-decision"]);
-  await page.getByTestId("rfq-comparison-choose").click();
+  const sections = () => page.getByTestId("canonical-rfq-comparison").locator('[data-testid="rfq-comparison-line-matrix"], [data-testid="rfq-award-decision"]').evaluateAll((all) => all.map((section) => section.getAttribute("data-testid")));
+  // The quote is chosen in its own column; the award opens under the table,
+  // follows a change of mind, and closes when the choice is taken back.
+  await expect(panel).toHaveCount(0);
+  const choose = (supplierId: string) => page.getByTestId(`rfq-comparison-choose-${supplierId}`);
+  await choose("LOCAL-DEMO-SUP-002").click();
+  await expect(panel).toContainText("Summit Packaging");
   await expect(panel).toBeInViewport();
-  await expect(panel.getByRole("radio").first()).toBeFocused();
-  await panel.getByText("Acme Components").click();
+  expect(await sections()).toEqual(["rfq-comparison-line-matrix", "rfq-award-decision"]);
+  await choose("LOCAL-DEMO-SUP-002").click();
+  await expect(panel).toHaveCount(0);
+  await choose("LOCAL-DEMO-SUP-001").click();
+  await expect(choose("LOCAL-DEMO-SUP-001")).toHaveAttribute("aria-pressed", "true");
+  await expect(panel).toContainText("Acme Components");
+  await expect(panel.getByTestId("record-rfq-award")).toBeDisabled();
   await panel.getByLabel(/Decision reason|决定理由/).fill("Best reviewed balance of price, lead time, and delivery risk.");
-  await panel.getByText(/I reviewed the supplier|我已复核供应商/).click();
   await panel.getByTestId("record-rfq-award").click();
   await page.getByTestId("confirm-dialog-confirm").click();
   await expect(panel).toContainText(/Award recorded|已记录授标/);
   // Once recorded, the award is the first thing on the page, and in view.
-  expect(await sections()).toEqual(["rfq-award-decision", "rfq-comparison-responses", "rfq-comparison-line-matrix"]);
+  expect(await sections()).toEqual(["rfq-award-decision", "rfq-comparison-line-matrix"]);
   await expect(panel).toBeInViewport();
-  await expect(page.getByTestId("rfq-comparison-choose")).toHaveCount(0);
+  // Its heading is not under the section tabs, which stay at the top.
+  await expect.poll(() => panel.getByRole("heading").first().evaluate((heading) => {
+    const box = heading.getBoundingClientRect();
+    return heading.contains(document.elementFromPoint(box.left + 4, box.top + box.height / 2));
+  })).toBe(true);
+  await expect(page.getByTestId(/^rfq-comparison-choose-/)).toHaveCount(0);
+  await expect(page.getByTestId("rfq-comparison-response-LOCAL-DEMO-SUP-001")).toContainText(/Awarded|已授标/);
   await expect(panel).toContainText("Acme Components");
   await expect(panel).toContainText("CN¥4,900.00");
 });
@@ -271,10 +280,10 @@ test("RFQ list and comparison use English when the user selects English", async 
   await expect(page.getByTestId("procurement-rfq-list")).toContainText("Collecting quotes");
   await page.goto(`/app/procurement/rfq/${encodeURIComponent(RFQ_ID)}/comparison`);
   const comparison = page.getByTestId("canonical-rfq-comparison");
-  await expect(comparison).toContainText("Supplier quotes");
+  await expect(comparison).toContainText("Compare quotes");
   // The page has the facts and the award, no notes about itself.
   await expect(comparison).not.toContainText(/About this comparison|does not rank|not a recommendation|Read-only/);
-  await expect(comparison).not.toContainText(/供应商报价|行项目并列展示|付款条款|选择报价|授标/);
+  await expect(comparison).not.toContainText(/供应商报价|比较报价|付款条款|选择|授标/);
 });
 
 test("the price list's MOQ shows under a quoted line and marks a quote for less", async ({ page, request }) => {

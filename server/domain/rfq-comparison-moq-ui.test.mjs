@@ -25,7 +25,7 @@ test('each quoted cell shows the MOQ and marks a quote below it, in the same uni
 })
 
 test('the MOQ does not rank, score or hide a quote', () => {
-  const component = page.slice(page.indexOf('function RecordedMinimum('), page.indexOf('function LineMatrix('))
+  const component = page.slice(page.indexOf('function RecordedMinimum('), page.indexOf('function QuoteTable('))
   assert.ok(component.length > 0)
   assert.doesNotMatch(component, /score|rank|recommend|disabled/i)
 })
