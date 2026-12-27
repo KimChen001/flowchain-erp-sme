@@ -2,7 +2,7 @@ import { OverviewAttention } from "./OverviewAttention";
 import { StatusChip, listTableCardsRef, statusToneOf } from "../../components/ui/listLayout";
 import { analyticsCopy, analyticsSentence, reportStatusCopy } from "./analyticsCopy";
 import { ReportDateInput } from "./ReportDateInput";
-import { ReportTruncationNotice } from "./ReportTruncationNotice";
+import { ReportTruncationNotice, truncationSentences } from "./ReportTruncationNotice";
 import { dateRangeLabel, reportWorkbook } from "./reportWorkbook";
 import { metricCurrency, metricDisplayValue, metricStateLabel } from "./metricDisplay";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -338,7 +338,7 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, afterIn
     setExporting(true);
     try {
       const every = await fetchGovernedReport(view, { ...filters, comparison }, { everyRow: true });
-      const filename = await exportWorkbookSheets(copy(VIEW_COPY[view].label), reportWorkbook(every, filters, copy, limitationLabels, { locale, language }), timezone);
+      const filename = await exportWorkbookSheets(copy(VIEW_COPY[view].label), reportWorkbook(every, filters, copy, [...limitationLabels, ...truncationSentences(every.truncatedSubjects, language, locale)], { locale, language }), timezone);
       toast.success(copy("Workbook exported"), { description: filename });
     } catch { toast.error(copy("Could not export workbook")); } finally { setExporting(false); }
   };

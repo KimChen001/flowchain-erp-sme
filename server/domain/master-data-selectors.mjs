@@ -1,3 +1,5 @@
+import { MASTER_DATA_LIST_LIMIT } from '../repositories/db-master-data-repository.mjs'
+
 const referenceCatalog = {
   departments: [
     { id: 'operations', code: 'OPERATIONS', label: '运营部', status: 'active' },
@@ -25,7 +27,7 @@ const option = (row, fallbacks = {}) => ({
 export async function selectMasterData(repository, selector) {
   if (referenceCatalog[selector]) return active(referenceCatalog[selector]).map(row => option(row))
   if (selector === 'commodities') {
-    const items = await repository.listManagedItems()
+    const items = await repository.listManagedItems({ limit: MASTER_DATA_LIST_LIMIT })
     return [...new Set(active(items).map(row => String(row.category || '').trim()).filter(Boolean))]
       .sort().map(code => ({ id: code, code, label: code }))
   }

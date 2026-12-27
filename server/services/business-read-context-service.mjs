@@ -1,4 +1,5 @@
 import { DEFAULT_TENANT_TIMEZONE } from '../domain/tenant-calendar-day.mjs'
+import { MASTER_DATA_LIST_LIMIT } from '../repositories/db-master-data-repository.mjs'
 import { orderHasOpenDemand } from '../repositories/db-sales-order-read-repository.mjs'
 import { buildFirstRunChecklist, buildTodayWork, countDocumentsUpdatedToday } from '../domain/today-work.mjs'
 import { billPaymentStatus } from '../domain/operational-finance-read-service.mjs'
@@ -10,6 +11,27 @@ const array = value => Array.isArray(value) ? value : []
 async function call(repository, method, fallback = [], ...args) {
   if (!repository || typeof repository[method] !== 'function') return clone(fallback)
   return await repository[method](...args)
+}
+
+// The most open sales orders read on top of the latest ones. Past it none are
+// added, so the reports' note about the latest orders stays exact.
+export const OLDER_OPEN_ORDERS_MAX = 2000
+
+// The sales order list stops at the latest orders, and an open order nobody
+// touched for a while falls outside it: the overview then missed it among the
+// unfulfilled orders. Those orders are read too, so what is left out is
+// history. Returns them with complete: whether every open order is now read.
+async function readOlderOpenOrders(repository, listed, scope) {
+  if (typeof repository?.countOrdersWithOpenDemand !== 'function') return { orders: [], complete: false }
+  const missing = Number(await repository.countOrdersWithOpenDemand(scope)) - listed.filter(orderHasOpenDemand).length
+  if (!Number.isFinite(missing)) return { orders: [], complete: false }
+  if (missing <= 0) return { orders: [], complete: true }
+  if (missing > OLDER_OPEN_ORDERS_MAX || typeof repository.listOrdersWithOpenDemand !== 'function') return { orders: [], complete: false }
+  let cut = false
+  const orders = array(await repository.listOrdersWithOpenDemand({
+    tenantId: scope.tenantId, exceptIds: listed.map(order => order.id), limit: OLDER_OPEN_ORDERS_MAX, onTruncated: () => { cut = true },
+  }))
+  return cut ? { orders: [], complete: false } : { orders, complete: true }
 }
 
 // The allocation model's inputs over every record of the workspace, added up
@@ -50,16 +72,17 @@ export function createBusinessReadContextService({ repositories = {}, dataMode =
       const masterData = repositories.masterData
       // Repositories read a bounded number of rows and report each subject
       // that had more, so reports can say their totals may be incomplete.
+      // openComplete: every open one was read, and only finished ones were not.
       const truncated = new Map()
-      const onTruncated = ({ subject, limit }) => { if (subject) truncated.set(subject, { subject, limit }) }
+      const onTruncated = ({ subject, limit, openComplete }) => { if (subject) truncated.set(subject, { subject, limit, ...(openComplete ? { openComplete } : {}) }) }
       const scope = { tenantId: options.tenantId, onTruncated }
       // Inventory follows the reader's warehouse scope when one is given.
       const warehouseScoped = Array.isArray(options.warehouseIds)
       const inventoryScope = warehouseScoped ? { ...scope, warehouseIds: options.warehouseIds } : scope
       const itemMethod = typeof masterData?.listManagedItems === 'function' ? 'listManagedItems' : 'listItems'
-      const [items, suppliers, customers, itemSupplierRelationships, inventoryItems, salesOrders, procurement, allocationInputs] = await Promise.all([
+      const [items, suppliers, customers, itemSupplierRelationships, inventoryItems, latestSalesOrders, procurement, allocationInputs] = await Promise.all([
         call(masterData, itemMethod, [], scope),
-        call(masterData, 'listSuppliers', [], scope),
+        call(masterData, 'listSuppliers', [], { ...scope, limit: MASTER_DATA_LIST_LIMIT }),
         call(masterData, 'listCustomers', [], scope),
         call(masterData, 'listAllItemSupplierRelationships', [], scope),
         call(repositories.inventoryRuntime, 'listItems', [], inventoryScope),
@@ -72,14 +95,15 @@ export function createBusinessReadContextService({ repositories = {}, dataMode =
       // another unit because the item fell outside that list.
       const lineKeys = [...new Set(array(procurement.purchaseOrders).flatMap(po => array(po.lines).flatMap(line => [line.sku, line.itemId])).map(key => String(key ?? '').trim()).filter(Boolean))]
       const itemUnits = lineKeys.length ? await call(masterData, 'listRecordedItemUnits', [], { ...scope, keys: lineKeys }) : []
-      // Only the most recent sales orders are read. When every order that can
-      // still need stock is among them, the orders left out are history: the
-      // truncation stays reported, marked so stock views need not warn.
+      // The most recent sales orders are read, and every older one that can
+      // still need stock. The orders left out are then history: the truncation
+      // stays reported, marked so stock views need not warn.
+      let salesOrders = array(latestSalesOrders)
       const salesTruncation = truncated.get('sales_orders')
-      if (salesTruncation && typeof repositories.salesOrders?.countOrdersWithOpenDemand === 'function') {
-        const openTotal = Number(await repositories.salesOrders.countOrdersWithOpenDemand(scope))
-        const openRead = array(salesOrders).filter(orderHasOpenDemand).length
-        if (Number.isFinite(openTotal) && openTotal <= openRead) salesTruncation.openDemandComplete = true
+      if (salesTruncation) {
+        const older = await readOlderOpenOrders(repositories.salesOrders, salesOrders, scope)
+        if (older.complete) salesTruncation.openDemandComplete = true
+        salesOrders = [...salesOrders, ...older.orders]
       }
       const dataLimitations = []
       if (!repositories.procurementRuntime) dataLimitations.push('procurement_runtime_unavailable')
@@ -99,7 +123,7 @@ export function createBusinessReadContextService({ repositories = {}, dataMode =
         warehouses: [],
         bins: [],
         inventoryItems: array(inventoryItems),
-        salesOrders: array(salesOrders),
+        salesOrders,
         purchaseRequests: array(procurement.purchaseRequests),
         rfqs: array(procurement.rfqs),
         purchaseOrders: array(procurement.purchaseOrders),
