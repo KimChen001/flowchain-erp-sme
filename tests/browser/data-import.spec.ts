@@ -39,6 +39,11 @@ test('items: download the template, see a bad row, fix the file and import it', 
   await expect(badRow).toContainText('Error');
   await expect(badRow).toContainText('Safety stock: Write the number with digits and a decimal point only');
   await expect(badRow).toContainText('Unit: Enter a unit.');
+  // The reason is on screen in a phone's width, not past the edge of the table.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const reason = await badRow.getByText('Unit: Enter a unit.').boundingBox();
+  expect(reason!.x + reason!.width).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1280, height: 720 });
   // What is wrong is at the top, whatever its row in the file.
   await expect(page.getByTestId('data-import-preview-table').locator('tbody tr').first()).toHaveAttribute('data-testid', 'data-import-row-3');
   await expect(page.getByTestId('data-import-row-2')).toContainText('Browser valve');

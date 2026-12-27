@@ -451,7 +451,7 @@ export default function DataImportPage() {
             </div>
           ) : null}
           <div className="overflow-x-auto border-t border-slate-100">
-            <table className={`w-full ${preview.counts.error ? "min-w-[720px]" : "min-w-[520px]"} text-left ${tableBodyTextClass}`} data-testid="data-import-preview-table">
+            <table className={`w-full ${orders || opening ? "min-w-[620px]" : ""} text-left ${tableBodyTextClass}`} data-testid="data-import-preview-table">
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)", color: A.gray1 }}>
                   <th className={thClass}>{copy("Row")}</th>
@@ -460,16 +460,17 @@ export default function DataImportPage() {
                   {orders ? <><th className={thClass}>{copy(sales ? "Customer" : "Supplier")}</th><th className={thClass}>{copy(sales ? "Shipped" : history ? "Received" : "Still to come")}</th></> : null}
                   {opening ? <><th className={thClass}>{copy("Quantity")}</th><th className={thClass}>{copy("Unit")}</th><th className={thClass}>{copy("Stock record")}</th></> : null}
                   {type === "suppliers" || type === "customers" || type === "item-suppliers" || orders ? <th className={thClass}>{copy("Currency")}</th> : null}
-                  {preview.counts.error ? <th className={thClass}>{copy("Issues")}</th> : null}
                 </tr>
               </thead>
               <tbody>
                 {shown.slice(0, DRAWN_ROWS).map((row) => (
                   <tr key={row.rowNumber} className="align-top" style={{ borderTop: "0.5px solid rgba(0,0,0,0.04)" }} data-testid={`data-import-row-${row.rowNumber}`}>
                     <td className={tdNumericClass}>{row.rowNumber}</td>
-                    <td className={tdIdClass}>
+                    {/* What is wrong is said under the record, so no window cuts it off. */}
+                    <td className="px-4 py-3 font-medium tabular-nums">
                       {row.key || "—"}
                       {nameOf(row) ? <div className="max-w-64 truncate text-xs font-normal text-slate-500">{nameOf(row)}</div> : null}
+                      {row.issues.length ? <ul className="mt-1 space-y-0.5 text-xs font-normal leading-5" style={{ color: A.red }}>{row.issues.map((issue, index) => <li key={index}>{issueLine(issue)}</li>)}</ul> : null}
                     </td>
                     <td className="px-4 py-3">
                       <Chip label={actionLabel(row)} color={row.action === "error" ? A.red : row.action === "create" ? A.green : A.gray1} bg={row.action === "error" ? "#fff1f0" : row.action === "create" ? "#edf9f2" : "#f4f5f7"} />
@@ -490,11 +491,6 @@ export default function DataImportPage() {
                       </>
                     ) : null}
                     {type === "suppliers" || type === "customers" || type === "item-suppliers" || orders ? <td className="px-4 py-3">{row.action === "error" ? "—" : currencyNote(row.details)}</td> : null}
-                    {preview.counts.error ? (
-                      <td className="px-4 py-3" style={{ color: row.issues.length ? A.red : undefined }}>
-                        {row.issues.length ? <ul className="space-y-0.5">{row.issues.map((issue, index) => <li key={index}>{issueLine(issue)}</li>)}</ul> : "—"}
-                      </td>
-                    ) : null}
                   </tr>
                 ))}
               </tbody>

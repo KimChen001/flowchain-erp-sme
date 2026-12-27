@@ -88,7 +88,6 @@ const chinese: Record<string, string> = {
   Row: "行号",
   Record: "记录",
   Action: "处理方式",
-  Issues: "问题",
   Outcome: "结果",
   Details: "详情",
   Unit: "单位",
