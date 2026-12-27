@@ -89,7 +89,7 @@ export function SuppliedItemTermsRow({ colSpan, itemLabel, currency, terms, pric
   const priceLabel = currency ? say("price", { currency }) : say("priceNoCurrency");
   return (
     <tr data-testid="supplied-item-terms-row">
-      <td colSpan={colSpan} className="px-3 py-3" style={{ background: A.gray6 }}>
+      <td colSpan={colSpan} className="px-5 py-3" style={{ background: A.gray6 }}>
         <div className="text-xs font-semibold" style={{ color: A.label }}>{say("title", { item: itemLabel })}</div>
         <div className="mt-2 grid gap-2 sm:grid-cols-3">
           {input("leadTimeDays", say("leadTime"))}

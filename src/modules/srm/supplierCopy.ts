@@ -21,7 +21,7 @@ const zh: Record<string, string> = {
   'Add supplied item': '添加可供应物料', 'No supplied items yet': '暂无可供应物料', 'Set as preferred': '设为首选', 'Yes': '是', 'No': '否',
   'Purchase records': '采购记录', 'No purchase records available': '暂无采购交易记录', 'Risks and exceptions': '风险与异常', 'No risks or exceptions available': '暂无风险或异常',
   'Supplied-item links are currently unavailable.': '可供应物料关联暂不可用。',
-  'Item': '物料', 'Preferred': '首选', 'Approved': '已批准', 'Not approved': '未批准', 'Lead time (days)': '提前期（天）', 'MOQ': '最小起订量',
+  'Item': '物料', 'Preferred': '首选', 'Approved': '已批准', 'Not approved': '未批准', 'Lead time (days)': '提前期（天）', 'Lead time': '提前期', '1 day': '1 天', 'MOQ': '最小起订量',
   'Earlier PO prices': '以往采购价',
   // Supplier tiers and business owners.
   'Tier 1 · Strategic': '一级 · 战略', 'Tier 2 · Core': '二级 · 核心', 'Tier 3 · Transactional': '三级 · 一般', 'Not tiered': '未分级',
@@ -33,7 +33,7 @@ const zh: Record<string, string> = {
   'Business owner': '业务负责人', 'Change owner': '更换负责人', 'No owner': '无负责人', 'Save owner': '保存负责人', 'Owner saved': '负责人已保存',
   'All owners': '全部负责人', 'Owner filter': '负责人筛选', 'The person who manages this supplier relationship.': '负责维护该供应商关系的人。',
   'Why this tier? For example: the only approved source of our best-selling item.': '为什么定这个层级？例如：它是我们畅销物料唯一的已批准来源。',
-  'Tier and owner history': '层级与负责人记录', 'Next review on': '下次复核日期', 'Record review': '记录复核', 'Review recorded': '复核已记录',
+  'Tier and owner': '层级与负责人', 'Next review on': '下次复核日期', 'Record review': '记录复核', 'Review recorded': '复核已记录',
   'Keeping this tier records a review, with your reason and the next review date.': '保持当前层级将记录一次复核，包括你的原因和下次复核日期。',
   'Tier 1 needs a named owner. Set one under Business owner.': '一级供应商需要指定负责人，请在“业务负责人”中设置。',
   'Reviewed, kept {tier}': '已复核，保持{tier}', 'Last reviewed': '上次复核', 'Review tier?': '复核层级？',

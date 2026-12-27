@@ -8,14 +8,14 @@ import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
 import { sortSuppliersBy, useSupplierMetricCells } from "./supplierMetrics";
 import { Fragment, useEffect, useState, useRef } from "react";
 import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
-import { ArrowLeft, Pencil, Plus, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { Reveal } from "../../components/motion/Motion";
 import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, rowMenuItemClass } from "../../components/ui/listLayout";
 import { EntityLink } from "../../components/business/EntityLink";
 import { useI18n } from "../../i18n/I18n";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
@@ -528,6 +528,27 @@ export default function SupplierMasterPage({
   const relationshipHistory = usePriceHistory([...relationships.map(relationshipHistoryKey), relationFormHistoryKey]);
   // One page of supplied items; another supplier starts again at page 1.
   const suppliedItems = usePagedRows(relationships, SUPPLIED_ITEM_PAGE_SIZE, selected?.id || "");
+  // What is recorded about the supplier; an empty field is left out.
+  const recordedFacts = (selected ? [
+    ["Short name", selected.shortName],
+    ["Business type", selected.businessType],
+    ["Categories", (selected.categories || []).join(listSeparator)],
+    ["Contact name", selected.contactName],
+    ["Phone", selected.telephone],
+    ["Email", selected.email],
+    ["Address", selected.address],
+    ["Postal / ZIP code", selected.postalCode],
+    ["Default currency", selected.defaultCurrency],
+    ["Payment terms", selected.paymentTermsId ? termName(selected.paymentTermsId) : ""],
+    ["Settlement method", selected.settlementMethod],
+    ["Business registration ID", selected.creditCode],
+    ["Tax ID", selected.taxIdentificationNumber],
+    ["Bank name", selected.bankName],
+    ["Account holder", selected.bankAccountName],
+    ["Account number", selected.bankAccountNumber],
+  ] as Array<[string, string]> : [])
+    .filter(([, value]) => String(value || "").trim())
+    .map(([label, value]) => ({ label: copy(label), value }));
   if (showForm) return <SupplierForm form={form} editing={!!editing} saving={saving} errors={fieldErrors} currencyWarning={currencyWarning} workspaceCurrency={workspaceCurrency} paymentTerms={paymentTerms} onChange={(key, value) => { setForm((current: any) => ({ ...current, [key]: value })); setFieldErrors(current => current.filter(error => error.field !== key)); }} onSave={save} onCancel={() => setShowForm(false)} />;
   if (selected)
     return (
@@ -539,21 +560,22 @@ export default function SupplierMasterPage({
         >
           <ArrowLeft size={13} />
           {detailBack.label}</button>
-        {/* The header card sits above the tabs, so every tab keeps the supplier's name (UI review 11). */}
-        <Card className="p-5" data-testid="supplier-detail-header">
-          <div className="flex flex-wrap items-start justify-between gap-3">
+        {/* The header card carries the tabs, so every tab keeps the supplier's name (UI review 11). */}
+        <Card className="overflow-hidden" data-testid="supplier-detail-header">
+          <div className="flex items-start justify-between gap-3 px-5 pt-5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="fc-page-title">{selected.supplierName}</h1>
-                <TierChip tier={selected.tier} />
-                <StatusChip label={copy(statusLabel[selected.status])} tone={statusToneOf(selected.status)} />
+                {selected.tier && <TierChip tier={selected.tier} />}
+                {/* In use is the usual case, so only a supplier that is not says so. */}
+                {selected.status !== "active" && <StatusChip label={copy(statusLabel[selected.status])} tone={statusToneOf(selected.status)} />}
               </div>
               <div className="mt-1 text-xs" style={{ color: A.sub }}>
                 {selected.supplierCode}
               </div>
             </div>
           {writes.suppliers && (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <button
                 type="button"
                 onClick={() => startEdit(selected)}
@@ -561,55 +583,36 @@ export default function SupplierMasterPage({
               >
                 <Pencil size={13} />
                 {copy("编辑")}</button>
-              <button
-                type="button"
-                onClick={() => void toggle(selected)}
-                className={selected.status === "active" ? listButtonClass.danger : listButtonClass.secondary}
-              >
-                {copy(selected.status === "active" ? "Set inactive" : "Set active")}
-              </button>
+              <RowMenu label={en ? "More" : "更多"} testId="supplier-more">
+                <button type="button" data-testid="supplier-toggle-active" onClick={() => void toggle(selected)} className={`${rowMenuItemClass}${selected.status === "active" ? " text-red-700" : ""}`}>
+                  {copy(selected.status === "active" ? "Set inactive" : "Set active")}
+                </button>
+              </RowMenu>
             </div>
           )}
           </div>
+          <div role="tablist" aria-label={selected.supplierName} className="mt-3 flex gap-5 overflow-x-auto px-5">
+            {(canReadContracts ? (["details", "performance", "contracts"] as const) : (["details", "performance"] as const)).map((tab) => (
+              <button key={tab} type="button" role="tab" aria-selected={detailTab === tab} data-testid={`supplier-tab-${tab}`} onClick={() => setDetailTab(tab)}
+                className="shrink-0 whitespace-nowrap py-2.5 text-xs font-semibold" style={{ color: detailTab === tab ? A.blue : A.gray1, borderBottom: detailTab === tab ? `2px solid ${A.blue}` : "2px solid transparent" }}>
+                {tab === "contracts" ? contractCopy("Contracts", language) : supplierPerformanceTabLabel(language, tab)}
+              </button>
+            ))}
+          </div>
         </Card>
-        <div role="tablist" aria-label={selected.supplierName} className="flex gap-1 overflow-x-auto border-b" style={{ borderColor: A.border }}>
-          {(canReadContracts ? (["details", "performance", "contracts"] as const) : (["details", "performance"] as const)).map((tab) => (
-            <button key={tab} type="button" role="tab" aria-selected={detailTab === tab} data-testid={`supplier-tab-${tab}`} onClick={() => setDetailTab(tab)}
-              className="shrink-0 whitespace-nowrap px-3 py-2 text-xs font-semibold max-sm:min-h-9" style={{ color: detailTab === tab ? A.blue : A.gray1, borderBottom: detailTab === tab ? `2px solid ${A.blue}` : "2px solid transparent" }}>
-              {tab === "contracts" ? contractCopy("Contracts", language) : supplierPerformanceTabLabel(language, tab)}
-            </button>
-          ))}
-        </div>
         {detailTab === "performance" ? <SupplierPerformancePanel supplierId={selected.id} /> : detailTab === "contracts" && canReadContracts ? <SupplierContractsPanel supplierId={selected.id} /> : <>
-        <SupplierTierPanel supplier={selected} canEdit={writes.suppliers} onChanged={async () => { await openDetail(selected.id); await load(); }}>
-          {/* What is recorded, in one grid; an empty field is left out. */}
-          <OverviewFieldGrid fields={([
-            ["Short name", selected.shortName],
-            ["Business type", selected.businessType],
-            ["Categories", (selected.categories || []).join(listSeparator)],
-            ["Contact name", selected.contactName],
-            ["Phone", selected.telephone],
-            ["Email", selected.email],
-            ["Address", selected.address],
-            ["Postal / ZIP code", selected.postalCode],
-            ["Default currency", selected.defaultCurrency],
-            ["Payment terms", selected.paymentTermsId ? termName(selected.paymentTermsId) : ""],
-            ["Settlement method", selected.settlementMethod],
-            ["Business registration ID", selected.creditCode],
-            ["Tax ID", selected.taxIdentificationNumber],
-            ["Bank name", selected.bankName],
-            ["Account holder", selected.bankAccountName],
-            ["Account number", selected.bankAccountNumber],
-          ] as Array<[string, string]>)
-            .filter(([, value]) => String(value || "").trim())
-            .map(([label, value]) => ({ label: copy(label), value }))} />
-        </SupplierTierPanel>
         <SupplierActivityCards
           supplierId={selected.id}
           titles={{ orders: copy("采购记录"), risks: copy("风险与异常") }}
           empty={{ orders: copy("暂无采购交易记录"), risks: copy("暂无风险或异常") }}
+          lead={<>
+          {/* What is recorded, in one grid; an empty field is left out. */}
+          {recordedFacts.length > 0 && <div className="px-5 py-4"><OverviewFieldGrid fields={recordedFacts} /></div>}
+          <SupplierTierPanel supplier={selected} canEdit={writes.suppliers} onChanged={async () => { await openDetail(selected.id); await load(); }} />
+          </>}
         />
-        <Card className="p-4 sm:p-5">
+        <Card className="overflow-hidden">
+          <div className="px-5 py-3">
           <div className="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-2">
             <h2 className="fc-section-title" style={{ color: A.label }}>{copy("可供应物料")}</h2>
             {relationships.length === 0 && <span className="text-xs" style={{ color: A.sub }}>{copy("暂无可供应物料")}</span>}
@@ -682,21 +685,23 @@ export default function SupplierMasterPage({
           </div></Reveal>}
           {/* The picked item's earlier prices, under the row so the row stays level. */}
           {writes.items && addingItem && relationFormHistoryKey && <div className="mt-2"><PriceHistoryFacts history={relationshipHistory.histories.get(relationFormHistoryKey)} state={relationshipHistory.state} testId="supplied-item-form-price-history" /></div>}
+          </div>
           {relationships.length === 0 ? null : (
-            <div className="mt-3">
+            <div>
             <div className={tableScrollClass} ref={listTableCardsRef}>
             <table className={`w-full ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
                   {([
-                    ["SKU", false],
-                    ["Lead time (days)", true],
+                    ["Item", false],
+                    ["Lead time", true],
                     ["MOQ", true],
                     ["参考价格", true],
                     ...(writes.items ? [["操作", false]] : []),
                   ] as Array<[string, boolean]>).map(([h, numeric]) => (
-                    <th key={h} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>
-                      {copy(h)}
+                    // On a phone card the arrow stands in the corner, where a status would.
+                    <th key={h} className={numeric ? thRightClass : thClass} style={{ color: A.gray1 }} data-card-status={h === "操作" ? "" : undefined}>
+                      {h === "操作" ? <span className="sr-only">{copy(h)}</span> : copy(h)}
                     </th>
                   ))}
                 </tr>
@@ -711,27 +716,28 @@ export default function SupplierMasterPage({
                           {r.item?.sku || r.itemId} · {r.item?.itemName || ""}
                         </EntityLink>
                         {/* In use and approved is the usual case, so only what differs says so. */}
-                        {r.preferred && <StatusChip label={copy("Preferred")} tone="info" />}
+                        {r.preferred && <span className="text-xs" style={{ color: A.sub }}>{copy("Preferred")}</span>}
                         {!r.approved && <StatusChip label={copy("Not approved")} tone="warning" />}
                         {!r.active && <StatusChip label={copy("停用")} tone="neutral" />}
                       </div>
                       {relationshipHistory.state !== "hidden" && relationshipHistoryKey(r) && <PriceHistoryFacts history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
                     </td>
-                    <td className={tdNumericRightClass}>{r.leadTimeDays == null ? "—" : formatNumber(r.leadTimeDays)}</td>
+                    <td className={tdNumericRightClass}>{r.leadTimeDays == null ? "—" : copy(r.leadTimeDays === 1 ? "1 day" : "{n} days").replace("{n}", formatNumber(r.leadTimeDays))}</td>
                     <td className={tdNumericRightClass}>{r.minimumOrderQuantity == null ? "—" : formatNumber(r.minimumOrderQuantity)}</td>
                     <td className={tdNumericRightClass}>{r.referencePrice === null || r.referencePrice === undefined ? "—" : poPrice(String(r.referencePrice), r.currency)}</td>
-                    {writes.items && <td className={tdNowrapClass}>
-                      <div className="flex gap-1.5">
-                        <button
-                          type="button"
-                          className={rowActionClass.neutral}
-                          data-testid="supplied-item-edit-terms"
-                          aria-expanded={editingTerms === r.relationshipId}
-                          onClick={() => setEditingTerms((current) => (current === r.relationshipId ? null : r.relationshipId))}
-                        >
-                          {EDIT_TERMS_LABEL[language === "zh-CN" ? 1 : 0]}
-                        </button>
-                      </div>
+                    {writes.items && <td className={`${tdNowrapClass} w-px text-right`}>
+                      {/* The terms open under the row and close again. */}
+                      <button
+                        type="button"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-slate-500 hover:bg-slate-200/60 max-sm:h-9 max-sm:w-9"
+                        data-testid="supplied-item-edit-terms"
+                        aria-label={`${EDIT_TERMS_LABEL[language === "zh-CN" ? 1 : 0]} ${r.item?.sku || r.itemId}`}
+                        title={EDIT_TERMS_LABEL[language === "zh-CN" ? 1 : 0]}
+                        aria-expanded={editingTerms === r.relationshipId}
+                        onClick={() => setEditingTerms((current) => (current === r.relationshipId ? null : r.relationshipId))}
+                      >
+                        <ChevronDown size={16} aria-hidden="true" className={`transition-[rotate] duration-200 ${editingTerms === r.relationshipId ? "rotate-180" : ""}`} />
+                      </button>
                     </td>}
                   </tr>
                   {writes.items && editingTerms === r.relationshipId && (
@@ -754,7 +760,7 @@ export default function SupplierMasterPage({
               </tbody>
             </table>
             </div>
-            {relationships.length > SUPPLIED_ITEM_PAGE_SIZE && <div className="-mx-5 -mb-5">
+            {relationships.length > SUPPLIED_ITEM_PAGE_SIZE && <div>
               <ListPager page={suppliedItems.page} pageSize={SUPPLIED_ITEM_PAGE_SIZE} total={relationships.length} onPage={suppliedItems.setPage} testId="supplied-item-pager" />
             </div>}
             </div>

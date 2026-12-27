@@ -1,11 +1,10 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
-import { A, Card } from "../../components/ui";
+import { A, FoldCard } from "../../components/ui";
 import { RequiredMark, fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
 import { listButtonClass, rowActionClass } from "../../components/ui/listLayout";
 import { Reveal } from "../../components/motion/Motion";
-import { ChevronDown } from "lucide-react";
 import { useI18n } from "../../i18n/I18n";
 import { SUPPLIER_TIER_DEFINITIONS } from "../../../shared/supplier-tiers.mjs";
 import { supplierCopy } from "./supplierCopy";
@@ -141,24 +140,13 @@ export function TierForm({ supplier, onSaved, onCancel, className = "" }: { supp
   </form>;
 }
 
-// One line of the card: its name, what is recorded, and the action on the right.
-function PanelLine({ name, action, children }: { name: string; action?: React.ReactNode; children: React.ReactNode }) {
-  return <div className="flex flex-wrap items-start gap-x-4 gap-y-1 border-t py-3 first:border-t-0 first:pt-0 last:pb-0" style={{ borderColor: A.border }}>
-    <h2 className="fc-caption w-full pt-0.5 font-medium sm:w-32" style={{ color: A.gray2 }}>{name}</h2>
-    <div className="min-w-0 flex-1 text-xs leading-5" style={{ color: A.label }}>{children}</div>
-    {action}
-  </div>;
-}
-
-// The supplier's recorded facts (`children`), its tier and its owner in one
-// card, one line each. The changes behind them are a line that opens, drawn
-// only when they say more than the lines above.
-export function SupplierTierPanel({ supplier, canEdit, onChanged, children }: { supplier: SupplierTierFields; canEdit: boolean; onChanged: () => void | Promise<void>; children?: React.ReactNode }) {
+// The supplier's tier and owner: a line of the page's list that opens to why,
+// who set it, the two changes a person can make, and what changed before.
+export function SupplierTierPanel({ supplier, canEdit, onChanged }: { supplier: SupplierTierFields; canEdit: boolean; onChanged: () => void | Promise<void> }) {
   const { language, formatDateTime } = useI18n();
   const t = (value: string) => supplierCopy(value, language);
   const calendarDay = useCalendarDay();
   const [editing, setEditing] = useState<"tier" | "owner" | null>(null);
-  const [historyOpen, setHistoryOpen] = useState(false);
   const [owners, setOwners] = useState<Person[] | null>(null);
   const [ownerChoice, setOwnerChoice] = useState(supplier.businessOwner?.id || "");
   const [errors, setErrors] = useState<FieldError[]>([]);
@@ -191,23 +179,24 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged, children }: { 
   const fieldError = (field: string) => errors.find((error) => error.field === field)?.message;
   const generalErrors = errors.filter((error) => !error.field || error.field !== "businessOwnerId");
 
-  return <Card className="p-4 sm:p-5" data-testid="supplier-tier-panel">
-    {children ? <div className="mb-4">{children}</div> : null}
-    <div className={children ? "border-t pt-3" : ""} style={{ borderColor: A.border }}>
-      <PanelLine name={t("Tier")} action={canEdit && editing !== "tier" && <button type="button" data-testid="supplier-change-tier" onClick={() => setEditing("tier")} className={rowActionClass.neutral}>{t("Change tier")}</button>}>
-        <span title={t(TIER_OPTIONS.find((option) => option.tier === supplier.tier)?.meaning || "")}><span className="font-semibold" data-testid="supplier-tier-name">{t(tierLabel(supplier.tier))}</span></span>
-        {supplier.tierReason && <p data-testid="supplier-tier-reason">{supplier.tierReason}</p>}
-        {(supplier.tierSetAt || supplier.tierNextReviewOn) && <p style={{ color: A.sub }}>
-          {supplier.tierSetAt && <span>{t("Set by")} {person(supplier.tierSetBy)} · {formatDateTime(supplier.tierSetAt)}</span>}
-          {supplier.tierReviewedAt && supplier.tierReviewedAt !== supplier.tierSetAt && <span data-testid="supplier-tier-reviewed"> · {t("Last reviewed")} {formatDateTime(supplier.tierReviewedAt)}</span>}
-          {supplier.tierNextReviewOn && <span data-testid="supplier-tier-next-review-on">{supplier.tierSetAt ? " · " : ""}{t("Next review on")} {calendarDay(supplier.tierNextReviewOn)}</span>}
-        </p>}
-      </PanelLine>
-      <PanelLine name={t("Business owner")} action={canEdit && editing !== "owner" && <button type="button" data-testid="supplier-change-owner" onClick={openOwner} className={rowActionClass.neutral}>{t("Change owner")}</button>}>
-        <span className="font-semibold" data-testid="supplier-owner">{supplier.businessOwner?.name || t("No owner")}</span>
-      </PanelLine>
+  const told = history.length > 1 || history[0]?.kind === "owner";
+  const opens = canEdit || told || Boolean(supplier.tierReason || supplier.tierSetAt || supplier.tierNextReviewOn);
+  return <FoldCard data-testid="supplier-tier-panel" toggleTestId="supplier-tier-toggle" title={t("Tier and owner")} line={<>
+    <span title={t(TIER_OPTIONS.find((option) => option.tier === supplier.tier)?.meaning || "")} data-testid="supplier-tier-name">{t(tierLabel(supplier.tier))}</span>
+    {" · "}<span data-testid="supplier-owner">{supplier.businessOwner?.name || t("No owner")}</span>
+  </>}>{opens ? <>
+    <div className="space-y-1 text-xs leading-5" style={{ color: A.label }}>
+      {supplier.tierReason && <p data-testid="supplier-tier-reason">{supplier.tierReason}</p>}
+      {(supplier.tierSetAt || supplier.tierNextReviewOn) && <p style={{ color: A.sub }}>
+        {supplier.tierSetAt && <span>{t("Set by")} {person(supplier.tierSetBy)} · {formatDateTime(supplier.tierSetAt)}</span>}
+        {supplier.tierReviewedAt && supplier.tierReviewedAt !== supplier.tierSetAt && <span data-testid="supplier-tier-reviewed"> · {t("Last reviewed")} {formatDateTime(supplier.tierReviewedAt)}</span>}
+        {supplier.tierNextReviewOn && <span data-testid="supplier-tier-next-review-on">{supplier.tierSetAt ? " · " : ""}{t("Next review on")} {calendarDay(supplier.tierNextReviewOn)}</span>}
+      </p>}
     </div>
-
+    {canEdit && !editing && <div className="mt-3 flex flex-wrap gap-2 first:mt-0">
+      <button type="button" data-testid="supplier-change-tier" onClick={() => setEditing("tier")} className={rowActionClass.neutral}>{t("Change tier")}</button>
+      <button type="button" data-testid="supplier-change-owner" onClick={openOwner} className={rowActionClass.neutral}>{t("Change owner")}</button>
+    </div>}
     <Reveal open={editing === "tier"}><TierForm className="mt-4" supplier={supplier} onCancel={() => setEditing(null)} onSaved={async () => { setEditing(null); await onChanged(); }} /></Reveal>
 
     <Reveal open={editing === "owner"}><form noValidate data-testid="supplier-owner-form" className="mt-4 space-y-3 rounded-lg border p-4" onSubmit={(event) => { event.preventDefault(); submitOwner(); }}>
@@ -224,12 +213,7 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged, children }: { 
       </div>
     </form></Reveal>
 
-    {(history.length > 1 || history[0]?.kind === "owner") && <section className="mt-3 border-t pt-3" style={{ borderColor: A.border }}>
-      <button type="button" data-testid="supplier-tier-history-toggle" aria-expanded={historyOpen} onClick={() => setHistoryOpen(!historyOpen)} className="flex items-center gap-1 text-xs font-medium text-blue-600">
-        {t("Tier and owner history")} · {history.length}
-        <ChevronDown size={14} aria-hidden="true" className={`transition-transform duration-200 ${historyOpen ? "rotate-180" : ""}`} />
-      </button>
-      <Reveal open={historyOpen}><ol data-testid="supplier-tier-history" className="mt-3 space-y-2">
+    {told && <ol data-testid="supplier-tier-history" className="mt-4 space-y-2">
         {history.map((row, index) => <li key={index} className="border-l-2 pl-3 text-xs" style={{ borderColor: A.border }}>
           <div style={{ color: A.sub }}>{formatDateTime(row.at)} · {person(row.by)}</div>
           {row.kind === "tier"
@@ -239,7 +223,6 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged, children }: { 
               : <div><span className="font-semibold">{t("Business owner")}</span>: {row.fromOwner?.name || t("No owner")} → {row.toOwner?.name || t("No owner")}</div>}
           {row.kind !== "owner" && row.nextReviewOn ? <div style={{ color: A.sub }}>{t("Next review on")} {calendarDay(row.nextReviewOn)}</div> : null}
         </li>)}
-      </ol></Reveal>
-    </section>}
-  </Card>;
+    </ol>}
+  </> : undefined}</FoldCard>;
 }

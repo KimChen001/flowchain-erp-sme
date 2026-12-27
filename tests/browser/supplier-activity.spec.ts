@@ -37,6 +37,9 @@ test("a supplier's purchase records and risks list its own records, linked, in E
 
   const risks = page.getByTestId("supplier-risks");
   await expect(risks.getByRole("heading", { name: "Risks and exceptions" })).toBeVisible();
+  // The line names the first one; the rest opens under it.
+  await expect(risks.getByTestId("supplier-risks-toggle")).toContainText("days overdue");
+  await risks.getByTestId("supplier-risks-toggle").click();
   const items = risks.getByTestId("supplier-risk");
   await expect(items.first()).toContainText("days overdue");
   await expect(risks).toContainText("Invoice variance");
@@ -63,6 +66,7 @@ test("the same cards in Chinese", async ({ page }) => {
   await expect(records.getByTestId("supplier-purchase-record").filter({ hasText: "PO-001" })).toContainText("逾期");
   const risks = page.getByTestId("supplier-risks");
   await expect(risks.getByRole("heading", { name: "风险与异常" })).toBeVisible();
+  await risks.getByTestId("supplier-risks-toggle").click();
   await expect(risks).toContainText("采购订单逾期");
   await expect(risks).toContainText("发票差异");
   await records.getByTestId("supplier-records-invoices").click();

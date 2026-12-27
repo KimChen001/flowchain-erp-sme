@@ -40,6 +40,8 @@ test('a manager sets a tier with a reason and an owner; the list shows no tier a
   await page.goto(`/app/master-data/suppliers/${strategicId}`);
   const panel = page.getByTestId('supplier-tier-panel');
   await expect(panel.getByTestId('supplier-tier-name')).toHaveText('Not tiered');
+  // Why, who and the two changes open under the line.
+  await panel.getByTestId('supplier-tier-toggle').click();
   await panel.getByTestId('supplier-change-tier').click();
   const form = panel.getByTestId('supplier-tier-form');
   await expect(form).toContainText('Nobody has decided yet.');
@@ -52,7 +54,7 @@ test('a manager sets a tier with a reason and an owner; the list shows no tier a
   await expect(panel.getByTestId('supplier-tier-name')).toHaveText('Tier 1 · Strategic');
   await expect(panel.getByTestId('supplier-tier-reason')).toHaveText('Only approved source of the drive motor');
   // One change says no more than the line above, so there is no history yet.
-  await expect(panel.getByTestId('supplier-tier-history-toggle')).toHaveCount(0);
+  await expect(panel.getByTestId('supplier-tier-history')).toHaveCount(0);
   // Today's reason stands above; the panel says it once.
   await expect(panel.getByText('Only approved source of the drive motor')).toHaveCount(1);
   await expect(panel).not.toContainText(/[㐀-鿿]/);
@@ -62,7 +64,6 @@ test('a manager sets a tier with a reason and an owner; the list shows no tier a
   await panel.getByLabel('Business owner', { exact: true }).selectOption({ label: userName });
   await panel.getByRole('button', { name: 'Save owner' }).click();
   await expect(panel.getByTestId('supplier-owner')).toHaveText(userName);
-  await panel.getByTestId('supplier-tier-history-toggle').click();
   await expect(panel.getByTestId('supplier-tier-history')).toContainText('Not tiered → Tier 1');
   await expect(panel.getByTestId('supplier-tier-history')).toContainText(`No owner → ${userName}`);
 
@@ -87,6 +88,7 @@ test('the tier panel reads in Chinese, and read-only users cannot change it', as
   const panel = page.getByTestId('supplier-tier-panel');
   await expect(panel.getByTestId('supplier-tier-name')).toHaveText('二级 · 核心');
   await expect(panel.getByTitle('常用的已批准来源，有替代来源或影响有限。')).toBeVisible();
+  await panel.getByTestId('supplier-tier-toggle').click();
   await expect(panel.getByTestId('supplier-change-tier')).toHaveText('调整层级');
 
   const viewer = await page.context().newPage();
@@ -94,6 +96,8 @@ test('the tier panel reads in Chinese, and read-only users cannot change it', as
   await viewer.goto(`/app/master-data/suppliers/${id}`);
   const readOnly = viewer.getByTestId('supplier-tier-panel');
   await expect(readOnly.getByTestId('supplier-tier-name')).toHaveText('Tier 2 · Core');
+  await readOnly.getByTestId('supplier-tier-toggle').click();
+  await expect(readOnly.getByTestId('supplier-tier-reason')).toHaveText('Regular orders with other sources');
   await expect(readOnly.getByTestId('supplier-change-tier')).toHaveCount(0);
   await expect(readOnly.getByTestId('supplier-change-owner')).toHaveCount(0);
 });

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { LayoutGroup, motion } from "motion/react";
-import { A, Card, FoldCard } from "../../components/ui";
+import { A, Card, FoldCard, FoldList } from "../../components/ui";
 import { EntityLink } from "../../components/business/EntityLink";
 import { apiJson } from "../../lib/api-client";
 import { useI18n } from "../../i18n/I18n";
@@ -34,6 +34,7 @@ export type SupplierActivity = {
 
 // English source copy with its Chinese translation.
 const COPY: Record<string, [string, string]> = {
+  othersOpen: ["{n} more", "另有 {n} 项"],
   loading: ["Loading…", "正在加载…"],
   more: ["Show {n} more", "再显示 {n} 条"], fewer: ["Show fewer", "收起"],
   loadFailed: ["Could not load this supplier's records.", "无法加载该供应商的记录。"],
@@ -121,7 +122,7 @@ const Status = ({ code, label }: { code: string | null; label: string }) =>
   code ? <StatusChip label={label} tone={statusToneOf(code)} /> : <>—</>;
 
 const Note = ({ children, testId }: { children: React.ReactNode; testId?: string }) => (
-  <p data-testid={testId} className="mt-2 text-xs" style={{ color: A.sub }}>{children}</p>
+  <p data-testid={testId} className="px-5 pb-4 pt-1 text-xs" style={{ color: A.sub }}>{children}</p>
 );
 
 // The newest records first; the rest of what was read opens under them.
@@ -131,10 +132,10 @@ const RecordRow = ({ index, count, testId, children }: { index: number; count: n
     className={listRowClass} style={listRowStyle(index, count)} data-testid={testId}>{children}</motion.tr>
 );
 
-// The two detail cards, what needs following up first. Their titles and empty
-// texts come from the page, which keeps its existing copy. A card with nothing
-// in it is one line; orders and invoices share one card and a switch.
-export function SupplierActivityCards({ supplierId, titles, empty }: { supplierId: string; titles: { orders: string; risks: string }; empty: { orders: string; risks: string } }) {
+// The supplier's facts (`lead`, from the page) and its open risks in one list,
+// then what was bought: orders and invoices share one card and a switch. The
+// titles and empty texts come from the page, which keeps its existing copy.
+export function SupplierActivityCards({ supplierId, titles, empty, lead }: { supplierId: string; titles: { orders: string; risks: string }; empty: { orders: string; risks: string }; lead?: React.ReactNode }) {
   const t = useCopy();
   const f = useSupplierActivityFormat();
   const billStatusLabel = useFinanceStatusLabel();
@@ -144,7 +145,7 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
   const [all, setAll] = useState(false);
   const firstOf = <Row,>(rows: Row[]) => (all ? rows : rows.slice(0, FIRST_RECORDS));
   const moreButton = (count: number) => count > FIRST_RECORDS ? (
-    <button type="button" data-testid="supplier-records-more" aria-expanded={all} onClick={() => setAll(!all)} className="mt-2 flex w-full items-center justify-center gap-1 rounded-lg py-2 text-xs font-medium text-blue-600 hover:bg-slate-50">
+    <button type="button" data-testid="supplier-records-more" aria-expanded={all} onClick={() => setAll(!all)} className="flex w-full items-center justify-center gap-1 border-t border-slate-100 py-3 text-xs font-medium text-blue-600 hover:bg-slate-50 focus-visible:-outline-offset-2">
       {all ? t("fewer") : t("more", { n: count - FIRST_RECORDS })}
       <ChevronDown size={14} aria-hidden="true" className={`transition-transform duration-200 ${all ? "rotate-180" : ""}`} />
     </button>
@@ -157,16 +158,19 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
     const line = error
       ? <span role="alert" style={{ color: A.danger }}>{t("loadFailed")} <button type="button" className="underline" onClick={reload}>{t("retry")}</button></span>
       : loading ? t("loading") : null;
-    return <FoldCard title={titles.orders} line={line} data-testid="supplier-purchase-records" />;
+    return <>
+      <FoldList data-testid="supplier-facts">{lead}</FoldList>
+      <FoldCard title={titles.orders} line={line} data-testid="supplier-purchase-records" />
+    </>;
   }
   const nothingBought = orders && !orders.rows.length && invoices && !invoices.rows.length;
   return (
     <>
-      {!issues || !issues.length
+      <FoldList data-testid="supplier-facts">{lead}{!issues || !issues.length
         ? <FoldCard title={titles.risks} line={issues ? empty.risks : <span data-testid="supplier-risks-hidden">{t("issuesHidden")}</span>} data-testid="supplier-risks" />
-        : <Card className="p-4 sm:p-5" data-testid="supplier-risks">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{titles.risks}</h2>
-          <ul className="mt-3 space-y-2 text-xs">
+        : <FoldCard title={titles.risks} data-testid="supplier-risks" toggleTestId="supplier-risks-toggle"
+            line={<>{issues[0].label} · {issueText(issues[0])}{issues.length > 1 ? ` · ${t("othersOpen", { n: f.number(issues.length - 1) })}` : ""}</>}>
+          <ul className="space-y-2 text-xs">
             {issues.map((issue) => (
               <li key={issue.id} className="flex flex-wrap items-baseline gap-x-2" data-testid="supplier-risk">
                 <EntityLink kind={issue.entityType} id={issue.entityId} className="font-medium text-blue-600">{issue.label}</EntityLink>
@@ -175,10 +179,11 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
               </li>
             ))}
           </ul>
-        </Card>}
-      {nothingBought ? <FoldCard title={titles.orders} line={empty.orders} data-testid="supplier-purchase-records" /> : <Card className="p-4 sm:p-5" data-testid="supplier-purchase-records">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{titles.orders}</h2>
+        </FoldCard>}</FoldList>
+      {nothingBought ? <FoldCard title={titles.orders} line={empty.orders} data-testid="supplier-purchase-records" /> : <Card className="overflow-hidden" data-testid="supplier-purchase-records">
+        <div className="px-3 py-3">
+          {/* The switch names what is shown; the title is for a screen reader. */}
+          <h2 className="sr-only">{titles.orders}</h2>
           <LayoutGroup id="supplier-records">
             <div role="tablist" aria-label={titles.orders} className="flex gap-1">
               {(["orders", "invoices"] as const).map((kind) => (
@@ -194,7 +199,7 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
         {shown === "orders" && !orders ? <Note testId="supplier-orders-hidden">{t("ordersHidden")}</Note> : null}
         {shown === "orders" && orders && !orders.rows.length ? <Note>{empty.orders}</Note> : null}
         {shown === "orders" && orders && orders.rows.length ? (
-          <div className={`mt-3 ${tableScrollClass}`} ref={listTableCardsRef}>
+          <div className={tableScrollClass} ref={listTableCardsRef}>
             <table className={`w-full ${tableBodyTextClass}`}>
               <thead><tr style={{ ...listHeadRowStyle, color: A.gray1 }}>
                 <th className={thClass}>{t("po")}</th><th className={thClass}>{t("date")}</th><th className={thClass}>{t("status")}</th><th className={thClass}>{t("promised")}</th>
@@ -220,7 +225,7 @@ export function SupplierActivityCards({ supplierId, titles, empty }: { supplierI
         {shown === "invoices" ? (
           <div data-testid="supplier-invoice-records">
             {!invoices ? <Note testId="supplier-invoices-hidden">{t("invoicesHidden")}</Note> : !invoices.rows.length ? <Note>{t("noInvoices")}</Note> : (
-              <div className={`mt-3 ${tableScrollClass}`} ref={listTableCardsRef}>
+              <div className={tableScrollClass} ref={listTableCardsRef}>
                 <table className={`w-full ${tableBodyTextClass}`}>
                   <thead><tr style={{ ...listHeadRowStyle, color: A.gray1 }}>
                     <th className={thClass}>{t("invoice")}</th><th className={thClass}>{t("date")}</th><th className={thClass}>{t("status")}</th><th className={thClass}>{t("match")}</th>
