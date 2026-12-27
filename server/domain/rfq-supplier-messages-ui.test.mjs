@@ -37,7 +37,7 @@ test('a better price is asked for only before the award, and only about this sup
   const comparison = source('src/modules/procurement/CanonicalRfqComparisonPage.tsx')
   const lines = source('src/modules/procurement/rfqBetterPrice.ts')
   const card = source('src/modules/ai-assistant/v2/parts/RfqActionsCard.tsx')
-  assert.match(comparison, /canAsk=\{!award && comparison\.rfqStatus === "collecting_quotes"\}/)
+  assert.match(comparison, /const collecting = !award && comparison\.rfqStatus === "collecting_quotes";[\s\S]*canAsk=\{collecting\}/)
   assert.match(comparison, /\{canAsk && <AskBetterPrice /)
   // An order placed with somebody else is never told to this supplier.
   assert.match(lines, /\.find\(\(fact\) => fact && fact\.supplierId === response\.supplierId\)/)

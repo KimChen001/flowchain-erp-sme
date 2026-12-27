@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 // Sourcing step 4: the RFQ comparison marks the lowest unit price and the
-// earliest delivery on each line, gives each invited supplier without a quote
-// its own column, and the award panel says when the chosen quote is not the
+// earliest delivery on each line, names each invited supplier without a quote
+// under the table, and the award panel says when the chosen quote is not the
 // lowest total and what it saves against the last price paid. Facts only:
 // the order is still not by price, nothing is scored or recommended. In
 // English and Chinese.
@@ -22,12 +22,18 @@ test('line markers come from the shared helper and the page says once that suppl
   assert.doesNotMatch(page, /rank or recommend suppliers|not a recommendation|不推荐供应商|Read-only comparison/)
 })
 
-test('each invited supplier without a quote has a column with a plain label', () => {
+test('the quotes are one table, and each invited supplier without a quote is named under it', () => {
+  assert.equal(page.match(/<table /g).length, 1)
   assert.match(page, /const noQuote = comparison\.nonResponseParticipants/)
-  assert.match(page, /rfq-comparison-no-quote-head-/)
-  assert.match(page, /rfq-comparison-no-quote-\$\{line\.rfqLineId\}-\$\{participant\.supplierId\}/)
-  assert.match(page, /tr\("未收到报价", "No quote received"\)/)
-  assert.match(page, /tr\("不报价", "Will not quote"\)/)
+  assert.match(page, /data-testid=\{`rfq-comparison-non-response-\$\{participant\.supplierId\}`\}/)
+  assert.match(page, /tr\("尚无报价", "No quote yet"\)/)
+  assert.match(page, /declined: \["不报价", "Will not quote"\]/)
+})
+
+test('a quote is chosen in its own column, and nothing is chosen for the buyer', () => {
+  assert.match(page, /const \[chosenId, setChosenId\] = useState\(""\)/)
+  assert.match(page, /aria-pressed=\{chosenId === response\.supplierId\}/)
+  assert.match(page, /\{!award && <Reveal open=\{choosing\}>\{awardSection\}<\/Reveal>\}/)
 })
 
 test('the award panel names a lower total and shows savings against the last price paid', () => {
@@ -39,5 +45,5 @@ test('the award panel names a lower total and shows savings against the last pri
   assert.match(page, /against the last price paid/)
   // One price-history read serves the matrix and the award panel.
   assert.equal(page.match(/usePriceHistory\(/g).length, 1)
-  assert.match(page, /<LineMatrix comparison=\{comparison\} priceHistory=\{priceHistory\} canAsk=/)
+  assert.match(page, /<QuoteTable comparison=\{comparison\} priceHistory=\{priceHistory\} canAsk=/)
 })

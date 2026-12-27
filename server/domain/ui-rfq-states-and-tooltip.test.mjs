@@ -35,9 +35,9 @@ test("an RFQ participant's states are status chips in the shared tones", () => {
   // The plain grey and bold lines are gone, and the page keeps no tone table.
   assert.ok(!page.includes('<div className="mt-1 font-medium">{statusLabel(supplier.responseState'))
   assert.doesNotMatch(page, /TONES\b|participantTone/)
-  // The comparison page's suppliers without a response show the same chip.
+  // The comparison page names its suppliers without a quote with the same words.
   const comparison = read('src/modules/procurement/CanonicalRfqComparisonPage.tsx')
-  assert.ok(comparison.includes('<div className="mt-2"><StatusChip label={localLabel(PARTICIPATION_STATUS_LABELS, participant.status || "", language, participant.statusRaw || tr("状态不可识别", "Unrecognized status"))} tone={statusToneOf(participant.status)} /></div>'))
+  assert.ok(comparison.includes('{localLabel(PARTICIPATION_STATUS_LABELS, participant.status || "", language, participant.statusRaw || tr("状态不可识别", "Unrecognized status"))}'))
   // Every state has its English and Chinese label.
   for (const pair of [
     'planned: ["计划参与", "Planned"]',
