@@ -168,7 +168,7 @@ test('sales risk and evidence views translate system reasons and preserve custom
     nodes: [
       { id: 'SO-TEST', type: 'sales_order', label: 'SO-TEST' },
       { id: 'ITEM-1', type: 'item', label: 'Control module', status: 'active' },
-      { id: 'ITEM-1', type: 'inventory_item', label: 'Control module', status: 'active', riskLabel: '低库存', route: '/app/inventory/items/ITEM-1' },
+      { id: 'ITEM-1', type: 'inventory_item', label: 'Control module', status: '低库存', route: '/app/inventory/items/ITEM-1' },
       // An order of many lines: one line an item, the first eight at once.
       ...Array.from({ length: 11 }, (_, index) => [{ id: `PART-${index}`, type: 'item', label: `Part ${index}`, status: 'active' }, { id: `PART-${index}`, type: 'inventory_item', label: `Part ${index}`, status: 'active', route: `/app/inventory/items/PART-${index}` }]).flat(),
     ],

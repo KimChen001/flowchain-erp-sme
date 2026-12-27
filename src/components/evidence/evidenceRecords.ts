@@ -2,7 +2,7 @@
 // imports, so the Node tests read it as it is.
 
 type EvidenceNode = { id: string; type: string; status?: string; riskLabel?: string };
-type EvidenceSignal = { affectedNodes?: string[] };
+type EvidenceSignal = { label?: string; affectedNodes?: string[] };
 
 const ITEM_TYPES = ["item", "inventory_item"];
 // A status is said when it tells the reader something: not that an item is active.
@@ -14,8 +14,9 @@ export const EVIDENCE_ROWS_SHOWN = 8;
 export const foldsEvidence = (count: number) => count > EVIDENCE_ROWS_SHOWN + 2;
 
 // One line a record. An item and its stock are one line, which opens the stock
-// where the reader may see it. What is at risk comes first, and the rest keep
-// the order's own order. A warning a line already shows is not said again.
+// where the reader may see it. A warning about one item stands on that item's
+// line, not above the list. Those lines come first, and the rest keep the
+// order's own order.
 export function evidenceRows<Node extends EvidenceNode, Signal extends EvidenceSignal>(graph: { anchor?: EvidenceNode; nodes?: Node[]; riskSignals?: Signal[] }) {
   const rows: Array<{ key: string; type: string; node: Node; state: string }> = [];
   const items = new Map<string, (typeof rows)[number]>();
@@ -32,10 +33,11 @@ export function evidenceRows<Node extends EvidenceNode, Signal extends EvidenceS
     if (isItem) items.set(node.id, row);
     rows.push(row);
   }
-  const atRisk = (row: (typeof rows)[number]) => Boolean(row.type === "item" && row.state);
-  const said = new Set(rows.filter(atRisk).map((row) => row.node.id));
-  return {
-    rows: [...rows.filter(atRisk), ...rows.filter((row) => !atRisk(row))],
-    signals: (graph.riskSignals || []).filter((signal) => !signal.affectedNodes?.length || !signal.affectedNodes.every((id) => said.has(id))),
-  };
+  const signals = (graph.riskSignals || []).filter((signal) => {
+    const row = signal.label && signal.affectedNodes?.length === 1 ? items.get(signal.affectedNodes[0]) : undefined;
+    if (row) row.state = signal.label || "";
+    return !row;
+  });
+  const atRisk = (row: (typeof rows)[number]) => row.type === "item" && Boolean(row.state);
+  return { rows: [...rows.filter(atRisk), ...rows.filter((row) => !atRisk(row))], signals };
 }
