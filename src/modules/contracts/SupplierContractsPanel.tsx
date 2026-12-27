@@ -30,23 +30,20 @@ export function SupplierContractsPanel({ supplierId }: { supplierId: string }) {
   ) : null;
   return (
     <Card data-testid="supplier-contracts">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
-        <div>
-          <div className="text-sm font-semibold" style={{ color: A.label }}>{t("This supplier's contracts")}</div>
-          {data && <div className="mt-0.5 text-[11px]" style={{ color: A.sub }}>{t(data.total === 1 ? "1 contract, {shown} shown" : "{total} contracts, {shown} shown", { total: data.total, shown: contracts.length })}</div>}
-        </div>
+      {/* The tab above already says Contracts; with none yet the card is this line. */}
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-3 px-5 py-3" style={contracts.length ? { borderBottom: "0.5px solid rgba(0,0,0,0.08)" } : undefined}>
+        <h2 className="sr-only">{t("This supplier's contracts")}</h2>
+        {data && contracts.length === 0
+          ? <div className="text-sm" style={{ color: A.sub }} data-testid="supplier-contracts-empty">{t("No contracts with this supplier yet.")}</div>
+          : <div className="text-xs" style={{ color: A.sub }}>{data ? t(data.total === 1 ? "1 contract, {shown} shown" : "{total} contracts, {shown} shown", { total: data.total, shown: contracts.length }) : error ? "" : t("Loading…")}</div>}
         {newButton}
       </div>
       {error ? (
-        <div className="p-8 text-center">
+        <div className="px-5 pb-5">
           <div role="alert" className="text-sm" style={{ color: A.red }}>{t("Could not load contracts.")} {contractErrorText(error, t)}</div>
           <button type="button" onClick={() => setTick((value) => value + 1)} className="mt-3 text-xs text-blue-600">{t("Retry")}</button>
         </div>
-      ) : !data ? (
-        <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{t("Loading…")}</div>
-      ) : contracts.length === 0 ? (
-        <div className="py-12 text-center text-sm" style={{ color: A.sub }} data-testid="supplier-contracts-empty">{t("No contracts with this supplier yet.")}</div>
-      ) : (
+      ) : !data || contracts.length === 0 ? null : (
         <ContractTable contracts={contracts} canManage={data.access.manage} showSupplier={false} testId="supplier-contract-table" />
       )}
     </Card>
