@@ -2090,16 +2090,26 @@ function OrderDetail({ id }: { id: string }) {
     `${say("Available", "可用")} ${qtyIn(x.availableQuantity, selectedLineId)} · ${place(x.warehouseId, x.location)}${x.selectable ? "" : ` · ${say("No access to this warehouse", "无此仓库的操作权限")}`}`;
   // The chosen option's other figures, under its dropdown: what the option says
   // already, and what is zero, is left out.
-  const figures = (...rows: Array<[english: string, chinese: string, quantity: string, lineId?: string]>) =>
-    rows.filter(([, , quantity]) => hasQuantity(quantity)).map(([english, chinese, quantity, lineId]) => `${say(english, chinese)} ${lineId ? qtyIn(quantity, lineId) : formatQuantity(quantity)}`).join(" · ");
+  const figure = (label: string, quantity: string, lineId?: string) => (hasQuantity(quantity) ? `${label} ${lineId ? qtyIn(quantity, lineId) : formatQuantity(quantity)}` : "");
+  const figures = (...rows: string[]) => rows.filter(Boolean).join(" · ");
   const chosenLineFacts = selectedLine
-    ? figures(["Ordered", "订购", selectedLine.orderedQuantity, selectedLine.id], ["Reserved", "已预留", selectedLine.reservedQuantity], ["Shipped", "已发货", selectedLine.fulfilledQuantity])
+    ? figures(
+        figure(say("Ordered", "订购"), selectedLine.orderedQuantity, selectedLine.id),
+        figure(say("Reserved", "已预留"), selectedLine.reservedQuantity),
+        figure(say("Shipped", "已发货"), selectedLine.fulfilledQuantity),
+      )
     : "";
   const chosenBalance = balanceOptions.find((row) => row.id === selectedBalanceId);
-  const chosenBalanceFacts = chosenBalance ? figures(["On hand", "在手", chosenBalance.onHandQuantity], ["Reserved", "已预留", chosenBalance.reservedQuantity]) : "";
+  const chosenBalanceFacts = chosenBalance
+    ? figures(figure(say("On hand", "在手"), chosenBalance.onHandQuantity), figure(say("Reserved", "已预留"), chosenBalance.reservedQuantity))
+    : "";
   const chosenReservation = data.reservations.find((row) => row.id === selectedReservationId);
   const chosenReservationFacts = chosenReservation
-    ? figures(["On shipments", "已分配到发货单", chosenReservation.allocatedQuantity], ["Shipped", "已发货", chosenReservation.consumedQuantity], ["Released", "已释放", chosenReservation.releasedQuantity])
+    ? figures(
+        figure(say("On shipments", "已分配到发货单"), chosenReservation.allocatedQuantity),
+        figure(say("Shipped", "已发货"), chosenReservation.consumedQuantity),
+        figure(say("Released", "已释放"), chosenReservation.releasedQuantity),
+      )
     : "";
   // Lines that need more than the stock they can draw on: the shortage the
   // order page names, with where to replenish it.
