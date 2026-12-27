@@ -393,7 +393,7 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
             <span className="block text-[11px]" style={{ color: A.sub }}>{tr("timezone")}: {timezone}</span>
             <PrefillSourceChip entry={prefill?.arrivedAt} current={arrivedAt} testId="receiving-prefill-arrival" />
           </Field>
-          <div className="md:col-span-2">
+          <div className="sm:col-span-2">
             <Field label={tr("note")}>
               <textarea aria-label={tr("note")} value={note} onChange={(event) => setNote(event.target.value)} rows={2} style={{ ...inputStyle, resize: "vertical" }} />
             </Field>

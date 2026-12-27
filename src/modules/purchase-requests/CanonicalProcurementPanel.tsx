@@ -1681,7 +1681,7 @@ export default function CanonicalProcurementPanel({
                 },
               }}
             >
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-6">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 xl:grid-cols-6">
                 <Field label={copy("采购类型")}>
                   <select
                     value={line.sourceType}
@@ -1717,7 +1717,7 @@ export default function CanonicalProcurementPanel({
                     <option value="amount">{copy("金额 / 服务型")}</option>
                   </select>
                 </Field>
-                <div className="md:col-span-1 xl:col-span-2">
+                <div className="sm:col-span-1 xl:col-span-2">
                   <Field label={tr("skuOrOther")} required={line.sourceType === "catalog_item"} error={line.sourceType === "catalog_item" ? lineError(index, "itemId") : null}>
                     {line.sourceType === "catalog_item" ? (
                       <select
@@ -1739,7 +1739,7 @@ export default function CanonicalProcurementPanel({
                     {prefillChip(line, "itemId")}
                   </Field>
                 </div>
-                <div className="md:col-span-3 xl:col-span-2">
+                <div className="sm:col-span-3 xl:col-span-2">
                   <Field label={copy("物料名称 / 描述")} required={line.sourceType === "non_catalog_item"} error={lineError(index, "itemNameSnapshot")}>
                     <input
                       readOnly={line.sourceType === "catalog_item"}
@@ -1752,7 +1752,7 @@ export default function CanonicalProcurementPanel({
                     {prefillChip(line, "itemNameSnapshot")}
                   </Field>
                 </div>
-                <div className="md:col-span-3 xl:col-span-2">
+                <div className="sm:col-span-3 xl:col-span-2">
                   <Field label={tr("supplier")} required error={lineError(index, "supplierId")}>
                     <select
                       aria-label={`${tr("supplier")} ${index + 1}`}
@@ -1813,12 +1813,12 @@ export default function CanonicalProcurementPanel({
                       )}
                   </Field>
                 </div>
-                <div className="md:col-span-1 xl:col-span-2">
+                <div className="sm:col-span-1 xl:col-span-2">
                   <Field label={copy("品类")}>
                     {line.sourceType === "catalog_item" ? <input readOnly value={line.commodityId} style={{ ...inputStyle, background: A.gray6 }} /> : <select value={line.commodityId} onChange={(e) => patchLine(index, { commodityId: e.target.value })} style={inputStyle}><option value="">{copy("选择品类")}</option>{commodities.map((option) => <option key={option.id} value={option.id}>{copy(option.label)}</option>)}</select>}
                   </Field>
                 </div>
-                <div className="md:col-span-2 xl:col-span-2">
+                <div className="sm:col-span-2 xl:col-span-2">
                   <Field label={copy("规格")}>
                     <input
                       readOnly={line.sourceType === "catalog_item"}
@@ -1870,7 +1870,7 @@ export default function CanonicalProcurementPanel({
                   </>
                 )}
                 {line.lineBasis === "amount" && (
-                  <div className="md:col-span-3 xl:col-span-3">
+                  <div className="sm:col-span-3 xl:col-span-3">
                     <Field label={copy("预计总金额")} required error={lineError(index, "estimatedAmount")}>
                       <input
                         type="number"
@@ -1884,7 +1884,7 @@ export default function CanonicalProcurementPanel({
                     </Field>
                   </div>
                 )}
-                <div className="md:col-span-2 xl:col-span-2">
+                <div className="sm:col-span-2 xl:col-span-2">
                   <Field label={copy("目标仓库或服务地点")}>
                     <select
                       value={line.targetWarehouseId}

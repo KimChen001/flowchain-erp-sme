@@ -205,8 +205,8 @@ export function ContractForm({ contract = null, initialSupplierId = "", onSaved,
 
       <Card className="p-4 sm:p-5">
         <h3 className="fc-section-title" style={{ color: A.label }}>{t("Terms")}</h3>
-        <div className="mt-4 grid gap-x-5 gap-y-4 md:grid-cols-2">
-          <div className="md:col-span-2">
+        <div className="mt-4 grid gap-x-5 gap-y-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
             {label("title", "Title", true)}
             <input {...control("title")} maxLength={200} onChange={(event) => set("title", event.target.value)} />
             {fieldError("title")}
@@ -257,7 +257,7 @@ export function ContractForm({ contract = null, initialSupplierId = "", onSaved,
 
       <Card className="p-4 sm:p-5">
         <h3 className="fc-section-title" style={{ color: A.label }}>{t("Dates and renewal")}</h3>
-        <div className="mt-4 grid gap-x-5 gap-y-4 md:grid-cols-3">
+        <div className="mt-4 grid gap-x-5 gap-y-4 sm:grid-cols-3">
           <div>
             {label("startDate", "Start date")}
             <input {...control("startDate")} type="date" onChange={(event) => set("startDate", event.target.value)} />
@@ -305,7 +305,7 @@ export function ContractForm({ contract = null, initialSupplierId = "", onSaved,
         {valueHidden ? (
           <p className="mt-3 text-sm" style={{ color: A.sub }}>{t("Hidden for your role")}</p>
         ) : (
-          <div className="mt-4 grid gap-x-5 gap-y-4 md:grid-cols-3">
+          <div className="mt-4 grid gap-x-5 gap-y-4 sm:grid-cols-3">
             <div>
               {label("currency", "Currency")}
               <select {...control("currency")} onChange={(event) => set("currency", event.target.value)}>

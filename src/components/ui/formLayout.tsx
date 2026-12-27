@@ -21,7 +21,7 @@ import { useI18n } from "../../i18n/I18n";
 //    FocusFirstField goes inside the form so focus starts on its first field.
 // 2. Fields. Every control sits in a Field with a visible label; the label
 //    names the control. Header fields use formGridClass: one column on
-//    phones, two from 768 px, four from 1024 px. A document line is a
+//    phones, two from 640 px, four from 1024 px. A document line is a
 //    FormLineCard holding its own grid, which is also one column on phones.
 //    A table of lines (a receipt against an order) keeps its table on wide
 //    screens; below 768 px each line becomes a FormLineCard with its fields
@@ -69,8 +69,8 @@ export function useFormCopy() {
   return (key: keyof typeof COPY) => COPY[key][language === "en-US" ? 0 : 1];
 }
 
-// Header fields: one column on phones, two from 768 px, four from 1024 px.
-export const formGridClass = "grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4";
+// Header fields: one column on phones, two from 640 px (half a laptop screen), four from 1024 px.
+export const formGridClass = "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4";
 
 export const requiredMarkClass = "text-[13px] leading-5 font-semibold text-blue-600";
 

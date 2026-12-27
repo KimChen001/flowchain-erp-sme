@@ -1344,7 +1344,7 @@ function OrderLinesField({
             }}
             testId={`sales-order-line-${n}`}
           >
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-[2fr_1fr_1fr]">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[2fr_1fr_1fr]">
               <ItemPicker
                 label={say("Item", "物料")}
                 ariaLabel={say(`Item, line ${n}`, `物料（第 ${n} 行）`)}
@@ -1552,7 +1552,7 @@ function OrderEntry() {
       <FormSection title={say("Order details", "订单信息")}>
         <div className={formGridClass}>
           {/* Two columns wide, so the chosen customer's whole name shows. */}
-          <div className="md:col-span-2">
+          <div className="sm:col-span-2">
             <CustomerField
               customers={customers}
               value={customerId}
@@ -2909,7 +2909,7 @@ function OrderDetail({ id }: { id: string }) {
                 <div className="text-sm text-slate-500">{say("Loading…", "正在读取…")}</div>
               ) : (
                 <div className="space-y-3" data-testid="sales-order-edit-form">
-                  <div className="grid gap-3 md:grid-cols-2">
+                  <div className="grid gap-3 sm:grid-cols-2">
                     <CustomerField
                       customers={editEntry.customers || []}
                       value={editCustomerId}

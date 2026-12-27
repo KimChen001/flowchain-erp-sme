@@ -1199,7 +1199,7 @@ function NewInvoice() {
           </div>
         )}
         <div className={formGridClass}>
-          <div className="md:col-span-2">
+          <div className="sm:col-span-2">
             <Field label={t("finance.postedShipment")} required error={text(fieldIssue("shipment"))} hint={choices.length ? undefined : say("noShipments")}>
               <select
                 data-testid="customer-invoice-shipment"
