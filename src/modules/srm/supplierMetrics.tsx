@@ -17,12 +17,18 @@ export function spendInOrder(spend: Array<{ currency: string; amount: number }>,
 // The supplier metric cells and their sorts, shared by the supplier list and
 // Supplier evaluation. A metric the reader may not see shows "—" with a
 // tooltip, never 0. Money stays in its own currency and is never added
-// across currencies.
-export function useSupplierMetricCells() {
+// across currencies. Until the figures arrive each cell is a grey bar, and
+// after a failed read a dash says so: neither is a figure hidden by a role.
+export type SupplierFigures = "loading" | "failed" | "ready";
+export const supplierFigures = (insights: unknown, failed: boolean): SupplierFigures => (insights ? "ready" : failed ? "failed" : "loading");
+
+export function useSupplierMetricCells(figures: SupplierFigures = "ready") {
   const { language, locale } = useI18n();
   const { currency: workspaceCurrency } = useWorkspaceCurrency();
   const t = (value: string) => supplierCopy(value, language);
-  const hiddenCell = <span title={t("Hidden for your role")} style={{ color: A.sub }}>—</span>;
+  const hiddenCell = figures === "loading"
+    ? <span className="fc-skeleton inline-block h-3 w-10 rounded bg-slate-200 align-middle" data-testid="supplier-figure-loading" aria-hidden="true" />
+    : <span title={t(figures === "failed" ? "Indicators could not be loaded. Refresh to try again." : "Hidden for your role")} style={{ color: A.sub }}>—</span>;
   const count = (value: number | null | undefined) => (value === null || value === undefined ? hiddenCell : <span className="tabular-nums">{value}</span>);
   // The app's money format, with the currency's decimals ("$19,120.00").
   const moneyText = (amount: number, currency: string) => formatLocaleAmount(amount, currency, locale);

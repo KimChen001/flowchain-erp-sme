@@ -5,7 +5,7 @@ import { SupplierPerformancePanel, supplierPerformanceTabLabel } from "./supplie
 import { SupplierActivityCards } from "./supplierActivity";
 import { SupplierTierPanel, TierChip, type Tier, type TierHistoryRow } from "./SupplierTier";
 import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
-import { sortSuppliersBy, useSupplierMetricCells } from "./supplierMetrics";
+import { sortSuppliersBy, supplierFigures, useSupplierMetricCells } from "./supplierMetrics";
 import { Fragment, useEffect, useState, useRef } from "react";
 import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
 import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw, Search } from "lucide-react";
@@ -186,7 +186,6 @@ export default function SupplierMasterPage({
   onActiveContextChange?: (context: any) => void;
 }) {
   const { language, formatNumber } = useI18n();
-  const { count, spendCell, onTimeCell, otifCell, workspaceCurrency: spendCurrency } = useSupplierMetricCells();
   const poPrice = usePoPrice();
   // A failed request in the interface language, never the server's own words.
   const failure = (reason: unknown) => apiErrorText(reason, language, ["Could not save the change. Try again.", "修改保存失败，请重试。"]);
@@ -226,10 +225,12 @@ export default function SupplierMasterPage({
   const [knownOwners, setKnownOwners] = useState<Array<{ id: string; name: string | null }>>([]);
   // Metrics for every supplier, read once per page load, not on every search.
   const [insights, setInsights] = useState<SupplierInsights | null>(null);
+  const [insightsFailed, setInsightsFailed] = useState(false);
+  const { count, spendCell, onTimeCell, otifCell, workspaceCurrency: spendCurrency } = useSupplierMetricCells(supplierFigures(insights, insightsFailed));
   const [sortBy, setSortBy] = useState<"name" | "spend" | "overdue" | "issues">("name");
   const loadInsights = async () => {
-    try { setInsights(await request<SupplierInsights>("/api/master-data/supplier-insights")); }
-    catch { setInsights(null); }
+    try { setInsights(await request<SupplierInsights>("/api/master-data/supplier-insights")); setInsightsFailed(false); }
+    catch { setInsights(null); setInsightsFailed(true); }
   };
   useEffect(() => { loadInsights(); }, []);
   const [detailTab, setDetailTab] = useState<"details" | "performance" | "contracts">("details");

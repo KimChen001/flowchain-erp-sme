@@ -11,7 +11,7 @@ import { supplierCopy } from "./supplierCopy";
 import { SupplierReliabilityCard } from "./SupplierReliabilityCard";
 import { TierChip, TierForm, type Tier } from "./SupplierTier";
 import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
-import { METRIC_HEADER_TIPS, MetricHeader, sortSuppliersBy, useSupplierMetricCells, type SupplierSort } from "./supplierMetrics";
+import { METRIC_HEADER_TIPS, MetricHeader, sortSuppliersBy, supplierFigures, useSupplierMetricCells, type SupplierSort } from "./supplierMetrics";
 
 // Supplier evaluation (owner decision 2026-10-09): each supplier's indicators
 // (spend over 12 months, open and overdue POs, on time and OTIF over 90 days,
@@ -90,7 +90,6 @@ export default function SupplierEvaluationPage() {
   const { language } = useI18n();
   const t = (value: string) => supplierCopy(value, language);
   const canEdit = useMasterDataWriteAccess().suppliers;
-  const { count, spendCell, onTimeCell, otifCell, workspaceCurrency } = useSupplierMetricCells();
   const [rows, setRows] = useState<EvaluatedSupplier[]>([]);
   const [counts, setCounts] = useState<Counts | null>(null);
   const [loading, setLoading] = useState(true);
@@ -99,6 +98,7 @@ export default function SupplierEvaluationPage() {
   const [error, setError] = useState(false);
   const [insights, setInsights] = useState<SupplierInsights | null>(null);
   const [insightsFailed, setInsightsFailed] = useState(false);
+  const { count, spendCell, onTimeCell, otifCell, workspaceCurrency } = useSupplierMetricCells(supplierFigures(insights, insightsFailed));
   // Refresh reads the reliability block again too.
   const [reliabilityLoads, setReliabilityLoads] = useState(0);
   const [query, setQuery] = useState("");
