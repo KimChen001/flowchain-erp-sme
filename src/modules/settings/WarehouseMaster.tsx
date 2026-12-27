@@ -243,7 +243,7 @@ export default function WarehouseMaster({ operateIds, onChanged }: { operateIds:
         <input data-testid={`bin-field-name-${warehouse.code}`} aria-label={t("settings.binName")} placeholder={t("settings.binName")} maxLength={120} className={`${field} min-w-0 max-sm:flex-1 sm:!w-56`} value={bin.name} onChange={event => setBinDrafts({ ...binDrafts, [warehouse.id]: { ...bin, name: event.target.value } })} />
         <button type="submit" data-testid={`bin-new-${warehouse.code}`} disabled={busy === `bin-${warehouse.id}`} className={`${listButtonClass.secondary} !h-9`}><Plus size={14} />{t("settings.binAdd")}</button>
       </form>}
-      <div className="mt-4"><button type="button" data-testid={`warehouse-toggle-${warehouse.code}`} disabled={busy === warehouse.id} className={active ? listButtonClass.danger : listButtonClass.secondary} onClick={() => void setStatus(warehouse, !active)}>{active ? t("settings.warehouseSetInactive") : t("settings.warehouseSetActive")}</button></div>
+      <div className="mt-4"><button type="button" data-testid={`warehouse-toggle-${warehouse.code}`} disabled={busy === warehouse.id} className={active ? listButtonClass.danger : listButtonClass.secondary} onClick={() => void setStatus(warehouse, !active)}>{active ? t("settings.warehouseTurnOff") : t("settings.warehouseTurnOn")}</button></div>
     </>;
   };
 

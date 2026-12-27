@@ -263,7 +263,7 @@ test("a workspace administrator adds a warehouse and a bin and sets both inactiv
   await page.goto("/app/settings/warehouse-access");
   await expect(page.getByTestId(`warehouse-status-${code}`)).toHaveText("停用");
   await page.getByTestId(`warehouse-row-${code}`).getByRole("button").first().click();
-  await expect(page.getByTestId(`warehouse-toggle-${code}`)).toHaveText("设为启用");
+  await expect(page.getByTestId(`warehouse-toggle-${code}`)).toHaveText("启用此仓库");
 });
 
 test("a member without Manage workspace settings sees no warehouse controls", async ({ page, request }) => {
