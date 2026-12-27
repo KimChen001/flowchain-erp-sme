@@ -292,9 +292,9 @@ export default function DataImportPage() {
         ))}
       </div>
 
-        {opening ? <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800" data-testid="data-import-opening-note">{copy("Opening stock is created as a draft adjustment. A person approves and posts it in Inventory.")}</p> : null}
-        {history ? <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800" data-testid="data-import-history-note">{copy(sales ? "One row per order line, for orders shipped in the last 24 months. They count in sales reports and demand, and move no stock." : "One row per order line, for orders finished in the last 24 months. They count in reports and prices, and move no stock.")}</p> : null}
-        {orders && !history ? <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800" data-testid="data-import-open-orders-note">{copy("One row per order line. What was already received moves no stock here, so count it in your opening stock.")}</p> : null}
+        {opening ? <p className="text-xs leading-5 text-slate-600" data-testid="data-import-opening-note">{copy("Opening stock is created as a draft adjustment. A person approves and posts it in Inventory.")}</p> : null}
+        {history ? <p className="text-xs leading-5 text-slate-600" data-testid="data-import-history-note">{copy(sales ? "One row per order line, for orders shipped in the last 24 months. They count in sales reports and demand, and move no stock." : "One row per order line, for orders finished in the last 24 months. They count in reports and prices, and move no stock.")}</p> : null}
+        {orders && !history ? <p className="text-xs leading-5 text-slate-600" data-testid="data-import-open-orders-note">{copy("One row per order line. What was already received moves no stock here, so count it in your opening stock.")}</p> : null}
         <div className="flex flex-wrap items-end gap-3">
           <button type="button" className={secondary} onClick={() => void downloadTemplate()} data-testid="data-import-template">
             <Download size={14} />{copy("Download template")}

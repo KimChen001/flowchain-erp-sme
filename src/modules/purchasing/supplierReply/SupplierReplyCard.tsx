@@ -152,7 +152,7 @@ export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, m
       <div className="text-sm font-semibold" style={{ color: A.label }}>{t("title")}</div>
       <div className="mt-0.5" style={{ color: A.sub }} data-testid="supplier-reply-meta">{[card.purchaseOrderNumber, card.supplierName, t("received", { date: day(card.receivedOn) }), t(card.source === "email" ? "emailed" : "pasted")].filter(Boolean).join(" · ")}</div>
 
-      {card.instructionsIgnored ? <p className="mt-2 rounded-md bg-amber-50 px-2 py-1 text-amber-800" role="note" data-testid="supplier-reply-instructions-ignored">{t("instructionsIgnored")}</p> : null}
+      {card.instructionsIgnored ? <p className="mt-2 text-slate-700" role="note" data-testid="supplier-reply-instructions-ignored">{t("instructionsIgnored")}</p> : null}
 
       {/* An email about several orders: this card reads only its own part.
           While open, the note says the several-orders reason once
@@ -176,7 +176,7 @@ export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, m
 
       {/* What the card says the reply is. */}
       {open && isOutage(card) ? <p className="mt-2 rounded-md bg-slate-50 px-2 py-1" data-testid="supplier-reply-outage">{t(`outage_${card.readingStatus}` as SupplierReplyCopyKey)}</p> : null}
-      {open && !isOutage(card) && card.state === "needs_you" ? <p className="mt-2 rounded-md bg-amber-50 px-2 py-1 text-amber-800" data-testid="supplier-reply-needs-you">{t("needsYou")}</p> : null}
+      {open && !isOutage(card) && card.state === "needs_you" ? <p className="mt-2 text-slate-700" data-testid="supplier-reply-needs-you">{t("needsYou")}</p> : null}
       {card.state === "nothing_to_record" ? <p className="mt-2" style={{ color: A.sub }} data-testid="supplier-reply-nothing">{t("nothing")}</p> : null}
       {card.state === "recorded" && card.decision ? <p className="mt-2 text-teal-700" data-testid="supplier-reply-recorded">{card.decision.editedLines ? t("recordedEdited", { date: day(decidedDay), n: card.decision.editedLines }) : t("recorded", { date: day(decidedDay) })}</p> : null}
       {card.state === "not_recorded" && card.decision ? <p className="mt-2" style={{ color: A.sub }} data-testid="supplier-reply-not-recorded">{t("notRecorded", { date: day(decidedDay), reason: card.decision.reason ? t(`dismiss_${card.decision.reason}` as SupplierReplyCopyKey) : "—" })}{card.decision.note ? ` ${card.decision.note}` : ""}</p> : null}
@@ -209,7 +209,7 @@ export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, m
                 const lineId = line.purchaseOrderLineId!;
                 const leave = skipped.has(lineId);
                 return (
-                  <div key={lineId} className="rounded-md bg-amber-50/60 p-2" data-testid="supplier-reply-question" data-line={lineId}>
+                  <div key={lineId} className="border-t border-slate-100 pt-2" data-testid="supplier-reply-question" data-line={lineId}>
                     <div className="font-medium">{lineName(line)} <span className="font-normal" style={{ color: A.sub }}>· {t("left", { qty: qty(line.remaining, line.unit) })}</span></div>
                     <div style={{ color: A.sub }}>{t("now")}: {nowCell(line)}</div>
                     {shownIssue(card, line.issue) && !pickableReadings(line) ? <div className="text-amber-800 first-letter:uppercase" data-testid="supplier-reply-line-issue">{t(`issue_${line.issue}` as SupplierReplyCopyKey)}</div> : null}
@@ -320,7 +320,7 @@ export function SupplierReplyCard({ card, onChanged, onRefused, notice = null, m
           <button type="button" disabled={busy || !dismissReady(reason, note)} className={BUTTON.primary} data-testid="supplier-reply-dismiss-save" onClick={() => void dismiss()}>{t("save")}</button>
         </div>
       ) : null}
-      {notice ? <p className="mt-2 rounded-md bg-amber-50 px-2 py-1 text-amber-800" role="status" data-testid="supplier-reply-notice">{notice}</p> : null}
+      {notice ? <p className="mt-2 text-slate-700" role="status" data-testid="supplier-reply-notice">{notice}</p> : null}
       {message ? <p className="mt-2" style={{ color: A.sub }} role="status" data-testid="supplier-reply-message">{message}</p> : null}
     </section>
   );

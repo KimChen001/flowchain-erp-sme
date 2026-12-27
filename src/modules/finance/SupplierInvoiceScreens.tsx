@@ -689,7 +689,7 @@ export function DuplicateApprovalDetail({ issue }: { issue: Issue }) {
   return (
     <ul className="space-y-1 text-sm" data-testid="invoice-approve-duplicates">
       {flags.map((flag) => (
-        <li key={`${flag.kind}-${flag.otherInvoiceId}`} className="flex flex-wrap items-center gap-1 rounded-lg bg-amber-50 p-2" data-testid="invoice-approve-duplicate" data-kind={flag.kind}>
+        <li key={`${flag.kind}-${flag.otherInvoiceId}`} className="flex flex-wrap items-center gap-1" data-testid="invoice-approve-duplicate" data-kind={flag.kind}>
           <span className="font-medium">{duplicateFlagLabel(flag, t)}</span>
           {" · "}{t("finance.duplicates.otherBill")}{colonOf(language)}<DuplicateOtherBill other={flag.otherInvoice} id={flag.otherInvoiceId} />
         </li>
@@ -766,7 +766,7 @@ function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { i
         </p>
       )}
       {checks.flags.map((flag) => (
-        <div key={`${flag.kind}-${flag.otherInvoiceId}`} className={`space-y-2 rounded-xl p-3 text-sm ${flag.status === "open" ? "border border-amber-200 bg-amber-50" : "bg-slate-50"}`} data-testid="duplicate-flag" data-kind={flag.kind} data-status={flag.status}>
+        <div key={`${flag.kind}-${flag.otherInvoiceId}`} className={"space-y-2 border-t border-slate-100 pt-3 text-sm first:border-t-0 first:pt-0"} data-testid="duplicate-flag" data-kind={flag.kind} data-status={flag.status}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium">{duplicateFlagLabel(flag, t)}</span>
             <span className="text-xs text-slate-600" data-testid="duplicate-flag-status">{statusText(flag)}</span>

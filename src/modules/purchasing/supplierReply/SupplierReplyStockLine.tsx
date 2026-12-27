@@ -76,7 +76,7 @@ export function SupplierReplyStockLine({ reply, lines }: {
     return t(`stock_${effect.kind}` as SupplierReplyCopyKey, { sku, from: day(effect.from), date: day(effect.newDate) });
   };
   return (
-    <div className={`mt-2 rounded-md bg-amber-50 px-2 py-1 text-amber-800 ${stale ? "opacity-50" : ""}`} role="note" aria-busy={stale} data-testid="supplier-reply-stock" data-state={state}>
+    <div className={`mt-2 text-slate-700 ${stale ? "opacity-50" : ""}`} role="note" aria-busy={stale} data-testid="supplier-reply-stock" data-state={state}>
       <span className="font-medium">{t("stockLabel")}</span>
       {shown.map((effect) => (
         <span key={effect.sku} className="block" data-testid="supplier-reply-stock-effect" data-kind={effect.kind} title={t(`stockBasis_${effect.basis ?? "none"}` as SupplierReplyCopyKey)}>

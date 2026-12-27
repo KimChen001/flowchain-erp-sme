@@ -63,7 +63,7 @@ export function SalesOrderClosePanel({ order, language, issueText, errorText, on
         {drafts > 0 && say(` ${drafts} unposted ${drafts === 1 ? "shipment is" : "shipments are"} cancelled.`, `未过账的 ${drafts} 张发货单会取消。`)}
       </p>
       {!plan && !error && <p className="mt-3 text-sm text-slate-500">{say("Loading…", "正在读取…")}</p>}
-      {plan && !plan.allowed && plan.blockingIssues.map((issue) => <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800" key={issue.code} title={issue.code}>{issueText(issue)}</p>)}
+      {plan && !plan.allowed && plan.blockingIssues.map((issue) => <p className="mt-3 text-sm text-red-700" key={issue.code} title={issue.code}>{issueText(issue)}</p>)}
       {plan?.allowed && (
         <ul className="mt-3 max-h-48 space-y-1 overflow-auto text-sm" data-testid="close-order-lines">
           {plan.closedLines.map((line) => (
