@@ -120,9 +120,11 @@ test("English trial: global search answers in English", async ({ page }) => {
   await signIn(page);
   await page.goto("/app/overview");
   await settle(page);
-  await page.getByPlaceholder("Search business records").fill("PO");
   await page.getByRole("button", { name: "Search business records" }).click();
-  await expect(page.getByText("Search results")).toBeVisible();
+  const panel = page.getByRole("dialog", { name: "Search business records" });
+  await panel.getByRole("combobox").fill("PO");
+  await expect(panel.getByRole("option").first()).toBeVisible();
+  await expect(panel.getByRole("option", { name: "Ask the assistant: “PO”" })).toBeVisible();
   await settle(page);
   await expectEnglish(page);
   // Results show records, not internal source names or matched-field codes.

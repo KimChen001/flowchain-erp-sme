@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { searchRuntimeBusinessContext } from './runtime-business-search.mjs'
+import { searchRuntimeBusinessContext, searchRuntimeByKind } from './runtime-business-search.mjs'
 
 // Global search results open their record's own page and name what a person
 // knows the record by: a document's number, a master record's code.
@@ -64,4 +64,22 @@ test('a name is found however it is spaced or plural, below an exact match; a si
   const exact = searchRuntimeBusinessContext(items, 'Cakestand')[0]
   const loose = searchRuntimeBusinessContext(items, 'cake stand')[0]
   assert.ok(exact.score > loose.score)
+})
+
+// The search panel lists a few of every kind: "cake" matched so many stock
+// rows that the supplier and the order with that word were never listed.
+test('by kind, a kind with many matches does not hide the others', () => {
+  const many = {
+    items: [{ itemId: 'ITEM-1', sku: 'CAKE-1', itemName: 'Cake stand 1' }],
+    inventoryItems: Array.from({ length: 40 }, (_, index) => ({ sku: `CAKE-${index + 1}`, itemName: `Cake stand ${index + 1}` })),
+    suppliers: [{ id: 'SUP-1', supplierCode: 'SUP-CAKE', supplierName: 'Cake Tin Works' }],
+    purchaseOrders: [{ id: 'PO-1', orderNumber: 'PO-202612-0001', supplierSnapshot: { supplierName: 'Cake Tin Works' } }],
+  }
+  const { results, more } = searchRuntimeByKind(many, 'cake', { perKind: 5 })
+  const count = (type) => results.filter((result) => result.type === type).length
+  assert.deepEqual([count('item'), count('supplier'), count('purchase_order'), count('inventory_item')], [1, 1, 1, 5])
+  assert.deepEqual(more, ['inventory_item'])
+  // A stock row whose item is listed says nothing new.
+  assert.equal(results.some((result) => result.type === 'inventory_item' && result.code === 'CAKE-1'), false)
+  assert.deepEqual(searchRuntimeByKind(many, '  '), { results: [], more: [] })
 })

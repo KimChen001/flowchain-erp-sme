@@ -157,9 +157,9 @@ test('order history is imported, kept with its earlier numbers, and removed as a
 
   // The search at the top finds it by that number and says so.
   await page.goto('/app/overview')
-  await page.getByPlaceholder('Search business records').fill('HIS-2')
   await page.getByRole('button', { name: 'Search business records' }).click()
-  const found = page.getByRole('button', { name: /Earlier number HIS-2/ })
+  await page.getByRole('combobox', { name: 'Search business records' }).fill('HIS-2')
+  const found = page.getByRole('option', { name: /Earlier number HIS-2/ })
   await expect(found).toHaveCount(1)
   await shot(page, 'h3b-search-en')
   await found.click()
