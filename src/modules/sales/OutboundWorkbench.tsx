@@ -536,10 +536,10 @@ const codeMessages: Record<string, string> = {
   "SALES_ORDER_ON_HOLD": "销售订单当前已暂停，不能执行发货过账。请先恢复订单。",
   "OUTBOUND_CAPABILITY_NOT_AVAILABLE":
     "当前销售订单写入能力未启用，页面保持只读。",
-  "SALES_ORDER_VERSION_CONFLICT": "订单已发生变化，请刷新后重新预览。",
-  "SHIPMENT_VERSION_CONFLICT": "发货单已变化，请刷新后重新预览。",
+  "SALES_ORDER_VERSION_CONFLICT": "订单已发生变化，请核对后再试。",
+  "SHIPMENT_VERSION_CONFLICT": "发货单已发生变化，请核对后再试。",
   "OUTBOUND_CONCURRENT_TRANSACTION_CONFLICT":
-    "库存已发生变化，请刷新后重新预览。",
+    "库存已发生变化，请核对后再试。",
   "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD":
     "操作内容已改变，请重新开始该操作。",
   "COMMAND_EXECUTION_IN_PROGRESS": "该操作正在处理中，请稍后重试。",
@@ -2088,26 +2088,18 @@ function OrderDetail({ id }: { id: string }) {
     `${data.lines.length > 1 && x.sku ? `${x.sku} · ` : ""}${say("Free", "可用")} ${qtyIn(x.allocatableQuantity, x.salesOrderLineId)} · ${place(x.warehouseId, x.location)}`;
   const balanceOptionText = (x: Balance) =>
     `${say("Available", "可用")} ${qtyIn(x.availableQuantity, selectedLineId)} · ${place(x.warehouseId, x.location)}${x.selectable ? "" : ` · ${say("No access to this warehouse", "无此仓库的操作权限")}`}`;
-  // The chosen option's figures, under its dropdown.
+  // The chosen option's other figures, under its dropdown: what the option says
+  // already, and what is zero, is left out.
+  const figures = (...rows: Array<[english: string, chinese: string, quantity: string, lineId?: string]>) =>
+    rows.filter(([, , quantity]) => hasQuantity(quantity)).map(([english, chinese, quantity, lineId]) => `${say(english, chinese)} ${lineId ? qtyIn(quantity, lineId) : formatQuantity(quantity)}`).join(" · ");
   const chosenLineFacts = selectedLine
-    ? say(
-        `Ordered ${qtyIn(selectedLine.orderedQuantity, selectedLine.id)} · Reserved ${formatQuantity(selectedLine.reservedQuantity)} · Shipped ${formatQuantity(selectedLine.fulfilledQuantity)} · To reserve ${selectedLine.remainingToReserve == null ? copy("受限") : formatQuantity(selectedLine.remainingToReserve)}`,
-        `订购 ${qtyIn(selectedLine.orderedQuantity, selectedLine.id)} · 已预留 ${formatQuantity(selectedLine.reservedQuantity)} · 已发货 ${formatQuantity(selectedLine.fulfilledQuantity)} · 待预留 ${selectedLine.remainingToReserve == null ? copy("受限") : formatQuantity(selectedLine.remainingToReserve)}`,
-      )
+    ? figures(["Ordered", "订购", selectedLine.orderedQuantity, selectedLine.id], ["Reserved", "已预留", selectedLine.reservedQuantity], ["Shipped", "已发货", selectedLine.fulfilledQuantity])
     : "";
   const chosenBalance = balanceOptions.find((row) => row.id === selectedBalanceId);
-  const chosenBalanceFacts = chosenBalance
-    ? say(
-        `On hand ${formatQuantity(chosenBalance.onHandQuantity)} · Reserved ${formatQuantity(chosenBalance.reservedQuantity)} · Available ${qtyIn(chosenBalance.availableQuantity, selectedLineId)}`,
-        `在手 ${formatQuantity(chosenBalance.onHandQuantity)} · 已预留 ${formatQuantity(chosenBalance.reservedQuantity)} · 可用 ${qtyIn(chosenBalance.availableQuantity, selectedLineId)}`,
-      )
-    : "";
+  const chosenBalanceFacts = chosenBalance ? figures(["On hand", "在手", chosenBalance.onHandQuantity], ["Reserved", "已预留", chosenBalance.reservedQuantity]) : "";
   const chosenReservation = data.reservations.find((row) => row.id === selectedReservationId);
   const chosenReservationFacts = chosenReservation
-    ? say(
-        `Reserved ${qtyIn(chosenReservation.reservedQuantity, chosenReservation.salesOrderLineId)} · On shipments ${formatQuantity(chosenReservation.allocatedQuantity)} · Shipped ${formatQuantity(chosenReservation.consumedQuantity)} · Released ${formatQuantity(chosenReservation.releasedQuantity)} · Free ${formatQuantity(chosenReservation.allocatableQuantity)}`,
-        `预留 ${qtyIn(chosenReservation.reservedQuantity, chosenReservation.salesOrderLineId)} · 已分配到发货单 ${formatQuantity(chosenReservation.allocatedQuantity)} · 已发货 ${formatQuantity(chosenReservation.consumedQuantity)} · 已释放 ${formatQuantity(chosenReservation.releasedQuantity)} · 可用 ${formatQuantity(chosenReservation.allocatableQuantity)}`,
-      )
+    ? figures(["On shipments", "已分配到发货单", chosenReservation.allocatedQuantity], ["Shipped", "已发货", chosenReservation.consumedQuantity], ["Released", "已释放", chosenReservation.releasedQuantity])
     : "";
   // Lines that need more than the stock they can draw on: the shortage the
   // order page names, with where to replenish it.

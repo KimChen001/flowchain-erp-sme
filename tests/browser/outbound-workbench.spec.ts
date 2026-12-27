@@ -383,10 +383,10 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(reserve.getByLabel(/Sales order line/).locator("option:checked")).toHaveText(
     "OUT-BROWSER-SKU · To reserve 2 ea · 浏览器出库物料",
   );
-  await expect(reserve.getByTestId("dialog-line-facts")).toHaveText("Ordered 2 ea · Reserved 0 · Shipped 0 · To reserve 2");
+  await expect(reserve.getByTestId("dialog-line-facts")).toHaveText("Ordered 2 ea");
   // Earlier tests reserve some of the seeded 10, so only the shape is fixed.
   await expect(reserve.getByLabel(/Inventory balance/).locator("option:checked")).toHaveText(/^Available \d+ ea · 华东成品仓 \/ A-01$/);
-  await expect(reserve.getByTestId("dialog-balance-facts")).toHaveText(/^On hand 10 · Reserved \d+ · Available \d+ ea$/);
+  await expect(reserve.getByTestId("dialog-balance-facts")).toHaveText(/^On hand 10( · Reserved \d+)?$/);
   // What can be reserved: the smaller of what the line needs and what is available, without trailing zeros.
   await expect(reserve.getByLabel("Quantity", { exact: true })).toHaveValue("2");
   // More than is available is named under the field, with the figure, before any request.

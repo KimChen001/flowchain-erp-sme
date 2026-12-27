@@ -42,6 +42,11 @@ test('the stand-in reason is for the preview only; the action sends what the per
   assert.equal(page.match(/reason: reason\.trim\(\)/g).length, 2)
 })
 
+test('a change made elsewhere is said without asking for a refresh or a preview', () => {
+  // The page has read the record again by then.
+  assert.doesNotMatch(page + read('src/modules/sales/outboundCopy.ts'), /重新预览|preview again/)
+})
+
 test('an answer about something else is never taken for the present one', () => {
   // The question holds the record, its version and what is about to be done.
   assert.match(orderPage, /\[id, data\.order\.version, asking\]/)
