@@ -109,6 +109,10 @@ test("a quote is chosen, awarded and ordered from the RFQ's card in the chat", a
   await quotes.nth(1).click();
   await expect(card.getByTestId("ai-v2-rfq-not-lowest")).toContainText("quoted $1,200.00, the lowest total");
   await expect(card.getByTestId("ai-v2-rfq-award")).toBeDisabled();
+  // Or ask that supplier for less first: a note to copy, about its own quote only.
+  const ask = String(await card.getByTestId("ai-v2-rfq-better-price").getAttribute("data-note"));
+  expect(ask).toContain("100 pcs, quoted at $14.00");
+  expect(ask).not.toContain("12.00");
   await card.getByTestId("ai-v2-rfq-reason").fill("Delivers two weeks earlier.");
   await shot(page, "rfq-reason");
   await card.getByTestId("ai-v2-rfq-award").click();

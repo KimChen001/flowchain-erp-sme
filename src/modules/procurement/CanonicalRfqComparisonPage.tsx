@@ -3,18 +3,20 @@ import { ArrowLeft, CheckCircle2, Scale, ShieldCheck, TriangleAlert } from "luci
 import { Link } from "react-router";
 import { A, Card, useConfirm } from "../../components/ui";
 import { fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
-import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, tdClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { typography } from "../../components/ui/typography";
 import { ApiError } from "../../lib/api-client";
 import { procurementApi } from "./procurementApi";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
-import { QuoteVsHistory, priceHistoryKey, usePriceHistory, usePriceFactText } from "./PriceHistoryFacts";
-import { usePriceHistoryCopy } from "./priceHistoryCopy";
+import { QuoteVsHistory, priceHistoryKey, usePriceHistory } from "./PriceHistoryFacts";
+import { RfqSupplierMessageButton } from "./RfqSupplierMessageButton";
+import { betterPriceLines } from "./rfqBetterPrice";
 import { useDocumentNumber } from "../../lib/documentNumbers";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { compareQuote } from "../../../shared/price-history.mjs";
+import { rfqBetterPriceText } from "../../../shared/rfq-supplier-messages.mjs";
 import { belowRecordedMinimum, lowestQuotedTotal, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../../shared/rfq-line-markers.mjs";
 import { recordedMinimumKey, useRecordedMinimums } from "./rfqRecordedMinimums";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
@@ -252,7 +254,7 @@ function RecordedMinimum({ minimum, quotedQuantity, sameUnit, quantity, tr, test
   return <div style={{ color: A.sub }} data-testid={testId}>{tr("价目表最小起订量", "MOQ in price list")}: <span className="tabular-nums">{quantity(String(minimum))}</span>{below && <span className="ml-1.5 inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800" data-testid={`${testId}-below`}>{tr("低于起订量", "Below MOQ")}</span>}</div>;
 }
 
-function LineMatrix({ comparison, priceHistory }: { comparison: RfqSupplierComparison; priceHistory: ComparisonHistory }) {
+function LineMatrix({ comparison, priceHistory, canAsk }: { comparison: RfqSupplierComparison; priceHistory: ComparisonHistory; canAsk: boolean }) {
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const { dateOnly, exactAmount, quantity } = useComparisonFormat();
@@ -273,7 +275,7 @@ function LineMatrix({ comparison, priceHistory }: { comparison: RfqSupplierCompa
       {comparison.lines.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有行项目。", "This RFQ has no line items.")}</div> : (
         <div className="overflow-x-auto">
           <table className={`w-full min-w-max text-left ${tableBodyTextClass}`}>
-            <thead><tr style={listHeadRowStyle}><th className={`sticky left-0 z-10 bg-white px-4 py-3 sm:min-w-[260px] ${typography.tableHeader}`} style={{ color: A.gray1 }}><div className="w-24 whitespace-normal sm:w-auto">{tr("询价单行项目", "RFQ line item")}</div></th>{comparison.responses.map((response) => <th className={`min-w-[230px] px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} key={response.supplierId}><div className="max-w-[260px] whitespace-normal"><div title={response.supplierId}>{response.supplierName || response.supplierId}</div>{scorecard.data && <SupplierRecord row={recordOf(response.supplierId)} tr={tr} />}</div><CopySupplierNote comparison={comparison} response={response} history={history} historyKeyOf={historyKeyOf} /></th>)}{noQuote.map((participant) => <th className={`min-w-[180px] bg-slate-50 px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} data-testid={`rfq-comparison-no-quote-head-${participant.supplierId}`} key={`no-quote-${participant.supplierId}`}><div className="max-w-[260px] whitespace-normal" title={participant.supplierId}>{participant.supplierName || participant.supplierId}</div><div className="mt-1 font-normal">{noQuoteLabel(participant.status)}</div></th>)}</tr></thead>
+            <thead><tr style={listHeadRowStyle}><th className={`sticky left-0 z-10 bg-white px-4 py-3 sm:min-w-[260px] ${typography.tableHeader}`} style={{ color: A.gray1 }}><div className="w-24 whitespace-normal sm:w-auto">{tr("询价单行项目", "RFQ line item")}</div></th>{comparison.responses.map((response) => <th className={`min-w-[230px] px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} key={response.supplierId}><div className="max-w-[260px] whitespace-normal"><div title={response.supplierId}>{response.supplierName || response.supplierId}</div>{scorecard.data && <SupplierRecord row={recordOf(response.supplierId)} tr={tr} />}</div>{canAsk && <AskBetterPrice comparison={comparison} response={response} priceHistory={priceHistory} />}</th>)}{noQuote.map((participant) => <th className={`min-w-[180px] bg-slate-50 px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} data-testid={`rfq-comparison-no-quote-head-${participant.supplierId}`} key={`no-quote-${participant.supplierId}`}><div className="max-w-[260px] whitespace-normal" title={participant.supplierId}>{participant.supplierName || participant.supplierId}</div><div className="mt-1 font-normal">{noQuoteLabel(participant.status)}</div></th>)}</tr></thead>
             <tbody>{comparison.lines.map((line, index) => <tr className={`${listRowClass} align-top`} style={listRowStyle(index, comparison.lines.length)} data-testid={`rfq-comparison-line-${line.rfqLineId}`} key={line.rfqLineId}>
               <td className="sticky left-0 z-10 bg-white px-4 py-3"><div className="w-24 whitespace-normal break-words sm:w-auto"><div className="font-medium">{line.itemName || line.sku || line.itemId || line.rfqLineId}</div><div className="mt-1" style={{ color: A.sub }} title={line.rfqLineId}>{line.sku || "—"}</div><div className="mt-2 tabular-nums">{tr("需求", "Required")}: {quantity(line.requestedQuantity)} {unitLabel(line.unit, language, Number(line.requestedQuantity))}</div></div></td>
               {comparison.responses.map((response) => {
@@ -292,50 +294,24 @@ function LineMatrix({ comparison, priceHistory }: { comparison: RfqSupplierCompa
   );
 }
 
-// Drafts a plain note to one supplier with the facts beside its quoted prices
-// and copies it for a person to send. Nothing is sent from FlowChain.
-function CopySupplierNote({ comparison, response, history, historyKeyOf }: {
-  comparison: RfqSupplierComparison;
-  response: RfqComparisonResponse;
-  history: ReturnType<typeof usePriceHistory>;
-  historyKeyOf: (line: RfqComparisonLine, response: RfqComparisonResponse) => string;
-}) {
-  const copy = usePriceHistoryCopy();
-  const text = usePriceFactText();
+// Until the award, a drafted request for a better price that a person copies
+// and sends. It says what this supplier quoted, and what it was last ordered
+// from at when that was less; nothing about any other supplier.
+function AskBetterPrice({ comparison, response, priceHistory }: { comparison: RfqSupplierComparison; response: RfqComparisonResponse; priceHistory: ComparisonHistory }) {
+  const { language } = useI18n();
+  const { exactAmount, quantity } = useComparisonFormat();
   const rfqNumber = useDocumentNumber("rfq", comparison.rfqId, comparison.rfqNumber);
-  const [status, setStatus] = useState<"" | "copied" | "failed">("");
-  if (history.state !== "loaded") return null;
-  const lines = comparison.lines.flatMap((line) => {
-    const quoted = quotedLineOf(response, line.rfqLineId);
-    const key = historyKeyOf(line, response);
-    if (!quoted || !key) return [];
-    const result = compareQuote({ unitPrice: quoted.unitPrice, history: history.histories.get(key) });
-    if (result.status !== "compared") return [];
-    const currency = response.latestRevision?.currency;
-    return [copy("noteLine", {
-      item: line.sku || line.itemName || line.rfqLineId,
-      quote: text.price(quoted.unitPrice, currency),
-      unit: quoted.unit || line.unit || "—",
-      last: text.price(result.lastPo.unitPrice, result.lastPo.currency),
-      po: result.lastPo.orderNumber,
-      date: text.date(result.lastPo),
-      average: result.average?.unitPrice ? copy("noteAverage", { n: result.average.n, price: text.price(result.average.unitPrice, result.lastPo.currency) }) : "",
-    })];
+  const { history, historyKeyOf } = priceHistory;
+  const lines = betterPriceLines({
+    comparison, response,
+    historyOf: (line) => history.state === "loaded" ? history.histories.get(historyKeyOf(line, response)) : null,
+    money: exactAmount, quantity, unit: (unit, count) => unitLabel(unit, language, Number(count)),
   });
   if (!lines.length) return null;
-  const note = copy("noteTemplate", { supplier: response.supplierName || response.supplierId, rfq: rfqNumber, lines: lines.join("\n") });
-  const copyNote = async () => {
-    try {
-      await navigator.clipboard.writeText(note);
-      setStatus("copied");
-    } catch {
-      setStatus("failed");
-    }
-  };
   return (
-    <div className="mt-2 font-normal">
-      <button type="button" className={rowActionClass.neutral} data-testid={`rfq-comparison-copy-note-${response.supplierId}`} data-note={note} onClick={() => void copyNote()}>{copy("copyNote")}</button>
-      {status && <div className="mt-1 text-[11px]" role="status" style={{ color: A.sub }}>{copy(status === "copied" ? "noteCopied" : "noteCopyFailed")}</div>}
+    <div className="mt-2 max-w-[260px] whitespace-normal font-normal normal-case">
+      <RfqSupplierMessageButton label={language === "en-US" ? "Ask for a better price" : "请对方再优惠"} testId={`rfq-ask-better-price-${response.supplierId}`}
+        text={rfqBetterPriceText({ language, supplierName: response.supplierName || "", rfqNumber, title: comparison.rfqTitle || "", lines })} />
     </div>
   );
 }
@@ -469,7 +445,7 @@ function LoadedComparison({ comparison, award, canAward, canCreateOrder, linkedP
       {award && awardSection}
       <Availability comparison={comparison} />
       <ResponseSummary responses={comparison.responses} />
-      <LineMatrix comparison={comparison} priceHistory={priceHistory} />
+      <LineMatrix comparison={comparison} priceHistory={priceHistory} canAsk={!award && comparison.rfqStatus === "collecting_quotes"} />
 
       {comparison.nonResponseParticipants.length > 0 && <Card className="p-4" data-testid="rfq-comparison-non-response">
         <h2 className="fc-section-title" style={{ color: A.label }}>{tr("尚无报价的供应商", "Suppliers without a quote")}</h2>

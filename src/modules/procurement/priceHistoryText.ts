@@ -40,12 +40,6 @@ const COPY = {
     unitNotRecordedShort: "unit not recorded",
     zeroBase: "Not comparable: earlier price 0",
     quoteHidden: "Earlier PO prices are hidden for your role",
-    copyNote: "Copy note",
-    noteCopied: "Note copied. Nothing was sent.",
-    noteCopyFailed: "The note could not be copied.",
-    noteTemplate: "Hello {supplier},\n\nThank you for your quotation for {rfq}. For reference, our recent purchase orders for the same items:\n{lines}\n\nCould you review your prices with this in mind?\n\nBest regards",
-    noteLine: "- {item}: quoted {quote} / {unit}; our last PO {last} ({po}, {date}){average}",
-    noteAverage: "; average of {n}: {price}",
   },
   "zh-CN": {
     issued: "下达日期",
@@ -83,12 +77,6 @@ const COPY = {
     unitNotRecordedShort: "未记录单位",
     zeroBase: "无法比较：以往价格为 0",
     quoteHidden: "当前角色不可查看以往采购订单价格",
-    copyNote: "复制备注",
-    noteCopied: "备注已复制，未发送任何内容。",
-    noteCopyFailed: "备注复制失败。",
-    noteTemplate: "{supplier} 您好：\n\n感谢您就 {rfq} 提供报价。供参考，我们近期相同物料的采购订单如下：\n{lines}\n\n请据此复核报价。\n\n此致\n敬礼",
-    noteLine: "- {item}：报价 {quote} / {unit}；我们上次采购订单 {last}（{po}，{date}）{average}",
-    noteAverage: "；{n} 笔平均：{price}",
   },
 } as const;
 

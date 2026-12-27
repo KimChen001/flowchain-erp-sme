@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { lowestQuotedTotal, rfqQuotedLine } from "../../../../../shared/rfq-line-markers.mjs";
+import { rfqBetterPriceText } from "../../../../../shared/rfq-supplier-messages.mjs";
 import { A, useConfirm } from "../../../../components/ui";
 import { fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../../../components/ui/formLayout";
 import { RetryButton, listButtonClass } from "../../../../components/ui/listLayout";
+import { unitLabel } from "../../../../i18n/unitLabels";
 import { ApiError } from "../../../../lib/api-client";
 import { apiErrorText } from "../../../../lib/apiErrorText";
 import { Notice } from "../../../finance/FinanceControls";
 import { RfqPurchaseOrderAction } from "../../../procurement/RfqPurchaseOrderAction";
+import { RfqSupplierMessageButton } from "../../../procurement/RfqSupplierMessageButton";
 import { RfqSupplierResponseDialog } from "../../../procurement/RfqSupplierResponseDialog";
 import { procurementApi } from "../../../procurement/procurementApi";
 import { procurementErrorText } from "../../../procurement/procurementErrors";
 import type { ProcurementRfqDocument, RfqAwardDecision, RfqComparisonResponse, RfqSupplierComparison } from "../../../procurement/procurementTypes";
-import { quoteDeliveryDay, rfqMoney } from "../../../procurement/rfqFormat";
+import { betterPriceLines } from "../../../procurement/rfqBetterPrice";
+import { quoteDeliveryDay, rfqMoney, rfqQuantity } from "../../../procurement/rfqFormat";
 import { RFQ_CHANGED_EVENT } from "../../../purchasing/orderChanged";
 import { paymentTermsLabel, quantityWithUnit } from "../../../sales/salesOrderFacts";
 import { RfqInvitationsPart } from "./RfqInvitationsPart";
@@ -102,6 +106,12 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
       response.latestRevision?.paymentTerms ? paymentTermsLabel(response.latestRevision.paymentTerms, copy.language) : "",
     ].filter(Boolean).join(" · ");
   };
+
+  // What a request for a better price would say to the chosen supplier.
+  const asking = comparison && chosen ? betterPriceLines({
+    comparison, response: chosen, money,
+    quantity: (value) => rfqQuantity(value, copy.locale), unit: (unit, count) => unitLabel(unit, copy.language, Number(count)),
+  }) : [];
 
   const openRfq = async () => {
     const confirmed = await confirmDialog.confirm({
@@ -246,6 +256,8 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
           {lowest && !lowest.supplierIds.includes(chosen.supplierId) ? <p className="text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-not-lowest">{copy.t("ai.v2.rfq.notLowest", { names: names(lowest.supplierIds.map((id) => nameOf(responses.find((response) => response.supplierId === id)) || id)), amount: money(lowest.amount, lowest.currency) })}</p> : null}
           <label className={fieldLabelClass} style={fieldLabelStyle}>{copy.t("ai.v2.rfq.reason")}<textarea data-testid="ai-v2-rfq-reason" rows={2} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} className="font-normal" style={fieldControlStyle} placeholder={copy.t("ai.v2.rfq.reasonHint")} /></label>
           <button type="button" data-testid="ai-v2-rfq-award" disabled={busy || !reason.trim()} onClick={() => void record()} className={`${listButtonClass.primary} disabled:cursor-not-allowed disabled:opacity-60`}>{copy.t("ai.v2.rfq.award")}</button>
+          {asking.length && comparison ? <RfqSupplierMessageButton key={chosen.supplierId} label={copy.t("ai.v2.rfq.betterPrice")} testId="ai-v2-rfq-better-price"
+            text={rfqBetterPriceText({ language: copy.language, supplierName: nameOf(chosen), rfqNumber: rfqRef.label, title: comparison.rfqTitle || "", lines: asking })} /> : null}
           {error ? <Notice>{error}</Notice> : null}
         </div>
       ) : null}

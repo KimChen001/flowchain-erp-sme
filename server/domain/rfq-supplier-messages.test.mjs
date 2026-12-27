@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rfqDeclineText, rfqInvitationText } from "../../shared/rfq-supplier-messages.mjs";
+import { rfqBetterPriceText, rfqDeclineText, rfqInvitationText } from "../../shared/rfq-supplier-messages.mjs";
 
 const lines = [
   { label: "16014 · Small chinese style scissor", quantity: "1,200", unit: "pcs", needBy: "Jan 9, 2027" },
@@ -34,6 +34,27 @@ test("the invitation in Chinese, and without a due date, title or supplier name"
   assert.match(rfqInvitationText({ language: "zh-CN", rfqNumber: "RFQ-1" }), /^您好：\n/);
 });
 
+test("the request for a better price says what this supplier quoted, and its own earlier price when there is one", () => {
+  const quoted = [
+    { label: "16014 · Small chinese style scissor", quantity: "1,200", unit: "pcs", price: "£0.42", lastPrice: "£0.38" },
+    { label: "21977", quantity: "", unit: "", price: "£1.10", lastPrice: "" },
+  ];
+  assert.equal(rfqBetterPriceText({ language: "en-US", supplierName: "Acme Ltd", rfqNumber: "RFQ-1", title: "Scissors", lines: quoted }), [
+    "Hello Acme Ltd,",
+    "",
+    "Thank you for your quote for RFQ-1 (Scissors). Before we decide, could you do better on the price?",
+    "- 16014 · Small chinese style scissor: 1,200 pcs, quoted at £0.42; our last order with you was at £0.38",
+    "- 21977: quoted at £1.10",
+    "",
+    "Please reply with your best unit price.",
+    "",
+    "Thank you.",
+  ].join("\n"));
+  const zh = rfqBetterPriceText({ language: "zh-CN", supplierName: "甲公司", rfqNumber: "RFQ-1", lines: quoted });
+  assert.match(zh, /感谢您为询价单 RFQ-1 报价。在我们决定之前，请问价格能否再优惠一些？/);
+  assert.match(zh, /：1,200 pcs，报价 £0\.42；上次向您采购的价格是 £0\.38\n- 21977：报价 £1\.10\n/);
+});
+
 test("the decline note thanks the supplier and names no other supplier or price", () => {
   const en = rfqDeclineText({ language: "en-US", supplierName: "Acme Ltd", rfqNumber: "RFQ-1", title: "Scissors" });
   assert.equal(en, "Hello Acme Ltd,\n\nThank you for your quote for RFQ-1 (Scissors). This time we chose another quote. We will keep your offer in mind for future orders.\n\nThank you.");
@@ -42,7 +63,7 @@ test("the decline note thanks the supplier and names no other supplier or price"
 });
 
 test("a supplier never reads our purchase request's number, nor RFQ twice", () => {
-  for (const write of [rfqInvitationText, rfqDeclineText]) {
+  for (const write of [rfqInvitationText, rfqBetterPriceText, rfqDeclineText]) {
     const en = write({ language: "en-US", rfqNumber: "RFQ-202612-0001", title: "RFQ for PR-202611-0008" });
     assert.match(en, / RFQ-202612-0001[:.]/);
     assert.doesNotMatch(en, /PR-|RFQ RFQ/);
