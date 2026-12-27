@@ -1,4 +1,5 @@
 import { apiErrorView } from "../../lib/apiErrorText";
+import { RECEIVING_CODES } from "./receivingRefusals";
 
 // Errors from the purchasing endpoints in the interface language. The shared
 // rules in src/lib/apiErrorText.ts cover sign-in, access, not found, conflicts
@@ -9,6 +10,7 @@ import { apiErrorView } from "../../lib/apiErrorText";
 export type ErrorPair = readonly [english: string, chinese: string];
 
 const PURCHASING_CODES: Record<string, ErrorPair> = {
+  ...RECEIVING_CODES,
   CAPABILITY_NOT_AVAILABLE: ["This action is turned off for this workspace. Ask an administrator to turn it on.", "当前工作区未开启此功能，请联系管理员开启。"],
   SYNC_VERSION_CONFLICT: ["This record was changed elsewhere. Reload it and try again.", "该记录已在别处被更改，请重新加载后重试。"],
   PURCHASE_ORDER_WORKFLOW_CONFLICT: ["This purchase order was changed elsewhere. Reload it and try again.", "该采购订单已在别处被更改，请重新加载后重试。"],

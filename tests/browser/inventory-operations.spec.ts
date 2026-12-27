@@ -190,6 +190,21 @@ test("inventory operations workbench closes transfer, count, and adjustment thro
   await specialistPage.getByLabel("实盘数量 INV-BROWSER-SKU").fill("");
   await specialistPage.getByTestId("save-counts").click();
   await expect(specialistPage.getByTestId("count-error")).toContainText("请填写 INV-BROWSER-SKU 的数量");
+  // The same count open in a second window is saved there first: what was
+  // typed here stays, and it saves once the count has been read again.
+  const secondPage = await specialistContext.newPage();
+  await session(secondPage, specialist);
+  await secondPage.goto(countUrl);
+  await secondPage.getByLabel("实盘数量 INV-BROWSER-SKU").fill("7");
+  await secondPage.getByTestId("save-counts").click();
+  await expect(secondPage.getByTestId("save-counts")).toBeDisabled();
+  await specialistPage.getByLabel("实盘数量 INV-BROWSER-SKU").fill("8");
+  await specialistPage.getByTestId("save-counts").click();
+  await expect(specialistPage.getByTestId("count-error")).toHaveText("其他人先做了更改，请查看最新内容后重试。");
+  await expect(specialistPage.getByLabel("实盘数量 INV-BROWSER-SKU")).toHaveValue("8");
+  await specialistPage.getByTestId("save-counts").click();
+  await expect(specialistPage.getByTestId("count-error")).toHaveCount(0);
+  await expect(specialistPage.getByTestId("save-counts")).toBeDisabled();
   // What was typed after the last save is submitted with the count.
   await specialistPage.getByLabel("实盘数量 INV-BROWSER-SKU").fill("11.0000");
   await expect(specialistPage.getByTestId("count-error")).toHaveCount(0);
@@ -199,6 +214,12 @@ test("inventory operations workbench closes transfer, count, and adjustment thro
   await expect(specialistPage.getByTestId("inventory-operation-line")).toContainText("11");
   await expect(specialistPage.getByTestId("count-blind")).toBeVisible();
   await expect(specialistPage.getByTestId("count-recorded")).toHaveCount(0);
+  // Still open for counting in the second window: saving there says the count
+  // was submitted, and shows it as it is now.
+  await secondPage.getByLabel("实盘数量 INV-BROWSER-SKU").fill("5");
+  await secondPage.getByTestId("save-counts").click();
+  await expect(secondPage.getByTestId("inventory-operation-error")).toContainText("此盘点已提交");
+  await expect(secondPage.getByTestId("save-counts")).toHaveCount(0);
   await specialistContext.close();
   await page.goto(countUrl);
   await expect(page.getByTestId("count-recorded")).toContainText(/^10\s*个$/);
