@@ -742,18 +742,19 @@ export default function FlowChainApp() {
         : "max-w-[1320px]";
   // What the search panel can open by name: the pages of the app this person
   // may open, and a new purchase request, whose form has no page of its own.
-  // Two addresses with one name in a module are one page: the later one, which
-  // the first leads to.
+  // An address that only leads to another page is left out, and two with one
+  // name in a module are one page.
   const searchPages = useMemo<SearchPage[]>(() => {
     const byName = new Map<string, SearchPage>();
     for (const route of searchableRouteManifest(appRouteRegistry, routeAccess)) {
-      if (!canOpenRoute(route.id)) continue;
+      if (route.entryBehavior === "redirect-to-default-child" || !canOpenRoute(route.id)) continue;
       const label = routeLabel(route);
       byName.set(`${route.moduleId}:${label}`, { id: route.id, path: route.path, label, section: routeLabel(route, true), words: `${label} ${route.label} ${workspaceCopy(route.label, "en-US")}` });
     }
     const pages = [...byName.values()];
     const requests = pages.find((page) => page.id === "procurement:requests");
-    if (requests) pages.push({ ...requests, id: "procurement:request-new", path: `${requests.path}?mode=create`, label: language === "en-US" ? "New purchase request" : "新建采购申请", words: "New purchase request 新建采购申请" });
+    const [en, zh] = ["New purchase request", "新建采购申请"];
+    if (requests) pages.push({ ...requests, id: "procurement:request-new", path: `${requests.path}?mode=create`, label: language === "en-US" ? en : zh, words: `${en} ${zh}` });
     return pages;
   }, [routeAccess, canOpenRoute, routeLabel, language]);
   // A record's list, by which the panel tells records of the same name apart.
@@ -1276,6 +1277,17 @@ export default function FlowChainApp() {
       >
         {renderNavigation("sidebar")}
       </aside>
+      {/* Beside the header, not in it: the header is a layer of its own, under the assistant's button. */}
+      <SearchPanel
+        open={searchOpen}
+        onClose={closeSearch}
+        userId={user.id}
+        pages={searchPages}
+        sectionOf={recentSection}
+        onOpenResult={openSearchResult}
+        onOpenPath={routerNavigate}
+        onAsk={assistantPage.ask}
+      />
       {mobileNavOpen && (
         <div className="fc-overlay-enter fixed inset-0 z-50 flex lg:hidden" style={{ background: "rgba(15,23,42,0.4)" }} onMouseDown={(event) => { if (event.target === event.currentTarget) setMobileNavOpen(false); }}>
           <div
@@ -1348,16 +1360,6 @@ export default function FlowChainApp() {
               <span className="hidden min-w-0 flex-1 truncate text-left sm:block">{t("top.search")}</span>
               <kbd className="hidden shrink-0 font-sans text-[11px] xl:block" aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
             </button>
-            <SearchPanel
-              open={searchOpen}
-              onClose={closeSearch}
-              userId={user.id}
-              pages={searchPages}
-              sectionOf={recentSection}
-              onOpenResult={openSearchResult}
-              onOpenPath={routerNavigate}
-              onAsk={assistantPage.ask}
-            />
             {/* No notification bell: one that is always disabled only distracts (design audit L6-15); Today lists what needs attention. */}
             <div className="relative">
               <button

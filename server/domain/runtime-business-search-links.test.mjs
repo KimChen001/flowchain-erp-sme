@@ -83,3 +83,12 @@ test('by kind, a kind with many matches does not hide the others', () => {
   assert.equal(results.some((result) => result.type === 'inventory_item' && result.code === 'CAKE-1'), false)
   assert.deepEqual(searchRuntimeByKind(many, '  '), { results: [], more: [] })
 })
+
+test('by kind, a record named by the words comes before one that only mentions them, and the newest document first', () => {
+  const { results } = searchRuntimeByKind({
+    items: [{ itemId: 'ITEM-1', sku: '21108', itemName: 'Fairy Cake Flannel' }, { itemId: 'ITEM-2', sku: '30001', itemName: 'Apron', category: 'cake shop' }],
+    salesOrders: ['0362', '0425', '0384'].map((n) => ({ salesOrderId: `SO-${n}-X`, number: `SO-202611-${n}`, customerName: 'Corner Shop', itemName: 'Fairy Cake Flannel' })),
+  }, 'cake')
+  assert.deepEqual(results.filter((result) => result.type === 'item').map((result) => [result.label, result.score]), [['Fairy Cake Flannel', 82], ['Apron', 72]])
+  assert.deepEqual(results.filter((result) => result.type === 'sales_order').map((result) => result.number), ['SO-202611-0425', 'SO-202611-0384', 'SO-202611-0362'])
+})

@@ -42,7 +42,11 @@ export const SEARCH_KINDS: Array<{ type: string; label: { en: string; zh: string
 
 const kindOf = (type: string) => (type === "bin" ? "warehouse" : type);
 
+// The kind that answers the words best goes first ("cake" is an item before it
+// is a line of an order); kinds that answer equally keep the order above.
 export function searchGroups(results: GlobalSearchResult[]) {
-  const known = SEARCH_KINDS.map((kind) => ({ ...kind, results: results.filter((result) => kindOf(result.type) === kind.type) }));
-  return known.filter((group) => group.results.length > 0);
+  return SEARCH_KINDS
+    .map((kind) => ({ ...kind, results: results.filter((result) => kindOf(result.type) === kind.type) }))
+    .filter((group) => group.results.length > 0)
+    .sort((a, b) => Math.max(...b.results.map((result) => result.score)) - Math.max(...a.results.map((result) => result.score)));
 }

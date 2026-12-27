@@ -153,7 +153,7 @@ function OpenSearchPanel({ onClose, userId, pages, sectionOf, onOpenResult, onOp
           />
           <button type="button" onClick={onClose} aria-label={t("top.searchClose")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-slate-100" style={{ color: A.gray1 }}><X size={17} /></button>
         </div>
-        <div ref={list} id={listId} role="listbox" aria-label={t("top.searchResults")} className={`min-h-0 flex-1 overflow-y-auto ${groups.length ? "p-2" : ""}`}>
+        <div ref={list} id={listId} role="listbox" aria-label={t("top.searchResults")} className={`min-h-0 flex-1 overflow-y-auto ${groups.length || notes.length ? "p-2" : ""}`}>
           {notes.map((note) => <p key={note} role="status" className={`${typography.searchResultMeta} px-3 py-3`} style={{ color: A.sub }}>{note}</p>)}
           {groups.map((group) => (
             <div key={group.key} role="group" aria-label={group.label || undefined} data-testid={`search-group-${group.key}`} className={group.key === "ask" && groups.length > 1 ? "mt-1 border-t border-slate-100 pt-1" : ""}>
@@ -199,7 +199,7 @@ function recordWords(result: GlobalSearchResult, language: string, t: (key: Tran
   const numbered = isDocumentNumberType(result.entityType) || Boolean(result.number);
   const title = isDocumentNumberType(result.entityType) ? <DocumentNumber type={result.entityType} id={result.entityId} number={result.number} /> : result.number || result.label;
   const under = numbered
-    ? [result.label !== result.entityId ? result.label : "", result.earlierNumber ? t("top.searchEarlierNumber", { number: result.earlierNumber }) : ""].filter(Boolean).join(" · ")
+    ? [result.label !== result.entityId && result.label !== result.number ? result.label : "", result.earlierNumber ? t("top.searchEarlierNumber", { number: result.earlierNumber }) : ""].filter(Boolean).join(" · ")
     : result.code || "";
   const status = result.status && result.status !== "active" ? documentStatusLabel(result.type, result.status, language) || statusCodeLabel(result.status, language) || workspaceCopy(result.status, language) : "";
   return { title, under, named: !numbered, aside: status };

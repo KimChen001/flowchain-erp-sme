@@ -58,10 +58,16 @@ export function searchRuntimeBusinessContext(context, query, { limit = 15 } = {}
 // The search panel's read: the best few of each kind, so one kind with many
 // matches (every stock row of a common word) never hides the others. `more`
 // names the kinds that have more than are listed. A stock row is left out
-// where its item is listed too: the item's page shows its stock.
+// where its item is listed too: the item's page shows its stock. A record
+// whose name has the words comes before one that only mentions them, and of
+// documents that match alike the newest number comes first.
 export function searchRuntimeByKind(context, query, { perKind = 5 } = {}) {
   const most = Math.max(1, Math.min(20, Number(perKind) || 5))
+  const wanted = lower(query)
+  const byName = row => [row.label, row.code].some(value => lower(value).includes(wanted) || looseMatch(lower(value), wanted))
   const matches = searchMatches(context, query)
+    .map(row => (row.score < 90 && byName(row) ? { ...row, score: row.score + 10 } : row))
+    .sort((a, b) => b.score - a.score || (b.number || '').localeCompare(a.number || '') || a.label.localeCompare(b.label))
   const items = new Set(matches.filter(row => row.type === 'item').flatMap(row => [row.code, row.entityId]).filter(Boolean))
   const kinds = new Map()
   for (const row of matches) {
