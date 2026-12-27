@@ -168,16 +168,28 @@ test('sales risk and evidence views translate system reasons and preserve custom
     nodes: [
       { id: 'SO-TEST', type: 'sales_order', label: 'SO-TEST' },
       { id: 'ITEM-1', type: 'item', label: 'Control module', status: 'active' },
-      { id: 'ITEM-1', type: 'inventory_item', label: 'Control module', status: 'active', route: '/app/inventory/items/ITEM-1' },
+      { id: 'ITEM-1', type: 'inventory_item', label: 'Control module', status: 'active', riskLabel: '低库存', route: '/app/inventory/items/ITEM-1' },
+      // An order of many lines: one line an item, the first eight at once.
+      ...Array.from({ length: 11 }, (_, index) => [{ id: `PART-${index}`, type: 'item', label: `Part ${index}`, status: 'active' }, { id: `PART-${index}`, type: 'inventory_item', label: `Part ${index}`, status: 'active', route: `/app/inventory/items/PART-${index}` }]).flat(),
     ],
-    riskSignals: [{ label: '低库存', severity: 'medium', summary: 'Control module 需要复核。' }],
+    riskSignals: [
+      { label: '阻塞', severity: 'high', summary: 'SO-TEST 需要复核。', affectedNodes: ['SO-TEST'] },
+      { label: '低库存', severity: 'medium', summary: 'Control module 需要复核。', affectedNodes: ['ITEM-1'] },
+    ],
     dataLimitations: ['inventory_scoped_to_reader_warehouses'],
   } }));
   await page.getByTestId('evidence-row-SO-TEST').getByText('Shortage risk').click();
   await expect(page).toHaveURL(/orderId=SO-TEST/);
   const evidence = page.getByTestId('evidence-detail-SO-TEST');
-  await expect(evidence.getByTestId('evidence-risk-signal')).toHaveText('Low stock · Control module needs review.');
-  await expect(evidence.getByTestId('evidence-records').getByRole('listitem')).toHaveText(['ItemControl module', 'StockControl module']);
+  // The item's warning is on its line, so it is not said again above the list.
+  await expect(evidence.getByTestId('evidence-risk-signal')).toHaveText('Blocked · SO-TEST needs review.');
+  const lines = evidence.getByTestId('evidence-records').getByRole('listitem');
+  await expect(lines).toHaveCount(8);
+  await expect(lines.first()).toHaveText('ItemControl moduleLow stock');
+  await expect(lines.nth(1)).toHaveText('ItemPart 0');
+  await evidence.getByRole('button', { name: 'Show all 12', exact: true }).click();
+  await expect(lines).toHaveCount(12);
+  await expect(evidence.getByTestId('evidence-show-all')).toHaveCount(0);
   await expect(evidence.getByRole('link', { name: 'Control module', exact: true })).toHaveAttribute('href', /^\/app\/inventory\/items\/ITEM-1\?returnTo=/);
   await expect(evidence).toContainText('Inventory covers only the warehouses you can see.');
   await expectEnglish(page);

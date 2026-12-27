@@ -1,6 +1,5 @@
 const array = value => Array.isArray(value) ? value : []
 const text = value => String(value ?? '').trim()
-const same = (a, b) => text(a).toLowerCase() === text(b).toLowerCase()
 
 const typeAliases = { sales_order: 'sales_order', customer_order: 'sales_order', sku: 'item', inventory_availability: 'inventory_item', inventory: 'inventory_item', po: 'purchase_order', pr: 'purchase_request', grn: 'receiving_doc', receiving: 'receiving_doc', invoice: 'supplier_invoice' }
 const collectionType = {
@@ -76,9 +75,22 @@ export function buildRuntimeEvidenceIndex(context) {
 
   for (const [collection, type] of Object.entries(collectionType)) for (const row of array(context[collection])) addNode(type, row)
   const find = (type, id) => index.get(`${type}:${text(id).toLowerCase()}`)
-  const itemNode = key => find('item', key) || nodes.find(node => node.entityType === 'item' && array(context.items).some(row => same(idOf('item', row), node.entityId) && [row.itemId, row.sku, row.id].some(value => same(value, key))))
+  // An item by its SKU, or by the other keys its records use. A record that
+  // names no item has none.
+  const itemByKey = new Map()
+  for (const row of array(context.items)) for (const value of [row.itemId, row.sku, row.id]) {
+    const key = text(value).toLowerCase()
+    if (key && !itemByKey.has(key)) itemByKey.set(key, find('item', idOf('item', row)))
+  }
+  const itemNode = key => find('item', key) || itemByKey.get(text(key).toLowerCase())
 
-  for (const row of array(context.salesOrders)) addEdge(find('sales_order', idOf('sales_order', row)), itemNode(row.sku || row.itemId), 'references_item')
+  // Every line's item, in the order of the lines. An order's own SKU is only
+  // its first line's.
+  for (const row of array(context.salesOrders)) {
+    const order = find('sales_order', idOf('sales_order', row))
+    const lines = array(row.lines)
+    for (const line of lines.length ? lines : [row]) addEdge(order, itemNode(line.sku) || itemNode(line.itemId), 'references_item')
+  }
   for (const row of array(context.inventoryItems)) addEdge(find('inventory_item', idOf('inventory_item', row)), itemNode(row.sku || row.itemId), 'balance_for_item')
   for (const rel of array(context.itemSupplierRelationships)) {
     const item = itemNode(rel.itemId || rel.sku)
@@ -125,7 +137,10 @@ export function buildRuntimeEvidenceGraph(context, { entityType, entityId } = {}
   if (!anchor) return { anchor: { entityType: normalizedType, entityId: text(entityId), type: normalizedType, id: text(entityId) }, nodes: [], edges: [], relatedRecords: {}, riskSignals: [], dataLimitations: ['record_not_found', ...array(context.dataLimitations)] }
   const connectedIds = new Set([anchor.entityId])
   edges.forEach(edge => { if (edge.from === anchor.entityId) connectedIds.add(edge.to); if (edge.to === anchor.entityId) connectedIds.add(edge.from) })
-  const selectedNodes = nodes.filter(node => connectedIds.has(node.entityId))
+  // The anchor first, then what it is linked to in the order it is linked: an
+  // order's items as its lines name them.
+  const place = new Map([...connectedIds].map((id, index) => [id, index]))
+  const selectedNodes = nodes.filter(node => connectedIds.has(node.entityId)).sort((a, b) => place.get(a.entityId) - place.get(b.entityId))
   const selectedEdges = edges.filter(edge => connectedIds.has(edge.from) && connectedIds.has(edge.to))
   const relatedRecords = { salesOrders: [], purchaseRequests: [], rfqs: [], purchaseOrders: [], receivingDocs: [], supplierInvoices: [], suppliers: [], items: [], inventoryItems: [] }
   const bucket = { sales_order: 'salesOrders', purchase_request: 'purchaseRequests', rfq: 'rfqs', purchase_order: 'purchaseOrders', receiving_doc: 'receivingDocs', supplier_invoice: 'supplierInvoices', supplier: 'suppliers', item: 'items', inventory_item: 'inventoryItems' }
