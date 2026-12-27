@@ -8,6 +8,7 @@ import { exportRowsToCsv } from "../../lib/data-export";
 import { fetchAllListRows } from "../../lib/listExport";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { apiErrorView, type ApiErrorView } from "../../lib/apiErrorText";
+import { refusalText } from "../../lib/refusalText";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { CreateInvoiceCredit, InvoiceCredits, NoCreditsYet, creditPath, fullyCredited, useMayCreateCredit } from "./CreditScreens";
 import { creditReasonText } from "./creditReasons";
@@ -1081,11 +1082,11 @@ function NewInvoice() {
             const left = shipped - invoiced - returned;
             onLine(lineId, "quantity", "quantityOverReturned");
             placed.lines[lineId] = { ...placed.lines[lineId], left: unitsText(left > 0n ? left : 0n) };
-          } else if (!onLine(lineId, "quantity", "quantityOver")) placed.form.push(issue.message);
+          } else if (!onLine(lineId, "quantity", "quantityOver")) placed.form.push(refusalText(issue, language));
           break;
         }
         case "FINANCE_DECIMAL_INVALID":
-          if (!onLine(lineId, /entered tax/i.test(issue.message) ? "tax" : "quantity", /entered tax/i.test(issue.message) ? "taxInvalid" : "quantityInvalid")) placed.form.push(issue.message);
+          if (!onLine(lineId, /entered tax/i.test(issue.message) ? "tax" : "quantity", /entered tax/i.test(issue.message) ? "taxInvalid" : "quantityInvalid")) placed.form.push(refusalText(issue, language));
           break;
         case "SALES_PRICE_FACT_REQUIRED":
           if (!onLine(lineId, "line", "noPrice")) placed.form.push("noPrice");
@@ -1097,7 +1098,7 @@ function NewInvoice() {
           placed.form.push("currencyMismatch");
           break;
         default:
-          placed.form.push(issue.message || issue.code);
+          placed.form.push(refusalText(issue, language));
       }
     }
     return placed;

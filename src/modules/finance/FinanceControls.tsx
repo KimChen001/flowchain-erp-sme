@@ -5,7 +5,8 @@ import { FieldError, RequiredMark, fieldLabelClass, fieldLabelStyle, invalidProp
 import { StatusChip as ToneChip, listButtonClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
 import { useI18n } from "../../i18n/I18n";
 import { ApiError, apiJson } from "../../lib/api-client";
-import { apiErrorText, knownCodeText } from "../../lib/apiErrorText";
+import { apiErrorText } from "../../lib/apiErrorText";
+import { refusalText, refusalWords } from "../../lib/refusalText";
 import { createSecureClientMutationId } from "../../lib/client-id";
 
 // Controls shared by the bill, invoice and payment screens: the translated
@@ -130,7 +131,7 @@ export function TwoStepAction({ label, testId, previewUrl, runUrl, payload, reas
   // A server error in the interface language: its own sentence in English,
   // the shared wording in Chinese, never the server's English (design audit L16).
   // A 409 after an allowed preview means someone else acted first.
-  const failure = (cause: ApiError) => issueText?.(cause.code) || (language === "en-US" ? cause.message : apiErrorText(cause, language, cause.status === 409 ? ["Someone else changed this first. Preview it again, then confirm.", "已有其他人先做了更改，请重新预览后再确认。"] : ["Try again in a moment.", "请稍后重试。"]));
+  const failure = (cause: ApiError) => issueText?.(cause.code) || refusalWords(cause.code, language) || (language === "en-US" ? cause.message : apiErrorText(cause, language, cause.status === 409 ? ["Someone else changed this first. Preview it again, then confirm.", "已有其他人先做了更改，请重新预览后再确认。"] : ["Try again in a moment.", "请稍后重试。"]));
   const reasonId = useId();
   const reasonRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -140,7 +141,7 @@ export function TwoStepAction({ label, testId, previewUrl, runUrl, payload, reas
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   // A shared code (a self-approval refused, design audit C4) reads in Chinese too.
-  const describe = (issue: Issue) => issueText?.(issue.code) || (language === "en-US" ? issue.message : knownCodeText(issue.code, language) || issue.message);
+  const describe = (issue: Issue) => issueText?.(issue.code) || refusalText(issue, language);
   const body = () => ({ ...payload(), ...(reasonLabel ? { reason, resolution: reason } : {}) });
   // The required reason, checked here before the server is asked.
   const reasonGiven = () => {
