@@ -5,7 +5,7 @@ import { AlertCircle, CheckCircle2, Clock3, Scale } from "lucide-react";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, type StatusTone } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, type StatusTone } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { procurementApi } from "./procurementApi";
@@ -117,6 +117,9 @@ export function ThreeWayMatchListPage() {
     setSupplier("");
     setResult("");
   };
+  if (state === "loaded" && !rows.length) return (
+    <div data-testid="procurement-three-way-match-list"><NothingYet title={tr("empty")} detail={tr("emptyDetail")} testId="three-way-match-none" /></div>
+  );
 
   return (
     <div className="space-y-5" data-testid="procurement-three-way-match-list">
@@ -175,11 +178,7 @@ export function ThreeWayMatchListPage() {
             <tbody>
               {state === "loading" && <ListStateRow colSpan={5} state="loading" />}
               {state === "error" && <ListStateRow colSpan={5} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
-              {state === "loaded" && shown.length === 0 && (
-                rows.length === 0
-                  ? <ListStateRow colSpan={5} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
-                  : <ListStateRow colSpan={5} state="empty" title={tr("noMatch")} />
-              )}
+              {state === "loaded" && shown.length === 0 && <ListStateRow colSpan={5} state="empty" title={tr("noMatch")} />}
               {state === "loaded" && paged.pageRows.map((row, index) => {
                 const reason = row.blockingReason || row.exceptionReason;
                 const variance = Number(row.varianceAmount || 0);

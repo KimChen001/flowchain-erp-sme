@@ -103,7 +103,8 @@ test('the request list pages like the PO list, counts what the filters match and
 test('the PO list keeps its page on Refresh and tells an empty workspace from an empty filter (U-15)', () => {
   assert.match(orders, /if \(!loadedForAddress\) \{\n\s+return <Card className="p-12 text-center text-sm" data-testid="po-loading-state">/)
   assert.doesNotMatch(orders, /if \(loading \|\| !loadedForAddress\)/)
-  assert.match(orders, /\{filtered\.length === 0 && \(orders\.length === 0\n\s+\? <ListStateRow colSpan=\{6\} state="empty" title=\{say\("No purchase orders yet", "暂无采购订单"\)\}/)
+  assert.match(orders, /if \(!orders\.length\) \{\n\s+return \(\n\s+<NothingYet title=\{say\("No purchase orders yet", "暂无采购订单"\)\}/)
+  assert.match(orders, /\{filtered\.length === 0 && <ListStateRow colSpan=\{6\} state="empty" title=\{copy\("当前工作区没有符合条件的采购订单。"\)\}/)
 })
 
 test('"View three-way match" opens that order\'s matches, Match review the matches that differ, and each match opens by its number (U-20)', () => {

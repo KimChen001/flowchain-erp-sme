@@ -76,7 +76,7 @@ import {
 } from "../../components/ui/workbenchTable";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { DataImportLink } from "../master-data/DataImportLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, rowMenuItemClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, rowMenuItemClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
@@ -1798,6 +1798,16 @@ export default function PurchasingOrdersPage({
     );
   }
 
+  // No order yet: one card that says where orders come from, and the import.
+  if (!orders.length) {
+    return (
+      <NothingYet title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} testId="purchase-orders-none">
+        <DataImportLink type="open-purchase-orders" className={listButtonClass.secondary} />
+        <Link to="/app/procurement/requests" className={listButtonClass.primary}>{copy("采购申请")}</Link>
+      </NothingYet>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <div className={metricGridClass}>
@@ -1891,10 +1901,7 @@ export default function PurchasingOrdersPage({
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 && (orders.length === 0
-                ? <ListStateRow colSpan={6} state="empty" title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} />
-                : <ListStateRow colSpan={6} state="empty" title={copy("当前工作区没有符合条件的采购订单。")} />
-              )}
+              {filtered.length === 0 && <ListStateRow colSpan={6} state="empty" title={copy("当前工作区没有符合条件的采购订单。")} />}
               {paged.pageRows.map((order, index) => {
                 const firstGrn = grnsForPo(order.po, facts)[0];
                 const firstInvoice = invoicesForPo(order.po, facts)[0];

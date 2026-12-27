@@ -17,7 +17,7 @@ import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { A, Card, Field, FoldCard, FoldList, FoldShell, inputStyle, useConfirm } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, RowMenu, listButtonClass, rowMenuItemClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, metricGridClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, RowMenu, listButtonClass, rowMenuItemClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, metricGridClass } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
@@ -570,6 +570,13 @@ function InvoiceList() {
   const count = (key: string) => String(data.counts?.[key] ?? 0);
   // The workspace's day from the server (design audit B3): never the browser's own.
   const today = workspaceToday;
+  if (!data.total && !filtered()) return (
+    <div data-testid="customer-invoice-workbench">
+      <NothingYet title={tr("emptyInvoices")} detail={tr("emptyInvoicesDetail")} testId="no-customer-invoices-yet">
+        {enabled && <Link to="/app/sales/invoices/new" className={listButtonClass.primary}><FilePlus2 size={13} />{t("finance.newCustomerInvoice")}</Link>}
+      </NothingYet>
+    </div>
+  );
   return (
     <div className="space-y-5" data-testid="customer-invoice-workbench">
       <div className={metricGridClass} data-testid="customer-invoice-metrics">
@@ -612,9 +619,7 @@ function InvoiceList() {
               </tr>
             </thead>
             <tbody>
-              {!data.items.length && (filtered()
-                ? <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />
-                : <ListStateRow colSpan={4} state="empty" title={tr("emptyInvoices")} detail={tr("emptyInvoicesDetail")} />)}
+              {!data.items.length && <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />}
               {data.items.map((row, index) => {
                 const next = row.availableActions.filter((action) => action !== "cancel").map((action) => t(`finance.action.${action}` as Parameters<typeof t>[0]));
                 const path = `/app/sales/invoices/${encodeURIComponent(row.id)}`;
@@ -665,6 +670,9 @@ function Receivables() {
   // The workspace's day from the server (design audit B3): never the browser's own.
   const today = workspaceToday;
   const count = (key: string) => String(data.counts?.[key] ?? 0);
+  if (!data.total && !filtered()) return (
+    <div data-testid="receivables-workbench"><NothingYet title={tr("emptyReceivables")} detail={tr("emptyReceivablesDetail")} testId="no-receivables-yet" /></div>
+  );
   return (
     <div className="space-y-5" data-testid="receivables-workbench">
       <div className={metricGridClass} data-testid="receivable-metrics">
@@ -693,9 +701,7 @@ function Receivables() {
               </tr>
             </thead>
             <tbody>
-              {!data.items.length && (filtered()
-                ? <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />
-                : <ListStateRow colSpan={4} state="empty" title={tr("emptyReceivables")} detail={tr("emptyReceivablesDetail")} />)}
+              {!data.items.length && <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />}
               {data.items.map((row, index) => {
                 const invoicePath = row.customerInvoiceId ? `/app/sales/invoices/${encodeURIComponent(row.customerInvoiceId)}` : "";
                 const pastDue = receivablePastDue(row, today);

@@ -12,6 +12,7 @@ import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { DataImportLink } from "../master-data/DataImportLink";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { fetchAllListRows } from "../../lib/listExport";
 import { toast } from "sonner";
@@ -632,10 +633,20 @@ export default function InventoryPage({
   const searchSubtitle = view === "overview" ? tr("searchBalancesSubtitle") : view === "warnings" ? tr("searchWarningsSubtitle") : view === "movements" ? tr("searchMovementsSubtitle") : tr("searchTrackedSubtitle");
   const listTitle = { overview: "balanceList", warnings: "warningList", movements: "movementList", lots: "lotList", serials: "serialList", exceptions: "exceptionList" }[view] as keyof typeof COPY | undefined;
 
-  // Movements, lots, serial numbers and exceptions before the first one; the
-  // balances keep their cards and their export.
-  if (state === "ready" && !balances && base.length === 0 && !activeFilters.length && !(view === "movements" && (movementQuery || movementType || warehouse)))
-    return <NothingYet title={emptyState.title} detail={emptyState.description} testId={`inventory-${view}-none`} />;
+  const reorderLink = (
+    <Link to="/app/inventory/reorder" data-testid="inventory-warnings-reorder-link" className={listButtonClass.export} title={reorderCopy("fromWarnings")}>
+      <ListChecks size={13} />{tr("reorderList")}
+    </Link>
+  );
+  // Before the first record of a kind, and while no item is short: one card,
+  // not zeros over an empty table.
+  if (state === "ready" && base.length === 0 && !activeFilters.length && !(view === "movements" && (movementQuery || movementType || warehouse)))
+    return (
+      <NothingYet title={emptyState.title} detail={view === "overview" ? undefined : emptyState.description} testId={`inventory-${view}-none`}>
+        {view === "overview" && <DataImportLink type="opening-stock" className={listButtonClass.secondary} />}
+        {view === "warnings" && reorderLink}
+      </NothingYet>
+    );
   return (
     <div className="space-y-5">
       {view === "warnings" && (
@@ -663,11 +674,7 @@ export default function InventoryPage({
           <RefreshButton onClick={load} />
           {(view === "overview" || view === "warnings") && state === "ready" && <ExportButton onClick={exportStock} />}
           {view === "movements" && state === "ready" && <ExportButton onClick={() => void exportMovements()} />}
-          {view === "warnings" && (
-            <Link to="/app/inventory/reorder" data-testid="inventory-warnings-reorder-link" className={listButtonClass.export} title={reorderCopy("fromWarnings")}>
-              <ListChecks size={13} />{tr("reorderList")}
-            </Link>
-          )}
+          {view === "warnings" && reorderLink}
         </>}
       >
         <Field label={tr("search")}>

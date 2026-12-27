@@ -16,7 +16,13 @@ test("fresh empty PostgreSQL keeps the sales list truthful", async ({ page, requ
   await login(page, request);
   await page.goto("/app/sales/orders");
   await expect(page.getByTestId("outbound-order-list")).toBeVisible();
+  await expect(page.getByTestId("sales-orders-none")).toContainText("暂无销售订单");
+  // One card, not zeros and a search over an empty table; a filter that finds nothing keeps its search.
+  await expect(page.getByTestId("metric-card")).toHaveCount(0);
+  await expect(page.getByTestId("list-search-fields")).toHaveCount(0);
+  await page.goto("/app/sales/orders?status=confirmed");
   await expect(page.getByText("暂无符合当前筛选条件的正式销售订单。")).toBeVisible();
+  await expect(page.getByTestId("list-search-fields")).toBeVisible();
   await expect(page.getByText(/LOCAL-DEMO-SO-|SO-PERMISSION|演示销售订单/)).toHaveCount(0);
   await expect(page.locator("tbody tr")).toHaveCount(0);
 });
