@@ -77,6 +77,6 @@ test('the RFQ header has one primary step: Open for a draft, Compare while quote
   assert.match(detail, /const orderIsNext = rfqOrderReady\(record\.status, Boolean\(award\), canTransition\);/)
   assert.match(detail, /className=\{compareIsNext \? listButtonClass\.primary : listButtonClass\.secondary\}\n\s+data-testid="rfq-comparison-link"/)
   assert.match(detail, /className=\{listButtonClass\.primary\} data-testid="rfq-open-button"/)
-  // Cancel stays the red tint, never the solid blue of the next step.
-  assert.match(detail, /className=\{listButtonClass\.danger\} data-testid="rfq-cancel-button"/)
+  // Cancel is the red line of the header's menu, never beside the next step.
+  assert.match(detail, /<RowMenu label=\{tr\("更多", "More"\)\} testId="rfq-more">\n[^\n]*className=\{`\$\{rowMenuItemClass\} text-red-700`\} data-testid="rfq-cancel-button"/)
 })

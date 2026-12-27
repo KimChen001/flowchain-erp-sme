@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Ban, ChevronDown, FilePlus2, Play, Scale, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 import { A, Card, useConfirm } from "../../components/ui";
-import { StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { RowMenu, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ApiError } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
@@ -20,6 +20,7 @@ import { BusinessEntityLink } from "../../components/business/BusinessEntityLink
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { quoteDeliveryDay, rfqMoney, rfqQuantity } from "./rfqFormat";
 import { RFQ_CHANGED_EVENT } from "../purchasing/orderChanged";
+import { RfqDueDate, RfqInviteSupplier, rfqChangeError } from "./RfqChange";
 import { RfqPurchaseOrderAction, rfqOrderReady } from "./RfqPurchaseOrderAction";
 import { RfqSupplierMessageButton } from "./RfqSupplierMessageButton";
 import { rfqDeclineText, rfqInvitationText } from "../../../shared/rfq-supplier-messages.mjs";
@@ -51,7 +52,7 @@ const PARTICIPATION_STATUS_LABELS: Labels = {
   planned: ["计划参与", "Planned"],
   invited_internal: ["已邀请", "Invited"],
   response_recorded: ["已记录响应", "Response recorded"],
-  declined: ["已拒绝", "Declined"],
+  declined: ["不报价", "Will not quote"],
   withdrawn: ["已撤回", "Withdrawn"],
   closed: ["已关闭", "Closed"],
 };
@@ -59,7 +60,7 @@ const PARTICIPATION_STATUS_LABELS: Labels = {
 const RESPONSE_STATE_LABELS: Labels = {
   response_recorded: ["已记录响应", "Response recorded"],
   no_response: ["暂无响应", "No response"],
-  declined: ["已拒绝", "Declined"],
+  declined: ["不报价", "Will not quote"],
   withdrawn: ["已撤回", "Withdrawn"],
 };
 
@@ -176,7 +177,7 @@ function RevisionSummary({ revision, currency }: { revision: ProcurementQuotatio
 // One invited supplier, one line: where it stands, when it can deliver and
 // what it asks. A supplier without a quote has its next step on the line; one
 // with a quote opens in place to its lines, terms and earlier revisions.
-function SupplierRow({ supplier, quotation, rfqStatus, currency, index, count, record, invite, revise }: {
+function SupplierRow({ supplier, quotation, rfqStatus, currency, index, count, record, invite, revise, answer }: {
   supplier: ProcurementRfqDocument["suppliers"]["knownParticipants"][number];
   quotation: ProcurementRfqQuotation | null;
   rfqStatus?: string | null;
@@ -189,6 +190,8 @@ function SupplierRow({ supplier, quotation, rfqStatus, currency, index, count, r
   invite: ReactNode;
   /** Adds a revision to this supplier's quote. */
   revise: ReactNode;
+  /** Records that this supplier will not quote, or asks it again. */
+  answer: ReactNode;
 }) {
   const { language, locale } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
@@ -196,13 +199,13 @@ function SupplierRow({ supplier, quotation, rfqStatus, currency, index, count, r
   const [open, setOpen] = useState(false);
   const name = supplier.supplierName || quotation?.supplierName || tr("未提供名称", "Name not provided");
   const rowProps = { className: `${listRowClass}${quotation ? " cursor-pointer" : ""}`, style: open ? undefined : listRowStyle(index, count), "data-testid": `rfq-participant-${supplier.supplierId}` };
-  const first = <td className="px-4 py-3"><div className="font-medium" style={{ color: A.label }}>{name}</div>{quotation?.submittedAt && <div className="text-xs" style={{ color: A.sub }}>{when(quotation.submittedAt)}</div>}</td>;
+  const first = <td className="px-4 py-3"><div className="font-medium" style={{ color: A.label }}>{name}</div>{quotation?.submittedAt && <div className="text-xs" style={{ color: A.sub }}>{when(quotation.submittedAt)}</div>}{supplier.declineReason && <div className="text-xs" style={{ color: A.sub }} data-testid={`rfq-decline-reason-${supplier.supplierId}`}>{supplier.declineReason}</div>}</td>;
   const state = <SupplierState supplier={supplier} quotation={quotation} rfqStatus={rfqStatus} />;
   if (!quotation) return (
     <tr {...rowProps}>
       {first}
       <td colSpan={2} className="px-4 py-2"><div className="flex flex-wrap justify-end gap-2">{invite}{record}</div></td>
-      <td className="px-4 py-3">{state}</td>
+      <td className="px-4 py-3"><span className="flex items-center justify-between gap-2">{state}{answer}</span></td>
     </tr>
   );
   const hasAuthority = quotation.authorityState === "revision_authoritative";
@@ -249,8 +252,8 @@ function SupplierRow({ supplier, quotation, rfqStatus, currency, index, count, r
 
 const CANCELLABLE_RFQ = ["draft", "open", "collecting_quotes"];
 
-function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransition, notice, onReload, onSuccessReload, onTransitioned }: { record: ProcurementRfqDocument; award: RfqAwardDecision | null; canCompare: boolean; canCreate: boolean; canRevise: boolean; canTransition: boolean; notice: string | null; onReload: () => Promise<void>; onSuccessReload: () => Promise<void>; onTransitioned: (action: "open" | "cancel") => Promise<void> }) {
-  const { language, locale } = useI18n();
+function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransition, notice, onReload, onSuccessReload, onTransitioned, onChanged }: { record: ProcurementRfqDocument; award: RfqAwardDecision | null; canCompare: boolean; canCreate: boolean; canRevise: boolean; canTransition: boolean; notice: string | null; onReload: () => Promise<void>; onSuccessReload: () => Promise<void>; onTransitioned: (action: "open" | "cancel") => Promise<void>; onChanged: (notice: string) => Promise<void> }) {
+  const { language, locale, workspaceToday } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   // Open a draft RFQ, or cancel one that is not closed (design audit L1-01,
   // A7): before this the desktop had no way to move an RFQ, so a request with
@@ -281,6 +284,23 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
       setTransitionError(apiErrorText(error, language, ["The RFQ could not be updated. Reload it and try again.", "询价单更新失败，请重新加载后再试。"]));
     } finally {
       setBusy(null);
+    }
+  };
+  // Until its award, the due date and the suppliers can still change.
+  const canChange = canCancel && !award;
+  const overdue = !award && record.status !== "draft" && CANCELLABLE_RFQ.includes(record.status || "") && Boolean(record.dueDate && workspaceToday && record.dueDate < workspaceToday);
+  const recordAnswer = async (supplierId: string, name: string, answer: "decline" | "reopen") => {
+    const reason = answer === "decline"
+      ? await confirmDialog.prompt({ title: tr(`${name} 不报价？`, `${name} will not quote?`), description: tr("询价单不再等待该供应商，之后可以重新询价。", "The RFQ stops waiting for this supplier. You can ask it again later."), confirmLabel: tr("记为不报价", "Record"), field: { label: tr("原因（可选）", "Reason (optional)"), required: false, multiline: false, maxLength: 500 } })
+      : "";
+    if (reason === null) return;
+    setTransitionError("");
+    try {
+      const version = Number(record.version ?? 0);
+      await procurementApi.recordRfqSupplierAnswer(record.id || "", supplierId, answer, { expectedVersion: version, idempotencyKey: `desktop.rfq.${answer}:${record.id}:${supplierId}:v${version}`, ...(reason ? { reason } : {}) });
+      await onChanged(answer === "decline" ? tr(`已记录 ${name} 不报价。`, `Recorded that ${name} will not quote.`) : tr(`${name} 可以再次报价。`, `${name} can quote again.`));
+    } catch (error) {
+      setTransitionError(rfqChangeError(error, language));
     }
   };
   const { day, when } = useRfqDates();
@@ -335,7 +355,6 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {canOpen && <button type="button" disabled={busy !== null} onClick={() => void transition("open")} className={listButtonClass.primary} data-testid="rfq-open-button"><Play size={14} />{tr("开启询价", "Open RFQ")}</button>}
-            {canCancel && <button type="button" disabled={busy !== null} onClick={() => void transition("cancel")} className={listButtonClass.danger} data-testid="rfq-cancel-button"><Ban size={14} />{tr("取消询价单", "Cancel RFQ")}</button>}
             <RfqPurchaseOrderAction rfqId={record.id || ""} rfqNumber={rfqNumber} status={record.status} awarded={Boolean(award)} canCreate={canTransition} linkedPoId={record.linkedPo} linkedPoNumber={record.poNumber} />
             {canCompare && <Link
               className={compareIsNext ? listButtonClass.primary : listButtonClass.secondary}
@@ -344,11 +363,14 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
             >
               <Scale size={13} />{tr("比较供应商报价", "Compare supplier quotations")}
             </Link>}
+            {canCancel && <RowMenu label={tr("更多", "More")} testId="rfq-more">
+              <button type="button" disabled={busy !== null} onClick={() => void transition("cancel")} className={`${rowMenuItemClass} text-red-700`} data-testid="rfq-cancel-button"><Ban size={14} />{tr("取消询价单", "Cancel RFQ")}</button>
+            </RowMenu>}
           </div>
           {!responseWorkflowOpen && <span className="text-xs" style={{ color: A.sub }} data-testid="rfq-response-closed-note">{record.status === "draft" ? tr("打开询价单后才能录入供应商报价。", "Open the RFQ to record supplier quotes.") : record.status === "closed" ? tr("询价单已关闭，不再录入供应商报价。", "This RFQ is closed, so it takes no more supplier quotes.") : record.status === "cancelled" ? tr("询价单已取消，不再录入供应商报价。", "This RFQ was cancelled, so it takes no more supplier quotes.") : tr("当前询价单状态不允许录入新的供应商响应。", "The current RFQ status does not allow new supplier responses.")}</span>}
         </div>
         <OverviewFieldGrid className="mt-5" fields={([
-            [tr("截止日期", "Due date"), day(record.dueDate)],
+            [tr("截止日期", "Due date"), <RfqDueDate record={record} overdue={overdue} editable={canChange} onChanged={onChanged} />],
             [tr("币种", "Currency"), record.currency || "—"],
             // The request and order open from here (design audit U-18).
             [tr("来源采购申请", "Source PR"), record.linkedPr ? <BusinessEntityLink entityType="purchase_request" entityId={record.linkedPr} number={record.prNumber || undefined} /> : "—"],
@@ -404,10 +426,16 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
                 invite={invitableNow(supplier)
                   ? <RfqSupplierMessageButton label={tr("复制邀请邮件", "Copy invitation")} text={invitationFor(supplierName)} testId={`rfq-copy-invitation-${supplier.supplierId}`} />
                   : declinableNow(supplier) ? <RfqSupplierMessageButton label={tr("复制未中选通知", "Copy decline note")} text={declineFor(supplierName)} testId={`rfq-copy-decline-${supplier.supplierId}`} /> : null}
+                answer={canChange && record.status !== "draft" && ["planned", "invited_internal", "declined"].includes(supplier.status || "") && <RowMenu label={tr(`${supplierName} 的更多操作`, `More for ${supplierName}`)} testId={`rfq-supplier-more-${supplier.supplierId}`}>
+                  {supplier.status === "declined"
+                    ? <button type="button" className={rowMenuItemClass} data-testid={`rfq-supplier-reopen-${supplier.supplierId}`} onClick={() => void recordAnswer(supplier.supplierId, supplierName, "reopen")}>{tr("重新询价", "Ask again")}</button>
+                    : <button type="button" className={rowMenuItemClass} data-testid={`rfq-supplier-decline-${supplier.supplierId}`} onClick={() => void recordAnswer(supplier.supplierId, supplierName, "decline")}>{tr("不报价", "Will not quote")}</button>}
+                </RowMenu>}
               />;
             })}</tbody>
           </table></div>
         )}
+        {canChange && <RfqInviteSupplier record={record} onChanged={onChanged} />}
         {toInvite && <p className="px-4 pb-4 pt-2 text-xs" style={{ color: A.sub }} data-testid="rfq-invite-note">{tr("FlowChain 不会给供应商发邮件：请复制邀请，自行发送。", "FlowChain does not email suppliers. Copy each invitation and send it yourself.")}</p>}
         {!toInvite && record.suppliers.knownParticipants.some(declinableNow) && <p className="px-4 pb-4 pt-2 text-xs" style={{ color: A.sub }} data-testid="rfq-decline-note">{tr("打开未中选的供应商，可复制通知自行发送。", "Open a supplier that was not chosen to copy a decline note and send it yourself.")}</p>}
       </Card>
@@ -432,14 +460,17 @@ export function CanonicalRfqDetailPage({ documentId, effectivePermissionCodes, a
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [state, setState] = useState<ReadState>(documentId.trim() ? "loading" : "malformed");
 
-  const load = useCallback(async () => {
+  // `quiet` reads again behind the page, so a change made in place stays in view.
+  const load = useCallback(async (quiet = false) => {
     if (!documentId.trim()) {
       setState("malformed");
       return;
     }
-    setState("loading");
-    setRecord(null);
-    setAward(null);
+    if (!quiet) {
+      setState("loading");
+      setRecord(null);
+      setAward(null);
+    }
     try {
       const loaded = await procurementApi.getRfqDocument(documentId);
       setRecord(loaded);
@@ -469,7 +500,7 @@ export function CanonicalRfqDetailPage({ documentId, effectivePermissionCodes, a
       : tr("询价单已取消，对应的采购申请现在可以生成采购订单。", "RFQ cancelled. Its purchase request can now be turned into a purchase order."));
     await load();
   };
-  if (state === "loaded" && record) return <LoadedRfq record={record} award={award} canCompare={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.prices.read")} canCreate={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_response.create")} canRevise={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_response.revise")} canTransition={canTransition} notice={successNotice} onReload={async () => { setSuccessNotice(null); await load(); }} onSuccessReload={async () => { setSuccessNotice(tr("报价已保存，已显示最新结果。", "Quotation saved. The latest result is shown.")); await load(); }} onTransitioned={transitioned} />;
+  if (state === "loaded" && record) return <LoadedRfq record={record} award={award} canCompare={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.prices.read")} canCreate={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_response.create")} canRevise={authorizationLoadState === "ready" && effectivePermissionCodes.has("procurement.rfq_response.revise")} canTransition={canTransition} notice={successNotice} onReload={async () => { setSuccessNotice(null); await load(); }} onSuccessReload={async () => { setSuccessNotice(tr("报价已保存，已显示最新结果。", "Quotation saved. The latest result is shown.")); await load(); }} onTransitioned={transitioned} onChanged={async (notice) => { await load(true); setSuccessNotice(notice); }} />;
 
   const messages: Record<Exclude<ReadState, "loading" | "loaded">, string> = {
     malformed: tr("询价单链接缺少有效编号。", "The RFQ link has no valid ID."),

@@ -23,6 +23,8 @@ import { isPrismaConcurrencyError } from "../domain/prisma-concurrency-error.mjs
 import { procurementDocumentNumber } from "../../shared/document-numbering.mjs";
 import { sanitizeSuggestionTrail } from "../../shared/prefill-suggestions.mjs";
 import { mapPurchaseOrder, mapPurchaseRequest, mapRfq } from "../repositories/db-procurement-read-repository.mjs";
+import { RFQ_SUPPLIER_PARTICIPATION_STATUS } from "../domain/procurement-status-authority.mjs";
+import { instantCalendarDay } from "../domain/tenant-calendar-day.mjs";
 import { readClientTimezone } from "../domain/tenant-timezone.mjs";
 import { approvalAuthorIds, selfApprovalCheck, selfApprovalRefusal } from "../domain/self-approval.mjs";
 
@@ -45,9 +47,17 @@ export const PURCHASE_REQUEST_PERMISSIONS = Object.freeze({
   createPurchaseOrders: "procurement.purchase_order.revise",
   openRfq: "procurement.purchase_order.revise",
   cancelRfq: "procurement.purchase_order.revise",
+  changeRfq: "procurement.purchase_order.revise",
 });
 const RFQ_NEXT_STATUS = Object.freeze({ open: RFQ_STATUS.OPEN, cancel: RFQ_STATUS.CANCELLED });
 const INACTIVE_RFQ_STATUSES = [RFQ_STATUS.CANCELLED, RFQ_STATUS.CLOSED];
+// An RFQ a buyer can still change: its due date and who is invited.
+const CHANGEABLE_RFQ_STATUSES = [RFQ_STATUS.DRAFT, RFQ_STATUS.OPEN, RFQ_STATUS.COLLECTING_QUOTES];
+// A supplier's answer, other than a quote, and where it is recorded from.
+const RFQ_SUPPLIER_ANSWERS = Object.freeze({
+  decline: { from: [RFQ_SUPPLIER_PARTICIPATION_STATUS.PLANNED, RFQ_SUPPLIER_PARTICIPATION_STATUS.INVITED_INTERNAL], to: RFQ_SUPPLIER_PARTICIPATION_STATUS.DECLINED },
+  reopen: { from: [RFQ_SUPPLIER_PARTICIPATION_STATUS.DECLINED], to: RFQ_SUPPLIER_PARTICIPATION_STATUS.INVITED_INTERNAL },
+});
 
 const NEXT_STATUS = Object.freeze({
   submit: PURCHASE_REQUEST_STATUS.SUBMITTED,
@@ -542,6 +552,111 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
     });
   }
 
+  async function lockRfq(tx, tenantId, id, expectedVersion) {
+    await tx.$queryRawUnsafe('SELECT "id" FROM "Rfq" WHERE "tenantId" = $1 AND "id" = $2 FOR UPDATE', tenantId, text(id));
+    const row = await tx.rfq.findFirst({ where: { id: text(id), tenantId } });
+    if (!row) fail("ENTITY_NOT_FOUND", "RFQ was not found.", 404);
+    const currentVersion = versionOf(row);
+    if (currentVersion !== expectedVersion) fail("VERSION_CONFLICT", "This RFQ was changed by someone else. Reload it and try again.", 409, [], { entityId: row.id, expectedVersion, currentVersion });
+    return row;
+  }
+  // Refuses a change to an RFQ that has ended or whose award is recorded.
+  async function assertRfqChangeable(tx, row, statuses) {
+    if (!statuses.includes(row.status)) fail("INVALID_STATE_TRANSITION", `A ${row.status} RFQ cannot be changed.`, 409, [], { currentStatus: row.status });
+    const award = await tx.rfqAwardDecision.findUnique({ where: { tenantId_rfqId: { tenantId: row.tenantId, rfqId: row.id } }, select: { id: true } });
+    if (award) fail("RFQ_ALREADY_AWARDED", "This RFQ has an award, so it can no longer be changed.", 409, [], { awardDecisionId: award.id });
+  }
+  // The RFQ row after a change: its version, who changed it and what.
+  const changedRfq = (row, actor, action, entries) => ({ ...(row.metadata || {}), version: versionOf(row) + 1, lastAction: action, lastActorId: actor.user.id, timeline: [...(row.metadata?.timeline || []), ...entries] });
+
+  // Changes an RFQ that still takes quotes: a new due date, more suppliers to
+  // invite, or both. Quotes already recorded stay. Nothing is sent to anyone.
+  async function changeRfq(id, input = {}, context) {
+    const expectedVersion = expected(input.expectedVersion);
+    const dueDate = dateOnly(input.dueDate, "dueDate");
+    const addSupplierIds = [...new Set((Array.isArray(input.addSupplierIds) ? input.addSupplierIds : []).map(text).filter(Boolean))].sort();
+    if (!dueDate && !addSupplierIds.length) fail("NOTHING_TO_CHANGE", "Give a new due date or a supplier to invite.", 400);
+    return runCommand({
+      context,
+      permission: PURCHASE_REQUEST_PERMISSIONS.changeRfq,
+      commandType: "rfq.change",
+      idempotencyKey: input.idempotencyKey,
+      derivedKey: `rfq.change:${text(id)}:v${expectedVersion}:${hash([dueDate, addSupplierIds]).slice(0, 16)}`,
+      payload: { id: text(id), expectedVersion, dueDate, addSupplierIds },
+      execute: async (tx, actor) => {
+        const row = await lockRfq(tx, actor.tenantId, id, expectedVersion);
+        await assertRfqChangeable(tx, row, CHANGEABLE_RFQ_STATUSES);
+        const entries = [], changes = {};
+        const from = serial(row.dueDate)?.slice(0, 10) || null;
+        if (dueDate && dueDate !== from) {
+          const today = instantCalendarDay(now(), await readClientTimezone(tx, actor.tenantId));
+          if (dueDate < today) fail("DUE_DATE_PAST", "The due date must be today or later.", 400, [{ field: "dueDate" }]);
+          changes.dueDate = { from, to: dueDate };
+          entries.push({ ...timelineEntry("change_due_date", actor), dueDate: changes.dueDate });
+        }
+        if (addSupplierIds.length) {
+          const suppliers = await tx.supplier.findMany({ where: { tenantId: actor.tenantId, id: { in: addSupplierIds } }, select: { id: true, name: true, status: true } });
+          const active = new Map(suppliers.filter((supplier) => text(supplier.status || "active").toLowerCase() === "active").map((supplier) => [supplier.id, supplier]));
+          const unknown = addSupplierIds.find((supplierId) => !active.has(supplierId));
+          if (unknown) fail("SUPPLIER_NOT_FOUND", `Supplier ${unknown} is not an active supplier of this workspace.`, 400, [{ field: "addSupplierIds" }]);
+          const already = await tx.rfqSupplierParticipation.findFirst({ where: { tenantId: actor.tenantId, rfqId: row.id, supplierId: { in: addSupplierIds } }, select: { supplierId: true } });
+          if (already) fail("SUPPLIER_ALREADY_INVITED", "This supplier is already on the RFQ.", 409, [{ field: "addSupplierIds" }], { supplierId: already.supplierId });
+          // On a draft they are planned, and invited when it opens, as those
+          // chosen at the start are.
+          const planned = row.status === RFQ_STATUS.DRAFT;
+          await tx.rfqSupplierParticipation.createMany({ data: addSupplierIds.map((supplierId) => ({
+            id: idFactory(), tenantId: actor.tenantId, rfqId: row.id, supplierId, metadata: { createdBy: actor.user.id, addedLater: true },
+            ...(planned ? { status: RFQ_SUPPLIER_PARTICIPATION_STATUS.PLANNED } : { status: RFQ_SUPPLIER_PARTICIPATION_STATUS.INVITED_INTERNAL, invitedAt: now() }),
+          })) });
+          changes.invitedSuppliers = addSupplierIds.map((supplierId) => ({ id: supplierId, name: active.get(supplierId).name }));
+          entries.push({ ...timelineEntry("invite_supplier", actor), supplierIds: addSupplierIds });
+        }
+        if (!entries.length) fail("NOTHING_TO_CHANGE", "The RFQ already has this due date.", 400, [{ field: "dueDate" }]);
+        const updated = await tx.rfq.update({ where: { id: row.id }, data: {
+          ...(changes.dueDate ? { dueDate: new Date(`${dueDate}T00:00:00Z`) } : {}),
+          ...(changes.invitedSuppliers ? { supplierCount: await tx.rfqSupplierParticipation.count({ where: { tenantId: actor.tenantId, rfqId: row.id } }) } : {}),
+          metadata: changedRfq(row, actor, "change", entries),
+        }, include: { lines: true } });
+        const said = [changes.dueDate && `due date ${from || "none"} to ${dueDate}`, changes.invitedSuppliers && `invited ${changes.invitedSuppliers.map((supplier) => supplier.name).join(", ")}`].filter(Boolean).join("; ");
+        return { result: mapRfq(updated), entityType: "Rfq", entityId: row.id, audit: { action: "rfq_changed", summary: `Changed RFQ ${numberOf(row)}: ${said}.`, metadata: { expectedVersion, version: expectedVersion + 1, ...changes } } };
+      },
+    });
+  }
+
+  // Records that an invited supplier will not quote, so the RFQ stops waiting
+  // for it, and takes that back when the supplier quotes after all.
+  async function recordRfqSupplierAnswer(id, supplierId, answer, input = {}, context) {
+    const rule = Object.hasOwn(RFQ_SUPPLIER_ANSWERS, answer) ? RFQ_SUPPLIER_ANSWERS[answer] : null;
+    if (!rule) fail("UNSUPPORTED_ACTION", `Unsupported supplier answer: ${answer}.`, 400);
+    const expectedVersion = expected(input.expectedVersion);
+    const reason = answer === "decline" ? text(input.reason).slice(0, 500) : "";
+    const commandType = `rfq.supplier_${answer}`;
+    return runCommand({
+      context,
+      permission: PURCHASE_REQUEST_PERMISSIONS.changeRfq,
+      commandType,
+      idempotencyKey: input.idempotencyKey,
+      derivedKey: `${commandType}:${text(id)}:${text(supplierId)}:v${expectedVersion}`,
+      payload: { id: text(id), supplierId: text(supplierId), answer, expectedVersion, reason },
+      execute: async (tx, actor) => {
+        const row = await lockRfq(tx, actor.tenantId, id, expectedVersion);
+        await assertRfqChangeable(tx, row, [RFQ_STATUS.OPEN, RFQ_STATUS.COLLECTING_QUOTES]);
+        const key = { tenantId: actor.tenantId, rfqId: row.id, supplierId: text(supplierId) };
+        const participation = await tx.rfqSupplierParticipation.findUnique({ where: { tenantId_rfqId_supplierId: key }, include: { supplier: { select: { name: true } } } });
+        if (!participation) fail("SUPPLIER_NOT_INVITED", "This supplier is not on the RFQ.", 404);
+        if (!rule.from.includes(participation.status)) fail("RFQ_SUPPLIER_ANSWER_CONFLICT", `A supplier marked ${participation.status} cannot be changed this way.`, 409, [], { currentStatus: participation.status });
+        if (answer === "decline" && await tx.supplierQuotation.findUnique({ where: { tenantId_rfqId_supplierId: key }, select: { id: true } })) fail("RFQ_SUPPLIER_HAS_QUOTE", "This supplier already has a quote on the RFQ.", 409);
+        const { declinedAt: _at, declineReason: _reason, ...kept } = participation.metadata || {};
+        await tx.rfqSupplierParticipation.update({ where: { id: participation.id }, data: {
+          status: rule.to, version: { increment: 1 },
+          metadata: answer === "decline" ? { ...kept, declinedAt: serial(now()), declineReason: reason || null } : kept,
+        } });
+        const updated = await tx.rfq.update({ where: { id: row.id }, data: { metadata: changedRfq(row, actor, `supplier_${answer}`, [{ ...timelineEntry(`supplier_${answer}`, actor, reason), supplierIds: [participation.supplierId] }]) }, include: { lines: true } });
+        return { result: mapRfq(updated), entityType: "Rfq", entityId: row.id, audit: { action: `rfq_supplier_${answer}`, summary: answer === "decline" ? `${participation.supplier.name} will not quote on RFQ ${numberOf(row)}.` : `${participation.supplier.name} may quote on RFQ ${numberOf(row)} again.`, metadata: { expectedVersion, version: expectedVersion + 1, supplierId: participation.supplierId, from: participation.status, to: rule.to, ...(reason ? { reason } : {}) } } };
+      },
+    });
+  }
+
   async function transitionRfq(id, action, input = {}, context) {
     const next = RFQ_NEXT_STATUS[action];
     if (!next) fail("UNSUPPORTED_ACTION", `Unsupported RFQ action: ${action}.`, 400);
@@ -555,11 +670,8 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
       derivedKey: `${commandType}:${text(id)}:v${expectedVersion}`,
       payload: { id: text(id), action, expectedVersion, reason: text(input.reason) },
       execute: async (tx, actor) => {
-        await tx.$queryRawUnsafe('SELECT "id" FROM "Rfq" WHERE "tenantId" = $1 AND "id" = $2 FOR UPDATE', actor.tenantId, text(id));
-        const row = await tx.rfq.findFirst({ where: { id: text(id), tenantId: actor.tenantId } });
-        if (!row) fail("ENTITY_NOT_FOUND", "RFQ was not found.", 404);
+        const row = await lockRfq(tx, actor.tenantId, id, expectedVersion);
         const currentVersion = versionOf(row);
-        if (currentVersion !== expectedVersion) fail("VERSION_CONFLICT", "This RFQ was changed by someone else. Reload it and try again.", 409, [], { entityId: row.id, expectedVersion, currentVersion });
         if (!(RFQ_TRANSITIONS[row.status] || []).includes(next)) fail("INVALID_STATE_TRANSITION", `A ${row.status} RFQ cannot be moved to ${next}.`, 409, [], { currentStatus: row.status, currentVersion });
         // Opening records that the buyer invited the planned suppliers inside
         // FlowChain; nothing is sent to them.
@@ -1026,6 +1138,8 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
     transitionPurchaseRequest,
     createRfqFromPurchaseRequest,
     transitionRfq,
+    changeRfq,
+    recordRfqSupplierAnswer,
     createPurchaseOrdersFromPurchaseRequest,
     previewPurchaseOrdersFromPurchaseRequest,
     previewCombinedPurchaseOrder,

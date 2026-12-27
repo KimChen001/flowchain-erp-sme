@@ -94,7 +94,7 @@ test("PostgreSQL RFQ list opens the exact canonical detail and preserves browser
   await expect(page.getByTestId("canonical-rfq-detail")).not.toContainText(/内部录入|未提供来源/);
 
   await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-002")).toContainText("暂无响应");
-  await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-003")).toContainText("已拒绝");
+  await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-003")).toContainText("不报价");
   await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-004")).toContainText("已撤回");
 
   // The request and the order open from the header; no list below repeats them

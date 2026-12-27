@@ -256,6 +256,14 @@ export async function handleProcurementWorkflowRoute(ctx) {
   );
   if (req.method === "POST" && rfqAction)
     return respond(ctx, 200, async () => requestCommands(ctx).transitionRfq(decodeURIComponent(rfqAction[1]), rfqAction[2], await commandBody(ctx), ctx));
+  // Changing an RFQ that still takes quotes: its due date, who is invited, and
+  // a supplier's answer that it will not quote.
+  const rfqChange = url.pathname.match(/^\/api\/procurement\/rfqs\/([^/]+)\/change$/);
+  if (req.method === "POST" && rfqChange)
+    return respond(ctx, 200, async () => requestCommands(ctx).changeRfq(decodeURIComponent(rfqChange[1]), await commandBody(ctx), ctx));
+  const rfqSupplierAnswer = url.pathname.match(/^\/api\/procurement\/rfqs\/([^/]+)\/suppliers\/([^/]+)\/(decline|reopen)$/);
+  if (req.method === "POST" && rfqSupplierAnswer)
+    return respond(ctx, 200, async () => requestCommands(ctx).recordRfqSupplierAnswer(decodeURIComponent(rfqSupplierAnswer[1]), decodeURIComponent(rfqSupplierAnswer[2]), rfqSupplierAnswer[3], await commandBody(ctx), ctx));
   // An awarded RFQ's purchase order: what it would be, then the order itself
   // once the buyer confirms (sourcing step 1).
   const awardPreview = url.pathname.match(/^\/api\/procurement\/rfqs\/([^/]+)\/purchase-order-preview$/);

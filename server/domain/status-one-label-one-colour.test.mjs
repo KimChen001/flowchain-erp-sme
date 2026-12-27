@@ -133,7 +133,7 @@ test('Today and the finance pages word a status as the shared table does (L6-14)
 test('each detail page puts its status beside its number, and cancels in red in a dialog (U-17)', () => {
   const rfq = read('src/modules/procurement/CanonicalRfqDetailPage.tsx')
   assert.match(rfq, /<h1 className="fc-page-title">\{record\.title \|\| rfqNumber\}<\/h1>\n\s+<StatusChip [^\n]*testId="rfq-status" \/>/)
-  assert.match(rfq, /className=\{listButtonClass\.danger\} data-testid="rfq-cancel-button"/)
+  assert.match(rfq, /className=\{`\$\{rowMenuItemClass\} text-red-700`\} data-testid="rfq-cancel-button"/)
   const receipt = read('src/modules/receiving/ReceivingPostingWorkbench.tsx')
   assert.match(receipt, /<h1 className="fc-page-title">\{grn\.documentNumber\}<\/h1><StatusChip label=\{statusText\(headerStatus\)\} tone=\{statusToneOf\(headerStatus\)\} testId="receipt-status" \/>/)
   const invoice = read('src/modules/finance/SupplierInvoiceScreens.tsx')

@@ -227,6 +227,62 @@ test("the quote form fits a phone: lines as cards, buttons on one line each", as
   if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/quote-form-phone.png` });
 });
 
+test("an RFQ that still takes quotes: a supplier added, a new due date, and a supplier that will not quote", async ({ page, request }) => {
+  await login(page, request);
+  const issues = runtimeIssues(page);
+  await page.goto(`/app/procurement/rfq/${encodeURIComponent("LOCAL-DEMO-RFQ EMPTY")}`);
+  // One more supplier, from the end of the list, in place.
+  await page.getByTestId("rfq-invite-supplier-open").click();
+  const suppliers = page.getByTestId("rfq-invite-supplier-select");
+  await expect(suppliers.locator(`option[value="${SUPPLIER_B}"]`)).toHaveCount(1);
+  await suppliers.selectOption(SUPPLIER_B);
+  await page.getByTestId("rfq-invite-supplier-save").click();
+  const line = page.getByTestId(`rfq-participant-${SUPPLIER_B}`);
+  await expect(line).toContainText("计划参与");
+  await expect(page.getByTestId("rfq-invite-supplier-open")).toBeVisible();
+  // A supplier on the RFQ is not offered again.
+  await page.getByTestId("rfq-invite-supplier-open").click();
+  await expect(suppliers.locator("option").nth(1)).toHaveCount(1);
+  await expect(suppliers.locator(`option[value="${SUPPLIER_B}"]`)).toHaveCount(0);
+  await page.getByTestId("rfq-invite-supplier").getByRole("button", { name: "取消" }).click();
+
+  await page.getByTestId("rfq-due-date-change").click();
+  const day = page.getByTestId("rfq-due-date-input");
+  await day.fill("2020-01-01");
+  await expect(page.getByTestId("rfq-due-date-save")).toBeDisabled();
+  await day.fill("2031-03-04");
+  await page.getByTestId("rfq-due-date-save").click();
+  await expect(page.getByTestId("rfq-due-date")).toHaveText("Mar 4, 2031");
+  await expect(page.getByTestId("rfq-response-notice")).toContainText("Mar 4, 2031");
+
+  await page.getByTestId("rfq-open-button").click();
+  await page.getByTestId("confirm-dialog-confirm").click();
+  await expect(line).toContainText("暂无响应");
+  await page.getByTestId(`rfq-supplier-more-${SUPPLIER_B}`).locator("summary").click();
+  await page.getByTestId(`rfq-supplier-decline-${SUPPLIER_B}`).click();
+  await page.getByTestId("confirm-dialog-field").fill("二月前没有产能");
+  await page.getByTestId("confirm-dialog-confirm").click();
+  await expect(line).toContainText("不报价");
+  await expect(page.getByTestId(`rfq-decline-reason-${SUPPLIER_B}`)).toHaveText("二月前没有产能");
+  await expect(page.getByTestId(`rfq-response-action-${SUPPLIER_B}`)).toHaveCount(0);
+  // It is stored, and can be taken back.
+  await page.reload();
+  await expect(page.getByTestId(`rfq-decline-reason-${SUPPLIER_B}`)).toHaveText("二月前没有产能");
+  await page.getByTestId(`rfq-supplier-more-${SUPPLIER_B}`).locator("summary").click();
+  await page.getByTestId(`rfq-supplier-reopen-${SUPPLIER_B}`).click();
+  await expect(line).toContainText("暂无响应");
+  await expect(page.getByTestId(`rfq-response-action-${SUPPLIER_B}`)).toBeVisible();
+  expect(issues).toEqual([]);
+
+  // Changed elsewhere meanwhile: said beside the date, and nothing is lost.
+  await page.getByTestId("rfq-due-date-change").click();
+  await page.route("**/api/procurement/rfqs/*/change", (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ code: "VERSION_CONFLICT" }) }));
+  await day.fill("2031-05-06");
+  await page.getByTestId("rfq-due-date-save").click();
+  await expect(page.getByTestId("rfq-due-date-error")).toBeVisible();
+  await expect(day).toHaveValue("2031-05-06");
+});
+
 test("response editor renders explicit command failures safely", async ({ page, request }) => {
   await login(page, request);
   const cases = [
