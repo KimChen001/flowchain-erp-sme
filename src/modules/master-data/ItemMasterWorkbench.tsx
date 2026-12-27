@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useDetailBack } from "../../components/navigation/useDetailBack";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 
 const ITEM_PAGE_SIZE = 50;
 import { AlertCircle, ArrowLeft, CheckCircle2, Package, Pencil, Plus, Truck } from "lucide-react";
-import { apiJson } from "../../lib/api-client";
+import { ApiError, apiJson } from "../../lib/api-client";
 import { toast } from "sonner";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
@@ -33,7 +32,9 @@ import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { ItemStockAndOrders } from "./ItemStockAndOrders";
-import { linkedFieldOptions, taxCodeOptions as taxCodeOptionsOf, warehouseOptions as warehouseOptionsOf, type LinkedOption } from "./linkedFieldOptions";
+import { ItemForm, type ItemDraft, type ItemProblem } from "./ItemForm";
+import { ITEM_FIELDS } from "./itemFields";
+import { taxCodeOptions as taxCodeOptionsOf, warehouseOptions as warehouseOptionsOf, type LinkedOption } from "./linkedFieldOptions";
 
 export type MasterItem = {
   itemId: string;
@@ -73,9 +74,6 @@ export type MasterItem = {
   // for display, such as pcs, an MOQ of 1 or zeros.
   recorded?: { unit: string | null; category: string | null; safetyStock: number | null; reorderPoint: number | null; orderUpToLevel?: number | null; lotSize?: number | null; minimumOrderQuantity: number | null; purchaseLeadTimeDays: number | null; purchaseUnit: string | null; itemType: string | null } | null;
 };
-// The edit form's values as typed: numbers stay text until saved, so an empty
-// field is sent as null ("not recorded"), never 0.
-type ItemDraft = Record<string, string | boolean>;
 const NUMBER_FIELDS = ["safetyStock", "reorderPoint", "orderUpToLevel", "lotSize", "minimumOrderQuantity", "purchaseLeadTimeDays"];
 const FLAG_FIELDS = ["purchasable", "inventoryItem", "batchManaged", "serialManaged", "shelfLifeManaged"];
 // A new item starts with nothing made up: no unit, category or numbers until
@@ -115,11 +113,6 @@ export function itemSaveBody(draft: ItemDraft, initial: ItemDraft | null): Recor
   const keys = Object.keys(draft).filter((key) => (initial ? key !== "sku" && draft[key] !== initial[key] : FLAG_FIELDS.includes(key) || key === "status" || String(draft[key] ?? "").trim() !== ""));
   return Object.fromEntries(keys.map((key) => [key, value(key)]));
 }
-const FLAG_LABELS: Record<string, { en: string; zh: string }> = {
-  purchasable: { en: "Purchasable", zh: "可采购" },
-  inventoryItem: { en: "Inventory item", zh: "库存物料" },
-};
-const flagLabel = (key: string, language: string) => FLAG_LABELS[key]?.[language === "en-US" ? "en" : "zh"] || key;
 // Item types and units are stored as codes; known ones are shown in the
 // interface language and anything else as stored.
 const ITEM_TYPE_LABELS: Record<string, string> = { material: "Material" };
@@ -128,39 +121,13 @@ const ITEM_TYPE_LABELS: Record<string, string> = { material: "Material" };
 const hasReorderPoint = (item: MasterItem) => item.reorderPoint > 0;
 type SupplierName = { id: string; supplierCode?: string; supplierName?: string };
 
-// No item ID field: the server makes the id (design audit L4-20).
-const fields: Array<[keyof MasterItem, string, string]> = [
-  ["sku", "SKU 编码", "text"],
-  ["itemName", "物料名称", "text"],
-  ["shortName", "简称", "text"],
-  ["itemType", "物料类型", "text"],
-  ["category", "分类", "text"],
-  ["brand", "品牌", "text"],
-  ["specification", "规格型号", "text"],
-  ["baseUnit", "基本单位", "text"],
-  ["purchaseUnit", "采购单位", "text"],
-  ["defaultWarehouseId", "默认仓库", "text"],
-  ["taxCodeId", "税码", "text"],
-  ["safetyStock", "安全库存", "number"],
-  ["reorderPoint", "再订货点", "number"],
-  // The (s, S) rule (design audit C3): empty, the reorder list assumes the
-  // reorder point plus a week of demand.
-  ["orderUpToLevel", "补货目标库存", "number"],
-  ["lotSize", "订货批量", "number"],
-  ["minimumOrderQuantity", "最小起订量", "number"],
-  ["purchaseLeadTimeDays", "采购提前期（天）", "number"],
-  ["barcode", "条码", "text"],
-  ["manufacturerPartNumber", "制造商料号", "text"],
-  ["comments", "管理备注", "text"],
-];
-
 // The item page names the SKU and the name in its title, and leaves out these
 // descriptive fields when they are blank; Edit item shows every field.
 const TITLE_FIELDS = new Set<keyof MasterItem>(["sku", "itemName"]);
 const OPTIONAL_FIELDS = new Set<keyof MasterItem>(["shortName", "brand", "specification", "taxCodeId", "barcode", "manufacturerPartNumber", "comments"]);
 
 export function itemPageFields(item: MasterItem) {
-  return fields.filter(([key]) => !TITLE_FIELDS.has(key) && !(OPTIONAL_FIELDS.has(key) && !String(item[key] ?? "").trim()));
+  return ITEM_FIELDS.filter(([key]) => !TITLE_FIELDS.has(key) && !(OPTIONAL_FIELDS.has(key) && !String(item[key] ?? "").trim()));
 }
 
 function normalizeMasterItem(item: Partial<MasterItem> & Record<string, unknown>): MasterItem {
@@ -256,7 +223,9 @@ export default function ItemMasterWorkbench({
   // The form's values and what they were when it opened (null for a new item).
   const [editing, setEditing] = useState<ItemDraft | null>(null);
   const [editingFrom, setEditingFrom] = useState<ItemDraft | null>(null);
-  const startEditing = (item: MasterItem | null) => { const draft = item ? draftOf(item) : { ...EMPTY_DRAFT }; setEditing(draft); setEditingFrom(item ? draft : null); };
+  const [saving, setSaving] = useState(false);
+  const [problems, setProblems] = useState<ItemProblem[]>([]);
+  const startEditing = (item: MasterItem | null) => { setProblems([]); const draft = item ? draftOf(item) : { ...EMPTY_DRAFT }; setEditing(draft); setEditingFrom(item ? draft : null); };
   const [query, setQuery] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const status = searchParams.get("status") || "";
@@ -332,7 +301,9 @@ export default function ItemMasterWorkbench({
     setSearchParams(params, { replace: true });
   };
   const save = async () => {
-    if (!editing) return;
+    if (!editing || saving) return;
+    setSaving(true);
+    setProblems([]);
     try {
       const isNew = !selected;
       const url = isNew
@@ -345,103 +316,42 @@ export default function ItemMasterWorkbench({
           ...(isNew ? {} : { expectedVersion: selected?.version }),
         }),
       });
+      toast.success(copy("Item saved"));
       // Saved either way; a name another item has is worth a second look (design audit L4-18).
       const same = result.item.nameAlsoUsedBy || [];
       if (same.length) toast.warning(copy("Another item already has this name: {codes}", { codes: same.map((row) => row.code).join(", ") }));
       setSelected(result.item);
       setEditing(null);
       setError("");
-      await load();
     } catch (cause) {
-      setError(apiErrorText(cause, language, ["Could not save the item. Check the fields and try again.", copy("Could not save the item. Check the fields and try again.")]));
+      // The server names every field it refuses; anything else is about the save as a whole.
+      const fields = cause instanceof ApiError ? (cause.details as ItemProblem[]).filter((row) => row.field).map((row) => ({ ...row, code: row.code || (cause as ApiError).code })) : [];
+      setProblems(fields.length ? fields : [{ message: apiErrorText(cause, language, ["Could not save the item. Check the fields and try again.", copy("Could not save the item. Check the fields and try again.")]) }]);
+      return;
+    } finally {
+      setSaving(false);
     }
+    // The item is saved; a list that cannot be reread now says so by itself.
+    load().catch((cause) => setError(loadFailed(cause)));
   };
   if (editing)
     return (
-      <Card className="p-5">
-        <FocusFirstField />
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-base font-semibold">
-              {selected ? `${copy("编辑")} ${selected.sku}` : copy("New item")}
-            </h2>
-            <p className="text-xs" style={{ color: A.sub }}>
-              {copy("基础信息、采购库存属性与追踪属性")}
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <button onClick={() => setEditing(null)}>{copy("取消")}</button>
-            <button
-              className="rounded-md bg-blue-600 px-3 py-2 text-xs text-white"
-              onClick={save}
-            >
-              {copy("保存")}
-            </button>
-          </div>
-        </div>
-        {error && <p className="mt-3 text-xs text-red-600">{error}</p>}
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {fields.map(([key, label, inputType]) => {
-            // A field that names a warehouse or a tax code is chosen from the
-            // workspace's own, not typed (the server wants the warehouse's id).
-            const linked = key === "defaultWarehouseId" ? warehouseOptions : key === "taxCodeId" ? taxCodeOptions : null;
-            if (linked) return (
-              <Field key={key} label={copy(label)}>
-                <select aria-label={copy(label)} data-testid={`item-field-${key}`} value={String(editing[key] ?? "")} onChange={(event) => setEditing({ ...editing, [key]: event.target.value })} style={inputStyle}>
-                  <option value="">{copy("Not set")}</option>
-                  {linkedFieldOptions(linked, String(editing[key] ?? "")).map((option) => <option key={option.value} value={option.value}>{option.unknown ? `${option.label} (${copy("not in the list")})` : option.label}</option>)}
-                </select>
-              </Field>
-            );
-            return (
-            <Field key={key} label={copy(label)}>
-              <input
-                aria-label={copy(label)}
-                // The SKU is locked once the item exists (design audit L4-20).
-                disabled={Boolean(selected) && key === "sku"}
-                title={selected && key === "sku" ? copy("The SKU cannot change once the item exists.") : undefined}
-                type={inputType}
-                value={String(editing[key] ?? "")}
-                onChange={(event) => setEditing({ ...editing, [key]: event.target.value })}
-                style={inputStyle}
-              />
-            </Field>
-            );
-          })}
-          <Field label={copy("状态")}>
-            <select
-              value={String(editing.status)}
-              onChange={(e) =>
-                setEditing({ ...editing, status: e.target.value })
-              }
-              style={inputStyle}
-            >
-              <option value="active">{copy("启用")}</option>
-              <option value="inactive">{copy("停用")}</option>
-            </select>
-          </Field>
-          {(
-            [
-              "purchasable",
-              "inventoryItem",
-              // Batch, serial and shelf-life tracking are not built yet: no receipt,
-              // shipment or count records a lot, serial or expiry date, so the
-              // switches stay hidden and stored values are kept (design audit L3-13).
-            ] as const
-          ).map((key) => (
-            <label key={key} className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={Boolean(editing[key])}
-                onChange={(e) =>
-                  setEditing({ ...editing, [key]: e.target.checked })
-                }
-              />
-              {flagLabel(key, language)}
-            </label>
-          ))}
-        </div>
-      </Card>
+      <ItemForm
+        sku={selected ? selected.sku : null}
+        unitRecorded={Boolean(editingFrom?.baseUnit)}
+        draft={editing}
+        saving={saving}
+        problems={problems}
+        warehouseOptions={warehouseOptions}
+        taxCodeOptions={taxCodeOptions}
+        onChange={(key, value) => {
+          setEditing((current) => current && { ...current, [key]: value });
+          // The order-up-to level is checked against the reorder point, so changing either clears its message.
+          setProblems((current) => current.filter((problem) => problem.field && problem.field !== key && !(key === "reorderPoint" && problem.field === "orderUpToLevel")));
+        }}
+        onSave={save}
+        onCancel={() => { setEditing(null); setProblems([]); }}
+      />
     );
   // A detail value as a person reads it: the type and unit labels, the
   // warehouse name and workspace-formatted numbers. Stored values are unchanged.

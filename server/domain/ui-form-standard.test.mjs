@@ -11,6 +11,7 @@ const FORMS = [
   'src/modules/procurement/ReceivingForm.tsx',
   'src/modules/finance/SupplierInvoiceScreens.tsx',
   'src/modules/srm/SupplierForm.tsx',
+  'src/modules/master-data/ItemForm.tsx',
 ]
 
 test('the form standard sits beside the shared UI and covers sections, fields, required marks, messages and actions', () => {
@@ -117,7 +118,7 @@ test('what a form says before its fields is one line on the page, not a card of 
 // Half a laptop screen is about 730 px: a form there stands in two columns,
 // and a field meant to be wide goes wide at the same width as its grid.
 test('a form goes to two columns from 640 px, its wide fields with it', () => {
-  for (const file of ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 'src/modules/srm/SupplierForm.tsx', 'src/modules/contracts/ContractForm.tsx', 'src/modules/procurement/ReceivingForm.tsx', 'src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 'src/modules/sales/OutboundWorkbench.tsx', 'src/modules/purchase-requests/CanonicalProcurementPanel.tsx', 'src/modules/master-data/ItemMasterWorkbench.tsx', 'src/modules/settings/CustomFieldsSettings.tsx']) {
+  for (const file of ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 'src/modules/srm/SupplierForm.tsx', 'src/modules/contracts/ContractForm.tsx', 'src/modules/procurement/ReceivingForm.tsx', 'src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 'src/modules/sales/OutboundWorkbench.tsx', 'src/modules/purchase-requests/CanonicalProcurementPanel.tsx', 'src/modules/master-data/ItemForm.tsx', 'src/modules/settings/CustomFieldsSettings.tsx']) {
     assert.doesNotMatch(read(file), /md:col-(span|start)-|gap-(x-5 gap-y-4|3|4) md:grid-cols-/, file)
   }
 })

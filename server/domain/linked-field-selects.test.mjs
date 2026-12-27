@@ -52,7 +52,7 @@ test('the forms use those options, typing only when a list could not load', () =
   const item = read('src/modules/master-data/ItemMasterWorkbench.tsx')
   assert.match(item, /\.then\(\(result\) => setWarehouseOptions\(warehouseOptionsOf\(result\.warehouses\)\)\)/)
   assert.match(item, /\.then\(\(result\) => setTaxCodeOptions\(taxCodeOptionsOf\(result\.taxCodes\)\)\)/)
-  assert.match(item, /const linked = key === "defaultWarehouseId" \? warehouseOptions : key === "taxCodeId" \? taxCodeOptions : null;/)
+  assert.match(read('src/modules/master-data/ItemForm.tsx'), /const linked = key === "defaultWarehouseId" \? warehouseOptions : key === "taxCodeId" \? taxCodeOptions : null;/)
   assert.match(item, /\.catch\(\(\) => setWarehouseOptions\(null\)\)/)
   const customer = read('src/modules/master-data/StandardMasterTables.tsx')
   assert.match(customer, /key === "currency" \? orderedCurrencyCodes\(workspaceCurrency, null, form\.currency\)/)
