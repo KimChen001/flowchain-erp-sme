@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { A, Field, inputStyle, useConfirm } from "../../../components/ui";
-import { FormLineCard, FormSection, formGridClass } from "../../../components/ui/formLayout";
+import { FormSection, formGridClass } from "../../../components/ui/formLayout";
 import { listButtonClass } from "../../../components/ui/listLayout";
 import { apiJson } from "../../../lib/api-client";
 import { useWarehouseNames } from "../../../lib/useWarehouseNames";
@@ -158,8 +158,8 @@ export default function ReturnExecution({ authorizationId, onDone }: { authoriza
           const choice = lineChoice(line);
           const { sku, itemName, unit } = choice.requestLine;
           return (
-            <FormLineCard key={line.id} label={sku} aside={copy("{quantity} left to do", { quantity: format.amount(line.remainingQuantity, unit) })}>
-              <div className="mb-3 text-sm" style={{ color: A.label }}>{itemName}</div>
+            <div key={line.id} className="border-t border-slate-100 pt-3 first:border-0 first:pt-0">
+              <div className="mb-3 text-sm"><span className="font-medium" style={{ color: A.label }}>{itemName || sku}</span><span className="block text-xs tabular-nums" style={{ color: A.sub }}>{itemName ? `${sku} · ` : ""}{copy("{quantity} left to do", { quantity: format.amount(line.remainingQuantity, unit) })}</span></div>
               <div className={formGridClass}>
                 <Field label={copy("Quantity")} required>
                   <input aria-label={copy("Execution quantity {sku}", { sku })} inputMode="decimal" style={inputStyle} value={choice.quantity} onChange={(event) => set(line.id, { quantity: event.target.value })} />
@@ -189,7 +189,7 @@ export default function ReturnExecution({ authorizationId, onDone }: { authoriza
                   </Field>
                 )}
               </div>
-            </FormLineCard>
+            </div>
           );
         })}
         <FailureNote failure={failure} />

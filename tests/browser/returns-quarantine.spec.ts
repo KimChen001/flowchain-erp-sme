@@ -21,8 +21,16 @@ async function session(page: Page, value: any) {
   }, value);
 }
 
+// Pictures for a review: a phone, half a laptop screen and a whole one.
 async function shot(page: Page, name: string) {
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false });
+  if (!SHOTS) return;
+  const before = page.viewportSize();
+  for (const [tag, width, height] of [["c", 1366, 760], ["a", 728, 900], ["b", 390, 900]] as const) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: `${SHOTS}/${name}-${tag}.png`, fullPage: false });
+  }
+  if (before) await page.setViewportSize(before);
 }
 
 const stock = async (request: any, token: string, id: string) => {
@@ -51,6 +59,7 @@ async function carryOut(page: Page, posted: number) {
 
 async function reverse(page: Page, reason: string) {
   await expect(page.getByTestId("return-reconciliation")).toContainText("库存流水与本次退货一致。");
+  await page.getByTestId("return-more").locator("summary").click();
   await page.getByTestId("reverse-return").click();
   await page.getByTestId("reverse-return-field").fill(reason);
   await page.getByTestId("reverse-return-confirm").click();
@@ -110,6 +119,13 @@ test("goods come back from a customer, wait in quarantine and are released; good
   await expect(page.getByTestId("quarantine-inventory-workbench").getByRole("row", { name: new RegExp(SKU) })).toContainText("2");
   await shot(page, "zh-quarantine");
 
+  // An approval's own page: what it covers and how much of it was done.
+  await page.goto(customerUrl);
+  await shot(page, "zh-done");
+  await history(page).getByRole("link", { name: /^RA-\d{6}-0002$/ }).click();
+  await expect(page.getByTestId("return-authorization-workbench").getByRole("row", { name: new RegExp(SKU) })).toContainText("2");
+  await shot(page, "zh-approval");
+
   // The release is taken back.
   await page.goto(customerUrl);
   await history(page).getByRole("link", { name: /^RP-\d{6}-0002$/ }).click();
@@ -142,6 +158,7 @@ test("goods come back from a customer, wait in quarantine and are released; good
   await viewer.page.goto(postingPath);
   await expect(viewer.page.getByTestId("return-posting-workbench")).toBeVisible();
   await expect(viewer.page.getByTestId("reverse-return")).toHaveCount(0);
+  await expect(viewer.page.getByTestId("return-more")).toHaveCount(0);
   await viewer.page.goto("/app/sales/shipments/returns-browser-shipment");
   await expect(viewer.page.getByTestId("shipment-workbench")).toBeVisible();
   await expect(viewer.page.getByTestId("start-return")).toHaveCount(0);

@@ -2,7 +2,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Link } from "react-router";
 import { A, Card } from "../../../components/ui";
-import { RetryButton, StatusChip, backLinkClass, statusToneOf } from "../../../components/ui/listLayout";
+import { useCameFrom } from "../../../components/navigation/returnTo";
+import { RetryButton, RowMenu, StatusChip, backLinkClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, statusToneOf } from "../../../components/ui/listLayout";
+import { tableBodyTextClass, tableScrollClass, tdClass, tdNumericRightClass, thClass, thRightClass } from "../../../components/ui/workbenchTable";
 import { useI18n } from "../../../i18n/I18n";
 import { unitLabel } from "../../../i18n/unitLabels";
 import { apiJson } from "../../../lib/api-client";
@@ -94,15 +96,66 @@ export function Loading() {
   return <Card className="py-14 text-center text-sm" style={{ color: A.sub }} data-testid="returns-loading">{copy("Loading…")}</Card>;
 }
 
+// What a return page has to say, one plain line.
+export const returnNoteClass = "text-xs text-slate-500";
+
 export function ReadOnly({ capabilities }: { capabilities?: Record<string, Capability> }) {
   const { copy } = useReturnsCopy();
   return capabilities && !enabled(capabilities)
-    ? <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" data-testid="returns-readonly">{copy("Read-only. Returns are turned off for this workspace.")}</div>
+    ? <p className={returnNoteClass} data-testid="returns-readonly">{copy("Read-only. Returns are turned off for this workspace.")}</p>
     : null;
 }
 
+/** Back to where a return belongs, or to the record its reader came from. */
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
-  return <Link to={to} className={backLinkClass}><ArrowLeft size={13} />{children}</Link>;
+  const cameFrom = useCameFrom();
+  return <Link to={cameFrom?.to || to} className={backLinkClass}><ArrowLeft size={13} />{cameFrom?.label || children}</Link>;
+}
+
+/** How a return, its approval and its stock movement start, like every other
+ * record page: the number with its status, what it is, the next step as the
+ * one blue button, and the rest behind the dots. */
+export function ReturnHeader({ number, status, statusTestId, about, buttons, menu, children }: {
+  number: string; status: string; statusTestId: string; about: ReactNode; buttons?: ReactNode; menu?: ReactNode; children?: ReactNode;
+}) {
+  const { copy } = useReturnsCopy();
+  const dots = menu ? <RowMenu label={copy("More")} testId="return-more">{menu}</RowMenu> : null;
+  return (
+    <Card className="p-5">
+      <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{number}</h1><ReturnStatus value={status} testId={statusTestId} />{!buttons && dots}</div>
+      <p className="mt-1 text-xs" style={{ color: A.sub }}>{about}</p>
+      {buttons ? <div className="mt-3 flex flex-wrap items-center gap-2">{buttons}{dots}</div> : null}
+      {children}
+    </Card>
+  );
+}
+
+/** The goods of a return: the item first, then what each page has to say of it. */
+export function ReturnLines({ columns, rows }: {
+  columns: Array<{ label: string; numeric?: boolean; strong?: boolean }>;
+  rows: Array<{ id: string; sku?: string; itemName?: string; cells: ReactNode[] }>;
+}) {
+  const { copy } = useReturnsCopy();
+  return (
+    <>
+      {/* The columns say what they are, so the name is for a screen reader. */}
+      <h2 className="sr-only">{copy("Lines")}</h2>
+      <div className={tableScrollClass} ref={listTableCardsRef}>
+        <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+          <thead><tr style={listHeadRowStyle}>
+            <th className={thClass} style={{ color: A.gray1 }}>{copy("Item")}</th>
+            {columns.map((column) => <th key={column.label} className={column.numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>{column.label}</th>)}
+          </tr></thead>
+          <tbody>{rows.map((row, index) => (
+            <tr key={row.id} className={listRowClass} style={listRowStyle(index, rows.length)}>
+              <td className={tdClass}><div className="font-medium" style={{ color: A.label }}>{row.itemName || row.sku}</div>{row.itemName && <div className="text-xs tabular-nums" style={{ color: A.sub }}>{row.sku}</div>}</td>
+              {row.cells.map((cell, at) => <td key={columns[at].label} className={columns[at].numeric ? `${tdNumericRightClass} ${columns[at].strong ? "font-semibold" : ""}` : tdClass}>{cell}</td>)}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </>
+  );
 }
 
 /** A page's record, read again after each action. */

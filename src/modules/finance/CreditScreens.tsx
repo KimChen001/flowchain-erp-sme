@@ -112,18 +112,16 @@ export function ReturnCredits({ kind, postingId }: { kind: CreditKind; postingId
 function PostingCredits({ postingId }: { postingId: string }) {
   const { say, money } = useCreditText();
   const { data } = useEntry(postingId);
+  const titleClass = useFoldTitleClass();
   if (!data) return null;
   const canCreate = data.canCreate && !data.issue;
   const note = data.issue === "not_invoiced" || data.issue === "left_out" ? say(...issueCopy[data.issue]) : "";
   if (!data.credits.length && !canCreate && !(note && data.canCreate)) return null;
   return (
-    <Card className="p-4" data-testid="return-credits">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="fc-section-title" style={{ color: A.label }}>{say("Credit note", "贷项通知单")}</h2>
-        {canCreate && <Link className={`${listButtonClass.primary} !no-underline`} to={newCreditPath(data.kind, postingId)} data-testid="create-credit">{say("Create credit note", "新建贷项通知单")}</Link>}
-      </div>
+    <FoldShell className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5" data-testid="return-credits">
+      <h2 className={titleClass} style={{ color: A.label }}>{say("Credit note", "贷项通知单")}</h2>
       {data.credits.length > 0 && (
-        <ul className="mt-3 space-y-2 text-sm">
+        <ul className="min-w-0 flex-1 space-y-2 text-xs leading-5">
           {data.credits.map((row) => (
             <li key={row.id} className="flex flex-wrap items-center gap-2">
               <Link className={`${linkClass} tabular-nums`} to={creditPath(data.kind, row.id)}>{row.number}</Link>
@@ -133,8 +131,9 @@ function PostingCredits({ postingId }: { postingId: string }) {
           ))}
         </ul>
       )}
-      {!data.credits.length && note && <p className="mt-2 text-sm" style={{ color: A.sub }}>{note}</p>}
-    </Card>
+      {!data.credits.length && note && <p className="text-xs leading-5" style={{ color: A.sub }}>{note}</p>}
+      {canCreate && <Link className={`${listButtonClass.primary} ml-auto !no-underline`} to={newCreditPath(data.kind, postingId)} data-testid="create-credit">{say("Create credit note", "新建贷项通知单")}</Link>}
+    </FoldShell>
   );
 }
 
