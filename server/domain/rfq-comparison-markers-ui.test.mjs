@@ -27,7 +27,7 @@ test('each invited supplier without a quote has a column with a plain label', ()
   assert.match(page, /rfq-comparison-no-quote-head-/)
   assert.match(page, /rfq-comparison-no-quote-\$\{line\.rfqLineId\}-\$\{participant\.supplierId\}/)
   assert.match(page, /tr\("未收到报价", "No quote received"\)/)
-  assert.match(page, /tr\("已拒绝报价", "Declined to quote"\)/)
+  assert.match(page, /tr\("不报价", "Will not quote"\)/)
 })
 
 test('the award panel names a lower total and shows savings against the last price paid', () => {

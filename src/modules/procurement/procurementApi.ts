@@ -82,6 +82,20 @@ export const procurementApi = {
         body: JSON.stringify(input),
       },
     ),
+  // Changes an RFQ that still takes quotes: its due date, or one more supplier.
+  changeRfq: (rfqId: string, input: { expectedVersion: number; idempotencyKey: string; dueDate?: string; addSupplierIds?: string[] }) =>
+    apiJson<unknown>(`/api/procurement/rfqs/${encodeURIComponent(rfqId)}/change`, {
+      method: "POST",
+      headers: { "Idempotency-Key": input.idempotencyKey },
+      body: JSON.stringify(input),
+    }),
+  // Records that an invited supplier will not quote, or asks it again.
+  recordRfqSupplierAnswer: (rfqId: string, supplierId: string, answer: "decline" | "reopen", input: { expectedVersion: number; idempotencyKey: string; reason?: string }) =>
+    apiJson<unknown>(`/api/procurement/rfqs/${encodeURIComponent(rfqId)}/suppliers/${encodeURIComponent(supplierId)}/${answer}`, {
+      method: "POST",
+      headers: { "Idempotency-Key": input.idempotencyKey },
+      body: JSON.stringify(input),
+    }),
   appendRfqSupplierResponseRevision: (rfqId: string, supplierId: string, input: RfqSupplierResponseCommandInput) =>
     apiJson<RfqSupplierResponseCommandResult>(
       `/api/procurement/rfqs/${encodeURIComponent(rfqId)}/supplier-responses/${encodeURIComponent(supplierId)}/revisions`,

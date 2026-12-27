@@ -58,7 +58,7 @@ const PARTICIPATION_STATUS_LABELS: Record<string, readonly [string, string]> = {
   planned: ["计划参与", "Planned"],
   invited_internal: ["已邀请", "Invited"],
   response_recorded: ["已记录响应", "Response recorded"],
-  declined: ["已拒绝", "Declined"],
+  declined: ["不报价", "Will not quote"],
   withdrawn: ["已撤回", "Withdrawn"],
   closed: ["已关闭", "Closed"],
 };
@@ -266,7 +266,7 @@ function LineMatrix({ comparison, priceHistory }: { comparison: RfqSupplierCompa
   // Invited suppliers without a quote get their own column, so a missing
   // quote reads as missing rather than as a supplier left out.
   const noQuote = comparison.nonResponseParticipants;
-  const noQuoteLabel = (status: string | null) => status === "declined" ? tr("已拒绝报价", "Declined to quote") : status === "withdrawn" ? tr("已退出", "Withdrew") : tr("未收到报价", "No quote received");
+  const noQuoteLabel = (status: string | null) => status === "declined" ? tr("不报价", "Will not quote") : status === "withdrawn" ? tr("已退出", "Withdrew") : tr("未收到报价", "No quote received");
   return (
     <Card className="overflow-hidden" data-testid="rfq-comparison-line-matrix">
       <div className="border-b p-4"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("行项目并列展示", "Line-by-line comparison")}</h2></div>

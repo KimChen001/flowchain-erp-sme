@@ -76,6 +76,8 @@ export type ProcurementRfqParticipant = {
   invitedAt?: string;
   respondedAt?: string;
   withdrawnAt?: string;
+  /** Why a supplier that will not quote said no, when that was recorded. */
+  declineReason?: string | null;
   authoritySource: "participation" | "quotation";
   quotationIds: string[];
 };

@@ -273,13 +273,17 @@ export function mapPurchaseRequest(record = {}, { timeZone } = {}) {
 // supplier), never from the header's supplierCount / respondedSupplierCount,
 // which are written once at creation and not maintained (design audit
 // L1-32 = L12-01). Without participation records: the quoting suppliers.
+// A supplier that said it will not quote is no longer waited for, so it is not
+// one of them; the RFQ's page still lists it.
 export function rfqSupplierCounts(record = {}, quotations = [], participations = []) {
   // A quotation without a supplier (an older row) counts on its own.
   const quotedSuppliers = new Set(quotations.filter((quote) => quote.rfqId === record.id).map((quote, index) => text(quote.supplierId) || `quotation:${text(quote.id) || index}`))
   const invited = participations.filter((participation) => participation.rfqId === record.id)
   if (!invited.length) return { suppliers: numberFrom(record.supplierCount, quotedSuppliers.size), quoted: quotedSuppliers.size }
-  const responded = invited.filter((participation) => text(participation.status) === 'response_recorded' || quotedSuppliers.has(text(participation.supplierId))).length
-  return { suppliers: invited.length, quoted: responded }
+  const hasResponded = (participation) => text(participation.status) === 'response_recorded' || quotedSuppliers.has(text(participation.supplierId))
+  const responded = invited.filter(hasResponded).length
+  const out = invited.filter((participation) => ['declined', 'withdrawn'].includes(text(participation.status)) && !hasResponded(participation)).length
+  return { suppliers: invited.length - out, quoted: responded }
 }
 
 export function mapRfq(record = {}, quotations = [], participations = [], { timeZone } = {}) {
@@ -420,6 +424,7 @@ function mapRfqDetail(record = {}, quotations = [], participations = [], { timeZ
       invitedAt: isoDateTime(participation.invitedAt),
       respondedAt: isoDateTime(participation.respondedAt),
       withdrawnAt: isoDateTime(participation.withdrawnAt),
+      declineReason: status === 'declined' ? text(metadata(participation).declineReason) || null : null,
       authoritySource: 'participation',
       quotationIds: quotationDetails.filter((quotation) => quotation.supplierId === supplierId).map((quotation) => quotation.id),
     })

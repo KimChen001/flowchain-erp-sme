@@ -44,7 +44,7 @@ test("an RFQ participant's states are status chips in the shared tones", () => {
     'invited_internal: ["已邀请", "Invited"]',
     'response_recorded: ["已记录响应", "Response recorded"]',
     'no_response: ["暂无响应", "No response"]',
-    'declined: ["已拒绝", "Declined"]',
+    'declined: ["不报价", "Will not quote"]',
     'withdrawn: ["已撤回", "Withdrawn"]',
     'closed: ["已关闭", "Closed"]',
   ]) assert.ok(page.includes(pair), pair)
