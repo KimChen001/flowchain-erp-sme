@@ -147,14 +147,14 @@ export function FormHeader({ title, intro, number, back, aside, children, testId
           {intro && <div className="text-xs" style={{ color: A.sub }}>{intro}</div>}
           {children && numbered ? <div className="mt-1">{numbered}</div> : null}
         </div>
-        {aside && <div className="flex flex-wrap items-center gap-2">{aside}</div>}
+        {children && aside ? <div className="flex flex-wrap items-center gap-2">{aside}</div> : null}
       </div>
     </>
   );
   if (!children) return (
     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 px-1" data-testid={testId}>
       <div className="min-w-0 flex-1 basis-64">{head}</div>
-      <div className="flex flex-wrap gap-x-6 gap-y-1">{numbered}<RequiredNote className="" /></div>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-1">{numbered}<RequiredNote className="" />{aside}</div>
     </div>
   );
   return (
