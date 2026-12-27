@@ -6,12 +6,14 @@ import { workspaceCopy } from "../../i18n/workspaceCopy";
 // (启用, 冻结, 正常, ...), so those are listed too and either form renders in
 // the active language.
 const zh: Record<string, string> = {
-  "Back to items": "返回 SKU 列表", "Customer code": "客户编号", "Customer name": "客户名称", "Contact": "联系人", "Phone": "电话", "Address": "地址",
+  "Back to items": "返回物料", "Customer code": "客户编号", "Customer name": "客户名称", "Contact": "联系人", "Phone": "电话", "Address": "地址",
   "Credit status": "信用状态", "Payment terms": "付款条款", "Status": "状态", "Actions": "操作", "View details": "查看详情",
   "Details": "详情", "Yes": "是", "No": "否",
   "No customers yet. Create or import customers to continue.": "暂无客户。请新建或导入客户后继续。",
   "New customer": "新建客户", "Currency": "币种", "Email": "邮箱", "Save customer": "保存客户", "Cancel": "取消",
   // Customer editing (design audit L4-06, L4-18, L4-26).
+  "Contact and address": "联系人与地址", "Payment and credit": "付款与信用", "Customer saved": "客户已保存",
+  "The code cannot change once the customer exists.": "客户创建后不能修改编号。",
   "Edit": "编辑", "Edit customer": "编辑客户", "Country": "国家或地区", "Not set": "未设置", "Save changes": "保存修改",
   "A restricted customer's sales orders cannot be confirmed.": "信用受限的客户，其销售订单无法确认。",
   "Another customer already has this name: {codes}": "已有客户使用这个名称：{codes}",

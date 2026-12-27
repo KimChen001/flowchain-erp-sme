@@ -12,6 +12,7 @@ const FORMS = [
   'src/modules/finance/SupplierInvoiceScreens.tsx',
   'src/modules/srm/SupplierForm.tsx',
   'src/modules/master-data/ItemForm.tsx',
+  'src/modules/master-data/CustomerForm.tsx',
 ]
 
 test('the form standard sits beside the shared UI and covers sections, fields, required marks, messages and actions', () => {
@@ -87,10 +88,12 @@ test('the supplier form stars what save needs and keeps its messages beside the 
   assert.match(form, /label: t\('Save supplier'\)/)
 })
 
-test('the purchase request, sales order, receipt, supplier invoice and supplier forms use the standard', () => {
+test('the purchase request, sales order, receipt, supplier invoice, supplier, item and customer forms use the standard', () => {
   for (const file of FORMS) {
     const source = read(file)
-    for (const part of ['<FormHeader', '<FormSection', '<FormActionBar', 'focusFirstInvalid(formRef.current)', '<FocusFirstField />', 'formGridClass']) {
+    // The master data forms share that focus rule (formProblems.ts).
+    assert.ok(source.includes('focusFirstInvalid(formRef.current)') || source.includes('useRefusalFocus(formRef, problems)'), `${file} moves focus to the first message`)
+    for (const part of ['<FormHeader', '<FormSection', '<FormActionBar', '<FocusFirstField />', 'formGridClass']) {
       assert.ok(source.includes(part), `${file} uses ${part}`)
     }
   }

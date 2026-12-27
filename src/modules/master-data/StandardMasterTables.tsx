@@ -1,10 +1,6 @@
-import { useEffect, useState } from "react";
-import { orderedCurrencyCodes } from "../../lib/currencyOptions";
-import { useWorkspaceCurrency } from "../../lib/useWorkspaceCurrency";
-import { linkedFieldOptions, paymentTermOptions, type LinkedOption } from "./linkedFieldOptions";
-import { toast } from "sonner";
+import { useState } from "react";
 import { Eye } from "lucide-react";
-import { ApiError, apiJson } from "../../lib/api-client";
+import { apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { A, Chip, useConfirm } from "../../components/ui";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
@@ -20,140 +16,13 @@ function creditStyle(status: string) {
   return { color: A.orange, bg: "#fff8f0" };
 }
 
-const EMPTY_CUSTOMER = { code: "", name: "", currency: "", contact: "", email: "", phone: "", address: "", country: "", paymentTerms: "", creditStatus: "" };
-type CustomerField = keyof typeof EMPTY_CUSTOMER;
-const CUSTOMER_FIELDS: Array<{ key: CustomerField; label: string; required?: boolean }> = [
-  { key: "code", label: "Customer code", required: true },
-  { key: "name", label: "Customer name", required: true },
-  { key: "currency", label: "Currency" },
-  { key: "contact", label: "Contact" },
-  { key: "email", label: "Email" },
-  { key: "phone", label: "Phone" },
-  { key: "address", label: "Address" },
-  { key: "country", label: "Country" },
-  { key: "paymentTerms", label: "Payment terms" },
-];
-// The credit standing a person can set (design audit L4-26): normal, or
-// restricted, which stops the customer's sales orders from being confirmed.
-const CREDIT_CODES: Record<string, string> = { "正常": "normal", "受限": "restricted" };
-const formOf = (customer?: CustomerMaster | null) => customer
-  ? { code: customer.code, name: customer.name, currency: customer.currency || "", contact: customer.contact, email: customer.email || "", phone: customer.phone, address: customer.address, country: customer.country || "", paymentTerms: customer.paymentTerms, creditStatus: CREDIT_CODES[customer.creditStatus] || "" }
-  : EMPTY_CUSTOMER;
-
-// The customer form writes through /api/master-data/customers: a new
-// customer with every field filled in, an existing one (design audit L4-06:
-// customers could not be edited at all) with only the fields changed and the
-// version it was read at. The code is locked once the customer exists. The
-// server checks the fields and answers each problem by field.
-function CustomerForm({ customer = null, onSaved, onCancel }: { customer?: CustomerMaster | null; onSaved: () => void; onCancel: () => void }) {
-  const { copy, language } = useMasterDataCopy();
-  const initial = formOf(customer);
-  const [form, setForm] = useState(initial);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const editing = Boolean(customer?.id);
-  // Currency and payment terms are chosen: a term typed as "30 days" matched
-  // no term, so the invoice's due date stayed blank. Null when the terms could
-  // not load (the field is then typed, as before).
-  const { currency: workspaceCurrency } = useWorkspaceCurrency();
-  const [termOptions, setTermOptions] = useState<LinkedOption[] | null>([]);
-  useEffect(() => {
-    apiJson<{ options?: Array<{ id: string; code?: string; label?: string }> }>("/api/master-data/payment-terms/select")
-      .then((result) => setTermOptions(paymentTermOptions(result.options)))
-      .catch(() => setTermOptions(null));
-  }, []);
-  const choices = (key: CustomerField): LinkedOption[] | null =>
-    key === "currency" ? orderedCurrencyCodes(workspaceCurrency, null, form.currency).map((code) => ({ value: code, label: code }))
-      : key === "paymentTerms" ? termOptions
-      : null;
-  const save = async () => {
-    setSaving(true);
-    setError("");
-    setFieldErrors({});
-    try {
-      if (editing && customer) {
-        const changed = Object.fromEntries((Object.keys(form) as CustomerField[]).filter((key) => key !== "code" && form[key] !== initial[key]).map((key) => [key, form[key]]));
-        await apiJson(`/api/master-data/customers/${encodeURIComponent(customer.id || customer.code)}`, { method: "PATCH", body: JSON.stringify({ ...changed, expectedVersion: customer.version }) });
-      } else {
-        const created = await apiJson<{ customer?: { nameAlsoUsedBy?: Array<{ code: string }> } }>("/api/master-data/customers", { method: "POST", body: JSON.stringify(form) });
-        // Saved either way; a name another customer has is worth a second look (design audit L4-18).
-        const same = created?.customer?.nameAlsoUsedBy || [];
-        if (same.length) toast.warning(copy("Another customer already has this name: {codes}", { codes: same.map((row) => row.code).join(", ") }));
-      }
-      onSaved();
-    } catch (cause) {
-      const details = cause instanceof ApiError ? cause.details : [];
-      setFieldErrors(Object.fromEntries(details.map((item) => [String(item.field || ""), String(item.message || "")])));
-      setError(apiErrorText(cause, language, ["Could not save the customer.", copy("Could not save the customer.")]));
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <div data-testid="customer-form" data-mode={editing ? "edit" : "create"} className="space-y-3 border-b px-4 py-4" style={{ borderColor: A.border }}>
-      {editing ? <p className="text-xs font-semibold" style={{ color: A.label }}>{copy("Edit customer")} · {customer?.code}</p> : null}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {CUSTOMER_FIELDS.map((field) => {
-          const options = choices(field.key);
-          return (
-          <label key={field.key} className="grid gap-1 text-xs">
-            <span style={{ color: A.gray1 }}>{copy(field.label)}{field.required ? " *" : ""}</span>
-            {options ? (
-              <select
-                aria-label={copy(field.label)}
-                data-testid={`customer-field-${field.key}`}
-                className="rounded-md border px-2 py-1.5 text-sm"
-                style={{ borderColor: fieldErrors[field.key] ? A.red : A.border }}
-                value={form[field.key]}
-                onChange={(event) => setForm((current) => ({ ...current, [field.key]: event.target.value }))}
-              >
-                <option value="">{copy("Not set")}</option>
-                {linkedFieldOptions(options, form[field.key]).map((option) => <option key={option.value} value={option.value}>{option.unknown ? `${option.label} (${copy("not in the list")})` : option.label}</option>)}
-              </select>
-            ) : (
-            <input
-              aria-label={copy(field.label)}
-              data-testid={`customer-field-${field.key}`}
-              className="rounded-md border px-2 py-1.5 text-sm disabled:bg-slate-50"
-              style={{ borderColor: fieldErrors[field.key] ? A.red : A.border }}
-              value={form[field.key]}
-              disabled={editing && field.key === "code"}
-              onChange={(event) => setForm((current) => ({ ...current, [field.key]: event.target.value }))}
-            />
-            )}
-            {fieldErrors[field.key] ? <span style={{ color: A.red }}>{fieldErrors[field.key]}</span> : null}
-          </label>
-          );
-        })}
-        <label className="grid gap-1 text-xs">
-          <span style={{ color: A.gray1 }}>{copy("Credit status")}</span>
-          <select aria-label={copy("Credit status")} data-testid="customer-field-creditStatus" className="rounded-md border px-2 py-1.5 text-sm" style={{ borderColor: fieldErrors.creditStatus ? A.red : A.border }} value={form.creditStatus} onChange={(event) => setForm((current) => ({ ...current, creditStatus: event.target.value }))}>
-            <option value="">{copy("Not set")}</option>
-            <option value="normal">{copy("Normal")}</option>
-            <option value="restricted">{copy("Restricted")}</option>
-          </select>
-          <span style={{ color: fieldErrors.creditStatus ? A.red : A.sub }}>{fieldErrors.creditStatus || copy("A restricted customer's sales orders cannot be confirmed.")}</span>
-        </label>
-      </div>
-      {error ? <p role="alert" className="text-xs" style={{ color: A.red }}>{error}</p> : null}
-      <div className="flex gap-2">
-        <button type="button" data-testid="customer-save" disabled={saving} onClick={() => void save()} className="rounded-md bg-blue-600 px-3 py-2 text-xs text-white disabled:opacity-60">{saving ? copy("Saving…") : copy(editing ? "Save changes" : "Save customer")}</button>
-        <button type="button" onClick={onCancel} className="rounded-md bg-slate-100 px-3 py-2 text-xs">{copy("Cancel")}</button>
-      </div>
-    </div>
-  );
-}
-
-// The list's search card holds Import and New customer; this table shows the
-// form while a customer is being created.
-export function CustomerTable({ customers, onChanged, creating = false, onCreatingDone }: { customers: CustomerMaster[]; onChanged?: () => void; creating?: boolean; onCreatingDone?: () => void }) {
+// The list's search card holds Import and New customer. A new customer and an
+// edited one open their form in place of the list (CustomerForm).
+export function CustomerTable({ customers, onChanged, onEdit }: { customers: CustomerMaster[]; onChanged?: () => void; onEdit: (code: string) => void }) {
   const { copy, language } = useMasterDataCopy();
   // Changing a customer's status needs master_data.customer.manage.
   const canEdit = useMasterDataWriteAccess().customers;
   const [error, setError] = useState("");
-  // The customer being edited, by code (design audit L4-06).
-  const [editingCode, setEditingCode] = useState<string | null>(null);
   const confirmDialog = useConfirm();
   const say = (english: string, chinese: string) => (language === "en-US" ? english : chinese);
   // Changing a customer's status asks first, as it does for a supplier.
@@ -187,11 +56,6 @@ export function CustomerTable({ customers, onChanged, creating = false, onCreati
     <div>
       {confirmDialog.element}
       {error ? <p role="alert" className="px-5 pt-3 text-xs" style={{ color: A.red }}>{error}</p> : null}
-      {creating ? <CustomerForm onCancel={() => onCreatingDone?.()} onSaved={() => { onCreatingDone?.(); onChanged?.(); }} /> : null}
-      {editingCode && !creating ? (() => {
-        const customer = customers.find((row) => row.code === editingCode);
-        return customer ? <CustomerForm key={customer.code} customer={customer} onCancel={() => setEditingCode(null)} onSaved={() => { setEditingCode(null); onChanged?.(); }} /> : null;
-      })() : null}
       {customers.length > 0 && (
         <div className={tableScrollClass} ref={listTableCardsRef}>
           {/* Who the customer is takes one column and the contact another; the
@@ -223,7 +87,7 @@ export function CustomerTable({ customers, onChanged, creating = false, onCreati
                       {/* Changing the status sits in the row's menu, as on the purchase order list. */}
                       {canEdit && item.id ? (
                         <RowMenu label={say("More", "更多")} testId={`customer-row-more-${item.code}`}>
-                          <button type="button" data-testid={`customer-edit-${item.code}`} onClick={() => setEditingCode(item.code)} className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50">{copy("Edit")}</button>
+                          <button type="button" data-testid={`customer-edit-${item.code}`} onClick={() => onEdit(item.code)} className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50">{copy("Edit")}</button>
                           <button type="button" data-testid={`customer-status-${item.code}`} onClick={() => void setStatus(item, inactive)} className="w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50">{copy(inactive ? "Set active" : "Set inactive")}</button>
                         </RowMenu>
                       ) : null}

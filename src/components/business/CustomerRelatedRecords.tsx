@@ -7,7 +7,7 @@ import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { useI18n } from "../../i18n/I18n";
 import { A } from "../ui";
-import { ListCard, ListStateRow, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../ui/listLayout";
+import { ListCard, ListStateRow, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuItemClass, statusToneOf } from "../ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../ui/workbenchTable";
 
 // What a customer's page shows besides its master fields: its recent sales
@@ -78,6 +78,8 @@ const COPY = {
   allOrders: ["All orders", "全部订单"],
   allInvoices: ["All invoices", "全部发票"],
   newOrder: ["New sales order", "新建销售订单"],
+  edit: ["Edit customer", "编辑客户"],
+  more: ["More", "更多"],
   number: ["Number", "单号"],
   created: ["Created", "创建日期"],
   promised: ["Promised", "承诺交期"],
@@ -148,18 +150,35 @@ function byCurrency<T>(rows: T[], currency: (row: T) => string, amount: (row: T)
   return [...totals.entries()];
 }
 
-// "New sales order" for an active customer, for a reader who may create one.
+// What can be done with the customer, under its name: "New sales order" for an
+// active customer and a reader who may create one, and Edit for one who may
+// change customers.
 // The link carries ?customerId=; the order form starts with this customer
 // chosen once it reads that (src/modules/sales/OutboundWorkbench.tsx).
-export function CustomerNewOrderAction({ customer }: { customer: CustomerSummary }) {
+export function CustomerActions({ customer }: { customer: CustomerSummary }) {
   const { language } = useI18n();
   const permissions = usePermissionSet();
   const canOpenRoute = useRouteAvailability();
-  if (!permissions?.has("sales_order.create") || !canOpenRoute("sales:order-new") || customer.status !== "active") return null;
+  const say = (key: "newOrder" | "edit" | "more") => COPY[key][language === "en-US" ? 0 : 1];
+  const canOrder = Boolean(permissions?.has("sales_order.create")) && canOpenRoute("sales:order-new") && customer.status === "active";
+  const canEdit = Boolean(permissions?.has("master_data.customer.manage")) && canOpenRoute("master-data:customers") && Boolean(customer.code);
+  if (!canOrder && !canEdit) return null;
+  // The form is the customer list's; saved or cancelled, it comes back here.
+  const here = `/app/master-data/customers/${encodeURIComponent(customer.code)}`;
+  const editTo = `/app/master-data/customers?${new URLSearchParams({ edit: customer.code, returnTo: here, returnLabel: customer.name || customer.code })}`;
   return (
-    <Link to={`/app/sales/orders/new?customerId=${encodeURIComponent(customer.id)}`} className={listButtonClass.primary} data-testid="customer-new-sales-order">
-      <Plus size={13} />{COPY.newOrder[language === "en-US" ? 0 : 1]}
-    </Link>
+    <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="customer-actions">
+      {canOrder && (
+        <Link to={`/app/sales/orders/new?customerId=${encodeURIComponent(customer.id)}`} className={listButtonClass.primary} data-testid="customer-new-sales-order">
+          <Plus size={13} />{say("newOrder")}
+        </Link>
+      )}
+      {canEdit && (canOrder ? (
+        <RowMenu label={say("more")} testId="customer-more">
+          <Link to={editTo} className={rowMenuItemClass} data-testid="customer-edit">{say("edit")}</Link>
+        </RowMenu>
+      ) : <Link to={editTo} className={listButtonClass.secondary} data-testid="customer-edit">{say("edit")}</Link>)}
+    </div>
   );
 }
 

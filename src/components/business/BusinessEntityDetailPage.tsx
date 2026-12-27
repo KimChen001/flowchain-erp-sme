@@ -16,7 +16,7 @@ import { StatusChip, backLinkClass, listButtonClass, statusToneOf } from "../ui/
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { BusinessEntityLink } from "./BusinessEntityLink";
 import { businessEntityCopy } from "./businessEntityCopy";
-import { CustomerBalanceFacts, CustomerNewOrderAction, CustomerRelatedRecords, useCustomerOwed, type CustomerSummary } from "./CustomerRelatedRecords";
+import { CustomerBalanceFacts, CustomerActions, CustomerRelatedRecords, useCustomerOwed, type CustomerSummary } from "./CustomerRelatedRecords";
 import { businessEntityRouteRegistry, type BusinessEntityType } from "./businessEntityRoutes";
 
 type RecordValue = Record<string, unknown>;
@@ -216,9 +216,9 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
             </div>
             <div className="mt-1 text-xs" style={{ color: A.sub }}>{entityLabel}{recordName && recordCode && recordCode !== heading ? ` · ${recordCode}` : ""}</div>
           </div>
-          {customer && <CustomerNewOrderAction customer={customer} />}
           {entityType === "warehouse" && canOpenRoute("inventory:stock") && <Link to={`/app/inventory/stock?warehouseId=${encodeURIComponent(String(record.id || id))}`} className={listButtonClass.secondary}>{text("stockHere")}</Link>}
         </div>
+        {customer && <CustomerActions customer={customer} />}
         {(customer || facts.length > 0) && (
           <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))]">
             {customer && <CustomerBalanceFacts customer={customer} owed={owed} />}

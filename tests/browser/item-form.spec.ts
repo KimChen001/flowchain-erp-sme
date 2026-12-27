@@ -61,7 +61,8 @@ test('a new item is refused field by field, then saved, opened and edited', asyn
   await form.getByTestId('item-field-barcode').fill('0123456789');
   await form.getByTestId('item-save').click();
 
-  await expect(page.getByTestId('item-detail-title')).toContainText(`${sku} · Brass valve`);
+  await expect(page.getByTestId('item-detail-title')).toHaveText('Brass valve');
+  await expect(page.getByTestId('item-detail-sku')).toHaveText(sku);
   await expect(form).toHaveCount(0);
   const stored = async () => (await (await page.request.get('/api/master-data/items?managed=true', { headers })).json()).items.find((item: { sku: string }) => item.sku === sku);
   expect(await stored()).toMatchObject({ itemName: 'Brass valve', reorderPoint: 20, orderUpToLevel: 60, purchaseLeadTimeDays: 7, barcode: '0123456789', purchasable: true, inventoryItem: true });

@@ -68,7 +68,7 @@ test('the customer page shows its orders, invoices and balance, offers a new ord
   assert.match(page, /value != null && value !== "" && value !== false/)
   assert.doesNotMatch(page, /No comments|No history recorded|background: A\.gray6/)
   assert.match(page, /\{history\.length > 0 && \(/)
-  assert.match(page, /\{customer && <CustomerNewOrderAction customer=\{customer\} \/>\}/)
+  assert.match(page, /\{customer && <CustomerActions customer=\{customer\} \/>\}/)
   assert.equal(page.split('{returnLabel}</Link>').length - 1, 2, 'one back link above the record, one on the not-found card')
   const related = read('src/components/business/CustomerRelatedRecords.tsx')
   // Read through the lists the sales and finance pages use, each only for a
@@ -86,7 +86,7 @@ test('the customer page shows its orders, invoices and balance, offers a new ord
   // The receivables list's overdue rule: past due and not disputed.
   assert.match(related, /const OVERDUE_STATUSES = new Set\(\["open", "partially_settled", "overdue"\]\);/)
   // New sales order for an active customer, for a reader who may create one.
-  assert.match(related, /permissions\?\.has\("sales_order\.create"\) \|\| !canOpenRoute\("sales:order-new"\) \|\| customer\.status !== "active"/)
+  assert.match(related, /const canOrder = Boolean\(permissions\?\.has\("sales_order\.create"\)\) && canOpenRoute\("sales:order-new"\) && customer\.status === "active";/)
   assert.match(related, /\/app\/sales\/orders\/new\?customerId=/)
 })
 

@@ -5,7 +5,7 @@ import { ListPager, usePagedRows } from "../procurement/listPaging";
 
 const ITEM_PAGE_SIZE = 50;
 import { AlertCircle, ArrowLeft, CheckCircle2, Package, Pencil, Plus, Truck } from "lucide-react";
-import { ApiError, apiJson } from "../../lib/api-client";
+import { apiJson } from "../../lib/api-client";
 import { toast } from "sonner";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
@@ -32,7 +32,8 @@ import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { ItemStockAndOrders } from "./ItemStockAndOrders";
-import { ItemForm, type ItemDraft, type ItemProblem } from "./ItemForm";
+import { ItemForm, type ItemDraft } from "./ItemForm";
+import { problemsOf, type FormProblem } from "./formProblems";
 import { ITEM_FIELDS } from "./itemFields";
 import { taxCodeOptions as taxCodeOptionsOf, warehouseOptions as warehouseOptionsOf, type LinkedOption } from "./linkedFieldOptions";
 
@@ -217,14 +218,14 @@ export default function ItemMasterWorkbench({
   const pathname = useLocation().pathname;
   const onDetailRoute = /^\/app\/master-data\/items\/[^/]+$/.test(pathname);
   const ItemTitle = onDetailRoute ? "h1" : "h2";
-  const detailBack = useDetailBack("/app/master-data/items", ["Back to items", "返回 SKU 列表"], () => setSelected(null));
+  const detailBack = useDetailBack("/app/master-data/items", ["Back to items", "返回物料"], () => setSelected(null));
   // A failed request in the interface language, never the server's own words.
   const loadFailed = (cause: unknown) => apiErrorText(cause, language, ["Could not load items. Try again.", copy("Could not load items. Try again.")]);
   // The form's values and what they were when it opened (null for a new item).
   const [editing, setEditing] = useState<ItemDraft | null>(null);
   const [editingFrom, setEditingFrom] = useState<ItemDraft | null>(null);
   const [saving, setSaving] = useState(false);
-  const [problems, setProblems] = useState<ItemProblem[]>([]);
+  const [problems, setProblems] = useState<FormProblem[]>([]);
   const startEditing = (item: MasterItem | null) => { setProblems([]); const draft = item ? draftOf(item) : { ...EMPTY_DRAFT }; setEditing(draft); setEditingFrom(item ? draft : null); };
   const [query, setQuery] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
@@ -324,9 +325,7 @@ export default function ItemMasterWorkbench({
       setEditing(null);
       setError("");
     } catch (cause) {
-      // The server names every field it refuses; anything else is about the save as a whole.
-      const fields = cause instanceof ApiError ? (cause.details as ItemProblem[]).filter((row) => row.field).map((row) => ({ ...row, code: row.code || (cause as ApiError).code })) : [];
-      setProblems(fields.length ? fields : [{ message: apiErrorText(cause, language, ["Could not save the item. Check the fields and try again.", copy("Could not save the item. Check the fields and try again.")]) }]);
+      setProblems(problemsOf(cause, () => apiErrorText(cause, language, ["Could not save the item. Check the fields and try again.", copy("Could not save the item. Check the fields and try again.")])));
       return;
     } finally {
       setSaving(false);
@@ -387,16 +386,16 @@ export default function ItemMasterWorkbench({
         <ArrowLeft size={13} />{detailBack.label}
       </button>
       <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <ItemTitle className={onDetailRoute ? "fc-page-title" : "text-base font-semibold"} style={{ color: A.label }} data-testid="item-detail-title">
-                {selected.sku} · {selected.itemName}
-              </ItemTitle>
-              <StatusChip label={statusLabel(selected.status)} tone={selected.status === "active" ? "success" : "neutral"} />
-            </div>
-          </div>
-          {canEdit && (
+        {/* As on a customer's page: the name, its SKU under it, then what can be done. */}
+        <div className="flex flex-wrap items-center gap-2">
+          <ItemTitle className={onDetailRoute ? "fc-page-title" : "text-base font-semibold"} style={{ color: A.label }} data-testid="item-detail-title">
+            {selected.itemName || selected.sku}
+          </ItemTitle>
+          <StatusChip label={statusLabel(selected.status)} tone={selected.status === "active" ? "success" : "neutral"} />
+        </div>
+        {selected.itemName && selected.itemName !== selected.sku && <p className="mt-1 text-xs tabular-nums" style={{ color: A.sub }} data-testid="item-detail-sku">{selected.sku}</p>}
+        {canEdit && (
+          <div className="mt-3">
             <button
               type="button"
               onClick={() => startEditing(selected)}
@@ -405,8 +404,8 @@ export default function ItemMasterWorkbench({
               <Pencil size={13} />
               {copy("Edit item")}
             </button>
-          )}
-        </div>
+          </div>
+        )}
         <OverviewFieldGrid className="mt-4" fields={itemPageFields(selected).map(([key, label]) => ({ label: copy(label), value: detailValue(selected, key) }))} />
         {/* When it was made and last changed; its suppliers are set on their own pages. */}
         <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs" style={{ color: A.sub }}>
