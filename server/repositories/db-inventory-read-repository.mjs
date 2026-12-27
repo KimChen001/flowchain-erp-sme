@@ -194,20 +194,29 @@ function mapException(record = {}) {
 // balances, lots, serials, movements and exceptions in those warehouses are
 // read. An empty list reads none. An item with stock only outside the scope is
 // left out rather than listed as an item without stock.
-async function loadInventorySnapshot(client, filters = {}) {
+//
+// only: the collections one list serves (products, lots, serials, movements,
+// exceptions); the others are not read. The lot, serial, movement and
+// exception lists read every record, up to ALLOCATION_READ_LIMIT, and
+// filterInventoryRows applies the caller's limit after its filters. They
+// stopped at the 500 changed last, so a lot or serial number nobody had
+// touched for a while was neither on its page nor found by a search.
+async function loadInventorySnapshot(client, filters = {}, only = null) {
   const where = tenantWhere(filters)
   const warehouseIds = Array.isArray(filters.warehouseIds) ? filters.warehouseIds.map((id) => text(id)).filter(Boolean) : null
   const inScope = warehouseIds ? { ...where, warehouseId: { in: warehouseIds } } : where
   const take = safeLimit(filters.limit)
   const bounded = { limit: take, subject: 'inventory_items', onTruncated: filters.onTruncated }
+  const listed = only ? ALLOCATION_READ_LIMIT : take
+  const read = (collection, rows) => (!only || only.includes(collection) ? rows() : [])
   const [items, balances, lots, serials, movements, exceptions, stockedSkus, timeZone] = await Promise.all([
-    findManyWithinLimit(client.item, { where, orderBy: [{ sku: 'asc' }] }, bounded),
-    findManyWithinLimit(client.inventoryBalance, { where: inScope, orderBy: [{ sku: 'asc' }] }, bounded),
-    client.inventoryLot.findMany({ where: inScope, orderBy: [{ updatedAt: 'desc' }], take }),
-    client.inventorySerial.findMany({ where: inScope, orderBy: [{ updatedAt: 'desc' }], take }),
-    client.inventoryMovement.findMany({ where: inScope, orderBy: [{ movementDate: 'desc' }, { createdAt: 'desc' }], take }),
-    client.inventoryException.findMany({ where: inScope, orderBy: [{ updatedAt: 'desc' }], take }),
-    warehouseIds ? client.inventoryBalance.findMany({ where, select: { sku: true }, distinct: ['sku'] }) : null,
+    read('products', () => findManyWithinLimit(client.item, { where, orderBy: [{ sku: 'asc' }] }, bounded)),
+    read('products', () => findManyWithinLimit(client.inventoryBalance, { where: inScope, orderBy: [{ sku: 'asc' }] }, bounded)),
+    read('lots', () => client.inventoryLot.findMany({ where: inScope, orderBy: [{ updatedAt: 'desc' }], take: listed })),
+    read('serials', () => client.inventorySerial.findMany({ where: inScope, orderBy: [{ updatedAt: 'desc' }], take: listed })),
+    read('movements', () => client.inventoryMovement.findMany({ where: inScope, orderBy: [{ movementDate: 'desc' }, { createdAt: 'desc' }], take: listed })),
+    read('exceptions', () => client.inventoryException.findMany({ where: inScope, orderBy: [{ updatedAt: 'desc' }], take: listed })),
+    warehouseIds && (!only || only.includes('products')) ? client.inventoryBalance.findMany({ where, select: { sku: true }, distinct: ['sku'] }) : null,
     readClientTimezone(client, where.tenantId),
   ])
   const balanceSkus = new Set((stockedSkus || balances).map((item) => text(item.sku).toLowerCase()).filter(Boolean))
@@ -326,22 +335,22 @@ export function createDbInventoryReadRepository({ env = process.env, prisma } = 
     },
     listLots: async (filters = {}) => {
       const client = await resolvePrisma({ env, prisma })
-      const snapshot = await loadInventorySnapshot(client, filters)
+      const snapshot = await loadInventorySnapshot(client, filters, ['lots'])
       return filterInventoryRows(buildInventoryLots(snapshot), filters)
     },
     listSerials: async (filters = {}) => {
       const client = await resolvePrisma({ env, prisma })
-      const snapshot = await loadInventorySnapshot(client, filters)
+      const snapshot = await loadInventorySnapshot(client, filters, ['serials'])
       return filterInventoryRows(buildInventorySerials(snapshot), filters)
     },
     listMovements: async (filters = {}) => {
       const client = await resolvePrisma({ env, prisma })
-      const snapshot = await loadInventorySnapshot(client, filters)
+      const snapshot = await loadInventorySnapshot(client, filters, ['movements'])
       return filterInventoryRows(buildInventoryMovements(snapshot), filters)
     },
     listExceptions: async (filters = {}) => {
       const client = await resolvePrisma({ env, prisma })
-      const snapshot = await loadInventorySnapshot(client, filters)
+      const snapshot = await loadInventorySnapshot(client, filters, ['exceptions', 'movements'])
       return filterInventoryRows(buildInventoryExceptions(snapshot), filters)
     },
     getSummary: async (filters = {}) => {
