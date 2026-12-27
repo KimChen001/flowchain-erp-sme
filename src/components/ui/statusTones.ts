@@ -36,8 +36,8 @@ const TONES: Record<StatusTone, string[]> = {
     "已驳回", "已拒绝", "存在差异", "差异待处理", "异常处理", "重复发票", "缺货风险", "高风险", "阻塞", "缺货",
   ],
   info: [
-    "open", "confirmed", "issued", "sent", "issued_outside_flowchain", "collecting_quotes", "matching", "partially_received",
-    "partially_fulfilled", "partially_allocated", "partial", "reserved", "ready_to_ship", "ready_for_receiving", "export_ready",
+    "open", "in_progress", "confirmed", "issued", "sent", "issued_outside_flowchain", "collecting_quotes", "matching", "partially_received",
+    "partially_fulfilled", "partially_allocated", "partial", "reserved", "ready", "ready_to_ship", "ready_for_receiving", "export_ready",
     "to_pay", "to_be_paid", "partially_settled", "reviewed", "invited_internal",
     "已发出", "部分到货", "已签收", "质检中", "已确认", "部分分配", "可发货", "部分发货",
   ],

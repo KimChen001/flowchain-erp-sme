@@ -1222,6 +1222,13 @@ export function createInventoryOperationsCommandService({
               "Count line version does not match.",
               409,
             );
+          // A blank is a line nobody counted, not a count of 0.
+          if (!text(entry.countedQuantity))
+            fail(
+              "COUNT_LINE_INCOMPLETE",
+              "Enter a counted quantity.",
+              422,
+            );
           if (counted < 0n)
             fail(
               "COUNT_LINE_INCOMPLETE",

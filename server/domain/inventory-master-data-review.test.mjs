@@ -49,11 +49,13 @@ test('an inventory document page has a title, its facts once, and pages its line
   assert.match(detail, /testId="inventory-operation-line-pager"/)
   // The column that printed the count variance under "Status" is gone.
   assert.doesNotMatch(detail, /copy\("状态"\)/)
-  // Many movements of one posting read as a line per kind until opened.
-  assert.match(detail, /const MOVEMENT_FOLD_AFTER = 20;/)
-  assert.match(detail, /data-testid="operation-movements-summary"/)
-  // The actions card shows only when there is an action or a refusal to say.
-  assert.match(detail, /\{\(anyAction \|\| error\) && \(/)
+  // The movements are one line, how many of each kind, until opened.
+  assert.match(detail, /toggleTestId="operation-movements-toggle"/)
+  assert.match(detail, /data-testid="operation-movements-summary">\{movementKinds \|\|/)
+  // The next step is the one blue button under the number; the rest is
+  // behind the dots, and there is no card of actions further down.
+  assert.match(detail, /\{next && <div className="mt-3 [^"]*" data-testid="inventory-operation-actions">\{next\}\{dots\}<\/div>\}/)
+  assert.doesNotMatch(detail, /可执行动作|MOVEMENT_FOLD_AFTER/)
   // One status per document: the posting once posted or reversed.
   assert.match(workbench, /row\.postingStatus === "posted" \|\| row\.postingStatus === "reversed" \? row\.postingStatus : row\.workflowStatus/)
   assert.match(workbench, /<Status value=\{documentStatus\(row\)\} \/>/)
