@@ -102,7 +102,7 @@ export async function handleProcurementWorkflowRoute(ctx) {
     if (!ctx.identity?.authenticated || !ctx.identity.tenantId) return send(res, 401, { code: "TENANT_CONTEXT_REQUIRED", message: "An authenticated tenant context is required." }) || true;
     const access = await procurementReadAccess(ctx);
     if (!canReadProcurementDocument(type, access)) return denied(send, res);
-    const snapshot = await ctx.repositories.procurementRead.snapshot({ tenantId: ctx.identity.tenantId });
+    const snapshot = await ctx.repositories.procurementRead.snapshot({ tenantId: ctx.identity.tenantId, only: [key] });
     const rows = maskProcurementSnapshot(snapshot, access)[key];
     // Requests and orders say whether this reader may approve each (approval-rights.mjs).
     const kind = { purchaseRequests: "purchase_request", purchaseOrders: "purchase_order" }[key];

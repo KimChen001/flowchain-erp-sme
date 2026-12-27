@@ -161,7 +161,7 @@ export async function handleReceivingRoute(ctx) {
   if (req.method === 'GET' && url.pathname === '/api/receiving-docs') {
     if (!identity?.authenticated || !identity.tenantId) return send(res, 401, { code: 'TENANT_CONTEXT_REQUIRED', message: 'An authenticated tenant context is required.' }) || true
     if (!repositories?.procurementRead?.snapshot) return send(res, 503, { code: 'FLOWCHAIN_POSTGRESQL_READ_MODEL_UNAVAILABLE', message: 'The PostgreSQL procurement read model is unavailable.' }) || true
-    const snapshot = await repositories.procurementRead.snapshot({ tenantId: identity.tenantId })
+    const snapshot = await repositories.procurementRead.snapshot({ tenantId: identity.tenantId, only: ['receivingDocs'] })
     return send(res, 200, snapshot.receivingDocs) || true
   }
 
