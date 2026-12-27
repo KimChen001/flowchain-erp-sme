@@ -48,7 +48,9 @@ test('PO currency follows the document; cancelled orders are excluded from open 
   await page.goto('/app/procurement/orders/PO-CANCELLED');
   await expect(page.getByTestId('po-line-cards')).toContainText('$2,400.00');
   await expect(page.getByTestId('po-line-cards')).toContainText('$12.00');
-  await expect(page.locator('body')).toContainText('Order cancelled; no receipt required');
+  // Its status says it; no line under it repeats that nothing is left to do.
+  await expect(page.getByTestId('document-header')).toContainText('Cancelled');
+  await expect(page.getByTestId('po-next-action')).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('¥');
   await expectEnglish(page);
   await page.goto('/app/procurement/orders/PO-EUR');
