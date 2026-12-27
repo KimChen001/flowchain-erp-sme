@@ -21,9 +21,16 @@ test('the header links only to where the order came from, and one step stands ou
   assert.match(links, /key: "source-pr"/)
   assert.match(links, /key: "source-rfq"/)
   assert.doesNotMatch(links, /查看收货单|查看采购发票|查看三单匹配/)
-  // The document is in the row of an approved order (print, send, mark
-  // issued) and once nothing can be received; the invoice once it comes next.
+  // The document is in the row while there is something to send (an approved
+  // order, a change) and once nothing can be received; the invoice once it
+  // comes next.
   assert.match(page, /testId: "record-bill"[^\n]*shown: !receivable && !approved, next: true/)
-  assert.match(page, /testId: "po-open-document"[^\n]*shown: approved \|\| !receivable, next: false/)
-  assert.match(page, /stepsInMenu\.length > 0 && <RowMenu label=\{copy\("更多"\)\} testId="po-more">/)
+  assert.match(page, /testId: "po-open-document"[^\n]*shown: approved \|\| unsentRevision\(selectedPO\) \|\| !\(receivable \|\| notYetApproved\), next: false/)
+  assert.match(page, /menu=\{orderChange\.item \|\| stepsInMenu\.length > 0 \?/)
+  // The menu closes on a choice, so the change window stands outside it.
+  assert.match(page, /\{orderChange\.dialog\}\s+<\/div>\}/)
+  // What to do next is one line under the buttons, not a fact, and is gone
+  // when the page says it already.
+  assert.match(page, /\{nextAction && <p [^\n]*data-testid="po-next-action">\{nextAction\}<\/p>\}/)
+  assert.doesNotMatch(page, /po-action-notes|copy\("当前下一步"\)/)
 })

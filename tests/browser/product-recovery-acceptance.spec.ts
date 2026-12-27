@@ -131,9 +131,9 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await page.getByTestId("po-open-document").click();
   await expect(page).toHaveURL(/\/app\/procurement\/orders\/LOCAL-DEMO-PO-002\/document$/);
 
-  // An approved invoice with no payment recorded: the order waits on payment.
+  // An approved invoice with no payment recorded: the payment says so, once.
   await page.goto("/app/procurement/orders/LOCAL-DEMO-PO-003");
-  await expect(page.getByTestId("po-next-action")).toHaveText("等待付款");
+  await expect(page.getByTestId("po-next-action")).toHaveCount(0);
   await expect(page.getByTestId("po-payment-status")).toHaveText("待付款");
   await expect(page.getByTestId("po-progress")).toContainText("全部收货");
   // Nothing in the match needs anyone, so it is one line until it is opened.

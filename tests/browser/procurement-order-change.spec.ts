@@ -28,6 +28,7 @@ test('an issued order is changed, approved, sent to the supplier and changed aga
 
   const page = buyer.page
   await page.goto('/app/procurement/orders/browser-change-po')
+  await page.getByTestId('po-more').click()
   await page.getByTestId('po-change').click()
   const dialog = page.getByRole('dialog', { name: 'Change PO-202612-0097' })
   await dialog.getByTestId('po-change-save').click()
@@ -61,7 +62,8 @@ test('an issued order is changed, approved, sent to the supplier and changed aga
   const waiting = page.getByTestId('po-waiting-change')
   await expect(waiting.getByTestId('po-waiting-change-list').getByRole('listitem')).toHaveText(['BROWSER-CRATE: quantity 10 → 12 ea', 'BROWSER-LID: new line, 3 ea at $2.50, expected Jan 15, 2027'])
   await expect(waiting.getByTestId('po-waiting-change-total')).toHaveText('Order total $150.00 → $177.50')
-  await expect(page.getByTestId('po-next-action')).toHaveText('A change is waiting for approval')
+  // The card says it waits, so no line under the buttons repeats it.
+  await expect(page.getByTestId('po-next-action')).toHaveCount(0)
   await expect(page.getByTestId('po-change')).toHaveCount(0)
   await expect(waiting.getByRole('button')).toHaveText(['Withdraw change'])
   expect(Number((await order()).totalAmount)).toBe(150)
@@ -103,6 +105,7 @@ test('an issued order is changed, approved, sent to the supplier and changed aga
 
   // A smaller order needs no approval.
   await page.reload()
+  await page.getByTestId('po-more').click()
   await page.getByTestId('po-change').click()
   await dialog.getByRole('button', { name: 'Remove BROWSER-STRAP · Browser Strap' }).click()
   await dialog.getByTestId('po-change-reason').fill('Straps come with the crates')
@@ -118,6 +121,7 @@ test('an issued order is changed, approved, sent to the supplier and changed aga
 
   // On a phone the dialog and the page fit.
   await page.setViewportSize({ width: 375, height: 812 })
+  await page.getByTestId('po-more').click()
   await page.getByTestId('po-change').click()
   await dialog.getByTestId('po-change-quantity-browser-change-1').fill('20')
   await expect(dialog.getByTestId('po-change-message')).toBeVisible()
@@ -135,6 +139,7 @@ test('an issued order is changed, approved, sent to the supplier and changed aga
   await expect(page.getByTestId('po-revision').first()).toContainText('Straps come with the crates')
   await page.getByTestId('po-revisions').scrollIntoViewIfNeeded()
   await shot(page, 'change-zh')
+  await page.getByTestId('po-more').click()
   await page.getByTestId('po-change').click()
   await expect(page.getByRole('dialog', { name: '修改 PO-202612-0097' })).toBeVisible()
   await shot(page, 'change-dialog-zh')

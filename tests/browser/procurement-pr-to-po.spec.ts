@@ -98,10 +98,12 @@ test('a manager takes a purchase request to an issued purchase order in the brow
   await expect(page.getByTestId('po-action-approve')).toHaveCount(0)
   await expect(page.getByTestId('po-action-issue')).toBeVisible()
   await page.getByTestId('po-action-issue').click()
-  // An issued PO still offers Change order and Close to a manager, so the panel stays; it
-  // now holds only those. (The panel is briefly absent while the page reloads, so
-  // waiting for it to vanish passed only when a poll hit that moment.)
-  await expect(page.getByTestId('po-workflow-actions').getByRole('button')).toHaveText(['Change order', 'Close PO'])
+  // An issued PO still offers a manager Change order and Close, both behind the dots.
+  await expect(page.getByTestId('po-action-issue')).toHaveCount(0)
+  await page.getByTestId('po-more').click()
+  await expect(page.getByTestId('po-change')).toHaveText('Change order')
+  await expect(page.getByTestId('po-action-close')).toHaveText('Close PO')
+  await page.keyboard.press('Escape')
   // The issue date in the workspace date format (en-US: "Nov 4, 2026").
   await expect(issuedField).toContainText(/[A-Z][a-z]{2} \d{1,2}, \d{4}/)
 
@@ -336,7 +338,15 @@ test('a line that skips the preferred supplier asks why, and the approver sees t
   await expect(page.getByTestId('pr-detail-line-quantity')).toHaveText('6 ea × $3.20')
   // The PO's header: "Purchase request" under the number, the main step first.
   await expect(page.getByTestId('document-header')).toContainText(`Purchase request · Requester: `)
-  await expect(page.getByTestId('pr-detail-actions').getByRole('button')).toHaveText(['Approve', 'Reject', 'Withdraw', 'Cancel request'])
+  await expect(page.getByTestId('pr-detail-actions').getByRole('button')).toHaveText(['Approve', 'Reject', 'Withdraw'])
+  // Cancelling waits behind the dots; its dialog stands outside the menu and
+  // gives the focus back to the dots.
+  await page.getByTestId('pr-more').click()
+  await page.getByTestId('pr-detail-cancel').click()
+  await expect(page.getByTestId('cancel-request-dialog')).toBeVisible()
+  await page.getByRole('button', { name: 'Go back' }).click()
+  await expect(page.getByTestId('cancel-request-dialog')).toHaveCount(0)
+  await expect(page.getByTestId('pr-more').locator('summary')).toBeFocused()
   await expect(page.getByTestId('pr-overview')).toContainText('Default need by')
   // The request opens by its number as well as by its id (design audit U-08).
   if (submitted.number) {
@@ -354,7 +364,7 @@ test('a line that skips the preferred supplier asks why, and the approver sees t
   await page.getByTestId('pr-detail-approve').click()
   await expect(page.getByText(`Approved ${number}`)).toBeVisible()
   // Request quotes (sourcing step 3) sits between the main step and Cancel.
-  await expect(page.getByTestId('pr-detail-actions').getByRole('button')).toHaveText(['Create purchase order', 'Request quotes', 'Cancel request'])
+  await expect(page.getByTestId('pr-detail-actions').getByRole('button')).toHaveText(['Create purchase order', 'Request quotes'])
   await page.getByTestId('pr-detail-create-po').click()
   await page.getByTestId('pr-convert-dialog').getByRole('button', { name: 'Create purchase order' }).click()
   await expect(page.getByText(new RegExp(`^Created PO-\\S+ from ${number}$`))).toBeVisible()

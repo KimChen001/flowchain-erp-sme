@@ -5,7 +5,7 @@ import { useRouteAvailability } from "../../../app/routeAvailability";
 import { ApiError, apiJson } from "../../../lib/api-client";
 import { useI18n } from "../../../i18n/I18n";
 import { usePermissionSet } from "../../../lib/usePermissionSet";
-import { listButtonClass } from "../../../components/ui/listLayout";
+import { RowMenu, listButtonClass, rowMenuItemClass } from "../../../components/ui/listLayout";
 import { useConfirm } from "../../../components/ui/ConfirmDialog";
 import { procurementErrorCode, procurementErrorText } from "../../procurement/procurementErrors";
 
@@ -16,6 +16,9 @@ export const poSecondaryButtonClass = `${listButtonClass.secondary} disabled:opa
 type WorkflowAction = "submit" | "approve" | "return-for-revision" | "reject" | "issue" | "cancel" | "close";
 // Rejecting or cancelling looks the same as on a purchase request (design audit U-17).
 const DANGER_ACTIONS = new Set<WorkflowAction>(["reject", "cancel"]);
+
+// What ends the order waits behind the dots, as on a sales order.
+const MENU_ACTIONS = new Set<WorkflowAction>(["cancel", "close"]);
 
 // Mirrors the server's PO command table: the actions each status allows and
 // the permission each needs. The server still checks both on every command.
@@ -71,7 +74,7 @@ const COPY: Record<string, [string, string]> = {
   doneCancel: ["Cancelled {po}", "已取消 {po}"],
   doneClose: ["Closed {po}", "已关闭 {po}"],
   failed: ["The purchase order could not be updated", "采购订单更新失败"],
-  issueNote: ["Print or save the PO document and send it yourself, then mark it issued.", "请打印或另存采购订单文件并自行发送，然后标记为已下达。"],
+  more: ["More", "更多"],
   receive: ["Receive", "收货"],
   changed: ["This purchase order was changed elsewhere, so nothing was done. It has been reloaded; check it and try again.", "该采购订单已在别处被更改，本次操作未执行。页面已重新加载，请核对后重试。"],
 };
@@ -91,8 +94,8 @@ export function PurchaseOrderWorkflowActions({
   version,
   canApprove = false,
   onChanged,
-  showNote = true,
   children = null,
+  menu = null,
 }: {
   poId: string;
   // The number the order shows (PO-202611-0009), for the message after an action.
@@ -104,10 +107,10 @@ export function PurchaseOrderWorkflowActions({
   // never meets a button the approval would refuse (design audit C4).
   canApprove?: boolean;
   onChanged: () => void;
-  // Off when the page shows the action notes on a line of their own.
-  showNote?: boolean;
-  // Shown after the step that moves the order on, before the ones that end it.
+  // Shown after the step that moves the order on.
   children?: ReactNode;
+  // Lines of the menu, before the ones that end the order.
+  menu?: ReactNode;
 }) {
   const { language } = useI18n();
   const tr = (key: string) => COPY[key][language === "en-US" ? 0 : 1];
@@ -115,8 +118,7 @@ export function PurchaseOrderWorkflowActions({
   const [busy, setBusy] = useState<WorkflowAction | "">("");
   const confirmDialog = useConfirm();
 
-  const actions = (ACTIONS_BY_STATUS[status] || []).filter((action) => permissions?.has(PERMISSION[action](status)) && ((action !== "approve" && action !== "reject") || canApprove));
-  if (!Number.isInteger(version) || !actions.length) return children;
+  const actions = (Number.isInteger(version) ? ACTIONS_BY_STATUS[status] || [] : []).filter((action) => permissions?.has(PERMISSION[action](status)) && ((action !== "approve" && action !== "reject") || canApprove));
 
   const run = async (action: WorkflowAction) => {
     let reason = "";
@@ -162,18 +164,19 @@ export function PurchaseOrderWorkflowActions({
       data-testid={`po-action-${action}`}
       disabled={Boolean(busy)}
       onClick={() => void run(action)}
-      className={PRIMARY_ACTIONS.has(action) ? listButtonClass.primary : DANGER_ACTIONS.has(action) ? listButtonClass.danger : poSecondaryButtonClass}
+      className={MENU_ACTIONS.has(action) ? `${rowMenuItemClass}${DANGER_ACTIONS.has(action) ? " text-red-700" : ""}` : PRIMARY_ACTIONS.has(action) ? listButtonClass.primary : DANGER_ACTIONS.has(action) ? listButtonClass.danger : poSecondaryButtonClass}
     >
       {tr(action)}
     </button>
   );
 
+  const inMenu = actions.filter((action) => MENU_ACTIONS.has(action));
   return (
-    <div data-testid="po-workflow-actions" className="flex flex-wrap items-center gap-2">
+    <div data-testid="po-workflow-actions" className="flex flex-wrap items-center gap-2 empty:hidden">
       {actions.filter((action) => PRIMARY_ACTIONS.has(action)).map(button)}
       {children}
-      {actions.filter((action) => !PRIMARY_ACTIONS.has(action)).map(button)}
-      {showNote && actions.includes("issue") && <span className="text-[11px] text-slate-500">{tr("issueNote")}</span>}
+      {actions.filter((action) => !PRIMARY_ACTIONS.has(action) && !MENU_ACTIONS.has(action)).map(button)}
+      {(menu || inMenu.length > 0) && <RowMenu label={tr("more")} testId="po-more">{menu}{inMenu.map(button)}</RowMenu>}
       {confirmDialog.element}
     </div>
   );
@@ -221,16 +224,4 @@ export function PurchaseOrderReceiveAction({ poId, status }: { poId: string; sta
       </button>
     </div>
   );
-}
-
-// What a person has to do outside FlowChain before an action, for a page that
-// shows it under the buttons: an order is sent by hand before it is marked
-// issued. The other buttons say what they do.
-export function usePurchaseOrderActionNotes({ status, version }: { status: string; version?: number }) {
-  const { language } = useI18n();
-  const tr = (key: string) => COPY[key][language === "en-US" ? 0 : 1];
-  const permissions = usePermissionSet();
-  const notes: string[] = [];
-  if (Number.isInteger(version) && (ACTIONS_BY_STATUS[status] || []).includes("issue") && permissions?.has(PERMISSION.issue(status))) notes.push(tr("issueNote"));
-  return notes;
 }

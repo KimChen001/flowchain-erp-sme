@@ -53,7 +53,7 @@ test('a request row opens by its number and has a More menu with the detail page
   assert.match(panel, /<EntityLink kind="purchase_request" id=\{pr\.id\} number=\{numberOf\(pr\)\} className=\{tableLinkClass\} \/>/)
   assert.match(panel, /<RowMenu label=\{tr\("more"\)\} testId=\{`pr-row-more-\$\{pr\.id\}`\}>/)
   // "Submit for approval" on the row too, as on the detail page and the PO.
-  const menu = panel.slice(panel.indexOf('<RowMenu label={tr("more")}'), panel.indexOf('</RowMenu>'))
+  const menu = panel.slice(panel.indexOf('<RowMenu label={tr("more")} testId={`pr-row-more'), panel.lastIndexOf('</RowMenu>'))
   assert.match(menu, /\{action === "submit" \? tr\("submitForApproval"\) : actionLabel\(action\)\}/)
 })
 
@@ -65,6 +65,10 @@ test('both detail headers put the main step first and reject or cancel in one re
   const po = read('src/modules/purchasing/components/PurchaseOrderWorkflowActions.tsx')
   assert.match(po, /const DANGER_ACTIONS = new Set<WorkflowAction>\(\["reject", "cancel"\]\)/)
   assert.match(po, /DANGER_ACTIONS\.has\(action\) \? listButtonClass\.danger : poSecondaryButtonClass/)
+  // What ends the record is the menu's last line, in red, as on a sales order.
+  assert.match(po, /const MENU_ACTIONS = new Set<WorkflowAction>\(\["cancel", "close"\]\)/)
+  assert.match(po, /testId="po-more">\{menu\}\{inMenu\.map\(button\)\}<\/RowMenu>/)
+  assert.match(panel, /canCancel && <RowMenu label=\{tr\("more"\)\} testId="pr-more">\{detailButton\("cancel"\)\}<\/RowMenu>/)
 })
 
 test('one word per idea: Need by, Buyer and Source PR (U-12)', () => {

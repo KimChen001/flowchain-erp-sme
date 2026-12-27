@@ -74,7 +74,11 @@ test('a draft order is edited, submitted, returned for changes and edited again'
   await page.route('**/api/me/localization', (route) => route.fulfill({ json: { languagePreference: 'zh-CN', defaultLanguage: 'en-US', effectiveLanguage: 'zh-CN', locale: 'en-US', timezone: 'America/New_York' } }))
   await page.reload()
   await expect(page.getByTestId('po-returned-reason')).toHaveText('退回修改： Cartons are not needed')
-  await expect(page.getByTestId('po-workflow-actions').getByRole('button')).toHaveText(['提交审批', '修改订单', '取消采购订单'])
+  await expect(page.getByTestId('po-workflow-actions').getByRole('button')).toHaveText(['提交审批', '修改订单'])
+  // What ends the order waits behind the dots.
+  await page.getByTestId('po-more').click()
+  await expect(page.getByTestId('po-action-cancel')).toHaveText('取消采购订单')
+  await page.keyboard.press('Escape')
   await page.getByTestId('po-edit-draft').click()
   await expect(page.getByRole('dialog', { name: '修改 PO-202612-0099' }).getByTestId('po-edit-form')).toContainText('订单总额$114.00')
   if (process.env.FLOWCHAIN_SHOTS) await page.screenshot({ path: `${process.env.FLOWCHAIN_SHOTS}/edit-zh.png` })

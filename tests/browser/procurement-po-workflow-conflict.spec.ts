@@ -19,6 +19,7 @@ test('a PO action refused for a stale version says the order changed and reloads
   }))
 
   await page.goto('/app/procurement/orders/browser-po')
+  await page.getByTestId('po-more').click()
   await expect(page.getByTestId('po-action-close')).toBeVisible()
   // The detail reloads only its own order.
   const reload = page.waitForRequest((req) => req.method() === 'GET' && req.url().endsWith('/api/purchase-orders-workbench/browser-po'))
@@ -27,7 +28,8 @@ test('a PO action refused for a stale version says the order changed and reloads
   await page.getByTestId('confirm-dialog-confirm').click()
   await reload
   await expect(page.getByText('This purchase order was changed elsewhere, so nothing was done. It has been reloaded; check it and try again.')).toBeVisible()
-  await expect(page.getByTestId('po-workflow-actions').getByRole('button')).toHaveText(['Change order', 'Close PO'])
+  await page.getByTestId('po-more').click()
+  await expect(page.getByTestId('po-action-close')).toBeEnabled()
 })
 
 // A role that may not see the audit log (a buyer) is told so on the order's

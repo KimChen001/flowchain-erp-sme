@@ -327,6 +327,11 @@ export function RowPopover({ summary, summaryClassName, panelClassName, closeOnC
   const close = () => {
     if (detailsRef.current) detailsRef.current.open = false;
   };
+  // Focus goes back to the dots, so a dialog the choice opens returns it there.
+  const choose = () => {
+    if (menuRef.current?.contains(document.activeElement)) detailsRef.current?.querySelector("summary")?.focus();
+    close();
+  };
   useLayoutEffect(() => {
     const details = detailsRef.current, menu = menuRef.current;
     const summary = details?.querySelector("summary");
@@ -337,7 +342,10 @@ export function RowPopover({ summary, summaryClassName, panelClassName, closeOnC
       const roomBelow = window.innerHeight - anchor.bottom;
       const up = roomBelow < menu.offsetHeight + gap + edge && anchor.top > roomBelow;
       const top = up ? anchor.top - gap - menu.offsetHeight : anchor.bottom + gap;
-      const left = Math.max(edge, Math.min(anchor.right - menu.offsetWidth, window.innerWidth - menu.offsetWidth - edge));
+      // Under the dots, towards the wider side: a header's menu opens to the
+      // right, a row's last cell to the left.
+      const start = anchor.left < window.innerWidth / 2 ? anchor.left : anchor.right - menu.offsetWidth;
+      const left = Math.max(edge, Math.min(start, window.innerWidth - menu.offsetWidth - edge));
       menu.style.left = `${left}px`;
       menu.style.top = `${top}px`;
       // A transformed ancestor would make "fixed" relative to itself.
@@ -382,7 +390,7 @@ export function RowPopover({ summary, summaryClassName, panelClassName, closeOnC
         ref={menuRef}
         className={`fixed z-50 whitespace-normal rounded-lg border border-slate-200 bg-white shadow-lg ${panelClassName}`}
         style={{ visibility: open ? "visible" : "hidden" }}
-        onClick={closeOnClick ? close : undefined}
+        onClick={closeOnClick ? choose : undefined}
       >
         {children}
       </div>

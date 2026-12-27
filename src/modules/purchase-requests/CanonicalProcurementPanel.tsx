@@ -33,7 +33,7 @@ import { BusinessEntityLink } from "../../components/business/BusinessEntityLink
 import { EntityLink } from "../../components/business/EntityLink";
 import { Reveal } from "../../components/motion/Motion";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -1292,6 +1292,8 @@ export default function CanonicalProcurementPanel({
     // An approved request can go out for quotes (sourcing step 3), for those
     // the server lets create an RFQ; the dialog says when one is already open.
     const canRequestQuotes = selected.status === "approved" && Boolean(permissions?.has(CREATE_RFQ_PERMISSION));
+    // Cancelling ends the request and waits behind the dots, as on an order.
+    const canCancel = detailActions.includes("cancel");
     const detailButton = (action: RequestAction) => (
       <button
         key={action}
@@ -1299,7 +1301,7 @@ export default function CanonicalProcurementPanel({
         data-testid={action === "generate-purchase-orders" ? "pr-detail-create-po" : `pr-detail-${action}`}
         disabled={busy}
         onClick={() => runDetailAction(action)}
-        className={DETAIL_PRIMARY.has(action) ? listButtonClass.primary : DANGER_ACTIONS.has(action) ? listButtonClass.danger : listButtonClass.secondary}
+        className={action === "cancel" ? `${rowMenuItemClass} text-red-700` : DETAIL_PRIMARY.has(action) ? listButtonClass.primary : DANGER_ACTIONS.has(action) ? listButtonClass.danger : listButtonClass.secondary}
       >
         {action === "submit" ? tr("submitForApproval") : actionLabel(action)}
       </button>
@@ -1324,10 +1326,11 @@ export default function CanonicalProcurementPanel({
           subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : "", selected.source === "automation" ? tr("byInstruction") : ""].filter(Boolean).join(" · ")}</span>}
           header={detailActions.length > 0 || canRequestQuotes ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="pr-detail-actions">
-              {/* The main step, then Request quotes, then the rest (Cancel request). */}
+              {/* The main step, then Request quotes, then the rest. */}
               {detailActions.filter((action) => DETAIL_PRIMARY.has(action)).map(detailButton)}
               {canRequestQuotes && <button type="button" data-testid="pr-detail-request-quotes" disabled={busy} onClick={() => setQuotesFor(selected.id)} className={listButtonClass.secondary}>{tr("requestQuotes")}</button>}
-              {detailActions.filter((action) => !DETAIL_PRIMARY.has(action)).map(detailButton)}
+              {detailActions.filter((action) => !DETAIL_PRIMARY.has(action) && action !== "cancel").map(detailButton)}
+              {canCancel && <RowMenu label={tr("more")} testId="pr-more">{detailButton("cancel")}</RowMenu>}
             </div>
           ) : undefined}
           factsTestId="pr-overview"

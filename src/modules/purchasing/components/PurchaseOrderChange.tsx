@@ -8,7 +8,7 @@ import { useI18n } from "../../../i18n/I18n";
 import { unitLabel } from "../../../i18n/unitLabels";
 import { A, Field, Modal, inputStyle } from "../../../components/ui";
 import { focusFirstInvalid } from "../../../components/ui/formLayout";
-import { listButtonClass } from "../../../components/ui/listLayout";
+import { listButtonClass, rowMenuItemClass } from "../../../components/ui/listLayout";
 import { procurementErrorCode, procurementErrorText } from "../../procurement/procurementErrors";
 import { ItemPicker, type PickerItem } from "../../sales/ItemPicker";
 import { draftFields, draftLineAmount, startedLines, typed, type DraftFieldName, type DraftLineFields, type OrderChangeStart } from "../draftOrderForm";
@@ -63,18 +63,19 @@ async function searchItems(text: string) {
   return { items: found.slice(0, SHOWN_ITEMS), itemsMore: found.length > SHOWN_ITEMS };
 }
 
-export function PurchaseOrderChange({ poId, number, status, changePending, onChanged }: { poId: string; number: string; status: string; changePending: boolean; onChanged: () => void }) {
+// The menu's line and its window: the menu closes on a choice, so the window
+// stands outside it.
+export function usePurchaseOrderChange({ poId, number, status, changePending, onChanged }: { poId: string; number: string; status: string; changePending: boolean; onChanged: () => void }) {
   const { language } = useI18n();
   const tr = (key: string) => COPY[key][language === "en-US" ? 0 : 1];
   const permissions = usePermissionSet();
-  const [open, setOpen] = useState(false);
-  if (!CHANGEABLE_STATUSES.has(status) || changePending || !permissions?.has("procurement.purchase_order.revise")) return null;
-  return (
-    <>
-      <button type="button" data-testid="po-change" onClick={() => setOpen(true)} className={listButtonClass.secondary}>{tr("change")}</button>
-      {open && <PurchaseOrderChangeDialog poId={poId} number={number} onClose={() => setOpen(false)} onChanged={onChanged} />}
-    </>
-  );
+  // The order the window is open for, so it never opens on the next one.
+  const [openFor, setOpenFor] = useState("");
+  if (!poId || !CHANGEABLE_STATUSES.has(status) || changePending || !permissions?.has("procurement.purchase_order.revise")) return { item: null, dialog: null };
+  return {
+    item: <button key="change" type="button" data-testid="po-change" onClick={() => setOpenFor(poId)} className={rowMenuItemClass}>{tr("change")}</button>,
+    dialog: openFor === poId ? <PurchaseOrderChangeDialog poId={poId} number={number} onClose={() => setOpenFor("")} onChanged={onChanged} /> : null,
+  };
 }
 
 // start, keyFor and onSaved are the assistant's (OrderChangeWindow): what the

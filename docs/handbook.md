@@ -329,7 +329,7 @@ itself when its condition changes materially.
 - A submitted request offers **Approve** and **Reject** (asks "Why is it rejected?") only to someone who may approve it (section 10). It also offers **Withdraw**, which asks you to confirm and returns the request to draft.
 - **Cancel request** asks "Why is it cancelled?". A request can be cancelled until it becomes a purchase order, and a cancelled one cannot be reopened.
 - A rejected request offers **Return to draft**, to revise it and submit it again.
-- A draft's page has **Edit**, **Submit for approval** and **Cancel request**.
+- A draft's page has **Submit for approval** and **Edit**; **Cancel request** is under **⋯**.
 
 **3. Purchase order.**
 - On an approved request choose **Create purchase order**. A dialog first lists the orders it will make, one per supplier, currency and warehouse, with their lines and amounts, and says whether they start approved or as drafts.
@@ -338,13 +338,13 @@ itself when its condition changes materially.
 - With the default review policy the order is approved with the request. Otherwise it starts as a draft: **Submit for approval**, then **Approve**.
 - A draft order offers **Edit order**: change each line's quantity, unit price (if you may see prices) and expected date, or take a line off. The dialog shows the new total before you choose **Save changes**. An order keeps at least one line, and items cannot be added to it. Taking a line off does not reopen its purchase request.
 - An order waiting for approval offers **Return for changes** to anyone who may edit orders. It asks what needs to change and makes the order a draft again; the reason shows on the draft until it is submitted again. An approved or issued order is changed with **Change order** instead (next).
-- An approved, issued or partially received order offers **Change order** to anyone who may edit orders: change a line's quantity or unit price, take off a line nothing was received on, add a line, or change the warehouse while nothing has arrived. It asks why. Promised dates are changed under **Promised dates**.
+- An approved, issued or partially received order offers **Change order**, under **⋯**, to anyone who may edit orders: change a line's quantity or unit price, take off a line nothing was received on, add a line, or change the warehouse while nothing has arrived. It asks why. Promised dates are changed under **Promised dates**.
   - A change that makes the order bigger (a higher quantity, a new line or a higher total) waits for approval, and the dialog says so. Until then the order stays as it is and receiving goes on. The waiting change is shown at the top of the order's page and on Today: someone who may approve orders chooses **Approve change** or **Reject change** (asks why), and whoever asked can **Withdraw change**. Nobody approves their own change, unless no one else may.
   - Any other change takes effect when it is saved.
   - A quantity cannot go below what was received or invoiced. The price of a line already on a supplier invoice cannot change: lower the line to the invoiced quantity and add a line at the new price. Goods already received keep the price they were received at.
   - Each change that takes effect gets a number (Rev 1, Rev 2) and is listed under **Order revisions**. The PO document prints the number and marks what changed. FlowChain does not send it: send the document to the supplier, then choose **Mark Rev 1 as sent**.
 - Whoever edited an order cannot approve it, unless no one else may (section 10).
-- Other order actions are **Reject**, **Cancel PO** and **Close PO**, each asking why. Close PO ends an order whose remaining quantity will not come.
+- Other order actions are **Reject** and, under **⋯**, **Cancel PO** and **Close PO**, each asking why. Close PO ends an order whose remaining quantity will not come.
 - When only one line will not be finished and others are still coming, choose **Close remainder** under that line's status on an issued order. It asks why and takes the same permission as Close PO. The line shows what was closed and the reason, nothing more can be received on it, and the order is fully received once its other lines are. It waits for a receipt still being prepared for that line, and for an invoice difference on it still to review. The last line still to come is closed with Close PO.
 - When every order made from a request is cancelled or rejected, the request is approved again, so it can be ordered again.
 - An order with a supplier invoice that is not cancelled cannot be cancelled. An order cannot be closed while one of its invoices has a match difference still to review.
