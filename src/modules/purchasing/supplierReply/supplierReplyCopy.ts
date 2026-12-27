@@ -20,7 +20,7 @@ export const SUPPLIER_REPLY_COPY = {
   loadFailed: ["Supplier replies could not be loaded.", "供应商回复加载失败。"],
   pasteFailed: ["The reply could not be saved", "回复保存失败"],
   earlier: ["Earlier replies ({n})", "之前的回复（{n}）"],
-  none: ["No supplier replies recorded on this order yet.", "该订单尚未记录供应商回复。"],
+  none: ["None yet", "暂无"],
 
   // The card's head.
   title: ["Supplier reply", "供应商回复"],

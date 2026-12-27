@@ -1,15 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Save, Search, ShieldCheck, X } from 'lucide-react';
+import { ChevronDown, Plus, Save, ShieldCheck, X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
-import { A, Card, RecoveryActions } from '../../components/ui';
+import { A, Card, Field, RecoveryActions, inputStyle } from '../../components/ui';
+import { ListSearchCard, ResetButton } from '../../components/ui/listLayout';
+import { AuditEntryList } from './AuditEntryList';
 import { BusinessEntityLink } from '../../components/business/BusinessEntityLink';
 import { businessEntityRouteRegistry, type BusinessEntityType } from '../../components/business/businessEntityRoutes';
-import { fetchAiWorkspaceStatus, fetchSettingsAudit, fetchSettingsRuntime, saveSettingsSection, type AiWorkspaceStatus, type SettingsAuditEntry, type SettingsRuntime } from './settingsRuntime';
+import { AUDIT_PAGE, fetchAiWorkspaceStatus, fetchSettingsAudit, fetchSettingsRuntime, saveSettingsSection, type AiWorkspaceStatus, type SettingsAuditEntry, type SettingsRuntime } from './settingsRuntime';
 import WorkspaceSettings from './WorkspaceSettings';
 import { isTranslationKey, useI18n } from '../../i18n/I18n';
 import { auditEntityIdText, auditEntityLabel, auditSummaryText } from '../../i18n/auditSummaries';
 import { roleLabel } from '../../../shared/roles.mjs';
 import CustomFieldsSettings from './CustomFieldsSettings';
+import { Reveal } from '../../components/motion/Motion';
 import { DOCUMENT_NUMBER_PREFIX_PATTERN, DOCUMENT_NUMBER_TYPES, formatDocumentNumber, numberingPeriod } from '../../../shared/document-numbering.mjs';
 
 type View = Exclude<keyof SettingsRuntime, 'modules' | 'advanced'> | 'audit';
@@ -60,6 +63,8 @@ const AUDIT_ACTIONS: Record<string, [string, string]> = {
   purchase_order_change_approved: ['Order change approved', '已批准订单变更'], purchase_order_change_rejected: ['Order change rejected', '已驳回订单变更'],
   purchase_order_change_withdrawn: ['Order change withdrawn', '已撤回订单变更'], purchase_order_revision_sent: ['Order revision sent to the supplier', '订单修订版已发给供应商'],
   purchase_order_imported: ['Open purchase order imported', '已导入未完成的采购订单'],
+  purchase_order_history_removed: ['Imported order history removed', '已移除导入的历史采购订单'],
+  sales_order_imported: ['Past sales order imported', '已导入历史销售订单'], sales_order_history_removed: ['Imported order history removed', '已移除导入的历史销售订单'],
   receiving_posted: ['Receipt posted', '收货单已过账'], receiving_reversed: ['Receipt reversed', '收货单已冲销'],
   supplier_invoice_created: ['Supplier invoice created', '已创建采购发票'], supplier_invoice_submitted: ['Supplier invoice submitted', '已提交采购发票'],
   supplier_invoice_matched: ['Supplier invoice matched', '采购发票已匹配'], supplier_invoice_approved: ['Supplier invoice approved', '已批准采购发票'],
@@ -71,6 +76,7 @@ const AUDIT_ACTIONS: Record<string, [string, string]> = {
   create_sales_order_draft: ['Sales order draft created', '销售订单草稿已创建'], revise_sales_order_draft: ['Sales order draft revised', '销售订单草稿已修改'],
   confirm_sales_order: ['Sales order confirmed', '销售订单已确认'], hold_sales_order: ['Sales order put on hold', '销售订单已暂停'],
   resume_sales_order: ['Sales order resumed', '销售订单已恢复'], sales_order_cancelled: ['Sales order cancelled', '销售订单已取消'],
+  sales_order_remainder_closed: ['Rest of a sales order closed', '销售订单剩余数量已关闭'], sales_order_reopened: ['Sales order reopened', '销售订单已重新打开'], sales_order_changed: ['Sales order changed', '销售订单已修改'],
   sales_inventory_reserved: ['Stock reserved for a sales order', '已为销售订单预留库存'], sales_reservation_released: ['Stock reservation released', '已释放库存预留'],
   shipment_draft_created: ['Shipment created', '发货单已创建'], shipment_draft_cancelled: ['Shipment cancelled', '发货单已取消'],
   sales_shipment_posted: ['Shipment posted', '发货单已过账'], sales_shipment_reversed: ['Shipment reversed', '发货单已冲销'],
@@ -89,13 +95,12 @@ const humanizeCode = (code: string) => {
 const AI_LEVELS = ['allow', 'review_required', 'draft_only', 'deny'] as const;
 const splitRoles = (value: string) => value.split(/[、,，]\s*/).map((role) => role.trim()).filter(Boolean);
 
-const sectionDescriptions: Record<View, { en: string; zh: string }> = {
+const sectionDescriptions: Record<Exclude<View, 'audit'>, { en: string; zh: string }> = {
   company: { en: 'Basic information for this workspace.', zh: '维护当前业务空间的基础信息。' },
   roles: { en: 'Manage members, roles and whether they are active.', zh: '管理访问成员、角色和启用状态。' },
-  numbering: { en: 'Each document FlowChain issues is numbered prefix-year-month-sequence when it is saved. Set the prefixes here.', zh: 'FlowChain 开出的每张单据在保存时按“前缀-年月-流水号”自动编号。可在此设置前缀。' },
-  review: { en: 'Purchase order approval, supplier follow-up email and invoice matching tolerances are in effect. The other review settings are not in effect yet.', zh: '采购订单审批、供应商催货邮件和发票匹配容差已生效；其他复核设置尚未生效。' },
-  ai: { en: 'Set each AI capability to allowed, allowed after review, or not allowed.', zh: '按能力设置允许、复核或禁止等级。' },
-  audit: { en: 'Search recorded settings and business audit entries.', zh: '检索真实设置与业务审计记录。' },
+  numbering: { en: 'Documents are numbered when saved: prefix-year-month-sequence. A new prefix applies to new documents.', zh: '单据保存时自动编号：前缀-年月-流水号。新前缀只用于之后的单据。' },
+  review: { en: 'Approvals, supplier emails and invoice matching.', zh: '审批、供应商邮件和发票匹配。' },
+  ai: { en: 'The assistant and the AI features of this workspace.', zh: '本工作区的助手和 AI 功能。' },
 };
 
 const TOLERANCE_FIELDS = [
@@ -115,20 +120,32 @@ function toleranceError(key: ToleranceKey, value: string | undefined): Translati
   return null;
 }
 
-function NotInEffect({ children }: { children: React.ReactNode }) {
+// The parts of a settings page: parted by a hairline, not boxed again inside the card.
+const sectionClass = 'border-t border-slate-100 pt-4 first:border-0 first:pt-0';
+const sectionTitleClass = 'text-[15px] font-semibold';
+
+// Settings FlowChain does not use yet: one closed line that says so, opened to
+// read what is stored (owner 12/26: no coloured warning box over controls that
+// cannot be used).
+function NotInEffect({ title, children }: { title: string; children: React.ReactNode }) {
   const { t } = useI18n();
-  return <div data-testid="settings-not-in-effect">
-    <div role="note" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><span className="font-semibold">{t('settings.notInEffect')}</span> · {t('settings.notInEffectDetail')}</div>
-    <fieldset disabled className="opacity-70">{children}</fieldset>
-  </div>;
+  const [open, setOpen] = useState(false);
+  return <section data-testid="settings-not-in-effect" className={sectionClass}>
+    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="settings-not-in-effect-toggle" className="-mx-2 flex w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-slate-50">
+      <span className={sectionTitleClass} style={{ color: A.label }}>{title}</span>
+      <span className="ml-auto text-xs" style={{ color: A.sub }}>{t('settings.notInEffect')}</span>
+      <ChevronDown size={16} className="shrink-0 transition-transform duration-200" style={{ color: A.sub, transform: open ? 'rotate(180deg)' : undefined }} aria-hidden="true" />
+    </button>
+    <Reveal open={open}><p className="pb-3 pt-1 text-xs" style={{ color: A.sub }}>{t('settings.notInEffectDetail')}</p><fieldset disabled className="opacity-70">{children}</fieldset></Reveal>
+  </section>;
 }
 
 const fieldClass = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-400';
 const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50';
 
-function Header({ view, dirty, saving, invalid, onSave, onCancel }: { view: View; dirty?: boolean; saving?: boolean; invalid?: boolean; onSave?: () => void; onCancel?: () => void }) {
+function Header({ view, dirty, saving, invalid, onSave, onCancel }: { view: Exclude<View, 'audit'>; dirty?: boolean; saving?: boolean; invalid?: boolean; onSave?: () => void; onCancel?: () => void }) {
   const { t, language } = useI18n();
-  const key = ({ company: 'settings.company', roles: 'settings.roles', numbering: 'settings.numbering', review: 'settings.review', ai: 'settings.ai', audit: 'settings.audit' } as const)[view];
+  const key = ({ company: 'settings.company', roles: 'settings.roles', numbering: 'settings.numbering', review: 'settings.review', ai: 'settings.ai' } as const)[view];
   const title = t(key);
   const description = sectionDescriptions[view][language === 'en-US' ? 'en' : 'zh'];
   return <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -148,9 +165,6 @@ function Numbering({ value, onChange, timezone }: { value: SettingsRuntime['numb
   const prefixes = value.rules.map(rule => rule.prefix.toUpperCase());
   const byRule = new Map<string, (typeof DOCUMENT_NUMBER_TYPES)[number]>(DOCUMENT_NUMBER_TYPES.map(entry => [entry.ruleId, entry]));
   return <div className="space-y-3" data-testid="settings-numbering-rules">
-    <div role="note" className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs leading-5 text-blue-900">
-      {say('Numbers are assigned by FlowChain when a document is saved and cannot be edited. The sequence restarts each month (workspace time) and grows past four digits when needed. Existing documents keep their numbers; a changed prefix applies to new documents. Supplier invoices keep the supplier\'s own invoice number.', '单据保存时由 FlowChain 自动编号，不能手动修改。流水号每月（按工作区时间）重新开始，超过四位时自动增加位数。已有单据保留原编号；修改前缀只影响之后新建的单据。采购发票沿用供应商自己的发票号。')}
-    </div>
     <div className="overflow-x-auto rounded-xl border border-slate-200">
       <table className="w-full min-w-[640px] text-left text-sm">
         <thead><tr className="border-b border-slate-100 text-xs" style={{ color: A.gray1 }}>
@@ -192,27 +206,27 @@ function Review({ value, onChange }: { value: SettingsRuntime['review']; onChang
   const [amount, setAmount] = useState(120000); const requires = value.enabled && amount >= value.amountThreshold;
   const approvesPo = value.approvedRequestApprovesPurchaseOrder !== false;
   const supplierEmail = value.supplierFollowUpEmail === true;
-  return <div className="space-y-6"><section data-testid="settings-review-po-approval" className="rounded-xl border border-slate-200 p-4">
-    <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-medium" style={{ color: A.label }}>{t('settings.poApproval')}</h2><span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">{t('settings.inEffect')}</span></div>
+  return <div className="space-y-5"><section data-testid="settings-review-po-approval" className={sectionClass}>
+    <h2 className={sectionTitleClass} style={{ color: A.label }}>{t('settings.poApproval')}</h2>
     <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" data-testid="settings-approved-request-approves-po" className="mt-1" checked={approvesPo} onChange={e => onChange({ ...value, approvedRequestApprovesPurchaseOrder: e.target.checked })} /><span><span style={{ color: A.label }}>{t('settings.approvedRequestApprovesPo')}</span><span className="mt-1 block" style={{ color: A.sub }}>{t(approvesPo ? 'settings.approvedRequestApprovesPoOn' : 'settings.approvedRequestApprovesPoOff')}</span></span></label>
   </section>
-  <section data-testid="settings-review-supplier-email" className="rounded-xl border border-slate-200 p-4">
-    <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-medium" style={{ color: A.label }}>{t('settings.supplierEmail')}</h2><span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">{t('settings.inEffect')}</span></div>
+  <section data-testid="settings-review-supplier-email" className={sectionClass}>
+    <h2 className={sectionTitleClass} style={{ color: A.label }}>{t('settings.supplierEmail')}</h2>
     <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" data-testid="settings-supplier-email" className="mt-1" checked={supplierEmail} onChange={e => onChange({ ...value, supplierFollowUpEmail: e.target.checked })} /><span><span style={{ color: A.label }}>{t('settings.supplierEmailToggle')}</span><span className="mt-1 block" style={{ color: A.sub }}>{t(supplierEmail ? 'settings.supplierEmailOn' : 'settings.supplierEmailOff')}</span></span></label>
   </section>
-  <section data-testid="settings-review-tolerances" className="rounded-xl border border-slate-200 p-4">
-    <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-medium" style={{ color: A.label }}>{t('settings.matchingTolerances')}</h2><span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">{t('settings.inEffect')}</span></div>
+  <section data-testid="settings-review-tolerances" className={sectionClass}>
+    <h2 className={sectionTitleClass} style={{ color: A.label }}>{t('settings.matchingTolerances')}</h2>
     <p className="mt-1 text-sm" style={{ color: A.sub }}>{t('settings.matchingTolerancesHelp')}</p>
     <div className="mt-4 grid gap-4 md:grid-cols-2">{TOLERANCE_FIELDS.map(field => { const error = toleranceError(field.key, value[field.key]); const inputId = `settings-${field.key}`; const helpId = `${inputId}-help`; return <div key={field.key} className="text-sm"><label htmlFor={inputId}>{t(field.label)}</label><input id={inputId} inputMode="decimal" aria-invalid={Boolean(error)} aria-describedby={helpId} className={`${fieldClass} mt-1 ${error ? 'border-red-400' : ''}`} value={value[field.key] ?? ''} onChange={e => onChange({ ...value, [field.key]: e.target.value })} /><span id={helpId} className={`mt-1 block text-xs ${error ? 'text-red-600' : 'text-slate-500'}`}>{error ? t(error) : t(field.help)}</span></div>; })}</div>
   </section>
-  <section><h2 className="text-lg mb-3 font-medium" style={{ color: A.label }}>{t('settings.otherReviewSettings')}</h2><NotInEffect><div className="grid gap-5 lg:grid-cols-[1fr_320px]"><div className="grid gap-4 md:grid-cols-2">
+  <NotInEffect title={t('settings.otherReviewSettings')}><div className="grid gap-5 lg:grid-cols-[1fr_320px]"><div className="grid gap-4 md:grid-cols-2">
     <label className="text-sm">{t('settings.amountThreshold')}<input type="number" className={`${fieldClass} mt-1`} value={value.amountThreshold} onChange={e => onChange({ ...value, amountThreshold: Number(e.target.value) })} /></label>
     <label className="text-sm">{t('settings.inventoryTolerance')}<input type="number" className={`${fieldClass} mt-1`} value={value.inventoryTolerancePercent} onChange={e => onChange({ ...value, inventoryTolerancePercent: Number(e.target.value) })} /></label>
     <div className="text-sm">{t('settings.riskLevels')}<div className={`${fieldClass} mt-1 bg-slate-50`}>{riskNames || t('settings.none')}</div></div>
     <div className="text-sm">{t('settings.reviewerRoles')}<div className={`${fieldClass} mt-1 bg-slate-50`} title={value.reviewerRoles.join(', ')}>{reviewerNames || t('settings.none')}</div></div>
     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.enabled} onChange={e => onChange({ ...value, enabled: e.target.checked })} />{t('settings.enableReview')}</label>
     <div className="md:col-span-2"><div className="mb-2 text-sm font-medium">{t('settings.reviewPolicyList')}</div><div className="grid gap-2">{(value.policies || []).map(policy => <label key={policy.id} className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 text-sm"><input type="checkbox" checked={policy.enabled} onChange={e => onChange({ ...value, policies: value.policies.map(row => row.id === policy.id ? { ...row, enabled: e.target.checked } : row) })} />{labelFor(t, 'settings.policy', policy.id, policy.name)}</label>)}</div></div>
-  </div><div className="rounded-xl bg-slate-50 p-4"><div className="font-medium">{t('settings.policySimulation')}</div><label className="mt-3 block text-xs">{t('settings.simulatedAmount')}<input type="number" className={`${fieldClass} mt-1`} value={amount} onChange={e => setAmount(Number(e.target.value))} /></label><div className={`mt-3 rounded-lg p-3 text-sm ${requires ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>{requires ? t('settings.reviewRequired', { roles: reviewerNames }) : t('settings.standardFlow')}</div></div></div></NotInEffect></section></div>;
+  </div><div className="rounded-xl bg-slate-50 p-4"><div className="font-medium">{t('settings.policySimulation')}</div><label className="mt-3 block text-xs">{t('settings.simulatedAmount')}<input type="number" className={`${fieldClass} mt-1`} value={amount} onChange={e => setAmount(Number(e.target.value))} /></label><div className={`mt-3 rounded-lg p-3 text-sm ${requires ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-800'}`}>{requires ? t('settings.reviewRequired', { roles: reviewerNames }) : t('settings.standardFlow')}</div></div></div></NotInEffect></div>;
 }
 
 // The AI features switch, in effect: off by default; on, the assistant may call
@@ -223,8 +237,8 @@ function AiModelSwitch({ value, onChange }: { value: SettingsRuntime['ai']; onCh
   const [failed, setFailed] = useState(false);
   useEffect(() => { fetchAiWorkspaceStatus().then(setStatus).catch(() => setFailed(true)); }, []);
   const money = (amount: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' }).format(amount);
-  return <section data-testid="settings-ai-model" className="mb-5 space-y-3 rounded-xl border border-slate-200 p-4">
-    <div className="flex flex-wrap items-center gap-2"><h2 className="text-lg font-medium" style={{ color: A.label }}>{t('settings.aiModel')}</h2><span className="rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-700">{t('settings.inEffect')}</span></div>
+  return <section data-testid="settings-ai-model" className="space-y-3">
+    <h2 className={sectionTitleClass} style={{ color: A.label }}>{t('settings.aiModel')}</h2>
     <p className="text-sm text-slate-600">{t('settings.aiModelHelp')}</p>
     <label className="flex items-center gap-2 text-sm font-medium"><input id="settings-ai-model-toggle" type="checkbox" checked={value.modelAssistEnabled === true} onChange={e => onChange({ ...value, modelAssistEnabled: e.target.checked })} />{t('settings.aiModelToggle')}</label>
     <p className="text-xs text-slate-500">{t('settings.aiModelData')}</p>
@@ -241,11 +255,11 @@ function AiModelSwitch({ value, onChange }: { value: SettingsRuntime['ai']; onCh
 function AiGovernance({ value, onChange }: { value: SettingsRuntime['ai']; onChange: (v: SettingsRuntime['ai']) => void }) {
   const { t } = useI18n();
   // Option values are the stored level codes; only the labels are translated.
-  return <><div className="space-y-2">{value.capabilities.map(cap => <div key={cap.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4"><div className="font-medium" title={`${t('settings.capabilityId')}: ${cap.id}`}>{labelFor(t, 'settings.capability', cap.id, cap.label)}</div><select aria-label={labelFor(t, 'settings.capability', cap.id, cap.label)} className={`${fieldClass} max-w-[220px]`} value={cap.level} onChange={e => onChange({ ...value, capabilities: value.capabilities.map(x => x.id === cap.id ? { ...x, level: e.target.value } : x) })}>{AI_LEVELS.map(level => <option key={level} value={level}>{t(`settings.level.${level}` as TranslationKey)}</option>)}</select></div>)}</div><div className="mt-4 flex flex-wrap gap-6 rounded-xl bg-slate-50 p-4 text-sm"><label><input type="checkbox" checked={value.evidenceRequired} onChange={e => onChange({ ...value, evidenceRequired: e.target.checked })} /> {t('settings.evidenceRequired')}</label><label>{t('settings.retentionDays')} <input type="number" className="ml-2 w-24 rounded border px-2 py-1" value={value.retainDays} onChange={e => onChange({ ...value, retainDays: Number(e.target.value) })} /></label></div></>;
+  return <><div>{value.capabilities.map(cap => <div key={cap.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 py-2.5 first:border-0"><div className="text-sm font-medium" title={`${t('settings.capabilityId')}: ${cap.id}`}>{labelFor(t, 'settings.capability', cap.id, cap.label)}</div><select aria-label={labelFor(t, 'settings.capability', cap.id, cap.label)} className={`${fieldClass} max-w-[220px]`} value={cap.level} onChange={e => onChange({ ...value, capabilities: value.capabilities.map(x => x.id === cap.id ? { ...x, level: e.target.value } : x) })}>{AI_LEVELS.map(level => <option key={level} value={level}>{t(`settings.level.${level}` as TranslationKey)}</option>)}</select></div>)}</div><div className="mt-4 flex flex-wrap gap-6 rounded-xl bg-slate-50 p-4 text-sm"><label><input type="checkbox" checked={value.evidenceRequired} onChange={e => onChange({ ...value, evidenceRequired: e.target.checked })} /> {t('settings.evidenceRequired')}</label><label>{t('settings.retentionDays')} <input type="number" className="ml-2 w-24 rounded border px-2 py-1" value={value.retainDays} onChange={e => onChange({ ...value, retainDays: Number(e.target.value) })} /></label></div></>;
 }
 
 function Audit() {
-  const { t, language, formatDateTime } = useI18n();
+  const { t, language, formatDateTime, formatNumber } = useI18n();
   const english = language === 'en-US';
   const moduleName = (code: string) => AUDIT_MODULES[code]?.[english ? 0 : 1] || humanizeCode(code);
   // Entity types (snake_case or class names) as words; session, link and
@@ -265,20 +279,42 @@ function Audit() {
   const recordLabel = params.get('entityLabel') || '';
   const recordName = [entityName(recordType), recordLabel || entityId(recordType, recordId)].filter(Boolean).join(' ');
   const clearRecord = () => { const next = new URLSearchParams(params); for (const key of ['entityType', 'entityId', 'entityLabel']) next.delete(key); setParams(next, { replace: true }); };
-  const [entries, setEntries] = useState<SettingsAuditEntry[]>([]); const [query, setQuery] = useState(''); const [module, setModule] = useState(''); const [expanded, setExpanded] = useState<string | null>(null);
-  useEffect(() => { fetchSettingsAudit(recordFilter || {}).then(setEntries).catch(() => setEntries([])); }, [recordType, recordId]);
+  const [entries, setEntries] = useState<SettingsAuditEntry[]>([]); const [query, setQuery] = useState(''); const [module, setModule] = useState('');
+  // Whether older entries may be left, and loading them.
+  const [older, setOlder] = useState<'none' | 'more' | 'loading' | 'failed'>('none');
+  useEffect(() => { let current = true; fetchSettingsAudit(recordFilter || {}).then(rows => { if (!current) return; setEntries(rows); setOlder(rows.length < AUDIT_PAGE ? 'none' : 'more'); }).catch(() => { if (current) { setEntries([]); setOlder('none'); } }); return () => { current = false; }; }, [recordType, recordId]);
+  const loadOlder = () => { setOlder('loading'); fetchSettingsAudit(recordFilter || {}, entries[entries.length - 1]).then(rows => { setEntries(shown => [...shown, ...rows]); setOlder(rows.length < AUDIT_PAGE ? 'none' : 'more'); }).catch(() => setOlder('failed')); };
   const filtered = useMemo(() => entries.filter(e => (!module || e.module === module) && (!query || JSON.stringify(e).toLowerCase().includes(query.toLowerCase()))), [entries, query, module]);
-  return <>{recordFilter && <div className="mb-3 flex flex-wrap items-center gap-2 text-xs" data-testid="audit-record-filter"><span className="text-slate-500">{english ? 'Showing entries for' : '仅显示此记录的审计条目：'}</span><button type="button" onClick={clearRecord} aria-label={english ? `Remove filter: ${recordName}` : `移除筛选：${recordName}`} className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 font-medium text-blue-700 hover:bg-blue-100">{recordName}<X size={12} aria-hidden /></button></div>}<div className="mb-4 flex flex-wrap gap-2"><label className="relative min-w-[260px] flex-1"><Search className="absolute left-3 top-2.5 text-slate-400" size={16} /><input aria-label={t('settings.searchAudit')} className={`${fieldClass} pl-9`} value={query} onChange={e => setQuery(e.target.value)} placeholder={t('settings.auditPlaceholder')} /></label><select aria-label={t('settings.moduleFilter')} className={`${fieldClass} w-44`} value={module} onChange={e => setModule(e.target.value)}><option value="">{t('settings.allModules')}</option>{[...new Set(entries.map(e => e.module))].map(x => <option key={x} value={x}>{moduleName(x)}</option>)}</select></div><div className="space-y-2">{filtered.map(entry => { const type = entry.entity?.type as BusinessEntityType | undefined; return <div key={entry.id} className="rounded-xl border border-slate-200 p-4"><button className="w-full text-left" onClick={() => setExpanded(expanded === entry.id ? null : entry.id)}><div className="flex flex-wrap justify-between gap-2"><span className="font-medium" title={actionName(entry.action)}>{auditSummaryText(entry, language)}</span><time className="text-xs text-slate-500" dateTime={entry.timestamp}>{entry.timestamp && !Number.isNaN(new Date(entry.timestamp).getTime()) ? formatDateTime(entry.timestamp) : entry.timestamp}</time></div><div className="mt-1 text-xs text-slate-500">{entry.actor?.name || t('settings.systemActor')} · <span>{moduleName(entry.module)}</span>{entry.entity?.type ? <> · <span>{entityName(entry.entity.type)}</span> <span>{recordLabel && entry.entity.type === recordType && entry.entity.id === recordId ? recordLabel : entityId(entry.entity.type, entry.entity.id || '')}</span></> : null}</div></button>{expanded === entry.id && <div className="mt-3 grid gap-3 border-t border-slate-100 pt-3 md:grid-cols-2"><pre className="overflow-auto rounded-lg bg-slate-50 p-3 text-xs">{t('settings.before')}{`\n`}{JSON.stringify(entry.before, null, 2)}</pre><pre className="overflow-auto rounded-lg bg-slate-50 p-3 text-xs">{t('settings.after')}{`\n`}{JSON.stringify(entry.after, null, 2)}</pre>{entry.entity?.id && type && type in businessEntityRouteRegistry && <BusinessEntityLink entityType={type} entityId={entry.entity.id}>{t('settings.openEntity')}</BusinessEntityLink>}</div>}</div>; })}{!filtered.length && <div className="py-12 text-center text-sm text-slate-500">{t('settings.noAudit')}</div>}</div></>;
+  const under = (entry: SettingsAuditEntry) => {
+    const type = entry.entity?.type || '', id = entry.entity?.id || '';
+    const record = type ? [entityName(type), recordLabel && type === recordType && id === recordId ? recordLabel : entityId(type, id)].filter(Boolean).join(' ') : '';
+    return [entry.actor?.name || t('settings.systemActor'), moduleName(entry.module), record].filter(Boolean).join(' · ');
+  };
+  const link = (entry: SettingsAuditEntry) => {
+    const type = entry.entity?.type as BusinessEntityType | undefined;
+    return entry.entity?.id && type && type in businessEntityRouteRegistry ? <BusinessEntityLink entityType={type} entityId={entry.entity.id}>{t('settings.openEntity')}</BusinessEntityLink> : null;
+  };
+  const reset = () => { setQuery(''); setModule(''); clearRecord(); };
+  return <div className="space-y-5">
+    <ListSearchCard title={t('settings.searchAudit')} activeFilters={(module ? 1 : 0) + (recordFilter ? 1 : 0)} actions={<ResetButton onClick={reset} />}>
+      <Field label={t('settings.searchAudit')}><input aria-label={t('settings.searchAudit')} value={query} onChange={e => setQuery(e.target.value)} placeholder={t('settings.auditPlaceholder')} style={inputStyle} /></Field>
+      <Field label={t('settings.moduleFilter')}><select aria-label={t('settings.moduleFilter')} value={module} onChange={e => setModule(e.target.value)} style={inputStyle}><option value="">{t('settings.allModules')}</option>{[...new Set(entries.map(e => e.module))].map(x => <option key={x} value={x}>{moduleName(x)}</option>)}</select></Field>
+    </ListSearchCard>
+    <Card className="overflow-hidden">
+      {recordFilter && <div className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs" data-testid="audit-record-filter"><span className="text-slate-500">{english ? 'Showing entries for' : '仅显示此记录的审计条目：'}</span><button type="button" onClick={clearRecord} aria-label={english ? `Remove filter: ${recordName}` : `移除筛选：${recordName}`} className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-1 font-medium text-blue-700 hover:bg-blue-100">{recordName}<X size={12} aria-hidden /></button></div>}
+      <AuditEntryList key={`${recordType}:${recordId}:${module}`} entries={filtered} loaded={entries.length} narrowed={Boolean(query || module)} older={older} onOlder={loadOlder} words={{ summary: (entry) => auditSummaryText(entry, language), action: (entry) => actionName(entry.action), under, link }} />
+    </Card>
+  </div>;
 }
 
 export default function SettingsPage({ initialView }: { initialView?: string; onNavigate: NavigateFn }) {
-  const { t, locale, timezone } = useI18n();
+  const { t, locale, timezone, language } = useI18n();
   if (initialView === 'custom-fields') return <CustomFieldsSettings />;
   if (['profile', 'company', 'roles', 'warehouse-access', 'readiness'].includes(initialView || '')) return <WorkspaceSettings view={initialView || 'profile'} />;
   const view = (initialView || 'company') as View;
   const [data, setData] = useState<SettingsRuntime | null>(null); const [draft, setDraft] = useState<SettingsRuntime | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [saving, setSaving] = useState(false); const [notice, setNotice] = useState('');
   useEffect(() => { setLoading(true); fetchSettingsRuntime().then(next => { setData(next); setDraft(next); setError(''); }).catch(err => setError(err instanceof Error ? err.message : t('settings.loadFailed'))).finally(() => setLoading(false)); }, []);
-  if (view === 'audit') return <Card className="p-5"><Header view="audit" /><Audit /></Card>;
+  if (view === 'audit') return <Audit />;
   if (loading) return <Card className="p-6"><div className="h-52 animate-pulse rounded-xl bg-slate-100" /></Card>;
   if (error || !data || !draft) return <Card className="p-6"><div className="text-sm text-red-600">{error || t('settings.loadFailed')}</div><RecoveryActions actions={[{ key: 'reload', label: t('settings.reload'), onClick: () => window.location.reload(), kind: 'list' }]} /></Card>;
   const section = view as keyof SettingsRuntime;
@@ -289,6 +325,6 @@ export default function SettingsPage({ initialView }: { initialView?: string; on
   const change = <K extends keyof SettingsRuntime>(next: SettingsRuntime[K]) => { setDraft({ ...draft, [section]: next }); setNotice(''); };
   const save = async () => { setSaving(true); setNotice(''); try { const result = await saveSettingsSection(section, draft[section]); setData({ ...data, [section]: result.settings }); setDraft({ ...draft, [section]: result.settings }); setNotice(t('settings.savedAt', { time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date()) })); } catch { setNotice(t('settings.saveFailed')); } finally { setSaving(false); } };
   return <Card className="p-5" data-testid={`settings-${view}`}><Header view={view} dirty={dirty} saving={saving} invalid={invalid} onSave={save} onCancel={() => setDraft(data)} />{notice && <div role="status" className={`mb-4 rounded-lg p-3 text-sm ${notice.startsWith(t('settings.saved').slice(0, 3)) ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>{notice}</div>}
-    {view === 'numbering' && <Numbering value={draft.numbering} onChange={change} timezone={timezone} />}{view === 'review' && <Review value={draft.review} onChange={change} />}{view === 'ai' && <><AiModelSwitch value={draft.ai} onChange={change} /><NotInEffect><AiGovernance value={draft.ai} onChange={change} /></NotInEffect></>}
+    {view === 'numbering' && <Numbering value={draft.numbering} onChange={change} timezone={timezone} />}{view === 'review' && <Review value={draft.review} onChange={change} />}{view === 'ai' && <div className="space-y-5"><AiModelSwitch value={draft.ai} onChange={change} /><NotInEffect title={language === 'en-US' ? 'Other AI settings' : '其他 AI 设置'}><AiGovernance value={draft.ai} onChange={change} /></NotInEffect></div>}
     <div className="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500"><ShieldCheck size={14} />{t('settings.auditHint')}</div></Card>;
 }

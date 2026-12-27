@@ -243,12 +243,14 @@ test("SME navigation, direct access and browser history follow the route manifes
   ).toBeVisible();
   await expect(fulfilledPoLine).toContainText("30 件");
   await expect(fulfilledPoLine).toContainText("部分收货");
-  await expect(
-    fulfilledPoLine.getByRole("link", { name: "收货单 LOCAL-DEMO-GRN-001" }),
-  ).toBeVisible();
-  await expect(
-    fulfilledPoLine.getByRole("link", { name: "采购发票 LOCAL-DEMO-INV-001" }),
-  ).toBeVisible();
+  // The line opens in place: its receipts and invoices, and closes again.
+  await page.getByTestId("fulfillment-line-toggle-LOCAL-DEMO-PO-001-LINE-001").click();
+  const lineDetail = page.getByTestId("fulfillment-line-detail-LOCAL-DEMO-PO-001-LINE-001");
+  await expect(lineDetail.getByRole("link", { name: "收货单 LOCAL-DEMO-GRN-001" })).toBeVisible();
+  await expect(lineDetail.getByRole("link", { name: "采购发票 LOCAL-DEMO-INV-001" })).toBeVisible();
+  await fulfilledPoLine.getByRole("cell").nth(2).click();
+  await expect(lineDetail.getByRole("link", { name: "收货单 LOCAL-DEMO-GRN-001" })).toHaveCount(0);
+  await expect(page).toHaveURL(/\/app\/procurement\/order-lines$/);
   await expect(page.getByTestId("fulfillment-line-LOCAL-DEMO-PO-002-LINE-001")).toContainText("待收货");
   expect(
     await page.getByTestId("order-fulfillment-line-list").evaluate(
@@ -666,7 +668,7 @@ test("RFQ list links to the canonical exact-read detail route", async ({
   await expect(page).toHaveURL(/\/app\/procurement\/rfq\/RFQ-TEST-001$/);
   await expect(page.getByTestId("canonical-rfq-detail")).toContainText("Route semantics test");
   await expect(page.getByTestId("rfq-lines")).toContainText("没有行项目");
-  await expect(page.getByTestId("rfq-quotations")).toContainText("没有报价记录");
+  await expect(page.getByTestId("rfq-suppliers")).toContainText("没有供应商参与记录");
   expect(detailReads).toBe(1);
   await expect(page.getByTestId("route-not-implemented")).toHaveCount(0);
 });
@@ -683,7 +685,7 @@ test("legacy root preserves URL semantics while retired children stay truthful",
   await expect(page).toHaveURL(/\/app\/imports\/failed$/);
   // The retired imports pages are an unavailable module.
   await expect(page.getByTestId("capability-route-blocked")).toBeVisible();
-  await expect(page.getByText("能力暂不可用", { exact: true })).toBeVisible();
+  await expect(page.getByText("页面暂不可用", { exact: true })).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/app\/master-data\/import\?source=old#batch$/);
 });

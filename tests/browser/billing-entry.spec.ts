@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { invoiceMenuAction } from "./invoice-page";
 
 // Bills start from a purchase order, before or after its goods arrive, and
 // invoices from shipped goods (docs/bills-invoices-and-accounting-handoff.md):
@@ -110,6 +111,62 @@ test("a bill that arrives before the goods is recorded and waits for its receipt
   await expect(page.getByRole("row").filter({ hasText: "UI-BILL-EARLY" }).getByTestId("bill-awaiting-receipt")).toBeVisible();
 });
 
+test("the form does not show under its own buttons, and Tab stops clear of them", async ({ page }) => {
+  await signIn(page, "manager@example.com");
+  for (const size of [{ width: 1280, height: 720 }, { width: 375, height: 812 }]) {
+    await page.setViewportSize(size);
+    await page.goto("/app/procurement/bills/new?po=finance-browser-po-awaiting");
+    const bar = page.locator(".form-action-bar");
+    await expect(bar).toBeVisible();
+    await expect(page.getByTestId("supplier-invoice-supplier")).toHaveValue("finance-browser-supplier");
+    // While the bar is stuck, only the bar, its strip and the assistant's button are there.
+    await expect.poll(() => bar.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const showing = new Set<string>();
+      for (let y = box.top + 14; y < window.innerHeight - 6; y += 4) {
+        for (let x = box.left + 14; x < box.right - 14; x += 20) {
+          const top = document.elementFromPoint(x, y);
+          if (top && !el.contains(top) && !top.closest("button.fixed")) showing.add(top.tagName);
+        }
+      }
+      return [...showing];
+    })).toEqual([]);
+    // Every field reached with Tab can be seen.
+    await page.getByTestId("supplier-invoice-supplier").focus();
+    for (let step = 0; step < 24; step += 1) {
+      await page.keyboard.press("Tab");
+      const where = await bar.evaluate((el) => {
+        const field = document.activeElement as HTMLElement;
+        if (el.contains(field)) return "bar";
+        return field.getBoundingClientRect().bottom <= el.getBoundingClientRect().top ? "clear" : `${field.tagName} under the bar`;
+      });
+      if (where === "bar") break;
+      expect(where).toBe("clear");
+    }
+    await expect(bar.locator(":focus")).toHaveCount(1);
+  }
+});
+
+test("the account menu opens over a list's column names", async ({ page }) => {
+  await signIn(page, "manager@example.com");
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await page.goto("/app/procurement/bills");
+  const heading = page.locator("table[data-list-cards] thead th").first();
+  await expect(heading).toBeVisible();
+  await page.getByTestId("app-main").evaluate((el) => {
+    el.scrollTo(0, document.querySelector("table[data-list-cards] thead th")!.getBoundingClientRect().top - 100);
+  });
+  await page.locator("header").getByRole("button", { name: "Finance Manager" }).click();
+  const signOut = page.locator("header").getByRole("button", { name: /退出登录|Sign out|Log out/ });
+  const [row, last] = [await heading.boundingBox(), await signOut.boundingBox()];
+  // The menu's last entry does lie over the column names here.
+  expect(last!.y + last!.height).toBeGreaterThan(row!.y);
+  expect(await signOut.evaluate((el) => {
+    const box = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.left + 20, box.bottom - 2));
+  })).toBe(true);
+});
+
 test("a waiting bill is linked to its receipt, then matched and approved", async ({ page }) => {
   await signIn(page, "manager@example.com");
   await page.goto("/app/procurement/bills/new?po=finance-browser-po");
@@ -162,7 +219,9 @@ test("an invoice opened from its shipment is submitted, approved and issued on s
   await run(page, "customer-invoice-issue");
   // Issuing opens the receivable; nothing here collects money.
   await expect(page.getByTestId("customer-invoice-receivable")).toContainText(`AR-${invoiceNumber}`);
-  await expect(page.getByTestId("customer-invoice-actions").getByRole("button")).toHaveCount(0);
+  // What is left is the payment, one button that opens its form.
+  await expect(page.getByTestId("customer-invoice-actions").getByRole("button")).toHaveCount(1);
+  await expect(page.getByTestId("customer-invoice-pay")).toBeVisible();
   // Each step said so in a toast.
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: new RegExp(`Issued ${invoiceNumber}|已开具 ${invoiceNumber}`) })).toBeVisible();
 
@@ -264,7 +323,7 @@ test("a draft customer invoice is cancelled with a reason and its shipment is fr
   expect(entry.postedShipments[0].invoiceable).toBe(false);
 
   // Cancel draft asks why; the reason is required (Confirm waits for it).
-  await page.getByTestId("customer-invoice-cancel").click();
+  await invoiceMenuAction(page, "customer-invoice-cancel");
   const dialog = page.getByTestId("customer-invoice-cancel-dialog");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByTestId("customer-invoice-cancel-dialog-field")).toHaveAttribute("aria-required", "true");
@@ -276,10 +335,39 @@ test("a draft customer invoice is cancelled with a reason and its shipment is fr
   await expect(page.getByTestId("customer-invoice-status")).toContainText(/Cancelled|已取消/);
   await expect(page.getByTestId("customer-invoice-cancel")).toHaveCount(0);
   await expect(page.getByTestId("customer-invoice-submit")).toHaveCount(0);
+  // The last step is on the closed history; opening it lists them all.
+  await expect(page.getByTestId("customer-invoice-history")).toContainText("Raised against the wrong shipment");
+  await page.getByTestId("customer-invoice-history-toggle").click();
   await expect(page.getByTestId("customer-invoice-history-cancelled")).toContainText("Raised against the wrong shipment");
 
   // The shipment is offered again, at all it has left to invoice.
   await page.goto("/app/sales/invoices/new?shipment=finance-browser-shipment-CNY");
   await expect(page.getByTestId("customer-invoice-shipment")).toHaveValue("finance-browser-shipment-CNY");
+  await expect(page.getByTestId("customer-invoice-line").first().locator("input").first()).toHaveValue("8");
+});
+
+// Before it is issued the customer has nothing, so an approved invoice can
+// still be cancelled (order changes and reverse flows design, decision RV4).
+test("an approved customer invoice that was never issued is cancelled with a reason", async ({ page }) => {
+  await signIn(page, "manager@example.com");
+  await page.goto("/app/sales/invoices/new?shipment=finance-browser-shipment-CNY");
+  await expect(page.getByTestId("customer-invoice-line").first().locator("input").first()).toHaveValue("8");
+  await page.getByTestId("customer-invoice-due").fill("2026-11-15");
+  await page.getByTestId("customer-invoice-create").click();
+  await expect(page).toHaveURL(/\/app\/sales\/invoices\/[0-9a-f-]{36}$/);
+  await run(page, "customer-invoice-submit");
+  await run(page, "customer-invoice-approve");
+  await expect(page.getByTestId("customer-invoice-issue")).toBeVisible();
+  const cancel = page.getByTestId("customer-invoice-cancel");
+  await expect(cancel).toHaveText(/Cancel invoice|取消发票/);
+  if (process.env.FLOWCHAIN_SHOTS) await page.screenshot({ path: `${process.env.FLOWCHAIN_SHOTS}/customer-approved.png` });
+  await invoiceMenuAction(page, "customer-invoice-cancel");
+  const dialog = page.getByTestId("customer-invoice-cancel-dialog");
+  await dialog.getByTestId("customer-invoice-cancel-dialog-field").fill("Price agreed last week is missing");
+  await dialog.getByTestId("customer-invoice-cancel-dialog-confirm").click();
+  await expect(page.getByTestId("customer-invoice-status")).toContainText(/Cancelled|已取消/);
+  await expect(page.getByTestId("customer-invoice-issue")).toHaveCount(0);
+  // Its shipment is offered again, at all it has left to invoice.
+  await page.goto("/app/sales/invoices/new?shipment=finance-browser-shipment-CNY");
   await expect(page.getByTestId("customer-invoice-line").first().locator("input").first()).toHaveValue("8");
 });

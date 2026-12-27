@@ -198,15 +198,38 @@ export type ReorderPointsProps = { cardId: string; rows: ReorderPointRow[] };
 export type ReorderPointSaved = { id: string; from: number | null; to: number; version: number; actionId: string };
 export type ReorderPointsReceipt = { saved: ReorderPointSaved[] };
 
+// The order change card (order_change): what the user asked to change on an
+// order. A line without quantity.from is new, one without quantity.to removed.
+export type OrderChangeLine = { lineId: string | null; itemId: string | null; sku: string; name: string; unit: string | null; quantity: { from: number | null; to: number | null }; unitPrice: { from: number | null; to: number } | null };
+export type OrderChangeProps = { cardId: string; ref: PartRef; party: string | null; currency: string; lines: OrderChangeLine[]; promisedDate: { from: string | null; to: string } | null; approval: boolean; reason: string | null };
+// What the user saved from it: waits when the change needs an approval first.
+export type OrderChangeReceipt = { type: "purchase_order" | "sales_order"; id: string; waits: boolean; steps: { actionId: string; action: "change_order" }[] };
+// The receipts of the cards whose steps the server checks by their audit row.
+export type CardReceipt = RecordActionReceipt | OrderChangeReceipt;
+
 // The invitation card (rfq_invitations): what an RFQ asks for and the
 // suppliers asked who have not quoted.
-export type RfqInvitationsProps = {
-  ref: PartRef;
+export type RfqInvitation = {
   title: string | null;
   dueDate: string | null;
   lines: { label: string; quantity: number | null; unit: string | null; needBy: string | null }[];
   suppliers: { id: string; name: string }[];
 };
+export type RfqInvitationsProps = RfqInvitation & { ref: PartRef };
+
+// The RFQ's card (rfq_actions): the steps this user may take now, those that
+// may follow, and the invitation for who has not quoted.
+export type RfqStepCode = "open" | "quote" | "award" | "order";
+export type RfqActionsProps = { ref: PartRef; steps: RfqStepCode[]; later: RfqStepCode[]; invitation: RfqInvitation | null };
+
+// The supplier or customer invoice card (invoice_actions): the invoice, and the steps this
+// user may take on it when the card was built. The card reads the rest itself.
+export type InvoiceStepCode = "review" | "submit" | "match" | "approve" | "issue";
+export type InvoiceActionsProps = { ref: PartRef; steps: InvoiceStepCode[] };
+
+// The sales order card (sales_order_actions), in the same way.
+export type SalesOrderStepCode = "confirm" | "reserve" | "ship" | "post";
+export type SalesOrderActionsProps = { ref: PartRef; steps: SalesOrderStepCode[] };
 
 // What one row of a setup card came to: the record it created (an item also
 // with its supplier link, when it has a supplier), or why it failed.

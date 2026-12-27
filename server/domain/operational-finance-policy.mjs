@@ -10,10 +10,10 @@ import {
 import {
   CREDIT_HOLDING_STATUSES,
   creditedQuantities,
-  proportionalTaxCap,
+  lineCreditRest,
 } from "./return-credit-rules.mjs";
 import { appliedRevisionsByOrder, priceInForceAt } from "./purchase-order-revision.mjs";
-import { uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
+import { lessReleasedGoods, uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
 
 const SCALE = 10_000n;
 const ZERO = 0n;
@@ -98,6 +98,53 @@ export const BILL_BEFORE_RECEIPT_PO_STATUSES = Object.freeze([
   "received",
   "open",
 ]);
+
+// Undoing an approval before money is final (order changes and reverse flows
+// design 4.5, decision RV4). A supplier invoice whose bill to pay is untouched
+// goes back to its match: nothing paid, not on hold, not handed to accounting,
+// no approved credit memo and no settlement. After that only a credit memo
+// corrects it. `facts`: what approvalReversalFacts read.
+const reversalIssue = (code, message, details) => issue(code, message, 409, details);
+export function approvalReversalIssues(invoice, facts = {}) {
+  const { payable = null, credits = [], settlements = 0 } = facts;
+  if (invoice.status === "held" || payable?.status === "held")
+    return [reversalIssue("SUPPLIER_INVOICE_REVERSAL_ON_HOLD", "This supplier invoice is on hold. Release the hold before reversing its approval.")];
+  if (invoice.status !== "approved")
+    return [reversalIssue("SUPPLIER_INVOICE_NOT_APPROVED", "Only an approved supplier invoice can have its approval reversed.")];
+  const paid = (payable?.paymentRecords || []).filter((row) => row.status === "recorded").length;
+  if (paid || (["partially_settled", "settled"].includes(payable?.status) && !credits.length))
+    return [reversalIssue("SUPPLIER_INVOICE_REVERSAL_PAID", "A payment is recorded for this supplier invoice, so its approval cannot be reversed. If the payment was entered by mistake, void it first.")];
+  if (credits.length)
+    return [reversalIssue("SUPPLIER_INVOICE_REVERSAL_CREDITED", `Approved credit memo ${credits.map((row) => row.creditMemoNumber).join(", ")} is taken off this supplier invoice, so its approval cannot be reversed. Correct it with another credit memo.`)];
+  if (["export_ready", "exported"].includes(payable?.status))
+    return [reversalIssue("SUPPLIER_INVOICE_REVERSAL_EXPORTED", "This supplier invoice is ready for the accounting export, so its approval cannot be reversed. Correct it with a credit memo.")];
+  if (settlements)
+    return [reversalIssue("SUPPLIER_INVOICE_REVERSAL_SETTLEMENT", "A settlement names this supplier invoice, so its approval cannot be reversed.")];
+  if (payable && payable.status !== "approved")
+    return [reversalIssue("SUPPLIER_INVOICE_NOT_APPROVED", "Only an approved supplier invoice can have its approval reversed.")];
+  return [];
+}
+
+export async function approvalReversalFacts(db, invoice) {
+  const payable = await db.payableObligation.findUnique({
+    where: { supplierInvoiceId: invoice.id },
+    include: { paymentRecords: { select: { status: true } } },
+  });
+  const ended = { in: ["cancelled", "rejected"] };
+  const [credits, allocations, advances] = await Promise.all([
+    db.supplierCreditMemo.findMany({ where: { supplierInvoiceId: invoice.id, status: "approved" }, select: { creditMemoNumber: true } }),
+    payable ? db.settlementAllocation.count({ where: { payableObligationId: payable.id, settlement: { workflowStatus: { not: ended }, postingStatus: { not: "reversed" } } } }) : 0,
+    payable ? db.advanceApplicationDocument.count({ where: { payableObligationId: payable.id, workflowStatus: { not: ended }, postingStatus: { not: "reversed" } } }) : 0,
+  ]);
+  return { payable, credits, settlements: allocations + advances };
+}
+
+// Where the invoice stands again: matched, or in exception with its reviewed
+// differences. One approved without a match (imported) waits for its match.
+export const statusBeforeApproval = (invoice) =>
+  invoice.matchStatus === "matched" ? "matched"
+    : ["exception", "variance_approved"].includes(invoice.matchStatus) ? "exception"
+      : "submitted";
 
 export const awaitingReceipt = (invoice) =>
   ["draft", "submitted"].includes(invoice?.status) &&
@@ -225,8 +272,9 @@ export async function buildSupplierInvoicePlan({
   // bill from a receipt is checked on its purchase-order lines as well: what
   // every bill claims there, waiting for its receipt or not, cannot pass what
   // the line's posted receipts brought in (design audit L2-07).
+  const claimed = async (rows) => lessReleasedGoods({ prisma, tenantId, sourceDocumentType: "ReceivingDocument", lines: await rows });
   const previousPoRows = consumingStatuses.length
-    ? await prisma.supplierInvoiceLine.findMany({
+    ? await claimed(prisma.supplierInvoiceLine.findMany({
         where: {
           purchaseOrderLineId: { in: poLineIds },
           ...(currentInvoiceId
@@ -237,8 +285,8 @@ export async function buildSupplierInvoicePlan({
             status: { in: consumingStatuses },
           },
         },
-        select: { purchaseOrderLineId: true, quantity: true },
-      })
+        select: { id: true, purchaseOrderLineId: true, quantity: true },
+      }))
     : [];
   const previousByPoLine = new Map();
   for (const row of previousPoRows)
@@ -248,7 +296,7 @@ export async function buildSupplierInvoicePlan({
         decimalUnits(row.quantity || 0),
     );
   const previousRows = receivingIds.length && consumingStatuses.length
-    ? await prisma.supplierInvoiceLine.findMany({
+    ? await claimed(prisma.supplierInvoiceLine.findMany({
         where: {
           receivingLineId: { in: receivingIds },
           ...(currentInvoiceId
@@ -259,8 +307,8 @@ export async function buildSupplierInvoicePlan({
             status: { in: consumingStatuses },
           },
         },
-        select: { receivingLineId: true, quantity: true },
-      })
+        select: { id: true, receivingLineId: true, quantity: true },
+      }))
     : [];
   const previousByReceiving = new Map();
   for (const row of previousRows)
@@ -717,7 +765,8 @@ export async function buildSupplierMatchPlan({
       include: { purchaseOrder: true },
     }),
     // What other invoices claim on the same purchase-order lines, whichever
-    // receipt they name (design audit L2-07).
+    // receipt they name (design audit L2-07), less goods credited as a
+    // duplicate or as never received.
     prisma.supplierInvoiceLine.findMany({
       where: {
         purchaseOrderLineId: { in: poLineIds },
@@ -727,8 +776,8 @@ export async function buildSupplierMatchPlan({
           status: { in: MATCH_CLAIMING_STATUSES },
         },
       },
-      select: { purchaseOrderLineId: true, quantity: true },
-    }),
+      select: { id: true, purchaseOrderLineId: true, quantity: true },
+    }).then((rows) => lessReleasedGoods({ prisma, tenantId, sourceDocumentType: "ReceivingDocument", lines: rows })),
     // Every posted receipt line of those purchase-order lines.
     prisma.receivingLine.findMany({
       where: {
@@ -1035,6 +1084,8 @@ export async function buildSupplierCreditMemoPlan({
       supplierInvoiceLineId: true,
       returnPostingLineId: true,
       quantity: true,
+      lineAmount: true,
+      enteredTaxAmount: true,
     },
   });
   // Lines of this credit count against each other as well.
@@ -1104,7 +1155,9 @@ export async function buildSupplierCreditMemoPlan({
       credited.byReturnLine.set(postingLine.id, onReturnLine + quantity);
       credited.byInvoiceLine.set(invoiceLine.id, onInvoiceLine + quantity);
     }
-    const originalPrice = decimalUnits(invoiceLine.unitPrice || 0);
+    // The bill's price, or less after a credit that lowered it.
+    const rest = lineCreditRest(invoiceLine, priorCredits.filter((row) => row.supplierInvoiceLineId === invoiceLine.id), decimalUnits);
+    const originalPrice = rest.unitPrice;
     const pricingSource = text(requested.pricingSource) || "original_invoice";
     let unitPrice = originalPrice;
     if (pricingSource === "manual_reviewed") {
@@ -1130,21 +1183,20 @@ export async function buildSupplierCreditMemoPlan({
           "Credit amount must use original invoice price or an explicitly reviewed manual price.",
         ),
       );
-    const enteredTax = units(
-      requested.enteredTaxAmount || "0",
-      blockingIssues,
-      `Credit memo line ${index + 1} entered tax`,
-      { nonNegative: true },
-    );
     // Tax follows the bill line's tax in proportion to the quantity credited.
     const taxCap =
       quantity === null
         ? null
-        : proportionalTaxCap(
-            decimalUnits(invoiceLine.enteredTaxAmount || 0),
-            quantity,
-            decimalUnits(invoiceLine.quantity || 0),
-          );
+        : rest.taxFor(quantity, multiply(quantity, unitPrice || ZERO));
+    // "original_invoice": the bill's own tax for that quantity.
+    const enteredTax = text(requested.taxSource) === "original_invoice"
+      ? taxCap ?? ZERO
+      : units(
+          requested.enteredTaxAmount || "0",
+          blockingIssues,
+          `Credit memo line ${index + 1} entered tax`,
+          { nonNegative: true },
+        );
     if (enteredTax !== null && taxCap !== null && enteredTax > taxCap)
       blockingIssues.push(
         issue(

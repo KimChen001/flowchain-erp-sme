@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { invoiceMenuAction } from "./invoice-page";
 
 // A finance user takes a posted receipt through the supplier invoice screens:
 // enter the invoice, submit, match, approve, hold the payable; an
@@ -58,8 +59,18 @@ test("a supplier invoice goes from receipt to an approved, held payable on scree
   await run(page, "invoice-approve");
   const payable = page.getByTestId("supplier-invoice-payable");
   await expect(payable).toContainText("AP-UI-INV-001");
-  await run(page, "payable-hold", "Waiting for a credit note");
+  // A hold is asked for in a dialog; its reason can be left out.
+  await page.getByTestId("payable-hold").click();
+  const hold = page.getByTestId("payable-hold-dialog");
+  await expect(hold).toContainText("UI-INV-001");
+  await expect(hold.getByTestId("payable-hold-dialog-confirm")).not.toHaveAttribute("aria-disabled", "true");
+  await hold.getByTestId("payable-hold-dialog-field").fill("Waiting for a credit note");
+  await hold.getByTestId("payable-hold-dialog-confirm").click();
   await expect(page.getByTestId("payable-release")).toBeVisible();
+  await expect(page.getByTestId("supplier-invoice-pay")).toHaveCount(0);
+  await page.getByTestId("payable-release").click();
+  await page.getByTestId("payable-release-dialog-confirm").click();
+  await expect(page.getByTestId("supplier-invoice-pay")).toBeVisible();
   // No step offers anything once the invoice is approved.
   await expect(page.getByTestId("invoice-cancel")).toHaveCount(0);
 });
@@ -76,13 +87,61 @@ test("a rejected overcharge is not offered for approval and can be cancelled", a
   await run(page, String(rejectId), "Price above the PO");
   await expect(page.getByTestId("invoice-approve")).toHaveCount(0);
   // Cancelling asks why in a dialog (design audit U-17).
-  await page.getByTestId("invoice-cancel").click();
+  await invoiceMenuAction(page, "invoice-cancel");
   const cancel = page.getByTestId("invoice-cancel-dialog");
   await expect(cancel).toContainText("UI-INV-002");
   await cancel.getByTestId("invoice-cancel-dialog-field").fill("Supplier billed above the PO price");
   await cancel.getByTestId("invoice-cancel-dialog-confirm").click();
   await expect(page.getByTestId("supplier-invoice-actions")).not.toContainText(/Cancel invoice|取消发票/);
   await expect(page.getByTestId("supplier-invoice-detail")).toContainText(/Cancelled|已取消/);
+});
+
+// An approval made by mistake is taken back while nothing has followed it (order
+// changes and reverse flows design, decision RV4): the invoice goes back to its
+// match, to be approved again, on the same bill to pay, or cancelled.
+test("an approval is reversed with a reason, then given again or the invoice cancelled", async ({ page }) => {
+  await signIn(page, "manager@example.com");
+  await enterInvoice(page, "UI-INV-UNDO", "1");
+  await run(page, "invoice-submit");
+  await run(page, "invoice-match");
+  await run(page, "invoice-approve");
+  const payable = page.getByTestId("supplier-invoice-payable");
+  await expect(payable).toContainText("AP-UI-INV-UNDO");
+  const status = page.getByTestId("supplier-invoice-status");
+  await expect(status).toContainText(/To pay|待付款/);
+
+  const shot = async (name: string) => {
+    if (process.env.FLOWCHAIN_SHOTS) await page.screenshot({ path: `${process.env.FLOWCHAIN_SHOTS}/${name}.png`, fullPage: true });
+  };
+  await shot("supplier-approved");
+  const reverse = async (reason: string) => {
+    await invoiceMenuAction(page, "invoice-reverse-approval");
+    const dialog = page.getByTestId("invoice-reverse-approval-dialog");
+    await expect(dialog).toContainText("UI-INV-UNDO");
+    await expect(dialog.getByTestId("invoice-reverse-approval-dialog-confirm")).toHaveAttribute("aria-disabled", "true");
+    await dialog.getByTestId("invoice-reverse-approval-dialog-field").fill(reason);
+    await shot("supplier-reverse-dialog");
+    await dialog.getByTestId("invoice-reverse-approval-dialog-confirm").click();
+    await expect(page.getByTestId("invoice-reverse-approval")).toHaveCount(0);
+  };
+  await reverse("Approved the wrong invoice");
+  await expect(status).toContainText(/Matched|已匹配/);
+  await expect(page.getByTestId("supplier-invoice-payable-cancelled")).toContainText("Approved the wrong invoice");
+  await shot("supplier-reversed");
+  await expect(page.getByTestId("payable-hold")).toHaveCount(0);
+
+  await run(page, "invoice-approve");
+  await expect(status).toContainText(/To pay|待付款/);
+  await expect(payable).toContainText("AP-UI-INV-UNDO");
+  await expect(page.getByTestId("supplier-invoice-payable-cancelled")).toHaveCount(0);
+
+  await reverse("Sent to us twice");
+  await invoiceMenuAction(page, "invoice-cancel");
+  const cancel = page.getByTestId("invoice-cancel-dialog");
+  await cancel.getByTestId("invoice-cancel-dialog-field").fill("Sent to us twice");
+  await cancel.getByTestId("invoice-cancel-dialog-confirm").click();
+  await expect(status).toContainText(/Cancelled|已取消/);
+  await expect(page.getByTestId("invoice-approve")).toHaveCount(0);
 });
 
 // A price difference is one difference: the match does not raise it again as
@@ -141,7 +200,7 @@ test("a price difference is one difference, approved with one note", async ({ pa
   await expect(page.getByTestId("supplier-invoice-payable")).toBeVisible();
   // Approved, nothing paid yet: the invoice reads "To pay".
   await expect(page.getByTestId("supplier-invoice-status")).toContainText(/To pay|待付款/);
-  await expect(page.getByTestId("supplier-invoice-next")).toContainText(/Next|下一步/);
+  await expect(page.getByTestId("supplier-invoice-pay")).toBeVisible();
 });
 
 test("a second bill numbered as a format variant is flagged, dismissed with a reason, then approved", async ({ page }) => {
@@ -155,8 +214,6 @@ test("a second bill numbered as a format variant is flagged, dismissed with a re
   await expect(checks).toContainText("ui dup 7");
   await expect(checks).toContainText("UI-DUP-007");
   await expect(checks.getByRole("link", { name: "UI-DUP-007" })).toHaveAttribute("href", `/app/procurement/bills/${original}`);
-  await expect(page.getByTestId("duplicate-window")).toContainText("7");
-  await expect(page.getByTestId("duplicate-window")).toContainText(/cancelled invoices not compared|已取消的采购发票不比较/);
   await run(page, "invoice-submit");
   await run(page, "invoice-match");
 
@@ -183,4 +240,62 @@ test("a second bill numbered as a format variant is flagged, dismissed with a re
 
   await run(page, "invoice-approve");
   await expect(page.getByTestId("supplier-invoice-payable")).toBeVisible();
+});
+
+// The assistant's invoice card (offer_record_actions on a supplier invoice):
+// the answer is stubbed, the card reads and changes the real invoice with the
+// user's own clicks.
+test("a held invoice is reviewed and approved from its card in the chat", async ({ page }) => {
+  await signIn(page, "manager@example.com");
+  await enterInvoice(page, "UI-INV-CHAT", "2", "12");
+  const id = String(new URL(page.url()).pathname.split("/").at(-1));
+  await run(page, "invoice-submit");
+  await run(page, "invoice-match");
+
+  const invoiceRef = { type: "supplier_invoice", id, label: "UI-INV-CHAT" };
+  const parts = [
+    { type: "text_delta", partId: "p1", text: "The price on UI-INV-CHAT is above the order's. You can review it in the card below." },
+    { type: "ui", partId: "p2", component: "invoice_actions", schemaVersion: 1, props: { ref: invoiceRef, steps: ["review"] }, refs: [invoiceRef] },
+    { type: "answer", status: 200, body: { answerSource: "assistant_v2", language: "en-US", conclusion: { title: "", summary: "" }, parts: [{ id: "p1", type: "text" }, { id: "p2", type: "ui", component: "invoice_actions" }] } },
+  ];
+  const stream = [{ type: "start", threadId: "thr_card", messageId: "msg_card", model: "stub", language: "en-US" }, ...parts].map((event, seq) => JSON.stringify({ v: 2, seq, ...event })).join("\n");
+  await page.route("**/api/ai-runtime/readiness", (route) => route.fulfill({ json: { assistantV2: true, setup: null } }));
+  await page.route("**/api/ai-runtime/respond", (route) => route.fulfill({ status: 200, contentType: "application/x-ndjson", body: `${stream}\n` }));
+  await page.goto("/app/procurement/bills");
+  await page.getByTestId("ai-assistant-toggle").click();
+  await page.getByTestId("ai-assistant-input").fill("Why is UI-INV-CHAT held?");
+  await page.getByTestId("ai-assistant-send").click();
+
+  const card = page.getByTestId("ai-v2-invoice-actions");
+  await expect(card.getByTestId("supplier-invoice-match-summary")).toContainText(/1 line difference to review|1 处行差异待复核/);
+  await expect(card.getByTestId("ai-v2-invoice-approve")).toHaveCount(0);
+  // The card fits the panel: nothing in it scrolls sideways.
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  if (process.env.INVOICE_CARD_SHOTS) await page.screenshot({ path: `${process.env.INVOICE_CARD_SHOTS}/card-1.png` });
+  const approve = String(await card.locator('[data-testid^="exception-approve-"]').first().getAttribute("data-testid"));
+  await card.getByTestId(approve).click();
+  if (process.env.INVOICE_CARD_SHOTS) await page.screenshot({ path: `${process.env.INVOICE_CARD_SHOTS}/card-2.png` });
+  await card.getByTestId(`${approve}-reason`).fill("Buyer agreed the new price");
+  await card.getByTestId(`${approve}-confirm`).click();
+
+  // The difference is approved with the note; approving the invoice asks once more.
+  await expect(card).toContainText("Buyer agreed the new price");
+  await expect(card).toContainText(/Variance approved, ready to approve|差异已批准，待批准/);
+  // UI-INV-PRICE above has the same amount and day: the flag that approval
+  // waits for is dismissed in the card too.
+  const duplicate = card.getByTestId("duplicate-flag");
+  await expect(duplicate).toContainText("UI-INV-PRICE");
+  if (process.env.INVOICE_CARD_SHOTS) await page.screenshot({ path: `${process.env.INVOICE_CARD_SHOTS}/card-3.png` });
+  await duplicate.getByTestId("duplicate-dismiss-possible").click();
+  await duplicate.getByTestId("duplicate-dismiss-possible-reason").fill("A second delivery at the same price");
+  await duplicate.getByTestId("duplicate-dismiss-possible-confirm").click();
+  await expect(duplicate).toHaveCount(0);
+  await card.getByTestId("ai-v2-invoice-approve").click();
+  await card.getByTestId("ai-v2-invoice-approve-confirm").click();
+  await expect(card).toContainText(/No step left for you here|这里没有需要您处理的步骤了/);
+  if (process.env.INVOICE_CARD_SHOTS) await page.screenshot({ path: `${process.env.INVOICE_CARD_SHOTS}/card-4.png` });
+
+  // The invoice itself is approved, with its payable.
+  await page.goto(`/app/procurement/bills/${id}`);
+  await expect(page.getByTestId("supplier-invoice-payable")).toContainText("AP-UI-INV-CHAT");
 });

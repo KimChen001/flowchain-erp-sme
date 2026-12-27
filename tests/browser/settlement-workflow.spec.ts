@@ -14,7 +14,7 @@ const install = async (page: any, session: any) => page.addInitScript(({ token, 
 // Owner decision: internal settlement, cashbook and the settlement workflow are
 // frozen. Even with the capability enabled their pages show "Capability
 // unavailable"; the UI flow below is kept, skipped, for when the freeze lifts.
-test("frozen settlement and cashbook pages show Capability unavailable even when enabled", async ({ page, request }) => {
+test("frozen settlement and cashbook pages show Page not available even when enabled", async ({ page, request }) => {
   const session = await login(request, "settlement@example.com");
   await page.addInitScript(({ token, user }) => {
     localStorage.setItem("flowchain:auth-token", token);

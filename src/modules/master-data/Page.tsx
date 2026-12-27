@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useRouteAvailability } from "../../app/routeAvailability";
-import { FileSpreadsheet } from "lucide-react";
 import { A, Card, Field, inputStyle } from "../../components/ui";
-import { ListCard, ListSearchCard, ResetButton, listButtonClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, PrimaryButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
 import type { ActiveContext } from "../ai-assistant/Panel";
 import MasterDataTables from "./MasterDataTables";
 import { fetchMasterDataSnapshot, masterDataErrorStatus, type AsyncDataStatus, type MasterDataSnapshot } from "./api";
@@ -47,7 +46,7 @@ type ListTab = ReferenceTableTab | "customers" | "print-templates";
 // sentence says where for everyone.
 const SETTINGS_SIGNPOSTS: Partial<Record<ListTab, { text: string; link: string; to: string; routeId: string }>> = {
   warehouses: { text: "Warehouses and their locations are added and edited in Settings › Warehouses & access.", link: "Open Warehouses & access", to: "/app/settings/warehouse-access", routeId: "settings:warehouse-access" },
-  "print-templates": { text: "These are the built-in print layouts. To change what prints (the letterhead, document titles, columns and the notes on each document), use Settings › Company & workspace › Documents.", link: "Open document settings", to: "/app/settings/company", routeId: "settings:company" },
+  "print-templates": { text: "To change what prints, use Settings › Company & workspace › Documents.", link: "Open document settings", to: "/app/settings/company", routeId: "settings:company" },
 };
 // The search and list card copy of each reference list.
 const VIEWS: Record<ListTab, { search: string; hint: string; placeholder: string; list: string; statusLabel: string; allStatuses: string; empty: string }> = {
@@ -165,12 +164,10 @@ export default function MasterDataPage({
         activeFilters={statusFilter ? 1 : 0}
         actions={<>
           <ResetButton onClick={resetFilters} />
-          {canExport && <button type="button" onClick={exportCurrent} className={listButtonClass.export}>
-            <FileSpreadsheet size={13} /> {copy("导出当前结果")}
-          </button>}
+          {canExport && <ExportButton onClick={exportCurrent} />}
           {tab === "customers" && <>
             <DataImportLink type="customers" className={listButtonClass.secondary} />
-            {canEditCustomers && !creatingCustomer && <button type="button" data-testid="customer-new" onClick={() => setCreatingCustomer(true)} className={listButtonClass.primary}>{copy("New customer")}</button>}
+            {canEditCustomers && !creatingCustomer && <PrimaryButton testId="customer-new" onClick={() => setCreatingCustomer(true)}>{copy("New customer")}</PrimaryButton>}
           </>}
         </>}
       >

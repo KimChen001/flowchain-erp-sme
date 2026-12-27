@@ -97,7 +97,9 @@ export function ConfirmDialog({ open, title, description, confirmLabel, cancelLa
     });
     return () => {
       window.cancelAnimationFrame(frame);
-      if (opener && document.contains(opener)) opener.focus();
+      // Opened from a "More" menu that has closed since: back to the menu's button.
+      const closedMenu = opener?.closest<HTMLElement>("details:not([open])")?.querySelector<HTMLElement>("summary");
+      if (opener && document.contains(opener)) (closedMenu || opener).focus();
     };
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 

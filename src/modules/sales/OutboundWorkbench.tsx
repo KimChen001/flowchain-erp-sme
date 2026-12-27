@@ -8,7 +8,6 @@ import {
   PauseCircle,
   Plus,
   RefreshCw,
-  ShieldCheck,
   ShoppingCart,
   Sparkles,
   Truck,
@@ -56,8 +55,7 @@ import {
   tableLinkClass,
   tableMinSmClass,
   tableScrollClass,
-  tdActionClass,
-  tdIdClass,
+  tdNameClass,
   tdNowrapClass,
   tdNumericClass,
   tdNumericRightClass,
@@ -65,14 +63,21 @@ import {
   thRightClass,
 } from "../../components/ui/workbenchTable";
 import { A, Field, inputStyle } from "../../components/ui";
+import { OpenRow } from "../../components/ui/OpenRow";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ExportButton, ListCard, ListSearchCard, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { DataImportLink } from "../master-data/DataImportLink";
+import { ExportButton, ListCard, ListSearchCard, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { changeSentences, type OrderChanges } from "./orderChange";
+import { ORDER_CHANGED_EVENT } from "../purchasing/orderChanged";
+import { SalesOrderChangePanel } from "./SalesOrderChangePanel";
+import { SalesOrderClosePanel } from "./SalesOrderClosePanel";
+import { SALES_ORDER_CLOSE_REASONS } from "../../i18n/salesOrderCloseReasons";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from "./salesOrderStatus";
-import { reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
+import { nothingOwed, reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
 
 // The interface language for this render. OutboundWorkbench, the root of every
 // page here, sets it from the i18n context before its children render. The
@@ -106,6 +111,12 @@ type Order = {
   fulfillmentStatus: string;
   version: number;
   updatedAt: string;
+  // A finished order from the system used before: its day and number there.
+  importedHistory?: boolean;
+  importedNumber?: string | null;
+  orderDate?: string | null;
+  // Why what was left of the order was closed.
+  remainderClose?: { reasonCode: string; note: string; closedAt: string | null } | null;
   totalLines?: number;
   orderedQuantity?: string;
   reservedQuantity?: string;
@@ -126,6 +137,8 @@ type Line = {
   fulfilledQuantity: string;
   remainingToReserve: string | null;
   remainingToFulfill: string | null;
+  // What was still open when the order was closed: it will not ship.
+  closedQuantity?: string | null;
   unit: string;
   unitPrice?: string | null;
   // Billed by customer invoices that hold its shipments; null without
@@ -241,6 +254,8 @@ type Workbench = {
     entityId: string;
     commandExecutionId?: string | null;
     idempotencyKey?: string | null;
+    // What a change to the order changed.
+    changes?: OrderChanges;
   }>;
   reconciliation: {
     status: string;
@@ -317,6 +332,7 @@ const pretty: Record<string, string> = {
   "confirmed": "已确认",
   "on_hold": "暂停",
   "ready": "待过账",
+  "closed": "已关闭",
   "cancelled": "已取消",
   "unposted": "未过账",
   "posted": "已过账",
@@ -381,6 +397,26 @@ function Collapsible({
         </div>
       )}
     </>
+  );
+}
+// Where a line's available stock is, under the line's figure. One place holds
+// all of it, so it is only named; with more places, or a total this reader may
+// not see, each says how much it has.
+function StockPlaces({ balances, total }: { balances: Balance[]; total: string | null | undefined }) {
+  const place = usePlace();
+  const all = balances.length === 1 && total != null;
+  return (
+    <div className="whitespace-normal text-xs text-slate-500">
+      <Collapsible total={balances.length} few={3} testId="availability-show-all">
+        {(count) => balances.slice(0, count).map((b) => (
+          <div key={b.id} data-testid="availability-balance">
+            {place(b.warehouseId, b.location)}
+            {!all && <>: <span className="tabular-nums">{formatQuantity(b.availableQuantity)}</span></>}
+            {!b.selectable && ` · ${say("view only, no access to this warehouse", "只读，无此仓库的操作权限")}`}
+          </div>
+        ))}
+      </Collapsible>
+    </div>
   );
 }
 // An order's own lines (an order can hold 169) draw 50 at a time with the
@@ -487,6 +523,11 @@ function errorMessage(error: unknown) {
 // otherwise the server's message as sent.
 const issueMessage = (issue: { code: string; message: string }) =>
   codeMessages[issue.code] ? copy(codeMessages[issue.code]) : issue.message;
+// Also what the order's card in the chat says (SalesOrderActionsCard.tsx).
+export const outboundCodeText = (code: string | undefined, language: string): string | undefined => {
+  const text = code ? codeMessages[code] : undefined;
+  return text && language === "en-US" ? outboundEnglish[text] : text;
+};
 const codeMessages: Record<string, string> = {
   "PERMISSION_DENIED": "当前角色只能查看，不能执行此操作。",
   "WAREHOUSE_SCOPE_DENIED": "当前账号没有相关仓库权限。",
@@ -511,7 +552,9 @@ const codeMessages: Record<string, string> = {
   "SHIPMENT_REVERSAL_BLOCKED_BY_RETURN":
     "已有客户退货基于此发货单，不能冲销。请先取消该退货；如退货已收货，先冲销其收货。",
   "SALES_ORDER_INVALID_STATE": "当前订单状态不允许此操作。",
+  "SALES_ORDER_REMAINDER_CLOSED": "订单的剩余数量已关闭。如需冲销此发货，请先重新打开订单。",
   "SALES_ORDER_ITEM_INVALID": "订单物料与当前工作区基础资料不一致。",
+  "SALES_ORDER_IMPORTED_HISTORY": "该订单已在原系统中完成，不能在此更改。请新建订单。",
 };
 const Section = ({
   title,
@@ -634,37 +677,55 @@ const INVOICE_STATUS: Record<string, [string, string]> = {
   to_be_paid: ["To be paid", "待收款"],
   partially_settled: ["Partly paid", "部分付款"],
   settled: ["Paid", "已结清"],
+  credited: ["Credited", "已全额贷记"],
 };
 const invoiceStatus = (invoice: Pick<InvoiceRef, "status" | "paymentStatus">) => {
   const code = invoice.status === "issued" && invoice.paymentStatus ? invoice.paymentStatus : invoice.status;
   return INVOICE_STATUS[code] ? say(...INVOICE_STATUS[code]) : code;
 };
-// One customer invoice as a link: its number and status.
-const InvoiceLink = ({ invoice }: { invoice: InvoiceRef }) => (
-  <Link
-    to={`/app/sales/invoices/${encodeURIComponent(invoice.id)}`}
-    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border px-3 text-sm text-blue-700 hover:bg-blue-50 sm:min-h-8"
-    data-testid={`invoice-link-${invoice.id}`}
-  >
-    {invoice.invoiceNumber}
+// One customer invoice as a link, with its status.
+const InvoiceText = ({ invoice }: { invoice: InvoiceRef }) => (
+  <span className="inline-flex items-center gap-1.5 text-sm">
+    <Link to={`/app/sales/invoices/${encodeURIComponent(invoice.id)}`} className={`${lineLinkClass} ${phoneTapClass}`} data-testid={`invoice-link-${invoice.id}`}>{invoice.invoiceNumber}</Link>
     <span className="text-xs text-slate-500">{invoiceStatus(invoice)}</span>
-  </Link>
+  </span>
 );
+// A shipment's line: its number, the invoices that bill it, its status. On a
+// phone the invoices stand under the number.
+// What stands behind an order's or a shipment's figures: a line each, opened
+// in place, one at a time.
+type RecordRow = { id: string; title: string; right: string; body: React.ReactNode };
+const RecordRows = ({ records, open, setOpen }: { records: RecordRow[]; open: string; setOpen: (id: string) => void }) =>
+  records.length ? (
+    <section className="overflow-hidden rounded-xl border bg-white shadow-sm" data-testid="outbound-records">
+      <ul>
+        {records.map((record) => (
+          <OpenRow
+            key={record.id}
+            testId={`record-${record.id}`}
+            heading="h2"
+            inset="px-4"
+            title={record.title}
+            name={record.title}
+            right={<span className="min-w-0 truncate text-xs tabular-nums text-slate-500">{record.right}</span>}
+            open={open === record.id}
+            onToggle={() => setOpen(open === record.id ? "" : record.id)}
+          >
+            {record.body}
+          </OpenRow>
+        ))}
+      </ul>
+    </section>
+  ) : null;
+const lineLinkClass = "text-sm font-medium tabular-nums text-blue-600 hover:underline";
+const shipmentRowClass = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto]";
+// The inventory movements or the audit log, filtered to this order.
 function smartLinkPath(link: SmartLink) {
-  const paths: Record<string, string> = {
-    "sales:order-detail": `/app/sales/orders/${encodeURIComponent(link.targetId || "")}`,
-    "sales:shipment-detail": `/app/sales/shipments/${encodeURIComponent(link.targetId || "")}`,
-    "inventory:stock": "/app/inventory/stock",
-    "inventory:movements": "/app/inventory/movements",
-    "settings:audit": "/app/settings/audit",
-  };
-  const params = new URLSearchParams(link.filter),
-    section = params.get("section");
-  params.delete("section");
-  const query = params.toString(),
-    hash = section ? `#${encodeURIComponent(section)}` : "";
-  return `${paths[link.targetRouteId] || "/app/sales/orders"}${query ? `?${query}` : ""}${hash}`;
+  const path = link.targetRouteId === "settings:audit" ? "/app/settings/audit" : "/app/inventory/movements";
+  const query = new URLSearchParams(link.filter).toString();
+  return `${path}${query ? `?${query}` : ""}`;
 }
+const menuItemClass = "w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
 
 export default function OutboundWorkbench() {
   const { language } = useI18n();
@@ -687,7 +748,6 @@ const ORDER_LIST_PAGE_SIZE = 50;
 
 function OrderList() {
   const workspace = useWorkspaceCurrency();
-  const stamp = useStamp();
   const { locale } = useI18n();
   const [params, setParams] = useSearchParams(),
     [data, setData] = useState<{
@@ -808,23 +868,23 @@ function OrderList() {
       </>
     );
   };
-  // How far the order's shipped goods are invoiced: a chip, and the counts in
-  // the order's unit when its lines share one. "—" for a reader who may not
-  // read customer invoices (the server sends no figure then).
+  // How far the order's shipped goods are invoiced, with the counts in the
+  // order's unit when its lines share one. Nothing for an order that has not
+  // shipped, or for a reader who may not read customer invoices (the server
+  // sends no figure then).
   const { language } = useI18n();
   const invoicingCell = (row: Order) => {
-    if (row.invoicedQuantity === null || row.invoicedQuantity === undefined) return <span style={{ color: A.sub }}>—</span>;
+    if (row.invoicedQuantity === null || row.invoicedQuantity === undefined) return null;
     const state = invoicingState(row.fulfilledQuantity, row.invoicedQuantity),
       units = [...new Set((row.lines || []).map((line) => line.unit).filter(Boolean))];
+    if (state === "nothing_shipped") return null;
     return (
-      <>
-        <StatusChip label={say(...INVOICING_STATES[state].label)} tone={INVOICING_STATES[state].tone} />
-        {state === "partly_invoiced" && (
-          <div className="mt-1 text-[11px]" style={{ color: A.sub }}>
-            {invoicingProgressText(row.fulfilledQuantity, row.invoicedQuantity, units.length === 1 ? units[0] : null, language)}
-          </div>
-        )}
-      </>
+      <span
+        className={INVOICING_STATES[state].tone === "warning" ? "text-amber-700" : "text-slate-500"}
+        title={state === "partly_invoiced" ? invoicingProgressText(row.fulfilledQuantity, row.invoicedQuantity, units.length === 1 ? units[0] : null, language) : undefined}
+      >
+        {say(...INVOICING_STATES[state].label)}
+      </span>
     );
   };
   // The currencies the workspace's orders use; before the server lists them,
@@ -857,7 +917,7 @@ function OrderList() {
       </div>
       {data && !data.capabilities.salesOrderLifecycle.enabled && (
         <div role="status" className="rounded-lg bg-slate-100 p-3 text-sm text-slate-700">
-          {copy("销售订单当前为只读；订单、库存预留和履约事实来自 PostgreSQL。")}
+          {copy("销售订单当前为只读，不能新建或更改。")}
         </div>
       )}
       {error && (
@@ -873,6 +933,7 @@ function OrderList() {
           <ResetButton onClick={() => setParams({})} />
           <RefreshButton onClick={() => void load()} />
           <ExportButton onClick={() => void exportOrders()} />
+          <DataImportLink type="sales-order-history" className={listButtonClass.secondary} />
           {data?.capabilities.salesOrderLifecycle.enabled && (
             <Link to="/app/sales/orders/new" className={`${listButtonClass.primary} max-sm:h-9`}>
               <Plus size={13} />
@@ -894,7 +955,7 @@ function OrderList() {
           label={copy("流程状态")}
           value={value("workflowStatus")}
           onChange={(v) => update({ workflowStatus: v, page: 1 })}
-          values={["draft", "confirmed", "on_hold"]}
+          values={["draft", "confirmed", "on_hold", "closed", "cancelled"]}
         />
         <Filter
           label={copy("预留状态")}
@@ -963,18 +1024,17 @@ function OrderList() {
         ) : undefined}
       >
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[1120px] text-left ${tableBodyTextClass}`}>
+          {/* The order's number with its customer under it takes the room the
+              other columns leave, so the list fits a narrow window. */}
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{copy("订单号")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{copy("客户")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{copy("订单号")}</th>
                 {/* The order's one status, the first line of a phone card. */}
                 <th className={thClass} style={{ color: A.gray1 }} data-card-status="">{copy("状态")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("承诺交期")}</th>
-                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订购 / 预留 / 履约")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{say("Invoicing", "开票")}</th>
-                <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{copy("操作")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{say("Shipped / invoiced", "发货 / 开票")}</th>
               </tr>
             </thead>
             <tbody>
@@ -983,14 +1043,13 @@ function OrderList() {
                   hint = salesOrderStageHint(row, stage);
                 return (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, data.orders.length)}>
-                  <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                    <BusinessEntityLink entityType="sales_order" entityId={row.id} className={`${tableLinkClass} ${phoneTapClass}`}>
-                      {row.orderNumber}
-                    </BusinessEntityLink>
-                    <div className="text-[11px] font-normal" style={{ color: A.sub }}>{copy("更新时间")} {stamp(row.updatedAt)}</div>
+                  <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                    <RecordCell title={row.customerName} under={[row.importedHistory ? <span key="imported">{say(`Imported ${row.importedNumber}`, `已导入 ${row.importedNumber}`)}</span> : null, row.customerName]}>
+                      <BusinessEntityLink entityType="sales_order" entityId={row.id} number={row.orderNumber} className={`${tableLinkClass} ${phoneTapClass}`}>
+                        {row.orderNumber}
+                      </BusinessEntityLink>
+                    </RecordCell>
                   </td>
-                  {/* The whole name, wrapped when long, never cut off. */}
-                  <td className="min-w-[180px] max-w-[300px] whitespace-normal px-4 py-3">{row.customerName}</td>
                   <td className={tdNowrapClass} data-testid={`sales-order-status-${row.id}`}>
                     <StatusChip label={say(...SALES_ORDER_STAGES[stage].label)} tone={SALES_ORDER_STAGES[stage].tone} />
                     {hint && <div className="mt-1 text-[11px]" style={{ color: A.sub }}>{say(...hint)}</div>}
@@ -999,21 +1058,10 @@ function OrderList() {
                   <td className={tdNowrapClass} style={{ color: row.promisedDate ? A.label : A.sub }}>
                     {row.promisedDate ? formatCalendarDay(row.promisedDate, locale) : say("Not set", "未设置")}
                   </td>
-                  <td className={tdNumericRightClass}>
-                    <span className="font-semibold" style={{ color: A.label }}>{formatQuantity(row.orderedQuantity)}</span>
-                    <span style={{ color: A.sub }}> / {formatQuantity(row.reservedQuantity)} / {formatQuantity(row.fulfilledQuantity)}</span>
-                    <div className="text-[11px]" style={{ color: A.sub }}>
-                      {say(`${row.totalLines} ${row.totalLines === 1 ? "line" : "lines"} · ${row.currency}`, `${row.totalLines} 行 · ${row.currency}`)}
-                    </div>
-                  </td>
-                  <td className="min-w-[130px] max-w-[170px] whitespace-normal px-4 py-3" data-testid={`sales-order-invoicing-${row.id}`}>{invoicingCell(row)}</td>
-                  <td className={`${tdActionClass} sticky right-0 z-10 !min-w-0 bg-white`}>
-                    <Link
-                      className={rowActionClass.primary}
-                      to={`/app/sales/orders/${encodeURIComponent(row.id)}`}
-                    >
-                      {copy("查看")}
-                    </Link>
+                  {/* What went out and what was billed, in words; colour only where someone has to look. */}
+                  <td className={tdNowrapClass}>
+                    <div className="tabular-nums">{say(`${formatQuantity(row.fulfilledQuantity)} of ${formatQuantity(row.orderedQuantity)}`, `${formatQuantity(row.fulfilledQuantity)} / ${formatQuantity(row.orderedQuantity)}`)}</div>
+                    <div className="text-xs" data-testid={`sales-order-invoicing-${row.id}`}>{invoicingCell(row)}</div>
                   </td>
                 </tr>
                 );
@@ -1054,13 +1102,14 @@ const DEMAND_FILTERS: Record<string, Record<string, [string, string]>> = {
   },
   shortage: { "true": ["Short of stock", "存在缺口"] },
   reserved: { "true": ["Stock reserved", "已预留库存"] },
+  overdue: { "true": ["Overdue", "已逾期"] },
 };
 
 // The four counts above the list, each a filter of the list.
 const ORDER_CARDS: Record<string, { label: [string, string]; note: [string, string]; filter: string; icon: React.ElementType; color: string }> = {
   all: { label: ["Sales orders", "销售订单"], note: ["Every order in this workspace", "当前工作区的全部订单"], filter: "", icon: ShoppingCart, color: A.blue },
   toFulfill: { label: ["To fulfill", "待履约"], note: ["Confirmed, nothing shipped yet", "已确认，尚未发货"], filter: "workflowStatus=confirmed&fulfillmentStatus=not_fulfilled", icon: PackageOpen, color: A.orange },
-  partial: { label: ["Partly fulfilled", "部分履约"], note: ["Some lines shipped, some open", "部分已发货，部分未发"], filter: "fulfillmentStatus=partially_fulfilled", icon: Truck, color: A.purple },
+  partial: { label: ["Partly fulfilled", "部分履约"], note: ["Some lines shipped, some open", "部分已发货，部分未发"], filter: "workflowStatus=confirmed&fulfillmentStatus=partially_fulfilled", icon: Truck, color: A.purple },
   onHold: { label: ["On hold", "暂停"], note: ["Paused until released", "暂停中，待恢复"], filter: "workflowStatus=on_hold", icon: PauseCircle, color: A.red },
 };
 
@@ -1544,6 +1593,10 @@ function OrderDetail({ id }: { id: string }) {
     [loading, setLoading] = useState(true),
     [preview, setPreview] = useState<Preview | null>(null),
     [intent, setIntent] = useState(""),
+    // The "Change order" dialog, which is its own (SalesOrderChangePanel).
+    [changing, setChanging] = useState(false),
+    // The record line that is open, one at a time.
+    [openRecord, setOpenRecord] = useState(""),
     [intentKey, setIntentKey] = useState(""),
     [selectedLineId, setSelectedLineId] = useState(""),
     [selectedBalanceId, setSelectedBalanceId] = useState(""),
@@ -1584,6 +1637,10 @@ function OrderDetail({ id }: { id: string }) {
   }, [id]);
   useEffect(() => {
     void refresh();
+    // A change saved in the assistant beside the page shows here too.
+    const reread = () => void refresh();
+    window.addEventListener(ORDER_CHANGED_EVENT, reread);
+    return () => window.removeEventListener(ORDER_CHANGED_EVENT, reread);
   }, [refresh]);
   const selectedLine = data?.lines.find((row) => row.id === selectedLineId),
     selectable = data?.availability
@@ -1739,7 +1796,7 @@ function OrderDetail({ id }: { id: string }) {
       setSaving(false);
     }
   }
-  async function lifecycle(action: "confirm" | "hold" | "resume") {
+  async function lifecycle(action: "confirm" | "hold" | "resume" | "reopen") {
     if (!data || inFlight.current) return;
     const fingerprint = `${action}:${data.order.version}`;
     lifecycleIntents.current[fingerprint] ||= key();
@@ -1760,6 +1817,8 @@ function OrderDetail({ id }: { id: string }) {
           ? say(`Sales order ${number} confirmed`, `销售订单 ${number} 已确认`)
           : action === "hold"
             ? say(`Sales order ${number} put on hold`, `销售订单 ${number} 已暂停`)
+            : action === "reopen"
+              ? say(`Sales order ${number} reopened`, `销售订单 ${number} 已重新打开`)
             : say(`Sales order ${number} resumed`, `销售订单 ${number} 已恢复`),
       );
       await refresh();
@@ -1786,6 +1845,19 @@ function OrderDetail({ id }: { id: string }) {
       testId: "hold-order-dialog",
     });
     if (confirmed) await lifecycle("hold");
+  }
+  // An order closed for the rest, open again: what was closed can be reserved
+  // and shipped.
+  async function reopenOrder() {
+    if (!data || inFlight.current) return;
+    const confirmed = await dialog.confirm({
+      title: say(`Reopen ${data.order.orderNumber}?`, `重新打开订单 ${data.order.orderNumber}？`),
+      description: say("The closed quantity can be reserved and shipped again.", "已关闭的数量可以再次预留和发货。"),
+      confirmLabel: say("Reopen order", "重新打开"),
+      cancelLabel: say("Keep closed", "保持关闭"),
+      testId: "reopen-order-dialog",
+    });
+    if (confirmed) await lifecycle("reopen");
   }
   async function reviseDraft() {
     if (!data || inFlight.current) return;
@@ -2014,9 +2086,10 @@ function OrderDetail({ id }: { id: string }) {
       </div>
     );
   // A fully shipped order has nothing left to reserve, hold or ship; a
-  // cancelled one neither. The page offers only what the order still needs.
+  // cancelled or closed one neither. The page offers only what the order
+  // still needs.
   const shippedInFull = data.order.fulfillmentStatus === "fully_fulfilled",
-    cancelled = data.order.workflowStatus === "cancelled",
+    ended = ["cancelled", "closed"].includes(data.order.workflowStatus),
     openToReserve = data.lines.some((line) => line.remainingToReserve == null || hasQuantity(line.remainingToReserve));
   const a: Workbench["availableActions"] = {
     ...data.availableActions,
@@ -2060,6 +2133,12 @@ function OrderDetail({ id }: { id: string }) {
     },
     warehouse: (warehouseId) => warehouseName(warehouseId) || undefined,
     unitForSku: (sku) => data.lines.find((row) => row.sku === sku)?.unit,
+    change: (changes) => changeSentences(changes, {
+      english: language === "en-US",
+      quantity: (value, unit) => quantityWithUnit(value, unit, language),
+      money: (value) => formatLocaleAmount(Number(value), data.order.currency, locale, { maximumFractionDigits: 4 }),
+      day: (value) => formatCalendarDay(value, locale),
+    }),
   };
   const unitOf = (lineId?: string) => data.lines.find((row) => row.id === lineId)?.unit;
   const qtyIn = (value: string | null | undefined, lineId?: string) => quantityWithUnit(value, unitOf(lineId), language);
@@ -2097,7 +2176,7 @@ function OrderDetail({ id }: { id: string }) {
     : "";
   // Lines that need more than the stock they can draw on: the shortage the
   // order page names, with where to replenish it.
-  const shortLines = cancelled || shippedInFull
+  const shortLines = ended || shippedInFull
     ? []
     : data.lines.flatMap((line) => {
         const available = data.availability.find((row) => row.salesOrderLineId === line.id)?.totalAvailable;
@@ -2110,9 +2189,6 @@ function OrderDetail({ id }: { id: string }) {
     invoicedUnits = data.lines.reduce((sum, line) => sum + (quantityUnits(line.invoicedQuantity) ?? 0n), 0n),
     shippedUnits = data.lines.reduce((sum, line) => sum + (quantityUnits(line.fulfilledQuantity) ?? 0n), 0n),
     invoicing = invoices === null ? null : invoicingState(unitsToPlain(shippedUnits), unitsToPlain(invoicedUnits));
-  // Each balance link opens the inventory page filtered to one SKU, where
-  // the server sends no single filter for several balances.
-  const balanceSkus = [...new Set(data.availability.filter((row) => row.balances.length).map((row) => data.lines.find((line) => line.id === row.salesOrderLineId)?.sku).filter(Boolean) as string[])];
   const closeDialog = () => {
     setIntent("");
     setPreview(null);
@@ -2151,6 +2227,13 @@ function OrderDetail({ id }: { id: string }) {
           ? canReserveAll ? "reserve_all" : "reserve"
           : "";
   const toneFor = (action: string) => (action === primaryAction ? "primary" : "secondary");
+  const moreActions = [
+    a.canChange && { testId: "open-change-order", label: say("Change order", "修改订单"), run: () => setChanging(true) },
+    a.canRelease && { testId: "open-release", label: copy("释放预留"), run: () => start("release") },
+    a.canHold && { testId: "hold-sales-order", label: copy("暂停订单"), run: () => void holdOrder() },
+    a.canCloseRemainder && { testId: "open-close-order", label: say("Close remainder", "关闭剩余"), run: () => start("close") },
+    a.canCancel && { testId: "open-cancel-order", label: say("Cancel order", "取消订单"), run: () => { start("cancel"); setCancelReason(""); setCancelPreview(null); } },
+  ].filter(Boolean) as Array<{ testId: string; label: string; run: () => void }>;
   // The order total and quantities for the header, from the lines as read.
   const total = orderTotal(data.lines),
     money = (value: number) =>
@@ -2158,17 +2241,17 @@ function OrderDetail({ id }: { id: string }) {
     lineUnits = [...new Set(data.lines.map((line) => line.unit).filter(Boolean))],
     orderedUnits = data.lines.reduce((sum, line) => sum + (decimalUnits(line.orderedQuantity) ?? 0n), 0n),
     orderedText = formatQuantity(unitsText(orderedUnits));
-  // Reservations, shipments, movements and evidence: a section with records is
-  // shown in full; the empty ones share one short line where the first of them
-  // would be, with the order's next step when the page knows it.
-  const recordSections = [
+  // The invoices that bill each shipment stand on its line; one whose shipment
+  // this reader cannot see has a line of its own.
+  const otherInvoices = (invoices || []).filter((invoice) => !data.shipments.some((shipment) => shipment.id === invoice.shipmentId));
+  // What the order has none of yet shares one short line, with the order's
+  // next step when the page knows it.
+  const emptySections = [
     { id: "reservations", empty: !data.reservations.length, name: say("reservations", "预留记录") },
-    { id: "shipments", empty: !data.shipments.length, name: say("shipments", "发货单") },
+    { id: "shipments", empty: !data.shipments.length && !otherInvoices.length, name: say("shipments", "发货单") },
     { id: "movements", empty: !data.movements.length, name: say("inventory movements", "库存流水") },
-    { id: "evidence", empty: !data.evidence.length, name: say("evidence events", "证据事件") },
-  ];
-  const emptySections = recordSections.filter((section) => section.empty),
-    emptyNames = emptySections.map((section) => section.name),
+  ].filter((section) => section.empty);
+  const emptyNames = emptySections.map((section) => section.name),
     emptyList =
       emptyNames.length < 2
         ? emptyNames.join("")
@@ -2180,6 +2263,7 @@ function OrderDetail({ id }: { id: string }) {
     const workflow = data.order.workflowStatus;
     if (!emptySections.length) return "";
     if (workflow === "cancelled") return say("The order was cancelled.", "订单已取消。");
+    if (data.order.importedHistory) return say("It was shipped in the system you used before.", "该订单已在原系统中发货。");
     if (a.canConfirm) return say(`Next: ${copy("确认订单")}.`, `下一步：${copy("确认订单")}。`);
     if (workflow === "draft") return say("Stock can be reserved once the order is confirmed.", "订单确认后才能预留库存。");
     if (workflow === "on_hold")
@@ -2207,7 +2291,9 @@ function OrderDetail({ id }: { id: string }) {
   const roleViewOnly = ((a.blockingReasonCodes as string[]) || []).includes("PERMISSION_DENIED"),
     balanceRows = data.availability.flatMap((row) =>
       row.balances.map((balance) => ({ lineId: row.salesOrderLineId, sku: lineSku(row.salesOrderLineId), balance })),
-    );
+    ),
+    // Only an order still to be reserved or shipped says where its stock is.
+    listsPlaces = !shippedInFull && !ended;
   // What a fulfillment check is about: an order line, a stock balance, a
   // reservation or a shipment, by SKU, place or number.
   const checkSubject = (check: ReconciliationCheck) => {
@@ -2254,10 +2340,16 @@ function OrderDetail({ id }: { id: string }) {
     stageHint = salesOrderStageHint(data.order, stage);
   // The order's steps (design audit L7-42), each with a short note.
   const billing = (invoices || []).filter((invoice) => !["draft", "cancelled", "void", "voided"].includes(invoice.status)),
-    unpaid = billing.filter((invoice) => invoice.paymentStatus !== "settled").length,
+    unpaid = billing.filter((invoice) => !nothingOwed(invoice)).length,
     postedShipments = data.shipments.filter((shipment) => shipment.postingStatus === "posted").length;
   const progress = salesOrderProgress({ workflowStatus: data.order.workflowStatus, lines: data.lines, invoicing, invoices });
   const stepDone = (key: SalesProgressStep["key"]) => progress.find((step) => step.key === key)?.status === "done";
+  // The day an imported order was placed is a calendar day, in no timezone.
+  const orderDay = data.order.orderDate
+    ? formatCalendarDay(data.order.orderDate, locale)
+    : data.order.createdAt
+      ? formatInstantDay(data.order.createdAt, locale, timezone)
+      : "";
   const progressNotes: Record<string, string> = {
     ordered:
       data.order.workflowStatus === "draft"
@@ -2266,9 +2358,7 @@ function OrderDetail({ id }: { id: string }) {
           ? say("Cancelled", "已取消")
           : data.order.workflowStatus === "on_hold"
             ? say("On hold", "已暂停")
-            : data.order.createdAt
-              ? formatInstantDay(data.order.createdAt, locale, timezone)
-              : "",
+            : orderDay,
     reserved: stepDone("reserved") ? say("Reserved", "已预留") : status(data.order.reservationStatus),
     shipped: postedShipments
       ? say(`${postedShipments} ${postedShipments === 1 ? "shipment" : "shipments"} posted`, `已过账 ${postedShipments} 张发货单`)
@@ -2283,16 +2373,33 @@ function OrderDetail({ id }: { id: string }) {
             ? say(`${unpaid} ${unpaid === 1 ? "invoice" : "invoices"} to be paid`, `${unpaid} 张发票待收款`)
             : "",
   };
-  const sectionBody: Record<string, () => React.ReactNode> = {
-    reservations: () => (
-      <Section id="reservations" title={copy("预留记录")} key="reservations">
+  // A note adds to its step's name: a finished step does not say its name
+  // again, and an order not shipped yet says so once, under Shipped.
+  for (const key of ["reserved", "invoiced", "paid"] as const) if (stepDone(key)) progressNotes[key] = "";
+  if (invoicing === "invoiced" && !stepDone("invoiced")) progressNotes.invoiced = say("All shipped so far", "已发货部分已开票");
+  if (invoicing === "nothing_shipped") progressNotes.invoiced = "";
+  const events = foldReservationAudits(data.evidence),
+    lastEvent = events[events.length - 1];
+  const linkTo = (type: string, extra: Record<string, string> = {}) => {
+    const link = data.smartLinks.find((row) => row.targetType === type && row.enabled);
+    return link ? smartLinkPath({ ...link, filter: { ...extra, ...link.filter } }) : "";
+  };
+  const movementsPath = linkTo("inventory_movement"),
+    // The audit log names the order it is filtered to by its number.
+    auditPath = linkTo("audit", { entityLabel: data.order.orderNumber });
+  // What stands behind the order's figures: a line each, opened in place.
+  const records: RecordRow[] = [
+    ...(data.reservations.length ? [{
+      id: "reservations",
+      title: copy("预留记录"),
+      right: String(data.reservations.length),
+      body: (
         <Collapsible total={data.reservations.length} testId="reservations-show-all">
           {(count) => (
             <Table
               rows={data.reservations.slice(0, count).map((x) => [
                 x.sku || lineSku(x.salesOrderLineId),
-                warehouseName(x.warehouseId),
-                x.location || copy("默认库位"),
+                [warehouseName(x.warehouseId), x.location].filter(Boolean).join(" / "),
                 formatQuantity(x.reservedQuantity),
                 formatQuantity(x.allocatedQuantity),
                 formatQuantity(x.consumedQuantity),
@@ -2300,11 +2407,11 @@ function OrderDetail({ id }: { id: string }) {
                 formatQuantity(x.allocatableQuantity),
                 status(x.status),
               ])}
-              numeric={[3, 4, 5, 6, 7]}
+              numeric={[2, 3, 4, 5, 6]}
+              quiet={[3, 4, 5, 6]}
               headers={[
                 "SKU",
                 copy("仓库"),
-                copy("库位"),
                 copy("预留量"),
                 copy("已分配"),
                 copy("已消耗"),
@@ -2315,69 +2422,47 @@ function OrderDetail({ id }: { id: string }) {
             />
           )}
         </Collapsible>
-      </Section>
-    ),
-    shipments: () => (
-      <Section id="shipments" title={copy("发货单")} key="shipments">
-        <Collapsible total={data.shipments.length}>
-          {(count) => (
-            <div className="space-y-2">
-              {data.shipments.slice(0, count).map((x) => {
-                // The invoices that bill a posted shipment, by number, for a
-                // reader who may read them (the invoices are linked below).
-                const billed = (invoices || []).filter((invoice) => invoice.shipmentId === x.id);
-                return (
-                  <Link
-                    data-testid={`shipment-${x.id}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm text-blue-700"
-                    to={`/app/sales/shipments/${encodeURIComponent(x.id)}`}
-                    key={x.id}
-                  >
-                    <span>{x.shipmentNumber}</span>
-                    <span className="flex flex-wrap items-center gap-2">
-                      {invoices && x.postingStatus === "posted" && (
-                        <span className="text-xs text-slate-500" data-testid={`shipment-invoices-${x.id}`}>
-                          {billed.length
-                            ? billed.map((invoice) => `${invoice.invoiceNumber} · ${invoiceStatus(invoice)}`).join(", ")
-                            : say("Not invoiced", "未开票")}
-                        </span>
-                      )}
-                      <span>{status(shipmentStatus(x))}</span>
-                    </span>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </Collapsible>
-      </Section>
-    ),
-    movements: () => (
-      <Section id="movements" title={copy("库存流水")} key="movements">
-        <Collapsible total={data.movements.length} testId="movements-show-all">
-          {(count) => (
-            <Table
-              rows={data.movements.slice(0, count).map((x) => [
-                (x.sourceDocumentId && shipmentNumbers.get(x.sourceDocumentId)) || "—",
-                x.sku,
-                warehouseName(x.warehouseId),
-                formatQuantity(x.quantityIn),
-                formatQuantity(x.quantityOut),
-                movementTypeLabel(x.movementType, activeLanguage),
-              ])}
-              numeric={[3, 4]}
-              headers={[say("Shipment", "发货单"), "SKU", copy("仓库"), copy("入"), copy("出"), copy("类型")]}
-            />
-          )}
-        </Collapsible>
-      </Section>
-    ),
-    evidence: () => (
-      <Section id="evidence" title={copy("订单证据与时间线")} key="evidence">
-        <Timeline rows={foldReservationAudits(data.evidence)} lookup={timelineLookup} />
-      </Section>
-    ),
-  };
+      ),
+    }] : []),
+    ...(data.movements.length ? [{
+      id: "movements",
+      title: copy("库存流水"),
+      right: String(data.movements.length),
+      body: (
+        <>
+          <Collapsible total={data.movements.length} testId="movements-show-all">
+            {(count) => (
+              <Table
+                rows={data.movements.slice(0, count).map((x) => [
+                  (x.sourceDocumentId && shipmentNumbers.get(x.sourceDocumentId)) || "—",
+                  x.sku,
+                  warehouseName(x.warehouseId),
+                  formatQuantity(x.quantityIn),
+                  formatQuantity(x.quantityOut),
+                  movementTypeLabel(x.movementType, activeLanguage),
+                ])}
+                numeric={[3, 4]}
+                quiet={[3, 4]}
+                headers={[say("Shipment", "发货单"), "SKU", copy("仓库"), copy("入"), copy("出"), copy("类型")]}
+              />
+            )}
+          </Collapsible>
+          {movementsPath && <Link to={movementsPath} data-testid="order-movements-link" className={`mt-3 inline-block ${lineLinkClass}`}>{say("Open in inventory", "在库存中查看")}</Link>}
+        </>
+      ),
+    }] : []),
+    ...(lastEvent ? [{
+      id: "timeline",
+      title: say("Timeline", "时间线"),
+      right: `${copy(lastEvent.title)} · ${stamp(lastEvent.occurredAt)}`,
+      body: (
+        <>
+          <Timeline rows={events} lookup={timelineLookup} />
+          {auditPath && <Link to={auditPath} data-testid="order-audit-link" className={`mt-3 inline-block ${lineLinkClass}`}>{copy("审计记录")}</Link>}
+        </>
+      ),
+    }] : []),
+  ];
   return (
     <div className="space-y-4" data-testid="outbound-order-workbench">
       {error && (
@@ -2423,6 +2508,20 @@ function OrderDetail({ id }: { id: string }) {
               <StatusChip label={say(...SALES_ORDER_STAGES[stage].label)} tone={SALES_ORDER_STAGES[stage].tone} />
               {stageHint && <span className="text-xs text-slate-500">{say(...stageHint)}</span>}
             </div>
+            {data.order.importedHistory && (
+              <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-imported">
+                {say(`Imported history · earlier number ${data.order.importedNumber}`, `导入的历史订单 · 原单号 ${data.order.importedNumber}`)}
+              </p>
+            )}
+            {data.order.remainderClose && (
+              <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-close-reason">
+                {[
+                  data.order.remainderClose.closedAt ? formatInstantDay(data.order.remainderClose.closedAt, locale, timezone) : "",
+                  SALES_ORDER_CLOSE_REASONS[data.order.remainderClose.reasonCode] ? say(...SALES_ORDER_CLOSE_REASONS[data.order.remainderClose.reasonCode]) : "",
+                  data.order.remainderClose.note,
+                ].filter(Boolean).join(" · ")}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {a.canEditDraft && (
@@ -2447,17 +2546,6 @@ function OrderDetail({ id }: { id: string }) {
                 {copy("确认订单")}
               </Button>
             )}
-            {a.canHold && (
-              <Button
-                dense
-                tone="secondary"
-                disabled={saving}
-                testId="hold-sales-order"
-                onClick={() => void holdOrder()}
-              >
-                {copy("暂停订单")}
-              </Button>
-            )}
             {a.canResume && (
               <Button
                 dense
@@ -2468,9 +2556,9 @@ function OrderDetail({ id }: { id: string }) {
                 {copy("恢复")}
               </Button>
             )}
-            {a.canCancel && (
-              <Button dense tone="secondary" testId="open-cancel-order" onClick={() => { start("cancel"); setCancelReason(""); setCancelPreview(null); }}>
-                {say("Cancel order", "取消订单")}
+            {a.canReopen && (
+              <Button dense tone="secondary" testId="reopen-sales-order" disabled={saving} onClick={() => void reopenOrder()}>
+                {say("Reopen order", "重新打开")}
               </Button>
             )}
             {canReserveAll && (
@@ -2481,11 +2569,6 @@ function OrderDetail({ id }: { id: string }) {
             {a.canReserve && (
               <Button dense tone={toneFor("reserve")} testId="open-reserve" onClick={() => start("reserve")}>
                 {copy("预留库存")}
-              </Button>
-            )}
-            {a.canRelease && (
-              <Button dense tone="secondary" onClick={() => start("release")}>
-                {copy("释放预留")}
               </Button>
             )}
             {canShipAll && (
@@ -2509,15 +2592,25 @@ function OrderDetail({ id }: { id: string }) {
             {data.shipments.some((shipment) => shipment.postingStatus === "posted") && invoicing !== "invoiced" && (
               <InvoiceButton salesOrderId={id} primary={!primaryAction} />
             )}
-            <Button dense tone="secondary" onClick={() => void refresh()} ariaLabel={copy("刷新销售订单")}>
-              <RefreshCw size={13} />
-            </Button>
+            {/* The next step has its button; what is done now and then is in the menu. */}
+            {moreActions.length > 0 ? (
+              <RowMenu label={say("More", "更多")} testId="sales-order-more">
+                {moreActions.map((action) => (
+                  <button key={action.testId} type="button" className={menuItemClass} data-testid={action.testId} disabled={saving} onClick={action.run}>{action.label}</button>
+                ))}
+                <button type="button" className={menuItemClass} data-testid="refresh-sales-order" onClick={() => void refresh()}>{say("Refresh", "刷新")}</button>
+              </RowMenu>
+            ) : (
+              <Button dense tone="secondary" onClick={() => void refresh()} ariaLabel={copy("刷新销售订单")}>
+                <RefreshCw size={13} />
+              </Button>
+            )}
           </div>
         </div>
         {/* The order version is an internal edit counter, so it is not shown. */}
         <dl
           data-testid="sales-order-facts"
-          className={`mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-4 md:grid-cols-3 ${invoicing ? "xl:grid-cols-6" : "xl:grid-cols-5"}`}
+          className={`mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-4 sm:grid-cols-3 ${invoicing ? "xl:grid-cols-6" : "xl:grid-cols-5"}`}
         >
           <HeaderFact label={say("Customer", "客户")}>{data.order.customerName || "—"}</HeaderFact>
           <HeaderFact
@@ -2534,7 +2627,7 @@ function OrderDetail({ id }: { id: string }) {
                         `${total.unpriced} of ${data.lines.length} lines ${total.unpriced === 1 ? "has" : "have"} no unit price · Priced lines ${money(total.amount)}`,
                         `${data.lines.length} 行中有 ${total.unpriced} 行没有单价 · 已定价行 ${money(total.amount)}`,
                       )
-                    : say("Ordered quantity × unit price", "订购数量 × 单价")
+                    : ""
             }
           >
             {!data.lines.length
@@ -2556,11 +2649,13 @@ function OrderDetail({ id }: { id: string }) {
             {say(`${data.lines.length} ${data.lines.length === 1 ? "line" : "lines"}`, `${data.lines.length} 行`)}
           </HeaderFact>
           {/* The order date, as the PO page shows its created date (design audit L7-43). */}
-          <HeaderFact label={say("Order date", "下单日期")}>{data.order.createdAt ? formatInstantDay(data.order.createdAt, locale, timezone) : "—"}</HeaderFact>
+          <HeaderFact label={say("Order date", "下单日期")}>{orderDay || "—"}</HeaderFact>
           <HeaderFact label={say("Promised date", "承诺交期")} tone={data.order.promisedDate ? "default" : "muted"}>
             {data.order.promisedDate ? formatCalendarDay(data.order.promisedDate, locale) : say("Not set", "未设置")}
           </HeaderFact>
-          <HeaderFact label={say("Last updated", "更新时间")}>{stamp(data.order.updatedAt)}</HeaderFact>
+          {/* An imported order last changed on the day of its last shipment;
+              for the others the timeline names the last event. */}
+          {data.order.importedHistory && <HeaderFact label={say("Last shipped", "最后发货日期")}>{formatCalendarDay(data.order.updatedAt.slice(0, 10), locale)}</HeaderFact>}
           {invoicing && (
             <HeaderFact
               testId="sales-order-invoicing"
@@ -2577,7 +2672,9 @@ function OrderDetail({ id }: { id: string }) {
           )}
         </dl>
       </section>
-      <SalesOrderProgress steps={progress} notes={progressNotes} />
+      {/* An imported order was reserved, invoiced and paid in the other system,
+          if at all: the header already says all that is known here. */}
+      {!data.order.importedHistory && <SalesOrderProgress steps={progress} notes={progressNotes} />}
       {shortLines.length > 0 && (
         <div role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" data-testid="sales-order-shortage">
           <p className="font-semibold">
@@ -2609,66 +2706,12 @@ function OrderDetail({ id }: { id: string }) {
           )}
         </div>
       )}
-      {invoices && invoices.length > 0 && (
-        <Section title={say("Customer invoices", "销售发票")}>
-          <div className="flex flex-wrap gap-2" data-testid="sales-order-invoices">
-            {invoices.map((invoice) => <InvoiceLink invoice={invoice} key={invoice.id} />)}
-          </div>
-        </Section>
-      )}
-      <Section title={copy("关联记录")}>
-        <div className="flex flex-wrap gap-2">
-          {data.smartLinks.map((link) =>
-            link.enabled ? (
-              <Link
-                data-testid={`smart-link-${link.targetType}`}
-                className="rounded-lg border px-3 py-2 text-sm text-blue-700 outline-offset-2 focus-visible:outline"
-                // The audit log names the order it is filtered to by its number.
-                to={smartLinkPath(link.targetRouteId === "settings:audit" ? { ...link, filter: { entityLabel: data.order.orderNumber, ...link.filter } } : link)}
-                key={link.id}
-              >
-                {copy(link.label)} {link.count ?? ""}
-              </Link>
-            ) : link.targetType === "inventory_balance" && balanceSkus.length ? (
-              // Several balances: the inventory page filters on one SKU, so
-              // each SKU opens it filtered.
-              <span
-                className="inline-flex flex-wrap items-center gap-x-2 rounded-lg border px-3 py-1 text-sm text-slate-600"
-                data-testid="smart-link-inventory_balance-by-sku"
-                key={link.id}
-              >
-                {copy(link.label)} {link.count ?? ""}
-                <span className="text-xs text-slate-500">{say("Open by SKU:", "按 SKU 查看：")}</span>
-                {balanceSkus.map((sku) => (
-                  <Link
-                    key={sku}
-                    to={`/app/inventory/stock?${new URLSearchParams({ sku })}`}
-                    className="inline-flex min-h-9 items-center text-blue-700 underline sm:min-h-7"
-                  >
-                    {sku}
-                  </Link>
-                ))}
-              </span>
-            ) : (
-              <span
-                aria-disabled="true"
-                title={link.unavailableReason ? copy(link.unavailableReason) : ""}
-                className="rounded-lg border px-3 py-2 text-sm text-slate-500"
-                key={link.id}
-              >
-                {copy(link.label)} {link.count ?? ""}
-                <span className="ml-1 text-xs">{link.unavailableReason ? copy(link.unavailableReason) : ""}</span>
-              </span>
-            ),
-          )}
-        </div>
-      </Section>
       <Section title={copy("订单行与库存可用性")}>
         {/* On a phone each line is a card: the SKU, item and unit price, then
             each quantity with its label (workbenchTable.ts). */}
         <PagedRows rows={data.lines} resetKey={data.order.id} testId="sales-order-lines-pager">{(pageLines) => (
         <div className="overflow-x-auto" ref={listTableCardsRef} data-testid="sales-order-lines-table">
-          <table className={`w-full min-w-[900px] ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
                 {[
@@ -2678,10 +2721,6 @@ function OrderDetail({ id }: { id: string }) {
                   copy("已履约"),
                   // Invoiced: for a reader who may read customer invoices.
                   ...(invoices ? [say("Invoiced", "已开票")] : []),
-                  copy("待预留"),
-                  copy("待履约"),
-                  copy("在手量"),
-                  copy("库存预留"),
                   copy("可用量"),
                 ].map((x, index) => (
                   <th className={index === 0 ? thClass : thRightClass} style={{ color: A.sub }} key={x}>
@@ -2696,6 +2735,16 @@ function OrderDetail({ id }: { id: string }) {
                   (x) => x.salesOrderLineId === line.id,
                 );
                 const short = shortLines.find((entry) => entry.line.id === line.id)?.short;
+                // What is still to do stands under what is done, when there is
+                // any; "Limited" for a reader who sees only some warehouses.
+                const left = (value: string | null | undefined, words: (amount: string) => string) => value == null ? copy("受限") : hasQuantity(value) ? words(formatQuantity(value)) : "";
+                const cells: Array<[string | null | undefined, string]> = [
+                  [line.orderedQuantity, ""],
+                  [line.reservedQuantity, left(line.remainingToReserve, (amount) => say(`${amount} to reserve`, `待预留 ${amount}`))],
+                  [line.fulfilledQuantity, left(line.remainingToFulfill, (amount) => say(`${amount} to ship`, `待发货 ${amount}`))],
+                  ...(invoices ? [[line.invoicedQuantity ?? "0", ""] as [string, string]] : []),
+                  [av?.totalAvailable, av && hasQuantity(av.totalReserved) ? say(`${formatQuantity(av.totalOnHand)} on hand, ${formatQuantity(av.totalReserved)} reserved`, `在手 ${formatQuantity(av.totalOnHand)}，已预留 ${formatQuantity(av.totalReserved)}`) : ""],
+                ];
                 return (
                   <tr className={listRowClass} style={listRowStyle(lineIndex, pageLines.length)} key={line.id}>
                     <td className="px-4 py-3">
@@ -2713,26 +2762,24 @@ function OrderDetail({ id }: { id: string }) {
                           ? say("No unit price, cannot be invoiced", "未定价，无法开票")
                           : `${say("Unit price", "单价")} ${formatLocaleAmount(Number(line.unitPrice), data.order.currency, locale, { maximumFractionDigits: 4 })}`}
                       </div>
+                      {hasQuantity(line.closedQuantity) && (
+                        <div className="text-xs text-slate-500" data-testid="sales-order-line-closed">
+                          {say(`Closed: ${qtyIn(line.closedQuantity, line.id)} will not ship`, `已关闭：${qtyIn(line.closedQuantity, line.id)}不再发货`)}
+                        </div>
+                      )}
                       {short && (
                         <div className="text-xs font-medium text-amber-700" data-testid="sales-order-line-short">
                           {say(`Short by ${qtyIn(short, line.id)}`, `缺 ${qtyIn(short, line.id)}`)}
                         </div>
                       )}
                     </td>
-                    {[
-                      line.orderedQuantity,
-                      line.reservedQuantity,
-                      line.fulfilledQuantity,
-                      ...(invoices ? [line.invoicedQuantity ?? "0"] : []),
-                      line.remainingToReserve ?? null,
-                      line.remainingToFulfill ?? null,
-                      av?.totalOnHand,
-                      av?.totalReserved,
-                      av?.totalAvailable,
-                    ].map((v, i, all) => (
+                    {cells.map(([value, under], i) => (
                       <td className={tdNumericRightClass} key={i}>
-                        {/* The two "still to" columns read "Limited" for a reader who sees only some warehouses. */}
-                        {v == null ? (i === all.length - 5 || i === all.length - 4 ? copy("受限") : "—") : formatQuantity(v)}
+                        {value == null ? "—" : i === cells.length - 1 && av?.balances.length ? (
+                          <Link to={`/app/inventory/stock?${new URLSearchParams({ sku: line.sku })}`} className={tableLinkClass} data-testid="line-stock-link" title={say("Open in inventory", "在库存中查看")}>{formatQuantity(value)}</Link>
+                        ) : formatQuantity(value)}
+                        {under && <div className="text-xs" style={{ color: A.sub }}>{under}</div>}
+                        {i === cells.length - 1 && listsPlaces && av && <StockPlaces balances={av.balances} total={av.totalAvailable} />}
                       </td>
                     ))}
                   </tr>
@@ -2742,61 +2789,53 @@ function OrderDetail({ id }: { id: string }) {
           </table>
         </div>
         )}</PagedRows>
-        {/* Each stock balance for a line: where it is, its quantities and,
-            when this user may not use it, why. Only an order still to be
-            reserved or shipped lists them; the table above has the totals. */}
-        {!shippedInFull && !cancelled && balanceRows.length > 0 && (
-          <div className="mt-4" data-testid="availability-balances">
-            <h3 className="text-xs font-semibold text-slate-600">{say("Stock by location", "按库位的库存")}</h3>
-            <Collapsible total={balanceRows.length} testId="availability-show-all">
-              {(count) =>
-                balanceRows.slice(0, count).map(({ sku, lineId, balance: b }) => (
-                  <div
-                    data-testid="availability-balance"
-                    className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 rounded-lg bg-slate-50 px-4 py-2 text-xs md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_repeat(3,minmax(0,0.8fr))_minmax(0,2fr)]"
-                    key={`${lineId}-${b.id}`}
-                  >
-                    <span className="font-medium text-slate-700">{sku}</span>
-                    <span>{place(b.warehouseId, b.location)}</span>
-                    <span className="tabular-nums">{copy("在手 {n}").replace("{n}", formatQuantity(b.onHandQuantity))}</span>
-                    <span className="tabular-nums">{copy("预留 {n}").replace("{n}", formatQuantity(b.reservedQuantity))}</span>
-                    <span className="tabular-nums">{copy("可用 {n}").replace("{n}", formatQuantity(b.availableQuantity))}</span>
-                    <span className="text-slate-500">
-                      {!b.selectable
-                        ? say("View only: no access to this warehouse", "只读：无此仓库的操作权限")
-                        : roleViewOnly
-                          ? say("View only: your role cannot reserve or ship", "只读：当前角色不能预留或发货")
-                          : ""}
-                    </span>
-                  </div>
-                ))
-              }
-            </Collapsible>
-          </div>
+        {listsPlaces && roleViewOnly && balanceRows.length > 0 && (
+          <p className="mt-2 text-xs text-slate-500" data-testid="availability-view-only">{say("View only: your role cannot reserve or ship.", "只读：当前角色不能预留或发货。")}</p>
         )}
       </Section>
-      {recordSections.map((section) =>
-        !section.empty ? (
-          sectionBody[section.id]()
-        ) : section === emptySections[0] ? (
-          <section
-            key="empty-records"
-            data-testid="sales-order-empty-records"
-            className="rounded-xl border bg-white px-4 py-3 shadow-sm"
-          >
-            {/* The empty sections keep their anchors, so a link to one lands here. */}
-            {emptySections.map((empty) => (
-              <span id={empty.id} className="block scroll-mt-20" key={empty.id} />
-            ))}
-            <p className="text-sm text-slate-500">
-              <span className="font-medium text-slate-700">
-                {say(`No ${emptyList} yet.`, `暂无${emptyList}。`)}
-              </span>
-              {emptyNextStep ? `${englishUi() ? " " : ""}${emptyNextStep}` : ""}
-            </p>
-          </section>
-        ) : null,
+      {(data.shipments.length > 0 || otherInvoices.length > 0) && (
+        <Section id="shipments" title={invoices === null ? copy("发货单") : say("Shipments and invoices", "发货与发票")}>
+          <Collapsible total={data.shipments.length}>
+            {(count) => (
+              <ul className="divide-y divide-slate-100">
+                {data.shipments.slice(0, count).map((x) => {
+                  const billed = (invoices || []).filter((invoice) => invoice.shipmentId === x.id);
+                  return (
+                    <li key={x.id} className={shipmentRowClass}>
+                      <Link data-testid={`shipment-${x.id}`} className={`${lineLinkClass} ${phoneTapClass}`} to={`/app/sales/shipments/${encodeURIComponent(x.id)}`}>
+                        {x.shipmentNumber}
+                      </Link>
+                      <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500 max-sm:order-last max-sm:col-span-2" data-testid={invoices ? `shipment-invoices-${x.id}` : undefined}>
+                        {billed.length
+                          ? billed.map((invoice) => <InvoiceText invoice={invoice} key={invoice.id} />)
+                          : invoices && x.postingStatus === "posted" ? say("Not invoiced", "未开票") : null}
+                      </span>
+                      <Badge value={shipmentStatus(x)} />
+                    </li>
+                  );
+                })}
+                {otherInvoices.map((invoice) => (
+                  <li key={invoice.id} className={shipmentRowClass}>
+                    <span className="text-sm text-slate-500">{say("Other shipment", "其他发货单")}</span>
+                    <InvoiceText invoice={invoice} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Collapsible>
+        </Section>
       )}
+      {emptySections.length > 0 && (
+        <section data-testid="sales-order-empty-records" className="rounded-xl border bg-white px-4 py-3 shadow-sm">
+          <p className="text-sm text-slate-500">
+            <span className="font-medium text-slate-700">
+              {say(`No ${emptyList} yet.`, `暂无${emptyList}。`)}
+            </span>
+            {emptyNextStep ? `${englishUi() ? " " : ""}${emptyNextStep}` : ""}
+          </p>
+        </section>
+      )}
+      <RecordRows records={records} open={openRecord} setOpen={setOpenRecord} />
       {/* The consistency check shows only when there is something to act on: a
           mismatch, or a scope too narrow to confirm the whole order. A matched
           order needs no "all checks match" panel (design audit L7-44). */}
@@ -2812,11 +2851,30 @@ function OrderDetail({ id }: { id: string }) {
         )}
         <ReconciliationRules checks={data.reconciliation.checks} subject={checkSubject} />
       </Section>}
+      {changing && (
+        <SalesOrderChangePanel
+          order={data.order}
+          lines={data.lines}
+          errorText={(cause) => copy(message(cause))}
+          onClose={() => setChanging(false)}
+          onSaved={() => {
+            setChanging(false);
+            toast.success(say(`Changed ${data.order.orderNumber}`, `已修改 ${data.order.orderNumber}`));
+            void refresh();
+          }}
+          onStale={(cause) => {
+            setChanging(false);
+            void refresh().then(() => setError(message(cause)));
+          }}
+        />
+      )}
       {intent && (
         <ActionDialog
           title={
             intent === "cancel"
               ? say("Cancel sales order", "取消销售订单")
+              : intent === "close"
+              ? say("Close what is left of this order?", "关闭该订单的剩余数量？")
               : intent === "edit"
               ? copy("编辑销售订单草稿")
               : intent === "reserve_all"
@@ -2872,6 +2930,23 @@ function OrderDetail({ id }: { id: string }) {
                 </Button>
               </div>
             </div>
+          ) : intent === "close" ? (
+            <SalesOrderClosePanel
+              order={data.order}
+              language={language}
+              issueText={issueMessage}
+              errorText={(cause) => copy(message(cause))}
+              onClose={closeDialog}
+              onClosed={() => {
+                closeDialog();
+                toast.success(say(`What was left of ${data.order.orderNumber} is closed`, `销售订单 ${data.order.orderNumber} 的剩余数量已关闭`));
+                void refresh();
+              }}
+              onStale={(cause) => {
+                closeDialog();
+                void refresh().then(() => setError(message(cause)));
+              }}
+            />
           ) : intent === "reserve_all" || intent === "ship_all" ? (
             <div data-testid={intent === "ship_all" ? "ship-all-panel" : "reserve-all-panel"}>
               <p className="text-sm text-slate-600">
@@ -3343,18 +3418,15 @@ function ShipmentList() {
       </ListSearchCard>
       <ListCard title={say("Shipment list", "发货单列表")} total={data?.total} shown={data?.shipments.length}>
         <div className={tableScrollClass} ref={listTableCardsRef}>
-          <table className={`w-full min-w-[1040px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{say("Shipment", "发货单")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{say("Sales order", "销售订单")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{say("Shipment", "发货单")}</th>
                 {/* The shipment's one status, the first line of a phone card. */}
                 <th className={thClass} style={{ color: A.gray1 }} data-card-status="">{say("Status", "状态")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{say("Lines", "发货行")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{say("Quantity", "数量")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{say("Warehouse", "仓库")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{say("Posted", "过账日期")}</th>
-                <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{say("Actions", "操作")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{say("Warehouse", "仓库")}</th>
               </tr>
             </thead>
             <tbody>
@@ -3362,42 +3434,34 @@ function ShipmentList() {
                 const state = shipmentStatus(row);
                 return (
                   <tr key={row.id} className={listRowClass} style={listRowStyle(index, data.shipments.length)} data-testid={`shipment-row-${row.id}`}>
-                    <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                      <Link to={`/app/sales/shipments/${encodeURIComponent(row.id)}`} className={`${tableLinkClass} ${phoneTapClass}`}>
-                        {row.shipmentNumber}
-                      </Link>
-                      <div className="text-[11px] font-normal" style={{ color: A.sub }}>{say("Created", "创建")} {day(row.createdAt)}</div>
-                    </td>
-                    <td className="min-w-[180px] max-w-[280px] whitespace-normal px-4 py-3">
-                      <Link to={`/app/sales/orders/${encodeURIComponent(row.salesOrderId)}`} className={tableLinkClass}>
-                        {row.salesOrderNumber || "—"}
-                      </Link>
-                      <div className="text-[11px]" style={{ color: A.sub }}>{row.customerName || ""}</div>
+                    <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                      <RecordCell
+                        title={[row.salesOrderNumber, row.customerName].filter(Boolean).join(" · ")}
+                        under={[
+                          row.salesOrderNumber && <Link key="order" to={`/app/sales/orders/${encodeURIComponent(row.salesOrderId)}`} className="hover:text-blue-600 hover:underline">{row.salesOrderNumber}</Link>,
+                          row.customerName,
+                        ]}
+                      >
+                        <Link to={`/app/sales/shipments/${encodeURIComponent(row.id)}`} className={`${tableLinkClass} text-blue-600 ${phoneTapClass}`}>
+                          {row.shipmentNumber}
+                        </Link>
+                      </RecordCell>
                     </td>
                     <td className={tdNowrapClass}>
                       <StatusChip label={status(state)} tone={SHIPMENT_TONE[state] || "neutral"} />
                     </td>
-                    <td className="min-w-[160px] max-w-[260px] whitespace-normal px-4 py-3">
-                      {say(`${row.lineCount} ${row.lineCount === 1 ? "line" : "lines"}`, `${row.lineCount} 行`)}
-                      <div className="text-[11px]" style={{ color: A.sub }}>
-                        {row.skus.slice(0, 3).join(", ")}
-                        {row.skus.length > 3 ? say(` and ${row.skus.length - 3} more`, ` 等 ${row.skus.length} 个`) : ""}
-                      </div>
+                    <td className={tdNumericRightClass}>
+                      <div>{row.quantity == null ? "—" : quantityWithUnit(row.quantity, row.unit, language)}</div>
+                      <div className="text-xs" style={{ color: A.sub }} title={row.skus.join(", ")}>{say(`${row.lineCount} ${row.lineCount === 1 ? "line" : "lines"}`, `${row.lineCount} 行`)}</div>
                     </td>
-                    <td className={tdNumericRightClass}>{row.quantity == null ? "—" : quantityWithUnit(row.quantity, row.unit, language)}</td>
-                    <td className="min-w-[120px] max-w-[220px] whitespace-normal px-4 py-3">{row.warehouseIds.map((warehouseId) => warehouseName(warehouseId)).join(", ") || "—"}</td>
                     <td className={tdNowrapClass}>
                       {row.postingStatus === "reversed"
                         ? say(`Reversed ${day(row.reversedAt)}`, `${day(row.reversedAt)} 冲销`)
                         : row.postedAt
                           ? day(row.postedAt)
-                          : "—"}
+                          : <span style={{ color: A.sub }}>{say(`Created ${day(row.createdAt)}`, `${day(row.createdAt)} 创建`)}</span>}
                     </td>
-                    <td className={`${tdActionClass} sticky right-0 z-10 !min-w-0 bg-white`}>
-                      <Link className={rowActionClass.primary} to={`/app/sales/shipments/${encodeURIComponent(row.id)}`}>
-                        {copy("查看")}
-                      </Link>
-                    </td>
+                    <td className="min-w-[110px] max-w-[180px] whitespace-normal px-4 py-3">{row.warehouseIds.map((warehouseId) => warehouseName(warehouseId)).join(", ") || "—"}</td>
                   </tr>
                 );
               })}
@@ -3441,6 +3505,7 @@ function ShipmentDetail({ id }: { id: string }) {
     // the interface language is known.
     [reason, setReason] = useState(""),
     [reasonIssue, setReasonIssue] = useState(""),
+    [openRecord, setOpenRecord] = useState(""),
     [saving, setSaving] = useState(false);
   // The breadcrumb names the shipment by its number (DN-…), not "Shipment workbench".
   useDetailCrumb(data?.shipment.shipmentNumber);
@@ -3605,6 +3670,63 @@ function ShipmentDetail({ id }: { id: string }) {
   const canReverse = data.availableActions.canReverse && !invoicedAlready;
   const canInvoice = posted && (invoicing ? invoicing !== "invoiced" : !invoicedAlready);
   const lineUnits = [...new Set(data.lines.map((line) => line.unit).filter(Boolean))];
+  const lastEvent = timeline[timeline.length - 1];
+  const records: RecordRow[] = [
+    ...(data.allocations.length || data.movements.length ? [{
+      id: "movements",
+      title: copy("分配与库存流水"),
+      right: String(data.movements.length || data.allocations.length),
+      body: (
+        <>
+          <Collapsible total={data.allocations.length} testId="allocations-show-all">
+            {(count) => (
+              <Table
+                headers={[
+                  "SKU",
+                  copy("仓库"),
+                  copy("数量"),
+                  copy("状态"),
+                  copy("出库流水"),
+                  copy("冲销流水"),
+                ]}
+                numeric={[2]}
+                quiet={[4, 5]}
+                rows={data.allocations.slice(0, count).map((x) => [
+                  x.sku || onlyLine?.sku || "—",
+                  [warehouseName(x.warehouseId), x.location].filter(Boolean).join(" / "),
+                  formatQuantity(x.quantity),
+                  status(x.status),
+                  movementTime(x.movementLink),
+                  movementTime(x.reversalMovementLink),
+                ])}
+              />
+            )}
+          </Collapsible>
+          <Collapsible total={data.movements.length} testId="shipment-movements-show-all">
+            {(count) =>
+              data.movements.slice(0, count).map((x) => {
+                // What moved, in words: goods out on posting, back in on a reversal.
+                const out = quantityUnits(x.quantityOut) ?? 0n;
+                const moved = quantityWithUnit(out > 0n ? x.quantityOut : x.quantityIn, unitForSku(x.sku), language);
+                return (
+                  <div className="mt-2 text-xs text-slate-600" data-testid="shipment-movement" key={x.id}>
+                    {movementTypeLabel(x.movementType, activeLanguage)} · {x.sku} · {x.itemName} · {place(x.warehouseId, x.location)} ·{" "}
+                    {out > 0n ? say(`${moved} shipped out`, `出库 ${moved}`) : say(`${moved} back in stock`, `退回库存 ${moved}`)}
+                  </div>
+                );
+              })
+            }
+          </Collapsible>
+        </>
+      ),
+    }] : []),
+    ...(lastEvent ? [{
+      id: "timeline",
+      title: say("Timeline", "时间线"),
+      right: `${copy(lastEvent.title)} · ${stamp(lastEvent.occurredAt)}`,
+      body: <Timeline rows={timeline} lookup={timelineLookup} />,
+    }] : []),
+  ];
   return (
     <div className="space-y-4" data-testid="shipment-workbench">
       {error && (
@@ -3651,10 +3773,10 @@ function ShipmentDetail({ id }: { id: string }) {
           </div>
         </div>
         {/* The shipment version is an internal edit counter, so it is not shown. */}
-        <dl data-testid="shipment-facts" className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-4 md:grid-cols-4">
+        <dl data-testid="shipment-facts" className={`mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-4 ${invoices?.length ? "sm:grid-cols-3 lg:grid-cols-5" : "lg:grid-cols-4"}`}>
           <HeaderFact label={say("Sales order", "销售订单")} testId="shipment-sales-order">
             <Link
-              className={`text-blue-600 underline ${phoneTapClass}`}
+              className={`text-blue-600 hover:underline ${phoneTapClass}`}
               to={`/app/sales/orders/${encodeURIComponent(data.shipment.salesOrderId)}`}
             >
               {data.salesOrder.orderNumber}
@@ -3672,7 +3794,7 @@ function ShipmentDetail({ id }: { id: string }) {
           {invoices && invoices.length > 0 && (
             <HeaderFact label={say("Customer invoice", "销售发票")} testId="shipment-invoices">
               <span className="flex flex-wrap gap-2">
-                {invoices.map((invoice) => <InvoiceLink invoice={invoice} key={invoice.id} />)}
+                {invoices.map((invoice) => <InvoiceText invoice={invoice} key={invoice.id} />)}
               </span>
             </HeaderFact>
           )}
@@ -3680,6 +3802,11 @@ function ShipmentDetail({ id }: { id: string }) {
         {reversed && data.shipment.reversalReason && (
           <p className="mt-3 text-xs text-slate-500" data-testid="shipment-reversal-reason">
             {say(`Reversal reason: ${data.shipment.reversalReason}`, `冲销原因：${data.shipment.reversalReason}`)}
+          </p>
+        )}
+        {posted && data.availableActions.blockingReasonCodes.includes("SALES_ORDER_REMAINDER_CLOSED") && !invoicedAlready && (
+          <p className="mt-3 text-xs text-slate-500" data-testid="shipment-reverse-order-closed">
+            {copy(codeMessages.SALES_ORDER_REMAINDER_CLOSED)}
           </p>
         )}
         {posted && invoicedAlready && data.availableActions.canReverse && (
@@ -3701,6 +3828,7 @@ function ShipmentDetail({ id }: { id: string }) {
             ...(invoices ? [formatQuantity(x.invoicedQuantity ?? "0")] : []),
             unitLabel(x.unit, language, Number(x.requestedQuantity)),
           ])}
+          numeric={invoices ? [1, 2, 3] : [1, 2]}
         />
         {invoicing === "partly_invoiced" && (
           <p className="mt-2 text-xs text-slate-500" data-testid="shipment-invoicing-progress">
@@ -3708,57 +3836,15 @@ function ShipmentDetail({ id }: { id: string }) {
           </p>
         )}
       </Section>
-      <Section title={copy("分配与库存流水")}>
-        <Collapsible total={data.allocations.length} testId="allocations-show-all">
-          {(count) => (
-            <Table
-              headers={[
-                "SKU",
-                copy("仓库"),
-                copy("库位"),
-                copy("数量"),
-                copy("状态"),
-                copy("出库流水"),
-                copy("冲销流水"),
-              ]}
-              rows={data.allocations.slice(0, count).map((x) => [
-                x.sku || onlyLine?.sku || "—",
-                warehouseName(x.warehouseId),
-                x.location || copy("默认库位"),
-                formatQuantity(x.quantity),
-                status(x.status),
-                movementTime(x.movementLink),
-                movementTime(x.reversalMovementLink),
-              ])}
-            />
-          )}
-        </Collapsible>
-        <Collapsible total={data.movements.length} testId="shipment-movements-show-all">
-          {(count) =>
-            data.movements.slice(0, count).map((x) => {
-              // What moved, in words: goods out on posting, back in on a reversal.
-              const out = quantityUnits(x.quantityOut) ?? 0n;
-              const moved = quantityWithUnit(out > 0n ? x.quantityOut : x.quantityIn, unitForSku(x.sku), language);
-              return (
-                <div className="mt-2 rounded-lg bg-slate-50 p-2 text-xs" data-testid="shipment-movement" key={x.id}>
-                  {movementTypeLabel(x.movementType, activeLanguage)} · {x.sku} · {x.itemName} · {place(x.warehouseId, x.location)} ·{" "}
-                  {out > 0n ? say(`${moved} shipped out`, `出库 ${moved}`) : say(`${moved} back in stock`, `退回库存 ${moved}`)}
-                </div>
-              );
-            })
-          }
-        </Collapsible>
-      </Section>
-      <Section title={copy("发货证据与时间线")}>
-        <Timeline rows={timeline} lookup={timelineLookup} />
-      </Section>
-      <Section title={copy("一致性检查与辅助说明")}>
+      <RecordRows records={records} open={openRecord} setOpen={setOpenRecord} />
+      {/* As on the order's page, the check shows only when there is something
+          to act on: a mismatch, or a scope too narrow to confirm it. */}
+      {(data.reconciliation.status === "mismatch" || data.reconciliation.reasonCode === "PARTIAL_WAREHOUSE_SCOPE") && <Section title={copy("履约一致性检查")}>
         <div className="flex items-center gap-2">
-          <ShieldCheck size={18} />
           <Badge value={data.reconciliation.status} />
           <span className="text-sm">{copy(data.aiExplain.conclusion)}</span>
         </div>
-      </Section>
+      </Section>}
       {intent && (
         <ActionDialog
           title={
@@ -3841,21 +3927,25 @@ function Table({
   headers,
   rows,
   numeric = [],
+  quiet = [],
 }: {
   headers: string[];
   rows: Array<Array<string | number>>;
   numeric?: number[];
+  /** Columns left out while every row has nothing in them. */
+  quiet?: number[];
 }) {
+  const kept = headers.map((_, j) => j).filter((j) => !(quiet.includes(j) && rows.length > 0 && rows.every((row) => ["0", "—", ""].includes(String(row[j])))));
   // On a phone each row is a card (workbenchTable.ts): the first column names
   // the record, a "Status" column sits beside it, the rest are labelled.
   return (
     <div className={tableScrollClass} ref={listTableCardsRef}>
-      <table className={`w-full min-w-[760px] ${tableBodyTextClass}`}>
+      <table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
         <thead>
           <tr style={{ ...listHeadRowStyle, color: A.sub }}>
-            {headers.map((x, j) => (
-              <th className={numeric.includes(j) ? thRightClass : thClass} key={x}>
-                {x}
+            {kept.map((j) => (
+              <th className={numeric.includes(j) ? thRightClass : thClass} key={headers[j]}>
+                {headers[j]}
               </th>
             ))}
           </tr>
@@ -3863,9 +3953,10 @@ function Table({
         <tbody>
           {rows.map((row, i) => (
             <tr className={listRowClass} style={listRowStyle(i, rows.length)} key={i}>
-              {row.map((x, j) => (
-                <td className={numeric.includes(j) ? tdNumericRightClass : tdNumericClass} key={j}>
-                  {x}
+              {/* A long item name wraps; a number never does. */}
+              {kept.map((j) => (
+                <td className={numeric.includes(j) ? tdNumericRightClass : j === 0 && String(row[j]).length > 24 ? "min-w-[156px] whitespace-normal px-4 py-3" : tdNumericClass} key={j}>
+                  {row[j]}
                 </td>
               ))}
             </tr>
@@ -3960,6 +4051,11 @@ function Timeline({
         {stamp(x.occurredAt)}
         {x.summary && x.summary !== x.title ? ` · ${summary(x)}` : ""}
       </div>
+      {x.changes && lookup.change && (
+        <ul className="mt-0.5 text-xs text-slate-600" data-testid="order-change-lines">
+          {lookup.change(x.changes).map((sentence) => <li key={sentence}>{sentence}</li>)}
+        </ul>
+      )}
     </div>
   );
   return (

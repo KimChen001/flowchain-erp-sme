@@ -64,7 +64,7 @@ async function stubReliability(page: Page, answer: (call: number) => { status?: 
 }
 // The outcome cell's parts add up to the replies received in the same row.
 async function expectOutcomesAddUp(row: Locator) {
-  const received = Number((await row.locator("td").nth(5).innerText()).replace(/\D/g, ""));
+  const received = Number((await row.locator("td").nth(4).innerText()).replace(/\D/g, ""));
   const parts = (await row.getByTestId("supplier-reliability-outcomes").innerText()).split("·").map((part) => Number(part.replace(/\D/g, "")));
   expect(parts.reduce((sum, n) => sum + n, 0)).toBe(received);
 }
@@ -79,7 +79,8 @@ test.describe("promised dates and supplier replies on Supplier evaluation", () =
 
     const block = page.getByTestId("supplier-reliability");
     await expect(block).toContainText("Promised dates and supplier replies, 90 days");
-    await expect(page.getByTestId("supplier-reliability-note")).toContainText("A measure of its own: on time and OTIF above stay on each order's original promise.");
+    // How it is counted is the title's tooltip, not text on the page.
+    await expect(block.getByText("Promised dates and supplier replies, 90 days")).toHaveAttribute("title", "A measure of its own: on time and OTIF above stay on each order's original promise.");
     // Below the indicator table, whose on time and OTIF columns are as before.
     // A long table scrolls inside a box at most a window tall (src/styles/theme.css,
     // list tables from 640 px), so the block is measured against that box: the
@@ -92,13 +93,13 @@ test.describe("promised dates and supplier replies on Supplier evaluation", () =
     // Not inside the indicator table's card either.
     await expect(page.getByTestId("supplier-evaluation-table").locator("xpath=ancestor::*[@data-testid='supplier-reliability']")).toHaveCount(0);
     await expect(page.getByTestId("supplier-evaluation-table").locator("thead th")).toContainText(["On time, 90 days", "OTIF, 90 days"]);
-    await expect(block.locator("thead th")).toHaveText(["Supplier code", "Supplier name", "Orders due", "Date changes per order", "Average days moved", "Replies received", "Replies with a date", "Reply outcomes"]);
-    await expect(block.locator("thead th").nth(3)).toHaveAttribute("title", /A first promise is not a change\./);
+    await expect(block.locator("thead th")).toHaveText(["Supplier", "Orders due", "Date changes per order", "Average days moved", "Replies received", "Replies with a date", "Reply outcomes"]);
+    await expect(block.locator("thead th").nth(2)).toHaveAttribute("title", /A first promise is not a change\./);
 
     const busyRow = block.getByTestId(`supplier-reliability-row-${first.id}`);
-    await expect(busyRow.locator("td")).toHaveText([/.+/, first.name, "8", "0.6", "+4.2 days80% later", "6", "80%", "3 recorded · 1 recorded by hand · 1 not recorded · 1 open"]);
+    await expect(busyRow.locator("td")).toHaveText([new RegExp(first.name), "8", "0.6", "+4.2 days80% later", "6", "80%", "3 recorded · 1 recorded by hand · 1 not recorded · 1 open"]);
     await expectOutcomesAddUp(busyRow);
-    await expect(busyRow.locator("td").nth(3).locator("span")).toHaveAttribute("title", "Orders due: 8. Orders with a date change: 3. Date changes: 5.");
+    await expect(busyRow.locator("td").nth(2).locator("span")).toHaveAttribute("title", "Orders due: 8. Orders with a date change: 3. Date changes: 5.");
     const tooltip = await busyRow.getByTestId("supplier-reliability-outcomes").getAttribute("title");
     expect(tooltip!.split("\n")).toEqual([
       "Recorded as read: 2", "Recorded after an edit: 1", "Recorded by hand: 1", "Not recorded, wrong reading: 1", "Not recorded, supplier will confirm: 0",
@@ -108,7 +109,7 @@ test.describe("promised dates and supplier replies on Supplier evaluation", () =
     // Under 5: the counts, never a bare "—", with the minimum in the tooltip;
     // an auto-reply reads as nothing to record, not "0 recorded".
     const smallRow = block.getByTestId(`supplier-reliability-row-${second.id}`);
-    await expect(smallRow.locator("td")).toHaveText([/.+/, second.name, "2", "1 change · 2 orders", "1 change1/1 later", "1", "0/1", "1 with nothing to record"]);
+    await expect(smallRow.locator("td")).toHaveText([new RegExp(second.name), "2", "1 change · 2 orders", "1 change1/1 later", "1", "0/1", "1 with nothing to record"]);
     await expectOutcomesAddUp(smallRow);
     const counts = smallRow.getByTestId("supplier-reliability-small");
     await expect(counts).toHaveCount(3);
@@ -122,6 +123,18 @@ test.describe("promised dates and supplier replies on Supplier evaluation", () =
       : `${rest.length} suppliers with no orders due and no replies in these 90 days are not listed.`);
   });
 
+  test("orders due with no date changed and no reply are one line, not a table of zeros", async ({ page, request }) => {
+    const auth = await signIn(page, request);
+    await useLanguage(page, "en-US");
+    const [first, second] = await suppliersOf(request, auth);
+    const steady = (orders: number) => ({ ...quiet, revisions: { ...quiet.revisions, orders, perOrder: orders >= 5 ? 0 : null } });
+    await stubReliability(page, () => ({ json: reliability({ [first.id]: steady(8), [second.id]: steady(4) }) }));
+    await page.goto("/app/master-data/supplier-evaluation");
+    await expect(page.getByTestId("supplier-reliability-uneventful")).toHaveText("12 orders due. No promised date changed and no supplier replied.");
+    await expect(page.getByTestId("supplier-reliability-table")).toHaveCount(0);
+    await expect(page.getByTestId("supplier-reliability-quiet")).toHaveCount(0);
+  });
+
   test("in Chinese the words translate, and numbers and dates follow the workspace's regional format", async ({ page, request }) => {
     const auth = await signIn(page, request);
     // A Chinese interface in a workspace written in British format.
@@ -132,12 +145,12 @@ test.describe("promised dates and supplier replies on Supplier evaluation", () =
     await page.goto("/app/master-data/supplier-evaluation");
     const block = page.getByTestId("supplier-reliability");
     await expect(block).toContainText("承诺交期变更与供应商回复（90 天）");
-    await expect(block.locator("thead th")).toHaveText(["供应商编号", "供应商名称", "到期订单", "每单交期变更次数", "平均变动天数", "收到的回复", "给出交期的回复", "回复处理结果"]);
+    await expect(block.locator("thead th")).toHaveText(["供应商", "到期订单", "每单交期变更次数", "平均变动天数", "收到的回复", "给出交期的回复", "回复处理结果"]);
     // The window in the workspace's format (en-GB), not the interface's (zh-CN: 2026年8月23日).
-    await expect(page.getByTestId("supplier-reliability-note")).toContainText("23 Aug 2026 至 20 Nov 2026。");
+    await expect(page.getByTestId("supplier-reliability-note")).toHaveText("23 Aug 2026 至 20 Nov 2026");
     const row = block.getByTestId(`supplier-reliability-row-${first.id}`);
     // A count in a tooltip sentence is grouped in that format too.
-    await expect(row.locator("td").nth(3).locator("span")).toHaveAttribute("title", "到期订单：1,250。有交期变更的订单：3。交期变更：5。");
+    await expect(row.locator("td").nth(2).locator("span")).toHaveAttribute("title", "到期订单：1,250。有交期变更的订单：3。交期变更：5。");
     await expect(row.getByTestId("supplier-reliability-moved")).toHaveText("+4.2 天80% 为推迟");
     await expect(row.getByTestId("supplier-reliability-outcomes")).toHaveText("已记录 3 · 手动记录 1 · 未记录 1 · 待处理 1");
     expect((await row.getByTestId("supplier-reliability-outcomes").getAttribute("title"))!.split("\n").slice(0, 3)).toEqual(["按读取结果记录：2", "修改后记录：1", "手动记录：1"]);
@@ -153,12 +166,12 @@ test.describe("promised dates and supplier replies on Supplier evaluation", () =
     await stubReliability(page, () => ({ json: reliability({ [first.id]: rowFor() }, visibility) }));
     await page.goto("/app/master-data/supplier-evaluation");
     const block = page.getByTestId("supplier-reliability");
-    await expect(block.locator("thead th")).toHaveText(["Supplier code", "Supplier name", "Orders due", "Date changes per order", "Average days moved"]);
+    await expect(block.locator("thead th")).toHaveText(["Supplier", "Orders due", "Date changes per order", "Average days moved"]);
     await expect(page.getByTestId("supplier-reliability-quiet")).toHaveText(quietLine("orders due"));
     // Orders hidden: the quiet line speaks of replies only.
     visibility = { revisions: false, replies: true };
     await page.getByRole("button", { name: "Refresh" }).click();
-    await expect(block.locator("thead th")).toHaveText(["Supplier code", "Supplier name", "Replies received", "Replies with a date", "Reply outcomes"]);
+    await expect(block.locator("thead th")).toHaveText(["Supplier", "Replies received", "Replies with a date", "Reply outcomes"]);
     await expect(page.getByTestId("supplier-reliability-quiet")).toHaveText(quietLine("replies"));
     visibility = { revisions: false, replies: false };
     await page.getByRole("button", { name: "Refresh" }).click();
@@ -187,7 +200,7 @@ test.describe("promised dates and supplier replies on Supplier evaluation", () =
     await page.getByRole("button", { name: "Refresh" }).click();
     await expect.poll(() => stub.calls()).toBe(before + 1);
     await page.getByRole("button", { name: "Refresh" }).click();
-    const perOrder = block.getByTestId(`supplier-reliability-row-${first.id}`).locator("td").nth(3);
+    const perOrder = block.getByTestId(`supplier-reliability-row-${first.id}`).locator("td").nth(2);
     await expect(perOrder).toHaveText("1 change · 2 orders");
     await page.waitForTimeout(2000);
     await expect(perOrder).toHaveText("1 change · 2 orders");

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type ElementType, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { AlarmClock, ArrowRight, CheckCircle2, ChevronDown, Circle, ListChecks, RefreshCw } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronDown, Circle, RefreshCw } from "lucide-react";
 import { A, Card } from "../../components/ui";
-import { StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { RecordCell, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import AiSuggestionsPage from "./AiSuggestionsPage";
 import { useI18n } from "../../i18n/I18n";
@@ -13,7 +13,9 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { documentStatusLabel } from "../../i18n/statusLabels";
 import { reorderListText } from "../inventory/reorderListCopy";
 import { useTodayCopy, type TodayCopyKey } from "./todayCopy";
-import { groupsByKind, reorderRequestHref, type ReorderRequest, todayRowsNotShown, todayTileCounts } from "./todayRows";
+import { groupsByKind, reorderRequestHref, type ReorderRequest, todayKindCount, todayTileCounts } from "./todayRows";
+import { LayoutGroup, motion } from "motion/react";
+import { Reveal } from "../../components/motion/Motion";
 import { DecisionSection, type TodayDecisions } from "./DecisionCards";
 import { useTodayRowFormat } from "./todayRowFormat";
 
@@ -29,6 +31,16 @@ type WorkKind =
   | "bill_awaiting_receipt" | "customer_invoice_to_issue" | "receivable_overdue" | "payable_overdue" | "sales_order_to_reserve" | "sales_order_to_ship"
   | "purchase_order_to_approve" | "purchase_order_change_to_approve" | "purchase_request_to_approve" | "purchase_request_to_convert" | "draft_purchase_order"
   | "contract_notice_due" | "contract_ending" | "contract_past_end";
+// The list that has every row of a kind, for the ones past those listed here.
+const KIND_LISTS: Record<WorkKind, string> = {
+  purchase_order_overdue: "/app/procurement/orders?overdue=true", purchase_order_due: "/app/procurement/orders?status=open", purchase_order_to_approve: "/app/procurement/orders?status=pending_approval",
+  purchase_order_change_to_approve: "/app/procurement/orders", draft_purchase_order: "/app/procurement/orders?status=draft", reorder_now: "/app/inventory/reorder",
+  bill_exception: "/app/procurement/bills?status=exception", bill_to_approve: "/app/procurement/bills?status=matched", bill_to_match: "/app/procurement/bills?status=submitted", bill_awaiting_receipt: "/app/procurement/bills",
+  customer_invoice_to_issue: "/app/sales/invoices?status=approved", receivable_overdue: "/app/finance/receivables?status=overdue", payable_overdue: "/app/finance/payables?status=overdue",
+  sales_order_to_reserve: "/app/sales/orders?status=unshipped", sales_order_to_ship: "/app/sales/orders?status=unshipped",
+  purchase_request_to_approve: "/app/procurement/requests?status=submitted", purchase_request_to_convert: "/app/procurement/requests?status=approved",
+  contract_notice_due: "/app/contracts", contract_ending: "/app/contracts", contract_past_end: "/app/contracts",
+};
 type WorkItem = {
   id: string;
   kind: WorkKind;
@@ -52,6 +64,7 @@ type HomeOverview = {
   today: string;
   workItems: WorkItem[];
   workTotal: number;
+  workByKind?: Record<string, number>;
   overdue: number;
   todayChanges: number;
   recentDocuments: DocumentRow[];
@@ -107,18 +120,10 @@ const documentTone = (status: string) => statusToneOf(status);
 
 // The value of a Today tile, at the KPI size of the list pages' cards from a
 // tablet up and a step smaller three to a row on a phone.
-const TILE_VALUE = "text-xl font-semibold leading-7 tabular-nums sm:text-2xl";
+const TILE_VALUE = "relative text-[15px] font-semibold leading-6 tabular-nums";
 
-function TileIcon({ icon: Icon, color }: { icon: ElementType; color: string }) {
-  return (
-    <span aria-hidden className="mb-3 hidden h-8 w-8 items-center justify-center rounded-lg sm:flex" style={{ background: `${color}12`, color }}>
-      <Icon size={15} strokeWidth={1.8} />
-    </span>
-  );
-}
-
-export default function OverviewPanel({ initialView = "", onNavigate, onOpenAi }: { initialView?: string; onNavigate: Navigate; onOpenAi: () => void }) {
-  if (initialView === "ai") return <AiSuggestionsPage onNavigate={onNavigate} onOpenAi={onOpenAi} />;
+export default function OverviewPanel({ initialView = "" }: { initialView?: string; onNavigate: Navigate; onOpenAi: () => void }) {
+  if (initialView === "ai") return <AiSuggestionsPage />;
   return <RuntimeHomepage />;
 }
 
@@ -185,8 +190,6 @@ function RuntimeHomepage() {
   // it, less what was set aside (todayTileCounts). The list below and the
   // decision cards show those rows.
   const { work: workTotal, overdue: overdueTotal } = todayTileCounts(overview);
-  // Rows the server has beyond the ones it sent; the decision cards are not among them.
-  const notShown = todayRowsNotShown(overview, decisionKeys);
   const shown = filter === "overdue" ? items.filter((item) => item.overdueDays > 0) : items;
   // One line per kind, in the order of each kind's earliest row.
   const groups = groupsByKind(shown);
@@ -261,8 +264,8 @@ function RuntimeHomepage() {
   if (overview?.limitations?.includes("truncated:invoice_exceptions")) notes.push(t("heldInvoicesTruncated"));
 
   const tiles = [
-    { id: "all" as const, label: t("tileWork"), note: t("tileWorkNote"), value: workTotal, icon: ListChecks, color: A.blue },
-    { id: "overdue" as const, label: t("tileOverdue"), note: t("tileOverdueNote"), value: overdueTotal, icon: AlarmClock, color: A.red },
+    { id: "all" as const, label: t("tileWork"), note: t("tileWorkNote"), value: workTotal },
+    { id: "overdue" as const, label: t("tileOverdue"), note: t("tileOverdueNote"), value: overdueTotal },
   ];
   // Under the count of documents changed today: when the last change was, from
   // the newest recent document (the same documents the count reads), never
@@ -277,13 +280,11 @@ function RuntimeHomepage() {
         ? t("changesNoneLast", { date: day(lastChangeDay) })
         : t("changesNone");
 
-  // The tiles read like the cards on top of every list page
-  // (ActionableMetricCard): icon, count, label, note. The two counts filter the
-  // list below. Decisions show their count in their own section, and the
-  // documents changed today sit with Recent documents (owner 11/13: Today was
-  // too full). On a phone the two sit in one short row without icons or notes.
-  const tileClass = "flex min-w-0 flex-col items-start justify-start rounded-xl border bg-white p-3 text-left sm:p-4";
-  const tileStyle = { borderColor: A.border, boxShadow: "0 1px 2px rgba(15,23,42,0.04)" };
+  // Two counts that filter the list below, side by side at their own width:
+  // the number and its name, with what it counts on hover (owner 12/26).
+  // Decisions show their count in their own section, and the documents changed
+  // today sit with Recent documents (owner 11/13: Today was too full).
+  // The chosen one's background slides across, as the tabs above do.
 
   return (
     <div data-testid="runtime-homepage" className="space-y-4">
@@ -313,24 +314,26 @@ function RuntimeHomepage() {
         </Card>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 sm:gap-4" data-testid="today-tiles">
+      <div className="inline-flex max-w-full rounded-xl border bg-white p-1" style={{ borderColor: A.border }} data-testid="today-tiles">
+        <LayoutGroup id="today-tiles">
         {tiles.map((tile) => (
           <button
             key={tile.id}
             type="button"
             aria-pressed={filter === tile.id}
+            title={tile.note}
             onClick={() => setFilter(tile.id)}
-            className={`${tileClass} outline-none transition hover:bg-slate-50 focus:ring-2 focus:ring-blue-500`}
-            style={{ ...tileStyle, background: filter === tile.id ? "#f0f6ff" : A.white, borderColor: filter === tile.id ? "#bfdbfe" : A.border }}
+            className="relative flex min-w-0 items-baseline gap-1.5 rounded-lg px-3.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            style={{ color: filter === tile.id ? A.blue : A.label }}
             data-testid={`today-tile-${tile.id}`}
           >
-            <TileIcon icon={tile.icon} color={tile.color} />
             {/* "—" until Today has loaded, never a 0 that is not true yet. */}
+            {filter === tile.id ? <motion.span layoutId="today-tile-pill" className="fc-subnav-pill" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} /> : null}
             <div className={TILE_VALUE}>{overview ? tile.value : "—"}</div>
-            <div className="fc-label mt-0.5" style={{ color: A.sub }}>{tile.label}</div>
-            <div className="fc-caption mt-1 hidden sm:block" style={{ color: A.gray2 }}>{tile.note}</div>
+            <div className="fc-label relative" style={{ color: filter === tile.id ? A.blue : A.sub }}>{tile.label}</div>
           </button>
         ))}
+        </LayoutGroup>
       </div>
 
       {decisions && state === "loaded" ? (
@@ -349,9 +352,9 @@ function RuntimeHomepage() {
         </div>
       ) : null}
 
-      <Card className="p-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold">{t("workTitle")}</h2>
+      <Card className="p-2 sm:p-3">
+        <div className="flex items-center justify-between pl-3 pr-2">
+          <h2 className="text-[15px] font-semibold leading-6">{t("workTitle")}</h2>
           <button onClick={() => load()} aria-label={t("refresh")} title={t("refresh")} className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100"><RefreshCw size={15} /></button>
         </div>
         {state === "loading" ? (
@@ -366,36 +369,36 @@ function RuntimeHomepage() {
           // One line per kind: the earliest row's date, the kind and how many,
           // with the earliest record's link on a wide screen; opening a kind
           // lists its rows (the first GROUP_ROWS, then "Show all").
-          <ul className="mt-3 divide-y" data-testid="today-work-list">
+          <ul data-testid="today-work-list">
             {groups.map(({ kind, rows }) => {
               const open = Boolean(openKinds[kind]);
               const head = rows[0];
               const listed = fullKinds[kind] ? rows : rows.slice(0, GROUP_ROWS);
+              // Overdue lists only the overdue ones, so it counts those it has.
+              const total = filter === "all" ? todayKindCount(overview, kind, rows.length, decisionKeys) : rows.length;
               return (
-                <li key={kind} data-testid="today-work-group" data-kind={kind} data-count={rows.length}>
-                  <div className="flex items-center gap-3">
+                <li key={kind} className="fc-task" data-testid="today-work-group" data-kind={kind} data-count={total}>
+                  <div className="flex items-center">
                     <button
                       type="button"
                       aria-expanded={open}
                       onClick={() => toggleKind(kind)}
-                      className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg py-2 text-left outline-none hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500"
+                      className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-[10px] py-2 pl-3 pr-4 text-left outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500"
                       data-testid="today-work-group-toggle"
                     >
-                      {/* A fixed column, so every kind starts at the same place;
-                          on a phone the date sits under the kind instead. */}
-                      <span className="hidden w-36 shrink-0 sm:block"><span className="inline-block max-w-full rounded px-2 py-1 text-xs font-medium" style={tone(head)}>{dateText(head)}</span></span>
+                      {/* The same line as the decisions above: a dot, the
+                          kind, and its earliest date on the right. */}
+                      <span className="fc-task-dot !mt-0 shrink-0 !self-center" style={{ color: tone(head).color }} aria-hidden />
                       <span className="min-w-0 flex-1 text-sm font-medium">
                         <span>{t(`kind_${kind}` as TodayCopyKey)}</span>
-                        {/* Rows the response left out are counted once, under the list ("{n} more are not shown"). */}
-                        <span className="ml-2 text-xs font-normal" style={{ color: A.sub }} data-testid="today-work-group-count">{t("kindAll", { n: rows.length })}</span>
-                        <span className="mt-1 block sm:hidden"><span className="inline-block rounded px-2 py-0.5 text-xs font-medium" style={tone(head)}>{dateText(head)}</span></span>
+                        <span className="ml-2 text-xs font-normal" style={{ color: A.sub }} data-testid="today-work-group-count">{t("kindAll", { n: total })}</span>
                       </span>
-                      <ChevronDown size={16} aria-hidden className={`shrink-0 transition-transform ${open ? "rotate-180" : ""}`} style={{ color: A.gray2 }} />
+                      <span className="shrink-0 text-xs tabular-nums" style={{ color: head.overdueDays > 0 ? tone(head).color : A.sub }}>{dateText(head)}</span>
+                      <ChevronDown size={16} aria-hidden className={`shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} style={{ color: A.gray2 }} />
                     </button>
-                    {!open ? <Link to={head.href} className={`hidden max-w-[16rem] shrink-0 truncate text-xs md:inline ${LINK}`} title={labelOf(head)}>{t("groupEarliest", { label: labelOf(head) })}</Link> : null}
                   </div>
-                  {open ? (
-                    <ul className="mb-2 divide-y rounded-lg sm:ml-36" style={{ background: "#f8fafc" }}>
+                  <Reveal open={open}>
+                    <ul className="mb-2 ml-8 mr-2 divide-y divide-slate-100 rounded-lg" style={{ background: "#f8fafc" }}>
                       {listed.map((item) => (
                         <li key={item.id} className="flex items-start gap-3 px-3 py-2.5" data-testid="today-work-item" data-kind={item.kind}>
                           <div className="min-w-0 flex-1">
@@ -415,23 +418,25 @@ function RuntimeHomepage() {
                           <Link to={item.href} className="p-1 max-sm:p-2.5" aria-label={labelOf(item)}><ArrowRight size={16} /></Link>
                         </li>
                       ))}
-                      {rows.length > GROUP_ROWS ? (
+                      {total > rows.length || rows.length > GROUP_ROWS ? (
                         <li className="px-3 py-2">
-                          <button type="button" className={`text-xs font-medium text-blue-600 hover:underline ${PHONE_TAP}`} onClick={() => setFullKinds((full) => ({ ...full, [kind]: !full[kind] }))} data-testid="today-work-group-all">
-                            {fullKinds[kind] ? t("showFewer") : t("showAll", { n: rows.length })}
-                          </button>
+                          {/* More than the page was sent: its list page has them all. */}
+                          {total > rows.length ? (
+                            <Link to={KIND_LISTS[kind]} className={`text-xs ${LINK} ${PHONE_TAP}`} data-testid="today-work-group-list">{t("openList")}</Link>
+                          ) : (
+                            <button type="button" className={`text-xs font-medium text-blue-600 hover:underline ${PHONE_TAP}`} onClick={() => setFullKinds((full) => ({ ...full, [kind]: !full[kind] }))} data-testid="today-work-group-all">
+                              {fullKinds[kind] ? t("showFewer") : t("showAll", { n: rows.length })}
+                            </button>
+                          )}
                         </li>
                       ) : null}
                     </ul>
-                  ) : null}
+                  </Reveal>
                 </li>
               );
             })}
           </ul>
         )}
-        {state === "loaded" && filter === "all" && notShown > 0 ? (
-          <div className="mt-2 text-xs" style={{ color: A.sub }} data-testid="today-work-more-not-shown">{t("moreNotShown", { n: notShown })}</div>
-        ) : null}
         {state === "loaded" && notes.length ? (
           <div className="mt-3 space-y-1 border-t pt-3 text-xs" style={{ color: A.sub }} data-testid="today-work-notes">
             {notes.map((note, index) => <p key={index}>{note}</p>)}
@@ -440,12 +445,13 @@ function RuntimeHomepage() {
       </Card>
 
       <Card className="overflow-hidden">
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b p-5">
-          <h2 className="min-w-0 text-sm font-semibold">{t("recentTitle")}</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b px-5 py-3 sm:px-6">
+          <h2 className="min-w-0 text-[15px] font-semibold leading-6">{t("recentTitle")}</h2>
           {/* How many documents changed today, and when the last change was. */}
-          <div className="text-xs sm:text-right" data-testid="today-changes" title={today ? t("changesNote", { date: day(today) }) : undefined}>
-            <div className="font-semibold" style={{ color: A.label }}>{overview ? t("changesCount", { n: overview.todayChanges ?? 0 }) : "—"}</div>
-            {changesSub ? <div className="mt-0.5" style={{ color: A.sub }} data-testid="today-changes-note">{changesSub}</div> : null}
+          <div className="flex flex-wrap items-baseline gap-x-2 text-xs" data-testid="today-changes" title={today ? t("changesNote", { date: day(today) }) : undefined}>
+            {/* With none today, only when the last one was. */}
+            {(overview?.todayChanges ?? 0) > 0 ? <div className="font-semibold" style={{ color: A.label }}>{t("changesCount", { n: overview?.todayChanges ?? 0 })}</div> : null}
+            {changesSub ? <div style={{ color: A.sub }} data-testid="today-changes-note">{changesSub}</div> : null}
           </div>
         </div>
         {state === "loading" ? (
@@ -456,22 +462,33 @@ function RuntimeHomepage() {
           // On a phone each document is a card: its number and status on top,
           // the other columns as labelled lines (listTableCardsRef).
           <div className="overflow-x-auto" ref={listTableCardsRef}>
-            <table className={`w-full min-w-[860px] text-left ${tableBodyTextClass}`} data-testid="recent-documents">
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass} sm:[&_tr>:first-child]:!pl-6 sm:[&_tr>:last-child]:!pr-6`} data-testid="recent-documents">
               <thead>
-                <tr style={listHeadRowStyle}>{(["colType", "colNumber", "colStatus", "colPartner", "colAmount", "colUpdated"] as const).map((key) => <th key={key} className={key === "colAmount" ? thRightClass : thClass} style={{ color: A.gray1 }} {...(key === "colNumber" ? { "data-card-title": "" } : {})}>{t(key)}</th>)}</tr>
+                <tr style={listHeadRowStyle}>
+                  <th className={`${thClass} w-[45%]`} style={{ color: A.gray1 }} data-card-title="">{t("colNumber")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{t("colStatus")}</th>
+                  <th className={thRightClass} style={{ color: A.gray1 }}>{t("colAmount")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{t("colUpdated")}</th>
+                </tr>
               </thead>
               <tbody>
-                {recent.map((row, index) => (
-                  <tr key={`${row.type}-${row.id}`} className={listRowClass} style={listRowStyle(index, recent.length)}>
-                    <td className={tdNameClass} style={{ color: A.sub }}>{t(`type_${row.type}` as TodayCopyKey) || row.type}</td>
-                    <td className={tdIdClass}><Link to={row.canonicalRoute} className={LINK}>{row.number}</Link></td>
-                    {/* A customer invoice words "Issued" as the finance pages do, a purchase order as purchasing does (documentStatusLabel). */}
-                    <td className={tdNowrapClass}><StatusChip label={documentStatusLabel(row.type, row.status, t.language) ?? t.status(row.status)} tone={documentTone(row.status)} /></td>
-                    <td className={`${tdNameClass} max-w-[240px] truncate`} title={row.partner || undefined}>{row.partner || "—"}</td>
-                    <td className={tdNumericRightClass}>{money(row.amount, row.currency)}</td>
-                    <td className={tdNowrapClass} style={{ color: A.sub }}>{formatDateTimeInTimeZone(row.updatedAt, locale, timezone)}</td>
-                  </tr>
-                ))}
+                {recent.map((row, index) => {
+                  const type = t(`type_${row.type}` as TodayCopyKey) || row.type;
+                  return (
+                    <tr key={`${row.type}-${row.id}`} className={listRowClass} style={listRowStyle(index, recent.length)}>
+                      {/* What it is and with whom, under its number. */}
+                      <td className={`${tdNameClass} w-[45%] min-w-[156px] max-w-0`}>
+                        <RecordCell title={[row.number, type, row.partner].filter(Boolean).join(" · ")} under={[<span key="type" data-testid="recent-document-type">{type}</span>, row.partner]}>
+                          <Link to={row.canonicalRoute} className={LINK}>{row.number}</Link>
+                        </RecordCell>
+                      </td>
+                      {/* A customer invoice words "Issued" as the finance pages do, a purchase order as purchasing does (documentStatusLabel). */}
+                      <td className={tdNowrapClass}><StatusChip label={documentStatusLabel(row.type, row.status, t.language) ?? t.status(row.status)} tone={documentTone(row.status)} /></td>
+                      <td className={tdNumericRightClass}>{money(row.amount, row.currency)}</td>
+                      <td className={tdNowrapClass} style={{ color: A.sub }}>{formatDateTimeInTimeZone(row.updatedAt, locale, timezone)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

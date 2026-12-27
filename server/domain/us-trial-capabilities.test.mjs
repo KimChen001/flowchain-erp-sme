@@ -5,8 +5,8 @@ import test from "node:test";
 import { capabilityRegistry, capabilityRegistryForEnvironment } from "./capability-registry.mjs";
 
 // The documented US trial set: receiving posting (desktop receiving), outbound
-// posting, inventory operations, operational finance, and the CSV import of
-// master data and opening stock. Everything else stays off, mobile operations
+// posting, inventory operations, operational finance, returns and quarantine
+// (decision RV1), and the CSV import of master data and opening stock. Everything else stays off, mobile operations
 // included (decision R4, 2026-10-04): POs are approved and received on the
 // desktop.
 const US_TRIAL_FLAGS = [
@@ -14,6 +14,7 @@ const US_TRIAL_FLAGS = [
   "FLOWCHAIN_ENABLE_DB_OUTBOUND_POSTING",
   "FLOWCHAIN_ENABLE_DB_INVENTORY_OPERATIONS",
   "FLOWCHAIN_ENABLE_DB_OPERATIONAL_FINANCE",
+  "FLOWCHAIN_ENABLE_DB_RETURNS_QUARANTINE",
   "FLOWCHAIN_ENABLE_DATA_IMPORT",
 ];
 
@@ -52,6 +53,10 @@ for (const example of ["deploy/env.production.example", ".env.example", ".env.lo
       "payable-obligation",
       "customer-invoice",
       "receivable-obligation",
+      "return-request",
+      "return-authorization",
+      "return-posting",
+      "quarantine-inventory",
       "data-import",
     ]) assert.ok(enabled.includes(id), `${example} ${id}`);
 

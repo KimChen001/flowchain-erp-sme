@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { RefreshCw } from "lucide-react";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { A, Card } from "../../components/ui";
-import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, tdClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { unitLabel } from "../../i18n/unitLabels";
 import { formatCalendarDay, formatInstantDay } from "../business-documents/documentFormat";
@@ -32,9 +32,8 @@ function readFailureState(error: unknown): Exclude<ReadState, "loading" | "loade
 
 // English source copy with its Chinese translation.
 const zh: Record<string, string> = {
-  "Supplier invoice details": "采购发票详情", "Three-way match details": "三单匹配详情",
-  "Read-only view of this workspace's purchasing records. Approval, matching and posting are not available here.": "只读查看当前工作区的采购单据，此处不能审批、匹配或过账。",
-  "Read-only: this page compares the purchase order, receipt and supplier invoice. Variances are resolved on the supplier invoice.": "只读：本页比对采购订单、收货单和采购发票。差异在采购发票上处理。",
+  "Three-way match details": "三单匹配详情",
+  "Read only.": "只读。",
   "Refresh": "刷新", "Loading…": "正在读取…", "Retry": "重试",
   "This document was not found in the current workspace, or you cannot see it.": "当前工作区未找到该单据，或你无权查看。",
   "Document number: {id}": "单据编号：{id}",
@@ -44,9 +43,9 @@ const zh: Record<string, string> = {
   "Ask an administrator for access if you need to see it.": "如需查看，请联系管理员开通权限。",
   "This document cannot be read right now. Try again.": "该单据加载失败，请重试。",
   "The service or network could not be reached. Try again in a moment.": "暂时无法连接服务，请稍后重试。",
-  "No linked supplier": "未关联供应商", "Supplier": "供应商", "Purchase order": "采购订单", "Receipt": "收货单",
+  "Supplier": "供应商", "Purchase order": "采购订单", "Receipt": "收货单",
   "Supplier invoice": "采购发票", "Three-way match": "三单匹配", "Invoice status": "发票状态", "Match status": "匹配状态",
-  "PO amount": "采购订单金额", "Invoice amount": "发票金额", "Variance amount": "差异金额", "Currency": "币种",
+  "Invoice amount": "发票金额", "Variance amount": "差异金额", "Currency": "币种",
   "Invoice date": "发票日期", "Due date": "到期日",
   "The linked three-way match does not exist or is not visible to this workspace.": "关联的三单匹配不存在，或在当前工作区不可见。",
   "Your session has expired, so the linked three-way match cannot be read.": "登录状态已失效，关联三单匹配加载失败。",
@@ -54,24 +53,20 @@ const zh: Record<string, string> = {
   "The linked three-way match cannot be read right now. Refresh to try again.": "关联三单匹配加载失败，可刷新后重试。",
   // The line-by-line match.
   "Match by line": "按行匹配",
-  "Each invoice line against its purchase order line: the invoiced quantity at the PO price, and the quantity received. Amounts exclude tax.": "逐行对照发票行与采购订单行：开票数量按订单单价计算，并与已收数量核对。金额不含税。",
-  "PO line / item": "采购订单行 / 物料", "Ordered": "订购", "Received": "已收", "Invoiced": "开票",
-  "PO price": "订单单价", "Invoice price": "发票单价", "Expected": "应开金额", "Invoiced (net)": "发票金额（不含税）", "Variance": "差异",
-  "Invoice line": "发票行",
+  "Item": "物料", "Ordered": "订购", "Received": "已收", "Invoiced": "开票",
+  "Price": "单价", "PO {amount}": "订单 {amount}", "Expected {amount}": "应开 {amount}", "Amount": "金额", "Variance": "差异",
   "{qty} still to receive": "仍待收货 {qty}", "{qty} more than received": "超出已收 {qty}", "{qty} received, not invoiced": "已收未开票 {qty}",
   "Price variance {amount}": "价格差异 {amount}", "Quantity over received {amount}": "超收开票 {amount}",
   "Matched": "已匹配", "Price variance": "价格差异", "Amount variance": "金额差异", "Invoiced more than received": "开票数量超出已收",
   "Price and quantity variance": "价格与数量差异", "PO line not found": "未找到采购订单行",
   "Expected at PO prices": "按订单价应开金额", "Invoiced, net of tax": "发票金额（不含税）", "Tax": "税额", "Invoice total": "发票总额（含税）",
-  "Still to receive on the purchase order: {qty}": "采购订单仍待收货：{qty}", "Ordered but not received yet; not a match variance.": "已订购但尚未收货，不计入匹配差异。",
-  "One or more invoice lines differ from the purchase order price or the quantity received. Review the variance before proceeding.": "有发票行与采购订单单价或已收数量不一致，请复核差异后再处理。",
+  "Some lines differ from the order price or the quantity received.": "有发票行与订单单价或已收数量不一致。",
   "The variance recorded on the invoice is {amount}; the lines above add up to a different amount.": "发票上记录的差异金额为 {amount}，与上方各行合计不一致。",
-  "Line detail is not available for this match, so only the recorded invoice amount and variance are shown. The purchase order total is not compared with the invoice.": "该匹配暂无行明细，因此仅显示发票记录的金额和差异，不将采购订单总额与发票比较。",
+  "This match has no line detail, so only the invoice amount and variance are shown.": "该匹配没有行明细，仅显示发票金额和差异。",
   "Amounts are hidden for your role.": "你的角色无法查看金额。",
   // The page heading and the way to the invoice, where a variance is resolved.
   "Three-way match · {invoice}": "三单匹配 · {invoice}", "Supplier invoice · {invoice}": "采购发票 · {invoice}",
   "Line {n}": "第 {n} 行",
-  "Variances are reviewed and resolved on the supplier invoice.": "差异在采购发票上复核和处理。",
   "Resolve it on the supplier invoice": "到采购发票上处理差异",
   // Every difference approved: nothing left to resolve.
   "Differences approved on {invoice}.": "差异已在 {invoice} 上批准。",
@@ -152,14 +147,14 @@ type MatchDocument = ProcurementDocument & {
   restrictedFields?: string[];
 };
 
-// Line status codes from the read model, with their label and tone.
-const LINE_STATUS: Record<string, { label: string; tone: StatusTone }> = {
-  matched: { label: "Matched", tone: "success" },
-  price_variance: { label: "Price variance", tone: "danger" },
-  amount_variance: { label: "Amount variance", tone: "danger" },
-  quantity_variance: { label: "Invoiced more than received", tone: "danger" },
-  price_and_quantity_variance: { label: "Price and quantity variance", tone: "danger" },
-  po_line_unavailable: { label: "PO line not found", tone: "warning" },
+// Line status codes from the read model, with their label.
+const LINE_STATUS: Record<string, string> = {
+  matched: "Matched",
+  price_variance: "Price variance",
+  amount_variance: "Amount variance",
+  quantity_variance: "Invoiced more than received",
+  price_and_quantity_variance: "Price and quantity variance",
+  po_line_unavailable: "PO line not found",
 };
 
 const MONEY_EPSILON = 0.005;
@@ -196,39 +191,39 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
     : `${value >= MONEY_EPSILON ? "+" : ""}${amount(Math.abs(value) < MONEY_EPSILON ? 0 : value)}`;
   const qty = (value: number | null | undefined) => (finite(value) ? formatNumber(value) : "—");
   const priceVariance = lines.reduce((sum, line) => sum + (finite(line.priceVariance) ? line.priceVariance : 0), 0);
+  // Expected and variance only where they differ, tax only where there is
+  // some: an invoice that agrees has one amount, not the same one five times.
+  const differs = !finite(match.lineVarianceAmount) || Math.abs(match.lineVarianceAmount) >= MONEY_EPSILON;
+  const taxed = finite(match.taxAmount) && match.taxAmount !== 0;
+  const hidden = Boolean(match.restrictedFields?.includes("amounts"));
+  const total = finite(invoiceTotal) || hidden;
   const summary: Array<{ label: string; value: string; strong?: boolean; helper?: string; testId: string }> = [
-    { label: copy("Expected at PO prices"), value: amount(match.expectedAmount), testId: "match-expected" },
+    ...(differs && !hidden ? [{ label: copy("Expected at PO prices"), value: amount(match.expectedAmount), testId: "match-expected" },
     {
       label: copy("Variance"),
       value: signed(match.lineVarianceAmount),
       helper: finite(match.lineVarianceAmount) && Math.abs(priceVariance) >= MONEY_EPSILON ? copy("Price variance {amount}", { amount: signed(priceVariance) }) : undefined,
       testId: "match-variance",
-    },
-    { label: copy("Invoiced, net of tax"), value: amount(match.invoiceNetAmount), strong: true, testId: "match-invoiced-net" },
-    ...(match.taxAmount !== undefined && match.taxAmount !== null ? [{ label: copy("Tax"), value: amount(match.taxAmount), testId: "match-tax" }] : []),
-    ...(finite(invoiceTotal) || match.restrictedFields?.includes("amounts") ? [{ label: copy("Invoice total"), value: amount(invoiceTotal), strong: true, testId: "match-invoice-total" }] : []),
+    }] : []),
+    ...(taxed || !total ? [{ label: copy("Invoiced, net of tax"), value: amount(match.invoiceNetAmount), strong: true, testId: "match-invoiced-net" }] : []),
+    ...(taxed ? [{ label: copy("Tax"), value: amount(match.taxAmount), testId: "match-tax" }] : []),
+    ...(total ? [{ label: copy("Invoice total"), value: amount(invoiceTotal), strong: true, testId: "match-invoice-total" }] : []),
   ];
-  const gap = finite(match.receivingGapQty) ? match.receivingGapQty : 0;
 
   return (
-    <section className="mt-5" data-testid="three-way-match-lines">
-      <h2 className="fc-section-title" style={{ color: A.label }}>{copy("Match by line")}</h2>
-      <p className="mt-1 text-xs" style={{ color: A.sub }}>
-        {copy("Each invoice line against its purchase order line: the invoiced quantity at the PO price, and the quantity received. Amounts exclude tax.")}
-      </p>
+    <section className="mt-4" data-testid="three-way-match-lines">
+      <h2 className="sr-only">{copy("Match by line")}</h2>
       {/* On a phone each invoice line is a card (listTableCardsRef), not a table to scroll sideways. */}
-      <div ref={listTableCardsRef} className={`mt-3 rounded-lg border ${tableScrollClass}`}>
-        <table className={`w-full ${tableBodyTextClass}`}>
+      <div ref={listTableCardsRef} className={`-mx-4 border-t sm:-mx-5 ${tableScrollClass}`} style={{ borderColor: A.border }}>
+        <table className={`w-full min-w-[600px] ${tableBodyTextClass} sm:[&_tr>:first-child]:!pl-5 sm:[&_tr>:last-child]:!pr-5`}>
           <thead>
             <tr style={listHeadRowStyle}>
-              <th scope="col" className={thClass} style={{ color: A.gray1 }}>{copy("PO line / item")}</th>
+              <th scope="col" className={`${thClass} w-[30%] min-w-[156px]`} style={{ color: A.gray1 }}>{copy("Item")}</th>
               <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Ordered")}</th>
               <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Received")}</th>
               <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Invoiced")}</th>
-              <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("PO price")}</th>
-              <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Invoice price")}</th>
-              <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Expected")}</th>
-              <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Invoiced (net)")}</th>
+              <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Price")}</th>
+              <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Amount")}</th>
               <th scope="col" className={thRightClass} style={{ color: A.gray1 }}>{copy("Variance")}</th>
             </tr>
           </thead>
@@ -238,12 +233,16 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
               const lineGap = finite(line.receivingGapQty) ? line.receivingGapQty : 0;
               const over = finite(line.quantityVariance) ? line.quantityVariance : 0;
               const notInvoiced = finite(line.uninvoicedReceivedQty) ? line.uninvoicedReceivedQty : 0;
-              const subClass = "mt-0.5 text-[11px] font-normal leading-4";
+              // Wraps under its figure, so a line with differences is no wider than one without.
+              const subClass = "mt-0.5 whitespace-normal text-[11px] font-normal leading-4";
+              // What the order says stands under the invoice's figure where the two differ.
+              const priceDiffers = finite(line.poUnitPrice) && line.poUnitPrice !== line.invoiceUnitPrice;
+              const amountDiffers = finite(line.varianceAmount) && Math.abs(line.varianceAmount) >= MONEY_EPSILON;
               return (
                 <tr key={line.invoiceLineId || index} className={listRowClass} style={listRowStyle(index, lines.length)} data-testid="three-way-match-line">
                   <td className={`${tdClass} align-top`}>
-                    <div className="whitespace-nowrap font-medium" title={[line.poLineId, line.invoiceLineId].filter(Boolean).join(" · ") || undefined}>{copy("Line {n}", { n: String(index + 1) })}</div>
-                    <div className={subClass} style={{ color: A.sub }}>{[line.sku, line.itemName, line.unit ? unitLabel(line.unit, language) : ""].filter(Boolean).join(" · ") || "—"}</div>
+                    <div className="font-medium" title={[line.poLineId, line.invoiceLineId].filter(Boolean).join(" · ") || undefined}>{[line.sku, line.itemName].filter(Boolean).join(" · ") || "—"}</div>
+                    <div className={subClass} style={{ color: A.sub }}>{[copy("Line {n}", { n: String(index + 1) }), line.unit ? unitLabel(line.unit, language) : ""].filter(Boolean).join(" · ")}</div>
                   </td>
                   <td className={`${tdNumericRightClass} align-top`}>{qty(line.orderedQty)}</td>
                   <td className={`${tdNumericRightClass} align-top`}>
@@ -257,23 +256,24 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
                       ? <div className={`${subClass} text-red-700`}>{copy("{qty} more than received", { qty: formatNumber(over) })}</div>
                       : notInvoiced > 0 ? <div className={subClass} style={{ color: A.sub }}>{copy("{qty} received, not invoiced", { qty: formatNumber(notInvoiced) })}</div> : null}
                   </td>
-                  <td className={`${tdNumericRightClass} align-top`}>{amount(line.poUnitPrice)}</td>
-                  <td className={`${tdNumericRightClass} align-top`}>{amount(line.invoiceUnitPrice)}</td>
                   <td className={`${tdNumericRightClass} align-top`}>
-                    {amount(line.expectedAmount)}
-                    <div className={subClass} style={{ color: A.sub }}>{qty(line.invoicedQty)} × {amount(line.poUnitPrice)}</div>
+                    {amount(line.invoiceUnitPrice)}
+                    {priceDiffers ? <div className={subClass} style={{ color: A.sub }}>{copy("PO {amount}", { amount: amount(line.poUnitPrice) })}</div> : null}
                   </td>
                   <td className={`${tdNumericRightClass} align-top`}>
                     {amount(line.invoiceLineAmount)}
+                    {amountDiffers ? <div className={subClass} style={{ color: A.sub }}>{copy("Expected {amount}", { amount: amount(line.expectedAmount) })}</div> : null}
                     {finite(line.taxAmount) && line.taxAmount ? <div className={subClass} style={{ color: A.sub }}>{copy("Tax")} {amount(line.taxAmount)}</div> : null}
                   </td>
                   <td className={`${tdNumericRightClass} align-top font-medium`}>
-                    {signed(line.varianceAmount)}
+                    {/* A line that agrees has no amount to read, only its status. */}
+                    {line.status === "matched" ? null : signed(line.varianceAmount)}
                     {finite(line.quantityVarianceAmount) && line.quantityVarianceAmount >= MONEY_EPSILON
                       ? <div className={subClass} style={{ color: A.sub }}>{copy("Quantity over received {amount}", { amount: amount(line.quantityVarianceAmount) })}</div>
                       : null}
-                    <div className="mt-1 flex justify-end font-normal" data-testid="three-way-match-line-status">
-                      {status ? <StatusChip label={copy(status.label)} tone={status.tone} /> : line.status ? <StatusChip label={copy(line.status)} tone={statusToneOf(line.status)} /> : null}
+                    {/* More invoiced than received is said under the invoiced quantity. */}
+                    <div className={line.status === "matched" ? "flex justify-end font-normal" : `${subClass} text-red-700`} data-testid="three-way-match-line-status">
+                      {line.status === "matched" ? <StatusChip label={copy("Matched")} tone="success" /> : line.status === "quantity_variance" && over > 0 ? null : status ? copy(status) : line.status ? copy(line.status) : null}
                     </div>
                   </td>
                 </tr>
@@ -283,27 +283,18 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
         </table>
       </div>
 
-      <div className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
-        <div className="text-xs" style={{ color: A.sub }}>
-          {gap > 0 ? (
-            <div className="rounded-lg bg-slate-50 p-3" data-testid="match-receiving-gap">
-              <div className="font-medium" style={{ color: A.label }}>{copy("Still to receive on the purchase order: {qty}", { qty: formatNumber(gap) })}</div>
-              <div className="mt-1">{copy("Ordered but not received yet; not a match variance.")}</div>
-            </div>
-          ) : null}
-        </div>
-        <dl className="rounded-lg bg-slate-50 p-3 text-sm" data-testid="three-way-match-summary">
-          {summary.map((row) => (
-            <div key={row.testId} className={`flex items-baseline justify-between gap-4 py-1 ${row.strong ? "border-t border-slate-200 font-semibold" : ""}`} data-testid={row.testId}>
-              <dt className={row.strong ? "" : "text-xs"} style={row.strong ? undefined : { color: A.sub }}>
-                {row.label}
-                {row.helper ? <div className="text-[11px] font-normal" style={{ color: A.sub }}>{row.helper}</div> : null}
-              </dt>
-              <dd className="whitespace-nowrap text-right tabular-nums">{row.value}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
+      {/* One line that agrees already says the total. */}
+      {summary.length + lines.length > 2 && <dl className="ml-auto mt-3 w-full max-w-xs text-sm" data-testid="three-way-match-summary">
+        {summary.map((row) => (
+          <div key={row.testId} className={`flex items-baseline justify-between gap-4 py-1 ${row.strong ? `font-semibold ${summary.length > 1 ? "border-t border-slate-200" : ""}` : ""}`} data-testid={row.testId}>
+            <dt className={row.strong ? "" : "text-xs"} style={row.strong ? undefined : { color: A.sub }}>
+              {row.label}
+              {row.helper ? <div className="text-[11px] font-normal" style={{ color: A.sub }}>{row.helper}</div> : null}
+            </dt>
+            <dd className="whitespace-nowrap text-right tabular-nums">{row.value}</dd>
+          </div>
+        ))}
+      </dl>}
     </section>
   );
 }
@@ -363,9 +354,7 @@ export function ProcurementDocumentDetailPage({
   }, [load]);
 
   const isInvoice = kind === "invoice";
-  const readOnlyNote = isInvoice
-    ? copy("Read-only view of this workspace's purchasing records. Approval, matching and posting are not available here.")
-    : copy("Read-only: this page compares the purchase order, receipt and supplier invoice. Variances are resolved on the supplier invoice.");
+  const readOnlyNote = copy("Read only.");
   const status = record?.matchStatus || record?.invoiceStatus || record?.status || "—";
   const poId = record?.relatedPo || record?.poId || record?.po;
   const grnId = record?.relatedGrn || record?.grnId;
@@ -405,7 +394,7 @@ export function ProcurementDocumentDetailPage({
   // With lines, the reason comes from them; the stored reason speaks of PO and
   // invoice totals.
   const blockingReason = varianceApproved ? "" : matchLines
-    ? match?.lineMatchStatus === "variance" ? "One or more invoice lines differ from the purchase order price or the quantity received. Review the variance before proceeding." : ""
+    ? match?.lineMatchStatus === "variance" ? "Some lines differ from the order price or the quantity received." : ""
     : storedReason;
 
   return (
@@ -442,15 +431,15 @@ export function ProcurementDocumentDetailPage({
         ) : (
           <>
             {/* One header card, as on the other detail pages: the heading with its
-                status beside it, the supplier, what this page does, and Refresh. */}
+                status beside it, its facts, and Refresh. */}
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="fc-page-title" style={{ color: A.label }} title={record.id || documentId} data-testid="procurement-document-heading">{heading}</h1>
                   {statusChip(status === "—" ? undefined : status)}
                 </div>
-                <p className="mt-1 text-xs" style={{ color: A.sub }}>{record.supplierName || copy("No linked supplier")}</p>
-                <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="procurement-document-note">{readOnlyNote}</p>
+                {/* Said to a screen reader; the page has no button that would suggest otherwise. */}
+                <p className="sr-only" data-testid="procurement-document-note">{readOnlyNote}</p>
               </div>
               <button type="button" onClick={() => void load()} className={listButtonClass.secondary}>
                 <RefreshCw size={14} />
@@ -458,7 +447,7 @@ export function ProcurementDocumentDetailPage({
               </button>
             </div>
 
-            <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-4">
+            <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))]">
               <Fact label={copy("Supplier")}>
                 <BusinessEntityLink entityType="supplier" entityId={record.supplierId}>{record.supplierName || record.supplierId || "—"}</BusinessEntityLink>
               </Fact>
@@ -483,18 +472,16 @@ export function ProcurementDocumentDetailPage({
                   <Fact label={copy("Invoice status")}>{statusChip(record.invoiceStatus)}</Fact>
                   <Fact label={copy("Match status")}>{statusChip(record.matchStatus)}</Fact>
                 </>
-              ) : (
-                <Fact label={copy("Match status")}>{statusChip(status === "—" ? undefined : status)}</Fact>
-              )}
+              ) : null}
               {!matchLines && <Fact label={copy("Invoice amount")}>{money(invoiceTotal, record.currency, locale)}</Fact>}
               {!matchLines && <Fact label={copy("Variance amount")}>{money(recordedVariance, record.currency, locale)}</Fact>}
-              <Fact label={copy("Currency")}>{record.currency || "—"}</Fact>
+              {isInvoice && <Fact label={copy("Currency")}>{record.currency || "—"}</Fact>}
               {isInvoice && <Fact label={copy("Invoice date")}>{day(record.invoiceDate, locale, timezone)}</Fact>}
               {isInvoice && <Fact label={copy("Due date")}>{day(record.dueDate, locale, timezone)}</Fact>}
             </dl>
 
             {blockingReason && (
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-amber-50 px-3 py-3 text-sm text-amber-900" data-testid="three-way-match-blocking-reason">
+              <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: A.sub }} data-testid="three-way-match-blocking-reason">
                 <span>{copy(blockingReason)}</span>
                 {canResolveOnInvoice && (
                   <Link to={`/app/procurement/bills/${encodeURIComponent(invoiceId || "")}`} className="whitespace-nowrap font-semibold text-blue-600 hover:underline" data-testid="three-way-match-resolve-link">{copy("Resolve it on the supplier invoice")} →</Link>
@@ -502,22 +489,19 @@ export function ProcurementDocumentDetailPage({
               </div>
             )}
             {varianceApproved && (
-              <div className="mt-4 rounded-lg bg-teal-50 px-3 py-3 text-sm text-teal-900" data-testid="three-way-match-variance-approved">
+              <div className="mt-4 text-xs" style={{ color: A.sub }} data-testid="three-way-match-variance-approved">
                 {invoiceNumber ? copy("Differences approved on {invoice}.", { invoice: invoiceNumber }) : copy("Differences approved on the supplier invoice.")}
               </div>
-            )}
-            {!blockingReason && !varianceApproved && canResolveOnInvoice && (
-              <p className="mt-4 text-xs" style={{ color: A.sub }}>{copy("Variances are reviewed and resolved on the supplier invoice.")}</p>
             )}
             {matchLines && match ? (
               <LineMatch match={match} invoiceTotal={invoiceTotal} currency={match.currency || record.currency} copy={copy} locale={locale} />
             ) : match ? (
-              <div className="mt-4 rounded-lg bg-slate-50 px-3 py-3 text-xs" style={{ color: A.sub }} data-testid="three-way-match-no-lines">
-                {copy("Line detail is not available for this match, so only the recorded invoice amount and variance are shown. The purchase order total is not compared with the invoice.")}
+              <div className="mt-4 text-xs" style={{ color: A.sub }} data-testid="three-way-match-no-lines">
+                {copy("This match has no line detail, so only the invoice amount and variance are shown.")}
               </div>
             ) : null}
             {varianceDisagrees && (
-              <div className="mt-3 rounded-lg bg-slate-50 px-3 py-3 text-xs" style={{ color: A.sub }} data-testid="three-way-match-recorded-variance">
+              <div className="mt-3 text-xs" style={{ color: A.sub }} data-testid="three-way-match-recorded-variance">
                 {copy("The variance recorded on the invoice is {amount}; the lines above add up to a different amount.", { amount: money(recordedVariance, record.currency, locale) })}
               </div>
             )}
@@ -525,7 +509,7 @@ export function ProcurementDocumentDetailPage({
               <div className="mt-3 text-xs" style={{ color: A.sub }}>{copy("Amounts are hidden for your role.")}</div>
             )}
             {relatedMatchNotice && (
-              <div className="mt-4 rounded-lg bg-slate-50 px-3 py-3 text-xs" style={{ color: A.sub }} data-testid="related-match-read-limitation">
+              <div className="mt-4 text-xs" style={{ color: A.sub }} data-testid="related-match-read-limitation">
                 {copy(relatedMatchNotice)}
               </div>
             )}

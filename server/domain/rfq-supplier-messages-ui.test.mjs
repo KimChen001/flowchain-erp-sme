@@ -27,7 +27,9 @@ test('an invitation only before any award, to a supplier without a quote that is
 })
 
 test('a decline note only after the award, to a supplier that quoted and was not chosen', () => {
-  assert.match(detail, /const declinable = Boolean\(award && quotation && award\.supplierId !== supplier\.supplierId\)/)
+  assert.match(detail, /const declinableNow = \(supplier: [^)]+\) => Boolean\(award && quotationFor\(supplier\.supplierId\) && award\.supplierId !== supplier\.supplierId\)/)
+  // The note is under the supplier's line, so the page says to open it.
+  assert.match(detail, /data-testid="rfq-decline-note"/)
   assert.match(detail, /tr\("复制未中选通知", "Copy decline note"\)/)
 })
 

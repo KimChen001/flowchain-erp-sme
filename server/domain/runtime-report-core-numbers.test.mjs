@@ -239,7 +239,7 @@ test('a supplier filter narrows supplier subjects and leaves sales orders and in
   // The overview's invoice figure follows the supplier filter too (round 8).
   assert.equal(kpi(report, 'invoice_amount').currentValue, 70)
   assert.equal(kpi(report, 'sales_order_amount').currentValue, 120)
-  assert.equal(report.charts.find(item => item.id === 'overview_activity').data[0]['Sales orders'], 2)
+  assert.equal(report.dataScope.recordCounts.sales_orders, 2)
   assert.equal(report.attention.find(item => item.id === 'inventory_shortages').count, 1)
   assert.equal(report.attention.find(item => item.id === 'unfulfilled_sales').count, 2)
   const finance = buildRuntimeGovernedReport(filterContext(), { subject: 'finance', filters: { supplier: 'Acme' } })
@@ -280,7 +280,7 @@ test('purchase orders use the order date, then the creation date, never the last
   assert.equal(kpi(september, 'purchase_order_amount').currentValue, 600)
   assert.deepEqual(september.details.map(row => row.id).sort(), ['PO-ORDER-DATE', 'PO-SEPTEMBER'])
   const all = buildRuntimeGovernedReport(context({ purchaseOrders }), { subject: 'overview' })
-  assert.deepEqual(all.charts.find(item => item.id === 'overview_activity').data.map(row => [row.name, row['Purchase orders']]), [['2026-08', 1], ['2026-09', 2]])
+  assert.deepEqual(kpi(all, 'purchase_order_amount').trend, [{ period: '2026-08', value: 100 }, { period: '2026-09', value: 600 }])
 })
 
 test('records without a business date are left out of date-filtered totals', () => {
@@ -291,7 +291,7 @@ test('records without a business date are left out of date-filtered totals', () 
   const overview = buildRuntimeGovernedReport(context({ purchaseOrders, salesOrders }), { subject: 'overview', filters })
   assert.equal(kpi(overview, 'purchase_order_amount').currentValue, 100)
   assert.equal(kpi(overview, 'sales_order_amount').currentValue, 0)
-  assert.deepEqual(overview.charts.find(item => item.id === 'overview_activity').data.map(row => row['Sales orders']), [0])
+  assert.equal(overview.dataScope.recordCounts.sales_orders, 0)
   assert.equal(overview.attention.find(item => item.id === 'open_orders').count, 1)
   assert.equal(kpi(buildRuntimeGovernedReport(context({ supplierInvoices }), { subject: 'finance', filters }), 'invoice_amount').currentValue, 0)
   // Without a date range the undated order still counts.

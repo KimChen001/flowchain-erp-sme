@@ -63,6 +63,7 @@ const statusCodes: Record<string, [string, string]> = {
   paid: ["Paid", "已付款"],
   partially_settled: ["Partly paid", "部分付款"],
   settled: ["Paid", "已结清"],
+  credited: ["Credited", "已全额贷记"],
   void: ["Voided", "已作废"],
   voided: ["Voided", "已作废"],
   not_reserved: ["Not reserved", "未预留"],

@@ -12,12 +12,12 @@ FlowChain is an ERP and inventory-purchase-sales (进销存) collaboration platf
 | --- | --- |
 | **Today** | The purchase orders, reorders, supplier invoices and receivables that need work today, with links to the records, and a first-day checklist for a new workspace. |
 | **Purchasing** | Purchase requests, RFQs with supplier quotes and awards, and purchase orders from submit and approval through issue. By default, a PO made from an approved request is approved with it. Earlier PO prices are shown when you enter a price or compare quotes. Promised-date changes keep the original date and need a reason. Approvers get an email when a document waits for them. Purchase orders print or save as PDF. |
-| **Purchase fulfillment** | Receiving (GRN): draft, post and reverse, with an impact preview before posting. |
+| **Purchase fulfillment** | Receiving (GRN): draft, post and reverse, with an impact preview before posting. Goods can go back to the supplier from a posted receipt. |
 | **Inventory** | Opening stock, balances, lots and serials, movements, availability and available-to-promise, plus transfers, cycle counts and adjustments. A reorder list ranks items by the day each one has to be ordered. |
-| **Sales** | Sales orders (confirm, hold, resume), reservations and shipments, each posted after a preview. |
+| **Sales** | Sales orders (confirm, hold, resume), reservations and shipments, each posted after a preview. Goods a customer returns come back into quarantine, apart from the stock you can sell. |
 | **Suppliers** | The supplier list, a Supplier evaluation page that shows each supplier's spend, on-time delivery, open issues and overdue orders next to a tier your company sets by hand, and a Supplier risks page. A scorecard measures on time, in full and OTIF against the original promise. Each supplier shows its recent purchase orders and open issues. |
 | **Contracts** (Beta) | Signed supplier agreements with their files, dates, notice period and renewal terms. Contracts that are ending or need notice show up in Today. Off in the trial deployment. |
-| **Items and data import** | Item, warehouse and customer master data, and a Supplier prices page for items. Warehouses and bins are set up in Settings. Items, suppliers, customers, item–supplier links and opening stock import from CSV or XLSX. |
+| **Items and data import** | Item, warehouse and customer master data, and a Supplier prices page for items. Warehouses and bins are set up in Settings. Items, suppliers, customers, item–supplier links, opening stock, open purchase orders and past purchase orders import from CSV or XLSX. |
 | **Finance** | Supplier invoices with three-way match (PO, receipt, invoice), payables, customer invoices, receivables and credit notes. A supplier invoice can arrive before the goods; payment waits for the match. Supplier invoices that may duplicate another are flagged before approval. Payments made outside FlowChain are recorded against supplier invoices and receivables. Customer invoices print or save as PDF. |
 | **Reports** | Dashboards for overview, purchasing, sales, inventory, finance and suppliers, a report catalog and export. |
 | **AI assistant** | Questions about today's work, risks, spend and your own documents, and filled-in drafts for the next step. See [below](#ai-assistant). |
@@ -93,8 +93,8 @@ Not in the current release:
 - Forecasting and MRP: frozen.
 - Mobile operations (mobile tasks, PO approval and receiving): off in the trial deployment. Approval and receiving happen on the desktop.
 - Internal settlement and cashbook: frozen.
-- Returns and quarantine: planned next.
-- Importing open orders or transaction history: not available. Import covers master data and opening stock.
+- Credit notes for returned goods: no screen raises one yet.
+- Importing sales orders or sales history: not available.
 - Demand forecasting: planned. It will build on the methods validated in the [analytics studies](analytics/).
 
 ## Analytics studies

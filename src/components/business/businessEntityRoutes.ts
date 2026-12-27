@@ -36,7 +36,7 @@ export const businessEntityRouteRegistry: Record<BusinessEntityType, BusinessEnt
   sign_receipt: { entityType: "sign_receipt", routeId: "sales:receipt-detail", path: "/app/sales/receipts/:id", listRouteId: "sales:receipts", listPath: "/app/sales/receipts", label: "签收单", returnLabel: "返回签收单" },
   inventory_adjustment: { entityType: "inventory_adjustment", routeId: "inventory:adjustment-detail", path: "/app/inventory/adjustments/:id", listRouteId: "inventory:adjustments", listPath: "/app/inventory/adjustments", label: "库存调整单", returnLabel: "返回库存调整单" },
   purchase_return: { entityType: "purchase_return", routeId: "procurement:returns", path: "/app/procurement/returns?record=:id", listRouteId: "procurement:returns", listPath: "/app/procurement/returns", label: "采购退货单", returnLabel: "返回采购退货" },
-  credit_memo: { entityType: "credit_memo", routeId: "finance:credit-memo-detail", path: "/app/finance/credit-memos/:id", listRouteId: "finance:credits", listPath: "/app/finance/credits", label: "贷项通知", returnLabel: "返回贷项通知" },
+  credit_memo: { entityType: "credit_memo", routeId: "finance:credit-memo-detail", path: "/app/finance/credit-memos/:id", listRouteId: "finance:credits", listPath: "/app/finance/credits", label: "供应商贷项通知单", returnLabel: "返回供应商贷项通知单" },
   contract: { entityType: "contract", routeId: "contracts:detail", path: "/app/contracts/:id", listRouteId: "contracts:list", listPath: "/app/contracts/list", label: "合同", returnLabel: "返回合同" },
 };
 

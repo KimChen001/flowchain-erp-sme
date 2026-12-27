@@ -27,9 +27,12 @@ test("disabled outbound capability makes list and direct entry read-only", async
     "销售订单当前为只读",
   );
 
-  await orderRow.getByRole("link", { name: "查看" }).click();
+  const overflow = () => page.locator("main table").first().evaluate((table) => table.scrollWidth - table.parentElement!.clientWidth);
+  await page.setViewportSize({ width: 728, height: 900 });
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  await orderRow.getByRole("link", { name: /SO-PERMISSION/ }).click();
   await expect(page).toHaveURL(
-    /\/app\/sales\/orders\/outbound-browser-permission-order$/,
+    /\/app\/sales\/orders\/outbound-browser-permission-order\?/,
   );
   await expect(page.getByTestId("outbound-order-workbench")).toBeVisible();
   await expect(page.getByRole("heading", { name: "SO-PERMISSION" })).toBeVisible();
@@ -46,7 +49,7 @@ test("disabled outbound capability makes list and direct entry read-only", async
 
   await page.goto("/app/sales/orders/new");
   await expect(page.getByTestId("capability-route-blocked")).toBeVisible();
-  await expect(page.getByTestId("capability-route-blocked")).toContainText("能力暂不可用");
+  await expect(page.getByTestId("capability-route-blocked")).toContainText("页面暂不可用");
   await expect(page.getByTestId("capability-route-blocked")).toContainText("你有访问权限，但此功能在当前工作区未开启。");
   await expect(page.getByTestId("create-sales-order")).toHaveCount(0);
   await expect(page.getByTestId("sales-order-entry")).toHaveCount(0);
@@ -71,7 +74,9 @@ test("disabled outbound capability makes list and direct entry read-only", async
   const shipmentRow = page.getByRole("row").filter({ hasText: "SO-SHIPPED" });
   await expect(shipmentRow).toContainText("DN-");
   await expect(shipmentRow).toContainText("已过账");
-  await shipmentRow.getByRole("link", { name: "查看" }).click();
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  // Anywhere on the row opens the shipment.
+  await shipmentRow.getByText("已过账").click();
   await expect(page.getByTestId("capability-route-blocked")).toHaveCount(0);
   await expect(page.getByTestId("shipment-workbench")).toBeVisible();
   await expect(page.getByTestId("open-post")).toHaveCount(0);

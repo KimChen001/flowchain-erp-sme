@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { reportMenu } from "./report-page";
 
 // Page content fades in and rises on navigation, the active section tab's
 // background slides to the new tab, and drawers and dialogs animate in. At
@@ -94,7 +95,7 @@ test("navigation animates in and leaves no transform behind", async ({ page }) =
   await expect(page.getByTestId("page-transition")).not.toHaveCSS("will-change", /transform/);
 
   await page.goto("/app/reports/procurement?view=analytics");
-  await page.getByRole("button", { name: /调整当前视图|Customize this view/ }).click();
+  await reportMenu(page, /调整当前视图|Customize view/);
   const drawer = page.getByTestId("dashboard-configuration");
   await expect(drawer).toHaveCSS("animation-name", "fc-drawer-in");
 });
@@ -112,6 +113,6 @@ test("with reduced motion, navigation and drawers do not move", async ({ page })
   expect(current.transforms.length).toBeGreaterThan(3);
   expect(mounts.flatMap((mount) => mount.transforms).filter((transform) => transform !== "none")).toEqual([]);
   await page.goto("/app/reports/procurement?view=analytics");
-  await page.getByRole("button", { name: /调整当前视图|Customize this view/ }).click();
+  await reportMenu(page, /调整当前视图|Customize view/);
   await expect(page.getByTestId("dashboard-configuration")).toHaveCSS("animation-name", "none");
 });

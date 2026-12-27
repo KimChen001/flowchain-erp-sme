@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ClipboardList, RefreshCw } from "lucide-react";
-import { A, Card, Chip, Modal, inputStyle } from "../../components/ui";
-import { ExportButton, rowActionClass } from "../../components/ui/listLayout";
+import { motion } from "motion/react";
+import { ChevronDown, ClipboardList, RefreshCw } from "lucide-react";
+import { A, Card, Field, Modal, inputStyle } from "../../components/ui";
+import { ExportButton, ListSearchCard, rowActionClass } from "../../components/ui/listLayout";
+import { Reveal } from "../../components/motion/Motion";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
@@ -10,9 +12,8 @@ import { PREFILL_LINES_MAX, prefillLineValue } from "../../lib/prefill";
 import { formatQuantity } from "../../lib/format";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
-import { listTableCardsRef } from "../../components/ui/workbenchTable";
 import { PageHelp } from "../ai-assistant/PageHelp";
-import { ListPager, useMediaQuery, usePagedRows } from "../procurement/listPaging";
+import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { useMasterDataWriteAccess } from "../master-data/writeAccess";
 import { REORDER_POINT_SAVED_EVENT } from "./reorderPointSaved";
 import { useReorderListCopy, type ReorderListCopyKey } from "./reorderListCopy";
@@ -21,7 +22,8 @@ import { ABC_CLASSES, chosenClass, demandClasses, rowsOfClass, type DemandClasse
 
 // The items to reorder, ranked by the day each one's stock position is
 // expected to reach its recorded reorder point (GET /api/inventory/reorder-list,
-// server/domain/reorder-list.mjs). Every row prints its inputs so a person can
+// server/domain/reorder-list.mjs). A row is one line, the stock position as a
+// bar against the reorder point, and opens to every input so a person can
 // check the date. One action opens a prefilled purchase request; nothing is
 // ordered from here. Beside the recorded reorder point each row shows a
 // suggested one (server/domain/reorder-point-suggestion.mjs); a person with
@@ -106,6 +108,8 @@ type ReorderList = {
   suppliers: { id: string; code: string; name: string }[];
   truncatedSubjects?: { subject: string; limit: number }[];
   forecastAvailable?: boolean;
+  // Some of the demand came from imported sales orders.
+  includesImportedHistory?: boolean;
 };
 type ForecastReply = { forecast: { status: "ok" | "unavailable" }; rows: { itemId: string; reorderPointForecast: Forecast }[] };
 
@@ -128,19 +132,6 @@ const SUBJECT_KEYS: Record<string, ReorderListCopyKey> = {
   inventory_items: "subjectStockBalances",
   sales_orders: "subjectSalesOrders",
 };
-// The six stock quantities are one block under a "Stock" column: label over
-// value in three columns in the table; label beside value in two on a phone
-// card (below 640 px, the list card breakpoint in theme.css), which has no
-// column label. As six columns they made the table about 1400 px wide, past
-// the 1320 px the page content takes at any window width, so the action
-// column sat out of view (UI self-check 12/22).
-const STOCK_BLOCK = "stock" as const;
-
-// Dense cells, so a row stays within about 100 px and the eight columns fit
-// the 1320 px page content (1137 px beside the sidebar in a 1440 px window).
-const cell = "px-1.5 py-2";
-const firstCell = "pl-3 pr-1.5 py-2";
-const lastCell = "pl-1.5 pr-3 py-2";
 const small = "text-[11px] leading-4";
 
 // A workspace calendar day (YYYY-MM-DD) in the interface locale. The day is
@@ -361,6 +352,36 @@ function SuggestedReorderPoint({ row, forecast, t, canSet, followsRule, onSet }:
   );
 }
 
+// The stock position against the reorder point: the bar fills to the position,
+// the mark is the reorder point.
+function PositionBar({ row, t }: { row: ReorderRow; t: Copy }) {
+  const top = Math.max(row.position, row.reorderPoint, 1);
+  const filled = Math.max(0, (row.position / top) * 100);
+  const mark = Math.max(0, Math.min(100, (row.reorderPoint / top) * 100));
+  return (
+    <div className="fc-stock-bar" data-testid="reorder-position" title={t("positionOfPoint", { position: withUnit(row.position, row.unit, t.language), point: withUnit(row.reorderPoint, row.unit, t.language) })}>
+      <div className="flex items-baseline justify-between gap-2 whitespace-nowrap tabular-nums">
+        <span className="text-xs font-semibold">{withUnit(row.position, row.unit, t.language)}</span>
+        <span className={small} style={{ color: row.shortfall > 0 ? A.orange : A.sub }}>{row.shortfall > 0 ? t("shortBy", { value: withUnit(row.shortfall, row.unit, t.language) }) : row.position > row.reorderPoint ? t("aboveBy", { value: withUnit(oneDecimal(row.position - row.reorderPoint), row.unit, t.language) }) : t("atPoint")}</span>
+      </div>
+      <div className="relative mt-1 h-1.5 rounded-full" style={{ background: "#e8edf3" }} aria-hidden="true">
+        <motion.div className="h-full origin-left rounded-full" style={{ width: `${filled}%`, background: row.orderNow ? A.orange : A.blue }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }} />
+        <span className="absolute -top-[3px] h-3 w-0.5 rounded-full" style={{ left: `calc(${mark}% - ${mark > 50 ? 2 : 0}px)`, background: "#475569" }} />
+      </div>
+    </div>
+  );
+}
+
+// One figure of an opened row: its name over what is recorded.
+function Fact({ name, testId, children }: { name: string; testId?: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0" data-testid={testId}>
+      <dt className={small} style={{ color: A.sub }}>{name}</dt>
+      <dd className="text-xs leading-[18px]">{children}</dd>
+    </div>
+  );
+}
+
 // Confirm, then set the item's reorder point through the item update command
 // (PATCH /api/master-data/items/:id: versioned and audited). Only the reorder
 // point changes; the stock unit the list read is sent back as it is, so an
@@ -455,12 +476,13 @@ export default function ReorderListPage() {
   // The rows ticked for one request or for adopting suggestions, by item.
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [adopting, setAdopting] = useState<ReorderRow[] | null>(null);
+  // The one row opened to its figures.
+  const [opened, setOpened] = useState("");
   const [saved, setSaved] = useState("");
   const [forecasts, setForecasts] = useState<Record<string, Forecast>>({});
   const [forecastState, setForecastState] = useState<ForecastState>("off");
   const [classes, setClasses] = useState<DemandClasses | null>(null);
   const canSetReorderPoint = useMasterDataWriteAccess().items;
-  const phone = useMediaQuery("(max-width: 639.98px)");
   const supplierFilter = searchParams.get("supplier") || "";
   // A search by SKU or item name (design audit L3-24), kept in the address.
   const query = searchParams.get("q") || "";
@@ -563,6 +585,7 @@ export default function ReorderListPage() {
   // recorded reorder point is none (L3-09).
   const noPointRow = (item: NoPointItem) => ({ ...item, unit: item.unit || "", reorderPoint: 0 }) as unknown as ReorderRow;
 
+  const dueNow = rows.filter((row) => row.orderNow).length;
   // The ticked rows in rank order, across pages and filters.
   const selectedRows = (list?.rows || []).filter((row) => selected.has(row.itemId));
   const pageIds = pageRows.map((row) => row.itemId);
@@ -580,7 +603,6 @@ export default function ReorderListPage() {
   const batchReason = t("reasonMany", { n: selectedRows.length, date: selectedRows.map((row) => row.orderByDate).filter(Boolean).sort()[0] || "" });
   const total = list?.scope.totalWarehouseCount ?? list?.scope.warehouseCount ?? 0;
   const truncated = (list?.truncatedSubjects || []).map((entry) => t(SUBJECT_KEYS[entry.subject] || "subjectOther"));
-  const columns: (ReorderListCopyKey | typeof STOCK_BLOCK)[] = ["colOrderBy", "colItem", STOCK_BLOCK, "colReorderPoint", "colDemand", "colShortfall", "colSupplier", "colAction"];
   // The review days and history the rule above the table states. A row whose
   // suggestion uses these, over the lead time its supplier cell prints, needs
   // no sentence of its own.
@@ -618,12 +640,12 @@ export default function ReorderListPage() {
       <div className="flex items-start justify-between gap-4">
         {/* How the list works is the assistant's to explain (owner, 2026-12-22); the method text folds here where it does not answer. */}
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4">
-          <p className="py-2 text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}</p>
+          <p className="py-2 text-xs leading-5" style={{ color: A.sub }}>{t("subtitle")}{list?.includesImportedHistory ? ` ${t("importedNote")}` : ""}</p>
           <PageHelp page="reorder_list" testId="reorder-list-method" notes={list ? method(list) : null} />
         </div>
-        <button onClick={() => load()} aria-label={t("refresh")} className="rounded-md p-2" style={{ color: A.blue }}>
+        {!list?.rows.length && <button onClick={() => load()} aria-label={t("refresh")} className="rounded-md p-2" style={{ color: A.blue }}>
           <RefreshCw size={16} />
-        </button>
+        </button>}
       </div>
 
       {state === "loading" && <Card className="p-8 text-sm" style={{ color: A.sub }}>{t("loading")}</Card>}
@@ -643,74 +665,36 @@ export default function ReorderListPage() {
           )}
 
           {list.rows.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <label className="flex items-center gap-2 text-xs">
-              <span className="font-semibold">{t("search")}</span>
-              <input
-                type="search"
-                data-testid="reorder-list-search"
-                value={query}
-                placeholder={t("searchPlaceholder")}
-                onChange={(event) => setParam("q", event.target.value)}
-                className="rounded-md border px-2 py-1 max-sm:h-9"
-                style={{ borderColor: A.border }}
-              />
-            </label>
-            <label className="flex items-center gap-2 text-xs">
-              <span className="font-semibold">{t("supplierFilter")}</span>
-              <select
-                data-testid="reorder-list-supplier-filter"
-                value={supplierFilter}
-                onChange={(event) => setSupplierFilter(event.target.value)}
-                className="rounded-md border px-2 py-1 max-sm:h-9"
-                style={{ borderColor: A.border }}
-              >
-                <option value="">{t("allSuppliers")}</option>
-                {list.suppliers.map((supplier) => (
-                  <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
-                ))}
-                <option value={NO_SUPPLIER}>{t("noSupplier")}</option>
-              </select>
-            </label>
-            {classes?.classed && (
-              <label className="flex items-center gap-2 text-xs">
-                <span className="font-semibold">{t("classFilter")}</span>
-                <select
-                  data-testid="reorder-list-class-filter"
-                  value={classFilter}
-                  onChange={(event) => setParam("class", event.target.value)}
-                  className="rounded-md border px-2 py-1 max-sm:h-9"
-                  style={{ borderColor: A.border }}
-                >
-                  <option value="">{t("allClasses")}</option>
-                  {ABC_CLASSES.map((abc) => <option key={abc} value={abc}>{t("classOption", { abc, n: classCounts(abc) })}</option>)}
+            <ListSearchCard
+              title={t("search")}
+              activeFilters={[supplierFilter, classFilter].filter(Boolean).length}
+              actions={<>
+                <button type="button" onClick={() => load()} aria-label={t("refresh")} className="rounded-md p-2 max-sm:hidden" style={{ color: A.blue }}><RefreshCw size={14} /></button>
+                {/* The rows shown, in a spreadsheet, as on the other lists. */}
+                <span data-testid="reorder-list-export"><ExportButton onClick={exportRows} /></span>
+              </>}
+            >
+              <Field label={t("search")}>
+                <input type="search" data-testid="reorder-list-search" aria-label={t("search")} value={query} placeholder={t("searchPlaceholder")} onChange={(event) => setParam("q", event.target.value)} style={inputStyle} />
+              </Field>
+              <Field label={t("supplierFilter")}>
+                <select data-testid="reorder-list-supplier-filter" aria-label={t("supplierFilter")} value={supplierFilter} onChange={(event) => setSupplierFilter(event.target.value)} style={inputStyle}>
+                  <option value="">{t("allSuppliers")}</option>
+                  {list.suppliers.map((supplier) => (
+                    <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+                  ))}
+                  <option value={NO_SUPPLIER}>{t("noSupplier")}</option>
                 </select>
-              </label>
-            )}
-            {/* The rows shown, in a spreadsheet, as on the other lists. */}
-            <span data-testid="reorder-list-export"><ExportButton onClick={exportRows} /></span>
-            </div>
-          )}
-
-          {selectedRows.length > 0 && (
-            <Card className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3 text-xs" data-testid="reorder-selection">
-              <span className="font-semibold" data-testid="reorder-selection-count">{t.count("selectedCount", selectedRows.length)}</span>
-              {selectedRows.length > PREFILL_LINES_MAX ? (
-                <span style={{ color: A.orange }}>{t("batchRequestTooMany", { max: PREFILL_LINES_MAX })}</span>
-              ) : (
-                <Link to={batchRequestHref(selectedRows, batchReason, singleReason)} data-testid="reorder-batch-request" className={`${rowActionClass.primary} inline-block whitespace-nowrap !no-underline`}>
-                  {t.count("batchRequest", selectedRows.length)}
-                </Link>
+              </Field>
+              {classes?.classed && (
+                <Field label={t("classFilter")}>
+                  <select data-testid="reorder-list-class-filter" aria-label={t("classFilter")} value={classFilter} onChange={(event) => setParam("class", event.target.value)} style={inputStyle}>
+                    <option value="">{t("allClasses")}</option>
+                    {ABC_CLASSES.map((abc) => <option key={abc} value={abc}>{t("classOption", { abc, n: classCounts(abc) })}</option>)}
+                  </select>
+                </Field>
               )}
-              {adoptableRows.length > 0 && (
-                <button type="button" onClick={() => setAdopting(adoptableRows)} data-testid="reorder-batch-adopt" className={`${rowActionClass.neutral} whitespace-nowrap`}>
-                  {t("batchAdopt", { n: adoptableRows.length })}
-                </button>
-              )}
-              <button type="button" onClick={() => setSelected(new Set())} data-testid="reorder-selection-clear" className="font-medium hover:underline" style={{ color: A.blue }}>
-                {t("clearSelection")}
-              </button>
-            </Card>
+            </ListSearchCard>
           )}
 
           {rows.length === 0 ? (
@@ -721,111 +705,117 @@ export default function ReorderListPage() {
               {!list.rows.length && list.notJudged.length > 0 && <p className="mt-1 text-xs" style={{ color: A.sub }}>{t.count("emptyNotChecked", list.notJudged.length)}</p>}
             </Card>
           ) : (
-            <Card>
-              {/* The body holds the table and its pager, as ListCard's does: a new page scrolls back to the card's top. */}
-              <div ref={listTableCardsRef}>
-                {/* relative: the screen-reader-only "Below suggestion" labels are
-                    absolutely positioned; without a positioned box here they sit
-                    against the page and widen it past the window. */}
-                <div className="relative overflow-x-auto">
-                  <table className="w-full min-w-[1080px] text-xs">
-                    <thead>
-                      <tr style={{ borderBottom: `1px solid ${A.border}` }}>
-                        {columns.map((key, index) => (
-                          <th key={key} className={`${index === 0 ? firstCell : index === columns.length - 1 ? `${lastCell} sticky right-0 z-20 bg-white` : cell} !py-2.5 text-left align-bottom`} data-card-title={key === "colItem" ? "" : undefined}>
-                            {index === 0 ? (
-                              <label className="inline-flex items-center gap-1.5">
-                                <input type="checkbox" checked={pageAllSelected} onChange={(event) => toggle(pageIds, event.target.checked)} aria-label={t("selectPage")} data-testid="reorder-select-page" />
-                                {t(key as ReorderListCopyKey)}
-                              </label>
-                            ) : key === STOCK_BLOCK ? (phone ? null : t("colStock")) : t(key)}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {pageRows.map((row) => {
-                        // The request's reason, in the interface language with its unit labels ("23 pcs", "23 件").
-                        const reason = t("reason", { position: withUnit(row.position, row.unit, t.language), reorderPoint: withUnit(row.reorderPoint, row.unit, t.language), date: row.orderByDate });
-                        const stock: [ReorderListCopyKey, number][] = [["colOnHand", row.onHand], ["colReserved", row.reserved], ["colIncoming", row.incoming], ["colRequested", row.requested ?? 0], ["colBackorders", row.backorders ?? 0], ["colPosition", row.position]];
-                        // The requests and pending orders already asking for the item, by number (L1-11).
-                        const requestedDocs = [...(row.requests || []).map((request) => request.number), ...(row.pendingLines || []).map((line) => line.orderNumber).filter(Boolean)];
-                        const supplier = row.supplier;
-                        const leadTimeText = supplier && (supplier.leadTimeDays === null ? t("leadTimeNotRecorded") : t.count("leadTimeShort", supplier.leadTimeDays));
-                        // A lead time recorded on the item, not the supplier link, says so (L3-08).
-                        const leadTime = leadTimeText && supplier?.leadTimeFrom === "item" ? t("fromItem", { text: leadTimeText }) : leadTimeText;
-                        const moq = supplier && (supplier.minimumOrderQuantity === null
-                          ? t("moqNotRecorded")
-                          : t(supplier.moqUnit ? "moq" : "moqNoUnit", { n: formatQuantity(supplier.minimumOrderQuantity), unit: unitLabel(supplier.moqUnit, t.language, supplier.minimumOrderQuantity) }));
-                        return (
-                          <tr key={row.itemId} data-testid={`reorder-row-${row.sku}`} style={{ borderBottom: `1px solid ${A.border}` }} className="align-top">
-                            <td className={`${firstCell} whitespace-nowrap`} data-testid="reorder-order-by">
-                              <div className="max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-2">
-                                <label className="inline-flex items-center gap-1.5 font-semibold max-sm:min-h-9">
-                                  <input type="checkbox" checked={selected.has(row.itemId)} onChange={(event) => toggle([row.itemId], event.target.checked)} aria-label={t("selectRow", { sku: row.sku })} data-testid={`reorder-select-${row.sku}`} />
-                                  {formatDay(row.orderByDate, locale)}
-                                </label>
-                                {row.orderNow ? (
-                                  <span className="mt-0.5 block max-sm:mt-0"><Chip label={t("orderNow")} color={A.orange} bg="#fff4e8" /></span>
-                                ) : (
-                                  <div className={small} style={{ color: A.sub }}>{row.daysUntilOrderBy === 0 ? t("today") : row.daysUntilOrderBy === 1 ? t("inOneDay") : t("inDays", { n: row.daysUntilOrderBy })}</div>
-                                )}
-                              </div>
-                            </td>
-                            <td className={cell}>
-                              {/* Wide enough for a late purchase order note on two lines. */}
-                              <div className="sm:w-[12.5rem]">
-                                {/* The SKU, then its class and demand type on the same line when there is room. */}
-                                <div className="flex flex-wrap items-baseline gap-x-1.5">
-                                  <span className="font-semibold">{row.sku}</span>
-                                  {classText(row.itemId) && <span className={`${small} whitespace-nowrap`} style={{ color: A.sub }} data-testid={`reorder-class-${row.sku}`}>{classText(row.itemId)}</span>}
-                                </div>
-                                <div className="text-[12px] leading-[18px]" style={{ color: A.sub }}>{row.itemName}</div>
-                                {row.flags.length > 0 && (
-                                  <ul className={`mt-0.5 space-y-0.5 ${small}`} data-testid="reorder-flags">
-                                    {row.flags.map((flag, index) => <li key={`${flag.code}-${index}`} style={{ color: A.orange }}>{flagText(flag, t, locale, list.today)}</li>)}
-                                  </ul>
-                                )}
-                                {requestedDocs.length > 0 && (
-                                  <div className={`mt-0.5 ${small}`} style={{ color: A.sub }} data-testid="reorder-requested">{t("alreadyRequested", { docs: requestedDocs.join(", ") })}</div>
-                                )}
-                              </div>
-                            </td>
-                            <td className={cell} data-testid="reorder-stock">
-                              {/* A phone card: label beside value, two columns. A table cell: label over value at 16 px lines, three columns, so a row without notes stays under 90 px. */}
-                              <dl className={phone ? "grid grid-cols-2 gap-x-3 gap-y-0.5" : "grid min-w-[12.5rem] grid-cols-[repeat(3,minmax(max-content,1fr))] gap-x-2 gap-y-0.5"}>
-                                {stock.map(([key, value]) => (
-                                  <div key={key} className={phone ? "flex min-w-0 flex-wrap items-baseline gap-x-1.5" : "min-w-0"}>
-                                    <dt className={phone ? undefined : small} style={{ color: A.sub }}>{t(key)}</dt>
-                                    <dd className={`whitespace-nowrap${phone ? "" : " leading-4"}${key === "colPosition" ? " font-semibold" : ""}`}>{withUnit(value, row.unit, t.language)}</dd>
-                                  </div>
-                                ))}
-                              </dl>
-                            </td>
-                            <td className={cell} data-testid="reorder-point">
-                              {/* Recorded, then suggested: stacked in the table, on one line on a phone. */}
-                              <div className="max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-1.5">
-                                <div className="whitespace-nowrap">{withUnit(row.reorderPoint, row.unit, t.language)}</div>
-                                <SuggestedReorderPoint row={row} forecast={forecasts[row.itemId]} t={t} canSet={canSetReorderPoint} followsRule={followsRule(row)} onSet={() => setSetting(row)} />
-                              </div>
-                            </td>
-                            <td className={cell} data-testid="reorder-demand">
+            <Card className="@container p-1.5">
+              {/* The list's first line: tick the page, or what to do with the rows ticked. */}
+              <div className="flex min-h-11 items-center gap-x-3 py-1 pl-3 pr-2 text-xs">
+                <input type="checkbox" className="shrink-0" checked={pageAllSelected} onChange={(event) => toggle(pageIds, event.target.checked)} aria-label={t("selectPage")} data-testid="reorder-select-page" />
+                {selectedRows.length === 0 ? (
+                  <span style={{ color: A.sub }} data-testid="reorder-list-count">{t.count("rowCount", rows.length)}{dueNow ? ` · ${t("dueNow", { n: dueNow })}` : ""}</span>
+                ) : (
+                  <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.18 }} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" data-testid="reorder-selection">
+                    <span className="font-semibold" data-testid="reorder-selection-count">{t.count("selectedCount", selectedRows.length)}</span>
+                    {selectedRows.length > PREFILL_LINES_MAX ? (
+                      <span style={{ color: A.orange }}>{t("batchRequestTooMany", { max: PREFILL_LINES_MAX })}</span>
+                    ) : (
+                      <Link to={batchRequestHref(selectedRows, batchReason, singleReason)} data-testid="reorder-batch-request" className={`${rowActionClass.primary} inline-block whitespace-nowrap !no-underline`}>
+                        {t.count("batchRequest", selectedRows.length)}
+                      </Link>
+                    )}
+                    {adoptableRows.length > 0 && (
+                      <button type="button" onClick={() => setAdopting(adoptableRows)} data-testid="reorder-batch-adopt" className={`${rowActionClass.neutral} whitespace-nowrap`}>
+                        {t("batchAdopt", { n: adoptableRows.length })}
+                      </button>
+                    )}
+                    <button type="button" onClick={() => setSelected(new Set())} data-testid="reorder-selection-clear" className="font-medium hover:underline" style={{ color: A.blue }}>
+                      {t("clearSelection")}
+                    </button>
+                  </motion.div>
+                )}
+              </div>
+              {/* The body holds the rows and their pager, as ListCard's does: a new page scrolls back to the card's top. */}
+              <div>
+                <ul className="fc-task-list" data-testid="reorder-rows">
+                  {pageRows.map((row) => {
+                    // The request's reason, in the interface language with its unit labels ("23 pcs", "23 件").
+                    const reason = t("reason", { position: withUnit(row.position, row.unit, t.language), reorderPoint: withUnit(row.reorderPoint, row.unit, t.language), date: row.orderByDate });
+                    const stock: [ReorderListCopyKey, number][] = [["colOnHand", row.onHand], ["colReserved", row.reserved], ["colIncoming", row.incoming], ["colRequested", row.requested ?? 0], ["colBackorders", row.backorders ?? 0], ["colPosition", row.position]];
+                    // The requests and pending orders already asking for the item, by number (L1-11).
+                    const requestedDocs = [...(row.requests || []).map((request) => request.number), ...(row.pendingLines || []).map((line) => line.orderNumber).filter(Boolean)];
+                    const supplier = row.supplier;
+                    const leadTimeText = supplier && (supplier.leadTimeDays === null ? t("leadTimeNotRecorded") : t.count("leadTimeShort", supplier.leadTimeDays));
+                    // A lead time recorded on the item, not the supplier link, says so (L3-08).
+                    const leadTime = leadTimeText && supplier?.leadTimeFrom === "item" ? t("fromItem", { text: leadTimeText }) : leadTimeText;
+                    const moq = supplier && (supplier.minimumOrderQuantity === null
+                      ? t("moqNotRecorded")
+                      : t(supplier.moqUnit ? "moq" : "moqNoUnit", { n: formatQuantity(supplier.minimumOrderQuantity), unit: unitLabel(supplier.moqUnit, t.language, supplier.minimumOrderQuantity) }));
+                    const open = opened === row.itemId;
+                    const turn = () => setOpened(open ? "" : row.itemId);
+                    return (
+                      <li key={row.itemId} data-testid={`reorder-row-${row.sku}`} className="fc-task">
+                        <div
+                          className="fc-task-line fc-stock-line"
+                          data-open={open || undefined}
+                          onClick={(event) => {
+                            if ((event.target as HTMLElement).closest("a,button,input,label") || window.getSelection()?.toString()) return;
+                            turn();
+                          }}
+                        >
+                          <input type="checkbox" className="fc-stock-tick" checked={selected.has(row.itemId)} onChange={(event) => toggle([row.itemId], event.target.checked)} aria-label={t("selectRow", { sku: row.sku })} data-testid={`reorder-select-${row.sku}`} />
+                          <div className="fc-task-text">
+                            <div className="truncate text-[13px] font-semibold leading-5" title={row.itemName}>{row.itemName || row.sku}</div>
+                            <div className="truncate text-[12px] leading-[18px]" style={{ color: A.sub }}>{row.sku}{supplier ? ` · ${supplier.name}` : ""}</div>
+                            {row.flags.length > 0 && (
+                              <ul className={`mt-0.5 space-y-0.5 ${small}`} data-testid="reorder-flags">
+                                {row.flags.map((flag, index) => <li key={`${flag.code}-${index}`} style={{ color: A.orange }}>{flagText(flag, t, locale, list.today)}</li>)}
+                              </ul>
+                            )}
+                            {requestedDocs.length > 0 && (
+                              <div className={`mt-0.5 ${small}`} style={{ color: A.sub }} data-testid="reorder-requested">{t("alreadyRequested", { docs: requestedDocs.join(", ") })}</div>
+                            )}
+                          </div>
+                          <PositionBar row={row} t={t} />
+                          <span className="fc-task-due" data-testid="reorder-order-by" title={formatDay(row.orderByDate, locale)} style={{ color: row.orderNow ? A.orange : A.sub }}>
+                            {row.orderNow ? <span className="font-semibold">{t("orderNow")}</span> : <>
+                              <span className="block" style={{ color: A.label }}>{formatDay(row.orderByDate, locale)}</span>
+                              <span className={`block ${small}`}>{row.daysUntilOrderBy === 0 ? t("today") : row.daysUntilOrderBy === 1 ? t("inOneDay") : t("inDays", { n: row.daysUntilOrderBy })}</span>
+                            </>}
+                          </span>
+                          <div className="fc-task-act">
+                            <Link to={purchaseRequestHref(row, reason)} data-testid={`reorder-create-request-${row.sku}`} className={`${rowActionClass.primary} inline-block whitespace-nowrap !no-underline max-sm:px-3 max-sm:py-1.5`}>
+                              {t("createRequest")}
+                            </Link>
+                          </div>
+                          <button type="button" className="fc-task-more" aria-expanded={open} aria-label={t(open ? "closeRow" : "openRow", { sku: row.sku })} onClick={turn} data-testid={`reorder-open-${row.sku}`}>
+                            <ChevronDown size={16} aria-hidden="true" />
+                          </button>
+                        </div>
+                        <Reveal open={open}>
+                          <dl className="fc-stock-facts grid grid-cols-2 gap-x-4 gap-y-3 pb-4 pr-3 pt-1 sm:grid-cols-[repeat(auto-fill,minmax(118px,1fr))]" data-testid="reorder-stock">
+                            {stock.map(([key, value]) => (
+                              <Fact key={key} name={t(key)}><span className={`whitespace-nowrap${key === "colPosition" ? " font-semibold" : ""}`}>{withUnit(value, row.unit, t.language)}</span></Fact>
+                            ))}
+                            {row.orderNow && <Fact name={t("colOrderBy")}>{formatDay(row.orderByDate, locale)}</Fact>}
+                            {/* Recorded, then suggested. */}
+                            <Fact name={t("colReorderPoint")} testId="reorder-point">
+                              <div className="whitespace-nowrap font-semibold">{withUnit(row.reorderPoint, row.unit, t.language)}</div>
+                              <SuggestedReorderPoint row={row} forecast={forecasts[row.itemId]} t={t} canSet={canSetReorderPoint} followsRule={followsRule(row)} onSet={() => setSetting(row)} />
+                            </Fact>
+                            <Fact name={t("colDemand")} testId="reorder-demand">
                               {row.demand.enough ? (
-                                <div className="max-sm:flex max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-1.5" title={t.count("demandDays", row.demand.shipmentDays, { window: row.demand.windowDays })}>
-                                  {/* The figure opens the item's weekly shipments and forecast (Demand & forecast) without adding a line to the row. */}
+                                <div title={t.count("demandDays", row.demand.shipmentDays, { window: row.demand.windowDays })}>
+                                  {/* The figure opens the item's weekly shipments and forecast (Demand & forecast). */}
                                   <div className="whitespace-nowrap"><Link to={demandHref(row.itemId)} style={{ color: A.blue }} data-testid={`reorder-demand-link-${row.sku}`}>{t("perDay", { value: withUnit(oneDecimal(row.demand.averageDailyDemand), row.unit, t.language) })}<span className="sr-only"> · {t("demandLink")}</span></Link></div>
                                   <div className={`${small} whitespace-nowrap`} style={{ color: A.sub }}>{t.count("demandDaysShort", row.demand.shipmentDays, { window: row.demand.windowDays })}</div>
                                 </div>
                               ) : (
                                 <Link to={demandHref(row.itemId)} className={`${small} block underline decoration-dotted underline-offset-2`} style={{ color: A.sub }} data-testid={`reorder-demand-link-${row.sku}`}>{t.count("notEnoughHistory", row.demand.shipmentDays)}<span className="sr-only"> · {t("demandLink")}</span></Link>
                               )}
-                            </td>
-                            <td className={`${cell} whitespace-nowrap`}>{withUnit(row.shortfall, row.unit, t.language)}</td>
-                            <td className={cell} data-testid="reorder-supplier">
+                              {classText(row.itemId) && <span className={`${small} whitespace-nowrap`} style={{ color: A.sub }} data-testid={`reorder-class-${row.sku}`}>{classText(row.itemId)}</span>}
+                            </Fact>
+                            <Fact name={t("colSupplier")} testId="reorder-supplier">
                               {supplier ? (
                                 <>
-                                  {/* The name (two lines at most at 1440 px; the whole name in its tooltip), then lead time and MOQ. */}
-                                  <div className="line-clamp-2 font-semibold" title={supplier.name}>{supplier.name}</div>
+                                  <div className="font-semibold">{supplier.name}</div>
                                   <div className={small} style={{ color: A.sub }} title={`${supplier.leadTimeDays === null ? t("leadTimeNotRecorded") : t.count("leadTime", supplier.leadTimeDays)} · ${moq}`}>
                                     <span className="whitespace-nowrap">{leadTime}</span> · <span className="whitespace-nowrap">{moq}</span>
                                   </div>
@@ -833,36 +823,30 @@ export default function ReorderListPage() {
                               ) : (
                                 <span style={{ color: A.sub }}>{t("notRecorded")}</span>
                               )}
-                            </td>
-                            {/* The action stays in view while the row scrolls sideways (theme.css marks the column off; phones let it scroll). */}
-                            <td className={`${lastCell} sticky right-0 z-10 bg-white`}>
-                              <Link
-                                to={purchaseRequestHref(row, reason)}
-                                data-testid={`reorder-create-request-${row.sku}`}
-                                className={`${rowActionClass.primary} inline-block whitespace-nowrap !no-underline max-sm:px-3 max-sm:py-1.5`}
-                              >
-                                {t("createRequest")}
-                              </Link>
-                              {/* The level the request's quantity orders up to (C3): an assumed level says so, and where it comes from is in the tooltip. */}
-                              {row.purchaseRequest.quantity !== null && row.orderUpTo?.level != null && (
-                                <div className={`mt-1 max-w-[9.25rem] ${small}`} style={{ color: A.sub }} data-testid={`reorder-order-up-to-${row.sku}`} title={t(row.orderUpTo.source === "recorded" ? "orderUpToRecorded" : row.orderUpTo.source === "assumed" ? "orderUpToAssumed" : "orderUpToPoint", { level: withUnit(oneDecimal(row.orderUpTo.level), row.unit, t.language), days: row.orderUpTo.reviewDays })}>
-                                  {t(row.orderUpTo.source === "assumed" ? "orderUpToShortAssumed" : "orderUpToShort", { level: withUnit(oneDecimal(row.orderUpTo.level), row.unit, t.language) })}
-                                  {row.lotSize ? `, ${t("inLots", { lot: withUnit(row.lotSize, row.unit, t.language) })}` : ""}
-                                </div>
-                              )}
-                              {/* The quantity the request opens with, when the shortfall is raised to the supplier's minimum. */}
-                              {row.purchaseRequest.raisedToMinimum && row.purchaseRequest.quantity !== null && (
-                                <div className={`mt-1 max-w-[9.25rem] ${small}`} style={{ color: A.sub }} data-testid={`reorder-order-minimum-${row.sku}`}>
-                                  {t("orderMinimum", { n: formatQuantity(row.purchaseRequest.quantity), unit: unitLabel(row.unit, t.language, row.purchaseRequest.quantity) })}
-                                </div>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                            </Fact>
+                            {/* What the request opens with: the quantity, the level it orders up to (C3) and the supplier's minimum when it is raised to that. An assumed level says so. */}
+                            {row.purchaseRequest.quantity !== null && (
+                              <Fact name={t("exportSuggested")} testId="reorder-quantity">
+                                <div className="whitespace-nowrap font-semibold">{withUnit(row.purchaseRequest.quantity, row.unit, t.language)}</div>
+                                {row.orderUpTo?.level != null && (
+                                  <div className={small} style={{ color: A.sub }} data-testid={`reorder-order-up-to-${row.sku}`} title={t(row.orderUpTo.source === "recorded" ? "orderUpToRecorded" : row.orderUpTo.source === "assumed" ? "orderUpToAssumed" : "orderUpToPoint", { level: withUnit(oneDecimal(row.orderUpTo.level), row.unit, t.language), days: row.orderUpTo.reviewDays })}>
+                                    {t(row.orderUpTo.source === "assumed" ? "orderUpToShortAssumed" : "orderUpToShort", { level: withUnit(oneDecimal(row.orderUpTo.level), row.unit, t.language) })}
+                                    {row.lotSize ? `, ${t("inLots", { lot: withUnit(row.lotSize, row.unit, t.language) })}` : ""}
+                                  </div>
+                                )}
+                                {row.purchaseRequest.raisedToMinimum && (
+                                  <div className={small} style={{ color: A.sub }} data-testid={`reorder-order-minimum-${row.sku}`}>
+                                    {t("orderMinimum", { n: formatQuantity(row.purchaseRequest.quantity), unit: unitLabel(row.unit, t.language, row.purchaseRequest.quantity) })}
+                                  </div>
+                                )}
+                              </Fact>
+                            )}
+                          </dl>
+                        </Reveal>
+                      </li>
+                    );
+                  })}
+                </ul>
                 <ListPager page={page} pageSize={PAGE_SIZE} total={rows.length} onPage={setPage} testId="reorder-list-pager" />
               </div>
             </Card>

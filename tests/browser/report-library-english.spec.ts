@@ -13,7 +13,8 @@ test('report library and every available builder subject are English', async ({ 
   await page.goto('/app/reports/library');
   const library = page.getByTestId('report-library-v2');
   await expect(library.getByRole('heading', { name: 'Report library', exact: true })).toBeVisible();
-  await expect(library.getByRole('button', { name: 'Open report', exact: true })).toHaveCount(5);
+  // One line per standard report, each a link as a whole.
+  await expect(library.getByTestId('report-library-standard').getByRole('link')).toHaveCount(5);
   await expect(library).not.toContainText(/[\u3400-\u9fff]/);
   for (const label of ['My reports', 'Team reports', 'Recently opened']) {
     await library.getByText(label, { exact: true }).click();
@@ -78,16 +79,16 @@ test('failed report-library loads show a localized retry state', async ({ page }
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
 });
 
-test('the overdue purchase orders card opens the overdue scope of the open purchase orders report', async ({ page }) => {
+test('the overdue purchase orders line opens the overdue scope of the open purchase orders report', async ({ page }) => {
   await login(page);
   await page.goto('/app/reports/library');
   const library = page.getByTestId('report-library-v2');
-  await expect(library.getByRole('heading', { name: 'Supplier overview', exact: true })).toBeVisible();
+  await expect(library.getByRole('link', { name: 'Supplier overview' })).toBeVisible();
   await expect(library).not.toContainText(/Supplier performance|Open invoices/);
-  await library.locator('.p-4').filter({ has: page.getByRole('heading', { name: 'Overdue purchase orders', exact: true }) }).getByRole('button', { name: 'Open report', exact: true }).click();
+  await library.getByRole('link', { name: 'Overdue purchase orders' }).click();
   await expect(page).toHaveURL(/\/app\/reports\/procurement\?scope=overdue/);
   const report = page.getByTestId('open-purchase-orders-report');
-  await expect(report.getByRole('button', { name: 'Overdue', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(report.getByRole('button', { name: /^Overdue \d+$/ })).toHaveAttribute('aria-pressed', 'true');
   await report.getByText('Metric definitions', { exact: true }).click();
   await expect(report).toContainText('Drafts, orders pending approval, and rejected, cancelled or fully received orders are excluded.');
   await expect(report).not.toContainText('Drafts awaiting completion are included');

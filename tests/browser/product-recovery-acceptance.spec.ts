@@ -68,7 +68,8 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await expect(page.getByText("Acme Components").first()).toBeVisible();
   // Read in the list: the Status filter offers "部分收货" (partially received) too.
   await expect(page.locator("tbody").getByText("部分收货").first()).toBeVisible();
-  await expect(page.locator("tbody").getByText("发票差异").first()).toBeVisible();
+  // The invoice's state names the difference itself, not only that there is one.
+  await expect(page.locator("tbody").getByText("价格差异").first()).toBeVisible();
   await capture(page, "01-procurement-orders");
 
   await page.goto("/app/procurement/order-lines");
@@ -89,18 +90,21 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await expect(page.locator("main").first()).not.toContainText("LOCAL-DEMO-PO-001-LINE-001");
   await expect(page.getByText("LOCAL-DEMO-GRN-001", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("LOCAL-DEMO-INV-001", { exact: true }).first()).toBeVisible();
-  await expect(page.getByText("金额差异", { exact: true }).first()).toBeVisible();
+  // A line of the match differs, so the match is open from the start.
+  await expect(page.getByTestId("po-match-lines")).toContainText("金额差异");
   // LOCAL-DEMO-INV-001 stores the price_variance code; the page shows its label.
   await expect(page.getByText("价格差异", { exact: true }).first()).toBeVisible();
   await expect(page.locator("body")).not.toContainText("price_variance");
   await capture(page, "02-po-001-detail");
 
-  await page.getByRole("button", { name: "查看采购发票" }).click();
-  await expect(page).toHaveURL(/\/app\/procurement\/orders\/LOCAL-DEMO-PO-001/);
-  await expect(page.getByTestId("po-fulfillment-focus")).toContainText("LOCAL-DEMO-INV-001");
-  await page.getByRole("button", { name: "查看三单匹配" }).click();
-  await expect(page).toHaveURL(/\/app\/procurement\/orders\/LOCAL-DEMO-PO-001/);
-  await expect(page.getByTestId("po-fulfillment-focus")).toHaveAttribute("data-focus-highlight", "true");
+  // The receipts, invoices and match are lines of one list that open in place;
+  // nothing above the order repeats them as links.
+  const records = page.getByTestId("po-records");
+  await expect(page.getByTestId("po-header-actions").getByRole("button", { name: /^查看/ })).toHaveCount(0);
+  await expect(records.getByTestId("po-invoice-lines-fold")).toContainText("LOCAL-DEMO-INV-001");
+  await records.getByTestId("po-invoice-lines-toggle").click();
+  await expect(records.getByTestId("po-invoice-lines")).toBeVisible();
+  await records.getByTestId("po-receipt-lines-toggle").click();
 
   // The open price variance on LOCAL-DEMO-INV-001 (no exception approved yet) is
   // what the order waits on; the receipt line is valued at its accepted 20 pcs.
@@ -110,20 +114,33 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
 
   await page.goto("/app/procurement/orders/LOCAL-DEMO-PO-002");
   await expect(page.getByTestId("po-line-name").first()).toHaveAttribute("title", "LOCAL-DEMO-PO-002-LINE-001");
-  await expect(page.getByText("该采购订单暂无收货记录。")).toBeVisible();
-  await expect(page.getByText("当前采购订单暂无发票行。")).toBeVisible();
+  // Nothing is received or invoiced yet: the step line says so, and no empty card repeats it.
+  await expect(page.getByTestId("po-match-lines")).toHaveCount(0);
   // Issued and nothing received: one name for the state, and the next action is to receive.
   await expect(page.getByTestId("po-next-action")).toHaveText("到货后收货 40 件");
   await expect(page.getByTestId("po-line-cards")).toContainText("未收货");
   await expect(page.getByTestId("po-line-cards")).not.toContainText("待收货");
-  await expect(page.getByTestId("po-payment-status")).toHaveText("暂无应付");
+  // Said once, on the step line; the overview shows payment once there is some.
+  await expect(page.getByText("暂无应付", { exact: true })).toHaveCount(1);
+  await expect(page.getByTestId("po-progress")).toContainText("暂无应付");
+  await expect(page.getByTestId("po-payment-status")).toHaveCount(0);
   await capture(page, "03-po-002-detail");
+  // One step stands out; the document waits behind the dots.
+  await expect(page.getByTestId("po-open-document")).toBeHidden();
+  await page.getByTestId("po-more").click();
+  await page.getByTestId("po-open-document").click();
+  await expect(page).toHaveURL(/\/app\/procurement\/orders\/LOCAL-DEMO-PO-002\/document$/);
 
   // An approved invoice with no payment recorded: the order waits on payment.
   await page.goto("/app/procurement/orders/LOCAL-DEMO-PO-003");
   await expect(page.getByTestId("po-next-action")).toHaveText("等待付款");
   await expect(page.getByTestId("po-payment-status")).toHaveText("待付款");
   await expect(page.getByTestId("po-progress")).toContainText("全部收货");
+  // Nothing in the match needs anyone, so it is one line until it is opened.
+  await expect(page.getByTestId("po-match-lines-fold")).toContainText("已匹配");
+  await expect(page.getByTestId("po-match-lines")).toHaveCount(0);
+  await page.getByTestId("po-match-lines-toggle").click();
+  await expect(page.getByTestId("po-match-lines")).toBeVisible();
 
   await page.goto("/app/procurement/orders/LOCAL-DEMO-PO-002?focus=receiving-invoice-variance");
   await expect(page.getByTestId("po-fulfillment-focus")).toHaveAttribute("data-focus-highlight", "true");
@@ -193,7 +210,7 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await capture(page, "06-sales-order-detail");
 
   await page.goto("/app/sales/orders/new");
-  await expect(page.getByTestId("capability-route-blocked")).toContainText("能力暂不可用");
+  await expect(page.getByTestId("capability-route-blocked")).toContainText("页面暂不可用");
   await expect(page.getByTestId("create-sales-order")).toHaveCount(0);
   await capture(page, "07-sales-order-create-blocked");
 
@@ -254,10 +271,10 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await page.goto("/app/inventory/movements");
   // The movement names its receipt and shows the quantity without the stored
   // scale, with the unit it was recorded in (design audit L3-28): pcs is 件
-  // on this Chinese page.
+  // on this Chinese page. Stock in is a plus, stock out a minus.
   const receipt = page.getByRole("row").filter({ hasText: "LOCAL-DEMO-GRN-001" });
   await expect(receipt).toContainText("TST-001");
-  await expect(receipt.getByRole("cell", { name: "20 件", exact: true })).toBeVisible();
+  await expect(receipt.getByRole("cell", { name: "+20 件", exact: true })).toBeVisible();
   for (const recent of ["LOCAL-DEMO-GRN-012", "LOCAL-DEMO-GRN-013"]) await expect(page.getByRole("row").filter({ hasText: recent })).toContainText("TST-004");
   await expect(page.getByRole("row").filter({ hasText: "TST-004" }).first()).toBeVisible();
   await expect(page.getByText(/STATIC-|SKU-01100/)).toHaveCount(0);

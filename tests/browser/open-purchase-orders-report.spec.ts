@@ -22,6 +22,15 @@ test('English report pages through every row, preserves scope on links and expor
   await page.goto('/app/reports/procurement?view=orders');
   const report = page.getByTestId('open-purchase-orders-report');
   await expect(report.getByRole('heading', { name: 'Open purchase orders' })).toBeVisible();
+  // The page is named once, by its tab; each scope carries its count.
+  await expect(report.getByRole('button', { name: /^Open orders \d+$/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(report.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+  // On a laptop's half screen the table fits: the order date stands under the number.
+  await page.setViewportSize({ width: 728, height: 900 });
+  await expect(page.getByTestId('open-po-table').getByRole('columnheader', { name: 'Order date' })).toBeHidden();
+  expect(await page.getByTestId('open-po-table').evaluate(table => table.scrollWidth - table.parentElement!.clientWidth)).toBeLessThanOrEqual(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByTestId('open-po-table').getByRole('columnheader', { name: 'Order date' })).toBeVisible();
   await expect(report).toContainText('Showing 1–25 of 61');
   await report.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(report).toContainText('Showing 26–50 of 61');

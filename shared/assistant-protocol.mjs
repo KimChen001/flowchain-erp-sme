@@ -14,7 +14,7 @@ export const PROTOCOL_VERSION = 2
 export const PART_SCHEMA_VERSION = 1
 
 export const STREAM_EVENT_TYPES = Object.freeze(['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations'])
+export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions', 'rfq_actions'])
 export const ANSWER_LANGUAGES = Object.freeze(['en-US', 'zh-CN'])
 export const PROGRESS_STEPS = Object.freeze(['reading', 'writing', 'checking'])
 export const TOOL_STATES = Object.freeze(['running', 'done', 'error'])
@@ -317,12 +317,68 @@ const reorderPointsProps = z.object({
 // note from it for the user to copy; an address or a price is never here.
 export const RFQ_INVITATION_LINES = 100
 export const RFQ_INVITATION_SUPPLIERS = 50
-const rfqInvitationsProps = z.object({
-  ref: refSchema,
+const rfqInvitation = z.object({
   title: z.string().max(200).nullable(),
   dueDate: day.nullable(),
   lines: z.array(z.object({ label: z.string().min(1).max(330), quantity: amount.nullable(), unit: z.string().max(20).nullable(), needBy: day.nullable() })).min(1).max(RFQ_INVITATION_LINES),
   suppliers: z.array(z.object({ id, name: label })).min(1).max(RFQ_INVITATION_SUPPLIERS),
+})
+const rfqInvitationsProps = rfqInvitation.extend({ ref: refSchema })
+
+// The RFQ's card (offer_record_actions on an RFQ): the steps this user may take
+// on it now, those that may follow, and the invitation for those who have not
+// quoted. The card reads the quotes itself.
+export const RFQ_STEP_CODES = Object.freeze(['open', 'quote', 'award', 'order'])
+const rfqActionsProps = z.object({
+  ref: refSchema,
+  steps: z.array(z.enum(RFQ_STEP_CODES)).min(1).max(RFQ_STEP_CODES.length),
+  later: z.array(z.enum(RFQ_STEP_CODES)).max(RFQ_STEP_CODES.length),
+  invitation: rfqInvitation.nullable(),
+})
+
+// The order change card (suggest_order_change): what the user asked to change
+// on a purchase or sales order, as the server worked it out against the order
+// as it is. Its button opens the order's own "Change order" window filled in
+// with it; nothing changes until the user saves there. A line without
+// quantity.from is a new one (itemId), one without quantity.to is removed.
+// unitPrice: only when it changes, or on a new line whose price was given.
+export const ORDER_CHANGE_ROWS = 10
+const orderChangeProps = z.object({
+  cardId: z.string().min(1).max(160),
+  ref: refSchema,
+  party: label.nullable(),
+  currency,
+  lines: z.array(z.object({
+    lineId: id.nullable(),
+    itemId: id.nullable(),
+    sku: z.string().min(1).max(120),
+    name: z.string().max(200),
+    unit: z.string().max(20).nullable(),
+    quantity: z.object({ from: amount.nullable(), to: amount.nullable() }),
+    unitPrice: z.object({ from: amount.nullable(), to: amount }).nullable(),
+  }).refine((line) => (line.lineId === null) === (line.quantity.from === null) && Boolean(line.itemId) === (line.lineId === null) && (line.quantity.from !== null || line.quantity.to !== null), { message: 'a new line has an item, any other its line', path: ['lineId'] })).max(ORDER_CHANGE_ROWS),
+  promisedDate: z.object({ from: day.nullable(), to: day }).nullable(),
+  // The change waits for approval once it is saved (a purchase order made bigger).
+  approval: z.boolean(),
+  // Why, when the user said so; the window asks for it otherwise.
+  reason: z.string().max(500).nullable(),
+}).refine((props) => ['purchase_order', 'sales_order'].includes(props.ref.type), { message: 'not an order', path: ['ref'] })
+  .refine((props) => props.lines.length > 0 || props.promisedDate, { message: 'nothing changes', path: ['lines'] })
+
+// The invoice card (offer_record_actions on a supplier or customer invoice): which
+// invoice, and the steps this user may take on it now. The card reads the
+// invoice itself, as its page does, so it holds no amount here.
+export const INVOICE_STEP_CODES = Object.freeze(['review', 'submit', 'match', 'approve', 'issue'])
+const invoiceActionsProps = z.object({
+  ref: refSchema,
+  steps: z.array(z.enum(INVOICE_STEP_CODES)).min(1).max(INVOICE_STEP_CODES.length),
+})
+
+// The sales order card, in the same way.
+export const SALES_ORDER_STEP_CODES = Object.freeze(['confirm', 'reserve', 'ship', 'post'])
+const salesOrderActionsProps = z.object({
+  ref: refSchema,
+  steps: z.array(z.enum(SALES_ORDER_STEP_CODES)).min(1).max(SALES_ORDER_STEP_CODES.length),
 })
 
 export const partPropsSchemas = Object.freeze({
@@ -340,6 +396,10 @@ export const partPropsSchemas = Object.freeze({
   decisions: decisionsProps,
   reorder_points: reorderPointsProps,
   rfq_invitations: rfqInvitationsProps,
+  order_change: orderChangeProps,
+  invoice_actions: invoiceActionsProps,
+  sales_order_actions: salesOrderActionsProps,
+  rfq_actions: rfqActionsProps,
 })
 
 const envelope = { v: z.literal(PROTOCOL_VERSION), seq: z.number().int().nonnegative() }

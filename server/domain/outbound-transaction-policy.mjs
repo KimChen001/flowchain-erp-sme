@@ -408,6 +408,9 @@ export async function buildShipmentReversalPlan({ prisma, tenantId, shipmentId, 
   if (!outboundText(reason)) blockingIssues.push(policyError('RESERVATION_VALIDATION_FAILED', 'A reversal reason is required.'))
   if (shipment.postingStatus === 'reversed') blockingIssues.push(policyError('SHIPMENT_ALREADY_REVERSED', 'Shipment is already reversed.', 409))
   else if (shipment.postingStatus !== 'posted') blockingIssues.push(policyError('SHIPMENT_REVERSAL_NOT_SAFE', 'Only a posted shipment can be reversed.', 409))
+  // A reversal reserves the goods for the order again, which an order whose
+  // rest was closed no longer wants (sales-order-close.mjs).
+  if (shipment.salesOrder.workflowStatus === 'closed' && shipment.salesOrder.metadata?.closeKind === 'remainder') blockingIssues.push(policyError('SALES_ORDER_REMAINDER_CLOSED', 'What was left of this order is closed. Reopen the order, then reverse the shipment.', 409))
   // A submitted, approved or issued customer invoice bills this shipment, and
   // an issued one has already produced a receivable. Undoing the shipment
   // underneath it would leave the customer owing money for goods the system

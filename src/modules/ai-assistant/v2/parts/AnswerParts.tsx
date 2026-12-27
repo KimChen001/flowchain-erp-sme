@@ -4,19 +4,23 @@ import { ChartPart } from "./ChartPart";
 import { ChoicesPart } from "./ChoicesPart";
 import { DataTablePart } from "./DataTablePart";
 import { FollowupChips } from "./FollowupChips";
+import { InvoiceActionsPart } from "./InvoiceActionsPart";
 import { KpiTilesPart } from "./KpiTilesPart";
 import { A } from "../../../../components/ui";
 import { usePartCopy, type Navigate } from "./partKit";
+import { OrderChangePart } from "./OrderChangePart";
 import { PurchaseRequestFormPart } from "./PurchaseRequestFormPart";
 import { RecordActionsPart } from "./RecordActionsPart";
 import { ReorderPointsPart } from "./ReorderPointsPart";
+import { RfqActionsPart } from "./RfqActionsPart";
 import { RfqInvitationsPart } from "./RfqInvitationsPart";
+import { SalesOrderActionsPart } from "./SalesOrderActionsPart";
 import { RecordCardsPart } from "./RecordCardsPart";
 import { SetupRecordsPart } from "./SetupRecordsPart";
 import { SetupStepsPart } from "./SetupStepsPart";
 import { StreamingText } from "./StreamingText";
 import { TodayDecisionCards } from "../../../overview/DecisionCards";
-import type { AnswerPart, PartRef, PrReceipt, RecordActionReceipt, ReorderPointsReceipt, SetupReceipt } from "./types";
+import type { AnswerPart, CardReceipt, OrderChangeReceipt, PartRef, PrReceipt, RecordActionReceipt, ReorderPointsReceipt, SetupReceipt } from "./types";
 
 type Context = {
   threadId: string;
@@ -32,9 +36,9 @@ type Context = {
   // What each setup card created, by part id.
   setupReceipts?: Record<string, SetupReceipt>;
   onSetupReceipt?: (partId: string, receipt: SetupReceipt) => void;
-  // What each record card's clicks did, by part id.
-  actionReceipts?: Record<string, RecordActionReceipt>;
-  onActionReceipt?: (partId: string, receipt: RecordActionReceipt) => void;
+  // What each record or order change card's clicks did, by part id.
+  actionReceipts?: Record<string, CardReceipt>;
+  onActionReceipt?: (partId: string, receipt: CardReceipt) => void;
   // What each reorder point card saved, by part id.
   pointReceipts?: Record<string, ReorderPointsReceipt>;
   onPointReceipt?: (partId: string, receipt: ReorderPointsReceipt) => void;
@@ -64,9 +68,13 @@ const RENDERERS: Record<string, (part: Extract<AnswerPart, { type: "ui" }>, prop
   pr_form: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <PurchaseRequestFormPart props={props} partId={part.id} threadId={context.threadId} messageId={context.messageId} language={context.language} onNavigate={context.onNavigate} receipt={context.receipts?.[part.id] || null} onReceipt={context.onReceipt ? (receipt) => context.onReceipt?.(part.id, receipt) : undefined} />,
   setup_steps: (_part, props, context) => <SetupStepsPart props={props} language={context.language} onNavigate={context.onNavigate} />,
   setup_form: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <SetupRecordsPart props={props} partId={part.id} language={context.language} onNavigate={context.onNavigate} receipt={context.setupReceipts?.[part.id] || null} onReceipt={context.onSetupReceipt ? (receipt) => context.onSetupReceipt?.(part.id, receipt) : undefined} />,
-  record_actions: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RecordActionsPart props={props} language={context.language} onNavigate={context.onNavigate} receipt={context.actionReceipts?.[part.id] || null} onReceipt={context.onActionReceipt ? (receipt) => context.onActionReceipt?.(part.id, receipt) : undefined} />,
+  record_actions: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RecordActionsPart props={props} language={context.language} onNavigate={context.onNavigate} receipt={(context.actionReceipts?.[part.id] as RecordActionReceipt | undefined) || null} onReceipt={context.onActionReceipt ? (receipt) => context.onActionReceipt?.(part.id, receipt) : undefined} />,
   reorder_points: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <ReorderPointsPart props={props} language={context.language} onNavigate={context.onNavigate} receipt={context.pointReceipts?.[part.id] || null} onReceipt={context.onPointReceipt ? (receipt) => context.onPointReceipt?.(part.id, receipt) : undefined} />,
+  order_change: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <OrderChangePart props={props} language={context.language} onNavigate={context.onNavigate} receipt={(context.actionReceipts?.[part.id] as OrderChangeReceipt | undefined) || null} onReceipt={context.onActionReceipt ? (receipt) => context.onActionReceipt?.(part.id, receipt) : undefined} />,
   rfq_invitations: (_part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RfqInvitationsPart props={props} language={context.language} onNavigate={context.onNavigate} />,
+  invoice_actions: (_part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <InvoiceActionsPart props={props} onNavigate={context.onNavigate} />,
+  sales_order_actions: (_part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <SalesOrderActionsPart props={props} onNavigate={context.onNavigate} />,
+  rfq_actions: (_part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RfqActionsPart props={props} onNavigate={context.onNavigate} />,
   // Today's decision cards, read from Today with their own buttons (show_decisions).
   decisions: (_part, props: { keys: string[]; more?: number }) => <TodayDecisionCards keys={props.keys} more={props.more || 0} />,
   // Next questions only under the latest answer.

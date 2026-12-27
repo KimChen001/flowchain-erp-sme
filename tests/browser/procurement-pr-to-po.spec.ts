@@ -62,9 +62,10 @@ test('a manager takes a purchase request to an issued purchase order in the brow
   expect(submitted.totalAmount).toBe(49.2)
   // Pages show the document number (PR-YYYYMM-NNNN); the id stays in links and calls.
   const row = page.locator('tr', { hasText: submitted.number || submitted.id })
-  // A row has one View, and a More menu holding the request's steps by the
+  // The number opens the request, and a More menu holds its steps by the
   // detail page's names (design audit U-10).
-  await expect(row.getByRole('link', { name: 'View', exact: true })).toBeVisible()
+  await expect(row.getByRole('link', { name: submitted.number || submitted.id })).toBeVisible()
+  await expect(row.getByRole('link', { name: 'View', exact: true })).toHaveCount(0)
   await row.locator('summary', { hasText: 'More' }).click()
   await row.getByRole('button', { name: 'Approve' }).click()
   // The list row says what happened, by number (UI review 7).
@@ -115,8 +116,8 @@ test('a manager takes a purchase request to an issued purchase order in the brow
   // supplier's reference price (4.25): nothing is filled in from history.
   await page.goto('/app/procurement/requests?mode=create')
   await page.getByLabel('SKU 1').selectOption('browser-pr-item')
-  await expect(page.getByTestId('pr-line-price-history-1-latest')).toContainText(`Last PO price $4.10 / ea · ${po.number || po.id}`)
-  await expect(page.getByTestId('pr-line-price-history-1-note')).toContainText('not invoiced or paid prices')
+  await expect(page.getByTestId('pr-line-price-history-1-latest')).toContainText(`Last PO $4.10 / ea · ${po.number || po.id}`)
+  await expect(page.getByTestId('pr-line-price-history-1')).toHaveAttribute('title', /not invoiced or paid prices/)
   await expect(page.getByLabel('Estimated unit price 1')).toHaveValue('4.25')
 })
 

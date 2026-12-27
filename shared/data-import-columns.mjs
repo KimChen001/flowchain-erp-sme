@@ -6,7 +6,7 @@
 // regard to case, spacing or full-width brackets, in either language, because
 // the master data export follows the interface language.
 
-export const DATA_IMPORT_TYPES = Object.freeze(['items', 'suppliers', 'customers', 'item-suppliers', 'opening-stock', 'open-purchase-orders', 'purchase-order-history'])
+export const DATA_IMPORT_TYPES = Object.freeze(['items', 'suppliers', 'customers', 'item-suppliers', 'opening-stock', 'open-purchase-orders', 'purchase-order-history', 'sales-order-history'])
 
 const column = (key, en, zh, { required = false, example = '', aliases = [] } = {}) =>
   Object.freeze({ key, en, zh, required, example, aliases: Object.freeze(aliases) })
@@ -92,6 +92,20 @@ export const DATA_IMPORT_COLUMNS = Object.freeze({
   ]),
   'open-purchase-orders': orderColumns(),
   'purchase-order-history': orderColumns({ receivedQuantity: '100' }),
+  // One row is one line of a finished sales order.
+  'sales-order-history': Object.freeze([
+    column('orderNumber', 'Sales order number', '销售订单号', { required: true, example: 'SO-10233', aliases: ['so_number', 'so no', 'so', 'sales order', 'order number', 'order_number', '订单号'] }),
+    column('customerCode', 'Customer code', '客户编号', { required: true, example: 'CUST-001', aliases: ['customer_code', '客户编码', '客户代码'] }),
+    column('orderDate', 'Order date', '下单日期', { required: true, example: '2026-11-03', aliases: ['order_date', '订单日期', '销售日期'] }),
+    column('currency', 'Currency', '币种', { example: 'USD', aliases: currencyAliases }),
+    column('sku', 'SKU', 'SKU', { required: true, example: 'VALVE-100', aliases: ['item_code', '物料编码', '商品编码'] }),
+    column('quantity', 'Ordered quantity', '订购数量', { required: true, example: '20', aliases: ['quantity', 'qty', 'ordered', 'order quantity', '数量', '订单数量'] }),
+    column('unit', 'Unit', '单位', { example: 'EA', aliases: ['uom', '基本单位'] }),
+    column('unitPrice', 'Unit price', '单价', { required: true, example: '18.00', aliases: ['unit_price', 'price', '价格', '售价'] }),
+    column('shippedQuantity', 'Shipped quantity', '已发数量', { required: true, example: '20', aliases: ['shipped_quantity', 'shipped', 'shipped qty', 'delivered quantity', '发货数量'] }),
+    column('shippedDate', 'Shipped date', '发货日期', { required: true, example: '2026-11-06', aliases: ['shipped_date', 'ship date', 'delivery date', '出货日期'] }),
+    column('promisedDate', 'Promised date', '承诺交期', { example: '2026-11-08', aliases: ['promised_date', 'due date', 'expected date', '交期'] }),
+  ]),
 })
 
 // Item export columns that the import does not read. They are listed as

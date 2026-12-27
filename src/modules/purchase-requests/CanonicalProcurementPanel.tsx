@@ -26,12 +26,13 @@ function signedInName() {
   }
 }
 import { A, Card, DocumentHistoryPanel, Field, inputStyle, SectionHeader, useConfirm } from "../../components/ui";
-import { DocumentShell, OverviewFields } from "../../components/document/DocumentShell";
+import { DocumentShell } from "../../components/document/DocumentShell";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { EntityLink } from "../../components/business/EntityLink";
+import { Reveal } from "../../components/motion/Motion";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -340,10 +341,9 @@ const COPY = {
   amount: ["Amount", "金额"],
   purchaseOrders: ["Purchase orders", "采购订单"],
   actions: ["Actions", "操作"],
-  view: ["View", "查看"],
   created: ["Created", "创建于"],
   moreLines: ["+{count} more lines", "另 {count} 行"],
-  notChosen: ["Not chosen", "未选择"],
+  notChosen: ["No supplier chosen", "未选择供应商"],
   nonCatalog: ["Non-catalog", "非目录"],
   noMatch: ["No purchase requests match these filters", "没有符合筛选条件的采购申请"],
   quantityPrice: ["Quantity × unit price", "数量 × 单价"],
@@ -379,9 +379,10 @@ const COPY = {
   convertDraft: ["Each order starts as a draft and goes for purchase order approval.", "每张订单以草稿开始，需经采购订单审批。"],
   combineSelect: ["Select {number} to combine", "选择 {number} 进行合并"],
   combineSelected: ["{count} approved requests selected", "已选 {count} 张已批准申请"],
-  combineHint: ["Select two or more approved requests for one supplier to put them on one purchase order.", "选择同一供应商的两张或以上已批准申请，合并为一张采购订单。"],
+  combineOneMore: ["Tick one more for the same supplier to combine them", "再勾选一张同一供应商的申请即可合并"],
+  combineHint: ["Tick two or more for the same supplier to put them on one purchase order.", "勾选同一供应商的两张或以上申请，可合并为一张采购订单。"],
   combineAction: ["Combine into one order", "合并为一张订单"],
-  combineClear: ["Clear selection", "清除选择"],
+  combineClear: ["Clear", "清除"],
   combineTitleOne: ["Combine {count} requests into one purchase order?", "将 {count} 张申请合并为一张采购订单？"],
   combineTitleMany: ["Combine {count} requests into {orders} purchase orders?", "将 {count} 张申请合并为 {orders} 张采购订单？"],
   combineBody: ["Lines stay as they are, each with its request number. One order per delivery place. Cancelling the order returns every request to approved.", "各行保持不变并保留申请编号；每个收货地点一张订单。取消订单后所有申请恢复为已批准。"],
@@ -394,14 +395,11 @@ const COPY = {
   // The detail page in the PO's layout (design audit U-09).
   moduleLabel: ["Purchase request", "采购申请"],
   notFound: ["Purchase request not found.", "未找到采购申请。"],
-  overview: ["Overview", "概览"],
   estimatedTotal: ["Estimated total", "预计总额"],
   department: ["Department", "部门"],
   currency: ["Currency", "币种"],
   defaultNeedBy: ["Default need by", "默认需求日期"],
   changes: ["Changes", "变更记录"],
-  history: ["Changes to this request", "申请变更记录"],
-  historyEmpty: ["No changes recorded for this request yet.", "此申请暂无变更记录。"],
   more: ["More", "更多"],
   // L1-31: the item field's label in both languages.
   skuOrOther: ["SKU / other", "SKU / 其他"],
@@ -1241,7 +1239,6 @@ export default function CanonicalProcurementPanel({
   );
   const paged = usePagedRows(shownRows, PR_LIST_PAGE_SIZE, JSON.stringify([filters, statusFilter]));
   const selectedIds = rows.filter((pr) => combineIds.includes(pr.id) && combinable(pr)).map((pr) => pr.id);
-  const anyCombinable = rows.some(combinable);
   const toggleSelected = (id: string) => setCombineIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
   const resetFilters = () => {
     setFilters({ number: "", item: "", requester: "" });
@@ -1308,7 +1305,7 @@ export default function CanonicalProcurementPanel({
       return void act(selected, action);
     };
     const departmentName = departments.find((option) => option.id === selected.departmentId)?.label;
-    // The PO's header card and overview (DocumentShell, OverviewFields): the
+    // The PO's header card and overview (DocumentShell): the
     // number with its status, "Purchase request · requester", the steps in the
     // card, then the facts the form asked for (design audit U-09, U-17).
     return (
@@ -1328,25 +1325,25 @@ export default function CanonicalProcurementPanel({
               {detailActions.filter((action) => !DETAIL_PRIMARY.has(action)).map(detailButton)}
             </div>
           ) : undefined}
-        >
-        <div>
-          <SectionHeader title={tr("overview")} />
-          <OverviewFields testId="pr-overview" fields={[
+          factsTestId="pr-overview"
+          facts={[
             { label: tr("estimatedTotal"), value: amount(selected.totalAmount, selected.defaultCurrency) },
             { label: tr("department"), value: departmentName ? copy(departmentName) : selected.departmentId || "—" },
             { label: tr("currency"), value: selected.defaultCurrency || "—" },
             { label: tr("defaultNeedBy"), value: dayText(selected.defaultNeedByDate) },
-          ]} />
-        </div>
+            // The orders it became; a request without one says nothing.
+            ...(selected.linkedPurchaseOrderIds?.length ? [{ label: copy("关联采购订单"), value: <span className="flex flex-wrap gap-x-2">{selected.linkedPurchaseOrderIds.map((id) => <EntityLink key={id} kind="purchase_order" id={id} className="text-blue-600" />)}</span> }] : []),
+          ]}
+        >
         <ListCard title={tr("lines")}>
-          {/* Fits a 1440 px window: the item, supplier, place and notes wrap
-              to two lines instead of widening the table; on a phone each line
-              is a card (ListCard). */}
+          {/* Fits a 750 px window: a line's note is under its item, and the
+              place it goes to under its date; on a phone each line is a card
+              (ListCard). */}
           <div className={tableScrollClass}>
-            <table className={`w-full min-w-[860px] text-left ${tableBodyTextClass}`} data-testid="pr-detail-lines">
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} data-testid="pr-detail-lines">
               <thead>
                 <tr style={listHeadRowStyle}>
-                  {[tr("item"), tr("supplier"), tr("quantityPrice"), tr("needBy"), tr("deliverTo"), copy("行级内部备注")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
+                  {[tr("item"), tr("supplier"), tr("quantityPrice"), tr("needBy")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("amount")}</th>
                 </tr>
               </thead>
@@ -1356,6 +1353,8 @@ export default function CanonicalProcurementPanel({
                     <td className={`${tdClass} min-w-[150px] max-w-[240px]`}>
                       <div className="line-clamp-2 font-medium" style={{ color: A.label }} title={line.itemNameSnapshot}>{line.itemNameSnapshot || "—"}</div>
                       <div className="text-[11px]" style={{ color: A.sub }}>{line.sku || tr("nonCatalog")}</div>
+                      {/* Two lines in the table; whole on a phone card, where there is no tooltip to read the rest. */}
+                      {line.internalLineComment && <div className="mt-1 text-[11px]" style={{ color: A.sub }}><div className="line-clamp-2 max-sm:line-clamp-none max-sm:whitespace-normal max-sm:break-words" title={line.internalLineComment} data-testid="pr-detail-line-note">{line.internalLineComment}</div></div>}
                     </td>
                     <td className={`${tdClass} min-w-[130px] max-w-[220px]`}>
                       <div>{line.supplierSnapshot?.supplierName || line.supplierId || "—"}</div>
@@ -1367,10 +1366,10 @@ export default function CanonicalProcurementPanel({
                         ? `${quantityText(line)} × ${line.estimatedUnitPrice === null || line.estimatedUnitPrice === undefined || line.estimatedUnitPrice === "" ? "—" : formatUnitPrice(Number(line.estimatedUnitPrice), line.currency || selected.defaultCurrency, locale)}`
                         : copy("金额 / 服务型")}
                     </td>
-                    <td className={tdNowrapClass} style={{ color: A.sub }}>{dayText(line.needByDate || selected.defaultNeedByDate)}</td>
-                    <td className={`${tdClass} min-w-[110px] max-w-[200px]`}>{warehouseName(line.targetWarehouseId) || "—"}</td>
-                    {/* Two lines in the table; whole on a phone card, where there is no tooltip to read the rest. */}
-                    <td className={`${tdClass} min-w-[150px] max-w-[240px] max-sm:max-w-none`}><div className="line-clamp-2 max-sm:line-clamp-none max-sm:whitespace-normal max-sm:break-words" title={line.internalLineComment} data-testid="pr-detail-line-note">{line.internalLineComment || "—"}</div></td>
+                    <td className={tdNowrapClass}>
+                      {dayText(line.needByDate || selected.defaultNeedByDate)}
+                      {warehouseName(line.targetWarehouseId) && <div className="max-w-[160px] truncate text-[11px]" style={{ color: A.sub }} title={`${tr("deliverTo")}: ${warehouseName(line.targetWarehouseId)}`}>{warehouseName(line.targetWarehouseId)}</div>}
+                    </td>
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{amount(line.estimatedAmount, line.currency || selected.defaultCurrency)}</td>
                   </tr>
                 ))}
@@ -1378,28 +1377,12 @@ export default function CanonicalProcurementPanel({
             </table>
           </div>
         </ListCard>
-        <Card className="p-5">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{copy("关联采购订单")}</h2>
-          {!selected.linkedPurchaseOrderIds?.length ? (
-            <div className="py-8 text-center text-xs" style={{ color: A.sub }}>{copy("暂无关联采购订单")}</div>
-          ) : (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {selected.linkedPurchaseOrderIds.map((id) => (
-                <EntityLink key={id} kind="purchase_order" id={id} className="text-sm text-blue-600" />
-              ))}
-            </div>
-          )}
-        </Card>
-        <div>
-          <SectionHeader title={tr("changes")} />
-          <DocumentHistoryPanel
-            entityType="purchaseRequest"
-            entityId={selected.id}
-            title={tr("history")}
-            emptyText={tr("historyEmpty")}
-            refreshKey={`${selected.version}:${selected.status}`}
-          />
-        </div>
+        <DocumentHistoryPanel
+          title={tr("changes")}
+          entityType="purchaseRequest"
+          entityId={selected.id}
+          refreshKey={`${selected.version}:${selected.status}`}
+        />
         </DocumentShell>
         {confirmDialog.element}
         {canRequestQuotes && quotesFor === selected.id && <NewRfqDialog request={selected} onClose={() => setQuotesFor("")} />}
@@ -1460,38 +1443,24 @@ export default function CanonicalProcurementPanel({
 
         {/* Total: the requests the filters match; shown: those on this page (design audit U-14). */}
         <ListCard title={tr("listTitle")} total={loaded ? shownRows.length : undefined} shown={paged.pageRows.length} all={loaded ? rows.length : undefined} testId="purchase-request-list">
-          {anyCombinable && (
-            <div className="mb-2 flex flex-wrap items-center gap-2 text-xs" style={{ color: A.sub }} data-testid="pr-combine-bar">
-              <span>{selectedIds.length ? tr("combineSelected").replace("{count}", String(selectedIds.length)) : tr("combineHint")}</span>
-              {selectedIds.length > 0 && (
-                <>
-                  <button type="button" className={listButtonClass.primary} disabled={selectedIds.length < 2 || combining} onClick={() => void combineSelected(selectedIds)} data-testid="pr-combine-action">
-                    {tr("combineAction")}
-                  </button>
-                  <button type="button" className={listButtonClass.secondary} onClick={() => setCombineIds([])} data-testid="pr-combine-clear">
-                    {tr("combineClear")}
-                  </button>
-                </>
-              )}
-            </div>
-          )}
           <div className={tableScrollClass}>
-            <table className={`w-full min-w-[1100px] text-left ${tableBodyTextClass}`}>
+            <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("requestNumber")}</th>
-                  {[tr("item"), tr("supplier"), tr("requester"), tr("needBy")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
+                  <th className={thClass} style={{ color: A.gray1 }}>{tr("requestNumber")}</th>
+                  <th className={`${thClass} w-full`} style={{ color: A.gray1 }}>{tr("item")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{tr("needBy")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("amount")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("status")}</th>
-                  <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("actions")}</th>
+                  <th aria-label={tr("actions")} />
                 </tr>
               </thead>
               <tbody>
-                {!loaded && <ListStateRow colSpan={8} state="loading" />}
+                {!loaded && <ListStateRow colSpan={6} state="loading" />}
                 {loaded && shownRows.length === 0 && (
                   rows.length === 0
-                    ? <ListStateRow colSpan={8} state="empty" title={copy("暂无采购申请")} detail={copy("点击“新建采购申请”开始录入。")} />
-                    : <ListStateRow colSpan={8} state="empty" title={tr("noMatch")} />
+                    ? <ListStateRow colSpan={6} state="empty" title={copy("暂无采购申请")} detail={copy("点击“新建采购申请”开始录入。")} />
+                    : <ListStateRow colSpan={6} state="empty" title={tr("noMatch")} />
                 )}
                 {paged.pageRows.map((pr, index) => {
                   const overrides = pr.lines.filter((line) => hasSupplierOverride(line.supplierOverride));
@@ -1499,7 +1468,7 @@ export default function CanonicalProcurementPanel({
                   const rowActions = actionsFor(pr);
                   return (
                     <tr key={pr.id} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
-                      <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
+                      <td className={tdIdClass}>
                         {combinable(pr) && (
                           <input
                             type="checkbox"
@@ -1507,20 +1476,21 @@ export default function CanonicalProcurementPanel({
                             checked={combineIds.includes(pr.id)}
                             onChange={() => toggleSelected(pr.id)}
                             aria-label={tr("combineSelect").replace("{number}", numberOf(pr))}
+                            title={tr("combineHint")}
                             data-testid={`pr-combine-select-${pr.id}`}
                           />
                         )}
                         <EntityLink kind="purchase_request" id={pr.id} number={numberOf(pr)} className={tableLinkClass} />
-                        {pr.createdAt && <div className="text-[11px] font-normal" style={{ color: A.sub }}>{tr("created")} {dayText(pr.createdAt)}</div>}
+                        <div className="max-w-[200px] truncate text-xs font-normal" style={{ color: A.sub }} title={pr.createdAt ? `${tr("created")} ${dayText(pr.createdAt)}` : undefined}>{[requesterOf(pr), pr.createdAt ? dayText(pr.createdAt) : ""].filter(Boolean).join(" · ")}</div>
                       </td>
-                      <td className={`${tdNameClass} max-w-[240px]`}>
-                        <div className="truncate font-medium" style={{ color: A.label }} title={pr.lines[0]?.itemNameSnapshot}>{pr.lines[0]?.itemNameSnapshot || "—"}</div>
-                        <div className="text-[11px]" style={{ color: A.sub }}>
-                          {[pr.lines[0]?.sku, pr.lines.length > 1 ? tr("moreLines").replace("{count}", String(pr.lines.length - 1)) : ""].filter(Boolean).join(" · ")}
-                        </div>
+                      <td className={`${tdNameClass} w-full max-w-0`}>
+                        <RecordCell
+                          title={[pr.lines[0]?.itemNameSnapshot, pr.lines[0]?.sku, suppliers].filter(Boolean).join(" · ")}
+                          under={[pr.lines[0]?.sku, pr.lines.length > 1 ? tr("moreLines").replace("{count}", String(pr.lines.length - 1)) : "", suppliers || tr("notChosen")]}
+                        >
+                          {pr.lines[0]?.itemNameSnapshot || "—"}
+                        </RecordCell>
                       </td>
-                      <td className={`${tdNameClass} max-w-[200px] truncate`} title={suppliers}>{suppliers || <span style={{ color: A.gray2 }}>{tr("notChosen")}</span>}</td>
-                      <td className={tdNowrapClass}>{requesterOf(pr)}</td>
                       <td className={tdNowrapClass} style={{ color: A.sub }}>{dayText(needByOf(pr))}</td>
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{amount(pr.totalAmount, pr.defaultCurrency)}</td>
                       <td className={tdNameClass}>
@@ -1545,11 +1515,10 @@ export default function CanonicalProcurementPanel({
                           </div>
                         ) : null}
                       </td>
-                      <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                        {/* One blue View and, when the request has steps left, a More
-                            menu holding them by the detail page's names (design audit U-10). */}
-                        <div className="flex items-center gap-1.5">
-                          <EntityLink kind="purchase_request" id={pr.id} className={`${rowActionClass.primary} !font-medium !no-underline`}>{tr("view")}</EntityLink>
+                      <td className={rowMenuCellClass}>
+                        {/* The row opens the request; when it has steps left, a More
+                            menu holds them by the detail page's names (design audit U-10). */}
+                        <div className="inline-flex">
                           {rowActions.length > 0 && (
                             <RowMenu label={tr("more")} testId={`pr-row-more-${pr.id}`}>
                               {[...rowActions].sort((a, b) => Number(DETAIL_PRIMARY.has(b)) - Number(DETAIL_PRIMARY.has(a))).map((action) => (
@@ -1573,6 +1542,26 @@ export default function CanonicalProcurementPanel({
                 })}
               </tbody>
             </table>
+          </div>
+          {/* Comes up at the foot of the window with the first box ticked, so it is
+              in sight wherever in the list the box is; clear of the assistant's
+              button. Below zero: the page keeps 80 to 96 px free under its content. */}
+          <div className="pointer-events-none sticky -bottom-[76px] z-30 flex justify-center pl-3 pr-[72px] sm:pr-40">
+            <Reveal open={selectedIds.length > 0}>
+              <div className="pointer-events-auto my-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-slate-900 py-2 pl-4 pr-2 text-[13px] text-white" data-testid="pr-combine-bar" role="status">
+                <span>{selectedIds.length > 1 ? tr("combineSelected").replace("{count}", String(selectedIds.length)) : tr("combineOneMore")}</span>
+                <span className="flex items-center gap-1 whitespace-nowrap">
+                  {selectedIds.length > 1 && (
+                    <button type="button" className={listButtonClass.primary} disabled={combining} onClick={() => void combineSelected(selectedIds)} data-testid="pr-combine-action">
+                      {tr("combineAction")}
+                    </button>
+                  )}
+                  <button type="button" className="inline-flex h-8 items-center rounded-lg px-3 text-[13px] text-slate-300 hover:bg-white/10 hover:text-white max-sm:h-9" onClick={() => setCombineIds([])} data-testid="pr-combine-clear">
+                    {tr("combineClear")}
+                  </button>
+                </span>
+              </div>
+            </Reveal>
           </div>
           {loaded && <ListPager page={paged.page} pageSize={PR_LIST_PAGE_SIZE} total={shownRows.length} onPage={paged.setPage} testId="pr-list-pager" />}
         </ListCard>
@@ -1920,7 +1909,7 @@ export default function CanonicalProcurementPanel({
               {/* Earlier PO prices for the item, beside the estimated unit price. Display only. */}
               {line.lineBasis === "quantity" && priceHistoryKeyOf(line) && (
                 <div className="mt-3">
-                  <PriceHistoryFacts history={priceHistory.histories.get(priceHistoryKeyOf(line))} state={priceHistory.state} testId={`pr-line-price-history-${index + 1}`} />
+                  <PriceHistoryFacts supplierId={line.supplierId} history={priceHistory.histories.get(priceHistoryKeyOf(line))} state={priceHistory.state} testId={`pr-line-price-history-${index + 1}`} />
                 </div>
               )}
               <div className="mt-3">

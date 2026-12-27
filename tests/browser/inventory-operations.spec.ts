@@ -23,6 +23,7 @@ test("inventory operations workbench closes transfer, count, and adjustment thro
   await session(page, kim);
   await page.goto("/app/inventory/operations");
   await expect(page.getByTestId("inventory-operations-landing")).toBeVisible();
+  await expect(page.getByTestId("inventory-operations-links").getByRole("link")).toHaveCount(3);
 
   await page.getByRole("link", { name: /库存调拨/ }).click();
   await page.getByRole("link", { name: "新建" }).click();

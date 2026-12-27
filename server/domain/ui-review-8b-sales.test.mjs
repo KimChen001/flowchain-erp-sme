@@ -229,12 +229,13 @@ test('#16 #17 no reason is prefilled before the language is known, and every sal
 
 test('#15 #33 the shipment risk page shows each line, plain notes and a reorder link; names are not cut off', () => {
   const page = read('src/modules/sales/Page.tsx')
-  const risks = page.slice(page.indexOf('function RiskView()'), page.indexOf('function EvidenceChainView('))
+  const risks = page.slice(page.indexOf('function RiskOrder('), page.indexOf('function EvidenceChainView('))
   assert.doesNotMatch(risks, /copy\("数据限制："\)/)
   assert.match(risks, /riskLines\(order\)/)
   assert.match(risks, /to="\/app\/inventory\/reorder"/)
-  // The reason column holds its width under the sticky actions column.
-  assert.match(risks, /<div className="w-\[200px\] whitespace-normal">/)
+  // One line an order, opened in place to its short lines: no table to scroll sideways.
+  assert.doesNotMatch(risks, /<table/)
+  assert.match(risks, /<Reveal open=\{open\}>/)
   assert.match(risks, /risks\.pages > 1 && <ListPager/)
   assert.doesNotMatch(page, /max-w-\[200px\] truncate/)
   const list = read('src/modules/sales/OutboundWorkbench.tsx')

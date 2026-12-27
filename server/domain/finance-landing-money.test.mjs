@@ -240,27 +240,30 @@ test('a reader who may not read receivables or payables gets no rows from them, 
   await assert.rejects(landing(FULL.filter((code) => code !== 'finance.overview.read')), { code: 'PERMISSION_DENIED' })
 })
 
-test('the overview page shows amounts per currency, the aging strip, decision counts and quiet tiles', () => {
-  const page = readFileSync(new URL('../../src/modules/finance/OperationalFinanceP2pWorkbench.tsx', import.meta.url), 'utf8')
+test('the overview page shows amounts per currency, what is owed by days past due, and the counts with something in them', () => {
+  const [page, aging] = ['OperationalFinanceP2pWorkbench', 'AgingOverview'].map((file) => readFileSync(new URL(`../../src/modules/finance/${file}.tsx`, import.meta.url), 'utf8'))
   // Amount tiles open the list they total, with the same filter.
   for (const to of ['/app/finance/payables?status=outstanding', '/app/finance/receivables?status=outstanding', '/app/finance/receivables?status=overdue', '/app/procurement/bills?status=exception'])
     assert.ok(page.includes(`to="${to}"`), to)
   // Amounts are joined per currency, never summed.
-  assert.match(page, /formatMetric\(Number\(row\.amount\), "currency", row\.currency, \{ locale, language \}\)\)\.join\(" · "\)/)
+  assert.match(aging, /formatMetric\(Number\(row\.amount\), "currency", row\.currency, \{ locale, language \}\)\)\.join\(" · "\)/)
   // A hidden amount says so; the count stays.
   assert.match(page, /\$\{say\(plain\)\} · \$\{say\("amountHidden"\)\}/)
-  // The aging strip: the aging page's buckets in the report palette, linking to the aging page.
-  assert.match(page, /import \{ PALETTE \} from "\.\.\/reports\/charts\/chartOptions"/)
-  for (const bucket of ['current', '1_30', '31_60', '61_90', '90_plus']) assert.ok(page.includes(`["${bucket}", `), bucket)
-  assert.match(page, /"\/app\/finance\/aging"/)
-  // The payables strip shows the held invoices as their own row, opening the
-  // supplier invoices held by a match exception, in English and Chinese.
-  assert.match(page, /link: "\/app\/procurement\/bills\?status=exception" \}/)
-  assert.match(page, /heldRow: \["Held \(match exception\)", "冻结（匹配例外）"\]/)
-  assert.match(page, /toPayRow: \["To pay", "待付款"\]/)
-  // Quiet tiles, shown at 0, and the notice as a caption.
+  // What is owed: the aging page's buckets in the report palette, linking to the aging page.
+  assert.match(aging, /import \{ PALETTE \} from "\.\.\/reports\/charts\/chartOptions"/)
+  for (const bucket of ['current', '1_30', '31_60', '61_90', '90_plus']) assert.ok(aging.includes(`["${bucket}", `), bucket)
+  assert.match(aging, /"\/app\/finance\/aging"/)
+  // Held invoices are a part of their own, after what is to pay, opening the
+  // supplier invoices held by a match exception; how late they are and why
+  // they are held is in the part's tooltip.
+  assert.match(aging, /heldLink="\/app\/procurement\/bills\?status=exception"/)
+  assert.match(aging, /heldRow: \["Held \(match exception\)", "冻结（匹配例外）"\]/)
+  assert.match(aging, /\.\.\.ages, say\("heldNote"\)\]/)
+  // A bucket or a count with nothing in it is left out.
+  assert.match(aging, /return row\?\.count \? \[\{ key: bucket,/)
   assert.match(page, /data-testid="finance-overview-secondary"/)
-  assert.match(page, /value=\{data\.cards\[key\] \?\? 0\}/)
+  assert.match(page, /\.filter\(\(\[key\]\) => \(data\.cards\[key\] \?\? 0\) > 0\)/)
+  // The notice as a caption.
   assert.match(page, /data-testid="finance-overview-notice"/)
   assert.match(page, /\{t\("finance\.noMoneyMoved"\)\}/)
   // The currency card became one line.

@@ -42,7 +42,6 @@ const NOT_ROUTES = {
   'DELETE /api/ai-runtime/conversations': 'DELETE needs a thread id after the path; without one it answers 405.',
 }
 
-const CREDIT_DOCUMENTS = 'No screen creates, approves or cancels credit memos or credit notes yet (audit L2-02; planned for December steps 9-10).'
 const FROZEN_SETTLEMENT = 'Internal settlement, cashbook and the settlement workflow are frozen (shared/unavailable-product-routes.mjs); no screen sends this step.'
 const BANK_STEP = 'The bank reconciliation workbench imports, parses, validates, commits, matches and reverses; it has no control for this step.'
 const RECEIVABLE_STEP = 'The receivable screens offer only Record payment; dispute, resolve and external reference have no control yet.'
@@ -54,20 +53,6 @@ const RETURN_PREVIEW = 'The return pages send the command itself and show what t
 
 // Write routes with no caller in the app, each with the reason.
 const NO_APP_CALLER = {
-  // Credit memos (supplier) and credit notes (customer): audit L2-02.
-  'POST /api/finance/supplier-credit-memos': CREDIT_DOCUMENTS,
-  'POST /api/finance/supplier-credit-memos/preview': CREDIT_DOCUMENTS,
-  'POST /api/finance/supplier-credit-memos/:id/approve': CREDIT_DOCUMENTS,
-  'POST /api/finance/supplier-credit-memos/:id/approve-preview': CREDIT_DOCUMENTS,
-  'POST /api/finance/supplier-credit-memos/:id/cancel': CREDIT_DOCUMENTS,
-  'POST /api/finance/supplier-credit-memos/:id/cancel-preview': CREDIT_DOCUMENTS,
-  'POST /api/finance/customer-credit-notes': CREDIT_DOCUMENTS,
-  'POST /api/finance/customer-credit-notes/preview': CREDIT_DOCUMENTS,
-  'POST /api/finance/customer-credit-notes/:id/approve': CREDIT_DOCUMENTS,
-  'POST /api/finance/customer-credit-notes/:id/approve-preview': CREDIT_DOCUMENTS,
-  'POST /api/finance/customer-credit-notes/:id/cancel': CREDIT_DOCUMENTS,
-  'POST /api/finance/customer-credit-notes/:id/cancel-preview': CREDIT_DOCUMENTS,
-
   // Frozen modules.
   'POST /api/finance/advance-applications': FROZEN_SETTLEMENT,
   'POST /api/finance/advance-applications/:id/submit': FROZEN_SETTLEMENT,
@@ -182,8 +167,8 @@ test('the reader finds the routes and callers it is known to find', () => {
     assert.ok(byKey.has(key), `${key} not found`)
     return byKey.get(key).callers.join(' ')
   }
-  // A path the app reads (GET) is not a caller of its POST: the L2-02 case.
-  assert.equal(callersOf('POST /api/finance/supplier-credit-memos'), '')
+  // A path the app reads (GET) is not a caller of its POST.
+  assert.equal(callersOf('POST /api/finance/internal-transfers'), '')
   // A literal url; a url passed as a component prop; a regex route with actions.
   assert.match(callersOf('POST /api/finance/supplier-invoices'), /SupplierInvoiceScreens\.tsx/)
   assert.match(callersOf('POST /api/finance/supplier-invoices/:id/approve'), /FinanceControls\.tsx/)

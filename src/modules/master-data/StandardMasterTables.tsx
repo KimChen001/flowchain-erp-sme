@@ -11,8 +11,8 @@ import { BusinessEntityLink } from "../../components/business/BusinessEntityLink
 import type { CustomerMaster, PrintTemplateCatalogItem } from "./standardData";
 import { orNotProvided, paymentTermLabel, useMasterDataCopy } from "./masterDataCopy";
 import { useMasterDataWriteAccess } from "./writeAccess";
-import { RowMenu, RowPopover } from "../../components/ui/listLayout";
-import { listTableCardsRef, tableBodyTextClass, tableMinSmClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
+import { RecordCell, RowMenu, RowPopover, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass } from "../../components/ui/listLayout";
+import { listTableCardsRef, tableBodyTextClass, tableScrollClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
 
 function creditStyle(status: string) {
   if (status === "正常") return { color: A.green, bg: "#f0faf4" };
@@ -180,6 +180,9 @@ export function CustomerTable({ customers, onChanged, creating = false, onCreati
       setError(apiErrorText(cause, language, ["Could not change the customer status.", copy("Could not change the customer status.")]));
     }
   };
+  // As on the warehouse list, a column no customer here has a value for is left out.
+  const someContact = customers.some((item) => item.contact || item.phone);
+  const someCredit = customers.some((item) => item.creditStatus);
   return (
     <div>
       {confirmDialog.element}
@@ -191,26 +194,32 @@ export function CustomerTable({ customers, onChanged, creating = false, onCreati
       })() : null}
       {customers.length > 0 && (
         <div className={tableScrollClass} ref={listTableCardsRef}>
-          <table className={tableMinSmClass}>
-            <thead><tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
-              {["Customer code", "Customer name", "Contact", "Phone", "Address", "Credit status", "Payment terms", "Status", "Actions"].map((item) => <th key={item} className={item === "Actions" ? `${thClass} sticky right-0 z-20 bg-white` : thClass} style={{ color: A.gray1 }}>{copy(item)}</th>)}
+          {/* Who the customer is takes one column and the contact another; the
+              address is on the customer's own page. */}
+          <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`}>
+            <thead><tr style={listHeadRowStyle}>
+              {["Customer", ...(someContact ? ["Contact"] : []), "Payment terms", ...(someCredit ? ["Credit status"] : [])].map((item) => <th key={item} className={thClass} style={{ color: A.gray1 }}>{copy(item)}</th>)}
+              <th className={thClass}><span className="sr-only">{copy("Actions")}</span></th>
             </tr></thead>
             <tbody>{customers.map((item, index) => {
               const credit = creditStyle(item.creditStatus);
               const inactive = item.status === "停用";
               return (
-                <tr key={item.code} className="transition-colors hover:bg-blue-50/40" style={{ borderBottom: index < customers.length - 1 ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
-                  <td className={tdIdClass}><BusinessEntityLink entityType="customer" entityId={item.code}>{item.code}</BusinessEntityLink></td>
-                  <td className={`${tdNameClass} max-w-[200px] truncate font-medium`}><BusinessEntityLink entityType="customer" entityId={item.code}>{item.name}</BusinessEntityLink></td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }}>{orNotProvided(item.contact)}</td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }}>{orNotProvided(item.phone)}</td>
-                  <td className="px-4 py-3 max-w-[160px] truncate" style={{ color: A.sub }} title={item.address || undefined}>{orNotProvided(item.address)}</td>
-                  <td className={tdNowrapClass}>{item.creditStatus ? <Chip label={copy(item.creditStatus)} color={credit.color} bg={credit.bg} /> : orNotProvided(item.creditStatus)}</td>
+                <tr key={item.code} className={listRowClass} style={listRowStyle(index, customers.length)}>
+                  <td className={`${tdNameClass} w-full max-w-0`}>
+                    <RecordCell title={`${item.name} · ${item.code}`} under={[item.code]}>
+                      <BusinessEntityLink entityType="customer" entityId={item.code}>{item.name}</BusinessEntityLink>
+                      {/* A customer in use is the usual case, so only one switched off says so. */}
+                      {inactive && <span className="ml-2"><StatusChip label={copy(item.status)} tone="neutral" /></span>}
+                    </RecordCell>
+                  </td>
+                  {someContact && <td className={`${tdNowrapClass} max-w-[200px]`} style={{ color: A.sub }}>
+                    {item.contact || item.phone ? <><div className="truncate">{item.contact || item.phone}</div>{item.contact && item.phone && <div className="truncate text-xs tabular-nums">{item.phone}</div>}</> : orNotProvided("")}
+                  </td>}
                   <td className={tdNowrapClass} style={{ color: A.sub }}>{orNotProvided(paymentTermLabel(item.paymentTerms, language))}</td>
-                  <td className={tdNowrapClass}><Chip label={item.status} color={inactive ? A.gray1 : A.green} bg={inactive ? A.gray6 : "#f0faf4"} /></td>
-                  <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                    <div className="flex items-center gap-1.5">
-                      <BusinessEntityLink entityType="customer" entityId={item.code} className="rounded-md bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-600">{copy("View")}</BusinessEntityLink>
+                  {someCredit && <td className={tdNowrapClass}>{item.creditStatus ? <Chip label={copy(item.creditStatus)} color={credit.color} bg={credit.bg} /> : orNotProvided(item.creditStatus)}</td>}
+                  <td className={rowMenuCellClass}>
+                    <div className="inline-flex">
                       {/* Changing the status sits in the row's menu, as on the purchase order list. */}
                       {canEdit && item.id ? (
                         <RowMenu label={say("More", "更多")} testId={`customer-row-more-${item.code}`}>
@@ -239,18 +248,17 @@ export function PrintTemplateTable({ templates }: { templates: PrintTemplateCata
   return (
     // Phone rows become cards, as on the other master data lists.
     <div className={tableScrollClass} ref={listTableCardsRef}>
-      <table className={`w-full min-w-[820px] text-left ${tableBodyTextClass}`}>
+      <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
         <thead><tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
-          {["Template name", "Document type", "Default", "Last updated", "Actions"].map((item) => <th key={item} className={thClass} style={{ color: A.gray1 }}>{copy(item)}</th>)}
+          {["Template name", "Last updated", "Status", "Actions"].map((item, index) => <th key={item} className={`${thClass} ${index ? "" : "w-[45%]"}`} style={{ color: A.gray1 }}>{copy(item)}</th>)}
         </tr></thead>
         <tbody>{templates.map((item, index) => {
           const name = copy(item.name);
           return (
             <tr key={item.id} className="transition-colors hover:bg-blue-50/40" style={{ borderBottom: index < templates.length - 1 ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
-              <td className={`${tdNameClass} font-medium`} style={{ color: A.label }}>{name}</td>
-              <td className={tdNowrapClass} style={{ color: A.sub }}>{copy(item.documentType)}</td>
-              <td className={tdNowrapClass}><Chip label={copy(item.isDefault ? "Default" : "Custom")} color={item.isDefault ? A.green : A.blue} bg={item.isDefault ? "#f0faf4" : "#f0f6ff"} /></td>
+              <td className={`${tdNameClass} w-[45%] min-w-[156px] max-w-0`}><RecordCell title={`${name} · ${copy(item.documentType)}`} under={[copy(item.documentType)]}>{name}</RecordCell></td>
               <td className={tdNowrapClass} style={{ color: A.sub }}>{updated(item.updatedAt)}</td>
+              <td className={tdNowrapClass}><Chip label={copy(item.isDefault ? "Default" : "Custom")} color={item.isDefault ? A.green : A.blue} bg={item.isDefault ? "#f0faf4" : "#f0f6ff"} /></td>
               <td className={tdNowrapClass}>
                 <div className="flex items-center gap-1.5">
                   <RowPopover summary={<><Eye size={12} />{copy("Preview")}</>} summaryClassName="flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-900" panelClassName="w-64 p-3" testId={`print-template-preview-${item.id}`}><div className="font-semibold">{name}</div><div className="mt-2 text-slate-500">{copy("Document type: {value}", { value: copy(item.documentType) })}</div><div className="mt-1 text-slate-500">{copy("Updated: {value}", { value: updated(item.updatedAt) })}</div></RowPopover>

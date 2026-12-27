@@ -11,6 +11,7 @@ import {
   outboundDecimalUnits as decimalUnits,
   outboundText as text,
 } from './outbound-transaction-policy.mjs'
+import { currentSalesOrderLines } from './sales-order-revision.mjs'
 
 export class OutboundQueryError extends Error {
   constructor(code, message, status = 400, details) { super(message); this.name = 'OutboundQueryError'; this.code = code; this.status = status; this.details = details }
@@ -90,7 +91,7 @@ export function createOutboundQueryService({ prisma, capabilities = {} } = {}) {
     assertWarehouseAccess(resolved, order.reservations.map((reservation) => reservation.warehouseId), 'read', { maskExistence: true })
     return {
       salesOrder: { id: order.id, orderNumber: order.orderNumber, workflowStatus: order.workflowStatus, reservationStatus: order.reservationStatus, fulfillmentStatus: order.fulfillmentStatus, promisedDate: order.promisedDate, currency: order.currency, version: order.version },
-      lines: order.lines.map((line) => { const ordered = decimalUnits(line.orderedQuantity), reserved = decimalUnits(line.reservedQuantity), fulfilled = decimalUnits(line.fulfilledQuantity); return { id: line.id, sku: line.sku, itemName: line.itemName, orderedQuantity: decimalString(ordered), reservedQuantity: decimalString(reserved), fulfilledQuantity: decimalString(fulfilled), remainingToReserve: decimalString(ordered - reserved - fulfilled), remainingToFulfill: decimalString(ordered - fulfilled), version: line.version } }),
+      lines: currentSalesOrderLines(order.lines).map((line) => { const ordered = decimalUnits(line.orderedQuantity), reserved = decimalUnits(line.reservedQuantity), fulfilled = decimalUnits(line.fulfilledQuantity); return { id: line.id, sku: line.sku, itemName: line.itemName, orderedQuantity: decimalString(ordered), reservedQuantity: decimalString(reserved), fulfilledQuantity: decimalString(fulfilled), remainingToReserve: decimalString(ordered - reserved - fulfilled), remainingToFulfill: decimalString(ordered - fulfilled), version: line.version } }),
       reservations: order.reservations.map((reservation) => { const reserved = decimalUnits(reservation.reservedQuantity), allocated = decimalUnits(reservation.allocatedQuantity), consumed = decimalUnits(reservation.consumedQuantity), released = decimalUnits(reservation.releasedQuantity); return { id: reservation.id, salesOrderLineId: reservation.salesOrderLineId, sku: reservation.sku, warehouseId: reservation.warehouseId, location: reservation.location || '', reservedQuantity: decimalString(reserved), allocatedQuantity: decimalString(allocated), consumedQuantity: decimalString(consumed), releasedQuantity: decimalString(released), activeReservedQuantity: decimalString(reserved - consumed - released), allocatableQuantity: decimalString(reserved - consumed - released - allocated), status: reservation.status, version: reservation.version } }),
       shipments: order.shipments.map((shipment) => ({ id: shipment.id, shipmentNumber: shipment.shipmentNumber, workflowStatus: shipment.workflowStatus, postingStatus: shipment.postingStatus, version: shipment.version })),
       capabilities,

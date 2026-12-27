@@ -1,14 +1,16 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { ArrowRight, Plus } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, ArrowRight, ClipboardCheck, Plus, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { apiJson } from "../../lib/api-client";
 import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
+import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
+import { LinkList } from "../../components/ui/LinkList";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
-import { ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
-import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, thClass } from "../../components/ui/workbenchTable";
+import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
+import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
 
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
@@ -174,35 +176,15 @@ function Landing({ entry }: { entry: Entry }) {
   const { copy, inventoryCodeLabel } = useInventoryOperationsCopy();
   return (
     <div className="space-y-4" data-testid="inventory-operations-landing">
-      <p className="text-xs text-slate-500">{copy("在仓库之间调拨库存、做循环盘点、按原因调整库存数量。")}</p>
       <ReadOnly entry={entry} />
-      <div className="grid gap-4 md:grid-cols-3">
-        {[
-          [
-            "/app/inventory/transfers",
-            copy("库存调拨"),
-            copy("把库存从一个仓库或库位移到另一个；过账后可以冲销。"),
-          ],
-          ["/app/inventory/counts", copy("循环盘点"), copy("按快照盲盘，复核后把差异过账到库存。")],
-          [
-            "/app/inventory/adjustments",
-            copy("库存调整"),
-            copy("选择原因修改库存数量；过账前可预览，过账后可冲销。"),
-          ],
-        ].map(([to, title, description]) => (
-          <Link
-            key={to}
-            to={to}
-            className="rounded-xl border border-slate-200 bg-white p-5 transition-colors hover:border-blue-200 hover:bg-blue-50/30"
-          >
-            <h2 className="text-lg font-semibold">{title}</h2>
-            <p className="mt-2 text-xs leading-5 text-slate-500">{description}</p>
-            <span className="mt-4 inline-block text-sm font-semibold text-blue-600">
-              {copy("打开工作台 →")}
-            </span>
-          </Link>
-        ))}
-      </div>
+      {/* The tab names the page; each line says what it is for. */}
+      <Card className="p-1.5">
+        <LinkList testId="inventory-operations-links" items={[
+          { key: "transfers", to: "/app/inventory/transfers", icon: ArrowLeftRight, title: copy("库存调拨"), detail: copy("把库存从一个仓库或库位移到另一个；过账后可以冲销。") },
+          { key: "counts", to: "/app/inventory/counts", icon: ClipboardCheck, title: copy("循环盘点"), detail: copy("按快照盲盘，复核后把差异过账到库存。") },
+          { key: "adjustments", to: "/app/inventory/adjustments", icon: SlidersHorizontal, title: copy("库存调整"), detail: copy("选择原因修改库存数量；过账前可预览，过账后可冲销。") },
+        ]} />
+      </Card>
     </div>
   );
 }
@@ -222,8 +204,8 @@ function OperationList({
     transfer: {
       search: say("Search transfers", "查询库存调拨"),
       list: say("Transfer list", "库存调拨列表"),
-      context: say("From → to", "调出 → 调入"),
       newLabel: say("New transfer", "新建调拨"),
+      none: say("No transfers yet", "还没有调拨"),
       url: "/api/inventory/transfers",
       key: "transfers",
       number: "transferNumber",
@@ -232,8 +214,8 @@ function OperationList({
     count: {
       search: say("Search counts", "查询循环盘点"),
       list: say("Count list", "循环盘点列表"),
-      context: say("Warehouse", "仓库"),
       newLabel: say("New count", "新建盘点"),
+      none: say("No counts yet", "还没有盘点"),
       url: "/api/inventory/counts",
       key: "counts",
       number: "countNumber",
@@ -242,8 +224,8 @@ function OperationList({
     adjustment: {
       search: say("Search adjustments", "查询库存调整"),
       list: say("Adjustment list", "库存调整列表"),
-      context: say("Reason", "原因"),
       newLabel: say("New adjustment", "新建调整"),
+      none: say("No adjustments yet", "还没有库存调整"),
       url: "/api/inventory/adjustments",
       key: "adjustments",
       number: "adjustmentNumber",
@@ -288,18 +270,27 @@ function OperationList({
     const haystack = [row[config.number], ...(row.skus || []), row.reasonCode, contextText(row)].filter(Boolean).join(" ").toLowerCase();
     return haystack.includes(needle);
   });
+  // The warehouses, or an adjustment's reason, are under the number.
   const columns = [
     say("Number", "单号"),
-    say("Status", "状态"),
-    config.context,
     say("SKUs", "物料"),
-    say("Lines", "行数"),
     say("Updated", "更新时间"),
+    say("Status", "状态"),
   ];
   const reset = () => {
     setQuery("");
     setStatus("");
   };
+  const start = <>
+    {kind === "adjustment" ? <DataImportLink type="opening-stock" className={listButtonClass.secondary} /> : null}
+    <Link className={listButtonClass.primary} to={config.newPath} data-testid={`inventory-${kind}-new`}>
+      <Plus size={13} />
+      {config.newLabel}
+    </Link>
+  </>;
+  if (state === "loaded" && !rows.length) return (
+    <div data-testid={`inventory-${kind}-list`}><NothingYet title={config.none}>{start}</NothingYet></div>
+  );
   return (
     <div className="space-y-5" data-testid={`inventory-${kind}-list`}>
       <ListSearchCard
@@ -307,11 +298,7 @@ function OperationList({
         actions={<>
           <ResetButton onClick={reset} />
           <RefreshButton onClick={() => setReload((value) => value + 1)} />
-          {kind === "adjustment" ? <DataImportLink type="opening-stock" className={listButtonClass.secondary} /> : null}
-          <Link className={listButtonClass.primary} to={config.newPath} data-testid={`inventory-${kind}-new`}>
-            <Plus size={13} />
-            {config.newLabel}
-          </Link>
+          {start}
         </>}
       >
         <Field label={say("Search", "搜索")}>
@@ -332,33 +319,33 @@ function OperationList({
       </ListSearchCard>
       <ListCard title={config.list} total={state === "loaded" ? total : undefined} shown={shown.length}>
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[900px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                {columns.map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
+                {columns.map((label, index) => <th key={label} className={`${thClass} ${index ? "" : "w-[40%]"}`} style={{ color: A.gray1 }}>{label}</th>)}
               </tr>
             </thead>
             <tbody>
               {state === "loading" && <ListStateRow colSpan={columns.length} state="loading" />}
               {state === "error" && <ListStateRow colSpan={columns.length} state="error" title={say("The list could not be loaded", "列表加载失败")} detail={say("Try again in a moment.", "请稍后重试。")} onRetry={() => setReload((value) => value + 1)} />}
               {state === "loaded" && shown.length === 0 && (
-                <ListStateRow colSpan={columns.length} state="empty" title={rows.length ? say("No records match these filters.", "没有符合条件的记录。") : copy("暂无正式记录")} />
+                <ListStateRow colSpan={columns.length} state="empty" title={say("No records match these filters.", "没有符合条件的记录。")} />
               )}
               {state === "loaded" && shown.map((row, index) => (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, shown.length)}>
-                  <td className={tdIdClass}>
-                    <Link className={tableLinkClass} style={{ color: A.blue }} to={`${config.url.replace("/api", "/app")}/${encodeURIComponent(row.id)}`}>
-                      {row[config.number]}
-                    </Link>
+                  <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                    <RecordCell title={`${row[config.number]} · ${contextText(row)}`} under={[contextText(row)]}>
+                      <Link className={tableLinkClass} style={{ color: A.blue }} to={`${config.url.replace("/api", "/app")}/${encodeURIComponent(row.id)}`}>
+                        {row[config.number]}
+                      </Link>
+                    </RecordCell>
+                  </td>
+                  <td className={`${tdNowrapClass} max-w-[200px] truncate lg:max-w-none`} style={{ color: A.sub }} title={(row.skus || []).join(", ")}>{skuText(row)}</td>
+                  <td className={tdNowrapClass} style={{ color: A.sub }}>
+                    {row.updatedAt ? formatDateTimeInTimeZone(row.updatedAt, locale, timezone) : "—"}
                   </td>
                   <td className={tdNowrapClass}>
                     <Status value={documentStatus(row)} />
-                  </td>
-                  <td className={tdNameClass}>{contextText(row)}</td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }} title={(row.skus || []).join(", ")}>{skuText(row)}</td>
-                  <td className={tdNumericClass}>{row.lineCount}</td>
-                  <td className={tdNowrapClass} style={{ color: A.sub }}>
-                    {row.updatedAt ? formatDateTimeInTimeZone(row.updatedAt, locale, timezone) : "—"}
                   </td>
                 </tr>
               ))}
@@ -731,7 +718,7 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
                       }
                     >
                       <option value="">
-                        {!line.sourceWarehouseId || !line.itemId ? say("Choose the warehouse and item first", "请先选择仓库和物料") : copy("请选择")}
+                        {!line.sourceWarehouseId || !line.itemId ? say("Warehouse and item first", "先选仓库和物料") : copy("请选择")}
                       </option>
                       {sources.map((row) => (
                         <option key={row.id} value={row.id}>
@@ -1714,7 +1701,6 @@ function OperationDetail({
     ...(total !== null ? [[say("Total quantity", "合计数量"), quantityText(total, [...units][0])] as [string, string]] : []),
     ...(samePlace ? [[say("Warehouse / location", "仓库 / 库位"), samePlace] as [string, string]] : []),
     [say("Posted", "过账时间"), document.postedAt ? formatDateTimeInTimeZone(document.postedAt, locale, timezone) : say("Not posted", "未过账")],
-    ...(document.notes ? [[say("Notes", "备注"), String(document.notes)] as [string, string]] : []),
   ];
   const itemCell = (line: any) => (
     <td className="px-3 py-2">
@@ -1757,30 +1743,21 @@ function OperationDetail({
   return (
     <div className="space-y-4" data-testid={`inventory-${kind}-workbench`}>
       {dialog.element}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="fc-page-title" style={{ color: A.label }}>{title}</h1>
-          <div className="mt-2 flex gap-2">
-            <Status value={documentStatus(document)} />
-          </div>
-        </div>
-        <Link
-          className={listButtonClass.secondary}
-          to={`/app/inventory/${kind === "transfer" ? "transfers" : kind === "count" ? "counts" : "adjustments"}`}
-        >
-          {copy("返回列表")}
-        </Link>
-      </div>
+      <Link
+        className={backLinkClass}
+        to={`/app/inventory/${kind === "transfer" ? "transfers" : kind === "count" ? "counts" : "adjustments"}`}
+      >
+        <ArrowLeft size={13} />{copy("返回列表")}
+      </Link>
       <ReadOnly entry={entry} />
+      {/* One header card, as on every record page: number, status and facts. */}
       <Card className="p-5" data-testid="inventory-operation-facts">
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs lg:grid-cols-4">
-          {facts.map(([label, value]) => (
-            <div key={label} className={label === say("Notes", "备注") ? "col-span-2" : ""}>
-              <dt style={{ color: A.sub }}>{label}</dt>
-              <dd className="mt-1 font-medium" style={{ color: A.label }}>{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="fc-page-title" style={{ color: A.label }}>{title}</h1>
+          <Status value={documentStatus(document)} />
+        </div>
+        <OverviewFieldGrid className="mt-4" fields={facts.map(([label, value]) => ({ label, value }))} />
+        {document.notes ? <p className="mt-3 text-xs leading-5" style={{ color: A.sub }}>{String(document.notes)}</p> : null}
       </Card>
       {kind === "count" && (
         <Card className="p-5">

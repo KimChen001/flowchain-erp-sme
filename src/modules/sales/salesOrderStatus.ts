@@ -20,6 +20,7 @@ export type SalesOrderStage =
   | "partially_fulfilled"
   | "fully_fulfilled"
   | "on_hold"
+  | "closed"
   | "cancelled";
 
 export type StageTone = "success" | "warning" | "info" | "neutral";
@@ -34,15 +35,18 @@ export const SALES_ORDER_STAGES: Record<SalesOrderStage, { label: [string, strin
   partially_fulfilled: { label: ["Partly fulfilled", "部分履约"], tone: "info" },
   fully_fulfilled: { label: ["Fulfilled", "已履约"], tone: "success" },
   on_hold: { label: ["On hold", "暂停"], tone: "warning" },
+  closed: { label: ["Closed", "已关闭"], tone: "neutral" },
   cancelled: { label: ["Cancelled", "已取消"], tone: "neutral" },
 };
 
 // Cancelled and draft first, then shipped in full (nothing is left to hold or
-// reserve), then on hold, then how far shipping and reserving have got.
+// reserve; the server closes such an order), then closed with some of it not
+// shipped, then on hold, then how far shipping and reserving have got.
 export function salesOrderStage(order: SalesOrderStatuses): SalesOrderStage {
   if (order.workflowStatus === "cancelled") return "cancelled";
   if (order.workflowStatus === "draft") return "draft";
   if (order.fulfillmentStatus === "fully_fulfilled") return "fully_fulfilled";
+  if (order.workflowStatus === "closed") return "closed";
   if (order.workflowStatus === "on_hold") return "on_hold";
   if (order.fulfillmentStatus === "partially_fulfilled") return "partially_fulfilled";
   if (order.reservationStatus === "fully_reserved") return "ready_to_ship";
@@ -50,9 +54,10 @@ export function salesOrderStage(order: SalesOrderStatuses): SalesOrderStage {
   return "confirmed";
 }
 
-// What the status leaves out, for an order on hold or partly shipped: how far
-// it had got (part shipped), else whether stock is held for what is left.
+// What the status leaves out, for an order on hold, closed or partly shipped:
+// how far it had got (part shipped), else whether stock is held for what is left.
 export function salesOrderStageHint(order: SalesOrderStatuses, stage = salesOrderStage(order)): [string, string] | null {
+  if (stage === "closed") return order.fulfillmentStatus === "partially_fulfilled" ? ["Partly fulfilled", "部分履约"] : null;
   if (stage !== "on_hold" && stage !== "partially_fulfilled") return null;
   if (stage === "on_hold" && order.fulfillmentStatus === "partially_fulfilled") return ["Partly fulfilled", "部分履约"];
   if (order.reservationStatus === "fully_reserved") return ["Stock reserved", "已预留库存"];

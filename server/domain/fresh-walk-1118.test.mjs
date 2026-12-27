@@ -31,7 +31,7 @@ test('a match inside the tolerance carries its small variance but asks no one to
 test('unit prices show to 4 decimals when they have them, so quantity × price is the amount', () => {
   // "120 boxes × $12.55" beside an amount of $1,505.40 (12.545 a box).
   assert.match(read('src/modules/purchase-requests/CanonicalProcurementPanel.tsx'), /formatUnitPrice\(Number\(line\.estimatedUnitPrice\), line\.currency \|\| selected\.defaultCurrency, locale\)/)
-  assert.match(read('src/modules/purchasing/Page.tsx'), /<td className=\{tdNumericRightClass\}>\{formatUnitPrice\(line\.unitPrice, line\.currency \|\| currency, locale\)\}<\/td>/)
+  assert.match(read('src/modules/purchasing/Page.tsx'), /say\(`\$\{formatUnitPrice\(line\.unitPrice, line\.currency \|\| currency, locale\)\} each`/)
   // The reorder list's order-up-to level is an estimate: one decimal, like daily demand ("340.3108 pcs").
   assert.match(read('src/modules/inventory/ReorderListPage.tsx'), /level: withUnit\(oneDecimal\(row\.orderUpTo\.level\), row\.unit, t\.language\)/)
 })

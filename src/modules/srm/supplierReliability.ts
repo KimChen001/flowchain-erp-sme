@@ -55,6 +55,15 @@ export function reliabilityRows<T extends { id: string }>(shown: T[], data: Supp
   return { listed, quiet: shown.length - listed.length };
 }
 
+// Orders were due, but no promised date changed and no reply came: how many
+// orders, for one line instead of a table of zeros. Null when there is a
+// change or a reply to show.
+export function uneventfulOrders<T extends { id: string }>(listed: T[], data: SupplierReliability) {
+  const rows = listed.map((supplier) => data.suppliers[supplier.id]);
+  if (rows.some((row) => (row?.revisions?.revisions ?? 0) > 0 || (row?.replies?.received ?? 0) > 0)) return null;
+  return rows.reduce((sum, row) => sum + (row?.revisions?.orders ?? 0), 0);
+}
+
 // Each reply is in exactly one outcome; these group them for the cell.
 export const recordedReplies = (outcomes: ReliabilityOutcomes) => outcomes.recordedUnchanged + outcomes.recordedEdited;
 export const manualReplies = (outcomes: ReliabilityOutcomes) => outcomes.recordedManual;

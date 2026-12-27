@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { openReceiptRecord, receiptMenuAction } from './receipt-page'
 import { PDFParse } from 'pdf-parse'
 
 // Design audit L11-17: a receive sheet longer than one page printed only its
@@ -24,7 +25,7 @@ test('a 40-line receive sheet prints every line across pages', async ({ page, re
   })
 
   await page.goto('/app/procurement/receiving/browser-grn')
-  await page.getByTestId('receiving-print-sheet').click()
+  await receiptMenuAction(page, 'receiving-print-sheet')
   const editor = page.getByTestId('print-layout-editor')
   await expect(editor).toContainText(sku(40))
   await page.emulateMedia({ media: 'print' })
@@ -72,7 +73,7 @@ test('receiving workbench posts and reverses through real PostgreSQL APIs', asyn
 
   // The receive sheet prints from the receipt: its number, the line and the
   // receiver as recorded. The print rules apply only while the editor is open.
-  await page.getByTestId('receiving-print-sheet').click()
+  await receiptMenuAction(page, 'receiving-print-sheet')
   const editor = page.getByTestId('print-layout-editor')
   await expect(editor).toBeVisible()
   await expect(editor).toContainText('GRN-BROWSER-001')
@@ -94,24 +95,31 @@ test('receiving workbench posts and reverses through real PostgreSQL APIs', asyn
   await expect(page.getByTestId('balance-impact')).toContainText('0 → 4')
   await page.getByTestId('confirm-receiving-action').click()
   await expect(page.getByText('Posted', { exact: true }).first()).toBeVisible()
+  await openReceiptRecord(page, 'reconciliation')
   await expect(page.getByText(/Movements · 1/)).toBeVisible()
+  await openReceiptRecord(page, 'evidence')
   await expect(page.getByText(/Audit · 1/)).toBeVisible()
   // Once posted the posting status is the receipt's one status, beside its
   // number (design audit U-17).
   await expect(page.getByText('Workflow', { exact: true })).toHaveCount(0)
   await expect(page.getByTestId('receipt-status')).toHaveText('Posted')
 
-  await page.getByTestId('receiving-primary-action').click()
+  await receiptMenuAction(page, 'receiving-primary-action')
   await expect(page.getByText('Review receipt reversal')).toBeVisible()
   await page.getByTestId('reversal-reason').fill('Playwright correction verification')
   await page.getByTestId('confirm-receiving-action').click()
   await expect(page.getByText('Reversed', { exact: true }).first()).toBeVisible()
+  // The timeline is one line until opened.
+  await page.getByTestId('receiving-evidence-toggle').click()
   await expect(page.getByTestId('evidence-event').filter({ hasText: 'Receipt posting' })).toBeVisible()
   await expect(page.getByTestId('evidence-event').filter({ hasText: 'Receipt reversal' })).toBeVisible()
 
   await page.reload()
   await expect(page.getByTestId('receiving-workbench')).toBeVisible()
   await expect(page.getByText('Reversed', { exact: true }).first()).toBeVisible()
+  // Its one line names what was last done, not the last stock line written.
+  await expect(page.getByTestId('receiving-evidence')).toContainText(/Receipt GRN-BROWSER-001 reversed/)
+  await page.getByTestId('receiving-evidence-toggle').click()
   await expect(page.getByText(/Receipt reversal/)).toBeVisible()
 
   await page.getByText('Kim', { exact: true }).click()

@@ -85,6 +85,7 @@ test('read-only users cannot create suppliers', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeVisible();
   await page.waitForLoadState('networkidle');
   await expect(page.getByRole('button', { name: 'New supplier', exact: true })).toHaveCount(0);
+  await expect(page.getByTestId(/^supplier-row-more-/)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
   await page.goto('/app/master-data/items');
   await expect(page.getByPlaceholder('Search by SKU or item name')).toBeVisible();
@@ -108,6 +109,12 @@ test('supplier search and category filters narrow the list as they change', asyn
   await page.goto('/app/master-data/suppliers');
   const row = (name: string) => page.getByRole('row').filter({ hasText: name });
   await expect(row(valves)).toHaveCount(1);
+  // Changing a supplier sits in its row's menu.
+  await page.getByTestId(`supplier-row-more-FLT-A-${stamp}`).locator('summary').click();
+  await expect(page.getByRole('button', { name: 'Set inactive', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByTestId('supplier-form').getByLabel('Supplier name', { exact: true })).toHaveValue(valves);
+  await page.goto('/app/master-data/suppliers');
   const search = page.getByLabel('Search suppliers', { exact: true });
   await expect(search).toHaveAttribute('placeholder', 'Code or name');
   // Name, ignoring case, then code, without pressing Refresh.
@@ -129,4 +136,34 @@ test('supplier search and category filters narrow the list as they change', asyn
   await expect(row(valves)).toHaveCount(1);
   await search.fill(`no-such-supplier-${stamp}`);
   await expect(page.getByText('No suppliers match these filters', { exact: true })).toBeVisible();
+});
+
+// Owner, 2026-12-26: no button that has nothing to do, no list cut off at the side.
+test('Reset shows only while a filter narrows the list, and the item and supplier lists fit a narrow window', async ({ page }) => {
+  await login(page);
+  await page.setViewportSize({ width: 750, height: 900 });
+  for (const [path, label] of [['items', 'Search items'], ['suppliers', 'Search suppliers']] as const) {
+    await page.goto(`/app/master-data/${path}`);
+    const search = page.getByLabel(label, { exact: true });
+    await expect(search).toBeVisible();
+    await expect(page.locator('main tbody tr').first()).toBeVisible();
+    const reset = page.getByRole('button', { name: 'Reset', exact: true });
+    await expect(reset).toHaveCount(0);
+    const row = page.locator('.fc-list-search');
+    const before = await row.boundingBox();
+    await search.fill('no such record');
+    await expect(reset).toBeVisible();
+    // Its place was kept, so the list did not move under the reader.
+    expect((await row.boundingBox())!.height).toBeCloseTo(before!.height, 1);
+    // From the keyboard the reader lands back in the search.
+    await reset.focus();
+    await page.keyboard.press('Enter');
+    await expect(search).toHaveValue('');
+    await expect(search).toBeFocused();
+    await expect(reset).toHaveCount(0);
+    expect(await page.locator('main table').first().evaluate((table) => table.scrollWidth - (table.parentElement as HTMLElement).clientWidth)).toBeLessThanOrEqual(1);
+  }
+  // A filter that came with the link can be reset too.
+  await page.goto('/app/master-data/items?status=inactive');
+  await expect(page.getByRole('button', { name: 'Reset', exact: true })).toBeVisible();
 });

@@ -31,11 +31,13 @@ export const ORDER_HISTORY_IMPORT_TYPE = 'purchase-order-history'
 export const ORDER_HISTORY_MONTHS = 24
 export const isOrderImport = (type) => type === OPEN_ORDER_IMPORT_TYPE || type === ORDER_HISTORY_IMPORT_TYPE
 export const OPEN_ORDER_MAX_LINES = 200
-const NUMBER_MAX_LENGTH = 60
+export const ORDER_NUMBER_MAX_LENGTH = 60
+const NUMBER_MAX_LENGTH = ORDER_NUMBER_MAX_LENGTH
 const ZERO = 0n
 
 const text = (value) => String(value ?? '').trim()
-const issue = (field, code, message, params) => ({ field, code, message, ...(params ? { params } : {}) })
+export const importIssue = (field, code, message, params) => ({ field, code, message, ...(params ? { params } : {}) })
+const issue = importIssue
 
 // A calendar day written year first, or an Excel date cell (read as an ISO
 // instant). Other orders are refused: 03/11/2026 is two different days.
@@ -47,7 +49,7 @@ export function importDay(value) {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === day ? day : ''
 }
 
-function dayCell(values, key, issues, { required, today } = {}) {
+export function dayCell(values, key, issues, { required, today } = {}) {
   const raw = text(values[key])
   if (!raw) {
     if (required) issues.push(issue(key, 'DATE_REQUIRED', 'Enter a date.'))
@@ -61,7 +63,7 @@ function dayCell(values, key, issues, { required, today } = {}) {
 
 // A number with up to 4 decimals, as the quantity and price columns keep it,
 // in ten-thousandths; null when it is missing or cannot be read.
-function unitsCell(values, key, issues, { required = false, positive = false } = {}) {
+export function unitsCell(values, key, issues, { required = false, positive = false } = {}) {
   const raw = text(values[key])
   if (!raw) {
     if (required) issues.push(issue(key, 'NUMBER_REQUIRED', 'Enter a number.'))

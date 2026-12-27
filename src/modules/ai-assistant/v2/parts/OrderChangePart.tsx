@@ -1,0 +1,110 @@
+import { Suspense, lazy, useState } from "react";
+import { A } from "../../../../components/ui";
+import { unitLabel } from "../../../../i18n/unitLabels";
+import { formatLocaleAmount } from "../../../../lib/format";
+import type { OrderChangeStart } from "../../../purchasing/draftOrderForm";
+import { ORDER_CHANGED_EVENT } from "../../../purchasing/orderChanged";
+import { RefChip, cardStyle, toneStyle, usePartCopy, type Navigate, type PartCopy } from "./partKit";
+import type { OrderChangeLine, OrderChangeProps, OrderChangeReceipt } from "./types";
+
+// The order change card (suggest_order_change): what the user asked to change,
+// against the order as it is. Its button opens the order's own "Change order"
+// window filled in; nothing changes until the user saves there.
+
+const OrderChangeWindow = lazy(() => import("./OrderChangeWindow"));
+
+// The save's id: the card and the version of the order it was saved against,
+// which the server checks against the change's audit row before it notes it.
+export const orderChangeActionId = (cardId: string, version: number) => `${cardId}:change_order:v${version}`;
+
+/** What the window opens with: the card's lines as its fields. */
+export function orderChangeStart(props: OrderChangeProps): OrderChangeStart {
+  const typed = (value: number | null | undefined) => (value === null || value === undefined ? "" : String(value));
+  return {
+    lines: Object.fromEntries(props.lines.flatMap((line) => (line.lineId === null ? [] : [[line.lineId, line.quantity.to === null ? { removed: true } : {
+      ...(line.quantity.to === line.quantity.from ? {} : { quantity: typed(line.quantity.to) }),
+      ...(line.unitPrice ? { unitPrice: typed(line.unitPrice.to) } : {}),
+    }]]))),
+    added: props.lines.flatMap((line) => (line.itemId === null ? [] : [{ item: { id: line.itemId, sku: line.sku, name: line.name, unit: line.unit }, quantity: typed(line.quantity.to), unitPrice: typed(line.unitPrice?.to) }])),
+    ...(props.promisedDate ? { promisedDate: props.promisedDate.to } : {}),
+    ...(props.reason ? { reason: props.reason } : {}),
+  };
+}
+
+function lineText(line: OrderChangeLine, currency: string, copy: PartCopy) {
+  const unit = line.unit ? unitLabel(line.unit, copy.language) : "";
+  const quantity = (value: number | null, withUnit = true) => copy.value(value, "quantity", null, withUnit ? unit : "");
+  const price = (value: number | null) => (value === null ? "—" : formatLocaleAmount(value, currency, copy.locale, { maximumFractionDigits: 4 }));
+  if (line.quantity.to === null) return copy.t("ai.v2.change.removed", { quantity: quantity(line.quantity.from) });
+  if (line.quantity.from === null) return [copy.t("ai.v2.change.added", { quantity: quantity(line.quantity.to) }), line.unitPrice ? price(line.unitPrice.to) : ""].filter(Boolean).join(" · ");
+  return [
+    line.quantity.from === line.quantity.to ? "" : `${quantity(line.quantity.from, false)} → ${quantity(line.quantity.to)}`,
+    line.unitPrice ? `${price(line.unitPrice.from)} → ${price(line.unitPrice.to)}` : "",
+  ].filter(Boolean).join(" · ");
+}
+
+export function OrderChangePart({ props, language, onNavigate, receipt = null, onReceipt }: {
+  props: OrderChangeProps;
+  language?: string;
+  onNavigate?: Navigate;
+  // What this card already saved, when an earlier answer is shown again.
+  receipt?: OrderChangeReceipt | null;
+  onReceipt?: (receipt: OrderChangeReceipt) => void;
+}) {
+  const copy = usePartCopy(language);
+  const [open, setOpen] = useState(false);
+  const [saved, setSaved] = useState<OrderChangeReceipt | null>(receipt);
+  const type = props.ref.type as OrderChangeReceipt["type"];
+  const changedElsewhere = () => window.dispatchEvent(new Event(ORDER_CHANGED_EVENT));
+  return (
+    <section data-testid="ai-v2-order-change" data-card-id={props.cardId} data-saved={saved ? "true" : "false"} lang={copy.language} className="space-y-2 rounded-xl p-3 text-[13px]" style={cardStyle}>
+      <p className="flex flex-wrap items-center gap-1.5" style={{ color: A.label }}>
+        <span className="text-[12px]" style={{ color: A.sub }}>{copy.t(type === "sales_order" ? "ai.v2.change.sales" : "ai.v2.change.purchase")}</span>
+        <RefChip value={props.ref} onNavigate={onNavigate} />
+        {props.party ? <span className="min-w-0 truncate" title={props.party}>{props.party}</span> : null}
+      </p>
+      <ul className="space-y-1.5">
+        {props.lines.map((line) => (
+          <li key={line.lineId || line.itemId} data-testid="ai-v2-order-change-line" data-item={line.sku}>
+            <span className="block truncate" style={{ color: A.sub }} title={line.name}>{[line.sku, line.name].filter(Boolean).join(" · ")}</span>
+            <span className="tabular-nums" style={{ color: A.label }}>{lineText(line, props.currency, copy)}</span>
+          </li>
+        ))}
+        {props.promisedDate ? (
+          <li data-testid="ai-v2-order-change-date">
+            <span className="block" style={{ color: A.sub }}>{copy.t("ai.v2.change.promised")}</span>
+            <span className="tabular-nums" style={{ color: A.label }}>{props.promisedDate.from ? copy.day(props.promisedDate.from) : "—"} → {copy.day(props.promisedDate.to)}</span>
+          </li>
+        ) : null}
+      </ul>
+      {saved ? (
+        <p data-testid="ai-v2-order-change-saved" style={{ color: toneStyle(saved.waits ? "warning" : "success").color }}>{copy.t(saved.waits ? "ai.v2.change.waits" : "ai.v2.change.saved")}</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <button type="button" data-testid="ai-v2-order-change-open" onClick={() => setOpen(true)} className="inline-flex min-h-9 items-center rounded-lg px-3 py-2 text-[13px] font-semibold text-white" style={{ background: A.blue }}>{copy.t("ai.v2.change.open")}</button>
+          {props.approval ? <span data-testid="ai-v2-order-change-approval" style={{ color: A.sub }}>{copy.t("ai.v2.change.approval")}</span> : null}
+        </div>
+      )}
+      {open ? (
+        <Suspense fallback={null}>
+          <OrderChangeWindow
+            type={type}
+            id={props.ref.id}
+            number={props.ref.label}
+            start={orderChangeStart(props)}
+            keyFor={(version) => `ai-action:${orderChangeActionId(props.cardId, version)}`}
+            onClose={() => setOpen(false)}
+            onStale={() => { setOpen(false); changedElsewhere(); }}
+            onSaved={({ version, waits }) => {
+              const done: OrderChangeReceipt = { type, id: props.ref.id, waits, steps: [{ actionId: orderChangeActionId(props.cardId, version), action: "change_order" }] };
+              setOpen(false);
+              setSaved(done);
+              onReceipt?.(done);
+              changedElsewhere();
+            }}
+          />
+        </Suspense>
+      ) : null}
+    </section>
+  );
+}

@@ -10,7 +10,6 @@ import { CONTRACT_TYPES } from "../../../shared/contract-status.mjs";
 import { ContractTable } from "./ContractTable";
 import {
   CONTRACT_PAGE_SIZE,
-  ContractStateChip,
   ENDING_STATES,
   STATE_EXPLANATION,
   STATE_LABEL,
@@ -119,18 +118,10 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
   return (
     <div className="space-y-5" data-testid={ending ? "contracts-ending-page" : "contracts-list-page"}>
       {ending ? (
-        <Card className="p-5" data-testid="contracts-ending-explained">
-          <p className="text-xs" style={{ color: A.sub }}>{t("Earliest key date first.")}</p>
-          <ul className="mt-3 space-y-2">
-            {ENDING_STATES.map((value) => (
-              <li key={value} className="flex flex-wrap items-center gap-2 text-xs" style={{ color: A.label }}>
-                <ContractStateChip state={value} testId="contract-state-legend" />
-                <span className="tabular-nums font-semibold">{count(counts?.[value])}</span>
-                <span style={{ color: A.sub }}>{t(STATE_EXPLANATION[value] || "")}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
+        // How many wait in each state; what the state means is in the card's tooltip.
+        <div className="fc-three-counts grid grid-cols-3 gap-3" data-testid="contracts-ending-explained">
+          {ENDING_STATES.map((value) => <ActionableMetricCard key={value} label={t(STATE_LABEL[value])} value={count(counts?.[value])} description={t(STATE_EXPLANATION[value] || "")} to={`/app/contracts/list?state=${value}`} color={value === "past_end" ? A.red : A.orange} />)}
+        </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <ActionableMetricCard label={t("In force")} value={counts ? String(counts.active + counts.notice_due + counts.ending + counts.past_end) : "—"} description={t("Active, including those with a date coming up")} to={`/app/contracts/list?state=${IN_FORCE}`} icon={FileSignature} color={A.green} />
@@ -191,8 +182,8 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
       <Card>
         <div className="flex flex-wrap items-center gap-3 px-5 py-3.5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
           <div className="min-w-0">
-            <div className="text-sm font-semibold" style={{ color: A.label }}>{t(ending ? "Contracts to act on" : "Contract list")}</div>
-            <div className="mt-0.5 text-[11px]" style={{ color: A.sub }} data-testid="contracts-count">
+            <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{t(ending ? "Contracts to act on" : "Contract list")}</div>
+            <div className="text-xs" style={{ color: A.sub }} data-testid="contracts-count">
               {t(total === 1 ? "1 contract, {shown} shown" : "{total} contracts, {shown} shown", { total, shown: contracts.length })}
             </div>
           </div>

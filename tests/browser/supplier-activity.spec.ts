@@ -28,6 +28,8 @@ test("a supplier's purchase records and risks list its own records, linked, in E
   await expect(records.getByRole("heading", { name: "Purchase records" })).toBeVisible();
   const overdue = records.getByTestId("supplier-purchase-record").filter({ hasText: "PO-001" });
   await expect(overdue).toContainText("days overdue");
+  // Orders and invoices share the card: one switch between them.
+  await records.getByTestId("supplier-records-invoices").click();
   const invoice = records.getByTestId("supplier-invoice-record").filter({ hasText: "INV-001" });
   await expect(invoice).toContainText("Exception");
   await expect(invoice).toContainText("Variance");
@@ -35,10 +37,12 @@ test("a supplier's purchase records and risks list its own records, linked, in E
 
   const risks = page.getByTestId("supplier-risks");
   await expect(risks.getByRole("heading", { name: "Risks and exceptions" })).toBeVisible();
+  // The line names the first one; the rest opens under it.
+  await expect(risks.getByTestId("supplier-risks-toggle")).toContainText("days overdue");
+  await risks.getByTestId("supplier-risks-toggle").click();
   const items = risks.getByTestId("supplier-risk");
   await expect(items.first()).toContainText("days overdue");
   await expect(risks).toContainText("Invoice variance");
-  await expect(risks).toContainText("Most overdue first");
   // The longest overdue order comes first, as in the assistant.
   const first = await items.first().innerText();
   expect(first).toMatch(/PO-001/);
@@ -49,6 +53,7 @@ test("a supplier's purchase records and risks list its own records, linked, in E
   }
 
   // A record opens its own page.
+  await records.getByTestId("supplier-records-orders").click();
   await overdue.getByRole("link", { name: /PO-001/ }).click();
   await expect(page).toHaveURL(/\/app\/procurement\/orders\/LOCAL-DEMO-PO-001/);
 });
@@ -61,7 +66,9 @@ test("the same cards in Chinese", async ({ page }) => {
   await expect(records.getByTestId("supplier-purchase-record").filter({ hasText: "PO-001" })).toContainText("逾期");
   const risks = page.getByTestId("supplier-risks");
   await expect(risks.getByRole("heading", { name: "风险与异常" })).toBeVisible();
+  await risks.getByTestId("supplier-risks-toggle").click();
   await expect(risks).toContainText("采购订单逾期");
   await expect(risks).toContainText("发票差异");
+  await records.getByTestId("supplier-records-invoices").click();
   await expect(records.getByTestId("supplier-invoice-record").filter({ hasText: "INV-001" })).toContainText("异常");
 });

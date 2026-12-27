@@ -6,6 +6,7 @@ import { resolveProvisionedActor } from "./pilot-identity.mjs";
 import { PURCHASE_ORDER_STATUS, PURCHASE_REQUEST_STATUS } from "./procurement-status-authority.mjs";
 import { receivingDecimalString, receivingDecimalUnits } from "./receiving-transaction-policy.mjs";
 import { isPurchaseOrderLineClosed, linesOnPurchaseOrder } from "./open-purchase-order.mjs";
+import { purchaseOrderChangeFacts } from "./order-change-preview.mjs";
 import { openLineUnits, planLineClose } from "./purchase-order-line-close.mjs";
 import { applyPromisedDateChanges, currentPromisedDay, isIssuedPurchaseOrder, promiseDay, recordOriginalPromises } from "./purchase-order-promise-dates.mjs";
 import { planPurchaseOrderDraftEdit } from "./purchase-order-draft-edit.mjs";
@@ -498,30 +499,6 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
 
   const markRevisionsSent = (tx, actor, row) => tx.purchaseOrderRevision.updateMany({ where: { tenantId: actor.tenantId, purchaseOrderId: row.id, status: "applied", sentAt: null }, data: { sentAt: now(), sentById: actor.user.id } });
 
-  // What the change rules check besides the order itself: what invoices claim
-  // on its lines, receipts still being prepared, and the items and warehouses
-  // a change names.
-  async function revisionFacts(tx, actor, row, input) {
-    const lineIds = row.lines.map((line) => line.id);
-    const itemIds = [...new Set((input.addedLines || []).map((line) => text(line?.itemId)).filter(Boolean))];
-    const warehouseIds = [...new Set([text(input.warehouseId), text(row.metadata?.targetWarehouseId)].filter(Boolean))];
-    const [invoiceLines, receiptLines, items, warehouses] = await Promise.all([
-      tx.supplierInvoiceLine.findMany({ where: { purchaseOrderLineId: { in: lineIds }, supplierInvoice: { tenantId: actor.tenantId, status: { not: "cancelled" } } }, select: { purchaseOrderLineId: true, quantity: true } }),
-      tx.receivingLine.findMany({ where: { purchaseOrderLineId: { in: lineIds }, receivingDocument: { tenantId: actor.tenantId, postingStatus: "unposted", workflowStatus: { not: "cancelled" } } }, select: { purchaseOrderLineId: true, receivingDocument: { select: { id: true, documentNumber: true } } } }),
-      itemIds.length ? tx.item.findMany({ where: { tenantId: actor.tenantId, id: { in: itemIds }, status: "active" }, select: { id: true, sku: true, name: true, unit: true } }) : [],
-      warehouseIds.length ? tx.warehouse.findMany({ where: { tenantId: actor.tenantId, id: { in: warehouseIds } }, select: { id: true, code: true, name: true, status: true } }) : [],
-    ]);
-    const invoiced = new Map();
-    for (const line of invoiceLines) invoiced.set(line.purchaseOrderLineId, (invoiced.get(line.purchaseOrderLineId) || 0n) + receivingDecimalUnits(line.quantity || 0));
-    return {
-      invoiced,
-      openReceipts: new Map(receiptLines.map((line) => [line.purchaseOrderLineId, line.receivingDocument.documentNumber || line.receivingDocument.id])),
-      items: new Map(items.map((item) => [item.id, item])),
-      // The warehouse it leaves keeps its name even when it is no longer active.
-      warehouses: new Map(warehouses.filter((warehouse) => warehouse.status === "active" || warehouse.id !== text(input.warehouseId)).map((warehouse) => [warehouse.id, warehouse])),
-    };
-  }
-
   // Writes a change that takes effect now, with the next number. The caller
   // has the order locked. Returns the number.
   async function applyRevision(tx, actor, row, { id: revisionId, changes, amount, reason, record }) {
@@ -562,7 +539,7 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
       execute: async (tx, actor, row) => {
         if (!REVISABLE_PURCHASE_ORDER_STATUSES.includes(row.status)) fail("PURCHASE_ORDER_WORKFLOW_CONFLICT", `Cannot change a purchase order from ${row.status}.`, 409, { entityId: row.id, currentStatus: row.status, currentVersion: row.version });
         refusePendingRevision(row, "changing");
-        const plan = planPurchaseOrderRevision(row, request, await revisionFacts(tx, actor, row, request), { lineIdFactory: idFactory });
+        const plan = planPurchaseOrderRevision(row, request, await purchaseOrderChangeFacts(tx, actor.tenantId, row, request), { lineIdFactory: idFactory });
         if (plan.pricesTouched) assertAuthorized({ actor, permission: "procurement.prices.read", tenantId: actor.tenantId });
         const revisionId = idFactory();
         const asked = { id: revisionId, tenantId: actor.tenantId, purchaseOrderId: row.id, reason, changes: plan.changes, approvalRequired: plan.approvalRequired, amountBefore: plan.amount.from, amountAfter: plan.amount.to, requestedById: actor.user.id };
@@ -617,7 +594,7 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
         // Everything may have been received while the change waited; a closed
         // or cancelled order cannot have a waiting change.
         if (![...REVISABLE_PURCHASE_ORDER_STATUSES, PURCHASE_ORDER_STATUS.FULLY_RECEIVED].includes(row.status)) fail("PURCHASE_ORDER_WORKFLOW_CONFLICT", `Cannot change a purchase order from ${row.status}.`, 409, { entityId: row.id, currentStatus: row.status, currentVersion: row.version });
-        const plan = recheckPurchaseOrderRevision(row, revision, await revisionFacts(tx, actor, row, { addedLines: revision.changes.added, warehouseId: revision.changes.warehouse?.to?.id }));
+        const plan = recheckPurchaseOrderRevision(row, revision, await purchaseOrderChangeFacts(tx, actor.tenantId, row, { addedLines: revision.changes.added, warehouseId: revision.changes.warehouse?.to?.id }));
         const { number } = await applyRevision(tx, actor, row, { id: revision.id, changes: revision.changes, amount: plan.amount, reason: revision.reason, record: ({ number, at }) => tx.purchaseOrderRevision.update({ where: { id: revision.id }, data: { status: "applied", number, effectiveAt: at, ...decided } }) });
         return { action: rule.action, summary: `${rule.summary} purchase order ${row.id}.`, metadata: { ...metadata, revisionNumber: number, ...(check.auditFlag ? { selfApproval: check.auditFlag } : {}) }, result: { revisionId: revision.id, revisionStatus: "applied", revisionNumber: number } };
       },

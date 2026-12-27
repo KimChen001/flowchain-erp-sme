@@ -13,7 +13,11 @@ test('the supplied items add row labels its item and price, and keeps the price 
   const page = read('src/modules/srm/Page.tsx')
   assert.match(page, /<Field label=\{copy\("Item"\)\}>\s*<select\s+aria-label=\{copy\("Select item"\)\}/)
   assert.match(page, /<Field label=\{copy\("Reference price"\)\}>\s*<input\s+aria-label=\{copy\("参考价格"\)\}/)
-  assert.ok(page.includes('{writes.items && relationFormHistoryKey && <div className="mt-2"><PriceHistoryFacts '))
+  // The row opens from the card's Add button and closes again (owner 12/26).
+  assert.ok(page.includes('{writes.items && <Reveal open={addingItem}>'))
+  assert.ok(page.includes('{writes.items && addingItem && relationFormHistoryKey && <div className="mt-2"><PriceHistoryFacts '))
+  // One button per item; making it preferred or inactive is in the row it opens.
+  assert.match(page, /actions=\{<>\s*\{!r\.preferred && <button[^>]*data-testid="supplied-item-set-preferred"/)
   assert.match(read('src/modules/srm/supplierCopy.ts'), /'Item': '物料'/)
 })
 const EN = { decimal: '.', group: ',' }

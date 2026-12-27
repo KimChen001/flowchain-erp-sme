@@ -513,6 +513,8 @@ export function buildTodayWork(sources = {}, { now = new Date(), timeZone = DEFA
     today,
     items: todayWorkResponseRows(items),
     total: items.length,
+    // How many of each kind, also those past the rows the response carries.
+    byKind: items.reduce((counts, item) => ({ ...counts, [item.kind]: (counts[item.kind] || 0) + 1 }), {}),
     overdue: items.filter((item) => item.overdueDays > 0).length,
     // Every row, for the decision items (server/services/decision-item-service.mjs);
     // the response carries only items.

@@ -2,10 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { AlertTriangle, CheckCircle2, Clock3, PackageCheck, Plus } from "lucide-react";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
-import { EntityLink } from "../../components/business/EntityLink";
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { receivingApi, type ReceiptListItem } from "./receivingApi";
@@ -148,48 +147,43 @@ export function ReceivingListPage() {
 
       <ListCard title={tr("收货单列表", "Receipt list")} total={state === "loaded" ? shown.length : undefined} all={state === "loaded" ? rows.length : undefined} shown={pageRows.length} testId="receiving-record-list">
         <div className={tableScrollClass}>
-          <table className={`w-full min-w-[1000px] text-left ${tableBodyTextClass}`}>
+          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} sticky left-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("收货单", "Receipt")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("采购订单", "Purchase order")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("供应商", "Supplier")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("仓库", "Warehouse")}</th>
-                <th className={thRightClass} style={{ color: A.gray1 }}>{tr("合格 / 拒收", "Accepted / rejected")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("到货时间", "Arrival time")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{tr("收货单", "Receipt")}</th>
+                <th className={`${thClass} w-[45%]`} style={{ color: A.gray1 }}>{tr("采购订单", "Purchase order")}</th>
+                <th className={thRightClass} style={{ color: A.gray1 }}>{tr("合格", "Accepted")}</th>
+                <th className={thClass} style={{ color: A.gray1 }}>{tr("到货日期", "Arrival date")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("状态", "Status")}</th>
-                <th className={`${thClass} sticky right-0 z-20 bg-white`} style={{ color: A.gray1 }}>{tr("操作", "Actions")}</th>
               </tr>
             </thead>
             <tbody>
-              {state === "loading" && <ListStateRow colSpan={8} state="loading" />}
-              {state === "error" && <ListStateRow colSpan={8} state="error" title={tr("收货记录加载失败", "Could not load receiving records")} onRetry={() => void load()} />}
+              {state === "loading" && <ListStateRow colSpan={5} state="loading" />}
+              {state === "error" && <ListStateRow colSpan={5} state="error" title={tr("收货记录加载失败", "Could not load receiving records")} onRetry={() => void load()} />}
               {state === "loaded" && shown.length === 0 && (
                 rows.length === 0
-                  ? <ListStateRow colSpan={8} state="empty" title={tr("当前工作区暂无收货记录", "No receipts yet")} detail={tr("在采购订单上收货后，收货单会显示在这里。", "Receipts appear here after you receive against a purchase order.")} />
-                  : <ListStateRow colSpan={8} state="empty" title={tr("没有符合筛选条件的收货单", "No receipts match these filters")} />
+                  ? <ListStateRow colSpan={5} state="empty" title={tr("当前工作区暂无收货记录", "No receipts yet")} detail={tr("在采购订单上收货后，收货单会显示在这里。", "Receipts appear here after you receive against a purchase order.")} />
+                  : <ListStateRow colSpan={5} state="empty" title={tr("没有符合筛选条件的收货单", "No receipts match these filters")} />
               )}
               {state === "loaded" && pageRows.map((row, index) => (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, pageRows.length)}>
-                  <td className={`${tdIdClass} sticky left-0 z-10 bg-white`}>
-                    <BusinessEntityLink entityType="receiving_doc" entityId={row.id} className={tableLinkClass}>
-                      {row.documentNumber || row.id}
-                    </BusinessEntityLink>
-                    {row.receiver && <div className="text-[11px] font-normal" style={{ color: A.sub }}>{row.receiver}</div>}
+                  <td className={`${tdIdClass} max-w-[240px]`}>
+                    <RecordCell title={[row.warehouse?.name, row.warehouse?.code, row.receiver].filter(Boolean).join(" · ")} under={[row.warehouse?.name, row.receiver]}>
+                      <BusinessEntityLink entityType="receiving_doc" entityId={row.id} className={tableLinkClass}>
+                        {row.documentNumber || row.id}
+                      </BusinessEntityLink>
+                    </RecordCell>
                   </td>
-                  <td className={tdNowrapClass}>
-                    <BusinessEntityLink entityType="purchase_order" entityId={row.poId} number={row.poNumber}>
-                      {row.poId || "—"}
-                    </BusinessEntityLink>
-                  </td>
-                  <td className={`${tdNameClass} max-w-[200px] truncate`} title={row.supplierName || undefined}>{row.supplierName || "—"}</td>
-                  <td className={tdNameClass}>
-                    {row.warehouse?.name || "—"}
-                    {row.warehouse?.code && <div className="text-[11px]" style={{ color: A.sub }}>{row.warehouse.code}</div>}
+                  <td className={`${tdNameClass} w-[45%] min-w-[156px] max-w-0`}>
+                    <RecordCell title={row.supplierName || undefined} under={[row.supplierName]}>
+                      <BusinessEntityLink entityType="purchase_order" entityId={row.poId} number={row.poNumber}>
+                        {row.poId || "—"}
+                      </BusinessEntityLink>
+                    </RecordCell>
                   </td>
                   <td className={tdNumericRightClass}>
                     <span className="font-semibold" style={{ color: A.label }}>{quantity(row.acceptedQuantity)}</span>
-                    <span style={{ color: rejected(row) ? STATUS_TONE_COLORS.danger.color : A.gray2 }}> / {quantity(row.rejectedQuantity)}</span>
+                    {rejected(row) && <div className="text-xs" style={{ color: STATUS_TONE_COLORS.danger.color }} data-testid="receipt-rejected">{tr("拒收", "Rejected")} {quantity(row.rejectedQuantity)}</div>}
                   </td>
                   <td className={tdNowrapClass} style={{ color: A.sub }} title={row.arrivedAt || row.createdAt ? formatDateTime(String(row.arrivedAt || row.createdAt)) : undefined}>
                     {row.arrivedAt || row.createdAt ? arrivalDay(String(row.arrivedAt || row.createdAt)) : "—"}
@@ -202,12 +196,6 @@ export function ReceivingListPage() {
                         <StatusChip label={statusLabel(row.workflowStatus)} tone={statusToneOf(row.workflowStatus)} testId="receipt-workflow-status" />
                       )}
                     </div>
-                  </td>
-                  <td className={`${tdNowrapClass} sticky right-0 z-10 bg-white`}>
-                    {/* Not BusinessEntityLink: its "Receipt <number>" name would repeat the number link's. */}
-                    <EntityLink kind="receiving_doc" id={row.id} className={`${rowActionClass.primary} !no-underline`}>
-                      {tr("查看", "View")}
-                    </EntityLink>
                   </td>
                 </tr>
               ))}

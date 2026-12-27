@@ -75,7 +75,7 @@ test('document events read in both languages with their numbers and reasons', ()
 
 test('the audit log page renders summaries and entities through auditSummaries.ts', async () => {
   const page = await read('src/modules/settings/Page.tsx')
-  assert.match(page, /\{auditSummaryText\(entry, language\)\}/)
+  assert.match(page, /summary: \(entry\) => auditSummaryText\(entry, language\)/)
   assert.match(page, /auditEntityIdText\(type, id\)/)
   assert.doesNotMatch(page, /title=\{entry\.entity\.type\}/)
   assert.doesNotMatch(page, /readableSummary\(entry\.summary\)/)

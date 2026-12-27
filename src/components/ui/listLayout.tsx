@@ -1,12 +1,15 @@
-import React, { useLayoutEffect, useRef, useState, useId } from "react";
-import { FileSpreadsheet, Plus, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { A, Card } from "./index";
+import React, { createContext, useContext, useLayoutEffect, useRef, useState, useId } from "react";
+import { ChevronDown, FileSpreadsheet, MoreHorizontal, Plus, RefreshCw, Search, SlidersHorizontal } from "lucide-react";
+import { A, Card, Field, FieldDrawing } from "./index";
+import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { listTableCardsRef } from "./workbenchTable";
 import { useI18n } from "../../i18n/I18n";
 
 // The list page layout every procurement tab shares, taken from the purchase
-// order list: metric cards, a search card with labelled filters, then a list
-// card holding the table. Callers pass copy already in the interface language.
+// order list: a row of numbers, a row with the search, the filters and the
+// page's buttons, then a list card holding the table. The tab above names the
+// page, so none of the three carries a title of its own (owner 12/26).
+// Callers pass copy already in the interface language.
 
 const COPY = {
   reset: ["Reset", "重置"],
@@ -21,7 +24,8 @@ const COPY = {
   hideFilters: ["Hide filters", "收起筛选"],
 } as const;
 
-// The metric cards above a list: two per row on phones, four from 1024 px.
+// The numbers above a list: two per row on phones, else one row that they
+// share evenly (.fc-metric in theme.css).
 export const metricGridClass = "grid grid-cols-2 gap-3 lg:grid-cols-4";
 
 export function useListCopy() {
@@ -53,6 +57,9 @@ export const listButtonClass = {
   danger: `inline-flex h-8 items-center gap-1.5 rounded-lg bg-red-50 px-3 max-sm:h-9 ${buttonType} text-red-700 hover:bg-red-100 disabled:opacity-50`,
 };
 
+// Refresh and Export, on every list: an icon, with its name on hover.
+const iconButtonClass = "inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 active:bg-slate-200 max-sm:h-9 max-sm:w-9";
+
 // Buttons inside a table row: the main one tinted, the others neutral. On a
 // phone the row is a card and these are thumb targets: at least 36 px tall,
 // with room between them (theme.css spaces the card's action row).
@@ -66,19 +73,68 @@ export const rowActionClass = {
   danger: `${rowActionSize} bg-red-50 text-red-700 hover:bg-red-100`,
 };
 
+// A row's More: three dots, its name for a screen reader.
+const rowMenuClass = `${rowActionSize} h-8 w-8 !px-0 text-slate-500 hover:bg-slate-100 hover:text-slate-900 max-sm:w-9`;
+
+// The narrow last column that holds it.
+export const rowMenuCellClass = "fc-menu-cell w-12 whitespace-nowrap py-1 pr-2 text-right";
+
+// Whether anything in the search row narrows the list. Outside a search row
+// it is taken as so.
+const ListNarrowed = createContext(true);
+
+// Reset shows only while there is something to reset. Its place is kept, so
+// the row does not move as one types.
 export function ResetButton({ onClick }: { onClick: () => void }) {
   const say = useListCopy();
-  return <button type="button" onClick={onClick} className={listButtonClass.secondary}>{say("reset")}</button>;
+  const narrowed = useContext(ListNarrowed);
+  return (
+    <button
+      type="button"
+      data-idle={narrowed ? undefined : ""}
+      className={`fc-reset ${listButtonClass.secondary}`}
+      onClick={(event) => {
+        onClick();
+        // The button goes with the filters: a keyboard user lands in the search.
+        if (event.detail === 0) event.currentTarget.closest(".fc-list-search")?.querySelector("input")?.focus();
+      }}
+    >{say("reset")}</button>
+  );
+}
+
+// A control holds something other than what it starts with: text, a date, a
+// tick, or any choice but the first.
+function narrows(control: HTMLInputElement | HTMLSelectElement) {
+  if (control instanceof HTMLSelectElement) return control.selectedIndex > 0;
+  if (control.type === "checkbox" || control.type === "radio") return control.checked;
+  return control.type !== "hidden" && control.type !== "file" && control.value !== "";
+}
+
+// A record in a list's first column: its name, with its code and what else
+// says which one it is on a second line.
+// `tail` closes the line under it and is never cut: what tells two rows of
+// the same record apart, such as the bin.
+export function RecordCell({ children, under, tail, title }: { children: React.ReactNode; under?: Array<React.ReactNode>; tail?: string; title?: string }) {
+  const parts = (under || []).filter((part) => part !== null && part !== undefined && part !== "");
+  const line = parts.map((part, index) => <React.Fragment key={index}>{index ? " · " : ""}{part}</React.Fragment>);
+  return (
+    <div className="min-w-0" title={title}>
+      <div className="truncate font-medium" style={{ color: A.label }}>{children}</div>
+      {tail
+        ? <div className="flex min-w-0 text-xs font-normal" style={{ color: A.sub }}>{parts.length > 0 && <span className="truncate">{line}</span>}<span className="shrink-0 whitespace-pre">{parts.length ? " · " : ""}{tail}</span></div>
+        : parts.length > 0 && <div className="truncate text-xs font-normal" style={{ color: A.sub }}>{line}</div>}
+    </div>
+  );
 }
 
 export function RefreshButton({ onClick }: { onClick: () => void }) {
   const say = useListCopy();
-  return <button type="button" onClick={onClick} className={listButtonClass.secondary}><RefreshCw size={13} />{say("refresh")}</button>;
+  return <button type="button" onClick={onClick} className={iconButtonClass} aria-label={say("refresh")} title={say("refresh")}><RefreshCw size={14} /></button>;
 }
 
 export function ExportButton({ onClick }: { onClick: () => void }) {
   const say = useListCopy();
-  return <button type="button" onClick={onClick} className={listButtonClass.export}><FileSpreadsheet size={13} />{say("export")}</button>;
+  return <button type="button" onClick={onClick} className={iconButtonClass} aria-label={say("export")} title={say("export")}><FileSpreadsheet size={14} /></button>;
 }
 
 // Retry under a page that could not read its record: the secondary button
@@ -93,6 +149,59 @@ export function PrimaryButton({ onClick, children, testId }: { onClick: () => vo
   return <button type="button" onClick={onClick} className={listButtonClass.primary} data-testid={testId}><Plus size={13} />{children}</button>;
 }
 
+type ControlProps = { id?: string; type?: string; placeholder?: string; className?: string; style?: React.CSSProperties; ref?: React.Ref<HTMLSelectElement> };
+const filterBoxClass = "h-8 rounded-lg border border-slate-200 bg-white text-[13px] leading-5 max-md:h-9";
+
+// A choice in the filter row: it shows its own name until something is
+// chosen, then the choice, in blue. The real select lies over it, unseen, so
+// the keyboard, a screen reader and a phone's own picker work as before.
+function FilterSelect({ name, select }: { name: string; select: React.ReactElement<ControlProps> }) {
+  const fallbackId = useId();
+  const id = select.props.id || fallbackId;
+  const ref = useRef<HTMLSelectElement>(null);
+  const [chosen, setChosen] = useState("");
+  useLayoutEffect(() => {
+    const element = ref.current;
+    setChosen(element && element.selectedIndex > 0 ? element.selectedOptions[0]?.text || "" : "");
+  });
+  return (
+    <div className={`relative inline-flex max-w-56 items-center gap-1 px-2.5 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-blue-500 ${filterBoxClass} ${chosen ? "!border-blue-200 !bg-blue-50 font-medium text-blue-700" : "text-slate-700 hover:bg-slate-50"}`} data-testid="list-filter">
+      <label htmlFor={id} className="sr-only">{name}</label>
+      <span aria-hidden="true" className="truncate">{chosen || name}</span>
+      <ChevronDown size={13} aria-hidden="true" className="opacity-60" />
+      {React.cloneElement(select, { id, ref, className: "absolute inset-0 h-full w-full cursor-pointer opacity-0", style: undefined })}
+    </div>
+  );
+}
+
+// One field of the filter row, without a label above it: a text field says
+// what it takes, a date keeps its name beside it.
+function FilterField({ field, first }: { field: React.ReactNode; first: boolean }) {
+  const copy = useWorkspaceCopy();
+  const fallbackId = useId();
+  if (!React.isValidElement<{ label: string; children: React.ReactNode }>(field) || field.type !== Field) {
+    return <FieldDrawing.Provider value={(props) => <FilterField field={<Field {...props} />} first={first} />}>{field}</FieldDrawing.Provider>;
+  }
+  const name = copy(field.props.label);
+  const control = React.isValidElement<ControlProps>(field.props.children) ? field.props.children : null;
+  if (control?.type === "select") return <FilterSelect name={name} select={control} />;
+  const size = first ? "w-full min-w-48 flex-1 md:max-w-80 lg:min-w-40" : "w-36";
+  if (control?.type !== "input") return <div className={`${size} [&>div>label:first-child]:sr-only`}><FieldDrawing.Provider value={null}>{field}</FieldDrawing.Provider></div>;
+  const id = control.props.id || fallbackId;
+  const date = control.props.type === "date";
+  // A sample number (PO-202611-0001) does not say what the field is.
+  const hint = control.props.placeholder;
+  return (
+    <div className={date ? "inline-flex items-center gap-1.5" : `relative ${size}`}>
+      <label htmlFor={id} className={date ? "text-xs text-slate-600" : "sr-only"}>{name}</label>
+      {first && !date && <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-500" />}
+      {React.cloneElement(control, { id, style: undefined, placeholder: !hint || /\d/.test(hint) ? name : hint, className: `${filterBoxClass} ${date ? "px-2" : `w-full ${first ? "pl-8 pr-2.5" : "px-2.5"}`}` })}
+    </div>
+  );
+}
+
+// The search, the filters and the page's buttons in one row that wraps.
+// `title` and `subtitle` are read out, not drawn: the tab names the page.
 // Below 768 px only the first field (the search) shows; the other filters
 // open from a Filters button. The button counts the filters in use
 // (`activeFilters`), never the fields it hides, so "Filters (2)" means two
@@ -108,34 +217,54 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
   const [filtersOpen, setFiltersOpen] = useState(false);
   const moreFiltersId = useId();
   const [first, ...rest] = React.Children.toArray(children);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const [narrowed, setNarrowed] = useState(false);
+  // Read from the controls themselves, so every list follows one rule. A
+  // filter a link brought in the address, with no control here, counts too.
+  const readRow = () => {
+    const controls = [...(rowRef.current?.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select") || [])].filter((control) => !actionsRef.current?.contains(control));
+    const inAddress = [...new URLSearchParams(window.location.search)].some(([key, value]) => value !== "" && !["page", "tab", "sort"].includes(key));
+    setNarrowed(activeFilters > 0 || inAddress || controls.some(narrows));
+  };
+  useLayoutEffect(readRow);
   return (
-    <Card className="p-4 sm:p-5">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="fc-section-title" style={{ color: A.label }}>{title}</h2>
-          {subtitle && <div className="mt-1 text-xs" style={{ color: A.sub }}>{subtitle}</div>}
-        </div>
-        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+    <Card className="fc-list-search p-2.5">
+      <h2 className="sr-only">{title}</h2>
+      {subtitle && <p className="sr-only">{subtitle}</p>}
+      <div ref={rowRef} onInput={readRow} className="flex flex-wrap items-center gap-2" data-testid="list-search-fields">
+        <FilterField field={first} first />
+        {rest.length > 0 && <div id={moreFiltersId} className={filtersOpen ? "contents" : "hidden md:contents"} data-testid="list-search-more-filters">{rest.map((field, index) => <FilterField key={index} field={field} first={false} />)}</div>}
+        {rest.length > 0 && (
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            aria-controls={moreFiltersId}
+            onClick={() => setFiltersOpen((open) => !open)}
+            className={`md:hidden ${listButtonClass.secondary}`}
+            data-testid="list-search-filters-toggle"
+          >
+            <SlidersHorizontal size={13} />
+            {/* On a phone the icon alone, so the search and the page's icons share its row. */}
+            <span className={filtersOpen || activeFilters > 0 ? "" : "max-sm:sr-only"}>{filtersOpen ? say("hideFilters") : activeFilters > 0 ? say("filters", { count: activeFilters }) : say("filtersNone")}</span>
+          </button>
+        )}
+        {actions && <div ref={actionsRef} className="ml-auto flex flex-wrap items-center justify-end gap-1"><ListNarrowed.Provider value={narrowed}>{actions}</ListNarrowed.Provider></div>}
       </div>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4" data-testid="list-search-fields">
-        {first}
-        {rest.length > 0 && <div id={moreFiltersId} className={filtersOpen ? "contents" : "hidden md:contents"} data-testid="list-search-more-filters">{rest}</div>}
-      </div>
-      {rest.length > 0 && (
-        <button
-          type="button"
-          aria-expanded={filtersOpen}
-          aria-controls={moreFiltersId}
-          onClick={() => setFiltersOpen((open) => !open)}
-          className={`mt-3 md:hidden ${listButtonClass.secondary}`}
-          data-testid="list-search-filters-toggle"
-        >
-          <SlidersHorizontal size={13} />
-          {filtersOpen ? say("hideFilters") : activeFilters > 0 ? say("filters", { count: activeFilters }) : say("filtersNone")}
-        </button>
-      )}
     </Card>
   );
+}
+
+// A click anywhere on a row opens its record, as its number or name does, so
+// no row needs a View button. Buttons, links and boxes in the row keep their
+// own click, and dragging over text to copy it opens nothing.
+function openRow(event: React.MouseEvent<HTMLElement>) {
+  const target = event.target as HTMLElement;
+  if (event.defaultPrevented || target.closest("a, button, input, select, textarea, label, summary, details")) return;
+  if (window.getSelection()?.toString()) return;
+  const row = target.closest<HTMLElement>('tr[data-card-row="record"]');
+  const link = row && event.currentTarget.contains(row) ? row.querySelector<HTMLElement>(':scope > [data-card-role="title"] a[href]') : null;
+  link?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey }));
 }
 
 // A list's count line: `total` is the rows the filters match, `shown` the
@@ -154,14 +283,16 @@ export function ListCard({ title, total, all, shown, right, children, testId }: 
   const say = useListCopy();
   return (
     <Card data-testid={testId}>
-      <div className="flex flex-wrap items-center gap-3 px-4 py-3.5 sm:px-5" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
-        <div>
-          <div className="text-sm font-semibold" style={{ color: A.label }}>{title}</div>
-          {total !== undefined && <div className="mt-0.5 text-[11px]" style={{ color: A.sub }} data-testid="list-count">{all !== undefined && all !== total ? say("matching", { total, all, shown: shown ?? total }) : say("shown", { total, shown: shown ?? total })}</div>}
+      {/* Under a search row the title only repeats the tab, so theme.css
+          leaves it to screen readers (.fc-list-title). */}
+      <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{title}</div>
+          {total !== undefined && <div className="text-xs" style={{ color: A.sub }} data-testid="list-count">{all !== undefined && all !== total ? say("matching", { total, all, shown: shown ?? total }) : say("shown", { total, shown: shown ?? total })}</div>}
         </div>
         {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
       </div>
-      <div ref={listTableCardsRef}>{children}</div>
+      <div ref={listTableCardsRef} className="fc-open-rows" onClick={openRow}>{children}</div>
     </Card>
   );
 }
@@ -177,11 +308,16 @@ export { listTableCardsRef };
 // the page scrolls.
 export function RowMenu({ label, children, testId }: { label: string; children: React.ReactNode; testId?: string }) {
   return (
-    <RowPopover summary={label} summaryClassName={rowActionClass.neutral} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={testId}>
-      {children}
+    <RowPopover summary={<><MoreHorizontal size={16} aria-hidden="true" /><span className="sr-only">{label}</span></>} summaryClassName={rowMenuClass} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={testId}>
+      <InRowMenu.Provider value={true}>{children}</InRowMenu.Provider>
     </RowPopover>
   );
 }
+const InRowMenu = createContext(false);
+export const rowMenuItemClass = "flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left !text-[13px] font-normal !no-underline hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
+// An action that brings its own button (Return to supplier, Create credit
+// note) is a line of the menu it stands in, and its button anywhere else.
+export const useActionClass = (button: string = listButtonClass.secondary) => (useContext(InRowMenu) ? rowMenuItemClass : button);
 
 // A small panel opened from a row (a menu, a preview), placed like RowMenu.
 export function RowPopover({ summary, summaryClassName, panelClassName, closeOnClick = false, children, testId }: { summary: React.ReactNode; summaryClassName: string; panelClassName: string; closeOnClick?: boolean; children: React.ReactNode; testId?: string }) {
@@ -292,6 +428,18 @@ export function ListStateBlock({ testId, ...content }: ListState) {
     <div className="px-4 py-12 text-center text-sm" style={{ color: A.sub }} role={content.state === "error" ? "alert" : undefined} data-testid={testId}>
       <ListStateContent {...content} />
     </div>
+  );
+}
+
+// A list before its first record: one card that says so, with the way to
+// start, in place of a search over an empty table.
+export function NothingYet({ title, detail, children, testId = "nothing-yet" }: { title: string; detail?: string; children?: React.ReactNode; testId?: string }) {
+  return (
+    <Card className="px-6 py-12 text-center" data-testid={testId}>
+      <p className="text-sm font-semibold" style={{ color: A.label }}>{title}</p>
+      {detail && <p className="mx-auto mt-1 max-w-md text-xs" style={{ color: A.sub }}>{detail}</p>}
+      {children && <div className="mt-4 flex flex-wrap justify-center gap-2">{children}</div>}
+    </Card>
   );
 }
 

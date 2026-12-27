@@ -131,7 +131,7 @@ test('the dates parameter: lineId:day pairs of real days, sorted when written', 
 
 // The narrow read over a stand-in database: what it asks for, and how it sets
 // the answer out through the inventory page's allocation model.
-function fakePrisma({ shipments = [], warehouses = [{ id: 'WH-1' }, { id: 'WH-2' }] } = {}) {
+function fakePrisma({ shipments = [], imported = [], warehouses = [{ id: 'WH-1' }, { id: 'WH-2' }] } = {}) {
   const calls = {}
   const record = (name, value) => async (args) => { calls[name] = args; return typeof value === 'function' ? value(args) : value }
   const prisma = {
@@ -151,9 +151,10 @@ function fakePrisma({ shipments = [], warehouses = [{ id: 'WH-1' }, { id: 'WH-2'
         { id: 'M1', sku: 'SKU-1040', itemId: 'I-1', orderedQuantity: '25.0000', receivedQuantity: '0.0000', unit: 'pcs', metadata: {} },
       ] },
     ]) },
-    salesOrderLine: { findMany: record('sales', [
+    // Asked twice: for open orders, and for what left on imported ones.
+    salesOrderLine: { findMany: (args) => (args.where.importedShippedOn ? record('imported', imported) : record('sales', [
       { sku: 'SKU-1040', orderedQuantity: '30.0000', fulfilledQuantity: '5.0000', reservedQuantity: '5.0000', salesOrder: { id: 'SO-1', promisedDate: new Date('2026-11-22T00:00:00Z') } },
-    ]) },
+    ]))(args) },
     warehouse: { findMany: record('warehouses', warehouses) },
     shipmentLine: { findMany: record('shipments', shipments) },
   }
@@ -167,7 +168,7 @@ test('the narrow read: the SKUs\' stock in the reader\'s warehouses, their commi
   assert.deepEqual(calls.balances.where, { tenantId: 'tenant-s', sku: { in: ['SKU-1040'] }, warehouseId: { in: ['WH-1', 'WH-2'] } })
   assert.deepEqual(calls.items.where, { tenantId: 'tenant-s', sku: { in: ['SKU-1040'] } })
   assert.deepEqual(calls.orders.where.status, { in: ['issued', 'pending_approval'] })
-  assert.deepEqual(calls.sales.where.salesOrder, { tenantId: 'tenant-s', workflowStatus: { notIn: ['draft', 'cancelled', 'canceled'] }, fulfillmentStatus: { not: 'fully_fulfilled' } })
+  assert.deepEqual(calls.sales.where.salesOrder, { tenantId: 'tenant-s', workflowStatus: { notIn: ['draft', 'cancelled', 'canceled', 'closed'] }, fulfillmentStatus: { not: 'fully_fulfilled' } })
   // On hand 50 + 20 (available where on hand is missing) less 10 reserved.
   assert.deepEqual(read.items, [{ sku: 'SKU-1040', itemName: 'Bracket', unit: 'pcs', available: 60, reorderPoint: 100 }])
   // The committed line's 60 left; the box line is in another unit and left
@@ -187,8 +188,13 @@ test('the narrow read: the shipped rate, unrounded, only for a reader of every w
   assert.equal(all.rates.get('SKU-1040'), 370 / 90)
   assert.equal(all.demand, null)
   assert.equal(every.calls.sales, undefined)
+  // What left on imported orders counts too, by the day it left there.
+  const imported = [{ itemId: 'I-1', unit: 'pcs', fulfilledQuantity: '80.0000', importedShippedOn: new Date('2026-11-05T00:00:00Z') }, { itemId: 'I-1', unit: 'box', fulfilledQuantity: '9.0000', importedShippedOn: new Date('2026-11-05T00:00:00Z') }]
+  const withHistory = await readSupplierReplyStockInputs({ prisma: fakePrisma({ shipments, imported }).prisma, tenantId: 'tenant-s', today, timeZone: 'America/New_York', skus: ['SKU-1040'], warehouseIds: null, salesOrdersVisible: false })
+  assert.equal(withHistory.rates.get('SKU-1040'), 450 / 90)
   const some = fakePrisma({ shipments })
   const part = await readSupplierReplyStockInputs({ prisma: some.prisma, tenantId: 'tenant-s', today, timeZone: 'America/New_York', skus: ['SKU-1040'], warehouseIds: ['WH-1'], salesOrdersVisible: false })
   assert.equal(part.rates.size, 0)
   assert.equal(some.calls.shipments, undefined)
+  assert.equal(some.calls.imported, undefined)
 })

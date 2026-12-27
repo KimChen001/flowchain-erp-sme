@@ -73,9 +73,7 @@ const COPY: Record<string, [string, string]> = {
   failed: ["The purchase order could not be updated", "采购订单更新失败"],
   issueNote: ["Print or save the PO document and send it yourself, then mark it issued.", "请打印或另存采购订单文件并自行发送，然后标记为已下达。"],
   receive: ["Receive", "收货"],
-  receiveNote: ["Record goods that arrived against this PO.", "登记该采购订单的到货。"],
   changed: ["This purchase order was changed elsewhere, so nothing was done. It has been reloaded; check it and try again.", "该采购订单已在别处被更改，本次操作未执行。页面已重新加载，请核对后重试。"],
-  billNote: ["Supplier invoices are paid only after the three-way match.", "采购发票须在三单匹配后才能付款。"],
 };
 
 // The step that moves the order forward is the page's one primary button.
@@ -205,7 +203,7 @@ export function usePurchaseOrderEntryRules() {
   };
 }
 
-export function PurchaseOrderReceiveAction({ poId, status, showNote = true }: { poId: string; status: string; showNote?: boolean }) {
+export function PurchaseOrderReceiveAction({ poId, status }: { poId: string; status: string }) {
   const { language } = useI18n();
   const tr = (key: string) => COPY[key][language === "en-US" ? 0 : 1];
   const rules = usePurchaseOrderEntryRules();
@@ -221,24 +219,18 @@ export function PurchaseOrderReceiveAction({ poId, status, showNote = true }: { 
       >
         {tr("receive")}
       </button>
-      {showNote && <span className="text-[11px] text-slate-500">{tr("receiveNote")}</span>}
     </div>
   );
 }
 
-// The notes for the actions the PO header shows, in the order of its buttons,
-// for a page that shows them under the buttons instead of between them. Same
-// conditions as the buttons; billable is whether a supplier invoice can be
-// recorded for the order's status. nothingToInvoice: every line is already
-// invoiced, so the page shows no supplier invoice entry and no note for it.
-export function usePurchaseOrderActionNotes({ status, version, nothingToInvoice = false }: { status: string; version?: number; nothingToInvoice?: boolean }) {
+// What a person has to do outside FlowChain before an action, for a page that
+// shows it under the buttons: an order is sent by hand before it is marked
+// issued. The other buttons say what they do.
+export function usePurchaseOrderActionNotes({ status, version }: { status: string; version?: number }) {
   const { language } = useI18n();
   const tr = (key: string) => COPY[key][language === "en-US" ? 0 : 1];
   const permissions = usePermissionSet();
-  const rules = usePurchaseOrderEntryRules();
   const notes: string[] = [];
-  if (rules.canReceive(status)) notes.push(tr("receiveNote"));
   if (Number.isInteger(version) && (ACTIONS_BY_STATUS[status] || []).includes("issue") && permissions?.has(PERMISSION.issue(status))) notes.push(tr("issueNote"));
-  if (rules.canRecordBill(status) && !nothingToInvoice) notes.push(tr("billNote"));
   return notes;
 }

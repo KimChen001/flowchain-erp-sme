@@ -128,9 +128,15 @@ export function createDbAuditLogRepository({ env = process.env, prisma } = {}) {
     listAuditEntries: async (filters = {}) => {
       const client = await resolvePrisma({ env, prisma })
       const limit = Math.min(200, Math.max(1, Number(filters.limit || 100)))
+      // Entries written in one transaction share their time: the id settles the
+      // order, so a page starts where the last one ended.
+      const older = filters.before ? new Date(filters.before) : null
       const records = await client.auditLog.findMany({
-        where: whereFromFilters(filters),
-        orderBy: { createdAt: 'desc' },
+        where: {
+          ...whereFromFilters(filters),
+          ...(older ? { OR: [{ createdAt: { lt: older } }, { createdAt: older, id: { lt: text(filters.beforeId) } }] } : {}),
+        },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: limit,
       })
       return records.map(mapAuditRecord)

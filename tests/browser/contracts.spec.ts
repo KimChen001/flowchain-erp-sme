@@ -125,7 +125,7 @@ test("a manager records a draft, activates it and adds the signed file; Ending s
 
   // Ending soon lists it by its key date, with what each state means.
   await page.goto("/app/contracts/ending");
-  await expect(page.getByTestId("contracts-ending-explained")).toContainText("The end date is inside the reminder window");
+  await expect(page.getByTestId("contracts-ending-explained").getByRole("link", { name: /^Ending soon: [1-9]/ })).toHaveAttribute("title", /^The end date is inside the reminder window/);
   await page.getByLabel("Search contracts", { exact: true }).fill(stamp);
   const row = page.getByTestId("contract-row").filter({ hasText: number });
   await expect(row).toHaveCount(1);
@@ -196,7 +196,7 @@ test("the contract pages read in Chinese", async ({ page }) => {
   await expect(page.getByTestId("contract-action-renew")).toHaveText("续约");
 
   await page.goto("/app/contracts/ending");
-  await expect(page.getByTestId("contracts-ending-explained")).toContainText("除非在通知截止日前发出通知");
+  await expect(page.getByTestId("contracts-ending-explained").getByRole("link", { name: /除非在通知截止日前发出通知/ })).toBeVisible();
 });
 
 test("a change made meanwhile is refused and offered for reload", async ({ page }) => {

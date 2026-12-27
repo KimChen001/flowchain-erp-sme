@@ -14,17 +14,19 @@ test('sales order list exposes the canonical order number as a business link', (
 
   assert.match(source, /BusinessEntityLink entityType="sales_order" entityId=\{row\.id\}/)
   assert.match(source, /\{row\.orderNumber\}/)
-  assert.match(source, />\s*\{copy\("查看"\)\}\s*<\/Link>/)
+  // The number opens the order, and so does a click on its row: no View button.
+  assert.doesNotMatch(source, />\s*\{copy\("查看"\)\}\s*<\/Link>/)
   assert.match(source, /销售订单查询/)
 })
 
 test('sales detail presents business-facing Chinese section names', () => {
   const source = readSource('src', 'modules', 'sales', 'OutboundWorkbench.tsx')
 
-  for (const label of ['关联记录', '订单证据与时间线', '履约一致性检查', '发货证据与时间线']) {
+  for (const label of ['发货与发票', '时间线', '履约一致性检查', '分配与库存流水']) {
     assert.match(source, new RegExp(label))
   }
-  for (const removedLabel of ['Smart Links', 'Evidence Timeline', 'Outbound Reconciliation', 'Reconciliation & AI Explain']) {
+  // The order's records are named once: no chips that repeat the sections.
+  for (const removedLabel of ['关联记录', '一致性检查与辅助说明', 'Smart Links', 'Evidence Timeline', 'Outbound Reconciliation', 'Reconciliation & AI Explain']) {
     assert.doesNotMatch(source, new RegExp(removedLabel))
   }
 })
@@ -49,8 +51,8 @@ test('sales order detail confirms a hold and shows unit prices as money', () => 
   // Hold asks first, as Cancel order does; it never posts from the click.
   assert.match(source, /const dialog = useConfirm\(\)/)
   assert.match(source, /async function holdOrder\(\)[\s\S]*?await dialog\.confirm\([\s\S]*?if \(confirmed\) await lifecycle\("hold"\)/)
-  assert.match(source, /onClick=\{\(\) => void holdOrder\(\)\}/)
-  assert.doesNotMatch(source, /onClick=\{\(\) => void lifecycle\("hold"\)\}/)
+  assert.match(source, /testId: "hold-sales-order", label: copy\("暂停订单"\), run: \(\) => void holdOrder\(\)/)
+  assert.doesNotMatch(source, /\(\) => void lifecycle\("hold"\)/)
   assert.match(source, /\{dialog\.element\}/)
   // "Unit price $180.00", not "Unit price 180 USD".
   assert.match(source, /say\("Unit price", "单价"\)\} \$\{formatLocaleAmount\(Number\(line\.unitPrice\), data\.order\.currency, locale/)

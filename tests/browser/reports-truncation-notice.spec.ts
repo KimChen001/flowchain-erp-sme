@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test, type Page } from '@playwright/test'
 import * as XLSX from 'xlsx'
+import { reportMenu } from './report-page'
 
 async function login(page: Page, language: 'en-US' | 'zh-CN') {
   const response = await page.request.post('/api/auth/login', { data: { email: 'manager@example.com', name: 'Ignored', company: 'Ignored' } })
@@ -124,7 +125,7 @@ test('the workbook holds every row while the page loads only the first ones', as
   await expect(page.getByTestId('bi-dashboard')).not.toContainText('PO-EVERY-016')
   expect(asked.some(body => body.export)).toBe(false)
   const downloaded = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await reportMenu(page, 'Export')
   const workbook = XLSX.read(await readFile((await (await downloaded).path())!), { type: 'buffer' })
   expect(asked.at(-1)).toMatchObject({ export: true, filters: { currency: 'USD' } })
   const detail = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets['Detail data'])

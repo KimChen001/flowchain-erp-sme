@@ -11,10 +11,11 @@ import { fetchAiRuntimeReadiness, type AiRuntimeReadiness } from "./aiRuntimeGat
 import { AssistantV2Answer } from "./v2/AssistantV2Answer";
 import { AboutReportBar } from "./v2/AboutReportBar";
 import { AttentionRows, type AttentionFact } from "./v2/AttentionRows";
+import { openingFindings, type ReportFinding } from "./v2/ReportFindingRow";
 import type { AssistantOpenPage } from "./PageHelp";
 import { aboutReportContext, aboutReportStarters, type AboutReport } from "./v2/aboutReport";
 import { emptyAssistantV2Message, finishAssistantV2Message, foldAssistantV2Event, type AssistantV2Message } from "./v2/foldEvents";
-import type { PrReceipt, RecordActionReceipt, ReorderPointsReceipt, SetupReceipt } from "./v2/parts/types";
+import type { PrReceipt, CardReceipt, ReorderPointsReceipt, SetupReceipt } from "./v2/parts/types";
 import { setupCreatedRecords } from "./v2/parts/SetupRecordsPart";
 import { assistantV2Failure, newThreadId, streamAssistantV2, type AssistantV2FormResult } from "./v2/streamClient";
 import { previousTurnsOf } from "./v2/previousTurns";
@@ -176,6 +177,7 @@ export default function FloatingAiAssistant({
   activeContext,
   openSignal,
   page = null,
+  findings = [],
   pageQuestion = null,
   onPageQuestionTaken,
   userName,
@@ -188,6 +190,8 @@ export default function FloatingAiAssistant({
   // The open page, when the assistant can explain it, and the question its
   // "Explain this page" button asked (a new object for each press).
   page?: AssistantOpenPage | null;
+  // What stands out on the open report.
+  findings?: ReportFinding[];
   pageQuestion?: { text: string } | null;
   onPageQuestionTaken?: () => void;
   userName?: string | null;
@@ -226,7 +230,7 @@ export default function FloatingAiAssistant({
   const [setupReceipts, setSetupReceipts] = useState<Record<string, SetupReceipt>>({});
   const reportedSetupRef = useRef(new Set<string>());
   // Record card receipts by card id, and the steps already reported.
-  const [actionReceipts, setActionReceipts] = useState<Record<string, RecordActionReceipt>>({});
+  const [actionReceipts, setActionReceipts] = useState<Record<string, CardReceipt>>({});
   const reportedActionsRef = useRef(new Set<string>());
   const [pointReceipts, setPointReceipts] = useState<Record<string, ReorderPointsReceipt>>({});
   // What readiness last said: whether the assistant answers here (with the
@@ -236,7 +240,7 @@ export default function FloatingAiAssistant({
   const [readiness, setReadiness] = useState<AiRuntimeReadiness | null>(null);
   const readinessRequestedRef = useRef(false);
   // What Today's read says needs attention, for the welcome; null until read.
-  const [attention, setAttention] = useState<AttentionFact[] | null>(null);
+  const [todayFacts, setAttention] = useState<AttentionFact[] | null>(null);
   // The user's saved conversations (decision V2-12): the history view, the
   // list (null until read), and a delete waiting for its second click.
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -318,6 +322,8 @@ export default function FloatingAiAssistant({
 
   const minimizeAssistant = () => setOpen(false);
   const restoreAssistant = () => setOpen(true);
+  // On a report, what stands out there; anywhere else, what Today holds.
+  const attention = findings.length ? openingFindings(findings).map((finding) => ({ ...finding, onOpen: docked ? undefined : minimizeAssistant })) : todayFacts;
   // Docked beside the page, the assistant stays open next to the record it
   // opened; covering the page, it gets out of the way.
   const minimizeAfterNavigate: AiNavigate = (moduleId, focusTarget, options) => {
@@ -395,6 +401,7 @@ export default function FloatingAiAssistant({
   // The lines that say what needs attention stand in for the first two cards
   // (what to handle first, overdue orders), so the welcome stays short. Their
   // place is held while Today is read, so no card moves under the pointer.
+  // On a report they say what stands out there instead.
   const attentionShown = !about && !notice && !setupStarters && attention?.length !== 0;
   const firstCard = attentionShown ? 2 : 0;
   const news = instructionsHere ? instructionNews(instructions?.rules) : [];
@@ -516,8 +523,8 @@ export default function FloatingAiAssistant({
     setSetupReceipts((current) => ({ ...current, [formId]: receipt }));
   }
 
-  // Each step taken in a record card, reported once, with the next question.
-  function recordActionReceipt(cardId: string, receipt: RecordActionReceipt) {
+  // Each step taken in a record or order change card, reported once, with the next question.
+  function recordActionReceipt(cardId: string, receipt: CardReceipt) {
     const fresh = receipt.steps.filter((step) => !reportedActionsRef.current.has(step.actionId));
     for (const step of fresh) reportedActionsRef.current.add(step.actionId);
     if (fresh.length) pendingFormResultsRef.current = [...pendingFormResultsRef.current, ...fresh.map((step) => ({ actionId: step.actionId, type: receipt.type, id: receipt.id, action: step.action }))];
