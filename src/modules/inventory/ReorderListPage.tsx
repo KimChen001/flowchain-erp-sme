@@ -412,8 +412,8 @@ function SetReorderPointDialog({ row, forecast, t, onClose, onSaved }: { row: Re
       const { item } = await apiJson<{ item: { version?: number } }>(path);
       await apiJson(path, { method: "PATCH", body: JSON.stringify({ reorderPoint: next, baseUnit: row.unit, expectedVersion: item?.version ?? 1 }) });
       onSaved(next);
-    } catch (cause: any) {
-      setError(t("dialogError", { message: cause?.message || "" }));
+    } catch (cause) {
+      setError(t("dialogError", { message: apiErrorText(cause, t.language, ["Try again in a moment.", "请稍后重试。"]) }));
       setSaving(false);
     }
   };

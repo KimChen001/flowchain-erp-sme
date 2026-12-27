@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
+import { apiErrorText } from "../../lib/apiErrorText";
 import { A, FoldCard } from "../../components/ui";
 import { RequiredMark, fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
 import { listButtonClass, rowActionClass } from "../../components/ui/listLayout";
@@ -100,7 +101,7 @@ export function TierForm({ supplier, onSaved, onCancel, className = "" }: { supp
       toast.success(t(reviewing ? "Review recorded" : "Tier saved"));
       await onSaved();
     } catch (error) {
-      setErrors(error instanceof ApiError && error.details.length ? error.details : [{ message: error instanceof Error ? error.message : "Could not save. Please try again." }]);
+      setErrors(error instanceof ApiError && error.details.length ? error.details : [{ message: apiErrorText(error, language, ["Could not save. Please try again.", t("Could not save. Please try again.")]) }]);
     } finally { setSaving(false); }
   };
   const fieldError = (field: string) => errors.find((error) => error.field === field)?.message;
@@ -173,7 +174,7 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged }: { supplier: 
       setEditing(null);
       await onChanged();
     } catch (error) {
-      setErrors(error instanceof ApiError && error.details.length ? error.details : [{ message: error instanceof Error ? error.message : "Could not save. Please try again." }]);
+      setErrors(error instanceof ApiError && error.details.length ? error.details : [{ message: apiErrorText(error, language, ["Could not save. Please try again.", t("Could not save. Please try again.")]) }]);
     } finally { setSaving(false); }
   };
   const fieldError = (field: string) => errors.find((error) => error.field === field)?.message;

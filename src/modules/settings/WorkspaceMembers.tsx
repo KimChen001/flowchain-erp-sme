@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Copy, Send, UserCheck, UserX } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
+import { apiErrorText } from "../../lib/apiErrorText";
+import { MEMBER_PROBLEMS } from "./accessProblems";
 import { Card, useConfirm } from "../../components/ui";
 import { StatusChip, listButtonClass } from "../../components/ui/listLayout";
 import { useI18n } from "../../i18n/I18n";
@@ -49,6 +51,9 @@ export default function WorkspaceMembers({ access }: { access?: MemberAccess }) 
   const [openMembers, setOpenMembers] = useState<string[]>([]);
   const confirmDialog = useConfirm();
 
+  // A failure in the interface language, never the server's own sentence.
+  const failText = (error: unknown, english: string, chinese: string) => apiErrorText(error, language, [english, chinese], MEMBER_PROBLEMS);
+
   const load = useCallback(async () => {
     try {
       const context = await apiJson<{ effectivePermissions?: string[]; userId?: string; user?: { id: string } }>("/api/authorization/context");
@@ -64,7 +69,7 @@ export default function WorkspaceMembers({ access }: { access?: MemberAccess }) 
       setInvitations(invites.invitations);
     } catch (error) {
       setPermissions((current) => current || new Set());
-      setNotice(error instanceof Error ? error.message : tr("Members could not be loaded.", "成员加载失败。"));
+      setNotice(failText(error, "Members could not be loaded.", "成员加载失败。"));
     }
   }, [en]);
   useEffect(() => { void load(); }, [load]);
@@ -86,7 +91,7 @@ export default function WorkspaceMembers({ access }: { access?: MemberAccess }) 
       setEmail("");
       await load();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : tr("The invitation could not be created.", "邀请创建失败。"));
+      setNotice(failText(error, "The invitation could not be created.", "邀请创建失败。"));
     } finally { setBusy(""); }
   };
   const revoke = async (invitation: Invitation) => {
@@ -100,7 +105,7 @@ export default function WorkspaceMembers({ access }: { access?: MemberAccess }) 
     if (!confirmed) return;
     setBusy(invitation.id); setNotice("");
     try { await apiJson(`/api/workspace/invitations/${encodeURIComponent(invitation.id)}/revoke`, { method: "POST", body: JSON.stringify({}) }); await load(); }
-    catch (error) { setNotice(error instanceof Error ? error.message : tr("The invitation could not be revoked.", "邀请撤销失败。")); }
+    catch (error) { setNotice(failText(error, "The invitation could not be revoked.", "邀请撤销失败。")); }
     finally { setBusy(""); }
   };
   const setStatus = async (member: Member, status: "active" | "disabled") => {
@@ -113,7 +118,7 @@ export default function WorkspaceMembers({ access }: { access?: MemberAccess }) 
     }))) return;
     setBusy(member.id); setNotice("");
     try { await apiJson(`/api/workspace/users/${encodeURIComponent(member.id)}`, { method: "PATCH", body: JSON.stringify({ status, version: member.version }) }); await Promise.all([load(), access?.reload()]); }
-    catch (error) { setNotice(error instanceof Error ? error.message : tr("The member could not be updated.", "成员更新失败。")); await load(); }
+    catch (error) { setNotice(failText(error, "The member could not be updated.", "成员更新失败。")); await load(); }
     finally { setBusy(""); }
   };
   const pending = invitations.filter((invitation) => invitation.status === "pending");

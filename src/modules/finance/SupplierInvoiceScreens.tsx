@@ -221,7 +221,7 @@ export function NewSupplierInvoice() {
         rememberDocumentNumbers("purchase_order", data?.purchaseOrders, (row) => [row.id, row.number]);
         setEntry(data);
       })
-      .catch((reason) => setNotice(message(reason, t("finance.loadFailed"))));
+      .catch((reason) => setNotice(message(reason, language, t("finance.loadFailed"))));
   }, []);
   // A chosen supplier brings its own newest orders and receipts, so an order
   // older than the newest 100 of the workspace can still be billed (L2-12).
@@ -600,7 +600,7 @@ function LinkReceipt({ invoice, onDone }: { invoice: { id: string; version: numb
   if (!open) return <button type="button" data-testid="link-receipt" className={listButtonClass.secondary} onClick={() => setOpen(true)}>{t("finance.action.link_receipt")}</button>;
   const preview = async () => {
     setError("");
-    try { setPlan(await apiJson<LinkPlan>(`${base}/link-receipt-preview`, { method: "POST", body: JSON.stringify(body()) })); } catch (reason) { setError(message(reason, t("finance.loadFailed"))); }
+    try { setPlan(await apiJson<LinkPlan>(`${base}/link-receipt-preview`, { method: "POST", body: JSON.stringify(body()) })); } catch (reason) { setError(message(reason, language, t("finance.loadFailed"))); }
   };
   const confirm = async () => {
     setError("");
@@ -1139,7 +1139,7 @@ export function SupplierInvoiceDetail() {
     void apiJson(`/api/finance/supplier-invoices/${encodeURIComponent(id)}`)
       .then((next) => { setData(next); setError(""); })
       .catch((reason) => {
-        setError(message(reason, t("finance.loadFailed")));
+        setError(message(reason, language, t("finance.loadFailed")));
         setFailure(billReadFailure(reason));
       });
   }, [id]);

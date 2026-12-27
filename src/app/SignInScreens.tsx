@@ -5,6 +5,8 @@ import { Activity, ArrowLeft, Boxes, Globe, Info, Link2, Loader2, Lock, Mail, Sh
 import { A } from "../components/ui";
 import { PRODUCT_NAME, PRODUCT_TAGLINE } from "../lib/constants";
 import { ApiError, apiJson, AUTH_TOKEN_KEY, CURRENT_USER_KEY } from "../lib/api-client";
+import { apiErrorText } from "../lib/apiErrorText";
+import { INVITATION_LINK_PROBLEMS } from "../modules/settings/accessProblems";
 import { useI18n } from "../i18n/I18n";
 import type { WorkspaceUser } from "../types/scm";
 import type { PublicDataNote } from "./PublicDataNote";
@@ -446,7 +448,7 @@ export function AcceptInvitationScreen({ localStatus }: { localStatus: LocalDeve
       await apiJson("/api/auth/email-link", { method: "POST", body: JSON.stringify({ email: invitation.email, language }) });
       setStatus("sent");
     } catch (failure) {
-      setError(failure instanceof ApiError && failure.status < 500 ? failure.message : copy("inviteFailed"));
+      setError(apiErrorText(failure, language, [COPY.inviteFailed.en, COPY.inviteFailed.zh], INVITATION_LINK_PROBLEMS));
       setStatus("ready");
     }
   }

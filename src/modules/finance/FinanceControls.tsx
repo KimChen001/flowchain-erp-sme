@@ -20,7 +20,8 @@ type Plan = { allowed: boolean; blockingIssues?: Issue[] };
 // a 20 px line, 10 px across.
 export const field = "rounded-lg border border-slate-200 px-2.5 py-2 text-[13px] leading-5";
 export const button = "inline-flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium disabled:opacity-50";
-export const message = (reason: unknown, fallback: string) => (reason instanceof Error ? reason.message : fallback);
+// Why a page could not load, in the interface language; `fallback` is already in it.
+export const message = (reason: unknown, language: string, fallback: string) => apiErrorText(reason, language, [fallback, fallback]);
 const STATUS_KEYS: Record<string, TranslationKey> = {
   draft: "finance.status.draft",
   submitted: "finance.status.submitted",
@@ -157,7 +158,7 @@ export function TwoStepAction({ label, testId, previewUrl, runUrl, payload, reas
       setPlan(next);
       return next;
     } catch (reason) {
-      setError(reason instanceof ApiError ? failure(reason) : message(reason, t("finance.loadFailed")));
+      setError(reason instanceof ApiError ? failure(reason) : message(reason, language, t("finance.loadFailed")));
       return null;
     }
   };

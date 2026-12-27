@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { A, Card, Chip, SegmentedControl, useConfirm } from "../../components/ui";
 import { LinkList } from "../../components/ui/LinkList";
 import { apiJson } from "../../lib/api-client";
+import { apiErrorText } from "../../lib/apiErrorText";
 import { listTableCardsRef } from "../../components/ui/workbenchTable";
 import { cloneSavedReportView, createSavedReportView, deleteSavedReportView, listSavedReportViews, updateSavedReportView, type SavedReportView, type SavedReportViewActor } from "./governedReports";
 
@@ -42,8 +43,8 @@ export function ReportLibraryV2() {
   // share and delete their views, and workspace managers may also delete team views.
   const ownsView = (view: SavedReportView) => Boolean(actor) && view.ownerId === actor?.id;
   const canDeleteView = (view: SavedReportView) => ownsView(view) || (view.visibility === "team" && Boolean(actor?.canManageTeamViews));
-  const runAction = async (action: () => Promise<unknown>, success?: string) => { try { await action(); if (success) toast.success(t(success)); } catch (error) { toast.error(t("无法完成此操作"), { description: error instanceof Error ? error.message : t("请重试") }); } finally { refresh(); } };
-  const create = async () => { if (!name.trim()) return toast.warning(t("请填写报表名称")); try { await createSavedReportView({ name, description: t("基于受控业务主题和字段目录创建"), subject, sourceRoute: subject === "sales_orders" ? "/app/reports/sales" : subject === "inventory_balances" ? "/app/reports/inventory" : subject === "supplier_invoices" ? "/app/reports/finance" : subject === "suppliers" ? "/app/reports/suppliers" : "/app/reports/procurement", columns, measures, grouping: [], sorting: [], filters: {}, visualization, visibility: "private" }); setBuilder(false); setName(""); refresh(); toast.success(t("我的报表已创建")); } catch (error) { toast.error(t("创建失败"), { description: error instanceof Error ? error.message : t("请重试") }); } };
+  const runAction = async (action: () => Promise<unknown>, success?: string) => { try { await action(); if (success) toast.success(t(success)); } catch (error) { toast.error(t("无法完成此操作"), { description: apiErrorText(error, language, ["Try again.", "请重试。"]) }); } finally { refresh(); } };
+  const create = async () => { if (!name.trim()) return toast.warning(t("请填写报表名称")); try { await createSavedReportView({ name, description: t("基于受控业务主题和字段目录创建"), subject, sourceRoute: subject === "sales_orders" ? "/app/reports/sales" : subject === "inventory_balances" ? "/app/reports/inventory" : subject === "supplier_invoices" ? "/app/reports/finance" : subject === "suppliers" ? "/app/reports/suppliers" : "/app/reports/procurement", columns, measures, grouping: [], sorting: [], filters: {}, visualization, visibility: "private" }); setBuilder(false); setName(""); refresh(); toast.success(t("我的报表已创建")); } catch (error) { toast.error(t("创建失败"), { description: apiErrorText(error, language, ["Try again.", "请重试。"]) }); } };
 
   return <div className="space-y-4" data-testid="report-library-v2">{confirmDialog.element}
     {(loadError || catalogError) && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-800">{t(loadError ? "无法加载报表库" : "无法加载报表模板")} <button className="ml-3 underline" onClick={() => { refresh(); reloadCatalog(); }}>{t("重试")}</button></div>}

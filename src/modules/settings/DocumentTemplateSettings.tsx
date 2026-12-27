@@ -5,6 +5,7 @@ import { Reveal } from "../../components/motion/Motion";
 import { A, Card, Field } from "../../components/ui";
 import { useI18n } from "../../i18n/I18n";
 import { ApiError } from "../../lib/api-client";
+import { apiErrorText } from "../../lib/apiErrorText";
 import { fetchDocumentSettings, saveDocumentSettings } from "./settingsRuntime";
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -55,15 +56,14 @@ function problem(t: Translate, draft: DocumentSettings) {
 }
 
 // Why a save failed: a refused value named as the form names it, a missing
-// permission, or the general failure with the server's own message.
-function saveFailure(t: Translate, error: unknown) {
+// permission, or the general failure in the interface language.
+function saveFailure(t: Translate, language: string, error: unknown) {
   if (error instanceof ApiError) {
     const details = (error.payload as { details?: FieldDetails }).details;
     if (error.status === 403) return t("documents.templates.forbidden");
     if (error.status === 400 && details && typeof details === "object" && !Array.isArray(details) && details.field) return fieldMessage(t, error.code, details);
-    return error.message ? `${t("settings.saveFailed")} (${error.message})` : t("settings.saveFailed");
   }
-  return t("settings.saveFailed");
+  return apiErrorText(error, language, [t("settings.saveFailed"), t("settings.saveFailed")]);
 }
 
 // One template as a row: its name, what is set in it, and the form below once
@@ -100,7 +100,7 @@ function Check({ checked, onChange, testId, children }: { checked: boolean; onCh
 // edits them; everyone else sees them read-only. The server checks the
 // permission and the same limits again.
 export default function DocumentTemplateSettings({ canEdit }: { canEdit: boolean }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [saved, setSaved] = useState<DocumentSettings | null>(null);
   const [draft, setDraft] = useState<DocumentSettings | null>(null);
   const [addressText, setAddressText] = useState("");
@@ -136,7 +136,7 @@ export default function DocumentTemplateSettings({ canEdit }: { canEdit: boolean
       setSaved(result.settings); setDraft(result.settings); setAddressText(result.settings.letterhead.addressLines.join("\n"));
       setState("saved");
     } catch (saveError) {
-      setFailure(saveFailure(t, saveError));
+      setFailure(saveFailure(t, language, saveError));
       setState("failed");
     }
   };

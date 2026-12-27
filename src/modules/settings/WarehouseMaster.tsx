@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { Boxes, Pencil, Plus, Save } from "lucide-react";
 import { ApiError, apiJson } from "../../lib/api-client";
+import { apiErrorText } from "../../lib/apiErrorText";
 import { forgetWarehouseNames } from "../../lib/useWarehouseNames";
 import { A, useConfirm } from "../../components/ui";
 import { listTableCardsRef } from "../../components/ui/workbenchTable";
@@ -46,8 +47,8 @@ const ISSUES: Record<string, Key> = {
   DUPLICATE_CODE: "settings.warehouseDuplicate",
   DUPLICATE_BIN: "settings.binDuplicate",
 };
-// Server messages are English; a known code is shown in the interface
-// language, anything else as "could not save" with the server's words below.
+// Server messages are English and never shown; a code listed here or in
+// lib/apiErrorText says why, anything else is "could not save".
 const ERRORS: Record<string, Key> = {
   VERSION_CONFLICT: "settings.warehouseChanged",
   LAST_ACTIVE_WAREHOUSE: "settings.warehouseLastActive",
@@ -65,7 +66,7 @@ function StatusChip({ status, testId }: { status: string; testId: string }) {
 }
 
 export default function WarehouseMaster({ operateIds, onChanged }: { operateIds: Set<string>; onChanged: () => void }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [warehouses, setWarehouses] = useState<WarehouseRow[]>([]);
   const [bins, setBins] = useState<Record<string, BinRow[]>>({});
   const [adding, setAdding] = useState(false);
@@ -77,14 +78,16 @@ export default function WarehouseMaster({ operateIds, onChanged }: { operateIds:
   const [notice, setNotice] = useState<{ tone: "info" | "alert"; title: string; lines: string[] } | null>(null);
   const confirmDialog = useConfirm();
 
+  // Why, in the interface language, when the shared words know it.
+  const why = useCallback((error: unknown) => [apiErrorText(error, language, ["", ""])].filter(Boolean), [language]);
   const load = useCallback(async () => {
     try {
       const payload = await apiJson<{ warehouses: WarehouseRow[] }>("/api/master-data/warehouses");
       setWarehouses(payload.warehouses || []);
     } catch (error) {
-      setNotice({ tone: "alert", title: t("settings.loadFailed"), lines: error instanceof Error && error.message ? [error.message] : [] });
+      setNotice({ tone: "alert", title: t("settings.loadFailed"), lines: why(error) });
     }
-  }, [t]);
+  }, [t, why]);
   const loadBins = useCallback(async (warehouseId: string) => {
     const payload = await apiJson<{ bins: BinRow[] }>(`/api/master-data/warehouses/${encodeURIComponent(warehouseId)}/bins`);
     setBins(current => ({ ...current, [warehouseId]: payload.bins || [] }));
@@ -93,8 +96,8 @@ export default function WarehouseMaster({ operateIds, onChanged }: { operateIds:
 
   // A refusal in plain words: what blocks a status change, or which field to fix.
   const explain = (error: unknown, subject: string) => {
-    const fallback = (message: string) => ({ tone: "alert" as const, title: t("settings.saveFailed"), lines: message ? [message] : [] });
-    if (!(error instanceof ApiError)) return fallback(error instanceof Error ? error.message : "");
+    const unknown = { tone: "alert" as const, title: t("settings.saveFailed"), lines: why(error) };
+    if (!(error instanceof ApiError)) return unknown;
     const details = error.details as Issue[];
     if (error.code === "WAREHOUSE_IN_USE" || error.code === "BIN_IN_USE") {
       return {
@@ -103,8 +106,8 @@ export default function WarehouseMaster({ operateIds, onChanged }: { operateIds:
         lines: details.map(detail => t(REASONS[String(detail.code)] || "settings.warehouseReasonOther", { count: Number(detail.count || 0) })),
       };
     }
-    if (error.code === "VALIDATION_ERROR") return { tone: "alert" as const, title: t("settings.saveFailed"), lines: details.map(detail => ISSUES[String(detail.code)] ? t(ISSUES[String(detail.code)]) : String(detail.message || detail.code)) };
-    return ERRORS[String(error.code)] ? { tone: "alert" as const, title: t(ERRORS[String(error.code)]), lines: [] } : fallback(error.message);
+    if (error.code === "VALIDATION_ERROR") return { tone: "alert" as const, title: t("settings.saveFailed"), lines: details.filter(detail => ISSUES[String(detail.code)]).map(detail => t(ISSUES[String(detail.code)])) };
+    return ERRORS[String(error.code)] ? { tone: "alert" as const, title: t(ERRORS[String(error.code)]), lines: [] } : unknown;
   };
   // Every write reloads what it changed, and the page around it, so access
   // and default warehouses show the result.
