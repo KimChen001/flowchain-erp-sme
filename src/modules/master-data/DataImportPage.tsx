@@ -65,6 +65,7 @@ const RETRY_CODES = new Set(["VERSION_CONFLICT", "INVENTORY_OPERATIONS_CONCURREN
 // The server says its own limit; a file far past it is not read here at all.
 const READ_LIMIT = 20 * 1024 * 1024;
 
+const nameOf = (row: PreviewRow) => row.values.itemName || row.values.supplierName || row.values.customerName || row.values.name || "";
 const quantityText = (value: unknown, unit: unknown) => (value ? `${Number(value)} ${unit || ""}`.trim() : "—");
 const isType = (value: string | null): value is DataImportType => TYPES.some((entry) => entry.type === value);
 
@@ -275,7 +276,16 @@ export default function DataImportPage() {
     return `${details.currency} · ${source}`;
   };
 
-  const shown = useMemo(() => (preview ? preview.rows.filter((row) => !errorsOnly || row.action === "error") : []), [preview, errorsOnly]);
+  // What is wrong comes first, so it is seen without looking for it.
+  const shown = useMemo(() => {
+    const wrong = (preview?.rows || []).filter((row) => row.action === "error");
+    return errorsOnly ? wrong : [...wrong, ...(preview?.rows || []).filter((row) => row.action !== "error")];
+  }, [preview, errorsOnly]);
+  // "11 rows: 9 to create, 1 already exists": only what there is.
+  const summary = (total: number, parts: Array<[number, string]>) => copy(total === 1 ? "1 row: {parts}" : "{n} rows: {parts}", {
+    n: total, parts: parts.filter(([count]) => count).map(([count, label]) => copy(label, { n: count })).join(copy(", ")),
+  });
+  const outcomes = (outcome: ResultRow["outcome"]) => (results?.rows || []).filter((row) => row.outcome === outcome).length;
   const resultsCsv = () => {
     if (!preview || !results) return;
     const sent = new Map(results.rows.map((row) => [row.rowNumber, row]));
@@ -401,7 +411,7 @@ export default function DataImportPage() {
           <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-4">
             <div className="min-w-0 flex-1 basis-64 space-y-1.5">
               <p className="text-sm font-semibold leading-5" data-testid="data-import-counts">
-                {copy(preview.counts.rows === 1 ? "1 row: {create} to create, {skip} already exist, {error} with errors" : "{rows} rows: {create} to create, {skip} already exist, {error} with errors", { rows: preview.counts.rows, create: preview.counts.create, skip: preview.counts.skip_existing, error: preview.counts.error })}
+                {summary(preview.counts.rows, [[preview.counts.create, "{n} to create"], [preview.counts.skip_existing, "{n} already here"], [preview.counts.error, "{n} with errors"]])}
               </p>
               {preview.counts.error ? <p className="text-xs text-slate-500">{copy("Rows with errors are never imported. Fix them in the file and upload it again.")}</p> : null}
               {preview.ignoredColumns.length ? (
@@ -457,7 +467,10 @@ export default function DataImportPage() {
                 {shown.slice(0, DRAWN_ROWS).map((row) => (
                   <tr key={row.rowNumber} className="align-top" style={{ borderTop: "0.5px solid rgba(0,0,0,0.04)" }} data-testid={`data-import-row-${row.rowNumber}`}>
                     <td className={tdNumericClass}>{row.rowNumber}</td>
-                    <td className={tdIdClass}>{row.key || "—"}</td>
+                    <td className={tdIdClass}>
+                      {row.key || "—"}
+                      {nameOf(row) ? <div className="max-w-64 truncate text-xs font-normal text-slate-500">{nameOf(row)}</div> : null}
+                    </td>
                     <td className="px-4 py-3">
                       <Chip label={actionLabel(row)} color={row.action === "error" ? A.red : row.action === "create" ? A.green : A.gray1} bg={row.action === "error" ? "#fff1f0" : row.action === "create" ? "#edf9f2" : "#f4f5f7"} />
                       {row.existing ? <div className="mt-1 text-slate-500">{existingNote(row.existing)}</div> : null}
@@ -496,12 +509,13 @@ export default function DataImportPage() {
           <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-4">
             <div className="min-w-0 flex-1 basis-64 space-y-2">
               <p className="text-sm font-semibold" data-testid="data-import-result-counts">
-                {copy(preview.counts.rows === 1 ? "1 row: {created} created, {skipped} already existed, {error} not imported" : "{rows} rows: {created} created, {skipped} already existed, {error} not imported", {
-                  rows: preview.counts.rows,
-                  created: results.rows.filter((row) => row.outcome === "created").length,
-                  skipped: results.rows.filter((row) => row.outcome === "skipped_existing").length,
-                  error: results.rows.filter((row) => row.outcome === "error").length + preview.counts.error,
-                })}
+                {summary(preview.counts.rows, [
+                  [outcomes("created"), "{n} created"],
+                  [outcomes("skipped_existing"), "{n} already here"],
+                  [outcomes("error") + preview.counts.error, "{n} not imported"],
+                  [outcomes("not_sent"), "{n} not sent"],
+                  [outcomes("unknown"), "{n} not known"],
+                ])}
               </p>
               {results.rows.some((row) => row.outcome === "unknown") ? (
                 <p className="text-xs text-amber-700" data-testid="data-import-unknown">
@@ -539,7 +553,6 @@ export default function DataImportPage() {
             </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={listButtonClass.outline} onClick={resultsCsv} data-testid="data-import-download-results"><Download size={14} />{copy("Download results")}</button>
-              <button type="button" className={listButtonClass.outline} onClick={clearFile}>{copy("Import another file")}</button>
           </div>
           </div>
           <div className="overflow-x-auto border-t border-slate-100">

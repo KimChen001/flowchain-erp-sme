@@ -34,11 +34,14 @@ test('items: download the template, see a bad row, fix the file and import it', 
 
   const stamp = Date.now();
   await page.getByTestId('data-import-file').setInputFiles(csvFile('items.csv', ['SKU,Item name,Unit,Safety stock', `UI-${stamp}-1,Browser valve,EA,5`, `UI-${stamp}-2,Browser pump,,"1,000"`]));
-  await expect(page.getByTestId('data-import-counts')).toHaveText('2 rows: 1 to create, 0 already exist, 1 with errors');
+  await expect(page.getByTestId('data-import-counts')).toHaveText('2 rows: 1 to create, 1 with errors');
   const badRow = page.getByTestId('data-import-row-3');
   await expect(badRow).toContainText('Error');
   await expect(badRow).toContainText('Safety stock: Write the number with digits and a decimal point only');
   await expect(badRow).toContainText('Unit: Enter a unit.');
+  // What is wrong is at the top, whatever its row in the file.
+  await expect(page.getByTestId('data-import-preview-table').locator('tbody tr').first()).toHaveAttribute('data-testid', 'data-import-row-3');
+  await expect(page.getByTestId('data-import-row-2')).toContainText('Browser valve');
   await page.getByTestId('data-import-errors-only').check();
   await expect(page.getByTestId('data-import-row-2')).toHaveCount(0);
   await expect(page.getByTestId('data-import-commit')).toHaveText(/Import 1 row$/);
@@ -46,9 +49,9 @@ test('items: download the template, see a bad row, fix the file and import it', 
   // Fixed in the file and uploaded again: nothing was written meanwhile.
   expect((await (await page.request.get('/api/master-data/items', { headers })).json()).items.some((item: { sku: string }) => item.sku === `UI-${stamp}-1`)).toBe(false);
   await page.getByTestId('data-import-file').setInputFiles(csvFile('items-fixed.csv', ['SKU,Item name,Unit,Safety stock', `UI-${stamp}-1,Browser valve,EA,5`, `UI-${stamp}-2,Browser pump,EA,1000`]));
-  await expect(page.getByTestId('data-import-counts')).toHaveText('2 rows: 2 to create, 0 already exist, 0 with errors');
+  await expect(page.getByTestId('data-import-counts')).toHaveText('2 rows: 2 to create');
   await page.getByTestId('data-import-commit').click();
-  await expect(page.getByTestId('data-import-result-counts')).toHaveText('2 rows: 2 created, 0 already existed, 0 not imported');
+  await expect(page.getByTestId('data-import-result-counts')).toHaveText('2 rows: 2 created');
   await expect(page.getByTestId('data-import-result-2')).toContainText('Created');
   const items = (await (await page.request.get('/api/master-data/items', { headers })).json()).items as Array<{ sku: string; safetyStock: number }>;
   expect(items.find(item => item.sku === `UI-${stamp}-2`)?.safetyStock).toBe(1000);
@@ -58,7 +61,6 @@ test('items: download the template, see a bad row, fix the file and import it', 
   expect((await resultsDownload).suggestedFilename()).toBe('flowchain-items-import-results.csv');
 
   // The same file again: every row already exists and is skipped.
-  await page.getByRole('button', { name: 'Import another file' }).click();
   await page.getByTestId('data-import-file').setInputFiles(csvFile('items-fixed.csv', ['SKU,Item name,Unit,Safety stock', `UI-${stamp}-1,Renamed,EA,5`]));
   await expect(page.getByTestId('data-import-row-2')).toContainText('Skipped — already exists');
   // Nothing new in the file, so there is nothing to import.
@@ -82,7 +84,6 @@ test('the import page and its results read in Chinese', async ({ page }) => {
   await expect(row).toContainText('未记录');
   await page.getByTestId('data-import-commit').click();
   await expect(page.getByTestId('data-import-result-2')).toContainText('已创建');
-  await page.getByRole('button', { name: '导入其他文件' }).click();
   await page.getByTestId('data-import-file').setInputFiles(csvFile('customers.csv', ['客户编号,客户名称', `${code},浏览器客户`]));
   await expect(page.getByTestId('data-import-row-2')).toContainText('已存在，跳过');
   await page.getByTestId('data-import-type').selectOption({ label: '期初库存' });
@@ -103,7 +104,7 @@ test('a dropped file is checked at once, and one that is not UTF-8 asks for its 
   await page.dispatchEvent('body', 'dragover', { dataTransfer });
   await expect(page.getByTestId('data-import-drop')).toHaveClass(/border-blue-500/);
   await page.dispatchEvent('body', 'drop', { dataTransfer });
-  await expect(page.getByTestId('data-import-counts')).toHaveText('1 row: 1 to create, 0 already exist, 0 with errors');
+  await expect(page.getByTestId('data-import-counts')).toHaveText('1 row: 1 to create');
   await expect(page.getByTestId('data-import-file-name')).toHaveText('dropped.csv');
   await expect(page.getByTestId('data-import-drop')).not.toHaveClass(/border-blue-500/);
   await expect(page.getByTestId('data-import-encoding')).toHaveCount(0);
@@ -113,7 +114,7 @@ test('a dropped file is checked at once, and one that is not UTF-8 asks for its 
   await page.dispatchEvent('body', 'drop', { dataTransfer: chinese });
   await expect(page.getByTestId('data-import-error')).toContainText('choose GB18030');
   await page.getByTestId('data-import-encoding').selectOption('gb18030');
-  await expect(page.getByTestId('data-import-counts')).toHaveText('1 row: 1 to create, 0 already exist, 0 with errors');
+  await expect(page.getByTestId('data-import-counts')).toHaveText('1 row: 1 to create');
   await expect(page.getByTestId('data-import-error')).toHaveCount(0);
 
   // Another kind of record starts without a file.

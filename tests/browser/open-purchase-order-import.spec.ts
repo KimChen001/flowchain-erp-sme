@@ -38,7 +38,7 @@ test('open orders are imported, renumbered, and their earlier receipt moved no s
     'OLD-78,SUP-BROWSER,2026-10-20,BROWSER-IMPORT-SKU,5,4.10,,,',
     'OLD-78,SUP-BROWSER,2026-10-20,NO-SUCH-SKU,5,1,,,',
   ))
-  await expect(page.getByTestId('data-import-counts')).toHaveText('3 rows: 1 to create, 0 already exist, 2 with errors')
+  await expect(page.getByTestId('data-import-counts')).toHaveText('3 rows: 1 to create, 2 with errors')
   await expect(page.getByTestId('data-import-row-3')).toContainText('Another line of this PO has a problem')
   await shot(page, '1-check-en')
 
@@ -47,7 +47,7 @@ test('open orders are imported, renumbered, and their earlier receipt moved no s
     'OLD-78,SUP-BROWSER,2026-10-20,BROWSER-IMPORT-SKU,5,4.10,,,',
   ))
   await page.getByTestId('data-import-commit').click()
-  await expect(page.getByTestId('data-import-result-counts')).toHaveText('2 rows: 2 created, 0 already existed, 0 not imported')
+  await expect(page.getByTestId('data-import-result-counts')).toHaveText('2 rows: 2 created')
   const orders = page.getByTestId('data-import-orders')
   await expect(orders).toContainText('OLD-77')
   await expect(orders).toContainText('PO-202611-')
@@ -129,12 +129,12 @@ test('order history is imported, kept with its earlier numbers, and removed as a
     `HIS-3,SUP-BROWSER,${ago(900)},BROWSER-IMPORT-SKU,8,4.30,,8,${ago(880)}`,
     `HIS-4,SUP-BROWSER,${ago(100)},BROWSER-IMPORT-SKU,8,4.30,${ago(90)},0,`,
   ]))
-  await expect(page.getByTestId('data-import-counts')).toHaveText('4 rows: 2 to create, 0 already exist, 2 with errors')
+  await expect(page.getByTestId('data-import-counts')).toHaveText('4 rows: 2 to create, 2 with errors')
   await expect(page.getByTestId('data-import-row-4')).toContainText('Order history goes back 24 months')
   await expect(page.getByTestId('data-import-row-5')).toContainText('Nothing on this PO was received')
   await shot(page, 'h1-check-en')
   await page.getByTestId('data-import-commit').click()
-  await expect(page.getByTestId('data-import-result-counts')).toHaveText('4 rows: 2 created, 0 already existed, 2 not imported')
+  await expect(page.getByTestId('data-import-result-counts')).toHaveText('4 rows: 2 created, 2 not imported')
   await expect(page.getByTestId('data-import-orders')).toContainText('HIS-1')
   const row = page.getByTestId('data-import-file-row').filter({ hasText: 'erp-history.csv' })
   await expect(row).toContainText('Kim')
@@ -225,12 +225,12 @@ test('sales history is imported, counts in demand, and is removed as a whole fil
     `SALE-91,NO-SUCH-CUSTOMER,${ago(120)},BROWSER-IMPORT-SKU,10,9.50,10,${ago(110)},`,
     `SALE-92,CUST-BROWSER,${ago(20)},BROWSER-IMPORT-SKU,10,9.50,0,,`,
   ], SALES_HEADER))
-  await expect(page.getByTestId('data-import-counts')).toHaveText('15 rows: 13 to create, 0 already exist, 2 with errors')
+  await expect(page.getByTestId('data-import-counts')).toHaveText('15 rows: 13 to create, 2 with errors')
   await expect(page.getByTestId('data-import-row-15')).toContainText('No customer has this code')
   await expect(page.getByTestId('data-import-row-16')).toContainText('Nothing on this order was shipped')
   await shot(page, 's1-check-en')
   await page.getByTestId('data-import-commit').click()
-  await expect(page.getByTestId('data-import-result-counts')).toHaveText('15 rows: 13 created, 0 already existed, 2 not imported')
+  await expect(page.getByTestId('data-import-result-counts')).toHaveText('15 rows: 13 created, 2 not imported')
   const row = page.getByTestId('data-import-file-row').filter({ hasText: 'sales-history.csv' })
   await expect(row.getByRole('cell').nth(2)).toHaveText('13')
   await shot(page, 's2-results-en')
