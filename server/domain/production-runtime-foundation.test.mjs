@@ -340,6 +340,20 @@ test("health and readiness are unauthenticated server routes", async () => {
   }
 });
 
+test("shutdown waits for background work before it closes the database, and not for ever", async () => {
+  const run = async (stopWork) => {
+    const server = http.createServer((_req, res) => res.end("ok"));
+    await listen(server);
+    const order = [];
+    const lifecycle = createServerLifecycle({ server, stopWork: () => stopWork(order), disconnect: async () => { order.push("database closed"); }, logger: null, shutdownTimeoutMs: 40 });
+    await lifecycle.shutdown("test");
+    return order;
+  };
+  assert.deepEqual(await run(async (order) => { await new Promise((done) => setTimeout(done, 5)); order.push("work stopped"); }), ["work stopped", "database closed"]);
+  assert.deepEqual(await run(async () => { throw new Error("could not stop"); }), ["database closed"]);
+  assert.deepEqual(await run(() => new Promise(() => {})), ["database closed"]);
+});
+
 test("graceful shutdown is idempotent, drains HTTP, disconnects Prisma, and unregisters signals", async () => {
   const server = http.createServer((_req, res) => res.end("ok"));
   await listen(server);

@@ -36,7 +36,7 @@ const AUDIT_MODULES: Record<string, [string, string]> = {
   contracts: ['Contracts', '合同'], reports: ['Reports', '报表'], auth: ['Sign-in', '登录'], workspace: ['Workspace', '工作区'],
   ai_assistant: ['AI assistant', 'AI 助手'], 'ai-assistant': ['AI assistant', 'AI 助手'], 'ai-retrieval': ['AI assistant', 'AI 助手'],
   srm: ['Suppliers', '供应商'], procurement_receiving: ['Receiving', '收货'], sales_outbound: ['Sales', '销售'], returns: ['Returns', '退货'],
-  overview: ['Today', '今日'], 'action-drafts': ['Action drafts', '行动草稿'], 'user-data': ['Data import', '数据导入'], imports: ['Data import', '数据导入'],
+  automation: ['Standing instructions', '定时任务'], overview: ['Today', '今日'], 'action-drafts': ['Action drafts', '行动草稿'], 'user-data': ['Data import', '数据导入'], imports: ['Data import', '数据导入'],
   'universal-intake': ['Data import', '数据导入'], evidence: ['Evidence', '证据链'], notifications: ['Notifications', '通知'], 'exception-cases': ['Exception cases', '异常工单'], system: ['System', '系统'],
 };
 // What an audit row records, by its stored action code, for the row's
@@ -48,6 +48,9 @@ const AUDIT_ACTIONS: Record<string, [string, string]> = {
   profile_settings_updated: ['Profile updated', '已更新个人资料'], workspace_settings_updated: ['Workspace settings updated', '已更新工作区设置'],
   authorization_legacy_role_backfilled: ['Role assignments backfilled', '已补录角色分配'],
   create: ['Created', '已创建'], tier_change: ['Supplier tier changed', '已更改供应商分级'], owner_change: ['Supplier owner changed', '已更改供应商负责人'],
+  automation_rule_created: ['Standing instruction set up', '已设置定时任务'], automation_rule_changed: ['Standing instruction changed', '已修改定时任务'],
+  automation_rule_switched_on: ['Standing instruction switched on', '已开启定时任务'], automation_rule_switched_off: ['Standing instruction switched off', '已关闭定时任务'],
+  automation_run_done: ['Standing instruction ran', '定时任务已运行'], automation_run_failed: ['Standing instruction did not finish', '定时任务没有完成'], automation_run_skipped: ['Standing instruction paused', '定时任务已暂停'],
   purchase_request_created: ['Purchase request created', '已创建采购申请'], purchase_request_updated: ['Purchase request updated', '已更新采购申请'],
   purchase_order_approve: ['Purchase order approved', '已批准采购订单'], purchase_order_issue: ['Purchase order issued', '已下达采购订单'],
   purchase_order_promised_dates_revised: ['Promised dates revised', '已修改承诺交期'],
