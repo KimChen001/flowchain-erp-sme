@@ -150,6 +150,15 @@ test("a quote is chosen, awarded and ordered from the RFQ's card in the chat", a
   await expect(states.first()).toHaveText("Awarded");
   await expect(states.filter({ hasText: "Awarded" })).toHaveCount(1);
   await shot(page, "rfq-page-closed");
+  // Its request names the RFQ and the order, and its history has the step.
+  const order = await page.getByTestId("rfq-purchase-order-link").innerText();
+  await page.getByTestId("canonical-rfq-detail").getByRole("link", { name: /PR-\d{6}-\d{4}/ }).click();
+  const facts = page.getByTestId("pr-overview");
+  await expect(facts.getByRole("link", { name: rfq.number })).toHaveAttribute("href", new RegExp(`/rfq/${rfq.id}`));
+  await expect(facts.getByRole("link", { name: order.replace("Purchase order ", "") })).toBeVisible();
+  await expect(facts).not.toContainText("Currency");
+  await expect(page.getByTestId("document-history")).toContainText("Purchase orders created");
+  await shot(page, "rfq-request-ordered");
 });
 
 test("the RFQ card fits a phone, and a quote changed meanwhile is shown again, not awarded", async ({ page, request }) => {

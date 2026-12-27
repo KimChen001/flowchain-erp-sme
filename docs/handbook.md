@@ -323,6 +323,7 @@ itself when its condition changes materially.
 - **Save draft** or **Save and submit**. The number (PR-…) is assigned on save.
 - If the item has a preferred supplier and you choose another, pick a reason; the approver sees it.
 - The list's cards are **Draft**, **Pending approval**, **Approved** and **Converted to PO**.
+- A request that went out for quotes or became orders links its RFQ and every order at the top of its page.
 
 **2. Approval.**
 - A submitted request offers **Approve** and **Reject** (asks "Why is it rejected?") only to someone who may approve it (section 10). It also offers **Withdraw**, which asks you to confirm and returns the request to draft.

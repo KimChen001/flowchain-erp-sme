@@ -509,6 +509,10 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
     metadata: { ...(row.metadata || {}), ...(patch.metadata || {}), version: versionOf(row) + 1, lastAction: action, lastActorId: actor.user.id, timeline: [...(row.metadata?.timeline || []), timelineEntry(action, actor)] },
   });
 
+  // A step the RFQ's command takes on its request, in the request's own history
+  // too: the command's audit row is the RFQ's.
+  const auditRequest = (tx, actor, row, { action, summary, metadata }) => tx.auditLog.create({ data: { id: idFactory(), tenantId: actor.tenantId, actorId: actor.user.id, source: "procurement_request_command_service", module: "procurement", action, entityType: "PurchaseRequest", entityId: row.id, summary, metadata } });
+
   async function createRfqFromPurchaseRequest(id, input = {}, context) {
     const expectedVersion = expected(input.expectedVersion);
     const dueDate = dateOnly(input.dueDate, "dueDate");
@@ -547,6 +551,7 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
         })) });
         if (invitedSupplierIds.length) await tx.rfqSupplierParticipation.createMany({ data: invitedSupplierIds.map((supplierId) => ({ id: idFactory(), tenantId: actor.tenantId, rfqId, supplierId, status: "planned", metadata: { createdBy: actor.user.id } })) });
         await tx.purchaseRequest.update({ where: { id: row.id }, data: sourcedRequest(row, actor, "create_rfq", { linkedRfqId: rfqId, metadata: { procurementPath: "rfq" } }) });
+        await auditRequest(tx, actor, row, { action: "rfq_created_from_purchase_request", summary: `RFQ ${rfqNumber} was created from purchase request ${numberOf(row)}.`, metadata: { rfqNumber } });
         const rfq = await tx.rfq.findUnique({ where: { id: rfqId }, include: { lines: true } });
         const purchaseRequest = mapPurchaseRequest(await readRequest(tx, actor.tenantId, row.id));
         return { result: { purchaseRequest, rfq: mapRfq(rfq) }, entityType: "Rfq", entityId: rfqId, audit: { action: "rfq_created_from_purchase_request", summary: `Created RFQ ${rfqNumber} from purchase request ${numberOf(row)}.`, metadata: { purchaseRequestId: row.id, rfqNumber, expectedVersion, invitedSupplierIds, currency: row.currency } } };
@@ -966,7 +971,8 @@ export function createProcurementRequestCommandService({ prisma, masterData, env
           status: RFQ_STATUS.CLOSED, linkedPoId: purchaseOrderIds[0], awardedSupplier: supplier.name, supplierId: award.supplierId,
           metadata: { ...(rfq.metadata || {}), version: versionOf(rfq) + 1, lastAction: "create_purchase_order", lastActorId: actor.user.id, purchaseOrderIds, timeline: [...(rfq.metadata?.timeline || []), timelineEntry("create_purchase_order", actor)] },
         } });
-        await tx.purchaseRequest.update({ where: { id: row.id }, data: sourcedRequest(row, actor, "create_purchase_orders", { status: PURCHASE_REQUEST_STATUS.CONVERTED, linkedPoId: purchaseOrderIds[0], metadata: { procurementPath: "rfq" } }) });
+        await tx.purchaseRequest.update({ where: { id: row.id }, data: sourcedRequest(row, actor, "create_purchase_orders", { status: PURCHASE_REQUEST_STATUS.CONVERTED, linkedPoId: purchaseOrderIds[0], metadata: { procurementPath: "rfq", linkedPurchaseOrderIds: purchaseOrderIds } }) });
+        await auditRequest(tx, actor, row, { action: "purchase_request_converted_to_purchase_orders", summary: `Created ${purchaseOrderIds.length} purchase order(s) from purchase request ${numberOf(row)} through RFQ ${numberOf(rfq)}: ${purchaseOrderNumbers.join(", ")}.`, metadata: { purchaseOrderIds, purchaseOrderNumbers, rfqNumber: numberOf(rfq) } });
         const orders = await tx.purchaseOrder.findMany({ where: { tenantId: actor.tenantId, id: { in: purchaseOrderIds } }, include: { lines: true }, orderBy: { id: "asc" } });
         const closed = await tx.rfq.findUnique({ where: { id: rfq.id }, include: { lines: true } });
         const purchaseRequest = mapPurchaseRequest(await readRequest(tx, actor.tenantId, row.id));

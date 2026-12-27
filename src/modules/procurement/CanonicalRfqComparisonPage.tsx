@@ -422,7 +422,9 @@ function AwardDecisionPanel({ comparison, award, selected, onAward, orderAction,
   </Card>;
 }
 
-function LoadedComparison({ comparison, award, canAward, canCreateOrder, linkedPo, onAward }: { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; canAward: boolean; canCreateOrder: boolean; linkedPo: { id: string; number: string | null } | null; onAward: (award: RfqAwardDecision) => void }) {
+type LinkedOrders = { id: string; number: string | null; ids?: string[] };
+
+function LoadedComparison({ comparison, award, canAward, canCreateOrder, linkedPo, onAward }: { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; canAward: boolean; canCreateOrder: boolean; linkedPo: LinkedOrders | null; onAward: (award: RfqAwardDecision) => void }) {
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const { date } = useComparisonFormat();
@@ -452,7 +454,7 @@ function LoadedComparison({ comparison, award, canAward, canCreateOrder, linkedP
     const timer = window.setTimeout(() => awardPanel.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 260);
     return () => window.clearTimeout(timer);
   }, [choosing]);
-  const awardSection = <div ref={awardPanel} className="scroll-mt-16 scroll-mb-4"><AwardDecisionPanel comparison={comparison} award={award} selected={chosen} onAward={recordAward} priceHistory={priceHistory} orderAction={<RfqPurchaseOrderAction rfqId={comparison.rfqId} rfqNumber={rfqNumber} status={comparison.rfqStatus} awarded={Boolean(award)} canCreate={canCreateOrder} linkedPoId={linkedPo?.id} linkedPoNumber={linkedPo?.number} linkClassName={listButtonClass.outline} />} /></div>;
+  const awardSection = <div ref={awardPanel} className="scroll-mt-16 scroll-mb-4"><AwardDecisionPanel comparison={comparison} award={award} selected={chosen} onAward={recordAward} priceHistory={priceHistory} orderAction={<RfqPurchaseOrderAction rfqId={comparison.rfqId} rfqNumber={rfqNumber} status={comparison.rfqStatus} awarded={Boolean(award)} canCreate={canCreateOrder} linkedPoId={linkedPo?.id} linkedPoNumber={linkedPo?.number} linkedPoIds={linkedPo?.ids} linkClassName={listButtonClass.outline} />} /></div>;
   const invited = comparison.participationSummary.participantCount;
   const quoted = comparison.responses.filter((response) => ["submitted", "shortlisted", "not_selected"].includes(response.latestRevision?.status || "")).length;
   return (
@@ -483,8 +485,8 @@ export function CanonicalRfqComparisonPage({ documentId, effectivePermissionCode
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const [comparison, setComparison] = useState<RfqSupplierComparison | null>(null);
   const [award, setAward] = useState<RfqAwardDecision | null>(null);
-  // The purchase order a closed RFQ's award made, from the RFQ's own read.
-  const [linkedPo, setLinkedPo] = useState<{ id: string; number: string | null } | null>(null);
+  // The purchase orders a closed RFQ's award made, from the RFQ's own read.
+  const [linkedPo, setLinkedPo] = useState<LinkedOrders | null>(null);
   const [state, setState] = useState<ReadState>(documentId.trim() ? "loading" : "malformed");
 
   const load = useCallback(async () => {
@@ -502,7 +504,7 @@ export function CanonicalRfqComparisonPage({ documentId, effectivePermissionCode
       if (nextAward && nextComparison.rfqStatus === "closed") {
         try {
           const record = await procurementApi.getRfqDocument(documentId);
-          setLinkedPo(record.linkedPo ? { id: record.linkedPo, number: record.poNumber || null } : null);
+          setLinkedPo(record.linkedPo ? { id: record.linkedPo, number: record.poNumber || null, ids: record.linkedPurchaseOrderIds } : null);
         } catch { setLinkedPo(null); }
       }
       setState("loaded");
