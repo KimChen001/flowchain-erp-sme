@@ -55,7 +55,7 @@ const REVISION_STATUS_LABELS: Record<string, readonly [string, string]> = {
 
 const PARTICIPATION_STATUS_LABELS: Record<string, readonly [string, string]> = {
   planned: ["计划参与", "Planned"],
-  invited_internal: ["已内部邀请", "Invited internally"],
+  invited_internal: ["已邀请", "Invited"],
   response_recorded: ["已记录响应", "Response recorded"],
   declined: ["已拒绝", "Declined"],
   withdrawn: ["已撤回", "Withdrawn"],
@@ -163,32 +163,38 @@ function Availability({ comparison }: { comparison: RfqSupplierComparison }) {
 }
 
 // One row per supplier: what it quoted, on what terms, and whether the quote
-// can be compared.
+// can be compared. Coverage and eligibility are left out when every quote is
+// complete, as they would say the same on every row.
 function ResponseSummary({ responses }: { responses: RfqComparisonResponse[] }) {
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const { date, dateOnly, exactAmount } = useComparisonFormat();
   if (responses.length === 0) return null;
   const totalLabel = tr("报价总额", "Quoted total");
+  const showCoverage = responses.some((response) => response.coverage.state !== "complete");
+  const showEligibility = responses.some((response) => response.comparisonEligibility !== "eligible" || response.eligibilityReasons.length > 0);
+  const headings = [tr("供应商", "Supplier"), totalLabel, tr("交付日期", "Delivery date"), tr("付款条款", "Payment terms"), tr("有效期", "Valid until"), showCoverage && tr("行项目覆盖", "Line coverage"), showEligibility && tr("比较资格", "Eligibility"), tr("报价修订", "Quote revision")].filter((label): label is string => Boolean(label));
+  // Wide enough for the columns shown, so a short table has no scroll bar.
+  const widthClass = headings.length > 6 ? "min-w-[1100px]" : "min-w-[720px]";
   return (
     <Card className="overflow-hidden" data-testid="rfq-comparison-responses">
       <div className="border-b p-4">
         <h2 className="fc-section-title" style={{ color: A.label }}>{tr("供应商报价", "Supplier quotes")}</h2>
-        <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("供应商按编号排列，不按价格排序。", "Suppliers are listed by supplier ID, not by price.")}</p>
+        <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("排列顺序不代表优劣。", "The order is not a ranking.")}</p>
       </div>
       <div className={tableScrollClass} ref={listTableCardsRef}>
-        <table className={`w-full min-w-[1100px] text-left ${tableBodyTextClass}`}>
-          <thead><tr style={listHeadRowStyle}>{[tr("供应商", "Supplier"), totalLabel, tr("交付日期", "Delivery date"), tr("付款条款", "Payment terms"), tr("有效期", "Valid until"), tr("行项目覆盖", "Line coverage"), tr("比较资格", "Eligibility"), tr("报价修订", "Quote revision")].map((label) => <th className={label === totalLabel ? thRightClass : thClass} style={{ color: A.gray1 }} key={label}>{label}</th>)}</tr></thead>
+        <table className={`w-full ${widthClass} text-left ${tableBodyTextClass}`}>
+          <thead><tr style={listHeadRowStyle}>{headings.map((label) => <th className={label === totalLabel ? thRightClass : thClass} style={{ color: A.gray1 }} key={label}>{label}</th>)}</tr></thead>
           <tbody>{responses.map((response, index) => {
             const revision = response.latestRevision;
             return <tr className={`${listRowClass} align-top`} style={listRowStyle(index, responses.length)} data-testid={`rfq-comparison-response-${response.supplierId}`} key={`${response.supplierId}:${response.quotationId}`}>
-              <td className={tdClass}><div className="font-medium">{response.supplierName || tr("未提供名称", "Name not provided")}</div><div className="mt-1" style={{ color: A.sub }}>{response.supplierId}</div></td>
+              <td className={tdClass}><div className="font-medium" title={response.supplierId}>{response.supplierName || response.supplierId}</div></td>
               <td className="px-4 py-3 text-right font-medium tabular-nums">{exactAmount(revision?.quotedAmount, revision?.currency)}</td>
               <td className={tdClass}>{dateOnly(revision?.deliveryDate)}</td>
               <td className={tdClass}>{revision?.paymentTerms || "—"}</td>
               <td className={tdClass}>{dateOnly(revision?.validUntil)}</td>
-              <td className={tdClass}><div>{response.coverage.matchedLineCount} / {response.coverage.requiredLineCount}</div>{response.coverage.state !== "complete" && <div className="mt-1" style={{ color: A.sub }}>{response.coverage.state === "not_applicable" ? tr("无目标行项目", "No target lines") : tr("覆盖不完整", "Incomplete")}</div>}</td>
-              <td className={`px-4 py-3 ${response.comparisonEligibility === "eligible" ? "" : "bg-slate-50/70 text-slate-500"}`}>{eligibilityChip(response.comparisonEligibility, language)}{response.eligibilityReasons.length > 0 && <div className="mt-2 text-[11px]" style={{ color: A.sub }}>{response.eligibilityReasons.map((reason) => localLabel(ELIGIBILITY_REASON_LABELS, reason, language, reason)).join(" · ")}</div>}</td>
+              {showCoverage && <td className={tdClass}><div>{response.coverage.matchedLineCount} / {response.coverage.requiredLineCount}</div>{response.coverage.state !== "complete" && <div className="mt-1" style={{ color: A.sub }}>{response.coverage.state === "not_applicable" ? tr("无目标行项目", "No target lines") : tr("覆盖不完整", "Incomplete")}</div>}</td>}
+              {showEligibility && <td className={`px-4 py-3 ${response.comparisonEligibility === "eligible" ? "" : "bg-slate-50/70 text-slate-500"}`}>{eligibilityChip(response.comparisonEligibility, language)}{response.eligibilityReasons.length > 0 && <div className="mt-2 text-[11px]" style={{ color: A.sub }}>{response.eligibilityReasons.map((reason) => localLabel(ELIGIBILITY_REASON_LABELS, reason, language, reason)).join(" · ")}</div>}</td>}
               <td className={tdClass}><div data-testid={`rfq-comparison-revision-${response.supplierId}`}>{revision ? tr(`报价修订 ${revision.revisionNumber}`, `Quote revision ${revision.revisionNumber}`) : tr("缺少报价修订", "Quote revision missing")}</div>{revision?.status && <div className="mt-1"><StatusChip label={localLabel(REVISION_STATUS_LABELS, revision.status, language, revision.statusRaw || tr("未知", "Unknown"))} tone={statusToneOf(revision.status)} /></div>}{revision?.submittedAt && <div className="mt-1" style={{ color: A.sub }}>{date(revision.submittedAt)}</div>}</td>
             </tr>;
           })}</tbody>
@@ -266,14 +272,14 @@ function LineMatrix({ comparison, priceHistory }: { comparison: RfqSupplierCompa
       {comparison.lines.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有行项目。", "This RFQ has no line items.")}</div> : (
         <div className="overflow-x-auto">
           <table className={`w-full min-w-max text-left ${tableBodyTextClass}`}>
-            <thead><tr style={listHeadRowStyle}><th className={`sticky left-0 z-10 bg-white px-4 py-3 sm:min-w-[260px] ${typography.tableHeader}`} style={{ color: A.gray1 }}><div className="w-24 whitespace-normal sm:w-auto">{tr("询价单行项目", "RFQ line item")}</div></th>{comparison.responses.map((response) => <th className={`min-w-[230px] px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} key={response.supplierId}><div>{response.supplierName || response.supplierId}</div><div className="mt-1 font-normal">{response.supplierId}</div>{scorecard.data && <SupplierRecord row={recordOf(response.supplierId)} tr={tr} />}<CopySupplierNote comparison={comparison} response={response} history={history} historyKeyOf={historyKeyOf} /></th>)}{noQuote.map((participant) => <th className={`min-w-[180px] bg-slate-50 px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} data-testid={`rfq-comparison-no-quote-head-${participant.supplierId}`} key={`no-quote-${participant.supplierId}`}><div>{participant.supplierName || participant.supplierId}</div><div className="mt-1 font-normal">{participant.supplierId}</div><div className="mt-1 font-normal">{noQuoteLabel(participant.status)}</div></th>)}</tr></thead>
+            <thead><tr style={listHeadRowStyle}><th className={`sticky left-0 z-10 bg-white px-4 py-3 sm:min-w-[260px] ${typography.tableHeader}`} style={{ color: A.gray1 }}><div className="w-24 whitespace-normal sm:w-auto">{tr("询价单行项目", "RFQ line item")}</div></th>{comparison.responses.map((response) => <th className={`min-w-[230px] px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} key={response.supplierId}><div className="max-w-[260px] whitespace-normal"><div title={response.supplierId}>{response.supplierName || response.supplierId}</div>{scorecard.data && <SupplierRecord row={recordOf(response.supplierId)} tr={tr} />}</div><CopySupplierNote comparison={comparison} response={response} history={history} historyKeyOf={historyKeyOf} /></th>)}{noQuote.map((participant) => <th className={`min-w-[180px] bg-slate-50 px-4 py-3 align-top ${typography.tableHeader}`} style={{ color: A.gray1 }} data-testid={`rfq-comparison-no-quote-head-${participant.supplierId}`} key={`no-quote-${participant.supplierId}`}><div className="max-w-[260px] whitespace-normal" title={participant.supplierId}>{participant.supplierName || participant.supplierId}</div><div className="mt-1 font-normal">{noQuoteLabel(participant.status)}</div></th>)}</tr></thead>
             <tbody>{comparison.lines.map((line, index) => <tr className={`${listRowClass} align-top`} style={listRowStyle(index, comparison.lines.length)} data-testid={`rfq-comparison-line-${line.rfqLineId}`} key={line.rfqLineId}>
               <td className="sticky left-0 z-10 bg-white px-4 py-3"><div className="w-24 whitespace-normal break-words sm:w-auto"><div className="font-medium">{line.itemName || line.sku || line.itemId || line.rfqLineId}</div><div className="mt-1" style={{ color: A.sub }} title={line.rfqLineId}>{line.sku || "—"}</div><div className="mt-2 tabular-nums">{tr("需求", "Required")}: {quantity(line.requestedQuantity)} {unitLabel(line.unit, language, Number(line.requestedQuantity))}</div></div></td>
               {comparison.responses.map((response) => {
                 const quotedLine = quotedLineOf(response, line.rfqLineId);
                 const historyKey = historyKeyOf(line, response);
                 const marks = markers.get(rfqMarkerKey(line.rfqLineId, response.supplierId));
-                return <td className={tdClass} data-testid={`rfq-comparison-cell-${line.rfqLineId}-${response.supplierId}`} key={response.supplierId}>{quotedLine ? <div className="space-y-1"><div>{tr("数量", "Quantity")}: <span className="tabular-nums">{quantity(quotedLine.quantity)}</span> {unitLabel(quotedLine.unit, language, Number(quotedLine.quantity))}</div><div>{tr("单价", "Unit price")}: <span className="tabular-nums">{exactAmount(quotedLine.unitPrice, response.latestRevision?.currency)}</span>{marks?.lowestPrice && <QuoteMarker label={tr("最低单价", "Lowest price")} testId={`rfq-comparison-lowest-${line.rfqLineId}-${response.supplierId}`} />}</div><div>{tr("行金额", "Line total")}: <span className="tabular-nums">{exactAmount(quotedLine.amount, response.latestRevision?.currency)}</span></div><div style={{ color: A.sub }}>{tr("交期", "Delivery")}: {dateOnly(quotedLine.deliveryDate || response.latestRevision?.deliveryDate)}{marks?.earliestDelivery && <QuoteMarker label={tr("最早交期", "Earliest delivery")} testId={`rfq-comparison-earliest-${line.rfqLineId}-${response.supplierId}`} />}</div><RecordedMinimum minimum={minimums.get(recordedMinimumKey(quotedLine.itemId || line.itemId || "", response.supplierId))} quotedQuantity={quotedLine.quantity} sameUnit={!quotedLine.unit || !line.unit || quotedLine.unit === line.unit} quantity={quantity} tr={tr} testId={`rfq-comparison-moq-${line.rfqLineId}-${response.supplierId}`} />{historyKey && <QuoteVsHistory unitPrice={quotedLine.unitPrice} history={history.histories.get(historyKey)} state={history.state} testId={`rfq-comparison-history-${line.rfqLineId}-${response.supplierId}`} />}</div> : <span style={{ color: A.sub }}>{tr("未覆盖", "Not covered")}</span>}</td>;
+                return <td className={tdClass} data-testid={`rfq-comparison-cell-${line.rfqLineId}-${response.supplierId}`} key={response.supplierId}>{quotedLine ? <div className="space-y-1"><div>{tr("数量", "Quantity")}: <span className="tabular-nums">{quantity(quotedLine.quantity)}</span> {unitLabel(quotedLine.unit, language, Number(quotedLine.quantity))}</div><div>{tr("单价", "Unit price")}: <span className="tabular-nums">{exactAmount(quotedLine.unitPrice, response.latestRevision?.currency)}</span>{marks?.lowestPrice && <QuoteMarker label={tr("最低单价", "Lowest price")} testId={`rfq-comparison-lowest-${line.rfqLineId}-${response.supplierId}`} />}</div><div>{tr("行金额", "Line total")}: <span className="tabular-nums">{exactAmount(quotedLine.amount, response.latestRevision?.currency)}</span></div><div style={{ color: A.sub }}>{tr("交期", "Delivery")}: {dateOnly(quotedLine.deliveryDate || response.latestRevision?.deliveryDate)}{marks?.earliestDelivery && <QuoteMarker label={tr("最早交期", "Earliest delivery")} testId={`rfq-comparison-earliest-${line.rfqLineId}-${response.supplierId}`} />}</div><RecordedMinimum minimum={minimums.get(recordedMinimumKey(quotedLine.itemId || line.itemId || "", response.supplierId))} quotedQuantity={quotedLine.quantity} sameUnit={!quotedLine.unit || !line.unit || quotedLine.unit === line.unit} quantity={quantity} tr={tr} testId={`rfq-comparison-moq-${line.rfqLineId}-${response.supplierId}`} />{historyKey && <div className="max-w-[260px]"><QuoteVsHistory unitPrice={quotedLine.unitPrice} history={history.histories.get(historyKey)} state={history.state} testId={`rfq-comparison-history-${line.rfqLineId}-${response.supplierId}`} /></div>}</div> : <span style={{ color: A.sub }}>{tr("未覆盖", "Not covered")}</span>}</td>;
               })}
               {noQuote.map((participant) => <td className={`${tdClass} bg-slate-50/70`} data-testid={`rfq-comparison-no-quote-${line.rfqLineId}-${participant.supplierId}`} key={`no-quote-${participant.supplierId}`}><span style={{ color: A.sub }}>{noQuoteLabel(participant.status)}</span></td>)}
             </tr>)}</tbody>
@@ -466,7 +472,7 @@ function LoadedComparison({ comparison, award, canAward, canCreateOrder, linkedP
 
       {comparison.nonResponseParticipants.length > 0 && <Card className="p-4" data-testid="rfq-comparison-non-response">
         <h2 className="fc-section-title" style={{ color: A.label }}>{tr("尚无报价的供应商", "Suppliers without a quote")}</h2>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{comparison.nonResponseParticipants.map((participant) => <div className="rounded-lg border p-3 text-xs" data-testid={`rfq-comparison-non-response-${participant.supplierId}`} key={participant.supplierId}><div className="font-medium">{participant.supplierName || tr("未提供名称", "Name not provided")}</div><div className="mt-1" style={{ color: A.sub }}>{participant.supplierId}</div><div className="mt-2"><StatusChip label={localLabel(PARTICIPATION_STATUS_LABELS, participant.status || "", language, participant.statusRaw || tr("状态不可识别", "Unrecognized status"))} tone={statusToneOf(participant.status)} /></div>{participant.invitedAt && <div className="mt-1" style={{ color: A.sub }}>{tr("邀请时间", "Invited")}: {date(participant.invitedAt)}</div>}</div>)}</div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{comparison.nonResponseParticipants.map((participant) => <div className="rounded-lg border p-3 text-xs" data-testid={`rfq-comparison-non-response-${participant.supplierId}`} key={participant.supplierId}><div className="font-medium">{participant.supplierName || tr("未提供名称", "Name not provided")}</div><div className="mt-2"><StatusChip label={localLabel(PARTICIPATION_STATUS_LABELS, participant.status || "", language, participant.statusRaw || tr("状态不可识别", "Unrecognized status"))} tone={statusToneOf(participant.status)} /></div>{participant.invitedAt && <div className="mt-1" style={{ color: A.sub }}>{tr("邀请时间", "Invited")}: {date(participant.invitedAt)}</div>}</div>)}</div>
       </Card>}
 
       {!award && awardSection}
