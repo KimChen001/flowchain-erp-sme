@@ -1728,7 +1728,8 @@ function OperationDetail({
     [say("Lines", "行数"), formatNumber(lines.length)],
     ...(total !== null && lines.length > 1 ? [[say("Total quantity", "合计数量"), changeText(total, [...units][0])] as [string, string]] : []),
     ...(samePlace ? [[say("Warehouse / location", "仓库 / 库位"), samePlace] as [string, string]] : []),
-    ...(document.createdAt ? [[say("Created", "创建时间"), time(document.createdAt)] as [string, string]] : []),
+    // Once posted, when it was made is in its activity.
+    ...(document.createdAt && !document.postedAt ? [[say("Created", "创建时间"), time(document.createdAt)] as [string, string]] : []),
     ...(document.postedAt ? [[say("Posted", "过账时间"), time(document.postedAt)] as [string, string]] : []),
     ...(document.reversedAt ? [[say("Reversed", "冲销时间"), time(document.reversedAt)] as [string, string]] : []),
     ...(closingReason ? [[document.reversalReason ? say("Reason for the reversal", "冲销原因") : say("Reason for cancelling", "取消原因"), String(closingReason)] as [string, string]] : []),
