@@ -104,6 +104,16 @@ test('the purchase request, sales order, receipt, supplier invoice and supplier 
   assert.doesNotMatch(requests, /copy\(e\.message \|\| e\.field\)/)
 })
 
+test('what a form says before its fields is one line on the page, not a card of its own', () => {
+  const layout = read('src/components/ui/formLayout.tsx')
+  const header = layout.slice(layout.indexOf('export function FormHeader('), layout.indexOf('export function FormSection('))
+  assert.match(header, /if \(!children\) return \(\s*<div className="flex flex-wrap items-end justify-between/)
+  assert.match(header, /<RequiredNote className="" \/>/)
+  // The number the server gives is said there, never in a field or a line of its own.
+  for (const file of ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 'src/modules/sales/OutboundWorkbench.tsx', 'src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 'src/modules/procurement/ReceivingForm.tsx', 'src/modules/contracts/ContractForm.tsx'])
+    assert.match(read(file), /number=\{/, file)
+})
+
 // Half a laptop screen is about 730 px: a form there stands in two columns,
 // and a field meant to be wide goes wide at the same width as its grid.
 test('a form goes to two columns from 640 px, its wide fields with it', () => {

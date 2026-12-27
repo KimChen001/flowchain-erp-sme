@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FileSignature } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { A, Card, inputStyle } from "../../components/ui";
-import { FormActionBar, RequiredNote } from "../../components/ui/formLayout";
+import { FormActionBar, FormHeader } from "../../components/ui/formLayout";
 import { orderedCurrencyCodes } from "../../lib/currencyOptions";
 import { useWorkspaceCurrency } from "../../lib/useWorkspaceCurrency";
 import { CONTRACT_DEFAULT_REMINDER_DAYS, CONTRACT_MAX_NOTICE_DAYS, CONTRACT_MAX_REMINDER_DAYS, CONTRACT_RENEWALS, CONTRACT_TYPES } from "../../../shared/contract-status.mjs";
@@ -191,17 +190,14 @@ export function ContractForm({ contract = null, initialSupplierId = "", onSaved,
 
   return (
     <form noValidate data-testid="contract-form" onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-4">
-      <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/60 p-5">
-        <FileSignature className="mt-1 text-blue-600" size={22} />
-        <div>
-          {/* A new contract's page already carries its title. */}
-          {editing && <h2 className="mb-1 text-lg font-semibold" style={{ color: A.label }}>{`${t("Edit contract")} ${contract!.number}`}</h2>}
-          <p className="text-xs" style={{ color: A.sub }}>{t("Record a signed agreement. It is saved as a draft; activate it once the signed date and start date are in.")}</p>
-          {/* The server numbers a new contract (CT-YYYYMM-NNNN) when it is saved; the number on the signed document goes in Their reference. */}
-          {!editing && <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="contract-number-on-save">{t("The contract number is assigned when you save. Put the number on the signed document in Their reference.")}</p>}
-          <RequiredNote />
-        </div>
-      </div>
+      {/* A new contract's page already carries its title. The server numbers
+          it (CT-YYYYMM-NNNN) when it is saved; the number on the signed
+          document goes in Their reference. */}
+      <FormHeader
+        title={editing ? `${t("Edit contract")} ${contract!.number}` : undefined}
+        intro={t("Record a signed agreement. It is saved as a draft; activate it once the signed date and start date are in.")}
+        number={editing ? undefined : { text: t("The contract number is assigned when you save. Put the number on the signed document in Their reference."), testId: "contract-number-on-save" }}
+      />
 
       <Card className="p-4 sm:p-5">
         <h3 className="fc-section-title" style={{ color: A.label }}>{t("Terms")}</h3>

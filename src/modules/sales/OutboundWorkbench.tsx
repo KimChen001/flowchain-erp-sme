@@ -1544,11 +1544,8 @@ function OrderEntry() {
           "Saved as a draft. The SKU, item name and unit are taken from Items when you save.",
           "保存为草稿。保存时会从物料资料带入 SKU、物料名称和单位。",
         )}
-      >
-        <p className="mt-3 text-xs text-slate-600" data-testid="sales-order-number-on-save">
-          {say("Order number: assigned when you save", "订单编号：保存时自动生成")}
-        </p>
-      </FormHeader>
+        number={{ text: say("Order number: assigned when you save", "订单编号：保存时自动生成"), testId: "sales-order-number-on-save" }}
+      />
       <FormSection title={say("Order details", "订单信息")}>
         <div className={formGridClass}>
           {/* Two columns wide, so the chosen customer's whole name shows. */}
