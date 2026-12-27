@@ -72,11 +72,11 @@ function FormHead({ title, line, dirty, saving, savedAt, problem, onCancel, onSa
   const { t, locale } = useI18n();
   return <div className="px-5 py-3">
     <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-2">
-      <div className="mr-auto min-w-0">
+      <div className="min-w-0 flex-1 basis-60">
         {title && <h2 className="text-lg font-semibold">{title}</h2>}
         <p className="text-sm text-slate-500">{line}</p>
       </div>
-      {dirty || saving ? <div className="flex gap-2">
+      {dirty || saving ? <div className="ml-auto flex gap-2">
         <button type="button" className={`${listButtonClass.secondary} !h-9`} disabled={saving} onClick={onCancel}>{t("settings.cancel")}</button>
         <button type="button" data-testid="settings-save" className={`${listButtonClass.primary} !h-9`} disabled={saving} onClick={onSave}>{t(saving ? "settings.saving" : "settings.save")}</button>
       </div> : savedAt && <span role="status" className="text-xs text-slate-500">{t("settings.savedAt", { time: new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(savedAt) })}</span>}
@@ -168,14 +168,18 @@ function toleranceError(key: string, value: string | undefined): TranslationKey 
   return null;
 }
 
+// Stored as "2.0000"; read as 2.
+const plain = (value: string | undefined) => String(value ?? "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
+
 export function ReviewSettings() {
   const { t } = useI18n();
   const { saved, failed, save } = useSection("review");
   const switchFor = useSwitches<"review">(saved, save);
+  const stored = Object.fromEntries(TOLERANCES.map(({ key }) => [key, plain(saved?.[key])]));
   const form = useDraft(
-    Object.fromEntries(TOLERANCES.map(({ key }) => [key, String(saved?.[key] ?? "")])),
+    stored,
     values => TOLERANCES.some(({ key }) => toleranceError(key, values[key])),
-    values => save({ ...saved!, ...values }),
+    values => save({ ...saved!, ...Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== stored[key])) }),
   );
   if (!saved) return <Waiting failed={failed} />;
   return <div className="space-y-5" data-testid="settings-review">
@@ -213,15 +217,16 @@ export function AiSettings() {
   useEffect(readStatus, []);
   if (!saved) return <Waiting failed={failed} />;
   const money = (amount: number) => new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(amount);
+  // A development server gives every workspace the assistant: nothing to switch.
+  const always = status?.providerConfigured && !status.optInRequired;
   const line = (text: ReactNode) => <li data-testid="settings-ai-model-status" className="border-t border-slate-100 px-5 py-3 text-sm text-slate-600">{text}</li>;
   return <Card data-testid="settings-ai"><ul className="py-1">
-    <SwitchRow testId="settings-ai-model-toggle" title={t("settings.aiModel")} under={t("settings.aiModelHelp")} {...switchFor("modelAssistEnabled", saved.modelAssistEnabled === true, readStatus)} />
+    <SwitchRow testId="settings-ai-model-toggle" title={t("settings.aiModel")} under={t("settings.aiModelHelp")} {...switchFor("modelAssistEnabled", saved.modelAssistEnabled === true, readStatus)} fixed={always ? t("settings.aiModelAlwaysOn") : !status && !statusFailed ? "" : undefined} />
     {statusFailed ? line(t("settings.aiModelStatusFailed"))
-      : !status ? null
+      : !status || always ? null
         : !status.providerConfigured ? line(t("settings.aiModelNoProvider"))
-          : !status.optInRequired ? line(t("settings.aiModelNotRequired"))
-            : status.status === "over_cap" ? line(t("settings.aiModelOverCap"))
-              : line(t("settings.aiModelUsage", { cost: money(status.costUsd), cap: money(status.capUsd), calls: status.calls }))}
+          : status.status === "over_cap" ? line(t("settings.aiModelOverCap"))
+            : line(t("settings.aiModelUsage", { cost: money(status.costUsd), cap: money(status.capUsd), calls: status.calls }))}
     <OpenRow testId="settings-ai-data" title={t("settings.aiModelDataTitle")} name={t("settings.aiModelDataTitle")} open={open} onToggle={() => setOpen(!open)}>
       <p className="max-w-3xl text-sm text-slate-600">{t("settings.aiModelData")}</p>
     </OpenRow>

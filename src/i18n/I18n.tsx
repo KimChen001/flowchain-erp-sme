@@ -198,7 +198,7 @@ const zh = {
   "settings.aiModelDataTitle": "会发送什么、保留什么",
   "settings.aiModelData": "问题、对话和助手读取的记录会发送给本服务器配置的 AI 模型服务（试用服务器上为经 MIT Parley 调用的 Claude）；关于文档的问题还会发送匹配到的段落。只发送你的角色可以查看的记录和金额，不含联系人邮箱和电话。提问和回答在本工作区保留 90 天，只有你自己能打开；审计日志不记录其中的文字。",
   "settings.aiModelNoProvider": "此服务器没有配置 AI 模型，助手无法回答问题。",
-  "settings.aiModelNotRequired": "此服务器上每个工作区都可以使用模型（本地开发），无需开启。",
+  "settings.aiModelAlwaysOn": "所有工作区都已开启",
   // The note of a workspace seeded from public data (src/app/PublicDataNote.tsx).
   "publicData.title": "公开数据工作区",
   "publicData.pill": "公开数据",
@@ -1759,7 +1759,7 @@ const en: Record<keyof typeof zh, string> = {
   "settings.aiModelDataTitle": "What is sent and what is kept",
   "settings.aiModelData": "Your question, the conversation and the records the assistant reads go to the AI model service set up on this server (on the trial servers, Claude through MIT Parley); for questions about documents, the matching passages too. Only records and amounts your role may see are sent, never contact emails or phone numbers. Questions and answers are kept in this workspace for 90 days and only you can open them; the audit log keeps none of their words.",
   "settings.aiModelNoProvider": "No AI model is configured on this server. The assistant cannot answer questions.",
-  "settings.aiModelNotRequired": "Every workspace on this server may use the model (local development); no switch is needed.",
+  "settings.aiModelAlwaysOn": "On for every workspace",
   "publicData.title": "Public data workspace",
   "publicData.pill": "Public data",
   "publicData.m5Summary": "Sales are the daily unit sales of {items} items at Walmart store CA_1 in the M5 dataset, {sourceFirst} to {sourceLast}, moved {shiftDays} days so the last day is {last}. M5 has no product names, customers or costs.",

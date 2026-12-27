@@ -13,7 +13,7 @@ test('the numbering, review and assistant pages offer the settings the server re
   for (const key of ['amountThreshold', 'inventoryTolerancePercent', 'riskLevels', 'reviewerRoles', 'capabilities', 'evidenceRequired', 'retainDays', 'sequenceLength']) assert.doesNotMatch(pages, new RegExp(`\\b${key}\\b`), key)
   // What a section stores besides goes back as it was.
   assert.match(pages, /save\(\{ \.\.\.saved, \[key\]: next \}\)/)
-  assert.match(pages, /save\(\{ \.\.\.saved!, \.\.\.values \}\)/)
+  assert.match(pages, /save\(\{ \.\.\.saved!, \.\.\.Object\.fromEntries\(Object\.entries\(values\)\.filter\(\(\[key, value\]\) => value !== stored\[key\]\)\) \}\)/)
   assert.match(pages, /rules\.map\(rule => \(\{ \.\.\.rule, prefix: prefixes\[rule\.id\] \}\)\)/)
 })
 

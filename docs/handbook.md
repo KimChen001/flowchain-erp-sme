@@ -633,7 +633,7 @@ the language it prints in. Firefox and Safari print no page numbers.
 The assistant answers only through an AI model. There is no rules engine behind
 it. It answers when three things hold:
 - **The server has a model service.** A deployed server is set up for Claude Sonnet through MIT Parley; a local server uses the settings file given to it.
-- **AI is switched on for the workspace.** An administrator does this in **System administration › AI governance** with the **AI assistant** switch, which takes effect at once. On local development servers every workspace may use the model, and no switch is needed.
+- **AI is switched on for the workspace.** An administrator does this in **System administration › AI governance** with the **AI assistant** switch, which takes effect at once. On local development servers it is on for every workspace, and the page says so in place of the switch.
 - **The workspace is under its monthly cap.** The cap is set per server: $25 in the deployment settings, $20 when none is set.
 
 Otherwise it shows a notice and no answer:
