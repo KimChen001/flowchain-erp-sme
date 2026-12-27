@@ -61,7 +61,9 @@ test("PostgreSQL RFQ list opens the exact canonical detail and preserves browser
   await expect(detail).toContainText("Flow Controller RFQ");
   await expect(detail.getByText("收集报价", { exact: true })).toBeVisible();
   await expect(detail).toContainText("Jan 10, 2030");
-  await expect(detail).toContainText("CNY");
+  // Its target price shows the currency, so no field repeats it.
+  await expect(page.getByTestId("rfq-lines")).toContainText("CN¥100.00");
+  await expect(detail).not.toContainText("币种");
   await expect(detail).toContainText("LOCAL-DEMO-PR-001");
 
   const line = page.getByTestId("rfq-line-LOCAL-DEMO-RFQL-001");
@@ -106,7 +108,6 @@ test("PostgreSQL RFQ list opens the exact canonical detail and preserves browser
 
   // Nothing is wrong with this RFQ's records, so the page has no notes on them.
   await expect(page.getByTestId("rfq-data-limitations")).toHaveCount(0);
-  await expect(page.getByTestId("rfq-invite-note")).toHaveText("FlowChain 不会给供应商发邮件：请复制邀请，自行发送。");
   await expect(page.getByTestId("canonical-rfq-detail")).not.toContainText(/revisionNumber|isLatest|HTTP|invited_internal|内部采购记录/);
   await expectNoWriteActions(page);
 

@@ -208,7 +208,9 @@ test("submitted quotation preserves date-only values and surfaces a real stale-v
   await expect(await openQuote(page, SUPPLIER_A)).toContainText("报价修订 4 · 当前版本");
 
   await page.goto("/app/procurement/rfq/LOCAL-DEMO-RFQ-CLOSED");
-  await expect(page.getByTestId("canonical-rfq-detail")).toContainText("询价单已关闭，不再录入供应商报价。");
+  await expect(page.getByTestId("canonical-rfq-detail")).toContainText("已关闭");
+  // No target price on this one, so the currency is named.
+  await expect(page.getByTestId("canonical-rfq-detail")).toContainText("币种CNY");
   await expect(page.getByTestId(`rfq-response-action-${SUPPLIER_B}`)).toHaveCount(0);
 });
 

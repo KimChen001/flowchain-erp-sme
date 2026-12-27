@@ -67,17 +67,17 @@ const RESPONSE_STATE_LABELS: Labels = {
 // Where a supplier stands, in the shared tones: how far its quote is, or that
 // none came. One that declined, withdrew or was closed is said even with a
 // quote on record; "Planned" is what a draft RFQ's suppliers are.
-function SupplierState({ supplier, quotation, rfqStatus }: { supplier: ProcurementRfqDocument["suppliers"]["knownParticipants"][number]; quotation: ProcurementRfqQuotation | null; rfqStatus?: string | null }) {
+function SupplierState({ supplier, quotation, rfqStatus, awarded }: { awarded: boolean; supplier: ProcurementRfqDocument["suppliers"]["knownParticipants"][number]; quotation: ProcurementRfqQuotation | null; rfqStatus?: string | null }) {
   const { language } = useI18n();
   const out = ["declined", "withdrawn", "closed"].includes(supplier.status || "");
   const chips: Array<[string, string | null | undefined]> = [];
   if (out || (!quotation && rfqStatus === "draft")) chips.push([statusLabel(supplier.status, PARTICIPATION_STATUS_LABELS, language), supplier.status]);
   if (!quotation && !chips.length) chips.push([statusLabel(supplier.responseState, RESPONSE_STATE_LABELS, language), supplier.responseState]);
-  // A submitted quote is "Quoted", as the count above the list says.
-  if (quotation?.authorityState === "revision_authoritative") chips.push(quotation.status === "submitted" ? [language === "en-US" ? "Quoted" : "已报价", "response_recorded"] : [statusLabel(quotation.status, QUOTATION_STATUS_LABELS, language), quotation.status]);
+  // A submitted quote is "Quoted", as the count above the list says, and the one chosen is "Awarded".
+  if (quotation?.authorityState === "revision_authoritative") chips.push(awarded ? [language === "en-US" ? "Awarded" : "已授标", "awarded"] : quotation.status === "submitted" ? [language === "en-US" ? "Quoted" : "已报价", "response_recorded"] : [statusLabel(quotation.status, QUOTATION_STATUS_LABELS, language), quotation.status]);
   return (
     <span className="inline-flex flex-wrap gap-1" data-testid={`rfq-participant-states-${supplier.supplierId}`}>
-      {chips.filter(([label], index) => chips.findIndex(([other]) => other === label) === index).map(([label, code]) => <StatusChip key={label} label={label} tone={statusToneOf(code)} />)}
+      {chips.filter(([label], index) => chips.findIndex(([other]) => other === label) === index).map(([label, code]) => <StatusChip key={label} label={label} tone={code === "awarded" ? "success" : statusToneOf(code)} />)}
       {quotation && quotation.authorityState !== "revision_authoritative" && <StatusChip label={language === "en-US" ? "Quote revision missing" : "缺少报价修订"} tone="warning" />}
     </span>
   );
@@ -177,13 +177,15 @@ function RevisionSummary({ revision, currency }: { revision: ProcurementQuotatio
 // One invited supplier, one line: where it stands, when it can deliver and
 // what it asks. A supplier without a quote has its next step on the line; one
 // with a quote opens in place to its lines, terms and earlier revisions.
-function SupplierRow({ supplier, quotation, rfqStatus, currency, index, count, record, invite, revise, answer }: {
+function SupplierRow({ supplier, quotation, awarded, rfqStatus, currency, index, count, record, invite, revise, answer }: {
   supplier: ProcurementRfqDocument["suppliers"]["knownParticipants"][number];
   quotation: ProcurementRfqQuotation | null;
   rfqStatus?: string | null;
   currency: string;
   index: number;
   count: number;
+  /** Whether this supplier's quote was chosen. */
+  awarded: boolean;
   /** Records this supplier's first quote. */
   record: ReactNode;
   /** The note to send this supplier: its invitation, or that it was not chosen. */
@@ -200,7 +202,7 @@ function SupplierRow({ supplier, quotation, rfqStatus, currency, index, count, r
   const name = supplier.supplierName || quotation?.supplierName || tr("未提供名称", "Name not provided");
   const rowProps = { className: `${listRowClass}${quotation ? " cursor-pointer" : ""}`, style: open ? undefined : listRowStyle(index, count), "data-testid": `rfq-participant-${supplier.supplierId}` };
   const first = <td className="px-4 py-3"><div className="font-medium" style={{ color: A.label }}>{name}</div>{quotation?.submittedAt && <div className="text-xs" style={{ color: A.sub }}>{when(quotation.submittedAt)}</div>}{supplier.declineReason && <div className="text-xs" style={{ color: A.sub }} data-testid={`rfq-decline-reason-${supplier.supplierId}`}>{supplier.declineReason}</div>}</td>;
-  const state = <SupplierState supplier={supplier} quotation={quotation} rfqStatus={rfqStatus} />;
+  const state = <SupplierState supplier={supplier} quotation={quotation} rfqStatus={rfqStatus} awarded={awarded} />;
   if (!quotation) return (
     <tr {...rowProps}>
       {first}
@@ -311,6 +313,8 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
   useDetailCrumb(rfqNumber);
   const [editor, setEditor] = useState<{ supplier: typeof record.suppliers.knownParticipants[number]; mode: "initial" | "append" } | null>(null);
   const quotationFor = (supplierId: string) => record.quotations.find((quotation) => quotation.supplierId === supplierId) || null;
+  // The chosen supplier comes first once there is an award; the others keep their order.
+  const participants = [...record.suppliers.knownParticipants].sort((a, b) => Number(b.supplierId === award?.supplierId) - Number(a.supplierId === award?.supplierId));
   const responseWorkflowOpen = ["open", "collecting_quotes"].includes(record.status || "");
   const invitationLines = record.lines.map((line) => ({
     label: [line.sku, line.itemName].filter(Boolean).join(" · ") || line.itemId || "",
@@ -323,7 +327,6 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
   const invitationOpen = !award && ["draft", "open", "collecting_quotes"].includes(record.status || "");
   const invitableNow = (supplier: typeof record.suppliers.knownParticipants[number]) => invitationOpen && !quotationFor(supplier.supplierId) && !["declined", "withdrawn", "closed"].includes(supplier.status || "");
   const declinableNow = (supplier: typeof record.suppliers.knownParticipants[number]) => Boolean(award && quotationFor(supplier.supplierId) && award.supplierId !== supplier.supplierId);
-  const toInvite = record.suppliers.knownParticipants.some(invitableNow);
   const recordNotes = record.limitations.filter((note) => !NOTES_ON_HOW_RFQS_WORK.has(note));
   const openEditor = (supplier: typeof record.suppliers.knownParticipants[number]) => {
     const quotation = quotationFor(supplier.supplierId);
@@ -350,7 +353,7 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
               <StatusChip label={statusLabel(record.status, RFQ_STATUS_LABELS, language)} tone={statusToneOf(record.status)} testId="rfq-status" />
             </div>
             {/* What the record is, under its title, as DocumentShell writes it. */}
-            <div className="mt-1 text-xs" style={{ color: A.sub }}>{tr("询价单", "RFQ")} · <span className="font-semibold tabular-nums" style={{ color: A.blue }}>{rfqNumber}</span></div>
+            <div className="mt-1 text-[13px] tabular-nums" style={{ color: A.sub }}>{rfqNumber}</div>
             {record.description && <p className="mt-2 text-sm" style={{ color: A.sub }}>{record.description}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -367,21 +370,19 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
               <button type="button" disabled={busy !== null} onClick={() => void transition("cancel")} className={`${rowMenuItemClass} text-red-700`} data-testid="rfq-cancel-button"><Ban size={14} />{tr("取消询价单", "Cancel RFQ")}</button>
             </RowMenu>}
           </div>
-          {!responseWorkflowOpen && <span className="text-xs" style={{ color: A.sub }} data-testid="rfq-response-closed-note">{record.status === "draft" ? tr("打开询价单后才能录入供应商报价。", "Open the RFQ to record supplier quotes.") : record.status === "closed" ? tr("询价单已关闭，不再录入供应商报价。", "This RFQ is closed, so it takes no more supplier quotes.") : record.status === "cancelled" ? tr("询价单已取消，不再录入供应商报价。", "This RFQ was cancelled, so it takes no more supplier quotes.") : tr("当前询价单状态不允许录入新的供应商响应。", "The current RFQ status does not allow new supplier responses.")}</span>}
+          {!responseWorkflowOpen && !["closed", "cancelled"].includes(record.status || "") && <span className="text-xs" style={{ color: A.sub }} data-testid="rfq-response-closed-note">{record.status === "draft" ? tr("打开询价单后才能录入供应商报价。", "Open the RFQ to record supplier quotes.") : tr("当前询价单状态不允许录入新的供应商响应。", "The current RFQ status does not allow new supplier responses.")}</span>}
         </div>
         <OverviewFieldGrid className="mt-5" fields={([
             [tr("截止日期", "Due date"), <RfqDueDate record={record} overdue={overdue} editable={canChange} onChanged={onChanged} />],
-            [tr("币种", "Currency"), record.currency || "—"],
-            // The request and order open from here (design audit U-18).
+            // The request opens from here (design audit U-18); its order, from the button above.
             [tr("来源采购申请", "Source PR"), record.linkedPr ? <BusinessEntityLink entityType="purchase_request" entityId={record.linkedPr} number={record.prNumber || undefined} /> : "—"],
             [tr("创建时间", "Created at"), when(record.createdAt)],
-            [tr("更新时间", "Updated at"), when(record.updatedAt)],
-            ...(record.linkedPo ? [[tr("关联 PO", "Linked purchase order"), <BusinessEntityLink entityType="purchase_order" entityId={record.linkedPo} number={record.poNumber || undefined} />] as [string, ReactNode]] : []),
+            // A target price already shows the currency.
+            ...(record.currency && record.lines.every((line) => !line.targetUnitPrice) ? [[tr("币种", "Currency"), record.currency]] : []),
           ] as Array<[string, ReactNode]>).map(([label, value]) => ({ label, value }))} />
       </Card>
 
       <Card className="overflow-hidden" data-testid="rfq-lines">
-        <div className="border-b p-4"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("询价单行项目", "RFQ line items")}</h2></div>
         {record.lines.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有行项目。", "This RFQ has no line items.")}</div> : (
           <div className={tableScrollClass} ref={listTableCardsRef}><table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead><tr style={listHeadRowStyle}>{([[tr("物料 / SKU", "Item / SKU")], [tr("数量", "Quantity"), "right"], [tr("目标单价", "Target price"), "right"], [tr("需求日期", "Need by")], [tr("交付地点", "Delivery location")]] as const).map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
@@ -408,7 +409,7 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
         {record.suppliers.knownParticipants.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有供应商参与记录。", "This RFQ has no supplier participation records.")}</div> : (
           <div className={tableScrollClass} ref={listTableCardsRef}><table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead><tr style={listHeadRowStyle}>{([[tr("供应商", "Supplier")], [tr("交期", "Delivery")], [tr("报价总额", "Quoted total"), "right"], [tr("状态", "Status")]] as const).map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
-            <tbody>{record.suppliers.knownParticipants.map((supplier, index) => {
+            <tbody>{participants.map((supplier, index) => {
               const quotation = quotationFor(supplier.supplierId);
               const disabledByStatus = !responseWorkflowOpen || ["declined", "withdrawn", "closed"].includes(supplier.status || "");
               const supplierName = supplier.supplierName || "";
@@ -418,6 +419,7 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
                 supplier={supplier}
                 quotation={quotation}
                 rfqStatus={record.status}
+                awarded={award?.supplierId === supplier.supplierId}
                 currency={record.currency || ""}
                 index={index}
                 count={record.suppliers.knownParticipants.length}
@@ -436,8 +438,6 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
           </table></div>
         )}
         {canChange && <RfqInviteSupplier record={record} onChanged={onChanged} />}
-        {toInvite && <p className="px-4 pb-4 pt-2 text-xs" style={{ color: A.sub }} data-testid="rfq-invite-note">{tr("FlowChain 不会给供应商发邮件：请复制邀请，自行发送。", "FlowChain does not email suppliers. Copy each invitation and send it yourself.")}</p>}
-        {!toInvite && record.suppliers.knownParticipants.some(declinableNow) && <p className="px-4 pb-4 pt-2 text-xs" style={{ color: A.sub }} data-testid="rfq-decline-note">{tr("打开未中选的供应商，可复制通知自行发送。", "Open a supplier that was not chosen to copy a decline note and send it yourself.")}</p>}
       </Card>
 
       {recordNotes.length > 0 && <Card className="p-4" data-testid="rfq-data-limitations">
@@ -455,7 +455,8 @@ export function CanonicalRfqDetailPage({ documentId, effectivePermissionCodes, a
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const [record, setRecord] = useState<ProcurementRfqDocument | null>(null);
   // The recorded award (GET .../award-decision, as the comparison page reads
-  // it), read while the RFQ collects quotes: it offers "Create purchase order".
+  // it): it offers "Create purchase order" and marks the chosen supplier, also
+  // once the order has closed the RFQ.
   const [award, setAward] = useState<RfqAwardDecision | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [state, setState] = useState<ReadState>(documentId.trim() ? "loading" : "malformed");
@@ -474,7 +475,7 @@ export function CanonicalRfqDetailPage({ documentId, effectivePermissionCodes, a
     try {
       const loaded = await procurementApi.getRfqDocument(documentId);
       setRecord(loaded);
-      if (loaded.status === "collecting_quotes") {
+      if (loaded.status === "collecting_quotes" || loaded.status === "closed") {
         try { setAward(await procurementApi.getRfqAwardDecision(loaded.id || documentId)); } catch { setAward(null); }
       }
       setState("loaded");

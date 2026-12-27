@@ -22,14 +22,10 @@ test('an invitation only before any award, to a supplier without a quote that is
   assert.match(detail, /const invitationOpen = !award && \["draft", "open", "collecting_quotes"\]\.includes\(record\.status \|\| ""\)/)
   assert.match(detail, /=> invitationOpen && !quotationFor\(supplier\.supplierId\) && !\["declined", "withdrawn", "closed"\]\.includes\(supplier\.status \|\| ""\)/)
   assert.match(detail, /tr\("复制邀请邮件", "Copy invitation"\)/)
-  // The page says who sends it, and only while there is one to send.
-  assert.match(detail, /\{toInvite && <p [^>]*data-testid="rfq-invite-note">\{tr\("[^"]+", "FlowChain does not email suppliers\. Copy each invitation and send it yourself\."\)/)
 })
 
 test('a decline note only after the award, to a supplier that quoted and was not chosen', () => {
   assert.match(detail, /const declinableNow = \(supplier: [^)]+\) => Boolean\(award && quotationFor\(supplier\.supplierId\) && award\.supplierId !== supplier\.supplierId\)/)
-  // The note is under the supplier's line, so the page says to open it.
-  assert.match(detail, /data-testid="rfq-decline-note"/)
   assert.match(detail, /tr\("复制未中选通知", "Copy decline note"\)/)
 })
 
@@ -42,6 +38,14 @@ test('a better price is asked for only before the award, and only about this sup
   // An order placed with somebody else is never told to this supplier.
   assert.match(lines, /\.find\(\(fact\) => fact && fact\.supplierId === response\.supplierId\)/)
   for (const page of [comparison, card]) assert.match(page, /rfqBetterPriceText\(\{ language/)
+})
+
+test('the chosen supplier is marked on the RFQ page, and the page carries no standing notes', () => {
+  assert.match(detail, /awarded=\{award\?\.supplierId === supplier\.supplierId\}/)
+  assert.match(detail, /"Awarded" : "已授标"/)
+  assert.doesNotMatch(detail, /rfq-invite-note|rfq-decline-note|takes no more supplier quotes/)
+  // The currency is named only when no target price shows it.
+  assert.ok(detail.includes('record.lines.every((line) => !line.targetUnitPrice) ? [[tr("币种", "Currency"), record.currency]] : []'))
 })
 
 test('the button copies and sends nothing, and shows the text when it cannot copy', () => {

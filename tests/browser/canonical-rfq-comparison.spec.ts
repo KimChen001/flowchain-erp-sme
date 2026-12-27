@@ -262,7 +262,7 @@ test("RFQ list and comparison use English when the user selects English", async 
   await page.goto(`/app/procurement/rfq/${encodeURIComponent(RFQ_ID)}`);
   const detail = page.getByTestId("canonical-rfq-detail");
   await expect(detail).toContainText("Compare supplier quotations");
-  await expect(detail).toContainText("RFQ line items");
+  await expect(detail.getByTestId("rfq-lines")).toContainText("Target price");
   await expect(detail.getByTestId("rfq-suppliers")).toContainText(/Suppliers and quotes\d+ invited · \d+ quoted · \d+ awaiting response/);
   await expect(detail).not.toContainText("About these records");
   await expect(detail).not.toContainText(/比较供应商报价|供应商报价|家已邀请|自行发送/);

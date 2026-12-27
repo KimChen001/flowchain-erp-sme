@@ -17,8 +17,8 @@ import type { RfqPurchaseOrderPreview } from "./procurementTypes";
 
 // Sourcing step 1: an RFQ with a recorded award, still collecting quotes,
 // becomes its purchase order at the awarded quote's prices. The button opens
-// the server's preview; nothing is created until Confirm. A closed RFQ links
-// the order it made instead.
+// the server's preview; nothing is created until Confirm. An RFQ that has
+// an order links it.
 
 /** Whether "Create purchase order" is offered: an awarded RFQ collecting quotes, for someone who may create orders. */
 export const rfqOrderReady = (status: string | null | undefined, awarded: boolean, canCreate: boolean) =>
@@ -191,13 +191,14 @@ export function RfqPurchaseOrderAction({ rfqId, rfqNumber, status, awarded, canC
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const [open, setOpen] = useState(false);
   const orderNumber = useDocumentNumber("purchase_order", linkedPoId, linkedPoNumber) || linkedPoId || "";
-  if (status === "closed" && linkedPoId) {
-    return <Link className={linkClassName} data-testid="rfq-purchase-order-link" to={`/app/procurement/orders/${encodeURIComponent(linkedPoId)}`}><ExternalLink size={13} />{tr(`采购订单 ${orderNumber}`, `Purchase order ${orderNumber}`)}</Link>;
-  }
-  if (!rfqOrderReady(status, awarded, canCreate)) return null;
+  const ready = rfqOrderReady(status, awarded, canCreate);
+  if (!ready && !linkedPoId) return null;
+  // Both when its order was cancelled and the RFQ can be ordered again.
+  const orderLink = linkedPoId && <Link className={linkClassName} data-testid="rfq-purchase-order-link" to={`/app/procurement/orders/${encodeURIComponent(linkedPoId)}`}><ExternalLink size={13} />{tr(`采购订单 ${orderNumber}`, `Purchase order ${orderNumber}`)}</Link>;
   return (
     <>
-      <button type="button" className={listButtonClass.primary} data-testid="rfq-create-po-button" onClick={() => setOpen(true)}><FilePlus2 size={14} />{tr("生成采购订单", "Create purchase order")}</button>
+      {ready && <button type="button" className={listButtonClass.primary} data-testid="rfq-create-po-button" onClick={() => setOpen(true)}><FilePlus2 size={14} />{tr("生成采购订单", "Create purchase order")}</button>}
+      {orderLink}
       {open && <RfqPurchaseOrderDialog rfqId={rfqId} rfqNumber={rfqNumber} onClose={() => setOpen(false)} onCreated={onCreated} />}
     </>
   );
