@@ -232,7 +232,10 @@ test("authorized user records an explicit reviewed award from the exact quotatio
   await choose("LOCAL-DEMO-SUP-001").click();
   await expect(choose("LOCAL-DEMO-SUP-001")).toHaveAttribute("aria-pressed", "true");
   await expect(panel).toContainText("Acme Components");
-  await expect(panel.getByTestId("record-rfq-award")).toBeDisabled();
+  // Without a reason nothing is asked or sent: the field says what is missing.
+  await panel.getByTestId("record-rfq-award").click();
+  await expect(panel).toContainText(/Say why you chose this quote|请说明选择这份报价的理由/);
+  await expect(panel.getByLabel(/Decision reason|决定理由/)).toBeFocused();
   await panel.getByLabel(/Decision reason|决定理由/).fill("Best reviewed balance of price, lead time, and delivery risk.");
   await panel.getByTestId("record-rfq-award").click();
   await page.getByTestId("confirm-dialog-confirm").click();
