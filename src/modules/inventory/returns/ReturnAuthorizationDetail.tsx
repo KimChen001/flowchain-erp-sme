@@ -1,16 +1,15 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
-import { A, Card, useConfirm } from "../../../components/ui";
+import { Card, FoldList, useConfirm } from "../../../components/ui";
 import { OverviewFieldGrid } from "../../../components/document/DocumentShell";
 import { useDetailCrumb } from "../../../components/navigation/detailCrumb";
-import { listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef } from "../../../components/ui/listLayout";
-import { tableBodyTextClass, tableScrollClass, tdClass, tdIdClass, tdNumericRightClass, thClass, thRightClass } from "../../../components/ui/workbenchTable";
+import { rowMenuItemClass } from "../../../components/ui/listLayout";
 import { apiJson } from "../../../lib/api-client";
 import { useReturnsCopy } from "../returnsCopy";
 import ReturnActivity from "./ReturnActivity";
 import ReturnExecution from "./ReturnExecution";
-import { BackLink, FailureNote, LoadError, Loading, ReadOnly, ReturnStatus, isPositive, returnPostingPath, returnRequestPath, returnCommand, useRecord, useReturnFormat, type Failure } from "./returnsKit";
+import { BackLink, FailureNote, LoadError, Loading, ReadOnly, ReturnHeader, ReturnLines, isPositive, returnNoteClass, returnPostingPath, returnRequestPath, returnCommand, useRecord, useReturnFormat, type Failure } from "./returnsKit";
 
 // An approval on its own page: what it covers, what was already moved, and
 // ending it (cancel, expire, or close what will not be returned).
@@ -71,63 +70,42 @@ export default function ReturnAuthorizationDetail({ id }: { id: string }) {
     <div className="space-y-4" data-testid="return-authorization-workbench">
       <BackLink to={returnRequestPath(request.id)}>{copy("Back to {number}", { number: request.requestNumber })}</BackLink>
       <ReadOnly capabilities={data.capabilities} />
-      <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{authorization.authorizationNumber}</h1><ReturnStatus value={authorization.workflowStatus} testId="authorization-status" /></div>
-            <p className="mt-1 text-xs" style={{ color: A.sub }}>{codeLabel(request.returnType)} · {request.partnerNameSnapshot || "—"}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {actions.closeRemainder && <button type="button" className={listButtonClass.secondary} disabled={busy} onClick={() => void close("closeRemainder")} data-testid="close-return-remainder">{copy("Close the rest")}</button>}
-            {actions.expire && <button type="button" className={listButtonClass.secondary} disabled={busy} onClick={() => void close("expire")} data-testid="expire-return-authorization">{copy("Close approval")}</button>}
-            {actions.cancel && <button type="button" className={listButtonClass.danger} disabled={busy} onClick={() => void close("cancel")} data-testid="cancel-return-authorization">{copy("Cancel approval")}</button>}
-          </div>
-        </div>
+      <ReturnHeader number={authorization.authorizationNumber} status={authorization.workflowStatus} statusTestId="authorization-status"
+        about={`${codeLabel(request.returnType)} · ${request.partnerNameSnapshot || "—"}`}
+        menu={(actions.closeRemainder || actions.expire || actions.cancel) && <>
+          {actions.closeRemainder && <button type="button" className={rowMenuItemClass} disabled={busy} onClick={() => void close("closeRemainder")} data-testid="close-return-remainder">{copy("Close the rest")}</button>}
+          {actions.expire && <button type="button" className={rowMenuItemClass} disabled={busy} onClick={() => void close("expire")} data-testid="expire-return-authorization">{copy("Close approval")}</button>}
+          {actions.cancel && <button type="button" className={`${rowMenuItemClass} text-red-700`} disabled={busy} onClick={() => void close("cancel")} data-testid="cancel-return-authorization">{copy("Cancel approval")}</button>}
+        </>}>
+        {openPosting && (
+          <p className={`mt-2 ${returnNoteClass}`} data-testid="return-authorization-open-postings">
+            {copy("Not posted yet:")} <Link className="font-semibold text-blue-600 hover:underline" to={returnPostingPath(openPosting.id)}>{openPosting.postingNumber}</Link>
+          </p>
+        )}
         <OverviewFieldGrid className="mt-5" fields={[
           { label: copy("Return"), value: <Link className="font-semibold text-blue-600 hover:underline" to={returnRequestPath(request.id)}>{request.requestNumber}</Link> },
           { label: copy("Approved on"), value: authorization.authorizedAt ? format.day(authorization.authorizedAt) : "—" },
           ...(authorization.expiresAt ? [{ label: copy("Valid until"), value: format.day(authorization.expiresAt) }] : []),
           ...(reason ? [{ label: copy("Reason"), value: reason }] : []),
         ]} />
-        {openPosting && (
-          <p className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800" data-testid="return-authorization-open-postings">
-            {copy("Not posted yet:")} <Link className="font-semibold underline" to={returnPostingPath(openPosting.id)}>{openPosting.postingNumber}</Link>
-          </p>
-        )}
         {failure && <div className="mt-4"><FailureNote failure={failure} /></div>}
-      </Card>
+      </ReturnHeader>
 
-      <Card>
-        <div className="border-b px-4 py-3"><h2 className="fc-section-title" style={{ color: A.label }}>{copy("Lines")}</h2></div>
-        <div className={tableScrollClass} ref={listTableCardsRef}>
-          <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`}>
-            <thead><tr style={listHeadRowStyle}>
-              <th className={thClass} style={{ color: A.gray1 }}>SKU</th>
-              <th className={thClass} style={{ color: A.gray1 }}>{copy("Item")}</th>
-              <th className={thClass} style={{ color: A.gray1 }}>{copy("Goods go")}</th>
-              <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Approved")}</th>
-              <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Done")}</th>
-              <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Left")}</th>
-            </tr></thead>
-            <tbody>{authorization.lines.map((line: any, index: number) => {
-              const requestLine: any = requestLines[line.returnRequestLineId] || {};
-              return (
-                <tr key={line.id} className={listRowClass} style={listRowStyle(index, authorization.lines.length)}>
-                  <td className={tdIdClass}>{requestLine.sku}</td>
-                  <td className={tdClass}>{requestLine.itemName}</td>
-                  <td className={tdClass}>{codeLabel(line.dispositionRoute)}</td>
-                  <td className={tdNumericRightClass}>{format.amount(line.authorizedQuantity, requestLine.unit)}</td>
-                  <td className={tdNumericRightClass}>{format.quantity(line.postedQuantity)}</td>
-                  <td className={tdNumericRightClass}>{format.quantity(line.remainingQuantity)}</td>
-                </tr>
-              );
-            })}</tbody>
-          </table>
-        </div>
+      <Card className="overflow-hidden">
+        <ReturnLines
+          columns={[{ label: copy("Goods go") }, { label: copy("Approved"), numeric: true }, { label: copy("Done"), numeric: true }, { label: copy("Left"), numeric: true }]}
+          rows={authorization.lines.map((line: any) => {
+            const requestLine: any = requestLines[line.returnRequestLineId] || {};
+            return {
+              id: line.id, sku: requestLine.sku, itemName: requestLine.itemName,
+              cells: [codeLabel(line.dispositionRoute), format.amount(line.authorizedQuantity, requestLine.unit), format.quantity(line.postedQuantity), format.quantity(line.remainingQuantity)],
+            };
+          })}
+        />
       </Card>
 
       {actions.execute && <ReturnExecution key={authorization.version} authorizationId={id} onDone={(postingId) => navigate(returnPostingPath(postingId))} />}
-      <ReturnActivity rows={data.evidence} />
+      <FoldList><ReturnActivity rows={data.evidence} /></FoldList>
       {dialog.element}
     </div>
   );

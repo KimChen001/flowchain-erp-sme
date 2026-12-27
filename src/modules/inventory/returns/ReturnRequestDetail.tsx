@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { A, Card, Field, inputStyle, useConfirm } from "../../../components/ui";
+import { A, Card, Field, FoldCard, FoldList, inputStyle, useConfirm } from "../../../components/ui";
 import { OverviewFieldGrid } from "../../../components/document/DocumentShell";
 import { useDetailCrumb } from "../../../components/navigation/detailCrumb";
+import { useReturnQuery } from "../../../components/navigation/returnTo";
 import { FormSection, formGridClass } from "../../../components/ui/formLayout";
-import { listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef } from "../../../components/ui/listLayout";
-import { tableBodyTextClass, tableScrollClass, tdClass, tdIdClass, tdNumericRightClass, thClass, thRightClass } from "../../../components/ui/workbenchTable";
+import { listButtonClass, rowMenuItemClass } from "../../../components/ui/listLayout";
 import { apiJson } from "../../../lib/api-client";
 import { ReturnCredits, creditSide } from "../../finance/CreditScreens";
 import { useWarehouseNames } from "../../../lib/useWarehouseNames";
@@ -14,13 +14,15 @@ import { useReturnsCopy } from "../returnsCopy";
 import ReturnActivity from "./ReturnActivity";
 import ReturnExecution from "./ReturnExecution";
 import {
-  BackLink, FailureNote, LoadError, Loading, RETURN_REASONS, ReadOnly, ReturnStatus, returnAuthorizationPath, returnPostingPath, returnCommand, sourceDocumentPath, useRecord, useReturnFormat,
+  BackLink, FailureNote, LoadError, Loading, RETURN_REASONS, ReadOnly, ReturnHeader, ReturnLines, ReturnStatus, returnAuthorizationPath, returnPostingPath, returnCommand, sourceDocumentPath, useRecord, useReturnFormat,
   type Failure,
 } from "./returnsKit";
 
 // One return from request to done: its lines, the next step for whoever may
 // take it (submit, approve, send or receive the goods, release them), and
 // what was already approved and moved.
+
+const RECORD = "font-medium tabular-nums text-blue-600 hover:underline";
 
 // An approval runs out at the end of the chosen day, local time. Empty means
 // it does not (L8-06).
@@ -31,6 +33,7 @@ export default function ReturnRequestDetail({ id }: { id: string }) {
   const format = useReturnFormat();
   const warehouseName = useWarehouseNames();
   const dialog = useConfirm();
+  const returnQuery = useReturnQuery();
   const { data, error, refresh } = useRecord(`/api/returns/requests/${encodeURIComponent(id)}/workbench`);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(false);
@@ -82,8 +85,6 @@ export default function ReturnRequestDetail({ id }: { id: string }) {
   const sourcePath = sourceDocumentPath(request.sourceDocumentType, request.sourceDocumentId);
   const sourceNumber = request.sourceDocumentNumber || "—";
   const fields = [
-    { label: supplier ? copy("Supplier") : copy("Customer"), value: request.partnerNameSnapshot || "—" },
-    { label: supplier ? copy("Receipt") : copy("Shipment"), value: sourcePath ? <Link className="font-semibold text-blue-600 hover:underline" to={sourcePath}>{sourceNumber}</Link> : sourceNumber },
     { label: copy("Reason"), value: [codeLabel(request.reasonCode), request.reasonDetail].filter(Boolean).join(" · ") },
     ...(supplier ? [{ label: copy("Supplier gives"), value: <span data-testid="return-resolution-shown">{codeLabel(request.resolution || "credit")}</span> }] : []),
     { label: copy("Requested"), value: format.day(request.requestedAt) },
@@ -97,18 +98,13 @@ export default function ReturnRequestDetail({ id }: { id: string }) {
     <div className="space-y-4" data-testid="return-request-workbench">
       <BackLink to={`/app/inventory/returns/requests?returnType=${request.returnType}`}>{copy("Back to returns")}</BackLink>
       <ReadOnly capabilities={data.capabilities} />
-      <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{number}</h1><ReturnStatus value={request.workflowStatus} testId="return-status" /></div>
-            <p className="mt-1 text-xs" style={{ color: A.sub }}>{codeLabel(request.returnType)}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {actions.submit && !draft && <button type="button" className={listButtonClass.primary} disabled={busy} onClick={() => void submit()} data-testid="submit-return">{copy("Submit return")}</button>}
-            {actions.revise && !draft && <button type="button" className={listButtonClass.secondary} disabled={busy} onClick={() => setDraft({ reasonCode: request.reasonCode || "", reasonDetail: request.reasonDetail || "", quantities: Object.fromEntries(lines.map((line: any) => [line.id, String(Number(line.requestedQuantity))])) })} data-testid="edit-return-draft">{copy("Edit")}</button>}
-            {actions.cancel && !draft && <button type="button" className={listButtonClass.danger} disabled={busy} onClick={() => void cancel()} data-testid="cancel-return">{copy("Cancel return")}</button>}
-          </div>
-        </div>
+      <ReturnHeader number={number} status={request.workflowStatus} statusTestId="return-status"
+        about={<>{codeLabel(request.returnType)} · {request.partnerNameSnapshot || "—"} · {supplier ? copy("Receipt") : copy("Shipment")} {sourcePath ? <Link className="font-semibold text-blue-600 hover:underline" to={`${sourcePath}${returnQuery()}`}>{sourceNumber}</Link> : sourceNumber}</>}
+        buttons={!draft && (actions.submit || actions.revise) && <>
+          {actions.submit && <button type="button" className={listButtonClass.primary} disabled={busy} onClick={() => void submit()} data-testid="submit-return">{copy("Submit return")}</button>}
+          {actions.revise && <button type="button" className={listButtonClass.secondary} disabled={busy} onClick={() => setDraft({ reasonCode: request.reasonCode || "", reasonDetail: request.reasonDetail || "", quantities: Object.fromEntries(lines.map((line: any) => [line.id, String(Number(line.requestedQuantity))])) })} data-testid="edit-return-draft">{copy("Edit")}</button>}
+        </>}
+        menu={!draft && actions.cancel && <button type="button" className={`${rowMenuItemClass} text-red-700`} disabled={busy} onClick={() => void cancel()} data-testid="cancel-return">{copy("Cancel return")}</button>}>
         {!draft && <OverviewFieldGrid className="mt-5" fields={fields} />}
         {draft && (
           <div className={`mt-4 ${formGridClass}`} data-testid="return-request-edit-form">
@@ -123,36 +119,28 @@ export default function ReturnRequestDetail({ id }: { id: string }) {
           </div>
         )}
         {failure && <div className="mt-4"><FailureNote failure={failure} /></div>}
-      </Card>
+      </ReturnHeader>
 
-      <Card>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3"><h2 className="fc-section-title" style={{ color: A.label }}>{copy("Lines")}</h2></div>
-        <div className={tableScrollClass} ref={listTableCardsRef}>
-          <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`}>
-            <thead><tr style={listHeadRowStyle}>
-              <th className={thClass} style={{ color: A.gray1 }}>SKU</th>
-              <th className={thClass} style={{ color: A.gray1 }}>{copy("Item")}</th>
-              <th className={thClass} style={{ color: A.gray1 }}>{copy("Warehouse")}</th>
-              <th className={thRightClass} style={{ color: A.gray1 }}>{supplier ? copy("Accepted") : copy("Shipped")}</th>
-              {showLimit && <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Can go back")}</th>}
-              <th className={thRightClass} style={{ color: A.gray1 }}>{copy("Return quantity")}</th>
-            </tr></thead>
-            <tbody>{lines.map((line: any, index: number) => (
-              <tr key={line.id} className={listRowClass} style={listRowStyle(index, lines.length)}>
-                <td className={tdIdClass}>{line.sku}</td>
-                <td className={tdClass}>{line.itemName}</td>
-                <td className={tdClass}>{line.sourceWarehouseIds.map(warehouseName).join(", ") || "—"}</td>
-                <td className={tdNumericRightClass}>{format.quantity(line.sourceQuantity)}</td>
-                {showLimit && <td className={tdNumericRightClass}>{format.quantity(line.returnableQuantity)}</td>}
-                <td className={`${tdNumericRightClass} font-semibold`}>
-                  {draft
-                    ? <input aria-label={copy("Return quantity {sku}", { sku: line.sku })} inputMode="decimal" style={{ ...inputStyle, width: 120, textAlign: "right" }} value={draft.quantities[line.id]} onChange={(event) => setDraft({ ...draft, quantities: { ...draft.quantities, [line.id]: event.target.value } })} />
-                    : format.amount(line.requestedQuantity, line.unit)}
-                </td>
-              </tr>
-            ))}</tbody>
-          </table>
-        </div>
+      <Card className="overflow-hidden">
+        <ReturnLines
+          columns={[
+            { label: copy("Warehouse") },
+            { label: supplier ? copy("Accepted") : copy("Shipped"), numeric: true },
+            ...(showLimit ? [{ label: copy("Can go back"), numeric: true }] : []),
+            { label: copy("Return quantity"), numeric: true, strong: true },
+          ]}
+          rows={lines.map((line: any) => ({
+            id: line.id, sku: line.sku, itemName: line.itemName,
+            cells: [
+              line.sourceWarehouseIds.map(warehouseName).join(", ") || "—",
+              format.quantity(line.sourceQuantity),
+              ...(showLimit ? [format.quantity(line.returnableQuantity)] : []),
+              draft
+                ? <input aria-label={copy("Return quantity {sku}", { sku: line.sku })} inputMode="decimal" style={{ ...inputStyle, width: 120, textAlign: "right" }} value={draft.quantities[line.id]} onChange={(event) => setDraft({ ...draft, quantities: { ...draft.quantities, [line.id]: event.target.value } })} />
+                : format.amount(line.requestedQuantity, line.unit),
+            ],
+          }))}
+        />
         {draft && (
           <div className="flex justify-end gap-2 border-t p-3">
             <button type="button" className={listButtonClass.secondary} disabled={busy} onClick={() => { setDraft(null); setFailure(null); }}>{copy("Discard changes")}</button>
@@ -164,24 +152,24 @@ export default function ReturnRequestDetail({ id }: { id: string }) {
       {actions.authorize && <ReturnApproval key={request.version} data={data} busy={busy} onReject={actions.reject ? () => void reject() : undefined} onApprove={(body) => run(() => apiJson(`${url}/authorize`, returnCommand("POST", { ...body, expectedRequestVersion: request.version })), copy("Return {number} approved", { number }), "It could not be approved.")} />}
       {data.executableAuthorizationId && <ReturnExecution key={`${data.executableAuthorizationId}-${authorizations.length}-${request.version}`} authorizationId={data.executableAuthorizationId} onDone={refresh} />}
 
-      {creditable.map((posting: any) => <ReturnCredits key={posting.id} kind={creditSide[posting.postingType]!} postingId={posting.id} />)}
-
-      {authorizations.length > 0 && (
-        <Card className="p-4" data-testid="return-history">
-          <h2 className="fc-section-title mb-3" style={{ color: A.label }}>{copy("Approvals and stock movements")}</h2>
-          <ul className="space-y-2 text-sm">
-            {authorizations.map((row: any) => (
-              <li key={row.id} className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2"><Link className="font-semibold tabular-nums text-blue-600 hover:underline" to={returnAuthorizationPath(row.id)}>{row.authorizationNumber}</Link><ReturnStatus value={row.workflowStatus} /><span className="text-xs" style={{ color: A.sub }}>{format.day(row.authorizedAt || row.rejectedAt || row.createdAt)}</span></div>
-                {(row.postings || []).map((posting: any) => (
-                  <div key={posting.id} className="ml-4 flex flex-wrap items-center gap-2"><Link className="font-medium tabular-nums text-blue-600 hover:underline" to={returnPostingPath(posting.id)}>{posting.postingNumber}</Link><span>{codeLabel(posting.postingType)}</span><ReturnStatus value={posting.workflowStatus === "cancelled" ? "cancelled" : posting.postingStatus} />{posting.postedAt && <span className="text-xs" style={{ color: A.sub }}>{format.day(posting.postedAt)}</span>}</div>
-                ))}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-      <ReturnActivity rows={data.evidence} />
+      <FoldList>
+        {creditable.map((posting: any) => <ReturnCredits key={posting.id} kind={creditSide[posting.postingType]!} postingId={posting.id} />)}
+        {authorizations.length > 0 && (
+          <FoldCard title={copy("Approvals and stock movements")} data-testid="return-history" line={(
+            <span className="block space-y-2">
+              {authorizations.map((row: any) => (
+                <span key={row.id} className="block space-y-2">
+                  <span className="flex flex-wrap items-center gap-2"><Link className={RECORD} to={returnAuthorizationPath(row.id)}>{row.authorizationNumber}</Link><ReturnStatus value={row.workflowStatus} /><span>{format.day(row.authorizedAt || row.rejectedAt || row.createdAt)}</span></span>
+                  {(row.postings || []).map((posting: any) => (
+                    <span key={posting.id} className="ml-4 flex flex-wrap items-center gap-2"><Link className={RECORD} to={returnPostingPath(posting.id)}>{posting.postingNumber}</Link><span>{codeLabel(posting.postingType)}</span><ReturnStatus value={posting.workflowStatus === "cancelled" ? "cancelled" : posting.postingStatus} />{posting.postedAt && <span>{format.day(posting.postedAt)}</span>}</span>
+                  ))}
+                </span>
+              ))}
+            </span>
+          )} />
+        )}
+        <ReturnActivity rows={data.evidence} />
+      </FoldList>
       {dialog.element}
     </div>
   );

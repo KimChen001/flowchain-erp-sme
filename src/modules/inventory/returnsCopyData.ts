@@ -31,6 +31,8 @@ export const returnsChinese: Record<string, string> = {
   "Shipment": "发货单",
   "Cancel": "取消",
   "Activity": "操作记录",
+  "More": "更多",
+  "Stock check": "库存核对",
 
   // Lists
   "Returns": "退货单",
@@ -193,8 +195,6 @@ export const returnsChinese: Record<string, string> = {
   "Inventory movements": "库存流水",
   "Warehouse / location": "仓库 / 库位",
   "Reversal reason": "冲销原因",
-  "Show details": "查看明细",
-  "Hide details": "收起明细",
   "Expected {calculated}, recorded {recorded}": "应为 {calculated}，记录为 {recorded}",
 
   // Error text built from a server field name

@@ -542,8 +542,8 @@ from the return instead (section 6).
 cannot be reserved or sold. **Release from quarantine** on the return needs an
 approval of its own, then moves them to available stock.
 
-- One return can be carried out in parts. **Close the rest** ends an approval whose remainder will not move.
-- A posted stock movement of a return can be reversed with a reason.
+- One return can be carried out in parts. On the approval (RA-…), **⋯ › Close the rest** ends one whose remainder will not move.
+- On a posted stock movement of a return (RP-…), **⋯ › Reverse** undoes it with a reason.
 - A supplier invoice is matched against what was received less what went back, and a customer invoice cannot bill goods the customer returned.
 
 **Credit note for a return.** Once the goods have gone back and they are on an
