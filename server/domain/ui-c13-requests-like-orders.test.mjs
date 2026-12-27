@@ -26,8 +26,8 @@ test('a purchase request\'s detail uses the PO\'s header, overview and change hi
   // The total shows the currency, so it is named only without one.
   assert.ok(panel.includes('...(selected.defaultCurrency && typeof selected.totalAmount !== "number" ? [{ label: tr("currency")'))
   // The RFQ and the orders open from here.
-  assert.ok(panel.includes('<EntityLink kind="rfq" id={selected.linkedRfq} number={selected.rfqNumber}'))
-  assert.ok(panel.includes('selected.linkedPurchaseOrderIds.map((id) => <EntityLink key={id} kind="purchase_order"'))
+  assert.ok(panel.includes('<BusinessEntityLink entityType="rfq" entityId={selected.linkedRfq} number={selected.rfqNumber}'))
+  assert.ok(panel.includes('selected.linkedPurchaseOrderIds.map((id) => <BusinessEntityLink key={id} entityType="purchase_order"'))
   // The facts stand in the header card, with no heading or card of their own.
   assert.match(read('src/components/document/DocumentShell.tsx'), /\{facts\?\.length \? <OverviewFieldGrid className="mt-5" fields=\{facts\} testId=\{factsTestId\} \/> : null\}/)
   assert.doesNotMatch(panel, /tr\("overview"\)|暂无关联采购订单/)

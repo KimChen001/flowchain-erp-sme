@@ -1,5 +1,6 @@
-import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { useI18n } from "../../i18n/I18n";
+import { useCameFrom } from "./returnTo";
 
 // The Back control of a workbench detail (an item, a supplier). On the
 // detail's own address it leaves that address: to the page the record was
@@ -8,16 +9,13 @@ import { useI18n } from "../../i18n/I18n";
 export function useDetailBack(listPath: string, listLabel: readonly [string, string], close: () => void) {
   const location = useLocation();
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  const cameFrom = useCameFrom();
   const { language } = useI18n();
-  const returnTo = params.get("returnTo") || "";
-  const safeReturn = returnTo.startsWith("/app/") ? returnTo : "";
-  const returnLabel = params.get("returnLabel") || "";
   const onDetailRoute = location.pathname.startsWith(`${listPath}/`);
-  const label = safeReturn && returnLabel ? returnLabel : listLabel[language === "en-US" ? 0 : 1];
+  const label = cameFrom?.label || listLabel[language === "en-US" ? 0 : 1];
   const back = () => {
     close();
-    if (safeReturn || onDetailRoute) navigate(safeReturn || listPath);
+    if (cameFrom || onDetailRoute) navigate(cameFrom?.to || listPath);
   };
   return { label, back };
 }

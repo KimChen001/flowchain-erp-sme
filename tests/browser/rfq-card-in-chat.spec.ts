@@ -159,6 +159,17 @@ test("a quote is chosen, awarded and ordered from the RFQ's card in the chat", a
   await expect(facts).not.toContainText("Currency");
   await expect(page.getByTestId("document-history")).toContainText("Purchase orders created");
   await shot(page, "rfq-request-ordered");
+  // Back goes to the record each one was opened from, step by step, then to the list.
+  const request1 = await page.getByRole("heading", { level: 1 }).innerText();
+  await facts.getByRole("link", { name: order.replace("Purchase order ", "") }).click();
+  await expect(page.getByTestId("back-to-orders")).toHaveText(`Back to ${request1}`);
+  await shot(page, "rfq-order-back");
+  await page.getByTestId("back-to-orders").click();
+  await expect(page.getByTestId("back-to-requests")).toHaveText(`Back to ${rfq.number}`);
+  await page.getByTestId("back-to-requests").click();
+  await expect(page.getByTestId("back-to-rfq")).toHaveText("Back to RFQs");
+  await page.getByTestId("rfq-purchase-order-link").click();
+  await expect(page.getByTestId("back-to-orders")).toHaveText(`Back to ${rfq.number}`);
 });
 
 test("the RFQ card fits a phone, and a quote changed meanwhile is shown again, not awarded", async ({ page, request }) => {

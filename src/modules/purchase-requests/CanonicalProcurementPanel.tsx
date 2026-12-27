@@ -29,6 +29,7 @@ import { A, Card, DocumentHistoryPanel, Field, inputStyle, SectionHeader, useCon
 import { DocumentShell } from "../../components/document/DocumentShell";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
+import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { EntityLink } from "../../components/business/EntityLink";
 import { Reveal } from "../../components/motion/Motion";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
@@ -1337,8 +1338,8 @@ export default function CanonicalProcurementPanel({
             ...(selected.defaultCurrency && typeof selected.totalAmount !== "number" ? [{ label: tr("currency"), value: selected.defaultCurrency }] : []),
             { label: tr("defaultNeedBy"), value: dayText(selected.defaultNeedByDate) },
             // The RFQ it went out on and the orders it became; a request without one says nothing.
-            ...(selected.linkedRfq ? [{ label: tr("rfq"), value: <EntityLink kind="rfq" id={selected.linkedRfq} number={selected.rfqNumber} className="text-blue-600" /> }] : []),
-            ...(selected.linkedPurchaseOrderIds?.length ? [{ label: copy("关联采购订单"), value: <span className="flex flex-wrap gap-x-2">{selected.linkedPurchaseOrderIds.map((id) => <EntityLink key={id} kind="purchase_order" id={id} className="text-blue-600" />)}</span> }] : []),
+            ...(selected.linkedRfq ? [{ label: tr("rfq"), value: <BusinessEntityLink entityType="rfq" entityId={selected.linkedRfq} number={selected.rfqNumber} /> }] : []),
+            ...(selected.linkedPurchaseOrderIds?.length ? [{ label: copy("关联采购订单"), value: <span className="flex flex-wrap gap-x-2">{selected.linkedPurchaseOrderIds.map((id) => <BusinessEntityLink key={id} entityType="purchase_order" entityId={id} />)}</span> }] : []),
           ]}
         >
         <Card className="overflow-hidden">
