@@ -8,8 +8,8 @@ stays model-free"). On 2026-11-04 the owner chose MIT Parley with Claude Sonnet
 
 ## What it does
 
-- **A switch per workspace, off by default.** System administration › AI governance › "AI features",
-  saved by a workspace administrator (`settings.workspace.manage`) and audited as
+- **A switch per workspace, off by default.** System administration › AI governance › "AI assistant",
+  moved by a workspace administrator (`settings.workspace.manage`) and audited as
   `ai_settings_updated`. It is stored in `Tenant.operationalSettings.ai.modelAssistEnabled`.
 - **One decision per assistant request.** Every `/api/ai-runtime/` request
   (answers, knowledge, readiness) runs with the access its workspace has
@@ -148,7 +148,7 @@ check withheld those answers.
    server. On Render they are in the Blueprint; enter the Parley key on each
    service's **Environment** page.
 2. Sign in as the workspace's administrator, open System administration ›
-   AI governance and switch on "Use an AI model in this workspace".
+   AI governance and switch on "AI assistant". It takes effect at once.
 3. Ask the assistant "What should I reorder this week?". The answer is
    streamed, with its records as chips. AI governance then shows this
    month's spend.

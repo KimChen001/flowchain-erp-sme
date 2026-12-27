@@ -8,7 +8,7 @@ import { mergeOperationalSettings } from './workspace-settings-contract.mjs'
 // Which workspaces may call a model (docs: the owner's AI direction of
 // 2026-10-05, agent mode decision 6). Where the workspace opt-in is required
 // (production, or FLOWCHAIN_AI_WORKSPACE_OPT_IN=required), a workspace calls a
-// model only when its administrator has switched on "AI features" in
+// model only when its administrator has switched on "AI assistant" in
 // System administration › AI governance and its spend this month is under
 // the cap; every other workspace answers exactly as without a provider. The decision is made once
 // per assistant request, before any path runs, by handing the request a
