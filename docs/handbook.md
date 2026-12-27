@@ -253,7 +253,7 @@ had payment terms keeps its own.
 
 **Opening stock** is not added to stock straight away:
 1. The import creates draft adjustments (ADJ-YYYYMM-NNNN): one per warehouse for every 200 rows. The results link to them.
-2. A person checks each in **Inventory › Inventory operations › Inventory adjustments**: **Mark ready**, then **Post adjustment**, which shows each line's stock before and after, then **Post**.
+2. A person checks each in **Inventory › Inventory operations › Inventory adjustments**: **Mark ready**, then **Post**, which shows each line's stock before and after and asks once more.
 
 Only then does the quantity appear in the inventory balances. No cost is recorded.
 
@@ -506,9 +506,9 @@ from the return instead (section 6).
 
 - **Inventory balances** shows, per item, warehouse and location: **On hand**, **Reserved**, **Available**, **Safety stock** and the reorder point. Available = on hand − reserved.
 - **Inventory movements** lists every posted change with its **Source document**.
-- **Inventory operations** holds three kinds of draft document, each checked with a preview and posted by a person:
+- **Inventory operations** holds three kinds of draft document, each checked with a preview and posted by a person. The next step is the blue button under the number; **Reverse** and **Cancel** are behind **⋯**:
   - **Inventory transfers** move stock between locations or warehouses. A posted transfer can be reversed.
-  - **Cycle counts** record counted quantities (optionally as a **Blind count**) and post the variance. A posted count cannot be reversed.
+  - **Cycle counts** record counted quantities (optionally as a **Blind count**) and post the variance. Type the quantities in the lines and save as you go: a blank line is not counted yet, so enter 0 where there is none. A posted count cannot be reversed.
   - **Inventory adjustments** change a quantity with a reason. A posted adjustment can be reversed.
 
 **Reorder list** (**Inventory › Reorder list**):

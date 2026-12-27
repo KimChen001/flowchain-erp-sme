@@ -630,6 +630,35 @@ if (!realPostgres) {
       capabilities,
     }).countWorkbench(created.session.id, manager);
     assert.equal(managerDraft.lines[0].recordedOnHandQuantity, null);
+    // A line nobody counted is not a count of 0.
+    for (const blank of ["", " ", null, undefined])
+      await assert.rejects(
+        () =>
+          service.reviseCount(
+            created.session.id,
+            {
+              expectedSessionVersion: 0,
+              idempotencyKey: `count-blank-${JSON.stringify(blank)}`,
+              counts: [
+                {
+                  countLineId: created.session.lines[0].id,
+                  countedQuantity: blank,
+                  expectedLineVersion: 0,
+                },
+              ],
+            },
+            specialist,
+          ),
+        (error) => error.code === "COUNT_LINE_INCOMPLETE",
+      );
+    assert.equal(
+      (
+        await prisma.cycleCountLine.findUnique({
+          where: { id: created.session.lines[0].id },
+        })
+      ).countedQuantity,
+      null,
+    );
     const entered = await service.reviseCount(
       created.session.id,
       {
@@ -729,6 +758,20 @@ if (!realPostgres) {
     }).countWorkbench(created.session.id, manager);
     assert.equal(workbench.reconciliation.status, "matched");
     assert.equal(workbench.lines[0].varianceQuantity, "1.0000");
+    // Stock that moves after the count does not make the count wrong.
+    await prisma.inventoryBalance.update({
+      where: { id: ids.balanceA },
+      data: {
+        onHandQuantity: "7",
+        availableQuantity: "5",
+        version: { increment: 1 },
+      },
+    });
+    const later = await createInventoryOperationsReadService({
+      prisma,
+      capabilities,
+    }).countWorkbench(created.session.id, manager);
+    assert.equal(later.reconciliation.status, "matched");
   });
 
   test("cycle count fails closed when balance changes after snapshot", async () => {

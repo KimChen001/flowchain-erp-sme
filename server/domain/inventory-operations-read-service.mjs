@@ -693,13 +693,8 @@ export function createInventoryOperationsReadService({
       availableActions.blockingReasonCodes.push(
         "INVENTORY_OPERATIONS_CAPABILITY_NOT_AVAILABLE",
       );
-    const balances = await prisma.inventoryBalance.findMany({
-      where: {
-        tenantId: actor.tenantId,
-        id: { in: session.lines.map((line) => line.inventoryBalanceId) },
-      },
-    });
-    const balanceMap = new Map(balances.map((row) => [row.id, row]));
+    // A count is checked against the movement it posted. The stock on hand
+    // goes on changing after it, so today's balance says nothing about it.
     const checks = session.lines.map((line) => {
       if (line.countedQuantity === null)
         return {
@@ -714,7 +709,6 @@ export function createInventoryOperationsReadService({
         line.id,
         "cycle_count_adjustment",
       );
-      const balance = balanceMap.get(line.inventoryBalanceId);
       const zeroVariance = variance === 0n;
       const movementMatched = zeroVariance
         ? !movement
@@ -732,20 +726,11 @@ export function createInventoryOperationsReadService({
             quantityIn: variance > 0n ? variance : 0,
             quantityOut: variance < 0n ? -variance : 0,
           });
-      const balanceMatched =
-        balance &&
-        units(balance.onHandQuantity) === units(line.countedQuantity) &&
-        units(balance.reservedQuantity) ===
-          units(line.recordedReservedQuantity) &&
-        units(balance.availableQuantity) ===
-          units(balance.onHandQuantity) - units(balance.reservedQuantity);
       return {
         rule: "count line reconciliation",
         lineId: line.id,
         status:
-          variance === units(line.varianceQuantity) &&
-          movementMatched &&
-          balanceMatched
+          variance === units(line.varianceQuantity) && movementMatched
             ? "matched"
             : "mismatch",
         movementStatus: zeroVariance

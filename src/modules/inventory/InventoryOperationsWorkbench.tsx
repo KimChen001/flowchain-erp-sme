@@ -3,14 +3,15 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { ArrowLeft, ArrowLeftRight, ArrowRight, ClipboardCheck, Plus, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { apiJson } from "../../lib/api-client";
-import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
+import { A, Card, Field, FoldCard, FoldList, inputStyle, useConfirm } from "../../components/ui";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
+import { useCameFrom } from "../../components/navigation/returnTo";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { LinkList } from "../../components/ui/LinkList";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
-import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
-import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
+import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuItemClass, statusToneOf } from "../../components/ui/listLayout";
+import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
 
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
@@ -79,8 +80,6 @@ type AdjustmentLine = {
 
 const field =
   "h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-blue-400";
-const button =
-  "rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40";
 const key = (prefix: string) => createSecureClientMutationId(prefix);
 const enabled = (entry: Entry | null) =>
   Boolean(
@@ -89,19 +88,7 @@ const enabled = (entry: Entry | null) =>
 
 function Status({ value }: { value: string }) {
   const { inventoryCodeLabel } = useInventoryOperationsCopy();
-  return (
-    <Chip
-      label={inventoryCodeLabel(value)}
-      color={
-        value === "posted"
-          ? A.green
-          : value === "cancelled" || value === "reversed"
-            ? A.orange
-            : A.blue
-      }
-      bg={value === "posted" ? "#edf9f2" : value === "cancelled" || value === "reversed" ? "#fff7ed" : "#eef5ff"}
-    />
-  );
+  return <StatusChip label={inventoryCodeLabel(value)} tone={statusToneOf(value)} />;
 }
 
 // The one status a document shows: its posting once posted or reversed,
@@ -161,14 +148,11 @@ export default function InventoryOperationsWorkbench() {
 }
 
 function ReadOnly({ entry }: { entry: Entry }) {
-  const { copy, inventoryCodeLabel } = useInventoryOperationsCopy();
+  const { copy } = useInventoryOperationsCopy();
   return enabled(entry) ? null : (
-    <Card
-      className="border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
-      data-testid="inventory-operations-readonly"
-    >
-      {copy("库存操作（测试版）尚未由管理员启用；正式记录保持只读，所有交易动作均已关闭。")}
-    </Card>
+    <p className="text-xs text-slate-500" data-testid="inventory-operations-readonly">
+      {copy("只读。此工作区未启用库存操作。")}
+    </p>
   );
 }
 
@@ -1408,6 +1392,20 @@ const PLAN_ISSUES: Record<string, [string, string]> = {
   COUNT_REVERSAL_UNSUPPORTED: ["A posted count cannot be reversed. Post an adjustment instead.", "已过账的盘点不能冲销，请改用库存调整。"],
 };
 
+// What was done to a document, from the last word of its recorded event
+// ("stock_transfer_posted").
+const EVENTS: Record<string, [string, string]> = {
+  created: ["Created", "已创建"],
+  revised: ["Changed", "已修改"],
+  updated: ["Quantities saved", "已保存数量"],
+  ready: ["Marked ready", "已就绪"],
+  submitted: ["Submitted", "已提交"],
+  reviewed: ["Reviewed", "已复核"],
+  posted: ["Posted", "已过账"],
+  reversed: ["Reversed", "已冲销"],
+  cancelled: ["Cancelled", "已取消"],
+};
+
 type PlanImpact = {
   balanceId: string | null;
   createsBalance?: boolean;
@@ -1418,6 +1416,9 @@ type PlanImpact = {
 };
 type PlanFact = { lineId?: string; legId?: string; balanceId?: string | null; sku?: string; warehouseId?: string; location?: string; unit?: string };
 type Plan = { allowed: boolean; blockingIssues?: Array<{ code?: string }>; balanceImpacts?: PlanImpact[]; movementFacts?: PlanFact[] };
+
+// "11.0000", as stored, is typed and shown as "11".
+const plainNumber = (value?: string | null) => (value?.includes(".") ? value.replace(/\.?0+$/, "") : value || "");
 
 function OperationDetail({
   kind,
@@ -1436,6 +1437,7 @@ function OperationDetail({
   const say = (english: string, chinese: string) => (language === "en-US" ? english : chinese);
   const warehouseName = useWarehouseNames();
   const dialog = useConfirm();
+  const cameFrom = useCameFrom();
   const config = {
     transfer: {
       url: `/api/inventory/transfers/${encodeURIComponent(id)}/workbench`,
@@ -1460,7 +1462,9 @@ function OperationDetail({
     [error, setError] = useState(""),
     // The action under way, so its button waits and the others too.
     [busy, setBusy] = useState(""),
-    [counts, setCounts] = useState<Record<string, string>>({});
+    [counts, setCounts] = useState<Record<string, string>>({}),
+    // What a refused save of the counted quantities says, beside its button.
+    [countError, setCountError] = useState("");
   const load = () =>
     apiJson<any>(config.url)
       .then((next) => {
@@ -1469,16 +1473,16 @@ function OperationDetail({
           Object.fromEntries(
             (next.lines || []).map((line: any) => [
               line.id,
-              line.countedQuantity || "",
+              plainNumber(line.countedQuantity),
             ]),
           ),
         );
+        return next;
       })
-      .catch((reasonValue) =>
-        setError(
-          errorText(reasonValue, "加载失败"),
-        ),
-      );
+      .catch((reasonValue) => {
+        setError(errorText(reasonValue, "加载失败"));
+        return null;
+      });
   useEffect(() => {
     void load();
   }, [config.url]);
@@ -1493,12 +1497,12 @@ function OperationDetail({
   useDetailCrumb(title || null);
   // Only a cancellation and a reversal carry a reason; the server asks for
   // one there and nowhere else.
-  const actionBody = (action: string, reason?: string) => ({
+  const actionBody = (action: string, reason?: string, at = version) => ({
     ...(kind === "transfer"
-      ? { expectedTransferVersion: version }
+      ? { expectedTransferVersion: at }
       : kind === "count"
-        ? { expectedSessionVersion: version }
-        : { expectedAdjustmentVersion: version }),
+        ? { expectedSessionVersion: at }
+        : { expectedAdjustmentVersion: at }),
     idempotencyKey: key(`${kind}-${action}`),
     ...(reason ? { reason } : {}),
   });
@@ -1511,13 +1515,13 @@ function OperationDetail({
       reverse: say(`${title} reversed. Stock is back as before.`, `${title} 已冲销，库存已恢复。`),
       cancel: say(`${title} cancelled.`, `${title} 已取消。`),
     })[action] || say("Done.", "已完成。");
-  const run = async (action: string, reason?: string) => {
+  const run = async (action: string, reason?: string, at = version) => {
     setBusy(action);
     setError("");
     try {
       await apiJson<any>(config.url.replace("/workbench", `/${action}`), {
         method: "POST",
-        body: JSON.stringify(actionBody(action, reason)),
+        body: JSON.stringify(actionBody(action, reason, at)),
       });
       toast.success(done(action));
       await load();
@@ -1644,37 +1648,60 @@ function OperationDetail({
     });
     if (reason !== null) await run("cancel", reason);
   };
-  const saveCounts = async () => {
+  // A count is typed over time: only the lines with a new quantity are sent,
+  // so a line nobody has counted yet stays open instead of reading as 0.
+  const typed = (line: any) => (counts[line.id] || "").trim();
+  const changedCounts: any[] = kind === "count" ? (data?.lines || []).filter((line: any) => plainNumber(typed(line)) !== plainNumber(line.countedQuantity)) : [];
+  /** Saves what was typed; the count's version after it, or null when refused. */
+  const saveCounts = async (refused: (text: string) => void): Promise<number | null> => {
+    const emptied = changedCounts.find((line) => !typed(line));
+    if (emptied) {
+      refused(say(`Enter a quantity for ${emptied.sku}, or 0 if there is none.`, `请填写 ${emptied.sku} 的数量，没有库存就填 0。`));
+      return null;
+    }
+    setBusy("save");
+    setError("");
+    setCountError("");
     try {
       await apiJson<any>(config.url.replace("/workbench", ""), {
         method: "PATCH",
         body: JSON.stringify({
           expectedSessionVersion: version,
           idempotencyKey: key("count-enter"),
-          counts: data.lines.map((line: any) => ({
+          counts: changedCounts.map((line) => ({
             countLineId: line.id,
-            countedQuantity: counts[line.id],
+            countedQuantity: typed(line),
             expectedLineVersion: line.version,
           })),
         }),
       });
-      toast.success(say("Counted quantities saved.", "实盘数量已保存。"));
-      await load();
+      return (await load())?.session?.version ?? null;
     } catch (reasonValue) {
-      setError(
-        errorText(reasonValue, "盘点录入失败"),
-      );
+      refused(errorText(reasonValue, "盘点录入失败"));
+      return null;
+    } finally {
+      setBusy("");
     }
   };
-  // A document can hold hundreds of lines (opening stock): the lines and,
-  // when opened, the movements draw 50 at a time.
+  const save = async () => {
+    if ((await saveCounts(setCountError)) !== null) toast.success(say("Counted quantities saved.", "实盘数量已保存。"));
+  };
+  // Quantities typed since the last save go in before the count is submitted.
+  const submit = async () => {
+    const at = changedCounts.length ? await saveCounts(setError) : version;
+    if (at !== null) await run("submit", undefined, at);
+  };
+  // A document can hold hundreds of lines (opening stock): the lines and
+  // the movements draw 50 at a time.
   const linePage = usePagedRows<any>(data?.lines || [], DETAIL_PAGE_SIZE, id);
   const movementPage = usePagedRows<any>(data?.movements || [], DETAIL_PAGE_SIZE, id);
-  const [movementsOpen, setMovementsOpen] = useState(false);
   const quantityText = (value: unknown, unit?: string | null) =>
     value === null || value === undefined || value === ""
       ? "—"
       : `${formatQuantity(String(value))}${unit ? ` ${unitLabel(unit, language, Number(value))}` : ""}`;
+  // "+5 EA", "−1 EA": a change of stock says which way it goes.
+  const changeText = (value: unknown, unit?: string | null) =>
+    Number(value) < 0 ? `−${quantityText(String(value).replace("-", ""), unit)}` : `${Number(value) > 0 ? "+" : ""}${quantityText(value, unit)}`;
   function placeOf(warehouseId?: string | null, location?: string | null) {
     return [warehouseName(warehouseId || "") || "", location || ""].filter(Boolean).join(" / ") || "—";
   }
@@ -1695,242 +1722,207 @@ function OperationDetail({
   const total = kind === "adjustment" && units.size === 1
     ? lines.reduce((sum, line) => sum + Number(line.adjustmentQuantity || 0), 0)
     : null;
+  const time = (value: string) => formatDateTimeInTimeZone(value, locale, timezone);
+  const closingReason = document.reversalReason || document.cancellationReason;
   const facts: Array<[string, string]> = [
     [say("Lines", "行数"), formatNumber(lines.length)],
-    ...(document.reasonCode ? [[say("Reason", "原因"), inventoryCodeLabel(document.reasonCode)] as [string, string]] : []),
-    ...(total !== null ? [[say("Total quantity", "合计数量"), quantityText(total, [...units][0])] as [string, string]] : []),
+    ...(total !== null && lines.length > 1 ? [[say("Total quantity", "合计数量"), changeText(total, [...units][0])] as [string, string]] : []),
     ...(samePlace ? [[say("Warehouse / location", "仓库 / 库位"), samePlace] as [string, string]] : []),
-    [say("Posted", "过账时间"), document.postedAt ? formatDateTimeInTimeZone(document.postedAt, locale, timezone) : say("Not posted", "未过账")],
+    ...(document.createdAt ? [[say("Created", "创建时间"), time(document.createdAt)] as [string, string]] : []),
+    ...(document.postedAt ? [[say("Posted", "过账时间"), time(document.postedAt)] as [string, string]] : []),
+    ...(document.reversedAt ? [[say("Reversed", "冲销时间"), time(document.reversedAt)] as [string, string]] : []),
+    ...(closingReason ? [[document.reversalReason ? say("Reason for the reversal", "冲销原因") : say("Reason for cancelling", "取消原因"), String(closingReason)] as [string, string]] : []),
   ];
-  const itemCell = (line: any) => (
-    <td className="px-3 py-2">
-      <div className="font-medium" style={{ color: A.label }}>{line.sku}</div>
-      {line.itemName && <div className="max-w-[260px] truncate text-[11px]" style={{ color: A.sub }}>{line.itemName}</div>}
-    </td>
-  );
-  const heads = kind === "transfer"
-    ? [say("SKU / item", "物料"), say("Quantity", "数量"), say("From", "调出"), say("To", "调入")]
+  // Whoever counts blind does not see what the system has on record.
+  const blind = kind === "count" && lines.length > 0 && lines.every((line) => line.recordedOnHandQuantity === null);
+  const newRecord = (line: any) => kind === "adjustment" && !line.inventoryBalanceId && document.postingStatus === "unposted" && document.workflowStatus !== "cancelled";
+  const placeColumn = samePlace ? [] : [{ label: say("Warehouse / location", "仓库 / 库位"), cell: (line: any) => placeOf(line.warehouseId, line.location) }];
+  const columns: Array<{ label: string; numeric?: boolean; cell: (line: any) => React.ReactNode }> = kind === "transfer"
+    ? [
+        { label: say("From", "调出"), cell: (line) => (line.source ? placeOf(line.source.warehouseId, line.source.location) : placeOf(line.warehouseId, line.location)) },
+        { label: say("To", "调入"), cell: (line) => (line.destination ? placeOf(line.destination.warehouseId, line.destination.location) : "—") },
+        { label: say("Quantity", "数量"), numeric: true, cell: (line) => quantityText(line.quantity, line.unit) },
+      ]
     : kind === "count"
-      ? [say("SKU / item", "物料"), ...(samePlace ? [] : [say("Location", "库位")]), say("Counted", "实盘数量"), say("Variance", "差异")]
-      : [say("SKU / item", "物料"), say("Quantity", "数量"), ...(samePlace ? [] : [say("Warehouse / location", "仓库 / 库位")])];
-  const anyAction = ["canReady", "canSubmit", "canReview", "canPost", "canReverse", "canCancel"].some((name) => actions[name]);
+      ? [
+          ...placeColumn,
+          ...(blind ? [] : [{ label: say("Recorded", "记录数量"), numeric: true, cell: (line: any) => <span data-testid="count-recorded">{quantityText(line.recordedOnHandQuantity, line.unit)}</span> }]),
+          {
+            label: say("Counted", "实盘数量"), numeric: true,
+            cell: (line) => actions.canEdit ? (
+              <span className="inline-flex items-center gap-2">
+                <input
+                  aria-label={copy("实盘数量 {n}", { n: line.sku })}
+                  className={`${field} w-28`}
+                  inputMode="decimal"
+                  value={counts[line.id] || ""}
+                  onChange={(event) => {
+                    setCounts((value) => ({ ...value, [line.id]: event.target.value }));
+                    setCountError("");
+                  }}
+                />
+                {line.unit ? <span style={{ color: A.sub }}>{unitLabel(line.unit, language)}</span> : null}
+              </span>
+            ) : quantityText(line.countedQuantity, line.unit),
+          },
+          ...(blind ? [] : [{ label: say("Variance", "差异"), numeric: true, cell: (line: any) => (line.varianceQuantity === null || line.varianceQuantity === undefined ? "—" : changeText(line.varianceQuantity, line.unit)) }]),
+        ]
+      : [
+          ...placeColumn,
+          {
+            label: say("Change", "变动"), numeric: true,
+            cell: (line) => (
+              <>
+                {changeText(line.adjustmentQuantity ?? line.quantity, line.unit)}
+                {newRecord(line) && <div className="text-xs font-normal" style={{ color: A.sub }} data-testid="adjustment-line-new-record">{copy("New stock record")}</div>}
+              </>
+            ),
+          },
+        ];
   // Stock moves only when the document is posted: before that it has no
   // movements and nothing to reconcile, so that card is left out.
   const posted = document.postingStatus === "posted" || document.postingStatus === "reversed";
-  // A posting of many lines (opening stock: hundreds) reads as one line per
-  // kind of movement, with the list folded behind "Show movements". A small
-  // document, even posted and reversed, keeps its list open.
-  const MOVEMENT_FOLD_AFTER = 20;
-  const movementsFolded = movements.length > MOVEMENT_FOLD_AFTER && !movementsOpen;
-  const movementKinds = [...movements.reduce((groups: Map<string, { count: number; in: number; out: number }>, movement: any) => {
-    const group = groups.get(movement.movementType) || { count: 0, in: 0, out: 0 };
-    group.count += 1;
-    group.in += Number(movement.quantityIn || 0);
-    group.out += Number(movement.quantityOut || 0);
-    return groups.set(movement.movementType, group);
-  }, new Map()).entries()];
-  const actionButton = (name: string, label: string, onClick: () => void, testId: string, primary = true) => (
-    <button
-      type="button"
-      data-testid={testId}
-      className={primary ? listButtonClass.primary : listButtonClass.secondary}
-      disabled={Boolean(busy)}
-      onClick={onClick}
-    >
+  // The movements read as one line, how many of each kind and whether they
+  // match the document; the list opens under it.
+  const movementKinds = [...movements.reduce((groups: Map<string, number>, movement: any) => groups.set(movement.movementType, (groups.get(movement.movementType) || 0) + 1), new Map()).entries()]
+    .map(([type, count]) => `${movementTypeLabel(type, language)} ${formatNumber(count)}`).join(" · ");
+  const unitOf = new Map(lines.map((line) => [line.sku, line.unit]));
+  const checked: string = data.reconciliation?.status || "";
+  const events: any[] = data.evidence || [];
+  const eventLabel = (event: any) => {
+    const known = EVENTS[String(event.eventType || "").split("_").pop() || ""];
+    return known ? say(...known) : inventoryCodeLabel(event.eventType);
+  };
+  const lastEvent = events[events.length - 1];
+  const actionButton = (name: string, label: string, onClick: () => void, testId: string) => (
+    <button type="button" data-testid={testId} className={listButtonClass.primary} disabled={Boolean(busy)} onClick={onClick}>
       {busy === name ? say("Working…", "处理中…") : label}
     </button>
   );
+  // A document waits for one step at a time, so there is one blue button.
+  const next = actions.canPost ? actionButton("post", say("Post", "过账"), () => void post(), "operation-post")
+    : actions.canReview ? actionButton("review", say("Mark reviewed", "标记已复核"), () => void run("review"), "count-review")
+      : actions.canSubmit ? actionButton("submit", say("Submit for review", "提交复核"), () => void submit(), "count-submit")
+        : actions.canReady ? actionButton("ready", copy("Mark ready"), () => void run("ready"), "operation-ready")
+          : null;
+  const dots = actions.canReverse || actions.canCancel ? (
+    <RowMenu label={say("More", "更多")} testId="operation-more">
+      {actions.canReverse && <button type="button" className={`${rowMenuItemClass} text-red-700`} disabled={Boolean(busy)} data-testid="operation-reverse" onClick={() => void reverse()}>{say(`Reverse ${noun}`, `冲销${noun}`)}</button>}
+      {actions.canCancel && <button type="button" className={`${rowMenuItemClass} text-red-700`} disabled={Boolean(busy)} data-testid="operation-cancel" onClick={() => void cancel()}>{say(`Cancel ${noun}`, `取消${noun}`)}</button>}
+    </RowMenu>
+  ) : null;
+  const about = {
+    transfer: say("Stock transfer", "库存调拨"),
+    count: say("Cycle count", "循环盘点"),
+    adjustment: `${say("Stock adjustment", "库存调整")}${document.reasonCode ? ` · ${inventoryCodeLabel(document.reasonCode)}` : ""}`,
+  }[kind];
   return (
     <div className="space-y-4" data-testid={`inventory-${kind}-workbench`}>
       {dialog.element}
-      <Link
-        className={backLinkClass}
-        to={`/app/inventory/${kind === "transfer" ? "transfers" : kind === "count" ? "counts" : "adjustments"}`}
-      >
-        <ArrowLeft size={13} />{copy("返回列表")}
+      <Link className={backLinkClass} to={cameFrom?.to || `/app/inventory/${kind === "transfer" ? "transfers" : kind === "count" ? "counts" : "adjustments"}`}>
+        <ArrowLeft size={13} />{cameFrom?.label || copy("返回列表")}
       </Link>
       <ReadOnly entry={entry} />
-      {/* One header card, as on every record page: number, status and facts. */}
+      {/* One header card, as on every record page: number, status, the next
+          step, and the facts. */}
       <Card className="p-5" data-testid="inventory-operation-facts">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="fc-page-title" style={{ color: A.label }}>{title}</h1>
           <Status value={documentStatus(document)} />
+          {!next && dots}
         </div>
-        <OverviewFieldGrid className="mt-4" fields={facts.map(([label, value]) => ({ label, value }))} />
+        <p className="mt-1 text-xs" style={{ color: A.sub }}>{about}</p>
+        {next && <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="inventory-operation-actions">{next}{dots}</div>}
+        {error && <p role="alert" className="mt-3 text-sm text-red-600" data-testid="inventory-operation-error">{error}</p>}
+        {blind && <p className="mt-2 text-xs text-slate-500" data-testid="count-blind">{say("Blind count: what is on record is not shown while counting.", "盲盘：盘点时不显示记录数量。")}</p>}
+        <OverviewFieldGrid className="mt-5" fields={facts.map(([label, value]) => ({ label, value }))} />
         {document.notes ? <p className="mt-3 text-xs leading-5" style={{ color: A.sub }}>{String(document.notes)}</p> : null}
       </Card>
-      {kind === "count" && (
-        <Card className="p-5">
-          <h2 className="fc-section-title mb-3" style={{ color: A.label }}>{copy("盘点录入")}</h2>
-          <div className="space-y-2">
-            {lines.map((line: any) => (
-              <div
-                key={line.id}
-                className="grid items-center gap-3 rounded-lg border p-3 text-sm md:grid-cols-5"
-              >
-                <span>{line.sku}</span>
-                <span>{line.location}</span>
-                <span data-testid="count-recorded">
-                  {line.recordedOnHandQuantity === null
-                    ? copy("盲盘隐藏")
-                    : copy("记录 {n}", { n: line.recordedOnHandQuantity })}
-                </span>
-                <input
-                  aria-label={copy("实盘数量 {n}", { n: line.sku })}
-                  className={field}
-                  value={counts[line.id] || ""}
-                  onChange={(event) =>
-                    setCounts((value) => ({
-                      ...value,
-                      [line.id]: event.target.value,
-                    }))
-                  }
-                />
-                <span>
-                  {line.varianceQuantity === null
-                    ? copy("差异待复核")
-                    : copy("差异 {n}", { n: line.varianceQuantity })}
-                </span>
-              </div>
-            ))}
-          </div>
-          {actions.canEdit && (
-            <button
-              data-testid="save-counts"
-              className={`${button} mt-3`}
-              onClick={() => void saveCounts()}
-            >
-              {copy("保存盘点数量")}
-            </button>
-          )}
-        </Card>
-      )}
-      <Card className="p-0" data-testid="inventory-operation-lines">
-        <h2 className="fc-section-title px-5 pt-5 pb-3" style={{ color: A.label }}>{copy("业务行与库存影响")}</h2>
+      <Card className="overflow-hidden" data-testid="inventory-operation-lines">
+        {/* The columns say what they are, so the name is for a screen reader. */}
+        <h2 className="sr-only">{say("Lines", "明细行")}</h2>
         {/* On a phone each line is a card (listTableCardsRef), not a cut-off table. */}
-        <div className="overflow-x-auto px-2 pb-2" ref={listTableCardsRef}>
-          <table className="w-full min-w-[560px] text-xs">
+        <div className={tableScrollClass} ref={listTableCardsRef}>
+          <table className={`w-full min-w-[560px] text-left ${tableBodyTextClass}`}>
             <thead>
-              <tr className="border-b">
-                {heads.map((label) => (
-                  <th key={label} className="whitespace-nowrap px-3 py-2 text-left font-medium" style={{ color: A.sub }}>
-                    {label}
-                  </th>
-                ))}
+              <tr style={listHeadRowStyle}>
+                <th className={thClass} style={{ color: A.gray1 }}>{say("Item", "物料")}</th>
+                {columns.map((column) => <th key={column.label} className={column.numeric ? thRightClass : thClass} style={{ color: A.gray1 }}>{column.label}</th>)}
               </tr>
             </thead>
             <tbody>
-              {linePage.pageRows.map((line: any) => (
-                <tr key={line.id} className="border-b last:border-b-0" data-testid="inventory-operation-line">
-                  {itemCell(line)}
-                  {kind === "transfer" && (
-                    <>
-                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{quantityText(line.quantity, line.unit)}</td>
-                      <td className="px-3 py-2">{line.source ? placeOf(line.source.warehouseId, line.source.location) : placeOf(line.warehouseId, line.location)}</td>
-                      <td className="px-3 py-2">{line.destination ? placeOf(line.destination.warehouseId, line.destination.location) : "—"}</td>
-                    </>
-                  )}
-                  {kind === "count" && (
-                    <>
-                      {!samePlace && <td className="px-3 py-2">{placeOf(line.warehouseId, line.location)}</td>}
-                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{quantityText(line.countedQuantity, line.unit)}</td>
-                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">{line.varianceQuantity === null || line.varianceQuantity === undefined ? "—" : quantityText(line.varianceQuantity, line.unit)}</td>
-                    </>
-                  )}
-                  {kind === "adjustment" && (
-                    <>
-                      <td className="whitespace-nowrap px-3 py-2 tabular-nums">
-                        {quantityText(line.adjustmentQuantity ?? line.quantity, line.unit)}
-                        {!line.inventoryBalanceId &&
-                          document.postingStatus === "unposted" &&
-                          document.workflowStatus !== "cancelled" && (
-                            <span className="ml-2" data-testid="adjustment-line-new-record">
-                              <Chip
-                                label={copy("New stock record")}
-                                color={A.blue}
-                                bg="#eef5ff"
-                              />
-                            </span>
-                          )}
-                      </td>
-                      {!samePlace && <td className="px-3 py-2">{placeOf(line.warehouseId, line.location)}</td>}
-                    </>
-                  )}
+              {linePage.pageRows.map((line: any, index) => (
+                <tr key={line.id} className={listRowClass} style={listRowStyle(index, linePage.pageRows.length)} data-testid="inventory-operation-line">
+                  <td className={tdClass}>
+                    <div className="font-medium" style={{ color: A.label }}>{line.itemName || line.sku}</div>
+                    {line.itemName && <div className="text-xs tabular-nums" style={{ color: A.sub }}>{line.sku}</div>}
+                  </td>
+                  {columns.map((column) => <td key={column.label} className={column.numeric ? tdNumericRightClass : tdClass}>{column.cell(line)}</td>)}
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         {lines.length > DETAIL_PAGE_SIZE && <ListPager page={linePage.page} pageSize={DETAIL_PAGE_SIZE} total={lines.length} onPage={linePage.setPage} testId="inventory-operation-line-pager" />}
+        {kind === "count" && actions.canEdit && (
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 px-4 py-3">
+            {countError && <p role="alert" className="min-w-0 flex-1 text-sm text-red-600" data-testid="count-error">{countError}</p>}
+            {/* Until every line is counted, saving is the next step. */}
+            <button type="button" data-testid="save-counts" className={next ? listButtonClass.secondary : listButtonClass.primary} disabled={Boolean(busy) || !changedCounts.length} onClick={() => void save()}>
+              {busy === "save" ? say("Working…", "处理中…") : say("Save quantities", "保存数量")}
+            </button>
+          </div>
+        )}
       </Card>
-      {(anyAction || error) && (
-        <Card className="space-y-3 p-5" data-testid="inventory-operation-actions">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{copy("可执行动作")}</h2>
-          {actions.canPost && (
-            <p className="text-xs" style={{ color: A.sub }}>
-              {say("Post shows the stock each line changes, before and after, for you to confirm.", "过账前会列出每行库存的变化（之前 → 之后），确认后才过账。")}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            {actions.canReady && actionButton("ready", copy("Mark ready"), () => void run("ready"), "operation-ready")}
-            {actions.canSubmit && actionButton("submit", copy("Submit"), () => void run("submit"), "count-submit")}
-            {actions.canReview && actionButton("review", copy("Review"), () => void run("review"), "count-review")}
-            {actions.canPost && actionButton("post", say(`Post ${noun}`, `过账${noun}`), () => void post(), "operation-post")}
-            {actions.canReverse && actionButton("reverse", say(`Reverse ${noun}`, `冲销${noun}`), () => void reverse(), "operation-reverse", false)}
-            {actions.canCancel && actionButton("cancel", say(`Cancel ${noun}`, `取消${noun}`), () => void cancel(), "operation-cancel", false)}
-          </div>
-          {error && (
-            <p role="alert" className="text-sm text-red-600" data-testid="inventory-operation-error">
-              {error}
-            </p>
-          )}
-        </Card>
-      )}
-      {(posted || movements.length > 0) && (
-        <Card className="p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="fc-section-title" style={{ color: A.label }}>{copy("Movement evidence")}</h2>
-            {movements.length > MOVEMENT_FOLD_AFTER && (
-              <button type="button" className="text-xs font-medium text-blue-600" aria-expanded={!movementsFolded} data-testid="operation-movements-toggle" onClick={() => setMovementsOpen((open) => !open)}>
-                {movementsFolded ? say(`Show ${formatNumber(movements.length)} movements`, `显示 ${formatNumber(movements.length)} 条流水`) : say("Hide movements", "收起流水")}
-              </button>
+      <FoldList>
+        {(posted || movements.length > 0) && (
+          <FoldCard
+            title={say("Stock movements", "库存流水")}
+            data-testid="inventory-operation-movements"
+            toggleTestId="operation-movements-toggle"
+            line={<>
+              <span data-testid="operation-movements-summary">{movementKinds || (checked === "matched" ? say("None: every count matched what was on record.", "没有：实盘与记录一致。") : say("None", "没有"))}</span>
+              {posted && movementKinds && checked && (
+                <span data-testid="inventory-reconciliation"> · {checked === "matched"
+                  ? say("They match this document", "与本单一致")
+                  : checked === "mismatch"
+                    ? <span className="text-red-700">{say("They do not match this document", "与本单不一致")}</span>
+                    : say("Some are in warehouses you cannot open", "部分流水在你无权查看的仓库")}</span>
+              )}
+            </>}
+          >
+            {movements.length > 0 && (
+              <>
+                <ul className="divide-y divide-slate-100">
+                  {movementPage.pageRows.map((movement: any) => (
+                    <li key={movement.id} className="flex items-baseline justify-between gap-4 py-2 text-sm" data-testid={`operation-movement-${movement.movementType}`}>
+                      <span className="min-w-0">
+                        <span className="font-medium">{movement.sku ? `${movement.sku} · ` : ""}{movementTypeLabel(movement.movementType, language)}</span>
+                        <span className="block text-xs" style={{ color: A.sub }}>{placeOf(movement.warehouseId, movement.location)}{movement.occurredAt ? ` · ${time(movement.occurredAt)}` : ""}</span>
+                      </span>
+                      <span className="shrink-0 font-semibold tabular-nums">{changeText(Number(movement.quantityIn) > 0 ? movement.quantityIn : `-${movement.quantityOut}`, unitOf.get(movement.sku))}</span>
+                    </li>
+                  ))}
+                </ul>
+                {movements.length > DETAIL_PAGE_SIZE && <ListPager page={movementPage.page} pageSize={DETAIL_PAGE_SIZE} total={movements.length} onPage={movementPage.setPage} testId="inventory-operation-movement-pager" />}
+              </>
             )}
-          </div>
-          {movementsFolded ? (
-            <ul className="mt-3 space-y-1 text-xs" data-testid="operation-movements-summary">
-              {movementKinds.map(([type, group]) => (
-                <li key={type}>
-                  <span className="font-semibold">{movementTypeLabel(type, language)}</span>
-                  <span className="ml-3" style={{ color: A.sub }}>
-                    {say(`${formatNumber(group.count)} movements`, `${formatNumber(group.count)} 条`)} · {copy("入 {in} · 出 {out}", { in: formatQuantity(String(group.in)), out: formatQuantity(String(group.out)) })}
-                  </span>
+          </FoldCard>
+        )}
+        {lastEvent && (
+          <FoldCard title={say("Activity", "操作记录")} data-testid="inventory-operation-activity" toggleTestId="operation-activity-toggle"
+            line={[eventLabel(lastEvent), time(lastEvent.occurredAt), lastEvent.actor?.name].filter(Boolean).join(" · ")}>
+            <ul className="space-y-3">
+              {events.map((event, index) => (
+                <li key={`${event.eventType}-${index}`} className="flex gap-3 border-l-2 border-blue-200 pl-3">
+                  <span className="w-40 shrink-0 text-xs tabular-nums" style={{ color: A.sub }}>{time(event.occurredAt)}</span>
+                  <span className="text-sm"><span className="font-medium">{eventLabel(event)}</span>{event.actor?.name ? <span style={{ color: A.sub }}> · {event.actor.name}</span> : null}</span>
                 </li>
               ))}
             </ul>
-          ) : (
-            <div className="mt-3 space-y-2">
-              {(movements.length > MOVEMENT_FOLD_AFTER ? movementPage.pageRows : movements).map((movement: any) => (
-                <div
-                  key={movement.id}
-                  className="rounded-lg border p-3 text-xs"
-                  data-testid={`operation-movement-${movement.movementType}`}
-                >
-                  <span className="font-semibold">{movementTypeLabel(movement.movementType, language)}</span>
-                  <span className="ml-3">
-                    {movement.sku ? `${movement.sku} · ` : ""}{warehouseName(movement.warehouseId)} · {copy("入 {in} · 出 {out}", { in: formatQuantity(movement.quantityIn), out: formatQuantity(movement.quantityOut) })}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-          {!movementsFolded && movements.length > DETAIL_PAGE_SIZE && <ListPager page={movementPage.page} pageSize={DETAIL_PAGE_SIZE} total={movements.length} onPage={movementPage.setPage} testId="inventory-operation-movement-pager" />}
-          {posted && (
-            <div className="mt-4 text-sm" data-testid="inventory-reconciliation">
-              {copy("Reconciliation：")}<strong>{data.reconciliation?.status ? inventoryCodeLabel(data.reconciliation.status) : "—"}</strong>
-            </div>
-          )}
-        </Card>
-      )}
+          </FoldCard>
+        )}
+      </FoldList>
     </div>
   );
 }

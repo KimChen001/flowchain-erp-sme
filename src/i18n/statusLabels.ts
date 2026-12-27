@@ -55,6 +55,7 @@ const statusCodes: Record<string, [string, string]> = {
   confirmed: ["Confirmed", "已确认"],
   matching: ["Matching", "匹配中"],
   reviewed: ["Reviewed", "已复核"],
+  in_progress: ["In progress", "进行中"],
   resolved: ["Resolved", "已解决"],
   recorded: ["Recorded", "已登记"],
   export_ready: ["Export ready", "可导出"],

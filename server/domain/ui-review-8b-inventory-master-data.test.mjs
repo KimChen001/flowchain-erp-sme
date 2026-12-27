@@ -41,9 +41,22 @@ test('posting is one step that shows the stock change before → after (finding 
 test('the document page names itself in the breadcrumb, hides reconciliation before posting and turns lines into cards on a phone (finding 23)', () => {
   assert.match(detail, /useDetailCrumb\(title \|\| null\);/)
   assert.match(detail, /const posted = document\.postingStatus === "posted" \|\| document\.postingStatus === "reversed";/)
-  assert.match(detail, /\{posted && \(\s*<div className="mt-4 text-sm" data-testid="inventory-reconciliation">/)
+  assert.match(detail, /\{posted && movementKinds && checked && \(\s*<span data-testid="inventory-reconciliation">/)
   assert.match(detail, /\{\(posted \|\| movements\.length > 0\) && \(/)
-  assert.match(detail, /<div className="overflow-x-auto px-2 pb-2" ref=\{listTableCardsRef\}>/)
+  assert.match(detail, /<div className=\{tableScrollClass\} ref=\{listTableCardsRef\}>/)
+})
+
+test('a count is typed in its own table, and a line nobody counted is never saved as 0', () => {
+  // Only what was typed is sent; the server refuses a blank as well.
+  assert.match(detail, /counts: changedCounts\.map\(\(line\) => \(\{/)
+  assert.match(read('server/domain/inventory-operations-command-service.mjs'), /if \(!text\(entry\.countedQuantity\)\)\s*fail\(\s*"COUNT_LINE_INCOMPLETE"/)
+  // What was typed since the last save goes in before the count is submitted.
+  assert.match(detail, /const at = changedCounts\.length \? await saveCounts\(setError\) : version;/)
+  // One table: the entry is not a second list of the same lines.
+  assert.equal(detail.split('data-testid="inventory-operation-line"').length - 1, 1)
+  assert.doesNotMatch(detail, /盘点录入"|md:grid-cols-5/)
+  // A count being typed reads as "In progress", never as its code.
+  assert.match(read('src/i18n/statusLabels.ts'), /in_progress: \["In progress", "进行中"\]/)
 })
 
 test('the customer page shows its orders, invoices and balance, offers a new order and says "Back" once (finding 13)', () => {
