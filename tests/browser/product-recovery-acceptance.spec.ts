@@ -97,12 +97,14 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await expect(page.locator("body")).not.toContainText("price_variance");
   await capture(page, "02-po-001-detail");
 
-  await page.getByRole("button", { name: "查看采购发票" }).click();
-  await expect(page).toHaveURL(/\/app\/procurement\/orders\/LOCAL-DEMO-PO-001/);
-  await expect(page.getByTestId("po-fulfillment-focus")).toContainText("LOCAL-DEMO-INV-001");
-  await page.getByRole("button", { name: "查看三单匹配" }).click();
-  await expect(page).toHaveURL(/\/app\/procurement\/orders\/LOCAL-DEMO-PO-001/);
-  await expect(page.getByTestId("po-fulfillment-focus")).toHaveAttribute("data-focus-highlight", "true");
+  // The receipts, invoices and match are lines of one list that open in place;
+  // nothing above the order repeats them as links.
+  const records = page.getByTestId("po-records");
+  await expect(page.getByTestId("po-header-actions").getByRole("button", { name: /^查看/ })).toHaveCount(0);
+  await expect(records.getByTestId("po-invoice-lines-fold")).toContainText("LOCAL-DEMO-INV-001");
+  await records.getByTestId("po-invoice-lines-toggle").click();
+  await expect(records.getByTestId("po-invoice-lines")).toBeVisible();
+  await records.getByTestId("po-receipt-lines-toggle").click();
 
   // The open price variance on LOCAL-DEMO-INV-001 (no exception approved yet) is
   // what the order waits on; the receipt line is valued at its accepted 20 pcs.
@@ -123,6 +125,11 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await expect(page.getByTestId("po-progress")).toContainText("暂无应付");
   await expect(page.getByTestId("po-payment-status")).toHaveCount(0);
   await capture(page, "03-po-002-detail");
+  // One step stands out; the document waits behind the dots.
+  await expect(page.getByTestId("po-open-document")).toBeHidden();
+  await page.getByTestId("po-more").click();
+  await page.getByTestId("po-open-document").click();
+  await expect(page).toHaveURL(/\/app\/procurement\/orders\/LOCAL-DEMO-PO-002\/document$/);
 
   // An approved invoice with no payment recorded: the order waits on payment.
   await page.goto("/app/procurement/orders/LOCAL-DEMO-PO-003");

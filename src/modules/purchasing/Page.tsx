@@ -34,9 +34,9 @@ import {
   DocumentHistoryPanel,
   Field,
   FoldCard,
+  FoldList,
   inputStyle,
   RecoveryActions,
-  SectionHeader,
 } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import {
@@ -79,8 +79,7 @@ import { DataImportLink } from "../master-data/DataImportLink";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
-import { BILLABLE_PO_STATUSES, PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderActionNotes, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
-import { RecordBillAction } from "../../components/business/BillingEntryActions";
+import { PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderActionNotes, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
 import { PurchaseOrderChange } from "./components/PurchaseOrderChange";
 import { ORDER_CHANGED_EVENT } from "./orderChanged";
 import { PurchaseOrderRevisionHistory, PurchaseOrderRevisionSent, PurchaseOrderWaitingChange, useOrderRevisions } from "./components/PurchaseOrderRevisions";
@@ -1007,10 +1006,6 @@ function dataLimitations() {
   ];
 }
 
-function SectionTitle({ title, right }: { title: string; right?: React.ReactNode }) {
-  return <SectionHeader title={title} right={right} />;
-}
-
 
 const STEP_COLORS: Record<TimelineStep["status"], string> = { done: A.success, current: A.blue, warning: A.orange, blocked: A.red, pending: A.gray3 };
 
@@ -1428,12 +1423,6 @@ export default function PurchasingOrdersPage({
     navigateOrderWithReturn(selectedPO, moduleId, focusTarget, label);
   }
 
-  function focusFulfillmentEvidence() {
-    setHighlightedArea("receiving-invoice-variance");
-    fulfillmentFocusRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    window.setTimeout(() => setHighlightedArea(""), 5000);
-  }
-
   // The day the PO was issued to the supplier, in the workspace timezone.
   // "Issue date not recorded" only for a PO that was issued; a PO not issued
   // yet, or received straight from approval, says so instead. An imported order
@@ -1477,14 +1466,12 @@ export default function PurchasingOrdersPage({
     const delayNote = <span className="block font-medium text-red-700" data-testid="po-late-note">{lateBy > 0
       ? say(lateBy === 1 ? "1 day late" : `${formatNumber(lateBy)} days late`, `逾期 ${formatNumber(lateBy)} 天`)
       : say("Some lines are late", "有逾期行")}</span>;
-    const firstGrn = grns[0];
-    const firstInvoice = invoices[0];
     const issued = issueDateField(selectedPO);
     const openReceipt = (grnId: string) => navigateWithReturn("procurement:receiving", { entityType: "receiving_doc", entityId: grnId }, grnId);
     const canOpenInvoice = canOpenRoute("procurement:bills");
     const openInvoice = (invoiceNumber: string) => navigateWithReturn("procurement:bills", { entityType: "supplier_invoice", entityId: invoiceNumber }, invoiceNumber);
-    // Links to the records this order came from or led to; the order's own
-    // actions are the buttons below them.
+    // Links to the records this order came from; those it led to are lines of
+    // the list under the order, and its own actions the buttons below.
     // A combined order links each of its requests.
     const combinedRequests = (selectedPO.sourceRequestIds || []).map((id, index) => ({ id, number: selectedPO.sourceRequestNumbers?.[index] || id }));
     const relatedLinks = [
@@ -1502,10 +1489,20 @@ export default function PurchasingOrdersPage({
         label: `${say("Source RFQ", "来源询价单")} ${sourceRfqNumber}`,
         onClick: () => navigateWithReturn("procurement:rfq", { entityType: "rfq", entityId: selectedPO.sourceRfq }, sourceRfqNumber),
       }] : []),
-      ...(firstGrn ? [{ key: "receiving", label: copy("查看收货单"), onClick: () => openReceipt(firstGrn.grn) }] : []),
-      ...(firstInvoice ? [{ key: "invoice", label: copy("查看采购发票"), onClick: focusFulfillmentEvidence }] : []),
-      ...(firstGrn || firstInvoice ? [{ key: "match", label: copy("查看三单匹配"), onClick: focusFulfillmentEvidence }] : []),
     ];
+    // Beside the workflow buttons: the supplier's invoice, which can arrive
+    // before or after the goods (none once every line is invoiced), and the
+    // order as a document to print or save, which the buyer sends. One is in
+    // the row when it comes next, the document of an approved order or the
+    // invoice of a received one; until then it is in the menu.
+    const receivable = entryRules.canReceive(selectedPO.status);
+    const approved = purchaseOrderStatusCode(selectedPO.status) === "approved";
+    const otherSteps = [
+      ...(entryRules.canRecordBill(selectedPO.status) && !selectedPOFullyInvoiced ? [{ testId: "record-bill", label: say("Record supplier invoice", "录入采购发票"), to: recordBillPath(selectedPO.po), shown: !receivable && !approved, next: true }] : []),
+      ...(canOpenRoute("procurement:order-document") ? [{ testId: "po-open-document", label: t("documents.openPo"), to: `/app/procurement/orders/${encodeURIComponent(selectedPO.po)}/document`, shown: approved || !receivable, next: false }] : []),
+    ];
+    const stepsShown = otherSteps.filter((step) => step.shown);
+    const stepsInMenu = otherSteps.filter((step) => !step.shown);
     const orderWords = words(selectedPO.currency);
     const nextAction = poActionText(nextActionForPo(selectedPO, facts), orderWords);
     const payment = paymentOf(selectedPO, facts);
@@ -1689,8 +1686,8 @@ export default function PurchasingOrdersPage({
               ))}
             </nav>
           </div>}
-          {/* The step that moves the order on is the one blue button; the
-              document and supplier invoice entry sit to the right. */}
+          {/* The step that moves the order on is the one blue button; what can
+              wait is behind the dots. */}
           <div className="flex flex-wrap items-center gap-2">
             <PurchaseOrderReceiveAction poId={selectedPO.po} status={selectedPO.status} />
             <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} showNote={false}>
@@ -1698,21 +1695,10 @@ export default function PurchasingOrdersPage({
               {unsentRevision(selectedPO) && <PurchaseOrderRevisionSent poId={selectedPO.po} number={selectedPONumber} version={selectedPO.version} revisionNumber={selectedPO.revisionNumber || 0} onChanged={loadWorkbench} />}
               <PurchaseOrderChange poId={selectedPO.po} number={selectedPONumber} status={purchaseOrderStatusCode(selectedPO.status)} changePending={Boolean(selectedPO.pendingChange)} onChanged={loadWorkbench} />
             </PurchaseOrderWorkflowActions>
-            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-              {/* A bill can arrive before or after the goods; none once every line is invoiced. */}
-              {BILLABLE_PO_STATUSES.has(selectedPO.status) && !selectedPOFullyInvoiced && <span className="inline-flex"><RecordBillAction purchaseOrderId={selectedPO.po} /></span>}
-              {/* The PO as a document to print or save as PDF; the buyer sends it. */}
-              {canOpenRoute("procurement:order-document") && (
-                <button
-                  type="button"
-                  data-testid="po-open-document"
-                  onClick={() => routerNavigate(`/app/procurement/orders/${encodeURIComponent(selectedPO.po)}/document`)}
-                  className={poSecondaryButtonClass}
-                >
-                  {t("documents.openPo")}
-                </button>
-              )}
-            </div>
+            {stepsShown.map((step) => <button key={step.testId} type="button" data-testid={step.testId} onClick={() => routerNavigate(step.to)} className={step.next ? listButtonClass.primary : poSecondaryButtonClass}>{step.label}</button>)}
+            {stepsInMenu.length > 0 && <RowMenu label={copy("更多")} testId="po-more">
+              {stepsInMenu.map((step) => <button key={step.testId} type="button" data-testid={step.testId} onClick={() => routerNavigate(step.to)} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50">{step.label}</button>)}
+            </RowMenu>}
           </div>
           {actionNotes.length ? <p className="text-[11px] leading-4" style={{ color: A.sub }} data-testid="po-action-notes">{actionNotes.join(" ")}</p> : null}
         </div>}
@@ -1724,7 +1710,8 @@ export default function PurchasingOrdersPage({
         <PoProgress steps={poTimeline(selectedPO, facts, day, orderWords)} />
 
         <div>
-          <SectionTitle title={say("PO line items", "采购订单明细行")} right={<span className="text-xs" style={{ color: A.sub }}>{say(`${formatNumber(poLines.length)} ${poLines.length === 1 ? "line" : "lines"}`, `${formatNumber(poLines.length)} 行`)}</span>} />
+          {/* The columns say what they are, so the name is for a screen reader. */}
+          <h2 className="sr-only">{say("PO line items", "采购订单明细行")}</h2>
           <PurchaseOrderLineCards
             rows={poLines}
             currency={selectedPO.currency}
@@ -1737,6 +1724,7 @@ export default function PurchasingOrdersPage({
           />
         </div>
 
+        <FoldList data-testid="po-records">
         {/* Read again when the order changes, as recording a supplier reply's dates does. */}
         <PurchaseOrderPromiseDates key={`${selectedPO.po}:${selectedPO.version ?? ""}`} poId={selectedPO.po} onChanged={loadWorkbench} />
         <PurchaseOrderRevisionHistory order={orderRevisions} />
@@ -1747,16 +1735,16 @@ export default function PurchasingOrdersPage({
           ref={fulfillmentFocusRef}
           data-testid="po-fulfillment-focus"
           data-focus-highlight={highlightedArea === "receiving-invoice-variance" || highlightedArea === "receiving" || highlightedArea === "invoice" || highlightedArea === "exception" ? "true" : "false"}
-          className={`scroll-mt-20 space-y-4 rounded-xl transition-all ${highlightedArea && highlightedArea !== "evidence" ? "-mx-2 p-2" : ""}`}
-          style={highlightedArea && highlightedArea !== "evidence" ? { background: "#fff8e6", boxShadow: `0 0 0 2px ${A.orange}55` } : undefined}
+          className="scroll-mt-20 divide-y divide-slate-100 transition-colors duration-300"
+          style={highlightedArea && highlightedArea !== "evidence" ? { background: "rgba(37,99,235,0.06)" } : undefined}
         >
           {highlightedArea && highlightedArea !== "evidence" ? (
-            <Card className="p-3" style={{ background: "#fffaf0", borderColor: `${A.orange}55` }}>
-              <div className="text-xs font-semibold" style={{ color: A.orange }}>{copy("AI 已定位：收货、发票差异与建议下一步")}</div>
+            <div className="px-5 py-3">
+              <div className="text-xs font-semibold" style={{ color: A.label }}>{copy("AI 已定位：收货、发票差异与建议下一步")}</div>
               <div className="mt-1 text-[11px] leading-5" style={{ color: A.gray1 }}>
                 {copy(receivedStatus(selectedPO, facts))} · {copy(invoiceStatus(selectedPO, facts))}{copy("· 建议：")}{nextAction}
               </div>
-            </Card>
+            </div>
           ) : null}
         {!nothingToMatch && <>
         <EvidenceFold key={`receipts:${selectedPO.po}`} testId="po-receipt-lines" title={say("Receipts", "收货")} line={grnRows.length ? receiptsLine : noneYet} reveal={Boolean(highlightedArea)}>
@@ -1777,7 +1765,7 @@ export default function PurchasingOrdersPage({
           entityId={selectedPO.po}
           refreshKey={selectedPO.lastAuditId || selectedPO.auditTrailIds?.join(",") || selectedPO.status}
         />
-
+        </FoldList>
       </DocumentShell>
       </div>
     );

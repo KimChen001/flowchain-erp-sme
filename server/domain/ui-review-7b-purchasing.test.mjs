@@ -113,7 +113,7 @@ test('finding 1, 4, 6, 7, 11: the PO says paid of the whole order, offers no inv
   assert.match(page, /return paymentSummary\(invoices\.map\(storyInvoice\), \{ ordered: poAmount\(po\), notInvoiced: notInvoicedOnPo\(po, facts\) \}\)/)
   assert.match(page, /paymentAmountsText\(payment, words, \{ brief: true \}\)/)
   // 4: hidden in the header and the row menu once every line is invoiced.
-  assert.match(page, /BILLABLE_PO_STATUSES\.has\(selectedPO\.status\) && !selectedPOFullyInvoiced && <span/)
+  assert.match(page, /entryRules\.canRecordBill\(selectedPO\.status\) && !selectedPOFullyInvoiced \? \[\{ testId: "record-bill"/)
   assert.match(page, /entryRules\.canRecordBill\(order\.status\) && !fullyInvoiced\(order, facts\) && <button/)
   assert.doesNotMatch(actions, /billNote|receiveNote/)
   // 6: the invoice step's label fits one line on a phone.

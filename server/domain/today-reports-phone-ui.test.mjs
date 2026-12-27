@@ -37,7 +37,7 @@ test("the receipt's matched balances open from the whole line", () => {
   const receipt = read('src/modules/receiving/ReceivingPostingWorkbench.tsx')
   assert.match(receipt, /<FoldCard [^\n]*toggleTestId="receiving-reconciliation-toggle"/)
   // The line is a 48 px button across the card.
-  assert.ok(read('src/components/ui/index.tsx').includes('className="flex w-full items-center gap-3 rounded-xl px-5 py-3.5 text-left transition-colors hover:bg-slate-50">'))
+  assert.ok(read('src/components/ui/index.tsx').includes('className={`flex w-full items-center gap-3 px-5 py-3.5 text-left transition-colors hover:bg-slate-50 '))
 })
 
 // The assistant panel pass (12/21): the thumbs (24 px), the feedback form, the

@@ -1,6 +1,6 @@
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { useI18n } from "../../i18n/I18n";
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Reveal } from "../motion/Motion";
 import { useDialogFocus } from "./useDialogFocus";
@@ -183,6 +183,24 @@ export function auditActorName(actor: unknown) {
   return "";
 }
 
+// The parts of a record page that most readers can skip, as the lines of one
+// card: their names in one column, what each says beside it. A part with
+// nothing to show leaves no line, and with none of them there is no card.
+const FoldListContext = createContext(false);
+export function FoldList({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <FoldListContext.Provider value={true}>
+      <div {...props} className="divide-y divide-slate-100 overflow-clip rounded-xl border bg-white empty:hidden" style={{ borderColor: A.border, boxShadow: "0 1px 2px rgba(15,23,42,0.04)" }}>{children}</div>
+    </FoldListContext.Provider>
+  );
+}
+
+// A line of the list above, or a card of its own anywhere else.
+export function FoldShell({ children, ...props }: React.HTMLAttributes<HTMLDivElement> & { children: React.ReactNode }) {
+  return useContext(FoldListContext) ? <div {...props}>{children}</div> : <Card {...props}>{children}</Card>;
+}
+export const useFoldTitleClass = () => (useContext(FoldListContext) ? "block shrink-0 text-sm font-medium sm:w-36" : "fc-section-title block shrink-0");
+
 // A part of a record page that most readers can skip: its name and one line
 // about it. The rest opens under them on a click, and closes the same way.
 export function FoldCard({ title, line, open, onToggle, toggleTestId, children, ...props }: Omit<React.HTMLAttributes<HTMLDivElement>, "title" | "onToggle"> & {
@@ -198,25 +216,27 @@ export function FoldCard({ title, line, open, onToggle, toggleTestId, children, 
   const [ownOpen, setOwnOpen] = useState(false);
   const bodyId = useId();
   const shown = open ?? ownOpen;
+  const titleClass = useFoldTitleClass();
+  const listed = useContext(FoldListContext);
   const head = (
     <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-4">
-      <span className="fc-section-title block shrink-0" style={{ color: A.label }}>{title}</span>
+      <span className={titleClass} style={{ color: A.label }}>{title}</span>
       {line ? <span className="mt-0.5 block min-w-0 text-xs font-normal leading-5 sm:mt-0" style={{ color: A.sub }}>{line}</span> : null}
     </span>
   );
   return (
-    <Card {...props}>
+    <FoldShell {...props}>
       <h2>
         {children ? (
           <button type="button" aria-expanded={shown} aria-controls={shown ? bodyId : undefined} data-testid={toggleTestId} onClick={onToggle || (() => setOwnOpen(!ownOpen))}
-            className="flex w-full items-center gap-3 rounded-xl px-5 py-3.5 text-left transition-colors hover:bg-slate-50">
+            className={`flex w-full items-center gap-3 px-5 py-3.5 text-left transition-colors hover:bg-slate-50 ${listed ? "focus-visible:-outline-offset-2" : "rounded-xl"}`}>
             {head}
             <ChevronDown size={16} aria-hidden="true" className={`shrink-0 transition-transform duration-200 ${shown ? "rotate-180" : ""}`} style={{ color: A.gray2 }} />
           </button>
         ) : <span className="flex px-5 py-3.5">{head}</span>}
       </h2>
       {children ? <Reveal open={shown}><div id={bodyId} className="px-5 pb-5">{children}</div></Reveal> : null}
-    </Card>
+    </FoldShell>
   );
 }
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
-import { A, Card } from "../../../components/ui";
+import { A, FoldShell, useFoldTitleClass } from "../../../components/ui";
 import { listButtonClass } from "../../../components/ui/listLayout";
 import { useI18n } from "../../../i18n/I18n";
 import { apiJson } from "../../../lib/api-client";
@@ -47,6 +47,7 @@ export function SupplierReplies({ orderId, orderStatus, entry, onRecorded }: {
   const permissions = usePermissionSet();
   const mayChange = Boolean(permissions?.has(REVISE));
   const canPaste = mayChange && (entry === "today" || PASTE_STATUSES.has(String(orderStatus || "")));
+  const titleClass = useFoldTitleClass();
   const [replies, setReplies] = useState<SupplierReplyCardData[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -163,9 +164,9 @@ export function SupplierReplies({ orderId, orderStatus, entry, onRecorded }: {
   return (
     // One line until there is a reply or one is being pasted.
     <section data-testid="supplier-replies">
-      <Card>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2.5">
-        <h2 className="fc-section-title" style={{ color: A.label }}>{t("sectionTitle")}</h2>
+      <FoldShell>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-2">
+        <h2 className={titleClass} style={{ color: A.label }}>{t("sectionTitle")}</h2>
         <span className="min-w-0 flex-1 text-xs" style={{ color: A.sub }}>{loadFailed ? t("loadFailed") : replies && !list.length ? t("none") : ""}</span>
         {canPaste && !open ? <button type="button" className={BUTTON.outline} data-testid="supplier-reply-open" onClick={() => setOpen(true)}>{t("openFromOrder")}</button> : null}
       </div>
@@ -182,7 +183,7 @@ export function SupplierReplies({ orderId, orderStatus, entry, onRecorded }: {
         </div>
       ) : null}
       </div> : null}
-      </Card>
+      </FoldShell>
     </section>
   );
 }
