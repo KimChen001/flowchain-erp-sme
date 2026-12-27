@@ -76,11 +76,11 @@ import {
 } from "../../components/ui/workbenchTable";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { DataImportLink } from "../master-data/DataImportLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, rowMenuItemClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
-import { PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderActionNotes, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
-import { PurchaseOrderChange } from "./components/PurchaseOrderChange";
+import { PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
+import { usePurchaseOrderChange } from "./components/PurchaseOrderChange";
 import { ORDER_CHANGED_EVENT } from "./orderChanged";
 import { PurchaseOrderRevisionHistory, PurchaseOrderRevisionSent, PurchaseOrderWaitingChange, useOrderRevisions } from "./components/PurchaseOrderRevisions";
 import { PurchaseOrderDraftEdit } from "./components/PurchaseOrderDraftEdit";
@@ -1298,11 +1298,10 @@ export default function PurchasingOrdersPage({
   // Earlier PO prices for each line's item, unit and currency, in one
   // request. The server leaves this PO out and, once it is issued, every PO
   // dated after it. Display only.
-  // Notes for the header buttons, shown on a line under them.
-  // A fully invoiced order offers no supplier invoice entry, nor its note.
+  // A fully invoiced order offers no supplier invoice entry.
   const selectedPOFullyInvoiced = selectedPO ? fullyInvoiced(selectedPO, facts) : false;
   const orderRevisions = useOrderRevisions(selectedPO?.po || "", selectedPO?.version, Boolean(selectedPO?.revisionCount || selectedPO?.pendingChange));
-  const actionNotes = usePurchaseOrderActionNotes({ status: selectedPO?.status || "", version: selectedPO?.version });
+  const orderChange = usePurchaseOrderChange({ poId: selectedPO?.po || "", number: selectedPONumber, status: purchaseOrderStatusCode(selectedPO?.status || ""), changePending: Boolean(selectedPO?.pendingChange), onChanged: loadWorkbench });
   // Which rows of the list may offer Receive and Record supplier invoice.
   const entryRules = usePurchaseOrderEntryRules();
   // Open orders whose expected arrival is before today in the workspace's timezone.
@@ -1470,22 +1469,25 @@ export default function PurchasingOrdersPage({
     const openReceipt = (grnId: string) => navigateWithReturn("procurement:receiving", { entityType: "receiving_doc", entityId: grnId }, grnId);
     const canOpenInvoice = canOpenRoute("procurement:bills");
     const openInvoice = (invoiceNumber: string) => navigateWithReturn("procurement:bills", { entityType: "supplier_invoice", entityId: invoiceNumber }, invoiceNumber);
-    // Links to the records this order came from; those it led to are lines of
-    // the list under the order, and its own actions the buttons below.
+    // Links to the records this order came from, one of its facts; those it led
+    // to are lines of the list under the order.
     // A combined order links each of its requests.
     const combinedRequests = (selectedPO.sourceRequestIds || []).map((id, index) => ({ id, number: selectedPO.sourceRequestNumbers?.[index] || id }));
     const relatedLinks = [
       ...(combinedRequests.length > 1 ? combinedRequests.map((entry) => ({
         key: `source-pr-${entry.id}`,
+        number: entry.number,
         label: `${say("Source PR", "来源采购申请")} ${entry.number}`,
         onClick: () => navigateWithReturn("procurement:requests", { entityType: "purchase_request", entityId: entry.id }, entry.number),
       })) : selectedPO.sourceRequest ? [{
         key: "source-pr",
+        number: sourceRequestNumber,
         label: `${say("Source PR", "来源采购申请")} ${sourceRequestNumber}`,
         onClick: () => navigateWithReturn("procurement:requests", { entityType: "purchase_request", entityId: selectedPO.sourceRequest }, sourceRequestNumber),
       }] : []),
       ...(selectedPO.sourceRfq ? [{
         key: "source-rfq",
+        number: sourceRfqNumber,
         label: `${say("Source RFQ", "来源询价单")} ${sourceRfqNumber}`,
         onClick: () => navigateWithReturn("procurement:rfq", { entityType: "rfq", entityId: selectedPO.sourceRfq }, sourceRfqNumber),
       }] : []),
@@ -1493,22 +1495,25 @@ export default function PurchasingOrdersPage({
     // Beside the workflow buttons: the supplier's invoice, which can arrive
     // before or after the goods (none once every line is invoiced), and the
     // order as a document to print or save, which the buyer sends. One is in
-    // the row when it comes next, the document of an approved order or the
-    // invoice of a received one; until then it is in the menu.
+    // the row when it comes next, the document of an order or a change still to
+    // send or the invoice of a received one; at any other time it is in the menu.
     const receivable = entryRules.canReceive(selectedPO.status);
     const approved = purchaseOrderStatusCode(selectedPO.status) === "approved";
+    const notYetApproved = ["draft", "pending_approval"].includes(purchaseOrderStatusCode(selectedPO.status));
     const otherSteps = [
       ...(entryRules.canRecordBill(selectedPO.status) && !selectedPOFullyInvoiced ? [{ testId: "record-bill", label: say("Record supplier invoice", "录入采购发票"), to: recordBillPath(selectedPO.po), shown: !receivable && !approved, next: true }] : []),
-      ...(canOpenRoute("procurement:order-document") ? [{ testId: "po-open-document", label: t("documents.openPo"), to: `/app/procurement/orders/${encodeURIComponent(selectedPO.po)}/document`, shown: approved || !receivable, next: false }] : []),
+      ...(canOpenRoute("procurement:order-document") ? [{ testId: "po-open-document", label: t("documents.openPo"), to: `/app/procurement/orders/${encodeURIComponent(selectedPO.po)}/document`, shown: approved || unsentRevision(selectedPO) || !(receivable || notYetApproved), next: false }] : []),
     ];
     const stepsShown = otherSteps.filter((step) => step.shown);
     const stepsInMenu = otherSteps.filter((step) => !step.shown);
     const orderWords = words(selectedPO.currency);
-    const nextAction = poActionText(nextActionForPo(selectedPO, facts), orderWords);
+    // One line under the buttons: what to do next, unless the status, the
+    // blue button, the waiting change or the payment says it already.
+    const next = nextActionForPo(selectedPO, facts);
+    const nextAction = ["submit", "awaiting_approval", "cancelled", "change_waiting", "pay"].includes(next.kind) ? "" : poActionText(next, orderWords);
     const payment = paymentOf(selectedPO, facts);
     const overviewFields: OverviewField[] = [
-      // The request and the RFQ it came from are the links above; the supplier
-      // stands under the number.
+      // The supplier stands under the number.
       { label: copy("采购负责人"), value: selectedPO.owner },
       ...(selectedPO.importedNumber ? [{ label: say("Earlier number", "原单号"), value: selectedPO.importedNumber }, { label: say("Order date", "下单日期"), value: day(selectedPO.orderDate) }, { label: say("Imported", "导入日期"), value: day(selectedPO.created) }] : [{ label: copy("创建日期"), value: day(selectedPO.created) }]),
       ...(selectedPO.importedNumber && !selectedPO.issuedAt ? [] : [{ label: issued.label, value: day(issued.value) }]),
@@ -1522,7 +1527,7 @@ export default function PurchasingOrdersPage({
       // in the same words. Payment is here once there is something to pay:
       // paid, partly paid or outstanding, with the amounts.
       ...(payment.state === "none" ? [] : [{ label: say("Payment", "付款"), value: <StatusChip label={paymentStateLabel(payment.state, language)} tone={PAYMENT_TONES[payment.state]} testId="po-payment-status" />, helper: paymentAmountsText(payment, orderWords) || undefined }]),
-      { label: copy("当前下一步"), value: <span data-testid="po-next-action">{nextAction}</span> },
+      ...(relatedLinks.length ? [{ label: say("From", "来源单据"), value: <span className="flex flex-wrap gap-x-3 gap-y-1">{relatedLinks.map((link) => <button key={link.key} type="button" aria-label={link.label} onClick={link.onClick} className={relatedLinkClass}>{link.number}</button>)}</span> }] : []),
     ];
     const lineLabel = poLineLabel;
     const qty = (value: number, unit: string) => `${formatNumber(value)} ${unitLabel(unit, language, value)}`;
@@ -1679,28 +1684,21 @@ export default function PurchasingOrdersPage({
         statusTone={poStatusToneOf(selectedPO.status)}
         subtitle={selectedPO.supplier}
         header={<div className="space-y-3" data-testid="po-header-actions">
-          {relatedLinks.length > 0 && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <nav aria-label={say("Related records", "相关单据")} className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              {relatedLinks.map((link) => (
-                <button key={link.key} type="button" onClick={link.onClick} className={relatedLinkClass}>{link.label}</button>
-              ))}
-            </nav>
-          </div>}
           {/* The step that moves the order on is the one blue button; what can
               wait is behind the dots. */}
           <div className="flex flex-wrap items-center gap-2">
             <PurchaseOrderReceiveAction poId={selectedPO.po} status={selectedPO.status} />
-            <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} showNote={false}>
+            <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} menu={orderChange.item || stepsInMenu.length > 0 ? <>
+              {orderChange.item}
+              {stepsInMenu.map((step) => <button key={step.testId} type="button" data-testid={step.testId} onClick={() => routerNavigate(step.to)} className={rowMenuItemClass}>{step.label}</button>)}
+            </> : null}>
               <PurchaseOrderDraftEdit poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} onChanged={loadWorkbench} />
               {unsentRevision(selectedPO) && <PurchaseOrderRevisionSent poId={selectedPO.po} number={selectedPONumber} version={selectedPO.version} revisionNumber={selectedPO.revisionNumber || 0} onChanged={loadWorkbench} />}
-              <PurchaseOrderChange poId={selectedPO.po} number={selectedPONumber} status={purchaseOrderStatusCode(selectedPO.status)} changePending={Boolean(selectedPO.pendingChange)} onChanged={loadWorkbench} />
+              {stepsShown.map((step) => <button key={step.testId} type="button" data-testid={step.testId} onClick={() => routerNavigate(step.to)} className={step.next ? listButtonClass.primary : poSecondaryButtonClass}>{step.label}</button>)}
             </PurchaseOrderWorkflowActions>
-            {stepsShown.map((step) => <button key={step.testId} type="button" data-testid={step.testId} onClick={() => routerNavigate(step.to)} className={step.next ? listButtonClass.primary : poSecondaryButtonClass}>{step.label}</button>)}
-            {stepsInMenu.length > 0 && <RowMenu label={copy("更多")} testId="po-more">
-              {stepsInMenu.map((step) => <button key={step.testId} type="button" data-testid={step.testId} onClick={() => routerNavigate(step.to)} className="w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50">{step.label}</button>)}
-            </RowMenu>}
           </div>
-          {actionNotes.length ? <p className="text-[11px] leading-4" style={{ color: A.sub }} data-testid="po-action-notes">{actionNotes.join(" ")}</p> : null}
+          {nextAction && <p className="text-xs" style={{ color: A.sub }} data-testid="po-next-action">{nextAction}</p>}
+          {orderChange.dialog}
         </div>}
         facts={overviewFields}
         factsTestId="po-overview"

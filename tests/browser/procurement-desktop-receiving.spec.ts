@@ -105,6 +105,7 @@ test('a manager receives an issued purchase order on the desktop and posts the r
   await expect(page.getByTestId('receiving-cancel')).toHaveCount(0)
 
   await page.goto('/app/procurement/orders/browser-receive-po')
+  await page.getByTestId('po-more').click()
   await page.getByTestId('po-action-close').click()
   await page.getByTestId('confirm-dialog-field').fill('Supplier cancelled the remaining 3')
   await page.getByTestId('confirm-dialog-confirm').click()
