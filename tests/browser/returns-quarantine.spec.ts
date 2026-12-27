@@ -72,6 +72,7 @@ test("goods come back from a customer, wait in quarantine and are released; good
 
   // From the shipment: the document is already chosen and no number is asked.
   await page.goto("/app/sales/shipments/returns-browser-shipment");
+  await page.getByTestId("shipment-more").locator("summary").click();
   await page.getByTestId("start-return").click();
   await expect(page).toHaveURL(/\/returns\/requests\/new\?shipment=returns-browser-shipment$/);
   await expect(page.getByLabel(/单号/)).toHaveCount(0);

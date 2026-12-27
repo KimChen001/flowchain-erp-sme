@@ -204,14 +204,15 @@ test('#12 #22 the posted shipment page: invoice first, reversal an outlined undo
   const page = read('src/modules/sales/OutboundWorkbench.tsx')
   const shipmentPage = page.slice(page.indexOf('function ShipmentDetail('), page.indexOf('function Table('))
   assert.match(shipmentPage, /<InvoiceButton shipmentId=\{id\} primary \/>/)
-  assert.match(shipmentPage, /tone="dangerOutline"/)
+  assert.match(shipmentPage, /testId: "open-reverse", label: copy\("冲销发货"\), danger: true/)
   assert.match(shipmentPage, /canReverse = data\.availableActions\.canReverse && !invoicedAlready/)
-  // Buttons keep their height beside the heading.
-  assert.match(shipmentPage, /flex flex-wrap items-start justify-between gap-3/)
+  // The page starts as every record page: Back, then the number with its status.
+  assert.match(shipmentPage, /<BackToListLink list="shipments" \/>/)
   // No "Posted — · Reversed —" placeholders, no "In 0 / Out 30".
   assert.doesNotMatch(shipmentPage, /Posted \{posted\} · Reversed \{reversed\}/)
   assert.doesNotMatch(shipmentPage, /copy\("入"\)/)
-  for (const fact of ['shipment-customer', 'shipment-warehouse', 'shipment-date']) assert.match(shipmentPage, new RegExp(`testId="${fact}"`))
+  assert.match(shipmentPage, /data-testid="shipment-customer"/)
+  for (const fact of ['shipment-warehouse', 'shipment-date']) assert.match(shipmentPage, new RegExp(`testId="${fact}"`))
   // Posting is one confirmation: the preview is read as the dialog opens.
   assert.match(shipmentPage, /if \(x === "post"\) void loadPreview\("post"\)/)
   assert.match(shipmentPage, /intent !== "post" && \(\s*<Button tone="secondary" testId="shipment-preview"/)

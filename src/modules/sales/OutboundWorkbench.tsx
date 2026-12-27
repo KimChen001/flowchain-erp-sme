@@ -7,7 +7,6 @@ import {
   PackageOpen,
   PauseCircle,
   Plus,
-  RefreshCw,
   ShoppingCart,
   Sparkles,
   Truck,
@@ -17,7 +16,9 @@ import {
 import { toast } from "sonner";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { useRouteAvailability } from "../../app/routeAvailability";
-import { ReturnAction } from "../../components/business/ReturnAction";
+import { ReturnAction, useMayReturn } from "../../components/business/ReturnAction";
+import { useReturnQuery } from "../../components/navigation/returnTo";
+import { BackToListLink } from "../procurement/BackToListLink";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { CustomerPicker } from "./CustomerPicker";
 import { foldReservationAudits, timelineSummary, type TimelineLookup } from "./outboundTimeline";
@@ -69,7 +70,7 @@ import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { DataImportLink } from "../master-data/DataImportLink";
-import { ExportButton, ListCard, ListSearchCard, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuItemClass, statusToneOf, useActionClass, type StatusTone } from "../../components/ui/listLayout";
 import { changeSentences, type OrderChanges } from "./orderChange";
 import { ORDER_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { SalesOrderChangePanel } from "./SalesOrderChangePanel";
@@ -573,8 +574,19 @@ const Section = ({
     {children}
   </section>
 );
-// One of the order's key facts in the header: a label, its value and an
-// optional note under it.
+// An order's or a shipment's lines: the table fills its card, and its name is
+// for screen readers, since the columns already say what it is.
+const LinesCard = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <section className="overflow-hidden rounded-xl border bg-white shadow-sm">
+    <h2 className="sr-only">{title}</h2>
+    {children}
+  </section>
+);
+// One of the record's key facts in the header, as every record page shows
+// them (OverviewFieldGrid): a grey label over its value, with an optional note.
+// A link in a fact is a 36 px thumb target on a phone without moving its line.
+const factLinkClass = "font-semibold text-blue-600 hover:underline max-sm:-my-2.5 max-sm:inline-flex max-sm:min-h-9 max-sm:items-center";
+const factsClass = "mt-5 grid grid-cols-2 gap-x-4 gap-y-3";
 const HeaderFact = ({
   label,
   children,
@@ -589,17 +601,24 @@ const HeaderFact = ({
   testId?: string;
 }) => (
   <div className="min-w-0" data-testid={testId}>
-    <dt className="text-xs text-slate-500">{label}</dt>
+    <dt className="fc-caption font-medium" style={{ color: A.gray2 }}>{label}</dt>
     <dd
-      className={`mt-0.5 break-words text-sm tabular-nums ${
+      className={`mt-1 break-words text-xs tabular-nums ${
         tone === "warning" ? "font-semibold text-amber-700" : tone === "muted" ? "text-slate-500" : "font-semibold text-slate-800"
       }`}
     >
       {children}
     </dd>
-    {note ? <dd className="mt-0.5 text-xs text-slate-500">{note}</dd> : null}
+    {note ? <dd className="fc-caption mt-0.5 leading-4 text-slate-500">{note}</dd> : null}
   </div>
 );
+// What can be done with a record beside its next step: a line of the menu
+// behind the dots. An undo is red.
+type HeaderAction = { testId: string; label: string; run: () => void; danger?: boolean };
+const menuActions = (rows: HeaderAction[], disabled: boolean) =>
+  rows.map((action) => (
+    <button key={action.testId} type="button" className={`${rowMenuItemClass} ${action.danger ? "text-red-700" : ""}`} data-testid={action.testId} disabled={disabled} onClick={action.run}>{action.label}</button>
+  ));
 const Badge = ({ value }: { value: string }) => (
   <StatusChip label={status(value)} tone={statusToneOf(value)} />
 );
@@ -617,9 +636,7 @@ const Button = ({
   onClick?: () => void;
   testId?: string;
   ariaLabel?: string;
-  // "dangerOutline": an undo such as reversing a shipment, offered but never
-  // the page's main action.
-  tone?: "primary" | "secondary" | "danger" | "dangerOutline";
+  tone?: "primary" | "secondary" | "danger";
   dense?: boolean;
 }) => (
   <button
@@ -629,11 +646,9 @@ const Button = ({
     disabled={disabled}
     onClick={onClick}
     // A header button is 32 px on a wide screen and 36 px on a phone, a thumb target.
-    className={dense && tone === "dangerOutline"
-      ? `inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 text-[13px] font-medium text-red-700 hover:bg-red-50 max-sm:h-9 disabled:cursor-not-allowed disabled:opacity-50`
-      : dense && tone !== "danger"
+    className={dense && tone !== "danger"
       ? `${tone === "primary" ? listButtonClass.primary : listButtonClass.secondary} max-sm:h-9 disabled:cursor-not-allowed disabled:opacity-50`
-      : `${tone === "primary" ? "bg-blue-600 text-white" : tone === "danger" ? "bg-red-600 text-white" : tone === "dangerOutline" ? "border border-red-200 bg-white text-red-700 hover:bg-red-50" : "bg-slate-100 text-slate-800"} min-h-9 rounded-lg px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50`}
+      : `${tone === "primary" ? "bg-blue-600 text-white" : tone === "danger" ? "bg-red-600 text-white" : "bg-slate-100 text-slate-800"} min-h-9 rounded-lg px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50`}
   >
     {children}
   </button>
@@ -644,17 +659,22 @@ const phoneTapClass = "max-sm:inline-flex max-sm:min-h-9 max-sm:items-center";
 // "Create customer invoice" as a page's main action: the shared entry button
 // (BillingEntryActions.tsx) is a secondary one. The same permission and route
 // checks decide whether it shows; the invoice form takes the source from the address.
-function InvoiceButton({ shipmentId, salesOrderId, primary }: { shipmentId?: string; salesOrderId?: string; primary: boolean }) {
-  const navigate = useNavigate();
+function useMayInvoice() {
   const permissions = usePermissionSet();
   const canOpenRoute = useRouteAvailability();
+  return Boolean(permissions?.has("finance.customer_invoice.create")) && canOpenRoute("sales:invoice-new");
+}
+function InvoiceButton({ shipmentId, salesOrderId, primary }: { shipmentId?: string; salesOrderId?: string; primary: boolean }) {
+  const navigate = useNavigate();
+  const mayInvoice = useMayInvoice();
+  const actionClass = useActionClass(`${primary ? listButtonClass.primary : listButtonClass.secondary} max-sm:h-9`);
   const source = shipmentId ? `shipment=${encodeURIComponent(shipmentId)}` : salesOrderId ? `salesOrder=${encodeURIComponent(salesOrderId)}` : "";
-  if (!source || !permissions?.has("finance.customer_invoice.create") || !canOpenRoute("sales:invoice-new")) return null;
+  if (!source || !mayInvoice) return null;
   return (
     <button
       type="button"
       data-testid="create-invoice"
-      className={`${primary ? listButtonClass.primary : listButtonClass.secondary} max-sm:h-9`}
+      className={actionClass}
       onClick={() => navigate(`/app/sales/invoices/new?${source}`)}
     >
       <FilePlus2 size={14} />
@@ -684,12 +704,15 @@ const invoiceStatus = (invoice: Pick<InvoiceRef, "status" | "paymentStatus">) =>
   return INVOICE_STATUS[code] ? say(...INVOICE_STATUS[code]) : code;
 };
 // One customer invoice as a link, with its status.
-const InvoiceText = ({ invoice }: { invoice: InvoiceRef }) => (
-  <span className="inline-flex items-center gap-1.5 text-sm">
-    <Link to={`/app/sales/invoices/${encodeURIComponent(invoice.id)}`} className={`${lineLinkClass} ${phoneTapClass}`} data-testid={`invoice-link-${invoice.id}`}>{invoice.invoiceNumber}</Link>
-    <span className="text-xs text-slate-500">{invoiceStatus(invoice)}</span>
-  </span>
-);
+function InvoiceText({ invoice, fact = false }: { invoice: InvoiceRef; fact?: boolean }) {
+  const back = useReturnQuery();
+  return (
+    <span className={`inline-flex items-center gap-x-1.5 ${fact ? "flex-wrap text-xs font-normal" : "text-sm"}`}>
+      <Link to={`/app/sales/invoices/${encodeURIComponent(invoice.id)}${back()}`} className={`whitespace-nowrap ${fact ? factLinkClass : `${lineLinkClass} ${phoneTapClass}`}`} data-testid={`invoice-link-${invoice.id}`}>{invoice.invoiceNumber}</Link>
+      <span className="text-xs text-slate-500">{invoiceStatus(invoice)}</span>
+    </span>
+  );
+}
 // A shipment's line: its number, the invoices that bill it, its status. On a
 // phone the invoices stand under the number.
 // What stands behind an order's or a shipment's figures: a line each, opened
@@ -725,7 +748,6 @@ function smartLinkPath(link: SmartLink) {
   const query = new URLSearchParams(link.filter).toString();
   return `${path}${query ? `?${query}` : ""}`;
 }
-const menuItemClass = "w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50";
 
 export default function OutboundWorkbench() {
   const { language } = useI18n();
@@ -1583,6 +1605,11 @@ function OrderEntry() {
 }
 
 function OrderDetail({ id }: { id: string }) {
+  const navigate = useNavigate(),
+    mayInvoice = useMayInvoice(),
+    back = useReturnQuery();
+  // A shipment opened from here goes back to this order.
+  const shipmentPath = (shipmentId: string) => `/app/sales/shipments/${encodeURIComponent(shipmentId)}${back()}`;
   const warehouseName = useWarehouseNames();
   const place = usePlace();
   const stamp = useStamp();
@@ -2216,24 +2243,35 @@ function OrderDetail({ id }: { id: string }) {
     shipAll = shipAllPlan(data.lines, data.reservations),
     canReserveAll = Boolean(a.canReserve) && new Set(reserveAll.allocations.map((row) => row.salesOrderLineId)).size > 1,
     canShipAll = Boolean(a.canCreateShipment) && shipAll.length > 1;
-  // One primary action in the header: the next step for the order.
-  const primaryAction = a.canConfirm
-    ? "confirm"
-    : a.canResume
-      ? "resume"
-      : a.canCreateShipment
-        ? canShipAll ? "ship_all" : "shipment"
-        : a.canReserve
-          ? canReserveAll ? "reserve_all" : "reserve"
-          : "";
-  const toneFor = (action: string) => (action === primaryAction ? "primary" : "secondary");
+  const roleViewOnly = ((a.blockingReasonCodes as string[]) || []).includes("PERMISSION_DENIED");
+  // A shipment drafted but not posted: posting it on its own page comes next.
+  const draftShipment = data.order.workflowStatus !== "on_hold" && !roleViewOnly
+    ? data.shipments.find((shipment) => shipment.workflowStatus !== "cancelled" && shipment.postingStatus === "unposted")
+    : undefined;
+  // What moves the order on, the next step first: that one is the page's blue
+  // button, and what else can be done is in the menu behind the dots.
+  const steps = [
+    a.canConfirm && { testId: "confirm-sales-order", label: copy("确认订单"), run: () => void lifecycle("confirm") },
+    a.canResume && { testId: "resume-sales-order", label: copy("恢复"), run: () => void lifecycle("resume") },
+    draftShipment && { testId: "open-draft-shipment", label: say(`Open shipment ${draftShipment.shipmentNumber}`, `打开发货单 ${draftShipment.shipmentNumber}`), run: () => navigate(shipmentPath(draftShipment.id)) },
+    canShipAll && { testId: "open-ship-all", label: say("Ship all reserved", "发货全部已预留"), run: () => start("ship_all") },
+    a.canCreateShipment && { testId: "open-shipment-draft", label: copy("创建发货草稿"), run: () => start("shipment") },
+    canReserveAll && { testId: "open-reserve-all", label: say("Reserve all lines", "预留全部订单行"), run: () => start("reserve_all") },
+    a.canReserve && { testId: "open-reserve", label: copy("预留库存"), run: () => start("reserve") },
+  ].filter(Boolean) as HeaderAction[];
+  const [nextStep, ...otherSteps] = steps;
+  // An invoice covers shipped goods, so it waits for a posted shipment; it is
+  // the next step once nothing else is, and is not offered once everything
+  // shipped is invoiced.
+  const canInvoice = mayInvoice && data.shipments.some((shipment) => shipment.postingStatus === "posted") && invoicing !== "invoiced";
   const moreActions = [
+    ...otherSteps,
     a.canChange && { testId: "open-change-order", label: say("Change order", "修改订单"), run: () => setChanging(true) },
     a.canRelease && { testId: "open-release", label: copy("释放预留"), run: () => start("release") },
     a.canHold && { testId: "hold-sales-order", label: copy("暂停订单"), run: () => void holdOrder() },
     a.canCloseRemainder && { testId: "open-close-order", label: say("Close remainder", "关闭剩余"), run: () => start("close") },
-    a.canCancel && { testId: "open-cancel-order", label: say("Cancel order", "取消订单"), run: () => { start("cancel"); setCancelReason(""); setCancelPreview(null); } },
-  ].filter(Boolean) as Array<{ testId: string; label: string; run: () => void }>;
+    a.canCancel && { testId: "open-cancel-order", label: say("Cancel order", "取消订单"), danger: true, run: () => { start("cancel"); setCancelReason(""); setCancelPreview(null); } },
+  ].filter(Boolean) as HeaderAction[];
   // The order total and quantities for the header, from the lines as read.
   const total = orderTotal(data.lines),
     money = (value: number) =>
@@ -2244,52 +2282,13 @@ function OrderDetail({ id }: { id: string }) {
   // The invoices that bill each shipment stand on its line; one whose shipment
   // this reader cannot see has a line of its own.
   const otherInvoices = (invoices || []).filter((invoice) => !data.shipments.some((shipment) => shipment.id === invoice.shipmentId));
-  // What the order has none of yet shares one short line, with the order's
-  // next step when the page knows it.
-  const emptySections = [
-    { id: "reservations", empty: !data.reservations.length, name: say("reservations", "预留记录") },
-    { id: "shipments", empty: !data.shipments.length && !otherInvoices.length, name: say("shipments", "发货单") },
-    { id: "movements", empty: !data.movements.length, name: say("inventory movements", "库存流水") },
-  ].filter((section) => section.empty);
-  const emptyNames = emptySections.map((section) => section.name),
-    emptyList =
-      emptyNames.length < 2
-        ? emptyNames.join("")
-        : say(
-            `${emptyNames.slice(0, -1).join(", ")} or ${emptyNames[emptyNames.length - 1]}`,
-            `${emptyNames.slice(0, -1).join("、")}和${emptyNames[emptyNames.length - 1]}`,
-          );
-  const emptyNextStep = (() => {
-    const workflow = data.order.workflowStatus;
-    if (!emptySections.length) return "";
-    if (workflow === "cancelled") return say("The order was cancelled.", "订单已取消。");
-    if (data.order.importedHistory) return say("It was shipped in the system you used before.", "该订单已在原系统中发货。");
-    if (a.canConfirm) return say(`Next: ${copy("确认订单")}.`, `下一步：${copy("确认订单")}。`);
-    if (workflow === "draft") return say("Stock can be reserved once the order is confirmed.", "订单确认后才能预留库存。");
-    if (workflow === "on_hold")
-      return say("The order is on hold. Resume it before reserving or shipping.", "订单已暂停，恢复后才能预留或发货。");
-    if (!data.reservations.length) {
-      if (a.canReserve) return say(`Next: ${copy("预留库存")}.`, `下一步：${copy("预留库存")}。`);
-      if (((a.blockingReasonCodes as string[]) || []).includes("WAREHOUSE_SCOPE_DENIED"))
-        return copy(codeMessages.WAREHOUSE_SCOPE_DENIED);
-      if (data.availability.every((row) => !hasQuantity(row.totalAvailable)))
-        return say("No stock is available to reserve.", "暂无可预留的库存。");
-      return "";
-    }
-    if (!data.shipments.length && a.canCreateShipment)
-      return say(`Next: ${copy("创建发货草稿")}.`, `下一步：${copy("创建发货草稿")}。`);
-    if (
-      !data.movements.length &&
-      data.shipments.some((x) => x.workflowStatus !== "cancelled" && x.postingStatus === "unposted")
-    )
-      return say("Stock moves when a shipment is posted.", "发货单过账后才会产生库存流水。");
-    return "";
-  })();
+  // Why nothing can be reserved, when the reason is this reader's access.
+  const noWarehouseAccess = !data.reservations.length && ["confirmed", "partially_fulfilled"].includes(data.order.workflowStatus) && !a.canReserve
+    && ((a.blockingReasonCodes as string[]) || []).includes("WAREHOUSE_SCOPE_DENIED");
   // A reservation's line, for its SKU; a movement's shipment, for its number.
   const lineSku = (lineId: string) => data.lines.find((line) => line.id === lineId)?.sku || "—",
     shipmentNumbers = new Map(data.shipments.map((shipment) => [shipment.id, shipment.shipmentNumber]));
-  const roleViewOnly = ((a.blockingReasonCodes as string[]) || []).includes("PERMISSION_DENIED"),
-    balanceRows = data.availability.flatMap((row) =>
+  const balanceRows = data.availability.flatMap((row) =>
       row.balances.map((balance) => ({ lineId: row.salesOrderLineId, sku: lineSku(row.salesOrderLineId), balance })),
     ),
     // Only an order still to be reserved or shipped says where its stock is.
@@ -2378,6 +2377,7 @@ function OrderDetail({ id }: { id: string }) {
   for (const key of ["reserved", "invoiced", "paid"] as const) if (stepDone(key)) progressNotes[key] = "";
   if (invoicing === "invoiced" && !stepDone("invoiced")) progressNotes.invoiced = say("All shipped so far", "已发货部分已开票");
   if (invoicing === "nothing_shipped") progressNotes.invoiced = "";
+  if (invoicing === "partly_invoiced") progressNotes.invoiced = invoicingProgressText(unitsToPlain(shippedUnits), unitsToPlain(invoicedUnits), lineUnits.length === 1 ? lineUnits[0] : null, language);
   const events = foldReservationAudits(data.evidence),
     lastEvent = events[events.length - 1];
   const linkTo = (type: string, extra: Record<string, string> = {}) => {
@@ -2463,6 +2463,14 @@ function OrderDetail({ id }: { id: string }) {
       ),
     }] : []),
   ];
+  // The dots stand beside the page's buttons, or beside the number when there are none.
+  const hasMainAction = Boolean(nextStep || canInvoice || a.canEditDraft || a.canReopen),
+    menu = (moreActions.length > 0 || (nextStep && canInvoice)) && (
+      <RowMenu label={say("More", "更多")} testId="sales-order-more">
+        {nextStep && canInvoice && <InvoiceButton salesOrderId={id} primary={false} />}
+        {menuActions(moreActions, saving)}
+      </RowMenu>
+    );
   return (
     <div className="space-y-4" data-testid="outbound-order-workbench">
       {error && (
@@ -2497,122 +2505,69 @@ function OrderDetail({ id }: { id: string }) {
           {copy("当前销售订单写入能力未启用，页面保持只读。")}
         </div>
       )}
-      <section className="rounded-xl border bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="fc-page-title">{data.order.orderNumber}</h1>
-            {/* One status, as the order list shows it; the steps below say how
-                far reserving, shipping, invoicing and payment have got (design
-                audit L7-42: three statuses side by side). */}
-            <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="sales-order-statuses">
-              <StatusChip label={say(...SALES_ORDER_STAGES[stage].label)} tone={SALES_ORDER_STAGES[stage].tone} />
-              {stageHint && <span className="text-xs text-slate-500">{say(...stageHint)}</span>}
-            </div>
-            {data.order.importedHistory && (
-              <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-imported">
-                {say(`Imported history · earlier number ${data.order.importedNumber}`, `导入的历史订单 · 原单号 ${data.order.importedNumber}`)}
-              </p>
-            )}
-            {data.order.remainderClose && (
-              <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-close-reason">
-                {[
-                  data.order.remainderClose.closedAt ? formatInstantDay(data.order.remainderClose.closedAt, locale, timezone) : "",
-                  SALES_ORDER_CLOSE_REASONS[data.order.remainderClose.reasonCode] ? say(...SALES_ORDER_CLOSE_REASONS[data.order.remainderClose.reasonCode]) : "",
-                  data.order.remainderClose.note,
-                ].filter(Boolean).join(" · ")}
-              </p>
-            )}
+      <BackToListLink list="sales-orders" />
+      <section className="rounded-xl border bg-white p-5" data-testid="sales-order-header">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="fc-page-title">{data.order.orderNumber}</h1>
+          {/* One status, as the order list shows it; the steps below say how
+              far reserving, shipping, invoicing and payment have got (design
+              audit L7-42: three statuses side by side). */}
+          <div className="flex flex-wrap items-center gap-2" data-testid="sales-order-statuses">
+            <StatusChip label={say(...SALES_ORDER_STAGES[stage].label)} tone={SALES_ORDER_STAGES[stage].tone} />
+            {stageHint && <span className="text-xs text-slate-500">{say(...stageHint)}</span>}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {a.canEditDraft && (
-              <Button
-                dense
-                tone="secondary"
-                testId="open-edit"
-                disabled={saving}
-                onClick={() => start("edit")}
-              >
-                {copy("编辑草稿")}
-              </Button>
-            )}
-            {a.canConfirm && (
-              <Button
-                dense
-                tone={toneFor("confirm")}
-                disabled={saving}
-                testId="confirm-sales-order"
-                onClick={() => void lifecycle("confirm")}
-              >
-                {copy("确认订单")}
-              </Button>
-            )}
-            {a.canResume && (
-              <Button
-                dense
-                tone={toneFor("resume")}
-                disabled={saving}
-                onClick={() => void lifecycle("resume")}
-              >
-                {copy("恢复")}
-              </Button>
-            )}
-            {a.canReopen && (
-              <Button dense tone="secondary" testId="reopen-sales-order" disabled={saving} onClick={() => void reopenOrder()}>
-                {say("Reopen order", "重新打开")}
-              </Button>
-            )}
-            {canReserveAll && (
-              <Button dense tone={toneFor("reserve_all")} testId="open-reserve-all" onClick={() => start("reserve_all")}>
-                {say("Reserve all lines", "预留全部订单行")}
-              </Button>
-            )}
-            {a.canReserve && (
-              <Button dense tone={toneFor("reserve")} testId="open-reserve" onClick={() => start("reserve")}>
-                {copy("预留库存")}
-              </Button>
-            )}
-            {canShipAll && (
-              <Button dense tone={toneFor("ship_all")} testId="open-ship-all" onClick={() => start("ship_all")}>
-                {say("Ship all reserved", "发货全部已预留")}
-              </Button>
-            )}
-            {a.canCreateShipment && (
-              <Button
-                dense
-                tone={toneFor("shipment")}
-                testId="open-shipment-draft"
-                onClick={() => start("shipment")}
-              >
-                {copy("创建发货草稿")}
-              </Button>
-            )}
-            {/* An invoice covers shipped goods, so it waits for a posted
-                shipment; it is the next step once nothing else is, and is
-                not offered once everything shipped is invoiced. */}
-            {data.shipments.some((shipment) => shipment.postingStatus === "posted") && invoicing !== "invoiced" && (
-              <InvoiceButton salesOrderId={id} primary={!primaryAction} />
-            )}
-            {/* The next step has its button; what is done now and then is in the menu. */}
-            {moreActions.length > 0 ? (
-              <RowMenu label={say("More", "更多")} testId="sales-order-more">
-                {moreActions.map((action) => (
-                  <button key={action.testId} type="button" className={menuItemClass} data-testid={action.testId} disabled={saving} onClick={action.run}>{action.label}</button>
-                ))}
-                <button type="button" className={menuItemClass} data-testid="refresh-sales-order" onClick={() => void refresh()}>{say("Refresh", "刷新")}</button>
-              </RowMenu>
-            ) : (
-              <Button dense tone="secondary" onClick={() => void refresh()} ariaLabel={copy("刷新销售订单")}>
-                <RefreshCw size={13} />
-              </Button>
-            )}
-          </div>
+          {!hasMainAction && menu}
         </div>
+        <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-customer">
+          {say("Sales order", "销售订单")} · {data.order.customerId && data.order.customerName
+            ? <BusinessEntityLink entityType="customer" entityId={data.order.customerId}>{data.order.customerName}</BusinessEntityLink>
+            : data.order.customerName || "—"}
+        </p>
+        {data.order.importedHistory && (
+          <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-imported">
+            {say(`Imported history · earlier number ${data.order.importedNumber}`, `导入的历史订单 · 原单号 ${data.order.importedNumber}`)}
+          </p>
+        )}
+        {data.order.remainderClose && (
+          <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-close-reason">
+            {[
+              data.order.remainderClose.closedAt ? formatInstantDay(data.order.remainderClose.closedAt, locale, timezone) : "",
+              SALES_ORDER_CLOSE_REASONS[data.order.remainderClose.reasonCode] ? say(...SALES_ORDER_CLOSE_REASONS[data.order.remainderClose.reasonCode]) : "",
+              data.order.remainderClose.note,
+            ].filter(Boolean).join(" · ")}
+          </p>
+        )}
+        <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="sales-order-actions">
+          {nextStep && <Button dense testId={nextStep.testId} disabled={saving} onClick={nextStep.run}>{nextStep.label}</Button>}
+          {!nextStep && canInvoice && <InvoiceButton salesOrderId={id} primary />}
+          {a.canEditDraft && (
+            <Button dense tone="secondary" testId="open-edit" disabled={saving} onClick={() => start("edit")}>
+              {copy("编辑草稿")}
+            </Button>
+          )}
+          {a.canReopen && (
+            <Button dense tone="secondary" testId="reopen-sales-order" disabled={saving} onClick={() => void reopenOrder()}>
+              {say("Reopen order", "重新打开")}
+            </Button>
+          )}
+          {hasMainAction && menu}
+        </div>
+        {/* What is short is on its line below; here only that it is, and where to buy it. */}
+        {shortLines.length > 0 && (
+          <p role="status" className="mt-2 text-xs text-slate-600" data-testid="sales-order-shortage">
+            {say(
+              `${shortLines.length === 1 ? "1 line is" : `${shortLines.length} lines are`} short of stock.`,
+              `${shortLines.length} 行库存不足。`,
+            )}{" "}
+            <Link to="/app/inventory/reorder" className={`font-medium text-blue-600 hover:underline ${phoneTapClass}`}>{say("Reorder list", "补货清单")}</Link>
+          </p>
+        )}
+        {noWarehouseAccess && <p className="mt-2 text-xs text-slate-500" data-testid="sales-order-no-access">{copy(codeMessages.WAREHOUSE_SCOPE_DENIED)}</p>}
         {/* The order version is an internal edit counter, so it is not shown. */}
         <dl
           data-testid="sales-order-facts"
-          className={`mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-4 sm:grid-cols-3 ${invoicing ? "xl:grid-cols-6" : "xl:grid-cols-5"}`}
+          className={`${factsClass} ${data.order.importedHistory ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}
         >
-          <HeaderFact label={say("Customer", "客户")}>{data.order.customerName || "—"}</HeaderFact>
           <HeaderFact
             testId="sales-order-total"
             label={say(`Order total (${data.order.currency})`, `订单总额（${data.order.currency}）`)}
@@ -2638,15 +2593,11 @@ function OrderDetail({ id }: { id: string }) {
                   ? say("Incomplete", "不完整")
                   : money(total.amount)}
           </HeaderFact>
-          <HeaderFact
-            label={say("Lines", "订单行")}
-            note={
-              lineUnits.length === 1
-                ? say(`${orderedText} ${unitLabel(lineUnits[0], language, 2)} ordered`, `订购 ${orderedText} ${unitLabel(lineUnits[0], language)}`)
-                : ""
-            }
-          >
-            {say(`${data.lines.length} ${data.lines.length === 1 ? "line" : "lines"}`, `${data.lines.length} 行`)}
+          <HeaderFact label={say("Lines", "订单行")}>
+            {[
+              say(`${data.lines.length} ${data.lines.length === 1 ? "line" : "lines"}`, `${data.lines.length} 行`),
+              lineUnits.length === 1 ? `${orderedText} ${unitLabel(lineUnits[0], language, 2)}` : "",
+            ].filter(Boolean).join(" · ")}
           </HeaderFact>
           {/* The order date, as the PO page shows its created date (design audit L7-43). */}
           <HeaderFact label={say("Order date", "下单日期")}>{orderDay || "—"}</HeaderFact>
@@ -2656,57 +2607,12 @@ function OrderDetail({ id }: { id: string }) {
           {/* An imported order last changed on the day of its last shipment;
               for the others the timeline names the last event. */}
           {data.order.importedHistory && <HeaderFact label={say("Last shipped", "最后发货日期")}>{formatCalendarDay(data.order.updatedAt.slice(0, 10), locale)}</HeaderFact>}
-          {invoicing && (
-            <HeaderFact
-              testId="sales-order-invoicing"
-              label={say("Invoicing", "开票")}
-              tone={invoicing === "not_invoiced" ? "warning" : invoicing === "nothing_shipped" ? "muted" : "default"}
-              note={
-                invoicing === "nothing_shipped"
-                  ? ""
-                  : invoicingProgressText(unitsToPlain(shippedUnits), unitsToPlain(invoicedUnits), lineUnits.length === 1 ? lineUnits[0] : null, language)
-              }
-            >
-              {say(...INVOICING_STATES[invoicing].label)}
-            </HeaderFact>
-          )}
         </dl>
       </section>
       {/* An imported order was reserved, invoiced and paid in the other system,
           if at all: the header already says all that is known here. */}
       {!data.order.importedHistory && <SalesOrderProgress steps={progress} notes={progressNotes} />}
-      {shortLines.length > 0 && (
-        <div role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800" data-testid="sales-order-shortage">
-          <p className="font-semibold">
-            {say(
-              `${shortLines.length === 1 ? "1 line is" : `${shortLines.length} lines are`} short of stock`,
-              `${shortLines.length} 行库存不足`,
-            )}
-          </p>
-          <ul className="mt-1 space-y-1">
-            {shortLines.slice(0, FEW_ROWS).map(({ line, short }) => (
-              <li key={line.id} className="flex flex-wrap items-center gap-x-2">
-                <span>
-                  {say(
-                    `${line.sku}: ${qtyIn(short, line.id)} more than is available to reserve.`,
-                    `${line.sku}：比可预留数量多 ${qtyIn(short, line.id)}。`,
-                  )}
-                </span>
-                <BusinessEntityLink entityType="item" entityId={line.itemId} className={`text-blue-700 underline ${phoneTapClass}`}>
-                  {say("Open item", "查看物料")}
-                </BusinessEntityLink>
-                <Link to="/app/inventory/reorder" className={`text-blue-700 underline ${phoneTapClass}`}>
-                  {say("Reorder list", "补货清单")}
-                </Link>
-              </li>
-            ))}
-          </ul>
-          {shortLines.length > FEW_ROWS && (
-            <p className="mt-1 text-xs">{say(`And ${shortLines.length - FEW_ROWS} more lines in the table below.`, `另有 ${shortLines.length - FEW_ROWS} 行，见下表。`)}</p>
-          )}
-        </div>
-      )}
-      <Section title={copy("订单行与库存可用性")}>
+      <LinesCard title={copy("订单行与库存可用性")}>
         {/* On a phone each line is a card: the SKU, item and unit price, then
             each quantity with its label (workbenchTable.ts). */}
         <PagedRows rows={data.lines} resetKey={data.order.id} testId="sales-order-lines-pager">{(pageLines) => (
@@ -2790,9 +2696,9 @@ function OrderDetail({ id }: { id: string }) {
         </div>
         )}</PagedRows>
         {listsPlaces && roleViewOnly && balanceRows.length > 0 && (
-          <p className="mt-2 text-xs text-slate-500" data-testid="availability-view-only">{say("View only: your role cannot reserve or ship.", "只读：当前角色不能预留或发货。")}</p>
+          <p className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-500" data-testid="availability-view-only">{say("View only: your role cannot reserve or ship.", "只读：当前角色不能预留或发货。")}</p>
         )}
-      </Section>
+      </LinesCard>
       {(data.shipments.length > 0 || otherInvoices.length > 0) && (
         <Section id="shipments" title={invoices === null ? copy("发货单") : say("Shipments and invoices", "发货与发票")}>
           <Collapsible total={data.shipments.length}>
@@ -2802,7 +2708,7 @@ function OrderDetail({ id }: { id: string }) {
                   const billed = (invoices || []).filter((invoice) => invoice.shipmentId === x.id);
                   return (
                     <li key={x.id} className={shipmentRowClass}>
-                      <Link data-testid={`shipment-${x.id}`} className={`${lineLinkClass} ${phoneTapClass}`} to={`/app/sales/shipments/${encodeURIComponent(x.id)}`}>
+                      <Link data-testid={`shipment-${x.id}`} className={`${lineLinkClass} ${phoneTapClass}`} to={shipmentPath(x.id)}>
                         {x.shipmentNumber}
                       </Link>
                       <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500 max-sm:order-last max-sm:col-span-2" data-testid={invoices ? `shipment-invoices-${x.id}` : undefined}>
@@ -2824,16 +2730,6 @@ function OrderDetail({ id }: { id: string }) {
             )}
           </Collapsible>
         </Section>
-      )}
-      {emptySections.length > 0 && (
-        <section data-testid="sales-order-empty-records" className="rounded-xl border bg-white px-4 py-3 shadow-sm">
-          <p className="text-sm text-slate-500">
-            <span className="font-medium text-slate-700">
-              {say(`No ${emptyList} yet.`, `暂无${emptyList}。`)}
-            </span>
-            {emptyNextStep ? `${englishUi() ? " " : ""}${emptyNextStep}` : ""}
-          </p>
-        </section>
       )}
       <RecordRows records={records} open={openRecord} setOpen={setOpenRecord} />
       {/* The consistency check shows only when there is something to act on: a
@@ -3490,6 +3386,9 @@ function ShipmentList() {
 }
 
 function ShipmentDetail({ id }: { id: string }) {
+  const mayReturn = useMayReturn("shipment"),
+    mayInvoice = useMayInvoice(),
+    back = useReturnQuery();
   const stamp = useStamp();
   const warehouseName = useWarehouseNames();
   const place = usePlace();
@@ -3668,6 +3567,11 @@ function ShipmentDetail({ id }: { id: string }) {
   // server refuses it), so the page offers the invoice instead.
   const invoicedAlready = Boolean(data.reversalBlockedByInvoice);
   const canReverse = data.availableActions.canReverse && !invoicedAlready;
+  // Reversing is an undo, and so is cancelling the draft: red, in the menu.
+  const undo = [
+    data.availableActions.canCancel && { testId: "open-cancel-shipment", label: copy("取消草稿"), danger: true, run: () => start("cancel") },
+    canReverse && { testId: "open-reverse", label: copy("冲销发货"), danger: true, run: () => start("reverse") },
+  ].filter(Boolean) as HeaderAction[];
   const canInvoice = posted && (invoicing ? invoicing !== "invoiced" : !invoicedAlready);
   const lineUnits = [...new Set(data.lines.map((line) => line.unit).filter(Boolean))];
   const lastEvent = timeline[timeline.length - 1];
@@ -3727,6 +3631,14 @@ function ShipmentDetail({ id }: { id: string }) {
       body: <Timeline rows={timeline} lookup={timelineLookup} />,
     }] : []),
   ];
+  // The dots stand beside the page's button, or beside the number when there is none.
+  const hasMainAction = Boolean(data.availableActions.canPost || (canInvoice && mayInvoice)),
+    menu = (undo.length > 0 || (posted && mayReturn)) && (
+      <RowMenu label={say("More", "更多")} testId="shipment-more">
+        {posted && <ReturnAction shipmentId={id} />}
+        {menuActions(undo, saving)}
+      </RowMenu>
+    );
   return (
     <div className="space-y-4" data-testid="shipment-workbench">
       {error && (
@@ -3734,56 +3646,43 @@ function ShipmentDetail({ id }: { id: string }) {
           {copy(error)}
         </div>
       )}
-      <section className="rounded-xl border bg-white p-5">
-        {/* items-start: the buttons keep their own height beside a tall heading. */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="fc-page-title">
-              {data.shipment.shipmentNumber}
-            </h1>
-            <div className="mt-2 flex flex-wrap gap-2" data-testid="shipment-status">
-              <Badge value={shipmentStatus(data.shipment)} />
-              {invoicing && (
-                <span data-testid="shipment-invoicing-chip">
-                  <StatusChip label={say(...INVOICING_STATES[invoicing].label)} tone={INVOICING_STATES[invoicing].tone} />
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {data.availableActions.canCancel && (
-              <Button dense tone="secondary" onClick={() => start("cancel")}>
-                {copy("取消草稿")}
-              </Button>
-            )}
-            {data.availableActions.canPost && (
-              <Button dense testId="open-post" onClick={() => start("post")}>
-                {copy("过账发货")}
-              </Button>
-            )}
-            {/* Once posted, invoicing the goods is the next step; reversing is
-                an undo, offered beside it until an invoice bills them. */}
-            {canInvoice && <InvoiceButton shipmentId={id} primary />}
-            {posted && <ReturnAction shipmentId={id} />}
-            {canReverse && (
-              <Button dense testId="open-reverse" tone="dangerOutline" onClick={() => start("reverse")}>
-                {copy("冲销发货")}
-              </Button>
+      <BackToListLink list="shipments" />
+      <section className="rounded-xl border bg-white p-5" data-testid="shipment-header">
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="fc-page-title">{data.shipment.shipmentNumber}</h1>
+          <div className="flex flex-wrap items-center gap-2" data-testid="shipment-status">
+            <Badge value={shipmentStatus(data.shipment)} />
+            {invoicing && (
+              <span data-testid="shipment-invoicing-chip">
+                <StatusChip label={say(...INVOICING_STATES[invoicing].label)} tone={INVOICING_STATES[invoicing].tone} />
+              </span>
             )}
           </div>
+          {!hasMainAction && menu}
+        </div>
+        <p className="mt-1 text-xs text-slate-500" data-testid="shipment-customer">
+          {say("Shipment", "发货单")} · {data.salesOrder.customerName || "—"}
+        </p>
+        {/* Posting is a draft's next step, and invoicing the goods a posted
+            shipment's; what undoes the shipment is in the menu. */}
+        <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="shipment-actions">
+          {data.availableActions.canPost && (
+            <Button dense testId="open-post" onClick={() => start("post")}>
+              {copy("过账发货")}
+            </Button>
+          )}
+          {canInvoice && <InvoiceButton shipmentId={id} primary />}
+          {hasMainAction && menu}
         </div>
         {/* The shipment version is an internal edit counter, so it is not shown. */}
-        <dl data-testid="shipment-facts" className={`mt-4 grid grid-cols-2 gap-x-6 gap-y-3 border-t pt-4 ${invoices?.length ? "sm:grid-cols-3 lg:grid-cols-5" : "lg:grid-cols-4"}`}>
+        <dl data-testid="shipment-facts" className={`${factsClass} ${invoices?.length ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
           <HeaderFact label={say("Sales order", "销售订单")} testId="shipment-sales-order">
             <Link
-              className={`text-blue-600 hover:underline ${phoneTapClass}`}
-              to={`/app/sales/orders/${encodeURIComponent(data.shipment.salesOrderId)}`}
+              className={factLinkClass}
+              to={`/app/sales/orders/${encodeURIComponent(data.shipment.salesOrderId)}${back()}`}
             >
               {data.salesOrder.orderNumber}
             </Link>
-          </HeaderFact>
-          <HeaderFact label={say("Customer", "客户")} testId="shipment-customer">
-            {data.salesOrder.customerName || "—"}
           </HeaderFact>
           <HeaderFact label={say("Ships from", "发货仓库")} testId="shipment-warehouse">
             {warehouses.length ? warehouses.join(", ") : "—"}
@@ -3794,7 +3693,7 @@ function ShipmentDetail({ id }: { id: string }) {
           {invoices && invoices.length > 0 && (
             <HeaderFact label={say("Customer invoice", "销售发票")} testId="shipment-invoices">
               <span className="flex flex-wrap gap-2">
-                {invoices.map((invoice) => <InvoiceText invoice={invoice} key={invoice.id} />)}
+                {invoices.map((invoice) => <InvoiceText invoice={invoice} fact key={invoice.id} />)}
               </span>
             </HeaderFact>
           )}
@@ -3812,13 +3711,13 @@ function ShipmentDetail({ id }: { id: string }) {
         {posted && invoicedAlready && data.availableActions.canReverse && (
           <p className="mt-3 text-xs text-slate-500" data-testid="shipment-reverse-blocked">
             {say(
-              "A customer invoice bills this shipment, so it can no longer be reversed. To take the goods back, use a customer return and credit note.",
-              "已有销售发票对此发货开票，不能再冲销。如需收回货物，请使用客户退货和贷项通知单。",
+              "Already invoiced, so it cannot be reversed. To take the goods back, use a customer return.",
+              "已开票，不能再冲销。如需收回货物，请使用客户退货。",
             )}
           </p>
         )}
       </section>
-      <Section title={copy("发货行")}>
+      <LinesCard title={copy("发货行")}>
         <Table
           headers={[copy("SKU / 物料"), copy("请求数量"), copy("已过账"), ...(invoices ? [say("Invoiced", "已开票")] : []), copy("单位")]}
           rows={data.lines.map((x) => [
@@ -3831,11 +3730,11 @@ function ShipmentDetail({ id }: { id: string }) {
           numeric={invoices ? [1, 2, 3] : [1, 2]}
         />
         {invoicing === "partly_invoiced" && (
-          <p className="mt-2 text-xs text-slate-500" data-testid="shipment-invoicing-progress">
+          <p className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-500" data-testid="shipment-invoicing-progress">
             {invoicingProgressText(unitsToPlain(postedUnits), unitsToPlain(invoicedUnits), lineUnits.length === 1 ? lineUnits[0] : null, language)}
           </p>
         )}
-      </Section>
+      </LinesCard>
       <RecordRows records={records} open={openRecord} setOpen={setOpenRecord} />
       {/* As on the order's page, the check shows only when there is something
           to act on: a mismatch, or a scope too narrow to confirm it. */}
