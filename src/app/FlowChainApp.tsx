@@ -39,6 +39,7 @@ import {
   CURRENT_USER_KEY,
   migrateLegacySessionStorage,
 } from "../lib/api-client";
+import { apiErrorText } from "../lib/apiErrorText";
 import { roleLabel } from "../../shared/roles.mjs";
 import {
   navigationIntentFromGlobalSearchResult,
@@ -907,7 +908,7 @@ export default function FlowChainApp() {
       setActiveSearchIndex(payload.results.length ? 0 : -1);
     } catch (error) {
       setSearchResults([]);
-      setSearchError(error instanceof Error ? error.message : t("top.searchUnavailable"));
+      setSearchError(apiErrorText(error, language, [t("top.searchUnavailable"), t("top.searchUnavailable")]));
     } finally {
       setSearchLoading(false);
     }

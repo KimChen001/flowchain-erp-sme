@@ -87,16 +87,16 @@ export function useSupplierActivityFormat() {
 
 function useSupplierActivity(supplierId: string) {
   const [data, setData] = useState<SupplierActivity | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    setError("");
+    setError(false);
     apiJson<SupplierActivity>(`/api/master-data/suppliers/${encodeURIComponent(supplierId)}/activity`)
       .then((value) => { if (alive) setData(value); })
-      .catch((reason) => { if (alive) setError(reason instanceof Error ? reason.message : ""); })
+      .catch(() => { if (alive) setError(true); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
   }, [supplierId, tick]);

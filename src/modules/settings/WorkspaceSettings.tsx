@@ -127,6 +127,9 @@ function SaveActions({ state, onCancel, onSave }: { state: SaveState; onCancel: 
 
 export default function WorkspaceSettings({ view }: { view: string }) {
   const { t, language, formatDateTime } = useI18n();
+  // A failure in the interface language, never the server's own sentence.
+  const own = (key: Parameters<typeof t>[0]) => [t(key), t(key)] as const;
+  const failText = (error: unknown, key: Parameters<typeof t>[0], codes?: Parameters<typeof apiErrorText>[3]) => apiErrorText(error, language, own(key), codes);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [savedProfile, setSavedProfile] = useState<Profile | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -185,7 +188,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
         setScopeUserId(current => current || firstUserId || u.users[0]?.id || "");
       }
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : t("settings.loadFailed"));
+      setNotice(failText(error, "settings.loadFailed"));
     }
   }
   useEffect(() => { void load(); }, []);
@@ -216,12 +219,12 @@ export default function WorkspaceSettings({ view }: { view: string }) {
         return { ...fresh, warehouseScopes: [...local.warehouseScopes, ...granted] };
       }));
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : t("settings.loadFailed"));
+      setNotice(failText(error, "settings.loadFailed"));
     }
   }
   useEffect(() => {
     if (view === "readiness" && canReadDiagnostics) {
-      apiJson<Diagnostics>("/api/admin/pilot-diagnostics").then(setDiagnostics).catch(error => setNotice(error instanceof Error ? error.message : t("settings.loadFailed")));
+      apiJson<Diagnostics>("/api/admin/pilot-diagnostics").then(setDiagnostics).catch(error => setNotice(failText(error, "settings.loadFailed")));
     }
   }, [view, canReadDiagnostics]);
   useEffect(() => {
@@ -252,8 +255,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     } catch (error) {
       setWorkspaceState("failure");
       // A refusal in the interface language: the locks say why (design audit L11-27).
-      const own = (key: Parameters<typeof t>[0]) => [t(key), t(key)] as const;
-      setNotice(apiErrorText(error, language, own("settings.saveFailed"), { BASE_CURRENCY_LOCKED: own("settings.currencyLocked"), TIMEZONE_LOCKED: own("settings.timezoneLocked") }));
+      setNotice(failText(error, "settings.saveFailed", { BASE_CURRENCY_LOCKED: own("settings.currencyLocked"), TIMEZONE_LOCKED: own("settings.timezoneLocked") }));
     }
   }
   async function saveScopes() {
@@ -262,7 +264,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     try {
       await apiJson(`/api/workspace/users/${encodeURIComponent(target.id)}/warehouse-scopes`, { method: "PUT", body: JSON.stringify({ scopes: target.warehouseScopes }) });
       await load();
-    } catch (error) { setNotice(error instanceof Error ? error.message : t("settings.saveFailed")); }
+    } catch (error) { setNotice(failText(error, "settings.saveFailed")); }
   }
 
   if (!profile || !workspace) return <Card className="p-6"><div className="h-40 animate-pulse rounded-xl bg-slate-100" /><span className="sr-only">{t("settings.loading")}</span>{notice}</Card>;

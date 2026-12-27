@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Copy, Plus } from "lucide-react";
 import { Link } from "react-router";
 import { apiJson } from "../../lib/api-client";
-import { knownCodeText } from "../../lib/apiErrorText";
+import { apiErrorText } from "../../lib/apiErrorText";
+import { ROLE_PROBLEMS } from "./accessProblems";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { Card, useConfirm } from "../../components/ui";
 import { StatusChip, listButtonClass } from "../../components/ui/listLayout";
@@ -140,8 +141,8 @@ export default function AuthorizationWorkbench() {
   const canManage = Boolean(permissions?.has("settings.roles.manage"));
   const canAssign = Boolean(permissions?.has("settings.roles.assign"));
   const tr = (zh: string, english: string) => en ? english : zh;
-  // A role governance refusal in the reader's language (design audit L4-30); otherwise the server's own sentence.
-  const failText = (error: unknown, zh: string, english: string) => knownCodeText((error as { code?: string } | null)?.code, language) || (error instanceof Error ? error.message : tr(zh, english));
+  // A refusal in the reader's language (design audit L4-30), never the server's own sentence.
+  const failText = (error: unknown, zh: string, english: string) => apiErrorText(error, language, [english, zh], ROLE_PROBLEMS);
   const confirmDialog = useConfirm();
   const roleName = (role: Role) => roleDisplayName(role, language);
   // A default template's description as the workspace was given it
@@ -165,7 +166,7 @@ export default function AuthorizationWorkbench() {
     return () => { active = false; };
   }, []);
   const warehouseLabel = (id: string) => warehouseLabels[id] || id;
-  const load = async () => { try { setModel(await apiJson<Model>("/api/authorization/roles")); setNotice(""); } catch (error) { setNotice(error instanceof Error ? error.message : tr("无权访问或加载失败", "Access denied or failed to load")); } };
+  const load = async () => { try { setModel(await apiJson<Model>("/api/authorization/roles")); setNotice(""); } catch (error) { setNotice(failText(error, "角色加载失败，请重试。", "Roles could not be loaded. Try again.")); } };
   useEffect(() => { void load(); }, []);
   const grouped = useMemo(() => moduleOrder.map((module) => ({ module, permissions: model?.permissionCatalog.filter((permission) => permission.module === module) || [] })).filter((group) => group.permissions.length), [model]);
   const save = async (draft: Role) => {

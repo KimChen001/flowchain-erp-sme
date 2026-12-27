@@ -6,6 +6,7 @@ import { typography } from "../ui/typography";
 import type { CanonicalFocusTarget } from "../../lib/evidenceLinks";
 import { fetchReviewFirstActionWorkflowV2, type ReviewActionDraft, type ReviewActionNavigationLink, type ReviewFirstActionWorkflowV2 as ReviewFirstActionWorkflowPayload } from "../../modules/action-drafts/actionWorkflow";
 import { useI18n } from "../../i18n/I18n";
+import { apiErrorText } from "../../lib/apiErrorText";
 import { reviewStatusLabel, reviewTransitionLabel } from "./reviewQueueCopy";
 
 const filterOptions = [
@@ -103,7 +104,7 @@ export function ReviewFirstActionWorkflowV2({
         setSelectedId(result.drafts[0]?.id || "");
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "行动草稿加载失败");
+        if (!cancelled) setError(apiErrorText(err, language, ["The action drafts could not be loaded.", "行动草稿加载失败。"]));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -147,7 +148,7 @@ export function ReviewFirstActionWorkflowV2({
   }
 
   if (error || !workflow) {
-    return <div className="rounded-lg border bg-white p-6 text-sm" style={{ borderColor: "#ffd6d6", color: A.red }}>{error || "行动草稿暂不可用"}</div>;
+    return <div className="rounded-lg border bg-white p-6 text-sm" style={{ borderColor: "#ffd6d6", color: A.red }}>{error || (language === "en-US" ? "The action drafts are not available." : "行动草稿暂不可用")}</div>;
   }
 
   const summary = [

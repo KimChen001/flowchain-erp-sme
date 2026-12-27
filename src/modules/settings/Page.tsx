@@ -10,6 +10,7 @@ import { AUDIT_PAGE, fetchAiWorkspaceStatus, fetchSettingsAudit, fetchSettingsRu
 import WorkspaceSettings from './WorkspaceSettings';
 import { isTranslationKey, useI18n } from '../../i18n/I18n';
 import { auditEntityIdText, auditEntityLabel, auditSummaryText } from '../../i18n/auditSummaries';
+import { apiErrorText } from '../../lib/apiErrorText';
 import { roleLabel } from '../../../shared/roles.mjs';
 import CustomFieldsSettings from './CustomFieldsSettings';
 import { Reveal } from '../../components/motion/Motion';
@@ -313,7 +314,7 @@ export default function SettingsPage({ initialView }: { initialView?: string; on
   if (['profile', 'company', 'roles', 'warehouse-access', 'readiness'].includes(initialView || '')) return <WorkspaceSettings view={initialView || 'profile'} />;
   const view = (initialView || 'company') as View;
   const [data, setData] = useState<SettingsRuntime | null>(null); const [draft, setDraft] = useState<SettingsRuntime | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [saving, setSaving] = useState(false); const [notice, setNotice] = useState('');
-  useEffect(() => { setLoading(true); fetchSettingsRuntime().then(next => { setData(next); setDraft(next); setError(''); }).catch(err => setError(err instanceof Error ? err.message : t('settings.loadFailed'))).finally(() => setLoading(false)); }, []);
+  useEffect(() => { setLoading(true); fetchSettingsRuntime().then(next => { setData(next); setDraft(next); setError(''); }).catch(err => setError(apiErrorText(err, language, [t('settings.loadFailed'), t('settings.loadFailed')]))).finally(() => setLoading(false)); }, []);
   if (view === 'audit') return <Audit />;
   if (loading) return <Card className="p-6"><div className="h-52 animate-pulse rounded-xl bg-slate-100" /></Card>;
   if (error || !data || !draft) return <Card className="p-6"><div className="text-sm text-red-600">{error || t('settings.loadFailed')}</div><RecoveryActions actions={[{ key: 'reload', label: t('settings.reload'), onClick: () => window.location.reload(), kind: 'list' }]} /></Card>;

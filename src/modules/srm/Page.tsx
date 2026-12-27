@@ -215,7 +215,7 @@ export default function SupplierMasterPage({
   const savingRef = useRef(false);
   const [rows, setRows] = useState<Supplier[]>([]),
     [loading, setLoading] = useState(true),
-    [error, setError] = useState(""),
+    [error, setError] = useState(false),
     [query, setQuery] = useState(""),
     [status, setStatus] = useState(""),
     [category, setCategory] = useState(""),
@@ -240,7 +240,7 @@ export default function SupplierMasterPage({
     [fieldErrors, setFieldErrors] = useState<any[]>([]),
     [relationships, setRelationships] = useState<Relationship[]>([]),
     [items, setItems] = useState<Item[]>([]),
-    [relationshipLimitation, setRelationshipLimitation] = useState(""),
+    [relationshipLimitation, setRelationshipLimitation] = useState(false),
     [relationForm, setRelationForm] = useState({
       itemId: "",
       preferred: false,
@@ -261,7 +261,7 @@ export default function SupplierMasterPage({
   const load = async () => {
     const sequence = ++loadSequence.current;
     setLoading(true);
-    setError("");
+    setError(false);
     try {
       const tabFilter = tab === "mine" ? "&owner=me" : "";
       const ownerFilter = tab !== "mine" && owner ? `&owner=${encodeURIComponent(owner)}` : "";
@@ -278,8 +278,9 @@ export default function SupplierMasterPage({
         for (const row of next) if (row.businessOwner) byId.set(row.businessOwner.id, row.businessOwner);
         return [...byId.values()].sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
       });
-    } catch (e: any) {
-      if (sequence === loadSequence.current) setError(e.message || "供应商数据加载失败");
+    } catch {
+      // The list says so in its own words.
+      if (sequence === loadSequence.current) setError(true);
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
@@ -316,11 +317,7 @@ export default function SupplierMasterPage({
         itemName: String(item.itemName || (item as any).name || item.sku || ""),
         status: String(item.status || "active"),
       })) : []);
-      setRelationshipLimitation(
-        rels.status === "rejected"
-          ? rels.reason instanceof Error ? rels.reason.message : "供应商–SKU 关系暂不可用"
-          : "",
-      );
+      setRelationshipLimitation(rels.status === "rejected");
       onActiveContextChange?.({
         module: "srm",
         entityType: "supplier",
@@ -403,7 +400,7 @@ export default function SupplierMasterPage({
       setFieldErrors(
         e instanceof ApiError && e.details.length
           ? e.details
-          : [{ message: e instanceof Error ? copy(e.message) : copy("Could not save supplier. Please try again.") }],
+          : [{ message: apiErrorText(e, language, [copy("Could not save supplier. Please try again."), copy("Could not save supplier. Please try again.")]) }],
       );
     } finally { savingRef.current = false; setSaving(false); }
   };
@@ -429,7 +426,7 @@ export default function SupplierMasterPage({
       await load();
       if (selected?.id === supplier.id) await openDetail(supplier.id);
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? copy(e.message) : copy("Could not save supplier. Please try again."));
+      toast.error(failure(e));
     }
   };
   // A supplied item set inactive is no longer offered for this supplier.
