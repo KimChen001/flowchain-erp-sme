@@ -323,7 +323,7 @@ export function NewRfqDialog({ request = null, onClose }: {
             </Field>
           )}
           {blocked && (
-            <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800" role="alert" data-testid="new-rfq-blocked">
+            <div className="flex items-start gap-2 text-xs text-red-700" role="alert" data-testid="new-rfq-blocked">
               <AlertTriangle size={15} className="mt-0.5 shrink-0" />
               <span>
                 {tr(blocked === "openRfq" ? "openRfq" : "notApproved")}

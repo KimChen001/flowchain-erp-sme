@@ -374,8 +374,8 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
           <div><dt style={{ color: A.sub }}>{tr("purchaseOrder")}</dt><dd className="mt-1 font-medium"><DocumentNumber type="purchase_order" id={po.id} number={po.number} /></dd></div>
           <div><dt style={{ color: A.sub }}>{tr("supplier")}</dt><dd className="mt-1 font-medium">{po.supplierName || "—"}</dd></div>
         </dl>
-        {!po.receivable && <div className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{tr("notReceivable")}</div>}
-        {!warehouses.length && <div className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{tr("noWarehouse")}</div>}
+        {!po.receivable && <div className="mt-3 text-sm text-slate-700">{tr("notReceivable")}</div>}
+        {!warehouses.length && <div className="mt-3 text-sm text-slate-700">{tr("noWarehouse")}</div>}
       </FormHeader>
 
       <FormSection title={tr("details")}>

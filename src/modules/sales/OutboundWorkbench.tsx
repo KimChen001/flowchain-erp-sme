@@ -1231,7 +1231,7 @@ function CustomerField({
     return (
       <div className="text-sm" data-testid="sales-order-no-customers">
         {say("Customer", "客户")}
-        <p className="mt-1 rounded-lg bg-amber-50 p-2 text-amber-800">
+        <p className="mt-1 text-slate-600">
           {say(
             "No customers yet. Add or import your customers, then place the order.",
             "还没有客户。请先新增或导入客户，再录入订单。",
@@ -2487,7 +2487,7 @@ function OrderDetail({ id }: { id: string }) {
       {data.scopeCoverage.status === "partial" && (
         <div
           role="status"
-          className="rounded-lg bg-amber-50 p-3 text-amber-800"
+          className="text-sm text-slate-700"
         >
           {copy("当前页面仅显示你有权查看的仓库数据，部分库存或履约事实已隐藏。")}
         </div>
@@ -2798,7 +2798,7 @@ function OrderDetail({ id }: { id: string }) {
                 />
               </label>
               {cancelPreview && (
-                <div data-testid="cancel-order-preview" className={`mt-3 rounded-lg border p-3 text-xs ${cancelPreview.allowed ? "bg-emerald-50" : "bg-amber-50"}`}>
+                <div data-testid="cancel-order-preview" className="mt-3 text-xs">
                   <div className="font-semibold">{cancelPreview.allowed ? say("The order can be cancelled", "可以取消该订单") : say("The order cannot be cancelled", "该订单不能取消")}</div>
                   {cancelPreview.blockingIssues.map((issue) => <div className="mt-1 text-red-700" key={issue.code} title={issue.code}>{issueMessage(issue)}</div>)}
                   {cancelPreview.allowed && (
@@ -4002,7 +4002,7 @@ function PreviewView({
   return (
     <div
       data-testid="outbound-preview-result"
-      className={`mt-3 rounded-lg border p-3 text-sm ${preview.allowed ? "bg-emerald-50" : "bg-amber-50"}`}
+      className="mt-3 text-sm"
     >
       <div className="font-semibold">
         {preview.allowed ? say("What will happen", "将发生的变更") : say("This can't be done yet", "暂时无法执行")}

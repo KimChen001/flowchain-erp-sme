@@ -78,10 +78,10 @@ export const shownCustomerInvoiceStatus = (row: { status?: unknown; paymentStatu
 };
 
 export function Notice({ children, tone = "warning" }: { children: ReactNode; tone?: "warning" | "success" }) {
-  const colors = tone === "success" ? "border-teal-200 bg-teal-50 text-teal-900" : "border-amber-200 bg-amber-50 text-amber-900";
+  const colors = tone === "success" ? "text-teal-700" : "text-amber-600";
   return (
-    <div role={tone === "warning" ? "alert" : "status"} className={`flex gap-2 rounded-xl border p-3 text-sm ${colors}`}>
-      {tone === "success" ? <CheckCircle2 className="mt-0.5 shrink-0" size={16} /> : <AlertTriangle className="mt-0.5 shrink-0" size={16} />}
+    <div role={tone === "warning" ? "alert" : "status"} className={"flex gap-2 text-sm text-slate-700"}>
+      {tone === "success" ? <CheckCircle2 className={`mt-0.5 shrink-0 ${colors}`} size={16} /> : <AlertTriangle className={`mt-0.5 shrink-0 ${colors}`} size={16} />}
       <span>{children}</span>
     </div>
   );

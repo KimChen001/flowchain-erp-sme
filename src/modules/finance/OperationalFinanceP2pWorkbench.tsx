@@ -113,8 +113,8 @@ const PAST_DUE_COLOR = STATUS_TONE_COLORS.danger.color;
 
 function Warning({ children, title, testId }: { children: ReactNode; title?: string; testId?: string }) {
   return (
-    <div className="flex gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" title={title || undefined} data-testid={testId}>
-      <AlertTriangle className="mt-0.5 shrink-0" size={16} />
+    <div className="flex gap-2 text-sm text-slate-700" title={title || undefined} data-testid={testId}>
+      <AlertTriangle className="mt-0.5 shrink-0 text-amber-600" size={16} />
       <span>{children}</span>
     </div>
   );

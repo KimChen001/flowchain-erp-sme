@@ -169,7 +169,7 @@ function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose, onCreated }: { rfqI
             {priceChanges.length > 5 && <span className="block text-xs" style={{ color: A.sub }}>{tr(`另有 ${priceChanges.length - 5} 项`, `and ${priceChanges.length - 5} more`)}</span>}
           </span>
         </label>}
-        {issues.length > 0 && <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800" role="alert" data-testid="rfq-po-preview-issue"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{issueText(issues[0], language)}</div>}
+        {issues.length > 0 && <div className="flex items-start gap-2 text-xs text-red-700" role="alert" data-testid="rfq-po-preview-issue"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{issueText(issues[0], language)}</div>}
         {failure && <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800" role="alert" data-testid="rfq-po-create-error"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{createErrorText(failure.reason, language)}</div>}
       </div>
     </Modal>
