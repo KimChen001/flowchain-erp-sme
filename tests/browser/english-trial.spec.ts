@@ -193,7 +193,7 @@ test.describe("sales delivery risks with the trial orders", () => {
     await expect(multiLine).toContainText("3 of 3 lines short");
     await page.getByTestId("delivery-risk-open-LOCAL-TRIAL-SO-101").click();
     // UI review 8b, finding 15: each short line with its own SKU and
-    // quantities, never three SKUs added up; plain words; a reorder link.
+    // quantities, never three SKUs added up; plain words.
     for (const sku of ["TST-001", "TST-002", "TST-003"]) await expect(page.getByTestId("delivery-risk-lines-LOCAL-TRIAL-SO-101")).toContainText(sku);
     await expect(multiLine).toContainText("Flow Controller");
     await expect(multiLine).not.toContainText("and 2 more");
@@ -202,7 +202,10 @@ test.describe("sales delivery risks with the trial orders", () => {
     // Said once above the list, not on every row.
     await expect(page.getByText("Open an order to see the stock and the purchase orders that can fill it.")).toHaveCount(1);
     await expect(multiLine).not.toContainText("Data limitations");
-    await expect(page.getByTestId("delivery-risk-reorder-LOCAL-TRIAL-SO-101")).toHaveAttribute("href", "/app/inventory/reorder");
+    // All three are in stock: the next step is to reserve, not to reorder.
+    await expect(page.getByTestId("delivery-risk-lines-LOCAL-TRIAL-SO-101").getByText("In stock", { exact: true })).toHaveCount(3);
+    await expect(page.getByTestId("delivery-risk-reserve-LOCAL-TRIAL-SO-101")).toHaveAttribute("href", "/app/sales/orders/LOCAL-TRIAL-SO-101?step=reserve");
+    await expect(page.getByTestId("delivery-risk-reorder-LOCAL-TRIAL-SO-101")).toHaveCount(0);
     const onHold = page.getByTestId("delivery-risk-LOCAL-TRIAL-SO-102");
     await expect(onHold).toContainText("Lakeside Outfitters");
     await expect(onHold).toContainText("Blocked");
@@ -250,8 +253,9 @@ test.describe("sales delivery risks with the trial orders", () => {
     for (const sku of ["TST-001", "TST-002", "TST-003"]) await expect(page.getByTestId("delivery-risk-lines-LOCAL-TRIAL-SO-101")).toContainText(sku);
     await expect(multiLine).toContainText("高风险");
     await expect(multiLine).toContainText("订单有部分数量尚未预留或发货。");
-    await expect(page.getByText("此处未计入在手库存和在途采购。")).toHaveCount(1);
-    await expect(multiLine).toContainText("补货清单");
+    await expect(page.getByText("展开订单可查看能补上缺口的现货和在途采购。")).toHaveCount(1);
+    await expect(multiLine).toContainText("有现货");
+    await expect(multiLine).toContainText("预留库存");
     const onHold = page.getByTestId("delivery-risk-LOCAL-TRIAL-SO-102");
     await expect(onHold).toContainText("Lakeside Outfitters");
     await expect(onHold).toContainText("已阻塞");
