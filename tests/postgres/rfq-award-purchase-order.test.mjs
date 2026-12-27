@@ -127,6 +127,82 @@ test('confirming makes the order from the award, closes the RFQ and converts the
   assert.match(after.issues[0].message, new RegExp(order.number))
 })
 
+// The price just agreed is the one the next request should start from. The
+// buyer ticks it on the same dialog; unticked, the price list stays as it was.
+const priceLink = async (supplierId = 'AP-NORTH') => (await prisma.runtimeRecord.findFirst({ where: { tenantId, recordKey: `AP-ITEM::${supplierId}` } }))?.payload ?? null
+test('with savePrices the awarded price becomes the supplier\'s price list, in the same step', async () => {
+  const first = await rfqWithQuote('prices-new', { price: '10.2500' })
+  const change = { itemId: 'AP-ITEM', sku: 'AP-SKU', itemName: 'Valve', to: { price: '10.25', currency: 'USD' } }
+  assert.deepEqual((await commands.previewPurchaseOrderFromAward(first.rfq.id, admin)).priceChanges, [{ ...change, from: null }])
+  assert.equal(await priceLink(), null)
+  await commands.createPurchaseOrderFromAward(first.rfq.id, { savePrices: true }, admin)
+  const added = await priceLink()
+  assert.deepEqual([added.referencePrice, added.currency, added.approved, added.active, added.preferred], [10.25, 'USD', true, true, false])
+  // The item keeps its own preferred supplier.
+  assert.equal((await prisma.item.findUnique({ where: { id: 'AP-ITEM' } })).preferredSupplierId, 'AP-HARBOR')
+  const audit = await prisma.auditLog.findFirst({ where: { tenantId, entityType: 'item_supplier' }, orderBy: { createdAt: 'desc' } })
+  assert.equal(audit.summary, `Added supplier AP-NORTH for item AP-SKU (price awarded in ${first.rfq.number})`)
+
+  // The same price again: nothing to save.
+  const same = await rfqWithQuote('prices-same', { price: '10.2500' })
+  assert.deepEqual((await commands.previewPurchaseOrderFromAward(same.rfq.id, admin)).priceChanges, [])
+
+  // Another price replaces only the price; the lead time and minimum stay.
+  await prisma.runtimeRecord.updateMany({ where: { tenantId, recordKey: 'AP-ITEM::AP-NORTH' }, data: { payload: { ...added, leadTimeDays: 14, minimumOrderQuantity: 5 } } })
+  const next = await rfqWithQuote('prices-next', { price: '9.0000' })
+  assert.deepEqual((await commands.previewPurchaseOrderFromAward(next.rfq.id, admin)).priceChanges, [{ ...change, from: { price: '10.25', currency: 'USD' }, to: { price: '9', currency: 'USD' } }])
+  await commands.createPurchaseOrderFromAward(next.rfq.id, { savePrices: true }, admin)
+  const updated = await priceLink()
+  assert.deepEqual([updated.referencePrice, updated.leadTimeDays, updated.minimumOrderQuantity, updated.version], [9, 14, 5, 2])
+
+  // Not ticked: ordered, and the price list is left alone.
+  const left = await rfqWithQuote('prices-left', { price: '8.0000' })
+  await commands.createPurchaseOrderFromAward(left.rfq.id, {}, admin)
+  assert.equal((await priceLink()).referencePrice, 9)
+})
+
+test('a preferred supplier without a price yet stays preferred when its price is saved', async () => {
+  await prisma.runtimeRecord.deleteMany({ where: { tenantId, recordKey: 'AP-ITEM::AP-NORTH' } })
+  const { rfq } = await rfqWithQuote('prices-preferred')
+  await prisma.item.update({ where: { id: 'AP-ITEM' }, data: { preferredSupplierId: 'AP-NORTH' } })
+  await commands.createPurchaseOrderFromAward(rfq.id, { savePrices: true }, admin)
+  assert.equal((await priceLink()).preferred, true)
+  assert.equal((await prisma.item.findUnique({ where: { id: 'AP-ITEM' } })).preferredSupplierId, 'AP-NORTH')
+  await prisma.item.update({ where: { id: 'AP-ITEM' }, data: { preferredSupplierId: 'AP-HARBOR' } })
+})
+
+test('the price list an item keeps on itself is compared, and an item bought in another unit is left out', async () => {
+  await prisma.runtimeRecord.deleteMany({ where: { tenantId, recordKey: 'AP-ITEM::AP-NORTH' } })
+  const item = await prisma.item.findUnique({ where: { id: 'AP-ITEM' } })
+  const withMeta = (metadata) => prisma.item.update({ where: { id: 'AP-ITEM' }, data: { preferredSupplierId: 'AP-NORTH', metadata: { ...item.metadata, ...metadata } } })
+  const { rfq } = await rfqWithQuote('prices-legacy', { price: '6.0000' })
+  const changes = async () => (await commands.previewPurchaseOrderFromAward(rfq.id, admin)).priceChanges
+  await withMeta({ referencePrice: 6.5, purchaseCurrency: 'USD' })
+  assert.deepEqual((await changes()).map((row) => [row.from, row.to]), [[{ price: '6.5', currency: 'USD' }, { price: '6', currency: 'USD' }]])
+  await withMeta({ referencePrice: 6, purchaseCurrency: 'USD' })
+  assert.deepEqual(await changes(), [])
+  await withMeta({ referencePrice: 60, purchaseCurrency: 'USD', purchaseUnit: 'BOX' })
+  assert.deepEqual(await changes(), [])
+  await prisma.item.update({ where: { id: 'AP-ITEM' }, data: { preferredSupplierId: item.preferredSupplierId, metadata: item.metadata } })
+})
+
+test('a role that may order but not change supplier prices is not offered it, and is refused', async () => {
+  const { rfq } = await rfqWithQuote('prices-role', { price: '7.0000' })
+  const before = await prisma.purchaseOrder.count({ where: { tenantId } })
+  const grants = { where: { tenantId, permissionCode: 'master_data.item.manage' } }
+  const lost = await prisma.tenantRolePermission.findMany(grants)
+  await prisma.tenantRolePermission.deleteMany(grants)
+  try {
+    assert.deepEqual((await commands.previewPurchaseOrderFromAward(rfq.id, admin)).priceChanges, [])
+    await assert.rejects(commands.createPurchaseOrderFromAward(rfq.id, { savePrices: true }, admin), (error) => error.code === 'PRICE_LIST_NOT_PERMITTED' && error.status === 403)
+    assert.equal(await prisma.purchaseOrder.count({ where: { tenantId } }), before)
+    // Ordering itself still works for them.
+    assert.equal((await commands.createPurchaseOrderFromAward(rfq.id, {}, admin)).createdPurchaseOrders.length, 1)
+  } finally {
+    await prisma.tenantRolePermission.createMany({ data: lost })
+  }
+})
+
 test('without an award nothing is ordered', async () => {
   const { rfq } = await rfqWithQuote('unawarded', { award: false })
   const preview = await commands.previewPurchaseOrderFromAward(rfq.id, admin)

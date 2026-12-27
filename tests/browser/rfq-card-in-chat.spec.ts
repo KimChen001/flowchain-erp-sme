@@ -124,9 +124,17 @@ test("a quote is chosen, awarded and ordered from the RFQ's card in the chat", a
   // The order: its preview first, then the card names it.
   await card.getByTestId("rfq-create-po-button").click();
   await expect(page.getByTestId("rfq-po-preview-total")).toContainText("$1,400.00");
+  // The agreed price is saved to the supplier's price list only when ticked.
+  const savePrices = page.getByTestId("rfq-po-save-prices");
+  await expect(savePrices).toContainText("$14.00");
+  await expect(savePrices.getByRole("checkbox")).not.toBeChecked();
+  await savePrices.getByRole("checkbox").check();
+  await shot(page, "rfq-order-preview");
   await page.getByTestId("rfq-po-confirm").click();
   await expect(card.getByTestId("ai-v2-rfq-orders")).toContainText(/PO-\d{6}-\d{4}/);
   await expect(card.getByTestId("rfq-create-po-button")).toHaveCount(0);
+  const { relationships } = await (await request.get("/api/master-data/items/LOCAL-DEMO-ITEM-001/suppliers", { headers })).json();
+  expect(relationships.find((row: { supplierId: string }) => row.supplierId === "LOCAL-DEMO-SUP-002")).toMatchObject({ referencePrice: 14, currency: "USD" });
   await shot(page, "rfq-ordered");
   await expect(page).toHaveURL(/\/comparison$/);
   await card.getByTestId("ai-v2-rfq-orders").getByTestId("ai-record-chip").click();

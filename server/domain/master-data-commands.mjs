@@ -338,43 +338,48 @@ export function itemSupplierInputIssues(input = {}, { old = null, supplier = nul
 // Creates (relationshipId null) or updates one item-supplier relationship.
 export async function saveItemSupplier(prisma, itemIdOrSku, relationshipId, input = {}, actorId, scope) {
   requireScope(actorId, scope)
-  return runSerializable(prisma, async (tx) => {
-    const item = await tx.item.findFirst({ where: { tenantId: scope.tenantId, OR: [{ id: text(itemIdOrSku) }, { sku: text(itemIdOrSku) }] } })
-    if (!item) throw fail(404, 'NOT_FOUND', 'Item not found.')
-    const old = relationshipId ? await tx.runtimeRecord.findFirst({ where: { tenantId: scope.tenantId, namespace: ITEM_SUPPLIER_NAMESPACE, id: text(relationshipId) } }) : null
-    if (relationshipId && (!old || text(old.payload?.itemId) !== item.id)) throw fail(404, 'NOT_FOUND', 'Item supplier relationship not found.')
-    const previous = isObject(old?.payload) ? old.payload : {}
-    const currentVersion = Number(previous.version || 1)
-    if (old && Number(input.expectedVersion) !== currentVersion) throw fail(409, 'VERSION_CONFLICT', 'This relationship changed. Reopen it and try again.')
-    const supplierId = old ? text(previous.supplierId) : text(input.supplierId)
-    const supplier = supplierId ? await tx.supplier.findFirst({ where: { tenantId: scope.tenantId, id: supplierId } }) : null
-    const { issues, values } = itemSupplierInputIssues(input, { old, supplier })
-    const next = { ...previous, itemId: item.id, supplierId }
-    if (has(input, 'supplierSku')) next.supplierSku = text(input.supplierSku)
-    for (const key of ['active', 'approved', 'preferred']) if (has(input, key)) next[key] = Boolean(input[key])
-    if (!old) { next.active = next.active !== false; next.approved = next.approved !== false; next.preferred = Boolean(next.preferred) }
-    // A blank field is stored as not recorded (null), never as 0 days or 1.
-    if (values.leadTimeDays !== undefined) next.leadTimeDays = values.leadTimeDays
-    if (values.minimumOrderQuantity !== undefined) next.minimumOrderQuantity = values.minimumOrderQuantity
-    if (values.referencePrice !== undefined) next.referencePrice = values.referencePrice
-    if (values.currency !== undefined) next.currency = values.currency
-    // Only an active, approved source can be the preferred one.
-    if (next.preferred && (!next.active || !next.approved)) next.preferred = false
-    validationError(issues)
-    next.version = old ? currentVersion + 1 : 1
-    next.updatedBy = actorId
-    const saved = old
-      ? await tx.runtimeRecord.update({ where: { id: old.id }, data: { payload: next } })
-      : await tx.runtimeRecord.create({ data: { id: `ISR-${randomUUID()}`, tenantId: scope.tenantId, namespace: ITEM_SUPPLIER_NAMESPACE, recordKey: `${item.id}::${supplierId}`, payload: next } })
-    // One preferred supplier per item, mirrored on the item for purchasing.
-    if (next.preferred) {
-      const siblings = await listItemSupplierRecords(tx, scope.tenantId, { itemId: item.id })
-      for (const row of siblings) if (row.id !== saved.id && row.payload?.preferred) await tx.runtimeRecord.update({ where: { id: row.id }, data: { payload: { ...row.payload, preferred: false, version: Number(row.payload.version || 1) + 1 } } })
-      if (item.preferredSupplierId !== supplierId) await tx.item.update({ where: { id: item.id }, data: { preferredSupplierId: supplierId } })
-    } else if (item.preferredSupplierId === supplierId) {
-      await tx.item.update({ where: { id: item.id }, data: { preferredSupplierId: null } })
-    }
-    await writeAudit(tx, { scope, actorId, module: 'master-data', action: old ? 'update' : 'create', entityType: 'item_supplier', entityId: saved.id, summary: `${old ? 'Updated' : 'Added'} supplier ${supplierId} for item ${item.sku}`, version: next.version })
-    return mapItemSupplierRecord(saved, item)
-  }, fail(409, 'RELATIONSHIP_EXISTS', 'This supplier is already linked to the item.', [{ field: 'supplierId', message: 'This supplier is already linked to the item.' }]))
+  return runSerializable(prisma, (tx) => saveItemSupplierIn(tx, itemIdOrSku, relationshipId, input, actorId, scope), fail(409, 'RELATIONSHIP_EXISTS', 'This supplier is already linked to the item.', [{ field: 'supplierId', message: 'This supplier is already linked to the item.' }]))
+}
+
+// The same inside a transaction the caller holds; note says in the audit row
+// where the change came from.
+export async function saveItemSupplierIn(tx, itemIdOrSku, relationshipId, input = {}, actorId, scope, { note = '' } = {}) {
+  requireScope(actorId, scope)
+  const item = await tx.item.findFirst({ where: { tenantId: scope.tenantId, OR: [{ id: text(itemIdOrSku) }, { sku: text(itemIdOrSku) }] } })
+  if (!item) throw fail(404, 'NOT_FOUND', 'Item not found.')
+  const old = relationshipId ? await tx.runtimeRecord.findFirst({ where: { tenantId: scope.tenantId, namespace: ITEM_SUPPLIER_NAMESPACE, id: text(relationshipId) } }) : null
+  if (relationshipId && (!old || text(old.payload?.itemId) !== item.id)) throw fail(404, 'NOT_FOUND', 'Item supplier relationship not found.')
+  const previous = isObject(old?.payload) ? old.payload : {}
+  const currentVersion = Number(previous.version || 1)
+  if (old && Number(input.expectedVersion) !== currentVersion) throw fail(409, 'VERSION_CONFLICT', 'This relationship changed. Reopen it and try again.')
+  const supplierId = old ? text(previous.supplierId) : text(input.supplierId)
+  const supplier = supplierId ? await tx.supplier.findFirst({ where: { tenantId: scope.tenantId, id: supplierId } }) : null
+  const { issues, values } = itemSupplierInputIssues(input, { old, supplier })
+  const next = { ...previous, itemId: item.id, supplierId }
+  if (has(input, 'supplierSku')) next.supplierSku = text(input.supplierSku)
+  for (const key of ['active', 'approved', 'preferred']) if (has(input, key)) next[key] = Boolean(input[key])
+  if (!old) { next.active = next.active !== false; next.approved = next.approved !== false; next.preferred = Boolean(next.preferred) }
+  // A blank field is stored as not recorded (null), never as 0 days or 1.
+  if (values.leadTimeDays !== undefined) next.leadTimeDays = values.leadTimeDays
+  if (values.minimumOrderQuantity !== undefined) next.minimumOrderQuantity = values.minimumOrderQuantity
+  if (values.referencePrice !== undefined) next.referencePrice = values.referencePrice
+  if (values.currency !== undefined) next.currency = values.currency
+  // Only an active, approved source can be the preferred one.
+  if (next.preferred && (!next.active || !next.approved)) next.preferred = false
+  validationError(issues)
+  next.version = old ? currentVersion + 1 : 1
+  next.updatedBy = actorId
+  const saved = old
+    ? await tx.runtimeRecord.update({ where: { id: old.id }, data: { payload: next } })
+    : await tx.runtimeRecord.create({ data: { id: `ISR-${randomUUID()}`, tenantId: scope.tenantId, namespace: ITEM_SUPPLIER_NAMESPACE, recordKey: `${item.id}::${supplierId}`, payload: next } })
+  // One preferred supplier per item, mirrored on the item for purchasing.
+  if (next.preferred) {
+    const siblings = await listItemSupplierRecords(tx, scope.tenantId, { itemId: item.id })
+    for (const row of siblings) if (row.id !== saved.id && row.payload?.preferred) await tx.runtimeRecord.update({ where: { id: row.id }, data: { payload: { ...row.payload, preferred: false, version: Number(row.payload.version || 1) + 1 } } })
+    if (item.preferredSupplierId !== supplierId) await tx.item.update({ where: { id: item.id }, data: { preferredSupplierId: supplierId } })
+  } else if (item.preferredSupplierId === supplierId) {
+    await tx.item.update({ where: { id: item.id }, data: { preferredSupplierId: null } })
+  }
+  await writeAudit(tx, { scope, actorId, module: 'master-data', action: old ? 'update' : 'create', entityType: 'item_supplier', entityId: saved.id, summary: `${old ? 'Updated' : 'Added'} supplier ${supplierId} for item ${item.sku}${note ? ` (${note})` : ''}`, version: next.version })
+  return mapItemSupplierRecord(saved, item)
 }
