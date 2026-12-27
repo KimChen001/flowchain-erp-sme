@@ -100,7 +100,7 @@ test("each quoted price is set against the item's own PO history as plain text, 
     const fact = (currency: string, overrides: Record<string, unknown>) => ({ purchaseOrderId: "PO-0031", orderNumber: "PO-0031", lineId: "PO-0031-L1", supplierId: "s", supplierName: "Acme", unit: "pcs", currency, unitPrice: "90.0000", orderedQuantity: "10.0000", date: "2026-09-14", dateSource: "issue_date", instant: "2026-09-14T15:00:00.000Z", ...overrides });
     return route.fulfill({ json: { timeZone: "America/New_York", priceLabel: "purchase_order_price", histories: keys.map((key) => {
       const [itemId, unit, currency] = key.split("|");
-      return { key, itemId, unit: unit || "pcs", unitSource: unit ? "entered" : "item", currency, status: "found", latest: fact(currency, {}), earlier: [fact(currency, { purchaseOrderId: "PO-0020", orderNumber: "PO-0020", lineId: "PO-0020-L1", unitPrice: "92.0000" })], average: { unitPrice: "91.0000", n: 2 }, otherCurrencies: [], otherUnits: [], unitNotRecordedCount: 0 };
+      return { key, itemId, unit: unit || "pcs", unitSource: unit ? "entered" : "item", currency, status: "found", latest: fact(currency, {}), earlier: [fact(currency, { purchaseOrderId: "PO-0020", orderNumber: "PO-0020", lineId: "PO-0020-L1", supplierId: "LOCAL-DEMO-SUP-001", unitPrice: "92.0000" })], average: { unitPrice: "91.0000", n: 2 }, otherCurrencies: [], otherUnits: [], unitNotRecordedCount: 0 };
     }) } });
   });
   await page.goto(`/app/procurement/rfq/${encodeURIComponent(RFQ_ID)}/comparison`);
@@ -114,14 +114,20 @@ test("each quoted price is set against the item's own PO history as plain text, 
   expect(responseRows[0]).toContain("Acme Components");
   expect(responseRows[1]).toContain("Summit Packaging");
   expect(historyRequests).toEqual([["LOCAL-DEMO-ITEM-001|pcs|CNY"]]);
-  // The note is drafted for a person to send; FlowChain sends nothing.
-  const note = page.getByTestId("rfq-comparison-copy-note-LOCAL-DEMO-SUP-001");
+  // A request for a better price is drafted for a person to send; FlowChain
+  // sends nothing. It says what this supplier quoted and was last ordered from
+  // at, never the later order placed with somebody else, nor another quote.
+  const note = page.getByTestId("rfq-ask-better-price-LOCAL-DEMO-SUP-001");
   const drafted = String(await note.getAttribute("data-note"));
   expect(drafted).toContain(RFQ_ID);
-  expect(drafted).toContain("我们上次采购订单 CN¥90.00（PO-0031，Sep 14, 2026）；2 笔平均：CN¥91.00");
+  expect(drafted).toContain("报价 CN¥98.00；上次向您采购的价格是 CN¥92.00");
+  expect(drafted).not.toMatch(/90\.00|91\.00|97\.50|PO-00|Summit/);
+  const other = String(await page.getByTestId("rfq-ask-better-price-LOCAL-DEMO-SUP-002").getAttribute("data-note"));
+  expect(other).toContain("报价 CN¥97.50");
+  expect(other).not.toMatch(/上次|98\.00|Acme/);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]).catch(() => undefined);
   await note.click();
-  await expect(page.getByRole("status").filter({ hasText: /Note copied|备注已复制|could not be copied|复制失败/ })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /已复制|无法复制/ })).toBeVisible();
   expect(writes).toEqual([]);
 });
 
@@ -130,7 +136,8 @@ test("a quoted price in another currency than the item's PO history says it is n
   await page.route("**/api/procurement/price-history**", (route) => route.fulfill({ json: { timeZone: "America/New_York", priceLabel: "purchase_order_price", histories: new URL(route.request().url()).searchParams.getAll("key").map((key) => ({ key, itemId: key.split("|")[0], unit: "pcs", unitSource: "entered", currency: key.split("|")[2], status: "none", latest: null, earlier: [], average: null, otherCurrencies: ["EUR"], otherUnits: [], unitNotRecordedCount: 0 })) } }));
   await page.goto(`/app/procurement/rfq/${encodeURIComponent(RFQ_ID)}/comparison`);
   await expect(page.getByTestId("rfq-comparison-history-LOCAL-DEMO-RFQL-001-LOCAL-DEMO-SUP-001")).toHaveText("无法比较：以往采购订单以 EUR 计");
-  await expect(page.getByTestId("rfq-comparison-copy-note-LOCAL-DEMO-SUP-001")).toHaveCount(0);
+  // Still a request for a better price, without an order it cannot be compared with.
+  expect(await page.getByTestId("rfq-ask-better-price-LOCAL-DEMO-SUP-001").getAttribute("data-note")).not.toContain("上次");
 });
 
 test("multi-currency comparison keeps every response visible without FX or ranking", async ({ page, request }) => {

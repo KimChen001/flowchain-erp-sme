@@ -39,5 +39,5 @@ test('the award panel names a lower total and shows savings against the last pri
   assert.match(page, /against the last price paid/)
   // One price-history read serves the matrix and the award panel.
   assert.equal(page.match(/usePriceHistory\(/g).length, 1)
-  assert.match(page, /<LineMatrix comparison=\{comparison\} priceHistory=\{priceHistory\} \/>/)
+  assert.match(page, /<LineMatrix comparison=\{comparison\} priceHistory=\{priceHistory\} canAsk=/)
 })

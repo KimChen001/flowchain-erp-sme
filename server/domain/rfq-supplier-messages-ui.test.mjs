@@ -33,6 +33,17 @@ test('a decline note only after the award, to a supplier that quoted and was not
   assert.match(detail, /tr\("复制未中选通知", "Copy decline note"\)/)
 })
 
+test('a better price is asked for only before the award, and only about this supplier', () => {
+  const comparison = source('src/modules/procurement/CanonicalRfqComparisonPage.tsx')
+  const lines = source('src/modules/procurement/rfqBetterPrice.ts')
+  const card = source('src/modules/ai-assistant/v2/parts/RfqActionsCard.tsx')
+  assert.match(comparison, /canAsk=\{!award && comparison\.rfqStatus === "collecting_quotes"\}/)
+  assert.match(comparison, /\{canAsk && <AskBetterPrice /)
+  // An order placed with somebody else is never told to this supplier.
+  assert.match(lines, /\.find\(\(fact\) => fact && fact\.supplierId === response\.supplierId\)/)
+  for (const page of [comparison, card]) assert.match(page, /rfqBetterPriceText\(\{ language/)
+})
+
 test('the button copies and sends nothing, and shows the text when it cannot copy', () => {
   assert.match(button, /navigator\.clipboard\.writeText\(text\)/)
   assert.match(button, /FlowChain sends nothing; send it to the supplier yourself\./)

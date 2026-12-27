@@ -1,7 +1,7 @@
 // Plain notes a buyer copies and sends to a supplier about an RFQ: an
-// invitation to quote, and a note to a supplier whose quote was not chosen.
-// FlowChain sends nothing. The decline note names no other supplier and no
-// price. Quantities and dates arrive already formatted for the reader.
+// invitation to quote, a request for a better price, and a note to a supplier
+// whose quote was not chosen. FlowChain sends nothing. No note names another
+// supplier or what another supplier quoted or was paid. Quantities and dates arrive already formatted for the reader.
 
 const text = (value) => String(value ?? '').trim()
 const isChinese = (language) => text(language).toLowerCase().startsWith('zh')
@@ -50,6 +50,44 @@ export function rfqInvitationText({ language, supplierName, rfqNumber, title, du
     ...items,
     '',
     `Please reply with your unit price, delivery date and payment terms${due ? ` by ${due}` : ''}.`,
+    '',
+    'Thank you.',
+  ].join('\n')
+}
+
+// lastPrice is what this same supplier was last ordered from at, or empty.
+function quotedLine(line, chinese) {
+  const label = text(line.label) || '—'
+  const quantity = [text(line.quantity), text(line.unit)].filter(Boolean).join(' ')
+  const lastPrice = text(line.lastPrice)
+  if (chinese) return `- ${label}：${quantity ? `${quantity}，` : ''}报价 ${text(line.price)}${lastPrice ? `；上次向您采购的价格是 ${lastPrice}` : ''}`
+  return `- ${label}: ${quantity ? `${quantity}, ` : ''}quoted at ${text(line.price)}${lastPrice ? `; our last order with you was at ${lastPrice}` : ''}`
+}
+
+export function rfqBetterPriceText({ language, supplierName, rfqNumber, title, lines = [] } = {}) {
+  const chinese = isChinese(language)
+  const supplier = text(supplierName)
+  const rfq = rfqName(rfqNumber, title, chinese)
+  const items = lines.map((line) => quotedLine(line, chinese))
+  if (chinese) {
+    return [
+      `${supplier || '您好'}${supplier ? '，您好：' : '：'}`,
+      '',
+      `感谢您为${rfq}报价。在我们决定之前，请问价格能否再优惠一些？`,
+      ...items,
+      '',
+      '请回复您能给出的最低单价。',
+      '',
+      '谢谢。',
+    ].join('\n')
+  }
+  return [
+    `Hello${supplier ? ` ${supplier}` : ''},`,
+    '',
+    `Thank you for your quote for ${rfq}. Before we decide, could you do better on the price?`,
+    ...items,
+    '',
+    'Please reply with your best unit price.',
     '',
     'Thank you.',
   ].join('\n')

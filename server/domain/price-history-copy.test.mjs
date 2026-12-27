@@ -35,18 +35,6 @@ test('an issue date that was never recorded is told apart from a PO not issued',
   assert.equal(priceHistoryText('en-US', 'orderedNotIssued', { date: '2026-09-10' }), '2026-09-10 (ordered, not issued in FlowChain)')
 })
 
-test('the supplier note is a plain draft with a complete sign-off in each language', () => {
-  const lines = priceHistoryText('en-US', 'noteLine', { item: 'LDM-001', quote: 'USD 4.50', unit: 'pcs', last: 'USD 4.20', po: 'PO-0031', date: '2026-09-14', average: priceHistoryText('en-US', 'noteAverage', { n: 3, price: 'USD 4.31' }) })
-  assert.equal(lines, '- LDM-001: quoted USD 4.50 / pcs; our last PO USD 4.20 (PO-0031, 2026-09-14); average of 3: USD 4.31')
-  const english = priceHistoryText('en-US', 'noteTemplate', { supplier: 'Acme', rfq: 'RFQ-0007', lines })
-  assert.match(english, /^Hello Acme,\n\nThank you for your quotation for RFQ-0007\./)
-  assert.ok(english.includes(`\n${lines}\n`))
-  assert.ok(english.endsWith('\n\nBest regards'))
-  const chinese = priceHistoryText('zh-CN', 'noteTemplate', { supplier: 'Acme', rfq: 'RFQ-0007', lines: '- LDM-001' })
-  assert.match(chinese, /^Acme 您好：\n\n感谢您就 RFQ-0007 提供报价。/)
-  assert.ok(chinese.endsWith('\n\n此致\n敬礼'))
-})
-
 test('counts use the singular form for 1', () => {
   assert.equal(priceHistoryCount('en-US', 'unitNotRecordedLines', 1), '1 earlier line has no unit recorded, not compared')
   assert.equal(priceHistoryCount('en-US', 'unitNotRecordedLines', 8), '8 earlier lines have no unit recorded, not compared')
