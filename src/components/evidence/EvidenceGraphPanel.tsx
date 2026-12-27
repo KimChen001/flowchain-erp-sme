@@ -101,7 +101,7 @@ const english: Record<string, string> = {
   "当前工作区暂无可关联的发票记录": "No invoice records in this workspace can be linked.",
   "库存仅包含你可查看的仓库": "Inventory covers only the warehouses you can see.",
   "需复核": "Needs review", "没有关联的记录。": "No linked records.",
-  "正在读取证据链...": "Loading evidence...", "低库存": "Low stock", "缺货": "Out of stock", "阻塞": "Blocked", "异常": "Exception",
+  "正在读取证据链...": "Loading evidence...", "低库存": "Low stock", "接近安全库存": "Near safety stock", "缺货": "Out of stock", "阻塞": "Blocked", "异常": "Exception",
 };
 
 function useEvidenceCopy() {

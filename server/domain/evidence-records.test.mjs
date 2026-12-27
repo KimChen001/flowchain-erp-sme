@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { statusToneOf } from '../../src/components/ui/statusTones.ts'
 import { EVIDENCE_ROWS_SHOWN, evidenceRows, foldsEvidence } from '../../src/components/evidence/evidenceRecords.ts'
 
 const anchor = { id: 'SO-1', type: 'sales_order' }
@@ -16,6 +17,12 @@ test('an item and its stock are one line that opens the stock, and what is at ri
   ])
   // Without the right to see stock, the line opens the item.
   assert.equal(evidenceRows({ anchor, nodes: [anchor, { id: 'A', type: 'item', status: 'active' }] }).rows[0].node.type, 'item')
+})
+
+test('stock just above its safety stock is said to be near it, not an exception', () => {
+  const { rows } = evidenceRows({ anchor, nodes: [anchor, ...item('A', '异常')], riskSignals: [signal('异常', 'A')] })
+  assert.equal(rows[0].state, '接近安全库存')
+  assert.deepEqual(['低库存', '接近安全库存', '缺货'].map(statusToneOf), ['warning', 'warning', 'danger'])
 })
 
 test('other records keep a line each with their status', () => {

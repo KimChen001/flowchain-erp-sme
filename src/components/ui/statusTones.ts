@@ -29,6 +29,7 @@ const TONES: Record<StatusTone, string[]> = {
     "below_safety_stock", "below_reorder_point", "medium", "due", "warning", "no_response",
     "待审批", "待匹配", "待处理", "人工复核", "缺少收货",
     "open_card_kept", "over_limit", // a supplier email's other orders, left for the person
+    "低库存", "接近安全库存", // an item's stock against its safety stock, in the evidence chain
   ],
   danger: [
     "rejected", "exception", "variance", "mismatch", "disputed", "overdue", "failed", "blocked", "risk",

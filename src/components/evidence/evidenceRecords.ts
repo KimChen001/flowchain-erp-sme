@@ -8,6 +8,11 @@ const ITEM_TYPES = ["item", "inventory_item"];
 // A status is said when it tells the reader something: not that an item is active.
 const stateOf = (node: EvidenceNode) => node.riskLabel || (ITEM_TYPES.includes(node.type) || node.type === "supplier" ? "" : node.status || "");
 
+// The server's word for stock within a fifth above its safety stock
+// (stockStatus, server/domain/inventory-read.mjs) is 异常, an exception, which
+// it is not.
+const STOCK_WORDS: Record<string, string> = { "异常": "接近安全库存" };
+
 // A long order opens on its first lines; the rest are one click away. Folding
 // one or two lines would cost more than it saves.
 export const EVIDENCE_ROWS_SHOWN = 8;
@@ -35,7 +40,7 @@ export function evidenceRows<Node extends EvidenceNode, Signal extends EvidenceS
   }
   const signals = (graph.riskSignals || []).filter((signal) => {
     const row = signal.label && signal.affectedNodes?.length === 1 ? items.get(signal.affectedNodes[0]) : undefined;
-    if (row) row.state = signal.label || "";
+    if (row) row.state = STOCK_WORDS[signal.label || ""] || signal.label || "";
     return !row;
   });
   const atRisk = (row: (typeof rows)[number]) => row.type === "item" && Boolean(row.state);
