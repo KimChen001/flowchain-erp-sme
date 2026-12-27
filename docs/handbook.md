@@ -451,8 +451,8 @@ on its page and in the lists, where it has a status filter of its own.
 
 The order shows one status and its steps (ordered, reserved, shipped,
 invoiced, paid). The next step is the button at the top; **Change order**,
-**Put on hold**, **Close remainder** and **Cancel order** are under **⋯**
-(**More** on a phone). Each shipment is one line with the invoices that bill
+**Put on hold**, **Close remainder** and **Cancel order** are under **⋯**.
+Each shipment is one line with the invoices that bill
 it. **Reservations**, **Inventory movements** and **Timeline** open in place.
 
 **2. Reserve.**
@@ -564,7 +564,7 @@ analytics** and the **Report library**.
 **On every dashboard:**
 - **Dates.** The presets are This month, Last 3 months, Year to date, Last 12 months and All dates. The supplier page ends with Last 90 days instead of All dates.
 - **Filters.** **Filters** opens the exact start and end dates, **Compare with**, Supplier, Customer and Currency. What is set stands under the row; click one to take it off, or **Clear filters** for all.
-- **Page controls**, under **⋯** (**More** on a phone): **Export** (a workbook of five sheets), **Save view**, **Customize view** and **Metric definitions**.
+- **Page controls**, under **⋯**: **Export** (a workbook of five sheets), **Save view**, **Customize view** and **Metric definitions**.
 - **Compare with.**
   - **Previous period** compares the range with the period of the same length before it. It is offered when the range has a start and an end date.
   - Six figures are compared: committed purchase order amount, sales order amount and count, invoice amount, on-time deliveries, and suppliers with committed orders.
