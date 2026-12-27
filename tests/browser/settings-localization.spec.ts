@@ -13,8 +13,8 @@ async function session(page: any, value: any) {
     localStorage.setItem("flowchain:current-user", JSON.stringify(user));
   }, value);
 }
-const zhNavigation = ["我的资料", "公司与工作区", "用户与角色", "仓库与权限", "系统就绪状态", "编号规则", "复核策略", "AI 治理", "操作日志"];
-const enNavigation = ["My profile", "Company & workspace", "Users & roles", "Warehouses & access", "System readiness", "Numbering rules", "Review policies", "AI governance", "Audit log"];
+const zhNavigation = ["我的资料", "公司与工作区", "用户与角色", "仓库与权限", "系统就绪状态", "编号规则", "复核策略", "AI 助手", "操作日志"];
+const enNavigation = ["My profile", "Company & workspace", "Users & roles", "Warehouses & access", "System readiness", "Numbering rules", "Review policies", "AI assistant", "Audit log"];
 
 async function expectNavigation(page: any, labels: string[], rejected: string[]) {
   const nav = page.getByTestId("module-subnav");
@@ -103,13 +103,13 @@ test("settings pages show what FlowChain reads: switches save as they are moved,
   // The assistant's switch saves as it is moved. This server has no model
   // configured, and says so.
   await page.goto("/app/settings/ai");
-  await expect(page.getByTestId("settings-ai")).toContainText("AI assistant");
+  await expect(page.getByTestId("settings-ai")).toContainText("Use in this workspace");
   await expect(page.getByTestId("settings-ai-model-status")).toContainText("No AI model is configured on this server.");
   // What is sent to the model is one click away.
   await expect(page.getByText("never contact emails or phone numbers")).toHaveCount(0);
   await page.getByRole("button", { name: "Open What is sent and what is kept" }).click();
   await expect(page.getByText("never contact emails or phone numbers")).toBeVisible();
-  const toggle = page.getByRole("switch", { name: "AI assistant", exact: true });
+  const toggle = page.getByRole("switch", { name: "Use in this workspace", exact: true });
   await expect(toggle).not.toBeChecked();
   const switched = page.waitForResponse((response: any) => response.url().endsWith("/api/settings-runtime/ai") && response.request().method() === "PATCH");
   await toggle.check();
@@ -169,7 +169,7 @@ test("the numbering, assistant and review pages are translated into Chinese", as
   await expect(page.getByTestId("settings-numbering-rule-NUM-SO")).toContainText("销售订单");
   await expect(page.getByLabel("销售订单前缀", { exact: true })).toHaveValue("SO");
   await page.goto("/app/settings/ai");
-  await expect(page.getByRole("switch", { name: "AI 助手", exact: true })).toBeVisible();
+  await expect(page.getByRole("switch", { name: "在本工作区使用", exact: true })).toBeVisible();
   await expect(page.getByTestId("settings-ai-model-status")).toContainText("此服务器没有配置 AI 模型");
   await page.goto("/app/settings/review");
   const tolerances = page.getByTestId("settings-review-tolerances");

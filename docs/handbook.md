@@ -192,7 +192,7 @@ tolerances, which are saved with **Save**:
 - **Email suppliers about late orders**, off in a new workspace. On: someone with the permission confirms the text and then the address, and only then does FlowChain send the email. Replies go to the sender's own email, the email is recorded on the order and shows no prices, and there is at most one per order per day and 20 per workspace per day. Without a mail provider, emails go to the local outbox and are not sent. Off: Today offers the text to copy and FlowChain sends no email.
 - The **Invoice matching tolerances** used by the three-way match (section 4). A new workspace starts with a quantity tolerance of 0, a unit price tolerance of 2 % and a line amount tolerance of 1 currency unit. A workspace that saved its own values keeps them.
 
-**Users & roles**, **Warehouses & access** and **AI governance**: see sections 10 and 8.
+**Users & roles**, **Warehouses & access** and **AI assistant**: see sections 10 and 8.
 
 ### Warehouses
 
@@ -633,7 +633,7 @@ the language it prints in. Firefox and Safari print no page numbers.
 The assistant answers only through an AI model. There is no rules engine behind
 it. It answers when three things hold:
 - **The server has a model service.** A deployed server is set up for Claude Sonnet through MIT Parley; a local server uses the settings file given to it.
-- **AI is switched on for the workspace.** An administrator does this in **System administration › AI governance** with the **AI assistant** switch, which takes effect at once. On local development servers it is on for every workspace, and the page says so in place of the switch.
+- **AI is switched on for the workspace.** An administrator does this in **System administration › AI assistant** with the **Use in this workspace** switch, which takes effect at once. On local development servers it is on for every workspace, and the page says so in place of the switch.
 - **The workspace is under its monthly cap.** The cap is set per server: $25 in the deployment settings, $20 when none is set.
 
 Otherwise it shows a notice and no answer:
