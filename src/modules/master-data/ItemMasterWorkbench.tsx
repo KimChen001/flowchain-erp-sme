@@ -218,7 +218,7 @@ export default function ItemMasterWorkbench({
   const pathname = useLocation().pathname;
   const onDetailRoute = /^\/app\/master-data\/items\/[^/]+$/.test(pathname);
   const ItemTitle = onDetailRoute ? "h1" : "h2";
-  const detailBack = useDetailBack("/app/master-data/items", ["Back to items", "返回 SKU 列表"], () => setSelected(null));
+  const detailBack = useDetailBack("/app/master-data/items", ["Back to items", "返回物料"], () => setSelected(null));
   // A failed request in the interface language, never the server's own words.
   const loadFailed = (cause: unknown) => apiErrorText(cause, language, ["Could not load items. Try again.", copy("Could not load items. Try again.")]);
   // The form's values and what they were when it opened (null for a new item).
