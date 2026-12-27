@@ -89,8 +89,16 @@ test("a legacy manager made Workspace Administrator in Roles can edit company se
   // warehouse scope of their own.
   await page.goto("/app/settings/warehouse-access");
   await expect(page.getByTestId("warehouse-access-user")).toBeVisible();
+  // Save comes with the first change; Cancel puts the access back.
+  const mainAccess = page.getByLabel("MAIN Warehouse access", { exact: true });
+  await expect(mainAccess).toBeEnabled();
+  await expect(page.getByTestId("warehouse-access-save")).toHaveCount(0);
+  const before = await mainAccess.inputValue();
+  await mainAccess.selectOption(before === "read" ? "operate" : "read");
   await expect(page.getByTestId("warehouse-access-save")).toBeVisible();
-  await expect(page.getByLabel("MAIN Warehouse scope", { exact: true })).toBeEnabled();
+  await page.getByTestId("warehouse-access").getByRole("button", { name: "Cancel" }).click();
+  await expect(mainAccess).toHaveValue(before);
+  await expect(page.getByTestId("warehouse-access-save")).toHaveCount(0);
 
   await page.goto("/app/settings/readiness");
   await expect(page.getByTestId("admin-diagnostics")).toBeVisible();
@@ -167,7 +175,7 @@ test("a legacy admin reduced to Read-only Viewer cannot edit company settings", 
   await expect(page.getByTestId("warehouse-access")).toContainText("Operate");
   await expect(page.getByTestId("warehouse-access")).not.toContainText("All warehouses");
   await expect(page.getByTestId("warehouse-access-save")).toHaveCount(0);
-  await expect(page.getByLabel("MAIN Warehouse scope", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("MAIN Warehouse access", { exact: true })).toHaveCount(0);
 
   // Without settings.diagnostics.read the readiness page is not offered at all.
   await page.goto("/app/settings/readiness");
@@ -195,13 +203,14 @@ test("a member who may only read warehouse access sees a teammate's access on ev
   // own. The page opens on the reader's own access, which is none.
   await page.goto("/app/settings/warehouse-access");
   await expect(page.getByTestId("warehouse-access-user")).toHaveValue(memberId(reader));
-  const mainRow = page.getByTestId("warehouse-access").getByRole("row", { name: /MAIN · Main Warehouse/ });
+  const mainRow = page.getByTestId("warehouse-access-MAIN");
+  await expect(mainRow).toContainText("Main Warehouse");
   await expect(mainRow).toContainText("No access");
   // A teammate's access is listed on warehouses outside the reader's scope.
   await page.getByTestId("warehouse-access-user").selectOption(memberId("admin@example.com"));
   await expect(mainRow).toContainText("Operate");
   await expect(page.getByTestId("warehouse-access-save")).toHaveCount(0);
-  await expect(page.getByLabel("MAIN Warehouse scope", { exact: true })).toHaveCount(0);
+  await expect(page.getByLabel("MAIN Warehouse access", { exact: true })).toHaveCount(0);
 });
 
 // Warehouses and bins are kept in Settings > Warehouse access by whoever may
@@ -215,18 +224,26 @@ test("a workspace administrator adds a warehouse and a bin and sets both inactiv
 
   await page.goto("/app/settings/warehouse-access");
   await page.getByTestId("warehouse-new").click();
+  // What is missing is said under its field, and the first one takes focus.
+  await page.getByTestId("warehouse-save").click();
+  await expect(page.getByTestId("warehouse-form")).toContainText("Enter a code.");
+  await expect(page.getByTestId("warehouse-form")).toContainText("Enter a name.");
+  await expect(page.getByTestId("warehouse-field-code")).toBeFocused();
   await page.getByTestId("warehouse-field-code").fill(code.toLowerCase());
   await page.getByTestId("warehouse-field-name").fill("Playwright Depot");
   await page.getByTestId("warehouse-save").click();
   await expect(page.getByTestId("warehouse-notice")).toContainText(`${code} added`);
-  await expect(page.getByTestId(`warehouse-status-${code}`)).toHaveText("Active");
+  // Only a warehouse that is not in use says its status.
+  await expect(page.getByTestId(`warehouse-row-${code}`)).toContainText("Playwright Depot");
+  await expect(page.getByTestId(`warehouse-status-${code}`)).toHaveCount(0);
   // The creator has operate access to it, so it is listed with its access.
-  await expect(page.getByTestId("warehouse-access")).toContainText(`${code} · Playwright Depot`);
+  await expect(page.getByTestId(`warehouse-access-${code}`)).toContainText("Playwright Depot");
 
-  await page.getByTestId(`warehouse-bins-${code}`).click();
+  // The new one is open, ready for its bins.
   await page.getByTestId(`bin-field-code-${code}`).fill("A-01");
   await page.getByTestId(`bin-new-${code}`).click();
-  await expect(page.getByTestId(`bin-status-${code}-A-01`)).toHaveText("Active");
+  await expect(page.getByTestId(`bin-row-${code}-A-01`)).toBeVisible();
+  await expect(page.getByTestId(`bin-status-${code}-A-01`)).toHaveCount(0);
   await page.getByTestId(`bin-toggle-${code}-A-01`).click();
   await expect(page.getByTestId(`bin-status-${code}-A-01`)).toHaveText("Inactive");
   // Bins are names only; the page says so.
@@ -235,7 +252,7 @@ test("a workspace administrator adds a warehouse and a bin and sets both inactiv
   await page.getByTestId(`warehouse-toggle-${code}`).click();
   await page.getByTestId("confirm-dialog-confirm").click();
   await expect(page.getByTestId(`warehouse-status-${code}`)).toHaveText("Inactive");
-  await expect(page.getByTestId("warehouse-access")).toContainText(`${code} · Playwright Depot · Inactive`);
+  await expect(page.getByTestId(`warehouse-access-${code}`)).toContainText(`${code} · Inactive`);
   const listed = await (await request.get("/api/master-data/warehouses", auth(admin.token))).json();
   expect(listed.warehouses.find((row: any) => row.code === code).status).toBe("inactive");
   const options = (await (await request.get("/api/master-data/warehouses/select", auth(admin.token))).json()).options;
@@ -245,6 +262,7 @@ test("a workspace administrator adds a warehouse and a bin and sets both inactiv
   await forceLanguage(page, "zh-CN");
   await page.goto("/app/settings/warehouse-access");
   await expect(page.getByTestId(`warehouse-status-${code}`)).toHaveText("停用");
+  await page.getByTestId(`warehouse-row-${code}`).getByRole("button").first().click();
   await expect(page.getByTestId(`warehouse-toggle-${code}`)).toHaveText("设为启用");
 });
 

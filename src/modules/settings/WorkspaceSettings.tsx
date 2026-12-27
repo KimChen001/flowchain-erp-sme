@@ -8,6 +8,7 @@ import { isTranslationKey, useI18n } from "../../i18n/I18n";
 import AuthorizationWorkbench from "./AuthorizationWorkbench";
 import DocumentTemplateSettings from "./DocumentTemplateSettings";
 import SupplierReplyExport from "./SupplierReplyExport";
+import WarehouseAccess from "./WarehouseAccess";
 import WarehouseMaster from "./WarehouseMaster";
 import { roleDisplayName } from "../../../shared/roles.mjs";
 
@@ -142,6 +143,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   const [profileState, setProfileState] = useState<SaveState>("saved");
   const [workspaceState, setWorkspaceState] = useState<SaveState>("saved");
   const [scopeUserId, setScopeUserId] = useState("");
+  const [accessState, setAccessState] = useState<"idle" | "saving" | "success">("idle");
   const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
   // What the signed-in user may do here comes from their effective
   // permissions, the same codes the server checks. The legacy profile role
@@ -162,7 +164,6 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     const key = `settings.diagnostics.${kind}.${code}`;
     return isTranslationKey(key) ? t(key) : code.replace(/_/g, " ");
   };
-  const accessName = (access: string) => access === "operate" ? t("settings.operate") : access === "read" ? t("settings.read") : t("settings.noAccess");
 
   async function load() {
     setNotice("");
@@ -261,20 +262,16 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   async function saveScopes() {
     const target = users.find(user => user.id === scopeUserId);
     if (!target) return;
+    setAccessState("saving"); setNotice("");
     try {
       await apiJson(`/api/workspace/users/${encodeURIComponent(target.id)}/warehouse-scopes`, { method: "PUT", body: JSON.stringify({ scopes: target.warehouseScopes }) });
-      await load();
-    } catch (error) { setNotice(failText(error, "settings.saveFailed")); }
+      // Another member's edits not yet saved stay as they are.
+      await refreshWarehouses();
+      setAccessState("success");
+    } catch (error) { setAccessState("idle"); setNotice(failText(error, "settings.saveFailed")); }
   }
 
   if (!profile || !workspace) return <Card className="p-6"><div className="h-40 animate-pulse rounded-xl bg-slate-100" /><span className="sr-only">{t("settings.loading")}</span>{notice}</Card>;
-  const title = ({
-    profile: t("settings.profile"),
-    company: t("settings.company"),
-    roles: t("settings.roles"),
-    "warehouse-access": t("settings.warehouse"),
-    readiness: t("settings.readiness"),
-  } as Record<string, string>)[view] || t("nav.settings");
   const languageOptions = [
     { value: "en-US", label: `${t("settings.english")} — en-US` },
     { value: "zh-CN", label: `${t("settings.chinese")} — zh-CN` },
@@ -322,6 +319,22 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     </div>;
   }
 
+  // The warehouses and their bins, for whoever may manage the workspace, then
+  // who may work in which.
+  if (view === "warehouse-access") {
+    const byWarehouse = (scopes: User["warehouseScopes"] = []) => JSON.stringify([...scopes].map(({ warehouseId, accessLevel }) => [warehouseId, accessLevel]).sort());
+    const stored = loadedUsers.current.find(user => user.id === scopeTarget?.id)?.warehouseScopes;
+    const changed = Boolean(scopeTarget) && byWarehouse(scopeTarget?.warehouseScopes) !== byWarehouse(stored);
+    const give = (warehouseScopes: User["warehouseScopes"] = []) => { setAccessState("idle"); setNotice(""); setUsers(rows => rows.map(user => user.id === scopeUserId ? { ...user, warehouseScopes } : user)); };
+    return <div className="space-y-5" data-testid="workspace-settings-warehouse-access">
+      {canEditWorkspace && <WarehouseMaster operateIds={ownOperateIds} onChanged={() => void refreshWarehouses()} />}
+      <WarehouseAccess people={canReadUsers ? users : []} person={scopeTarget || profile} warehouses={warehouses} notice={notice}
+        state={accessState === "saving" ? "saving" : changed ? "dirty" : accessState === "success" ? "success" : "saved"}
+        onPerson={id => { setScopeUserId(id); setAccessState("idle"); setNotice(""); }}
+        onChange={canManageUsers && scopeTarget ? give : undefined} onSave={() => void saveScopes()} onCancel={() => give(stored)} />
+    </div>;
+  }
+
   const settingsCard = <Card className="p-5" data-testid={`workspace-settings-${view}`}>
     <div className={`flex flex-wrap items-start justify-between gap-3 ${(view === "profile" || view === "company") ? "" : "hidden"}`}>
       <p className="max-w-3xl text-sm text-slate-500">{view === "profile"
@@ -360,18 +373,6 @@ export default function WorkspaceSettings({ view }: { view: string }) {
       {!canEditWorkspace && <p data-testid="workspace-read-only" className="text-sm text-amber-700 sm:col-span-2">{t("settings.workspaceOnly")}</p>}
     </div>}
 
-    {view === "warehouse-access" && canEditWorkspace && <WarehouseMaster operateIds={ownOperateIds} onChanged={() => void refreshWarehouses()} />}
-    {view === "warehouse-access" && <div className="mt-5 overflow-x-auto" data-testid="warehouse-access">
-      {canReadUsers && <div className="mb-3 flex gap-2"><select aria-label={t("settings.user")} data-testid="warehouse-access-user" className={`${field} max-w-sm`} value={scopeUserId} onChange={event => setScopeUserId(event.target.value)}>{users.map(user => <option key={user.id} value={user.id}>{user.name} · {user.email}</option>)}</select>{canManageUsers && <button data-testid="warehouse-access-save" onClick={saveScopes} className={`${button} text-white`} style={{ background: A.blue }}><Save size={15} />{t("settings.saveAccess")}</button>}</div>}
-      <table className="w-full text-sm"><thead><tr><th className="p-2 text-left">{t("settings.warehouse")}</th><th>{t("settings.warehouseScope")}</th><th>{t("settings.defaultWarehouse")}</th></tr></thead><tbody>{warehouses.map(warehouse => {
-        // A user's access is exactly their warehouse scopes, administrators
-        // included: no role name grants every warehouse.
-        const scopes = scopeTarget ? scopeTarget.warehouseScopes : profile.warehouseScopes || [];
-        const access = scopes.find(scope => scope.warehouseId === warehouse.id)?.accessLevel || "";
-        const defaultWarehouseId = scopeTarget ? scopeTarget.defaultWarehouseId : profile.defaultWarehouseId;
-        return <tr key={warehouse.id} className="border-t"><td className="p-2">{warehouse.code} · {warehouse.name}{warehouse.status !== "active" && <span className="text-slate-500"> · {t("settings.warehouseInactive")}</span>}</td><td className="text-center">{canManageUsers && scopeTarget ? <select aria-label={`${warehouse.code} ${t("settings.warehouseScope")}`} className={field} value={access} onChange={event => setUsers(rows => rows.map(user => user.id === scopeTarget.id ? { ...user, warehouseScopes: [...user.warehouseScopes.filter(scope => scope.warehouseId !== warehouse.id), ...(event.target.value ? [{ warehouseId: warehouse.id, accessLevel: event.target.value }] : [])] } : user))}><option value="">{t("settings.noAccess")}</option><option value="read">{t("settings.read")}</option><option value="operate">{t("settings.operate")}</option></select> : accessName(access)}</td><td className="text-center">{defaultWarehouseId === warehouse.id ? "✓" : "—"}</td></tr>;
-      })}</tbody></table>
-    </div>}
   </Card>;
   // The letterhead and document templates sit with the company they print.
   if (view === "company") return <div className="space-y-5">{settingsCard}<DocumentTemplateSettings canEdit={canEditWorkspace} /></div>;
