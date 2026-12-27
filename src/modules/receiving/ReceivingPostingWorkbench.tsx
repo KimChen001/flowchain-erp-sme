@@ -34,7 +34,7 @@ type Detail = {
   lines: Array<{ id: string; poLineId: string; sku: string; itemName: string; orderedQuantity: string; previouslyReceivedQuantity: string; documentAcceptedQuantity: string; currentlyAppliedQuantity: string; acceptedQuantity: string; rejectedQuantity: string; rejectionReason?: string | null; remainingReceivableQuantity: string; unit?: string; warehouse?: { id?: string; name?: string; code?: string } | null; location?: string; lotSerialCapability: { postingAvailable: boolean; message: string } }>;
   postingSummary: { acceptedQuantity: string; rejectedQuantity: string; lineCount: number };
   capabilities: { posting?: Capability; reversal?: Capability };
-  availableActions: { canEditDraft?: boolean; canSubmit?: boolean; canCancel?: boolean; canPost: boolean; canReverse: boolean; canViewReversal: boolean; primaryAction: "post" | "reverse" | "view_reversal" | null; blockingReasonCodes: string[] };
+  availableActions: { canEditDraft?: boolean; canSubmit?: boolean; canCancel?: boolean; canPost: boolean; canReverse: boolean; canViewReversal: boolean; canRecordInvoice?: boolean; primaryAction: "post" | "reverse" | "view_reversal" | null; blockingReasonCodes: string[] };
   limitations: string[];
 };
 type Preview = { operation: "post" | "reverse"; allowed: boolean; blockingIssues: Array<{ code: string; message: string }>; warnings: Array<{ code: string; message: string }>; inventoryImpacts: Array<Record<string, string>>; purchaseOrderImpacts: Array<Record<string, string>>; statusImpact: Record<string, string>; factsToCreate: { inventoryMovementCount: number; auditEventCount: number; commandExecutionCount: number }; limitations: string[] };
@@ -503,7 +503,8 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
           {operation === "post" && actionButton}
           {detail.availableActions.canEditDraft && <a data-testid="receiving-edit-draft" href={`/app/procurement/receiving/${encodeURIComponent(docId)}/edit`} className={HEADER_BUTTON.secondary}>{draftCopy("editDraft")}</a>}
           {restToReceive(detail) && <button type="button" data-testid="receiving-receive-rest" onClick={() => navigate(receiveRestPath(detail))} className={HEADER_BUTTON.secondary}>{draftCopy("receiveRest")}</button>}
-          {grn.postingStatus === 'posted' && <RecordBillAction receiptId={grn.id} />}
+          {/* Next once all has arrived, and gone once what arrived is invoiced. */}
+          {detail.availableActions.canRecordInvoice && <RecordBillAction receiptId={grn.id} primary={!restToReceive(detail)} />}
           <RowMenu label={say("More", "更多")} testId="receiving-more">
             <button data-testid="receiving-print-sheet" aria-label={say(`Print receive sheet ${grn.documentNumber}`, `打印入库单 ${grn.documentNumber}`)} onClick={() => setPrinting(true)} className={rowMenuItemClass}><Printer size={13} />{say("Print receive sheet", "打印入库单")}</button>
             {detail.availableActions.canViewReversal && <button onClick={() => { const link = links.find((item) => item.label === 'Reversal'); if (link?.enabled) onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link' }); }} className={rowMenuItemClass}>{say("View reversal", "查看冲销")}</button>}

@@ -345,9 +345,9 @@ test('the invoice form and page: remaining quantities, the order by number, the 
   assert.match(source, /onDone=\{done\("toastSubmitted"\)\}/)
   assert.match(source, /onDone=\{done\("toastApproved"\)\}/)
   assert.match(source, /onDone=\{done\("toastIssued"\)\}/)
-  // "No action is available" only when nothing at all is.
-  assert.match(source, /const nothingToDo = !actions\.length && !canOpenDocument && !nextOnReceivable && !paidInFull;/)
-  assert.match(source, /\{nothingToDo && <span[^\n]*\{t\("finance\.noActions"\)\}/)
+  // With nothing to do there is no row of buttons, and no sentence for it.
+  assert.match(source, /empty:hidden" data-testid="customer-invoice-actions"/)
+  assert.doesNotMatch(source, /finance\.noActions/)
   // The list filters by payment state and the search follows typing through the router.
   assert.match(source, /statuses=\{\["draft", "submitted", "approved", "issued", "to_be_paid", "partially_settled", "settled", "credited", "cancelled"\]\}/)
   assert.match(source, /window\.setTimeout\(\(\) => setQuery\(\{ search: search\.trim\(\) \}\), SEARCH_DELAY\)/)

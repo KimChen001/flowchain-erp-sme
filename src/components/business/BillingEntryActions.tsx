@@ -20,14 +20,13 @@ const COPY = {
   createInvoiceNote: ["For goods already shipped", "按已发出的货物开票"],
 } as const;
 
-// The secondary button of the detail page it sits on (listLayout.tsx).
-const buttonClass = listButtonClass.secondary;
-
-function EntryButton({ testId, label, note, to, showNote }: { testId: string; label: string; note: string; to: string; showNote: boolean }) {
+// The secondary button of the detail page it sits on (listLayout.tsx), or its
+// blue one where recording the invoice is the next step.
+function EntryButton({ testId, label, note, to, showNote, primary = false }: { testId: string; label: string; note: string; to: string; showNote: boolean; primary?: boolean }) {
   const navigate = useNavigate();
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <button type="button" data-testid={testId} className={buttonClass} onClick={() => navigate(to)}>
+      <button type="button" data-testid={testId} className={primary ? listButtonClass.primary : listButtonClass.secondary} onClick={() => navigate(to)}>
         <FilePlus2 size={13} />
         {label}
       </button>
@@ -37,14 +36,14 @@ function EntryButton({ testId, label, note, to, showNote }: { testId: string; la
 }
 
 // "Record bill" on a purchase order or a posted receipt.
-export function RecordBillAction({ purchaseOrderId, receiptId, showNote = false }: { purchaseOrderId?: string; receiptId?: string; showNote?: boolean }) {
+export function RecordBillAction({ purchaseOrderId, receiptId, showNote = false, primary = false }: { purchaseOrderId?: string; receiptId?: string; showNote?: boolean; primary?: boolean }) {
   const { language } = useI18n();
   const tr = (key: keyof typeof COPY) => COPY[key][language === "en-US" ? 0 : 1];
   const permissions = usePermissionSet();
   const canOpenRoute = useRouteAvailability();
   const source = receiptId ? `receipt=${encodeURIComponent(receiptId)}` : purchaseOrderId ? `po=${encodeURIComponent(purchaseOrderId)}` : "";
   if (!source || !permissions?.has("finance.supplier_invoice.create") || !canOpenRoute("procurement:bill-new")) return null;
-  return <EntryButton testId="record-bill" label={tr("recordBill")} note={tr("recordBillNote")} to={`/app/procurement/bills/new?${source}`} showNote={showNote} />;
+  return <EntryButton testId="record-bill" label={tr("recordBill")} note={tr("recordBillNote")} to={`/app/procurement/bills/new?${source}`} showNote={showNote} primary={primary} />;
 }
 
 // "Create invoice" on a sales order or a posted shipment.

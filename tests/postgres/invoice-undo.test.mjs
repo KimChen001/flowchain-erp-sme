@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test, { after, before } from 'node:test'
 import { backfillTenantAuthorization } from '../../server/auth/authorization-backfill.mjs'
 import { createPrismaClient } from '../../server/persistence/prisma-client.mjs'
+import { createReceivingWorkbenchQueryService } from '../../server/domain/receiving-workbench-query-service.mjs'
 import { handleOperationalFinanceRoute } from '../../server/routes/operational-finance.routes.mjs'
 
 // Undoing an invoice before money is final (order changes and reverse flows
@@ -162,10 +163,16 @@ test('an approval nothing has followed goes back to the match, and its bill to p
 
 test('an invoice whose approval was reversed can be cancelled', async () => {
   const id = await approvedBill('B')
+  await prisma.userWarehouseScope.create({ data: { id: 'iu-admin-scope', tenantId, userId: users.admin.id, warehouseId: 'IU-WH', accessLevel: 'operate' } })
+  const receiving = createReceivingWorkbenchQueryService({ prisma })
+  const offered = async (key = 'admin') => (await receiving.getReceivingDetail({ receivingDocumentId: 'IU-GRN-B' }, { identity: { authenticated: true, tenantId, userId: users[key].id, role: users[key].role } })).availableActions.canRecordInvoice
+  assert.equal(await offered(), false)
   assert.equal((await reverse(id, 'iu-b-reverse')).status, 200)
   await done('admin', `${bills}/${id}/cancel`, { expectedVersion: await versionOf(id), reason: 'Sent twice', idempotencyKey: 'iu-b-cancel' })
   assert.equal((await invoiceRow(id)).status, 'cancelled')
   assert.equal((await payableOf(id)).status, 'cancelled')
+  // The receipt's page offers recording its invoice again only now.
+  assert.equal(await offered(), true)
 })
 
 test('a payment, a hold or an accounting export keeps the approval', async () => {

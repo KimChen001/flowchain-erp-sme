@@ -118,7 +118,6 @@ test("a supplier invoice is credited for a price error, then in full as a duplic
   await page.getByTestId("credit-approve-dialog-confirm").click();
   await expect(page.getByTestId("credit-status")).toHaveText("Approved");
   await page.getByTestId("credit-invoice-link").click();
-  await expect(page.getByTestId("supplier-invoice-no-actions")).toHaveText("Fully credited. Nothing else to do.");
   await expect(page.getByTestId("supplier-invoice-status")).toHaveText("Credited");
   await expect(page.getByTestId("invoice-create-credit")).toHaveCount(0);
   await shot(page, "en-invoice-credited");
@@ -176,7 +175,6 @@ test("a customer invoice cancelled by a credit note leaves its shipment to be in
   expect(await left()).toBe(10);
 
   await page.getByTestId("credit-invoice-link").click();
-  await expect(page.getByTestId("customer-invoice-no-actions")).toHaveText("已全额贷记，无需其他操作。");
   await expect(page.getByTestId("customer-invoice-status")).toHaveText("已全额贷记");
   await expect(page.getByTestId("invoice-create-credit")).toHaveCount(0);
   await shot(page, "zh-invoice-credited");
@@ -193,7 +191,7 @@ test("someone without credit notes is offered none", async ({ page }) => {
   const api = await signIn(page, "viewer@example.com");
   const invoice = (await api("get", "/api/finance/supplier-invoices")).items.find((row: { invoiceNumber: string }) => row.invoiceNumber === "UI-BILL-REASON");
   await page.goto(`/app/procurement/bills/${invoice.id}`);
-  await expect(page.getByTestId("supplier-invoice-actions")).toBeVisible();
+  await expect(page.getByTestId("supplier-invoice-facts")).toBeVisible();
   await expect(page.getByTestId("invoice-create-credit")).toHaveCount(0);
   await page.goto(`/app/finance/credits/new?invoice=${invoice.id}`);
   await expect(page.getByTestId("credit-not-possible")).toBeVisible();

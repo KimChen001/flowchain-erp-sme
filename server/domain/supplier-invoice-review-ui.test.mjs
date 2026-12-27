@@ -143,7 +143,7 @@ test('the new invoice form never says "No receipt yet" above listed receipts and
 
 test('the invoice page shows its dates, payment state and next step, and returns to payables', () => {
   const screens = read('src/modules/finance/SupplierInvoiceScreens.tsx')
-  for (const testId of ['supplier-invoice-date', 'supplier-invoice-due-date', 'supplier-invoice-total-fact', 'supplier-invoice-currency-fact', 'supplier-invoice-pay', 'supplier-invoice-next', 'back-to-payables']) assert.match(screens, new RegExp(`data-testid="${testId}"`))
+  for (const testId of ['supplier-invoice-date', 'supplier-invoice-due-date', 'supplier-invoice-total-fact', 'supplier-invoice-pay', 'supplier-invoice-next', 'back-to-payables']) assert.match(screens, new RegExp(`data-testid="${testId}"`))
   assert.match(screens, /data\.paymentStatus \?\? \(payable && \["settled", "partially_settled"\]\.includes\(payable\.status\) \? payable\.status : null\)/)
   assert.match(screens, /const shownStatus = shownBillStatus\(\{ \.\.\.data, paymentStatus \}\)/)
   // One heading for the payments: the status, the payable's number and what is owed.
@@ -236,8 +236,18 @@ test('a payable opened from the payables list starts at the payment card, and ph
   assert.match(screens, /if \(!fromPayables \|\| !data\?\.payable \|\| scrolledToPayable\.current\) return;/)
   assert.match(screens, /getElementById\("supplier-invoice-payable"\)\?\.scrollIntoView\(\{ block: "start" \}\)/)
   assert.match(screens, /const phoneTapClass = "max-sm:inline-flex max-sm:min-h-9 max-sm:items-center"/)
-  for (const testId of ['supplier-invoice-variance-actions', 'supplier-invoice-variance-match', 'supplier-invoice-next'])
-    assert.match(screens, new RegExp(`\\$\\{phoneTapClass\\}\`\\} data-testid="${testId}"`), testId)
+  assert.match(screens, /\$\{phoneTapClass\}`\} data-testid="supplier-invoice-next"/)
+})
+
+test('a difference to review stands above the lines, said once, with no coloured box', () => {
+  const screens = read('src/modules/finance/SupplierInvoiceScreens.tsx')
+  const page = screens.slice(screens.indexOf('data-testid="supplier-invoice-detail"'))
+  assert.match(screens, /const matchFirst = data\.status === "exception";/)
+  assert.ok(page.indexOf('{matchFirst && matchCard}') < page.indexOf('supplier-invoice-lines-table'))
+  assert.ok(page.indexOf('{!matchFirst && matchCard}') > page.indexOf('supplier-invoice-lines-table'))
+  assert.doesNotMatch(screens, /VarianceReason|border-amber-200 bg-amber-50 p-3 text-sm text-amber-900/)
+  // "Paid" and "Credited" are the status; no sentence repeats them.
+  for (const file of [screens, read('src/modules/finance/OperationalFinanceO2cWorkbench.tsx')]) assert.doesNotMatch(file, /Nothing else to do|invoice-no-actions/)
 })
 
 test('Chinese copy puts no space after a full-width colon', () => {

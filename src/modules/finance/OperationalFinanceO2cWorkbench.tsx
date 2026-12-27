@@ -312,8 +312,6 @@ const DETAIL_COPY = {
   cancelledBecause: ["Cancelled: {reason}", "已取消：{reason}"],
   paymentReceived: ["Payment received · {amount}", "收款 · {amount}"],
   paymentVoided: ["Payment voided · {amount}", "收款已作废 · {amount}"],
-  paidInFull: ["Paid in full. Nothing else to do.", "已全额收款，无需其他操作。"],
-  fullyCredited: ["Fully credited. Nothing else to do.", "已全额贷记，无需其他操作。"],
   cancelDraft: ["Cancel draft", "取消草稿"],
   cancelInvoice: ["Cancel invoice", "取消发票"],
   cancelTitle: ["Cancel {number}?", "取消 {number}？"],
@@ -1338,12 +1336,9 @@ function InvoiceDetail() {
   const steps = actions.filter((action) => action !== "cancel");
   const canOpenDocument = documentStatuses.includes(data.status) && canOpenRoute("sales:invoice-document");
   // With no step of its own left, the invoice points to the receivable's:
-  // recording the payment, or nothing once it is paid in full. "No action is
-  // available" is said only when nothing at all is.
+  // recording the payment. Once paid or credited in full its status says so.
   const nextOnReceivable = !steps.length && receivableActions.includes("record_payment");
-  const paidInFull = !steps.length && receivable?.status === "settled";
   const mayCredit = mayCreateCredit && Boolean(receivable) && !["cancelled", "settled"].includes(receivable.status);
-  const nothingToDo = !actions.length && !canOpenDocument && !nextOnReceivable && !paidInFull;
   // A step done says so in a toast, then the page reloads.
   const done = (key: "toastSubmitted" | "toastApproved" | "toastIssued") => () => { toast.success(say(key, { number })); load(); };
   // Cancel an invoice that was never issued: a reason is required,
@@ -1411,13 +1406,11 @@ function InvoiceDetail() {
         </div>
         {/* The invoice's next step is the one blue button; beside it the document
             to send. What undoes or corrects the invoice is behind the dots. */}
-        <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="customer-invoice-actions">
+        <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="customer-invoice-actions">
             {steps.includes("submit") && <TwoStepAction label={t("finance.action.submit")} testId="customer-invoice-submit" oneStep previewUrl={`${base}/submit-preview`} runUrl={`${base}/submit`} payload={version} onDone={done("toastSubmitted")} />}
             {steps.includes("approve") && <TwoStepAction label={t("finance.action.approve")} testId="customer-invoice-approve" oneStep previewUrl={`${base}/approve-preview`} runUrl={`${base}/approve`} payload={version} onDone={done("toastApproved")} />}
             {steps.includes("issue") && <TwoStepAction label={t("finance.action.issue")} testId="customer-invoice-issue" oneStep previewUrl={`${base}/issue-preview`} runUrl={`${base}/issue`} payload={version} onDone={done("toastIssued")} />}
             {nextOnReceivable && <button type="button" onClick={goToPayment} className={listButtonClass.primary} data-testid="customer-invoice-pay">{t("finance.action.record_receivable_payment")}</button>}
-            {paidInFull && <span className="text-xs text-slate-500" data-testid="customer-invoice-no-actions">{say(fullyCredited(receivable) ? "fullyCredited" : "paidInFull")}</span>}
-            {nothingToDo && <span className="text-xs text-slate-500" data-testid="customer-invoice-no-actions">{t("finance.noActions")}</span>}
             {canOpenDocument && (
               <Link data-testid="customer-invoice-open-document" to={`/app/sales/invoices/${encodeURIComponent(data.id)}/document`} className={listButtonClass.secondary}>
                 <FileText size={13} />{t("documents.openInvoice")}

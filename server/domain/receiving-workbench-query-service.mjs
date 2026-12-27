@@ -15,6 +15,8 @@ import {
 import { assertWarehouseAccess, hasWarehouseAccess, resolveProvisionedActor } from './pilot-identity.mjs'
 import { isPurchaseOrderLineClosed } from './open-purchase-order.mjs'
 import { assertAuthorized, can } from '../auth/authorization-service.mjs'
+import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from './procurement-status-authority.mjs'
+import { lessReleasedGoods } from './return-quantity-ledger.mjs'
 
 const ZERO = 0n
 const text = (value = '') => String(value ?? '').trim()
@@ -80,6 +82,21 @@ async function loadOtherPostedReceipts(prisma, tenantId, grn) {
     where: { tenantId, poId: grn.poId, postingStatus: 'posted', id: { not: grn.id } },
     select: { id: true, poId: true, postingStatus: true, postedAt: true, createdAt: true, lines: { select: { purchaseOrderLineId: true, acceptedQty: true } } },
   })
+}
+
+// Whether goods of this posted receipt still wait for a supplier invoice: a
+// line of its order received more, over every posted receipt, than its invoices
+// claim (the bill form's own count, operational-finance-read-service.mjs).
+async function waitsForInvoice(prisma, tenantId, grn, otherReceipts) {
+  const lineIds = [...new Set(grn.lines.map((line) => line.purchaseOrderLineId).filter(Boolean))]
+  if (!lineIds.length) return true
+  const add = (totals, rows, quantity) => rows.reduce((sum, row) => sum.set(row.purchaseOrderLineId, (sum.get(row.purchaseOrderLineId) || ZERO) + receivingDecimalUnits(quantity(row) ?? '0')), totals)
+  const received = add(new Map(), [grn, ...otherReceipts].flatMap((doc) => doc.lines), (line) => line.acceptedQty)
+  const billed = add(new Map(), await lessReleasedGoods({ prisma, tenantId, sourceDocumentType: 'ReceivingDocument', lines: await prisma.supplierInvoiceLine.findMany({
+    where: { purchaseOrderLineId: { in: lineIds }, supplierInvoice: { tenantId, status: { in: [...RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES] } } },
+    select: { id: true, purchaseOrderLineId: true, quantity: true },
+  }) }), (line) => line.quantity)
+  return lineIds.some((id) => (received.get(id) || ZERO) > (billed.get(id) || ZERO))
 }
 
 // Which receipts were posted before this one: by posting time, then creation
@@ -242,6 +259,8 @@ export function createReceivingWorkbenchQueryService({ prisma, capabilities = {}
       canPost: operation === 'post' && allowed,
       canReverse: operation === 'reverse' && allowed,
       canViewReversal: grn.postingStatus === 'reversed',
+      canRecordInvoice: grn.postingStatus === 'posted' && can({ actor, permission: 'finance.supplier_invoice.create', tenantId: actor.tenantId })
+        && await waitsForInvoice(prisma, scope.tenantId, grn, otherReceipts),
       primaryAction: grn.postingStatus === 'reversed' ? 'view_reversal' : allowed || reversalExplained ? operation : null,
       blockingReasonCodes: [...new Set(blockingReasonCodes)],
     })
