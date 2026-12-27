@@ -386,7 +386,7 @@ After posting:
 - **⋯ › Print receive sheet** prints a receipt, page by page with "Page n of m".
 
 **6. Supplier invoice.**
-- Supplier invoices are under **Purchasing › Supplier invoices**. Choose **Record supplier invoice** on a posted receipt, or **New supplier invoice**.
+- Supplier invoices are under **Purchasing › Supplier invoices**. Choose **Record supplier invoice** on a posted receipt (offered until what arrived is invoiced), or **New supplier invoice**.
 - Enter the supplier's own invoice number, the dates and the invoiced lines, then **Preview** and **Create draft**.
 - An invoice can be recorded before the goods arrive. It then waits for **Link receipt**.
 - FlowChain flags an invoice that looks like a duplicate.
@@ -398,7 +398,7 @@ After posting:
 3. Each line is checked on its own, and differences never offset each other:
    - **Quantity:** what the invoice bills on a purchase order line against what every posted receipt of that line brought in, less what other invoices claim on it. The default tolerance is 0.
    - **Price:** the line's price difference passes within the larger of the unit price tolerances over the quantity and the line amount tolerance: by default the larger of 2 % of the line and 1 currency unit. A difference beyond it is one price exception, never also an amount exception.
-4. Anything else is a **Match exception**: the invoice page says why first, with **Open the three-way match**.
+4. Anything else is a **Match exception**: each difference stands at the top of the invoice page, above its lines. **Three-way match** there opens the whole match.
 5. Review each difference with a written resolution:
    - A price difference: **Approve difference** or **Reject difference**.
    - A quantity difference cannot be approved for payment. Reject it; or wait for the goods and choose **Match again**; or choose **Accept at received quantity**, and the amount to pay then leaves out what was not received.

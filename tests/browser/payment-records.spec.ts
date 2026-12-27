@@ -155,10 +155,10 @@ test("a customer payment settles the receivable of an issued invoice", async ({ 
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: /Customer payment of .+ recorded|已登记收款 / })).toBeVisible();
   await expect(receivable.getByTestId("payment-row")).toHaveCount(1);
   await expect(receivable).toContainText(/Paid|已结清/);
-  // Paid in full shows on the invoice itself, with nothing else to do, and in its history.
+  // Paid in full shows on the invoice itself, once, and in its history.
   await expect(page.getByTestId("customer-invoice-status")).toContainText(/Paid|已结清/);
   await expect(page.getByTestId("customer-invoice-status")).not.toContainText(/Issued|已开具/);
-  await expect(page.getByTestId("customer-invoice-no-actions")).toContainText(/Paid in full|已全额收款/);
+  await expect(page.getByTestId("customer-invoice-pay")).toHaveCount(0);
   await page.getByTestId("customer-invoice-history-toggle").click();
   await expect(page.getByTestId("customer-invoice-history-payment")).toContainText("WIRE-77");
 

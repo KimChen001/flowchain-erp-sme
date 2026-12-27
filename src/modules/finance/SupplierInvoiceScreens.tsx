@@ -802,7 +802,6 @@ function DuplicateChecks({ invoice, checks, canDismiss, onDone }: { invoice: { i
 
 // One line of the three-way match, as the procurement read model returns it.
 // priceVariance is the price difference over the invoiced quantity.
-type VarianceLine = { sku?: string; itemName?: string; unit?: string; status?: string; invoicedQty?: number | null; receivedQty?: number | null; poUnitPrice?: number | null; invoiceUnitPrice?: number | null; priceVariance?: number | null; varianceAmount?: number | null };
 
 // A money amount with its sign: +$0.14, −$0.05.
 const signedMoney = (value: number, currency: unknown, locale: string) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${money(Math.abs(value), currency, locale)}`;
@@ -818,61 +817,6 @@ const goToApprove = () => {
   actions?.scrollIntoView({ behavior: "smooth", block: "center" });
   actions?.querySelector<HTMLElement>('[data-testid="invoice-approve"]')?.focus({ preventScroll: true });
 };
-
-// Why a bill is in exception, at the top of the page: the recorded variance
-// and, when the three-way match can be read, each line that differs from the
-// purchase order or the receipt: the price per unit and over the line. Each
-// difference is approved or rejected under Three-way match below.
-function VarianceReason({ invoice }: { invoice: { id: string; version?: number; currency?: string; varianceAmount?: string | number | null } }) {
-  const { language, locale, formatNumber } = useI18n();
-  const say = (english: string, chinese: string) => (language === "en-US" ? english : chinese);
-  const matchId = `MATCH-${invoice.id}`;
-  const [lines, setLines] = useState<VarianceLine[]>([]);
-  useEffect(() => {
-    let alive = true;
-    apiJson<{ document?: { lines?: VarianceLine[] } }>(`/api/procurement/documents/threeWayMatch/${encodeURIComponent(matchId)}`)
-      .then((payload) => { if (alive) setLines((payload.document?.lines || []).filter((line) => line.status && line.status !== "matched")); })
-      // Without the match (no permission, or none recorded) the recorded variance is shown alone.
-      .catch(() => { if (alive) setLines([]); });
-    return () => { alive = false; };
-  }, [matchId, invoice.version]);
-  const amount = (value: unknown) => money(value, invoice.currency, locale);
-  const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-  const quantity = (value: number | null | undefined, unit?: string) => (finite(value) ? `${formatNumber(value)}${unit ? ` ${unitLabel(unit, language, value)}` : ""}` : "—");
-  const lineText = (line: VarianceLine) => {
-    const item = line.sku || line.itemName || say("A line", "某行");
-    const unit = line.unit ? unitLabel(line.unit, language, 1) : say("unit", "单位");
-    // The difference per unit, and over the invoiced quantity.
-    const perUnit = finite(line.invoiceUnitPrice) && finite(line.poUnitPrice) ? Math.round((line.invoiceUnitPrice - line.poUnitPrice) * 10000) / 10000 : null;
-    const overLine = finite(line.priceVariance) ? line.priceVariance : finite(perUnit) && finite(line.invoicedQty) ? perUnit * line.invoicedQty : null;
-    const perUnitText = perUnit === null ? "" : signedMoney(perUnit, invoice.currency, locale);
-    const overLineText = overLine === null ? "" : signedMoney(overLine, invoice.currency, locale);
-    const priceDifference = perUnit === null || perUnit === 0
-      ? ""
-      : overLine === null
-        ? say(` (${perUnitText}/${unit})`, `（每${unit} ${perUnitText}）`)
-        : say(` (${perUnitText}/${unit}, ${overLineText} in total)`, `（每${unit} ${perUnitText}，合计 ${overLineText}）`);
-    const price = say(`invoice price ${amount(line.invoiceUnitPrice)}, PO price ${amount(line.poUnitPrice)}`, `发票单价 ${amount(line.invoiceUnitPrice)}，订单单价 ${amount(line.poUnitPrice)}`) + priceDifference;
-    const qty = say(`invoiced ${quantity(line.invoicedQty, line.unit)}, received ${quantity(line.receivedQty, line.unit)}`, `开票 ${quantity(line.invoicedQty, line.unit)}，已收 ${quantity(line.receivedQty, line.unit)}`);
-    const parts = line.status === "price_variance" ? [price] : line.status === "quantity_variance" ? [qty] : line.status === "price_and_quantity_variance" ? [price, qty] : [];
-    // An amount difference with no price or quantity part: the line total.
-    const difference = !parts.length && finite(line.varianceAmount) && line.varianceAmount ? say(` (${signedMoney(line.varianceAmount, invoice.currency, locale)})`, `（${signedMoney(line.varianceAmount, invoice.currency, locale)}）`) : "";
-    return `${item}${say(": ", "：")}${parts.join(say("; ", "；")) || say("differs from the purchase order", "与采购订单不一致")}${difference}`;
-  };
-  const recorded = Number(invoice.varianceAmount || 0);
-  return (
-    <div className="mt-4 space-y-1 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-testid="supplier-invoice-variance-reason">
-      <div className="font-medium">{recorded ? say(`This invoice differs from the purchase order or receipt by ${amount(recorded)}.`, `该发票与采购订单或收货相差 ${amount(recorded)}。`) : say("This invoice differs from the purchase order or receipt.", "该发票与采购订单或收货不一致。")}</div>
-      {lines.map((line, index) => <div key={index} className="text-xs" data-testid="supplier-invoice-variance-line">{lineText(line)}</div>)}
-      <div className="text-xs">{say("Review each difference under Three-way match below: approve it with a note, or reject it.", "请在下方「三单匹配」逐条复核差异：填写说明后批准或驳回。")}</div>
-      {/* Two links with room between them; each 36 px tall on a phone. */}
-      <div className="flex flex-wrap gap-x-4 text-xs">
-        <a href="#supplier-invoice-match" onClick={scrollToCard("supplier-invoice-match")} className={`font-semibold text-blue-600 hover:underline ${phoneTapClass}`} data-testid="supplier-invoice-variance-actions">{say("Go to the differences", "前往复核差异")}</a>
-        <Link to={`/app/procurement/three-way-match/${encodeURIComponent(matchId)}`} className={`font-semibold text-blue-600 hover:underline ${phoneTapClass}`} data-testid="supplier-invoice-variance-match">{say("Open the three-way match", "查看三单匹配")}</Link>
-      </div>
-    </div>
-  );
-}
 
 // ------------------------------------------------------------ match card
 
@@ -919,7 +863,6 @@ export const shownMatchStatus = (status: string, exceptions: Array<{ status: str
   status === "exception" && exceptions.length > 0 && exceptions.every((entry) => entry.status === "approved") ? "variance_approved" : status;
 
 const EXCEPTION_CHIPS: Record<string, { label: [string, string]; tone: StatusTone }> = {
-  open: { label: ["To review", "待复核"], tone: "warning" },
   approved: { label: ["Approved", "已批准"], tone: "success" },
   rejected: { label: ["Rejected", "已驳回"], tone: "danger" },
 };
@@ -977,8 +920,12 @@ export function MatchCard({ invoice, onDone, embedded = false }: { invoice: any;
       const unit = lineOf(entry)?.unit;
       return `${number > 0 ? "+" : "−"}${formatNumber(Math.abs(number))}${unit ? ` ${unitLabel(unit, language, Math.abs(number))}` : ""}`;
     }
+    const currency = entry.currency || invoice.currency;
     const unit = entry.exceptionType === "price" ? lineOf(entry)?.unit : null;
-    return `${signedMoney(number, entry.currency || invoice.currency, locale)}${unit ? `/${unitLabel(unit, language, 1)}` : ""}`;
+    // A price difference per unit, then over the invoiced quantity.
+    const quantity = entry.exceptionType === "price" ? Number(lines.find((row) => row.id === entry.matchLineId)?.invoiceQuantity || 0) : 0;
+    const overLine = quantity > 0 && quantity !== 1 ? say(`, ${signedMoney(quantity * number, currency, locale)} in total`, `，合计 ${signedMoney(quantity * number, currency, locale)}`) : "";
+    return `${signedMoney(number, currency, locale)}${unit ? `/${unitLabel(unit, language, 1)}` : ""}${overLine}`;
   };
   // Amount differences that follow from an open price difference on their line.
   const following = new Map(exceptions.flatMap((entry) => {
@@ -1005,8 +952,12 @@ export function MatchCard({ invoice, onDone, embedded = false }: { invoice: any;
   const Frame = embedded ? "div" : Card;
   return (
     <Frame className={embedded ? "space-y-2" : "space-y-3 p-5"} data-testid="supplier-invoice-match" id={embedded ? undefined : "supplier-invoice-match"}>
-      {!embedded && <div className="flex items-center justify-between gap-2"><h2 className="fc-section-title" style={{ color: A.label }}>{t("finance.threeWayMatch")}</h2><StatusChip status={shownStatus} /></div>}
-      {summary && <p className="text-sm text-slate-600" data-testid="supplier-invoice-match-summary">{summary}</p>}
+      {/* The page's status says Exception already. */}
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        {!embedded && <h2 className="fc-section-title" style={{ color: A.label }}><BusinessEntityLink entityType="three_way_match" entityId={`MATCH-${invoice.id}`}>{t("finance.threeWayMatch")}</BusinessEntityLink></h2>}
+        {summary && <p className="text-[13px] text-slate-600" data-testid="supplier-invoice-match-summary">{summary}</p>}
+        {!embedded && shownStatus !== "exception" && <span className="ml-auto self-center"><StatusChip status={shownStatus} /></span>}
+      </div>
       {followUpError && <Notice>{followUpError}</Notice>}
       {exceptions.map((entry) => {
         const chip = entry.acceptedAt === "received_quantity" ? ACCEPTED_AT_RECEIVED_CHIP : EXCEPTION_CHIPS[entry.status];
@@ -1016,7 +967,7 @@ export function MatchCard({ invoice, onDone, embedded = false }: { invoice: any;
         const causedBy = following.get(entry.id) || null;
         const shownDifference = difference(entry);
         return (
-          <div key={entry.id} className="space-y-2 rounded-xl bg-slate-50 p-3 text-sm" data-testid="match-exception" data-type={entry.exceptionType}>
+          <div key={entry.id} className="space-y-2 border-t border-slate-100 pt-3 text-sm" data-testid="match-exception" data-type={entry.exceptionType}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="font-medium">{sku ? `${sku} · ` : ""}{matchExceptionLabel(entry.exceptionType, language)}</div>
@@ -1025,7 +976,8 @@ export function MatchCard({ invoice, onDone, embedded = false }: { invoice: any;
                   {shownDifference && <> · {say("Difference", "差额")} {shownDifference}</>}
                 </div>
               </div>
-              {chip ? <ToneChip label={say(...chip.label)} tone={chip.tone} /> : <StatusChip status={entry.status} />}
+              {/* One still to review has its two buttons below. */}
+              {entry.status === "open" ? null : chip ? <ToneChip label={say(...chip.label)} tone={chip.tone} /> : <StatusChip status={entry.status} />}
             </div>
             {entry.resolution && <div className="text-xs text-slate-500">{entry.resolution}</div>}
             {entry.status === "open" && causedBy && (
@@ -1270,9 +1222,33 @@ export function SupplierInvoiceDetail() {
         ? say("Next: see the payable below", "下一步：查看下方应付款")
         : "";
   const matched = Boolean(data.match && matchClear(data.match));
-  const noDuplicates = Boolean(data.duplicateChecks && duplicatesClear(data.duplicateChecks));
-  // The facts fill their rows: four or five in one, six in two rows of three.
-  const factColumns = { 4: "sm:grid-cols-4", 5: "sm:grid-cols-5", 6: "sm:grid-cols-3 lg:grid-cols-6" }[4 + Number(matched) + Number(noDuplicates)];
+  // The differences stand above the lines until the invoice is approved: they
+  // are what is left to do. After that they are a record, below the lines.
+  const matchCard = data.match && !matchClear(data.match) ? <MatchCard invoice={data} onDone={load} /> : null;
+  const matchFirst = data.status === "exception";
+  const hasButton = actions.some((action) => ["submit", "match", "approve"].includes(action)) || (!invoiceSteps && (canPay || Boolean(nextOnPayable)));
+  const menu = (mayCredit || actions.includes("cancel") || actions.includes("reverse_approval")) && <RowMenu label={say("More", "更多")} testId="supplier-invoice-more">
+        {mayCredit && <CreateInvoiceCredit kind="supplier" invoiceId={data.id} />}
+      {/* Offered only while nothing has followed the approval (decision RV4). */}
+      {actions.includes("reverse_approval") && <ReasonedStep
+        previewUrl={`${base}/reverse-approval-preview`} runUrl={`${base}/reverse-approval`} version={version} testId="invoice-reverse-approval" tone="secondary"
+        label={say("Reverse approval", "撤销审批")} reasonLabel={say("Why is the approval reversed?", "为什么撤销审批？")} keep={say("Keep approval", "保留审批")}
+        title={say(`Reverse the approval of ${data.invoiceNumber}?`, `撤销 ${data.invoiceNumber} 的审批？`)}
+        description={say("It will no longer be payable. It can then be approved again or cancelled.", "该发票不再待付款，之后可以重新批准或取消。")}
+        done={say(`Approval of ${data.invoiceNumber} reversed`, `已撤销 ${data.invoiceNumber} 的审批`)}
+        failed={["The approval could not be reversed. Try again.", "撤销审批失败，请重试。"]}
+        onDone={load} onError={setActionError}
+      />}
+      {actions.includes("cancel") && <ReasonedStep
+        previewUrl={`${base}/cancel-preview`} runUrl={`${base}/cancel`} version={version} testId="invoice-cancel" tone="danger"
+        label={t("finance.action.cancel")} reasonLabel={t("finance.cancelReason")} keep={say("Keep invoice", "保留发票")}
+        title={say(`Cancel ${data.invoiceNumber}?`, `取消 ${data.invoiceNumber}？`)}
+        description={say("It will not be approved or paid. Its purchase order and receipt stay as they are.", "该发票将不会被批准或付款，其采购订单和收货单保持不变。")}
+        done={say(`Cancelled ${data.invoiceNumber}`, `已取消 ${data.invoiceNumber}`)}
+        failed={["The supplier invoice could not be cancelled. Try again.", "采购发票取消失败，请重试。"]}
+        onDone={load} onError={setActionError}
+      />}
+      </RowMenu>;
   const matchLink = (text: string) => <BusinessEntityLink entityType="three_way_match" entityId={`MATCH-${data.id}`}>{text}</BusinessEntityLink>;
   return (
     <div className="space-y-4" data-testid="supplier-invoice-detail">
@@ -1291,16 +1267,18 @@ export function SupplierInvoiceDetail() {
                   ? <ToneChip label={say("Variance approved, ready to approve", "差异已批准，待批准")} tone="warning" testId="supplier-invoice-ready-to-approve" />
                   : <StatusChip status={fullyCredited(payable) ? "credited" : shownStatus} />}
               </span>
+              {/* With no step of its own, the dots stand beside the number. */}
+              {!hasButton && menu}
             </div>
             <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="supplier-invoice-sources">
               {data.supplierName || "—"}
               {" · "}{t("finance.purchaseOrder")} {data.relatedPoId ? <BusinessEntityLink entityType="purchase_order" entityId={data.relatedPoId} number={data.relatedPoNumber || data.poNumber} /> : "—"}
               {" · "}{t("finance.receipt")} {data.relatedGrnId ? <BusinessEntityLink entityType="receiving_doc" entityId={data.relatedGrnId}>{data.relatedGrnNumber || data.relatedGrnId}</BusinessEntityLink> : data.awaitingReceipt ? <span className="font-medium text-amber-700">{t("finance.awaitingReceipt")}</span> : "—"}
-              {data.relatedPoId && !matched && <>{" · "}{matchLink(t("finance.threeWayMatch"))}</>}
+              {data.relatedPoId && !matched && !matchCard && <>{" · "}{matchLink(t("finance.threeWayMatch"))}</>}
             </p>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="supplier-invoice-actions" id="supplier-invoice-actions">
+        <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="supplier-invoice-actions" id="supplier-invoice-actions">
           {actions.includes("submit") && <TwoStepAction label={t("finance.action.submit")} testId="invoice-submit" oneStep previewUrl={`${base}/submit-preview`} runUrl={`${base}/submit`} payload={() => version} onDone={load} />}
           {/* An invoice the match held is matched again, e.g. after a late receipt (design audit L2-04). */}
           {actions.includes("match") && <TwoStepAction label={data.status === "exception" ? say("Match again", "重新匹配") : t("finance.action.match")} testId="invoice-match" oneStep previewUrl={`${base}/match-preview`} runUrl={`${base}/match`} payload={() => version} onDone={load} />}
@@ -1309,41 +1287,19 @@ export function SupplierInvoiceDetail() {
             ? <button type="button" className={listButtonClass.primary} onClick={(event) => { setPaying(true); scrollToCard("supplier-invoice-payable")(event); }} data-testid="supplier-invoice-pay">{t("finance.action.record_payment")}</button>
             : nextOnPayable
             ? <a href="#supplier-invoice-payable" onClick={scrollToCard("supplier-invoice-payable")} className={`self-center text-sm font-semibold text-blue-600 hover:underline ${phoneTapClass}`} data-testid="supplier-invoice-next">{nextOnPayable}</a>
-            : <span className="text-xs text-slate-500" data-testid="supplier-invoice-no-actions">{payable?.status === "settled" ? fullyCredited(payable) ? say("Fully credited. Nothing else to do.", "已全额贷记，无需其他操作。") : say("Paid in full. Nothing else to do.", "已全额付款，无需其他操作。") : t("finance.noActions")}</span>)}
-          {(mayCredit || actions.includes("cancel") || actions.includes("reverse_approval")) && <RowMenu label={say("More", "更多")} testId="supplier-invoice-more">
-            {mayCredit && <CreateInvoiceCredit kind="supplier" invoiceId={data.id} />}
-          {/* Offered only while nothing has followed the approval (decision RV4). */}
-          {actions.includes("reverse_approval") && <ReasonedStep
-            previewUrl={`${base}/reverse-approval-preview`} runUrl={`${base}/reverse-approval`} version={version} testId="invoice-reverse-approval" tone="secondary"
-            label={say("Reverse approval", "撤销审批")} reasonLabel={say("Why is the approval reversed?", "为什么撤销审批？")} keep={say("Keep approval", "保留审批")}
-            title={say(`Reverse the approval of ${data.invoiceNumber}?`, `撤销 ${data.invoiceNumber} 的审批？`)}
-            description={say("It will no longer be payable. It can then be approved again or cancelled.", "该发票不再待付款，之后可以重新批准或取消。")}
-            done={say(`Approval of ${data.invoiceNumber} reversed`, `已撤销 ${data.invoiceNumber} 的审批`)}
-            failed={["The approval could not be reversed. Try again.", "撤销审批失败，请重试。"]}
-            onDone={load} onError={setActionError}
-          />}
-          {actions.includes("cancel") && <ReasonedStep
-            previewUrl={`${base}/cancel-preview`} runUrl={`${base}/cancel`} version={version} testId="invoice-cancel" tone="danger"
-            label={t("finance.action.cancel")} reasonLabel={t("finance.cancelReason")} keep={say("Keep invoice", "保留发票")}
-            title={say(`Cancel ${data.invoiceNumber}?`, `取消 ${data.invoiceNumber}？`)}
-            description={say("It will not be approved or paid. Its purchase order and receipt stay as they are.", "该发票将不会被批准或付款，其采购订单和收货单保持不变。")}
-            done={say(`Cancelled ${data.invoiceNumber}`, `已取消 ${data.invoiceNumber}`)}
-            failed={["The supplier invoice could not be cancelled. Try again.", "采购发票取消失败，请重试。"]}
-            onDone={load} onError={setActionError}
-          />}
-          </RowMenu>}
+            : null)}
+          {hasButton && menu}
         </div>
         {actionError && <div className="mt-3"><Notice>{actionError}</Notice></div>}
         {/* The facts as the PO and request overviews show them: a grey label over a semibold value. */}
-        <dl className={`mt-4 grid grid-cols-2 gap-x-4 gap-y-3 ${factColumns}`} data-testid="supplier-invoice-facts">
+        <dl className={`mt-4 grid grid-cols-2 gap-x-4 gap-y-3 ${matched ? "sm:grid-cols-4" : "sm:grid-cols-3"}`} data-testid="supplier-invoice-facts">
           <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{say("Total", "合计")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-total-fact">{money(data.totalAmount, data.currency, locale)}</dd></div>
           <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.invoiceDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-date">{formatCalendarDay(data.invoiceDate, locale)}</dd></div>
           <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.dueDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-due-date">{formatCalendarDay(data.dueDate, locale)}</dd></div>
-          <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.currency")}</dt><dd className={FACT_VALUE} style={{ color: A.label }} data-testid="supplier-invoice-currency-fact">{data.currency || "—"}</dd></div>
           {matched && <div data-testid="supplier-invoice-match"><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.threeWayMatch")}</dt><dd className={FACT_VALUE}>{data.relatedPoId ? matchLink(say("Matched", "已匹配")) : say("Matched", "已匹配")}</dd></div>}
-          {noDuplicates && <div data-testid="supplier-invoice-duplicates"><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.duplicates.title")}</dt><dd className={FACT_VALUE} style={{ color: A.label }} title={t("finance.duplicates.none", { days: data.duplicateChecks.windowDays })} data-testid="duplicate-none">{say("None found", "未发现重复")}</dd></div>}
         </dl>
-        {inException && <VarianceReason invoice={data} />}
+        {/* Without the match to read, the recorded difference in one line. */}
+        {inException && !data.match && <p className="mt-3 text-[13px]" style={{ color: A.sub }} data-testid="supplier-invoice-variance-reason">{Number(data.varianceAmount) ? say(`Differs from the purchase order or receipt by ${money(data.varianceAmount, data.currency, locale)}.`, `与采购订单或收货相差 ${money(data.varianceAmount, data.currency, locale)}。`) : say("Differs from the purchase order or receipt.", "与采购订单或收货不一致。")}</p>}
         {data.awaitingReceipt && (
           <div className="mt-4 space-y-2" data-testid="supplier-invoice-awaiting-receipt">
             <Notice>{t("finance.awaitingReceiptNote")}</Notice>
@@ -1353,6 +1309,8 @@ export function SupplierInvoiceDetail() {
       </Card>
 
       {data.duplicateChecks && !duplicatesClear(data.duplicateChecks) && <DuplicateChecks invoice={data} checks={data.duplicateChecks} canDismiss={actions.includes("dismiss_duplicate")} onDone={load} />}
+
+      {matchFirst && matchCard}
 
       <Card className="overflow-hidden">
         <h2 className="sr-only">{t("finance.lines")}</h2>
@@ -1378,7 +1336,7 @@ export function SupplierInvoiceDetail() {
         </div>
       </Card>
 
-      {data.match && !matchClear(data.match) && <MatchCard invoice={data} onDone={load} />}
+      {!matchFirst && matchCard}
 
       <FoldList data-testid="supplier-invoice-records">
       {payable && (
