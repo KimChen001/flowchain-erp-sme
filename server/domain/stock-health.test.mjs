@@ -101,6 +101,7 @@ test('a stock filter narrows the figures and the charts to the same items', () =
 })
 
 test('chosen items on hand without a price have no known value, not a value of zero', () => {
+  assert.equal(summarizeStockHealth([], FACTS, { chosen: true }).coverDays, 0)
   const health = summarizeStockHealth([{ id: 'FREE', quantity: 7 }], FACTS, { chosen: true })
   assert.deepEqual([health.value, health.unsoldValue, health.coverDays, health.withoutPrice], [null, null, null, 1])
 })

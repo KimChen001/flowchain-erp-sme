@@ -103,7 +103,8 @@ export function summarizeStockHealth(rows = [], facts = null, { chosen = false }
     currency: facts.currency,
     value,
     withoutPrice,
-    coverDays: value !== null && costPerDay > 0 ? Math.round(value / costPerDay) : null,
+    // Nothing on hand lasts no days, whether or not the items sell.
+    coverDays: value === 0 ? 0 : value !== null && costPerDay > 0 ? Math.round(value / costPerDay) : null,
     unsoldValue: value === null ? null : total(unsold),
     cover: [...cover, { name: NOT_SOLD, value: total(unsold) }],
     classes: CLASSES.map((abc) => {
