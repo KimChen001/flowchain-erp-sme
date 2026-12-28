@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { RecordNotes } from "../record/RecordNotes";
 import { Plus } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { formatCalendarDay, formatLocaleAmount } from "../../lib/format";
@@ -285,6 +286,7 @@ export function CustomerRelatedRecords({ customer, owed }: { customer: CustomerS
   const showBalance = owed.state !== "hidden";
   return (
     <div className="space-y-4" data-testid="customer-related-records">
+      <RecordNotes type="customer" id={customer.id} />
       {orders.state !== "hidden" && (
         <ListCard
           title={text("orders")}

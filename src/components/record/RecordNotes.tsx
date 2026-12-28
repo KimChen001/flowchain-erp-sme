@@ -12,7 +12,7 @@ import { createSecureClientMutationId } from "../../lib/client-id";
 // supplier said on the phone. One line among the record's other lines, with
 // the newest note on it; opened, a place to write and the notes, newest first.
 
-export type NotedRecord = "purchase_request" | "rfq" | "purchase_order" | "sales_order";
+export type NotedRecord = "purchase_request" | "rfq" | "purchase_order" | "sales_order" | "supplier" | "customer";
 type Note = { id: string; body: string; author: string; createdAt: string; mine: boolean };
 type Say = (en: string, zh: string) => string;
 const MAX_LENGTH = 2000;

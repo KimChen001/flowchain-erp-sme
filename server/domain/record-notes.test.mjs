@@ -32,10 +32,12 @@ test('the assistant is given the newest three notes, short, as words of colleagu
   assert.deepEqual(notesInAnswer(await notesForAssistant({ tenantId: 't', prisma: {} }, 'purchase_order', 'PO-1')), {})
 })
 
-test('the four record pages show the notes, and a note is never part of what a supplier gets', () => {
+test('the record pages show the notes, and a note is never part of what a supplier gets', () => {
   assert.match(read('src/modules/purchasing/Page.tsx'), /<RecordNotes type="purchase_order"/)
   assert.match(read('src/modules/purchase-requests/CanonicalProcurementPanel.tsx'), /<RecordNotes type="purchase_request"/)
   assert.match(read('src/modules/procurement/CanonicalRfqDetailPage.tsx'), /<RecordNotes type="rfq"/)
   assert.match(read('src/modules/sales/OutboundWorkbench.tsx'), /useRecordNotes\("sales_order"/)
+  assert.match(read('src/modules/srm/Page.tsx'), /<RecordNotes type="supplier"/)
+  assert.match(read('src/components/business/CustomerRelatedRecords.tsx'), /<RecordNotes type="customer"/)
   for (const path of ['src/modules/procurement/RfqSupplierMessageButton.tsx', 'src/modules/purchasing/supplierReply/supplierReplyCopy.ts']) assert.doesNotMatch(read(path), /record-notes|RecordNote/)
 })

@@ -33,6 +33,8 @@ async function workspace(tag) {
   await prisma.rfq.create({ data: { id: id('rfq'), tenantId, number: id('RFQ'), title: 'Quotes', status: 'draft' } })
   await prisma.purchaseOrder.create({ data: { id: id('po'), tenantId, number: id('PO'), status: 'draft' } })
   await prisma.salesOrder.create({ data: { id: id('so'), tenantId, orderNumber: id('SO'), customerName: 'Shop', currency: 'USD' } })
+  await prisma.supplier.create({ data: { id: id('sup'), tenantId, code: id('SUP'), name: 'Acme', status: 'active' } })
+  await prisma.runtimeRecord.create({ data: { id: id('row'), tenantId, namespace: 'master-data.customers', recordKey: id('SHOP'), payload: { id: id('cust'), code: id('SHOP'), name: 'Shop', status: 'active' } } })
   const as = async (name) => {
     const call = async (method, path, body, token) => {
       const response = await fetch(`${base}${path}`, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })
@@ -51,7 +53,7 @@ const listOf = (type, id) => `/api/record-notes?${new URLSearchParams({ type, id
 test('a note is written once, read by colleagues, and removed by its author only', async () => {
   const w = await workspace('a')
   const ann = await w.as('ann'), bo = await w.as('bo'), vi = await w.as('vi')
-  for (const [type, key] of [['purchase_request', 'pr'], ['rfq', 'rfq'], ['purchase_order', 'po'], ['sales_order', 'so']]) {
+  for (const [type, key] of [['purchase_request', 'pr'], ['rfq', 'rfq'], ['purchase_order', 'po'], ['sales_order', 'so'], ['supplier', 'sup'], ['customer', 'cust']]) {
     assert.deepEqual((await ann('GET', listOf(type, w.id(key)))).body, { notes: [], canWrite: true }, type)
     const id = randomUUID(), note = { type, recordId: w.id(key), id, body: '  Supplier promised Friday by phone.\nAsk again Monday.  ' }
     const added = await ann('POST', '/api/record-notes', note)
@@ -81,6 +83,7 @@ test('a note needs words, a record of this workspace, and a signed-in reader', a
   assert.equal((await ann('POST', '/api/record-notes', note)).status, 201)
   const refused = async (call, ...args) => { const { status, body } = await call(...args); return [status, body.code] }
   assert.deepEqual(await refused(stranger, 'GET', listOf('purchase_order', one.id('po'))), [404, 'RECORD_NOTE_RECORD_NOT_FOUND'])
+  for (const [type, key] of [['supplier', 'sup'], ['customer', 'cust']]) assert.deepEqual(await refused(stranger, 'GET', listOf(type, one.id(key))), [404, 'RECORD_NOTE_RECORD_NOT_FOUND'])
   assert.deepEqual(await refused(stranger, 'POST', '/api/record-notes', { ...note, id: randomUUID() }), [404, 'RECORD_NOTE_RECORD_NOT_FOUND'])
   assert.deepEqual(await refused(stranger, 'DELETE', `/api/record-notes/${note.id}`), [404, 'RECORD_NOTE_NOT_FOUND'])
   // An id already used elsewhere is refused, and says nothing of whose it is.

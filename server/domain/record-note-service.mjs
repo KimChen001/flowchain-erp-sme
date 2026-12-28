@@ -3,7 +3,7 @@ import { permissionCatalog } from '../auth/permission-catalog.mjs'
 import { canReadProcurementDocument, procurementReadAccessFor } from './procurement-read-access.mjs'
 
 // Notes people write on a record for their colleagues: why it was ordered,
-// what the supplier said on the phone. A note never changes the record and is
+// what the supplier said on the phone, whom to call before a delivery. A note never changes the record and is
 // never sent to a supplier or customer.
 //   Read: whoever may read the record.
 //   Write: they, unless their role only reads (the read-only viewer).
@@ -14,11 +14,17 @@ const LIST_MAX = 200
 const text = (value) => String(value ?? '').trim()
 const fail = (status, code, message) => { throw Object.assign(new Error(message), { status, code }) }
 const procurement = (type) => (actor) => canReadProcurementDocument(type, procurementReadAccessFor(actor))
+// Suppliers and customers are read by everyone in the workspace, as their
+// lists are (master-data.routes.mjs).
+const everyone = (actor) => Boolean(actor?.tenantId)
 const KINDS = Object.freeze({
   purchase_request: { table: 'purchaseRequest', readable: procurement('pr') },
   rfq: { table: 'rfq', readable: procurement('rfq') },
   purchase_order: { table: 'purchaseOrder', readable: procurement('po') },
   sales_order: { table: 'salesOrder', readable: (actor) => can({ actor, permission: 'sales_order.read', tenantId: actor.tenantId }) },
+  supplier: { table: 'supplier', readable: everyone },
+  // Customers are kept as runtime records, under their own id.
+  customer: { table: 'runtimeRecord', readable: everyone, where: (id) => ({ namespace: 'master-data.customers', OR: [{ payload: { path: ['id'], equals: id } }, { id }] }) },
 })
 const WRITE_CODES = permissionCatalog.filter(({ action }) => !action.startsWith('read')).map(({ code }) => code)
 const mayWrite = (actor) => WRITE_CODES.some((permission) => can({ actor, permission, tenantId: actor.tenantId }))
@@ -46,9 +52,9 @@ export function createRecordNoteService({ prisma, now = () => new Date() }) {
     const kind = Object.hasOwn(KINDS, text(type)) ? KINDS[text(type)] : null
     if (!kind || !text(id)) fail(404, 'RECORD_NOTE_RECORD_NOT_FOUND', 'Record not found.')
     if (!kind.readable(actor)) fail(403, 'PERMISSION_DENIED', 'You cannot read this record.')
-    const record = await prisma[kind.table].findFirst({ where: { id: text(id), tenantId: actor.tenantId }, select: { id: true } })
+    const record = await prisma[kind.table].findFirst({ where: { tenantId: actor.tenantId, ...(kind.where ? kind.where(text(id)) : { id: text(id) }) }, select: { id: true } })
     if (!record) fail(404, 'RECORD_NOTE_RECORD_NOT_FOUND', 'Record not found.')
-    return { recordType: text(type), recordId: record.id }
+    return { recordType: text(type), recordId: text(id) }
   }
   const shown = (row, actor) => ({ id: row.id, body: row.body, author: row.author?.name || row.author?.email || '', createdAt: row.createdAt.toISOString(), mine: row.authorId === actor.user.id })
   const withAuthor = { author: { select: { name: true, email: true } } }

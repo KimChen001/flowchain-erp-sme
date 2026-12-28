@@ -414,7 +414,7 @@ const recordHistory = defineAiTool({
         take: HISTORY_READ + 1,
       }),
       order ? context.prisma.supplierReply.count({ where: { tenantId: context.tenantId, purchaseOrderId: found.id, state: { not: 'superseded' } } }) : null,
-      ['purchase_order', 'sales_order'].includes(found.kind) ? notesForAssistant(context, found.kind, found.id) : null,
+      ['purchase_order', 'sales_order', 'supplier'].includes(found.kind) ? notesForAssistant(context, found.kind, found.id) : null,
     ])
     const rows = array(read).slice(0, HISTORY_READ)
     const named = [...new Set(rows.filter(isReplyRow).map((row) => text(row.metadata.replyId)))]

@@ -47,7 +47,7 @@ Off unless `FLOWCHAIN_STANDING_INSTRUCTIONS` is `true`: every route then answers
 | `POST` | `/api/automation-rules/:id/switch` | Write | `AutomationRule` | On or off; audit | On is the owner's, and needs a new dry run. |
 | `POST` | `/api/automation-rules/:id/run` | Write | reorder list | Draft purchase requests with `source` `automation`, one `AutomationRun`; audit | Owner only. The same `requestKey` is the same run. |
 | `GET` | `/api/automation-rules/:id/runs` | Read | `AutomationRun` | None | The last 30 runs. |
-| `GET` | `/api/record-notes?type=&id=` | Read | `RecordNote` | None | Notes on one purchase request, RFQ, purchase order or sales order, for whoever may read that record. |
+| `GET` | `/api/record-notes?type=&id=` | Read | `RecordNote` | None | Notes on one purchase request, RFQ, purchase order, sales order, supplier or customer, for whoever may read that record. |
 | `POST` | `/api/record-notes` | Write | `RecordNote` | Creates one; audit | The page sends the note's id, so a repeated request is one note. A role that only reads cannot write. |
 | `DELETE` | `/api/record-notes/:id` | Write | `RecordNote` | Marks it removed; audit | Its author only. |
 
