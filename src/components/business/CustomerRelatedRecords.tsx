@@ -276,7 +276,7 @@ export function CustomerRelatedRecords({ customer, owed }: { customer: CustomerS
     return values.reduce<bigint>((sum, value) => sum + (value as bigint), 0n);
   };
   const empty = (colSpan: number, load: Load<unknown>, none: string) =>
-    load.state === "loading" ? <ListStateRow colSpan={colSpan} state="loading" />
+    load.state === "loading" ? <ListStateRow colSpan={colSpan} state="loading" rows={2} />
       : load.state === "error" ? <ListStateRow colSpan={colSpan} state="error" title={text("loadFailed")} />
         : load.rows.length === 0 ? <ListStateRow colSpan={colSpan} state="empty" title={none} />
           : null;

@@ -406,11 +406,37 @@ type ListState = {
   detail?: string;
   onRetry?: () => void;
   testId?: string;
+  /** How many grey rows stand in while it loads: about as many as will come. */
+  rows?: number;
 };
+
+// Rows on their way: grey bars where a record's name, the line under it and
+// two figures will stand, so the card keeps its size when they arrive. They
+// fade in after a moment, so a quick read shows none (.fc-loading-rows in
+// theme.css). A screen reader hears the words.
+const BAR_WIDTHS = [["w-32", "w-48"], ["w-28", "w-36"], ["w-36", "w-44"], ["w-24", "w-40"]];
+export function LoadingRows({ rows = 6, label, className = "" }: { rows?: number; label?: string; className?: string }) {
+  const say = useListCopy();
+  const bar = (width: string) => <span className={`fc-skeleton block h-2.5 max-w-full rounded-full bg-slate-200/80 ${width}`} />;
+  return (
+    <div role="status" className={`fc-loading-rows ${className}`} data-testid="loading-rows">
+      <span className="sr-only">{label || say("loading")}</span>
+      {Array.from({ length: rows }, (_, index) => {
+        const [name, under] = BAR_WIDTHS[index % BAR_WIDTHS.length];
+        return (
+          <div key={index} aria-hidden="true" className="flex h-[61px] items-center gap-6 border-t border-slate-100 px-4 first-of-type:border-t-0">
+            <div className="min-w-0 flex-1 space-y-2.5">{bar(name)}{bar(under)}</div>
+            {bar("w-16 shrink-0")}
+            {bar("w-20 shrink-0 max-sm:hidden")}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 function ListStateContent({ state, title, detail, onRetry }: ListState) {
   const say = useListCopy();
-  if (state === "loading") return <>{say("loading")}</>;
   return (
     <>
       {title && <div className="font-semibold" style={{ color: A.label }}>{title}</div>}
@@ -420,7 +446,8 @@ function ListStateContent({ state, title, detail, onRetry }: ListState) {
   );
 }
 
-export function ListStateRow({ colSpan, testId, ...content }: ListState & { colSpan: number }) {
+export function ListStateRow({ colSpan, testId, rows, ...content }: ListState & { colSpan: number }) {
+  if (content.state === "loading") return <tr data-testid={testId}><td colSpan={colSpan} className="!p-0"><LoadingRows rows={rows} /></td></tr>;
   return (
     <tr data-testid={testId}>
       <td colSpan={colSpan} className="px-4 py-12 text-center text-sm" style={{ color: A.sub }}>
@@ -431,7 +458,8 @@ export function ListStateRow({ colSpan, testId, ...content }: ListState & { colS
 }
 
 // The same states in a list card that draws no table until its rows arrive.
-export function ListStateBlock({ testId, ...content }: ListState) {
+export function ListStateBlock({ testId, rows, ...content }: ListState) {
+  if (content.state === "loading") return <div data-testid={testId}><LoadingRows rows={rows} /></div>;
   return (
     <div className="px-4 py-12 text-center text-sm" style={{ color: A.sub }} role={content.state === "error" ? "alert" : undefined} data-testid={testId}>
       <ListStateContent {...content} />

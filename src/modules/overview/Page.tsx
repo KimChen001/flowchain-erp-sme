@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { ArrowRight, CheckCircle2, ChevronDown, Circle, RefreshCw } from "lucide-react";
 import { A, Card } from "../../components/ui";
-import { RecordCell, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { LoadingRows, RecordCell, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import AiSuggestionsPage from "./AiSuggestionsPage";
 import { useI18n } from "../../i18n/I18n";
@@ -358,7 +358,7 @@ function RuntimeHomepage() {
           <button onClick={() => load()} aria-label={t("refresh")} title={t("refresh")} className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100"><RefreshCw size={15} /></button>
         </div>
         {state === "loading" ? (
-          <div className="py-10 text-center text-xs">{t("loading")}</div>
+          <LoadingRows rows={3} label={t("loading")} />
         ) : shown.length === 0 ? (
           <div className="py-10 text-center text-sm" style={{ color: A.sub }}>
             {/* With decisions waiting above, the list is not "nothing to do". */}
@@ -455,7 +455,7 @@ function RuntimeHomepage() {
           </div>
         </div>
         {state === "loading" ? (
-          <div className="py-10 text-center text-xs">{t("loading")}</div>
+          <LoadingRows rows={3} label={t("loading")} />
         ) : recent.length === 0 ? (
           <div className="py-12 text-center text-sm" style={{ color: A.sub }}><p>{t("recentEmpty")}</p><p className="text-xs">{t("recentEmptyHint")}</p></div>
         ) : (
