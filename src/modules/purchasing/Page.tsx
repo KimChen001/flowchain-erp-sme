@@ -62,6 +62,8 @@ import { POStatusPill, poStatusToneOf } from "./components/POStatusPill";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { useBulkSteps } from "../../components/bulk/useBulkSteps";
+import { copyToRequestPath } from "../purchase-requests/copyToRequest";
+import { usePermissionSet } from "../../lib/usePermissionSet";
 
 const PO_LIST_PAGE_SIZE = 50;
 import {
@@ -1129,6 +1131,7 @@ export default function PurchasingOrdersPage({
   const receiptInvoiceLabel = language === "en-US" ? "Receipt / invoice" : "收货 / 发票";
   const warehouseName = useWarehouseNames();
   const canOpenRoute = useRouteAvailability();
+  const permissions = usePermissionSet();
   const location = useLocation();
   const routerNavigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1515,9 +1518,14 @@ export default function PurchasingOrdersPage({
     const receivable = entryRules.canReceive(selectedPO.status);
     const approved = purchaseOrderStatusCode(selectedPO.status) === "approved";
     const notYetApproved = ["draft", "pending_approval"].includes(purchaseOrderStatusCode(selectedPO.status));
+    // The same items again: an order starts from a request.
+    const copyPath = canOpenRoute("procurement:requests") && permissions?.has("procurement.purchase_request.create")
+      ? copyToRequestPath((selectedPO.lines || []).map((line) => ({ itemId: line.itemId || line.sku, quantity: line.quantityOrdered, unit: line.unit, supplierId: line.supplierId || selectedPO.supplier })))
+      : null;
     const otherSteps = [
       ...(entryRules.canRecordBill(selectedPO.status) && !selectedPOFullyInvoiced ? [{ testId: "record-bill", label: say("Record supplier invoice", "录入采购发票"), to: recordBillPath(selectedPO.po), shown: !receivable && !approved, next: true }] : []),
       ...(canOpenRoute("procurement:order-document") ? [{ testId: "po-open-document", label: t("documents.openPo"), to: `/app/procurement/orders/${encodeURIComponent(selectedPO.po)}/document`, shown: approved || unsentRevision(selectedPO) || !(receivable || notYetApproved), next: false }] : []),
+      ...(copyPath ? [{ testId: "po-copy", label: say("Copy to new request", "复制为新申请"), to: copyPath, shown: false, next: false }] : []),
     ];
     const stepsShown = otherSteps.filter((step) => step.shown);
     const stepsInMenu = otherSteps.filter((step) => !step.shown);
