@@ -281,11 +281,6 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
 .fc-dialog-enter { animation: fc-dialog-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .fc-drawer-enter { animation: fc-drawer-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .fc-skeleton { animation: fc-shimmer 1.4s ease-in-out infinite; }
-/* A heading on two lines splits evenly, not with one character left over. */
-th { text-wrap-style: balance; }
-/* Grey rows wait a moment, so a quick read never flashes them. */
-@keyframes fc-loading-rows-in { from { opacity: 0; } to { opacity: 1; } }
-.fc-loading-rows { animation: fc-loading-rows-in 0.25s ease-out 0.15s both; }
 @media (prefers-reduced-motion: reduce) {
   .fc-overlay-enter, .fc-dialog-enter, .fc-drawer-enter, .fc-skeleton { animation: none !important; }
   .fc-module-subnav a { transition: none; }
@@ -464,6 +459,11 @@ div:has(> div > [data-testid="app-main"]) > header { position: relative; z-index
 @container (min-width: 540px) {
   .fc-task-line.fc-task-plain { grid-template-columns: 8px minmax(0, 1fr) auto 32px; grid-template-areas: "dot text due more"; }
 }
+/* A heading on two lines splits evenly, not with one character left over. */
+th { text-wrap-style: balance; }
+/* Grey rows wait a moment, so a quick read never flashes them. */
+@keyframes fc-loading-rows-in { from { opacity: 0; } to { opacity: 1; } }
+.fc-loading-rows { animation: fc-loading-rows-in 0.25s ease-out 0.15s both; }
 /* The reorder list's lines: a tick box for the dot, and the stock bar. */
 .fc-stock-tick { grid-area: dot; }
 .fc-stock-bar { grid-area: bar; min-width: 0; }
