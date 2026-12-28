@@ -203,7 +203,8 @@ function FilterField({ field, first }: { field: React.ReactNode; first: boolean 
 // The search, the filters and the page's buttons in one row that wraps.
 // `title` and `subtitle` are read out, not drawn: the tab names the page.
 // Below 768 px only the first field (the search) shows; the other filters
-// open from a Filters button. The button counts the filters in use
+// open from a Filters button. Up to three fit beside the search on a narrow
+// window, so those fold only on a phone. The button counts the filters in use
 // (`activeFilters`), never the fields it hides, so "Filters (2)" means two
 // filters narrow the list.
 export function ListSearchCard({ title, subtitle, actions, children, activeFilters = 0 }: {
@@ -217,6 +218,7 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
   const [filtersOpen, setFiltersOpen] = useState(false);
   const moreFiltersId = useId();
   const [first, ...rest] = React.Children.toArray(children);
+  const few = rest.length <= 3;
   const rowRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const [narrowed, setNarrowed] = useState(false);
@@ -234,14 +236,14 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
       {subtitle && <p className="sr-only">{subtitle}</p>}
       <div ref={rowRef} onInput={readRow} className="flex flex-wrap items-center gap-2" data-testid="list-search-fields">
         <FilterField field={first} first />
-        {rest.length > 0 && <div id={moreFiltersId} className={filtersOpen ? "contents" : "hidden md:contents"} data-testid="list-search-more-filters">{rest.map((field, index) => <FilterField key={index} field={field} first={false} />)}</div>}
+        {rest.length > 0 && <div id={moreFiltersId} className={filtersOpen ? "contents" : few ? "hidden sm:contents" : "hidden md:contents"} data-testid="list-search-more-filters">{rest.map((field, index) => <FilterField key={index} field={field} first={false} />)}</div>}
         {rest.length > 0 && (
           <button
             type="button"
             aria-expanded={filtersOpen}
             aria-controls={moreFiltersId}
             onClick={() => setFiltersOpen((open) => !open)}
-            className={`md:hidden ${listButtonClass.secondary}`}
+            className={`${few ? "sm:hidden" : "md:hidden"} ${listButtonClass.secondary}`}
             data-testid="list-search-filters-toggle"
           >
             <SlidersHorizontal size={13} />

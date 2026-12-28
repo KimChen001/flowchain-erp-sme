@@ -1839,7 +1839,7 @@ export default function PurchasingOrdersPage({
         <DateRangeFilter label={copy("预计到货")} from={filters.etaFrom} to={filters.etaTo} today={workspaceToday || ""}
           onChange={(etaFrom, etaTo) => updateFilters({ etaFrom, etaTo })} testId="po-list-eta" />
         {filters.supplier && <LinkedFilter label={supplierLabel} value={filters.supplier} onRemove={() => updateFilters({ supplier: "" })} testId="po-list-linked-supplier" />}
-        {filters.skuOrItem && <LinkedFilter label={copy("物料")} value={filters.skuOrItem} onRemove={() => updateFilters({ skuOrItem: "" })} testId="po-list-linked-item" />}
+        {filters.skuOrItem && <LinkedFilter label={say("Item", "物料")} value={filters.skuOrItem} onRemove={() => updateFilters({ skuOrItem: "" })} testId="po-list-linked-item" />}
         {filters.owner && <LinkedFilter label={copy("采购负责人")} value={filters.owner} onRemove={() => updateFilters({ owner: "" })} testId="po-list-linked-owner" />}
       </ListSearchCard>
 
