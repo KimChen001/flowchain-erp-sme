@@ -220,7 +220,7 @@ export function parsePrefillLines(values = []) {
     const [itemId = '', quantity = '', supplierId = '', shortfall = '', unit = ''] = text(value).split('~').map(text)
     if (!itemId || seen.has(itemId)) continue
     seen.add(itemId)
-    lines.push({ itemId, quantity: positive(quantity) === null ? '' : quantity, supplierId, shortfall: positive(shortfall) === null ? '' : shortfall, unit })
+    lines.push({ itemId, quantity: positive(quantity) === null ? '' : quantity, supplierId, shortfall: positive(shortfall) === null ? '' : shortfall, ...(unit ? { unit } : {}) })
   }
   return lines
 }

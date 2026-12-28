@@ -1485,8 +1485,7 @@ function OrderEntry() {
         if (customer) setCustomerId(customer.id);
         if (source.order.currency) setCurrency(source.order.currency);
         if (kept.length) setLines(kept.map((line) => draftLine(line.itemId, plainQuantity(line.orderedQuantity), line.unitPrice == null ? "" : plainQuantity(line.unitPrice))));
-        const left = source.lines.length - kept.length;
-        if (left) toast(say(left === 1 ? "One item is no longer sold and was left out." : `${left} items are no longer sold and were left out.`, `有 ${left} 个物料已停售，未带入。`));
+        if (kept.length < source.lines.length) toast(say("Items no longer sold were left out.", "已停售的物料没有带入。"));
       }
       setEntry(data);
     };

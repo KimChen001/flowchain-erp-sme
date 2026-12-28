@@ -20,7 +20,7 @@ export function prefillOrigin(value: unknown): PrefillOrigin {
 }
 
 // Several rows in one request (shared/purchase-request-prefill.mjs, design audit L3-24).
-export type PrefillLine = { itemId: string; quantity: string; supplierId: string; shortfall: string; unit: string };
+export type PrefillLine = { itemId: string; quantity: string; supplierId: string; shortfall: string; unit?: string };
 export const PREFILL_LINES_MAX: number = LINES_MAX;
 export function prefillLineValue(line: { itemId: string; quantity?: number | string | null; supplierId?: string | null; shortfall?: number | string | null; unit?: string | null }): string {
   return lineValue(line);
