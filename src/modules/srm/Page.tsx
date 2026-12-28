@@ -227,7 +227,7 @@ export default function SupplierMasterPage({
   const [knownOwners, setKnownOwners] = useState<Array<{ id: string; name: string | null }>>([]);
   // Metrics for every supplier, read once per page load, not on every search.
   const [insights, setInsights] = useState<SupplierInsights | null>(null);
-  const [sortBy, setSortBy] = usePlaceState<"name" | "spend" | "overdue" | "issues">("sortBy", "name");
+  const [sortBy, setSortBy] = useState<"name" | "spend" | "overdue" | "issues">("name");
   const loadInsights = async () => {
     try { setInsights(await request<SupplierInsights>("/api/master-data/supplier-insights")); }
     catch { setInsights(null); }

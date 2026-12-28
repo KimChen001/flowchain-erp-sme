@@ -446,7 +446,7 @@ export default function FlowChainApp() {
   // The reader's role hides some record types from search.
   const [searchRestricted, setSearchRestricted] = useState(false);
   const [activeSearchIndex, setActiveSearchIndex] = useState(0);
-  const [lastFocus, setSearchFocus] = useState<GlobalSearchFocus | null>(
+  const [searchFocus, setSearchFocus] = useState<GlobalSearchFocus | null>(
     null,
   );
   const [, setFocusReturnActive] = useState("overview");
@@ -559,7 +559,7 @@ export default function FlowChainApp() {
   const activeRoute = routeByPath(location.pathname);
   // A record named by its own address is in focus only while that address is
   // shown: back on the list, the list must not open the record again.
-  const searchFocus = lastFocus?.source === "detailUrl" && !(activeRoute?.entityIdParam && entityIdForRoutePath(activeRoute, location.pathname) === lastFocus.entityId) ? null : lastFocus;
+  const pageFocus = searchFocus?.source === "detailUrl" && !(activeRoute?.entityIdParam && entityIdForRoutePath(activeRoute, location.pathname) === searchFocus.entityId) ? null : searchFocus;
   const active = activeRoute?.id || "not-found";
   const activeModule = activeRoute?.moduleId || "overview";
   // The record a detail page's address names, for the assistant when the page
@@ -1056,7 +1056,7 @@ export default function FlowChainApp() {
     sales: (
       <SalesDemandPage
         initialView={activeView as any}
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
         onOpenAi={() => setAiOpenSignal(Date.now())}
       />
@@ -1065,7 +1065,7 @@ export default function FlowChainApp() {
     inventory: activeView === "bins" ? <BinListPage /> : (
       <InventoryPanel
         initialView={activeView as any}
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
       />
@@ -1075,7 +1075,7 @@ export default function FlowChainApp() {
       <ProcurementPanel
         view="requests"
         intent={purchaseIntent}
-        focus={searchFocus}
+        focus={pageFocus}
         onOpenRfq={() => navigateTo("procurement:rfq")}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
@@ -1084,14 +1084,14 @@ export default function FlowChainApp() {
     purchasing: (
       <ProcurementPanel
         view="orders"
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
       />
     ),
     rfq: (
       <ProcurementPanel
         view="rfq"
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
       />
@@ -1117,7 +1117,7 @@ export default function FlowChainApp() {
       <ProcurementPanel
         view={activeView as any}
         intent={purchaseIntent}
-        focus={searchFocus}
+        focus={pageFocus}
         onOpenRfq={() => navigateTo("procurement:rfq")}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
@@ -1126,7 +1126,7 @@ export default function FlowChainApp() {
     srm: (
       <SrmPage
         initialView={activeView as any}
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
       />
@@ -1134,7 +1134,7 @@ export default function FlowChainApp() {
     "master-data": (
       <MasterDataPage
         initialView={activeView as any}
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
       />
