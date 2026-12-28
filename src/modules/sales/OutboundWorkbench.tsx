@@ -2388,7 +2388,7 @@ function OrderDetail({ id }: { id: string }) {
     auditPath = linkTo("audit", { entityLabel: data.order.orderNumber });
   // What stands behind the order's figures: a line each, opened in place.
   const records: RecordRow[] = [
-    ...(notes.hidden ? [] : [{ id: "notes-row", title: say("Notes", "备注"), right: notes.line, body: <RecordNotesBody record={notes} /> }]),
+    ...(notes.hidden ? [] : [{ id: "notes-row", title: say("Notes", "备注"), right: notes.lineWhen(openRecord === "notes-row"), body: <RecordNotesBody record={notes} /> }]),
     ...(data.reservations.length ? [{
       id: "reservations",
       title: copy("预留记录"),

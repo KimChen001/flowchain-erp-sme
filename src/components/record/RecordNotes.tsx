@@ -64,12 +64,14 @@ export function useRecordNotes(type: NotedRecord, id: string) {
     setNotes((current) => current.filter((row) => row.id !== noteId));
   };
   const latest = notes[0];
-  // What the closed line says: how many when there are several, then the newest.
-  const line = state === "failed" ? say("Notes could not be loaded.", "备注加载失败。")
+  const count = notes.length > 1 ? say(`${notes.length} notes`, `${notes.length} 条`) : "";
+  // What the line says: closed, how many when there are several, then the
+  // newest; open, only how many, as the notes themselves stand under it.
+  const lineWhen = (open: boolean) => open && state === "ready" ? count : state === "failed" ? say("Notes could not be loaded.", "备注加载失败。")
     : state === "loading" ? ""
-      : latest ? `${notes.length > 1 ? say(`${notes.length} notes · `, `${notes.length} 条 · `) : ""}${latest.author ? `${latest.author}: ` : ""}${latest.body.replace(/\s+/g, " ")}`
+      : latest ? `${count ? `${count} · ` : ""}${latest.author ? `${latest.author}: ` : ""}${latest.body.replace(/\s+/g, " ")}`
         : say("Write one for your colleagues", "给同事留一句");
-  return { state, notes, canWrite, line, say, refusal, add, remove, retry: () => read(),
+  return { state, notes, canWrite, lineWhen, say, refusal, add, remove, retry: () => read(),
     // A reader who may not write has nothing to open while there is none.
     hidden: state === "ready" && !canWrite && !notes.length };
 }
@@ -118,7 +120,7 @@ export function RecordNotesBody({ record }: { record: RecordNotesState }) {
 
   if (state === "failed") return <button type="button" className={listButtonClass.secondary} onClick={() => void record.retry()}>{say("Try again", "重试")}</button>;
   return (
-    <div data-testid="record-notes">
+    <div className="pt-1" data-testid="record-notes">
       {canWrite && (
         <div className="mb-3">
           <textarea
@@ -174,9 +176,10 @@ export function RecordNotesBody({ record }: { record: RecordNotesState }) {
 
 export function RecordNotes({ type, id }: { type: NotedRecord; id: string }) {
   const record = useRecordNotes(type, id);
+  const [open, setOpen] = useState(false);
   if (record.hidden) return null;
   return (
-    <FoldCard title={record.say("Notes", "备注")} line={<span className="block truncate">{record.line || " "}</span>} data-testid="record-notes-card" toggleTestId="record-notes-toggle">
+    <FoldCard title={record.say("Notes", "备注")} open={open} onToggle={() => setOpen(!open)} line={<span className="block truncate">{record.lineWhen(open) || " "}</span>} data-testid="record-notes-card" toggleTestId="record-notes-toggle">
       <RecordNotesBody record={record} />
     </FoldCard>
   );
