@@ -12,6 +12,7 @@ import { BusinessEntityLink } from "../../components/business/BusinessEntityLink
 import { CreateInvoiceCredit, InvoiceCredits, NoCreditsYet, creditPath, fullyCredited, useMayCreateCredit } from "./CreditScreens";
 import { creditReasonText } from "./creditReasons";
 import { StatusChip, TwoStepAction, shownCustomerInvoiceStatus, useFinanceStatusLabel } from "./FinanceControls";
+import { CopyPaymentReminder } from "./PaymentReminder";
 import { PaymentRecords } from "./PaymentRecords";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
@@ -1419,6 +1420,7 @@ function InvoiceDetail() {
                 <FileText size={13} />{t("documents.openInvoice")}
               </Link>
             )}
+            {data.pastDue && <CopyPaymentReminder pastDue={data.pastDue} customerName={data.customerName} currency={data.currency} className={listButtonClass.secondary} testId="customer-invoice-remind" />}
             {(mayCredit || actions.includes("cancel")) && <RowMenu label={say("more")} testId="customer-invoice-more">
               {mayCredit && <CreateInvoiceCredit kind="customer" invoiceId={data.id} />}
               {actions.includes("cancel") && (

@@ -224,7 +224,8 @@ export type RfqActionsProps = { ref: PartRef; steps: RfqStepCode[]; later: RfqSt
 
 // The supplier or customer invoice card (invoice_actions): the invoice, and the steps this
 // user may take on it when the card was built. The card reads the rest itself.
-export type InvoiceStepCode = "review" | "submit" | "match" | "approve" | "issue";
+// remind: a customer invoice past due, with the reminder to copy.
+export type InvoiceStepCode = "review" | "submit" | "match" | "approve" | "issue" | "remind";
 export type InvoiceActionsProps = { ref: PartRef; steps: InvoiceStepCode[] };
 
 // The sales order card (sales_order_actions), in the same way.

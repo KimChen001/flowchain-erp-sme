@@ -16,7 +16,7 @@ import { capabilityForEnvironment } from './capability-registry.mjs'
 import { OrderChangePreviewError, previewOrderChange } from './order-change-preview.mjs'
 import { approvalAuthorIds, approverStanding, mayApprove } from './self-approval.mjs'
 import { supplierInvoiceSteps } from './operational-finance-read-service.mjs'
-import { customerInvoiceSteps } from './operational-finance-o2c-read-service.mjs'
+import { customerInvoiceSteps, customerPastDue } from './operational-finance-o2c-read-service.mjs'
 import { awaitingReceipt } from './operational-finance-policy.mjs'
 import { canPostShipment, salesOrderSteps } from './outbound-workbench-read-service.mjs'
 import { currentSalesOrderLines } from './sales-order-revision.mjs'
@@ -1573,13 +1573,15 @@ async function customerInvoiceActions(ctx, ref) {
   let row
   let standing
   try {
-    row = await ctx.prisma.customerInvoice.findFirst({ where: { id: ref.id, tenantId: ctx.tenantId } })
+    row = await ctx.prisma.customerInvoice.findFirst({ where: { id: ref.id, tenantId: ctx.tenantId }, include: { receivableObligation: true } })
     standing = row && await approverStanding(ctx.prisma, { tenantId: ctx.tenantId, userId: actorUserId(actor) }, (permission) => allowedTo(actor, permission), ['customer_invoice'])
   } catch {
     return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
   }
   if (!row) return fail('record_unavailable', `${ref.label} is not a record of this workspace the user can act on. Say so; do not show a card.`)
   const steps = customerInvoiceSteps(actor, row, standing).filter((step) => step in CUSTOMER_INVOICE_STEP_PERMISSIONS)
+  // Issued and past due: the card holds the reminder to copy for the customer.
+  if (!steps.length && allowedTo(actor, 'finance.receivable.read') && allowedTo(actor, 'finance.amounts.read') && await customerPastDue(ctx.prisma, row).catch(() => null)) steps.push('remind')
   const label = text(row.invoiceNumber) || ref.id
   if (steps.length) return part('invoice_actions', { ref: { ...ref, label }, steps }, [{ ...ref, label }])
   const status = fold(row.status).replace(/_/g, ' ')
