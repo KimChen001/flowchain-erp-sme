@@ -1,9 +1,9 @@
 import { workspaceCopy } from "../i18n/workspaceCopy";
 import { useBackLabel } from "../components/navigation/backLabel";
-import { usePlaceMemory } from "../components/navigation/usePlaceMemory";
 import { FadeIn, PageSkeleton, PageTransition } from "../components/motion/Motion";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { usePlaceMemory } from "../components/navigation/usePlaceMemory";
 import { Toaster } from "sonner";
 import {
   AlertTriangle,
@@ -1777,9 +1777,9 @@ export default function FlowChainApp() {
           {/* Bottom room for the floating AI assistant button, so the last
               row's actions can scroll clear of it. */}
           <main
-            ref={mainRef}
             className="flex-1 overflow-auto p-3 pb-20 sm:p-6 sm:pb-24"
             data-testid="app-main"
+            ref={mainRef}
           >
             {localStatus?.publicData && (
               <div className={`mx-auto w-full ${contentMaxWidthClass}`}>
