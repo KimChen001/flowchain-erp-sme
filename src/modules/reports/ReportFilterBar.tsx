@@ -15,7 +15,7 @@ export const filterLabelClass = "block min-w-0 text-xs font-medium";
 // A report's filters in one row: the period, Filters and the page's menu. The
 // exact dates, the comparison and the other filters open under it; what is set
 // there stands in chips, each taken off with a click. A report of what is
-// there now has no periods, and says so in their place.
+// there now has no periods: it says so, in a plain row without the card.
 export function ReportFilterBar({ periods, from, to, onDates, onFilter, onClear, comparison, chips, menu, copy, children }: {
   periods: ReportPeriod[];
   from: string;
@@ -41,8 +41,8 @@ export function ReportFilterBar({ periods, from, to, onDates, onFilter, onClear,
     ...chips.map((chip) => ({ ...chip, remove: () => onFilter(chip.key, "") })),
     ...(comparison === "none" ? [{ key: "comparison", label: copy("No comparison"), remove: () => onFilter("comparison", "") }] : []),
   ];
-  return (
-    <Card className="p-3" data-testid="bi-global-filters">
+  const bar = (
+    <>
       <div className="flex flex-wrap items-center gap-2">
         {periods.length > 0 ? <div className="inline-flex flex-wrap rounded-lg p-0.5" style={{ background: A.gray6 }} role="group" aria-label={copy("Date range")}>
           {periods.map((period) => {
@@ -54,7 +54,7 @@ export function ReportFilterBar({ periods, from, to, onDates, onFilter, onClear,
               </button>
             );
           })}
-        </div> : <span className="px-1 text-xs font-medium" style={{ color: A.gray1 }}>{copy("Stock as it is now")}</span>}
+        </div> : <span className="text-xs font-medium" style={{ color: A.gray1 }}>{copy("Stock as it is now")}</span>}
         <div className="ml-auto flex items-center gap-1">
           {hasFields && <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={open ? panelId : undefined} data-testid="report-filters-toggle" className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors max-sm:h-9 ${open ? "bg-blue-50" : "hover:bg-slate-100"}`} style={{ color: A.blue }}>
             <SlidersHorizontal size={13} aria-hidden="true" />{copy("筛选")}
@@ -77,6 +77,9 @@ export function ReportFilterBar({ periods, from, to, onDates, onFilter, onClear,
           <button type="button" onClick={onClear} className="h-7 rounded-lg px-2 text-xs font-medium hover:bg-blue-50 max-sm:h-9" style={{ color: A.blue }}>{copy("清除筛选")}</button>
         </div>
       )}
-    </Card>
+    </>
   );
+  return periods.length > 0
+    ? <Card className="p-3" data-testid="bi-global-filters">{bar}</Card>
+    : <div className="px-1" data-testid="bi-global-filters">{bar}</div>;
 }
