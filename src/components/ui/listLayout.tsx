@@ -150,7 +150,7 @@ export function PrimaryButton({ onClick, children, testId }: { onClick: () => vo
 }
 
 type ControlProps = { id?: string; type?: string; placeholder?: string; className?: string; style?: React.CSSProperties; ref?: React.Ref<HTMLSelectElement> };
-const filterBoxClass = "h-8 rounded-lg border border-slate-200 bg-white text-[13px] leading-5 max-md:h-9";
+export const filterBoxClass = "h-8 rounded-lg border border-slate-200 bg-white text-[13px] leading-5 max-md:h-9";
 
 // A choice in the filter row: it shows its own name until something is
 // chosen, then the choice, in blue. The real select lies over it, unseen, so

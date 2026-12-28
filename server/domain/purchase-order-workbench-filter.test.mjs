@@ -94,8 +94,17 @@ test('default filters return all orders', async () => {
   assert.equal((await filterWith({})).length, 2)
 })
 
-test('filters by PO number', async () => {
-  assert.deepEqual((await filterWith({ poNumber: '1001' })).map((order) => order.po), ['PO-1001'])
+test('one search box finds an order by its number, supplier, item or buyer', async () => {
+  const found = async (search) => (await filterWith({ search })).map((order) => order.po)
+  assert.deepEqual(await found('1001'), ['PO-1001'])
+  // Part of the supplier's name is enough.
+  assert.deepEqual(await found('abc'), ['PO-1001'])
+  assert.deepEqual(await found('resin'), ['PO-1002'])
+  assert.deepEqual(await found('A100'), ['PO-1001'])
+  assert.deepEqual(await found('buyer'), ['PO-1001', 'PO-1002'])
+  // Every word counts, each wherever it is found.
+  assert.deepEqual(await found('  delta 1002 '), ['PO-1002'])
+  assert.deepEqual(await found('delta motor'), [])
 })
 
 test('filters by supplier', async () => {
@@ -129,7 +138,7 @@ test('filters by source SKU, source name, and line item fields', async () => {
 
 test('empty fields do not filter', async () => {
   assert.equal((await filterWith({
-    poNumber: '',
+    search: '',
     supplier: '',
     skuOrItem: '',
     owner: '',
