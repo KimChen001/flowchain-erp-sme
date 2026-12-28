@@ -46,7 +46,7 @@ test("a request's or a supplier's own address waits for it instead of drawing th
   assert.match(read('src/modules/purchase-requests/CanonicalProcurementPanel.tsx'), /if \(focusKey && !loaded && !selected && !formOpen\) return <LoadingRecord /)
   const suppliers = read('src/modules/srm/Page.tsx')
   assert.match(suppliers, /const \[opening, setOpening\] = useState\(\(\) => \/\^\\\/app\\\/master-data\\\/suppliers\\\/\[\^\/\]\+\$\/\.test\(pathname\)\);/)
-  assert.match(suppliers, /if \(opening && !selected\) return <LoadingRecord \/>;/)
+  assert.match(suppliers, /if \(opening && !selected\) return <LoadingRecord back=\{back\} \/>;/)
   // Read or refused, the wait ends.
   assert.equal((suppliers.match(/setOpening\(false\);/g) || []).length, 2)
 })

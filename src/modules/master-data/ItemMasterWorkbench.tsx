@@ -373,19 +373,18 @@ export default function ItemMasterWorkbench({
   // and its empty counts first; an address that names no item shows the list.
   const routeKey = onDetailRoute ? decodeURIComponent(pathname.split("/").pop() || "").toLowerCase() : "";
   const routeNamesItem = !loaded || items.some((row) => [row.itemId, row.sku].some((value) => String(value || "").toLowerCase() === routeKey));
+  // Above the card, as on the other detail pages (BackToListLink).
+  const back = (
+    <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9" onClick={detailBack.back}>
+      <ArrowLeft size={13} />{detailBack.label}
+    </button>
+  );
   if (!selected && onDetailRoute && !error && routeNamesItem)
-    return <LoadingRecord label={copy("Loading item…")} testId="item-detail-loading" />;
+    return <LoadingRecord back={back} label={copy("Loading item…")} testId="item-detail-loading" />;
   if (selected)
     return (
       <div className="space-y-4">
-      {/* Above the card, as on the other detail pages (BackToListLink). */}
-      <button
-        type="button"
-        className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9"
-        onClick={detailBack.back}
-      >
-        <ArrowLeft size={13} />{detailBack.label}
-      </button>
+      {back}
       <Card className="p-5">
         {/* As on a customer's page: the name, its SKU under it, then what can be done. */}
         <div className="flex flex-wrap items-center gap-2">

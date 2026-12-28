@@ -555,17 +555,16 @@ export default function SupplierMasterPage({
     .filter(([, value]) => String(value || "").trim())
     .map(([label, value]) => ({ label: copy(label), value }));
   if (showForm) return <SupplierForm form={form} editing={!!editing} saving={saving} errors={fieldErrors} currencyWarning={currencyWarning} workspaceCurrency={workspaceCurrency} paymentTerms={paymentTerms} onChange={(key, value) => { setForm((current: any) => ({ ...current, [key]: value })); setFieldErrors(current => current.filter(error => error.field !== key)); }} onSave={save} onCancel={() => setShowForm(false)} />;
-  if (opening && !selected) return <LoadingRecord />;
+  const back = (
+    <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9" onClick={detailBack.back}>
+      <ArrowLeft size={13} />{detailBack.label}
+    </button>
+  );
+  if (opening && !selected) return <LoadingRecord back={back} />;
   if (selected)
     return (
       <div className="space-y-4">
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9"
-          onClick={detailBack.back}
-        >
-          <ArrowLeft size={13} />
-          {detailBack.label}</button>
+        {back}
         {/* The header card carries the tabs, so every tab keeps the supplier's name (UI review 11). */}
         <Card className="overflow-hidden" data-testid="supplier-detail-header">
           <div className="flex items-start justify-between gap-3 px-5 pt-5">
