@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { RecordNotes } from "../../components/record/RecordNotes";
 import { isOverdueOpen, todayChasesOrder } from "./lateOrders";
 import { toast } from "sonner";
 import {
@@ -1723,6 +1724,7 @@ export default function PurchasingOrdersPage({
         </div>
 
         <FoldList data-testid="po-records">
+        <RecordNotes type="purchase_order" id={selectedPO.po} />
         {/* Read again when the order changes, as recording a supplier reply's dates does. */}
         <PurchaseOrderPromiseDates key={`${selectedPO.po}:${selectedPO.version ?? ""}`} poId={selectedPO.po} onChanged={loadWorkbench} />
         <PurchaseOrderRevisionHistory order={orderRevisions} />

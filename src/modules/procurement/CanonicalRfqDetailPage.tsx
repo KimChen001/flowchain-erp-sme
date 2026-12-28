@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Ban, ChevronDown, FilePlus2, Play, Scale, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 import { A, Card, useConfirm } from "../../components/ui";
+import { RecordNotes } from "../../components/record/RecordNotes";
 import { RowMenu, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ApiError } from "../../lib/api-client";
@@ -439,6 +440,8 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
         )}
         {canChange && <RfqInviteSupplier record={record} onChanged={onChanged} />}
       </Card>
+
+      <RecordNotes type="rfq" id={record.id} />
 
       {recordNotes.length > 0 && <Card className="p-4" data-testid="rfq-data-limitations">
         <div className="flex items-center gap-2"><TriangleAlert size={16} className="text-amber-600" /><h2 className="fc-section-title" style={{ color: A.label }}>{tr("记录说明", "About these records")}</h2></div>

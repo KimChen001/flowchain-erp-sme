@@ -25,7 +25,8 @@ function signedInName() {
     return "";
   }
 }
-import { A, Card, DocumentHistoryPanel, Field, inputStyle, SectionHeader, useConfirm } from "../../components/ui";
+import { A, Card, DocumentHistoryPanel, Field, FoldList, inputStyle, SectionHeader, useConfirm } from "../../components/ui";
+import { RecordNotes } from "../../components/record/RecordNotes";
 import { DocumentShell } from "../../components/document/DocumentShell";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
@@ -1386,12 +1387,15 @@ export default function CanonicalProcurementPanel({
             </table>
           </div>
         </Card>
-        <DocumentHistoryPanel
-          title={tr("changes")}
-          entityType="purchaseRequest"
-          entityId={selected.id}
-          refreshKey={`${selected.version}:${selected.status}`}
-        />
+        <FoldList>
+          <RecordNotes type="purchase_request" id={selected.id} />
+          <DocumentHistoryPanel
+            title={tr("changes")}
+            entityType="purchaseRequest"
+            entityId={selected.id}
+            refreshKey={`${selected.version}:${selected.status}`}
+          />
+        </FoldList>
         </DocumentShell>
         {confirmDialog.element}
         {canRequestQuotes && quotesFor === selected.id && <NewRfqDialog request={selected} onClose={() => setQuotesFor("")} />}
