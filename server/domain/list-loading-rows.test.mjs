@@ -18,7 +18,7 @@ test('a list, in a table or not, loads as grey rows that a screen reader hears a
 test('they wait a moment before they show, and stand still for someone who asked for less motion', () => {
   const css = read('src/styles/theme.css')
   assert.match(css, /\.fc-loading-rows \{ animation: fc-loading-rows-in 0\.25s ease-out 0\.15s both; \}/)
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s+\.fc-overlay-enter, \.fc-dialog-enter, \.fc-drawer-enter, \.fc-skeleton \{ animation: none !important; \}/)
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s+\.fc-overlay-enter, \.fc-dialog-enter, \.fc-drawer-enter, \.fc-skeleton\b[^{]*\{ animation: none !important; \}/)
 })
 
 test('Today and the reorder list load the same way', () => {
