@@ -203,7 +203,7 @@ function FilterField({ field, first }: { field: React.ReactNode; first: boolean 
 // The search, the filters and the page's buttons in one row that wraps.
 // `title` and `subtitle` are read out, not drawn: the tab names the page.
 // Below 768 px only the first field (the search) shows; the other filters
-// open from a Filters button. Up to three fit beside the search on a narrow
+// open from a Filters button. One or two fit beside the search on a narrow
 // window, so those fold only on a phone. The button counts the filters in use
 // (`activeFilters`), never the fields it hides, so "Filters (2)" means two
 // filters narrow the list.
@@ -218,7 +218,7 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
   const [filtersOpen, setFiltersOpen] = useState(false);
   const moreFiltersId = useId();
   const [first, ...rest] = React.Children.toArray(children);
-  const few = rest.length <= 3;
+  const few = rest.length <= 2;
   const rowRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const [narrowed, setNarrowed] = useState(false);
