@@ -313,6 +313,12 @@ FlowChain prepared. Nothing is created or sent until you click:
 **Not now** and **Not needed** set a card aside with a reason. It comes back by
 itself when its condition changes materially.
 
+A request sent out for quotes stays on Today as its RFQ, once there is something
+for you to do: open the draft, compare the quotes (every supplier asked has
+answered, or the reply date has passed), create the order after the award, or
+chase an RFQ whose reply date passed without a quote. While suppliers still have
+time to answer, it is not listed.
+
 **1. Purchase request.**
 - **Purchasing › Purchase requests › New purchase request**. For each line enter:
   - the item and quantity;
