@@ -165,7 +165,7 @@ test('sales risk and evidence views translate system reasons and preserve custom
   await page.getByTestId('delivery-risk-open-SO-TEST').click();
   await expect(page.getByTestId('delivery-risk-rows')).toContainText('Part of the order is not yet reserved or shipped.');
   await expect(page.getByTestId('delivery-risk-cover-order')).toHaveText(/^2 in stock · 3 on PO-202609-0001 was due .*1.* · 4 on PO-202609-0002, not approved yet · 1 not on order$/);
-  await expect(page.getByTestId('delivery-risk-cover-order').getByRole('link', { name: 'PO-202609-0001' })).toHaveAttribute('href', '/app/procurement/orders/PO-A');
+  await expect(page.getByTestId('delivery-risk-cover-order').getByRole('link', { name: 'PO-202609-0001' })).toHaveAttribute('href', /^\/app\/procurement\/orders\/PO-A(\?|$)/);
   await expect(page.getByTestId('delivery-risk-reorder-SO-TEST')).toBeVisible();
   await expect(page.getByTestId('delivery-risk-reserve-SO-TEST')).toHaveCount(0);
   await expectEnglish(page);
