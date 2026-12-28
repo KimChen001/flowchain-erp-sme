@@ -382,7 +382,6 @@ const COPY = {
   convertTitleMany: ["Create {count} purchase orders from {number}?", "从 {number} 生成 {count} 张采购订单？"],
   convertApproved: ["Each order starts approved, as the request was. Send it to the supplier, then mark it issued on its page.", "订单随申请一并批准；发给供应商后在订单页标记为已下达。"],
   convertDraft: ["Each order starts as a draft and goes for purchase order approval.", "每张订单以草稿开始，需经采购订单审批。"],
-  combineOneMore: ["Tick one more for the same supplier to combine them", "再勾选一张同一供应商的申请即可合并"],
   combineAction: ["Combine into one order", "合并为一张订单"],
   combineTitleOne: ["Combine {count} requests into one purchase order?", "将 {count} 张申请合并为一张采购订单？"],
   combineTitleMany: ["Combine {count} requests into {orders} purchase orders?", "将 {count} 张申请合并为 {orders} 张采购订单？"],
@@ -1242,7 +1241,7 @@ export default function CanonicalProcurementPanel({
     && (!filters.requester.trim() || contains(requesterOf(pr), filters.requester)),
   );
   const paged = usePagedRows(shownRows, PR_LIST_PAGE_SIZE, JSON.stringify([filters, statusFilter]));
-  // Tick several requests and submit, approve or combine them in one go.
+  // Tick several requests and submit, approve, order or combine them in one go.
   const bulk = useBulkSteps<PR>({
     rows,
     pageRows: paged.pageRows,
@@ -1260,12 +1259,14 @@ export default function CanonicalProcurementPanel({
     },
     stepOf: (pr) => {
       const actions = actionsFor(pr);
-      return actions.includes("approve") ? "approve" : actions.includes("submit") ? "submit" : null;
+      return actions.includes("approve") ? "approve" : actions.includes("submit") ? "submit" : combinable(pr) ? "order" : null;
     },
-    alsoTicked: combinable,
     noun: { one: "request", many: "requests", zh: "张采购申请" },
     money: amount,
-    send: (pr, step) => request(`/api/procurement/requests/${encodeURIComponent(pr.id)}/${step}`, "POST", { expectedVersion: pr.version, reason: "" }),
+    send: async (pr, step) => {
+      const result = await request<{ createdPurchaseOrders?: { id?: string; number?: string }[] }>(`/api/procurement/requests/${encodeURIComponent(pr.id)}/${step === "order" ? "generate-purchase-orders" : step}`, "POST", { expectedVersion: pr.version, reason: "" });
+      rememberDocumentNumbers("purchase_order", result.createdPurchaseOrders || [], (po: { id?: string; number?: string }) => [po.id, po.number]);
+    },
     reasonOf: (error) => errorText(error, UPDATE_FAILED),
     reload: load,
     testId: "pr-bulk",
@@ -1580,9 +1581,8 @@ export default function CanonicalProcurementPanel({
           </div>
           {bulk.bar((ticked) => {
             const approved = ticked.filter(combinable);
-            if (approved.length === 1 && ticked.length === 1) return <span className="px-1 text-slate-300">{tr("combineOneMore")}</span>;
             return approved.length > 1 && (
-              <button type="button" className={approved.length < ticked.length ? bulkButtonClass : listButtonClass.primary} disabled={combining} onClick={() => void combineSelected(approved.map((pr) => pr.id))} data-testid="pr-combine-action">
+              <button type="button" className={bulkButtonClass} disabled={combining} onClick={() => void combineSelected(approved.map((pr) => pr.id))} data-testid="pr-combine-action">
                 {tr("combineAction")}{approved.length < ticked.length ? ` (${approved.length})` : ""}
               </button>
             );

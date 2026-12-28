@@ -51,7 +51,7 @@ test('a total shows only for amounts that are all known and in one currency', ()
   assert.equal(sharedTotal([]), null)
 })
 
-test('both lists take the step from the rules of the detail page and send the version read', () => {
+test('the lists take the step from the rules of the detail page and send the version read', () => {
   const requests = readFileSync(new URL('../../src/modules/purchase-requests/CanonicalProcurementPanel.tsx', import.meta.url), 'utf8')
   const orders = readFileSync(new URL('../../src/modules/purchasing/Page.tsx', import.meta.url), 'utf8')
   const rules = readFileSync(new URL('../../src/modules/purchasing/components/PurchaseOrderWorkflowActions.tsx', import.meta.url), 'utf8')
@@ -59,6 +59,9 @@ test('both lists take the step from the rules of the detail page and send the ve
   assert.match(requests, /"POST", \{ expectedVersion: pr\.version, reason: "" \}\)/)
   assert.match(orders, /stepOf: entryRules\.nextStep,/)
   assert.match(orders, /expectedVersion: order\.version, reason: ""/)
+  const sales = readFileSync(new URL('../../src/modules/sales/OutboundWorkbench.tsx', import.meta.url), 'utf8')
+  assert.match(sales, /permissions\?\.has\("sales_order\.submit"\) && row\.workflowStatus === "draft"/)
+  assert.match(sales, /expectedOrderVersion: row\.version, idempotencyKey: key\(\)/)
   // Approve only for someone the server says may approve this order.
   assert.match(rules, /\(step !== "approve" \|\| order\.canApprove === true\)/)
 })

@@ -21,7 +21,7 @@ test('only approved requests, for someone who may create purchase orders, get a 
   assert.match(rule, /pr\.status === "approved"/)
   assert.match(rule, /permissions\?\.has\(REQUEST_ACTION_PERMISSION\["generate-purchase-orders"\]\)/)
   // The list's tick boxes are shared with the bulk steps (bulk-steps.test.mjs).
-  assert.match(panel, /alsoTicked: combinable,/)
+  assert.match(panel, /combinable\(pr\) \? "order" : null/)
   // A ticked request that is no longer approved after a reload drops out.
   assert.match(panel, /const approved = ticked\.filter\(combinable\)/)
 })
@@ -55,7 +55,7 @@ test('a combined order page names every request, and each line its own', () => {
 })
 
 test('the combine copy has English and Chinese, and each refusal names its request', () => {
-  for (const key of ['combineOneMore', 'combineAction', 'combineTitleOne', 'combineTitleMany', 'combineBody', 'combineApproved', 'combinedOne', 'combinedMany']) {
+  for (const key of ['combineAction', 'combineTitleOne', 'combineTitleMany', 'combineBody', 'combineApproved', 'combinedOne', 'combinedMany']) {
     const entry = panel.match(new RegExp(`\\n  ${key}: \\["([^"]+)", "([^"]+)"\\]`))
     assert.ok(entry, `copy for ${key}`)
     assert.match(entry[1], /^[\x20-\x7e]+$/, `${key} English`)

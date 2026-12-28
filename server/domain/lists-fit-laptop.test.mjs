@@ -99,7 +99,7 @@ test('sales orders, shipments and order evidence fit the same window, and eviden
   const lists = read('src/modules/sales/OutboundWorkbench.tsx')
   // The two lists, an order's lines, and the tables of its and a shipment's records.
   assert.equal((lists.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, 4)
-  assert.equal((lists.match(/w-\[40%\] min-w-\[156px\] max-w-0`\}>\s+<RecordCell/g) || []).length, 2)
+  assert.equal((lists.match(/w-\[40%\] min-w-\[156px\] max-w-0`\}>\s+(?:<div className="flex items-center">\s+\{bulk\.tick\(row\)\}\s+)?<RecordCell/g) || []).length, 2)
   // A column with nothing in any row is left out of a record's table.
   assert.match(lists, /const kept = headers\.map\(\(_, j\) => j\)\.filter\(\(j\) => !\(quiet\.includes\(j\)/)
   const evidence = read('src/modules/sales/Page.tsx')

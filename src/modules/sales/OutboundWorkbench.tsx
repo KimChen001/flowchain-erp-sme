@@ -77,6 +77,7 @@ import { SalesOrderChangePanel } from "./SalesOrderChangePanel";
 import { SalesOrderClosePanel } from "./SalesOrderClosePanel";
 import { SALES_ORDER_CLOSE_REASONS } from "../../i18n/salesOrderCloseReasons";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
+import { useBulkSteps } from "../../components/bulk/useBulkSteps";
 import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from "./salesOrderStatus";
 import { nothingOwed, reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
 
@@ -828,14 +829,16 @@ function OrderList() {
     void load();
   }, [load]);
   // The cards count every order on the server; the list shows one page.
-  useEffect(() => {
+  const loadCounts = useCallback(async () => {
     const read = (key: string, filter: string) =>
       apiJson<{ total: number }>(`/api/sales/orders?pageSize=1&${filter}`)
         .then((result) => [key, result.total] as const)
         .catch(() => [key, null] as const);
-    void Promise.all(Object.entries(ORDER_CARDS).map(([key, card]) => read(key, card.filter)))
-      .then((entries) => setCounts(Object.fromEntries(entries)));
+    setCounts(Object.fromEntries(await Promise.all(Object.entries(ORDER_CARDS).map(([key, card]) => read(key, card.filter)))));
   }, []);
+  useEffect(() => {
+    void loadCounts();
+  }, [loadCounts]);
   const filterNames = ["workflowStatus", "reservationStatus", "fulfillmentStatus", "currency"],
     activeFilters = filterNames.filter((name) => params.get(name)).length;
   const filtered = ["search", ...filterNames, ...Object.keys(DEMAND_FILTERS)].some((name) => params.get(name));
@@ -890,6 +893,24 @@ function OrderList() {
       </>
     );
   };
+  // Tick several drafts and confirm them in one go, by the order page's own rule.
+  const permissions = usePermissionSet();
+  const bulk = useBulkSteps<Order>({
+    rows: data?.orders || [],
+    pageRows: data?.orders || [],
+    idOf: (row) => row.id,
+    lineOf: (row) => {
+      const total = orderTotal(row.lines || []);
+      return { name: row.orderNumber, detail: row.customerName, amount: total.priced && !total.unpriced ? total.amount : null, currency: row.currency };
+    },
+    stepOf: (row) => (data?.capabilities.salesOrderLifecycle.enabled && permissions?.has("sales_order.submit") && row.workflowStatus === "draft" && !row.importedHistory && row.lines?.length ? "confirm" : null),
+    noun: { one: "order", many: "orders", zh: "张销售订单" },
+    money: (amount, currency) => formatLocaleAmount(amount, currency, locale, { maximumFractionDigits: 2 }),
+    send: (row, step) => apiJson(`/api/sales/orders/${encodeURIComponent(row.id)}/${step}`, { method: "POST", body: JSON.stringify({ expectedOrderVersion: row.version, idempotencyKey: key() }) }),
+    reasonOf: (error) => copy(message(error)),
+    reload: () => Promise.all([load(), loadCounts()]),
+    testId: "so-bulk",
+  });
   // How far the order's shipped goods are invoiced, with the counts in the
   // order's unit when its lines share one. Nothing for an order that has not
   // shipped, or for a reader who may not read customer invoices (the server
@@ -1051,7 +1072,7 @@ function OrderList() {
           <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{copy("订单号")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{bulk.headTick}{copy("订单号")}</th>
                 {/* The order's one status, the first line of a phone card. */}
                 <th className={thClass} style={{ color: A.gray1 }} data-card-status="">{copy("状态")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
@@ -1066,11 +1087,14 @@ function OrderList() {
                 return (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, data.orders.length)}>
                   <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
-                    <RecordCell title={row.customerName} under={[row.importedHistory ? <span key="imported">{say(`Imported ${row.importedNumber}`, `已导入 ${row.importedNumber}`)}</span> : null, row.customerName]}>
-                      <BusinessEntityLink entityType="sales_order" entityId={row.id} number={row.orderNumber} className={`${tableLinkClass} ${phoneTapClass}`}>
-                        {row.orderNumber}
-                      </BusinessEntityLink>
-                    </RecordCell>
+                    <div className="flex items-center">
+                      {bulk.tick(row)}
+                      <RecordCell title={row.customerName} under={[row.importedHistory ? <span key="imported">{say(`Imported ${row.importedNumber}`, `已导入 ${row.importedNumber}`)}</span> : null, row.customerName]}>
+                        <BusinessEntityLink entityType="sales_order" entityId={row.id} number={row.orderNumber} className={`${tableLinkClass} ${phoneTapClass}`}>
+                          {row.orderNumber}
+                        </BusinessEntityLink>
+                      </RecordCell>
+                    </div>
                   </td>
                   <td className={tdNowrapClass} data-testid={`sales-order-status-${row.id}`}>
                     <StatusChip label={say(...SALES_ORDER_STAGES[stage].label)} tone={SALES_ORDER_STAGES[stage].tone} />
@@ -1105,10 +1129,12 @@ function OrderList() {
             </div>
           )}
         </div>
+        {bulk.bar()}
         {data && (
           <ListPager page={data.page || page} pageSize={data.pageSize || pageSize} total={data.total} onPage={(next) => update({ page: next })} testId="sales-order-list-pager" />
         )}
       </ListCard>
+      {bulk.dialog}
     </div>
   );
 }

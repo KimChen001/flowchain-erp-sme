@@ -14,9 +14,9 @@ import { runEach, sharedTotal, tickRange } from "./runEach";
 // refuses stays ticked, with its reason, and the others go through.
 
 type Pair = readonly [english: string, chinese: string];
-export type BulkStep = "submit" | "approve" | "issue";
+export type BulkStep = "submit" | "approve" | "issue" | "order" | "confirm";
 
-const STEPS: BulkStep[] = ["approve", "submit", "issue"];
+const STEPS: BulkStep[] = ["approve", "submit", "issue", "order", "confirm"];
 const WORDS: Record<BulkStep, { action: Pair; title: Pair; body?: Pair; running: Pair; done: Pair; part: Pair }> = {
   approve: {
     action: ["Approve", "批准"],
@@ -40,6 +40,22 @@ const WORDS: Record<BulkStep, { action: Pair; title: Pair; body?: Pair; running:
     done: ["Marked {count} as issued", "已将{count}标记为已下达"],
     part: ["Marked {n} of {total} as issued", "已标记 {n} 张，共 {total} 张"],
   },
+  order: {
+    action: ["Create orders", "生成采购订单"],
+    title: ["Create purchase orders from {count}?", "从{count}生成采购订单？"],
+    body: ["Each request gets an order of its own, one per supplier and delivery place. Nothing is sent to a supplier.", "每张申请单独生成订单，每个供应商和收货地点一张。不会向供应商发送任何内容。"],
+    running: ["Creating orders, {n} of {total}…", "正在生成第 {n} 张，共 {total} 张…"],
+    done: ["Created purchase orders from {count}", "已从{count}生成采购订单"],
+    part: ["Created orders from {n} of {total}", "已生成 {n} 张，共 {total} 张"],
+  },
+  confirm: {
+    action: ["Confirm", "确认订单"],
+    title: ["Confirm {count}?", "确认{count}？"],
+    body: ["Stock can then be reserved and shipped for them.", "确认后即可为订单预留库存和发货。"],
+    running: ["Confirming {n} of {total}…", "正在确认第 {n} 张，共 {total} 张…"],
+    done: ["Confirmed {count}", "已确认{count}"],
+    part: ["Confirmed {n} of {total}", "已确认 {n} 张，共 {total} 张"],
+  },
 };
 const COPY = {
   selected: ["{n} selected", "已选 {n} 张"],
@@ -60,8 +76,8 @@ const REASONS_SHOWN = 3;
 
 export type BulkLine = { name: string; detail?: string; amount?: number | null; currency?: string | null; note?: ReactNode };
 
-export function useBulkSteps<T>({ rows, pageRows, idOf, lineOf, stepOf, alsoTicked, noun, money, send, reasonOf, reload, testId }: {
-  /** Every row of the list; a tick outlives a filter or a page turn. */
+export function useBulkSteps<T>({ rows, pageRows, idOf, lineOf, stepOf, noun, money, send, reasonOf, reload, testId }: {
+  /** Every row read; where that is the whole list, a tick outlives a filter or a page turn. */
   rows: T[];
   pageRows: T[];
   idOf: (row: T) => string;
@@ -69,8 +85,6 @@ export function useBulkSteps<T>({ rows, pageRows, idOf, lineOf, stepOf, alsoTick
   lineOf: (row: T) => BulkLine;
   /** The step this person may take on the row now, if any. */
   stepOf: (row: T) => BulkStep | null;
-  /** Rows with a box for another reason, such as combining. */
-  alsoTicked?: (row: T) => boolean;
   /** English one and many, Chinese with its measure word. */
   noun: { one: string; many: string; zh: string };
   money: (amount: number, currency: string) => string;
@@ -88,7 +102,7 @@ export function useBulkSteps<T>({ rows, pageRows, idOf, lineOf, stepOf, alsoTick
   const [running, setRunning] = useState<{ step: BulkStep; n: number; total: number } | null>(null);
   const last = useRef("");
 
-  const tickable = (row: T) => stepOf(row) !== null || Boolean(alsoTicked?.(row));
+  const tickable = (row: T) => stepOf(row) !== null;
   const ticked = rows.filter((row) => ids.includes(idOf(row)) && tickable(row));
   const pageIds = pageRows.filter(tickable).map(idOf);
   const onPage = pageIds.filter((id) => ids.includes(id)).length;

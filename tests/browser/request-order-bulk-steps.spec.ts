@@ -77,14 +77,19 @@ test('ticked requests are submitted and approved together, and their orders mark
   await expect(page.getByText('Approved 1 request', { exact: true })).toBeVisible()
   expect(await statuses()).toEqual(['approved', 'approved', 'approved'])
 
-  // Their orders start approved; two are marked issued from the order list.
-  const orders: { id: string }[] = []
-  for (const row of [first, second]) {
-    const current = (await requests()).find((pr: { id: string }) => pr.id === row.id)
-    const response = await request.post(`/api/procurement/requests/${row.id}/generate-purchase-orders`, { headers, data: { expectedVersion: current.version, reason: '' } })
-    expect(response.ok(), await response.text()).toBeTruthy()
-    orders.push((await response.json()).createdPurchaseOrders[0])
-  }
+  // Each of two gets an order of its own; the orders start approved and are
+  // marked issued from the order list.
+  await box(third.id).uncheck()
+  await box(second.id).check()
+  await expect(bar).toContainText('2 selected')
+  await expect(page.getByTestId('pr-combine-action')).toHaveText('Combine into one order')
+  await page.getByTestId('pr-bulk-order').click()
+  await expect(dialog).toContainText('Create purchase orders from 2 requests?')
+  await page.getByTestId('pr-bulk-dialog-confirm').click()
+  await expect(page.getByText('Created purchase orders from 2 requests')).toBeVisible()
+  expect(await statuses()).toEqual(['approved', 'converted', 'converted'])
+  const orders = (await (await request.get('/api/procurement/orders', { headers })).json()).filter((order: { sourceRequest: string }) => [first.id, second.id].includes(order.sourceRequest))
+  expect(orders).toHaveLength(2)
   await page.goto('/app/procurement/orders')
   for (const order of orders) await page.getByTestId(`po-bulk-select-${order.id}`).check()
   // An order with no step to take has no box.
