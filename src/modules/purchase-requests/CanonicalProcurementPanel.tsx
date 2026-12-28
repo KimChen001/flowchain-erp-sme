@@ -31,7 +31,7 @@ import { BackToListLink } from "../procurement/BackToListLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { EntityLink } from "../../components/business/EntityLink";
-import { useBulkSteps } from "../../components/bulk/useBulkSteps";
+import { bulkButtonClass, useBulkSteps } from "../../components/bulk/useBulkSteps";
 import { copyToRequestPath } from "./copyToRequest";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
@@ -1582,7 +1582,7 @@ export default function CanonicalProcurementPanel({
             const approved = ticked.filter(combinable);
             if (approved.length === 1 && ticked.length === 1) return <span className="px-1 text-slate-300">{tr("combineOneMore")}</span>;
             return approved.length > 1 && (
-              <button type="button" className={listButtonClass.primary} disabled={combining} onClick={() => void combineSelected(approved.map((pr) => pr.id))} data-testid="pr-combine-action">
+              <button type="button" className={approved.length < ticked.length ? bulkButtonClass : listButtonClass.primary} disabled={combining} onClick={() => void combineSelected(approved.map((pr) => pr.id))} data-testid="pr-combine-action">
                 {tr("combineAction")}{approved.length < ticked.length ? ` (${approved.length})` : ""}
               </button>
             );

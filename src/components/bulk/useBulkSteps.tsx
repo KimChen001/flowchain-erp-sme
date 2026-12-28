@@ -52,6 +52,9 @@ const COPY = {
   left: ["{n} not tried", "{n} 张未处理"],
 } as const satisfies Record<string, Pair>;
 
+// The bar has one blue button; the others are light on its dark ground.
+export const bulkButtonClass = "inline-flex h-8 items-center rounded-lg bg-white/10 px-3 text-[13px] font-medium text-white hover:bg-white/20 disabled:opacity-60 max-sm:h-9";
+
 // Reasons a message lists before it says how many more there are.
 const REASONS_SHOWN = 3;
 
@@ -212,8 +215,8 @@ export function useBulkSteps<T>({ rows, pageRows, idOf, lineOf, stepOf, alsoTick
               <>
                 <span className="whitespace-nowrap tabular-nums">{say(COPY.selected, { n: ticked.length })}</span>
                 <span className="flex flex-wrap items-center gap-1 whitespace-nowrap">
-                  {steps.map(({ step, chosen }) => (
-                    <button key={step} type="button" className={listButtonClass.primary} onClick={() => void run(step, chosen)} data-testid={`${testId}-${step}`}>
+                  {steps.map(({ step, chosen }, index) => (
+                    <button key={step} type="button" className={index ? bulkButtonClass : listButtonClass.primary} onClick={() => void run(step, chosen)} data-testid={`${testId}-${step}`}>
                       {/* How many it covers, when that is not all of them. */}
                       {say(WORDS[step].action)}{chosen.length < ticked.length ? ` (${formatNumber(chosen.length)})` : ""}
                     </button>

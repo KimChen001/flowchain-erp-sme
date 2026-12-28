@@ -27,7 +27,7 @@ test('only approved requests, for someone who may create purchase orders, get a 
 })
 
 test('combining needs two or more requests, previews first and sends the previewed versions', () => {
-  assert.match(panel, /return approved\.length > 1 && \(\s+<button type="button" className=\{listButtonClass\.primary\} disabled=\{combining\} onClick=\{\(\) => void combineSelected\(approved\.map\(\(pr\) => pr\.id\)\)\}/)
+  assert.match(panel, /return approved\.length > 1 && \(\s+<button type="button" className=\{[^}]+\} disabled=\{combining\} onClick=\{\(\) => void combineSelected\(approved\.map\(\(pr\) => pr\.id\)\)\}/)
   const flow = between('const combineSelected = async', 'const act = async')
   const previewAt = flow.indexOf('"/api/procurement/requests/combined-order-preview"')
   const confirmAt = flow.indexOf('confirmDialog.confirm(')
