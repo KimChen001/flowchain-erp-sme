@@ -239,7 +239,7 @@ const emptyStateFor = (copy: (label: string) => string): Record<string, { title:
   },
   movements: {
     title: copy("当前工作区暂无库存流水"),
-    description: copy("库存余额可以由本地场景显式加载；只有正式入库、出库、调拨或调整过账后才会产生流水。"),
+    description: copy("收货、发货、调拨或调整过账后，会显示在这里。"),
   },
   warnings: {
     title: copy("当前没有库存预警"),

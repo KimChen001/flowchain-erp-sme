@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { A, Field, inputStyle } from "../../components/ui";
-import { ListCard, ListSearchCard, ListStateBlock, RefreshButton, ResetButton, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, NothingYet, ListStateBlock, RefreshButton, ResetButton, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import {
   tableBodyTextClass,
   tableLinkClass,
@@ -127,13 +127,20 @@ export default function BinListPage() {
   const shown = bins.filter((bin) =>
     (!warehouse || bin.warehouseId === warehouse) &&
     (!query || [bin.location, bin.locationKey, bin.warehouseId, warehouseName(bin.warehouseId)].some((value) => String(value || "").toLowerCase().includes(query))));
-  const filtered = Boolean(query || warehouse);
   // One total per unit: quantities in different units are never added.
   const totals = (byUnit: Map<string, bigint>) => [...byUnit.entries()]
     .map(([unit, units]) => `${formatQuantity(fromUnits(units))}${unit ? ` ${unit}` : ""}`).join(" · ") || NOT_PROVIDED;
   // The inventory balances list filtered to this bin. Stock with no bin has no
   // such filter, so it gets no link.
   const stockLink = (bin: Bin) => `/app/inventory/stock?${new URLSearchParams({ warehouseId: bin.warehouseId, locationKey: bin.locationKey })}`;
+
+  if (state === "ready" && !bins.length) return (
+    <div data-testid="bin-list-page">
+      <NothingYet title={copy("No bins yet")} detail={copy("A bin is listed once stock is received or opening stock is posted into it.")} testId="bins-none">
+        {canOpenRoute("settings:warehouse-access") && <Link to="/app/settings/warehouse-access" className={listButtonClass.secondary}>{copy("Open Warehouses & access")}</Link>}
+      </NothingYet>
+    </div>
+  );
 
   return (
     <div className="space-y-5" data-testid="bin-list-page">
@@ -174,7 +181,7 @@ export default function BinListPage() {
           <ListStateBlock state="error" title={copy("Could not load the bins.")} onRetry={() => setReloadKey((key) => key + 1)} />
         ) : shown.length === 0 ? (
           <div className="px-6 py-12 text-center text-sm" style={{ color: A.sub }}>
-            {filtered ? copy("No records match these filters") : copy("No bins yet. A bin is listed once stock is received or opening stock is posted into it.")}
+            {copy("No records match these filters")}
           </div>
         ) : (
           <div className={tableScrollClass}>

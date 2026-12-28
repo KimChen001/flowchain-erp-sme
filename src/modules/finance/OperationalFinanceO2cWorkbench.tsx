@@ -759,6 +759,9 @@ function Aging() {
     [tr("days61"), "61_90"],
     [tr("days90"), "90_plus"],
   ] as const;
+  if (!data.groups.length) return (
+    <div data-testid="receivables-aging"><NothingYet title={tr("emptyAging")} detail={tr("emptyAgingDetail")} testId="no-aging-yet" /></div>
+  );
   return (
     <div className="space-y-5" data-testid="receivables-aging">
       {data.currencyAggregationStatus === "multi_currency_unconverted" && (
@@ -776,7 +779,6 @@ function Aging() {
               </tr>
             </thead>
             <tbody>
-              {!data.groups.length && <ListStateRow colSpan={7} state="empty" title={tr("emptyAging")} detail={tr("emptyAgingDetail")} />}
               {data.groups.map((group, index) => (
                 <tr className={listRowClass} style={listRowStyle(index, data.groups.length)} key={group.currency}>
                   <td className={tdIdClass}>{group.currency}<div className="text-xs font-normal" style={{ color: A.sub }}>{tr("agingCount", { count: String(group.count) })}</div></td>

@@ -20,7 +20,7 @@ test("fresh empty PostgreSQL keeps the sales list truthful", async ({ page, requ
   // One card, not zeros and a search over an empty table; a filter that finds nothing keeps its search.
   await expect(page.getByTestId("metric-card")).toHaveCount(0);
   await expect(page.getByTestId("list-search-fields")).toHaveCount(0);
-  await page.goto("/app/sales/orders?status=confirmed");
+  await page.goto("/app/sales/orders?search=SO-9");
   await expect(page.getByText("暂无符合当前筛选条件的正式销售订单。")).toBeVisible();
   await expect(page.getByTestId("list-search-fields")).toBeVisible();
   await expect(page.getByText(/LOCAL-DEMO-SO-|SO-PERMISSION|演示销售订单/)).toHaveCount(0);

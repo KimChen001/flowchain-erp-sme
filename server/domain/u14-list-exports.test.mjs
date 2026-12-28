@@ -50,7 +50,7 @@ test('each of the five lists has the Export results button and exports what its 
   }
   // The supplier invoice export is on the supplier invoice search, not the payables one.
   const p2p = read('src/modules/finance/OperationalFinanceP2pWorkbench.tsx')
-  assert.ok(p2p.indexOf('<ExportButton onClick={() => void exportInvoices()} />') < p2p.indexOf('data-testid="supplier-invoice-new"'))
+  assert.ok(p2p.indexOf('<ExportButton onClick={() => void exportInvoices()} />') < p2p.indexOf('{newInvoice}\n          </>}'))
   // Dates are the workspace's calendar day; headers come in both languages.
   assert.match(read('src/modules/sales/OutboundWorkbench.tsx'), /instantDayInTimeZone\(value, timezone\)/)
   assert.match(read('src/modules/procurement/RfqListPage.tsx'), /exportCategory: \["Category", "类别"\]/)
