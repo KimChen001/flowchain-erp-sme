@@ -2283,7 +2283,7 @@ function OrderDetail({ id }: { id: string }) {
     ...otherSteps,
     a.canChange && { testId: "open-change-order", label: say("Change order", "修改订单"), run: () => setChanging(true) },
     a.canRelease && { testId: "open-release", label: copy("释放预留"), run: () => start("release") },
-    data.capabilities.salesOrderLifecycle?.enabled && { testId: "copy-sales-order", label: say("Copy to new order", "复制为新订单"), run: () => navigate(`/app/sales/orders/new?${new URLSearchParams({ from: id })}`) },
+    a.canCopy && { testId: "copy-sales-order", label: say("Copy to new order", "复制为新订单"), run: () => navigate(`/app/sales/orders/new?${new URLSearchParams({ from: id })}`) },
     a.canHold && { testId: "hold-sales-order", label: copy("暂停订单"), run: () => void holdOrder() },
     a.canCloseRemainder && { testId: "open-close-order", label: say("Close remainder", "关闭剩余"), run: () => start("close") },
     a.canCancel && { testId: "open-cancel-order", label: say("Cancel order", "取消订单"), danger: true, run: () => { start("cancel"); setCancelReason(""); setCancelPreview(null); } },
