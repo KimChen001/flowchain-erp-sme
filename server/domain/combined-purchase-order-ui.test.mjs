@@ -20,15 +20,14 @@ test('only approved requests, for someone who may create purchase orders, get a 
   const rule = between('const combinable = (pr: PR) =>', ';\n')
   assert.match(rule, /pr\.status === "approved"/)
   assert.match(rule, /permissions\?\.has\(REQUEST_ACTION_PERMISSION\["generate-purchase-orders"\]\)/)
-  const cell = between('{combinable(pr) && (', '<EntityLink kind="purchase_request" id={pr.id} number={numberOf(pr)}')
-  assert.match(cell, /type="checkbox"/)
-  assert.match(cell, /aria-label=\{tr\("combineSelect"\)/)
+  // The list's tick boxes are shared with the bulk steps (bulk-steps.test.mjs).
+  assert.match(panel, /alsoTicked: combinable,/)
   // A ticked request that is no longer approved after a reload drops out.
-  assert.match(panel, /const selectedIds = rows\.filter\(\(pr\) => combineIds\.includes\(pr\.id\) && combinable\(pr\)\)/)
+  assert.match(panel, /const approved = ticked\.filter\(combinable\)/)
 })
 
 test('combining needs two or more requests, previews first and sends the previewed versions', () => {
-  assert.match(panel, /\{selectedIds\.length > 1 && \(\s+<button type="button" className=\{listButtonClass\.primary\} disabled=\{combining\} onClick=\{\(\) => void combineSelected\(selectedIds\)\}/)
+  assert.match(panel, /return approved\.length > 1 && \(\s+<button type="button" className=\{listButtonClass\.primary\} disabled=\{combining\} onClick=\{\(\) => void combineSelected\(approved\.map\(\(pr\) => pr\.id\)\)\}/)
   const flow = between('const combineSelected = async', 'const act = async')
   const previewAt = flow.indexOf('"/api/procurement/requests/combined-order-preview"')
   const confirmAt = flow.indexOf('confirmDialog.confirm(')
@@ -56,7 +55,7 @@ test('a combined order page names every request, and each line its own', () => {
 })
 
 test('the combine copy has English and Chinese, and each refusal names its request', () => {
-  for (const key of ['combineSelect', 'combineSelected', 'combineOneMore', 'combineHint', 'combineAction', 'combineClear', 'combineTitleOne', 'combineTitleMany', 'combineBody', 'combineApproved', 'combinedOne', 'combinedMany']) {
+  for (const key of ['combineOneMore', 'combineAction', 'combineTitleOne', 'combineTitleMany', 'combineBody', 'combineApproved', 'combinedOne', 'combinedMany']) {
     const entry = panel.match(new RegExp(`\\n  ${key}: \\["([^"]+)", "([^"]+)"\\]`))
     assert.ok(entry, `copy for ${key}`)
     assert.match(entry[1], /^[\x20-\x7e]+$/, `${key} English`)

@@ -31,7 +31,7 @@ import { BackToListLink } from "../procurement/BackToListLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { EntityLink } from "../../components/business/EntityLink";
-import { Reveal } from "../../components/motion/Motion";
+import { useBulkSteps } from "../../components/bulk/useBulkSteps";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
@@ -381,12 +381,8 @@ const COPY = {
   convertTitleMany: ["Create {count} purchase orders from {number}?", "从 {number} 生成 {count} 张采购订单？"],
   convertApproved: ["Each order starts approved, as the request was. Send it to the supplier, then mark it issued on its page.", "订单随申请一并批准；发给供应商后在订单页标记为已下达。"],
   convertDraft: ["Each order starts as a draft and goes for purchase order approval.", "每张订单以草稿开始，需经采购订单审批。"],
-  combineSelect: ["Select {number} to combine", "选择 {number} 进行合并"],
-  combineSelected: ["{count} approved requests selected", "已选 {count} 张已批准申请"],
   combineOneMore: ["Tick one more for the same supplier to combine them", "再勾选一张同一供应商的申请即可合并"],
-  combineHint: ["Tick two or more for the same supplier to put them on one purchase order.", "勾选同一供应商的两张或以上申请，可合并为一张采购订单。"],
   combineAction: ["Combine into one order", "合并为一张订单"],
-  combineClear: ["Clear", "清除"],
   combineTitleOne: ["Combine {count} requests into one purchase order?", "将 {count} 张申请合并为一张采购订单？"],
   combineTitleMany: ["Combine {count} requests into {orders} purchase orders?", "将 {count} 张申请合并为 {orders} 张采购订单？"],
   combineBody: ["Lines stay as they are, each with its request number. One order per delivery place. Cancelling the order returns every request to approved.", "各行保持不变并保留申请编号；每个收货地点一张订单。取消订单后所有申请恢复为已批准。"],
@@ -496,7 +492,6 @@ export default function CanonicalProcurementPanel({
   // Combined order (sourcing step 6): approved requests (a cancelled order
   // gives its requests back as approved; the server refuses any with a live one),
   // for someone who may create purchase orders, can be ticked on the list.
-  const [combineIds, setCombineIds] = useState<string[]>([]);
   const [combining, setCombining] = useState(false);
   const combinable = (pr: PR) =>
     pr.status === "approved" && Boolean(permissions?.has(REQUEST_ACTION_PERMISSION["generate-purchase-orders"]));
@@ -1096,7 +1091,7 @@ export default function CanonicalProcurementPanel({
           ? tr("combinedMany").replace("{orders}", String(orders.length)).replace("{count}", count)
           : tr("combinedOne").replace("{po}", orders[0]?.number || orders[0]?.id || "").replace("{count}", count),
       );
-      setCombineIds([]);
+      bulk.clear();
       if (orders[0]?.id) onNavigate?.("procurement:orders", { entityType: "purchase_order", entityId: orders[0].id });
       await load();
     } catch (e: any) {
@@ -1243,8 +1238,34 @@ export default function CanonicalProcurementPanel({
     && (!filters.requester.trim() || contains(requesterOf(pr), filters.requester)),
   );
   const paged = usePagedRows(shownRows, PR_LIST_PAGE_SIZE, JSON.stringify([filters, statusFilter]));
-  const selectedIds = rows.filter((pr) => combineIds.includes(pr.id) && combinable(pr)).map((pr) => pr.id);
-  const toggleSelected = (id: string) => setCombineIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
+  // Tick several requests and submit, approve or combine them in one go.
+  const bulk = useBulkSteps<PR>({
+    rows,
+    pageRows: paged.pageRows,
+    idOf: (pr) => pr.id,
+    lineOf: (pr) => {
+      const overrides = pr.lines.filter((line) => hasSupplierOverride(line.supplierOverride));
+      return {
+        name: numberOf(pr),
+        detail: [requesterOf(pr), pr.lines[0]?.itemNameSnapshot, pr.lines.length > 1 ? tr("moreLines").replace("{count}", String(pr.lines.length - 1)) : "", suppliersOf(pr)].filter(Boolean).join(" · "),
+        amount: pr.totalAmount === null || pr.totalAmount === undefined ? null : Number(pr.totalAmount),
+        currency: pr.defaultCurrency,
+        // Approving here skips the detail, so each reason shows here too.
+        note: overrides.length ? overrides.map((line, index) => <SupplierOverrideFlag key={line.lineId || index} override={line.supplierOverride} prefix={line.sku || line.itemNameSnapshot} testId="pr-bulk-supplier-override" />) : undefined,
+      };
+    },
+    stepOf: (pr) => {
+      const actions = actionsFor(pr);
+      return actions.includes("approve") ? "approve" : actions.includes("submit") ? "submit" : null;
+    },
+    alsoTicked: combinable,
+    noun: { one: "request", many: "requests", zh: "张采购申请" },
+    money: amount,
+    send: (pr, step) => request(`/api/procurement/requests/${encodeURIComponent(pr.id)}/${step}`, "POST", { expectedVersion: pr.version, reason: "" }),
+    reasonOf: (error) => errorText(error, UPDATE_FAILED),
+    reload: load,
+    testId: "pr-bulk",
+  });
   const resetFilters = () => {
     setFilters({ number: "", item: "", requester: "" });
     setStatusFilter("");
@@ -1456,7 +1477,7 @@ export default function CanonicalProcurementPanel({
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={thClass} style={{ color: A.gray1 }}>{tr("requestNumber")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{bulk.headTick}{tr("requestNumber")}</th>
                   <th className={`${thClass} w-full`} style={{ color: A.gray1 }}>{tr("item")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("needBy")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("amount")}</th>
@@ -1478,19 +1499,13 @@ export default function CanonicalProcurementPanel({
                   return (
                     <tr key={pr.id} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
                       <td className={tdIdClass}>
-                        {combinable(pr) && (
-                          <input
-                            type="checkbox"
-                            className="mr-2 h-4 w-4 align-middle"
-                            checked={combineIds.includes(pr.id)}
-                            onChange={() => toggleSelected(pr.id)}
-                            aria-label={tr("combineSelect").replace("{number}", numberOf(pr))}
-                            title={tr("combineHint")}
-                            data-testid={`pr-combine-select-${pr.id}`}
-                          />
-                        )}
-                        <EntityLink kind="purchase_request" id={pr.id} number={numberOf(pr)} className={tableLinkClass} />
-                        <div className="max-w-[200px] truncate text-xs font-normal" style={{ color: A.sub }} title={pr.createdAt ? `${tr("created")} ${dayText(pr.createdAt)}` : undefined}>{[requesterOf(pr), pr.createdAt ? dayText(pr.createdAt) : ""].filter(Boolean).join(" · ")}</div>
+                        <div className="flex items-center">
+                          {bulk.tick(pr)}
+                          <div className="min-w-0">
+                            <EntityLink kind="purchase_request" id={pr.id} number={numberOf(pr)} className={tableLinkClass} />
+                            <div className="max-w-[200px] truncate text-xs font-normal" style={{ color: A.sub }} title={pr.createdAt ? `${tr("created")} ${dayText(pr.createdAt)}` : undefined}>{[requesterOf(pr), pr.createdAt ? dayText(pr.createdAt) : ""].filter(Boolean).join(" · ")}</div>
+                          </div>
+                        </div>
                       </td>
                       <td className={`${tdNameClass} w-full max-w-0`}>
                         <RecordCell
@@ -1552,29 +1567,19 @@ export default function CanonicalProcurementPanel({
               </tbody>
             </table>
           </div>
-          {/* Comes up at the foot of the window with the first box ticked, so it is
-              in sight wherever in the list the box is; clear of the assistant's
-              button. Below zero: the page keeps 80 to 96 px free under its content. */}
-          <div className="pointer-events-none sticky -bottom-[76px] z-30 flex justify-center pl-3 pr-[72px] sm:pr-40">
-            <Reveal open={selectedIds.length > 0}>
-              <div className="pointer-events-auto my-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-slate-900 py-2 pl-4 pr-2 text-[13px] text-white" data-testid="pr-combine-bar" role="status">
-                <span>{selectedIds.length > 1 ? tr("combineSelected").replace("{count}", String(selectedIds.length)) : tr("combineOneMore")}</span>
-                <span className="flex items-center gap-1 whitespace-nowrap">
-                  {selectedIds.length > 1 && (
-                    <button type="button" className={listButtonClass.primary} disabled={combining} onClick={() => void combineSelected(selectedIds)} data-testid="pr-combine-action">
-                      {tr("combineAction")}
-                    </button>
-                  )}
-                  <button type="button" className="inline-flex h-8 items-center rounded-lg px-3 text-[13px] text-slate-300 hover:bg-white/10 hover:text-white max-sm:h-9" onClick={() => setCombineIds([])} data-testid="pr-combine-clear">
-                    {tr("combineClear")}
-                  </button>
-                </span>
-              </div>
-            </Reveal>
-          </div>
+          {bulk.bar((ticked) => {
+            const approved = ticked.filter(combinable);
+            if (approved.length === 1 && ticked.length === 1) return <span className="px-1 text-slate-300">{tr("combineOneMore")}</span>;
+            return approved.length > 1 && (
+              <button type="button" className={listButtonClass.primary} disabled={combining} onClick={() => void combineSelected(approved.map((pr) => pr.id))} data-testid="pr-combine-action">
+                {tr("combineAction")}{approved.length < ticked.length ? ` (${approved.length})` : ""}
+              </button>
+            );
+          })}
           {loaded && <ListPager page={paged.page} pageSize={PR_LIST_PAGE_SIZE} total={shownRows.length} onPage={paged.setPage} testId="pr-list-pager" />}
         </ListCard>
         {confirmDialog.element}
+        {bulk.dialog}
       </div>
     );
   }
