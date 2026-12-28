@@ -202,11 +202,14 @@ test("inventory operations workbench closes transfer, count, and adjustment thro
   await specialistPage.getByTestId("save-counts").click();
   await expect(specialistPage.getByTestId("count-error")).toHaveText("其他人先做了更改，请查看最新内容后重试。");
   await expect(specialistPage.getByLabel("实盘数量 INV-BROWSER-SKU")).toHaveValue("8");
+  // What is typed while the save is still under way stays, and is submitted
+  // with the count.
+  await specialistPage.route(/\/api\/inventory\/counts\/[^/]+\/workbench/, async (route) => { await new Promise((done) => setTimeout(done, 800)); await route.continue(); }, { times: 1 });
   await specialistPage.getByTestId("save-counts").click();
-  await expect(specialistPage.getByTestId("count-error")).toHaveCount(0);
   await expect(specialistPage.getByTestId("save-counts")).toBeDisabled();
-  // What was typed after the last save is submitted with the count.
   await specialistPage.getByLabel("实盘数量 INV-BROWSER-SKU").fill("11.0000");
+  await expect(specialistPage.getByTestId("save-counts")).toBeEnabled();
+  await expect(specialistPage.getByLabel("实盘数量 INV-BROWSER-SKU")).toHaveValue("11.0000");
   await expect(specialistPage.getByTestId("count-error")).toHaveCount(0);
   await shoot(specialistPage, "count-entry");
   await specialistPage.getByTestId("count-submit").click();

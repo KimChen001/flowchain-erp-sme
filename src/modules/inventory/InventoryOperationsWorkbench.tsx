@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { ArrowLeft, ArrowLeftRight, ArrowRight, ClipboardCheck, Plus, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
+import { countsAfterRead } from "./countEntry";
 import { A, Card, Field, FoldCard, FoldList, inputStyle, useConfirm } from "../../components/ui";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { useCameFrom } from "../../components/navigation/returnTo";
@@ -1435,25 +1436,20 @@ function OperationDetail({
     [counts, setCounts] = useState<Record<string, string>>({}),
     // What a refused save of the counted quantities says, beside its button.
     [countError, setCountError] = useState("");
-  const load = (keep: Record<string, string> = {}) =>
-    apiJson<any>(config.url)
+  const load = (keep: Record<string, string> = {}) => {
+    const before = counts;
+    return apiJson<any>(config.url)
       .then((next) => {
+        const read = Object.fromEntries((next.lines || []).map((line: any) => [line.id, plainNumber(line.countedQuantity)]));
         setData(next);
-        setCounts({
-          ...Object.fromEntries(
-            (next.lines || []).map((line: any) => [
-              line.id,
-              plainNumber(line.countedQuantity),
-            ]),
-          ),
-          ...keep,
-        });
+        setCounts((now) => countsAfterRead({ ...read, ...keep }, now, before));
         return next;
       })
       .catch((reasonValue) => {
         setError(errorText(reasonValue, "加载失败"));
         return null;
       });
+  };
   useEffect(() => {
     void load();
   }, [config.url]);
