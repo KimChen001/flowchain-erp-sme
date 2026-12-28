@@ -8,7 +8,7 @@ import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { orderedCurrencyCodes } from "../../lib/currencyOptions";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { CheckCircle2, ClipboardCheck, FileText, Plus, RefreshCw, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { rememberDocumentNumbers, resolveDocumentNumbers } from "../../lib/documentNumbers";
@@ -31,6 +31,7 @@ import { BackToListLink } from "../procurement/BackToListLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { EntityLink } from "../../components/business/EntityLink";
+import { copyToRequestPath } from "./copyToRequest";
 import { Reveal } from "../../components/motion/Motion";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
@@ -406,6 +407,7 @@ const COPY = {
   defaultNeedBy: ["Default need by", "默认需求日期"],
   changes: ["Changes", "变更记录"],
   more: ["More", "更多"],
+  copyToNew: ["Copy to new request", "复制为新申请"],
   // L1-31: the item field's label in both languages.
   skuOrOther: ["SKU / other", "SKU / 其他"],
 } as const;
@@ -651,7 +653,9 @@ export default function CanonicalProcurementPanel({
         .then((rows) => {
           setItemSuppliers((current) => ({ ...current, ...Object.fromEntries(rows.map((row) => [row.itemId, row.suppliers])) }));
           const built = rows.map((row) => {
-            const query = prefillLineQuery(shared, { ...row.wanted, itemId: row.itemId });
+            // A copied number counts only in the unit it was given in.
+            const sameUnit = !row.wanted.unit || row.wanted.unit === requestLineUnit(row.item);
+            const query = prefillLineQuery(shared, { ...row.wanted, itemId: row.itemId, ...(sameUnit ? {} : { quantity: "" }) });
             const plan = planPurchaseRequestPrefill({ query, item: { itemId: row.itemId, defaultWarehouseId: row.item.defaultWarehouseId }, suppliers: row.suppliers, today: today(timezone), defaultDate, lastOrders: row.lastOrders });
             const line = lineFromPlan(row.item, row.itemId, plan);
             return { line, prefill: { origin: plan.origin, intent: plan.intent, lineId: line.lineId, ...supplierMinimumPrefill(plan.fields, new URLSearchParams(query)), supplierChoices: plan.supplierChoices } };
@@ -1294,6 +1298,10 @@ export default function CanonicalProcurementPanel({
     const canRequestQuotes = selected.status === "approved" && Boolean(permissions?.has(CREATE_RFQ_PERMISSION));
     // Cancelling ends the request and waits behind the dots, as on an order.
     const canCancel = detailActions.includes("cancel");
+    // The same items again, on a request of any status.
+    const copyPath = permissions?.has(REQUEST_ACTION_PERMISSION.edit)
+      ? copyToRequestPath(selected.lines.map((line) => ({ itemId: line.itemId, quantity: line.quantity, unit: line.unitSnapshot, supplierId: line.supplierId })))
+      : null;
     const detailButton = (action: RequestAction) => (
       <button
         key={action}
@@ -1324,13 +1332,16 @@ export default function CanonicalProcurementPanel({
           status={statusLabel(selected.status)}
           statusTone={statusToneOf(selected.status)}
           subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : "", selected.source === "automation" ? tr("byInstruction") : ""].filter(Boolean).join(" · ")}</span>}
-          header={detailActions.length > 0 || canRequestQuotes ? (
+          header={detailActions.length > 0 || canRequestQuotes || copyPath ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="pr-detail-actions">
               {/* The main step, then Request quotes, then the rest. */}
               {detailActions.filter((action) => DETAIL_PRIMARY.has(action)).map(detailButton)}
               {canRequestQuotes && <button type="button" data-testid="pr-detail-request-quotes" disabled={busy} onClick={() => setQuotesFor(selected.id)} className={listButtonClass.secondary}>{tr("requestQuotes")}</button>}
               {detailActions.filter((action) => !DETAIL_PRIMARY.has(action) && action !== "cancel").map(detailButton)}
-              {canCancel && <RowMenu label={tr("more")} testId="pr-more">{detailButton("cancel")}</RowMenu>}
+              {(canCancel || copyPath) && <RowMenu label={tr("more")} testId="pr-more">
+                {copyPath && <Link to={copyPath} data-testid="pr-copy" className={rowMenuItemClass}>{tr("copyToNew")}</Link>}
+                {canCancel && detailButton("cancel")}
+              </RowMenu>}
             </div>
           ) : undefined}
           factsTestId="pr-overview"
