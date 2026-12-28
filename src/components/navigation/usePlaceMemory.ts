@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { useLocation, useNavigationType } from "react-router";
-import { createPlaces, type Place, type PlaceRow } from "./places";
+import { createPlaces, type Place, type PlaceRecord, type PlaceRow } from "./places";
 
 // Back to a list shows it where it was left: scrolled to the same rows, with
 // the row that was opened lit for a moment. One place does it for every list.
@@ -9,6 +9,9 @@ const places = createPlaces();
 
 /** A list's address as the reader left it when this page was opened from it. */
 export const listAddress = (path: string) => places.addressOf(path);
+/** The records above and below this page's record in the list it was opened from. */
+export const recordSteps = (path: string) => places.stepsFrom(path);
+export const stepTo = (record: PlaceRecord) => places.stepTo(record);
 
 /** A list's state (its search, a filter, its page number) that is still there
  * when the reader comes back to the list, and starts anew from the menu.
@@ -30,6 +33,12 @@ export function usePlaceState<T>(name: string, initial: T) {
 
 const nameOfRow = (row: HTMLTableRowElement) => (row.querySelector("a, button")?.textContent || row.cells[0]?.textContent || "").trim().slice(0, 120);
 const rowsOf = (main: HTMLElement) => Array.from(main.querySelectorAll<HTMLTableRowElement>("tbody > tr"));
+
+/** The record each row leads to: its first link. */
+const recordsOf = (main: HTMLElement) => rowsOf(main).flatMap((row, index): PlaceRecord[] => {
+  const link = row.querySelector<HTMLAnchorElement>("a[href^='/app/']");
+  return link ? [{ path: link.pathname, to: `${link.pathname}${link.search}`, name: nameOfRow(row), index }] : [];
+});
 
 function findRow(main: HTMLElement, wanted: PlaceRow) {
   let best: HTMLTableRowElement | null = null;
@@ -115,7 +124,9 @@ export function usePlaceMemory(main: RefObject<HTMLElement | null>, signedIn: bo
       const area = main.current;
       const row = target && area?.contains(target) ? target.closest<HTMLTableRowElement>("tbody > tr") : null;
       const place = places.here();
-      if (area && row && place) place.row = { name: nameOfRow(row), index: rowsOf(area).indexOf(row) };
+      if (!area || !row || !place) return;
+      place.row = { name: nameOfRow(row), index: rowsOf(area).indexOf(row) };
+      place.records = recordsOf(area);
     };
     // Scrolling does not bubble: captured here for the page and its table box.
     document.addEventListener("scroll", scrolled, { capture: true, passive: true });
