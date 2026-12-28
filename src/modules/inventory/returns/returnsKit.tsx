@@ -11,6 +11,7 @@ import { apiJson } from "../../../lib/api-client";
 import { createSecureClientMutationId } from "../../../lib/client-id";
 import { formatDecimal, formatInstantDay } from "../../business-documents/documentFormat";
 import { useReturnsCopy } from "../returnsCopy";
+import { LoadingRecord } from "../../../components/ui/loading";
 
 // What the return pages share: how quantities, days and statuses read, the
 // loading and error states, and how a command is sent.
@@ -92,8 +93,7 @@ export function LoadError({ failure, retry }: { failure: Failure; retry?: () => 
 }
 
 export function Loading() {
-  const { copy } = useReturnsCopy();
-  return <Card className="py-14 text-center text-sm" style={{ color: A.sub }} data-testid="returns-loading">{copy("Loading…")}</Card>;
+  return <LoadingRecord testId="returns-loading" />;
 }
 
 // What a return page has to say, one plain line.

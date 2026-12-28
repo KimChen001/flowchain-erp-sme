@@ -1,6 +1,6 @@
 import React from "react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotionConfig } from "motion/react";
-import { A } from "../ui/tokens";
+import { LoadingList, LoadingRecord } from "../ui/loading";
 
 // Motion across the app is quiet and short: content fades in with a small
 // rise, the active section tab slides, and dialogs scale in. With the
@@ -43,20 +43,9 @@ export function FadeIn({ children }: { children: React.ReactNode }) {
   );
 }
 
-// A loading placeholder in the shape of a typical page: a title, four summary
-// cards and a table, so the page does not jump when it arrives.
-export function PageSkeleton({ label }: { label: string }) {
-  const block = (className: string, key?: React.Key) => <div key={key} className={`fc-skeleton rounded-xl ${className}`} style={{ background: A.gray5 }} />;
-  return (
-    <div className="space-y-4" role="status" aria-label={label} data-testid="page-skeleton">
-      {block("h-7 w-56")}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0, 1, 2, 3].map((item) => block("h-24", item))}</div>
-      <div className="rounded-2xl bg-white p-4" style={{ border: "1px solid rgba(0,0,0,.06)" }}>
-        {block("h-5 w-40")}
-        <div className="mt-4 space-y-3">{[0, 1, 2, 3, 4, 5].map((item) => block("h-4 w-full", item))}</div>
-      </div>
-    </div>
-  );
+// What stands in while the page itself is on its way: a record or a list.
+export function PageSkeleton({ record, label }: { record: boolean; label: string }) {
+  return record ? <LoadingRecord label={label} /> : <LoadingList label={label} />;
 }
 
 // What opens below a row: it grows from nothing and closes the same way, so the

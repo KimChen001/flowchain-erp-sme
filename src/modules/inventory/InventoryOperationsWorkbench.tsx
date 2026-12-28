@@ -22,6 +22,7 @@ import { movementTypeLabel } from "../../i18n/statusLabels";
 import { useI18n } from "../../i18n/I18n";
 import { DataImportLink } from "../master-data/DataImportLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
+import { LoadingList, LoadingRecord } from "../../components/ui/loading";
 
 // Lines and movements on a document page, 50 at a time.
 const DETAIL_PAGE_SIZE = 50;
@@ -115,9 +116,7 @@ export default function InventoryOperationsWorkbench() {
   if (error) return <Card className="p-8 text-sm text-red-600">{error}</Card>;
   if (!entry)
     return (
-      <Card className="p-8 text-sm text-slate-500">
-        {copy("正在读取正式库存操作数据…")}
-      </Card>
+      <LoadingList figures={0} label={copy("正在读取正式库存操作数据…")} />
     );
   const path = location.pathname,
     parts = path.split("/").filter(Boolean),
@@ -1694,11 +1693,7 @@ function OperationDetail({
     return [warehouseName(warehouseId || "") || "", location || ""].filter(Boolean).join(" / ") || "—";
   }
   if (!data)
-    return (
-      <Card className="p-8 text-sm text-slate-500">
-        {error || copy("正在读取库存操作工作台…")}
-      </Card>
-    );
+    return error ? <Card className="p-8 text-sm text-slate-500">{error}</Card> : <LoadingRecord label={copy("正在读取库存操作工作台…")} />;
   const actions = data.availableActions || {};
   const lines: any[] = data.lines || [];
   const movements: any[] = data.movements || [];

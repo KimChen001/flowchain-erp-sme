@@ -7,6 +7,7 @@ import { SupplierTierPanel, TierChip, type Tier, type TierHistoryRow } from "./S
 import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
 import { sortSuppliersBy, useSupplierMetricCells } from "./supplierMetrics";
 import { Fragment, useEffect, useState, useRef } from "react";
+import { LoadingRecord } from "../../components/ui/loading";
 import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
 import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -233,6 +234,9 @@ export default function SupplierMasterPage({
   };
   useEffect(() => { loadInsights(); }, []);
   const [detailTab, setDetailTab] = useState<"details" | "performance" | "contracts">("details");
+  // Opened at a supplier's own address, the page waits for that supplier rather
+  // than drawing the list first; from the list, the list stays until it is read.
+  const [opening, setOpening] = useState(() => focus?.entityType === "supplier" && Boolean(focus.entityId));
   const [selected, setSelected] = useState<Supplier | null>(null),
     [editing, setEditing] = useState<Supplier | null>(null),
     [form, setForm] = useState<any>(empty()),
@@ -304,6 +308,7 @@ export default function SupplierMasterPage({
       const normalizedSupplier = normalizeSupplier(supplier);
       if (normalizedSupplier.id !== selected?.id) { setDetailTab("details"); setAddingItem(false); }
       setSelected(normalizedSupplier);
+      setOpening(false);
       const [rels, catalog] = await Promise.allSettled([
         request<{ relationships: Relationship[] }>(
           `/api/master-data/suppliers/${encodeURIComponent(id)}/items`,
@@ -325,6 +330,7 @@ export default function SupplierMasterPage({
         entityLabel: normalizedSupplier.supplierName,
       });
     } catch (e: any) {
+      setOpening(false);
       toast.error(apiErrorText(e, language, ["Could not load this supplier. Try again.", "供应商加载失败，请重试。"]));
     }
   };
@@ -547,6 +553,7 @@ export default function SupplierMasterPage({
     .filter(([, value]) => String(value || "").trim())
     .map(([label, value]) => ({ label: copy(label), value }));
   if (showForm) return <SupplierForm form={form} editing={!!editing} saving={saving} errors={fieldErrors} currencyWarning={currencyWarning} workspaceCurrency={workspaceCurrency} paymentTerms={paymentTerms} onChange={(key, value) => { setForm((current: any) => ({ ...current, [key]: value })); setFieldErrors(current => current.filter(error => error.field !== key)); }} onSave={save} onCancel={() => setShowForm(false)} />;
+  if (opening && !selected) return <LoadingRecord />;
   if (selected)
     return (
       <div className="space-y-4">

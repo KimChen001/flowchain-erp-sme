@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { LoadingRecord } from "../../components/ui/loading";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useDetailBack } from "../../components/navigation/useDetailBack";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
@@ -373,7 +374,7 @@ export default function ItemMasterWorkbench({
   const routeKey = onDetailRoute ? decodeURIComponent(pathname.split("/").pop() || "").toLowerCase() : "";
   const routeNamesItem = !loaded || items.some((row) => [row.itemId, row.sku].some((value) => String(value || "").toLowerCase() === routeKey));
   if (!selected && onDetailRoute && !error && routeNamesItem)
-    return <Card className="p-5" data-testid="item-detail-loading"><p className="text-sm" style={{ color: A.sub }}>{copy("Loading item…")}</p></Card>;
+    return <LoadingRecord label={copy("Loading item…")} testId="item-detail-loading" />;
   if (selected)
     return (
       <div className="space-y-4">

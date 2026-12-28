@@ -35,6 +35,7 @@ import type {
   RfqComparisonResponse,
   RfqSupplierComparison,
 } from "./procurementTypes";
+import { LoadingRecord } from "../../components/ui/loading";
 
 type ReadState = "loading" | "loaded" | "notFound" | "unauthenticated" | "forbidden" | "invalid" | "error" | "network" | "malformed";
 type Tr = (zh: string, en: string) => string;
@@ -532,5 +533,7 @@ export function CanonicalRfqComparisonPage({ documentId, effectivePermissionCode
     error: tr("供应商报价比较加载失败，请稍后重试。", "The supplier quotation comparison is temporarily unavailable. Try again later."),
     network: tr("无法连接到供应商报价比较服务，请检查网络后重试。", "The supplier quotation comparison service could not be reached. Check your connection and try again."),
   };
-  return <div className="space-y-4" data-testid="canonical-rfq-comparison-state"><Link className={backLinkClass} to={documentId ? `/app/procurement/rfq/${encodeURIComponent(documentId)}` : "/app/procurement/rfq"}><ArrowLeft size={13} />{tr("返回询价单", "Back to RFQ")}</Link><Card className="py-16 text-center">{state === "loading" ? <div className="text-sm" style={{ color: A.sub }}>{tr("正在读取供应商报价比较…", "Loading supplier quotation comparison…")}</div> : <><div className="text-sm font-semibold" style={{ color: A.label }}>{messages[state]}</div>{state !== "malformed" && <RetryButton onClick={() => void load()} label={tr("重试", "Retry")} />}</>}</Card></div>;
+  const back = <Link className={backLinkClass} to={documentId ? `/app/procurement/rfq/${encodeURIComponent(documentId)}` : "/app/procurement/rfq"}><ArrowLeft size={13} />{tr("返回询价单", "Back to RFQ")}</Link>;
+  if (state === "loading") return <LoadingRecord back={back} label={tr("正在读取供应商报价比较…", "Loading supplier quotation comparison…")} />;
+  return <div className="space-y-4" data-testid="canonical-rfq-comparison-state">{back}<Card className="py-16 text-center"><div className="text-sm font-semibold" style={{ color: A.label }}>{messages[state]}</div>{state !== "malformed" && <RetryButton onClick={() => void load()} label={tr("重试", "Retry")} />}</Card></div>;
 }

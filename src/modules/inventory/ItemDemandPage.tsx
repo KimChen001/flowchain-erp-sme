@@ -13,6 +13,7 @@ import { PageHelp } from "../ai-assistant/PageHelp";
 import { useMediaQuery } from "../procurement/listPaging";
 import { useItemDemandCopy, type ItemDemandCopyKey } from "./itemDemandCopy";
 import ItemDemandOverview, { MIN_PATTERN_WEEKS, OVERVIEW_WEEKS } from "./ItemDemandOverview";
+import { LoadingRecord } from "../../components/ui/loading";
 
 // Demand & forecast (Inventory): one item's weekly shipments, the forecast
 // service's forecast for next week, and how its forecasts for recent weeks,
@@ -273,7 +274,7 @@ export default function ItemDemandPage() {
         </div>
       )}
 
-      {itemId && state === "loading" && <p className="text-sm" style={{ color: A.sub }}>{t("loading")}</p>}
+      {itemId && state === "loading" && <LoadingRecord label={t("loading")} />}
       {state === "error" && <p className="text-sm" style={{ color: A.danger }}>{t("loadFailed")}</p>}
       {state === "unavailable" && <p className="text-sm" style={{ color: A.sub }}>{t("notAvailable")}</p>}
       {state === "not_found" && <p className="text-sm" style={{ color: A.sub }}>{t("notFound")}</p>}
