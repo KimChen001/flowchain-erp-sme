@@ -238,7 +238,7 @@ const emptyStateFor = (copy: (label: string) => string): Record<string, { title:
     description: copy("尚未读取到当前用户有权查看的仓库库存余额。"),
   },
   movements: {
-    title: copy("当前工作区暂无库存流水"),
+    title: copy("暂无库存流水"),
     description: copy("收货、发货、调拨或调整过账后，会显示在这里。"),
   },
   warnings: {

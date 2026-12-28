@@ -12,7 +12,6 @@ export const operationsEnglish: Record<string, string> = {
   '正在读取三单匹配…': 'Loading three-way matches…',
   '三单匹配加载失败': 'Could not load three-way matches',
   '当前工作区暂无可匹配记录': 'No matching records in this workspace',
-  '需要真实采购订单、收货单和采购发票后才能形成匹配。': 'Matching requires a purchase order, a goods receipt, and a supplier invoice.',
   '已收待票': 'Received, awaiting invoice', '数量待复核': 'Quantity review required',
   '已发送': 'Sent', '已关闭': 'Closed', '采购订单履约数据不可用': 'Purchase order fulfillment data is unavailable',
   '未结订单行': 'Open order lines', '已收未票': 'Received, not invoiced', '需要复核': 'Review required',

@@ -52,7 +52,7 @@ const COPY = {
   loading: ["Loading three-way matches…", "正在读取三单匹配…"],
   loadFailed: ["Three-way matches could not be loaded", "三单匹配加载失败"],
   empty: ["No three-way matches yet", "暂无三单匹配记录"],
-  emptyDetail: ["A match needs a real purchase order, receipt and supplier invoice.", "需要真实采购订单、收货单和采购发票后才能形成匹配。"],
+  emptyDetail: ["An invoice is matched here with its purchase order and receipt.", "采购发票登记后，会在这里和采购订单、收货单核对。"],
   noMatch: ["No matches fit these filters", "没有符合筛选条件的匹配记录"],
 } as const;
 
