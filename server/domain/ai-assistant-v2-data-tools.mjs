@@ -8,6 +8,7 @@ import { readFirstRunSetup } from './first-run-setup.mjs'
 import { decisionHistoryTool, decisionItemsTool } from './ai-assistant-v2-decision-tools.mjs'
 import { asideFor, decisionsSetAside } from './ai-decision-aside.mjs'
 import { createRfqSupplierComparisonService } from './rfq-supplier-comparison-service.mjs'
+import { quoteExpired } from '../../shared/rfq-line-markers.mjs'
 import { listItemSupplierRecords } from './master-data-commands.mjs'
 import { reportReadAccessFor } from './report-read-access.mjs'
 import { DEMAND_WINDOW_DAYS, boughtInStockUnit, dailyDemand, isActiveItem, itemStockUnit, recordedReorderPoint, reorderSizing, requestMinimumOf, shippedByWorkspaceDay } from './reorder-list.mjs'
@@ -737,7 +738,7 @@ const rfqQuotes = defineAiTool({
           if (args.sku && fold(line.sku) !== fold(args.sku)) continue
           rows.push({
             rfq: rfq.number || rfq.id, supplier: response.supplierName, sku: line.sku || null, quantity: number(line.quantity), unit: line.unit || null,
-            unitPrice: number(line.unitPrice), currency: revision.currency || null, deliveryDate: day(line.deliveryDate || revision.deliveryDate), validUntil: day(revision.validUntil),
+            unitPrice: number(line.unitPrice), currency: revision.currency || null, deliveryDate: day(line.deliveryDate || revision.deliveryDate), validUntil: day(revision.validUntil), ...(quoteExpired(revision.validUntil, facts.today) ? { expired: true } : {}),
             ref,
           })
         }

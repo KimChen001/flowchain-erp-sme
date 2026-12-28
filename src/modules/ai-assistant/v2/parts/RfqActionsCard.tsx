@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
-import { lowestQuotedTotal, rfqQuotedLine } from "../../../../../shared/rfq-line-markers.mjs";
-import { rfqBetterPriceText } from "../../../../../shared/rfq-supplier-messages.mjs";
+import { lowestQuotedTotal, quoteExpired, rfqQuotedLine } from "../../../../../shared/rfq-line-markers.mjs";
+import { rfqBetterPriceText, rfqStillValidText } from "../../../../../shared/rfq-supplier-messages.mjs";
 import { A, useConfirm } from "../../../../components/ui";
 import { fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../../../components/ui/formLayout";
 import { RetryButton, listButtonClass } from "../../../../components/ui/listLayout";
@@ -92,6 +92,7 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
   const opening = status === "draft" && !award && steps.includes("open");
   const recording = (status === "open" || status === "collecting_quotes") && steps.includes("quote");
   const inviting = invitingNow ?? (status !== "draft" && !responses.length);
+  const expiredOn = (response: RfqComparisonResponse) => quoteExpired(response.latestRevision?.validUntil, copy.workspaceToday) ? copy.day(String(response.latestRevision?.validUntil).slice(0, 10)) : "";
   const comparing = Boolean(status === "collecting_quotes" && !award && quotes.length);
   const choosing = comparing && steps.includes("award");
   const ordering = Boolean(award && comparison?.rfqStatus === "collecting_quotes");
@@ -107,7 +108,8 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
     ].filter(Boolean).join(" · ");
   };
 
-  // What a request for a better price would say to the chosen supplier.
+  // What a note to the chosen supplier would say: a request for a better price,
+  // or whether an expired quote still stands.
   const asking = comparison && chosen ? betterPriceLines({
     comparison, response: chosen, money,
     quantity: (value) => rfqQuantity(value, copy.locale), unit: (unit, count) => unitLabel(unit, copy.language, Number(count)),
@@ -177,6 +179,7 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
         <span>{facts(response)}</span>
         {lowest?.supplierIds.includes(response.supplierId) ? <span data-testid="ai-v2-rfq-lowest">{copy.t("ai.v2.rfq.lowest")}</span> : null}
       </span>
+      {expiredOn(response) ? <span className="block text-[12px]" style={{ color: A.danger }} data-testid="ai-v2-rfq-expired">{copy.t("ai.v2.rfq.expired", { date: expiredOn(response) })}</span> : null}
     </span>
   );
 
@@ -253,9 +256,12 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
       ) : null}
       {choosing && chosen ? (
         <div className="space-y-2">
+          {expiredOn(chosen) ? <p className="text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-expired-chosen">{copy.t("ai.v2.rfq.expiredChosen")}</p> : null}
           {lowest && !lowest.supplierIds.includes(chosen.supplierId) ? <p className="text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-not-lowest">{copy.t("ai.v2.rfq.notLowest", { names: names(lowest.supplierIds.map((id) => nameOf(responses.find((response) => response.supplierId === id)) || id)), amount: money(lowest.amount, lowest.currency) })}</p> : null}
           <label className={fieldLabelClass} style={fieldLabelStyle}>{copy.t("ai.v2.rfq.reason")}<textarea data-testid="ai-v2-rfq-reason" rows={2} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} className="font-normal" style={fieldControlStyle} placeholder={copy.t("ai.v2.rfq.reasonHint")} /></label>
           <button type="button" data-testid="ai-v2-rfq-award" disabled={busy || !reason.trim()} onClick={() => void record()} className={`${listButtonClass.primary} disabled:cursor-not-allowed disabled:opacity-60`}>{copy.t("ai.v2.rfq.award")}</button>
+          {asking.length && comparison && expiredOn(chosen) ? <RfqSupplierMessageButton key={`valid:${chosen.supplierId}`} label={copy.t("ai.v2.rfq.stillValid")} testId="ai-v2-rfq-still-valid"
+            text={rfqStillValidText({ language: copy.language, supplierName: nameOf(chosen), rfqNumber: rfqRef.label, title: comparison.rfqTitle || "", validUntil: expiredOn(chosen), lines: asking })} /> : null}
           {asking.length && comparison ? <RfqSupplierMessageButton key={chosen.supplierId} label={copy.t("ai.v2.rfq.betterPrice")} testId="ai-v2-rfq-better-price"
             text={rfqBetterPriceText({ language: copy.language, supplierName: nameOf(chosen), rfqNumber: rfqRef.label, title: comparison.rfqTitle || "", lines: asking })} /> : null}
           {error ? <Notice>{error}</Notice> : null}
