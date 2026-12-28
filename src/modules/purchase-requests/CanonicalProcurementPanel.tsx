@@ -7,6 +7,7 @@ import { formatInstantDay } from "../business-documents/documentFormat";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { orderedCurrencyCodes } from "../../lib/currencyOptions";
+import { matchesSearch } from "../../lib/searchWords";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { CheckCircle2, ClipboardCheck, FileText, Plus, RefreshCw, Truck } from "lucide-react";
@@ -332,12 +333,10 @@ const COPY = {
   byInstruction: ["Drafted by a standing instruction", "由定时任务起草"],
   deliverTo: ["Deliver to", "交付地点"],
   searchTitle: ["Purchase request search", "采购申请查询"],
-  searchSubtitle: ["Search requests by number, item, requester and status.", "按申请编号、物料、申请人和状态查询采购申请。"],
+  searchSubtitle: ["Search requests by number, item, supplier, requester and status.", "按申请编号、物料、供应商、申请人和状态查询采购申请。"],
+  searchPlaceholder: ["Number, item, supplier or requester", "单号、物料、供应商或申请人"],
   requestNumber: ["Request number", "申请编号"],
-  itemOrSku: ["Item / SKU", "物料 / SKU"],
-  itemPlaceholder: ["SKU or item name", "SKU 或物料名称"],
   requester: ["Requester", "申请人"],
-  requesterPlaceholder: ["Requester name", "申请人姓名"],
   status: ["Status", "状态"],
   allStatuses: ["All statuses", "全部状态"],
   listTitle: ["Purchase request list", "采购申请列表"],
@@ -513,7 +512,7 @@ export default function CanonicalProcurementPanel({
       setFormOpen(false);
     }
   }, [location.key]);
-  const [filters, setFilters] = usePlaceState("filters", { number: "", item: "", requester: "" });
+  const [search, setSearch] = usePlaceState("search", "");
   // The status filter lives in the URL, so the metric cards can set it.
   const statusFilter = searchParams.get("status") || "";
   const setStatusFilter = (status: string) => {
@@ -1234,14 +1233,11 @@ export default function CanonicalProcurementPanel({
   const needByOf = (pr: PR) => pr.lines.map((line) => line.needByDate).filter(Boolean).sort()[0] || pr.defaultNeedByDate;
   const lineAmountOf = (line: Line) =>
     line.lineBasis === "amount" ? Number(line.estimatedAmount || 0) : Number(line.quantity || 0) * Number(line.estimatedUnitPrice || 0);
-  const contains = (value: unknown, needle: string) => String(value || "").toLowerCase().includes(needle.trim().toLowerCase());
   const shownRows = rows.filter((pr) =>
     (!statusFilter || pr.status === statusFilter)
-    && (!filters.number.trim() || contains(numberOf(pr), filters.number) || contains(pr.id, filters.number))
-    && (!filters.item.trim() || pr.lines.some((line) => contains(line.sku, filters.item) || contains(line.itemNameSnapshot, filters.item)))
-    && (!filters.requester.trim() || contains(requesterOf(pr), filters.requester)),
+    && matchesSearch(search, [numberOf(pr), pr.id, requesterOf(pr), suppliersOf(pr), ...pr.lines.flatMap((line) => [line.sku, line.itemNameSnapshot])]),
   );
-  const paged = usePagedRows(shownRows, PR_LIST_PAGE_SIZE, JSON.stringify([filters, statusFilter]));
+  const paged = usePagedRows(shownRows, PR_LIST_PAGE_SIZE, JSON.stringify([search, statusFilter]));
   // Tick several requests and submit, approve, order or combine them in one go.
   const bulk = useBulkSteps<PR>({
     rows,
@@ -1273,7 +1269,7 @@ export default function CanonicalProcurementPanel({
     testId: "pr-bulk",
   });
   const resetFilters = () => {
-    setFilters({ number: "", item: "", requester: "" });
+    setSearch("");
     setStatusFilter("");
   };
   const reload = () => load().catch((error) => toast.error(errorText(error, LOAD_FAILED)));
@@ -1459,7 +1455,7 @@ export default function CanonicalProcurementPanel({
         <ListSearchCard
           title={tr("searchTitle")}
           subtitle={tr("searchSubtitle")}
-          activeFilters={[filters.item, filters.requester, statusFilter].filter(Boolean).length}
+          activeFilters={statusFilter ? 1 : 0}
           actions={<>
             <ResetButton onClick={resetFilters} />
             <RefreshButton onClick={reload} />
@@ -1467,14 +1463,8 @@ export default function CanonicalProcurementPanel({
             <PrimaryButton onClick={openNewForm} testId="pr-new">{copy("新建采购申请")}</PrimaryButton>
           </>}
         >
-          <Field label={tr("requestNumber")}>
-            <input value={filters.number} onChange={(event) => setFilters({ ...filters, number: event.target.value })} placeholder="PR-…" style={inputStyle} />
-          </Field>
-          <Field label={tr("itemOrSku")}>
-            <input value={filters.item} onChange={(event) => setFilters({ ...filters, item: event.target.value })} placeholder={tr("itemPlaceholder")} style={inputStyle} />
-          </Field>
-          <Field label={tr("requester")}>
-            <input value={filters.requester} onChange={(event) => setFilters({ ...filters, requester: event.target.value })} placeholder={tr("requesterPlaceholder")} style={inputStyle} />
+          <Field label={tr("searchPlaceholder")}>
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr("searchPlaceholder")} style={inputStyle} />
           </Field>
           <Field label={tr("status")}>
             <select aria-label={tr("status")} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} style={inputStyle}>

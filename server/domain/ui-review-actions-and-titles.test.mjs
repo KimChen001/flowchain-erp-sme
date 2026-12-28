@@ -45,11 +45,13 @@ test("Supplied items are paged 25 at a time with the shared list pager and the t
   assert.ok(source.indexOf('data-testid="add-supplied-item"') < source.indexOf("suppliedItems.pageRows.map"));
 });
 
-test("the order list has one search box, and its dates behind one button", () => {
+test("the order and request lists have one search box, and dates behind one button", () => {
   const orders = read("src/modules/purchasing/Page.tsx");
   const search = orders.slice(orders.indexOf("<ListSearchCard"), orders.indexOf("</ListSearchCard>"));
   assert.equal(search.match(/<input /g).length, 1);
   assert.match(search, /<DateRangeFilter label=\{copy\("预计到货"\)\}/);
+  const requests = read("src/modules/purchase-requests/CanonicalProcurementPanel.tsx");
+  assert.equal(requests.slice(requests.indexOf("<ListSearchCard"), requests.indexOf("</ListSearchCard>")).match(/<input /g).length, 1);
   // Both days are picked from a calendar, not typed as text.
   assert.equal(read("src/components/ui/listFilters.tsx").match(/type="date"/g).length, 2);
 });
