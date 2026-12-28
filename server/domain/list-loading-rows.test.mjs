@@ -45,7 +45,7 @@ test('a record page loads in the shape of a record, with the way back above it',
 test("a request's or a supplier's own address waits for it instead of drawing the list first", () => {
   assert.match(read('src/modules/purchase-requests/CanonicalProcurementPanel.tsx'), /if \(focusKey && !loaded && !selected && !formOpen\) return <LoadingRecord /)
   const suppliers = read('src/modules/srm/Page.tsx')
-  assert.match(suppliers, /const \[opening, setOpening\] = useState\(\(\) => focus\?\.entityType === "supplier" && Boolean\(focus\.entityId\)\);/)
+  assert.match(suppliers, /const \[opening, setOpening\] = useState\(\(\) => \/\^\\\/app\\\/master-data\\\/suppliers\\\/\[\^\/\]\+\$\/\.test\(pathname\)\);/)
   assert.match(suppliers, /if \(opening && !selected\) return <LoadingRecord \/>;/)
   // Read or refused, the wait ends.
   assert.equal((suppliers.match(/setOpening\(false\);/g) || []).length, 2)

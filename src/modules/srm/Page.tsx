@@ -1,3 +1,4 @@
+import { useLocation } from "react-router";
 import { SupplierForm, type PaymentTermOption } from "./SupplierForm";
 import { useDetailBack } from "../../components/navigation/useDetailBack";
 import { supplierCopy } from "./supplierCopy";
@@ -234,9 +235,10 @@ export default function SupplierMasterPage({
   };
   useEffect(() => { loadInsights(); }, []);
   const [detailTab, setDetailTab] = useState<"details" | "performance" | "contracts">("details");
-  // Opened at a supplier's own address, the page waits for that supplier rather
-  // than drawing the list first; from the list, the list stays until it is read.
-  const [opening, setOpening] = useState(() => focus?.entityType === "supplier" && Boolean(focus.entityId));
+  // At a supplier's own address the page waits for that supplier rather than
+  // drawing the list first; read or refused, the wait ends.
+  const { pathname } = useLocation();
+  const [opening, setOpening] = useState(() => /^\/app\/master-data\/suppliers\/[^/]+$/.test(pathname));
   const [selected, setSelected] = useState<Supplier | null>(null),
     [editing, setEditing] = useState<Supplier | null>(null),
     [form, setForm] = useState<any>(empty()),
