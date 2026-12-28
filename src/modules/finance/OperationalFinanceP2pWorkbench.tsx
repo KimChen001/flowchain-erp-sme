@@ -293,7 +293,7 @@ const LIST_COPY = {
   searchTitle: ["Supplier invoice search", "采购发票查询"],
   searchSubtitle: ["Search supplier invoices by number, supplier, purchase order, status and variance.", "按发票编号、供应商、采购订单、状态和差异查询采购发票。"],
   search: ["Search", "搜索"],
-  searchPlaceholder: ["Invoice number, supplier or PO, then Enter", "发票编号、供应商或采购订单，按回车查询"],
+  searchPlaceholder: ["Invoice, supplier, PO or receipt", "发票、供应商、采购订单或收货单"],
   supplier: ["Supplier", "供应商"],
   allSuppliers: ["All suppliers", "全部供应商"],
   allStatuses: ["All statuses", "全部状态"],
@@ -319,7 +319,7 @@ const LIST_COPY = {
   creditSearchSubtitle: ["Credit notes raised from posted supplier returns. A credit note is not a refund received.", "由已过账的供应商退货生成的贷项通知单。贷项通知单不等于已收到退款。"],
   matchSearch: ["Match exception search", "匹配异常查询"],
   matchSearchSubtitle: ["Price and quantity differences found when matching invoices.", "发票匹配时发现的价格和数量差异。"],
-  searchRecord: ["Number or supplier, then Enter", "单号或供应商，按回车查询"],
+  searchRecord: ["Number or supplier", "单号或供应商"],
   creditNumber: ["Credit note", "贷项通知单"],
   exceptionNumber: ["Exception", "异常"],
   // What each list shows, and when its first record appears.
@@ -376,7 +376,9 @@ function FinanceList({
   const variance = invoices ? searchParams.get("variance") || (searchParams.get("matchStatus") === "variance" ? "with" : "") : "";
   const page = Math.max(1, Math.floor(Number(searchParams.get("page"))) || 1);
   const [searchText, setSearchText] = useState(search);
-  useEffect(() => setSearchText(search), [search]);
+  // The box follows the address when a link or Reset changes it; what is being
+  // typed (a trailing space) is kept when it searches the same.
+  useEffect(() => setSearchText((typed) => (typed.trim() === search ? typed : search)), [search]);
   const request = useMemo(() => {
     const params = new URLSearchParams();
     if (status) params.set("status", status);
@@ -408,6 +410,13 @@ function FinanceList({
     for (const [key, entry] of Object.entries(changes)) entry ? params.set(key, entry) : params.delete(key);
     setSearchParams(params, { replace: !paging });
   };
+  // The list follows the search box once typing pauses, as the receivables
+  // list does; Enter searches at once.
+  useEffect(() => {
+    if (searchText.trim() === search) return;
+    const timer = window.setTimeout(() => update({ search: searchText.trim() }), 350);
+    return () => window.clearTimeout(timer);
+  }, [searchText, search, searchParams]);
   // A page past the end (the records changed since) goes back to the first.
   useEffect(() => {
     if (data && !data.items.length && data.total > 0 && page > 1) update({ page: "" });
@@ -499,7 +508,6 @@ function FinanceList({
         value={searchText}
         onChange={(event) => setSearchText(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter") update({ search: searchText.trim() }); }}
-        onBlur={() => { if (searchText.trim() !== search) update({ search: searchText.trim() }); }}
         placeholder={placeholder}
         style={inputStyle}
       />

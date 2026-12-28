@@ -49,7 +49,7 @@ const COPY = {
   searchTitle: ["RFQ search", "询价单查询"],
   searchSubtitle: ["Search requests for quotation by number, subject, item, status and due date.", "按询价单号、主题、物料、状态和截止日期查询询价单。"],
   search: ["Search", "搜索"],
-  searchPlaceholder: ["RFQ number, subject or item", "询价单号、主题或物料"],
+  searchPlaceholder: ["RFQ, subject, item or source request", "询价单号、主题、物料或来源申请"],
   status: ["Status", "状态"],
   allStatuses: ["All statuses", "全部状态"],
   quotes: ["Quotes", "报价"],
@@ -128,7 +128,7 @@ export function RfqListPage() {
     (!status || (RFQ_STATUS_GROUPS[status] ? RFQ_STATUS_GROUPS[status].includes(String(row.status || "")) : row.status === status))
     && (!quotes || (quotes === "complete" ? quotesIn(row) : !quotesIn(row)))
     && (!due || dueSoon(row))
-    && (!needle || [row.number, row.id, row.title, row.itemName, row.category].some((value) => String(value || "").toLowerCase().includes(needle))),
+    && (!needle || [row.number, row.id, row.title, row.itemName, row.sku, row.category, row.prNumber].some((value) => String(value || "").toLowerCase().includes(needle))),
   );
   const paged = usePagedRows(shown, PAGE_SIZE, [status, quotes, due, needle].join("|"));
   // Every RFQ the filters match, worded as the list shows it (design audit U-14).
