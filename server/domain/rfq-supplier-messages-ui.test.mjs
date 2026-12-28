@@ -47,8 +47,9 @@ test('an expired quote is marked by the workspace day, can still be awarded, and
   assert.match(comparison, /quoteExpired\(response\?\.latestRevision\?\.validUntil, workspaceToday\)/)
   assert.match(card, /quoteExpired\(response\.latestRevision\?\.validUntil, copy\.workspaceToday\)/)
   assert.match(detail, /\["open", "collecting_quotes"\]\.includes\(rfqStatus \|\| ""\) && quoteExpired\(quotation\.validity, workspaceToday\)/)
-  // Said, never refused: the award button asks for a reason and nothing more.
-  assert.match(comparison, /data-testid="record-rfq-award" disabled=\{busy \|\| !reason\.trim\(\)\}/)
+  // Said, never refused: the date plays no part in whether it can be awarded.
+  assert.match(comparison, /data-testid="record-rfq-award" disabled=\{busy/)
+  assert.doesNotMatch(comparison, /disabled=\{[^}]*expired/)
   assert.match(comparison, /rfqStillValidText\(\{ \.\.\.about,/)
   assert.match(card, /rfqStillValidText\(\{ language/)
 })
