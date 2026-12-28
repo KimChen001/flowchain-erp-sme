@@ -126,7 +126,7 @@ test("Supplier risks lists the walkthrough's open issues, the earliest date firs
   await expect(rows).toHaveCount(risks.issues.filter((issue: { type: string }) => issue.type === "po_overdue").length);
   const overdueRow = rows.filter({ hasText: overdue.label }).first();
   await expect(overdueRow.locator("td").last()).toHaveText(String(overdue.when.days));
-  await expect(overdueRow.getByRole("link", { name: overdue.label })).toHaveAttribute("href", `/app/procurement/orders/${overdue.entityId}`);
+  await expect(overdueRow.getByRole("link", { name: overdue.label })).toHaveAttribute("href", new RegExp(`^/app/procurement/orders/${overdue.entityId}\\?returnTo=`));
   // Search by supplier narrows to that supplier's rows.
   await page.getByLabel("Issue type filter", { exact: true }).selectOption("");
   await page.getByLabel("Search suppliers", { exact: true }).fill(overdue.supplierName);

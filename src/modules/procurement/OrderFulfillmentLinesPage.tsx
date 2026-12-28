@@ -26,6 +26,7 @@ import type {
   SupplierInvoice,
   SupplierInvoiceLine,
 } from "../../types/scm";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 type PurchaseOrderWorkbenchPayload = {
   purchaseOrders?: PurchaseOrder[];
@@ -255,8 +256,8 @@ export function OrderFulfillmentLinesPage() {
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
   // The failed read, shown as a translated sentence.
   const [error, setError] = useState<unknown>(null);
-  const [query, setQuery] = useState("");
-  const [supplier, setSupplier] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
+  const [supplier, setSupplier] = usePlaceState("supplier", "");
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedView = searchParams.get("view") as View | null;
   const view: View = requestedView && VIEWS.includes(requestedView) ? requestedView : "open";

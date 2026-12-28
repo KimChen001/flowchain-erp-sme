@@ -14,6 +14,7 @@ import { matchResultOf, type MatchResult } from "./threeWayMatchResult";
 import type { ProcurementDocument } from "./procurementTypes";
 import { useI18n } from "../../i18n/I18n";
 import { formatLocaleAmount } from "../../lib/format";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Rows to a page, as on the purchase order list (design audit U-14).
 const PAGE_SIZE = 50;
@@ -74,8 +75,8 @@ export function ThreeWayMatchListPage() {
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
   const [searchParams, setSearchParams] = useSearchParams();
   // A PO's "View three-way match" opens its matches: ?q=<PO number> (design audit U-20).
-  const [query, setQuery] = useState(() => searchParams.get("q") || "");
-  const [supplier, setSupplier] = useState("");
+  const [query, setQuery] = usePlaceState("query", searchParams.get("q") || "");
+  const [supplier, setSupplier] = usePlaceState("supplier", "");
   const result = searchParams.get("result") || "";
   const setResult = (next: string) => {
     const params = new URLSearchParams(searchParams);

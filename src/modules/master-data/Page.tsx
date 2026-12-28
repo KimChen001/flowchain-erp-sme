@@ -17,6 +17,7 @@ import { DataImportLink } from "./DataImportLink";
 import { useMasterDataWriteAccess } from "./writeAccess";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { useI18n } from "../../i18n/I18n";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // A workspace can hold a thousand customers or more: the list draws 50 at a time.
 const CUSTOMER_PAGE_SIZE = 50;
@@ -73,8 +74,8 @@ export default function MasterDataPage({
   const { copy } = useMasterDataCopy();
   const { formatNumber } = useI18n();
   const [tab, setTab] = useState<MasterDataTab>(initialView);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [search, setSearch] = usePlaceState("search", "");
+  const [statusFilter, setStatusFilter] = usePlaceState("statusFilter", "");
   // Creating and editing customers needs master_data.customer.manage. The form
   // takes the list's place and has an address of its own (?new=1, ?edit=code),
   // so a customer's page can open it and the browser's Back closes it.

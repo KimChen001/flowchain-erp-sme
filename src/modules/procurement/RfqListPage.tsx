@@ -16,6 +16,7 @@ import { formatCalendarDay, todayInTimeZone } from "../../lib/format";
 import type { ProcurementDocument } from "./procurementTypes";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { CREATE_RFQ_PERMISSION, NewRfqDialog } from "./NewRfqDialog";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Rows to a page, as on the purchase order list (design audit U-14).
 const PAGE_SIZE = 50;
@@ -83,7 +84,7 @@ export function RfqListPage() {
   const statusLabel = (status?: string) => status ? (RFQ_STATUS_LABELS[status] ? RFQ_STATUS_LABELS[status][language === "en-US" ? 0 : 1] : status) : "—";
   const [rows, setRows] = useState<ProcurementDocument[]>([]);
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
   // "New RFQ" for those the server lets create one (PURCHASE_REQUEST_PERMISSIONS.createRfq).
   const canCreateRfq = Boolean(usePermissionSet()?.has(CREATE_RFQ_PERMISSION));
   const [newRfqOpen, setNewRfqOpen] = useState(false);

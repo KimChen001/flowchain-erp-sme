@@ -18,6 +18,7 @@ import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useI18n } from "../../i18n/I18n";
 import { NOT_PROVIDED, useMasterDataCopy } from "./masterDataCopy";
 import { useRouteAvailability } from "../../app/routeAvailability";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Bins are not kept as records of their own: a bin is the location on a
 // posted stock balance (GET /api/inventory/balances, scoped to the warehouses
@@ -76,8 +77,8 @@ export default function BinListPage() {
   const [balances, setBalances] = useState<Balance[]>([]);
   const [truncated, setTruncated] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const [search, setSearch] = useState("");
-  const [warehouse, setWarehouse] = useState("");
+  const [search, setSearch] = usePlaceState("search", "");
+  const [warehouse, setWarehouse] = usePlaceState("warehouse", "");
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
