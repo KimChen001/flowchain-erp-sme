@@ -46,3 +46,9 @@ test('no note about how the page works, no box in a box', () => {
   // What is sent to the model stays one click away.
   assert.match(pages, /settings\.aiModelData"/)
 })
+
+test('a field changed while its card is being saved stays, not saved yet', () => {
+  const policies = readFileSync(new URL('../../src/modules/settings/PolicySettings.tsx', import.meta.url), 'utf8')
+  assert.match(policies, /setDraft\(now => Object\.fromEntries\(Object\.entries\(now\)\.filter\(\(\[key, value\]\) => value !== values\[key\]\)\)\);/)
+  assert.match(policies, /setDraft\(now => \(\{ \.\.\.now, \[key\]: value \}\)\);/)
+})

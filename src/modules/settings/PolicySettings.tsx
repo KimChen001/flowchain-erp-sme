@@ -95,7 +95,7 @@ function useDraft(saved: Record<string, string>, invalid: (values: Record<string
   const values = { ...saved, ...draft };
   return {
     root, values,
-    change: (key: string, value: string) => { setDraft({ ...draft, [key]: value }); setSavedAt(null); setProblem(""); },
+    change: (key: string, value: string) => { setDraft(now => ({ ...now, [key]: value })); setSavedAt(null); setProblem(""); },
     head: {
       dirty: Object.keys(draft).some(key => draft[key] !== saved[key]), saving, savedAt, problem,
       onCancel: () => { setDraft({}); setProblem(""); },
@@ -105,7 +105,8 @@ function useDraft(saved: Record<string, string>, invalid: (values: Record<string
         const text = await save(values);
         setSaving(false);
         setProblem(text);
-        if (!text) { setDraft({}); setSavedAt(new Date()); }
+        // What was typed after Save was pressed stays, not saved yet.
+        if (!text) { setDraft(now => Object.fromEntries(Object.entries(now).filter(([key, value]) => value !== values[key]))); setSavedAt(new Date()); }
       },
     },
   };
