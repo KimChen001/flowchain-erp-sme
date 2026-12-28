@@ -30,6 +30,7 @@ import { DataImportLink } from "../master-data/DataImportLink";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { SupplierContractsPanel } from "../contracts/SupplierContractsPanel";
 import { contractCopy } from "../contracts/contractCopy";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 type Supplier = {
   id: string;
@@ -216,17 +217,17 @@ export default function SupplierMasterPage({
   const [rows, setRows] = useState<Supplier[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(false),
-    [query, setQuery] = useState(""),
-    [status, setStatus] = useState(""),
-    [category, setCategory] = useState(""),
-    [tab, setTab] = useState<ListTab>("all"),
-    [owner, setOwner] = useState(""),
+    [query, setQuery] = usePlaceState("query", ""),
+    [status, setStatus] = usePlaceState("status", ""),
+    [category, setCategory] = usePlaceState("category", ""),
+    [tab, setTab] = usePlaceState<ListTab>("tab", "all"),
+    [owner, setOwner] = usePlaceState("owner", ""),
     [counts, setCounts] = useState<TabCounts | null>(null);
   // Every owner seen so far, for the owner filter.
   const [knownOwners, setKnownOwners] = useState<Array<{ id: string; name: string | null }>>([]);
   // Metrics for every supplier, read once per page load, not on every search.
   const [insights, setInsights] = useState<SupplierInsights | null>(null);
-  const [sortBy, setSortBy] = useState<"name" | "spend" | "overdue" | "issues">("name");
+  const [sortBy, setSortBy] = usePlaceState<"name" | "spend" | "overdue" | "issues">("sortBy", "name");
   const loadInsights = async () => {
     try { setInsights(await request<SupplierInsights>("/api/master-data/supplier-insights")); }
     catch { setInsights(null); }
@@ -524,7 +525,7 @@ export default function SupplierMasterPage({
   const relationFormHistoryKey = selected && writes.items ? priceHistoryKey({ itemId: relationForm.itemId, currency: relationForm.currency || selected.defaultCurrency, supplierId: selected.id }) : "";
   const relationshipHistory = usePriceHistory([...relationships.map(relationshipHistoryKey), relationFormHistoryKey]);
   // One page of supplied items; another supplier starts again at page 1.
-  const suppliedItems = usePagedRows(relationships, SUPPLIED_ITEM_PAGE_SIZE, selected?.id || "");
+  const suppliedItems = usePagedRows(relationships, SUPPLIED_ITEM_PAGE_SIZE, selected?.id || "", "item-page");
   // What is recorded about the supplier; an empty field is left out.
   const recordedFacts = (selected ? [
     ["Short name", selected.shortName],

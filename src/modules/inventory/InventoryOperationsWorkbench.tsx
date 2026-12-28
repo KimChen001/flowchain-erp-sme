@@ -1682,8 +1682,8 @@ function OperationDetail({
   };
   // A document can hold hundreds of lines (opening stock): the lines and
   // the movements draw 50 at a time.
-  const linePage = usePagedRows<any>(data?.lines || [], DETAIL_PAGE_SIZE, id);
-  const movementPage = usePagedRows<any>(data?.movements || [], DETAIL_PAGE_SIZE, id);
+  const linePage = usePagedRows<any>(data?.lines || [], DETAIL_PAGE_SIZE, id, "line-page");
+  const movementPage = usePagedRows<any>(data?.movements || [], DETAIL_PAGE_SIZE, id, "movement-page");
   const quantityText = (value: unknown, unit?: string | null) =>
     value === null || value === undefined || value === ""
       ? "—"

@@ -59,6 +59,21 @@ test("a redirect is not a step of its own, and signing out forgets every place",
   assert.equal(go(places, "a", "/app/master-data/items?q=cup", { type: "POP" }).back, false);
 });
 
+test("a list finds its search again on the way back, and starts anew from the menu", () => {
+  const places = createPlaces();
+  const list = { key: "a", path: "/app/master-data/items", search: "", type: "PUSH", fresh: true };
+  assert.equal(places.keptFor(list), undefined);
+  places.arrive(list);
+  places.here().kept.set("query", "cup");
+  go(places, "b", "/app/master-data/items/1");
+  // The list is drawn before its arrival is recorded, or after when it loads late.
+  assert.equal(places.keptFor({ ...list, type: "POP" }).get("query"), "cup");
+  assert.equal(places.keptFor({ ...list, key: "c", fresh: false }).get("query"), "cup");
+  assert.equal(places.keptFor({ ...list, key: "c" }), undefined);
+  places.arrive({ ...list, key: "c", fresh: false });
+  assert.equal(places.keptFor(list).get("query"), "cup");
+});
+
 test("places stay in memory: no record name is written to browser storage", () => {
   for (const file of ["places.ts", "usePlaceMemory.ts"]) {
     assert.doesNotMatch(readFileSync(new URL(`../../src/components/navigation/${file}`, import.meta.url), "utf8"), /localStorage|sessionStorage/, file);

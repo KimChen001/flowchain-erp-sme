@@ -47,6 +47,7 @@ import { overrideNeeded, validateSupplierOverride } from "../../../shared/suppli
 import { PriceHistoryFacts, formatUnitPrice, priceHistoryKey, usePriceHistory } from "../procurement/PriceHistoryFacts";
 import { procurementErrorText, type ErrorPair } from "../procurement/procurementErrors";
 import { CREATE_RFQ_PERMISSION, NewRfqDialog } from "../procurement/NewRfqDialog";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Fallback sentences for a failed request; a known error code or HTTP status
 // gets its own sentence (procurementErrors.ts), never the server's raw text.
@@ -516,7 +517,7 @@ export default function CanonicalProcurementPanel({
       setFormOpen(false);
     }
   }, [location.key]);
-  const [filters, setFilters] = useState({ number: "", item: "", requester: "" });
+  const [filters, setFilters] = usePlaceState("filters", { number: "", item: "", requester: "" });
   // The status filter lives in the URL, so the metric cards can set it.
   const statusFilter = searchParams.get("status") || "";
   const setStatusFilter = (status: string) => {

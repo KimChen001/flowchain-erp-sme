@@ -446,7 +446,7 @@ export default function FlowChainApp() {
   // The reader's role hides some record types from search.
   const [searchRestricted, setSearchRestricted] = useState(false);
   const [activeSearchIndex, setActiveSearchIndex] = useState(0);
-  const [searchFocus, setSearchFocus] = useState<GlobalSearchFocus | null>(
+  const [lastFocus, setSearchFocus] = useState<GlobalSearchFocus | null>(
     null,
   );
   const [, setFocusReturnActive] = useState("overview");
@@ -557,6 +557,9 @@ export default function FlowChainApp() {
   }, [mobileNavOpen]);
 
   const activeRoute = routeByPath(location.pathname);
+  // A record named by its own address is in focus only while that address is
+  // shown: back on the list, the list must not open the record again.
+  const searchFocus = lastFocus?.source === "detailUrl" && !(activeRoute?.entityIdParam && entityIdForRoutePath(activeRoute, location.pathname) === lastFocus.entityId) ? null : lastFocus;
   const active = activeRoute?.id || "not-found";
   const activeModule = activeRoute?.moduleId || "overview";
   // The record a detail page's address names, for the assistant when the page

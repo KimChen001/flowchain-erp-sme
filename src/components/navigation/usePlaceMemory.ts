@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import { useLocation, useNavigationType } from "react-router";
 import { createPlaces, type Place, type PlaceRow } from "./places";
 
@@ -9,6 +9,24 @@ const places = createPlaces();
 
 /** A list's address as the reader left it when this page was opened from it. */
 export const listAddress = (path: string) => places.addressOf(path);
+
+/** A list's state (its search, a filter, its page number) that is still there
+ * when the reader comes back to the list, and starts anew from the menu.
+ * `name` is the state's own on its page. */
+export function usePlaceState<T>(name: string, initial: T) {
+  const { key, pathname, search } = useLocation();
+  const type = useNavigationType();
+  const pair = useState<T>(() => {
+    const kept = places.keptFor({ key, path: pathname, search, type, fresh });
+    return kept?.has(name) ? kept.get(name) as T : initial;
+  });
+  const value = pair[0];
+  useEffect(() => {
+    const place = places.here();
+    if (place?.path === pathname) place.kept.set(name, value);
+  }, [name, value, pathname]);
+  return pair;
+}
 
 const nameOfRow = (row: HTMLTableRowElement) => (row.querySelector("a, button")?.textContent || row.cells[0]?.textContent || "").trim().slice(0, 120);
 const rowsOf = (main: HTMLElement) => Array.from(main.querySelectorAll<HTMLTableRowElement>("tbody > tr"));

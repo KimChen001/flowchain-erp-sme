@@ -4,8 +4,9 @@
 // Kept in memory only, so nothing about the records outlives the tab.
 
 export type PlaceRow = { name: string; index: number };
-/** `top` is how far the page was scrolled, `tableTop` its long table in its own box. */
-export type Place = { path: string; url: string; top: number; tableTop: number; row: PlaceRow | null; from: Place | null };
+/** `top` is how far the page was scrolled, `tableTop` its long table in its own
+ * box, `kept` what the page asked to find again (its search, filters, page number). */
+export type Place = { path: string; url: string; top: number; tableTop: number; row: PlaceRow | null; kept: Map<string, unknown>; from: Place | null };
 export type Arrival = {
   /** The router's key for this history entry. */
   key: string;
@@ -35,11 +36,21 @@ export function createPlaces() {
     return steps;
   };
 
+  /** The place an arrival comes back to, if it does. */
+  const known = ({ key, path, search, type, fresh }: Arrival) => {
+    const place = type === "POP" ? byKey.get(key) : fresh ? undefined : trail().find((step) => step.url === `${path}${search}`);
+    return place?.path === path ? place : undefined;
+  };
+
   return {
     here: () => here,
 
+    /** What the page being drawn kept, before or after its arrival is recorded. */
+    keptFor: (arrival: Arrival) => (here?.path === arrival.path ? here : known(arrival))?.kept,
+
     /** Records the page now shown, and says whether the reader came back to it. */
-    arrive({ key, path, search, type, fresh }: Arrival): { place: Place; back: boolean } {
+    arrive(arrival: Arrival): { place: Place; back: boolean } {
+      const { key, path, search, type, fresh } = arrival;
       const url = `${path}${search}`;
       if (here && here.path === path) {
         // Another filter or page number on the same page.
@@ -47,15 +58,15 @@ export function createPlaces() {
         remember(key, here);
         return { place: here, back: false };
       }
-      const known = type === "POP" ? byKey.get(key) : fresh ? undefined : trail().find((step) => step.url === url);
-      if (known && known.path === path) {
-        known.url = url;
-        here = known;
-        remember(key, known);
-        return { place: known, back: true };
+      const place = known(arrival);
+      if (place) {
+        place.url = url;
+        here = place;
+        remember(key, place);
+        return { place, back: true };
       }
       const from: Place | null = fresh || type === "POP" ? null : type === "REPLACE" ? here?.from ?? null : here;
-      here = { path, url, top: 0, tableTop: 0, row: null, from };
+      here = { path, url, top: 0, tableTop: 0, row: null, kept: new Map(), from };
       remember(key, here);
       return { place: here, back: false };
     },
