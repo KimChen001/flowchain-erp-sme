@@ -192,11 +192,16 @@ test("a record opened from a list steps to the next one there, and Back lights t
   await next.click();
   await expect(page).not.toHaveURL(first);
   await expect(previous).toHaveAccessibleName(new RegExp(`^(Previous:|上一条：) ${names[0]}$`));
-  // K and J step too.
+  // K and J step too, each from the record reached so far however fast they follow.
+  const second = page.url();
   await page.keyboard.press("k");
   await expect(page).toHaveURL(first);
   await page.keyboard.press("j");
-  await expect(page).not.toHaveURL(first);
+  await expect(page).toHaveURL(second);
+  await page.keyboard.press("k");
+  await page.keyboard.press("j");
+  await expect(previous).toHaveAccessibleName(new RegExp(`^(Previous:|上一条：) ${names[0]}$`));
+  await expect(page).toHaveURL(second);
 
   // One Back for all the steps, to the row of the record seen last.
   await page.goBack();

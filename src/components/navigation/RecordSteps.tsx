@@ -30,9 +30,12 @@ export function RecordSteps() {
   useEffect(() => {
     const pressed = (event: KeyboardEvent) => {
       if (!lettersAreFree(event)) return;
+      // From the address, not the page on screen: a second key pressed while the
+      // next record is still being drawn steps from that record.
+      const now = recordSteps(window.location.pathname);
       const key = event.key.toLowerCase();
-      if (key === "j") go(steps?.next);
-      if (key === "k") go(steps?.previous);
+      if (key === "j") go(now?.next);
+      if (key === "k") go(now?.previous);
     };
     document.addEventListener("keydown", pressed);
     return () => document.removeEventListener("keydown", pressed);
