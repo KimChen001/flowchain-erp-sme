@@ -6,6 +6,7 @@ import { apiJson } from "../../lib/api-client";
 import { A, Card, Field, FoldCard, FoldList, inputStyle, useConfirm } from "../../components/ui";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { useCameFrom } from "../../components/navigation/returnTo";
+import { listAddress } from "../../components/navigation/usePlaceMemory";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { LinkList } from "../../components/ui/LinkList";
@@ -1808,7 +1809,7 @@ function OperationDetail({
   return (
     <div className="space-y-4" data-testid={`inventory-${kind}-workbench`}>
       {dialog.element}
-      <Link className={backLinkClass} to={cameFrom?.to || `/app/inventory/${kind === "transfer" ? "transfers" : kind === "count" ? "counts" : "adjustments"}`}>
+      <Link className={backLinkClass} to={cameFrom?.to || listAddress(`/app/inventory/${kind === "transfer" ? "transfers" : kind === "count" ? "counts" : "adjustments"}`)}>
         <ArrowLeft size={13} />{cameFrom?.label || copy("返回列表")}
       </Link>
       <ReadOnly entry={entry} />

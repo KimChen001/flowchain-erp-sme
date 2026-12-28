@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDetailCrumb } from "../navigation/detailCrumb";
+import { listAddress } from "../navigation/usePlaceMemory";
 import { ArrowLeft } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { AppRouteDefinition } from "../../app/routeRegistry";
@@ -169,7 +170,7 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
 
   const routeInfo = businessEntityRouteRegistry[entityType];
   const requestedReturnTo = params.get("returnTo") || "";
-  const returnTo = requestedReturnTo.startsWith("/app/") ? requestedReturnTo : routeInfo.listPath;
+  const returnTo = requestedReturnTo.startsWith("/app/") ? requestedReturnTo : listAddress(routeInfo.listPath);
   const returnLabel = businessEntityCopy(params.get("returnLabel") || routeInfo.returnLabel, language);
   const entityLabel = businessEntityCopy(routeInfo.label, language);
   const lines = useMemo(() => Array.isArray(record?.lines) ? record?.lines as RecordValue[] : [], [record]);

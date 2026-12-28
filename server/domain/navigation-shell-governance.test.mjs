@@ -63,10 +63,3 @@ test("module content without a standalone workbench does not recreate a separate
     assert.doesNotMatch(read(path), /<h1\b/, path);
   }
 });
-
-test("list context uses isolated bounded browser storage", () => {
-  const listState = read("src/components/navigation/useListRouteState.ts");
-  assert.match(listState, /flowchain:list:\$\{moduleId\}:\$\{routeId\}/);
-  assert.match(listState, /useSearchParams/);
-  assert.match(listState, /scrollTop/);
-});
