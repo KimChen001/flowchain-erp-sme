@@ -68,7 +68,7 @@ test('both detail headers put the main step first and reject or cancel in one re
   // What ends the record is the menu's last line, in red, as on a sales order.
   assert.match(po, /const MENU_ACTIONS = new Set<WorkflowAction>\(\["cancel", "close"\]\)/)
   assert.match(po, /testId="po-more">\{menu\}\{inMenu\.map\(button\)\}<\/RowMenu>/)
-  assert.match(panel, /canCancel && <RowMenu label=\{tr\("more"\)\} testId="pr-more">\{detailButton\("cancel"\)\}<\/RowMenu>/)
+  assert.match(panel, /testId="pr-more">[\s\S]{0,200}\{canCancel && detailButton\("cancel"\)\}\s*<\/RowMenu>/)
 })
 
 test('one word per idea: Need by, Buyer and Source PR (U-12)', () => {

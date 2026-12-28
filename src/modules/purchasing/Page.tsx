@@ -62,6 +62,9 @@ import {
 import { POStatusPill, poStatusToneOf } from "./components/POStatusPill";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
+import { useBulkSteps } from "../../components/bulk/useBulkSteps";
+import { copyToRequestPath } from "../purchase-requests/copyToRequest";
+import { usePermissionSet } from "../../lib/usePermissionSet";
 
 const PO_LIST_PAGE_SIZE = 50;
 import {
@@ -1129,6 +1132,7 @@ export default function PurchasingOrdersPage({
   const receiptInvoiceLabel = language === "en-US" ? "Receipt / invoice" : "收货 / 发票";
   const warehouseName = useWarehouseNames();
   const canOpenRoute = useRouteAvailability();
+  const permissions = usePermissionSet();
   const location = useLocation();
   const routerNavigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1246,6 +1250,21 @@ export default function PurchasingOrdersPage({
   // One page of the list is drawn, as on the other long lists; search and
   // filters run over every order, and a new search starts at page 1.
   const paged = usePagedRows(filtered, PO_LIST_PAGE_SIZE, searchParams.toString());
+  const entryRules = usePurchaseOrderEntryRules();
+  // Tick several orders and submit, approve or mark them issued in one go.
+  const bulk = useBulkSteps<PurchaseOrder>({
+    rows: viewMode === "list" ? orders : [],
+    pageRows: viewMode === "list" ? paged.pageRows : [],
+    idOf: (order) => order.po,
+    lineOf: (order) => ({ name: purchaseOrderNumber(order), detail: order.supplier, amount: poAmount(order), currency: order.currency }),
+    stepOf: entryRules.nextStep,
+    noun: { one: "order", many: "orders", zh: "张采购订单" },
+    money: formatCurrencyAmount,
+    send: (order, step) => apiJson(`/api/procurement/orders/${encodeURIComponent(order.po)}/${step}`, { method: "POST", body: JSON.stringify({ expectedVersion: order.version, reason: "" }) }),
+    reasonOf: (error) => procurementErrorText(error, language, ["Try again in a moment.", "请稍后重试。"]),
+    reload: loadWorkbench,
+    testId: "po-bulk",
+  });
   const selectedPO = loadedForAddress ? orders.find((order) => order.po === selectedId) ?? null : null;
   const selectedPOTotals = poTotals(selectedPO);
   // People read document numbers; the ids stay in links and calls.
@@ -1304,7 +1323,6 @@ export default function PurchasingOrdersPage({
   const orderRevisions = useOrderRevisions(selectedPO?.po || "", selectedPO?.version, Boolean(selectedPO?.revisionCount || selectedPO?.pendingChange));
   const orderChange = usePurchaseOrderChange({ poId: selectedPO?.po || "", number: selectedPONumber, status: purchaseOrderStatusCode(selectedPO?.status || ""), changePending: Boolean(selectedPO?.pendingChange), onChanged: loadWorkbench });
   // Which rows of the list may offer Receive and Record supplier invoice.
-  const entryRules = usePurchaseOrderEntryRules();
   // Open orders whose expected arrival is before today in the workspace's timezone.
   // The workspace's day from the server, as Today counts from (design audit B3).
   const today = workspaceToday;
@@ -1499,9 +1517,14 @@ export default function PurchasingOrdersPage({
     const receivable = entryRules.canReceive(selectedPO.status);
     const approved = purchaseOrderStatusCode(selectedPO.status) === "approved";
     const notYetApproved = ["draft", "pending_approval"].includes(purchaseOrderStatusCode(selectedPO.status));
+    // The same items again: an order starts from a request.
+    const copyPath = canOpenRoute("procurement:requests") && permissions?.has("procurement.purchase_request.create")
+      ? copyToRequestPath((selectedPO.lines || []).map((line) => ({ itemId: line.itemId || line.sku, quantity: line.quantityOrdered, unit: line.unit, supplierId: line.supplierId || selectedPO.supplier })))
+      : null;
     const otherSteps = [
       ...(entryRules.canRecordBill(selectedPO.status) && !selectedPOFullyInvoiced ? [{ testId: "record-bill", label: say("Record supplier invoice", "录入采购发票"), to: recordBillPath(selectedPO.po), shown: !receivable && !approved, next: true }] : []),
       ...(canOpenRoute("procurement:order-document") ? [{ testId: "po-open-document", label: t("documents.openPo"), to: `/app/procurement/orders/${encodeURIComponent(selectedPO.po)}/document`, shown: approved || unsentRevision(selectedPO) || !(receivable || notYetApproved), next: false }] : []),
+      ...(copyPath ? [{ testId: "po-copy", label: say("Copy to new request", "复制为新申请"), to: copyPath, shown: false, next: false }] : []),
     ];
     const stepsShown = otherSteps.filter((step) => step.shown);
     const stepsInMenu = otherSteps.filter((step) => !step.shown);
@@ -1866,7 +1889,7 @@ export default function PurchasingOrdersPage({
           <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} data-testid="po-list-table">
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{say("PO number", "采购订单号")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{bulk.headTick}{say("PO number", "采购订单号")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("状态")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{say("Expected", "预计到货")}</th>
@@ -1891,9 +1914,12 @@ export default function PurchasingOrdersPage({
                 return (
                   <tr key={order.po} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
                     <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
-                      <RecordCell title={[order.supplier, order.owner].filter(Boolean).join(" · ")} under={[order.supplier, order.owner]}>
-                        <BusinessEntityLink entityType="purchase_order" entityId={order.po} number={purchaseOrderNumber(order)} className={tableLinkClass} />
-                      </RecordCell>
+                      <div className="flex items-center">
+                        {bulk.tick(order)}
+                        <RecordCell title={[order.supplier, order.owner].filter(Boolean).join(" · ")} under={[order.supplier, order.owner]}>
+                          <BusinessEntityLink entityType="purchase_order" entityId={order.po} number={purchaseOrderNumber(order)} className={tableLinkClass} />
+                        </RecordCell>
+                      </div>
                     </td>
                     <td className={tdNowrapClass}><POStatusPill status={order.status} /></td>
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{formatCurrencyAmount(poAmount(order), order.currency)}</td>
@@ -1927,8 +1953,10 @@ export default function PurchasingOrdersPage({
             </tbody>
           </table>
         </div>
+        {bulk.bar()}
         <ListPager page={paged.page} pageSize={PO_LIST_PAGE_SIZE} total={filtered.length} onPage={paged.setPage} testId="po-list-pager" />
       </ListCard>
+      {bulk.dialog}
 
     </div>
   );

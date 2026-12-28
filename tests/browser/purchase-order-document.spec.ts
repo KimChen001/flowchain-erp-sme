@@ -136,6 +136,22 @@ test("a PO pending approval cannot be printed and says why", async ({ page }) =>
   await expect(page.getByTestId("business-document-blocked")).toBeVisible();
 });
 
+test("a PO is copied to a new request with its item, quantity and supplier, and nothing is saved", async ({ page }) => {
+  await signIn(page);
+  const writes: string[] = [];
+  page.on("request", (sent) => { if (sent.method() !== "GET" && sent.url().includes("/api/procurement/")) writes.push(sent.url()); });
+  await page.goto("/app/procurement/orders/LOCAL-DEMO-PO-021");
+  await page.getByTestId("po-more").locator("summary").click();
+  await page.getByTestId("po-copy").click();
+  await expect(page).toHaveURL(/\/app\/procurement\/requests\?origin=earlier_document/);
+  await expect(page.getByTestId("prefill-banner")).toHaveAttribute("data-prefill-origin", "earlier_document");
+  await expect(page.locator("main")).toContainText("Same supplier as before");
+  // The order was for 25; the supplier's minimum of today is 50, and the form says so.
+  await expect(page.getByRole("spinbutton", { name: "Quantity" })).toHaveValue("50");
+  await expect(page.locator("main")).toContainText("Raised to the minimum order quantity");
+  expect(writes).toEqual([]);
+});
+
 test("a PO that does not exist shows the page's own notice inside the app", async ({ page }) => {
   await signIn(page);
   await page.goto("/app/procurement/orders/NO-SUCH-PO/document");
