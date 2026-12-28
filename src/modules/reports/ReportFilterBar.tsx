@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { Children, useId, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { SlidersHorizontal, X } from "lucide-react";
 import { Reveal } from "../../components/motion/Motion";
@@ -14,7 +14,8 @@ export const filterLabelClass = "block min-w-0 text-xs font-medium";
 
 // A report's filters in one row: the period, Filters and the page's menu. The
 // exact dates, the comparison and the other filters open under it; what is set
-// there stands in chips, each taken off with a click.
+// there stands in chips, each taken off with a click. A report of what is
+// there now has no periods, and says so in their place.
 export function ReportFilterBar({ periods, from, to, onDates, onFilter, onClear, comparison, chips, menu, copy, children }: {
   periods: ReportPeriod[];
   from: string;
@@ -32,17 +33,18 @@ export function ReportFilterBar({ periods, from, to, onDates, onFilter, onClear,
   const { locale } = useI18n();
   const [open, setOpen] = useState(false);
   const panelId = useId(), pill = useId();
+  const hasFields = Children.toArray(children).length > 0;
   const current = periods.find(({ range }) => (range ? from === range.from && to === range.to : !from && !to));
   const set = [
     // Dates that are none of the periods above.
-    ...(current ? [] : [{ key: "dates", label: dateRangeLabel(from, to, copy, (day) => formatCalendarDay(day, locale)), remove: () => onDates(null) }]),
+    ...(current || !periods.length ? [] : [{ key: "dates", label: dateRangeLabel(from, to, copy, (day) => formatCalendarDay(day, locale)), remove: () => onDates(null) }]),
     ...chips.map((chip) => ({ ...chip, remove: () => onFilter(chip.key, "") })),
     ...(comparison === "none" ? [{ key: "comparison", label: copy("No comparison"), remove: () => onFilter("comparison", "") }] : []),
   ];
   return (
     <Card className="p-3" data-testid="bi-global-filters">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex flex-wrap rounded-lg p-0.5" style={{ background: A.gray6 }} role="group" aria-label={copy("Date range")}>
+        {periods.length > 0 ? <div className="inline-flex flex-wrap rounded-lg p-0.5" style={{ background: A.gray6 }} role="group" aria-label={copy("Date range")}>
           {periods.map((period) => {
             const active = period === current;
             return (
@@ -52,15 +54,15 @@ export function ReportFilterBar({ periods, from, to, onDates, onFilter, onClear,
               </button>
             );
           })}
-        </div>
+        </div> : <span className="px-1 text-xs font-medium" style={{ color: A.gray1 }}>{copy("Stock as it is now")}</span>}
         <div className="ml-auto flex items-center gap-1">
-          <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={open ? panelId : undefined} data-testid="report-filters-toggle" className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors max-sm:h-9 ${open ? "bg-blue-50" : "hover:bg-slate-100"}`} style={{ color: A.blue }}>
+          {hasFields && <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls={open ? panelId : undefined} data-testid="report-filters-toggle" className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors max-sm:h-9 ${open ? "bg-blue-50" : "hover:bg-slate-100"}`} style={{ color: A.blue }}>
             <SlidersHorizontal size={13} aria-hidden="true" />{copy("筛选")}
-          </button>
+          </button>}
           {menu}
         </div>
       </div>
-      <Reveal open={open}>
+      <Reveal open={open && hasFields}>
         <div id={panelId} className="grid grid-cols-2 gap-3 px-0.5 pb-0.5 pt-3 sm:grid-cols-3" style={{ color: A.gray1 }}>
           {children}
         </div>

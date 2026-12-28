@@ -126,6 +126,8 @@ export function OpenPurchaseOrdersPage() {
     setParams(next, { replace: true });
   };
   const supplierOptions = report?.supplierOptions || (report?.suppliers || []).map(name => ({ id: name, name }));
+  // With one currency there is nothing to choose; a link that names one keeps it.
+  const chooseCurrency = (report?.currencies || []).length > 1 || Boolean(params.get('currency'));
   const supplierLabel = supplierOptions.find(option => option.id === params.get('supplierId'))?.name || params.get('supplier') || '';
   const sort = (key: string) => {
     const next = new URLSearchParams(params); next.delete('page'); next.set('sort', key);
@@ -180,11 +182,11 @@ export function OpenPurchaseOrdersPage() {
           <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100 disabled:opacity-40 max-sm:h-9 max-sm:w-9" style={{ color: A.gray1 }} aria-label={t(exporting ? 'Exporting…' : 'Export all results')} title={t('Export all results')} disabled={loading || exporting || !report} onClick={exportAll}><Download size={15} /></button>
         </div>
       </div>
-      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]">
+      <div className={`mt-2 grid grid-cols-1 gap-2 ${chooseCurrency ? "sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,2fr)]" : "sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"}`}>
         {/* A supplier is chosen by its id and shown by its current name, so a
             renamed supplier's older orders stay under it. */}
         <label className="min-w-0"><span className="sr-only">{t('Supplier')}</span><select className={control} style={{ background: A.gray6 }} value={params.get('supplierId') || ''} onChange={event => chooseSupplier(event.target.value)}><option value="">{t('All suppliers')}</option>{supplierOptions.map(option => <option key={option.id} value={option.id}>{option.name}</option>)}</select></label>
-        <label className="min-w-0"><span className="sr-only">{t('Currency')}</span><select className={control} style={{ background: A.gray6 }} value={params.get('currency') || ''} onChange={event => change('currency', event.target.value)}><option value="">{t('All currencies')}</option>{(report?.currencies || []).map(value => <option key={value} value={value}>{value}</option>)}</select></label>
+        {chooseCurrency && <label className="min-w-0"><span className="sr-only">{t('Currency')}</span><select className={control} style={{ background: A.gray6 }} value={params.get('currency') || ''} onChange={event => change('currency', event.target.value)}><option value="">{t('All currencies')}</option>{(report?.currencies || []).map(value => <option key={value} value={value}>{value}</option>)}</select></label>}
         <label className="min-w-0"><input className={control} style={{ background: A.gray6 }} aria-label={t('Search PO, supplier or owner')} placeholder={t('Search PO, supplier or owner')} value={params.get('search') || ''} onChange={event => change('search', event.target.value)} /></label>
       </div>
     </Card>
