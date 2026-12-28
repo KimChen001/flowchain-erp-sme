@@ -1206,6 +1206,9 @@ test('an RFQ\'s card is its invitation for a user without a step on it, for the 
   for (const status of ['active', '草稿', 'Open']) assert.ok(assertPart((await card({ status })).built, 'rfq_invitations'), status)
   const refused = [['SUP-001', 'Acme Components', '已拒绝'], ['SUP-005', 'Northstar Electronics', 'invited']].map(([supplierId, name, status]) => ({ supplierId, status, supplier: { name } }))
   assert.deepEqual(assertPart((await card({ supplierParticipations: refused })).built, 'rfq_invitations').suppliers.map((supplier) => supplier.id), ['SUP-005'])
+  // When a supplier was asked goes with it, so the card can write a reminder.
+  const askedAt = new Date('2026-12-20T09:00:00Z')
+  assert.deepEqual(assertPart((await card({ supplierParticipations: [{ ...refused[1], invitedAt: askedAt }] })).built, 'rfq_invitations').suppliers, [{ id: 'SUP-005', name: 'Northstar Electronics', askedAt: askedAt.toISOString() }])
   // Nobody is invited to a closed or awarded RFQ, or one everybody answered.
   for (const over of [{ status: 'closed' }, { status: 'cancelled' }, { awardDecisions: [{ id: 'AW-1' }] }, { supplierParticipations: [] }, { quotations: ['SUP-001', 'SUP-002', 'SUP-005'].map((supplierId) => ({ supplierId })) }, { lines: [] }]) assertError((await card(over)).built, 'nothing_to_offer')
   assertError((await card(null)).built, 'record_unavailable')

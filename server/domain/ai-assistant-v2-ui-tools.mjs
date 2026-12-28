@@ -1448,7 +1448,7 @@ const invitable = (row) => {
   const quoted = new Set(array(row.quotations).map((entry) => entry.supplierId))
   return array(row.supplierParticipations)
     .filter((entry) => text(entry.supplier?.name) && !quoted.has(entry.supplierId) && !NOT_INVITED.has(rfqStatusOf('rfqSupplierParticipation', entry.status)))
-    .map((entry) => ({ id: entry.supplierId, name: text(entry.supplier.name).slice(0, 200) }))
+    .map((entry) => ({ id: entry.supplierId, name: text(entry.supplier.name).slice(0, 200), ...(entry.invitedAt ? { askedAt: new Date(entry.invitedAt).toISOString() } : {}) }))
 }
 
 // The invitation to quote, or null when nobody is to be invited any more or

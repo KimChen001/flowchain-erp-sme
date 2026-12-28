@@ -86,8 +86,8 @@ export function labelListTable(table: HTMLTableElement) {
     let column = 0;
     for (const cell of cells) {
       // Buttons across several columns are the row's commands, not the value
-      // of the first of them.
-      const commands = cell.colSpan > 1 && Boolean(cell.querySelector("button"));
+      // of the first of them. With none, the cell has nothing to label.
+      const commands = cell.colSpan > 1 && (Boolean(cell.querySelector("button")) || !cell.textContent?.trim());
       const role = column === selectColumn ? "select" : column === titleColumn ? "title" : column === statusColumn ? "status" : commands || isActions(column) ? "actions" : "field";
       setAttribute(cell, "data-card-role", role);
       if (role === "field" && labels[column]) setAttribute(cell, "data-label", labels[column]);
