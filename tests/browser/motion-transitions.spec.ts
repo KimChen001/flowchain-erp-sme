@@ -172,3 +172,39 @@ test("the browser's Back from a supplier shows the supplier list, not the suppli
   await page.waitForLoadState("networkidle");
   await expect(page.getByTestId("supplier-detail-header")).toHaveCount(0);
 });
+
+test("a record opened from a list steps to the next one there, and Back lights the last one seen", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/app/master-data/items");
+  const main = page.getByTestId("app-main");
+  const rows = main.locator("tbody > tr");
+  await expect(rows.nth(1)).toBeVisible();
+  const names = [];
+  for (const index of [0, 1]) names.push((await rows.nth(index).getByRole("link").first().innerText()).trim());
+  await rows.first().getByRole("link").first().click();
+  await expect(page.getByTestId("item-detail-title")).toBeVisible();
+  const previous = page.getByTestId("record-previous");
+  const next = page.getByTestId("record-next");
+  await expect(previous).toBeDisabled();
+  await expect(next).toHaveAccessibleName(new RegExp(`^(Next:|下一条：) ${names[1]}$`));
+  const first = page.url();
+
+  await next.click();
+  await expect(page).not.toHaveURL(first);
+  await expect(previous).toHaveAccessibleName(new RegExp(`^(Previous:|上一条：) ${names[0]}$`));
+  // K and J step too.
+  await page.keyboard.press("k");
+  await expect(page).toHaveURL(first);
+  await page.keyboard.press("j");
+  await expect(page).not.toHaveURL(first);
+
+  // One Back for all the steps, to the row of the record seen last.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/app\/master-data\/items$/);
+  await expect(main.locator(".fc-row-return")).toContainText(names[1]);
+
+  // Opened by its address, a record belongs to no list and shows no steps.
+  await page.goto(first);
+  await expect(page.getByTestId("item-detail-title")).toBeVisible();
+  await expect(page.getByTestId("record-steps")).toHaveCount(0);
+});
