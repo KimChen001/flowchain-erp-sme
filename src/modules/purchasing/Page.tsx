@@ -1819,7 +1819,7 @@ export default function PurchasingOrdersPage({
       >
         <Field label={say("PO number, supplier, item or buyer", "采购订单号、供应商、物料或负责人")}>
           <input value={filters.search} onChange={(event) => updateFilters({ search: event.target.value })}
-            placeholder={say("PO number, supplier, item or buyer", "采购订单号、供应商、物料或负责人")} style={inputStyle} />
+            placeholder={say("PO, supplier, item or buyer", "单号、供应商、物料或负责人")} style={inputStyle} />
         </Field>
         <Field label={copy("状态")}>
           <select value={filters.status} onChange={(event) => updateFilters({ status: event.target.value })}
