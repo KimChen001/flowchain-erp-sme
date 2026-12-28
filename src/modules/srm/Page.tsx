@@ -11,6 +11,7 @@ import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
 import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { Reveal } from "../../components/motion/Motion";
 import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
@@ -272,7 +273,7 @@ export default function SupplierMasterPage({
       const next = (data.suppliers || []).map((supplier) => normalizeSupplier(supplier));
       setRows(next);
       setCounts(data.counts || null);
-      setKnownCategories((current) => [...new Set([...current, ...next.flatMap((r) => r.categories || [])])]);
+      setKnownCategories((current) => [...new Set([...current, ...next.flatMap((r) => (r.categories?.length ? r.categories : [""]))])]);
       setKnownOwners((current) => {
         const byId = new Map(current.map((person) => [person.id, person]));
         for (const row of next) if (row.businessOwner) byId.set(row.businessOwner.id, row.businessOwner);
@@ -295,7 +296,7 @@ export default function SupplierMasterPage({
     if (focus?.entityType === "supplier" && focus.entityId)
       openDetail(focus.entityId);
   }, [focus?.at]);
-  const categories = knownCategories;
+  const categories = knownCategories.filter(Boolean);
   const openDetail = async (id: string) => {
     try {
       const { supplier } = await request<{ supplier: Supplier }>(
@@ -808,14 +809,16 @@ export default function SupplierMasterPage({
               <option value="draft">{copy("草稿")}</option>
             </select>
           </Field>
-          <Field label={copy("经营品类")}>
-            <select aria-label={copy("经营品类筛选")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
-              <option value="">{copy("全部品类")}</option>
-              {categories.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </Field>
+          {worthFiltering(knownCategories, category) ? (
+            <Field label={copy("经营品类")}>
+              <select aria-label={copy("经营品类筛选")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
+                <option value="">{copy("全部品类")}</option>
+                {categories.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
           <Field label={copy("Business owner")}>
             <select
               aria-label={copy("Owner filter")}

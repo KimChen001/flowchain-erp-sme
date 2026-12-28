@@ -12,6 +12,7 @@ import { useI18n } from "../../i18n/I18n";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { ListPager, usePagedRows } from "./listPaging";
 import { exportRowsToCsv } from "../../lib/data-export";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { instantDayInTimeZone } from "../../lib/format";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useRouteAvailability } from "../../app/routeAvailability";
@@ -122,18 +123,22 @@ export function ReceivingListPage() {
         <Field label={tr("搜索", "Search")}>
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr("收货单、采购订单或供应商", "Receipt, purchase order or supplier")} style={inputStyle} />
         </Field>
-        <Field label={tr("供应商", "Supplier")}>
-          <select value={supplier} onChange={(event) => setSupplier(event.target.value)} style={inputStyle}>
-            <option value="">{tr("全部供应商", "All suppliers")}</option>
-            {suppliers.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </Field>
-        <Field label={tr("仓库", "Warehouse")}>
-          <select value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
-            <option value="">{tr("全部仓库", "All warehouses")}</option>
-            {warehouses.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </Field>
+        {worthFiltering(rows.map((row) => row.supplierName), supplier) ? (
+          <Field label={tr("供应商", "Supplier")}>
+            <select value={supplier} onChange={(event) => setSupplier(event.target.value)} style={inputStyle}>
+              <option value="">{tr("全部供应商", "All suppliers")}</option>
+              {suppliers.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </Field>
+        ) : null}
+        {worthFiltering(rows.map((row) => row.warehouse?.name), warehouse) ? (
+          <Field label={tr("仓库", "Warehouse")}>
+            <select value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
+              <option value="">{tr("全部仓库", "All warehouses")}</option>
+              {warehouses.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </Field>
+        ) : null}
         <Field label={tr("过账", "Posting")}>
           <select value={posting} onChange={(event) => setPosting(event.target.value)} style={inputStyle}>
             <option value="">{tr("全部", "All")}</option>

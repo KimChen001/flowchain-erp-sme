@@ -13,6 +13,7 @@ import { ActionableMetricCard } from "../../components/cards/ActionableMetricCar
 import { EntityLink } from "../../components/business/EntityLink";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { exportRowsToCsv } from "../../lib/data-export";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { fetchAllListRows } from "../../lib/listExport";
 import { toast } from "sonner";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
@@ -678,7 +679,7 @@ export default function InventoryPage({
             style={inputStyle}
           />
         </Field>
-        {(balances || view === "movements") && (
+        {(balances || view === "movements") && worthFiltering(warehouseIds, warehouse) && (
           <Field label={tr("warehouse")}>
             <select value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
               <option value="">{tr("allWarehouses")}</option>
@@ -698,7 +699,7 @@ export default function InventoryPage({
             </select>
           </Field>
         )}
-        {view === "movements" && (
+        {view === "movements" && worthFiltering(movementTypes, movementType) && (
           <Field label={tr("movementType")}>
             <select value={movementType} onChange={(event) => setMovementType(event.target.value)} style={inputStyle}>
               <option value="">{tr("allTypes")}</option>
@@ -706,7 +707,7 @@ export default function InventoryPage({
             </select>
           </Field>
         )}
-        {!balances && view !== "movements" && (
+        {!balances && view !== "movements" && worthFiltering(rows.map((row: any) => row.status), status) && (
           <Field label={tr("status")}>
             <select value={status} onChange={(event) => setStatus(event.target.value)} style={inputStyle}>
               <option value="">{tr("allStatuses")}</option>

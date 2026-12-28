@@ -13,6 +13,7 @@ import {
   thRightClass,
 } from "../../components/ui/workbenchTable";
 import { apiJson } from "../../lib/api-client";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { formatDateTimeInTimeZone, formatQuantity } from "../../lib/format";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useI18n } from "../../i18n/I18n";
@@ -149,12 +150,14 @@ export default function BinListPage() {
         <Field label={copy("Search")}>
           <input value={search} onChange={(event) => setSearch(event.target.value)} aria-label={copy("Bin search")} placeholder={copy("Bin or warehouse")} style={inputStyle} />
         </Field>
-        <Field label={copy("Warehouse")}>
-          <select aria-label={copy("Warehouse")} value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
-            <option value="">{copy("All warehouses")}</option>
-            {warehouses.map((id) => <option key={id} value={id}>{warehouseName(id)}</option>)}
-          </select>
-        </Field>
+        {worthFiltering(warehouses, warehouse) ? (
+          <Field label={copy("Warehouse")}>
+            <select aria-label={copy("Warehouse")} value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
+              <option value="">{copy("All warehouses")}</option>
+              {warehouses.map((id) => <option key={id} value={id}>{warehouseName(id)}</option>)}
+            </select>
+          </Field>
+        ) : null}
       </ListSearchCard>
 
       <p className="text-sm" style={{ color: A.sub }} data-testid="bin-list-settings-signpost">
