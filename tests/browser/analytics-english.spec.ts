@@ -299,3 +299,31 @@ test('inventory report shows translated stock status codes in English and Chines
     }
   }
 });
+
+// The dashboard and the open orders report share an address and some filters: a
+// filter picked on one used to open the other.
+test('a filter picked on the purchasing dashboard stays there, and clearing the open orders report stays on it', async ({ page }) => {
+  await login(page);
+  const context = { purchaseOrders: [{ id: 'PO-DEMO', supplierName: 'Acme Components', status: 'partially_received', currency: 'USD', totalAmount: 900, createdAt: '2026-09-10', orderDate: '2026-09-10', lines: [] }], salesOrders: [], suppliers: [], items: [], inventoryItems: [], supplierInvoices: [], receipts: [], dataLimitations: [] };
+  await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON()) }));
+  const dashboard = page.getByTestId('bi-dashboard');
+  const orders = page.getByTestId('open-purchase-orders-report');
+  await page.goto('/app/reports/procurement');
+  await expect(dashboard).toBeVisible();
+  await page.getByRole('button', { name: 'Year to date', exact: true }).click();
+  await expect(page).toHaveURL(/from=/);
+  await expect(dashboard).toBeVisible();
+  // The address opens the same page again.
+  for (const search of ['supplier=Acme+Components', 'status=partially_received', 'currency=USD&from=2026-01-01']) {
+    await page.goto(`/app/reports/procurement?${search}`);
+    await expect(dashboard).toBeVisible();
+    await expect(orders).toHaveCount(0);
+  }
+  for (const search of ['status=open', 'scope=overdue', 'view=orders&supplier=Acme+Components']) {
+    await page.goto(`/app/reports/procurement?${search}`);
+    await expect(orders).toBeVisible();
+  }
+  await orders.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(orders.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+  await expect(orders).toBeVisible();
+});
