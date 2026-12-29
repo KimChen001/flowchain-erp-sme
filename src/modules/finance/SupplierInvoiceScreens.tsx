@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LoadingRecord } from "../../components/ui/loading";
 import type { MouseEvent } from "react";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Link, useNavigate } from "react-router";
@@ -421,7 +422,7 @@ export function NewSupplierInvoice() {
       setBusy(false);
     }
   };
-  if (!entry) return notice ? <Notice>{notice}</Notice> : <Card className="py-16 text-center text-sm" style={{ color: A.sub }}>{t("common.loading")}</Card>;
+  if (!entry) return notice ? <Notice>{notice}</Notice> : <LoadingRecord />;
   const enabled = Boolean(entry.capabilities?.["supplier-invoice"]?.enabled);
   const shown = checked ? validation : noProblems();
   const problems: Problems = refused
@@ -1188,7 +1189,7 @@ export function SupplierInvoiceDetail() {
       </div>
     );
   }
-  if (!data) return <Card className="py-16 text-center text-sm" style={{ color: A.sub }}>{t("common.loading")}</Card>;
+  if (!data) return <LoadingRecord back={<BackToListLink list="bills" />} />;
   const base = `/api/finance/supplier-invoices/${encodeURIComponent(data.id)}`;
   const actions: string[] = Array.isArray(data.availableActions) ? data.availableActions : [];
   const version = { expectedVersion: data.version };

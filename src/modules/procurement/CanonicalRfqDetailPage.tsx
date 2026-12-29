@@ -25,6 +25,7 @@ import { RfqPurchaseOrderAction, rfqOrderReady } from "./RfqPurchaseOrderAction"
 import { RfqSupplierMessageButton } from "./RfqSupplierMessageButton";
 import { rfqDeclineText, rfqInvitationText } from "../../../shared/rfq-supplier-messages.mjs";
 import type { ProcurementQuotationRevision, ProcurementRfqDocument, ProcurementRfqQuotation, RfqAwardDecision } from "./procurementTypes";
+import { LoadingRecord } from "../../components/ui/loading";
 
 type ReadState = "loading" | "loaded" | "notFound" | "unauthenticated" | "forbidden" | "error" | "network" | "malformed";
 
@@ -512,14 +513,13 @@ export function CanonicalRfqDetailPage({ documentId, effectivePermissionCodes, a
     network: tr("无法连接到询价单服务，请检查网络后重试。", "The RFQ service could not be reached. Check your connection and try again."),
   };
 
+  if (state === "loading") return <LoadingRecord back={<BackToListLink list="rfq" />} label={tr("正在读取询价单…", "Loading RFQ…")} />;
   return (
     <div className="space-y-4" data-testid="canonical-rfq-detail-state">
       <BackToListLink list="rfq" />
       <Card className="py-16 text-center">
-        {state === "loading" ? <div className="text-sm" style={{ color: A.sub }}>{tr("正在读取询价单…", "Loading RFQ…")}</div> : <>
-          <div className="text-sm font-semibold" style={{ color: A.label }}>{messages[state]}</div>
-          {state !== "malformed" && <RetryButton onClick={() => void load()} label={tr("重试", "Retry")} />}
-        </>}
+        <div className="text-sm font-semibold" style={{ color: A.label }}>{messages[state]}</div>
+        {state !== "malformed" && <RetryButton onClick={() => void load()} label={tr("重试", "Retry")} />}
       </Card>
     </div>
   );

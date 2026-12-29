@@ -4,6 +4,7 @@ import { apiJson } from "../../lib/api-client";
 import { formatQuantity } from "../../lib/format";
 import { unitLabel } from "../../i18n/unitLabels";
 import { useItemDemandCopy, type ItemDemandCopyKey } from "./itemDemandCopy";
+import { LoadingRows } from "../../components/ui/loading";
 
 // The Demand & forecast page before an item is chosen: every item sold in the
 // last 52 weeks, ranked by sales value, with its A/B/C class and demand
@@ -104,7 +105,7 @@ export default function ItemDemandOverview({ hidden, onPick }: { hidden: boolean
     <Card className={`p-4 ${hidden ? "hidden" : ""}`} data-testid="item-demand-overview">
       <h2 className="text-sm font-semibold" style={{ color: A.label }}>{t(ok && !classed ? "overviewTitleWeeks" : classed?.currency ? "overviewTitleCurrency" : "overviewTitle", { weeks, currency: classed?.currency || "" })}</h2>
 
-      {state === "loading" && <p className="mt-2 text-sm" style={{ color: A.sub }}>{t("loading")}</p>}
+      {state === "loading" && <LoadingRows label={t("loading")} className="-mx-4 mt-2" />}
       {state === "error" && <p className="mt-2 text-sm" style={{ color: A.danger }}>{t("overviewFailed")}</p>}
       {state === "unavailable" && <p className="mt-2 text-sm" style={{ color: A.sub }}>{t("notAvailable")}</p>}
       {overview?.status === "unavailable" && (

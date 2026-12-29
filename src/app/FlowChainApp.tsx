@@ -1403,7 +1403,7 @@ export default function FlowChainApp() {
         {/* Topbar. Above a table's sticky header (z 31, theme.css), which
             would otherwise cover the menus that open from here. */}
         <header
-          className="relative z-[35] h-12 flex items-center justify-between px-3 sm:px-6 shrink-0 bg-white"
+          className="relative z-[35] h-12 flex items-center justify-between gap-3 px-3 sm:px-6 shrink-0 bg-white"
           style={{
             borderBottom: `1px solid ${A.border}`,
           }}
@@ -1841,10 +1841,7 @@ export default function FlowChainApp() {
                     </Card>
                   ) : activeRoute.requiredPermission &&
                     authorizationLoadState === "loading" ? (
-                    <Card className="p-10 text-center" data-testid="authorization-route-loading">
-                      <Loader2 className="mx-auto animate-spin text-slate-500" size={32} />
-                      <h2 className="mt-3 text-lg font-semibold">{language === "en-US" ? "Checking access" : "正在验证访问权限"}</h2>
-                    </Card>
+                    <div data-testid="authorization-route-loading"><PageSkeleton record={activeRoute.path.includes(":")} label={language === "en-US" ? "Checking access" : "正在验证访问权限"} /></div>
                   ) : activeRoute.requiredPermission &&
                     authorizationLoadState === "failed" ? (
                     <Card className="p-10 text-center" data-testid="authorization-route-unavailable">
@@ -1891,7 +1888,7 @@ export default function FlowChainApp() {
                     >
                       <PageTransition>
                       <React.Suspense
-                        fallback={<PageSkeleton label={language === "en-US" ? "Loading module" : "模块加载中"} />}
+                        fallback={<PageSkeleton record={activeRoute.path.includes(":")} label={language === "en-US" ? "Loading module" : "模块加载中"} />}
                       >
                         <FadeIn>
                         {activeRoute.id === "procurement:rfq-detail" ? (

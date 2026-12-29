@@ -21,6 +21,7 @@ import { financeStatusTone, shownBillStatus, shownPayableStatus } from "./Financ
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { PALETTE } from "../reports/charts/chartOptions";
 import { AgingOverview, amountsByCurrency, type LandingAging } from "./AgingOverview";
+import { LoadingList } from "../../components/ui/loading";
 
 // The landing's money, per currency (never added across currencies). A
 // reader who may not read the records gets readable: false and no rows; one
@@ -183,7 +184,7 @@ export function FinanceLanding() {
       .catch((reason) => setError(apiErrorView(reason, language, LOAD_FAILED)));
   }, []);
   if (error) return <Warning title={error.code}>{error.message}</Warning>;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList />;
   const currencies = data.currencyLimitations.currencies;
   const invoices = (n: number) => say(n === 1 ? "invoiceOne" : "invoiceMany", { n: formatNumber(n) });
   const amounts = (rows: Array<{ currency: string; amount: string | null | undefined }>) => amountsByCurrency(rows, { locale, language, currencies });
@@ -436,7 +437,7 @@ function FinanceList({
       <button type="button" onClick={load} className={listButtonClass.secondary}>{listSay("retry")}</button>
     </div>
   );
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList figures={0} />;
   const enabled = data.capabilities?.[capability]?.enabled;
   // The workspace's day from the server (design audit B3): never the browser's own.
   const today = workspaceToday;

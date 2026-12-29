@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import {
   AlertTriangle,
   CheckCircle2,
-  Loader2,
   PackageOpen,
   PauseCircle,
   Plus,
@@ -79,6 +78,7 @@ import { SALES_ORDER_CLOSE_REASONS } from "../../i18n/salesOrderCloseReasons";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from "./salesOrderStatus";
 import { nothingOwed, reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
+import { LoadingRecord } from "../../components/ui/loading";
 
 // The interface language for this render. OutboundWorkbench, the root of every
 // page here, sets it from the i18n context before its children render. The
@@ -1532,11 +1532,9 @@ function OrderEntry() {
   }
   const capability = entry?.capabilities.salesOrderLifecycle;
   if (!entry || !capability)
-    return (
-      <div className="p-10 text-center" data-testid="sales-order-entry-loading">
-        {error ? copy(error) : say("Loading…", "正在读取…")}
-      </div>
-    );
+    return error
+      ? <div role="alert" className="p-10 text-center" data-testid="sales-order-entry-loading">{copy(error)}</div>
+      : <LoadingRecord testId="sales-order-entry-loading" />;
   if (!capability.enabled)
     return (
       <div className="max-w-4xl space-y-4" data-testid="sales-order-entry-readonly">
@@ -2111,12 +2109,7 @@ function OrderDetail({ id }: { id: string }) {
     }
   }
   if (loading)
-    return (
-      <div className="p-10 text-center">
-        <Loader2 className="mx-auto animate-spin" />
-        {copy("正在读取正式订单…")}
-      </div>
-    );
+    return <LoadingRecord back={<BackToListLink list="sales-orders" />} label={copy("正在读取正式订单…")} />;
   if (!data)
     return (
       <div role="alert" className="rounded-lg bg-red-50 p-5 text-red-700">
@@ -3521,12 +3514,7 @@ function ShipmentDetail({ id }: { id: string }) {
     }
   }
   if (loading)
-    return (
-      <div className="p-10 text-center">
-        <Loader2 className="mx-auto animate-spin" />
-        {copy("正在读取发货单…")}
-      </div>
-    );
+    return <LoadingRecord back={<BackToListLink list="shipments" />} label={copy("正在读取发货单…")} />;
   if (!data) return <div role="alert">{copy(error)}</div>;
   // A reservation on this shipment by its warehouse and location; its SKU and
   // unit are known when the shipment has one line.
