@@ -77,3 +77,32 @@ test('every stock filter has its words in both languages', () => {
     if (!own[0]) for (const language of ['en-US', 'zh-CN']) assert.ok(statusCodeLabel(value, language), value)
   }
 })
+
+test('an outcome, a supplier or its band on the finance charts leaves its invoices', () => {
+  const line = { sku: 'FAST', itemName: 'Fast', orderedQuantity: 2, unitPrice: 5, amount: 10 }
+  const invoice = (id, supplier, matchStatus, status = 'matched') => ({ id, invoiceNumber: id, supplierName: supplier, status, matchStatus, invoiceDate: '2026-12-02', totalAmount: 10, currency: 'GBP' })
+  const books = { ...context, purchaseOrders: [{ id: 'PO-1', supplierName: 'Alpha', status: 'issued', orderDate: '2026-12-01', currency: 'GBP', totalAmount: 10, lines: [line] }], supplierInvoices: [invoice('B-1', 'Alpha', 'matched'), invoice('B-2', 'Alpha', 'exception', 'submitted'), invoice('B-3', 'Beta', 'matched')] }
+  const finance = (filters = {}) => buildRuntimeGovernedReport(books, { subject: 'finance', filters: { from: '2026-12-01', to: '2026-12-31', ...filters } }, {})
+  const outcome = chart(finance(), 'finance_match_outcome')
+  assert.equal(outcome.crossFilter, 'match')
+  assert.deepEqual(outcome.data.map((row) => [row.filterValue, row.value]), [['matched', 2], ['exception', 1]])
+  for (const row of outcome.data) assert.equal(finance({ match: row.filterValue }).details.length, row.value, row.name)
+  const flow = chart(finance(), 'finance_invoice_flow')
+  assert.equal(flow.crossFilter, 'supplier')
+  assert.deepEqual(flow.links.map((link) => [link.source, link.supplier, link.match, link.value]).sort(), [['Alpha', 'Alpha', 'exception', 1], ['Alpha', 'Alpha', 'matched', 1], ['Beta', 'Beta', 'matched', 1]])
+  assert.deepEqual(flow.data.map((row) => row.filterValue).sort(), ['Alpha', 'Alpha', 'Beta'])
+  assert.equal(finance({ supplier: 'Alpha' }).details.length, 2)
+})
+
+test('an item inside a supplier opens, unless its name stands for two', () => {
+  const lines = [{ sku: 'FAST', itemName: 'Fast', orderedQuantity: 2, unitPrice: 5, amount: 10 }, { sku: 'MID', itemName: 'Mug', orderedQuantity: 1, unitPrice: 4, amount: 4 }, { sku: 'OLD', itemName: 'Mug', orderedQuantity: 1, unitPrice: 3, amount: 3 }]
+  const books = { ...context, purchaseOrders: [{ id: 'PO-1', supplierName: 'Alpha', status: 'issued', orderDate: '2026-12-01', currency: 'GBP', totalAmount: 17, lines }] }
+  const spend = chart(buildRuntimeGovernedReport(books, { subject: 'procurement', filters: {} }, {}), 'procurement_spend_treemap')
+  assert.deepEqual(spend.breakdown.Alpha, [{ name: 'Fast', value: 10, filterValue: 'FAST' }, { name: 'Mug', value: 7, filterValue: '' }])
+})
+
+test('a mark that does nothing on a click keeps the arrow', () => {
+  const at = (path) => readFileSync(new URL(`../../src/modules/reports/${path}`, import.meta.url), 'utf8')
+  assert.match(at('charts/EChart.tsx'), /!answers\.current\?\.\(event as ECElementEvent\)\) instance\.getZr\(\)\.setCursorStyle\("default"\)/)
+  assert.match(at('VisualCard.tsx'), /clickable=\{event => Boolean\(picked\(event\)\) \|\| zooms\(event\)\}/)
+})

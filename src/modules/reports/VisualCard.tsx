@@ -76,12 +76,16 @@ function VisualBody({ chart, context, height, mode, chartRef, onCrossFilter }: {
       </table>
     </div>;
   }
-  const click = (event: ECElementEvent) => {
-    if (!chart.crossFilter || chart.type === "treemap") return;
-    const value = String((event.data as { filterValue?: unknown } | undefined)?.filterValue ?? "");
-    if (value) onCrossFilter(chart.crossFilter, value);
+  // What a mark stands for: its own filter where the chart mixes two (a supplier
+  // and an outcome), else the chart's. A supplier's block zooms to its items.
+  const picked = (event: ECElementEvent): [string, string] | null => {
+    const mark = event.data as { filterKey?: string; filterValue?: unknown } | undefined;
+    const key = mark?.filterKey || (chart.type === "treemap" ? "" : chart.crossFilter);
+    const value = String(mark?.filterValue ?? "");
+    return key && value ? [key, value] : null;
   };
-  return <EChart ref={chartRef} option={option} height={height} language={context.language} label={title} onClick={click} />;
+  const zooms = (event: ECElementEvent) => chart.type === "treemap" && !(event.data as { filterKey?: string } | undefined)?.filterKey;
+  return <EChart ref={chartRef} option={option} height={height} language={context.language} label={title} onClick={event => { const pick = picked(event); if (pick) onCrossFilter(...pick); }} clickable={event => Boolean(picked(event)) || zooms(event)} />;
 }
 
 // One report visual: the chart, or its data as a table. Its title opens the

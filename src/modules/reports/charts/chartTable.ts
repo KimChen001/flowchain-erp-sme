@@ -26,7 +26,7 @@ export function chartTable(chart: ReportChart, { copy, category }: Labels): Char
   };
   const dimension = copy(chart.type === "calendar" ? "Date" : chart.type === "funnel" || chart.type === "waterfall" ? "Stage" : chart.type === "sankey" ? "Flow" : "Category");
   if (chart.type === "sankey") {
-    return { dimension, columns: [{ key: "value", label: copy("Invoices"), unit: "number" }], rows: (chart.links || []).map(link => ({ label: `${link.source} → ${copy(link.target)}`, filterValue: "", values: [link.value] })) };
+    return { dimension, columns: [{ key: "value", label: copy("Invoices"), unit: "number" }], rows: (chart.links || []).map(link => ({ label: `${link.source} → ${copy(link.target)}`, filterValue: link.supplier ?? "", values: [link.value] })) };
   }
   if (chart.type === "funnel") {
     const first = numeric(rows[0]?.value) || 0;
