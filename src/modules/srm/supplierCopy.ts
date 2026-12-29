@@ -1,6 +1,5 @@
 const zh: Record<string, string> = {
   'New supplier': '新增供应商', 'Edit supplier': '编辑供应商', 'Save supplier': '保存供应商', 'Saving…': '正在保存…', 'Cancel': '取消',
-  'Start with the essentials. Add contact and commercial details when available.': '先填写必要资料，再补充联系方式和商务信息。',
   'Basic information': '基本信息', 'Contact and address': '联系与地址', 'Commercial terms': '商业条款', 'Tax and bank details': '财税与银行',
   'Required fields': '必填字段', 'Supplier code': '供应商编号', 'Supplier name': '供应商名称', 'Short name': '简称',
   'Business type': '经营类型', 'Categories': '经营品类', 'Contact name': '联系人', 'Phone': '联系电话', 'Email': '邮箱', 'Address': '地址',

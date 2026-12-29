@@ -31,7 +31,6 @@ export const operationsEnglish: Record<string, string> = {
   '采购申请草稿已保存': 'Purchase request draft saved', '保存失败': 'Could not save',
   '请输入拒绝原因': 'Enter a reason for rejection', '返回采购申请列表': 'Back to purchase requests',
   '采购行': 'Purchase line', '关联采购订单': 'Linked purchase orders', '暂无关联采购订单': 'No linked purchase orders',
-  '每一行均需明确物料或服务、供应商、金额、交付地点和需求日期。': 'Specify an item or service, supplier, amount, delivery location, and need-by date for each line.',
   '刷新基础资料': 'Refresh master data', '保存并提交': 'Save and submit', '申请人': 'Requester',
   '由服务端当前用户确定': 'Current signed-in user', '部门': 'Department', '默认需求日期': 'Default need by',
   '删除采购行': 'Delete purchase line', '确认删除该采购行？': 'Delete this purchase line?',

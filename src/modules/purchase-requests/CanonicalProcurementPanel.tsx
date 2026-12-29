@@ -1593,7 +1593,6 @@ export default function CanonicalProcurementPanel({
       <FocusFirstField />
       <FormHeader
         title={editing ? `${copy("编辑采购申请")} ${numberOf(editing)}` : copy("新建采购申请")}
-        intro={copy("每一行均需明确物料或服务、供应商、金额、交付地点和需求日期。")}
         back={{ label: editingSelected ? tr("backToRequest") : copy("返回采购申请列表"), onClick: closeForm }}
         aside={
           <button
