@@ -363,17 +363,23 @@ export default function InventoryPage({
   const [movementPageState, setMovementPageState] = useState({ key: movementFilterKey, page: 1 });
   const movementPage = movementPageState.key === movementFilterKey ? movementPageState.page : 1;
   const setMovementPage = (page: number) => setMovementPageState({ key: movementFilterKey, page });
+  // Movements on screen stay there while another page or filter of them loads.
+  const movementsShown = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
   const load = () => {
     const request = (loadRequest.current += 1);
     const latest = () => request === loadRequest.current;
     const endpoint = endpointFor[view];
-    setServerTotal(null);
+    const stays = view === "movements" && movementsShown.current;
+    movementsShown.current = stays;
+    setRefreshing(stays);
+    if (!stays) setServerTotal(null);
     if (!endpoint) {
       setRows([]);
       setState("ready");
       return;
     }
-    setState("loading");
+    if (!stays) setState("loading");
     const read = (params: URLSearchParams) =>
       apiJson<Record<string, any>>(`${endpoint.url}${params.toString() ? `?${params.toString()}` : ""}`);
     const rowsOf = (payload: Record<string, any>) => (Array.isArray(payload[endpoint.key]) ? payload[endpoint.key] : []);
@@ -423,8 +429,9 @@ export default function InventoryPage({
       });
     }
     work
-      .then(() => { if (latest()) setState("ready"); })
-      .catch(() => { if (latest()) setState("error"); });
+      .then(() => { if (latest()) { movementsShown.current = view === "movements"; setState("ready"); } })
+      .catch(() => { if (latest()) { movementsShown.current = false; setState("error"); } })
+      .finally(() => { if (latest()) setRefreshing(false); });
   };
   useEffect(load, [view, queryString, movementQuery, view === "movements" ? `${movementType}|${warehouse}|${movementPage}` : ""]);
   useEffect(() => {
@@ -812,7 +819,7 @@ export default function InventoryPage({
               </table>
             )}
             {view === "movements" && (
-              <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+              <table className={`w-full min-w-[600px] text-left transition-opacity duration-200 ${tableBodyTextClass} ${refreshing ? "opacity-60" : ""}`} aria-busy={refreshing}>
                 {head([[tr("type"), "left"], [tr("skuItem"), "left"], [tr("quantity"), "right"], [tr("date"), "left"]], 1)}
                 <tbody>
                   {stateRow(4)}
