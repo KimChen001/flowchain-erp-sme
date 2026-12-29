@@ -120,6 +120,8 @@ function cartesian(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const unit = chart.unit || "number";
   const palette = chart.colors?.length ? chart.colors : PALETTE;
   const single = keys.length === 1;
+  // A card that names its colors itself asks for no legend.
+  const named = keys.length > 1 && chart.legend !== false;
   const partial = partialOf(chart);
   const series = keys.map((key, index) => {
     const color = slot(index, palette);
@@ -144,9 +146,9 @@ function cartesian(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const values = valueAxis(ctx, unit, chart.currencyCode, !sideways && unit === "percentage" ? { min: 0, max: 100 } : {});
   return {
     ...base(chart),
-    legend: keys.length > 1 ? legend(ctx) : { show: false },
+    legend: named ? legend(ctx) : { show: false },
     tooltip: tooltip({ trigger: "axis", axisPointer: { type: line ? "line" : "shadow", shadowStyle: { color: "rgba(37,99,235,0.06)" }, lineStyle: { color: AXIS_LINE } }, valueFormatter: (value: unknown) => ctx.format(num(value), unit, chart.currencyCode) }),
-    grid: grid({ top: keys.length > 1 ? 36 : 12, right: sideways ? 56 : 16 }),
+    grid: grid({ top: named ? 36 : 12, right: sideways ? 56 : 16 }),
     xAxis: sideways ? values : categories,
     yAxis: sideways ? categories : values,
     series,
