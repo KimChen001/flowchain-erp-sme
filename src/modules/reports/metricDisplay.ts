@@ -24,6 +24,7 @@ export function metricStateLabel(item: MetricDefinition, dataScope: GovernedRepo
   if (item.limitations?.includes('insufficient_sample')) return 'Fewer than 5 deliveries';
   if (item.limitations?.includes('insufficient_orders')) return 'Fewer than 5 orders';
   if (item.limitations?.includes('receipts_truncated') || item.limitations?.includes('period_too_long')) return 'Not measured';
+  if (item.limitations?.includes('no_recent_sales')) return 'No sales in 13 weeks';
   if (item.dataStatus === 'no_records') return '暂无业务记录';
   if (item.unit === 'currency' && currency.status === 'no_currency_data') return '暂无金额数据';
   if (item.unit === 'currency' && currency.status === 'multi_currency_unconverted') return '请选择币种';

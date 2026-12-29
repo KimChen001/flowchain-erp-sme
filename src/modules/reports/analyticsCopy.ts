@@ -70,7 +70,7 @@ const chinese: Record<string, string> = {
   'Stock value divided by the cost of what shipped a day in the last 13 weeks.': '库存金额除以近 13 周平均每天的出库成本。',
   'Value of the stock of items with no posted shipment in the last 13 weeks.': '近 13 周没有过账发货的物料的库存金额。',
   'Stock value by days of supply': '按可用天数统计库存金额', 'Days each item lasts at its sales of the last 13 weeks.': '按近 13 周的销量，各物料的库存还能用多少天。',
-  'No sales': '无销量',
+  'No sales': '无销量', 'No sales in 13 weeks': '近 13 周无销量',
   'Stock value by A/B/C class': '按 A/B/C 类统计库存金额', 'A items make 80% of sales, B the next 15%, C the rest.': 'A 类占销售额的 80%，B 类占其后的 15%，其余为 C 类。',
   'Up to 90 days of sales': '90 天销量以内', 'Beyond 90 days of sales': '超出 90 天销量',
   'Most stock beyond 90 days of sales': '超出 90 天销量最多的库存', 'Value of the stock that outlasts 90 days of sales.': '超出 90 天销量的那部分库存的金额。', 'No stock beyond 90 days of sales.': '没有超出 90 天销量的库存。',

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { REPORT_DRILL_FILTERS, buildRuntimeGovernedReport } from './runtime-report-read-model.mjs'
 import { statusCodeLabel } from '../../src/i18n/statusLabels.ts'
+import { metricStateLabel } from '../../src/modules/reports/metricDisplay.ts'
 
 // A bar or a slice a reader can point at answers a click: it shows its items,
 // or opens the one it stands for.
@@ -45,6 +46,9 @@ test('a bar of the stock value charts leaves the items it adds up', () => {
   // The figure for stock that does not sell opens those items.
   const unsold = whole.kpis.find((entry) => entry.id === 'stock_unsold_value')
   assert.deepEqual([unsold.currentValue, unsold.drilldownPath], [100, '/app/reports/inventory?stock=not_sold'])
+  // They last no number of days, and the card says why instead of calling the data incomplete.
+  const days = report({ stock: 'not_sold' }).kpis.find((entry) => entry.id === 'stock_cover_days')
+  assert.deepEqual([days.currentValue, days.dataStatus, metricStateLabel(days, whole.dataScope)], [null, 'no_records', 'No sales in 13 weeks'])
 })
 
 test('no item is said to be slow or unsold without the facts to tell', () => {

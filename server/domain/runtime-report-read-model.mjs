@@ -389,10 +389,12 @@ function unrestrictedMetric(id, all, inventory, query, primaryKey, facts, partia
   const fewOrders = id === 'shipped_on_time_rate' && currentValue === null && facts.salesPromises?.total > 0
   const receiptsCut = id === 'on_time_receipt_rate' && facts.onTimeWithheld === 'truncated'
   const periodTooLong = id === 'on_time_receipt_rate' && facts.onTimeWithheld === 'period_too_long'
-  const incomplete = money ? currentValue === null : (['inventory_on_hand', 'open_sales_demand', 'stock_cover_days'].includes(id) && currentValue === null) || smallSample || fewOrders || receiptsCut || periodTooLong
+  // Stock that does not sell lasts no number of days: nothing is missing.
+  const noRecentSales = id === 'stock_cover_days' && currentValue === null && facts.stockHealth?.value > 0
+  const incomplete = noRecentSales ? false : money ? currentValue === null : (['inventory_on_hand', 'open_sales_demand', 'stock_cover_days'].includes(id) && currentValue === null) || smallSample || fewOrders || receiptsCut || periodTooLong
   // A rate with nothing to divide by has no records, not a rate of zero.
-  const dataStatus = incomplete ? 'incomplete' : id === 'inventory_on_hand' && !inventory.availability.length ? 'empty' : unit === 'percentage' && currentValue === null ? 'no_records' : 'complete'
-  const limitations = money ? money.limitations : demand ? (demand.limitation ? [demand.limitation] : []) : receiptsCut ? ['receipts_truncated'] : periodTooLong ? ['period_too_long'] : smallSample ? ['insufficient_sample'] : fewOrders ? ['insufficient_orders'] : []
+  const dataStatus = incomplete ? 'incomplete' : id === 'inventory_on_hand' && !inventory.availability.length ? 'empty' : noRecentSales || (unit === 'percentage' && currentValue === null) ? 'no_records' : 'complete'
+  const limitations = money ? money.limitations : demand ? (demand.limitation ? [demand.limitation] : []) : receiptsCut ? ['receipts_truncated'] : periodTooLong ? ['period_too_long'] : smallSample ? ['insufficient_sample'] : fewOrders ? ['insufficient_orders'] : noRecentSales ? ['no_recent_sales'] : []
   const currency = money ? { currencyCode: money.currencyCode, currencyLabel: money.currencyLabel, currencies: money.currencies, currencyAggregationStatus: money.currencyAggregationStatus, currencyAmounts: money.currencyAmounts } : {}
   // Below safety stock carries how many of those SKUs open orders cover (W-03).
   const detail = id === 'low_stock_sku' ? { detail: { coveredByOpenOrders: facts.stockSignals?.coveredByOpenOrders ?? null } } : {}
