@@ -817,7 +817,7 @@ test('in a narrow panel a table shows five rows until "Show all"; cells read as 
   assert.ok(markup.includes('>1 day<'))
   assert.doesNotMatch(markup, /0 days|1 days/)
   // Types and priorities in words, never as codes.
-  assert.match(markup, /data-tone="neutral"[^>]*>Overdue purchase order</)
+  assert.match(markup, /data-tone="neutral"[^>]*>(?:<span[^>]*><\/span>)?Overdue purchase order</)
   assert.match(markup, /data-tone="warning"[^>]*>High</)
   assert.doesNotMatch(markup, />po_overdue<|>high</)
   const zh = client.answer({ parts: [ui('p1', 'table', props)], language: 'zh-CN' })
