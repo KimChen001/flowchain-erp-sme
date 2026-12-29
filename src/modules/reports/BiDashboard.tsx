@@ -1,8 +1,8 @@
 import { OverviewAttention } from "./OverviewAttention";
 import { RowMenu, StatusChip, listTableCardsRef, statusToneOf } from "../../components/ui/listLayout";
 import { analyticsCopy, analyticsSentence, reportStatusCopy } from "./analyticsCopy";
-import { OverviewFigures } from "./OverviewFigures";
-import { LEAD_CHART, LEAD_FIGURES, canLead, leadChart } from "./overviewLead";
+import { LeadFigures } from "./LeadFigures";
+import { LEADS, canPick, drawnFigures, leadChart } from "./leadCard";
 import { ReportDateInput } from "./ReportDateInput";
 import { ReportTruncationNotice, truncationSentences } from "./ReportTruncationNotice";
 import { dateRangeLabel, reportWorkbook } from "./reportWorkbook";
@@ -397,24 +397,31 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
     const change = kpiChange(item);
     const earlier = item.comparisonRange ? dateRangeLabel(item.comparisonRange.from, item.comparisonRange.to, copy, (day) => formatCalendarDay(day, locale)) : "";
     const covered = item.id === "low_stock_sku" && typeof item.detail?.coveredByOpenOrders === "number" ? copy("{n} covered by open orders").replace("{n}", count.format(item.detail.coveredByOpenOrders)) : "";
-    const context = note || (change ? (language === "zh-CN" ? `上期 ${chartContext.format(item.comparisonValue, item.unit, item.currencyCode ?? report.dataScope.currencyCode)}` : `${chartContext.format(item.comparisonValue, item.unit, item.currencyCode ?? report.dataScope.currencyCode)} in the previous period`) : item.comparisonRange ? copy(item.comparisonLabel) : covered ? covered : AS_OF_TODAY_METRICS.has(item.id) ? copy("As of today") : "");
+    const context = note || (change ? (language === "zh-CN" ? `上期 ${chartContext.format(item.comparisonValue, item.unit, item.currencyCode ?? report.dataScope.currencyCode)}` : `${chartContext.format(item.comparisonValue, item.unit, item.currencyCode ?? report.dataScope.currencyCode)} in the previous period`) : item.comparisonRange ? copy(item.comparisonLabel) : covered ? covered : AS_OF_TODAY_METRICS.has(item.id) && hasDates ? copy("As of today") : "");
     const shown = copy(metricDisplayValue(item, report.dataScope, { locale, language }));
     const noFigure = Boolean(stateLabel) || Boolean(item.limitations?.some((code) => NO_TOTAL_LIMITATIONS.includes(code)));
     return { item, shown, noFigure, note, quietNote, context, warns: Boolean(note) && !quietNote, change, earlier };
   };
-  // The overview opens on one leading card, the amounts over their months, and
-  // the list of what needs attention. A view saved with its own first chart, or
-  // as a table, keeps the plain rows.
+  // A dashboard opens on one leading card, its main figures over their chart,
+  // beside the other figures. A view saved with its own first chart, or as a
+  // table, keeps the plain rows.
   const [pickedFigure, setPickedFigure] = useState("");
-  const leading = report && view === "overview" && visualization !== "table" && shownCharts[0]?.id === LEAD_CHART ? shownCharts[0] : null;
-  const leadFigures = leading ? report!.kpis.filter((item) => LEAD_FIGURES[item.id]) : [];
-  const lead = leading && leadFigures.length ? leading : null;
+  const plan = LEADS[view];
+  const leading = plan && report && !pageEmpty && visualization !== "table" && shownCharts[0]?.id === plan.chart ? shownCharts[0] : null;
+  const leadFigures = plan && leading ? report!.kpis.filter((item) => plan.figures[item.id]) : [];
+  const leadIds = leadFigures.map((item) => item.id);
+  const lead = leading && leadIds.length ? leading : null;
   const picked = lead ? leadFigures.find((item) => item.id === pickedFigure) : undefined;
-  const leadShown = lead ? leadChart(lead, picked) : null;
-  const gridCharts = lead ? shownCharts.slice(1) : shownCharts;
-  const gridSpans = lead ? fillChartRows(gridCharts.map(() => 4)) : chartSpans;
-  // Two to a row on a laptop's half screen; an odd one, the widest, takes a row.
-  const wideChart = lead && gridCharts.length % 2 ? (gridCharts.find((chart) => chart.id === "overview_service") || gridCharts[0]).id : "";
+  // The other charts stand as the plan lays them out, unless the reader ordered them.
+  const planned = (id: string) => { const at = plan!.layout.findIndex(([name]) => name === id); return at < 0 ? plan!.layout.length : at; };
+  const gridCharts = !lead ? shownCharts : chartOrderIds.length ? shownCharts.slice(1) : shownCharts.slice(1).sort((left, right) => planned(left.id) - planned(right.id));
+  const gridSpans = lead ? fillChartRows(gridCharts.map((chart) => plan!.layout[planned(chart.id)]?.[1] || SPAN[chart.id] || 6)) : chartSpans;
+  // On a laptop's half screen the narrow charts share rows two by two; the wide
+  // ones, and the narrow one left over, take a row.
+  const narrowCharts = lead ? gridCharts.filter((_, index) => gridSpans[index] < 6) : [];
+  const leftOver = narrowCharts.length % 2 ? (narrowCharts.find((chart) => chart.id === "overview_service") || narrowCharts[narrowCharts.length - 1]).id : "";
+  const halfScreen = (chart: ReportChart) => !lead || (narrowCharts.includes(chart) && chart.id !== leftOver) ? "" : `sm:max-lg:col-span-2 ${chart.id === "overview_service" ? "sm:max-lg:order-first" : ""}`;
+  const otherFigures = plan && lead ? report!.kpis.filter((item) => !plan.figures[item.id] && !gridCharts.some((chart) => chart.id === plan.inChart?.[item.id])) : [];
 
   return <div className="space-y-3" data-testid="bi-dashboard" data-view={view}>{confirmDialog.element}
     <div className="sr-only"><h1>{copy(VIEW_COPY[view].label)}</h1><p>{copy(view === "overview" ? "See what changed. Focus on what needs attention." : VIEW_COPY[view].subtitle)}</p></div>
@@ -453,8 +460,8 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
       <p className="mt-3 text-xs" style={{ color: A.sub }} data-testid="report-record-counts">{report.dataScope.recordCounts && Object.keys(report.dataScope.recordCounts).length ? Object.entries(report.dataScope.recordCounts).map(([source, n]) => copy(RECORD_COUNT_COPY[source] || "{n}").replace("{n}", count.format(n ?? 0))).join(" · ") : copy(report.dataScope.completenessLabel).replace("{n}", count.format(report.totalRecords ?? 0))}</p>
       <dl className="mt-3 divide-y border-t" style={{ borderColor: A.border }}>{report.kpis.map((item) => <div key={item.id} className="py-2.5 sm:grid sm:grid-cols-4 sm:gap-4" style={{ borderColor: A.border }}><dt className="text-xs font-semibold">{copy(item.label)}</dt><dd className="text-xs leading-5 sm:col-span-3" style={{ color: A.sub }}>{copy(item.description)}{copy(item.calculationLabel) !== copy(item.description) && <><br />{copy("Calculation")}: {copy(item.calculationLabel)}</>}</dd></div>)}</dl>
     </Card></Reveal>}
-    {loading && view === "overview" && <div className="grid grid-cols-1 gap-3 lg:grid-cols-12" aria-label={copy("报表加载中")}>{["h-[430px] lg:col-span-8", "h-28 lg:col-span-4 lg:h-auto"].map((shape) => <Card key={shape} className={`animate-pulse ${shape}`} style={{ background: A.gray5 }}><span className="sr-only">{copy("加载指标")}</span></Card>)}</div>}
-    {loading && view !== "overview" && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3" aria-label={copy("报表加载中")}>{[0, 1, 2, 3].map((item) => <Card key={item} className="h-24 animate-pulse" style={{ background: A.gray5 }}><span className="sr-only">{copy("加载指标")}{item + 1}</span></Card>)}</div>}
+    {loading && plan && <div className="grid grid-cols-1 gap-3 lg:grid-cols-12" aria-label={copy("报表加载中")}>{["h-[430px] lg:col-span-8", "h-28 lg:col-span-4 lg:h-auto"].map((shape) => <Card key={shape} className={`animate-pulse ${shape}`} style={{ background: A.gray5 }}><span className="sr-only">{copy("加载指标")}</span></Card>)}</div>}
+    {loading && !plan && <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3" aria-label={copy("报表加载中")}>{[0, 1, 2, 3].map((item) => <Card key={item} className="h-24 animate-pulse" style={{ background: A.gray5 }}><span className="sr-only">{copy("加载指标")}{item + 1}</span></Card>)}</div>}
     {error && <Card className="p-6 text-center"><div className="text-sm font-semibold" style={{ color: A.red }}>{copy("报表加载失败")}</div><div className="mt-1 text-xs" style={{ color: A.sub }} title={errorCode || undefined}>{error}</div><button onClick={load} className="mt-3 px-3 py-2 rounded-lg text-xs" style={{ background: A.gray6, color: A.blue }}><RefreshCw size={12} className="inline mr-1" />{copy("重试")}</button></Card>}
     {error && belowFigures}
     {!loading && !error && report && <div className={`space-y-3 transition-opacity duration-200 ${fetching ? "opacity-60" : ""}`} aria-busy={fetching} data-testid="report-figures">
@@ -469,19 +476,19 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
       {!lead && report.kpis.length > 4 && <Card className="px-4 py-3"><div className="grid grid-cols-2 gap-3 md:grid-cols-4">{report.kpis.slice(4).map((item) => <button key={item.id} onClick={() => drill(item.drilldownPath)} className="text-left"><div className="text-[11px]" style={{ color: A.sub }}>{copy(item.label)}</div><div className="mt-1 text-sm font-semibold">{copy(metricDisplayValue(item, report.dataScope, { locale, language }))}</div></button>)}</div></Card>}
       {belowFigures}
       {/* What needs attention sits above the charts. */}
-      {lead && leadShown ? <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        <VisualCard key={lead.id} chart={leadShown} context={chartContext} className="lg:col-span-8" height={300} quiet onDrill={drill} onCrossFilter={crossFilter}
+      {lead && plan ? <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
+        <VisualCard key={lead.id} chart={leadChart(plan, lead, leadIds, picked)} context={chartContext} className="lg:col-span-8" height={300} quiet onDrill={drill} onCrossFilter={crossFilter}
           onAsk={picked ? askAbout(picked.id, copy(picked.label)) : askAbout(lead.id, copy(lead.title))}
-          above={<OverviewFigures figures={leadFigures.map((item) => figureOf(item, report))} picked={picked?.id || ""} copy={copy} label={copy(lead.title)}
-            drawn={new Set(picked ? [picked.id] : leadFigures.filter((item) => lead.seriesKeys?.includes(LEAD_FIGURES[item.id].series || "")).map((item) => item.id))}
-            canPick={(id) => canLead(lead, leadFigures.find((item) => item.id === id))} onPick={setPickedFigure} />} />
-        <OverviewAttention className="lg:col-span-4" items={report.attention || []} figures={report.kpis.filter((item) => !LEAD_FIGURES[item.id]).map((item) => figureOf(item, report))} copy={copy} onDrill={drill} />
+          above={<LeadFigures lead={plan} figures={leadFigures.map((item) => figureOf(item, report))} picked={picked?.id || ""} copy={copy} label={copy(lead.title)}
+            drawn={new Set(picked ? [picked.id] : drawnFigures(plan, lead, leadIds))}
+            canPick={(id) => canPick(plan, lead, leadIds, leadFigures.find((item) => item.id === id))} onPick={setPickedFigure} />} />
+        <OverviewAttention className="lg:col-span-4" title={view === "overview" ? undefined : "Key figures"} items={report.attention || []} figures={otherFigures.map((item) => figureOf(item, report))} copy={copy} onDrill={drill} />
       </div> : view === "overview" && report.attention?.length ? <OverviewAttention items={report.attention} copy={copy} onDrill={drill} /> : null}
 
-      {pageEmpty ? <Card className="p-8 text-center" data-testid="report-empty-state"><div className="text-sm font-semibold" style={{ color: A.label }}>{copy(EMPTY_PAGE[view]!)}</div><div className="mt-1 text-xs" style={{ color: A.sub }}>{copy("Adjust the dates or filters, or add records, and the charts will appear here.")}</div></Card> : visualization !== "table" && (shownCharts.length ? <div className={`grid grid-cols-1 gap-3 lg:grid-cols-12 ${lead ? "sm:max-lg:grid-cols-2" : ""}`}>{gridCharts.map((chart, index) => <VisualCard key={chart.id} chart={chart} context={chartContext} quiet={Boolean(lead)} className={`${SPAN_CLASS[gridSpans[index]]} ${chart.id === wideChart ? "sm:max-lg:order-first sm:max-lg:col-span-2" : ""}`} onDrill={drill} onCrossFilter={crossFilter} onAsk={askAbout(chart.id, copy(chart.title))} />)}</div> : <Card className="p-8 text-center"><div className="text-sm font-semibold">{copy("当前筛选没有显示图表")}</div><button onClick={() => setFilter("hiddenCharts", "")} className="mt-2 text-xs" style={{ color: A.blue }}>{copy("恢复默认图表")}</button></Card>)}
+      {pageEmpty ? <Card className="p-8 text-center" data-testid="report-empty-state"><div className="text-sm font-semibold" style={{ color: A.label }}>{copy(EMPTY_PAGE[view]!)}</div><div className="mt-1 text-xs" style={{ color: A.sub }}>{copy("Adjust the dates or filters, or add records, and the charts will appear here.")}</div></Card> : visualization !== "table" && (shownCharts.length ? <div className={`grid grid-cols-1 gap-3 lg:grid-cols-12 ${lead ? "sm:max-lg:grid-flow-dense sm:max-lg:grid-cols-2" : ""}`}>{gridCharts.map((chart, index) => <VisualCard key={chart.id} chart={chart} context={chartContext} quiet={Boolean(lead)} className={`${SPAN_CLASS[gridSpans[index]]} ${halfScreen(chart)}`} onDrill={drill} onCrossFilter={crossFilter} onAsk={askAbout(chart.id, copy(chart.title))} />)}</div> : <Card className="p-8 text-center"><div className="text-sm font-semibold">{copy("当前筛选没有显示图表")}</div><button onClick={() => setFilter("hiddenCharts", "")} className="mt-2 text-xs" style={{ color: A.blue }}>{copy("恢复默认图表")}</button></Card>)}
       {!pageEmpty && limitationLabels.length > 0 && <div className="px-1 text-[11px] leading-5" style={{ color: A.sub }} data-testid="reports-data-scope-limitations"><span className="font-medium">{copy("数据范围说明")}</span>{limitationLabels.map((label) => <span key={label}>{" · "}{copy(label)}</span>)}</div>}
       {/* The leading overview stops at its figures: the orders behind them are Procurement analytics' table. */}
-      {!pageEmpty && !lead && <Card><div className="px-4 py-3 flex items-center justify-between gap-2" style={{ borderBottom: `1px solid ${A.border}` }}><div className="min-w-0"><h2 className="text-sm font-semibold">{copy(({ overview: "Purchase order details", procurement: "Purchase order details", sales: "Sales order details", inventory: "Inventory details", finance: "Invoice details", suppliers: "Supplier details" })[view])}</h2><p className="mt-1 text-[11px]" style={{ color: A.sub }} title={view === "overview" || view === "procurement" ? copy("All purchase orders in range, every status.") : undefined}>{analyticsSentence("detailCount", language, { shown: count.format(Math.min(report.details.length, 15)), total: count.format(detailTotal) }, detailTotal)}</p></div></div>{report.details.length ? <div className="overflow-x-auto" ref={listTableCardsRef}><table className={`w-full min-w-[600px] text-xs ${tableColumns.length > 7 ? "sm:max-lg:[&_:is(th,td)]:!px-1.5" : "sm:max-lg:[&_:is(th,td)]:!px-2"} sm:max-lg:[&_tr>:first-child]:!pl-4 sm:max-lg:[&_tr>:last-child]:!pr-4`}><thead><tr>{tableColumns.map((column) => <th key={column.key} className={`px-4 py-2 font-medium ${figureColumn(column) ? "text-right" : "text-left"}`} style={{ color: A.gray1 }}>{copy(column.key === "id" ? idHeader(column.label) : column.label)}</th>)}</tr></thead><tbody>{shownRows.map((row, index) => <tr key={String(row.id || index)} style={{ borderTop: `1px solid ${A.border}` }}>{tableColumns.map((column) => <td key={column.key} className={`px-4 py-2 ${column.type === "text" && !["status", "stockStatus", "sku"].includes(column.key) ? "" : "whitespace-nowrap"} ${figureColumn(column) ? "text-right tabular-nums" : ""}`}>{recordCell(column, row)}</td>)}</tr>)}</tbody></table></div> : <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{copy("No business records in this range. Adjust the filters or add business data.")}</div>}</Card>}
+      {!pageEmpty && !(lead && view === "overview") && <Card><div className="px-4 py-3 flex items-center justify-between gap-2" style={{ borderBottom: `1px solid ${A.border}` }}><div className="min-w-0"><h2 className="text-sm font-semibold">{copy(({ overview: "Purchase order details", procurement: "Purchase order details", sales: "Sales order details", inventory: "Inventory details", finance: "Invoice details", suppliers: "Supplier details" })[view])}</h2><p className="mt-1 text-[11px]" style={{ color: A.sub }} title={view === "overview" || view === "procurement" ? copy("All purchase orders in range, every status.") : undefined}>{analyticsSentence("detailCount", language, { shown: count.format(Math.min(report.details.length, 15)), total: count.format(detailTotal) }, detailTotal)}</p></div></div>{report.details.length ? <div className="overflow-x-auto" ref={listTableCardsRef}><table className={`w-full min-w-[600px] text-xs ${tableColumns.length > 7 ? "sm:max-lg:[&_:is(th,td)]:!px-1.5" : "sm:max-lg:[&_:is(th,td)]:!px-2"} sm:max-lg:[&_tr>:first-child]:!pl-4 sm:max-lg:[&_tr>:last-child]:!pr-4`}><thead><tr>{tableColumns.map((column) => <th key={column.key} className={`px-4 py-2 font-medium ${figureColumn(column) ? "text-right" : "text-left"}`} style={{ color: A.gray1 }}>{copy(column.key === "id" ? idHeader(column.label) : column.label)}</th>)}</tr></thead><tbody>{shownRows.map((row, index) => <tr key={String(row.id || index)} style={{ borderTop: `1px solid ${A.border}` }}>{tableColumns.map((column) => <td key={column.key} className={`px-4 py-2 ${column.type === "text" && !["status", "stockStatus", "sku"].includes(column.key) ? "" : "whitespace-nowrap"} ${figureColumn(column) ? "text-right tabular-nums" : ""}`}>{recordCell(column, row)}</td>)}</tr>)}</tbody></table></div> : <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{copy("No business records in this range. Adjust the filters or add business data.")}</div>}</Card>}
     </div>}
   </div>;
 }

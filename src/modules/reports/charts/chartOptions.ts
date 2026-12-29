@@ -191,7 +191,8 @@ function combo(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   });
   return {
     ...base(chart),
-    legend: legend(ctx),
+    // Figures over the card may name the colors instead.
+    legend: chart.legend === false ? { show: false } : legend(ctx),
     tooltip: tooltip({ trigger: "axis", axisPointer: { type: "shadow", shadowStyle: { color: "rgba(37,99,235,0.06)" } }, formatter: (params: TooltipParam[]) => {
       const list = (Array.isArray(params) ? params : [params]).filter((param, index, all) => num((param.data as Row)?.value) !== null && all.findIndex(other => other.seriesName === param.seriesName && num((other.data as Row)?.value) !== null) === index);
       return [`<b>${escape(list[0]?.name ?? (Array.isArray(params) ? params[0]?.name : ""))}</b>`, ...list.map(param => `${param.marker}${escape(param.seriesName)}&nbsp;&nbsp;<b>${escape(ctx.format(num((param.data as Row)?.value), seriesMeasure[param.seriesIndex ?? 0]?.unit || "number", chart.currencyCode))}</b>`)].join("<br/>");

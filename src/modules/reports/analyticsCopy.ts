@@ -44,7 +44,7 @@ const chinese: Record<string, string> = {
   'See what changed. Focus on what needs attention.': '查看业务变化，优先关注待处理事项。',
   'On time and in full by month': '每月按时足量率', 'From suppliers': '供应商交货', 'To customers': '向客户发货', 'Supplier deliveries and customer orders by promised month, from 5 a month.': '按承诺月份统计供应商交货和客户订单，每月至少 5 笔才计算。', 'Too few deliveries or orders were due in the selected range.': '所选范围内到期的交货或订单太少。', 'Purchase orders': '采购订单', 'Sales orders': '销售订单',
   'Purchase order status': '采购订单状态', 'Purchasing by supplier': '按供应商统计采购订单',
-  'Needs attention': '需要关注', 'Open purchase orders': '未结采购订单', 'Short for sales orders': '销售订单缺货', 'Items to reorder': '待补货物料', 'Open reorder list': '打开补货清单',
+  'Key figures': '关键数字', 'Needs attention': '需要关注', 'Open purchase orders': '未结采购订单', 'Short for sales orders': '销售订单缺货', 'Items to reorder': '待补货物料', 'Open reorder list': '打开补货清单',
   'Unfulfilled sales orders': '未履约销售订单', 'Review orders': '查看订单', 'Review inventory': '查看库存',
   "Items to reorder is today's list, whatever the filters.": '“待补货物料”按今日的补货清单计，不随筛选变化。',
   "Activity uses each order's order date, falling back to its creation date. Counts are orders, not revenue.": '活动按订单日期统计，缺失时使用创建日期。数量表示订单数，并非收入。',

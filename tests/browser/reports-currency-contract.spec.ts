@@ -172,7 +172,9 @@ test('the inventory report leads with the money in stock and how long it lasts',
   await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON(), { stockFacts }) }))
   await page.goto('/app/reports/inventory')
   // 1,600 + 11,250 + 180 + 700; 24 + 25 + 12 a day; the clocks never sold.
-  await expect(page.getByRole('button', { name: /^Stock value/ }).first()).toContainText('£13,730')
+  // The amount stands over its chart; the other figures are the dark card beside it.
+  await expect(page.locator('[data-chart-id="inventory_value_by_cover"]').getByTestId('report-kpi-stock_value')).toContainText('£13,730')
+  await expect(page.getByTestId('overview-attention').getByRole('heading', { name: 'Key figures' })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Days of supply/ }).first()).toContainText('225 days')
   await expect(page.getByRole('button', { name: /^Stock with no sales in 13 weeks/ }).first()).toContainText('£700')
   for (const title of ['Stock value by days of supply', 'Stock value by A/B/C class', 'Most stock beyond 90 days of sales']) await expect(page.getByText(title, { exact: true })).toBeVisible()
