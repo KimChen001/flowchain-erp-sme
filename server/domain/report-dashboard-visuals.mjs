@@ -218,10 +218,10 @@ function statusVisual(id, title, rows, drilldownPath, description) {
   return visual(id, title, 'donut', counts, { drilldownPath, crossFilter: 'status', ...(description ? { description } : {}) })
 }
 
-// SKUs per stock status. Inventory takes no filter, so the chart does not
-// filter the dashboard.
+// SKUs per stock status. A status shows its items: on the inventory dashboard
+// it filters the page, from the overview it opens that dashboard.
 function stockStatusVisual(id, title, balances, drilldownPath, description, brief) {
-  return visual(id, title, 'donut', grouped(balances, row => row.stockStatus, () => 1), { drilldownPath, statusLabels: true, ...(brief ? { brief } : {}), ...(description ? { description } : {}) })
+  return visual(id, title, 'donut', grouped(balances, row => row.stockStatus, () => 1), { drilldownPath, crossFilter: 'stock', statusLabels: true, ...(brief ? { brief } : {}), ...(description ? { description } : {}) })
 }
 
 // A chart over records the reader may not read: no figures, and the reason.
@@ -632,10 +632,11 @@ function salesPromiseVisual(id, promises) {
 // Stock position per SKU. Quantities are never added across SKUs. "Short now"
 // is the shortage the "SKUs short for sales orders" KPI counts: open demand that available
 // stock does not cover, before incoming purchase orders (those are in ATP).
+// crossFilter 'item', here and below: a bar is one item, and opens it.
 function stockPositionVisual(id, balances) {
   const rows = balances.filter(row => row.quantity !== null).map(row => ({ name: row.id, Available: Math.max(0, known(row.available) ?? 0), 'Reserved quantity': Math.max(0, known(row.reserved) ?? 0), 'Short now': Math.max(0, known(row.shortage) ?? 0) }))
     .sort((a, b) => b['Short now'] - a['Short now'] || (b.Available + b['Reserved quantity']) - (a.Available + a['Reserved quantity']) || a.name.localeCompare(b.name)).slice(0, 12)
-  return visual(id, 'Stock position by SKU', 'stacked_bar', rows, { seriesKeys: ['Available', 'Reserved quantity', 'Short now'], colors: ['#16a34a', '#2563eb', '#dc2626'], orientation: 'horizontal', drilldownPath: '/app/inventory', brief: 'Available, reserved and short, each SKU in its own unit.', description: 'Each SKU in its own unit. Shortage is open demand that available stock does not cover; incoming purchase orders are not counted.' })
+  return visual(id, 'Stock position by SKU', 'stacked_bar', rows, { seriesKeys: ['Available', 'Reserved quantity', 'Short now'], colors: ['#16a34a', '#2563eb', '#dc2626'], orientation: 'horizontal', crossFilter: 'item', drilldownPath: '/app/inventory', brief: 'Available, reserved and short, each SKU in its own unit.', description: 'Each SKU in its own unit. Shortage is open demand that available stock does not cover; incoming purchase orders are not counted.' })
 }
 
 // Where the money in stock sits (stock-health.mjs): by how long it lasts, by
@@ -643,15 +644,15 @@ function stockPositionVisual(id, balances) {
 function stockHealthVisuals(health) {
   const money = { unit: 'currency', currencyCode: health.currency }
   return [
-    visual('inventory_value_by_cover', 'Stock value by days of supply', 'bar', health.cover, { ...money, drilldownPath: '/app/inventory/demand', description: 'Days each item lasts at its sales of the last 13 weeks.' }),
-    ...(health.classes.length ? [visual('inventory_value_by_class', 'Stock value by A/B/C class', 'stacked_bar', health.classes, { ...money, seriesKeys: [WITHIN_LIMIT, BEYOND_LIMIT], colors: ['#2563eb', '#f59e0b'], drilldownPath: '/app/inventory/demand', description: 'A items make 80% of sales, B the next 15%, C the rest.' })] : []),
-    rankingVisual('inventory_value_beyond', 'Most stock beyond 90 days of sales', health.beyond, { ...money, drilldownPath: '/app/inventory/demand', description: 'Value of the stock that outlasts 90 days of sales.', emptyState: 'No stock beyond 90 days of sales.' }),
+    visual('inventory_value_by_cover', 'Stock value by days of supply', 'bar', health.cover, { ...money, crossFilter: 'stock', drilldownPath: '/app/inventory/demand', description: 'Days each item lasts at its sales of the last 13 weeks.' }),
+    ...(health.classes.length ? [visual('inventory_value_by_class', 'Stock value by A/B/C class', 'stacked_bar', health.classes, { ...money, crossFilter: 'stock', seriesKeys: [WITHIN_LIMIT, BEYOND_LIMIT], colors: ['#2563eb', '#f59e0b'], drilldownPath: '/app/inventory/demand', description: 'A items make 80% of sales, B the next 15%, C the rest.' })] : []),
+    rankingVisual('inventory_value_beyond', 'Most stock beyond 90 days of sales', health.beyond, { ...money, crossFilter: 'item', drilldownPath: '/app/inventory/demand', description: 'Value of the stock that outlasts 90 days of sales.', emptyState: 'No stock beyond 90 days of sales.' }),
   ]
 }
 
 function atpVisual(id, balances) {
   const rows = balances.filter(row => known(row.availableToPromise) !== null).map(row => ({ name: row.id, value: known(row.availableToPromise) }))
-  return rankingVisual(id, 'Available to promise by SKU', rows, { drilldownPath: '/app/inventory', brief: 'What can still be promised to customers.', description: 'On hand plus incoming, less reservations and open demand, in each SKU\'s unit. Negative values cannot be promised.', ascending: true, limit: 12 })
+  return rankingVisual(id, 'Available to promise by SKU', rows, { crossFilter: 'item', drilldownPath: '/app/inventory', brief: 'What can still be promised to customers.', description: 'On hand plus incoming, less reservations and open demand, in each SKU\'s unit. Negative values cannot be promised.', ascending: true, limit: 12 })
 }
 
 const STOCK_STATUS_ORDER = ['out_of_stock', 'below_safety_stock', 'below_reorder_point', 'ok', 'unknown']
@@ -746,7 +747,7 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
     for (const line of salesDemand) {
       if (!line.active || !line.sku || !(line.open > 0)) continue
       const key = `${line.sku}\u0000${line.unit}`
-      demand.set(key, { name: line.unit ? `${line.sku} (${line.unit})` : line.sku, unit: line.unit, value: Math.round(((demand.get(key)?.value || 0) + line.open) * 10000) / 10000 })
+      demand.set(key, { name: line.unit ? `${line.sku} (${line.unit})` : line.sku, unit: line.unit, filterValue: line.sku, value: Math.round(((demand.get(key)?.value || 0) + line.open) * 10000) / 10000 })
     }
     const demandUnits = [...new Set([...demand.values()].map(row => row.unit))].sort()
     return [
@@ -754,7 +755,7 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
       fulfillmentFunnelVisual('sales_fulfillment', orders),
       paretoVisual('sales_customer_pareto', 'Sales concentration by customer', active, scope, row => row.customer, { otherLabel: OTHER_CUSTOMERS, drilldownPath: '/app/sales/orders', crossFilter: 'customer', countLabel: 'Sales orders', amountLabel: 'Order amount' }),
       salesPromises ? salesPromiseVisual('sales_promised_dates', salesPromises) : fulfillmentGaugeVisual('sales_shipped_in_full', orders),
-      { ...rankingVisual('sales_open_demand', 'Open demand by SKU', [...demand.values()].map(({ name, value }) => ({ name, value })), { drilldownPath: '/app/sales/orders', description: demandUnits.length > 1 ? 'Ordered less shipped quantity, in each SKU\'s unit. Bars in different units are not comparable.' : 'Ordered less shipped quantity, in each SKU\'s unit.', limit: 12 }), units: demandUnits },
+      { ...rankingVisual('sales_open_demand', 'Open demand by SKU', [...demand.values()].map(({ name, value, filterValue }) => ({ name, value, filterValue })), { crossFilter: 'item', drilldownPath: '/app/sales/orders', description: demandUnits.length > 1 ? 'Ordered less shipped quantity, in each SKU\'s unit. Bars in different units are not comparable.' : 'Ordered less shipped quantity, in each SKU\'s unit.', limit: 12 }), units: demandUnits },
       statusVisual('sales_order_status', 'Sales order status', orders, '/app/sales/orders'),
     ]
   }
@@ -770,7 +771,7 @@ export function buildDashboardVisuals({ subject, context, all, query, purchaseOr
       atpVisual('inventory_available_to_promise', balances),
     ]
     return [
-      rankingVisual('inventory_on_hand_by_sku', 'On hand by SKU', balances.filter(row => row.quantity !== null).map(row => ({ name: row.id, value: row.quantity })), { drilldownPath: '/app/inventory', description: 'Recorded on-hand quantity, in each SKU\'s unit.', limit: 15 }),
+      rankingVisual('inventory_on_hand_by_sku', 'On hand by SKU', balances.filter(row => row.quantity !== null).map(row => ({ name: row.id, value: row.quantity })), { crossFilter: 'item', drilldownPath: '/app/inventory', description: 'Recorded on-hand quantity, in each SKU\'s unit.', limit: 15 }),
       stockPositionVisual('inventory_stock_position', balances),
       atpVisual('inventory_available_to_promise', balances),
       stockStatusVisual('inventory_stock_status', 'Stock status', balances, '/app/inventory'),

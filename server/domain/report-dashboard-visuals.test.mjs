@@ -417,7 +417,7 @@ test('sales fulfillment leaves drafts and cancellations out and adds demand only
     { name: 'Shipped', value: 2 },
     { name: 'Shipped in full', value: 1 },
   ])
-  assert.deepEqual(chart(report, 'sales_open_demand').data, [{ name: 'B', value: 10 }, { name: 'A', value: 6 }])
+  assert.deepEqual(chart(report, 'sales_open_demand').data, [{ name: 'B', value: 10, filterValue: 'B' }, { name: 'A', value: 6, filterValue: 'A' }])
   assert.equal(kpi(report, 'order_fulfillment_rate').currentValue, 25)
   assert.equal(kpi(report, 'sales_order_amount').currentValue, 300)
 })
@@ -526,7 +526,7 @@ test('open sales demand is booked per line and never added across units or SKUs'
   const mixed = order('SO-1', [salesLine('LDM-001', 'pcs', 10, 0), salesLine('CAB-9', 'ft', 50, 0)], { sku: 'LDM-001', orderedQty: 60, fulfilledQty: 0 })
   const report = buildRuntimeGovernedReport(context({ salesOrders: [mixed] }), { subject: 'sales' })
   const demand = chart(report, 'sales_open_demand')
-  assert.deepEqual(demand.data, [{ name: 'CAB-9 (ft)', value: 50 }, { name: 'LDM-001 (pcs)', value: 10 }])
+  assert.deepEqual(demand.data, [{ name: 'CAB-9 (ft)', value: 50, filterValue: 'CAB-9' }, { name: 'LDM-001 (pcs)', value: 10, filterValue: 'LDM-001' }])
   assert.deepEqual(demand.units, ['ft', 'pcs'])
   assert.match(demand.description, /not comparable/)
   const total = kpi(report, 'open_sales_demand')
@@ -543,7 +543,7 @@ test('open sales demand is booked per line and never added across units or SKUs'
   assert.equal(kpi(skus, 'open_sales_demand').currentValue, null)
   assert.deepEqual(kpi(skus, 'open_sales_demand').limitations, ['sales_demand_skus_mixed'])
   assert.equal(kpi(skus, 'open_sales_demand').dataStatus, 'incomplete')
-  assert.deepEqual(chart(skus, 'sales_open_demand').data, [{ name: 'LDM-001 (pcs)', value: 9 }, { name: 'LDM-002 (pcs)', value: 5 }])
+  assert.deepEqual(chart(skus, 'sales_open_demand').data, [{ name: 'LDM-001 (pcs)', value: 9, filterValue: 'LDM-001' }, { name: 'LDM-002 (pcs)', value: 5, filterValue: 'LDM-002' }])
   assert.deepEqual(chart(skus, 'sales_open_demand').units, ['pcs'])
   const so2 = skus.details.find(row => row.id === 'SO-2')
   assert.deepEqual([so2.sku, so2.quantity, so2.unit], ['', null, 'multiple_skus'])

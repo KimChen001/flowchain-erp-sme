@@ -7,7 +7,7 @@ import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from './procurement-status-
 import { buildDashboardFacts, buildDashboardVisuals, invoiceMatchOutcome, isClosedShortPurchaseOrder, partialMonths, purchaseOrderAgreedValue, reportSupplierName } from './report-dashboard-visuals.mjs'
 import { isImportedOrderHistory } from './imported-history.mjs'
 import { summarizeSalesPromises } from './sales-promises.mjs'
-import { summarizeStockHealth } from './stock-health.mjs'
+import { STOCK_HEALTH_FILTERS, summarizeStockHealth } from './stock-health.mjs'
 import { inventoryStockSignals, stockSignalCounts } from '../../shared/inventory-stock-signals.mjs'
 import { reportCurrencyCode } from './report-currency.mjs'
 import { SUPPLIER_SCORECARD_RULES, addDays, daysBetween } from './supplier-scorecard.mjs'
@@ -167,7 +167,7 @@ const metricDefinitions = {
   // Stock worth and pace (stock-health.mjs), on the inventory dashboard only.
   stock_value: ['Stock value', 'inventory_balances', 'currency', "On hand at each item's supplier price.", '/app/inventory'],
   stock_cover_days: ['Days of supply', 'inventory_balances', 'number', 'Stock value divided by the cost of what shipped a day in the last 13 weeks.', '/app/inventory/demand'],
-  stock_unsold_value: ['Stock with no sales in 13 weeks', 'inventory_balances', 'currency', 'Value of the stock of items with no posted shipment in the last 13 weeks.', '/app/inventory'],
+  stock_unsold_value: ['Stock with no sales in 13 weeks', 'inventory_balances', 'currency', 'Value of the stock of items with no posted shipment in the last 13 weeks.', '/app/reports/inventory?stock=not_sold'],
   // Against each order's promised date (sales-promises.mjs), on the sales
   // dashboard when the workspace records those dates.
   shipped_on_time_rate: ['Shipped on time and in full', 'sales_orders', 'percentage', 'Share of orders promised in range whose every line had shipped in full by the promised date. Needs at least 5 orders.', '/app/sales/orders'],
@@ -188,6 +188,10 @@ const STOCK_FILTERS = Object.freeze({
   out_of_stock: row => row.stockStatus === 'out_of_stock',
   short_for_sales: row => isInventoryRiskSku(row),
   short_after_incoming: row => row.availableToPromise !== null && row.availableToPromise !== undefined && row.availableToPromise < 0,
+  // The other statuses of the stock status chart, and the bars of the charts
+  // that value the stock.
+  ...Object.fromEntries(['below_safety_stock', 'below_reorder_point', 'ok', 'unknown'].map(status => [status, row => row.stockStatus === status])),
+  ...STOCK_HEALTH_FILTERS,
 })
 // submitted: every submitted invoice; the others, its three-way match outcome.
 const MATCH_FILTERS = Object.freeze(['submitted', 'pending', 'matched', 'exception'])
@@ -284,9 +288,9 @@ const subjectFilters = {
 const filterSubject = subject => subject === 'sales_order_groups' ? 'sales_orders' : subject
 const applicableFilters = (subject, primaryKey) => [...subjectFilters[filterSubject(subject)], ...(filterSubject(subject) === primaryKey ? ['status'] : [])]
 
-function filtered(rows, query, filters) {
+function filtered(rows, query, filters, stockFacts = null) {
   const applies = key => query[key] && filters.includes(key)
-  return rows.filter(row => (!applies('stock') || STOCK_FILTERS[query.stock](row)) && (!applies('match') || (Boolean(row.match) && (query.match === 'submitted' || row.match === query.match))) && (!applies('from') || (row.date && row.date >= query.from)) && (!applies('to') || (row.date && row.date <= query.to)) && (!applies('supplier') || row.supplier === query.supplier) && (!applies('customer') || row.customer === query.customer) && (!applies('currency') || row.currency === query.currency) && (!applies('status') || statusMatches(row, query.status)))
+  return rows.filter(row => (!applies('stock') || STOCK_FILTERS[query.stock](row, stockFacts)) && (!applies('match') || (Boolean(row.match) && (query.match === 'submitted' || row.match === query.match))) && (!applies('from') || (row.date && row.date >= query.from)) && (!applies('to') || (row.date && row.date <= query.to)) && (!applies('supplier') || row.supplier === query.supplier) && (!applies('customer') || row.customer === query.customer) && (!applies('currency') || row.currency === query.currency) && (!applies('status') || statusMatches(row, query.status)))
 }
 
 function value(id, all, inventory, facts) {
@@ -556,7 +560,7 @@ export function buildRuntimeGovernedReport(context, input = {}, options = {}) {
   query.graceDays = Number.isInteger(grace) && grace >= 0 && grace <= SUPPLIER_SCORECARD_RULES.maxGraceDays ? grace : SUPPLIER_SCORECARD_RULES.graceDays
   const source = runtimeRows(context, inventory, timeZone)
   const primaryKey = query.subject === 'sales' ? 'sales_orders' : query.subject === 'inventory' ? 'inventory_balances' : query.subject === 'finance' ? 'supplier_invoices' : query.subject === 'suppliers' ? 'suppliers' : 'purchase_orders'
-  const all = Object.fromEntries(Object.entries(source).map(([key, value]) => [key, filtered(value, query, applicableFilters(key, primaryKey))]))
+  const all = Object.fromEntries(Object.entries(source).map(([key, value]) => [key, filtered(value, query, applicableFilters(key, primaryKey), options.stockFacts)]))
   // A stock filter narrows the KPIs and the charts to the same items. With none
   // of them on hand there is no value to chart, and the KPIs say so.
   const allStockHealth = query.subject === 'inventory' ? summarizeStockHealth(source.inventory_balances, options.stockFacts) : null
