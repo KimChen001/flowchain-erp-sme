@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import { Reveal } from "../../components/motion/Motion";
 import { A, Card, Chip, useConfirm } from "../../components/ui";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
+import { narrowsReport } from "./reportFilters";
 import { exportWorkbookSheets } from "../../lib/excel/excelWorkbookService";
 import { createSavedReportView, fetchGovernedReport, type DashboardView, type GovernedReport, type MetricDefinition, type ReportChart } from "./governedReports";
 import { formatMetric } from "./currencyFormatting.mjs";
@@ -228,7 +229,8 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
   // link says comparison=none; an older link's year_over_year reads as previous.
   const comparison = params.get("comparison") === "none" ? "none" : "previous_period";
   const bounded = Boolean(report?.dataScope.from && report?.dataScope.to);
-  const visibleFilterEntries = useMemo(() => [...params.entries()].filter(([key]) => APPLIED_FILTER_KEYS.includes(key)), [params]);
+  const visibleFilterEntries = useMemo(() => [...params.entries()].filter(([key]) => APPLIED_FILTER_KEYS.includes(key) && narrowsReport(view, key)), [params, view]);
+  const hasDates = narrowsReport(view, "from");
   // The bar says the dates itself, so only the other filters are named here.
   const filterChips = visibleFilterEntries.filter(([key]) => key !== "from" && key !== "to");
   const hiddenChartIds = useMemo(() => knownChartIds((params.get("hiddenCharts") || "").split(",").filter(Boolean), report?.charts), [params, report]);
@@ -384,13 +386,13 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
   return <div className="space-y-3" data-testid="bi-dashboard" data-view={view}>{confirmDialog.element}
     <div className="sr-only"><h1>{copy(VIEW_COPY[view].label)}</h1><p>{copy(view === "overview" ? "See what changed. Focus on what needs attention." : VIEW_COPY[view].subtitle)}</p></div>
     <ReportFilterBar
-      periods={(view === "suppliers" ? SUPPLIER_DATE_PRESETS : DATE_PRESETS).map(([key, label]) => ({ key, label, range: presetRange(key, today) }))}
+      periods={(!hasDates ? [] : view === "suppliers" ? SUPPLIER_DATE_PRESETS : DATE_PRESETS).map(([key, label]) => ({ key, label, range: presetRange(key, today) }))}
       from={params.get("from") || ""}
       to={params.get("to") || ""}
       onDates={applyDates}
       onFilter={setFilter}
       onClear={() => setParams({}, { replace: true })}
-      comparison={bounded ? comparison : undefined}
+      comparison={hasDates && bounded ? comparison : undefined}
       chips={filterChips.map(([key, value]) => ({ key, label: `${language === "en-US" ? FILTER_LABELS_EN[key] : FILTER_LABELS[key]}: ${filterValueLabel(key, value)}` }))}
       copy={copy}
       menu={<RowMenu label={copy("更多")} testId="report-more">
@@ -400,9 +402,9 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
         <button type="button" className={menuItemClass} onClick={() => setMethodOpen(true)}>{copy("指标口径")}</button>
       </RowMenu>}
     >
-      {([["from", "开始日期"], ["to", "结束日期"]] as const).map(([key, label]) => <div key={key} className={filterLabelClass}>{copy(label)}<ReportDateInput className={filterFieldClass} label={copy(label)} value={params.get(key) || ""} language={language} onChange={(value) => setFilter(key, value)} /></div>)}
-      {bounded && <label className={filterLabelClass}>{copy("Compare with")}<select aria-label={copy("Compare with")} value={comparison} onChange={(event) => setFilter("comparison", event.target.value, "previous_period")} className={filterFieldClass}><option value="previous_period">{copy("Previous period")}</option><option value="none">{copy("No comparison")}</option></select></label>}
-      {([["supplier", "供应商"], ["customer", "客户"], ["currency", "币种"]] as const).map(([key, label]) => <label key={key} className={filterLabelClass}>{copy(label)}<select aria-label={copy(label)} value={params.get(key) || runtimeOptions[key][0]} onChange={(event) => setFilter(key, event.target.value)} className={filterFieldClass}>{runtimeOptions[key].map((option) => <option key={option} value={option}>{copy(option)}</option>)}</select></label>)}
+      {hasDates && ([["from", "开始日期"], ["to", "结束日期"]] as const).map(([key, label]) => <div key={key} className={filterLabelClass}>{copy(label)}<ReportDateInput className={filterFieldClass} label={copy(label)} value={params.get(key) || ""} language={language} onChange={(value) => setFilter(key, value)} /></div>)}
+      {hasDates && bounded && <label className={filterLabelClass}>{copy("Compare with")}<select aria-label={copy("Compare with")} value={comparison} onChange={(event) => setFilter("comparison", event.target.value, "previous_period")} className={filterFieldClass}><option value="previous_period">{copy("Previous period")}</option><option value="none">{copy("No comparison")}</option></select></label>}
+      {([["supplier", "供应商"], ["customer", "客户"], ["currency", "币种"]] as const).filter(([key]) => narrowsReport(view, key) && (runtimeOptions[key].length > 2 || params.get(key))).map(([key, label]) => <label key={key} className={filterLabelClass}>{copy(label)}<select aria-label={copy(label)} value={params.get(key) || runtimeOptions[key][0]} onChange={(event) => setFilter(key, event.target.value)} className={filterFieldClass}>{runtimeOptions[key].map((option) => <option key={option} value={option}>{copy(option)}</option>)}</select></label>)}
     </ReportFilterBar>
     {customOpen && <div className="fc-overlay-enter fixed inset-0 z-50 bg-slate-950/20" onMouseDown={(event) => { if (event.currentTarget === event.target) setCustomOpen(false); }}><aside ref={customDrawer} tabIndex={-1} role="dialog" aria-modal="true" aria-label={copy("调整当前视图")} className="fc-drawer-enter outline-none ml-auto h-full w-full max-w-md overflow-y-auto bg-white p-5 shadow-2xl" data-testid="dashboard-configuration"><div className="flex items-start justify-between"><div><h2 className="text-base font-semibold">{copy("调整当前视图")}</h2><p className="mt-1 text-xs" style={{ color: A.sub }}>{copy("调整图表显示与顺序；结果会保留在当前 URL。")}</p></div><button aria-label={copy("关闭调整当前视图")} onClick={() => setCustomOpen(false)} className="rounded-lg p-2 hover:bg-slate-100"><X size={16} /></button></div>{Boolean(report?.rankings.length) && <label className="mt-5 block text-xs font-medium">{copy("排行榜显示数量")}<select aria-label={copy("排行榜显示数量")} value={params.get("topN") || "10"} onChange={(event) => setFilter("topN", event.target.value, "10")} className="mt-1 h-9 w-full rounded-lg px-2" style={{ background: A.gray6 }}><option value="5">Top 5</option><option value="10">Top 10</option><option value="20">Top 20</option></select></label>}{report && <div className="mt-5 space-y-2" data-testid="chart-configuration"><div className="text-xs font-semibold">{copy("图表显示与顺序")}</div>{orderedCharts.map((chart, index) => <div key={chart.id} className="flex items-center rounded-lg p-2" style={{ background: A.gray6 }}><label className="flex flex-1 items-center gap-2 text-xs"><input type="checkbox" checked={!hiddenChartIds.includes(chart.id)} onChange={() => toggleChart(chart.id)} />{copy(chart.title)}<span className="text-slate-500">{copy(hiddenChartIds.includes(chart.id) ? "Hidden" : "Visible")}</span></label>{orderedCharts.length > 1 && <><button type="button" title={`${copy("Move up")} ${copy(chart.title)}`} aria-label={`${copy("Move up")} ${copy(chart.title)}`} disabled={index === 0} onClick={() => moveChart(chart.id, -1)} className="rounded-md p-1.5 hover:bg-white disabled:opacity-30"><ChevronUp size={14} /><span className="sr-only">{copy("上移")}</span></button><button type="button" title={`${copy("Move down")} ${copy(chart.title)}`} aria-label={`${copy("Move down")} ${copy(chart.title)}`} disabled={index === orderedCharts.length - 1} onClick={() => moveChart(chart.id, 1)} className="rounded-md p-1.5 hover:bg-white disabled:opacity-30"><ChevronDown size={14} /><span className="sr-only">{copy("下移")}</span></button></>}</div>)}<button type="button" onClick={resetLayout} className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-xs"><RotateCcw size={12} className="mr-1 inline" />{copy("恢复默认布局")}</button></div>}</aside></div>}
     {/* On request only: what the figures cover and how each is counted. */}

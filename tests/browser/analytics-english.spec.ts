@@ -26,8 +26,14 @@ test('every analytics page, definitions, customization and workbook uses English
     await reportMenu(page, 'Customize view');
     await expect(page.getByRole('dialog')).not.toContainText(/[\u3400-\u9fff]/);
     await page.getByRole('button', { name: 'Close customization' }).click();
-    await openReportFilters(page);
-    await expect(dashboard.getByRole('textbox', { name: 'Start date' })).toHaveAttribute('placeholder', 'YYYY-MM-DD');
+    // Stock is what is there now: dates, suppliers and customers narrow nothing.
+    if (view === 'inventory') {
+      await expect(dashboard.getByTestId('bi-global-filters')).toContainText('Stock as it is now');
+      await expect(dashboard.getByTestId('report-filters-toggle')).toHaveCount(0);
+    } else {
+      await openReportFilters(page);
+      await expect(dashboard.getByRole('textbox', { name: 'Start date' })).toHaveAttribute('placeholder', 'YYYY-MM-DD');
+    }
     await expect(dashboard).not.toContainText(/[\u3400-\u9fff]/);
     const pending = page.waitForEvent('download');
     await reportMenu(page, 'Export');
@@ -216,7 +222,7 @@ test('a date range sets the flow figures against the previous period, in neutral
 
 test('analytics pages offer only filters the report applies and promise no missing metrics', async ({ page }) => {
   await login(page);
-  await page.goto('/app/reports/overview?company=Acme&warehouse=Main&category=Bolts&comparison=year_over_year');
+  await page.goto('/app/reports/overview?company=Acme&warehouse=Main&category=Bolts&comparison=year_over_year&supplier=Acme&customer=Fabrikam&currency=USD');
   const filters = page.getByTestId('bi-global-filters');
   await expect(filters.getByRole('textbox')).toHaveCount(0);
   await openReportFilters(page);
@@ -226,6 +232,13 @@ test('analytics pages offer only filters the report applies and promise no missi
   await expect(filters).not.toContainText(/Company:|Warehouse:|Category:/);
   for (const label of ['Supplier', 'Customer', 'Currency']) await expect(filters.getByLabel(label, { exact: true })).toBeVisible();
   for (const label of ['Warehouse', 'Category']) await expect(filters.getByLabel(label, { exact: true })).toHaveCount(0);
+  // Sales orders have no supplier, so that page neither offers it nor names it.
+  await page.goto('/app/reports/sales?supplier=Acme&customer=Fabrikam');
+  await expect(filters.getByTestId('report-filter-chips')).toContainText('Fabrikam');
+  await openReportFilters(page);
+  await expect(filters.getByLabel('Customer', { exact: true })).toBeVisible();
+  await expect(filters.getByLabel('Supplier', { exact: true })).toHaveCount(0);
+  await expect(filters).not.toContainText('Acme');
   for (const [view, subtitle] of [['procurement?view=analytics', 'Track committed purchasing spend and open purchase orders'], ['finance', 'Review submitted supplier invoice amounts'], ['suppliers', 'Review supplier records and committed purchasing spend']]) {
     await page.goto(`/app/reports/${view}`);
     await expect(page.getByTestId('bi-dashboard').getByText(subtitle, { exact: true })).toBeVisible();

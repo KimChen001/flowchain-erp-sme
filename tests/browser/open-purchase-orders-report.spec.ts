@@ -66,7 +66,12 @@ test('Chinese report keeps the same business values', async ({ page }) => {
   await expect(report.getByRole('heading', { name: '未结采购订单' })).toBeVisible();
   await expect(report).toContainText('Acme Components');
   await expect(report).toContainText('PO-REPORT-000');
-  await expect(report).toContainText('USD');
+  // The amounts stay in dollars. With every order in one currency there is none
+  // to choose, unless the address already names one.
+  await expect(report).toContainText('61 条结果 · $6,100.00');
+  await expect(report.getByRole('combobox', { name: '币种' })).toHaveCount(0);
+  await page.goto('/app/reports/procurement?view=orders&currency=USD');
+  await expect(report.getByRole('combobox', { name: '币种' })).toHaveValue('USD');
 });
 
 test('report endpoint uses the authenticated database workspace', async ({ page }) => {
