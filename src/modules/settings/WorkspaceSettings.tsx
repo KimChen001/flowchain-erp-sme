@@ -336,10 +336,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   }
 
   const settingsCard = <Card className="p-5" data-testid={`workspace-settings-${view}`}>
-    <div className={`flex flex-wrap items-start justify-between gap-3 ${(view === "profile" || view === "company") ? "" : "hidden"}`}>
-      <p className="max-w-3xl text-sm text-slate-500">{view === "profile"
-        ? (language === "en-US" ? "Your name, interface language, default warehouse and approval emails." : "你的姓名、界面语言、默认仓库和审批邮件。")
-        : (language === "en-US" ? "Names, timezone, currency and language for the whole workspace." : "整个工作区的名称、时区、本位币和语言。")}</p>
+    <div className={`flex flex-wrap items-start justify-end gap-3 ${(view === "profile" || view === "company") ? "" : "hidden"}`}>
       {view === "profile" && <SaveActions state={profileState} onCancel={() => setProfile(savedProfile)} onSave={saveProfile} />}
       {view === "company" && canEditWorkspace && <SaveActions state={workspaceState} onCancel={() => setWorkspace(savedWorkspace)} onSave={saveWorkspace} />}
     </div>

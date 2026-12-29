@@ -196,9 +196,10 @@ export function FormLineCard({ label, aside, remove, children, testId }: {
   testId?: string;
 }) {
   return (
-    <div className="rounded-lg border p-3 sm:p-4" style={{ borderColor: A.border }} data-testid={testId}>
-      <div className="mb-3 flex items-center gap-3">
-        <span className="inline-flex h-6 items-center rounded-full bg-blue-50 px-2.5 text-xs font-semibold text-blue-700">{label}</span>
+    // Lines are parted by a hairline: a card inside the section's card is a box in a box.
+    <div className="border-t border-slate-100 pt-4 first:border-t-0 first:pt-0" data-testid={testId}>
+      <div className="mb-2 flex min-h-7 items-center gap-3">
+        <span className="text-[13px] font-semibold" style={{ color: A.label }}>{label}</span>
         {aside && <span className="ml-auto text-xs tabular-nums" style={{ color: A.sub }}>{aside}</span>}
         {remove && (
           <button
@@ -207,7 +208,7 @@ export function FormLineCard({ label, aside, remove, children, testId }: {
             title={remove.label}
             onClick={remove.onClick}
             disabled={remove.disabled}
-            className={`${aside ? "" : "ml-auto "}rounded-md p-1 text-red-600 hover:bg-red-50 disabled:opacity-40 max-sm:flex max-sm:h-9 max-sm:w-9 max-sm:items-center max-sm:justify-center`}
+            className={`${aside ? "" : "ml-auto "}rounded-md p-1 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-slate-400 max-sm:flex max-sm:h-9 max-sm:w-9 max-sm:items-center max-sm:justify-center`}
           >
             <Trash2 size={15} />
           </button>

@@ -92,7 +92,7 @@ test('shared list and form buttons are 36 px tall on a phone, and one result rea
   for (const tone of ['bg-slate-50', 'bg-blue-50', 'bg-blue-600']) assert.ok(list.includes(`inline-flex h-8 items-center gap-1.5 rounded-lg ${tone} px-3 max-sm:h-9`), tone)
   const form = await read('src/components/ui/formLayout.tsx')
   assert.ok(form.includes('text-blue-600 hover:underline max-sm:min-h-9'), 'back link')
-  assert.ok(form.includes('disabled:opacity-40 max-sm:flex max-sm:h-9 max-sm:w-9'), 'line remove button')
+  assert.ok(/aria-label=\{remove\.label\}[\s\S]{0,400}?max-sm:flex max-sm:h-9 max-sm:w-9/.test(form), 'line remove button')
   const note = await read('src/app/PublicDataNote.tsx')
   assert.ok(note.includes('hover:underline max-sm:min-h-9'), 'what is assumed')
   assert.ok(note.includes('hover:text-slate-800 max-sm:flex max-sm:h-9 max-sm:w-9'), 'hide')

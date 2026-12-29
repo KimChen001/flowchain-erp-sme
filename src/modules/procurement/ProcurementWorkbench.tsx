@@ -83,7 +83,9 @@ function workRows({ requests, orders, invoices }: WorkLists, today: string): Wor
       const lines = row.lines || [];
       const suppliers = [...new Set(lines.map(line => line.supplierSnapshot?.supplierName).filter(Boolean))] as string[];
       const needBy = lines.map(line => line.needByDate).filter(Boolean).sort()[0] || row.defaultNeedByDate;
-      return { id: row.id, number: row.number || row.id, kind: "purchase_request", status: row.status, bucket: row.status === "submitted" ? "approval" : "tracking", amount: row.totalAmount, currency: row.defaultCurrency, item: lines[0]?.itemNameSnapshot || lines[0]?.sku || "", moreLines: Math.max(lines.length - 1, 0), supplier: suppliers.join(", "), dueDate: needBy };
+      // A submitted request waits for approval, as an order in that state does,
+      // and reads the same here as on the requests list.
+      return { id: row.id, number: row.number || row.id, kind: "purchase_request", status: row.status === "submitted" ? "pending_approval" : row.status, bucket: row.status === "submitted" ? "approval" : "tracking", amount: row.totalAmount, currency: row.defaultCurrency, item: lines[0]?.itemNameSnapshot || lines[0]?.sku || "", moreLines: Math.max(lines.length - 1, 0), supplier: suppliers.join(", "), dueDate: needBy };
     }),
     ...orders
       // A fully received, closed or cancelled order needs no more purchasing work.
@@ -279,7 +281,7 @@ export function ProcurementWorkbench(_props: { onNavigate?: ProcurementNavigate 
                     {/* A late order's expected arrival, or a held invoice past its due date, reads red. */}
                     <td className={tdNowrapClass} style={{ color: row.daysLate ? A.red : A.sub }}>
                       <div className={row.daysLate ? "font-medium" : undefined}>{row.dueDate ? formatCalendarDay(row.dueDate, locale) : "—"}</div>
-                      {row.signals?.includes("overdue") && <div className="mt-0.5"><StatusChip testId={`workbench-late-${row.id}`} label={row.daysLate === 1 ? tr("lateOne") : tr("late").replace("{n}", String(row.daysLate))} tone="danger" /></div>}
+                      {row.signals?.includes("overdue") && <div className="mt-0.5 text-xs" data-testid={`workbench-late-${row.id}`}>{row.daysLate === 1 ? tr("lateOne") : tr("late").replace("{n}", String(row.daysLate))}</div>}
                     </td>
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row)}</td>
                   </tr>
