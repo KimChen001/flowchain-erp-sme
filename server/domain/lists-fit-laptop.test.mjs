@@ -50,8 +50,8 @@ test('the inventory, returns and sales invoice lists fit the same window, with n
     ['src/modules/inventory/Page.tsx', 5],
     ['src/modules/inventory/returns/ReturnLists.tsx', 2],
     ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 1],
-    // Sales invoices, receivables, their aging and customer credit notes.
-    ['src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 4],
+    // Sales invoices, receivables and customer credit notes.
+    ['src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 3],
   ]) {
     const page = read(path)
     assert.equal((page.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
