@@ -97,7 +97,7 @@ function legend(ctx: ChartContext, extra: Record<string, unknown> = {}) {
 // The chart container is labelled with the visual's title and the card's
 // "Show data" table lists its values, so ECharts' generated description is off.
 function base(chart: ReportChart): Record<string, unknown> {
-  return { color: chart.colors?.length ? chart.colors : PALETTE, animationDuration: 650, animationEasing: "cubicOut", textStyle: { fontFamily: CHART_FONT }, aria: { enabled: false } };
+  return { color: chart.colors?.length ? chart.colors : PALETTE, animationDuration: 650, animationEasing: "cubicOut", animationDurationUpdate: 450, animationEasingUpdate: "cubicInOut", textStyle: { fontFamily: CHART_FONT }, aria: { enabled: false } };
 }
 
 const grid = (extra: Record<string, unknown> = {}) => ({ left: 12, right: 16, top: 36, bottom: 4, outerBoundsMode: "same", ...extra });
