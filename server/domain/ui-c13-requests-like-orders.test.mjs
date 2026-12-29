@@ -144,7 +144,9 @@ test('a metric card is its number and name at every width, and a form keeps the 
 test('every list counts what its filters match, says out of how many, and pages (U-14, W-04)', () => {
   const layout = read('src/components/ui/listLayout.tsx')
   assert.match(layout, /matching: \["\{total\} of \{all\} match the filters, \{shown\} shown", "\{all\} 条中 \{total\} 条符合筛选，当前显示 \{shown\} 条"\]/)
-  assert.match(layout, /all !== undefined && all !== total \? say\("matching", \{ total, all, shown: shown \?\? total \}\) : say\("shown"/)
+  // "19 total, 19 shown" says one number twice: the second only on a page cut short.
+  assert.match(layout, /matchingAll: \["\{total\} of \{all\} match the filters", "\{all\} 条中 \{total\} 条符合筛选"\]/)
+  assert.match(layout, /all !== undefined && all !== total \? say\(partly \? "matching" : "matchingAll", \{ total, all, shown: drawn \?\? total \}\) : say\(partly \? "shown" : "shownAll"/)
   for (const [file, pager] of [
     ['src/modules/procurement/RfqListPage.tsx', 'rfq-list-pager'],
     ['src/modules/procurement/ThreeWayMatchListPage.tsx', 'three-way-match-pager'],

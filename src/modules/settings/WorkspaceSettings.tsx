@@ -336,13 +336,9 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   }
 
   const settingsCard = <Card className="p-5" data-testid={`workspace-settings-${view}`}>
-    <div className={`flex flex-wrap items-start justify-end gap-3 ${(view === "profile" || view === "company") ? "" : "hidden"}`}>
-      {view === "profile" && <SaveActions state={profileState} onCancel={() => setProfile(savedProfile)} onSave={saveProfile} />}
-      {view === "company" && canEditWorkspace && <SaveActions state={workspaceState} onCancel={() => setWorkspace(savedWorkspace)} onSave={saveWorkspace} />}
-    </div>
     {notice && <div role="status" className="my-3 rounded-lg bg-slate-50 p-3 text-sm">{notice}</div>}
 
-    {view === "profile" && <div className="mt-4 grid gap-4 sm:grid-cols-2">
+    {view === "profile" && <div className="grid gap-4 sm:grid-cols-2">
       <Field label={t("settings.profileName")}><input className={field} value={profile.name} onChange={event => setProfile({ ...profile, name: event.target.value })} /></Field>
       <Field label={t("settings.jobTitle")}><input className={field} value={profile.jobTitle || ""} onChange={event => setProfile({ ...profile, jobTitle: event.target.value })} /></Field>
       <Field label={t("settings.email")}><input className={`${field} !bg-slate-50`} value={profile.email} readOnly /></Field>
@@ -352,7 +348,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
       <label className="flex items-start gap-2 text-sm sm:col-span-2"><input data-testid="profile-approval-emails" type="checkbox" className="mt-1" checked={profile.approvalEmailsEnabled !== false} onChange={event => setProfile({ ...profile, approvalEmailsEnabled: event.target.checked })} /><span>{t("settings.approvalEmails")}<span className="block text-xs text-slate-500">{t("settings.approvalEmailsHint")}</span></span></label>
     </div>}
 
-    {view === "company" && <div className="mt-4 grid gap-4 sm:grid-cols-2">
+    {view === "company" && <div className="grid gap-4 sm:grid-cols-2">
       <Field label={t("settings.companyName")}><input className={field} value={workspace.companyName} disabled={!canEditWorkspace} onChange={event => setWorkspace({ ...workspace, companyName: event.target.value, legalName: event.target.value })} /></Field>
       <Field label={t("settings.workspaceName")}><input className={field} value={workspace.workspaceName} disabled={!canEditWorkspace} onChange={event => setWorkspace({ ...workspace, workspaceName: event.target.value, name: event.target.value })} /></Field>
       <SettingSelect label={t("settings.timezone")} value={workspace.timezone} options={timezoneOptions} disabled={!canEditWorkspace} locked={workspace.timezoneLocked ? t("settings.timezoneLocked") : ""} onChange={value => setWorkspace({ ...workspace, timezone: value })} />
@@ -370,6 +366,11 @@ export default function WorkspaceSettings({ view }: { view: string }) {
       {!canEditWorkspace && <p data-testid="workspace-read-only" className="text-sm text-amber-700 sm:col-span-2">{t("settings.workspaceOnly")}</p>}
     </div>}
 
+    {/* Under the fields, so they stay where they are when the buttons appear. */}
+    <div className="mt-5 flex flex-wrap items-start justify-end gap-3 empty:hidden">
+      {view === "profile" && <SaveActions state={profileState} onCancel={() => setProfile(savedProfile)} onSave={saveProfile} />}
+      {view === "company" && canEditWorkspace && <SaveActions state={workspaceState} onCancel={() => setWorkspace(savedWorkspace)} onSave={saveWorkspace} />}
+    </div>
   </Card>;
   // The letterhead and document templates sit with the company they print.
   if (view === "company") return <div className="space-y-5">{settingsCard}<DocumentTemplateSettings canEdit={canEditWorkspace} /></div>;
