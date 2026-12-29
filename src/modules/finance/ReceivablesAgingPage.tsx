@@ -34,7 +34,7 @@ const COPY = {
   "1_30": ["1–30 days late", "逾期 1–30 天"],
   "31_60": ["31–60 days late", "逾期 31–60 天"],
   "61_90": ["61–90 days late", "逾期 61–90 天"],
-  "90_plus": ["Over 90 days late", "逾期 90 天以上"],
+  "90_plus": ["Over 90 days", "逾期 90 天以上"],
   customer: ["Customer", "客户"],
   unnamed: ["No customer name", "未记录客户名称"],
   split: ["By age", "账龄"],
@@ -142,11 +142,11 @@ export function ReceivablesAgingPage() {
               <motion.div className="flex h-3 w-full origin-left gap-0.5 overflow-hidden rounded-full" aria-hidden="true" initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}>
                 <Split buckets={sum.buckets} weight={weight} picked={here ? bucket : ""} />
               </motion.div>
-              <div className="-mx-2 mt-2 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6">
+              <div className="-mx-2 mt-2 grid grid-cols-2 sm:grid-cols-6">
                 {parts.map(([key, label, part, color]) => {
                   const on = key === bucket && (here || (!key && !currency));
                   return (
-                    <button key={key || "all"} type="button" aria-pressed={on} disabled={!part.count} onClick={() => pick(key, sum.currency)} title={invoices(part.count)} data-testid={`aging-${sum.currency}-${key || "all"}`}
+                    <button key={key || "all"} type="button" aria-pressed={on} disabled={!part.count} onClick={() => pick(key, sum.currency)} title={[label, amountsVisible ? money(part, sum.currency) : "", invoices(part.count)].filter(Boolean).join(" · ")} data-testid={`aging-${sum.currency}-${key || "all"}`}
                       className={`min-w-0 rounded-lg px-2 py-1.5 text-left transition-colors ${on ? "bg-blue-50" : "enabled:hover:bg-slate-50"} disabled:cursor-default`}>
                       <span className="block truncate text-[15px] font-semibold leading-6 tabular-nums" style={{ color: part.count ? A.label : A.gray2 }}>{figure(part, sum.currency)}</span>
                       <span className="flex items-center gap-1.5 text-xs leading-4" style={{ color: on ? A.blue : A.sub }}>
@@ -186,8 +186,8 @@ export function ReceivablesAgingPage() {
           <table className={`w-full text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} w-[34%]`} style={{ color: A.gray1 }}>{say("customer")}</th>
-                <th className={`${thClass} w-[24%]`} style={{ color: A.gray1 }}>{say("split")}</th>
+                <th className={`${thClass} w-[42%]`} style={{ color: A.gray1 }}>{say("customer")}</th>
+                <th className={`${thClass} w-[18%]`} style={{ color: A.gray1 }}>{say("split")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{say("oldest")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{bucket ? say(bucket) : say("overdue")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{say("total")}</th>
@@ -201,7 +201,7 @@ export function ReceivablesAgingPage() {
               return (
                 <tbody key={row.key} className="border-t border-slate-100 first-of-type:border-t-0" data-testid="aging-customer">
                   <tr className={`${listRowClass} cursor-pointer`} onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button") && !window.getSelection()?.toString()) setOpen(shown ? "" : row.key); }}>
-                    <td className="w-[34%] max-w-0 px-4 py-3">
+                    <td className="w-[42%] max-w-0 px-4 py-3">
                       <button type="button" aria-expanded={shown} onClick={() => setOpen(shown ? "" : row.key)} className="flex w-full min-w-0 items-center gap-1.5 text-left">
                         <ChevronRight size={14} aria-hidden="true" className={`shrink-0 transition-transform duration-200 ${shown ? "rotate-90" : ""}`} style={{ color: A.gray1 }} />
                         <span className="min-w-0">
@@ -210,8 +210,8 @@ export function ReceivablesAgingPage() {
                         </span>
                       </button>
                     </td>
-                    <td className="w-[24%] px-4 py-3" title={AGING_KEYS.filter((key) => row.buckets[key].count).map((key) => `${say(key)}: ${figure(row.buckets[key], row.currency)}`).join("\n")}>
-                      <span className="block w-full min-w-20" aria-hidden="true">
+                    <td className="w-[18%] px-4 py-3 max-sm:!hidden" title={AGING_KEYS.filter((key) => row.buckets[key].count).map((key) => `${say(key)}: ${figure(row.buckets[key], row.currency)}`).join("\n")}>
+                      <span className="block w-full min-w-16" aria-hidden="true">
                         <span className="flex h-2 gap-px overflow-hidden rounded-full" style={{ width: `${Math.max(4, (100 * weight(row.total)) / (weight(largest) || 1))}%` }}>
                           <Split buckets={row.buckets} weight={weight} picked={bucket} />
                         </span>
