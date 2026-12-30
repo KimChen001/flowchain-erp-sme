@@ -134,7 +134,7 @@ test("the reorder list ranks by order-by date and prints every input, in English
   await expect(d.getByTestId("reorder-flags")).toBeVisible();
   await expect(d.getByTestId("reorder-flags")).toContainText("Purchase unit differs (CASE); enter the quantity in the stock unit");
   // A late line in the list's own year reads without the year.
-  await expect(d.getByTestId("reorder-flags")).toContainText("PO-0038 due Oct 1 is late — counted; confirm with the supplier");
+  await expect(d.getByTestId("reorder-flags")).toContainText("Counts PO-0038, was due Oct 1");
   await expect(d).toContainText("405 pcs");
   // The suggested reorder point beside the recorded one: 9 on 8 days in a
   // row, 10 days' lead time + 7 = 17-day stretches, the 75th of 90 holds 45.
@@ -418,7 +418,7 @@ test("the reorder list is available in Chinese and says when nothing needs order
   expect(reason).toContain("库存位置（含在途）130 件");
   // The workspace locale here is zh-CN, so the day reads in Chinese; units
   // show their Chinese label.
-  await expect(page.getByTestId("reorder-row-RL-D").getByTestId("reorder-flags")).toContainText("PO-0038 应于 10月1日 到货，已逾期，已计入；请与供应商确认");
+  await expect(page.getByTestId("reorder-row-RL-D").getByTestId("reorder-flags")).toContainText("已计入 PO-0038，应于 10月1日 到货，已逾期");
   await expect(page.getByTestId("reorder-row-RL-C").getByTestId("reorder-position")).toContainText("缺 15 件");
   await openRow(page, "RL-A");
   await expect(page.getByTestId("reorder-row-RL-A").getByTestId("reorder-suggestion")).toContainText("建议 45 件");

@@ -165,6 +165,10 @@ const oneDecimal = (value: number | null | undefined) => (value === null || valu
 // stored.
 const withUnit = (value: number | null | undefined, unit: string | null, language?: string) => (value === null || value === undefined ? "—" : `${formatQuantity(value)}${unit ? ` ${language ? unitLabel(unit, language, value) : unit}` : ""}`);
 
+// Counted all the same: said in grey. What was left out of the count, or has to
+// be typed in by hand, is orange.
+const COUNTED_FLAGS = new Set(["po_line_late", "po_line_no_due_day"]);
+
 function flagText(flag: Flag, t: ReturnType<typeof useReorderListCopy>, locale: string, today: string) {
   const hidden = !flag.orderNumber;
   const byCode: Record<string, () => string> = {
@@ -362,7 +366,7 @@ function PositionBar({ row, t }: { row: ReorderRow; t: Copy }) {
     <div className="fc-stock-bar" data-testid="reorder-position" title={t("positionOfPoint", { position: withUnit(row.position, row.unit, t.language), point: withUnit(row.reorderPoint, row.unit, t.language) })}>
       <div className="flex items-baseline justify-between gap-2 whitespace-nowrap tabular-nums">
         <span className="text-xs font-semibold">{withUnit(row.position, row.unit, t.language)}</span>
-        <span className={small} style={{ color: row.shortfall > 0 ? A.orange : A.sub }}>{row.shortfall > 0 ? t("shortBy", { value: withUnit(row.shortfall, row.unit, t.language) }) : row.position > row.reorderPoint ? t("aboveBy", { value: withUnit(oneDecimal(row.position - row.reorderPoint), row.unit, t.language) }) : t("atPoint")}</span>
+        <span className={small} style={{ color: A.sub }}>{row.shortfall > 0 ? t("shortBy", { value: withUnit(row.shortfall, row.unit, t.language) }) : row.position > row.reorderPoint ? t("aboveBy", { value: withUnit(oneDecimal(row.position - row.reorderPoint), row.unit, t.language) }) : t("atPoint")}</span>
       </div>
       <div className="relative mt-1 h-1.5 rounded-full" style={{ background: "#e8edf3" }} aria-hidden="true">
         <motion.div className="h-full origin-left rounded-full" style={{ width: `${filled}%`, background: row.orderNow ? A.orange : A.blue }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }} />
@@ -766,7 +770,7 @@ export default function ReorderListPage() {
                             <div className="truncate text-[12px] leading-[18px]" style={{ color: A.sub }}>{row.sku}{supplier ? ` · ${supplier.name}` : ""}</div>
                             {row.flags.length > 0 && (
                               <ul className={`mt-0.5 space-y-0.5 ${small}`} data-testid="reorder-flags">
-                                {row.flags.map((flag, index) => <li key={`${flag.code}-${index}`} style={{ color: A.orange }}>{flagText(flag, t, locale, list.today)}</li>)}
+                                {row.flags.map((flag, index) => <li key={`${flag.code}-${index}`} style={{ color: COUNTED_FLAGS.has(flag.code) ? A.sub : A.orange }}>{flagText(flag, t, locale, list.today)}</li>)}
                               </ul>
                             )}
                             {requestedDocs.length > 0 && (
