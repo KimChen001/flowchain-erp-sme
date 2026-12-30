@@ -32,6 +32,20 @@ test('ticked requests are submitted and approved together, and their orders mark
 
   await page.goto('/app/procurement/requests')
   await expect(bar).toHaveCount(0)
+  // One box finds a request by its number, item, supplier or requester, and
+  // keeps its words for the way back from a request.
+  const search = page.getByRole('textbox', { name: 'Number, item, supplier or requester' })
+  const count = page.getByTestId('list-count')
+  await search.fill('carton no-such-word')
+  await expect(count).toContainText('0 of ')
+  await search.fill(`carton ${second.number}`)
+  await expect(count).toContainText('1 of ')
+  await page.getByRole('link', { name: second.number }).click()
+  await expect(page.getByTestId('pr-detail-meta')).toBeVisible()
+  await page.goBack()
+  await expect(search).toHaveValue(`carton ${second.number}`)
+  await expect(count).toContainText('1 of ')
+  await search.fill('')
   // Shift takes the rows between; the newest request is listed first.
   await box(third.id).check()
   await expect(bar).toContainText('1 selected')

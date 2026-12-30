@@ -92,7 +92,7 @@ test('"New purchase request" gives the form its own address, and Back closes it 
 
 test('the request list pages like the PO list, counts what the filters match and refreshes (U-14, U-15)', () => {
   assert.match(panel, /const PR_LIST_PAGE_SIZE = 50;/)
-  assert.match(panel, /const paged = usePagedRows\(shownRows, PR_LIST_PAGE_SIZE, JSON\.stringify\(\[filters, statusFilter\]\)\);/)
+  assert.match(panel, /const paged = usePagedRows\(shownRows, PR_LIST_PAGE_SIZE, JSON\.stringify\(\[search, statusFilter\]\)\);/)
   assert.match(panel, /<ListCard title=\{tr\("listTitle"\)\} total=\{loaded \? shownRows\.length : undefined\} shown=\{paged\.pageRows\.length\}/)
   assert.match(panel, /<ListPager page=\{paged\.page\} pageSize=\{PR_LIST_PAGE_SIZE\} total=\{shownRows\.length\}/)
   assert.match(panel, /<RefreshButton onClick=\{reload\} \/>/)
