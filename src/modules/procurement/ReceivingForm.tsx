@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { RetryButton } from "../../components/ui/listLayout";
+import { RetryButton, listHeadRowStyle, listRowStyle } from "../../components/ui/listLayout";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { FieldError, FormActionBar, FormHeader, FormLineCard, FormSection, RequiredMark, focusFirstInvalid, formGridClass, invalidProps, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
-import { tableBodyTextClass } from "../../components/ui/workbenchTable";
-import { typography } from "../../components/ui/typography";
+import { tableBodyTextClass, tableScrollClass, tdClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { Reveal } from "../../components/motion/Motion";
 import { useI18n } from "../../i18n/I18n";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
@@ -29,9 +29,9 @@ const COPY: Record<string, [string, string]> = {
   loading: ["Loading the purchase order…", "正在读取采购订单…"],
   loadFailed: ["The purchase order could not be loaded for receiving.", "可收货的采购订单加载失败。"],
   retry: ["Retry", "重试"],
+  allReceived: ["Everything on this order has been received.", "该采购订单已全部收货。"],
   notReceivable: ["This purchase order cannot be received in its current status.", "该采购订单当前状态不可收货。"],
   purchaseOrder: ["Purchase order", "采购订单"],
-  supplier: ["Supplier", "供应商"],
   warehouse: ["Receiving warehouse", "收货仓库"],
   selectWarehouse: ["Select a warehouse", "选择仓库"],
   noWarehouse: ["You have no warehouse you can receive into. Ask an administrator for warehouse access.", "你没有可收货的仓库权限，请联系管理员。"],
@@ -39,17 +39,16 @@ const COPY: Record<string, [string, string]> = {
   timezone: ["Workspace time zone", "工作区时区"],
   note: ["Note", "备注"],
   include: ["Receive", "收货"],
-  sku: ["SKU", "SKU"],
+  includeAll: ["Receive every line", "全部收货"],
   item: ["Item", "物料"],
-  ordered: ["Ordered", "订购"],
-  received: ["Received", "已收"],
   remaining: ["Open", "未收"],
+  // Under the open quantity, once part of the line has come in.
+  receivedOf: ["{received} of {ordered} received", "已收 {received} / {ordered}"],
+  nothingLeft: ["Nothing left to receive", "已无待收数量"],
   accepted: ["Accepted", "合格"],
-  acceptedHint: ["Starts at the quantity still to receive", "默认为待收数量"],
   rejected: ["Rejected", "拒收"],
   rejectionReason: ["Rejection reason", "拒收原因"],
   location: ["Location", "库位"],
-  locationStocked: ["Where this item is stocked", "该物料现有库位"],
   locationNew: ["New location in this warehouse", "此仓库的新库位"],
   saveDraft: ["Save draft", "保存草稿"],
   // Submitting does not post: the receipt page then offers Post receipt.
@@ -91,6 +90,22 @@ const stockedLocation = (line: ReceivableLine, warehouseId: string) => line.stoc
 const units = (value: string) => {
   const [whole, fraction = ""] = value.split(".");
   return BigInt(whole || "0") * 10000n + BigInt((fraction + "0000").slice(0, 4));
+};
+
+// Some of the line is rejected, so its reason is asked for.
+const rejectsSome = (value?: LineState) => {
+  const rejected = value?.rejected.trim() || "0";
+  return Boolean(value?.include) && QUANTITY.test(rejected) && units(rejected) > 0n;
+};
+
+// Rejected goods come off the accepted ones while the two still make up what
+// was open; an accepted quantity the person typed stays.
+const rejecting = (line: ReceivableLine, value: LineState, rejected: string): Partial<LineState> => {
+  const [accepted, before, after] = [value.accepted.trim(), value.rejected.trim() || "0", rejected.trim() || "0"];
+  if (![accepted, before, after].every((text) => QUANTITY.test(text))) return { rejected };
+  const open = units(line.remainingQuantity);
+  const left = open - units(after);
+  return units(accepted) + units(before) === open && left >= 0n ? { rejected, accepted: String(Number(left) / 10000) } : { rejected };
 };
 
 type ReceivingFormProps = { mode: "new" | "edit"; purchaseOrderId?: string; receiptId?: string };
@@ -255,7 +270,8 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
         purchaseOrderLineId: line.id,
         acceptedQuantity: lines[line.id].accepted.trim(),
         rejectedQuantity: lines[line.id].rejected.trim() || "0",
-        rejectionReason: lines[line.id].reason.trim(),
+        // A reason typed before the rejected quantity went back to 0 is off the screen, so it is not saved.
+        rejectionReason: rejectsSome(lines[line.id]) ? lines[line.id].reason.trim() : "",
         location: lines[line.id].location.trim(),
       })),
     };
@@ -301,48 +317,49 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
     </Card>
   );
 
-  // The lines table's inputs keep a fixed width each, so the text columns
-  // (SKU, quantities) get the room and never wrap; on a card they take the
-  // card's width.
-  const cellInputClass = "rounded-lg border px-2 py-1.5 text-[13px] leading-5";
+  const cellInputClass = "rounded-lg border px-2 py-1.5 text-[13px] leading-5 disabled:bg-slate-50 disabled:text-slate-400";
   // A message under a table input wraps instead of widening its column.
   const cellErrorClass = "max-w-40";
+  const openLines = po.lines.filter((line) => units(line.remainingQuantity) > 0n);
+  const takenLines = openLines.filter((line) => lines[line.id]?.include).length;
+  // A line taken in without a quantity starts at what is open on it.
+  const include = (line: ReceivableLine, on: boolean) => update(line.id, { include: on, ...(on && !lines[line.id]?.accepted.trim() ? { accepted: String(Number(line.remainingQuantity)) } : {}) });
   // Each line's controls, drawn in the table or on a card. The names stay
   // "Accepted SKU" and so on, whichever is drawn.
   const lineViews = po.lines.map((line, index) => {
     const value = lines[line.id];
-    const open = units(line.remainingQuantity) > 0n;
+    const taken = Boolean(value?.include);
     const quantity = (text: string) => `${formatNumber(Number(text))}${line.unit ? ` ${unitLabel(line.unit, language, Number(text))}` : ""}`;
     const issue = shown.byLine[line.id] || {};
     const errorId = (field: keyof LineIssues) => `${idBase}-${field}-${index}`;
     const fieldId = (field: string) => `${idBase}-${field}-input-${index}`;
-    const rejected = value?.rejected.trim() || "0";
-    const rejectsSome = Boolean(value?.include) && QUANTITY.test(rejected) && units(rejected) > 0n;
     const error = (field: keyof LineIssues, className: string) => issue[field] ? <FieldError id={errorId(field)} className={className}>{tr(issue[field]!)}</FieldError> : null;
     return {
-      line, index, quantity, fieldId,
-      includeBox: (size: string) => <input type="checkbox" aria-label={`${tr("include")} ${line.sku}`} checked={Boolean(value?.include)} disabled={!open} onChange={(event) => update(line.id, { include: event.target.checked })} className={`${size} cursor-pointer`} />,
+      line, index, taken, quantity, fieldId,
+      // Nothing left to receive on it, and nothing of it in this receipt.
+      done: !taken && units(line.remainingQuantity) <= 0n,
+      rejectsSome: rejectsSome(value),
+      receivedSoFar: units(line.receivedQuantity) > 0n ? tr("receivedOf").replace("{received}", formatNumber(Number(line.receivedQuantity))).replace("{ordered}", formatNumber(Number(line.orderedQuantity))) : "",
+      includeBox: (size: string) => <input type="checkbox" aria-label={`${tr("include")} ${line.sku}`} checked={taken} onChange={(event) => include(line, event.target.checked)} className={`${size} accent-blue-600`} />,
       acceptedInput: (width: string, errorClass = "") => <>
-        <input id={fieldId("accepted")} aria-label={`${tr("accepted")} ${line.sku}`} aria-required={Boolean(value?.include)} {...invalidProps(errorId("accepted"), issue.accepted)} inputMode="decimal" value={value?.accepted || ""} disabled={!value?.include} onChange={(event) => update(line.id, { accepted: event.target.value })} className={`${cellInputClass} ${width}`} />
+        <input id={fieldId("accepted")} aria-label={`${tr("accepted")} ${line.sku}`} aria-required={taken} {...invalidProps(errorId("accepted"), issue.accepted)} inputMode="decimal" value={value?.accepted || ""} disabled={!taken} onChange={(event) => update(line.id, { accepted: event.target.value })} className={`${cellInputClass} ${width}`} />
         {error("accepted", errorClass)}
       </>,
       rejectedInput: (width: string, errorClass = "") => <>
-        <input id={fieldId("rejected")} aria-label={`${tr("rejected")} ${line.sku}`} {...invalidProps(errorId("rejected"), issue.rejected)} inputMode="decimal" value={value?.rejected || ""} disabled={!value?.include} onChange={(event) => update(line.id, { rejected: event.target.value })} className={`${cellInputClass} ${width}`} />
+        <input id={fieldId("rejected")} aria-label={`${tr("rejected")} ${line.sku}`} {...invalidProps(errorId("rejected"), issue.rejected)} inputMode="decimal" value={value?.rejected || ""} disabled={!taken} onChange={(event) => update(line.id, rejecting(line, value, event.target.value))} className={`${cellInputClass} ${width}`} />
         {error("rejected", errorClass)}
       </>,
+      // Asked only once something is rejected.
       reasonInput: (width: string, errorClass = "") => <>
-        <input id={fieldId("reason")} aria-label={`${tr("rejectionReason")} ${line.sku}`} aria-required={rejectsSome} {...invalidProps(errorId("reason"), issue.reason)} value={value?.reason || ""} disabled={!value?.include} onChange={(event) => update(line.id, { reason: event.target.value })} className={`${cellInputClass} ${width}`} />
+        <input id={fieldId("reason")} aria-label={`${tr("rejectionReason")} ${line.sku}`} aria-required {...invalidProps(errorId("reason"), issue.reason)} placeholder={tr("rejectionReason")} value={value?.reason || ""} onChange={(event) => update(line.id, { reason: event.target.value })} className={`${cellInputClass} ${width}`} />
         {error("reason", errorClass)}
       </>,
       locationInput: (width: string) => <>
-        <input id={fieldId("location")} aria-label={`${tr("location")} ${line.sku}`} list="receiving-locations" value={value?.location || ""} disabled={!value?.include} onChange={(event) => update(line.id, { location: event.target.value })} className={`${cellInputClass} ${width}`} />
-        {value?.include && value.location.trim() ? (
-          value.location.trim().toLowerCase() === stockedLocation(line, warehouseId).toLowerCase()
-            ? <span data-testid="receiving-location-stocked" className="mt-1 block text-[11px]" style={{ color: A.blue }}>{tr("locationStocked")}</span>
-            : !knownLocations.some((known) => known.toLowerCase() === value.location.trim().toLowerCase())
-              ? <span data-testid="receiving-location-new" className="mt-1 block text-[11px]" style={{ color: A.sub }}>{tr("locationNew")}</span>
-              : null
-        ) : null}
+        <input id={fieldId("location")} aria-label={`${tr("location")} ${line.sku}`} list="receiving-locations" value={value?.location || ""} disabled={!taken} onChange={(event) => update(line.id, { location: event.target.value })} className={`${cellInputClass} ${width}`} />
+        {/* A location the warehouse does not have yet is said, as it may be a slip. */}
+        {taken && value.location.trim() && value.location.trim().toLowerCase() !== stockedLocation(line, warehouseId).toLowerCase() && !knownLocations.some((known) => known.toLowerCase() === value.location.trim().toLowerCase())
+          ? <span data-testid="receiving-location-new" className="mt-1 block text-[11px]" style={{ color: A.sub }}>{tr("locationNew")}</span>
+          : null}
       </>,
     };
   });
@@ -365,16 +382,14 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
     <div ref={formRef} className="space-y-5" data-testid="receiving-form">
       <FocusFirstField />
       {/* A new receipt's page already carries its title. */}
-      <FormHeader title={mode === "new" ? undefined : `${tr("titleEdit")}${draft?.documentNumber ? ` · ${draft.documentNumber}` : ""}`}>
-        <dl className={`${mode === "new" ? "" : "mt-4 "}grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4`}>
-          <div><dt style={{ color: A.sub }}>{tr("purchaseOrder")}</dt><dd className="mt-1 font-medium"><DocumentNumber type="purchase_order" id={po.id} number={po.number} /></dd></div>
-          <div><dt style={{ color: A.sub }}>{tr("supplier")}</dt><dd className="mt-1 font-medium">{po.supplierName || "—"}</dd></div>
-        </dl>
-        {!po.receivable && <div className="mt-3 text-sm text-slate-700">{tr("notReceivable")}</div>}
-        {!warehouses.length && <div className="mt-3 text-sm text-slate-700">{tr("noWarehouse")}</div>}
-      </FormHeader>
+      {mode === "edit" && <FormHeader title={`${tr("titleEdit")}${draft?.documentNumber ? ` · ${draft.documentNumber}` : ""}`} />}
 
       <FormSection title={tr("details")} quiet>
+        <p className="mb-4 text-sm" style={{ color: A.sub }} data-testid="receiving-form-order">
+          {tr("purchaseOrder")} <span className="font-semibold" style={{ color: A.label }}><DocumentNumber type="purchase_order" id={po.id} number={po.number} /></span>{po.supplierName ? ` · ${po.supplierName}` : ""}
+        </p>
+        {!po.receivable && <p className="mb-4 text-sm text-slate-700">{tr(openLines.length ? "notReceivable" : "allReceived")}</p>}
+        {!warehouses.length && <p className="mb-4 text-sm text-slate-700">{tr("noWarehouse")}</p>}
         <div className={formGridClass}>
           <Field label={tr("warehouse")} required error={shown.header.warehouse ? tr(shown.header.warehouse) : null}>
             <select aria-label={tr("warehouse")} value={warehouseId} onChange={(event) => changeWarehouse(event.target.value)} style={inputStyle}>
@@ -385,7 +400,8 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
           </Field>
           <Field label={tr("arrivedAt")} required error={shown.header.arrival ? tr(shown.header.arrival) : null}>
             <input aria-label={tr("arrivedAt")} type="datetime-local" value={arrivedAt} onChange={(event) => setArrivedAt(event.target.value)} style={inputStyle} />
-            <span className="block text-[11px]" style={{ color: A.sub }}>{tr("timezone")}: {timezone}</span>
+            {/* Said only to someone whose clock shows another time. */}
+            {timezone && timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone && <span className="block text-[11px]" style={{ color: A.sub }}>{tr("timezone")}: {timezone}</span>}
             <PrefillSourceChip entry={prefill?.arrivedAt} current={arrivedAt} testId="receiving-prefill-arrival" />
           </Field>
           <div className="sm:col-span-2">
@@ -398,53 +414,80 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
 
       <FormSection title={tr("linesTitle")}>
         {phone ? (
-          // A phone: one card per line. The item, then ordered / received /
-          // open, then the Receive box, then Accepted and Rejected, then the
-          // reason and the location, each with its label above it.
+          // A phone: one card per line. The item with its Receive box and what
+          // is open, then the fields, which go away with the box.
           <div className="space-y-3" data-testid="receiving-form-cards">
-            {prefill ? <p data-testid="receiving-prefill-accepted" className="text-[12px] leading-[18px]" style={{ color: A.blue }}>{tr("acceptedHint")}</p> : null}
             {lineViews.map((view) => (
-              <FormLineCard key={view.line.id} label={tr("lineLabel").replace("{n}", String(view.index + 1))} testId="receiving-form-line">
-                <div className="text-sm font-semibold" style={{ color: A.label }}>{view.line.itemName}</div>
-                <div className="font-mono text-xs" style={{ color: A.sub }}>{view.line.sku}</div>
-                <dl className="mt-3 grid grid-cols-3 gap-2 text-xs">
-                  {([["ordered", view.line.orderedQuantity], ["received", view.line.receivedQuantity], ["remaining", view.line.remainingQuantity]] as const).map(([key, amount]) => (
-                    <div key={key}><dt style={{ color: A.sub }}>{tr(key)}</dt><dd className={`mt-0.5 tabular-nums${key === "remaining" ? " font-semibold" : ""}`} style={{ color: A.label }}>{view.quantity(amount)}</dd></div>
-                  ))}
-                </dl>
-                <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium" style={{ color: A.label }}>
-                  {view.includeBox("h-5 w-5")}
-                  <span>{tr("include")}</span>
+              <FormLineCard key={view.line.id} only label={tr("lineLabel").replace("{n}", String(view.index + 1))} testId="receiving-form-line">
+                <label className={`flex min-h-11 cursor-pointer items-center gap-3 ${view.done ? "pointer-events-none" : ""}`}>
+                  {view.done ? <span className="h-5 w-5 shrink-0" /> : view.includeBox("h-5 w-5 shrink-0")}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-semibold leading-5" style={{ color: view.done ? A.sub : A.label }}>{view.line.itemName}</span>
+                    <span className="block text-xs" style={{ color: A.sub }}>{view.line.sku}</span>
+                  </span>
+                  <span className="shrink-0 text-right">
+                    {view.done
+                      ? <span className="text-xs" style={{ color: A.sub }}>{tr("nothingLeft")}</span>
+                      : <span className="block text-sm font-semibold leading-5 tabular-nums" style={{ color: A.label }}><span className="font-normal" style={{ color: A.sub }}>{tr("remaining")}</span> {view.quantity(view.line.remainingQuantity)}</span>}
+                    {!view.done && view.receivedSoFar && <span className="block text-xs tabular-nums" style={{ color: A.sub }}>{view.receivedSoFar}</span>}
+                  </span>
                 </label>
-                <div className="mt-2 space-y-3">
-                  {cardField(view.fieldId("accepted"), <>{tr("accepted")} <RequiredMark /></>, view.acceptedInput("w-full"))}
-                  {cardField(view.fieldId("rejected"), tr("rejected"), view.rejectedInput("w-full"))}
-                  {cardField(view.fieldId("reason"), tr("rejectionReason"), view.reasonInput("w-full"))}
-                  {cardField(view.fieldId("location"), tr("location"), view.locationInput("w-full"))}
-                </div>
+                <div className="-mx-1"><Reveal open={view.taken}>
+                  <div className="px-1 pb-1 pt-3">
+                    <div className="grid grid-cols-2 gap-3">
+                      {cardField(view.fieldId("accepted"), <>{tr("accepted")} <RequiredMark /></>, view.acceptedInput("w-full"))}
+                      {cardField(view.fieldId("rejected"), tr("rejected"), view.rejectedInput("w-full"))}
+                    </div>
+                    <div className="-mx-1"><Reveal open={view.rejectsSome}><div className="px-1 pb-1 pt-3">{view.reasonInput("w-full")}</div></Reveal></div>
+                    <div className="pt-3">{cardField(view.fieldId("location"), tr("location"), view.locationInput("w-full"))}</div>
+                  </div>
+                </Reveal></div>
               </FormLineCard>
             ))}
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-lg border" style={{ borderColor: A.border }}>
-            <table className={`w-full min-w-[960px] text-left ${tableBodyTextClass}`}>
-              <thead className="bg-slate-50" style={{ color: A.gray1 }}>
-                <tr>{["include", "sku", "item", "ordered", "received", "remaining", "accepted", "rejected", "rejectionReason", "location"].map((key) => <th key={key} className={`whitespace-nowrap px-3 py-2 ${typography.tableHeader}${key === "accepted" ? " min-w-32" : key === "item" ? " min-w-28" : ""}`}>{tr(key)}{key === "accepted" ? <> <RequiredMark /></> : null}{key === "accepted" && prefill ? <span data-testid="receiving-prefill-accepted" className="block max-w-32 whitespace-normal text-[11px] font-normal" style={{ color: A.blue }}>{tr("acceptedHint")}</span> : null}</th>)}</tr>
+          // The table reaches the card's edges: no box inside the card.
+          <div className={`-mx-4 -mb-4 border-t sm:-mx-5 sm:-mb-5 ${tableScrollClass}`} style={{ borderColor: A.border }}>
+            <table className={`w-full min-w-[660px] text-left ${tableBodyTextClass}`}>
+              <thead style={{ color: A.gray1 }}>
+                <tr style={listHeadRowStyle}>
+                  <th className="w-12 py-1 pl-4 pr-1 sm:pl-5">
+                    {openLines.length > 1
+                      ? <label className="inline-flex h-7 w-7 cursor-pointer items-center justify-center">
+                        <input type="checkbox" aria-label={tr("includeAll")} checked={takenLines === openLines.length} ref={(box) => { if (box) box.indeterminate = takenLines > 0 && takenLines < openLines.length; }}
+                          onChange={(event) => openLines.forEach((line) => include(line, event.target.checked))} className="h-4 w-4 accent-blue-600" />
+                      </label>
+                      : <span className="sr-only">{tr("include")}</span>}
+                  </th>
+                  <th className={thClass}>{tr("item")}</th>
+                  <th className={thRightClass}>{tr("remaining")}</th>
+                  <th className={thClass}>{tr("accepted")} <RequiredMark /></th>
+                  <th className={thClass}>{tr("rejected")}</th>
+                  <th className={thClass}>{tr("location")}</th>
+                </tr>
               </thead>
               <tbody>
                 {lineViews.map((view) => (
-                  <tr key={view.line.id} className="border-t align-top" data-testid="receiving-form-line">
+                  <tr key={view.line.id} className="align-top" style={listRowStyle(view.index, lineViews.length)} data-testid="receiving-form-line">
                     {/* The box sits in a 24 px target. */}
-                    <td className="whitespace-nowrap px-2 py-1"><label className="inline-flex h-7 w-7 cursor-pointer items-center justify-center">{view.includeBox("h-4 w-4")}</label></td>
-                    <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{view.line.sku}</td>
-                    <td className="px-3 py-2">{view.line.itemName}</td>
-                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">{view.quantity(view.line.orderedQuantity)}</td>
-                    <td className="whitespace-nowrap px-3 py-2 tabular-nums">{view.quantity(view.line.receivedQuantity)}</td>
-                    <td className="whitespace-nowrap px-3 py-2 tabular-nums font-semibold">{view.quantity(view.line.remainingQuantity)}</td>
-                    <td className="px-3 py-2">{view.acceptedInput("w-24", cellErrorClass)}</td>
-                    <td className="px-3 py-2">{view.rejectedInput("w-24", cellErrorClass)}</td>
-                    <td className="px-3 py-2">{view.reasonInput("w-40", cellErrorClass)}</td>
-                    <td className="px-3 py-2">{view.locationInput("w-28")}</td>
+                    <td className="py-3 pl-4 pr-1 sm:pl-5">{!view.done && <label className="inline-flex h-7 w-7 cursor-pointer items-center justify-center">{view.includeBox("h-4 w-4")}</label>}</td>
+                    <td className={`${tdClass} w-[32%]`}>
+                      <div className="font-medium leading-5" style={{ color: view.taken ? A.label : A.sub }}>{view.line.itemName}</div>
+                      <div className="text-xs" style={{ color: A.sub }}>{view.line.sku}</div>
+                    </td>
+                    <td className={tdNumericRightClass}>
+                      {!view.done && <div className="font-semibold leading-5" style={{ color: view.taken ? A.label : A.sub }}>{view.quantity(view.line.remainingQuantity)}</div>}
+                      {view.receivedSoFar && <div className="text-xs" style={{ color: A.sub }}>{view.receivedSoFar}</div>}
+                    </td>
+                    {view.done ? <td colSpan={3} className={tdClass} style={{ color: A.sub }}>{tr("nothingLeft")}</td> : <>
+                      <td className="px-4 py-2">{view.acceptedInput("w-20", cellErrorClass)}</td>
+                      <td className="min-w-[168px] px-4 py-2">
+                        {view.rejectedInput("w-20", cellErrorClass)}
+                        {/* 4 px beside it, so its focus ring is not cut while it opens. */}
+                        <div className="-mx-1"><Reveal open={view.rejectsSome}><div className="px-1 pb-1 pt-1.5">{view.reasonInput("w-full", cellErrorClass)}</div></Reveal></div>
+                      </td>
+                      <td className="px-4 py-2 sm:pr-5">{view.locationInput("w-24")}</td>
+                    </>}
                   </tr>
                 ))}
               </tbody>

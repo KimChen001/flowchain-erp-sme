@@ -23,6 +23,24 @@ test('below 768 px the receipt form draws each line as a card, the table above',
   assert.match(form, /invalidProps\(errorId\("reason"\), issue\.reason\)/)
 })
 
+test('a receipt line asks for what it needs: the reason only once something is rejected, and nothing off-screen', () => {
+  // The reason opens with a rejected quantity, on both layouts, and one that is off the screen is not saved.
+  assert.equal(form.split('<Reveal open={view.rejectsSome}>').length - 1, 2)
+  assert.match(form, /rejectionReason: rejectsSome\(lines\[line\.id\]\) \? lines\[line\.id\]\.reason\.trim\(\) : ""/)
+  // The table fits half a laptop screen, so Location is not cut off behind a sideways scroll.
+  assert.match(form, /min-w-\[660px\]/)
+  assert.doesNotMatch(form, /min-w-\[960px\]|overflow-x-auto rounded-lg border/)
+  // Rejected goods come off the accepted ones until the person types their own.
+  assert.match(form, /units\(accepted\) \+ units\(before\) === open && left >= 0n/)
+  // A line with nothing open says so in place of its fields.
+  assert.match(form, /nothingLeft: \["Nothing left to receive", "已无待收数量"\]/)
+  // One box takes or leaves every line; the line's own box can always be cleared.
+  assert.match(form, /aria-label=\{tr\("includeAll"\)\}/)
+  assert.doesNotMatch(form, /disabled=\{!open\}/)
+  // No line repeats where its quantity or its usual location came from.
+  assert.doesNotMatch(form, /acceptedHint|locationStocked/)
+})
+
 test('the form says Save and submit: submitting does not post', () => {
   assert.match(form, /saveSubmit: \["Save and submit", "保存并提交"\]/)
   assert.doesNotMatch(form, /Save and submit for posting|保存并提交过账/)
