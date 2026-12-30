@@ -80,7 +80,7 @@ test('Today groups its work by kind, links a reorder row to its request and asks
   assert.match(page, /if \(!overviewRequest\) overviewRequest = apiJson<HomeOverview>\("\/api\/home\/overview"\)\.finally/)
   assert.doesNotMatch(page, /setOverview\(await apiJson/)
   // Two tiles that filter the list; no decisions tile, no changes tile.
-  assert.ok(page.includes('className="inline-flex max-w-full rounded-xl border bg-white p-1" style={{ borderColor: A.border }} data-testid="today-tiles"'))
+  assert.ok(page.includes('className="inline-flex max-w-full rounded-xl border bg-white p-1 max-sm:order-last" style={{ borderColor: A.border }} data-testid="today-tiles"'))
   assert.doesNotMatch(page, /today-tile-decisions|today-tile-changes/)
   assert.ok(page.includes('data-testid="today-changes"'))
   const copy = read('src/modules/overview/todayCopy.ts')
@@ -94,12 +94,12 @@ test('Today groups its work by kind, links a reorder row to its request and asks
 // of work in its first rows; on a phone Today's reorder links were 16 px tall.
 test('AI priorities shows Today\'s first rows with their dates', () => {
   const page = read('src/modules/overview/AiSuggestionsPage.tsx')
-  assert.match(page, /import \{ firstRowsByKind, todayTileCounts \} from "\.\/todayRows"/)
+  assert.match(page, /import \{ firstRowsByKind, todayRows, todayTileCounts \} from "\.\/todayRows"/)
   assert.match(page, /const shown = firstRowsByKind\(items, SHOWN\)/)
   assert.doesNotMatch(page, /items\.filter\(\(item\) => item\.overdueDays > 0\)/)
   assert.doesNotMatch(page, /overdue and earliest first/)
-  // Rows with a decision card leave Today's work list, and these rows too.
-  assert.ok(page.includes('const items = (overview?.workItems || []).filter((item) => !decided.has(`${item.kind}:${item.recordId}`));'))
+  // The same rows as Today: every one but those set aside.
+  assert.ok(page.includes('const items = todayRows<WorkItem>(overview);'))
   assert.match(page, /todayDateText\(t\.language, locale, item, today\)/)
   // Today, AI priorities and the decision cards word a row's date the same
   // way: Today through the shared hook, which uses todayDateText.
@@ -114,15 +114,15 @@ test('AI priorities shows Today\'s first rows with their dates', () => {
   assert.match(read('src/i18n/statusLabels.ts'), /to_pay: \["To pay", "待付款"\]/)
 })
 
-test('Today\'s reorder links and "{n} in all" are 36 px tall on a phone, with room between the links', () => {
+test('Today\'s lines are tall enough for a finger on a phone', () => {
   const page = read('src/modules/overview/Page.tsx')
   assert.match(page, /const PHONE_TAP = "max-sm:inline-flex max-sm:min-h-9 max-sm:items-center"/)
-  assert.match(page, /className=\{`\$\{LINK\} \$\{PHONE_TAP\}`\} data-testid="today-reorder-request"/)
-  assert.match(page, /className=\{`\$\{LINK\} \$\{PHONE_TAP\}`\} data-testid="today-reorder-list"/)
-  assert.match(page, /flex w-fit flex-wrap gap-x-3 text-xs max-sm:gap-x-6/)
+  // The whole line opens its record; its one step is a button over that.
+  assert.match(page, /className=\{`text-\[13px\] \$\{LINK\} after:absolute after:inset-0`\}/)
+  assert.match(page, /<div className="fc-task-act relative z-10"><Link to=\{request\} className=\{decisionButtonClass\.primary\} data-testid="today-reorder-request">/)
   // A kind's line is 44 px tall, its "Show all" 36 px on a phone.
-  assert.ok(page.includes('className={`flex min-h-11 w-full min-w-0 items-center gap-3'))
-  assert.match(page, /\$\{PHONE_TAP\}`\} onClick=\{\(\) => setFullKinds/)
+  assert.ok(page.includes('className={`relative flex min-h-11 w-full min-w-0 items-center gap-3'))
+  assert.match(page, /\$\{PHONE_TAP\}`\} aria-expanded=\{Boolean\(fullKinds\[kind\]\)\} onClick=\{\(\) => setFullKinds/)
   // A supplier invoice still to pay, or a customer invoice still to be paid
   // (round 8b), reads in progress (blue).
   // To pay and to be paid are blue in the one tone table (design audit L6-08).

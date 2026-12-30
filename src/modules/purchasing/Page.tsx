@@ -1548,9 +1548,9 @@ export default function PurchasingOrdersPage({
       ...(selectedPO.importedNumber ? [{ label: say("Earlier number", "原单号"), value: selectedPO.importedNumber }, { label: say("Order date", "下单日期"), value: day(selectedPO.orderDate) }, { label: say("Imported", "导入日期"), value: day(selectedPO.created) }] : [{ label: copy("创建日期"), value: day(selectedPO.created) }]),
       ...(selectedPO.importedNumber && !selectedPO.issuedAt ? [] : [{ label: issued.label, value: day(issued.value) }]),
       // A late order says so here, not in a field of its own (owner 12/26).
-      // The follow-up to the supplier is drafted on Today (decision cards); a
-      // late order's page says where, with a link (product review 2026-11-20).
-      { label: copy("预计到货"), value: day(selectedPO.eta), helper: !delayed ? undefined : chasedOnToday ? <>{delayNote}{" "}<Link to="/app/overview/risks#today-decisions" className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" data-testid="po-late-follow-up">{say("Follow up with the supplier on Today", "在今日页催办供应商")}</Link></> : delayNote },
+      // The follow-up to the supplier is drafted on Today; a late order's page
+      // opens it there (product review 2026-11-20).
+      { label: copy("预计到货"), value: day(selectedPO.eta), helper: !delayed ? undefined : chasedOnToday ? <>{delayNote}{" "}<Link to={`/app/overview/risks#purchase_order_overdue:${encodeURIComponent(selectedPO.po)}`} className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" data-testid="po-late-follow-up">{say("Follow up with the supplier on Today", "在今日页催办供应商")}</Link></> : delayNote },
       { label: copy("目标仓库"), value: poLines[0]?.warehouse || warehouseName(selectedPO.warehouseId) || copy("目标仓库待补齐") },
       { label: copy("订单金额"), value: fmt(poAmount(selectedPO)) },
       // How far receiving, invoicing and matching got is on the step line below,

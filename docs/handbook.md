@@ -302,14 +302,16 @@ On a phone, rows become cards and the extra filters fold behind **Filters**.
 
 ### Today: the next step, prepared
 
-**Today** lists what is **Waiting for your decision**, each with the next step
-FlowChain prepared. Nothing is created or sent until you click:
+**Today's work** is one list, one line per kind of work with how many there
+are. Choose a kind to see its rows, earliest date first. Where FlowChain
+prepared the next step, the row holds it. Nothing is created or sent until you
+click:
 - **An item to reorder:** a purchase request with its supplier and quantity (section 6). **Review and create the request** opens it filled in.
 - **An overdue purchase order:** a follow-up to the supplier with the lines still to receive. **Copy follow-up** copies the text. When the review policy allows supplier email, **Review and send** asks you to confirm the text, then the address, and sends it; a research workspace writes it to the local outbox only. An order approved but never issued is not chased: the card says to send the order first.
 - **An approved purchase request:** the purchase orders it would become, one line per supplier and currency. Before the second click the card says what it will create, for example "Will create 1 approved purchase order", and lists the lines. **Create the purchase orders** makes them.
 - **A supplier invoice held at the match:** each difference, its likely cause and a next step, with a message to the supplier to copy (**Copy message**).
 
-**Not now** and **Not needed** set a card aside with a reason. It comes back by
+**Not now** and **Not needed** set a row aside with a reason. It comes back by
 itself when its condition changes materially.
 
 A request sent out for quotes stays on Today as its RFQ, once there is something
@@ -720,8 +722,9 @@ prices, lines to add or take off, and a sales order's promised date.
 - When the order cannot change that way, for example below what was received or invoiced, the assistant says why and shows no card.
 - It needs a role that may edit orders of that kind.
 
-**Decision cards.** The same cards as **Waiting for your decision** on Today
-(section 4), with the same buttons. The assistant's first screen shows them.
+**Decision cards.** The next steps prepared on Today (section 4), with the same
+buttons. The assistant's first screen shows them under **Waiting for your
+decision**.
 
 **Setup cards.** See section 3.
 

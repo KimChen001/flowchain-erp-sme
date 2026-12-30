@@ -58,24 +58,50 @@ export function reorderRequestHref(request: ReorderRequest, reason: string, shor
   return `/app/procurement/requests?${params.toString()}`;
 }
 
-// How many rows of one kind Today's work has: the server's count, less the
-// rows of that kind that became a decision or were set aside (shown in their
-// own section). The response lists only the earliest rows, so this can be more
+type KeyedRow = { kind: string; recordId: string; date: string | null };
+export const todayRowKey = (row: { kind: string; recordId: string }) => `${row.kind}:${row.recordId}`;
+
+// Every row Today's work lists, earliest date first, undated last: the work
+// the server sent, the rows it prepared a next step for among it (owner 12/30:
+// one list, no second block for those), less what was set aside.
+export function todayRows<T extends KeyedRow>(overview: { workItems?: T[]; decisions?: { available?: boolean; waiting?: Array<{ row: unknown }>; setAside?: Array<{ row: unknown }> } } | null | undefined): T[] {
+  const decisions = overview?.decisions?.available ? overview.decisions : null;
+  const aside = new Set((decisions?.setAside || []).map((entry) => todayRowKey(entry.row as T)));
+  const rows = (overview?.workItems || []).filter((row) => !aside.has(todayRowKey(row)));
+  const sent = new Set(rows.map(todayRowKey));
+  // The server sends the earliest rows of a kind, and every prepared step.
+  const prepared = (decisions?.waiting || []).map((entry) => entry.row as T).filter((row) => !sent.has(todayRowKey(row)));
+  if (!prepared.length) return rows;
+  return [...rows, ...prepared].sort((a, b) => (a.date === b.date ? 0 : !a.date ? 1 : !b.date ? -1 : a.date < b.date ? -1 : 1));
+}
+
+// A link to Today may name a kind of work (#reorder_now) or one row of it
+// (#purchase_order_overdue:PO-1): Today opens that kind, at that row.
+export function todayLinkTarget(hash: string): { kind: string; key: string | null } | null {
+  let text = "";
+  try { text = decodeURIComponent(hash.replace(/^#/, "")); } catch { return null; }
+  const kind = /^[a-z]+(?:_[a-z]+)+/.exec(text)?.[0];
+  if (!kind || (text !== kind && text[kind.length] !== ":")) return null;
+  return { kind, key: text.length > kind.length + 1 ? text : null };
+}
+
+// How many rows of one kind Today's work has: the server's count, less those
+// set aside. The response lists only the earliest rows, so this can be more
 // than are listed; without a count, those listed.
 export function todayKindCount(
   overview: { workByKind?: Record<string, number> } | null | undefined,
   kind: string,
   listed: number,
-  decisionKeys: Set<string>,
+  setAsideKeys: Set<string>,
 ) {
   const total = overview?.workByKind?.[kind];
   if (typeof total !== "number") return listed;
-  const decided = [...decisionKeys].filter((key) => key.startsWith(`${kind}:`)).length;
-  return Math.max(listed, total - decided);
+  const aside = [...setAsideKeys].filter((key) => key.startsWith(`${kind}:`)).length;
+  return Math.max(listed, total - aside);
 }
 
-// The counts Today's two tiles and the priorities summary show: Today's work
-// and the decisions waiting on it, less what was set aside. Both count the
+// The counts Today's two tiles and the priorities summary show: Today's work,
+// less what was set aside. Both count the
 // same rows, so Overdue is never more than Needs action (design audit L6-03,
 // L6-04, L7-11).
 export type TodayCountSource = {

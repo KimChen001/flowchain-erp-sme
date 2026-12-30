@@ -28,7 +28,7 @@ The owner chose to have that idea written up for FlowChain. This is that design.
 - **新东西只有三样：**
   1. 一张"决定事项"表，记录每件事从出现、决定到解决的全过程；
   2. 记住用户的决定：同一件事除非情况明显变化，不会再问；
-  3. 今天页把"等你决定"和"其他待办"分开，让真正要拍板的事尽量少。
+  3. 今天页把起草好的下一步放在"今日需处理"里对应的那一行上（12/30 前分成"等你决定"和"其他待办"两块）。
 - **和已有设计的关系：** L3 定时指令（#229）、报表提醒（#234）、供应链智能草稿里的每日提示，都把结果写进同一张决定事项表，不另开渠道。
 - **第一批只做三类：**
   - 补货：预填采购申请；
@@ -190,6 +190,13 @@ open ──► decided ──► resolved
   - The assistant never raises a set-aside item as new.
 
 ### 4.6 Today: what needs you, first
+
+**Since 2026-12-30 (owner: "keep only Today's work") Today is one list.** Every
+row stands under its kind of work, earliest date first. A row with a prepared
+next step holds it on its line, with the same buttons, and opens to why. The
+kinds add up to the "Needs action" tile, and "Set aside" stays below the list.
+In the assistant the same steps are still cards, under "Waiting for your
+decision". The three parts below are how it was first built.
 
 Today gets three parts:
 1. **Waiting for your decision.** Open items the person may act on, earliest date first. Each is a card: the finding, the draft, the basis and the buttons. At most 10 are shown, then "Show all N".

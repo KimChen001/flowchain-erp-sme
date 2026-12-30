@@ -37,11 +37,12 @@ for (const language of ['en-US', 'zh-CN']) {
     await page.goto('/app/overview/risks');
     const root = page.getByTestId('runtime-homepage');
     await expect(root.getByText(language === 'en-US' ? 'Draft purchase order awaiting review' : '采购订单草稿待复核', { exact: true })).toBeVisible();
-    // Today's work is one line per kind (owner 11/13); opening each lists its rows.
+    // Today's work is one line per kind (owner 11/13), the first one's rows
+    // beside the list; choosing another lists its rows there instead.
     const groups = root.getByTestId('today-work-group');
     await expect(groups).toHaveCount(4);
     const rows = root.getByTestId('today-work-item');
-    await expect(rows).toHaveCount(0);
+    await expect(rows).toHaveCount(1);
     for (const toggle of await root.getByTestId('today-work-group-toggle').all()) await toggle.click();
     await expect(rows).toHaveCount(4);
     if (language === 'en-US') {
@@ -53,7 +54,7 @@ for (const language of ['en-US', 'zh-CN']) {
       await expect(rows.nth(1)).toContainText('Order today');
       await expect(rows.nth(1)).toContainText('Ball valve · Stock position 20 ea, reorder point 20 ea · Below safety stock');
       // The row opens the purchase request the reorder list prefills for the item.
-      const request = new URL(await rows.nth(1).getByRole('link', { name: 'Create purchase request' }).getAttribute('href') || '', 'http://local');
+      const request = new URL(await rows.nth(1).getByTestId('today-reorder-request').getAttribute('href') || '', 'http://local');
       expect(request.pathname).toBe('/app/procurement/requests');
       expect(Object.fromEntries(request.searchParams)).toMatchObject({ itemId: 'ITEM-1', origin: 'reorder_list', quantity: '30', suppliers: 'SUP-1' });
       expect(request.searchParams.get('reason')).toContain('20 ea');
@@ -90,7 +91,8 @@ for (const language of ['en-US', 'zh-CN']) {
       await expect(rows.nth(0)).toContainText('逾期 3 天');
       await expect(rows.nth(0)).toContainText('仍待收货 20 个');
       await expect(rows.nth(1)).toContainText('库存位置（含在途）20 个，再订货点 20 个');
-      await expect(rows.nth(1).getByRole('link', { name: '创建采购申请' })).toHaveAttribute('href', /itemId=ITEM-1&origin=reorder_list/);
+      await expect(rows.nth(1).getByTestId('today-reorder-request')).toHaveText('创建采购申请');
+      await expect(rows.nth(1).getByTestId('today-reorder-request')).toHaveAttribute('href', /itemId=ITEM-1&origin=reorder_list/);
       await expect(root.getByText('全部收货', { exact: true })).toBeVisible();
       await expect(root.getByText('待审批', { exact: true })).toBeVisible();
       await expect(root.getByText('已确认', { exact: true })).toBeVisible();

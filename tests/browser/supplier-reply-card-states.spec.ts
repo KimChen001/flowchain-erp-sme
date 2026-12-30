@@ -269,7 +269,7 @@ test.describe("the supplier reply card's states", () => {
       } } });
     });
     const stub = await stubReplies(page, () => [card(orderId)]);
-    await page.goto("/app/overview/risks");
+    await page.goto("/app/overview/risks#purchase_order_overdue");
     const chased = page.locator('[data-testid="today-decision"][data-key="purchase_order_overdue:CHASED"]');
     const later = page.locator('[data-testid="today-decision"][data-key="purchase_order_overdue:LATER"]');
     await expect(chased.getByTestId("decision-primary")).toHaveText("Copy follow-up");

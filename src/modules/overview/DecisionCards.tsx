@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { Check, ChevronDown, ChevronRight, Sparkles } from "lucide-react";
 import { Reveal } from "../../components/motion/Motion";
-import { A, Card } from "../../components/ui";
+import { A } from "../../components/ui";
 import { listButtonClass, rowActionClass } from "../../components/ui/listLayout";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
@@ -30,11 +30,12 @@ import { useTodayRowFormat } from "./todayRowFormat";
 import { SupplierReplies } from "../purchasing/supplierReply/SupplierReplies";
 import type { AttentionFact } from "../ai-assistant/v2/AttentionRows";
 
-// The decision cards on Today (docs/drafted-decisions-design.md): for each row
-// the server prepared a next step for (GET /api/home/overview, decisions),
-// the draft, why, and one click to act on it; "Not now" and "Not needed" set
-// it aside until its condition changes. The list of rows set aside sits
-// below, collapsed. Every write goes through its own route: the purchase
+// The next steps prepared on Today (docs/drafted-decisions-design.md): for each
+// row the server prepared one for (GET /api/home/overview, decisions), the
+// draft, why, and one click to act on it; "Not now" and "Not needed" set it
+// aside until its condition changes. On Today such a row stands among the
+// others of its kind (Page.tsx), the rows set aside below the list, collapsed;
+// in the chat each is a card of its own. Every write goes through its own route: the purchase
 // request form, POST /api/procurement/requests/:id/generate-purchase-orders,
 // and POST /api/decision-items/decide or /reopen.
 
@@ -128,7 +129,7 @@ export type TodayDecisions = { available: boolean; canDecide?: boolean; canDecid
 const REASONS = ["seasonal", "discontinued", "covered_elsewhere", "supplier_confirmed", "other"] as const;
 // A card's actions read like the buttons on top of the list pages: the one
 // that acts in blue, the others light.
-const BUTTON = { primary: `${listButtonClass.primary} !text-[12px] !no-underline`, secondary: `${listButtonClass.secondary} !text-[12px] !no-underline` };
+export const decisionButtonClass = { primary: `${listButtonClass.primary} !text-[12px] !no-underline`, secondary: `${listButtonClass.secondary} !text-[12px] !no-underline` };
 const LINK = "fc-entity-link font-semibold text-blue-600 underline-offset-2 hover:underline";
 
 const addDays = (day: string, days: number) => {
@@ -145,7 +146,7 @@ async function decide(key: string, body: Record<string, unknown>) {
   return apiJson("/api/decision-items/decide", { method: "POST", body: JSON.stringify({ key, ...body }) });
 }
 
-type Shared = {
+export type DecisionShared = {
   // Whether this reader may decide some kind; otherwise the cards are read only.
   canDecide: boolean;
   // The kinds they may decide, when the server says (L11-09).
@@ -158,57 +159,6 @@ type Shared = {
   labelOf: (row: TodayRow) => string;
   onChanged: () => void;
 };
-
-// Today shows this many cards before "Show {n} more".
-const SHOWN = 5;
-
-export function DecisionSection({ decisions, overdueOnly, ...rest }: Omit<Shared, "canDecide"> & { decisions: TodayDecisions; overdueOnly: boolean }) {
-  const t = useDecisionCopy();
-  const [all, setAll] = useState(false);
-  const shared: Shared = { ...rest, canDecide: decisions.canDecide === true, decideKinds: decisions.canDecideKinds ?? null };
-  const waiting = (decisions.waiting || []).filter((entry) => !overdueOnly || entry.row.overdueDays > 0);
-  const shown = all ? waiting : waiting.slice(0, SHOWN);
-  const setAside = decisions.setAside || [];
-  return (
-    <Card className="p-2 sm:p-3" data-testid="today-decisions">
-      {/* One line; that nothing happens before a click is read out and on
-          hover, and only a reader who cannot decide is told so (owner 12/26). */}
-      <div className="flex flex-wrap items-baseline gap-x-2 px-3 pb-1 pt-2" title={waiting.length && shared.canDecide ? t("note") : undefined}>
-        <h2 className="text-[15px] font-semibold leading-6">{t("title")}</h2>
-        {waiting.length ? <span className="text-[15px] leading-6 tabular-nums" style={{ color: A.sub }} data-testid="today-decisions-count">{waiting.length}</span> : null}
-        {waiting.length ? <p className={shared.canDecide ? "sr-only" : "w-full text-xs"} style={{ color: A.sub }}>{shared.canDecide ? t("note") : t("readOnly")}</p> : null}
-      </div>
-      {waiting.length === 0 ? (
-        <p className="py-6 text-center text-sm" style={{ color: A.sub }} data-testid="today-decisions-empty">{t("none")}</p>
-      ) : (
-        <ul className="fc-task-list" data-testid="today-decision-list">
-          {/* A row that is settled, or filtered out, closes up and the rows
-              below move into its place. */}
-          <AnimatePresence initial={false}>
-            {shown.map((entry, index) => (
-              <motion.li
-                key={entry.key}
-                className="fc-task overflow-hidden"
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: "auto", opacity: 1, transition: { duration: 0.22, delay: Math.min(Math.max(0, index - SHOWN), 10) * 0.02 } }}
-                exit={{ height: 0, opacity: 0, transition: { duration: 0.24 } }}
-                {...decisionRowProps(entry)}
-              >
-                <DecisionCard entry={entry} email={decisions.supplierEmail?.canSend ? decisions.supplierEmail : null} {...shared} />
-              </motion.li>
-            ))}
-          </AnimatePresence>
-        </ul>
-      )}
-      {waiting.length > SHOWN ? (
-        <button type="button" className="mx-1 mt-1 rounded-lg px-2 py-1.5 text-[13px] font-medium text-blue-600 transition-colors hover:bg-blue-50" aria-expanded={all} onClick={() => setAll((value) => !value)} data-testid="today-decisions-more">
-          {all ? t("fewerDecisions") : t("moreDecisions", { n: waiting.length - SHOWN })}
-        </button>
-      ) : null}
-      {setAside.length ? <SetAsideList entries={setAside} {...shared} /> : null}
-    </Card>
-  );
-}
 
 type Overview = { today: string; decisions?: TodayDecisions; attention?: AttentionFact[] };
 
@@ -253,7 +203,7 @@ export function TodayDecisionCards({ keys: named, more: namedMore = 0, limit = 3
   if (welcome && (failed || !overview || !decisions?.available || !keys.length)) return lead ? <div className={box}>{lead}</div> : null;
   if (failed || (overview && !decisions?.available)) return <p className="text-xs" style={{ color: A.sub }} data-testid="ai-decisions-unavailable">{t("chatUnavailable")}</p>;
   if (!overview) return <p className="text-xs" style={{ color: A.sub }}>{t("chatLoading")}</p>;
-  const shared: Shared = { canDecide: decisions?.canDecide === true, decideKinds: decisions?.canDecideKinds ?? null, today, day, dateText, tone, kindLabel, labelOf, onChanged: () => { void load(); } };
+  const shared: DecisionShared = { canDecide: decisions?.canDecide === true, decideKinds: decisions?.canDecideKinds ?? null, today, day, dateText, tone, kindLabel, labelOf, onChanged: () => { void load(); } };
   const heading = welcome ? (
     <button type="button" className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2.5 text-left text-[13px] leading-snug hover:bg-slate-50" style={{ color: A.label }} aria-expanded={welcomeOpen} onClick={() => setWelcomeOpen((value) => !value)} data-testid="ai-welcome-decisions-toggle">
       <Sparkles size={15} className="shrink-0" style={{ color: "#2563eb" }} aria-hidden />
@@ -284,13 +234,16 @@ export function TodayDecisionCards({ keys: named, more: namedMore = 0, limit = 3
 }
 
 // What a decision's list item says of itself, for the tests and for links.
-const decisionRowProps = (entry: WaitingEntry) => ({ "data-testid": "today-decision", "data-kind": entry.row.kind, "data-draft": entry.draft?.type || "", "data-key": entry.key });
+export const decisionRowProps = (entry: WaitingEntry) => ({ "data-testid": "today-decision", "data-kind": entry.row.kind, "data-draft": entry.draft?.type || "", "data-key": entry.key });
 
 // How long a settled row shows its tick before Today is read again and the
 // row closes up.
 const SETTLED_MS = 900;
 
-function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, today, day, dateText, tone, kindLabel, labelOf, onChanged }: Shared & { entry: WaitingEntry; email: SupplierEmail | null }) {
+// grouped: among the rows of its own kind on Today, which already names the
+// kind: the record's number leads, with its date beside it. startOpen: the row
+// a link to Today named.
+export function DecisionCard({ entry, email, grouped = false, startOpen = false, canDecide: canDecideSome, decideKinds, today, day, dateText, tone, kindLabel, labelOf, onChanged }: DecisionShared & { entry: WaitingEntry; email: SupplierEmail | null; grouped?: boolean; startOpen?: boolean }) {
   const t = useDecisionCopy();
   const { row, draft } = entry;
   // This card's kind, by its own permission (design audit L11-09).
@@ -323,7 +276,9 @@ function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, tod
   // the short fact and the main button stay on the line; why, the message,
   // "Not now" and "Not needed" open below. The body stays mounted, so an
   // edited message survives closing it.
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
+  const tick = <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 24 }} className="fc-task-tick"><Check size={11} strokeWidth={3.5} /></motion.span>;
+  const due = { text: settled ? null : dateText(row), color: row.overdueDays > 0 ? tone(row).color : A.sub };
   const view: View = {
     open,
     onOpen: () => setOpen(true),
@@ -337,18 +292,17 @@ function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, tod
           setOpen((value) => !value);
         }}
       >
-        <span className="fc-task-dot" style={{ color: tone(row).color }} aria-hidden>
-          {settled ? <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 24 }} className="fc-task-tick"><Check size={11} strokeWidth={3.5} /></motion.span> : null}
-        </span>
+        {grouped ? null : <span className="fc-task-dot" style={{ color: tone(row).color }} aria-hidden>{settled ? tick : null}</span>}
         <div className="fc-task-text">
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-sm font-medium" style={{ color: A.label }}>{kindLabel(row)}</span>
+            {!grouped ? <span className="text-sm font-medium" style={{ color: A.label }}>{kindLabel(row)}</span> : settled ? <span className="relative size-3 self-center" aria-hidden>{tick}</span> : null}
             <Link to={row.href} className={`text-[13px] ${LINK}`}>{labelOf(row)}</Link>
+            {grouped ? <span className="text-xs tabular-nums" style={{ color: due.color }} data-testid="today-work-date">{due.text}</span> : null}
             {entry.returned ? <span className="text-xs font-medium text-amber-700">{t("returned")}</span> : null}
           </div>
           {settled && message ? <div className="text-xs leading-5 text-teal-700" role="status">{message}</div> : row.name || short ? <div className="truncate text-xs leading-5" style={{ color: A.sub }} title={row.name || undefined}>{row.name}{row.name && short ? " · " : ""}{short}</div> : null}
         </div>
-        <span className="fc-task-due" style={{ color: row.overdueDays > 0 ? tone(row).color : A.sub }}>{settled ? null : dateText(row)}</span>
+        {grouped ? null : <span className="fc-task-due" style={{ color: due.color }}>{due.text}</span>}
         <div className="fc-task-act">{open || settled ? null : primary}</div>
         <button type="button" className="fc-task-more" aria-expanded={open} aria-label={open ? t("hideDetails") : t("details")} onClick={() => setOpen((value) => !value)} data-testid="decision-details">
           <ChevronDown size={16} aria-hidden />
@@ -359,13 +313,13 @@ function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, tod
   // "Not now" and "Not needed", at the end of the card's row of actions.
   const aside = canDecide ? (
     <>
-      <button type="button" disabled={busy} className={BUTTON.secondary} aria-expanded={mode === "not_now"} onClick={() => setMode(mode === "not_now" ? null : "not_now")} data-testid="decision-not-now">{t("notNow")}</button>
-      <button type="button" disabled={busy} className={BUTTON.secondary} aria-expanded={mode === "not_needed"} onClick={() => setMode(mode === "not_needed" ? null : "not_needed")} data-testid="decision-not-needed">{t("notNeeded")}</button>
+      <button type="button" disabled={busy} className={decisionButtonClass.secondary} aria-expanded={mode === "not_now"} onClick={() => setMode(mode === "not_now" ? null : "not_now")} data-testid="decision-not-now">{t("notNow")}</button>
+      <button type="button" disabled={busy} className={decisionButtonClass.secondary} aria-expanded={mode === "not_needed"} onClick={() => setMode(mode === "not_needed" ? null : "not_needed")} data-testid="decision-not-needed">{t("notNeeded")}</button>
     </>
   ) : null;
 
   return (
-    <div className="@container">
+    <div className={`@container ${grouped ? "fc-task-grouped" : ""}`}>
       {draft?.type === "purchase_request" ? <ReorderBody draft={draft} row={row} day={day} busy={busy} canDecide={canDecide} aside={aside} {...view} />
         : draft?.type === "supplier_follow_up" ? <FollowUpBody draft={draft} row={row} day={day} busy={busy} canDecide={canDecide} aside={aside} email={email} {...view} onChased={(text) => run(async () => {
           try { await navigator.clipboard.writeText(text); } catch { throw new CardMessage(t("copyFailed")); }
@@ -458,7 +412,7 @@ function ReorderBody({ draft, row, day, busy, canDecide, aside, open, line }: Vi
   });
   if (draft.quantity !== null) params.set("quantity", String(draft.quantity));
   if (draft.supplier?.id) params.set("suppliers", draft.supplier.id);
-  const primary = canDecide ? <Link to={`/app/procurement/requests?${params.toString()}`} aria-disabled={busy} className={BUTTON.primary} data-testid="decision-primary">{t("reviewRequest")}</Link> : null;
+  const primary = canDecide ? <Link to={`/app/procurement/requests?${params.toString()}`} aria-disabled={busy} className={decisionButtonClass.primary} data-testid="decision-primary">{t("reviewRequest")}</Link> : null;
   return (
     <>
       {line(draft.quantity === null ? t("reorderShortNoQuantity") : t("reorderShort", { qty: qty(draft.quantity) }), primary)}
@@ -507,8 +461,8 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased
   const short = linesLeft === 1 && first ? t("followUpShortOne", { sku: first.sku || "—", qty: qty(first.remaining, first.unit) }) : t("followUpShort", { n: linesLeft });
   // Review and send needs the message, so it opens the card first.
   const primary = !canDecide ? null : email
-      ? <button type="button" disabled={busy} className={BUTTON.primary} onClick={() => { onOpen(); setShowMessage(true); setStep("text"); }} data-testid="decision-primary">{t("reviewAndSend")}</button>
-      : <button type="button" disabled={busy} className={BUTTON.primary} onClick={() => onChased(text)} data-testid="decision-primary">{t("copyAndChased")}</button>;
+      ? <button type="button" disabled={busy} className={decisionButtonClass.primary} onClick={() => { onOpen(); setShowMessage(true); setStep("text"); }} data-testid="decision-primary">{t("reviewAndSend")}</button>
+      : <button type="button" disabled={busy} className={decisionButtonClass.primary} onClick={() => onChased(text)} data-testid="decision-primary">{t("copyAndChased")}</button>;
   return (
     <>
       {line(short, primary)}
@@ -544,8 +498,8 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased
       {email && step === "text" ? (
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" data-testid="decision-send-text">
           <span style={{ color: A.sub }}>{t("confirmText")}</span>
-          <button type="button" className={BUTTON.primary} disabled={!mail.subject || !mail.body} onClick={() => setStep("address")} data-testid="decision-send-next">{t("nextRecipient")}</button>
-          <button type="button" className={BUTTON.secondary} onClick={() => setStep(null)}>{t("cancel")}</button>
+          <button type="button" className={decisionButtonClass.primary} disabled={!mail.subject || !mail.body} onClick={() => setStep("address")} data-testid="decision-send-next">{t("nextRecipient")}</button>
+          <button type="button" className={decisionButtonClass.secondary} onClick={() => setStep(null)}>{t("cancel")}</button>
         </div>
       ) : null}
       {email && step === "address" ? (
@@ -557,17 +511,17 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased
           {mail.to && mail.recipientNotOnRecord ? <p className="text-amber-700" data-testid="decision-send-not-on-record">{t("notOnRecord")}</p> : null}
           <p style={{ color: A.sub }}>{t("replyToYou")}{email.outbox ? " " + t("outboxNote") : ""}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={BUTTON.primary} disabled={busy || !addressOk} onClick={() => onSend(mail)} data-testid="decision-send-confirm">{t("sendTo", { to: mail.to || "—" })}</button>
-            <button type="button" className={BUTTON.secondary} onClick={() => setStep("text")}>{t("back")}</button>
+            <button type="button" className={decisionButtonClass.primary} disabled={busy || !addressOk} onClick={() => onSend(mail)} data-testid="decision-send-confirm">{t("sendTo", { to: mail.to || "—" })}</button>
+            <button type="button" className={decisionButtonClass.secondary} onClick={() => setStep("text")}>{t("back")}</button>
           </div>
         </div>
       ) : null}
       <Actions aside={aside}>
         {canDecide ? (
           <>
-            {email ? <button type="button" disabled={busy || step !== null} className={BUTTON.primary} onClick={() => { setShowMessage(true); setStep("text"); }} data-testid="decision-primary">{t("reviewAndSend")}</button> : null}
-            <button type="button" disabled={busy} className={email ? BUTTON.secondary : BUTTON.primary} onClick={() => onChased(text)} data-testid={email ? "decision-copy" : "decision-primary"}>{t("copyAndChased")}</button>
-            <Link to={row.href} className={BUTTON.secondary}>{t("recordNewDate")}</Link>
+            {email ? <button type="button" disabled={busy || step !== null} className={decisionButtonClass.primary} onClick={() => { setShowMessage(true); setStep("text"); }} data-testid="decision-primary">{t("reviewAndSend")}</button> : null}
+            <button type="button" disabled={busy} className={email ? decisionButtonClass.secondary : decisionButtonClass.primary} onClick={() => onChased(text)} data-testid={email ? "decision-copy" : "decision-primary"}>{t("copyAndChased")}</button>
+            <Link to={row.href} className={decisionButtonClass.secondary}>{t("recordNewDate")}</Link>
           </>
         ) : null}
       </Actions>
@@ -585,7 +539,7 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased
 // gets the button, as with "Open the request".
 function SendOrderBody({ draft, row, day, aside, open, line }: View & { draft: SendOrderDraft; row: TodayRow; day: (value: string) => string; aside: ReactNode }) {
   const t = useDecisionCopy();
-  const primary = <Link to={`/app/procurement/orders/${encodeURIComponent(draft.purchaseOrderId)}`} className={BUTTON.primary} data-testid="decision-primary">{t("openOrder")}</Link>;
+  const primary = <Link to={`/app/procurement/orders/${encodeURIComponent(draft.purchaseOrderId)}`} className={decisionButtonClass.primary} data-testid="decision-primary">{t("openOrder")}</Link>;
   return (
     <>
       {line(t("sendOrderShort"), primary)}
@@ -643,9 +597,9 @@ function InvoiceExceptionBody({ draft, row, busy, canDecide, aside, onContacted,
     }
   };
   const invoiceLeads = draft.step === "review_price" || (draft.step === "wait_receipt" && !draft.orderId);
-  const openInvoice = <Link to={row.href} className={invoiceLeads ? BUTTON.primary : BUTTON.secondary} data-testid={invoiceLeads ? "decision-primary" : undefined}>{t("openInvoice")}</Link>;
-  const openOrder = draft.orderId ? <Link to={`/app/procurement/orders/${encodeURIComponent(draft.orderId)}`} className={draft.step === "wait_receipt" ? BUTTON.primary : BUTTON.secondary} data-testid={draft.step === "wait_receipt" ? "decision-primary" : undefined}>{t("checkReceipt")}</Link> : null;
-  const contact = <button type="button" disabled={busy} className={draft.step === "ask_supplier" ? BUTTON.primary : BUTTON.secondary} onClick={() => onContacted(text)} data-testid={draft.step === "ask_supplier" ? "decision-primary" : "decision-copy"}>{t("copyAndContacted")}</button>;
+  const openInvoice = <Link to={row.href} className={invoiceLeads ? decisionButtonClass.primary : decisionButtonClass.secondary} data-testid={invoiceLeads ? "decision-primary" : undefined}>{t("openInvoice")}</Link>;
+  const openOrder = draft.orderId ? <Link to={`/app/procurement/orders/${encodeURIComponent(draft.orderId)}`} className={draft.step === "wait_receipt" ? decisionButtonClass.primary : decisionButtonClass.secondary} data-testid={draft.step === "wait_receipt" ? "decision-primary" : undefined}>{t("checkReceipt")}</Link> : null;
+  const contact = <button type="button" disabled={busy} className={draft.step === "ask_supplier" ? decisionButtonClass.primary : decisionButtonClass.secondary} onClick={() => onContacted(text)} data-testid={draft.step === "ask_supplier" ? "decision-primary" : "decision-copy"}>{t("copyAndContacted")}</button>;
   const primary = !canDecide ? null : draft.step === "review_price" ? openInvoice : draft.step === "wait_receipt" ? openOrder || openInvoice : contact;
   // Asking the supplier is one way to settle a difference; accepting or
   // rejecting it is the other, on the invoice, which the line's own number
@@ -723,17 +677,17 @@ function ConversionBody({ draft, row, busy, canDecide, aside, onCreate, open, li
   const approved = plan?.purchaseOrderStatus === "approved";
   const checked = Boolean(plan && plan.issues.length === 0 && plan.orders.length > 0);
   const qty = (value: string | null, unit: string | null) => (value === null ? "—" : `${formatQuantity(Number(value))}${unit ? ` ${unitLabel(unit, t.language, Number(value))}` : ""}`);
-  const createButton = <button type="button" disabled={busy} className={BUTTON.primary} onClick={() => { onOpen(); setConfirming(true); }} data-testid="decision-create-orders">{t("createOrders")}</button>;
+  const createButton = <button type="button" disabled={busy} className={decisionButtonClass.primary} onClick={() => { onOpen(); setConfirming(true); }} data-testid="decision-create-orders">{t("createOrders")}</button>;
   const create = !ready ? null : confirming && open
     ? (
       <span className="inline-flex flex-wrap items-center gap-2" data-testid="decision-confirm-orders">
         <span className="text-xs" style={{ color: A.sub }}>{plan ? t.count(approved ? "confirmCreateApproved" : "confirmCreateDraft", plan.orders.length) : t("previewLoading")}</span>
-        <button type="button" disabled={busy || !checked} className={BUTTON.primary} onClick={onCreate} data-testid="decision-primary">{busy ? t("creating") : t("confirmCreate")}</button>
-        <button type="button" disabled={busy} className={BUTTON.secondary} onClick={() => setConfirming(false)}>{t("cancel")}</button>
+        <button type="button" disabled={busy || !checked} className={decisionButtonClass.primary} onClick={onCreate} data-testid="decision-primary">{busy ? t("creating") : t("confirmCreate")}</button>
+        <button type="button" disabled={busy} className={decisionButtonClass.secondary} onClick={() => setConfirming(false)}>{t("cancel")}</button>
       </span>
     )
     : createButton;
-  const openRequest = <Link to={row.href} className={BUTTON.secondary}>{t("openRequest")}</Link>;
+  const openRequest = <Link to={row.href} className={decisionButtonClass.secondary}>{t("openRequest")}</Link>;
   return (
     <>
       {line(t.count("convertDraft", draft.orders.length), ready ? createButton : openRequest)}
@@ -776,14 +730,14 @@ function NotNowForm({ today, busy, onSave, onCancel }: { today: string; busy: bo
   const [picked, setPicked] = useState("");
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 rounded-md bg-slate-50 p-2 text-xs" data-testid="decision-not-now-form">
-      <button type="button" disabled={busy} className={BUTTON.secondary} onClick={() => onSave(addDays(today, 1))}>{t("tomorrow")}</button>
-      <button type="button" disabled={busy} className={BUTTON.secondary} onClick={() => onSave(nextMonday(today))}>{t("nextMonday")}</button>
+      <button type="button" disabled={busy} className={decisionButtonClass.secondary} onClick={() => onSave(addDays(today, 1))}>{t("tomorrow")}</button>
+      <button type="button" disabled={busy} className={decisionButtonClass.secondary} onClick={() => onSave(nextMonday(today))}>{t("nextMonday")}</button>
       <label className="flex items-center gap-1">
         <span>{t("pickDay")}</span>
         <input type="date" className="rounded border px-1 py-0.5" min={addDays(today, 1)} max={addDays(today, 90)} value={picked} onChange={(event) => setPicked(event.target.value)} />
       </label>
-      <button type="button" disabled={busy || !picked} className={BUTTON.primary} onClick={() => onSave(picked)}>{t("save")}</button>
-      <button type="button" className={BUTTON.secondary} onClick={onCancel}>{t("cancel")}</button>
+      <button type="button" disabled={busy || !picked} className={decisionButtonClass.primary} onClick={() => onSave(picked)}>{t("save")}</button>
+      <button type="button" className={decisionButtonClass.secondary} onClick={onCancel}>{t("cancel")}</button>
     </div>
   );
 }
@@ -802,8 +756,8 @@ function NotNeededForm({ busy, onSave, onCancel }: { busy: boolean; onSave: (rea
         </select>
       </label>
       <input className="min-w-48 flex-1 rounded border px-2 py-0.5" maxLength={200} placeholder={t("notePlaceholder")} value={note} onChange={(event) => setNote(event.target.value)} />
-      <button type="button" disabled={busy || !ready} className={BUTTON.primary} onClick={() => onSave(reason, note.trim())}>{t("save")}</button>
-      <button type="button" className={BUTTON.secondary} onClick={onCancel}>{t("cancel")}</button>
+      <button type="button" disabled={busy || !ready} className={decisionButtonClass.primary} onClick={() => onSave(reason, note.trim())}>{t("save")}</button>
+      <button type="button" className={decisionButtonClass.secondary} onClick={onCancel}>{t("cancel")}</button>
     </div>
   );
 }
@@ -825,7 +779,7 @@ function useAsideStatus(entries: SetAsideEntry[], day: (value: string) => string
   };
 }
 
-function SetAsideList({ entries, canDecide, day, kindLabel, labelOf, onChanged }: Shared & { entries: SetAsideEntry[] }) {
+export function SetAsideList({ entries, canDecide, day, kindLabel, labelOf, onChanged }: DecisionShared & { entries: SetAsideEntry[] }) {
   const t = useDecisionCopy();
   const [open, setOpen] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -844,8 +798,8 @@ function SetAsideList({ entries, canDecide, day, kindLabel, labelOf, onChanged }
     }
   };
   return (
-    <div className="mt-4 border-t pt-3" data-testid="today-set-aside">
-      <button type="button" className="flex items-center gap-1 text-xs font-medium" style={{ color: A.gray1 }} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+    <div className="mx-3 mt-2 border-t py-2" data-testid="today-set-aside">
+      <button type="button" className="flex min-h-9 items-center gap-1 text-xs font-medium" style={{ color: A.gray1 }} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
         {t("setAsideTitle", { n: entries.length })}
       </button>
@@ -859,7 +813,7 @@ function SetAsideList({ entries, canDecide, day, kindLabel, labelOf, onChanged }
                 <Link to={entry.row.href} className={LINK}>{labelOf(entry.row)}</Link>
                 <span style={{ color: A.sub }}>{status(entry)}</span>
                 {entry.decidedBy ? <span style={{ color: A.gray2 }}>{t("by", { name: entry.decidedBy.name, date: entry.decidedOn ? day(entry.decidedOn) : "" })}</span> : null}
-                {canDecide ? <button type="button" disabled={busyKey === entry.key} className={`${BUTTON.secondary} ml-auto`} onClick={() => reopen(entry.key)}>{t("reopen")}</button> : null}
+                {canDecide ? <button type="button" disabled={busyKey === entry.key} className={`${decisionButtonClass.secondary} ml-auto`} onClick={() => reopen(entry.key)}>{t("reopen")}</button> : null}
                 {/* A chased order: the supplier's answer is pasted here. */}
                 {takesSupplierReply(entry) ? <SupplierReplies orderId={entry.row.recordId} entry="today" onRecorded={onChanged} /> : null}
               </li>

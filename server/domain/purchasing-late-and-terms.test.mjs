@@ -80,7 +80,7 @@ test('overdue is open and due before the workspace day; Today chases only issued
 test("a late order's page points to the follow-up drafted on Today, by that rule, with a real link", () => {
   const page = read('src/modules/purchasing/Page.tsx')
   assert.match(page, /const chasedOnToday = todayChasesOrder\(purchaseOrderStatusCode\(selectedPO\.status\), stillOpen, dueOf\(selectedPO\) \? String\(dueOf\(selectedPO\)\) : null, workspaceToday\);/)
-  assert.match(page, /helper: !delayed \? undefined : chasedOnToday \? <>\{delayNote\}\{" "\}<Link to="\/app\/overview\/risks#today-decisions"[^>]*data-testid="po-late-follow-up">\{say\("Follow up with the supplier on Today", "在今日页催办供应商"\)\}<\/Link><\/> : delayNote/)
+  assert.match(page, /helper: !delayed \? undefined : chasedOnToday \? <>\{delayNote\}\{" "\}<Link to=\{`\/app\/overview\/risks#purchase_order_overdue:\$\{encodeURIComponent\(selectedPO\.po\)\}`\} [^>]*data-testid="po-late-follow-up">\{say\("Follow up with the supplier on Today", "在今日页催办供应商"\)\}<\/Link><\/> : delayNote/)
   // Also when the order was opened by its address, without the list's open orders.
   assert.match(page, /const stillOpen = openOrderIds \? openOrderIds\.has\(selectedPO\.po\) : delayRisk\.openQty > 0;/)
   // Under the expected arrival, not a field of its own.

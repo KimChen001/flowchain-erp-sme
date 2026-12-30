@@ -6,14 +6,6 @@ import { useI18n } from "../../i18n/I18n";
 // follow-up message has its own templates in both languages, picked on the
 // card, since the supplier may read either.
 const EN = {
-  title: "Waiting for your decision",
-  note: "Nothing is created or sent until you click.",
-  readOnly: "You can see these; a buyer or an administrator decides.",
-  none: "Nothing is waiting for a decision.",
-  tile: "Waiting for your decision",
-  tileNote: "Prepared next steps to confirm",
-  tileWork: "Other work",
-  tileWorkNote: "Rows in Today's work below",
   returned: "Back again",
   prepared: "Prepared",
   basis: "Why",
@@ -129,8 +121,6 @@ const EN = {
   followUpShortOne: "{sku}: {qty} still to receive",
   reorderShort: "Request {qty}",
   reorderShortNoQuantity: "Request; enter the quantity",
-  moreDecisions: "Show {n} more",
-  fewerDecisions: "Show fewer",
   // A held supplier invoice (invoice-exception-draft.mjs).
   invoiceShortPrice: "{sku}: invoiced at {invoice}, ordered at {order}{percent}",
   invoiceShortPriceHidden: "{sku}: the unit price differs from the order",
@@ -160,14 +150,6 @@ const EN = {
 export type DecisionCopyKey = keyof typeof EN;
 
 const ZH: Record<DecisionCopyKey, string> = {
-  title: "等你决定",
-  note: "你点之前，不会创建或发送任何东西。",
-  readOnly: "你可以查看，由采购员或管理员决定。",
-  none: "暂时没有等你决定的事。",
-  tile: "等你决定",
-  tileNote: "已准备好、待你确认的下一步",
-  tileWork: "其他待办",
-  tileWorkNote: "下面今日需处理里的事项",
   returned: "再次出现",
   prepared: "已准备",
   basis: "依据",
@@ -253,7 +235,7 @@ const ZH: Record<DecisionCopyKey, string> = {
   reason_other: "其他",
   notePlaceholder: "简短说明（选“其他”时必填）",
   setAsideTitle: "已放下（{n}）",
-  setAsideNote: "情况明显变化时，会自动回到等你决定。",
+  setAsideNote: "情况明显变化时，会自动回到今日需处理。",
   aside_not_now: "以后再说，到 {date}",
   aside_not_needed: "不需要：{reason}",
   aside_chased: "{date} 已催货",
@@ -275,8 +257,6 @@ const ZH: Record<DecisionCopyKey, string> = {
   followUpShortOne: "{sku} 还差 {qty}",
   reorderShort: "建议申请 {qty}",
   reorderShortNoQuantity: "建议申请，数量待填",
-  moreDecisions: "再显示 {n} 项",
-  fewerDecisions: "收起",
   invoiceShortPrice: "{sku} 发票单价 {invoice}，订单单价 {order}{percent}",
   invoiceShortPriceHidden: "{sku} 单价与订单不一致",
   invoiceShortQuantity: "{sku} 开票 {invoiced}，已收货 {received}",
