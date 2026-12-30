@@ -432,13 +432,15 @@ export function createReceivingDraftCommandService({ prisma, idFactory = randomU
   // list page counts, filters and pages them in the browser, so `total` is
   // the true number and older receipts stay reachable (it used to stop at the
   // newest 200 and call that the total). A line is read only for its
-  // warehouse and quantities, which keeps the read small.
+  // warehouse, its quantities and its item: each receipt lists the SKUs on it
+  // and `itemNames` names each SKU once, so the search box can find a receipt
+  // by what came in without the lines themselves.
   async function listReceivingDocuments({ purchaseOrderId = '' } = {}, context) {
     const actor = await resolveProvisionedActor(prisma, context?.identity || context)
     assertAuthorized({ actor, permission: 'receiving.read', tenantId: actor.tenantId })
     const rows = await prisma.receivingDocument.findMany({
       where: { tenantId: actor.tenantId, ...(text(purchaseOrderId) ? { poId: text(purchaseOrderId) } : {}) },
-      include: { lines: { select: { warehouseId: true, acceptedQty: true, rejectedQty: true } } },
+      include: { lines: { select: { warehouseId: true, acceptedQty: true, rejectedQty: true, sku: true, itemName: true } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     })
     const visible = rows.filter((row) => hasWarehouseAccess(actor, [row.warehouseId, ...row.lines.map((line) => line.warehouseId)].filter(Boolean), 'read'))
@@ -453,8 +455,10 @@ export function createReceivingDraftCommandService({ prisma, idFactory = randomU
       warehouse: warehouses.get(row.warehouseId) || (row.warehouseId ? { id: row.warehouseId, code: row.warehouseId, name: row.warehouseId } : null),
       arrivedAt: serial(row.arrivedAt), postedAt: serial(row.postedAt), createdAt: serial(row.createdAt), updatedAt: serial(row.updatedAt),
       lineCount: row.lines.length, acceptedQuantity: sum(row.lines, 'acceptedQty'), rejectedQuantity: sum(row.lines, 'rejectedQty'),
+      skus: [...new Set(row.lines.map((line) => text(line.sku)).filter(Boolean))],
     }))
-    return { items, total: items.length }
+    const itemNames = Object.fromEntries(visible.flatMap((row) => row.lines).filter((line) => text(line.sku) && text(line.itemName)).map((line) => [text(line.sku), text(line.itemName)]))
+    return { items, itemNames, total: items.length }
   }
 
   return { createDraft, reviseDraft, submitDraft, cancelDraft, listReceivablePurchaseOrders, listOrdersToReceive, listReceivingDocuments }
