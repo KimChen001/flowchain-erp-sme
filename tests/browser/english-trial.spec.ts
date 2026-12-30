@@ -214,8 +214,9 @@ test.describe("sales delivery risks with the trial orders", () => {
     await expect(onHold).toContainText("Blocked");
     await page.getByTestId("delivery-risk-open-LOCAL-TRIAL-SO-102").click();
     await expect(onHold).toContainText("The order is on hold.");
-    // The first card counts every order in the list's own term: "Sales orders".
-    await expect(page.getByRole("link", { name: /^Sales orders: [\d,]+,/ })).toBeVisible();
+    // The list says how many it holds; the workspace's order total is on Sales orders.
+    await expect(page.getByTestId("delivery-risk-list").getByTestId("list-count")).toHaveText(/^\d+ total$/);
+    await expect(page.getByRole("link", { name: /^Sales orders: / })).toHaveCount(0);
     await expectEnglish(page);
 
     await page.goto("/app/sales/evidence");
