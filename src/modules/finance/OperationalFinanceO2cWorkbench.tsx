@@ -1131,13 +1131,6 @@ function NewInvoice() {
         </Notice>
       )}
       <FormSection title={say("details")} quiet>
-        {shipment && (
-          <dl className="mb-4 grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4" data-testid="customer-invoice-source">
-            <div><dt style={{ color: A.sub }}>{say("customer")}</dt><dd className="mt-1 font-medium">{shipment.customerName || "—"}</dd></div>
-            <div><dt style={{ color: A.sub }}>{say("salesOrder")}</dt><dd className="mt-1 font-medium"><OrderLink id={shipment.salesOrderId} number={shipment.salesOrderNumber} /></dd></div>
-            <div><dt style={{ color: A.sub }}>{say("currency")}</dt><dd className="mt-1 font-medium">{shipment.currency}</dd></div>
-          </dl>
-        )}
         {orderFilter && (
           <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-600" data-testid="customer-invoice-order-filter">
             {/* The order by its number, linked; never its id. */}
@@ -1146,14 +1139,14 @@ function NewInvoice() {
           </div>
         )}
         <div className={formGridClass}>
-          <div className="sm:col-span-2">
+          <div className="lg:col-span-2">
             <SearchSelect
               testId="customer-invoice-shipment"
               label={t("finance.postedShipment")}
               placeholder={say("findShipment")}
               empty={say("chooseShipment")}
               value={shipmentId}
-              options={choices.map((row) => ({ value: row.id, label: row.shipmentNumber, detail: [row.salesOrderNumber, row.customerName, row.currency].filter(Boolean).join(" · "), chosen: `${row.shipmentNumber} · ${row.customerName}` }))}
+              options={choices.map((row) => ({ value: row.id, label: row.shipmentNumber, detail: [row.salesOrderNumber, row.customerName, row.currency].filter(Boolean).join(" · "), chosen: row.shipmentNumber }))}
               onChange={(option) => chooseShipment(option?.value || "")}
               required
               error={text(fieldIssue("shipment"))}
@@ -1172,6 +1165,14 @@ function NewInvoice() {
             )}
           </Field>
         </div>
+        {/* Under the fields: choosing a shipment does not move them. */}
+        {shipment && (
+          <dl className="mt-4 grid gap-4 text-xs sm:grid-cols-3" data-testid="customer-invoice-source">
+            <div><dt style={{ color: A.sub }}>{say("customer")}</dt><dd className="mt-1 font-medium">{shipment.customerName || "—"}</dd></div>
+            <div><dt style={{ color: A.sub }}>{say("salesOrder")}</dt><dd className="mt-1 font-medium"><OrderLink id={shipment.salesOrderId} number={shipment.salesOrderNumber} /></dd></div>
+            <div><dt style={{ color: A.sub }}>{say("currency")}</dt><dd className="mt-1 font-medium">{shipment.currency}</dd></div>
+          </dl>
+        )}
       </FormSection>
 
       <FormPart open={Boolean(shipment)}><FormSection title={say("lines")} description={say("linesIntro")}>
