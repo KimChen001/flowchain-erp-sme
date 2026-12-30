@@ -153,17 +153,9 @@ test('purchase order details list the newest business date first, not the last e
   assert.deepEqual(report.exportRows.map(row => row.id), ['PO-NEW', 'PO-MID', 'PO-OLD', 'PO-UNDATED'])
 })
 
-test('the overdue supplier chart shows five suppliers and says what the rest hold', () => {
+test('an order of several lines says how many are still to receive', () => {
   const rows = ['A', 'B', 'C', 'D', 'E', 'F', 'G'].map((supplier, index) => ({ id: `PO-${supplier}`, supplierName: `Supplier ${supplier}`, createdAt: '2026-09-01', expectedDate: '2026-09-09', status: 'issued', currency: 'USD', totalAmount: 10, lines: [{ quantity: 10, receivedQuantity: 0, unit: 'pcs' }, ...(index === 6 ? [{ quantity: 1, receivedQuantity: 0, unit: 'pcs' }] : [])] }))
-  rows.push({ ...rows[0], id: 'PO-A2' })
   const result = buildOpenPurchaseOrdersReport(rows, {}, new Date('2026-09-11T10:00:00Z'))
-  assert.equal(result.summary.overdue, 8)
-  assert.equal(result.overdueSuppliers.length, 5)
-  assert.equal(result.overdueSuppliers[0].supplier, 'Supplier A')
-  assert.equal(result.overdueSupplierTotal, 7)
-  assert.equal(result.overdueOrdersNotShown, 2)
-  assert.equal(result.overdueSuppliers.reduce((total, row) => total + row.count, 0) + result.overdueOrdersNotShown, result.summary.overdue)
-  // An order of several lines says how many are still to receive.
   const multi = result.rows.find(row => row.id === 'PO-G')
   assert.deepEqual([multi.openLines, multi.lineCount], [2, 2])
 })

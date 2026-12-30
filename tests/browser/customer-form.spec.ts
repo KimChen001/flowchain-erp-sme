@@ -59,6 +59,33 @@ test('a customer is refused field by field, saved, and edited from its own page'
   await expect(page.getByTestId('customer-new')).toBeVisible();
 });
 
+test('Back asks before it drops what was typed, and lets go of a form that is saved', async ({ page }) => {
+  await login(page);
+  await page.goto('/app/master-data/customers');
+  await page.getByTestId('customer-new').click();
+  const form = page.getByTestId('customer-form');
+  const name = form.getByTestId('customer-field-name');
+  await name.fill('Harbor Cafe');
+  await page.goBack();
+  const leaving = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  await expect(leaving.getByRole('button', { name: 'Keep editing' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(leaving).toHaveCount(0);
+  await expect(name).toHaveValue('Harbor Cafe');
+  await expect(page).toHaveURL(/\?new=1$/);
+  await page.goBack();
+  await leaving.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page).toHaveURL(/\/app\/master-data\/customers$/);
+  // Saved: nothing is asked on the way to the customer.
+  await page.getByTestId('customer-new').click();
+  await form.getByTestId('customer-field-code').fill(`HC-${Date.now()}`);
+  await name.fill('Harbor Cafe');
+  await form.getByTestId('customer-save').click();
+  await expect(form).toHaveCount(0);
+  await expect(leaving).toHaveCount(0);
+});
+
 test('a customer code in use is refused in Chinese under the code', async ({ page }) => {
   const headers = await login(page, 'zh-CN');
   const code = `CD-${Date.now()}`;
@@ -71,5 +98,8 @@ test('a customer code in use is refused in Chinese under the code', async ({ pag
   await expect(form.getByText('这个客户编号已被使用。', { exact: true })).toBeVisible();
   await expect(form).not.toContainText('already in use');
   await form.getByRole('button', { name: '取消', exact: true }).click();
+  const leaving = page.getByRole('alertdialog', { name: '不保存就离开？' });
+  await expect(leaving).toContainText('这里填写的内容将会丢失。');
+  await leaving.getByRole('button', { name: '放弃修改' }).click();
   await expect(form).toHaveCount(0);
 });

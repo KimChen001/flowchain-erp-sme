@@ -523,7 +523,7 @@ from the return instead (section 6).
 
 **Reorder list** (**Inventory › Reorder list**):
 - **Stock position.** For each item over every warehouse, in its stock unit. The columns are **On hand**, **Reserved**, **Incoming**, **Requested**, **Backorders** and **Position**:
-  - Incoming counts every open line of an approved, issued or partly received purchase order, whatever its due date. A late line still counts and is flagged "late — counted; confirm with the supplier".
+  - Incoming counts every open line of an approved, issued or partly received purchase order, whatever its due date. A late line still counts and is named on the row ("Counts PO-0038, was due Oct 1"): confirm the date with the supplier.
   - Requested counts draft and pending-approval purchase orders and open purchase requests (draft, submitted or approved), named under **Already requested**.
   - Backorders are open sales demand that no reservation covers yet. They are taken off the position.
 - **Ranking.** Items are ranked by **Order by**: the day the stock position is expected to reach the item's recorded reorder point at its recent daily demand. **Order now** marks an item due today. Items without a reorder point are not checked; they are listed apart, each with a suggested value to set.
@@ -594,7 +594,7 @@ analytics** and the **Report library**.
   - Each chart offers **Download image**, **Download CSV** and **Focus mode**.
 
 **Stock on the Business overview.** **Below safety stock (on hand)** counts the
-items under their safety stock on hand, as the inventory warnings do, and says
+items under their safety stock on hand, as Inventory balances does, and says
 how many are covered by open orders. **Items to reorder**, by stock position as
 on the reorder list, is a card of its own.
 

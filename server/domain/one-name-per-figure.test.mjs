@@ -10,7 +10,7 @@ test('the stock page words the reorder figure as the reorder list and the other 
   const page = read('src/modules/inventory/Page.tsx')
   assert.match(page, /short: \["Order now", "立即下单"\],/)
   assert.match(page, /shortCount: \["Items to reorder", "待补货物料"\],/)
-  assert.equal((page.match(/<ActionableMetricCard label=\{tr\("shortCount"\)\}/g) || []).length, 2)
+  assert.equal((page.match(/<ActionableMetricCard label=\{tr\("shortCount"\)\}/g) || []).length, 1)
   assert.doesNotMatch(page, /Need replenishment/)
   // The same words elsewhere.
   assert.match(read('src/modules/inventory/reorderListCopy.ts'), /orderNow: "Order now",[\s\S]*orderNow: "立即下单",/)

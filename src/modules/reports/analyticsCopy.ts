@@ -176,7 +176,7 @@ const chinese: Record<string, string> = {
   'SKUs out of stock, below safety stock, or at or below the reorder point once incoming purchase orders and open demand are counted: the stock statuses other than in stock and unknown.': '缺货、低于安全库存，或计入在途采购订单和未履约需求后不高于再订货点的 SKU，即库存状态为“库存正常”和“未知”以外的 SKU。',
   // The overview's stock figure in the inventory pages' terms (design audit L3-07, W-03).
   'Below safety stock (on hand)': '低于安全库存（现有）',
-  'SKUs whose stock on hand is under their safety stock, whether or not orders are coming, as the inventory warnings count them. Items to reorder by stock position are counted apart, as on the reorder list.': '现有库存低于安全库存的 SKU，不论是否有在途采购，与库存预警的计数一致。按库存头寸需要补货的物料另行计数，与补货清单一致。',
+  'SKUs whose stock on hand is under their safety stock, whether or not orders are coming, as the inventory balances count them. Items to reorder by stock position are counted apart, as on the reorder list.': '现有库存低于安全库存的 SKU，不论是否有在途采购，与库存查询的计数一致。按库存头寸需要补货的物料另行计数，与补货清单一致。',
   '{n} covered by open orders': '其中 {n} 个已有在途采购覆盖',
   'Purchases and sales by month': '每月采购与销售金额',
   'Committed purchase orders and confirmed sales orders in range, by order date. The two are shown side by side, never added.': '当前范围内的已承诺采购订单和已确认销售订单，按订单日期统计。两者并列显示，不相加。',
@@ -218,16 +218,21 @@ export function analyticsCopy(value: string, language: string) {
 
 // Whole sentences with figures in them, as [English, Chinese] templates, so a
 // sentence is never put together from translated fragments. A key ending in
-// "One" is the form for a count of 1; the caller formats the figures.
+// "One" is the form for a count of 1; the caller formats the figures. A key
+// ending in "All" is for a list drawn whole, where `shown` repeats `total`.
 const SENTENCES: Record<string, [string, string]> = {
   detailCount: ['Showing {shown} of {total} records', '显示 {shown} 条，共 {total} 条记录'],
   detailCountOne: ['Showing {shown} of 1 record', '显示 {shown} 条，共 1 条记录'],
+  detailCountAll: ['{total} records', '共 {total} 条记录'],
+  detailCountAllOne: ['1 record', '共 1 条记录'],
   partialToDate: ['{month} runs to today, so it is not a whole month.', '{month} 为本月至今的数据，不是完整月份。'],
   partialRange: ['Only part of {months} is in the selected range.', '{months} 只有部分日期在所选范围内。'],
 };
 export function analyticsSentence(key: string, language: string, values: Record<string, string | number> = {}, count?: number) {
-  const one = `${key}One`;
-  const pair = SENTENCES[count === 1 && SENTENCES[one] ? one : key];
+  const all = `${key}All`;
+  const form = SENTENCES[all] && values.shown === values.total ? all : key;
+  const one = `${form}One`;
+  const pair = SENTENCES[count === 1 && SENTENCES[one] ? one : form];
   if (!pair) return key;
   return Object.entries(values).reduce((text, [name, value]) => text.split(`{${name}}`).join(String(value)), pair[language === 'zh-CN' ? 1 : 0]);
 }

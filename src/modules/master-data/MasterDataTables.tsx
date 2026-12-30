@@ -1,4 +1,4 @@
-import { A, Chip } from "../../components/ui";
+import { A } from "../../components/ui";
 import {
   listTableCardsRef,
   tableBodyTextClass,
@@ -11,14 +11,16 @@ import {
 } from "../../components/ui/workbenchTable";
 import type { PaymentTerm, TaxCode, WarehouseBin } from "../../types/scm";
 import type { MasterDataTableTab } from "./Page";
+import type { MasterDataSnapshot } from "./api";
+import { partiesOnTerm, type Party } from "./paymentTermUse";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { RecordCell, StatusChip, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import { dueDateRule, NOT_PROVIDED, orNotProvided, formatPercent, taxTypeLabel, useMasterDataCopy } from "./masterDataCopy";
 
-function statusStyle(status: string) {
-  if (["启用", "已认证", "可用"].includes(status)) return { color: A.green, bg: "#f0faf4" };
-  if (["停用", "冻结", "高"].includes(status)) return { color: A.red, bg: "#fff1f0" };
-  return { color: A.orange, bg: "#fff8f0" };
+// Fine is a dot and a word; only what needs a look is a coloured label.
+function qaTone(status: string) {
+  if (["启用", "已认证", "可用"].includes(status)) return "success" as const;
+  return ["停用", "冻结", "高"].includes(status) ? "danger" as const : "warning" as const;
 }
 
 // A record in use is the usual case, so only one that is not says so.
@@ -49,11 +51,15 @@ export default function MasterDataTables({
   warehouses,
   taxCodes,
   paymentTerms,
+  suppliers,
+  customers,
 }: {
   tab: Exclude<MasterDataTableTab, "items" | "suppliers">;
   warehouses: WarehouseBin[];
   taxCodes: TaxCode[];
   paymentTerms: PaymentTerm[];
+  suppliers: MasterDataSnapshot["suppliers"];
+  customers: MasterDataSnapshot["customers"];
 }) {
   const { copy, language, locale } = useMasterDataCopy();
 
@@ -69,7 +75,7 @@ export default function MasterDataTables({
       { label: "Capacity", show: has((item) => item.capacity), className: tdNumericClass, cell: (item) => item.capacity ? item.capacity.toLocaleString(locale) : NOT_PROVIDED },
       { label: "Utilization", show: has((item) => item.capacity), className: tdNumericClass, cell: (item) => item.capacity ? <span style={{ color: item.utilization > 0.85 ? A.red : A.label }}>{formatPercent(item.utilization, locale)}</span> : NOT_PROVIDED },
       { label: "Temperature requirement", show: has((item) => item.temperatureRequirement), cell: (item) => orNotProvided(item.temperatureRequirement) },
-      { label: "QA status", show: true, cell: (item) => { const style = statusStyle(item.qaStatus); return <Chip label={item.qaStatus} color={style.color} bg={style.bg} />; } },
+      { label: "QA status", show: true, cell: (item) => <StatusChip label={copy(item.qaStatus)} tone={qaTone(item.qaStatus)} /> },
       { label: "Available", show: warehouses.some((item) => !item.available), cell: (item) => <BoolText value={item.available} /> },
       { label: "Owner", show: has((item) => item.owner), cell: (item) => orNotProvided(item.owner) },
     ];
@@ -79,7 +85,7 @@ export default function MasterDataTables({
         <table className={shown.length > 7 ? tableMinSmClass : `w-full text-left ${tableBodyTextClass}`}>
           <HeaderRow labels={shown.map((column) => column.label)} />
           <tbody>{warehouses.map((item, index) => (
-            <tr key={`${item.warehouseCode}-${item.bin}`} style={{ borderBottom: index < warehouses.length - 1 ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
+            <tr key={`${item.warehouseCode}-${item.bin}`} className={listRowClass} style={listRowStyle(index, warehouses.length)}>
               {shown.map((column) => <td key={column.label} className={column.className || tdNowrapClass} style={column.className ? undefined : { color: A.sub }}>{column.cell(item)}</td>)}
             </tr>
           ))}</tbody>
@@ -112,10 +118,15 @@ export default function MasterDataTables({
     );
   }
 
+  // The due date rule says the days, so they have no column of their own; who
+  // is on the term says what it is for.
+  const discounts = paymentTerms.some((item) => item.discountRule);
+  const sides: Array<{ label: string; parties: Party[] }> = [{ label: "Suppliers", parties: suppliers }, { label: "Customers", parties: customers }];
+  const users = sides.filter(({ parties }) => paymentTerms.some((item) => partiesOnTerm(item, parties).length));
   return (
     <div className={tableScrollClass} ref={listTableCardsRef}>
       <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
-        <HeaderRow labels={["Payment term", "Net days", "Discount rule", "Due date rule"]} />
+        <HeaderRow labels={["Payment term", "Due date rule", ...(discounts ? ["Discount rule"] : []), ...users.map(({ label }) => label)]} />
         <tbody>{paymentTerms.map((item, index) => (
             <tr key={item.code} className={listRowClass} style={listRowStyle(index, paymentTerms.length)}>
               <td className={`${tdNameClass} w-full max-w-0`}>
@@ -124,9 +135,9 @@ export default function MasterDataTables({
                   <OffChip status={item.status} />
                 </RecordCell>
               </td>
-              <td className={tdNumericClass} style={{ color: A.sub }}>{item.netDays}</td>
-              <td className={tdNowrapClass} style={{ color: A.sub }}>{orNotProvided(item.discountRule)}</td>
               <td className={tdNowrapClass} style={{ color: A.sub }}>{item.dueDateRule || dueDateRule(item.netDays, language)}</td>
+              {discounts && <td className={tdNowrapClass} style={{ color: A.sub }}>{orNotProvided(item.discountRule)}</td>}
+              {users.map(({ label, parties }) => <td key={label} className={tdNumericClass}>{partiesOnTerm(item, parties).length.toLocaleString(locale)}</td>)}
             </tr>
         ))}</tbody>
       </table>

@@ -93,13 +93,11 @@ test("planned Supplier progresses draft to submitted revisions with one idempote
   await expect(page.getByLabel("提交模式", { exact: true })).toHaveCount(0);
   // The dialog names the supplier and the RFQ, never the supplier's id.
   const dialog = page.getByRole("dialog", { name: "录入报价" });
-  await expect(dialog).toContainText("草稿不算供应商已报价，提交后才算。");
   await expect(dialog).not.toContainText(SUPPLIER_B);
-  // A first response starts from the RFQ's requested quantities, labelled as
-  // such; prices are never prefilled.
+  // A first response starts from the RFQ's requested quantities; prices are
+  // never prefilled.
   const firstRow = page.getByTestId(`rfq-response-editor-line-${LINE_1}`);
   await expect(firstRow.getByLabel(`报价数量 ${lineName(LINE_1)}`)).not.toHaveValue("");
-  await expect(page.getByTestId(`rfq-response-prefill-quantity-${LINE_1}`)).toHaveText("来自询价单");
   await expect(firstRow.getByLabel(`单价 ${lineName(LINE_1)}`)).toHaveValue("");
   await expect(page.getByTestId("rfq-response-total")).toContainText("—");
   await selectLine(page, LINE_1, "10.0000", "12.3456");

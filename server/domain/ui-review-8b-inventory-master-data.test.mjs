@@ -95,11 +95,15 @@ test('the item page shows stock per warehouse, recent movements and orders still
   assert.match(items, /<ItemStockAndOrders itemId=\{selected\.itemId\} sku=\{selected\.sku\} baseUnit=\{selected\.baseUnit\} \/>/)
   const panel = read('src/modules/master-data/ItemStockAndOrders.tsx')
   assert.match(panel, /`\/api\/inventory\/balances\?sku=\$\{key\}&page=\$\{page\}&pageSize=200`/)
-  assert.match(panel, /`\/api\/inventory\/movements\?sku=\$\{key\}&page=1&pageSize=\$\{RECENT\}&sort=occurredAt&direction=desc`/)
+  // The movements are one card, on the item's page and on the warehouse's.
+  assert.match(panel, /<RecentMovements by="sku" value=\{sku\}/)
+  const moves = read('src/components/business/RecentMovements.tsx')
+  assert.match(moves, /const filter = `\$\{by\}=\$\{encodeURIComponent\(value\)\}`/)
+  assert.match(moves, /`\/api\/inventory\/movements\?\$\{filter\}&page=1&pageSize=\$\{RECENT\}&sort=occurredAt&direction=desc`/)
+  assert.match(moves, /`\/app\/inventory\/movements\?\$\{filter\}`/)
   assert.match(panel, /`\/api\/sales-demand\/orders\?sku=\$\{key\}&orderStatus=\$\{status\}&limit=\$\{RECENT\}`/)
   // The list pages' own filters.
   assert.match(panel, /`\/app\/inventory\/stock\?sku=\$\{encodeURIComponent\(sku\)\}`/)
-  assert.match(panel, /`\/app\/inventory\/movements\?sku=\$\{encodeURIComponent\(sku\)\}`/)
   assert.match(panel, /`\/app\/procurement\/orders\?item=\$\{encodeURIComponent\(sku\)\}&status=open`/)
   assert.match(panel, /if \(!canReadOrders\) \{ setOrders\(\{ state: "hidden", rows: \[\] \}\); return; \}/)
 })

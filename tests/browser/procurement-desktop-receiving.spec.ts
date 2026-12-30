@@ -94,6 +94,12 @@ test('a manager receives an issued purchase order on the desktop and posts the r
 
   await page.goto('/app/procurement/receiving')
   const row = page.getByTestId('receiving-record-list').locator('tr', { hasText: receipts[0].documentNumber })
+  // A receipt is found by what came in, too.
+  const search = page.getByPlaceholder('Receipt, order, supplier or item')
+  await search.fill('no-such-item')
+  await expect(row).toHaveCount(0)
+  await search.fill('browser-sku')
+  await expect(row).toBeVisible()
   await expect(row).toBeVisible()
   await expect(row.getByTestId('receipt-posting-status')).toHaveText('Posted')
   await expect(row).toContainText('Browser Warehouse')

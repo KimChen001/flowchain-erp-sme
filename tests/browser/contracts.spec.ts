@@ -140,7 +140,7 @@ test("a manager records a draft, activates it and adds the signed file; Ending s
   // The list: cards, the search card and the table.
   await page.goto("/app/contracts/list");
   await page.getByLabel("Search contracts", { exact: true }).fill(stamp);
-  await expect(page.getByTestId("contracts-count")).toHaveText("1 contract, 1 shown");
+  await expect(page.getByTestId("contracts-count")).toHaveText("1 contract");
   await expect(page.getByTestId("contract-row")).toHaveCount(1);
   await page.getByLabel("State filter", { exact: true }).selectOption("draft");
   await expect(page.getByTestId("contracts-empty")).toContainText("No contracts match these filters");

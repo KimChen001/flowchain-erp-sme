@@ -24,14 +24,24 @@ test('the assistant has one entry, its floating button', async () => {
   assert.match(panel, /data-testid="ai-assistant-toggle"/)
 })
 
-test('the public data note keeps to one line until it is opened (owner 11/13)', async () => {
+test('the public data note takes no room on a page: the header opens it in a dialog', async () => {
   const note = await read('src/app/PublicDataNote.tsx')
-  assert.ok(note.includes('<p className={open ? undefined : "truncate"}'))
-  // It stands on Today only; the header's label opens it on any page (owner 12/26).
-  assert.ok(note.includes('if (!asked && (!home || hidden)) return null;'))
-  assert.ok(note.includes('className={`flex gap-2.5 ${open ? "items-start" : "items-center"}`}'))
-  // "What is assumed" sits on the same line, before the hide button.
-  assert.ok(note.includes('className="shrink-0 whitespace-nowrap text-xs font-semibold text-sky-800'))
+  assert.match(note, /<Modal open onClose=\{onClose\} title=\{t\("publicData\.title"\)\}/)
+  assert.doesNotMatch(note, /bg-sky-|localStorage/)
+  const app = await read('src/app/FlowChainApp.tsx')
+  assert.match(app, /onClick=\{\(\) => setPublicDataOpen\(true\)\}/)
+  assert.equal(app.match(/<PublicDataNoteDialog /g)?.length, 1)
+})
+
+test('the sidebar and the top bar carry names only, with no colour where nothing needs handling', async () => {
+  const app = await read('src/app/FlowChainApp.tsx')
+  const sidebar = app.slice(app.indexOf('function renderNavigation('), app.indexOf('function handleLogin('))
+  assert.doesNotMatch(sidebar, /AI-powered|nav\.primary"\)\}<|bg-blue-/)
+  // A part still in beta says so in the grey of the other names.
+  assert.match(sidebar, /style=\{\{ color: A\.sidebarSub \}\}>\s*\{t\("capability\.beta"\)\}/)
+  const header = app.slice(app.indexOf('data-testid="mobile-navigation-toggle"'), app.indexOf('data-testid="open-search"'))
+  assert.doesNotMatch(header, /bg-(?:amber|sky)-/)
+  assert.match(header, /"Local development" : "本地开发"/)
 })
 
 test('a page its tab already names is read out, not drawn again (owner 11/13, 12/26)', async () => {
@@ -87,18 +97,17 @@ test('a page that is not available here always offers a way on', async () => {
   assert.match(app, /"You have access, but this feature is turned off for this workspace\."[^\n]*\n\s*\{blockedRouteLinks\(activeRoute\)\}/)
 })
 
-test('shared list and form buttons are 36 px tall on a phone, and one result reads as one', async () => {
+test('shared list and form buttons are 36 px tall on a phone, and a list of one page has no pager', async () => {
   const list = await read('src/components/ui/listLayout.tsx')
   for (const tone of ['bg-slate-50', 'bg-blue-50', 'bg-blue-600']) assert.ok(list.includes(`inline-flex h-8 items-center gap-1.5 rounded-lg ${tone} px-3 max-sm:h-9`), tone)
   const form = await read('src/components/ui/formLayout.tsx')
   assert.ok(form.includes('text-blue-600 hover:underline max-sm:min-h-9'), 'back link')
   assert.ok(/aria-label=\{remove\.label\}[\s\S]{0,400}?max-sm:flex max-sm:h-9 max-sm:w-9/.test(form), 'line remove button')
-  const note = await read('src/app/PublicDataNote.tsx')
-  assert.ok(note.includes('hover:underline max-sm:min-h-9'), 'what is assumed')
-  assert.ok(note.includes('hover:text-slate-800 max-sm:flex max-sm:h-9 max-sm:w-9'), 'hide')
+  assert.match(await read('src/app/FlowChainApp.tsx'), /data-testid="public-data-pill"\s+aria-haspopup="dialog"\s+className="[^"]*max-sm:h-9 max-sm:w-9/)
   const pager = await read('src/modules/procurement/listPaging.tsx')
-  assert.ok(pager.includes('pageOne: ["Page 1 of 1 · 1 result", "第 1 / 1 页 · 共 1 条"]'))
-  assert.ok(pager.includes('{total === 1 ? say("pageOne") :'))
+  // "Page 1 of 1" between two buttons that do nothing told a reader nothing;
+  // a page past the last one keeps the way back.
+  assert.ok(pager.includes('if (total <= 0 || (pages === 1 && page <= 1)) return null'))
 })
 
 test("a customer's issued invoices read where their payment stands, as on the invoice page", async () => {
@@ -123,11 +132,7 @@ test('close buttons and a record page trail are 36 px tall on a phone', async ()
   assert.match(await read('src/components/navigation/AppBreadcrumb.tsx'), /rounded max-sm:min-h-9/)
 })
 
-test('an icon beside wrapping text keeps its size, and the sidebar line leaves no single character over', async () => {
+test('an icon beside wrapping text keeps its size', async () => {
   const theme = await read('src/styles/theme.css')
   assert.match(theme, /svg\.lucide \{\s*flex-shrink: 0;\s*\}/)
-  const app = await read('src/app/FlowChainApp.tsx')
-  assert.ok(app.includes('<div className="fc-caption mt-1 break-keep [text-wrap:balance]"'))
-  assert.ok(app.includes(': PRODUCT_TAGLINE_SIDEBAR}'))
-  assert.ok((await read('src/lib/constants.ts')).includes('PRODUCT_TAGLINE.replace("与", "与\\u200b")'))
 })

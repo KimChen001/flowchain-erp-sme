@@ -64,7 +64,7 @@ test("the lists of a 750 px window fit it, and a click anywhere on a row opens i
   await page.setViewportSize({ width: 750, height: 900 });
   for (const list of [
     ...["requests", "orders", "rfq", "receiving", "three-way-match", "bills"].map((name) => `procurement/${name}`),
-    "inventory/stock", "inventory/warnings", "inventory/movements",
+    "inventory/stock", "inventory/movements",
   ]) {
     await page.goto(`/app/${list}`);
     const table = page.locator("main table[data-list-cards]").first();

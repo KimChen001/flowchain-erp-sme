@@ -26,7 +26,7 @@ const zh: Record<string, string> = {
   'Owner': '负责人', 'All owners': '全部负责人', 'Mine': '我负责的', 'No owner': '无负责人', 'Owner filter': '负责人筛选',
   'Supplier': '供应商', 'All suppliers': '全部供应商', 'Supplier filter': '供应商筛选', 'Reset': '重置', 'Refresh': '刷新',
   // List card and table.
-  'Contract list': '合同列表', '{total} contracts, {shown} shown': '共 {total} 份合同，当前显示 {shown} 份', '1 contract, {shown} shown': '共 1 份合同，当前显示 {shown} 份',
+  'Contract list': '合同列表', '{total} contracts': '共 {total} 份合同', '1 contract': '共 1 份合同', '{total} contracts, {shown} shown': '共 {total} 份合同，当前显示 {shown} 份', '1 contract, {shown} shown': '共 1 份合同，当前显示 {shown} 份',
   'Number': '合同编号', 'Title': '标题', 'Start': '开始', 'End': '结束', 'Key date': '关键日期', 'Status': '合同状态', 'Actions': '操作',
   'Open': '打开', 'Edit': '编辑',
   'No contracts yet': '暂无合同', 'Record a signed agreement to track its dates.': '记录一份已签署的协议，即可跟踪其关键日期。',

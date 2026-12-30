@@ -423,9 +423,8 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   // payment, and never says "No action is available" next to an action.
   await expect(page.getByTestId("customer-invoice-pay")).toHaveText(/^(Record payment received|登记收款)$/);
   await expect(page.getByTestId("customer-invoice-actions")).not.toContainText(/当前状态下没有可执行的操作|No action is available/);
-  // Issued and nothing received: the header reads To be paid, and Overdue past its due date.
-  await expect(page.getByTestId("customer-invoice-status")).toContainText(/To be paid|待收款/);
-  await expect(page.getByTestId("customer-invoice-status")).toContainText(/Overdue|已逾期/);
+  // Issued and nothing received, past its due date: one status, Overdue.
+  await expect(page.getByTestId("customer-invoice-status")).toHaveText(/^(Overdue|已逾期)$/);
   const uiIssued = await api(
     request,
     manager.token,
@@ -538,8 +537,8 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await expect(payables.getByTestId("payable-metrics").getByRole("link")).toHaveCount(4);
   await expect(payables.getByRole("columnheader")).toHaveCount(4);
   await expect(payables.getByTestId("payable-row").filter({ hasText: "SUP-INV-BROWSER-EXACT" }).getByRole("link", { name: "SUP-INV-BROWSER-EXACT" })).toBeVisible();
-  // A row nobody has paid on reads "To pay", as the card above and its invoice do.
-  await expect(payables.getByTestId("payable-row").filter({ hasText: "SUP-INV-BROWSER-VARIANCE" })).toContainText(/To pay|待付款/);
+  // A row nobody has paid on, past its 2026-07-10 due date, reads "Overdue" and nothing beside it.
+  await expect(payables.getByTestId("payable-row").filter({ hasText: "SUP-INV-BROWSER-VARIANCE" }).getByRole("cell").last()).toHaveText(/^(Overdue|已逾期)$/);
   // Its own AP- number still finds it.
   const payableSearch = payables.getByRole("searchbox", { name: /^(Search|搜索)$/ });
   // The list follows the box as one types.

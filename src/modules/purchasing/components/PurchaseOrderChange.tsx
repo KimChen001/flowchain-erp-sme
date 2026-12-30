@@ -179,7 +179,7 @@ export function PurchaseOrderChangeDialog({ poId, number, start, keyFor, onClose
 
   const refusal = (key: string) => refused?.line === key ? <p className="mt-2 text-xs text-red-700" role="alert" data-testid="po-change-refused">{refused.text}</p> : null;
   const grid = `mt-2 grid grid-cols-1 gap-3 ${pricesHidden ? "" : "sm:grid-cols-2"}`;
-  const iconButton = "flex h-7 w-7 items-center justify-center rounded-md text-red-600 hover:bg-red-50 max-sm:h-9 max-sm:w-9";
+  const iconButton = "flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 max-sm:h-9 max-sm:w-9";
   return (
     <Modal
       open

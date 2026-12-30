@@ -1,9 +1,10 @@
-import React from "react";
+import React, { useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { AlertCircle, ArrowLeft, Trash2 } from "lucide-react";
 import { A, Card, inputStyle } from "./index";
 import { listButtonClass } from "./listLayout";
 import { useI18n } from "../../i18n/I18n";
+import { useFormGuard } from "../navigation/UnsavedChangesProvider";
 
 // The entry form standard. The purchase request, sales order, goods receipt,
 // supplier invoice, supplier, item and customer forms follow it, and so should any new form
@@ -255,6 +256,13 @@ export function FormActionBar({ onCancel, draft, submit, message, messageTestId,
 }) {
   const say = useFormCopy();
   const busy = Boolean(draft?.busy || submit.busy);
+  // What was typed is asked about before Cancel, a link or Back drops it.
+  const bar = useRef<HTMLDivElement>(null);
+  const mayLeave = useFormGuard(() => {
+    let form = bar.current?.parentElement || null;
+    while (form && !form.querySelector("input, select, textarea")) form = form.parentElement;
+    return form;
+  }, { busy, failed: Boolean(message), off: inCard });
   const button = (action: FormAction, primary: boolean) => (
     <button
       type="button"
@@ -276,7 +284,7 @@ export function FormActionBar({ onCancel, draft, submit, message, messageTestId,
         </div>
       )}
       <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-        <button type="button" disabled={busy} onClick={onCancel} className={`${listButtonClass.secondary} disabled:opacity-60`}>{say("cancel")}</button>
+        <button type="button" disabled={busy} onClick={() => void mayLeave().then((leave) => { if (leave) onCancel(); })} className={`${listButtonClass.secondary} disabled:opacity-60`}>{say("cancel")}</button>
         {draft && button(draft, false)}
         {button(submit, true)}
       </div>
@@ -285,7 +293,7 @@ export function FormActionBar({ onCancel, draft, submit, message, messageTestId,
   if (inCard) return <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid={testId}>{content}</div>;
   return (
     // Above a line table's header (z 31, theme.css), below an open picker (35).
-    <div className="form-action-bar sticky bottom-0 z-[32] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-white p-3 shadow-sm sm:px-4" style={{ borderColor: A.border, "--form-action-bar-page": A.bg } as React.CSSProperties} data-testid={testId}>
+    <div ref={bar} className="form-action-bar sticky bottom-0 z-[32] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-white p-3 shadow-sm sm:px-4" style={{ borderColor: A.border, "--form-action-bar-page": A.bg } as React.CSSProperties} data-testid={testId}>
       {content}
     </div>
   );

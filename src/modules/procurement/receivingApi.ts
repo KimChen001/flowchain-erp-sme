@@ -18,13 +18,16 @@ export type ReceiptListItem = ReceiptSummary & {
   supplierName?: string | null; receiver?: string | null; currency?: string | null;
   warehouse?: ReceivingWarehouse | null; arrivedAt?: string | null; postedAt?: string | null; createdAt?: string | null;
   lineCount: number; acceptedQuantity: string; rejectedQuantity: string;
+  // The SKUs on the receipt with their names, for the search box to look in.
+  itemText: string;
 };
 
 const json = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) });
 
 export const receivingApi = {
   list: (purchaseOrderId?: string) =>
-    apiJson<{ items: ReceiptListItem[] }>(`/api/procurement/receiving${purchaseOrderId ? `?poId=${encodeURIComponent(purchaseOrderId)}` : ""}`).then((payload) => payload.items || []),
+    apiJson<{ items: Array<ReceiptListItem & { skus?: string[] }>; itemNames?: Record<string, string> }>(`/api/procurement/receiving${purchaseOrderId ? `?poId=${encodeURIComponent(purchaseOrderId)}` : ""}`)
+      .then((payload) => (payload.items || []).map((row) => ({ ...row, itemText: (row.skus || []).map((sku) => `${sku} ${payload.itemNames?.[sku] || ""}`).join("\n") }))),
   receivableLines: (purchaseOrderId: string) =>
     apiJson<{ purchaseOrder: ReceivablePurchaseOrder; warehouses: ReceivingWarehouse[] }>(`/api/procurement/purchase-orders/${encodeURIComponent(purchaseOrderId)}/receivable-lines`),
   create: (purchaseOrderId: string, input: ReceiptInput, idempotencyKey: string) =>

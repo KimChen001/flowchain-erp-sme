@@ -47,3 +47,13 @@ test('the bar says in words how far the position is from the reorder point, in b
   // The drawing itself is left out for a screen reader.
   assert.match(bar, /aria-hidden="true"/)
 })
+
+test('orange marks what is due now and what was left out of the count, and nothing else on a line', () => {
+  const bar = between('function PositionBar', 'function Fact')
+  assert.equal(bar.match(/A\.orange/g).length, 1, 'the bar itself')
+  const line = between('className="fc-task-line fc-stock-line"', '<Reveal open={open}>')
+  assert.match(line, /COUNTED_FLAGS\.has\(flag\.code\) \? A\.sub : A\.orange/)
+  assert.match(page, /COUNTED_FLAGS = new Set\(\["po_line_late", "po_line_no_due_day"\]\)/)
+  // Fifty lines with the same step: words, a button once the line is pointed at.
+  assert.match(theme, /\.fc-stock-line \.fc-task-act > a \{ background: transparent; \}/)
+})

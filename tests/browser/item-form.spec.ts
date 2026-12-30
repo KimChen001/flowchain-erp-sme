@@ -75,6 +75,22 @@ test('a new item is refused field by field, then saved, opened and edited', asyn
   await form.getByTestId('item-field-baseUnit').fill('pcs');
   await form.getByTestId('item-save').click();
   await expect(form.getByText('This SKU is already in use.', { exact: true })).toBeVisible();
+  // What was typed is not dropped without a word: Cancel and a link ask
+  // (Back: customer-form.spec.ts, whose form has an address).
+  const leaving = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(leaving).toContainText('What you entered here will be lost.');
+  await leaving.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(form.getByTestId('item-field-itemName')).toHaveValue('Another valve');
+  await page.getByRole('navigation').getByRole('button', { name: 'Reports' }).first().click();
+  await expect(leaving).toBeVisible();
+  await leaving.getByRole('button', { name: 'Keep editing' }).click();
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await leaving.getByRole('button', { name: 'Discard changes' }).click();
+  await expect(form).toHaveCount(0);
+  await expect(leaving).toHaveCount(0);
+  // An untouched form closes at once.
+  await page.getByRole('button', { name: 'New item', exact: true }).click();
   await form.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(form).toHaveCount(0);
 
