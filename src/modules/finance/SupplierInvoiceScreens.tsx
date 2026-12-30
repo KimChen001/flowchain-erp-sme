@@ -24,7 +24,7 @@ import { documentNumberFor, rememberDocumentNumbers, useDocumentNumber } from ".
 import { BackToListLink, backLinkClass } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
-import { knownCodeText } from "../../lib/apiErrorText";
+import { refusalText } from "../../lib/refusalText";
 
 const REFUSALS: Record<string, readonly [string, string]> = {
   FINANCE_VERSION_CONFLICT: ["This record was changed by someone else. Refresh and try again.", "该记录已被他人修改，请刷新后重试。"],
@@ -46,7 +46,7 @@ const REFUSALS: Record<string, readonly [string, string]> = {
   SUPPLIER_INVOICE_RECEIPT_SHORT: ["A line invoices more than the receipt has left to invoice; the three-way match will show the difference.", "某一行的开票数量超过收货单剩余可开票数量，三单匹配会显示差异。"],
   RECEIVING_DOCUMENT_NOT_FOUND: ["Choose a posted receipt of this purchase order.", "请选择该采购订单下已过账的收货单。"],
 };
-const issueText = (issue: { code?: string; message?: string }, language: string) => (language === "en-US" ? issue.message : (issue.code && REFUSALS[issue.code]?.[1]) || knownCodeText(issue.code, language) || issue.message) || "";
+const issueText = (issue: { code?: string; message?: string }, language: string) => (issue.code && REFUSALS[issue.code] ? (language === "en-US" ? issue.message || REFUSALS[issue.code][0] : REFUSALS[issue.code][1]) : refusalText(issue, language));
 
 // A header fact, as OverviewFields draws one (components/document/DocumentShell.tsx).
 const FACT_LABEL = "fc-caption font-medium";

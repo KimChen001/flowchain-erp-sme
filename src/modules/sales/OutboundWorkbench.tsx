@@ -35,6 +35,7 @@ import {
   unitsToPlain,
 } from "./salesOrderFacts";
 import { ApiError, apiJson } from "../../lib/api-client";
+import { refusalText } from "../../lib/refusalText";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { fetchAllListRows } from "../../lib/listExport";
 import { useI18n } from "../../i18n/I18n";
@@ -521,10 +522,10 @@ function errorMessage(error: unknown) {
   if (error.status === 409) return "记录已被他人修改，请刷新后重试。";
   return "操作未完成，请刷新后重试。";
 }
-// A preview's blocking issue in the interface language when its code is known;
-// otherwise the server's message as sent.
+// A preview's blocking issue in the interface language: this page's words for
+// its code, then the shared ones.
 const issueMessage = (issue: { code: string; message: string }) =>
-  codeMessages[issue.code] ? copy(codeMessages[issue.code]) : issue.message;
+  codeMessages[issue.code] ? copy(codeMessages[issue.code]) : refusalText(issue, activeLanguage);
 // Also what the order's card in the chat says (SalesOrderActionsCard.tsx).
 export const outboundCodeText = (code: string | undefined, language: string): string | undefined => {
   const text = code ? codeMessages[code] : undefined;
