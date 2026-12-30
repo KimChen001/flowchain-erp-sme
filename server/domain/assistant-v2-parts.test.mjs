@@ -325,7 +325,7 @@ test('a named item arrives ticked; a missing price, a masked price or an unclear
   assert.equal(count(ready, /data-checked="true"/g), 1)
   assert.match(ready, /data-testid="ai-v2-pr-create" data-primary="true"[^>]*>Create draft request \(1 line\)</)
   assert.doesNotMatch(ready, /data-testid="ai-v2-pr-create" data-primary="true" disabled=""/)
-  for (const text of ['Acme Packaging (preferred)', 'Lead time 14 days', 'Stock runs short in week of Nov 16, 2026', '$0.42', 'Reference price', 'Main warehouse', 'You asked for this']) assert.ok(ready.includes(text), text)
+  for (const text of ['Preferred supplier', 'Lead time 14 days', 'Stock runs short in week of Nov 16, 2026', '$0.42', 'Reference price', 'Main warehouse', 'You asked for this']) assert.ok(ready.includes(text), text)
 
   const missing = client.form({ props: named({ estimatedUnitPrice: { value: null, currency: null, source: 'missing' } }) })
   assert.match(missing, /data-testid="ai-v2-pr-create" data-primary="true" disabled=""/)
@@ -351,13 +351,19 @@ test('every field of a ticked line says where its value came from', async () => 
   const chip = (markup, field) => fieldsOf(markup).find(([name]) => name === field)[1].match(/data-testid="ai-v2-pr-source"[^>]*>([^<]+)</)?.[1]
   const ready = client.form({ props: named({}) })
   const fields = fieldsOf(ready)
-  assert.deepEqual(fields.map(([field]) => field), ['quantity', 'supplier', 'needBy', 'price', 'warehouse'])
+  assert.deepEqual(fields.map(([field]) => field), ['quantity', 'needBy', 'supplier', 'price', 'warehouse'])
   for (const [field, block] of fields) assert.equal(count(block, /data-testid="ai-v2-pr-source"/g), 1, field)
   assert.deepEqual(['quantity', 'supplier', 'needBy', 'price', 'warehouse'].map((field) => chip(ready, field)), ['You asked for this', 'Preferred supplier', 'Lead time 14 days', 'Reference price', 'Item default'])
   const other = client.form({ props: named({ supplier: { id: 'sup_3', name: 'Acme Packaging', source: 'only_approved' }, needByDate: { value: '2026-11-03', source: 'today', leadTimeDays: null } }) })
   assert.deepEqual([chip(other, 'supplier'), chip(other, 'needBy')], ['Only approved supplier', 'Today (no lead time recorded)'])
   const asked = client.form({ props: named({ supplier: { id: 'sup_3', name: 'Acme Packaging', source: 'user_named' }, needByDate: { value: '2026-11-30', source: 'user_named', leadTimeDays: 14 } }) })
   assert.deepEqual([chip(asked, 'supplier'), chip(asked, 'needBy')], ['You asked for this', 'You asked for this'])
+  // Where a value came from is plain text; only a date past the short week is a coloured label.
+  assert.doesNotMatch(ready.replace(/data-testid="ai-v2-pr-short-week"[^>]*>/g, ''), /rounded-full/)
+  // The choices mark the preferred supplier once there is one to tell it from.
+  assert.doesNotMatch(ready, /Acme Packaging \(preferred\)/)
+  const two = client.form({ props: named({ suppliers: [{ id: 'sup_3', name: 'Acme Packaging', preferred: true }, { id: 'sup_4', name: 'Delta Packaging', preferred: false }] }) })
+  assert.match(two, />Acme Packaging \(preferred\)<\/option>/)
   const chinese = client.form({ props: named({}), language: 'zh-CN' })
   for (const text of ['首选供应商', '物料默认仓库', '按你的要求']) assert.ok(chinese.includes(text), text)
 })
@@ -877,6 +883,17 @@ test('a table cut by its tool says how many it shows of how many', async () => {
   assert.doesNotMatch(markup, /Show all 10/)
   const zh = client.answer({ parts: [ui('p1', 'table', { columns: [{ code: 'order', kind: 'ref' }], rows, total: 18, more: true })], language: 'zh-CN' })
   assert.ok(zh.includes('显示 18 条中的 10 条') && zh.includes('再显示 5 条'))
+  // "Show all 18" already says how many: no second count beside it.
+  const listed = client.answer({ parts: [ui('p1', 'table', { columns: [{ code: 'order', kind: 'ref' }], rows: rows.slice(0, 3), total: 18, more: true, listRoute: { moduleId: 'procurement:orders' } })], onNavigate: () => {} })
+  assert.match(listed, /data-testid="ai-v2-show-all"[^>]*>Show all 18</)
+  assert.doesNotMatch(listed, /ai-v2-table-count/)
+})
+
+test('a list of records links the record each line opens with, also one the answer named before', async () => {
+  const client = await loadClient()
+  const refs = [ref('purchase_order', 'PO-020'), ref('purchase_order', 'PO-021')]
+  const markup = client.answer({ parts: [{ id: 'p1', type: 'text', refs, text: 'Chase PO-020 first.\n\n- **PO-020 (Acme)**: 6 days late, unlike PO-021.\n- PO-021: 2 days late, after PO-020.' }], onNavigate: () => {} })
+  assert.deepEqual([...markup.matchAll(/data-testid="ai-record-chip"[^>]*data-business-id="([^"]+)"/g)].map((match) => match[1]), ['PO-020', 'PO-020', 'PO-021', 'PO-021'])
 })
 
 test('with buttons to pick from, the text tells the user to pick no more', async () => {

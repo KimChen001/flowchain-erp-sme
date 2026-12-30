@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ShieldCheck, ThumbsDown, ThumbsUp } from "lucide-react";
+import { ChevronDown, ShieldCheck, ThumbsDown, ThumbsUp } from "lucide-react";
 import { A } from "../../../components/ui";
 import { apiJson } from "../../../lib/api-client";
 import type { TranslationKey } from "../../../i18n/I18n";
@@ -8,10 +8,9 @@ import type { PartCopy } from "./parts/partKit";
 
 // Under a finished answer (owner 2026-11-13, after SAP's generative AI
 // principles: cite the data, help people check it, and learn from what they
-// mark): one quiet line with what the answer read, as of which day, how many
-// of its facts the server found in the records and how many it worked out
-// from them; and a thumbs up
-// or down. A down asks what was wrong (POST /api/ai-runtime/feedback).
+// mark): one quiet line with what the answer read and as of which day, and any
+// fact the server could not find; how many it found in the records and how
+// many it worked out from them open under it. Then a thumbs up or down. A down asks what was wrong (POST /api/ai-runtime/feedback).
 
 const REASONS = ["wrong_figure", "missed_point", "too_long", "wrong_card", "other"] as const;
 type Basis = { sources: string[]; asOf: string | null; figures: number; flagged: number; derived: number; tools: string[] };
@@ -36,18 +35,19 @@ export function AnswerFooter({ message, threadId, messageId, copy }: { message: 
   const [reasons, setReasons] = useState<string[]>([]);
   const [note, setNote] = useState("");
   const [status, setStatus] = useState<"idle" | "sending" | "sent" | "failed">("idle");
-  const sep = copy.language === "zh-CN" ? " · " : " · ";
+  const sep = " · ";
 
   const parts: string[] = [];
   if (basis?.sources.length) parts.push(copy.t("ai.v2.basis.sources", { sources: basis.sources.join(copy.language === "zh-CN" ? "、" : ", ") }));
   if (basis?.sources.length && basis.asOf) parts.push(copy.t("ai.v2.basis.asOf", { date: copy.day(basis.asOf.slice(0, 10)) }));
-  if (basis && basis.figures > 0) {
-    parts.push(basis.flagged > 0
-      ? copy.t("ai.v2.basis.flagged", { n: basis.figures, flagged: basis.flagged })
-      : copy.t(basis.figures === 1 ? "ai.v2.basis.checkedOne" : "ai.v2.basis.checked", { n: basis.figures }));
-  }
+  if (basis && basis.flagged > 0) parts.push(copy.t("ai.v2.basis.flagged", { n: basis.flagged }));
+  const counts: string[] = [];
+  if (basis && basis.figures > 0) counts.push(copy.t(basis.figures === 1 ? "ai.v2.basis.checkedOne" : "ai.v2.basis.checked", { n: basis.figures }));
   // Figures worked out from the answer's own figures, apart from those found (design audit L5-03).
-  if (basis && basis.derived > 0) parts.push(copy.t("ai.v2.basis.derived", { n: basis.derived }));
+  if (basis && basis.derived > 0) counts.push(copy.t("ai.v2.basis.derived", { n: basis.derived }));
+  const line = parts.length ? parts : counts;
+  const more = parts.length ? counts : [];
+  const shield = <ShieldCheck size={12} className="mt-0.5 shrink-0" style={{ color: basis && basis.flagged > 0 ? "#b45309" : A.gray2 }} aria-hidden />;
 
   const send = async (value: "up" | "down", chosen: string[] = [], text = "") => {
     setStatus("sending");
@@ -77,11 +77,17 @@ export function AnswerFooter({ message, threadId, messageId, copy }: { message: 
   return (
     <div data-testid="ai-answer-footer" className="space-y-2">
       <div className="flex items-start gap-2">
-        {parts.length ? (
-          <p data-testid="ai-answer-basis" data-flagged={basis?.flagged || 0} className="flex min-w-0 flex-1 items-start gap-1 text-[11px] leading-4" style={{ color: A.gray1 }}>
-            <ShieldCheck size={12} className="mt-0.5 shrink-0" style={{ color: basis && basis.flagged > 0 ? "#b45309" : A.gray2 }} aria-hidden />
-            <span>{parts.join(sep)}</span>
-          </p>
+        {line.length ? (
+          <div data-testid="ai-answer-basis" data-flagged={basis?.flagged || 0} className="min-w-0 flex-1 text-[11px] leading-4" style={{ color: A.gray1 }}>
+            {more.length ? (
+              <details className="group">
+                <summary className="flex cursor-pointer list-none items-start gap-1 hover:text-slate-700 max-sm:min-h-9 max-sm:items-center [&::-webkit-details-marker]:hidden">
+                  {shield}<span>{line.join(sep)}</span><ChevronDown size={12} className="mt-0.5 shrink-0 transition-transform group-open:rotate-180" aria-hidden />
+                </summary>
+                <p className="pl-4 pt-0.5">{more.join(sep)}</p>
+              </details>
+            ) : <p className="flex items-start gap-1">{shield}<span>{line.join(sep)}</span></p>}
+          </div>
         ) : <span className="flex-1" />}
         <div className="flex shrink-0 items-center gap-0.5">
           {(["up", "down"] as const).map((value) => (
