@@ -518,7 +518,7 @@ export function NewSupplierInvoice() {
             testId="supplier-invoice-receipt"
             label={t("finance.postedReceipt")}
             placeholder={tr("findReceipt")}
-            // "No receipt yet" only when the order has none; with receipts listed, a choice.
+            // "No receipt to invoice" only when the order has none; with receipts listed, a choice.
             empty={receipts.length ? t("finance.chooseReceipt") : poId ? t("finance.noReceiptYet") : "—"}
             value={receiptId}
             options={receipts.map((row) => {
