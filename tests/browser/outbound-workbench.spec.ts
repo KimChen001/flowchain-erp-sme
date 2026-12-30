@@ -76,9 +76,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByLabel("库存余额").selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("4.0000");
   // The preview says what will happen in plain words, not as raw JSON.
-  await expect(page.getByTestId("outbound-preview-result")).toContainText(
-    "将发生的变更",
-  );
   // The unit reads in Chinese: no English unit inside a Chinese sentence.
   await expect(page.getByTestId("outbound-preview-sentence").first()).toContainText(
     "预留 OUT-BROWSER-SKU 4 个。该库位可用量减少 4。",
@@ -93,7 +90,8 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   // The reservations are one line until they are opened, by keyboard too.
   const reservations = page.getByTestId("record-reservations");
   await expect(reservations.locator("table")).toHaveCount(0);
-  await reservations.getByRole("button", { name: "展开 预留记录" }).focus();
+  await expect(reservations).toContainText("1 条");
+  await reservations.getByRole("button", { name: /^预留记录/ }).focus();
   await page.keyboard.press("Enter");
   await expect(reservations.locator("tbody tr")).toHaveCount(1);
 
@@ -396,7 +394,6 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(reserve.getByTestId("outbound-dialog-cancel")).toHaveText("Cancel");
   // What will happen is said without a button to press first.
   await expect(reserve.getByRole("button", { name: "Preview" })).toHaveCount(0);
-  await expect(page.getByTestId("outbound-preview-result")).toContainText("What will happen");
   await expect(page.getByTestId("outbound-preview-sentence")).toHaveText(
     "Reserves 2 ea of OUT-BROWSER-SKU at 华东成品仓 / A-01. Available stock there goes down by 2.",
   );

@@ -1,6 +1,7 @@
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { useI18n } from "../../i18n/I18n";
 import React, { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { Reveal } from "../motion/Motion";
 import { useDialogFocus } from "./useDialogFocus";
@@ -438,12 +439,23 @@ export function SectionHeader({ title, right }: { title: string; right?: React.R
   );
 }
 
+// A dialog's buttons stand in its bottom bar, the action last. A dialog whose
+// form keeps its buttons with its fields puts them there with ModalFooter;
+// outside a dialog they stay where they are.
+const ModalFooterSlot = React.createContext<HTMLElement | null | undefined>(undefined);
+export function ModalFooter({ children }: { children: React.ReactNode }) {
+  const slot = React.useContext(ModalFooterSlot);
+  if (slot === undefined) return <div className="mt-4 flex flex-wrap justify-end gap-2">{children}</div>;
+  return slot ? createPortal(children, slot) : null;
+}
+
 export function Modal({ open, onClose, title, subtitle, width = 560, children, footer }: {
   open: boolean; onClose: () => void; title: string; subtitle?: string;
   width?: number; children: React.ReactNode; footer?: React.ReactNode;
 }) {
   const copy = useWorkspaceCopy();
   const dialog = useRef<HTMLDivElement>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const titleId = useId();
   // A real dialog: named by its title, focus moves in and stays, Escape
   // closes it and focus returns to the opener (useDialogFocus).
@@ -466,9 +478,10 @@ export function Modal({ open, onClose, title, subtitle, width = 560, children, f
             <X size={15} />
           </button>
         </div>
-        <div className="fc-body flex-1 overflow-auto px-6 py-5">{children}</div>
-        {footer && <div className="px-6 py-4 flex flex-wrap items-center justify-end gap-2 [&_button]:whitespace-nowrap"
-          style={{ borderTop: "0.5px solid rgba(0,0,0,0.06)", background: A.gray6 }}>{footer}</div>}
+        <div className="fc-body flex-1 overflow-auto px-6 py-5"><ModalFooterSlot.Provider value={slot}>{children}</ModalFooterSlot.Provider></div>
+        {/* One size for every dialog's buttons, as in the confirmation dialog. */}
+        <div ref={setSlot} className="px-6 py-4 flex flex-wrap items-center justify-end gap-2 empty:hidden [&_button]:whitespace-nowrap [&_button]:min-h-9 [&_button]:px-4 max-sm:px-4 max-sm:[&_button]:px-3"
+          style={{ borderTop: "0.5px solid rgba(0,0,0,0.06)", background: A.gray6 }}>{footer}</div>
       </div>
     </div>
   );

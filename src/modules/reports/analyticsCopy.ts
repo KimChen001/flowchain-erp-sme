@@ -218,16 +218,21 @@ export function analyticsCopy(value: string, language: string) {
 
 // Whole sentences with figures in them, as [English, Chinese] templates, so a
 // sentence is never put together from translated fragments. A key ending in
-// "One" is the form for a count of 1; the caller formats the figures.
+// "One" is the form for a count of 1; the caller formats the figures. A key
+// ending in "All" is for a list drawn whole, where `shown` repeats `total`.
 const SENTENCES: Record<string, [string, string]> = {
   detailCount: ['Showing {shown} of {total} records', '显示 {shown} 条，共 {total} 条记录'],
   detailCountOne: ['Showing {shown} of 1 record', '显示 {shown} 条，共 1 条记录'],
+  detailCountAll: ['{total} records', '共 {total} 条记录'],
+  detailCountAllOne: ['1 record', '共 1 条记录'],
   partialToDate: ['{month} runs to today, so it is not a whole month.', '{month} 为本月至今的数据，不是完整月份。'],
   partialRange: ['Only part of {months} is in the selected range.', '{months} 只有部分日期在所选范围内。'],
 };
 export function analyticsSentence(key: string, language: string, values: Record<string, string | number> = {}, count?: number) {
-  const one = `${key}One`;
-  const pair = SENTENCES[count === 1 && SENTENCES[one] ? one : key];
+  const all = `${key}All`;
+  const form = SENTENCES[all] && values.shown === values.total ? all : key;
+  const one = `${form}One`;
+  const pair = SENTENCES[count === 1 && SENTENCES[one] ? one : form];
   if (!pair) return key;
   return Object.entries(values).reduce((text, [name, value]) => text.split(`{${name}}`).join(String(value)), pair[language === 'zh-CN' ? 1 : 0]);
 }

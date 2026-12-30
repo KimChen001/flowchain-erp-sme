@@ -20,13 +20,13 @@ const FORMS = {
   AdjustmentCreate: { body: between('function AdjustmentCreate(', '\nfunction OperationDetail('), save: 'create-adjustment' },
 }
 
-test('the inventory create forms use the header, sections and one action bar of the standard', () => {
+test('the inventory create forms use the sections and one action bar of the standard', () => {
   for (const [name, { body, save }] of Object.entries(FORMS)) {
-    for (const part of ['ref={formRef}', '<FocusFirstField />', '<FormHeader', '<FormSection', '<FormActionBar', 'formGridClass', 'focusFirstInvalid(formRef.current)', 'formCopy("checkFields")']) {
+    for (const part of ['ref={formRef}', '<FocusFirstField />', '<FormSection', '<FormActionBar', 'formGridClass', 'focusFirstInvalid(formRef.current)', 'formCopy("checkFields")']) {
       assert.ok(body.includes(part), `${name} uses ${part}`)
     }
-    // The page's h1 names the form, so the header has no title of its own.
-    assert.doesNotMatch(body, /<FormHeader title=/, name)
+    // The page's h1 names the form, which has nothing else to say before its fields.
+    assert.doesNotMatch(body, /<FormHeader/, name)
     assert.equal(body.split('<FormActionBar').length, 2, `${name} has one action bar`)
     assert.ok(body.lastIndexOf('</FormSection>') < body.indexOf('<FormActionBar'), `${name}: the bar comes after the sections`)
     // Save is the bar's one (primary) action, after Cancel. It is disabled
@@ -42,7 +42,7 @@ test('the inventory create forms use the header, sections and one action bar of 
 
 test('each form marks what the server refuses a save without and says it under the field', () => {
   const transfer = FORMS.TransferCreate.body
-  assert.match(transfer, /<Field\s+label=\{copy\("物料"\)\} required error=\{shown\[`\$\{at\}\.itemId`\]\}/)
+  assert.match(transfer, /<SearchSelect\s+label=\{copy\("物料"\)\}[\s\S]*?required\s+error=\{shown\[`\$\{at\}\.itemId`\]\}/)
   assert.match(transfer, /<Field\s+label=\{copy\("数量"\)\} required error=\{shown\[`\$\{at\}\.quantity`\]\}/)
   // The server saves a draft without either warehouse, but posting takes the
   // stock from a stock record of the source warehouse and puts it in the
@@ -67,7 +67,10 @@ test('each form marks what the server refuses a save without and says it under t
   // The reason starts unchosen, so the server's "a supported reason is
   // required" is said under it.
   assert.match(adjustment, /<Field label=\{copy\("原因"\)\} required error=\{shown\.reasonCode\}>/)
-  for (const [label, field] of [['库存余额', 'inventoryBalanceId'], ['物料', 'itemId'], ['仓库', 'warehouseId'], ['调整数量', 'adjustmentQuantity']]) {
+  for (const [label, field] of [['库存余额', 'inventoryBalanceId'], ['物料', 'itemId']]) {
+    assert.match(adjustment, new RegExp(`<SearchSelect\\s+label=\\{copy\\("${label}"\\)\\}[\\s\\S]*?required\\s+error=\\{shown\\[\`\\$\\{at\\}\\.${field}\`\\]\\}`), field)
+  }
+  for (const [label, field] of [['仓库', 'warehouseId'], ['调整数量', 'adjustmentQuantity']]) {
     assert.match(adjustment, new RegExp(`<Field label=\\{copy\\("${label}"\\)\\} required error=\\{shown\\[\`\\$\\{at\\}\\.${field}\`\\]\\}`), field)
   }
   // Notes are needed only for the reason Other: not starred, aria-required then.
@@ -76,10 +79,13 @@ test('each form marks what the server refuses a save without and says it under t
   // The server's opening-stock refusal goes under the line's location.
   assert.match(adjustment, /code === "ADJUSTMENT_OPENING_BALANCE_EXISTS" \? openingConflictFields\(\)/)
   assert.match(adjustment, /<Field label=\{copy\("Location"\)\} error=\{shown\[`\$\{at\}\.location`\]\}>/)
-  // The reserved-stock note is help text, not a warning.
-  const note = adjustment.slice(adjustment.indexOf('{line.mode === "existing" && ('))
-  assert.match(note.slice(0, 400), /helpTextClass[\s\S]*color: A\.gray2[\s\S]*减少库存不会影响已预留数量/)
-  assert.doesNotMatch(note.slice(0, 400), /amber/)
+  // The reserved-stock note is help text, not a warning, and only for a line
+  // that takes stock from a record with some of it reserved.
+  const note = adjustment.slice(adjustment.indexOf('{line.mode === "existing" && chosen && change !== null && change < 0n && '))
+  assert.match(note.slice(0, 550), /helpTextClass[\s\S]*color: A\.gray2[\s\S]*减少库存不会影响已预留数量/)
+  assert.doesNotMatch(note.slice(0, 550), /amber/)
+  // A count's records are searched, or ticked all at once.
+  assert.match(count, /<StockRecordPicker/)
 })
 
 test('a transfer picks its locations and items from what the warehouses hold (UI review 8, finding 32)', () => {

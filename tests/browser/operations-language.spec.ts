@@ -126,7 +126,10 @@ test('purchase request labels and defaults are English without changing selected
   await expect(currency).toHaveValue('USD');
   await expectEnglish(page);
   await currency.selectOption('EUR');
-  await page.getByRole('button', { name: 'Refresh master data' }).click();
+  // Coming back to the tab reads the choices again and keeps what was chosen.
+  const suppliers = page.waitForResponse('**/api/master-data/suppliers/select');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await suppliers;
   await expect(currency).toHaveValue('EUR');
   await page.getByRole('button', { name: 'Add purchase line' }).click();
   await expect(page.getByRole('button', { name: 'Delete purchase line 2' })).toBeVisible();

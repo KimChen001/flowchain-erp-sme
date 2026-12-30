@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDetailCrumb } from "../navigation/detailCrumb";
 import { listAddress } from "../navigation/usePlaceMemory";
+import { WarehouseStock } from "./WarehouseStock";
 import { ArrowLeft } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { AppRouteDefinition } from "../../app/routeRegistry";
@@ -13,10 +14,10 @@ import { DELIVERY_NOTES } from "../../modules/sales/deliveryData";
 import { SIGN_RECEIPTS } from "../../modules/sales/receiptData";
 import { INVENTORY_ADJUSTMENTS } from "../../modules/inventory/adjustmentData";
 import { A, Card, SectionHeader } from "../ui";
-import { StatusChip, backLinkClass, listButtonClass, statusToneOf } from "../ui/listLayout";
-import { useRouteAvailability } from "../../app/routeAvailability";
+import { StatusChip, backLinkClass, statusToneOf } from "../ui/listLayout";
 import { BusinessEntityLink } from "./BusinessEntityLink";
 import { businessEntityCopy } from "./businessEntityCopy";
+import { PaymentTermUsers } from "./PaymentTermUsers";
 import { CustomerBalanceFacts, CustomerActions, CustomerRelatedRecords, useCustomerOwed, type CustomerSummary } from "./CustomerRelatedRecords";
 import { businessEntityRouteRegistry, type BusinessEntityType } from "./businessEntityRoutes";
 import { LoadingRecord } from "../ui/loading";
@@ -69,7 +70,7 @@ const CODE_KEYS = new Set(["status", "matchStatus", "settlementStatus", "taxType
 const COPY = {
   yes: ["Yes", "是"], no: ["No", "否"], notRecorded: ["Not recorded", "未记录"], loading: ["Loading {label}…", "正在读取 {label}…"], notFound: ["{label} {id} was not found", "未找到 {label} {id}"],
   notFoundHint: ["This number does not exist, so it is shown as missing instead of as a link.", "该编号不存在，已按缺失对象处理，没有伪装为可用链接。"],
-  related: ["Related records", "关联业务对象"], back: ["Back to {label} {id}", "返回 {label} {id}"], stockHere: ["Stock here", "查看库存"],
+  related: ["Related records", "关联业务对象"], back: ["Back to {label} {id}", "返回 {label} {id}"],
   lines: ["Lines", "行级明细"], history: ["History", "操作历史"], historyUpdate: ["Status updated", "业务状态更新"], system: ["System", "系统"],
 } satisfies Record<string, [string, string]>;
 
@@ -196,9 +197,8 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
     ? { id: String(record.id || id), code: recordCode, name: recordName, status: String(record.status || "active") }
     : null;
   const owed = useCustomerOwed(customer);
-  const canOpenRoute = useRouteAvailability();
   // What the heading already says is not said again as a field.
-  const facts = fields.filter(([key, value]) => ![heading, recordCode].includes(String(value)) && !(key === "type" && (entityType === "warehouse" || entityType === "bin")));
+  const facts = fields.filter(([key, value]) => ![heading, recordCode].includes(String(value)) && !((key === "type" || key === "updatedAt") && (entityType === "warehouse" || entityType === "bin")));
   const remark = nameOf(record?.comments) || nameOf(record?.notes);
 
   const back = <Link to={returnTo} className={backLinkClass}><ArrowLeft size={13} />{returnLabel}</Link>;
@@ -219,7 +219,6 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
             </div>
             <div className="mt-1 text-xs" style={{ color: A.sub }}>{entityLabel}{recordName && recordCode && recordCode !== heading ? ` · ${recordCode}` : ""}</div>
           </div>
-          {entityType === "warehouse" && canOpenRoute("inventory:stock") && <Link to={`/app/inventory/stock?warehouseId=${encodeURIComponent(String(record.id || id))}`} className={listButtonClass.secondary}>{text("stockHere")}</Link>}
         </div>
         {customer && <CustomerActions customer={customer} />}
         {(customer || facts.length > 0) && (
@@ -237,8 +236,11 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
       </Card>
 
       {customer && <CustomerRelatedRecords customer={customer} owed={owed} />}
+      {entityType === "warehouse" && <WarehouseStock warehouseId={String(record.id || id)} />}
 
       {links.length > 0 && <Card className="p-5"><SectionHeader title={text("related")} /><div className="flex flex-wrap gap-2">{links.map((link) => <BusinessEntityLink key={`${link.type}-${link.id}`} entityType={link.type} entityId={link.id} returnLabel={text("back", { label: entityLabel, id: shownId })} className="inline-flex rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs">{businessEntityCopy(link.label, language)} · {isDocumentNumberType(link.type) ? <DocumentNumber type={link.type} id={link.id} /> : link.id}</BusinessEntityLink>)}</div></Card>}
+
+      {entityType === "payment_term" && record && <PaymentTermUsers code={id} name={nameOf(record.name) || nameOf(record.label)} />}
 
       {lines.length > 0 && <Card><div className="px-5 pt-5"><SectionHeader title={text("lines")} /></div><div className="overflow-x-auto"><table className="w-full min-w-[900px] text-xs"><thead><tr style={{ borderBottom: `1px solid ${A.border}` }}>{Object.keys(lines[0]).slice(0, 10).map((key) => <th key={key} className="px-4 py-3 text-left font-semibold whitespace-nowrap" style={{ color: A.gray1 }}>{fieldLabel(key)}</th>)}</tr></thead><tbody>{lines.map((line, index) => <tr key={String(line.lineId || index)} style={{ borderBottom: `1px solid ${A.border}` }}>{Object.keys(lines[0]).slice(0, 10).map((key) => <td key={key} className="px-4 py-3 whitespace-nowrap" style={{ color: A.label }}>{formatValue(key, line[key], { locale, currency: String(line.currency || recordCurrency), zh, timezone })}</td>)}</tr>)}</tbody></table></div></Card>}
 

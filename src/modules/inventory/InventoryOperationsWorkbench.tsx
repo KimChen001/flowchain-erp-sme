@@ -11,7 +11,9 @@ import { listAddress } from "../../components/navigation/usePlaceMemory";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { LinkList } from "../../components/ui/LinkList";
-import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
+import { SearchSelect } from "../../components/ui/SearchSelect";
+import { StockRecordPicker } from "./StockRecordPicker";
+import { FormActionBar, FormLineCard, FormPart, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuItemClass, statusToneOf } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
@@ -26,6 +28,7 @@ import { useI18n } from "../../i18n/I18n";
 import { DataImportLink } from "../master-data/DataImportLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { LoadingList, LoadingRecord } from "../../components/ui/loading";
+import { ItemCell } from "../../components/business/ItemCell";
 
 // Lines and movements on a document page, 50 at a time.
 const DETAIL_PAGE_SIZE = 50;
@@ -609,12 +612,7 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
     <div ref={formRef} className="space-y-5" data-testid="transfer-create">
       <FocusFirstField />
       <ReadOnly entry={entry} />
-      <FormHeader intro={say("Saved as a draft. Stock moves when the transfer is posted.", "保存为草稿，过账后库存才会移动。")}
-        number={{ text: say("Transfer number: assigned when you save", "调拨单号：保存时自动生成"), testId: "transfer-number-on-save" }} />
-      <FormSection
-        title={say("Lines", "调拨行")}
-        description={copy("If the target location has no stock record yet, posting creates it.")}
-      >
+      <FormSection title={say("Lines", "调拨行")} quiet>
         <div className="space-y-3">
           {lines.map((line, index) => {
             const n = index + 1,
@@ -628,6 +626,7 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
               <FormLineCard
                 key={index}
                 label={say(`Line ${n}`, `第 ${n} 行`)}
+                only={lines.length < 2}
                 remove={{
                   label: say(`Remove line ${n}`, `删除第 ${n} 行`),
                   disabled: lines.length < 2,
@@ -639,6 +638,7 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
                 testId={`transfer-line-${n}`}
               >
                 <div className={formGridClass}>
+                  {/* From and to, then what and how many, then the two locations. */}
                   <Field label={copy("来源仓库")} required error={shown[`${at}.sourceWarehouseId`]}>
                     <select
                       aria-label={copy("来源仓库 {n}", { n })}
@@ -652,29 +652,37 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
                       {warehouseOptions}
                     </select>
                   </Field>
-                  <div className="lg:col-span-2">
-                    <Field
-                      label={copy("物料")} required error={shown[`${at}.itemId`]}
-                      hint={line.sourceWarehouseId ? undefined : say("Items with stock in any of your warehouses. Choose the source warehouse to see its own.", "列出你所有仓库中有库存的物料；选择调出仓库后只列该仓库的物料。")}
+                  <Field label={copy("目标仓库")} required error={shown[`${at}.destinationWarehouseId`]}>
+                    <select
+                      aria-label={copy("目标仓库 {n}", { n })}
+                      style={inputStyle}
+                      value={line.destinationWarehouseId}
+                      onChange={(event) =>
+                        update(index, { destinationWarehouseId: event.target.value })
+                      }
                     >
-                      <select
-                        aria-label={copy("调拨物料 {n}", { n })}
-                        style={inputStyle}
-                        value={line.itemId}
-                        onChange={(event) =>
-                          update(index, { itemId: event.target.value })
-                        }
-                      >
-                        <option value="">
-                          {items.length ? copy("请选择") : say("No stock to move in this warehouse", "此仓库没有可调拨的库存")}
-                        </option>
-                        {items.map(({ item, available }) => (
-                          <option key={item.id} value={item.id}>
-                            {item.sku} · {item.name} · {say(`${quantityText(available.units, available.unit)} available`, `可用 ${quantityText(available.units, available.unit)}`)}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
+                      <option value="">{copy("请选择")}</option>
+                      {warehouseOptions}
+                    </select>
+                  </Field>
+                  <div className="lg:col-span-2">
+                    <SearchSelect
+                      label={copy("物料")}
+                      ariaLabel={copy("调拨物料 {n}", { n })}
+                      placeholder={items.length ? say("Search by SKU or item name", "按 SKU 或物料名称搜索") : say("No stock to move in this warehouse", "此仓库没有可调拨的库存")}
+                      empty={items.length ? copy("请选择") : say("No stock to move in this warehouse", "此仓库没有可调拨的库存")}
+                      value={line.itemId}
+                      options={items.map(({ item, available }) => ({
+                        value: item.id,
+                        label: item.sku,
+                        detail: `${item.name} · ${say(`${quantityText(available.units, available.unit)} available`, `可用 ${quantityText(available.units, available.unit)}`)}`,
+                        chosen: `${item.sku} · ${item.name}`,
+                      }))}
+                      onChange={(option) => update(index, { itemId: option?.value || "" })}
+                      required
+                      error={shown[`${at}.itemId`]}
+                      hint={line.sourceWarehouseId ? undefined : say("Items with stock in any of your warehouses. Choose the source warehouse to see its own.", "列出你所有仓库中有库存的物料；选择调出仓库后只列该仓库的物料。")}
+                    />
                   </div>
                   <Field
                     label={copy("数量")} required error={shown[`${at}.quantity`]}
@@ -709,19 +717,6 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
                           {row.location || say("No location", "无库位")} · {say(`${quantityText(row.availableQuantity, row.unit)} available`, `可用 ${quantityText(row.availableQuantity, row.unit)}`)}
                         </option>
                       ))}
-                    </select>
-                  </Field>
-                  <Field label={copy("目标仓库")} required error={shown[`${at}.destinationWarehouseId`]}>
-                    <select
-                      aria-label={copy("目标仓库 {n}", { n })}
-                      style={inputStyle}
-                      value={line.destinationWarehouseId}
-                      onChange={(event) =>
-                        update(index, { destinationWarehouseId: event.target.value })
-                      }
-                    >
-                      <option value="">{copy("请选择")}</option>
-                      {warehouseOptions}
                     </select>
                   </Field>
                   <Field label={copy("目标库位")} error={shown[`${at}.destinationLocation`]}>
@@ -794,9 +789,12 @@ function CountCreate({ entry }: { entry: Entry; refresh: () => void }) {
   const say = useSay();
   const formCopy = useFormCopy();
   const blindHintId = useId();
+  const quantityText = (value: string, unit?: string) => `${formatQuantity(value)}${unit ? ` ${unitLabel(unit, language, Number(value))}` : ""}`;
   const navigate = useNavigate(),
     formRef = useRef<HTMLDivElement>(null),
-    [warehouseId, setWarehouseId] = useState(""),
+    operable = entry.warehouses.filter((row) => row.canOperate),
+    // With one warehouse to count there is nothing to choose.
+    [warehouseId, setWarehouseId] = useState(operable.length === 1 ? operable[0].id : ""),
     [blind, setBlind] = useState(true),
     [balanceIds, setBalanceIds] = useState<string[]>([]),
     // A save was refused: the messages show, and go as each field is fixed.
@@ -848,9 +846,7 @@ function CountCreate({ entry }: { entry: Entry; refresh: () => void }) {
     <div ref={formRef} className="space-y-5" data-testid="count-create">
       <FocusFirstField />
       <ReadOnly entry={entry} />
-      <FormHeader intro={say("Takes a snapshot of the recorded quantities of the stock records you tick. Counters then enter what they find.", "为勾选的库存记录建立账面数量快照，盘点人随后录入实盘数量。")}
-        number={{ text: say("Count number: assigned when you save", "盘点单号：保存时自动生成"), testId: "count-number-on-save" }} />
-      <FormSection title={say("Count details", "盘点信息")}>
+      <FormSection title={say("Count details", "盘点信息")} quiet>
         <div className={formGridClass}>
           <Field label={copy("仓库")} required error={shown.warehouseId}>
             <select
@@ -863,13 +859,11 @@ function CountCreate({ entry }: { entry: Entry; refresh: () => void }) {
               }}
             >
               <option value="">{copy("请选择")}</option>
-              {entry.warehouses
-                .filter((row) => row.canOperate)
-                .map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.code} · {row.name}
-                  </option>
-                ))}
+              {operable.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.code} · {row.name}
+                </option>
+              ))}
             </select>
           </Field>
           {/* A checkbox names itself; the top padding lines it up with the
@@ -890,45 +884,30 @@ function CountCreate({ entry }: { entry: Entry; refresh: () => void }) {
           </div>
         </div>
       </FormSection>
-      <FormSection title={say("Stock records to count", "要盘点的库存记录")}>
-        {!warehouseId ? (
-          <p className="text-sm" style={{ color: A.sub }}>
-            {say("Choose a warehouse to see its stock records.", "选择仓库后显示其库存记录。")}
-          </p>
-        ) : !balances.length ? (
+      <FormPart open={Boolean(warehouseId)}><FormSection title={say("Stock records to count", "要盘点的库存记录")}>
+        {!balances.length ? (
           <p className="text-sm" style={{ color: A.sub }}>
             {say("This warehouse has no stock records you can count.", "此仓库没有可盘点的库存记录。")}
           </p>
         ) : (
-          <div className="space-y-2" data-testid="count-create-balances">
-            {balances.map((row) => (
-              <label
-                key={row.id}
-                className="flex items-center gap-3 rounded-lg border p-3 text-sm"
-                style={{ borderColor: A.border }}
-              >
-                <input
-                  type="checkbox"
-                  checked={balanceIds.includes(row.id)}
-                  onChange={(event) =>
-                    setBalanceIds((ids) =>
-                      event.target.checked
-                        ? [...ids, row.id]
-                        : ids.filter((id) => id !== row.id),
-                    )
-                  }
-                />
-                <span>
-                  {row.sku} · {row.location} · {copy("可用 {n}", { n: `${formatQuantity(row.availableQuantity)}${row.unit ? ` ${unitLabel(row.unit, language, Number(row.availableQuantity))}` : ""}` })}
-                </span>
-              </label>
-            ))}
-          </div>
+          <StockRecordPicker
+            testId="count-create-balances"
+            say={say}
+            chosen={balanceIds}
+            onChange={setBalanceIds}
+            records={balances.map((row) => ({
+              id: row.id,
+              sku: row.sku,
+              name: row.itemName || entry.items.find((item) => item.sku === row.sku)?.name,
+              location: row.location,
+              available: copy("可用 {n}", { n: quantityText(row.availableQuantity, row.unit) }),
+            }))}
+          />
         )}
-      </FormSection>
+      </FormSection></FormPart>
       <FormActionBar
         onCancel={() => navigate("/app/inventory/counts")}
-        submit={{ label: copy("建立盘点快照"), onClick: () => void submit(), busy: saving, disabled: !enabled(entry), testId: "create-count" }}
+        submit={{ label: copy("开始盘点"), onClick: () => void submit(), busy: saving, disabled: !enabled(entry), testId: "create-count" }}
         message={formMessage(Object.keys(shown).length > 0, checked ? formIssues : [], error, formCopy("checkFields"))}
         messageTestId="count-create-errors"
       />
@@ -1126,9 +1105,7 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
     <div ref={formRef} className="space-y-5" data-testid="adjustment-create">
       <FocusFirstField />
       <ReadOnly entry={entry} />
-      <FormHeader intro={say("Saved as a draft. Stock changes when the adjustment is posted.", "保存为草稿，过账后库存数量才会变化。")}
-        number={{ text: say("Adjustment number: assigned when you save", "调整单号：保存时自动生成"), testId: "adjustment-number-on-save" }} />
-      <FormSection title={say("Adjustment details", "调整信息")}>
+      <FormSection title={say("Adjustment details", "调整信息")} quiet>
         <div className={formGridClass}>
           <Field label={copy("原因")} required error={shown.reasonCode}>
             <select
@@ -1187,7 +1164,7 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
                 ),
               ];
             return (
-              <FormLineCard key={index} label={say(`Line ${n}`, `第 ${n} 行`)} testId={`adjustment-line-${n}`}>
+              <FormLineCard key={index} label={say(`Line ${n}`, `第 ${n} 行`)} only={lines.length < 2} testId={`adjustment-line-${n}`}>
                 <div className={formGridClass}>
                   {reasonCode === "found_stock" && (
                     <div className="sm:col-span-2">
@@ -1213,48 +1190,40 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
                   )}
                   {line.mode === "existing" ? (
                     <div className="sm:col-span-2 sm:col-start-1 lg:col-span-3">
-                      <Field label={copy("库存余额")} required error={shown[`${at}.inventoryBalanceId`]}>
-                        <select
-                          aria-label={copy("调整余额 {n}", { n })}
-                          style={inputStyle}
-                          value={line.inventoryBalanceId}
-                          onChange={(event) =>
-                            update(index, { inventoryBalanceId: event.target.value })
-                          }
-                        >
-                          <option value="">{copy("请选择")}</option>
-                          {entry.balances
-                            .filter((row) => row.canOperate)
-                            .map((row) => (
-                              <option key={row.id} value={row.id}>
-                                {row.sku} · {warehouseName(row.warehouseId)} · {row.location} ·{" "}
-                                {quantityText(row.onHandQuantity, row.unit)}
-                              </option>
-                            ))}
-                        </select>
-                      </Field>
+                      <SearchSelect
+                        label={copy("库存余额")}
+                        ariaLabel={copy("调整余额 {n}", { n })}
+                        placeholder={say("Search by SKU, item name or location", "按 SKU、物料名称或库位搜索")}
+                        empty={copy("请选择")}
+                        value={line.inventoryBalanceId}
+                        options={entry.balances.filter((row) => row.canOperate).map((row) => {
+                          const place = [row.itemName, operateWarehouses.length > 1 && warehouseName(row.warehouseId), row.location].filter(Boolean).join(" · ");
+                          return { value: row.id, label: row.sku, detail: `${place} · ${quantityText(row.onHandQuantity, row.unit)}`, chosen: `${row.sku} · ${place}` };
+                        })}
+                        onChange={(option) => update(index, { inventoryBalanceId: option?.value || "" })}
+                        required
+                        error={shown[`${at}.inventoryBalanceId`]}
+                      />
                     </div>
                   ) : (
                     <>
                       <div className="sm:col-start-1">
-                        <Field label={copy("物料")} required error={shown[`${at}.itemId`]}>
-                          <select
-                            aria-label={copy("Adjustment item {n}", { n })}
-                            style={inputStyle}
-                            value={line.itemId}
-                            onChange={(event) =>
-                              update(index, { itemId: event.target.value })
-                            }
-                          >
-                            <option value="">{copy("请选择")}</option>
-                            {entry.items.map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.sku} · {item.name}
-                                {item.unit ? ` · ${unitLabel(item.unit, language)}` : ""}
-                              </option>
-                            ))}
-                          </select>
-                        </Field>
+                        <SearchSelect
+                          label={copy("物料")}
+                          ariaLabel={copy("Adjustment item {n}", { n })}
+                          placeholder={say("Search by SKU or item name", "按 SKU 或物料名称搜索")}
+                          empty={copy("请选择")}
+                          value={line.itemId}
+                          options={entry.items.map((item) => ({
+                            value: item.id,
+                            label: item.sku,
+                            detail: [item.name, item.unit && unitLabel(item.unit, language)].filter(Boolean).join(" · "),
+                            chosen: `${item.sku} · ${item.name}`,
+                          }))}
+                          onChange={(option) => update(index, { itemId: option?.value || "" })}
+                          required
+                          error={shown[`${at}.itemId`]}
+                        />
                       </div>
                       <Field label={copy("仓库")} required error={shown[`${at}.warehouseId`]}>
                         <select
@@ -1339,7 +1308,8 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
                         )}
                   </p>
                 )}
-                {line.mode === "existing" && (
+                {/* Only for a line that takes stock from a record with some of it reserved. */}
+                {line.mode === "existing" && chosen && change !== null && change < 0n && unitsOf(chosen.availableQuantity) < unitsOf(chosen.onHandQuantity) && (
                   <p
                     className={`mt-3 ${helpTextClass}`}
                     style={{ color: A.gray2 }}
@@ -1832,8 +1802,7 @@ function OperationDetail({
               {linePage.pageRows.map((line: any, index) => (
                 <tr key={line.id} className={listRowClass} style={listRowStyle(index, linePage.pageRows.length)} data-testid="inventory-operation-line">
                   <td className={tdClass}>
-                    <div className="font-medium" style={{ color: A.label }}>{line.itemName || line.sku}</div>
-                    {line.itemName && <div className="text-xs tabular-nums" style={{ color: A.sub }}>{line.sku}</div>}
+                    <ItemCell sku={line.sku} name={line.itemName} link={!(kind === "count" && actions.canEdit)} />
                   </td>
                   {columns.map((column) => <td key={column.label} className={column.numeric ? tdNumericRightClass : tdClass}>{column.cell(line)}</td>)}
                 </tr>

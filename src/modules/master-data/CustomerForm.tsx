@@ -129,7 +129,7 @@ export function CustomerForm({ customer, onSaved, onCancel }: { customer: Custom
       <FocusFirstField />
       <FormHeader title={customer ? `${copy("Edit customer")} ${customer.code}` : copy("New customer")} />
       <fieldset disabled={saving} className="space-y-5">
-        <FormSection title={copy("Basic information")}><div className={formGridClass}>{BASIC.map(field)}</div></FormSection>
+        <FormSection title={copy("Basic information")} quiet><div className={formGridClass}>{BASIC.map(field)}</div></FormSection>
         <FormSection title={copy("Contact and address")}><div className={formGridClass}>{CONTACT.map(field)}</div></FormSection>
         <FormSection title={copy("Payment and credit")}><div className={formGridClass}>{PAYMENT.map(field)}</div></FormSection>
       </fieldset>

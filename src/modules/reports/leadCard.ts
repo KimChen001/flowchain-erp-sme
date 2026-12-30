@@ -28,12 +28,12 @@ export const LEADS: Partial<Record<DashboardView, Lead>> = {
   procurement: {
     chart: "procurement_spend_trend",
     figures: { purchase_order_amount: { series: "Committed amount", color: BLUE } },
-    layout: [["procurement_lifecycle", 4], ["procurement_value_bridge", 4], ["procurement_po_status", 4], ["procurement_supplier_pareto", 7], ["procurement_spend_treemap", 5], ["procurement_receipt_calendar", 12]],
+    layout: [["procurement_lifecycle", 6], ["procurement_value_bridge", 6], ["procurement_po_status", 4], ["procurement_supplier_pareto", 7], ["procurement_spend_treemap", 5], ["procurement_receipt_calendar", 12]],
   },
   sales: {
     chart: "sales_order_trend",
     figures: { sales_order_amount: { series: "Order amount", color: BLUE }, sales_order_count: { series: "Sales orders", color: "#0d9488" } },
-    layout: [["sales_fulfillment", 4], ["sales_shipped_in_full", 4], ["sales_promised_dates", 4], ["sales_order_status", 4], ["sales_customer_pareto", 7], ["sales_open_demand", 5]],
+    layout: [["sales_fulfillment", 5], ["sales_shipped_in_full", 7], ["sales_promised_dates", 7], ["sales_order_status", 4], ["sales_customer_pareto", 7], ["sales_open_demand", 5]],
   },
   inventory: {
     chart: "inventory_value_by_cover",
@@ -43,10 +43,36 @@ export const LEADS: Partial<Record<DashboardView, Lead>> = {
   finance: {
     chart: "finance_invoice_trend",
     figures: { invoice_amount: { series: "Invoice amount", color: BLUE } },
-    layout: [["finance_match_rate", 4], ["finance_match_outcome", 4], ["finance_invoice_status", 4], ["finance_invoice_flow", 7], ["finance_variance_by_supplier", 5]],
+    layout: [["finance_match_rate", 4], ["finance_variance_by_supplier", 8], ["finance_match_outcome", 4], ["finance_invoice_status", 4], ["finance_invoice_flow", 12]],
     inChart: { invoice_match_rate: "finance_match_rate" },
   },
 };
+
+// Charts that say again what another part of the page says: an order's status
+// beside its stages, an invoice's result and status beside the match rate, a
+// supplier's on-time share beside its scorecard. They are off until someone
+// turns them on under Adjust view; a saved view shows what it was saved with.
+export const OFF_AT_FIRST: Partial<Record<DashboardView, string[]>> = {
+  procurement: ["procurement_po_status"],
+  sales: ["sales_order_status"],
+  finance: ["finance_match_outcome", "finance_invoice_status"],
+  suppliers: ["supplier_on_time"],
+};
+
+export function chartsOff(view: DashboardView, params: URLSearchParams): string[] {
+  const chosen = params.get("hiddenCharts");
+  if (chosen !== null || params.has("savedView")) return (chosen || "").split(",").filter(Boolean);
+  return OFF_AT_FIRST[view] || [];
+}
+
+// No records at all, or a ranking of one. A chart that is empty for a reason
+// (a role, a mix of currencies) says the reason, so it stays.
+export function saysNothing(chart: ReportChart): boolean {
+  const rows = (chart.data || []).length;
+  if (chart.type === "pareto") return rows === 1 || (rows === 0 && chart.emptyState === NO_RECORDS);
+  return rows === 0 && !chart.series?.length && !chart.links?.length && chart.emptyState === NO_RECORDS;
+}
+const NO_RECORDS = "No records in the selected range.";
 
 const hasSeries = (chart: ReportChart, figure: LeadFigure) => Boolean(figure.series && chart.seriesKeys?.includes(figure.series));
 

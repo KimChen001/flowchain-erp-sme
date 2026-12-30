@@ -148,8 +148,8 @@ test("a customer payment settles the receivable of an issued invoice", async ({ 
 
   const receivable = page.getByTestId("customer-invoice-receivable");
   await expect(receivable).toContainText(`AR-${invoiceNumber}`);
-  // Issued, nothing received yet: the invoice reads To be paid and points to the payment.
-  await expect(page.getByTestId("customer-invoice-status")).toContainText(/To be paid|待收款/);
+  // Issued, nothing received and past due: the invoice reads Overdue and points to the payment.
+  await expect(page.getByTestId("customer-invoice-status")).toHaveText(/^(Overdue|已逾期)$/);
   await expect(page.getByTestId("customer-invoice-pay")).toBeVisible();
   // Past due: the reminder to copy for the customer, gone once it is paid.
   const remind = page.getByTestId("customer-invoice-remind");

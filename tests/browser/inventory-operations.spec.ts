@@ -41,10 +41,6 @@ test("inventory operations workbench closes transfer, count, and adjustment thro
 
   await page.getByRole("link", { name: /库存调拨/ }).click();
   await page.getByRole("link", { name: "新建" }).click();
-  // The server numbers the transfer when it is saved; nobody types it.
-  await expect(page.getByTestId("transfer-number-on-save")).toHaveText(
-    "调拨单号：保存时自动生成",
-  );
   // Save checks the rules first: the missing source warehouse and item are
   // said under their fields, the first gets the focus, and nothing is sent.
   await page.getByTestId("create-transfer").click();
@@ -163,7 +159,7 @@ test("inventory operations workbench closes transfer, count, and adjustment thro
   await expect(page.getByText("请选择盘点仓库。")).toBeVisible();
   await expect(page.getByLabel("盘点仓库")).toBeFocused();
   await page.getByLabel("盘点仓库").selectOption("inventory-browser-a");
-  await page.getByRole("checkbox").nth(1).check();
+  await page.getByTestId("count-create-balances").getByRole("checkbox").first().check();
   await page.getByTestId("create-count").click();
   await expect(page.getByTestId("inventory-count-workbench")).toBeVisible();
   // A blind count says so once and has no column for what is on record.

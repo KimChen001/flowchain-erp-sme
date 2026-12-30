@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { ListSearchCard, ListStateBlock, RefreshButton, ResetButton } from "../../components/ui/listLayout";
-import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
+import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
 import { EntityLink } from "../../components/business/EntityLink";
 import { useI18n } from "../../i18n/I18n";
 import { supplierCopy } from "./supplierCopy";
@@ -117,7 +117,7 @@ export default function SupplierRisksPage() {
           <div>
             <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{t("Open issues")}</div>
             <div className="text-xs" style={{ color: A.sub }} data-testid="supplier-risks-count">
-              {data ? t(issues.length === 1 ? "1 issue, {shown} shown" : "{total} issues, {shown} shown").replace("{total}", String(issues.length)).replace("{shown}", String(shown.length)) : "—"}
+              {data ? t(shown.length === issues.length ? (issues.length === 1 ? "1 issue" : "{total} issues") : issues.length === 1 ? "1 issue, {shown} shown" : "{total} issues, {shown} shown").replace("{total}", String(issues.length)).replace("{shown}", String(shown.length)) : "—"}
             </div>
           </div>
         </div>
@@ -139,7 +139,6 @@ export default function SupplierRisksPage() {
               <thead>
                 <tr style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
                   {["Date", "Supplier", "Issue", "Document"].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }} data-card-title={label === "Supplier" ? "" : undefined}>{t(label)}</th>)}
-                  <th className={thRightClass} style={{ color: A.gray1 }}>{t("Days overdue")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -155,9 +154,6 @@ export default function SupplierRisksPage() {
                     <td className="px-4 py-3">{issueText(row)}</td>
                     <td className={tdNowrapClass}>
                       <EntityLink kind={row.entityType} id={row.entityId} className={tableLinkClass}>{row.label}</EntityLink>
-                    </td>
-                    <td className={tdNumericRightClass}>
-                      {row.when.kind === "overdue" && row.when.days !== null ? <span style={{ color: A.danger }}>{row.when.days}</span> : <span style={{ color: A.gray2 }}>—</span>}
                     </td>
                   </tr>
                 ))}

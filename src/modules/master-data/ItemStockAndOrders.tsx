@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { apiJson } from "../../lib/api-client";
-import { formatCalendarDay, formatDateTimeInTimeZone, formatQuantity } from "../../lib/format";
+import { formatCalendarDay, formatQuantity } from "../../lib/format";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { useI18n } from "../../i18n/I18n";
-import { movementTypeLabel } from "../../i18n/statusLabels";
 import { unitLabel } from "../../i18n/unitLabels";
 import { A } from "../../components/ui";
+import { RecentMovements } from "../../components/business/RecentMovements";
 import { ListCard, ListStateRow, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 
@@ -17,27 +17,12 @@ import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNowr
 // with links to the stock list, the movements and the purchase orders
 // filtered to the item. Read through the lists those pages use:
 //   - Stock: GET /api/inventory/balances?sku= (the warehouses the reader may see).
-//   - Movements: GET /api/inventory/movements?sku=, newest first.
+//   - Movements: RecentMovements, the card a warehouse's page has too.
 //   - Sales orders: GET /api/sales-demand/orders?sku=&orderStatus= for the
 //     statuses of an order not yet shipped in full (sales_order.read).
 //   - Purchase orders: a link to the order list's own item filter.
 
 type Balance = { warehouseId: string; onHandQuantity?: string | null; reservedQuantity?: string | null; availableQuantity?: string | null; unit?: string | null };
-type Movement = {
-  id: string;
-  movementType: string;
-  reason?: string | null;
-  warehouseId: string;
-  location?: string | null;
-  quantityIn?: string | null;
-  quantityOut?: string | null;
-  unit?: string | null;
-  occurredAt?: string | null;
-  sourceDocumentType?: string | null;
-  sourceDocumentId?: string | null;
-  sourceDocumentNumber?: string | null;
-  relatedGrnId?: string | null;
-};
 type OrderLine = { sku?: string; itemId?: string; orderedQuantity?: number; fulfilledQuantity?: number; unit?: string | null };
 type SalesOrder = { salesOrderId: string; orderNumber: string; customerName?: string; promisedDate?: string | null; status: string; workflowStatus?: string; lines?: OrderLine[] };
 type Load<T> = { state: "loading" | "ready" | "error" | "hidden"; rows: T[]; total?: number };
@@ -56,38 +41,21 @@ const ORDER_STATUS: Record<string, [string, string]> = {
   draft: ["Draft", "草稿"],
   on_hold: ["On hold", "已暂停"],
 };
-// A movement's document, linked to its page (as on the movements list).
-const SOURCE_ROUTES: Array<{ types: string[]; routeId: string; path: (id: string) => string }> = [
-  { types: ["receiving_document", "ReceivingDocument", "receipt"], routeId: "procurement:receiving-detail", path: (id) => `/app/procurement/receiving/${encodeURIComponent(id)}` },
-  { types: ["ShipmentDocument", "shipment"], routeId: "sales:shipment-detail", path: (id) => `/app/sales/shipments/${encodeURIComponent(id)}` },
-  { types: ["InventoryAdjustmentDocument"], routeId: "inventory:adjustment-detail", path: (id) => `/app/inventory/adjustments/${encodeURIComponent(id)}` },
-  { types: ["StockTransferDocument"], routeId: "inventory:transfer-detail", path: (id) => `/app/inventory/transfers/${encodeURIComponent(id)}` },
-  { types: ["CycleCountSession"], routeId: "inventory:count-detail", path: (id) => `/app/inventory/counts/${encodeURIComponent(id)}` },
-];
-
 const COPY = {
   stock: ["Stock by warehouse", "各仓库库存"],
-  movements: ["Recent movements", "最近的库存流水"],
   orders: ["Sales orders still to ship", "待发货的销售订单"],
   allStock: ["Stock records", "库存记录"],
-  allMovements: ["All movements", "全部流水"],
   purchaseOrders: ["Open purchase orders", "未完成的采购订单"],
   warehouse: ["Warehouse", "仓库"],
   onHand: ["On hand", "在库"],
   reserved: ["Reserved", "已预留"],
   available: ["Available", "可用"],
-  date: ["Date", "日期"],
-  type: ["Movement", "流水类型"],
-  quantity: ["Quantity", "数量"],
-  document: ["Document", "单据"],
   order: ["Order", "订单"],
   customer: ["Customer", "客户"],
   toShip: ["Still to ship", "待发数量"],
   promised: ["Promised", "承诺交期"],
   status: ["Status", "状态"],
   noStock: ["No stock recorded for this item.", "该物料没有库存记录。"],
-  noMovements: ["No movements for this item yet.", "该物料还没有库存流水。"],
-  noOrders: ["No sales order is waiting for this item.", "没有等待该物料发货的销售订单。"],
   loadFailed: ["This list could not be loaded.", "列表加载失败。"],
 } satisfies Record<string, [string, string]>;
 
@@ -104,14 +72,13 @@ const fixed = (value: bigint) => {
 };
 
 export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; sku: string; baseUnit?: string }) {
-  const { language, locale, timezone } = useI18n();
+  const { language, locale } = useI18n();
   const text = (key: keyof typeof COPY) => COPY[key][language === "en-US" ? 0 : 1];
   const say = (english: string, chinese: string) => (language === "en-US" ? english : chinese);
   const warehouseName = useWarehouseNames();
   const canOpenRoute = useRouteAvailability();
   const permissions = usePermissionSet();
   const [stock, setStock] = useState<Load<Balance>>({ state: "loading", rows: [] });
-  const [movements, setMovements] = useState<Load<Movement>>({ state: "loading", rows: [] });
   const [orders, setOrders] = useState<Load<SalesOrder>>({ state: "loading", rows: [] });
   const canReadOrders = Boolean(permissions?.has("sales_order.read"));
 
@@ -130,9 +97,6 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
     })()
       .then((rows) => { if (alive) setStock({ state: "ready", rows }); })
       .catch(() => { if (alive) setStock({ state: "error", rows: [] }); });
-    apiJson<{ movements?: Movement[]; total?: number }>(`/api/inventory/movements?sku=${key}&page=1&pageSize=${RECENT}&sort=occurredAt&direction=desc`)
-      .then((payload) => { if (alive) setMovements({ state: "ready", rows: payload.movements || [], total: payload.total }); })
-      .catch(() => { if (alive) setMovements({ state: "error", rows: [] }); });
     return () => { alive = false; };
   }, [sku]);
 
@@ -179,14 +143,6 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
   // A list with nothing in it is one line, not a table's head over a blank.
   const none = (load: Load<unknown>, line: string) =>
     load.state === "ready" && !load.rows.length ? <p className="px-4 py-3 text-xs" style={{ color: A.sub }}>{line}</p> : null;
-  const documentCell = (row: Movement) => {
-    const route = SOURCE_ROUTES.find((entry) => entry.types.includes(String(row.sourceDocumentType || "")));
-    const id = route?.routeId === "procurement:receiving-detail" ? row.relatedGrnId || row.sourceDocumentId : row.sourceDocumentId;
-    if (!row.sourceDocumentNumber) return <span style={{ color: A.gray2 }}>—</span>;
-    return route && id && canOpenRoute(route.routeId)
-      ? <Link to={route.path(id)} className={tableLinkClass} style={{ color: A.blue }}>{row.sourceDocumentNumber}</Link>
-      : row.sourceDocumentNumber;
-  };
   const toShip = (order: SalesOrder) => {
     const lines = (order.lines || []).filter((line) => line.sku === sku || line.itemId === itemId);
     const left = lines.reduce((sum, line) => sum + units(line.orderedQuantity) - units(line.fulfilledQuantity), 0n);
@@ -229,45 +185,16 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
           </table>
         </div>}
       </ListCard>
-      <ListCard
-        title={text("movements")}
-        testId="item-movements"
-        right={link("inventory:movements", `/app/inventory/movements?sku=${encodeURIComponent(sku)}`, movements.total ? say(`All ${movements.total} movements`, `全部 ${movements.total} 条流水`) : text("allMovements"))}
-      >
-        {none(movements, text("noMovements")) || <div className={tableScrollClass}>
-          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
-            <thead>
-              <tr style={listHeadRowStyle}>
-                {[text("date"), text("type"), text("warehouse"), text("document")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
-                <th className={thRightClass} style={{ color: A.gray1 }}>{text("quantity")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stateRow(5, movements)}
-              {movements.rows.map((row, index) => {
-                const change = units(row.quantityIn) - units(row.quantityOut);
-                return (
-                  <tr key={row.id} className={listRowClass} style={listRowStyle(index, movements.rows.length)} data-testid="item-movement-row">
-                    <td className={tdNowrapClass}>{formatDateTimeInTimeZone(row.occurredAt, locale, timezone)}</td>
-                    <td className={tdNowrapClass}>{movementTypeLabel(row.movementType, language, row.reason)}</td>
-                    <td className={tdNowrapClass} style={{ color: A.sub }}>{[warehouseName(row.warehouseId), row.location].filter(Boolean).join(" / ")}</td>
-                    <td className={tdIdClass}>{documentCell(row)}</td>
-                    <td className={tdNumericRightClass} style={{ color: change < 0n ? A.red : A.label }}>{change > 0n ? "+" : ""}{quantityText(change, row.unit || baseUnit)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>}
-      </ListCard>
-      {orders.state !== "hidden" && (
+      <RecentMovements by="sku" value={sku} baseUnit={baseUnit} testId="item-movements" />
+      {/* No order waits for it: no card says so. */}
+      {(orders.state === "error" || orders.rows.length > 0) && (
         <ListCard
           title={text("orders")}
           total={orders.state === "ready" && orders.rows.length ? orders.total : undefined}
           shown={orders.rows.length}
           testId="item-open-orders"
         >
-          {none(orders, text("noOrders")) || <div className={tableScrollClass}>
+          <div className={tableScrollClass}>
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
@@ -297,7 +224,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
                 })}
               </tbody>
             </table>
-          </div>}
+          </div>
         </ListCard>
       )}
     </div>

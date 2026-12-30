@@ -6,3 +6,10 @@
 export function worthFiltering(values: Array<string | null | undefined>, chosen = ""): boolean {
   return Boolean(chosen) || new Set(values.map((value) => value || "")).size > 1;
 }
+
+// Whether a list is long enough to search: one that is read at a glance has no
+// search row, unless a search or a filter is in use already.
+const AT_A_GLANCE = 7;
+export function worthSearching(count: number, inUse = false): boolean {
+  return inUse || count > AT_A_GLANCE;
+}

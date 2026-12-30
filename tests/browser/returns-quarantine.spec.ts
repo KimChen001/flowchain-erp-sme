@@ -79,6 +79,26 @@ test("goods come back from a customer, wait in quarantine and are released; good
   const manager = await login(request, "manager@example.com");
   await session(page, manager);
 
+  // From the list: the shipment is found by what was in it or who had it,
+  // and its lines come once it is chosen.
+  await page.goto("/app/inventory/returns/requests/new");
+  const source = page.getByTestId("return-source");
+  await source.click();
+  await expect(page.getByRole("option", { name: /SHIP-RET-BROWSER/ })).toBeVisible();
+  await source.fill("没有这张单");
+  await expect(page.getByText("没有匹配的结果")).toBeVisible();
+  await source.fill("浏览器客户");
+  await expect(page.getByRole("option", { name: /SHIP-RET-BROWSER/ })).toBeVisible();
+  await source.press("Enter");
+  await expect(source).toHaveValue("SHIP-RET-BROWSER · 浏览器客户");
+  await expect(page.getByLabel(`退货数量 ${SKU}`)).toBeVisible();
+  // The other type starts over, with the receipts.
+  await page.getByLabel("退货类型").selectOption("supplier_return");
+  await expect(page.getByLabel(`退货数量 ${SKU}`)).toHaveCount(0);
+  await expect(source).toHaveValue("");
+  await source.fill("grn-ret");
+  await expect(page.getByRole("option", { name: /GRN-RET-BROWSER.*浏览器供应商/ })).toBeVisible();
+
   // From the shipment: the document is already chosen and no number is asked.
   await page.goto("/app/sales/shipments/returns-browser-shipment");
   await page.getByTestId("shipment-more").locator("summary").click();
@@ -196,7 +216,8 @@ test("a draft is changed, sent and rejected; each module lists its own returns, 
   await page.goto("/app/sales/returns/new");
   await expect(page).toHaveURL(/\/app\/inventory\/returns\/requests\/new\?type=customer_return$/);
   await page.getByLabel("Return type").selectOption("supplier_return");
-  await page.getByLabel("Receipt").selectOption("returns-browser-receiving");
+  await page.getByLabel("Receipt").click();
+  await page.getByRole("option", { name: /GRN-RET-BROWSER/ }).click();
   await page.getByLabel("Reason").selectOption("wrong_item");
   await page.getByLabel(`Return quantity ${SKU}`).fill("2");
   await page.getByLabel("Supplier gives").selectOption("replacement");

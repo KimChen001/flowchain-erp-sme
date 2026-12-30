@@ -41,7 +41,7 @@ import {
   routePathForId,
 } from "./routeRegistry";
 import { searchableRouteManifest } from "./routes/route-invariants";
-import { PRODUCT_NAME, PRODUCT_TAGLINE_SIDEBAR } from "../lib/constants";
+import { PRODUCT_NAME } from "../lib/constants";
 import {
   ApiError,
   apiJson,
@@ -133,7 +133,7 @@ import {
   LOCAL_SIGNED_OUT_KEY,
   type LocalDevelopmentStatus,
 } from "./SignInScreens";
-import { PublicDataNoteBanner } from "./PublicDataNote";
+import { PublicDataNoteDialog } from "./PublicDataNote";
 
 const ReportsPanel = React.lazy(() => import("../modules/reports/Page"));
 const UniversalIntakePanel = React.lazy(() => import("../modules/intake/Page"));
@@ -318,7 +318,7 @@ export default function FlowChainApp() {
   const backLabel = useBackLabel();
   const routerNavigate = useNavigate();
   const [localStatus, setLocalStatus] = useState<LocalDevelopmentStatus | null>(null);
-  const [publicDataReopen, setPublicDataReopen] = useState(0);
+  const [publicDataOpen, setPublicDataOpen] = useState(false);
   const [purchaseIntent, setPurchaseIntent] = useState<PurchaseIntent | null>(
     null,
   );
@@ -1058,7 +1058,7 @@ export default function FlowChainApp() {
     return (
       <>
         <div
-          className={rail ? "flex h-[68px] items-center justify-center px-2 xl:justify-start xl:px-5" : "flex items-center justify-between px-5 py-5"}
+          className={rail ? "flex h-12 shrink-0 items-center justify-center px-2 xl:justify-start xl:px-5" : "flex h-14 shrink-0 items-center justify-between px-5"}
           style={{ borderBottom: "1px solid rgba(255,255,255,0.06)" }}
         >
           <div className="flex items-center gap-2.5" title={rail ? PRODUCT_NAME : undefined}>
@@ -1068,13 +1068,8 @@ export default function FlowChainApp() {
             >
               <Activity size={14} className="text-white" strokeWidth={2.5} />
             </div>
-            <div className={rail ? "hidden xl:block" : ""}>
-              <div className="text-sm font-semibold leading-none text-white">
-                {PRODUCT_NAME}
-              </div>
-              <div className="fc-caption mt-1 break-keep [text-wrap:balance]" style={{ color: A.sidebarSub }}>
-                {language === "en-US" ? "AI-powered inventory and supply chain workspace" : PRODUCT_TAGLINE_SIDEBAR}
-              </div>
+            <div className={`text-sm font-semibold leading-none text-white ${rail ? "hidden xl:block" : ""}`}>
+              {PRODUCT_NAME}
             </div>
           </div>
           {!rail && (
@@ -1095,10 +1090,10 @@ export default function FlowChainApp() {
             const isCollapsible =
               "defaultCollapsed" in group && group.defaultCollapsed;
             const isExpanded = !isCollapsible || expandedNavGroups[group.label];
-            const groupLabel = group.label === "主导航" ? t("nav.primary") : t("nav.advanced");
             return (
               <div key={group.label}>
-                {isCollapsible ? (
+                {/* The main group has no heading: it is the navigation. */}
+                {isCollapsible && (
                   <button
                     type="button"
                     aria-expanded={Boolean(isExpanded)}
@@ -1111,7 +1106,7 @@ export default function FlowChainApp() {
                     className={`${rail ? "hidden xl:flex" : "flex"} w-full items-center justify-between gap-2 fc-caption font-semibold uppercase tracking-widest px-2 mb-2`}
                     style={{ color: "rgba(148,163,184,0.82)" }}
                   >
-                    <span>{groupLabel}</span>
+                    <span>{t("nav.advanced")}</span>
                     <ChevronRight
                       size={12}
                       className="transition-transform"
@@ -1122,13 +1117,6 @@ export default function FlowChainApp() {
                       }}
                     />
                   </button>
-                ) : (
-                  <div
-                    className={`${rail ? "hidden xl:block" : ""} fc-caption font-semibold uppercase tracking-widest px-2 mb-2`}
-                    style={{ color: "rgba(148,163,184,0.82)" }}
-                  >
-                    {groupLabel}
-                  </div>
                 )}
                 {(isExpanded || rail) && (
                   <div className={`space-y-0.5 ${rail && !isExpanded ? "xl:hidden" : ""}`}>
@@ -1172,11 +1160,10 @@ export default function FlowChainApp() {
                             {/* Long labels such as "Payables & receivables" wrap instead of being cut off. */}
                             <span className={`min-w-0 text-left leading-snug ${label}`}>{item.label}</span>
                             {beta && (
-                              <span className={`ml-auto rounded bg-blue-500/20 px-1.5 py-0.5 text-[11px] font-semibold leading-4 text-blue-100 ${label}`}>
+                              <span className={`ml-auto text-[11px] font-normal leading-4 ${label}`} style={{ color: A.sidebarSub }}>
                                 {t("capability.beta")}
                               </span>
                             )}
-                            {beta && rail && <span aria-hidden="true" className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-blue-300 xl:hidden" />}
                           </button>
                         </div>
                       );
@@ -1292,6 +1279,8 @@ export default function FlowChainApp() {
         </div>
       )}
 
+      {localStatus?.publicData && <PublicDataNoteDialog note={localStatus.publicData} open={publicDataOpen} onClose={() => setPublicDataOpen(false)} />}
+
       {/* Main column */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Topbar. Above a table's sticky header (z 31, theme.css), which
@@ -1318,16 +1307,18 @@ export default function FlowChainApp() {
             <span className="fc-label min-w-0 truncate font-medium" style={{ color: A.label }} title={workspaceName || user.company}>
               {workspaceName || user.company}
             </span>
-            {/* Below a desktop width only a dot shows; its words stay for assistive technology. */}
-            {localStatus && <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-amber-100 px-1.5 py-1 text-xs font-semibold leading-none text-amber-800 lg:px-2 lg:py-0.5 lg:leading-5" title={(() => { const badge = LOCAL_BADGE_COPY[language === "en-US" ? "en-US" : "zh-CN"]; return `${badge.user} ${user.email} · ${badge.data} ${localStatus.publicData ? localStatus.publicData.dataset.toUpperCase() : badge.none} · ${localStatus.universalIntakeEnabled ? badge.intakeOn : badge.intakeOff}`; })()}><span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-amber-600 lg:hidden" /><span className="sr-only lg:not-sr-only lg:whitespace-nowrap">{language === "en-US" ? "Local development" : "本地开发"}</span></span>}
+            {/* What this workspace is, in plain grey: nothing here needs handling. Below a desktop width the first stays for assistive technology only. */}
+            {localStatus && <span className="sr-only shrink-0 whitespace-nowrap text-xs lg:not-sr-only lg:ml-1" style={{ color: A.gray1 }} title={(() => { const badge = LOCAL_BADGE_COPY[language === "en-US" ? "en-US" : "zh-CN"]; return `${badge.user} ${user.email} · ${badge.data} ${localStatus.publicData ? localStatus.publicData.dataset.toUpperCase() : badge.none} · ${localStatus.universalIntakeEnabled ? badge.intakeOn : badge.intakeOff}`; })()}>{language === "en-US" ? "Local development" : "本地开发"}</span>}
             {localStatus?.publicData && (
               <button
                 type="button"
                 data-testid="public-data-pill"
-                className="inline-flex shrink-0 items-center rounded-full bg-sky-100 px-1.5 py-1 text-xs font-semibold leading-5 text-sky-800 hover:bg-sky-200 sm:px-2 sm:py-0.5"
-                onClick={() => setPublicDataReopen((value) => value + 1)}
+                aria-haspopup="dialog"
+                className="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs hover:bg-slate-100 max-sm:h-9 max-sm:w-9 max-sm:px-0"
+                style={{ color: A.gray1 }}
+                onClick={() => setPublicDataOpen(true)}
               >
-                <Database aria-hidden="true" size={14} className="sm:hidden" />
+                <Database aria-hidden="true" size={14} />
                 <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">{t("publicData.pill")}</span>
               </button>
             )}
@@ -1427,11 +1418,6 @@ export default function FlowChainApp() {
             data-testid="app-main"
             ref={mainRef}
           >
-            {localStatus?.publicData && (
-              <div className={`mx-auto w-full ${contentMaxWidthClass}`}>
-                <PublicDataNoteBanner note={localStatus.publicData} reopen={publicDataReopen} page={location.pathname} home={activeRoute?.moduleId === "overview"} />
-              </div>
-            )}
             <div
               id="module-export-scope"
               data-testid="module-export-scope"

@@ -120,7 +120,7 @@ function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose, onCreated }: { rfqI
   return (
     <Modal open onClose={busy ? () => undefined : onClose} title={tr(`由询价单 ${rfqNumber} 生成采购订单？`, `Create a purchase order from RFQ ${rfqNumber}?`)} subtitle={tr("确认前不会创建任何内容。", "Nothing is created until you confirm.")} width={820} footer={(
       <>
-        <button type="button" className={`${listButtonClass.secondary} disabled:opacity-60`} disabled={busy} onClick={onClose}>{tr("返回", "Go back")}</button>
+        <button type="button" className={listButtonClass.outline} disabled={busy} onClick={onClose}>{tr("返回", "Go back")}</button>
         <button type="button" data-testid="rfq-po-confirm" className={`${listButtonClass.primary} disabled:cursor-not-allowed`} disabled={busy || !ready} onClick={() => void confirm()}>{busy ? tr("正在生成…", "Creating…") : tr("确认", "Confirm")}</button>
       </>
     )}>

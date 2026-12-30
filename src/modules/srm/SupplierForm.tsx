@@ -73,7 +73,7 @@ export function SupplierForm({ form, editing, saving, errors, currencyWarning, w
       {currencyWarning && <p role="status" className="mt-3 text-xs text-slate-600">{t('Could not load workspace currency. Choose a currency before saving.')}</p>}
     </FormHeader>
     <fieldset disabled={saving} className="space-y-5">
-      <FormSection title={t('Basic information')}><div className={formGridClass}>{basic.map(field)}{status}</div></FormSection>
+      <FormSection title={t('Basic information')} quiet><div className={formGridClass}>{basic.map(field)}{status}</div></FormSection>
       <FormSection title={t('Contact and address')}><div className={formGridClass}>{contact.map(field)}</div></FormSection>
       <FormSection title={t('Commercial terms')}><div className={formGridClass}>{commercial.map(field)}</div></FormSection>
       <Card className="p-4 sm:p-5">

@@ -19,7 +19,6 @@ const NOTES = new Set([
   'src/modules/print-layout/PrintLayoutEditor.tsx',
   'src/modules/procurement/NewRfqDialog.tsx', // the past orders of a form already open
   'src/modules/procurement/PriceHistoryFacts.tsx',
-  'src/modules/reports/OpenPurchaseOrdersPage.tsx',
 ])
 
 test('no page says "Loading" in words where its content will be', () => {

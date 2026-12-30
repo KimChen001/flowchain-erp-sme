@@ -393,7 +393,7 @@ After posting:
 
 **6. Supplier invoice.**
 - Supplier invoices are under **Purchasing › Supplier invoices**. Choose **Record supplier invoice** on a posted receipt (offered until what arrived is invoiced), or **New supplier invoice**.
-- Enter the supplier's own invoice number, the dates and the invoiced lines, then **Preview** and **Create draft**.
+- Enter the supplier's own invoice number, the dates and the invoiced lines, then **Save draft**.
 - An invoice can be recorded before the goods arrive. It then waits for **Link receipt**.
 - FlowChain flags an invoice that looks like a duplicate.
 - The list's cards are **Awaiting match**, **Match exceptions**, **Matched, to approve**, **To pay**, **Partly paid** and **Paid**.
@@ -481,7 +481,7 @@ it. **Reservations**, **Inventory movements** and **Timeline** open in place.
 
 **4. Customer invoice.**
 1. Customer invoices are under **Sales › Customer invoices**: **Create customer invoice** from a shipment, or **New customer invoice**. The price comes from the sales order and the number (CI-…) is assigned on save.
-2. **Preview** and **Create draft**, then **Submit**, **Approve** and **Issue invoice**. Someone other than the person who submitted it approves it. Issuing creates the receivable under **Payables & receivables › Receivables**.
+2. **Save draft**, then **Submit**, **Approve** and **Issue invoice**. Someone other than the person who submitted it approves it. Issuing creates the receivable under **Payables & receivables › Receivables**.
 3. To send it: **Open invoice document**, then **Print or save as PDF**, and send it yourself. An approved invoice that is not yet issued prints marked "Not issued — do not send."
 4. **⋯ › Cancel invoice** asks why and is offered until the invoice is issued; an approved one takes someone who may approve it. The shipped goods can then be invoiced again.
 
@@ -523,7 +523,7 @@ from the return instead (section 6).
 
 **Reorder list** (**Inventory › Reorder list**):
 - **Stock position.** For each item over every warehouse, in its stock unit. The columns are **On hand**, **Reserved**, **Incoming**, **Requested**, **Backorders** and **Position**:
-  - Incoming counts every open line of an approved, issued or partly received purchase order, whatever its due date. A late line still counts and is flagged "late — counted; confirm with the supplier".
+  - Incoming counts every open line of an approved, issued or partly received purchase order, whatever its due date. A late line still counts and is named on the row ("Counts PO-0038, was due Oct 1"): confirm the date with the supplier.
   - Requested counts draft and pending-approval purchase orders and open purchase requests (draft, submitted or approved), named under **Already requested**.
   - Backorders are open sales demand that no reservation covers yet. They are taken off the position.
 - **Ranking.** Items are ranked by **Order by**: the day the stock position is expected to reach the item's recorded reorder point at its recent daily demand. **Order now** marks an item due today. Items without a reorder point are not checked; they are listed apart, each with a suggested value to set.
@@ -542,7 +542,7 @@ from the return instead (section 6).
 
 **Returns** (**Inventory › Returns**; also **Purchasing › Supplier returns** and
 **Sales › Customer returns**). Goods go back from the document that moved them:
-1. On a posted receipt choose **⋯ › Return to supplier**, or on a posted shipment **Customer return**. **New return** on the list lets you choose the document there.
+1. On a posted receipt choose **⋯ › Return to supplier**, or on a posted shipment **Customer return**. **New return** on the list lets you find the document there by its number, order, customer or supplier, or an item on it, however old it is.
 2. Enter a **Return quantity** on each line that goes back. **Can go back** is what was received or shipped, less what other returns already cover. Choose a **Reason**: damaged, wrong item, quality problem, more than ordered, or other. For a supplier return also choose what the **Supplier gives**: a credit for the goods, or replacement goods. A replacement puts the returned quantity back on order.
 3. Choose **Submit return**, or **Save as draft**. The number (RR-…) is assigned on save.
 4. Someone else who may approve it (section 10) chooses **Approve** or **Reject**. A supplier return names where the goods leave from: available stock or quarantine.

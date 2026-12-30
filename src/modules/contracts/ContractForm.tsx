@@ -190,14 +190,8 @@ export function ContractForm({ contract = null, initialSupplierId = "", onSaved,
 
   return (
     <form noValidate data-testid="contract-form" onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-4">
-      {/* A new contract's page already carries its title. The server numbers
-          it (CT-YYYYMM-NNNN) when it is saved; the number on the signed
-          document goes in Their reference. */}
-      <FormHeader
-        title={editing ? `${t("Edit contract")} ${contract!.number}` : undefined}
-        intro={t("Record a signed agreement. It is saved as a draft; activate it once the signed date and start date are in.")}
-        number={editing ? undefined : { text: t("The contract number is assigned when you save. Put the number on the signed document in Their reference."), testId: "contract-number-on-save" }}
-      />
+      {/* A new contract's page already carries its title. */}
+      {editing && <FormHeader title={`${t("Edit contract")} ${contract!.number}`} />}
 
       <Card className="p-4 sm:p-5">
         <h3 className="fc-section-title" style={{ color: A.label }}>{t("Terms")}</h3>
@@ -210,6 +204,7 @@ export function ContractForm({ contract = null, initialSupplierId = "", onSaved,
           <div>
             {label("externalReference", "Their reference")}
             <input {...control("externalReference")} maxLength={100} onChange={(event) => set("externalReference", event.target.value)} />
+            {hint("The number on the signed document.")}
             {fieldError("externalReference")}
           </div>
           <div>

@@ -249,15 +249,20 @@ function entryPrisma() {
     { shipmentLineId: 'dn-0111-1', quantity: '6.0000', customerInvoice: { id: 'ci-0110', invoiceNumber: 'CI-202611-0110', status: 'cancelled', tenantId: TENANT } },
   ]
   const calls = []
+  const invoiced = (lineId, statuses) => invoiceLines.filter((row) => row.shipmentLineId === lineId && statuses.includes(row.customerInvoice.status)).reduce((sum, row) => sum + Number(row.quantity), 0)
   const prisma = {
+    // left-to-invoice.mjs: the shipments with something not on an invoice.
+    $queryRawUnsafe: async (_sql, tenantId, statuses, _reasons, take) => {
+      calls.push({ tenantId, statuses, take })
+      return shipments.filter((row) => row.lines.some((entry) => Number(entry.postedQuantity) > invoiced(entry.id, statuses))).map(({ id }) => ({ id }))
+    },
     user: { findFirst: async () => userWith([...PREPARER, 'finance.amounts.read']) },
     tenant: { findUnique: async () => ({ timezone: 'Europe/London' }) },
     runtimeRecord: { findMany: async () => [{ payload: { id: 'UCI-CUS-12748', paymentTerms: 'NET30' } }] },
     paymentTerm: { findMany: async () => [] },
     shipmentDocument: {
-      findMany: async ({ where, take }) => {
-        calls.push({ where, take })
-        return shipments.filter((row) => (where.salesOrderId ? row.salesOrderId === where.salesOrderId : true) && (where.OR ? where.OR.some((part) => row.id === part.id || row.shipmentNumber === part.shipmentNumber) : true))
+      findMany: async ({ where }) => {
+        return shipments.filter((row) => (where.id ? where.id.in.includes(row.id) : true) && (where.salesOrderId ? row.salesOrderId === where.salesOrderId : true) && (where.OR ? where.OR.some((part) => row.id === part.id || row.shipmentNumber === part.shipmentNumber) : true))
       },
       findFirst: async ({ where }) => shipments.find((row) => where.OR.some((part) => row.id === part.id || row.shipmentNumber === part.shipmentNumber)) || null,
     },
@@ -289,7 +294,8 @@ test('the invoice form offers only shipments with something left to invoice, sta
   // due date is made up, and the form can say why.
   assert.equal(dn0109.customerPaymentTerm, null)
   assert.equal(dn0109.customerPaymentTerms, 'NET30')
-  assert.equal(calls[0].take, 400)
+  // Asked of all posted shipments, not of the newest few hundred; drafts count.
+  assert.deepEqual([calls.length, calls[0].tenantId, calls[0].take, calls[0].statuses.includes('draft'), calls[0].statuses.includes('cancelled')], [1, TENANT, 100, true, false])
 
   // Opened from the order: all of its shipments, each saying what is left, and the order's number.
   const fromOrder = await service.entryData({ identity }, { salesOrder: 'so-0108' })

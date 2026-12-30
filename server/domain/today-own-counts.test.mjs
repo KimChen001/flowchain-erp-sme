@@ -23,7 +23,9 @@ test('a kind of work counts all its rows, also those past the ones sent, less it
 test('Today\'s list says so when only decisions wait, and has no line about rows that are not shown', () => {
   const page = read('src/modules/overview/Page.tsx')
   // Rows past those sent are counted in their own group, whose list has them; no line that leads nowhere.
-  assert.ok(page.includes('=> (filter === "all" ? todayKindCount(overview, kind, rows.length, decisionKeys) : rows.length);'))
+  assert.ok(page.includes('? todayKindCount(overview, kind, rows.length, decisionKeys)'))
+  // Overdue counts every overdue one too, not only those the page was sent.
+  assert.ok(page.includes(': todayKindCount({ workByKind: overview?.workOverdueByKind }, kind, rows.length,'))
   assert.match(page, /\{total > rows\.length \? \(\s+<Link to=\{KIND_LISTS\[kind\]\}[^\n]*data-testid="today-work-group-list">\{t\("openList"\)\}<\/Link>/)
   assert.doesNotMatch(page, /not-shown|moreNotShown/)
   assert.doesNotMatch(page, /workTotal - items\.length/)

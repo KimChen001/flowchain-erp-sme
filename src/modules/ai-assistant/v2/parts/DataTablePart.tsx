@@ -127,8 +127,8 @@ export function DataTablePart({ props, language, onNavigate }: { props: TablePro
           return (
             <li key={index} data-testid="ai-v2-table-card" className="py-1.5 text-[13px] leading-5" style={{ borderColor: A.gray5 }}>
               <div className="flex flex-wrap items-center gap-x-2 font-medium" style={{ color: A.label }}>{cell(row, lead)}{statuses.map((column) => <span key={column.code}>{cell(row, column)}</span>)}</div>
-              {filled.length ? <div style={{ color: A.sub }}>{filled.map((column, position) => (
-                <span key={column.code}>{position ? " · " : ""}<span className={column.kind === "text" || column.kind === "ref" ? "" : "whitespace-nowrap"}>{column.kind === "text" || column.kind === "ref" || column.code === "days" ? null : <>{label(column.code)} </>}<span className={NUMERIC.includes(column.kind) ? "tabular-nums" : ""} style={{ color: A.label }}>{cell(row, column)}</span></span></span>
+              {filled.length ? <div className="flex flex-wrap gap-x-3" style={{ color: A.sub }}>{filled.map((column) => (
+                <span key={column.code}><span className={column.kind === "text" || column.kind === "ref" ? "" : "whitespace-nowrap"}>{column.kind === "text" || column.kind === "ref" || column.code === "days" ? null : <>{label(column.code)} </>}<span className={NUMERIC.includes(column.kind) ? "tabular-nums" : ""} style={{ color: A.label }}>{cell(row, column)}</span></span></span>
               ))}</div> : null}
             </li>
           );
@@ -139,8 +139,9 @@ export function DataTablePart({ props, language, onNavigate }: { props: TablePro
         // when the list had 18).
         <button type="button" data-testid="ai-v2-table-expand" onClick={() => setExpanded(true)} className={`${linkClass} @lg:hidden`} style={{ color: A.blue }}>{copy.t("ai.v2.showMore", { count: copy.number(rows.length - NARROW_ROWS) })}</button>
       ) : null}
-      {props.total > props.rows.length ? (
-        <p data-testid="ai-v2-table-count" className="text-[12px]" style={{ color: A.gray1 }}>{copy.t("ai.v2.tableShowing", { shown: copy.number(props.rows.length), total: copy.number(props.total) })}</p>
+      {/* "Show all 18" says how many there are, so the count stands only without it. */}
+      {props.total > props.rows.length && (!showAll || folded) ? (
+        <p data-testid="ai-v2-table-count" className={`text-[12px] ${showAll ? "@lg:hidden" : ""}`} style={{ color: A.gray1 }}>{copy.t("ai.v2.tableShowing", { shown: copy.number(props.rows.length), total: copy.number(props.total) })}</p>
       ) : null}
       {showAll ? (
         // In a narrow panel the list opens only once every row given is shown.

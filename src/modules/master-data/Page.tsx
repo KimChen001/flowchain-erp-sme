@@ -3,10 +3,10 @@ import { LoadingList } from "../../components/ui/loading";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCameFrom } from "../../components/navigation/returnTo";
 import { CustomerForm } from "./CustomerForm";
-import { worthFiltering } from "../../lib/worthFiltering";
+import { worthFiltering, worthSearching } from "../../lib/worthFiltering";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { A, Card, Field, inputStyle } from "../../components/ui";
-import { ExportButton, ListCard, ListSearchCard, PrimaryButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, NothingYet, PrimaryButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
 import type { ActiveContext } from "../ai-assistant/Panel";
 import MasterDataTables from "./MasterDataTables";
 import { fetchMasterDataSnapshot, masterDataErrorStatus, type AsyncDataStatus, type MasterDataSnapshot } from "./api";
@@ -57,8 +57,8 @@ const SETTINGS_SIGNPOSTS: Partial<Record<ListTab, { text: string; link: string; 
 const VIEWS: Record<ListTab, { search: string; hint: string; placeholder: string; list: string; statusLabel: string; allStatuses: string; empty: string }> = {
   customers: { search: "Customer search", hint: "Search customers by code, name, contact, phone, address or payment terms.", placeholder: "Code, name, contact or phone", list: "Customer list", statusLabel: "Status", allStatuses: "All statuses", empty: "No customers yet. Create or import customers to continue." },
   warehouses: { search: "Warehouse search", hint: "Search warehouses by code, name, zone, bin or owner.", placeholder: "Code, name, zone or owner", list: "Warehouse list", statusLabel: "QA status", allStatuses: "All QA statuses", empty: "No warehouses yet. Add them in Settings › Warehouses & access." },
-  "tax-codes": { search: "Tax code search", hint: "Search tax codes by code, name, type, region or description.", placeholder: "Code, name, type or region", list: "Tax code list", statusLabel: "Status", allStatuses: "All statuses", empty: "No tax codes yet." },
-  "payment-terms": { search: "Payment term search", hint: "Search payment terms by code, name or description.", placeholder: "Code, name or description", list: "Payment term list", statusLabel: "Status", allStatuses: "All statuses", empty: "No payment terms yet." },
+  "tax-codes": { search: "Tax code search", hint: "Search tax codes by code, name, type, region or description.", placeholder: "Code, name, type or region", list: "Tax code list", statusLabel: "Status", allStatuses: "All statuses", empty: "No tax codes yet" },
+  "payment-terms": { search: "Payment term search", hint: "Search payment terms by code, name or description.", placeholder: "Code, name or description", list: "Payment term list", statusLabel: "Status", allStatuses: "All statuses", empty: "No payment terms yet" },
   "print-templates": { search: "Print template search", hint: "Search templates by name or document type.", placeholder: "Template name or document type", list: "Print template list", statusLabel: "Document type", allStatuses: "All document types", empty: "No print templates yet." },
 };
 
@@ -172,14 +172,17 @@ export default function MasterDataPage({
     : [templateCatalog.length, filteredTemplates.length, templateCatalog.map((item) => item.documentType)];
   const statusOptions = [...new Set(statusValues.filter(Boolean))];
   const filtered = Boolean(query || statusFilter);
+  // A few records need no search over them; the page's buttons then stand by the count.
+  const searchable = tab === "customers" || worthSearching(all, filtered);
   const resetFilters = () => { setSearch(""); setStatusFilter(""); };
 
   // Laid out like the other list pages (purchase orders, items): the shared
   // search card (its filters fold away on a phone), then the list card with
   // "N total, M shown".
+  if (!all && !SETTINGS_SIGNPOSTS[tab] && tab !== "customers") return <NothingYet title={copy(view.empty)} testId={`master-data-${tab}-none`} />;
   return (
-    <div className="space-y-5">
-      <ListSearchCard
+    <div className={`space-y-5 ${searchable ? "" : "fc-list-named"}`}>
+      {searchable && <ListSearchCard
         title={copy(view.search)}
         subtitle={copy(view.hint)}
         activeFilters={statusFilter ? 1 : 0}
@@ -206,7 +209,7 @@ export default function MasterDataPage({
             </select>
           </Field>
         ) : null}
-      </ListSearchCard>
+      </ListSearchCard>}
 
       {SETTINGS_SIGNPOSTS[tab] && (
         <p className="text-sm" style={{ color: A.sub }} data-testid={`master-data-${tab}-settings-signpost`}>
@@ -214,7 +217,7 @@ export default function MasterDataPage({
           {canOpenRoute(SETTINGS_SIGNPOSTS[tab].routeId) && <>{" "}<Link to={SETTINGS_SIGNPOSTS[tab].to} className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{copy(SETTINGS_SIGNPOSTS[tab].link)}</Link></>}
         </p>
       )}
-      <ListCard title={copy(view.list)} total={shown} all={all} shown={tab === "customers" ? customerPage.pageRows.length : shown} testId={`master-data-${tab}-list`}>
+      <ListCard title={copy(view.list)} total={shown} all={all} shown={tab === "customers" ? customerPage.pageRows.length : shown} right={!searchable && canExport && all > 0 ? <ExportButton onClick={exportCurrent} /> : undefined} testId={`master-data-${tab}-list`}>
         {shown === 0 ? (
           <div className="px-6 py-12 text-center text-sm" style={{ color: A.sub }}>
             {filtered ? copy("No records match these filters") : copy(view.empty)}
@@ -232,6 +235,8 @@ export default function MasterDataPage({
             warehouses={filteredWarehouses}
             taxCodes={filteredTaxCodes}
             paymentTerms={filteredPaymentTerms}
+            suppliers={masterData.suppliers}
+            customers={masterData.customers}
           />
         )}
       </ListCard>

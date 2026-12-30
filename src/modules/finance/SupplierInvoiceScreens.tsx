@@ -5,12 +5,13 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { A, Card, Field, FoldList, FoldShell, inputStyle, useConfirm } from "../../components/ui";
-import { FieldError, FormActionBar, FormHeader, FormSection, focusFirstInvalid, formGridClass, invalidProps, useFormCopy, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
+import { FieldError, FormActionBar, FormPart, FormSection, focusFirstInvalid, formGridClass, invalidProps, useFormCopy, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { RowMenu, StatusChip as ToneChip, useActionClass, listButtonClass, listHeadRowStyle, listRowStyle, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tdClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { typography } from "../../components/ui/typography";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
+import { SearchSelect } from "../../components/ui/SearchSelect";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../lib/api-client";
@@ -26,6 +27,7 @@ import { BackToListLink, backLinkClass } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { refusalText } from "../../lib/refusalText";
+import { ItemCell } from "../../components/business/ItemCell";
 
 const REFUSALS: Record<string, readonly [string, string]> = {
   FINANCE_VERSION_CONFLICT: ["This record was changed by someone else. Refresh and try again.", "该记录已被他人修改，请刷新后重试。"],
@@ -65,7 +67,7 @@ type EntryData = {
   suppliers: Array<{ id: string; code?: string | null; name: string; paymentTerm?: { code: string; name: string; days: number | null } | null }>;
   // number: the order's document number (shown); id: its internal id (values and calls).
   purchaseOrders: Array<{ id: string; number?: string; supplierId: string; currency: string; status: string; lines: Array<{ id: string; sku: string; itemName: string; orderedQuantity: string; billedQuantity: string; unitPrice: string | null; unit: string | null }> }>;
-  receivingDocuments: Array<{ id: string; documentNumber: string | null; poId: string | null; poNumber?: string | null; supplierId: string; supplierName: string | null; currency: string | null; lines: Array<{ id: string; purchaseOrderLineId: string | null; sku: string; itemName: string; acceptedQuantity: string; unit: string | null }> }>;
+  receivingDocuments: Array<{ id: string; documentNumber: string | null; poId: string | null; poNumber?: string | null; supplierId: string; supplierName: string | null; currency: string | null; leftToInvoice?: boolean; lines: Array<{ id: string; purchaseOrderLineId: string | null; sku: string; itemName: string; acceptedQuantity: string; unit: string | null }> }>;
   capabilities: Record<string, { enabled?: boolean }>;
 };
 type Order = EntryData["purchaseOrders"][number];
@@ -142,17 +144,23 @@ export const firstUnbilledReceipt = <R extends { lines: Array<{ purchaseOrderLin
   return null;
 };
 
+// The server says which receipts have something left to invoice, set against
+// every receipt of the order; the rule above is for an order without any.
+const startingReceipt = (order: Order | undefined, receipts: EntryData["receivingDocuments"]) =>
+  receipts.filter((receipt) => receipt.leftToInvoice).pop() || firstUnbilledReceipt(order, receipts);
+
 // -------------------------------------------------------------- new invoice
 
 // The entry form follows the form standard (components/ui/formLayout.tsx).
 // English source copy with its Chinese translation.
 const FORM_COPY: Record<string, [string, string]> = {
-  intro: ["Choose the posted receipt, or the purchase order if the goods have not arrived yet.", "选择已过账的收货单；货物未到时，选择采购订单。"],
+  findSupplier: ["Search by supplier name or code", "按供应商名称或编码搜索"],
+  findOrder: ["Search by order number", "按订单号搜索"],
+  findReceipt: ["Search by receipt, order or supplier", "按收货单、订单或供应商搜索"],
+  receiptHint: ["Leave empty if the goods have not arrived yet.", "货物还没到时留空。"],
   details: ["Invoice details", "发票信息"],
   lines: ["Lines to invoice", "开票明细"],
-  linesIntroReceipt: ["Each quantity starts at what was received. Clear a quantity to leave that line off this invoice.", "数量默认为已收数量。清空某行的数量，该行就不计入本张发票。"],
-  linesIntroOrder: ["Each quantity starts at what was ordered and not yet invoiced. Clear a quantity to leave that line off this invoice.", "数量默认为已订购、尚未开票的数量。清空某行的数量，该行就不计入本张发票。"],
-  linesNone: ["Choose a purchase order or a posted receipt to list its lines.", "选择采购订单或已过账的收货单后，这里会列出可开票的行。"],
+  linesIntro: ["Clear a quantity to leave that line off this invoice.", "清空某行的数量，该行就不计入本张发票。"],
   sku: ["SKU", "物料编码"],
   item: ["Item", "物料"],
   amount: ["Amount", "金额"],
@@ -215,20 +223,20 @@ export function NewSupplierInvoice() {
     // Opened from an order or a receipt, the server reads that one whatever
     // its age (design audit L2-12: only the newest 100 were offered).
     const opened = new URLSearchParams(window.location.search);
-    const source = new URLSearchParams();
+    const source = new URLSearchParams({ side: "supplier" });
     for (const key of ["po", "receipt"]) if (opened.get(key)) source.set(key, opened.get(key) || "");
-    void apiJson<EntryData>(`/api/finance/entry-data${source.toString() ? `?${source.toString()}` : ""}`)
+    void apiJson<EntryData>(`/api/finance/entry-data?${source.toString()}`)
       .then((data) => {
         rememberDocumentNumbers("purchase_order", data?.purchaseOrders, (row) => [row.id, row.number]);
         setEntry(data);
       })
       .catch((reason) => setNotice(message(reason, language, t("finance.loadFailed"))));
   }, []);
-  // A chosen supplier brings its own newest orders and receipts, so an order
-  // older than the newest 100 of the workspace can still be billed (L2-12).
+  // A chosen supplier brings its orders and its receipts with something left
+  // to invoice, so an old one can still be billed (L2-12).
   const loadSupplierDocuments = (supplier: string) => {
     if (!supplier) return;
-    void apiJson<EntryData>(`/api/finance/entry-data?${new URLSearchParams({ supplier }).toString()}`)
+    void apiJson<EntryData>(`/api/finance/entry-data?${new URLSearchParams({ side: "supplier", supplier }).toString()}`)
       .then((data) => {
         rememberDocumentNumbers("purchase_order", data?.purchaseOrders, (row) => [row.id, row.number]);
         setEntry((current) => current ? {
@@ -243,8 +251,11 @@ export function NewSupplierInvoice() {
   // supplier, order and receipt and offer each received quantity. A purchase
   // order without a posted receipt offers what was ordered instead: the bill
   // waits for the receipt before it can be matched and paid.
+  const sourceDone = useRef(false);
   useEffect(() => {
-    if (!entry) return;
+    // Once: documents read later (a chosen supplier's) leave the choice alone.
+    if (!entry || sourceDone.current) return;
+    sourceDone.current = true;
     const params = new URLSearchParams(window.location.search);
     const receiptParam = params.get("receipt");
     const poParam = params.get("po");
@@ -261,7 +272,7 @@ export function NewSupplierInvoice() {
       if (!order && !forPo.length) { setSourceNotice(`${poParam}: ${t("finance.poNotBillable")}`); return; }
       setSupplierId(order?.supplierId || forPo[0].supplierId);
       setPoId(poParam);
-      const first = firstUnbilledReceipt(order, forPo);
+      const first = startingReceipt(order, forPo);
       if (first) {
         setReceiptId(first.id);
         setLines(receivedQuantities(first));
@@ -273,8 +284,8 @@ export function NewSupplierInvoice() {
     [entry, supplierId, poId],
   );
   const receipts = useMemo(
-    () => (entry?.receivingDocuments || []).filter((row) => (!supplierId || row.supplierId === supplierId) && (!poId || row.poId === poId)),
-    [entry, supplierId, poId],
+    () => (entry?.receivingDocuments || []).filter((row) => (row.leftToInvoice !== false || row.id === receiptId) && (!supplierId || row.supplierId === supplierId) && (!poId || row.poId === poId)),
+    [entry, supplierId, poId, receiptId],
   );
   const receipt = receipts.find((row) => row.id === receiptId) || null;
   const order = entry?.purchaseOrders.find((row) => row.id === (receipt?.poId || poId)) || null;
@@ -317,7 +328,7 @@ export function NewSupplierInvoice() {
   const chooseOrder = (id: string) => {
     const next = entry?.purchaseOrders.find((row) => row.id === id);
     const forPo = (entry?.receivingDocuments || []).filter((row) => row.poId === id);
-    const first = id ? firstUnbilledReceipt(next, forPo) : null;
+    const first = id ? startingReceipt(next, forPo) : null;
     setPoId(id);
     setReceiptId(first ? first.id : "");
     setLines(first ? receivedQuantities(first) : !forPo.length && next ? unbilledQuantities(next) : {});
@@ -326,6 +337,12 @@ export function NewSupplierInvoice() {
   const chooseReceipt = (id: string) => {
     const next = receipts.find((row) => row.id === id);
     setReceiptId(id);
+    // The receipt says whose goods they are.
+    const from = next && !supplierId && entry?.suppliers.some((row) => row.id === next.supplierId) ? next.supplierId : "";
+    if (from) {
+      setSupplierId(from);
+      loadSupplierDocuments(from);
+    }
     setLines(next ? receivedQuantities(next) : order ? unbilledQuantities(order) : {});
     changed();
   };
@@ -472,37 +489,46 @@ export function NewSupplierInvoice() {
   return (
     <div ref={formRef} className="space-y-5" data-testid="new-supplier-invoice">
       <FocusFirstField />
-      <FormHeader intro={tr("intro")}>
-        {(!enabled || notice || sourceNotice) && (
-          <div className="mt-3 space-y-2">
-            {!enabled && <Notice>{t("finance.capabilityDisabled")}</Notice>}
-            {notice && <Notice>{notice}</Notice>}
-            {sourceNotice && <Notice>{sourceNotice}</Notice>}
-          </div>
-        )}
-      </FormHeader>
-
-      <FormSection title={tr("details")}>
+      {!enabled && <Notice>{t("finance.capabilityDisabled")}</Notice>}
+      {notice && <Notice>{notice}</Notice>}
+      {sourceNotice && <Notice>{sourceNotice}</Notice>}
+      <FormSection title={tr("details")} quiet>
         <div className={formGridClass}>
-          <Field label={t("finance.supplier")} required error={problems.header.supplier}>
-            <select data-testid="supplier-invoice-supplier" style={inputStyle} value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setPoId(""); setReceiptId(""); setLines({}); changed(); loadSupplierDocuments(event.target.value); }}>
-              <option value="">{t("ai.v2.form.pickSupplier")}</option>
-              {entry.suppliers.map((row) => <option key={row.id} value={row.id}>{row.name}{row.code ? ` · ${row.code}` : ""}</option>)}
-            </select>
-          </Field>
-          <Field label={t("finance.purchaseOrder")} error={problems.header.source}>
-            <select data-testid="supplier-invoice-po" style={inputStyle} value={poId} onChange={(event) => chooseOrder(event.target.value)}>
-              <option value="">{t("finance.anyPurchaseOrder")}</option>
-              {orders.map((row) => <option key={row.id} value={row.id}>{row.number || row.id} · {row.currency}</option>)}
-            </select>
-          </Field>
-          <Field label={t("finance.postedReceipt")}>
-            <select data-testid="supplier-invoice-receipt" style={inputStyle} value={receiptId} onChange={(event) => chooseReceipt(event.target.value)}>
-              {/* "No receipt yet" only when the order has none; with receipts listed, a choice. */}
-              <option value="">{receipts.length ? t("finance.chooseReceipt") : poId ? t("finance.noReceiptYet") : "—"}</option>
-              {receipts.map((row) => <option key={row.id} value={row.id}>{row.documentNumber || row.id} · {documentNumberFor("purchase_order", row.poId, row.poNumber) || "—"}{row.supplierName ? ` · ${row.supplierName}` : ""}</option>)}
-            </select>
-          </Field>
+          <SearchSelect
+            testId="supplier-invoice-supplier"
+            label={t("finance.supplier")}
+            placeholder={tr("findSupplier")}
+            empty={t("ai.v2.form.pickSupplier")}
+            value={supplierId}
+            options={entry.suppliers.map((row) => ({ value: row.id, label: row.name, detail: row.code || undefined }))}
+            onChange={(option) => { const id = option?.value || ""; setSupplierId(id); setPoId(""); setReceiptId(""); setLines({}); changed(); loadSupplierDocuments(id); }}
+            required
+            error={problems.header.supplier}
+          />
+          <SearchSelect
+            testId="supplier-invoice-po"
+            label={t("finance.purchaseOrder")}
+            placeholder={tr("findOrder")}
+            empty={t("finance.anyPurchaseOrder")}
+            value={poId}
+            options={orders.map((row) => ({ value: row.id, label: row.number || row.id, detail: row.currency }))}
+            onChange={(option) => chooseOrder(option?.value || "")}
+            error={problems.header.source}
+          />
+          <SearchSelect
+            testId="supplier-invoice-receipt"
+            label={t("finance.postedReceipt")}
+            placeholder={tr("findReceipt")}
+            // "No receipt to invoice" only when the order has none; with receipts listed, a choice.
+            empty={receipts.length ? t("finance.chooseReceipt") : poId ? t("finance.noReceiptYet") : "—"}
+            value={receiptId}
+            options={receipts.map((row) => {
+              const label = row.documentNumber || row.id, po = documentNumberFor("purchase_order", row.poId, row.poNumber) || "—";
+              return { value: row.id, label, detail: [po, row.supplierName].filter(Boolean).join(" · "), chosen: `${label} · ${po}` };
+            })}
+            onChange={(option) => chooseReceipt(option?.value || "")}
+            hint={poId && receipts.length && !receiptId ? tr("receiptHint") : undefined}
+          />
           <Field label={t("finance.currency")}>
             <input readOnly data-testid="supplier-invoice-currency" style={{ ...inputStyle, background: A.gray6 }} value={currency || "—"} />
           </Field>
@@ -519,9 +545,9 @@ export function NewSupplierInvoice() {
         </div>
       </FormSection>
 
-      <FormSection
+      <FormPart open={Boolean(poId || receiptId)}><FormSection
         title={tr("lines")}
-        description={formLines.length ? tr(receipt ? "linesIntroReceipt" : "linesIntroOrder") : undefined}
+        description={formLines.length ? tr("linesIntro") : undefined}
         right={billed.length ? <span className="text-sm font-semibold tabular-nums" style={{ color: A.label }} data-testid="supplier-invoice-total">{tax > 0 ? tr("totalWithTax", { amount: money(subtotal + tax, currency, locale), tax: money(tax, currency, locale) }) : tr("total", { amount: money(subtotal, currency, locale) })}</span> : undefined}
         testId="supplier-invoice-lines"
       >
@@ -529,7 +555,6 @@ export function NewSupplierInvoice() {
           {beforeReceipt && orderOpen && <div data-testid="supplier-invoice-before-receipt"><Notice>{receipts.length ? t("finance.billWithoutReceipt") : t("finance.billBeforeReceipt")}</Notice></div>}
           {beforeReceipt && !orderOpen && <Notice>{order?.number || order?.id}: {t("finance.poNotBillable")}</Notice>}
           {receipt && !receipt.lines.length && <Notice>{t("finance.noReceiptLines")}</Notice>}
-          {!poId && !receiptId && <p className="text-sm" style={{ color: A.sub }}>{tr("linesNone")}</p>}
           {formLines.length > 0 && (
             // Phones show each line as a card (listTableCardsRef): the item
             // first, then each figure and input with its column name.
@@ -566,7 +591,7 @@ export function NewSupplierInvoice() {
             </div>
           )}
         </div>
-      </FormSection>
+      </FormSection></FormPart>
 
       <FormActionBar
         onCancel={() => (window.history.length > 1 ? navigate(-1) : navigate("/app/procurement/bills"))}
@@ -1083,8 +1108,9 @@ function ReasonedStep({ previewUrl, runUrl, version, label, tone, testId, title,
     const reason = await dialog.prompt({
       title,
       description,
-      // Holding or releasing a payment can be undone; the others cannot.
-      tone: reasonOptional ? "primary" : "danger",
+      // Red only for what cannot be undone: a hold is released again, and an
+      // invoice whose approval is reversed can be approved again.
+      tone: tone === "danger" ? "danger" : "primary",
       confirmLabel: label,
       cancelLabel: keep,
       testId: `${testId}-dialog`,
@@ -1324,7 +1350,7 @@ export function SupplierInvoiceDetail() {
                 const quantity = Number.isFinite(Number(line.quantity)) && line.quantity !== null && line.quantity !== "" ? Number(line.quantity) : null;
                 return (
                   <tr key={line.id} style={listRowStyle(index, (data.lines || []).length)}>
-                    <td className={tdClass}>{line.sku} · {line.itemName}</td>
+                    <td className={tdClass}><ItemCell sku={line.sku} name={line.itemName} /></td>
                     <td className={tdNumericRightClass}>{quantity === null ? "—" : `${formatNumber(quantity)}${line.unit ? ` ${unitLabel(line.unit, language, quantity)}` : ""}`}</td>
                     <td className={tdNumericRightClass}>{money(line.unitPrice, data.currency, locale)}</td>
                     <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, data.currency, locale)}</td>

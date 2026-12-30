@@ -23,7 +23,7 @@ test('the purchasing lists fit a 750 px window: one column says what the record 
     const page = read(path)
     assert.equal((page.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
     // The record's column takes the room the others leave, and cuts its text short.
-    assert.match(page, /w-(?:full|\[4[05]%\] min-w-\[156px\]) max-w-0`\}>\s+(?:<div className="flex items-center">\s+\{bulk\.tick\(order\)\}\s+)?<RecordCell/, path)
+    assert.match(page, /w-(?:full|\[4[05]%\] min-w-\[(?:156|168)px\]) max-w-0`\}>\s+(?:<div className="flex items-center">\s+\{bulk\.tick\(order\)\}\s+)?<RecordCell/, path)
     assert.doesNotMatch(page, /rowActionClass\.primary/, path)
   }
 })
@@ -32,7 +32,8 @@ test('the line tables of a request, a receipt, an RFQ, an item and a supplier fi
   for (const [path, tables] of [
     ['src/modules/receiving/ReceivingPostingWorkbench.tsx', 2],
     ['src/modules/procurement/CanonicalRfqDetailPage.tsx', 2],
-    ['src/modules/master-data/ItemStockAndOrders.tsx', 2],
+    ['src/modules/master-data/ItemStockAndOrders.tsx', 1],
+    ['src/components/business/RecentMovements.tsx', 1],
   ]) assert.equal((read(path).match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
   // An order's receipts, invoices and match: fixed columns that add up to less than the 700 px card.
   const order = read('src/modules/purchasing/Page.tsx')

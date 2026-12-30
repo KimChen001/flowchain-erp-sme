@@ -25,7 +25,7 @@ const SUB_TABS = [
 // opens that report. Dates, supplier, currency and a status are the
 // dashboard's too, so picking one there stays on the dashboard; "open" is no
 // status of an order, only the report's scope.
-const ORDER_PARAMS = ["scope", "overdue", "search", "supplierId", "sort", "direction", "hiddenColumns"];
+const ORDER_PARAMS = ["scope", "overdue", "due", "search", "supplierId", "sort", "direction", "hiddenColumns"];
 
 export default function ReportsPanel({ onNavigate, onAskAbout, initialView = "overview" }: ReportsPanelProps) {
   const [params] = useSearchParams();

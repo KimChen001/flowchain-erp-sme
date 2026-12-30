@@ -14,7 +14,8 @@ test('the order form searches items on the server and keeps a draft\'s own items
   assert.match(service, /OR: \[\{ sku: \{ contains: itemQuery, mode: 'insensitive' \} \}, \{ name: \{ contains: itemQuery, mode: 'insensitive' \} \}\]/)
   const picker = await read('src/modules/sales/ItemPicker.tsx')
   assert.match(picker, /new URLSearchParams\(\{ view: "items", \.\.\.\(text \? \{ itemQuery: text \} : \{\}\) \}\)/)
-  assert.match(picker, /role="combobox"/)
+  assert.match(picker, /<SearchSelect\s/)
+  assert.match(await read('src/components/ui/SearchSelect.tsx'), /role="combobox"/)
   const form = await read('src/modules/sales/OutboundWorkbench.tsx')
   assert.match(form, /<ItemPicker\s/)
   assert.doesNotMatch(form, /<option value="">\{say\("Choose an item", "选择物料"\)\}<\/option>/)
@@ -24,7 +25,7 @@ test('the order form searches items on the server and keeps a draft\'s own items
 test('the supplier invoice form reads the order or receipt it was opened from, and a chosen supplier\'s own documents (L2-12)', async () => {
   const form = await read('src/modules/finance/SupplierInvoiceScreens.tsx')
   assert.match(form, /for \(const key of \["po", "receipt"\]\) if \(opened\.get\(key\)\)/)
-  assert.match(form, /loadSupplierDocuments\(event\.target\.value\)/)
+  assert.match(form, /const id = option\?\.value \|\| "";[^\n]*loadSupplierDocuments\(id\)/)
   const route = await read('server/routes/operational-finance.routes.mjs')
   assert.match(route, /read\.entryData\(ctx, query\(ctx\.url\)\)/)
 })

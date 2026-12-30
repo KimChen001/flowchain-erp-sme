@@ -231,6 +231,7 @@ export function buildProcurementRfqs(data = {}) {
       sku: text(rfq.sourceSku || rfq.sku),
       itemId: text(rfq.itemId || rfq.sourceSku || rfq.sku),
       itemName: text(rfq.sourceName || rfq.itemName),
+      ...(asArray(rfq.items).length > 1 ? { items: asArray(rfq.items) } : {}),
       quantity: toNumber(rfq.quantity, 0),
       unit: text(rfq.unit),
       currency: text(rfq.currency),
