@@ -35,7 +35,11 @@ test('the orders to receive come from the receiving read, and links go only wher
   assert.doesNotMatch(chooser, /rowActionClass|tr\("action"\)/)
   // The cut-off note promises no search beyond the rows loaded.
   assert.doesNotMatch(chooser, /search to find another/i)
-  assert.match(chooser, /actions=\{canOpenOrders \? backToOrders : undefined\}/)
+  // Receipts is the tab this page stands under, so no button in the search bar
+  // leads back; one line says what to pick.
+  assert.match(chooser, /intro: \["Choose the order the goods came in on\.", "请选择本次到货对应的采购订单。"\]/)
+  assert.match(chooser, /<ListSearchCard title=\{tr\("title"\)\}>/)
+  assert.doesNotMatch(chooser, /backToOrders|ArrowLeft/)
   for (const key of ['notIssuedOne', 'notIssuedMany', 'notIssuedSee', 'notIssuedAsk', 'truncated']) {
     const pair = chooser.match(new RegExp(`${key}: \\["([^"]+)", "([^"]+)"\\]`))
     assert.ok(pair, key)

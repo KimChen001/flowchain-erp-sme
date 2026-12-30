@@ -383,7 +383,7 @@ assistant does not offer it:
 
 **5. Receiving.**
 1. On the order choose **Receive**.
-2. Enter the **Receiving warehouse** and the **Arrival time**. For each line enter the **Accepted** quantity, any **Rejected** quantity with a **Rejection reason**, and the **Location**.
+2. Enter the **Receiving warehouse** and the **Arrival time**. Every line with something open is ticked, its **Accepted** quantity at what is still open. Untick what did not come (the box in the header does all lines at once), enter any **Rejected** quantity with its **Rejection reason**, and check the **Location**. A rejected quantity comes off the accepted one until you type your own.
 3. Choose **Save and submit**. A draft receipt offers **Edit draft**, **Submit for posting** and **Cancel receipt**.
 4. On the receipt choose **Post receipt**, then **Confirm posting**. Only accepted quantities become stock, and a partial delivery leaves the rest open.
 
