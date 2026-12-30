@@ -60,7 +60,7 @@ test('assistant answer and knowledge buttons are 36 px on a phone', () => {
   assert.ok(back.includes('max-sm:min-h-9'))
   const library = read(`${dir}/KnowledgeLibrary.tsx`)
   const buttons = library.split('\n').filter((line) => line.includes('<button'))
-  assert.equal(buttons.length, 7)
-  // The import button is already 36 px (py-2).
-  for (const button of buttons) assert.ok(button.includes('max-sm:min-h-9') || button.includes('px-4 py-2 text-sm'), button)
+  assert.equal(buttons.length, 9)
+  // The shared button classes are 36 px on a phone; a document's title covers its whole row.
+  for (const button of buttons) assert.ok(/max-sm:min-h-9|listButtonClass\.|rowActionClass\.|after:inset-0/.test(button), button)
 })
