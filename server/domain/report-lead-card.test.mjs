@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { LEADS, canPick, drawnFigures, leadChart } from '../../src/modules/reports/leadCard.ts'
+import { LEADS, OFF_AT_FIRST, canPick, chartsOff, drawnFigures, leadChart, saysNothing } from '../../src/modules/reports/leadCard.ts'
 
 // A dashboard opens on one leading card (owner 12/29, layout notes): its main
 // figures over their chart, which a click narrows to one of several.
@@ -75,4 +75,33 @@ test("each plan names charts, figures and series the report has, and its rows ar
       if (series) assert.ok(visuals.includes(`'${series}'`), `${view}: ${series}`)
     }
   }
+})
+
+// Finance drew four charts that all said 331 of 332 invoices matched (12/30).
+test('a chart that repeats another is off until someone turns it on', () => {
+  const at = (query) => new URLSearchParams(query)
+  assert.deepEqual(chartsOff('finance', at('')), ['finance_match_outcome', 'finance_invoice_status'])
+  assert.deepEqual(chartsOff('finance', at('from=2026-01-01')), ['finance_match_outcome', 'finance_invoice_status'])
+  assert.deepEqual(chartsOff('overview', at('')), [])
+  // A choice in the link is the whole choice, "none" included; a saved view is what it was saved with.
+  assert.deepEqual(chartsOff('finance', at('hiddenCharts=finance_match_rate')), ['finance_match_rate'])
+  assert.deepEqual(chartsOff('finance', at('hiddenCharts=none')), ['none'])
+  assert.deepEqual(chartsOff('finance', at('savedView=v1')), [])
+  // Each is a chart the server makes, and none is a board's leading chart.
+  const visuals = read('server/domain/report-dashboard-visuals.mjs')
+  for (const [view, ids] of Object.entries(OFF_AT_FIRST)) for (const id of ids) {
+    assert.ok(visuals.includes(`'${id}'`), id)
+    assert.notEqual(LEADS[view]?.chart, id)
+  }
+})
+
+test('a chart with no records, or a ranking of one, says nothing', () => {
+  const none = 'No records in the selected range.'
+  assert.ok(read('server/domain/report-dashboard-visuals.mjs').includes(`emptyState: '${none}'`))
+  assert.equal(saysNothing({ type: 'horizontal_bar', data: [], emptyState: none }), true)
+  assert.equal(saysNothing({ type: 'horizontal_bar', data: [{ name: 'A', value: 1 }], emptyState: none }), false)
+  assert.equal(saysNothing({ type: 'pareto', data: [{ name: 'One customer', value: 9 }], emptyState: none }), true)
+  assert.equal(saysNothing({ type: 'pareto', data: [{ name: 'A', value: 9 }, { name: 'B', value: 1 }], emptyState: none }), false)
+  // Empty for a reason: the card says which.
+  assert.equal(saysNothing({ type: 'bar', data: [], emptyState: 'Select a currency to compare amounts.' }), false)
 })
