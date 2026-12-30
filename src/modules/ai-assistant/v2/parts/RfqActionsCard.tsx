@@ -14,6 +14,7 @@ import { RfqSupplierMessageButton } from "../../../procurement/RfqSupplierMessag
 import { RfqSupplierResponseDialog } from "../../../procurement/RfqSupplierResponseDialog";
 import { procurementApi } from "../../../procurement/procurementApi";
 import { procurementErrorText } from "../../../procurement/procurementErrors";
+import { RFQ_AWARD_CODES } from "../../../procurement/rfqRefusals";
 import type { ProcurementRfqDocument, RfqAwardDecision, RfqComparisonResponse, RfqSupplierComparison } from "../../../procurement/procurementTypes";
 import { betterPriceLines } from "../../../procurement/rfqBetterPrice";
 import { quoteDeliveryDay, rfqMoney, rfqQuantity } from "../../../procurement/rfqFormat";
@@ -160,7 +161,7 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
       if (!alive.current) return;
       // Awarded or quoted again meanwhile: show it as it now is.
       const changed = cause instanceof ApiError && cause.status === 409;
-      setError(changed ? copy.t("ai.v2.rfq.changed") : procurementErrorText(cause, copy.language, ["The award decision could not be recorded.", "授标决定无法记录。"]));
+      setError(changed ? copy.t("ai.v2.rfq.changed") : procurementErrorText(cause, copy.language, ["The award was not recorded. Try again.", "授标未记录，请重试。"], RFQ_AWARD_CODES));
       if (changed) load();
     } finally {
       if (alive.current) setBusy(false);

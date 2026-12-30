@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import { Link } from "react-router";
-import { A, Card, useConfirm } from "../../components/ui";
-import { fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
+import { A, Card, Field, useConfirm } from "../../components/ui";
+import { fieldControlStyle } from "../../components/ui/formLayout";
 import { StatusChip, listButtonClass, listHeadRowStyle, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tdClass } from "../../components/ui/workbenchTable";
 import { typography } from "../../components/ui/typography";
@@ -25,6 +25,7 @@ import { quoteDeliveryDay, rfqMoney, rfqQuantity } from "./rfqFormat";
 import { RfqPurchaseOrderAction } from "./RfqPurchaseOrderAction";
 import { backLinkClass } from "./BackToListLink";
 import { procurementErrorText } from "./procurementErrors";
+import { RFQ_AWARD_CODES } from "./rfqRefusals";
 import { RFQ_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { useSupplierScorecard, type SupplierScorecardRow } from "../srm/supplierPerformance";
 import type {
@@ -343,7 +344,10 @@ function AwardDecisionPanel({ comparison, award, selected, onAward, orderAction,
   const { date, exactAmount } = useComparisonFormat();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  // What is wrong with the reason, and why the award was refused.
+  const [reasonProblem, setReasonProblem] = useState("");
+  const [refusal, setRefusal] = useState<{ text: string; changed: boolean } | null>(null);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
   const confirmDialog = useConfirm();
   const awardSupplier = comparison.responses.find((response) => response.supplierId === award?.supplierId);
   // The lowest quoted total among eligible quotes in one currency, so a
@@ -380,10 +384,12 @@ function AwardDecisionPanel({ comparison, award, selected, onAward, orderAction,
     return <p className="mt-2 text-xs text-slate-700" data-testid="rfq-award-savings">{savingsText(savings, response.latestRevision.currency)}</p>;
   };
 
-  if (award) return <Card className="border-teal-200 bg-teal-50 p-4" data-testid="rfq-award-decision"><div className="flex flex-wrap items-start gap-3"><CheckCircle2 className="mt-0.5 text-teal-700" size={18} /><div className="min-w-0 flex-1"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("已记录授标", "Award recorded")}</h2><p className="mt-1 text-xs text-slate-700">{awardSupplier?.supplierName || award.supplierId} · {tr(`报价修订 ${award.quotationRevisionNumber}`, `Quote revision ${award.quotationRevisionNumber}`)} · {exactAmount(award.quotedAmount, award.currency)}</p>{award.savings ? recordedSavings(award.savings) : savingsLine(awardSupplier?.latestRevision?.revisionId === award.quotationRevisionId ? awardSupplier : undefined)}<p className="mt-2 text-xs text-slate-600">{award.decisionReason}</p><p className="mt-2 text-[11px] text-slate-500">{tr("人工决定，不可修改", "Recorded by a person; cannot be changed")} · {date(award.decidedAt)}</p></div>{orderAction}</div></Card>;
+  if (award) return <Card className="p-5" data-testid="rfq-award-decision"><div className="flex flex-wrap items-start gap-3"><CheckCircle2 className="mt-0.5 text-teal-700" size={18} /><div className="min-w-0 flex-1"><h2 className="fc-section-title" style={{ color: A.label }}>{tr("已记录授标", "Award recorded")}</h2><p className="mt-1 text-xs text-slate-700">{awardSupplier?.supplierName || award.supplierId} · {tr(`报价修订 ${award.quotationRevisionNumber}`, `Quote revision ${award.quotationRevisionNumber}`)} · {exactAmount(award.quotedAmount, award.currency)}</p>{award.savings ? recordedSavings(award.savings) : savingsLine(awardSupplier?.latestRevision?.revisionId === award.quotationRevisionId ? awardSupplier : undefined)}<p className="mt-2 text-xs text-slate-600">{award.decisionReason}</p><p className="mt-2 text-[11px] text-slate-500">{tr("人工决定，不可修改", "Recorded by a person; cannot be changed")} · {date(award.decidedAt)}</p></div>{orderAction}</div></Card>;
 
   const submit = async () => {
-    if (!selected?.latestRevision || !reason.trim()) return;
+    if (!selected?.latestRevision) return;
+    setRefusal(null);
+    if (!reason.trim()) { setReasonProblem(RFQ_AWARD_CODES.RFQ_AWARD_REASON_REQUIRED[language === "en-US" ? 0 : 1]); reasonRef.current?.focus(); return; }
     const confirmed = await confirmDialog.confirm({
       title: tr("记录这项授标？", "Record this award?"),
       description: `${selected.supplierName || selected.supplierId} · ${tr("报价修订", "Quotation revision")} ${selected.latestRevision.revisionNumber}. ${tr("记录后不能修改。", "The award record cannot be changed afterwards.")}`,
@@ -391,7 +397,7 @@ function AwardDecisionPanel({ comparison, award, selected, onAward, orderAction,
       cancelLabel: tr("返回", "Go back"),
     });
     if (!confirmed) return;
-    setBusy(true); setError("");
+    setBusy(true);
     try {
       const result = await procurementApi.createRfqAwardDecision(comparison.rfqId, {
         supplierId: selected.supplierId,
@@ -403,7 +409,7 @@ function AwardDecisionPanel({ comparison, award, selected, onAward, orderAction,
       });
       onAward(result);
     } catch (next) {
-      setError(procurementErrorText(next, language, ["The award decision could not be recorded.", "授标决定无法记录。"]));
+      setRefusal({ text: procurementErrorText(next, language, ["The award was not recorded. Try again.", "授标未记录，请重试。"], RFQ_AWARD_CODES), changed: (next as { status?: unknown } | null)?.status === 409 });
     } finally { setBusy(false); }
   };
 
@@ -415,10 +421,10 @@ function AwardDecisionPanel({ comparison, award, selected, onAward, orderAction,
     </div>
     {savingsLine(selected)}
     {lowestTotal && !lowestTotal.supplierIds.includes(selected.supplierId) && <p className="mt-2 text-xs text-slate-700" data-testid="rfq-award-not-lowest">{tr(`这不是最低报价总额：${lowestNames} 报价 ${exactAmount(lowestTotal.amount, lowestTotal.currency)}。请在理由中说明选择此报价的原因（如交期、质量或条款）。`, `This is not the lowest quoted total: ${lowestNames} quoted ${exactAmount(lowestTotal.amount, lowestTotal.currency)}. Say in the reason why you chose this quote (for example delivery, quality or terms).`)}</p>}
-    <label className={`mt-4 block ${fieldLabelClass}`} style={fieldLabelStyle}>{tr("决定理由", "Decision reason")}<textarea rows={2} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} className="font-normal" style={fieldControlStyle} placeholder={tr("说明价格、交期、质量或业务判断依据", "Describe the price, lead time, quality, or business basis")}/></label>
-    {error && <p className="mt-3 text-xs text-red-700" role="alert">{error}</p>}
+    <div className="mt-4"><Field label={tr("决定理由", "Decision reason")} required error={reasonProblem}><textarea ref={reasonRef} rows={2} maxLength={2000} value={reason} onChange={(event) => { setReason(event.target.value); setReasonProblem(""); }} style={fieldControlStyle} placeholder={tr("如价格、交期、质量", "For example price, delivery or quality")}/></Field></div>
+    {refusal && <div role="alert" data-testid="rfq-award-refusal" className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-rose-700">{refusal.text}{refusal.changed && <button type="button" className={listButtonClass.secondary} onClick={() => window.dispatchEvent(new Event(RFQ_CHANGED_EVENT))}>{tr("刷新", "Refresh")}</button>}</div>}
     {confirmDialog.element}
-    <button type="button" data-testid="record-rfq-award" disabled={busy || !reason.trim()} onClick={() => void submit()} className={`mt-4 ${listButtonClass.primary} disabled:cursor-not-allowed`}>{busy ? tr("正在记录…", "Recording…") : tr("记录授标", "Record award")}</button>
+    <button type="button" data-testid="record-rfq-award" disabled={busy} onClick={() => void submit()} className={`mt-4 ${listButtonClass.primary} disabled:cursor-not-allowed`}>{busy ? tr("正在记录…", "Recording…") : tr("记录授标", "Record award")}</button>
   </Card>;
 }
 
