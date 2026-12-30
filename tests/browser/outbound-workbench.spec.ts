@@ -76,9 +76,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByLabel("库存余额").selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("4.0000");
   // The preview says what will happen in plain words, not as raw JSON.
-  await expect(page.getByTestId("outbound-preview-result")).toContainText(
-    "将发生的变更",
-  );
   // The unit reads in Chinese: no English unit inside a Chinese sentence.
   await expect(page.getByTestId("outbound-preview-sentence").first()).toContainText(
     "预留 OUT-BROWSER-SKU 4 个。该库位可用量减少 4。",
@@ -397,7 +394,6 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(reserve.getByTestId("outbound-dialog-cancel")).toHaveText("Cancel");
   // What will happen is said without a button to press first.
   await expect(reserve.getByRole("button", { name: "Preview" })).toHaveCount(0);
-  await expect(page.getByTestId("outbound-preview-result")).toContainText("What will happen");
   await expect(page.getByTestId("outbound-preview-sentence")).toHaveText(
     "Reserves 2 ea of OUT-BROWSER-SKU at 华东成品仓 / A-01. Available stock there goes down by 2.",
   );

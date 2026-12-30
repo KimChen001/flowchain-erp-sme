@@ -123,13 +123,13 @@ test("what is left of a partly shipped order is closed, then reopened", async ({
   await moreAction(page, "open-close-order");
   const panel = page.getByTestId("close-order-panel");
   await expect(panel.getByTestId("close-order-lines")).toContainText(/OUT-BROWSER-SKU\s*2/);
-  await expect(panel.getByTestId("confirm-close-order")).toBeDisabled();
+  await expect(page.getByTestId("confirm-close-order")).toBeDisabled();
   // A reason outside the list needs a note.
   await panel.getByTestId("close-order-reason").selectOption("other");
-  await expect(panel.getByTestId("confirm-close-order")).toBeDisabled();
+  await expect(page.getByTestId("confirm-close-order")).toBeDisabled();
   await panel.getByTestId("close-order-reason").selectOption("cannot_supply");
   await panel.getByTestId("close-order-note").fill("Supplier stopped making it");
-  await panel.getByTestId("confirm-close-order").click();
+  await page.getByTestId("confirm-close-order").click();
   await expect(panel).toHaveCount(0);
   await expect(page.getByTestId("sales-order-statuses")).toContainText(/Closed|已关闭/);
   await expect(page.getByTestId("sales-order-close-reason")).toContainText("Supplier stopped making it");

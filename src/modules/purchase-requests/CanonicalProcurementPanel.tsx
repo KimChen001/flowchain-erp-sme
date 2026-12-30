@@ -1164,7 +1164,6 @@ export default function CanonicalProcurementPanel({
           description: tr("withdrawBody"),
           confirmLabel: tr("withdraw"),
           cancelLabel: tr("goBack"),
-          tone: "danger",
           testId: "withdraw-request-dialog",
         }))
       )

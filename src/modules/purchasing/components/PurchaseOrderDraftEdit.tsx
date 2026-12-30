@@ -129,7 +129,7 @@ export function PurchaseOrderDraftEdit({ poId, number, status, version, onChange
                       </> : <>
                         {!pricesHidden && <span aria-label={tr("amount")} data-testid={`po-edit-amount-${line.id}`}>{money(draftLineAmount(line, now))}</span>}
                         {/* An order keeps at least one line; ending it is Cancel PO. */}
-                        {kept.length > 1 && <button type="button" aria-label={tr("remove", { line: lineName(line) })} title={tr("remove", { line: lineName(line) })} onClick={() => change(line.id, { removed: true })} className="flex h-7 w-7 items-center justify-center rounded-md text-red-600 hover:bg-red-50 max-sm:h-9 max-sm:w-9"><Trash2 size={15} /></button>}
+                        {kept.length > 1 && <button type="button" aria-label={tr("remove", { line: lineName(line) })} title={tr("remove", { line: lineName(line) })} onClick={() => change(line.id, { removed: true })} className="flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 max-sm:h-9 max-sm:w-9"><Trash2 size={15} /></button>}
                       </>}
                     </div>
                   </div>
