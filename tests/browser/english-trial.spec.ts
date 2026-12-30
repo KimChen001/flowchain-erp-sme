@@ -199,7 +199,8 @@ test.describe("sales delivery risks with the trial orders", () => {
     for (const sku of ["TST-001", "TST-002", "TST-003"]) await expect(page.getByTestId("delivery-risk-lines-LOCAL-TRIAL-SO-101")).toContainText(sku);
     await expect(multiLine).toContainText("Flow Controller");
     await expect(multiLine).not.toContainText("and 2 more");
-    await expect(multiLine).toContainText("High risk");
+    // Every order here is at risk; only a blocked one carries a word for it.
+    await expect(multiLine).not.toContainText("High risk");
     await expect(multiLine).toContainText("Part of the order is not yet reserved or shipped.");
     // Said once above the list, not on every row.
     await expect(page.getByText("Open an order to see the stock and the purchase orders that can fill it.")).toHaveCount(1);
@@ -253,7 +254,7 @@ test.describe("sales delivery risks with the trial orders", () => {
     await page.getByTestId("delivery-risk-open-LOCAL-TRIAL-SO-101").click();
     // Each line by its SKU, as in English (UI review 8b, finding 15).
     for (const sku of ["TST-001", "TST-002", "TST-003"]) await expect(page.getByTestId("delivery-risk-lines-LOCAL-TRIAL-SO-101")).toContainText(sku);
-    await expect(multiLine).toContainText("高风险");
+    await expect(multiLine).not.toContainText("高风险");
     await expect(multiLine).toContainText("订单有部分数量尚未预留或发货。");
     await expect(page.getByText("展开订单可查看能补上缺口的现货和在途采购。")).toHaveCount(1);
     await expect(multiLine).toContainText("有现货");
