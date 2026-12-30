@@ -10,6 +10,7 @@ import { DEFAULT_TENANT_TIMEZONE, tenantCalendarDay } from "./tenant-calendar-da
 import { SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES } from "./outbound-transaction-policy.mjs";
 import { lessReleasedGoods, uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
 import { approvalAuthorIds, approverStanding, mayApprove } from "./self-approval.mjs";
+import { shipmentsLeftToInvoice } from "./left-to-invoice.mjs";
 
 // Cancelling a customer invoice (cancel_customer_invoice) is the preparer's
 // step, as revising and cancelling a supplier invoice is
@@ -57,9 +58,7 @@ const invoicePaymentWhere = (state, fields) => ({ status: "issued", receivableOb
 // and open drafts too, so the form does not offer the same shipped goods for a
 // second draft that could never be submitted. Cancelled invoices hold nothing.
 const ON_INVOICE_STATUSES = Object.freeze(["draft", ...SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES]);
-// How many recent posted shipments the new invoice form looks through for
-// ones with something left to invoice, and how many it offers.
-const ENTRY_SHIPMENT_SCAN = 400;
+// How many shipments with something left to invoice the new invoice form offers.
 const ENTRY_SHIPMENT_LIMIT = 100;
 
 // "Net 30", "net-30" and "NET30" name the same term; so do "Due on receipt"
@@ -781,7 +780,8 @@ export function createOperationalFinanceO2cReadService({
   // or that shipment's posted shipments, each with what is left to invoice,
   // and names the order or shipment so the form can say why none is offered.
   // Opened on its own, it offers the most recent posted shipments that still
-  // have something left to invoice.
+  // have something left to invoice, however old they are. The form itself
+  // (query.side) needs neither the invoices nor the returns.
   async function entryData(context, query = {}) {
     const current = await actor(context);
     // Entry data serves the customer invoice and credit note forms; the endpoint is shared, so a role
@@ -793,6 +793,8 @@ export function createOperationalFinanceO2cReadService({
     const salesOrderFilter = text(query.salesOrder);
     const shipmentFilter = text(query.shipment);
     const focused = Boolean(salesOrderFilter || shipmentFilter);
+    const formOnly = text(query.side) === "customer";
+    const openIds = focused ? [] : await shipmentsLeftToInvoice(prisma, { tenantId: current.tenantId, statuses: ON_INVOICE_STATUSES, take: ENTRY_SHIPMENT_LIMIT });
     // No invoice number is suggested: the server assigns it when the draft is
     // created (CI-YYYYMM-NNNN).
     const [tenant, paymentTerms] = await Promise.all([
@@ -809,16 +811,16 @@ export function createOperationalFinanceO2cReadService({
             ? { OR: [{ id: shipmentFilter }, { shipmentNumber: shipmentFilter }] }
             : salesOrderFilter
               ? { salesOrderId: salesOrderFilter }
-              : {}),
+              : { id: { in: openIds } }),
         },
         include: {
           salesOrder: true,
           lines: { include: { salesOrderLine: true } },
         },
         orderBy: { postedAt: "desc" },
-        take: focused ? ENTRY_SHIPMENT_LIMIT : ENTRY_SHIPMENT_SCAN,
+        take: ENTRY_SHIPMENT_LIMIT,
       }),
-      prisma.customerInvoice.findMany({
+      formOnly ? [] : prisma.customerInvoice.findMany({
         where: {
           tenantId: current.tenantId,
           status: { in: ["approved", "issued", "disputed"] },
@@ -827,7 +829,7 @@ export function createOperationalFinanceO2cReadService({
         orderBy: { createdAt: "desc" },
         take: 100,
       }),
-      prisma.returnPostingDocument.findMany({
+      formOnly ? [] : prisma.returnPostingDocument.findMany({
         where: {
           tenantId: current.tenantId,
           postingType: "customer_return_receipt",
@@ -936,7 +938,7 @@ export function createOperationalFinanceO2cReadService({
       // saying what is left. Otherwise only those with something left.
       postedShipments: focused
         ? shipmentViews
-        : shipmentViews.filter((row) => row.invoiceable).slice(0, ENTRY_SHIPMENT_LIMIT),
+        : shipmentViews.filter((row) => row.invoiceable),
       // The order or shipment the form was opened from (the endpoint is shared
       // with the supplier side, hence the long name).
       customerInvoiceSource: {

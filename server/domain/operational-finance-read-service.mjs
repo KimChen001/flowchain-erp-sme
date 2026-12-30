@@ -10,6 +10,7 @@ import { escapeLikePattern } from "../persistence/like-pattern.mjs";
 import { invoiceDayKey, isDuplicateReviewClosed, loadDuplicateChecks, workspaceTimezone } from "./supplier-invoice-duplicates.mjs";
 import { DEFAULT_TENANT_TIMEZONE, tenantCalendarDay } from "./tenant-calendar-day.mjs";
 import { lessReleasedGoods, uncreditedReturnedQuantities } from "./return-quantity-ledger.mjs";
+import { receiptsLeftToInvoice } from "./left-to-invoice.mjs";
 
 export class OperationalFinanceReadError extends Error {
   constructor(code, message, status = 400, details) {
@@ -931,6 +932,22 @@ export function createOperationalFinanceReadService({
     if (!["finance.supplier_invoice.create", "finance.supplier_credit.create"].some((permission) => can({ actor: current, permission, tenantId: current.tenantId })))
       return { suppliers: [], purchaseOrders: [], receivingDocuments: [], supplierReturnPostings: [], capabilities };
     const pricesVisible = can({ actor: current, permission: "procurement.prices.read", tenantId: current.tenantId });
+    // The order or receipt the form was opened from, however old; the rest is
+    // its supplier's.
+    const receiptAsked = receiptFilter
+      ? await prisma.receivingDocument.findFirst({ where: { tenantId: current.tenantId, postingStatus: "posted", reversedAt: null, OR: [{ id: receiptFilter }, { documentNumber: receiptFilter }] }, include: { lines: true } })
+      : null;
+    const orderAskedId = poFilter || receiptAsked?.poId || "";
+    const orderAsked = orderAskedId
+      ? await prisma.purchaseOrder.findFirst({ where: { tenantId: current.tenantId, OR: [{ id: orderAskedId }, { number: orderAskedId }] }, include: { lines: true } })
+      : null;
+    const supplierAsked = supplierFilter || text(orderAsked?.supplierId || receiptAsked?.supplierId);
+    // The form itself (query.side) lists a supplier's orders once it is known,
+    // and needs no returns.
+    const formOnly = text(query.side) === "supplier";
+    const leftToInvoice = (scope) => receiptsLeftToInvoice(prisma, { tenantId: current.tenantId, statuses: RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES, ...scope });
+    const openReceiptIds = await leftToInvoice({ supplierId: supplierAsked });
+    const openIds = new Set([...openReceiptIds, ...(orderAsked ? await leftToInvoice({ orderId: orderAsked.id }) : [])]);
     const [suppliers, purchaseOrders, receivingDocuments, returnPostings] =
       await Promise.all([
         prisma.supplier.findMany({
@@ -939,24 +956,19 @@ export function createOperationalFinanceReadService({
           orderBy: { name: "asc" },
           take: 1000,
         }),
-        prisma.purchaseOrder.findMany({
-          where: { tenantId: current.tenantId, ...(supplierFilter ? { supplierId: supplierFilter } : {}) },
+        formOnly && !supplierAsked ? [] : prisma.purchaseOrder.findMany({
+          where: { tenantId: current.tenantId, ...(supplierAsked ? { supplierId: supplierAsked } : {}) },
           include: { lines: true },
           orderBy: { createdAt: "desc" },
           take: 100,
         }),
+        // Those with something left to invoice, newest first.
         prisma.receivingDocument.findMany({
-          where: {
-            tenantId: current.tenantId,
-            postingStatus: "posted",
-            reversedAt: null,
-            ...(supplierFilter ? { supplierId: supplierFilter } : {}),
-          },
+          where: { tenantId: current.tenantId, id: { in: openReceiptIds } },
           include: { lines: true },
           orderBy: { postedAt: "desc" },
-          take: 100,
         }),
-        prisma.returnPostingDocument.findMany({
+        formOnly ? [] : prisma.returnPostingDocument.findMany({
           where: {
             tenantId: current.tenantId,
             postingType: "supplier_return_dispatch",
@@ -968,22 +980,18 @@ export function createOperationalFinanceReadService({
           take: 100,
         }),
       ]);
-    // The order or receipt the form was opened from, and the receipts of that
-    // order, added when the newest 100 leave them out; their supplier too.
-    const receiptAsked = receiptFilter
-      ? await prisma.receivingDocument.findFirst({ where: { tenantId: current.tenantId, postingStatus: "posted", reversedAt: null, OR: [{ id: receiptFilter }, { documentNumber: receiptFilter }] }, include: { lines: true } })
-      : null;
-    const orderAskedId = poFilter || receiptAsked?.poId || "";
-    const orderAsked = orderAskedId && !purchaseOrders.some((row) => row.id === orderAskedId || procurementDocumentNumber(row) === orderAskedId)
-      ? await prisma.purchaseOrder.findFirst({ where: { tenantId: current.tenantId, OR: [{ id: orderAskedId }, { number: orderAskedId }] }, include: { lines: true } })
-      : null;
-    if (orderAsked) purchaseOrders.unshift(orderAsked);
-    const askedOrderId = orderAsked?.id || purchaseOrders.find((row) => row.id === orderAskedId || procurementDocumentNumber(row) === orderAskedId)?.id || "";
-    const receiptsOfAsked = askedOrderId
-      ? await prisma.receivingDocument.findMany({ where: { tenantId: current.tenantId, poId: askedOrderId, postingStatus: "posted", reversedAt: null }, include: { lines: true }, orderBy: { postedAt: "desc" } })
+    // The order asked for, all of its receipts, and the order of every
+    // receipt listed, whose prices the lines start with.
+    if (orderAsked && !purchaseOrders.some((row) => row.id === orderAsked.id)) purchaseOrders.unshift(orderAsked);
+    const receiptsOfAsked = orderAsked
+      ? await prisma.receivingDocument.findMany({ where: { tenantId: current.tenantId, poId: orderAsked.id, postingStatus: "posted", reversedAt: null }, include: { lines: true }, orderBy: { postedAt: "desc" } })
       : [];
     for (const row of [...(receiptAsked ? [receiptAsked] : []), ...receiptsOfAsked])
       if (!receivingDocuments.some((listed) => listed.id === row.id)) receivingDocuments.push(row);
+    receivingDocuments.sort((a, b) => Number(b.postedAt) - Number(a.postedAt));
+    const orderIdsMissing = [...new Set(receivingDocuments.map((row) => text(row.poId)).filter(Boolean))].filter((id) => !purchaseOrders.some((row) => row.id === id));
+    if (orderIdsMissing.length)
+      purchaseOrders.push(...await prisma.purchaseOrder.findMany({ where: { tenantId: current.tenantId, id: { in: orderIdsMissing } }, include: { lines: true } }));
     const supplierIdsAsked = [...new Set([orderAsked?.supplierId, receiptAsked?.supplierId, supplierFilter].map(text).filter(Boolean))].filter((id) => !suppliers.some((row) => row.id === id));
     if (supplierIdsAsked.length)
       suppliers.push(...await prisma.supplier.findMany({ where: { tenantId: current.tenantId, id: { in: supplierIdsAsked } }, select: { id: true, code: true, name: true, metadata: true } }));
@@ -1042,6 +1050,8 @@ export function createOperationalFinanceReadService({
         supplierId: row.supplierId,
         supplierName: row.supplierName,
         currency: row.currency,
+        // False only for a receipt of the order asked for that is invoiced in full.
+        leftToInvoice: openIds.has(row.id),
         lines: row.lines.map((line) => ({
           id: line.id,
           purchaseOrderLineId: line.purchaseOrderLineId,

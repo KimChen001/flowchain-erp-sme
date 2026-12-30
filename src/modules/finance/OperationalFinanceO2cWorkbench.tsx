@@ -17,6 +17,7 @@ import { StatusChip, TwoStepAction, shownCustomerInvoiceStatus, useFinanceStatus
 import { CopyPaymentReminder } from "./PaymentReminder";
 import { PaymentRecords } from "./PaymentRecords";
 import { ReceivablesAgingPage } from "./ReceivablesAgingPage";
+import { SearchSelect } from "../../components/ui/SearchSelect";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { A, Card, Field, FoldCard, FoldList, FoldShell, inputStyle, useConfirm } from "../../components/ui";
@@ -314,6 +315,7 @@ function useDetailCopy() {
 // server refuses, by its codes.
 const FORM_COPY = {
   details: ["Invoice details", "发票信息"],
+  findShipment: ["Search by shipment, order or customer", "按发货单、订单或客户搜索"],
   chooseShipment: ["Choose a posted shipment", "选择正式发货单"],
   noShipments: ["No posted shipment is waiting to be invoiced", "暂无可开票的发货单"],
   openShipments: ["Open shipments", "打开发货单"],
@@ -841,19 +843,17 @@ function NewInvoice() {
   const [onInvoices, setOnInvoices] = useState<{ text: string; invoices: InvoiceRef[] } | null>(null);
   // Opened from a sales order (?salesOrder=) or a shipment (?shipment=), the
   // server reads that order's or shipment's posted shipments, however old;
-  // otherwise the recent ones with something left to invoice.
+  // otherwise the newest with something left to invoice.
   // `keep`: the shipment already chosen, kept when the wider list leaves it out.
-  const loadEntry = useCallback((filter: string, keep?: EntryData["postedShipments"][number]) => {
-    void apiJson<EntryData>(`/api/finance/entry-data${filter ? `?${filter}` : ""}`)
+  const loadEntry = useCallback((filter: Record<string, string>, keep?: EntryData["postedShipments"][number]) => {
+    void apiJson<EntryData>(`/api/finance/entry-data?${new URLSearchParams({ side: "customer", ...filter })}`)
       .then((next) => setEntry(keep && !next.postedShipments.some((row) => row.id === keep.id) ? { ...next, postedShipments: [keep, ...next.postedShipments] } : next))
       .catch((reason) => setLoadError(apiErrorView(reason, language, LOAD_FAILED)));
   }, [language]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const filter = new URLSearchParams();
-    if (params.get("shipment")) filter.set("shipment", params.get("shipment") as string);
-    else if (params.get("salesOrder")) filter.set("salesOrder", params.get("salesOrder") as string);
-    loadEntry(filter.toString());
+    const shipment = params.get("shipment"), salesOrder = params.get("salesOrder");
+    loadEntry(shipment ? { shipment } : salesOrder ? { salesOrder } : {});
   }, []);
   // Each line starts at what is shipped and not yet on an invoice; a line
   // with nothing left starts empty and is not invoiced.
@@ -1122,28 +1122,29 @@ function NewInvoice() {
           <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-600" data-testid="customer-invoice-order-filter">
             {/* The order by its number, linked; never its id. */}
             <span>{t("finance.shipmentsForOrder")} <OrderLink id={orderFilter} number={filterOrderNumber} /></span>
-            <button type="button" className="font-semibold text-blue-600" onClick={() => { setOrderFilter(""); loadEntry("", shipment); }}>{t("finance.showAllShipments")}</button>
+            <button type="button" className="font-semibold text-blue-600" onClick={() => { setOrderFilter(""); loadEntry({}, shipment); }}>{t("finance.showAllShipments")}</button>
           </div>
         )}
         <div className={formGridClass}>
           <div className="sm:col-span-2">
-            <Field label={t("finance.postedShipment")} required error={text(fieldIssue("shipment"))} hint={choices.length ? undefined : say("noShipments")}>
-              <select
-                data-testid="customer-invoice-shipment"
-                value={shipmentId}
-                onChange={(event) => {
-                  const next = entry.postedShipments.find((row) => row.id === event.target.value);
-                  setShipmentId(event.target.value);
-                  setQuantities(next ? leftToInvoice(next) : {});
-                  setTaxes({});
-                  setServerIssues(noIssues());
-                }}
-                style={inputStyle}
-              >
-                <option value="">{say("chooseShipment")}</option>
-                {choices.map((row) => <option value={row.id} key={row.id}>{row.shipmentNumber} · {row.customerName} · {row.currency}</option>)}
-              </select>
-            </Field>
+            <SearchSelect
+              testId="customer-invoice-shipment"
+              label={t("finance.postedShipment")}
+              placeholder={say("findShipment")}
+              empty={say("chooseShipment")}
+              value={shipmentId}
+              options={choices.map((row) => ({ value: row.id, label: row.shipmentNumber, detail: [row.salesOrderNumber, row.customerName, row.currency].filter(Boolean).join(" · "), chosen: `${row.shipmentNumber} · ${row.customerName}` }))}
+              onChange={(option) => {
+                const next = entry.postedShipments.find((row) => row.id === option?.value);
+                setShipmentId(next?.id || "");
+                setQuantities(next ? leftToInvoice(next) : {});
+                setTaxes({});
+                setServerIssues(noIssues());
+              }}
+              required
+              error={text(fieldIssue("shipment"))}
+              hint={choices.length ? undefined : say("noShipments")}
+            />
           </div>
           <Field label={t("finance.dueDate")} required error={text(fieldIssue("due"))}>
             <input type="date" data-testid="customer-invoice-due" value={dueDate} onChange={(event) => { setDueDate(event.target.value); setDueTyped(true); }} style={inputStyle} />
