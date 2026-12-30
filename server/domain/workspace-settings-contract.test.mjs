@@ -109,7 +109,7 @@ test('only the numbering prefixes, the four invoice matching tolerances, PO appr
   const supplierEmail = sources.find(file => file.path === 'services/supplier-follow-up-email-service.mjs').source
   assert.deepEqual([...new Set([...supplierEmail.matchAll(/review\.([A-Za-z]+)/g)].map(match => match[1]))], ['supplierFollowUpEmail'])
 
-  // Settings marked "Not in effect yet" have no reader anywhere on the server.
+  // Settings the pages leave out have no reader anywhere on the server.
   for (const key of ['nextSequence', 'sequenceLength', 'amountThreshold', 'inventoryTolerancePercent', 'reviewerRoles', 'defaultModule', 'evidenceRequired', 'retainDays', 'sessionTimeoutMinutes', 'exportLimit', 'negativeInventoryBlocked', 'maintenanceNotice']) {
     const readers = sources.filter(file => file.path !== 'domain/workspace-settings-contract.mjs' && new RegExp(`\\b${key}\\b`).test(file.source)).map(file => file.path)
     assert.deepEqual(readers, [], key)

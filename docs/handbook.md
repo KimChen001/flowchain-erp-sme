@@ -178,22 +178,21 @@ The research workspaces are set as follows:
 In both, the warehouse code is MAIN, with the locations A-01 "Main stock" and
 QC-01 "Quality check".
 
-**Numbering rules** (in effect). Documents are numbered PREFIX-YYYYMM-NNNN:
+**Numbering rules.** Documents are numbered PREFIX-YYYYMM-NNNN:
 - The server assigns the number when the document is saved; nobody types it.
 - The sequence restarts each month in workspace time and grows past four digits when needed.
 - The prefixes are PR, RFQ, PO, GRN, SO, DN, CI, CT, TR, CC and ADJ, and for returns RR (the return), RA (its approval) and RP (its stock movement).
 - Supplier invoices keep the supplier's own number. A customer credit note gets a CM number; a supplier credit note keeps the supplier's own.
 - Only the prefix can be changed (1–8 letters or digits), by an administrator.
-- The page lists **Document**, **Prefix**, **Format this month** and **Status**.
+- Each document type is one line: its name, the number the format gives this month, and the prefix to change.
 
-**Review policies.** Three settings are marked **In effect**:
-- **Purchase order approval**: "A purchase order made from an approved purchase request is approved with it", on in a new workspace.
-- **Supplier follow-up email**: "Let Today email a follow-up to the supplier of an overdue purchase order", off in a new workspace. While it is off, Today offers the text to copy and FlowChain sends no email.
+**Review policies.** Two switches, which take effect as they are moved, and the
+tolerances, which are saved with **Save**:
+- **Approve purchase orders with their request**, on in a new workspace. On: an order made from an approved purchase request is created approved and can be issued right away; the request's approval is recorded on the order. Off: it is created as a draft and needs its own submit and approval.
+- **Email suppliers about late orders**, off in a new workspace. On: someone with the permission confirms the text and then the address, and only then does FlowChain send the email. Replies go to the sender's own email, the email is recorded on the order and shows no prices, and there is at most one per order per day and 20 per workspace per day. Without a mail provider, emails go to the local outbox and are not sent. Off: Today offers the text to copy and FlowChain sends no email.
 - The **Invoice matching tolerances** used by the three-way match (section 4). A new workspace starts with a quantity tolerance of 0, a unit price tolerance of 2 % and a line amount tolerance of 1 currency unit. A workspace that saved its own values keeps them.
 
-The settings under **Other review settings** are marked as not in effect.
-
-**Users & roles**, **Warehouses & access** and **AI governance**: see sections 10 and 8.
+**Users & roles**, **Warehouses & access** and **AI assistant**: see sections 10 and 8.
 
 ### Warehouses
 
@@ -634,7 +633,7 @@ the language it prints in. Firefox and Safari print no page numbers.
 The assistant answers only through an AI model. There is no rules engine behind
 it. It answers when three things hold:
 - **The server has a model service.** A deployed server is set up for Claude Sonnet through MIT Parley; a local server uses the settings file given to it.
-- **AI is switched on for the workspace.** An administrator does this in **System administration › AI governance** with "Use an AI model in this workspace". On local development servers every workspace may use the model, and no switch is needed.
+- **AI is switched on for the workspace.** An administrator does this in **System administration › AI assistant** with the **Use in this workspace** switch, which takes effect at once. On local development servers it is on for every workspace, and the page says so in place of the switch.
 - **The workspace is under its monthly cap.** The cap is set per server: $25 in the deployment settings, $20 when none is set.
 
 Otherwise it shows a notice and no answer:
