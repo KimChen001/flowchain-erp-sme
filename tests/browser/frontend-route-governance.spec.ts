@@ -447,7 +447,7 @@ test("order fulfillment lines keep empty workspaces truthful", async ({ page, re
   });
   await page.goto("/app/procurement/order-lines");
   await expect(page.getByText("当前工作区暂无采购订单行", { exact: true })).toBeVisible();
-  await expect(page.getByText("不会使用固定 PO、收货或发票记录补足空数据。", { exact: true })).toBeVisible();
+  await expect(page.getByText("采购订单的各行会显示在这里。", { exact: true })).toBeVisible();
   await expect(page.getByText("LOCAL-DEMO-PO-001", { exact: true })).toHaveCount(0);
 });
 

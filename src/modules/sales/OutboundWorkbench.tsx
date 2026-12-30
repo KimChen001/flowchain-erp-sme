@@ -71,7 +71,7 @@ import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { DataImportLink } from "../master-data/DataImportLink";
-import { ExportButton, ListCard, ListSearchCard, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuItemClass, statusToneOf, useActionClass, type StatusTone } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, NothingYet, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuItemClass, statusToneOf, useActionClass, type StatusTone } from "../../components/ui/listLayout";
 import { changeSentences, type OrderChanges } from "./orderChange";
 import { ORDER_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { SalesOrderChangePanel } from "./SalesOrderChangePanel";
@@ -936,6 +936,20 @@ function OrderList() {
     const label = labels[value(name)];
     return label ? [{ name, label: say(...label) }] : [];
   });
+  // No order yet: one card with the ways to the first one.
+  if (data && !error && !filtered && !data.total) return (
+    <div data-testid="outbound-order-list">
+      <NothingYet title={say("No sales orders yet", "暂无销售订单")} detail={data.capabilities.salesOrderLifecycle.enabled ? undefined : copy("销售订单当前为只读，不能新建或更改。")} testId="sales-orders-none">
+        <DataImportLink type="sales-order-history" className={listButtonClass.secondary} />
+        {data.capabilities.salesOrderLifecycle.enabled && (
+          <Link to="/app/sales/orders/new" className={listButtonClass.primary}>
+            <Plus size={13} />
+            {copy("新建销售订单")}
+          </Link>
+        )}
+      </NothingYet>
+    </div>
+  );
   return (
     <div className="space-y-5" data-testid="outbound-order-list">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -3157,6 +3171,13 @@ function ShipmentList() {
     })), timezone);
   };
   const count = (key: string) => (data?.counts && typeof data.counts[key] === "number" ? String(data.counts[key]) : "—");
+  if (data && !error && !filtered && !data.total) return (
+    <div data-testid="shipment-list">
+      <NothingYet title={say("No shipments yet", "暂无发货单")} detail={say("A shipment is drafted from a confirmed sales order with stock reserved.", "发货单从已确认并已预留库存的销售订单创建。")} testId="shipment-list-empty">
+        <Link to="/app/sales/orders" className={listButtonClass.primary}>{say("Sales orders", "销售订单")}</Link>
+      </NothingYet>
+    </div>
+  );
   return (
     <div className="space-y-5" data-testid="shipment-list">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -3265,9 +3286,7 @@ function ShipmentList() {
           {/* Outside the table body: an empty or failed read leaves no rows. */}
           {data && data.shipments.length === 0 && (
             <div className="px-4 py-12 text-center text-sm" style={{ color: A.sub }} data-testid="shipment-list-empty">
-              {filtered
-                ? say("No shipments match these filters.", "没有符合筛选条件的发货单。")
-                : say("No shipments yet. A shipment is drafted from a confirmed sales order with stock reserved.", "暂无发货单。发货单从已确认并已预留库存的销售订单创建。")}
+              {say("No shipments match these filters.", "没有符合筛选条件的发货单。")}
               {filtered && (
                 <button className="ml-2 font-semibold text-blue-600" onClick={() => setParams({})}>
                   {say("Clear filters", "清除筛选")}

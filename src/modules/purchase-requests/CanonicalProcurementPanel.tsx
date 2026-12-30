@@ -33,7 +33,7 @@ import { BusinessEntityLink } from "../../components/business/BusinessEntityLink
 import { EntityLink } from "../../components/business/EntityLink";
 import { Reveal } from "../../components/motion/Motion";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -1408,6 +1408,16 @@ export default function CanonicalProcurementPanel({
       </div>
     );
   }
+  // No request yet: one card with the way to the first one.
+  if (!formOpen && loaded && !rows.length) {
+    return (
+      <div data-testid="purchase-request-list-page">
+        <NothingYet title={copy("暂无采购申请")} testId="purchase-requests-none">
+          <PrimaryButton onClick={openNewForm} testId="pr-new">{copy("新建采购申请")}</PrimaryButton>
+        </NothingYet>
+      </div>
+    );
+  }
   if (!formOpen) {
     const count = (status: string) => (loaded ? String(rows.filter((row) => row.status === status).length) : "—");
     const menuItemClass = "w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50 disabled:opacity-60 max-sm:min-h-9";
@@ -1466,11 +1476,7 @@ export default function CanonicalProcurementPanel({
               </thead>
               <tbody>
                 {!loaded && <ListStateRow colSpan={6} state="loading" />}
-                {loaded && shownRows.length === 0 && (
-                  rows.length === 0
-                    ? <ListStateRow colSpan={6} state="empty" title={copy("暂无采购申请")} detail={copy("点击“新建采购申请”开始录入。")} />
-                    : <ListStateRow colSpan={6} state="empty" title={tr("noMatch")} />
-                )}
+                {loaded && shownRows.length === 0 && <ListStateRow colSpan={6} state="empty" title={tr("noMatch")} />}
                 {paged.pageRows.map((pr, index) => {
                   const overrides = pr.lines.filter((line) => hasSupplierOverride(line.supplierOverride));
                   const suppliers = suppliersOf(pr);

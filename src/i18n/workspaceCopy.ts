@@ -131,7 +131,7 @@ const operationalEnglish: Record<string, string> = {
   '仅显示已过账的库存记录；没有记录时保持为空。': 'Only posted stock is shown. The page stays empty until stock is recorded.',
   '刷新库存': 'Refresh inventory', '当前筛选：': 'Active filters:', '正在读取库存...': 'Loading stock...', '库存数据加载失败，请稍后重试。': 'Could not load stock. Try again shortly.',
   '当前工作区暂无库存余额': 'No inventory balances in this workspace', '尚未读取到当前用户有权查看的仓库库存余额。': 'No warehouse inventory balances are available to the current user.',
-  '当前工作区暂无库存流水': 'No inventory movements in this workspace', '库存余额可以由本地场景显式加载；只有正式入库、出库、调拨或调整过账后才会产生流水。': 'Inventory balances can be loaded through a local scenario. Movements appear only after a receipt, issue, transfer, or adjustment is posted.',
+  '暂无库存流水': 'No stock movements yet', '收货、发货、调拨或调整过账后，会显示在这里。': 'A receipt, shipment, transfer or adjustment is listed here once it is posted.',
   '当前没有库存预警': 'No inventory alerts', '当前可见库存余额未低于安全库存或再订货点。': 'Visible inventory balances are not below safety stock or the reorder point.',
   '当前工作区暂无批次记录': 'No lot records in this workspace', '只有启用批次管理并完成正式库存过账后才会出现批次记录。': 'Lot records appear after lot tracking is enabled and inventory is posted.',
   '当前工作区暂无序列号记录': 'No serial records in this workspace', '只有启用序列号管理并完成正式库存过账后才会出现序列号记录。': 'Serial records appear after serial tracking is enabled and inventory is posted.',

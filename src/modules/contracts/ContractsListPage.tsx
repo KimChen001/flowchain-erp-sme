@@ -4,7 +4,7 @@ import { AlarmClock, CalendarClock, FilePen, FileSignature, Plus, Search } from 
 import { apiJson } from "../../lib/api-client";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ListSearchCard, RefreshButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
+import { ListSearchCard, NothingYet, RefreshButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
 import { ListPager } from "../procurement/listPaging";
 import { CONTRACT_TYPES } from "../../../shared/contract-status.mjs";
 import { ContractTable } from "./ContractTable";
@@ -114,6 +114,12 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
     </button>
   ) : null;
   const count = (value: number | undefined) => (counts ? String(value ?? 0) : "—");
+  // No contract at all: one card, not a row of zeros over an empty table.
+  if (counts && !error && !filtered && !counts.all) return (
+    <div data-testid={ending ? "contracts-ending-page" : "contracts-list-page"}>
+      <NothingYet title={t("No contracts yet")} detail={t("Record a signed agreement to track its dates.")} testId="contracts-none">{newButton("contract-new")}</NothingYet>
+    </div>
+  );
 
   return (
     <div className="space-y-5" data-testid={ending ? "contracts-ending-page" : "contracts-list-page"}>
@@ -204,16 +210,11 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
                 <br />
                 <span className="text-xs">{t("Reset the filters to see every contract.")}</span>
               </>
-            ) : ending ? (
+            ) : (
               <>
                 <span className="font-semibold" style={{ color: A.label }}>{t("Nothing to act on now")}</span>
                 <br />
                 <span className="text-xs">{t("Contracts whose notice deadline or end date is inside their reminder window are listed here.")}</span>
-              </>
-            ) : (
-              <>
-                <span>{t("No contracts yet. Record a signed agreement to track its dates.")}</span>
-                {canManage && <div className="mt-4 flex justify-center">{newButton("contract-new-empty")}</div>}
               </>
             )}
           </div>

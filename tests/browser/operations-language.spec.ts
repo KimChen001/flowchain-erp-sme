@@ -107,8 +107,8 @@ for (const language of ['en-US', 'zh-CN']) {
     await page.getByRole('button', { name: language === 'en-US' ? 'Refresh' : '刷新', exact: true }).click();
     // The empty list in the reader's language, and no rows left behind (#435
     // review: "No three-way matches yet" / 暂无三单匹配记录).
-    await expect(page.getByTestId('three-way-match-record-list')).toContainText(language === 'en-US' ? 'No three-way matches yet' : '暂无三单匹配记录');
-    await expect(page.getByTestId('three-way-match-record-list')).toContainText(language === 'en-US' ? 'A match needs a real purchase order' : '需要真实采购订单');
+    await expect(page.getByTestId('three-way-match-none')).toContainText(language === 'en-US' ? 'No three-way matches yet' : '暂无三单匹配记录');
+    await expect(page.getByTestId('three-way-match-none')).toContainText(language === 'en-US' ? 'matched here with its purchase order' : '采购发票登记后');
     await expect(page.getByTestId('three-way-match-row')).toHaveCount(0);
     if (language === 'en-US') await expectEnglish(page);
   });
