@@ -23,7 +23,6 @@ const ROUTES = [
   "/app/inventory/stock",
   // With filter chips: their labels are copy, their values are as given.
   "/app/inventory/movements?movementType=receipt&status=posted",
-  "/app/inventory/warnings",
   "/app/inventory/lots",
   "/app/inventory/serials",
   "/app/inventory/transfers",
@@ -200,7 +199,8 @@ test.describe("sales delivery risks with the trial orders", () => {
     for (const sku of ["TST-001", "TST-002", "TST-003"]) await expect(page.getByTestId("delivery-risk-lines-LOCAL-TRIAL-SO-101")).toContainText(sku);
     await expect(multiLine).toContainText("Flow Controller");
     await expect(multiLine).not.toContainText("and 2 more");
-    await expect(multiLine).toContainText("High risk");
+    // Every order here is at risk; only a blocked one carries a word for it.
+    await expect(multiLine).not.toContainText("High risk");
     await expect(multiLine).toContainText("Part of the order is not yet reserved or shipped.");
     // Said once above the list, not on every row.
     await expect(page.getByText("Open an order to see the stock and the purchase orders that can fill it.")).toHaveCount(1);
@@ -214,8 +214,9 @@ test.describe("sales delivery risks with the trial orders", () => {
     await expect(onHold).toContainText("Blocked");
     await page.getByTestId("delivery-risk-open-LOCAL-TRIAL-SO-102").click();
     await expect(onHold).toContainText("The order is on hold.");
-    // The first card counts every order in the list's own term: "Sales orders".
-    await expect(page.getByRole("link", { name: /^Sales orders: [\d,]+,/ })).toBeVisible();
+    // The list says how many it holds; the workspace's order total is on Sales orders.
+    await expect(page.getByTestId("delivery-risk-list").getByTestId("list-count")).toHaveText(/^\d+ total$/);
+    await expect(page.getByRole("link", { name: /^Sales orders: / })).toHaveCount(0);
     await expectEnglish(page);
 
     await page.goto("/app/sales/evidence");
@@ -254,7 +255,7 @@ test.describe("sales delivery risks with the trial orders", () => {
     await page.getByTestId("delivery-risk-open-LOCAL-TRIAL-SO-101").click();
     // Each line by its SKU, as in English (UI review 8b, finding 15).
     for (const sku of ["TST-001", "TST-002", "TST-003"]) await expect(page.getByTestId("delivery-risk-lines-LOCAL-TRIAL-SO-101")).toContainText(sku);
-    await expect(multiLine).toContainText("高风险");
+    await expect(multiLine).not.toContainText("高风险");
     await expect(multiLine).toContainText("订单有部分数量尚未预留或发货。");
     await expect(page.getByText("展开订单可查看能补上缺口的现货和在途采购。")).toHaveCount(1);
     await expect(multiLine).toContainText("有现货");

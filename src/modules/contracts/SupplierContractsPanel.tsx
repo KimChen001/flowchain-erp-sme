@@ -35,7 +35,7 @@ export function SupplierContractsPanel({ supplierId }: { supplierId: string }) {
         <h2 className="sr-only">{t("This supplier's contracts")}</h2>
         {data && contracts.length === 0
           ? <div className="text-sm" style={{ color: A.sub }} data-testid="supplier-contracts-empty">{t("No contracts with this supplier yet.")}</div>
-          : <div className="text-xs" style={{ color: A.sub }}>{data ? t(data.total === 1 ? "1 contract, {shown} shown" : "{total} contracts, {shown} shown", { total: data.total, shown: contracts.length }) : error ? "" : t("Loading…")}</div>}
+          : <div className="text-xs" style={{ color: A.sub }}>{data ? t(contracts.length === data.total ? (data.total === 1 ? "1 contract" : "{total} contracts") : data.total === 1 ? "1 contract, {shown} shown" : "{total} contracts, {shown} shown", { total: data.total, shown: contracts.length }) : error ? "" : t("Loading…")}</div>}
         {newButton}
       </div>
       {error ? (

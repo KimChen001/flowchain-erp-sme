@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Ban, ChevronDown, FilePlus2, Play, Scale, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
-import { A, Card, useConfirm } from "../../components/ui";
+import { A, Card, FoldList, useConfirm } from "../../components/ui";
 import { RecordNotes } from "../../components/record/RecordNotes";
 import { RowMenu, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
@@ -28,6 +28,7 @@ import { RfqSupplierMessageButton } from "./RfqSupplierMessageButton";
 import { rfqDeclineText, rfqRequestNote } from "../../../shared/rfq-supplier-messages.mjs";
 import type { ProcurementQuotationRevision, ProcurementRfqDocument, ProcurementRfqQuotation, RfqAwardDecision } from "./procurementTypes";
 import { LoadingRecord } from "../../components/ui/loading";
+import { ItemCell } from "../../components/business/ItemCell";
 
 type ReadState = "loading" | "loaded" | "notFound" | "unauthenticated" | "forbidden" | "error" | "network" | "malformed";
 
@@ -395,9 +396,9 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
       <Card className="overflow-hidden" data-testid="rfq-lines">
         {record.lines.length === 0 ? <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{tr("当前询价单没有行项目。", "This RFQ has no line items.")}</div> : (
           <div className={tableScrollClass} ref={listTableCardsRef}><table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
-            <thead><tr style={listHeadRowStyle}>{([[tr("物料 / SKU", "Item / SKU")], [tr("数量", "Quantity"), "right"], [tr("目标单价", "Target price"), "right"], [tr("需求日期", "Need by")], [tr("交付地点", "Delivery location")]] as const).map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
+            <thead><tr style={listHeadRowStyle}>{([[tr("物料", "Item")], [tr("数量", "Quantity"), "right"], [tr("目标单价", "Target price"), "right"], [tr("需求日期", "Need by")], [tr("交付地点", "Delivery location")]] as const).map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
             <tbody>{record.lines.map((line, index) => <tr key={line.id} className={`${listRowClass} align-top`} style={listRowStyle(index, record.lines.length)} data-testid={`rfq-line-${line.id}`}>
-              <td className="px-4 py-3"><div className="font-medium">{line.itemName || "—"}</div><div className="mt-1" style={{ color: A.sub }}>{line.sku || line.itemId || "—"}</div></td>
+              <td className="px-4 py-3"><ItemCell sku={line.sku || line.itemId} name={line.itemName} itemId={line.itemId} /></td>
               <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{number(line.quantity, locale)}{line.unit ? ` ${unitLabel(line.unit, language)}` : ""}</td>
               <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">{money(line.targetUnitPrice, record.currency, locale)}</td>
               <td className="whitespace-nowrap px-4 py-3">{line.requiredDate ? day(line.requiredDate) : "—"}</td>
@@ -451,7 +452,7 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
         {canChange && <RfqInviteSupplier record={record} onChanged={onChanged} />}
       </Card>
 
-      <RecordNotes type="rfq" id={record.id} />
+      <FoldList><RecordNotes type="rfq" id={record.id} /></FoldList>
 
       {recordNotes.length > 0 && <Card className="p-4" data-testid="rfq-data-limitations">
         <div className="flex items-center gap-2"><TriangleAlert size={16} className="text-amber-600" /><h2 className="fc-section-title" style={{ color: A.label }}>{tr("记录说明", "About these records")}</h2></div>

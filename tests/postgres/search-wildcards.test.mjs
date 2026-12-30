@@ -51,6 +51,10 @@ test('a "%" or "_" search finds nothing, and a normal search still finds its rec
     assert.deepEqual(await workbenchIds({ search: '_' }), [])
     assert.deepEqual(await workbenchIds({ customer: '%' }), [])
     assert.deepEqual(await workbenchIds({ search: 'Harbor' }), ['SW-SO-2'])
+    // By what is on the order: a line's SKU or item name, any case, each order once.
+    assert.deepEqual(await workbenchIds({ search: 'sw-sku' }), ['SW-SO-1', 'SW-SO-2'])
+    assert.deepEqual(await workbenchIds({ search: 'pump' }), ['SW-SO-1', 'SW-SO-2'])
+    assert.deepEqual(await workbenchIds({ search: 'valve' }), [])
     assert.deepEqual(await workbenchIds({ customer: 'redwood' }), ['SW-SO-1'])
 
     // Supplier invoices.

@@ -206,7 +206,7 @@ export default function SupplierEvaluationPage() {
           <div className="min-w-0">
             <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{t("Supplier indicators")}</div>
             <div className="text-xs" style={{ color: A.sub }} data-testid="supplier-evaluation-count">
-              {ready ? t(total === 1 ? "1 supplier, {shown} shown" : "{total} suppliers, {shown} shown").replace("{total}", String(total)).replace("{shown}", String(shown.length)) : "—"}
+              {ready ? t(shown.length === total ? (total === 1 ? "1 supplier" : "{total} suppliers") : total === 1 ? "1 supplier, {shown} shown" : "{total} suppliers, {shown} shown").replace("{total}", String(total)).replace("{shown}", String(shown.length)) : "—"}
             </div>
           </div>
           <label className="ml-auto flex items-center gap-1.5 text-xs" style={{ color: A.sub }}>

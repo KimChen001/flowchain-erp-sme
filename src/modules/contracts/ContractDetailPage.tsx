@@ -328,7 +328,7 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
         title={t("Activate contract")}
         subtitle={t("Record the day it was signed and the day it starts.")}
         footer={<>
-          <button type="button" className="fc-action-button fc-action-quiet" onClick={() => setDialog(null)}>{t("Cancel")}</button>
+          <button type="button" className="fc-action-button fc-action-secondary" onClick={() => setDialog(null)}>{t("Cancel")}</button>
           <button type="button" data-testid="contract-activate-confirm" className="fc-action-button fc-action-primary" disabled={busy} onClick={() => void run(() => contractsApi.activate(contract.id, { ...activation, expectedVersion: contract.version }), "Contract activated")}>{t(busy ? "Working…" : "Activate")}</button>
         </>}
       >
@@ -350,7 +350,7 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
         title={t("Terminate contract")}
         subtitle={t("Ending a contract early cannot be undone. Record the date and the reason.")}
         footer={<>
-          <button type="button" className="fc-action-button fc-action-quiet" onClick={() => setDialog(null)}>{t("Cancel")}</button>
+          <button type="button" className="fc-action-button fc-action-secondary" onClick={() => setDialog(null)}>{t("Cancel")}</button>
           <button type="button" data-testid="contract-terminate-confirm" className="fc-action-button fc-action-danger" disabled={busy} onClick={() => void run(() => contractsApi.terminate(contract.id, { ...termination, expectedVersion: contract.version }), "Contract terminated")}>{t(busy ? "Working…" : "Terminate the contract")}</button>
         </>}
       >
@@ -372,7 +372,7 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
         onClose={() => setDialog(null)}
         title={t("Renew")}
         footer={<>
-          <button type="button" className="fc-action-button fc-action-quiet" onClick={() => setDialog(null)}>{t("Cancel")}</button>
+          <button type="button" className="fc-action-button fc-action-secondary" onClick={() => setDialog(null)}>{t("Cancel")}</button>
           <button type="button" data-testid="contract-renew-confirm" className="fc-action-button fc-action-primary" disabled={busy} onClick={() => void run(() => contractsApi.renew(contract.id, { expectedVersion: contract.version }), "Renewal draft created", (result) => { if (result?.contract?.id) navigate(`/app/contracts/${encodeURIComponent(result.contract.id)}`); })}>{t(busy ? "Working…" : "Start the renewal")}</button>
         </>}
       >
@@ -384,7 +384,7 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
         onClose={() => setDialog(null)}
         title={t("Delete draft")}
         footer={<>
-          <button type="button" className="fc-action-button fc-action-quiet" onClick={() => setDialog(null)}>{t("Cancel")}</button>
+          <button type="button" className="fc-action-button fc-action-secondary" onClick={() => setDialog(null)}>{t("Cancel")}</button>
           <button type="button" data-testid="contract-delete-confirm" className="fc-action-button fc-action-danger" disabled={busy} onClick={() => void run(() => contractsApi.deleteDraft(contract.id, contract.version), "Draft deleted", () => { navigate("/app/contracts/list"); })}>{t(busy ? "Working…" : "Delete draft")}</button>
         </>}
       >
@@ -396,7 +396,7 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
         onClose={() => setDialog(null)}
         title={t("Remove")}
         footer={<>
-          <button type="button" className="fc-action-button fc-action-quiet" onClick={() => setDialog(null)}>{t("Cancel")}</button>
+          <button type="button" className="fc-action-button fc-action-secondary" onClick={() => setDialog(null)}>{t("Cancel")}</button>
           <button type="button" data-testid="contract-file-remove-confirm" className="fc-action-button fc-action-danger" disabled={busy} onClick={() => { if (dialog?.kind === "remove-file") void run(() => contractsApi.removeFile(contract.id, dialog.file.id, contract.version), "File removed"); }}>{t(busy ? "Working…" : "Remove")}</button>
         </>}
       >

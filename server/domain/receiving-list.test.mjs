@@ -21,7 +21,7 @@ const receipts = [
     poId: 'PO-1', supplierName: 'Acme', receiver: 'Kim', currency: 'USD', warehouseId: 'WH-1',
     workflowStatus: 'received', postingStatus: index % 7 === 0 ? 'unposted' : 'posted', version: 1,
     arrivedAt: new Date(Date.UTC(2026, 9, 1) + index * 3600e3), postedAt: null, createdAt: new Date(Date.UTC(2026, 9, 1) + index * 3600e3), updatedAt: new Date(Date.UTC(2026, 9, 1)),
-    lines: [{ warehouseId: 'WH-1', acceptedQty: '4.5', rejectedQty: index === 0 ? '1' : '0' }, { warehouseId: 'WH-1', acceptedQty: '2', rejectedQty: '0' }],
+    lines: [{ warehouseId: 'WH-1', acceptedQty: '4.5', rejectedQty: index === 0 ? '1' : '0', sku: 'VALVE-1', itemName: 'Brass valve' }, { warehouseId: 'WH-1', acceptedQty: '2', rejectedQty: '0', sku: 'VALVE-1', itemName: 'Brass valve' }, ...(index === 3 ? [{ warehouseId: 'WH-1', acceptedQty: '1', rejectedQty: '0', sku: null, itemName: 'Freight' }] : [])],
   })),
   { id: 'GRN-HIDDEN', tenantId: TENANT, documentNumber: 'GRN-HIDDEN', poId: 'PO-2', warehouseId: 'WH-2', workflowStatus: 'received', postingStatus: 'posted', version: 1, createdAt: new Date(Date.UTC(2026, 11, 1)), updatedAt: new Date(Date.UTC(2026, 11, 1)), lines: [{ warehouseId: 'WH-2', acceptedQty: '1', rejectedQty: '0' }] },
 ].reverse()
@@ -51,13 +51,22 @@ test('the receipt list returns every readable receipt and its true total', async
   assert.equal(result.items.length, 350)
   assert.equal(prisma.calls[0].take, undefined, 'no cap on the number of receipts')
   // Lines are read only for what the list shows.
-  assert.deepEqual(prisma.calls[0].include, { lines: { select: { warehouseId: true, acceptedQty: true, rejectedQty: true } } })
+  assert.deepEqual(prisma.calls[0].include, { lines: { select: { warehouseId: true, acceptedQty: true, rejectedQty: true, sku: true, itemName: true } } })
   assert.ok(!result.items.some((item) => item.id === 'GRN-HIDDEN'), 'a receipt in an unreadable warehouse stays out')
   // Newest first, and the oldest is reachable.
   assert.equal(result.items[0].id, 'GRN-350')
   assert.equal(result.items.at(-1).id, 'GRN-001')
   const oldest = result.items.at(-1)
   assert.deepEqual([oldest.documentNumber, oldest.poNumber, oldest.acceptedQuantity, oldest.rejectedQuantity, oldest.lineCount, oldest.warehouse.name], ['GRN-202611-0001', 'PO-202611-0001', '6.5000', '1.0000', 2, 'Main warehouse'])
+})
+
+test('each receipt lists its SKUs once, and an item is named once for the whole list', async () => {
+  const service = createReceivingDraftCommandService({ prisma: fakePrisma() })
+  const result = await service.listReceivingDocuments({}, { identity })
+  assert.deepEqual(result.items[0].skus, ['VALVE-1'])
+  // A line without a SKU adds none.
+  assert.deepEqual(result.items.find((item) => item.id === 'GRN-004').skus, ['VALVE-1'])
+  assert.deepEqual(result.itemNames, { 'VALVE-1': 'Brass valve' })
 })
 
 test('the receipt list of one purchase order is filtered on the server', async () => {

@@ -471,7 +471,7 @@ test('every question the panel asks carries the conversation so far', async () =
 // The strings that waited for #323 (design audit 2026-11-15): the footer's
 // facts found and worked out (L5-03), the restart notice (L5-07) and the
 // refusal that no longer blames the user (L5-22).
-test('the footer counts facts found and worked out apart; the restart notice informs beside the answer', async () => {
+test('the footer counts facts found and worked out apart, under its one line; the restart notice informs beside the answer', async () => {
   const footer = (basis, language = 'en-US') => client.render({ message: fold([
     event({ type: 'start', threadId: 'thr_7f2c', messageId: 'msg_1', model: 'claude-sonnet-5-5', language }),
     event({ type: 'text_delta', partId: 'p1', text: 'PO-001 is overdue.' }),
@@ -480,7 +480,14 @@ test('the footer counts facts found and worked out apart; the restart notice inf
   const english = footer({ figures: 3, flagged: 0, derived: 1 })
   assert.match(english, /3 facts found in the records/)
   assert.match(english, /1 worked out from them/)
-  assert.match(footer({ figures: 3, flagged: 1, derived: 0 }), /3 facts found in the records, 1 not found and marked/)
+  // The line names the records and the day; the counts open under it. A fact not found is said at once.
+  const line = (markup) => markup.match(/<summary[^>]*>([^]*?)<\/summary>/)?.[1].replace(/<[^>]+>/g, '')
+  const named = footer({ figures: 28, flagged: 0, derived: 1, sources: ['purchase orders'], asOf: '2026-12-24' })
+  assert.match(line(named), /^Based on purchase orders · as of [^·]+$/)
+  assert.match(named, /28 facts found in the records · 1 worked out from them/)
+  const flagged = footer({ figures: 3, flagged: 1, derived: 0 })
+  assert.equal(line(flagged), '1 not found in the records, marked')
+  assert.match(flagged, /3 facts found in the records/)
   assert.doesNotMatch(footer({ figures: 2, flagged: 0, derived: 0 }), /worked out/)
   const chinese = footer({ figures: 3, flagged: 0, derived: 2 }, 'zh-CN')
   assert.match(chinese, /3 处已查到出处/)

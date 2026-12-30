@@ -8,10 +8,10 @@ import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 // sales order list: "Page 2 of 9 · 412 results" with Previous and Next under
 // the table. Only one page of rows is drawn; search and filters still run
 // over every row the page holds (or, for server-paged lists, on the server).
+// A list that fits on one page has no pager: the line above it says how many.
 
 const COPY = {
   page: ["Page {page} of {pages} · {total} results", "第 {page} / {pages} 页 · 共 {total} 条"],
-  pageOne: ["Page 1 of 1 · 1 result", "第 1 / 1 页 · 共 1 条"],
   previous: ["Previous", "上一页"],
   next: ["Next", "下一页"],
 } as const;
@@ -27,8 +27,9 @@ export function ListPager({ page, pageSize, total, onPage, testId = "list-pager"
   const ref = useRef<HTMLDivElement>(null);
   const say = (key: keyof typeof COPY, values: Record<string, string | number> = {}) =>
     COPY[key][language === "en-US" ? 0 : 1].replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ""));
-  if (total <= 0) return null;
   const pages = Math.max(1, Math.ceil(total / pageSize));
+  // On a page past the last one (the list got shorter) Previous leads back.
+  if (total <= 0 || (pages === 1 && page <= 1)) return null;
   // A new page starts at the top of its list, not at the pager the person clicked.
   const go = (next: number) => {
     onPage(next);
@@ -37,7 +38,7 @@ export function ListPager({ page, pageSize, total, onPage, testId = "list-pager"
   };
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs sm:px-5" style={{ borderTop: "0.5px solid rgba(0,0,0,0.06)", color: A.sub }} data-testid={testId} ref={ref}>
-      <span>{total === 1 ? say("pageOne") : say("page", { page: formatNumber(page), pages: formatNumber(pages), total: formatNumber(total) })}</span>
+      <span>{say("page", { page: formatNumber(page), pages: formatNumber(pages), total: formatNumber(total) })}</span>
       <div className="flex gap-2">
         <button type="button" className={`${listButtonClass.secondary} disabled:opacity-50`} disabled={page <= 1} onClick={() => go(page - 1)}>{say("previous")}</button>
         <button type="button" className={`${listButtonClass.secondary} disabled:opacity-50`} disabled={page >= pages} onClick={() => go(page + 1)}>{say("next")}</button>

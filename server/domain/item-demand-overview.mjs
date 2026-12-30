@@ -37,6 +37,8 @@ import { QUANTITY_SCALE, shippedUnitsPerDay } from './reorder-point-suggestion.m
 export const OVERVIEW_WEEKS = 52
 export const RECENT_WEEKS = 13
 export const MIN_PATTERN_WEEKS = 13
+// The row chart: thirteen periods of four weeks, oldest first, the same days for every item.
+export const PERIOD_WEEKS = 4
 export const ADI_CUTOFF = 1.32
 export const CV2_CUTOFF = 0.49
 export const ABC_SHARES = Object.freeze({ a: 0.8, b: 0.95 })
@@ -122,6 +124,7 @@ export function buildDemandOverview({ items = [], lines = [], today, timeZone })
       change: previous > 0 ? round(recent / previous - 1, 4) : null,
       weeks: weeks.length,
       weeksWithSales: weeks.filter((value) => value > 0).length,
+      periods: Array.from({ length: OVERVIEW_WEEKS / PERIOD_WEEKS }, (_, index) => round(sum(grid.slice(index * PERIOD_WEEKS, (index + 1) * PERIOD_WEEKS)))),
       ...demandPattern(weeks),
       value: round(value),
     })

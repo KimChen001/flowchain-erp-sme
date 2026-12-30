@@ -16,22 +16,22 @@ async function authenticate(page: Page) {
 
 test("deep links, refresh, browser history and registry-driven shell stay synchronized", async ({ page }) => {
   await authenticate(page);
-  await page.goto("/app/inventory/warnings");
-  await expect(page).toHaveURL(/\/app\/inventory\/warnings$/);
+  await page.goto("/app/inventory/reorder");
+  await expect(page).toHaveURL(/\/app\/inventory\/reorder$/);
   await expect(page.getByTestId("module-title")).toHaveText("库存");
-  await expect(page.getByTestId("page-title")).toHaveText("库存预警");
-  await expect(page.getByTestId("module-subnav").getByRole("link", { name: "库存预警" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByTestId("page-title")).toHaveText("补货清单");
+  await expect(page.getByTestId("module-subnav").getByRole("link", { name: "补货清单" })).toHaveAttribute("aria-current", "page");
   // The tab names the page: no trail, and the title is read out, not drawn.
   await expect(page.getByTestId("app-breadcrumb")).toHaveCount(0);
   await expect(page.getByTestId("page-title")).toHaveClass(/sr-only/);
-  await expect(page).toHaveTitle("库存预警 · FlowChain");
+  await expect(page).toHaveTitle("补货清单 · FlowChain");
   await page.reload();
-  await expect(page).toHaveURL(/\/app\/inventory\/warnings$/);
-  await expect(page.getByTestId("page-title")).toHaveText("库存预警");
+  await expect(page).toHaveURL(/\/app\/inventory\/reorder$/);
+  await expect(page.getByTestId("page-title")).toHaveText("补货清单");
   await page.getByTestId("module-subnav").getByRole("link", { name: "库存流水", exact: true }).click();
   await expect(page).toHaveURL(/\/app\/inventory\/movements$/);
   await page.goBack();
-  await expect(page).toHaveURL(/\/app\/inventory\/warnings$/);
+  await expect(page).toHaveURL(/\/app\/inventory\/reorder$/);
   await page.goForward();
   await expect(page).toHaveURL(/\/app\/inventory\/movements$/);
 });

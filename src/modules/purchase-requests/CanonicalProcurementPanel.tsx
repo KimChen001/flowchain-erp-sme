@@ -10,11 +10,12 @@ import { orderedCurrencyCodes } from "../../lib/currencyOptions";
 import { matchesSearch } from "../../lib/searchWords";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { CheckCircle2, ClipboardCheck, FileText, Plus, RefreshCw, Truck } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, FileText, Plus, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { rememberDocumentNumbers, resolveDocumentNumbers } from "../../lib/documentNumbers";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { ApiError, apiJson, CURRENT_USER_KEY } from "../../lib/api-client";
+import { ItemCell } from "../../components/business/ItemCell";
 
 // The signed-in person's name as the app stored it at sign-in; the server
 // still records the requester from the session, whatever this shows.
@@ -549,40 +550,42 @@ export default function CanonicalProcurementPanel({
     : null;
   // The breadcrumb names the request by its number, not the id in the address.
   useDetailCrumb(selected ? numberOf(selected) : null);
+  // What the form chooses from: items, suppliers and the short lists.
+  const loadChoices = async () => {
+    const [catalog, selector, departmentSelector, currencySelector, unitSelector, commoditySelector, warehouseSelector] = await Promise.all([
+      request<{ items: Item[] }>("/api/master-data/items?purchasable=true"),
+      request<{ suppliers: SupplierOption[] }>("/api/master-data/suppliers/select"),
+      request<{ options: SelectorOption[] }>("/api/master-data/departments/select"),
+      request<{ options: SelectorOption[] }>("/api/master-data/currencies/select"),
+      request<{ options: SelectorOption[] }>("/api/master-data/units/select"),
+      request<{ options: SelectorOption[] }>("/api/master-data/commodities/select"),
+      request<{ options: SelectorOption[] }>("/api/master-data/warehouses/select"),
+    ]);
+    return () => {
+      setItems(catalog.items);
+      setSuppliers(selector.suppliers.map((s) => ({ ...s, name: s.name || s.supplierName || s.id })));
+      setDepartments(departmentSelector.options);
+      setCurrencies(currencySelector.options);
+      setUnits(unitSelector.options);
+      setCommodities(commoditySelector.options);
+      setWarehouses(warehouseSelector.options);
+    };
+  };
   const load = async () => {
     try {
-      const [prs, catalog, selector, departmentSelector, currencySelector, unitSelector, commoditySelector, warehouseSelector, settings] = await Promise.all([
+      const [prs, showChoices, settings] = await Promise.all([
         request<PR[]>("/api/procurement/requests"),
-        request<{ items: Item[] }>("/api/master-data/items?purchasable=true"),
-        request<{ suppliers: SupplierOption[] }>(
-          "/api/master-data/suppliers/select",
-        ),
-        request<{ options: SelectorOption[] }>("/api/master-data/departments/select"),
-        request<{ options: SelectorOption[] }>("/api/master-data/currencies/select"),
-        request<{ options: SelectorOption[] }>("/api/master-data/units/select"),
-        request<{ options: SelectorOption[] }>("/api/master-data/commodities/select"),
-        request<{ options: SelectorOption[] }>("/api/master-data/warehouses/select"),
+        loadChoices(),
         request<{ company: { currency: string } }>("/api/settings-runtime").catch(() => null),
       ]);
       rememberDocumentNumbers("purchase_request", prs, (pr) => [pr.id, pr.number]);
       setRows(prs);
-      setItems(catalog.items);
-      setSuppliers(
-        selector.suppliers.map((s) => ({
-          ...s,
-          name: s.name || s.supplierName || s.id,
-        })),
-      );
-      setDepartments(departmentSelector.options);
-      setCurrencies(currencySelector.options);
+      showChoices();
       setWorkspaceCurrency(settings?.company.currency || "");
       if (!currencyInitialized.current) {
         currencyInitialized.current = true;
         setCurrency(settings?.company.currency || "");
       }
-      setUnits(unitSelector.options);
-      setCommodities(commoditySelector.options);
-      setWarehouses(warehouseSelector.options);
       setLoaded(true);
       setLoadError("");
     } catch (error: any) {
@@ -593,6 +596,17 @@ export default function CanonicalProcurementPanel({
   useEffect(() => {
     load().catch((e) => toast.error(errorText(e, LOAD_FAILED)));
   }, []);
+  // An item or supplier added in another tab is there to choose on coming
+  // back to the form. Only the choices are read again: what is typed stays,
+  // and so does the version of the request being edited.
+  useEffect(() => {
+    if (!formOpen) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") void loadChoices().then((show) => show()).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", refresh);
+    return () => document.removeEventListener("visibilitychange", refresh);
+  }, [formOpen]);
   // A handoff opens the form with one line filled from the query: the item,
   // the quantity and reason the assistant computed, and the master data
   // defaults for that item. Every filled field shows where its value came
@@ -1150,7 +1164,6 @@ export default function CanonicalProcurementPanel({
           description: tr("withdrawBody"),
           confirmLabel: tr("withdraw"),
           cancelLabel: tr("goBack"),
-          tone: "danger",
           testId: "withdraw-request-dialog",
         }))
       )
@@ -1413,8 +1426,7 @@ export default function CanonicalProcurementPanel({
                 {selected.lines.map((line, index) => (
                   <tr key={line.lineId} className={`${listRowClass} align-top`} style={listRowStyle(index, selected.lines.length)} data-testid="pr-detail-line">
                     <td className={`${tdClass} min-w-[150px] max-w-[240px]`}>
-                      <div className="line-clamp-2 font-medium" style={{ color: A.label }} title={line.itemNameSnapshot}>{line.itemNameSnapshot || "—"}</div>
-                      <div className="text-[11px]" style={{ color: A.sub }}>{line.sku || tr("nonCatalog")}</div>
+                      <ItemCell sku={line.sku} name={line.itemNameSnapshot} itemId={line.itemId} noSku={tr("nonCatalog")} />
                       {/* Two lines in the table; whole on a phone card, where there is no tooltip to read the rest. */}
                       {line.internalLineComment && <div className="mt-1 text-[11px]" style={{ color: A.sub }}><div className="line-clamp-2 max-sm:line-clamp-none max-sm:whitespace-normal max-sm:break-words" title={line.internalLineComment} data-testid="pr-detail-line-note">{line.internalLineComment}</div></div>}
                     </td>
@@ -1638,22 +1650,11 @@ export default function CanonicalProcurementPanel({
       <FormHeader
         title={editing ? `${copy("编辑采购申请")} ${numberOf(editing)}` : copy("新建采购申请")}
         back={{ label: editingSelected ? tr("backToRequest") : copy("返回采购申请列表"), onClick: closeForm }}
-        aside={
-          <button
-            type="button"
-            aria-label={copy("刷新基础资料")}
-            title={copy("刷新基础资料")}
-            onClick={() => load()}
-            className={listButtonClass.secondary}
-          >
-            <RefreshCw size={13} />
-          </button>
-        }
       >
         {prefill && !editing ? <PrefillBanner origin={prefill.origin} intent={prefill.intent} /> : null}
       </FormHeader>
 
-      <FormSection title={tr("requestDetails")}>
+      <FormSection title={tr("requestDetails")} quiet>
         <div className={formGridClass}>
           <Field label={copy("申请人")}>
             <input
@@ -1705,6 +1706,7 @@ export default function CanonicalProcurementPanel({
             <FormLineCard
               key={line.lineId}
               label={`${copy("采购行")} ${index + 1}`}
+              only={lines.length < 2}
               aside={<>{tr("lineAmount")} <strong style={{ color: A.label }}>{amount(lineAmountOf(line), line.currency || currency)}</strong></>}
               remove={{
                 label: `${copy("删除采购行")} ${index + 1}`,

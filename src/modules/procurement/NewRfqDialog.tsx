@@ -68,7 +68,7 @@ const COPY = {
   openRfq: ["This request already has an open RFQ. Open it to record quotes, or cancel it first.", "该申请已有未结询价单。可打开它录入报价，或先取消它。"],
   openRfqLink: ["Open RFQ {number}", "打开询价单 {number}"],
   notApproved: ["This request is no longer approved, so it cannot go out for quotes.", "该申请已不是已批准状态，不能发起询价。"],
-  goBack: ["Go back", "返回"],
+  cancel: ["Cancel", "取消"],
   confirm: ["Create RFQ", "创建询价单"],
   creating: ["Creating…", "正在创建…"],
 } as const;
@@ -292,7 +292,7 @@ export function NewRfqDialog({ request = null, onClose }: {
       width={780}
       footer={(
         <>
-          <button type="button" className={`${listButtonClass.secondary} disabled:opacity-60`} disabled={busy} onClick={onClose}>{tr("goBack")}</button>
+          <button type="button" className={listButtonClass.outline} disabled={busy} onClick={onClose}>{tr("cancel")}</button>
           {showForm && !blocked && <button type="button" data-testid="new-rfq-confirm" className={`${listButtonClass.primary} disabled:cursor-not-allowed`} disabled={busy || !ready} onClick={() => void confirm()}>{busy ? tr("creating") : tr("confirm")}</button>}
         </>
       )}

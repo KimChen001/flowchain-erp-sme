@@ -117,7 +117,7 @@ export function PurchaseOrderWaitingChange({ order, number, onChanged }: { order
     if (reason) await run(path("reject"), reason, tr("rejected", { po: number }));
   };
   const withdraw = async () => {
-    if (await confirmDialog.confirm({ title: tr("withdrawTitle"), description: tr("rejectBody"), confirmLabel: tr("withdraw"), cancelLabel: tr("goBack"), tone: "danger" })) await run(path("withdraw"), "", tr("withdrawn", { po: number }));
+    if (await confirmDialog.confirm({ title: tr("withdrawTitle"), description: tr("rejectBody"), confirmLabel: tr("withdraw"), cancelLabel: tr("goBack") })) await run(path("withdraw"), "", tr("withdrawn", { po: number }));
   };
   return (
     <section data-testid="po-waiting-change">

@@ -4,16 +4,18 @@ import { useConfirm } from "../../../components/ui/ConfirmDialog";
 import { useI18n } from "../../../i18n/I18n";
 import { ApiError, apiJson } from "../../../lib/api-client";
 import { usePermissionSet } from "../../../lib/usePermissionSet";
+import { RowMenu, rowMenuItemClass } from "../../../components/ui/listLayout";
 import { procurementErrorCode, procurementErrorText } from "../../procurement/procurementErrors";
 
-// "Close remainder" on one line of an issued order: the supplier will not
+// "Close remainder", behind the dots of one line of an issued order: the supplier will not
 // send the rest of it while other lines are still coming. Asks for a reason,
 // as Close PO does, and takes the same permission. The server checks again.
 
 const COPY: Record<string, [string, string]> = {
+  more: ["More for {item}", "{item} 的更多操作"],
   close: ["Close remainder", "关闭剩余"],
   title: ["Close what is left of this line?", "关闭该行的剩余数量？"],
-  body: ["The remaining {quantity} of {item} will not be received. Goods already received stay in stock, and the other lines are not affected.", "{item} 剩余的 {quantity} 将不再收货；已收货物仍保留在库存中，其他行不受影响。"],
+  body: ["The remaining {quantity} of {item} will not be received. Goods already received stay in stock, and the other lines are not affected.", "{item} 剩余的 {quantity}将不再收货；已收货物仍保留在库存中，其他行不受影响。"],
   reason: ["Why is it closed?", "关闭原因"],
   goBack: ["Go back", "返回"],
   done: ["Closed the remaining {quantity} of {item}", "已关闭 {item} 剩余的 {quantity}"],
@@ -58,7 +60,11 @@ export function PurchaseOrderLineClose({ poId, version, lineId, item, quantity, 
   };
   return (
     <>
-      <button type="button" disabled={busy} onClick={() => void run()} data-testid={`po-line-close-${lineId}`} aria-label={`${tr("close")}: ${item}`} className="-ml-2 inline-flex h-7 items-center whitespace-nowrap rounded-md px-2 text-[11px] font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-50 max-sm:h-9">{tr("close")}</button>
+      <div className="inline-flex">
+        <RowMenu label={tr("more")} testId={`po-line-more-${lineId}`}>
+          <button type="button" disabled={busy} onClick={() => void run()} data-testid={`po-line-close-${lineId}`} className={rowMenuItemClass}>{tr("close")}</button>
+        </RowMenu>
+      </div>
       {confirmDialog.element}
     </>
   );

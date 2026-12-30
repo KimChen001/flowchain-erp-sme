@@ -110,7 +110,7 @@ export function ItemForm({ sku, unitRecorded, draft, saving, problems, warehouse
       <FocusFirstField />
       <FormHeader title={editing ? `${copy("Edit item")} ${sku}` : copy("New item")} />
       <fieldset disabled={saving} className="space-y-5">
-        <FormSection title={copy("Basic information")}>
+        <FormSection title={copy("Basic information")} quiet>
           <div className={formGridClass}>
             {BASIC.map(field)}
             <Field label={copy("Status")}>

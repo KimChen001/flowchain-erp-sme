@@ -1,3 +1,4 @@
+import { ModalFooter } from "../../components/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { RecordNotesBody, useRecordNotes } from "../../components/record/RecordNotes";
@@ -64,8 +65,7 @@ import {
   thClass,
   thRightClass,
 } from "../../components/ui/workbenchTable";
-import { A, Field, inputStyle } from "../../components/ui";
-import { OpenRow } from "../../components/ui/OpenRow";
+import { A, Field, FoldCard, FoldList, Modal, inputStyle } from "../../components/ui";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
@@ -83,6 +83,7 @@ import { useBulkSteps } from "../../components/bulk/useBulkSteps";
 import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from "./salesOrderStatus";
 import { nothingOwed, reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
 import { LoadingRecord, LoadingLines } from "../../components/ui/loading";
+import { ItemCell } from "../../components/business/ItemCell";
 
 // The interface language for this render. OutboundWorkbench, the root of every
 // page here, sets it from the i18n context before its children render. The
@@ -664,7 +665,7 @@ const Button = ({
     // A header button is 32 px on a wide screen and 36 px on a phone, a thumb target.
     className={dense && tone !== "danger"
       ? `${tone === "primary" ? listButtonClass.primary : listButtonClass.secondary} max-sm:h-9 disabled:cursor-not-allowed disabled:opacity-50`
-      : `${tone === "primary" ? "bg-blue-600 text-white" : tone === "danger" ? "bg-red-600 text-white" : "bg-slate-100 text-slate-800"} min-h-9 rounded-lg px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50`}
+      : `${tone === "primary" ? "bg-blue-600 text-white" : tone === "danger" ? "bg-red-600 text-white" : "border border-slate-200 bg-white text-slate-900 hover:bg-slate-50"} min-h-9 rounded-lg px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50`}
   >
     {children}
   </button>
@@ -733,28 +734,24 @@ function InvoiceText({ invoice, fact = false }: { invoice: InvoiceRef; fact?: bo
 // phone the invoices stand under the number.
 // What stands behind an order's or a shipment's figures: a line each, opened
 // in place, one at a time.
-type RecordRow = { id: string; title: string; right: string; body: React.ReactNode };
+type RecordRow = { id: string; title: string; line: string; body: React.ReactNode };
+const countOf = (count: number, one: string, many: string) => say(`${formatQuantity(String(count))} ${count === 1 ? one : many}`, `${formatQuantity(String(count))} 条`);
 const RecordRows = ({ records, open, setOpen }: { records: RecordRow[]; open: string; setOpen: (id: string) => void }) =>
   records.length ? (
-    <section className="overflow-hidden rounded-xl border bg-white shadow-sm" data-testid="outbound-records">
-      <ul>
-        {records.map((record) => (
-          <OpenRow
-            key={record.id}
-            testId={`record-${record.id}`}
-            heading="h2"
-            inset="px-4"
-            title={record.title}
-            name={record.title}
-            right={<span className="min-w-0 truncate text-xs tabular-nums text-slate-500">{record.right}</span>}
-            open={open === record.id}
-            onToggle={() => setOpen(open === record.id ? "" : record.id)}
-          >
-            {record.body}
-          </OpenRow>
-        ))}
-      </ul>
-    </section>
+    <FoldList data-testid="outbound-records">
+      {records.map((record) => (
+        <FoldCard
+          key={record.id}
+          data-testid={`record-${record.id}`}
+          title={record.title}
+          line={<span className="block truncate tabular-nums">{record.line}</span>}
+          open={open === record.id}
+          onToggle={() => setOpen(open === record.id ? "" : record.id)}
+        >
+          {record.body}
+        </FoldCard>
+      ))}
+    </FoldList>
   ) : null;
 const lineLinkClass = "text-sm font-medium tabular-nums text-blue-600 hover:underline";
 const shipmentRowClass = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto]";
@@ -962,7 +959,7 @@ function OrderList() {
   if (data && !error && !filtered && !data.total) return (
     <div data-testid="outbound-order-list">
       <NothingYet title={say("No sales orders yet", "暂无销售订单")} detail={data.capabilities.salesOrderLifecycle.enabled ? undefined : copy("销售订单当前为只读，不能新建或更改。")} testId="sales-orders-none">
-        <DataImportLink type="sales-order-history" className={listButtonClass.secondary} />
+        <DataImportLink named type="sales-order-history" className={listButtonClass.secondary} />
         {data.capabilities.salesOrderLifecycle.enabled && (
           <Link to="/app/sales/orders/new" className={listButtonClass.primary}>
             <Plus size={13} />
@@ -1020,7 +1017,7 @@ function OrderList() {
             value={value("search")}
             onChange={(e) => update({ search: e.target.value, page: 1 })}
             style={inputStyle}
-            placeholder={copy("订单号或客户")}
+            placeholder={copy("订单号、客户或物料")}
           />
         </Field>
         <Field label={copy("状态")}>
@@ -1370,6 +1367,7 @@ function OrderLinesField({
           <FormLineCard
             key={line.key}
             label={say(`Line ${n}`, `第 ${n} 行`)}
+            only={lines.length === 1}
             remove={{
               label: say(`Remove line ${n}`, `删除第 ${n} 行`),
               disabled: lines.length === 1,
@@ -1588,14 +1586,7 @@ function OrderEntry() {
     <div ref={formRef} className="space-y-5" data-testid="sales-order-entry">
       <FocusFirstField />
       {/* The page's h1 already says "New sales order". */}
-      <FormHeader
-        intro={say(
-          "Saved as a draft. The SKU, item name and unit are taken from Items when you save.",
-          "保存为草稿。保存时会从物料资料带入 SKU、物料名称和单位。",
-        )}
-        number={{ text: say("Order number: assigned when you save", "订单编号：保存时自动生成"), testId: "sales-order-number-on-save" }}
-      />
-      <FormSection title={say("Order details", "订单信息")}>
+      <FormSection title={say("Order details", "订单信息")} quiet>
         <div className={formGridClass}>
           {/* Two columns wide, so the chosen customer's whole name shows. */}
           <div className="sm:col-span-2">
@@ -1872,7 +1863,6 @@ function OrderDetail({ id }: { id: string }) {
       ),
       confirmLabel: say("Put on hold", "暂停订单"),
       cancelLabel: say("Keep open", "不暂停"),
-      tone: "danger",
       testId: "hold-order-dialog",
     });
     if (confirmed) await lifecycle("hold");
@@ -2360,11 +2350,11 @@ function OrderDetail({ id }: { id: string }) {
     auditPath = linkTo("audit", { entityLabel: data.order.orderNumber });
   // What stands behind the order's figures: a line each, opened in place.
   const records: RecordRow[] = [
-    ...(notes.hidden ? [] : [{ id: "notes-row", title: say("Notes", "备注"), right: notes.lineWhen(openRecord === "notes-row"), body: <RecordNotesBody record={notes} /> }]),
+    ...(notes.hidden ? [] : [{ id: "notes-row", title: say("Notes", "备注"), line: notes.lineWhen(openRecord === "notes-row"), body: <RecordNotesBody record={notes} /> }]),
     ...(data.reservations.length ? [{
       id: "reservations",
       title: copy("预留记录"),
-      right: String(data.reservations.length),
+      line: countOf(data.reservations.length, "reservation", "reservations"),
       body: (
         <Collapsible total={data.reservations.length} testId="reservations-show-all">
           {(count) => (
@@ -2398,8 +2388,8 @@ function OrderDetail({ id }: { id: string }) {
     }] : []),
     ...(data.movements.length ? [{
       id: "movements",
-      title: copy("库存流水"),
-      right: String(data.movements.length),
+      title: say("Stock movements", "库存流水"),
+      line: countOf(data.movements.length, "movement", "movements"),
       body: (
         <>
           <Collapsible total={data.movements.length} testId="movements-show-all">
@@ -2426,7 +2416,7 @@ function OrderDetail({ id }: { id: string }) {
     ...(lastEvent ? [{
       id: "timeline",
       title: say("Timeline", "时间线"),
-      right: `${copy(lastEvent.title)} · ${stamp(lastEvent.occurredAt)}`,
+      line: `${copy(lastEvent.title)} · ${stamp(lastEvent.occurredAt)}`,
       body: (
         <>
           <Timeline rows={events} lookup={timelineLookup} />
@@ -2594,7 +2584,7 @@ function OrderDetail({ id }: { id: string }) {
             <thead>
               <tr style={listHeadRowStyle}>
                 {[
-                  copy("SKU / 物料"),
+                  say("Item", "物料"),
                   copy("订购"),
                   copy("已预留"),
                   copy("已履约"),
@@ -2627,12 +2617,7 @@ function OrderDetail({ id }: { id: string }) {
                 return (
                   <tr className={listRowClass} style={listRowStyle(lineIndex, pageLines.length)} key={line.id}>
                     <td className="px-4 py-3">
-                      <BusinessEntityLink entityType="item" entityId={line.itemId} className={phoneTapClass}>
-                        {line.sku}
-                      </BusinessEntityLink>
-                      <div className="text-xs text-slate-500">
-                        {line.itemName}
-                      </div>
+                      <ItemCell sku={line.sku} name={line.itemName} itemId={line.itemId} />
                       <div
                         className={`text-xs ${line.unitPrice == null ? "text-amber-700" : "text-slate-500"}`}
                         data-testid="sales-order-line-price"
@@ -2777,14 +2762,14 @@ function OrderDetail({ id }: { id: string }) {
                 onChange={(next) => { setReason(next); setFieldIssue({}); setIntentKey(key()); }}
               />
               <DialogProblem text={dialogError} />
-              <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <ModalFooter>
                 <Button tone="secondary" disabled={saving} onClick={closeDialog}>
                   {say("Keep order", "不取消")}
                 </Button>
                 <Button testId="confirm-cancel-order" tone="danger" disabled={refused || saving} onClick={() => void execute()}>
                   {saving ? say("Cancelling…", "正在取消…") : say("Cancel order", "取消订单")}
                 </Button>
-              </div>
+              </ModalFooter>
             </div>
           ) : intent === "close" ? (
             <SalesOrderClosePanel
@@ -2805,18 +2790,15 @@ function OrderDetail({ id }: { id: string }) {
             />
           ) : intent === "reserve_all" || intent === "ship_all" ? (
             <div data-testid={intent === "ship_all" ? "ship-all-panel" : "reserve-all-panel"}>
-              <p className="text-sm text-slate-600">
-                {intent === "ship_all"
-                  ? say(
-                      `One shipment for everything reserved and not yet on a shipment: ${bulk?.ship?.length || 0} lines.`,
-                      `为已预留且尚未发货的库存创建一张发货单，共 ${bulk?.ship?.length || 0} 行。`,
-                    )
-                  : say(
-                      "Each open line is reserved from the stock you may use, from the largest balance first.",
-                      "每个待预留的订单行从你可操作的库存中预留，优先使用数量最多的库位。",
-                    )}
-              </p>
-              <ul className="mt-3 space-y-1 text-sm" data-testid="bulk-plan">
+              {intent === "ship_all" && (
+                <p className="mb-3 text-sm text-slate-600">
+                  {say(
+                    `One shipment for everything reserved and not yet on a shipment: ${bulk?.ship?.length || 0} lines.`,
+                    `为已预留且尚未发货的库存创建一张发货单，共 ${bulk?.ship?.length || 0} 行。`,
+                  )}
+                </p>
+              )}
+              <ul className="space-y-1 text-sm" data-testid="bulk-plan">
                 {bulkRows.map((row) => (
                   <li key={row.key} className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-slate-50 px-3 py-1.5">
                     <span className="font-medium text-slate-700">{row.sku}</span>
@@ -2851,7 +2833,7 @@ function OrderDetail({ id }: { id: string }) {
                 !dialogError && <Checking />
               )}
               <DialogProblem text={dialogError} />
-              <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <ModalFooter>
                 <Button tone="secondary" testId="outbound-dialog-cancel" disabled={saving} onClick={closeDialog}>
                   {say("Cancel", "取消")}
                 </Button>
@@ -2862,7 +2844,7 @@ function OrderDetail({ id }: { id: string }) {
                 >
                   {saving ? copy("处理中…") : intent === "ship_all" ? say("Create shipment", "创建发货单") : say("Reserve", "确认预留")}
                 </Button>
-              </div>
+              </ModalFooter>
             </div>
           ) : intent === "edit" ? (
             <>
@@ -2914,24 +2896,23 @@ function OrderDetail({ id }: { id: string }) {
                 </div>
               )}
               <DialogProblem text={dialogError} />
-              <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <ModalFooter>
                 <Button tone="secondary" disabled={saving} onClick={closeDialog}>
                   {say("Cancel", "取消")}
                 </Button>
                 <Button disabled={saving || !editEntry || !linesReady(editLines)} onClick={() => void reviseDraft()}>
                   {saving ? copy("保存中…") : copy("保存修订")}
                 </Button>
-              </div>
+              </ModalFooter>
             </>
           ) : (
             <>
               {(intent === "reserve" || intent === "shipment") && (
-                <label className="block text-sm">
-                  {copy("订单行")}
+                <Field label={copy("订单行")}>
                   <select
                     aria-label={copy("销售订单行")}
                     {...invalid("line")}
-                    className="mt-1 w-full rounded-lg border p-2"
+                    style={inputStyle}
                     value={selectedLineId}
                     onChange={(e) => chooseLine(e.target.value)}
                   >
@@ -2946,15 +2927,14 @@ function OrderDetail({ id }: { id: string }) {
                     <span className="mt-1 block text-xs text-slate-500" data-testid="dialog-line-facts">{chosenLineFacts}</span>
                   )}
                   <FieldIssue field="line" text={fieldIssue.line} />
-                </label>
+                </Field>
               )}
               {intent === "reserve" && (
-                <label className="mt-3 block text-sm">
-                  {copy("仓库 / 库位")}
+                <div className="mt-3 first:mt-0"><Field label={copy("仓库 / 库位")}>
                   <select
                     aria-label={copy("库存余额")}
                     {...invalid("balance")}
-                    className="mt-1 w-full rounded-lg border p-2"
+                    style={inputStyle}
                     value={selectedBalanceId}
                     onChange={(e) => chooseBalance(e.target.value)}
                   >
@@ -2969,15 +2949,14 @@ function OrderDetail({ id }: { id: string }) {
                     <span className="mt-1 block text-xs text-slate-500" data-testid="dialog-balance-facts">{chosenBalanceFacts}</span>
                   )}
                   <FieldIssue field="balance" text={fieldIssue.balance} />
-                </label>
+                </Field></div>
               )}
               {(intent === "release" || intent === "shipment") && (
-                <label className="mt-3 block text-sm">
-                  {copy("预留记录")}
+                <div className="mt-3 first:mt-0"><Field label={copy("预留记录")}>
                   <select
                     aria-label={copy("预留记录")}
                     {...invalid("reservation")}
-                    className="mt-1 w-full rounded-lg border p-2"
+                    style={inputStyle}
                     value={selectedReservationId}
                     onChange={(e) => chooseReservation(e.target.value)}
                   >
@@ -2992,15 +2971,14 @@ function OrderDetail({ id }: { id: string }) {
                     <span className="mt-1 block text-xs text-slate-500" data-testid="dialog-reservation-facts">{chosenReservationFacts}</span>
                   )}
                   <FieldIssue field="reservation" text={fieldIssue.reservation} />
-                </label>
+                </Field></div>
               )}
-              <label className="mt-3 block text-sm">
-                {dialogLine()?.unit ? say(`Quantity (${unitLabel(dialogLine()?.unit, "en-US")})`, `数量（${unitLabel(dialogLine()?.unit, "zh-CN")}）`) : copy("数量")}
+              <div className="mt-3 first:mt-0"><Field label={dialogLine()?.unit ? say(`Quantity (${unitLabel(dialogLine()?.unit, "en-US")})`, `数量（${unitLabel(dialogLine()?.unit, "zh-CN")}）`) : copy("数量")}>
                 <input
                   aria-label={copy("交易数量")}
                   inputMode="decimal"
                   {...invalid("quantity")}
-                  className="mt-1 w-full rounded-lg border p-2"
+                  style={inputStyle}
                   value={quantity}
                   onChange={(e) => {
                     setQuantity(e.target.value);
@@ -3009,7 +2987,7 @@ function OrderDetail({ id }: { id: string }) {
                   }}
                 />
                 <FieldIssue field="quantity" text={shownIssue.quantity} />
-              </label>
+              </Field></div>
               {intent === "release" && (
                 <ReasonField
                   label={copy("释放原因")}
@@ -3026,7 +3004,7 @@ function OrderDetail({ id }: { id: string }) {
               )}
               <DialogProblem text={dialogError} />
               {/* Buttons on the right, the action last (formLayout.tsx). */}
-              <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <ModalFooter>
                 <Button tone="secondary" testId="outbound-dialog-cancel" disabled={saving} onClick={closeDialog}>
                   {say("Cancel", "取消")}
                 </Button>
@@ -3043,7 +3021,7 @@ function OrderDetail({ id }: { id: string }) {
                         ? say("Release", "确认释放")
                         : say("Create shipment draft", "创建发货草稿")}
                 </Button>
-              </div>
+              </ModalFooter>
             </>
           )}
         </ActionDialog>
@@ -3062,7 +3040,7 @@ const PROGRESS_LABELS: Record<SalesProgressStep["key"], [string, string]> = {
   invoiced: ["Invoiced", "开票"],
   paid: ["Paid", "收款"],
 };
-const PROGRESS_COLORS: Record<SalesProgressStep["status"], string> = { done: A.green, current: A.blue, warning: A.orange, pending: A.gray3 };
+const PROGRESS_COLORS: Record<SalesProgressStep["status"], string> = { done: A.success, current: A.blue, warning: A.orange, pending: A.gray3 };
 function SalesOrderProgress({ steps, notes }: { steps: SalesProgressStep[]; notes: Record<string, string> }) {
   return (
     <section className="rounded-xl border bg-white p-4" data-testid="sales-order-progress">
@@ -3117,7 +3095,7 @@ const SHIPMENT_LIST_PAGE_SIZE = 50;
 const SHIPMENT_CARDS: Record<string, { label: [string, string]; note: [string, string]; icon: React.ElementType; color: string }> = {
   all: { label: ["Shipments", "发货单"], note: ["Every shipment you can see", "你可查看的全部发货单"], icon: Truck, color: A.blue },
   to_post: { label: ["To post", "待过账"], note: ["Drafts: stock has not left yet", "草稿：库存尚未出库"], icon: PackageOpen, color: A.orange },
-  posted: { label: ["Posted", "已过账"], note: ["Stock has left the warehouse", "库存已出库"], icon: CheckCircle2, color: A.green },
+  posted: { label: ["Posted", "已过账"], note: ["Stock has left the warehouse", "库存已出库"], icon: CheckCircle2, color: A.success },
   reversed: { label: ["Reversed", "已冲销"], note: ["Posted, then reversed", "过账后已冲销"], icon: AlertTriangle, color: A.red },
 };
 const SHIPMENT_TONE: Record<string, StatusTone> = { posted: "success", ready: "info", draft: "neutral", reversed: "warning", cancelled: "neutral" };
@@ -3504,8 +3482,8 @@ function ShipmentDetail({ id }: { id: string }) {
   const records: RecordRow[] = [
     ...(data.allocations.length || data.movements.length ? [{
       id: "movements",
-      title: copy("分配与库存流水"),
-      right: String(data.movements.length || data.allocations.length),
+      title: say("Stock movements", "分配与库存流水"),
+      line: data.movements.length ? countOf(data.movements.length, "movement", "movements") : countOf(data.allocations.length, "allocation", "allocations"),
       body: (
         <>
           <Collapsible total={data.allocations.length} testId="allocations-show-all">
@@ -3553,7 +3531,7 @@ function ShipmentDetail({ id }: { id: string }) {
     ...(lastEvent ? [{
       id: "timeline",
       title: say("Timeline", "时间线"),
-      right: `${copy(lastEvent.title)} · ${stamp(lastEvent.occurredAt)}`,
+      line: `${copy(lastEvent.title)} · ${stamp(lastEvent.occurredAt)}`,
       body: <Timeline rows={timeline} lookup={timelineLookup} />,
     }] : []),
   ];
@@ -3646,13 +3624,12 @@ function ShipmentDetail({ id }: { id: string }) {
       </section>
       <LinesCard title={copy("发货行")}>
         <Table
-          headers={[copy("SKU / 物料"), copy("请求数量"), copy("已过账"), ...(invoices ? [say("Invoiced", "已开票")] : []), copy("单位")]}
+          headers={[say("Item", "物料"), copy("请求数量"), copy("已过账"), ...(invoices ? [say("Invoiced", "已开票")] : [])]}
           rows={data.lines.map((x) => [
-            `${x.sku} · ${x.itemName}`,
-            formatQuantity(x.requestedQuantity),
+            <ItemCell key="item" sku={x.sku} name={x.itemName} />,
+            `${formatQuantity(x.requestedQuantity)} ${unitLabel(x.unit, language, Number(x.requestedQuantity))}`,
             formatQuantity(x.postedQuantity),
             ...(invoices ? [formatQuantity(x.invoicedQuantity ?? "0")] : []),
-            unitLabel(x.unit, language, Number(x.requestedQuantity)),
           ])}
           numeric={invoices ? [1, 2, 3] : [1, 2]}
         />
@@ -3703,7 +3680,7 @@ function ShipmentDetail({ id }: { id: string }) {
           )}
           <DialogProblem text={dialogError} />
           {/* Buttons on the right, the action last (formLayout.tsx). */}
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <ModalFooter>
             <Button tone="secondary" testId="shipment-dialog-cancel" disabled={saving} onClick={close}>
               {intent === "cancel" ? say("Keep draft", "保留草稿") : say("Cancel", "取消")}
             </Button>
@@ -3721,7 +3698,7 @@ function ShipmentDetail({ id }: { id: string }) {
                     ? say("Reverse shipment", "冲销发货")
                     : say("Cancel shipment draft", "取消发货草稿")}
             </Button>
-          </div>
+          </ModalFooter>
         </ActionDialog>
       )}
     </div>
@@ -3735,7 +3712,7 @@ function Table({
   quiet = [],
 }: {
   headers: string[];
-  rows: Array<Array<string | number>>;
+  rows: Array<Array<React.ReactNode>>;
   numeric?: number[];
   /** Columns left out while every row has nothing in them. */
   quiet?: number[];
@@ -3760,7 +3737,7 @@ function Table({
             <tr className={listRowClass} style={listRowStyle(i, rows.length)} key={i}>
               {/* A long item name wraps; a number never does. */}
               {kept.map((j) => (
-                <td className={numeric.includes(j) ? tdNumericRightClass : j === 0 && String(row[j]).length > 24 ? "min-w-[156px] whitespace-normal px-4 py-3" : tdNumericClass} key={j}>
+                <td className={numeric.includes(j) ? tdNumericRightClass : j === 0 && (typeof row[j] === "object" || String(row[j]).length > 24) ? "min-w-[156px] whitespace-normal px-4 py-3" : tdNumericClass} key={j}>
                   {row[j]}
                 </td>
               ))}
@@ -3905,20 +3882,19 @@ const DialogProblem = ({ text }: { text: string }) =>
 const Checking = () => <p className="mt-3 text-sm text-slate-500">{say("Checking…", "正在核对…")}</p>;
 function ReasonField({ label, value, issue, placeholder, testId, onChange }: { label: string; value: string; issue?: string; placeholder: string; testId?: string; onChange: (next: string) => void }) {
   return (
-    <label className="mt-3 block text-sm">
-      {copy("原因")}
+    <div className="mt-3 first:mt-0"><Field label={copy("原因")} required>
       <input
         data-testid={testId}
         aria-label={label}
         placeholder={placeholder}
         aria-invalid={issue ? true : undefined}
         aria-describedby={issue ? issueId("reason") : undefined}
-        className="mt-1 w-full rounded-lg border p-2"
+        style={inputStyle}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
       <FieldIssue field="reason" text={issue} />
-    </label>
+    </Field></div>
   );
 }
 // What an action will do, or why it can't be done. Paler while a newer answer
@@ -3933,10 +3909,8 @@ function WillHappen({ allowed, current, issues, explain, testId, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <div data-testid={testId} aria-live="polite" aria-busy={!current} className={`mt-3 text-sm transition-opacity duration-150 ${current ? "" : "opacity-50"}`}>
-      <div className="font-semibold">
-        {allowed ? say("What will happen", "将发生的变更") : say("This can't be done", "无法执行")}
-      </div>
+    <div data-testid={testId} aria-live="polite" aria-busy={!current} className={`mt-3 text-sm transition-opacity duration-150 first:mt-0 ${current ? "" : "opacity-50"}`}>
+      {!allowed && !issues.length && <p className="text-red-700">{say("This can't be done", "无法执行")}</p>}
       {issues.map((x, i) => (
         <div className="mt-1 text-red-700" key={`${x.code}-${i}`} data-testid="outbound-preview-issue">
           {issueMessage(x)}
@@ -3974,46 +3948,16 @@ function cancellationSentences(plan: CancellationPreview): string[] {
   ].filter(Boolean) as string[];
   return sentences.length ? sentences : [say("Nothing is reserved or shipped for this order.", "该订单没有预留，也没有发货。")];
 }
-function ActionDialog({
-  title,
-  children,
-  onClose,
-  innerRef,
-}: {
+// The shared dialog (components/ui Modal), wide enough for a form of two columns.
+function ActionDialog({ title, children, onClose, innerRef }: {
   title: string;
   children: React.ReactNode;
   onClose: () => void;
   innerRef?: React.Ref<HTMLDivElement>;
 }) {
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onClose]);
   return (
-    <div
-      className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div ref={innerRef} className="fc-dialog-enter max-h-[90vh] w-full max-w-xl overflow-auto rounded-xl bg-white p-5 shadow-xl">
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 className="font-semibold">{title}</h2>
-          {/* A 36 px target, not just the glyph. */}
-          <button
-            type="button"
-            aria-label={copy("关闭")}
-            onClick={onClose}
-            className="-mr-2 -mt-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
-          >
-            <X size={18} aria-hidden />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <Modal open onClose={onClose} title={title} width={576}>
+      <div ref={innerRef}>{children}</div>
+    </Modal>
   );
 }

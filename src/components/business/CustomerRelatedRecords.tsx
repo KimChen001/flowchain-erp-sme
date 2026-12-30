@@ -7,7 +7,7 @@ import { formatCalendarDay, formatLocaleAmount } from "../../lib/format";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { useI18n } from "../../i18n/I18n";
-import { A } from "../ui";
+import { A, FoldList } from "../ui";
 import { ListCard, ListStateRow, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuItemClass, statusToneOf } from "../ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../ui/workbenchTable";
 
@@ -286,7 +286,7 @@ export function CustomerRelatedRecords({ customer, owed }: { customer: CustomerS
   const showBalance = owed.state !== "hidden";
   return (
     <div className="space-y-4" data-testid="customer-related-records">
-      <RecordNotes type="customer" id={customer.id} />
+      <FoldList><RecordNotes type="customer" id={customer.id} /></FoldList>
       {orders.state !== "hidden" && (
         <ListCard
           title={text("orders")}

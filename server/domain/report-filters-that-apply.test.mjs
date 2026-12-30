@@ -54,5 +54,5 @@ test('the dashboard asks it for its fields, its periods and its chips', () => {
 test('the open orders report asks for a currency only when there are several', () => {
   const page = readFileSync(new URL('../../src/modules/reports/OpenPurchaseOrdersPage.tsx', import.meta.url), 'utf8')
   assert.match(page, /const chooseCurrency = \(report\?\.currencies \|\| \[\]\)\.length > 1 \|\| Boolean\(params\.get\('currency'\)\)/)
-  assert.match(page, /\{chooseCurrency && <label/)
+  assert.match(page, /\{chooseCurrency && <Field /)
 })

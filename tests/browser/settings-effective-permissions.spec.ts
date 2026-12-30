@@ -101,10 +101,15 @@ test("a legacy manager made Workspace Administrator in Roles can edit company se
   await expect(page.getByTestId("warehouse-access-save")).toHaveCount(0);
 
   await page.goto("/app/settings/readiness");
-  await expect(page.getByTestId("admin-diagnostics")).toBeVisible();
-  // Each thing to set up opens the page that settles it.
-  await expect(page.getByTestId("readiness-setup").getByRole("link")).toHaveCount(3);
-  await expect(page.getByTestId("readiness-setup").getByRole("link").nth(1)).toHaveAttribute("href", "/app/settings/company");
+  // One list, each thing named once; a line opens the page that settles it.
+  const checks = page.getByTestId("readiness-checks");
+  await expect(checks.getByText("Database up to date")).toBeVisible();
+  await expect(checks.getByRole("listitem")).toHaveCount(8);
+  await expect(checks.getByRole("link", { name: /^My profile/ })).toHaveAttribute("href", "/app/settings/profile");
+  await expect(checks.getByRole("link", { name: /^Workspace profile/ })).toHaveAttribute("href", "/app/settings/company");
+  await expect(checks.getByRole("link", { name: /^Data imports/ })).toHaveAttribute("href", "/app/master-data/import");
+  // The supplier reply export is with the reports.
+  await expect(page.getByTestId("supplier-reply-export")).toHaveCount(0);
 });
 
 test("a document template opens in place, and Save comes with the first change", async ({ page, request }) => {
@@ -188,7 +193,7 @@ test("a legacy admin reduced to Read-only Viewer cannot edit company settings", 
   // Without settings.diagnostics.read the readiness page is not offered at all.
   await page.goto("/app/settings/readiness");
   await expect(page.getByTestId("authorization-route-denied")).toBeVisible();
-  await expect(page.getByTestId("admin-diagnostics")).toHaveCount(0);
+  await expect(page.getByTestId("readiness-checks")).toHaveCount(0);
 
   // The same view in Chinese.
   await forceLanguage(page, "zh-CN");

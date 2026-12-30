@@ -13,7 +13,7 @@ import {
   thRightClass,
 } from "../../components/ui/workbenchTable";
 import { apiJson } from "../../lib/api-client";
-import { worthFiltering } from "../../lib/worthFiltering";
+import { worthFiltering, worthSearching } from "../../lib/worthFiltering";
 import { formatDateTimeInTimeZone, formatQuantity } from "../../lib/format";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useI18n } from "../../i18n/I18n";
@@ -144,9 +144,11 @@ export default function BinListPage() {
     </div>
   );
 
+  // A few bins need no search over them.
+  const searchable = state !== "ready" || worthSearching(bins.length, Boolean(query || warehouse));
   return (
-    <div className="space-y-5" data-testid="bin-list-page">
-      <ListSearchCard
+    <div className={`space-y-5 ${searchable ? "" : "fc-list-named"}`} data-testid="bin-list-page">
+      {searchable && <ListSearchCard
         title={copy("Bin search")}
         subtitle={copy("Bins come from posted stock: every bin that holds a stock record is listed, with its warehouse.")}
         activeFilters={warehouse ? 1 : 0}
@@ -166,7 +168,7 @@ export default function BinListPage() {
             </select>
           </Field>
         ) : null}
-      </ListSearchCard>
+      </ListSearchCard>}
 
       <p className="text-sm" style={{ color: A.sub }} data-testid="bin-list-settings-signpost">
         {copy("Bins listed here hold stock. To add a location before stock arrives, use Settings › Warehouses & access.")}

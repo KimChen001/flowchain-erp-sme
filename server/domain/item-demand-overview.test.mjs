@@ -65,6 +65,10 @@ test('the overview ranks sold items by value, with recent weeks, change and clas
   assert.equal(b.recent, 52)
   assert.equal(b.change, 0)
   assert.equal(b.pattern, 'smooth')
+  // Thirteen periods of four weeks, the same days for every item.
+  assert.equal(a.periods.length, 13)
+  assert.equal(a.periods.at(-1), 80)
+  assert.deepEqual(c.periods, [...repeat(0, 11), 12, 12])
   assert.equal(c.pattern, 'new')
   assert.equal(c.previous, null)
   assert.equal(c.change, null)

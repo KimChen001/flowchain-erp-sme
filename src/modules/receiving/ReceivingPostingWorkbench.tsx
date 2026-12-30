@@ -27,6 +27,7 @@ import { DocumentNumber } from "../../lib/documentNumbers";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { LoadingRecord } from "../../components/ui/loading";
+import { ItemCell } from "../../components/business/ItemCell";
 
 type Capability = { enabled?: boolean; maturity?: string };
 type Detail = {
@@ -542,10 +543,10 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
       <div className={tableScrollClass} ref={listTableCardsRef} data-testid="receiving-lines"><table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
         <thead><tr style={listHeadRowStyle}>{lineColumns.map(([label, numeric], index) => <th key={label} className={`${numeric ? thRightClass : thClass} ${index ? "" : "w-[36%]"}`} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
         <tbody>{detail.lines.map((line, index) => <tr key={line.id} className={listRowClass} style={listRowStyle(index, detail.lines.length)}>
-          <td className={`${tdClass} w-[36%] min-w-[156px]`}><div className="font-medium" style={{ color: A.label }}>{line.itemName || line.sku}</div>{line.itemName && <div className="text-xs tabular-nums" style={{ color: A.sub }}>{line.sku}</div>}</td>
+          <td className={`${tdClass} w-[36%] min-w-[156px]`}><ItemCell sku={line.sku} name={line.itemName} /></td>
           <td className={tdNumericRightClass}>{qty(line.orderedQuantity)}</td>
           {showBefore && <td className={tdNumericRightClass}>{qty(line.previouslyReceivedQuantity)}</td>}
-          <td className={`${tdNumericRightClass} font-semibold text-teal-700`}>{qty(line.documentAcceptedQuantity)}{line.unit ? ` ${unitLabel(line.unit, language, Number(line.documentAcceptedQuantity || 0))}` : ""}</td>
+          <td className={`${tdNumericRightClass} font-semibold`}>{qty(line.documentAcceptedQuantity)}{line.unit ? ` ${unitLabel(line.unit, language, Number(line.documentAcceptedQuantity || 0))}` : ""}</td>
           {showPosted && <td className={tdNumericRightClass}>{qty(line.currentlyAppliedQuantity)}</td>}
           {/* The reason recorded for a rejected quantity sits under it, as recorded. */}
           {showRejected && <td className={tdNumericRightClass}>

@@ -28,7 +28,6 @@ const ROUTES = [
   "/app/procurement/three-way-match",
   "/app/inventory/stock",
   "/app/inventory/movements",
-  "/app/inventory/warnings",
   "/app/sales/orders",
   "/app/master-data/items",
   "/app/master-data/item-suppliers",
@@ -113,7 +112,7 @@ test("Supplier risks lists the walkthrough's open issues, the earliest date firs
   await page.goto("/app/master-data/supplier-risks");
   const rows = page.getByTestId("supplier-risk-row");
   await expect(rows).toHaveCount(risks.issues.length);
-  await expect(page.getByTestId("supplier-risks-count")).toHaveText(`${risks.issues.length} issues, ${risks.issues.length} shown`);
+  await expect(page.getByTestId("supplier-risks-count")).toHaveText(`${risks.issues.length} issues`);
   // By date, never by a score: the dated rows ascend.
   const dates = (await page.getByTestId("supplier-risk-date").evaluateAll((cells) => cells.map((cell) => cell.getAttribute("data-date") || ""))).filter(Boolean);
   expect(dates).toEqual([...dates].sort());
@@ -125,7 +124,7 @@ test("Supplier risks lists the walkthrough's open issues, the earliest date firs
   await page.getByLabel("Issue type filter", { exact: true }).selectOption("po_overdue");
   await expect(rows).toHaveCount(risks.issues.filter((issue: { type: string }) => issue.type === "po_overdue").length);
   const overdueRow = rows.filter({ hasText: overdue.label }).first();
-  await expect(overdueRow.locator("td").last()).toHaveText(String(overdue.when.days));
+  await expect(overdueRow).toContainText(`${overdue.when.days} day${overdue.when.days === 1 ? "" : "s"}`);
   await expect(overdueRow.getByRole("link", { name: overdue.label })).toHaveAttribute("href", new RegExp(`^/app/procurement/orders/${overdue.entityId}\\?returnTo=`));
   // Search by supplier narrows to that supplier's rows.
   await page.getByLabel("Issue type filter", { exact: true }).selectOption("");
@@ -145,7 +144,7 @@ test("the walkthrough's contracts: notice due and ending soon on Ending soon, ea
   await expect(rows.nth(1)).toContainText("CT-DE000001");
   await expect(rows.nth(1).getByTestId("contract-state-chip")).toHaveText("Ending soon");
   await page.goto("/app/contracts/list");
-  await expect(page.getByTestId("contracts-count")).toHaveText("3 contracts, 3 shown");
+  await expect(page.getByTestId("contracts-count")).toHaveText("3 contracts");
   await expect(page.getByTestId("contract-row").filter({ hasText: "CT-DE000003" }).getByTestId("contract-state-chip")).toHaveText("Active");
   await page.goto("/app/contracts/LOCAL-DEMO-CT-002");
   await expect(page.getByTestId("contract-dates")).toContainText("Renews automatically");

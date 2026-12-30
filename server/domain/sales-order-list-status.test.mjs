@@ -74,8 +74,6 @@ test('the sales order list follows the purchase order list: one status column, a
   // A shipped order reads "Fulfilled" / 已履约 there too, not "Completed".
   assert.match(sales, /"fulfilled": "已履约"/)
   assert.match(sales, /StatusChip label=\{copy\(orderStatusLabel\(order\)\)\}/)
-  // The Shipment risks card: "3,548 / Sales orders", the list's own term.
-  assert.match(sales, /label=\{say\("Sales orders", "销售订单"\)\} value=\{figure\(summary\?\.totalOrders, qty\)\}/)
   assert.doesNotMatch(sales, /"Customer order"/)
 })
 

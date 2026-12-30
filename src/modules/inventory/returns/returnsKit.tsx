@@ -13,6 +13,7 @@ import { createSecureClientMutationId } from "../../../lib/client-id";
 import { formatDecimal, formatInstantDay } from "../../business-documents/documentFormat";
 import { useReturnsCopy } from "../returnsCopy";
 import { LoadingRecord } from "../../../components/ui/loading";
+import { ItemCell } from "../../../components/business/ItemCell";
 
 // What the return pages share: how quantities, days and statuses read, the
 // loading and error states, and how a command is sent.
@@ -149,7 +150,7 @@ export function ReturnLines({ columns, rows }: {
           </tr></thead>
           <tbody>{rows.map((row, index) => (
             <tr key={row.id} className={listRowClass} style={listRowStyle(index, rows.length)}>
-              <td className={tdClass}><div className="font-medium" style={{ color: A.label }}>{row.itemName || row.sku}</div>{row.itemName && <div className="text-xs tabular-nums" style={{ color: A.sub }}>{row.sku}</div>}</td>
+              <td className={tdClass}><ItemCell sku={row.sku} name={row.itemName} /></td>
               {row.cells.map((cell, at) => <td key={columns[at].label} className={columns[at].numeric ? `${tdNumericRightClass} ${columns[at].strong ? "font-semibold" : ""}` : tdClass}>{cell}</td>)}
             </tr>
           ))}</tbody>
