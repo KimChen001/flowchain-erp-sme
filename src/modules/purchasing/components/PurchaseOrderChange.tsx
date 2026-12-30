@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { LoadingLines } from "../../../components/ui/loading";
 import { Plus, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../../lib/api-client";
@@ -123,7 +124,7 @@ export function PurchaseOrderChangeDialog({ poId, number, start, keyFor, onClose
   }, []);
   const chosenItems = useMemo(() => (fields?.added || []).flatMap((line) => (line.item ? [line.item] : [])), [fields]);
   const close = () => { if (!busy) onClose(); };
-  if (!order || !fields) return <Modal open onClose={close} title={tr("title", { po: number })} width={680}><p className="py-6 text-xs" role="status" style={{ color: A.sub }}>{tr("loading")}</p></Modal>;
+  if (!order || !fields) return <Modal open onClose={close} title={tr("title", { po: number })} width={680}><LoadingLines lines={6} label={tr("loading")} /></Modal>;
 
   const pricesHidden = Boolean(order.restrictedFields?.includes("amounts"));
   const warehouseNow = order.metadata?.targetWarehouseId || "";

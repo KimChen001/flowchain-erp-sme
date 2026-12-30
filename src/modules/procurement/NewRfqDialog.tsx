@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { LoadingLines } from "../../components/ui/loading";
 import { AlertTriangle, ExternalLink } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { A, Field, Modal, inputStyle } from "../../components/ui";
@@ -297,7 +298,7 @@ export function NewRfqDialog({ request = null, onClose }: {
       )}
     >
       <div className="space-y-4" data-testid="new-rfq-dialog">
-        {data.state === "loading" && <p className="text-xs" role="status" style={{ color: A.sub }}>{tr("loading")}</p>}
+        {data.state === "loading" && <LoadingLines lines={4} label={tr("loading")} />}
         {data.state === "error" && (
           <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800" role="alert" data-testid="new-rfq-load-error">
             <AlertTriangle size={15} className="mt-0.5 shrink-0" />

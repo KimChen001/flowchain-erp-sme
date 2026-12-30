@@ -13,7 +13,7 @@ import { PageHelp } from "../ai-assistant/PageHelp";
 import { useMediaQuery } from "../procurement/listPaging";
 import { useItemDemandCopy, type ItemDemandCopyKey } from "./itemDemandCopy";
 import ItemDemandOverview, { MIN_PATTERN_WEEKS, OVERVIEW_WEEKS } from "./ItemDemandOverview";
-import { LoadingRecord } from "../../components/ui/loading";
+import { LoadingRecord, LoadingLines } from "../../components/ui/loading";
 
 // Demand & forecast (Inventory): one item's weekly shipments, the forecast
 // service's forecast for next week, and how its forecasts for recent weeks,
@@ -240,7 +240,7 @@ export default function ItemDemandPage() {
             style={inputStyle}
           />
           {itemsFailed && <p className="mt-3 text-sm" style={{ color: A.danger }}>{t("itemsFailed")}</p>}
-          {!itemsFailed && !items && <p className="mt-3 text-sm" style={{ color: A.sub }}>{t("loading")}</p>}
+          {!itemsFailed && !items && <LoadingLines className="mt-3" label={t("loading")} />}
           {items && query.trim() && matches.total === 0 && <p className="mt-3 text-sm" style={{ color: A.sub }}>{t("noMatch", { q: query.trim() })}</p>}
           {items && query.trim() && matches.shown.length > 0 && (
             <ul className="mt-3 divide-y rounded-md border" style={{ borderColor: A.border }} data-testid="item-demand-matches">

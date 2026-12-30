@@ -10,6 +10,7 @@ import { Card, useConfirm } from "../../components/ui";
 import { StatusChip, listButtonClass } from "../../components/ui/listLayout";
 import { OpenRow } from "../../components/ui/OpenRow";
 import WorkspaceMembers from "./WorkspaceMembers";
+import { LoadingRows } from "../../components/ui/loading";
 import { permissionLabel } from "./permissionLabels";
 import { useI18n } from "../../i18n/I18n";
 import { ROLE_TEMPLATE_NAMES, roleDisplayName } from "../../../shared/roles.mjs";
@@ -232,7 +233,7 @@ export default function AuthorizationWorkbench() {
         {model && canManage && <button data-testid="create-role" className={listButtonClass.primary} onClick={() => void create()}><Plus size={14}/>{tr("创建角色", "Create role")}</button>}
       </div>
       {notice && <p role="alert" className="px-5 pb-3 text-sm text-rose-700">{notice}</p>}
-      {!model && !notice && <p className="px-5 pb-4 text-sm text-slate-500">{tr("正在加载角色…", "Loading roles…")}</p>}
+      {!model && !notice && <LoadingRows rows={4} label={tr("正在加载角色…", "Loading roles…")} />}
       {model && <ul className="border-t border-slate-100 pb-1">
         {model.roles.map((role) => <RoleRow
           key={role.id}

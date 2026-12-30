@@ -82,7 +82,7 @@ import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { useBulkSteps } from "../../components/bulk/useBulkSteps";
 import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from "./salesOrderStatus";
 import { nothingOwed, reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
-import { LoadingRecord } from "../../components/ui/loading";
+import { LoadingRecord, LoadingLines } from "../../components/ui/loading";
 
 // The interface language for this render. OutboundWorkbench, the root of every
 // page here, sets it from the i18n context before its children render. The
@@ -2867,7 +2867,7 @@ function OrderDetail({ id }: { id: string }) {
           ) : intent === "edit" ? (
             <>
               {!editEntry ? (
-                <div className="text-sm text-slate-500">{say("Loading…", "正在读取…")}</div>
+                <LoadingLines lines={6} />
               ) : (
                 <div className="space-y-3" data-testid="sales-order-edit-form">
                   <div className="grid gap-3 sm:grid-cols-2">
