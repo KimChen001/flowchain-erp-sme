@@ -271,7 +271,7 @@ test("Explain this page opens the assistant and asks about the page", async ({ p
   await expect(panel.getByTestId("ai-assistant-input")).toHaveValue("");
   await expect(panel.getByTestId("ai-message-user")).toHaveCount(1);
   // Another page has no such button.
-  await page.goto("/app/inventory/warnings");
+  await page.goto("/app/inventory/stock");
   await expect(page.getByTestId("page-help-ask")).toHaveCount(0);
 });
 

@@ -594,7 +594,7 @@ analytics** and the **Report library**.
   - Each chart offers **Download image**, **Download CSV** and **Focus mode**.
 
 **Stock on the Business overview.** **Below safety stock (on hand)** counts the
-items under their safety stock on hand, as the inventory warnings do, and says
+items under their safety stock on hand, as Inventory balances does, and says
 how many are covered by open orders. **Items to reorder**, by stock position as
 on the reorder list, is a card of its own.
 

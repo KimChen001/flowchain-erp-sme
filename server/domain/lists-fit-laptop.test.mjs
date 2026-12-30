@@ -91,7 +91,7 @@ test('supplier prices, orders to receive and print templates fit it, and a list 
   // Only when nothing is recorded and nothing is filtered: a filter that finds nothing keeps its search.
   assert.match(read('src/modules/inventory/returns/ReturnLists.tsx'), /const nothingYet = Boolean\(data\) && !error && !filtered && !Number\(data\.total \|\| 0\) && !rows\.length;/)
   assert.match(read('src/modules/inventory/InventoryOperationsWorkbench.tsx'), /if \(state === "loaded" && !rows\.length\) return/)
-  assert.match(read('src/modules/inventory/Page.tsx'), /if \(state === "ready" && base\.length === 0 && !activeFilters\.length && !\(view === "movements" && \(movementQuery \|\| movementType \|\| warehouse\)\)\)\s+return \(\s+<NothingYet/)
+  assert.match(read('src/modules/inventory/Page.tsx'), /if \(state === "ready" && rows\.length === 0 && !activeFilters\.length && !signalFilter && !\(view === "movements" && \(movementQuery \|\| movementType \|\| warehouse\)\)\)\s+return \(\s+<NothingYet/)
   assert.match(read('src/modules/finance/CreditScreens.tsx'), /<NothingYet title=\{title\} detail=\{detail\} testId="no-credits-yet">/)
 })
 

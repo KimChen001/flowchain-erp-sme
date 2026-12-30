@@ -1467,18 +1467,20 @@ const declaredAppRoutes: AppRouteDefinition[] = [
     showInBreadcrumb: true,
     order: 54.2,
   },
-  page({
+  // The warnings are a filter of the balances now (legacyRouteRedirects).
+  {
     id: "inventory:warnings",
     path: "/app/inventory/warnings",
     moduleId: "inventory",
     moduleLabel: "库存管理",
     label: "库存预警",
-    description: "查看安全库存和再订货风险。",
     parentId: "inventory",
     pageType: "list",
-    viewId: "warnings",
+    showInSidebar: false,
+    showInModuleNav: false,
+    showInBreadcrumb: true,
     order: 55,
-  }),
+  },
   {
     id: "inventory:reorder",
     path: "/app/inventory/reorder",
@@ -2443,7 +2445,10 @@ export function redirectTargetForPath(
     return value === undefined ? null : encodeURIComponent(value);
   });
   if (segments.includes(null)) return null;
-  const query = route.canonicalSearch ? `?${route.canonicalSearch}` : search;
+  const kept = route.canonicalKeeps && new URLSearchParams(search).get(route.canonicalKeeps);
+  const query = kept
+    ? `?${new URLSearchParams({ [route.canonicalKeeps!]: kept })}`
+    : route.canonicalSearch ? `?${route.canonicalSearch}` : search;
   return `${segments.join("/")}${query}${hash}`;
 }
 

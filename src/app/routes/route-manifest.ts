@@ -32,7 +32,7 @@ export const routeClassificationIds: Record<RouteClassification, Set<string>> = 
     procurement:order-document
     procurement:receiving-detail
     procurement:match-detail
-    inventory inventory:stock inventory:movements inventory:warnings
+    inventory inventory:stock inventory:movements
     inventory:reorder inventory:demand inventory:lots inventory:serials inventory:bins
     inventory:exceptions
     sales sales:orders sales:shipments sales:risks sales:evidence sales:order-detail
@@ -88,6 +88,7 @@ export const routeClassificationIds: Record<RouteClassification, Set<string>> = 
     finance:customer-invoices finance:customer-invoice-new
     finance:customer-invoice-detail
     procurement:contracts
+    inventory:warnings
   `),
 };
 
@@ -137,12 +138,13 @@ const primaryNavigation: Record<
 };
 
 // Retired routes that moved. A stored link, a typed URL or a navigation by
-// the old id lands on the replacement; `search` replaces the query string.
+// the old id lands on the replacement; `search` replaces the query string,
+// but a link's own value for the parameter `keeps` names stays.
 // Supplier invoices ("bills") moved under Purchasing and customer invoices
 // under Sales on 2026-10-03 (docs/bills-invoices-and-accounting-handoff.md).
 export const legacyRouteRedirects: Record<
   string,
-  { to: string; search?: string }
+  { to: string; search?: string; keeps?: string }
 > = {
   imports: { to: "master-data:import" },
   "procurement:invoices": { to: "procurement:bills" },
@@ -157,6 +159,9 @@ export const legacyRouteRedirects: Record<
   // The frozen "framework agreements" placeholder gave way to the Contracts
   // module on 2026-10-09 (docs/contracts-module-design.md).
   "procurement:contracts": { to: "contracts:list" },
+  // The warnings were the balances again, fewer of them: a filter there since
+  // 2026-12-30.
+  "inventory:warnings": { to: "inventory:stock", search: "signal=attention", keeps: "signal" },
 };
 
 // Bill and invoice pages anyone with the read permission can open; recording,
@@ -637,6 +642,7 @@ export function authorityForRoute(
     compatibilityOnly: compatibilityRouteIds.has(route.id) || undefined,
     canonicalReplacement: legacyRouteRedirects[route.id]?.to,
     canonicalSearch: legacyRouteRedirects[route.id]?.search,
+    canonicalKeeps: legacyRouteRedirects[route.id]?.keeps,
     knownLimitations: limitationFor(route, classification),
   };
 }
