@@ -12,7 +12,7 @@ test('a button an answer names is checked against the buttons the app has', () =
   assert.deepEqual(unknownAppButtons('请勾选后点击“创建草稿申请（1 行）”。'), [])
   assert.deepEqual(unknownAppButtons('open PO-202610-0023 and click **Close PO**; the **Change promised date** button needs a reason.'), [])
   assert.deepEqual(unknownAppButtons('在订单页面点击“修改承诺交期（Change promised date）”。'), [])
-  assert.deepEqual(unknownAppButtons('On Today, use **Copy and mark chased** or click "Review and send".'), [])
+  assert.deepEqual(unknownAppButtons('On Today, use **Copy follow-up** or click "Review and send".'), [])
   assert.deepEqual(unknownAppButtons('核对后点击“保存再订货点”，两行时点击“保存 2 个再订货点”。 Or click **Save 2 reorder points**.'), [])
   assert.deepEqual(unknownAppButtons('Open PO-202610-0023 and click **Cancel order**.'), ['Cancel order'])
   assert.deepEqual(unknownAppButtons('需要使用系统里的“催货”或“改期”操作。'), ['改期'])

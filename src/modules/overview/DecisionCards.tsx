@@ -578,7 +578,7 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased
 
 // A held supplier invoice: on the line, its first difference and the step's
 // button; under Details, each difference with its likely cause, the message
-// to the supplier (copy it, then it is marked contacted), and the invoice.
+// to the supplier (once copied, the row is set aside for 3 workdays), and the invoice.
 // The order was approved but never sent, so the supplier does not have it:
 // the card opens the order to send it (print or save the PO, then mark it
 // issued there). Opening a page decides nothing, so anyone who sees the card
