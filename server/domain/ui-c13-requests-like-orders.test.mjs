@@ -81,7 +81,7 @@ test('one word per idea: Need by, Buyer and Source PR (U-12)', () => {
   assert.doesNotMatch(rfq, /Required date|Source purchase request/)
   assert.match(rfq, /tr\("来源采购申请", "Source PR"\)/)
   // The PO list's filter is named as its column is.
-  assert.match(orders, /<Field label=\{copy\("采购负责人"\)\}>\s+<input value=\{filters\.owner\}/)
+  assert.match(orders, /<LinkedFilter label=\{copy\("采购负责人"\)\} value=\{filters\.owner\}/)
   assert.doesNotMatch(orders, /<Field label=\{copy\("负责人"\)\}>/)
 })
 

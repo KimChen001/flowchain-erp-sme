@@ -72,6 +72,28 @@ test('open orders are imported, renumbered, and their earlier receipt moved no s
   await page.goto('/app/procurement/orders')
   await page.getByRole('textbox', { name: 'PO number' }).fill('OLD-77')
   await expect(page.getByRole('row').filter({ hasText: /PO-202611-/ })).toHaveCount(1)
+  // One box also takes part of the item's or the supplier's name, and the
+  // expected day is behind one button.
+  const imported = page.getByTestId('po-list-table').locator('tbody tr')
+  await page.getByRole('textbox', { name: 'PO number' }).fill('old-77 browser-imp')
+  await expect(imported).toHaveCount(1)
+  const arrival = page.getByTestId('po-list-eta')
+  await arrival.locator('summary').click()
+  await arrival.getByLabel('From').fill('2027-01-16')
+  await expect(page.getByTestId('list-count')).toContainText('0 of ')
+  await arrival.getByLabel('From').fill('2027-01-15')
+  await arrival.getByLabel('To', { exact: true }).fill('2027-01-15')
+  await expect(imported).toContainText(['PO-202611-'])
+  await expect(page).toHaveURL(/etaFrom=2027-01-15&etaTo=2027-01-15$/)
+  await arrival.getByRole('button', { name: 'Any date' }).click()
+  await expect(arrival.locator('summary')).toHaveText('Expected arrival')
+  await expect(arrival.locator('summary')).toBeFocused()
+  await expect(page).toHaveURL(/\/orders\?q=old-77\+browser-imp$/)
+  // What a link asked for is named, and a click takes it off.
+  await page.goto('/app/procurement/orders?item=BROWSER-IMPORT-SKU&po=OLD-77')
+  await page.getByRole('button', { name: 'Remove filter: Item BROWSER-IMPORT-SKU' }).click()
+  await expect(page).toHaveURL(/\/orders\?po=OLD-77$/)
+  await expect(imported).toHaveCount(1)
 
   // The printed order carries the number the supplier knows.
   await page.goto(`${orderUrl}/document`)
