@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCameFrom } from "../../components/navigation/returnTo";
 import { CustomerForm } from "./CustomerForm";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ExportButton, ListCard, ListSearchCard, PrimaryButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
@@ -196,12 +197,14 @@ export default function MasterDataPage({
             placeholder={copy(view.placeholder)}
             style={inputStyle} />
         </Field>
-        <Field label={copy(view.statusLabel)}>
-          <select aria-label={copy(view.statusLabel)} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} style={inputStyle}>
-            <option value="">{copy(view.allStatuses)}</option>
-            {statusOptions.map((value) => <option key={value} value={value}>{copy(value)}</option>)}
-          </select>
-        </Field>
+        {worthFiltering(statusValues, statusFilter) ? (
+          <Field label={copy(view.statusLabel)}>
+            <select aria-label={copy(view.statusLabel)} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} style={inputStyle}>
+              <option value="">{copy(view.allStatuses)}</option>
+              {statusOptions.map((value) => <option key={value} value={value}>{copy(value)}</option>)}
+            </select>
+          </Field>
+        ) : null}
       </ListSearchCard>
 
       {SETTINGS_SIGNPOSTS[tab] && (

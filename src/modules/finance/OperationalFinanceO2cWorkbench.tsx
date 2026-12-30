@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, FilePlus2, FileText, MessageSquareWarning,
 import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { fetchAllListRows } from "../../lib/listExport";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -455,12 +456,14 @@ function Filters({ title, subtitle, statuses, currencies, onRefresh, actions, st
           style={inputStyle}
         />
       </Field>
-      <Field label={tr("currency")}>
-        <select aria-label={tr("currency")} value={currency} onChange={(event) => setQuery({ currency: event.target.value })} style={inputStyle}>
-          <option value="">{tr("allCurrencies")}</option>
-          {shownCurrencies.map((code) => <option key={code} value={code}>{code}</option>)}
-        </select>
-      </Field>
+      {worthFiltering(shownCurrencies, currency) ? (
+        <Field label={tr("currency")}>
+          <select aria-label={tr("currency")} value={currency} onChange={(event) => setQuery({ currency: event.target.value })} style={inputStyle}>
+            <option value="">{tr("allCurrencies")}</option>
+            {shownCurrencies.map((code) => <option key={code} value={code}>{code}</option>)}
+          </select>
+        </Field>
+      ) : null}
       <Field label={tr("status")}>
         <select aria-label={tr("status")} value={status} onChange={(event) => setQuery({ status: event.target.value })} style={inputStyle}>
           <option value="">{tr("allStatuses")}</option>

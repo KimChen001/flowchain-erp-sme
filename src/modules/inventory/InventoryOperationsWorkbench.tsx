@@ -15,6 +15,7 @@ import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid
 import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuItemClass, statusToneOf } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
+import { worthFiltering } from "../../lib/worthFiltering";
 
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useInventoryOperationsCopy } from "./inventoryOperationsCopy";
@@ -295,12 +296,14 @@ function OperationList({
             data-testid={`inventory-${kind}-search`}
           />
         </Field>
-        <Field label={say("Status", "状态")}>
-          <select value={status} onChange={(event) => setStatus(event.target.value)} style={inputStyle} data-testid={`inventory-${kind}-status`}>
-            <option value="">{say("All statuses", "全部状态")}</option>
-            {statuses.map((code) => <option key={code} value={code}>{inventoryCodeLabel(code)}</option>)}
-          </select>
-        </Field>
+        {worthFiltering(rows.map((row) => documentStatus(row)), status) ? (
+          <Field label={say("Status", "状态")}>
+            <select value={status} onChange={(event) => setStatus(event.target.value)} style={inputStyle} data-testid={`inventory-${kind}-status`}>
+              <option value="">{say("All statuses", "全部状态")}</option>
+              {statuses.map((code) => <option key={code} value={code}>{inventoryCodeLabel(code)}</option>)}
+            </select>
+          </Field>
+        ) : null}
       </ListSearchCard>
       <ListCard title={config.list} total={state === "loaded" ? total : undefined} shown={shown.length}>
         <div className={tableScrollClass}>

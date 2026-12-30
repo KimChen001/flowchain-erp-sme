@@ -7,6 +7,7 @@ import { ListPager, usePagedRows } from "../procurement/listPaging";
 const ITEM_PAGE_SIZE = 50;
 import { AlertCircle, ArrowLeft, CheckCircle2, Package, Pencil, Plus, Truck } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { toast } from "sonner";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
@@ -465,18 +466,22 @@ export default function ItemMasterWorkbench({
             <option value="inactive">{copy("Inactive")}</option>
           </select>
         </Field>
-        <Field label={copy("Type")}>
-          <select aria-label={copy("Filter by type")} value={type} onChange={(e) => setType(e.target.value)} style={inputStyle}>
-            <option value="">{copy("All types")}</option>
-            {types.map((code) => <option key={code} value={code}>{typeLabel(code)}</option>)}
-          </select>
-        </Field>
-        <Field label={copy("Category")}>
-          <select aria-label={copy("Filter by category")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
-            <option value="">{copy("All categories")}</option>
-            {categories.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </Field>
+        {worthFiltering(items.map((item) => item.itemType), type) ? (
+          <Field label={copy("Type")}>
+            <select aria-label={copy("Filter by type")} value={type} onChange={(e) => setType(e.target.value)} style={inputStyle}>
+              <option value="">{copy("All types")}</option>
+              {types.map((code) => <option key={code} value={code}>{typeLabel(code)}</option>)}
+            </select>
+          </Field>
+        ) : null}
+        {worthFiltering(items.map((item) => item.category), category) ? (
+          <Field label={copy("Category")}>
+            <select aria-label={copy("Filter by category")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
+              <option value="">{copy("All categories")}</option>
+              {categories.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </Field>
+        ) : null}
         <Field label={copy("Setup gap")}>
           <select aria-label={copy("Filter by setup gap")} value={gap} onChange={(e) => setParam("gap", e.target.value)} style={inputStyle}>
             <option value="">{copy("All items")}</option>
