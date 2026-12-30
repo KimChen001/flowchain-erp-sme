@@ -32,7 +32,8 @@ test('the line tables of a request, a receipt, an RFQ, an item and a supplier fi
   for (const [path, tables] of [
     ['src/modules/receiving/ReceivingPostingWorkbench.tsx', 2],
     ['src/modules/procurement/CanonicalRfqDetailPage.tsx', 2],
-    ['src/modules/master-data/ItemStockAndOrders.tsx', 2],
+    ['src/modules/master-data/ItemStockAndOrders.tsx', 1],
+    ['src/components/business/RecentMovements.tsx', 1],
   ]) assert.equal((read(path).match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
   // An order's receipts, invoices and match: fixed columns that add up to less than the 700 px card.
   const order = read('src/modules/purchasing/Page.tsx')
