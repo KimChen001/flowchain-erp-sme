@@ -26,6 +26,7 @@ import {
   thClass,
 } from "../../components/ui/workbenchTable";
 import OutboundWorkbench from "./OutboundWorkbench";
+import { coverParts, needsOrdering, type OrderCover } from "./shortageCover";
 
 const RESTRICTED_GRAPH = "evidence.restricted";
 const LOAD_ERROR = "当前未读取到销售订单记录，请检查工作区数据或刷新后重试。";
@@ -308,6 +309,23 @@ function RiskOrder({ order, open, onToggle }: { order: SalesOrder; open: boolean
   const rows = shown.length
     ? shown.map((line, index) => ({ key: line.id || String(index), itemId: line.itemId || order.itemId, sku: line.sku || order.sku, name: line.itemName || "", ordered: Number(line.orderedQuantity || 0), reserved: Number(line.reservedQuantity || 0), fulfilled: Number(line.fulfilledQuantity || 0), short: lineShort(line), unit: line.unit }))
     : [{ key: "order", itemId: order.itemId, sku: order.sku, name: itemLabel(order), ordered: order.orderedQty, reserved: order.reservedQty, fulfilled: order.fulfilledQty, short: order.shortageQty, unit: undefined }];
+  // What can fill the shortage is read when the order is opened, and again
+  // each time, since stock and purchase orders move.
+  const [cover, setCover] = useState<{ state: "loading" | "ready" | "failed"; value: OrderCover | null }>({ state: "loading", value: null });
+  const id = order.salesOrderId;
+  const asks = order.shortageQty > 0;
+  useEffect(() => {
+    if (!open || !asks) return;
+    let alive = true;
+    apiJson<OrderCover>(`/api/sales-demand/orders/${encodeURIComponent(id)}/cover`)
+      .then((value) => { if (alive) setCover({ state: "ready", value }); })
+      .catch(() => { if (alive) setCover({ state: "failed", value: null }); });
+    return () => { alive = false; };
+  }, [open, asks, id]);
+  const fills = (lineId: string) => {
+    const line = cover.value?.lines.find((row) => row.lineId === lineId);
+    return line ? coverParts(line, { language, stockScope: cover.value!.stockScope, quantity: qty, day: (value) => formatCalendarDay(value, locale) }) : [];
+  };
   const summary = short > 0 ? say(`${short} of ${of} ${of === 1 ? "line" : "lines"} short`, `${of} 行中 ${short} 行有缺口`) : order.shortageQty > 0 ? shortText(order.shortageQty) : riskReason(order, say, copy);
   return (
     <li className="fc-task" data-testid={`delivery-risk-${order.salesOrderId}`}>
@@ -341,12 +359,22 @@ function RiskOrder({ order, open, onToggle }: { order: SalesOrder; open: boolean
                 <span className="truncate" title={line.name || undefined}><EntityLink kind="item" id={line.itemId}>{line.sku}</EntityLink>{line.name ? ` · ${line.name}` : ""}</span>
                 <span className="tabular-nums max-sm:order-3 max-sm:col-span-2">{figures(line.ordered, line.reserved, line.fulfilled)}</span>
                 <span className="text-right font-semibold tabular-nums" style={{ color: line.short > 0 ? A.red : A.gray2 }}>{line.short > 0 ? shortText(line.short, line.unit) : "—"}</span>
+                {line.short > 0 && cover.state === "loading" && <span className="fc-skeleton col-span-full my-1 h-2.5 w-40 max-sm:order-4" aria-hidden="true" />}
+                {line.short > 0 && fills(line.key).length > 0 && (
+                  <span className="col-span-full max-sm:order-4" style={{ color: A.label }} data-testid={`delivery-risk-cover-${line.key}`}>
+                    {fills(line.key).map((part, index) => (
+                      <Fragment key={part.key}>{index > 0 ? " · " : ""}{part.before}{part.order && <EntityLink kind="purchase_order" id={part.order.id} number={part.order.number} />}{part.after}</Fragment>
+                    ))}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
+          {asks && cover.state === "failed" && <p className={`mt-1 ${small}`} style={{ color: A.sub }} data-testid={`delivery-risk-cover-failed-${id}`}>{say("Stock and purchase orders could not be read. Close the order and open it again.", "未能读取库存和采购订单，请收起后重新展开。")}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
+            {cover.value?.canReserve && <Link to={`/app/sales/orders/${encodeURIComponent(id)}?step=reserve`} className={listButtonClass.primary} data-testid={`delivery-risk-reserve-${id}`}>{say("Reserve stock", "预留库存")}</Link>}
             <Link to={`/app/sales/orders/${encodeURIComponent(order.salesOrderId)}`} className={listButtonClass.secondary}>{more > 0 ? say(`View order, ${more} more ${more === 1 ? "line" : "lines"}`, `查看订单（还有 ${more} 行）`) : copy("查看订单")}</Link>
-            {order.shortageQty > 0 && <Link to="/app/inventory/reorder" className={listButtonClass.secondary} data-testid={`delivery-risk-reorder-${order.salesOrderId}`}>{say("Reorder list", "补货清单")}</Link>}
+            {asks && cover.state !== "loading" && needsOrdering(cover.value) && <Link to="/app/inventory/reorder" className={listButtonClass.secondary} data-testid={`delivery-risk-reorder-${order.salesOrderId}`}>{say("Reorder list", "补货清单")}</Link>}
             <Link to={`/app/sales/evidence?orderId=${encodeURIComponent(order.salesOrderId)}`} className={listButtonClass.secondary}>{copy("查看证据")}</Link>
           </div>
         </div>
@@ -394,7 +422,7 @@ function RiskView() {
           <div className={risks.loading ? "px-4 pt-3 sm:px-5" : "sr-only"}>
             <div className="sr-only">
               <SectionHeader title={copy("交付风险查询")} />
-              <p>{say("Shortage is what is not yet reserved or shipped. Stock on hand and incoming purchases are not counted here.", "缺口指尚未预留或发货的数量，此处未计入在手库存和在途采购。")}</p>
+              <p>{say("Shortage is what is not yet reserved or shipped. Open an order to see the stock and the purchase orders that can fill it.", "缺口指尚未预留或发货的数量。展开订单可查看能补上缺口的现货和在途采购。")}</p>
             </div>
             <span className="text-xs" style={{ color: A.sub }}>{risks.loading ? copy("正在读取销售订单…") : say(`${risks.total} ${risks.total === 1 ? "order" : "orders"} at risk`, `${risks.total} 条风险订单`)}</span>
           </div>

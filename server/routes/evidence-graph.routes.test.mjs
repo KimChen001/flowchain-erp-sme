@@ -54,6 +54,31 @@ test('GET /api/evidence-graph builds read-only graph by query anchor', async () 
   assert.ok(route.response.payload.nodes.every((node) => node.entityType && node.entityId && node.canonicalRoute && node.sourceRepository))
 })
 
+// An order's own SKU is its first line's: twenty lines showed one item.
+test('an order is linked to the item of every line, in the order of its lines', async () => {
+  const db = createDb()
+  const item = (sku, extra = {}) => ({ sku, name: `Item ${sku}`, currentStock: 5, safetyStock: 0, status: 'active', ...extra })
+  db.products = [item('A-1'), item('B-2'), item('C-3'), item('D-4')]
+  db.salesOrders = [
+    { salesOrderId: 'SO-MANY', customerName: 'Customer', sku: 'C-3', lines: [{ id: 'l1', sku: 'C-3' }, { id: 'l2', sku: 'A-1' }, { id: 'l3', sku: 'C-3' }, { id: 'l4', sku: 'b-2' }, { id: 'l5', sku: '' }] },
+    { salesOrderId: 'SO-NONE', customerName: 'Customer', lines: [{ id: 'l1' }] },
+  ]
+  const itemsOf = async (id) => {
+    const route = createRoute('GET', `/api/evidence-graph/sales-order/${id}`, db)
+    await handleEvidenceGraphRoute(route.ctx)
+    assert.equal(route.response.status, 200)
+    assert.equal(route.response.payload.nodes[0].entityId, id)
+    return route.response.payload.nodes.filter((node) => node.entityType === 'item').map((node) => node.entityId)
+  }
+  assert.deepEqual(await itemsOf('SO-MANY'), ['C-3', 'A-1', 'B-2'])
+  // A line that names no item is not linked to one.
+  assert.deepEqual(await itemsOf('SO-NONE'), [])
+  // And the item of a second line knows the order.
+  const route = createRoute('GET', '/api/evidence-graph/sku/B-2', db)
+  await handleEvidenceGraphRoute(route.ctx)
+  assert.deepEqual(route.response.payload.relatedRecords.salesOrders.map((row) => row.id), ['SO-MANY'])
+})
+
 test('evidence graph shortcut routes return expected related records', async () => {
   const route = createRoute('GET', '/api/evidence-graph/purchase-order/PO-2026-1282')
   await handleEvidenceGraphRoute(route.ctx)

@@ -7,8 +7,9 @@ import { formatInstantDay } from "../business-documents/documentFormat";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { orderedCurrencyCodes } from "../../lib/currencyOptions";
+import { matchesSearch } from "../../lib/searchWords";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useLocation, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 import { CheckCircle2, ClipboardCheck, FileText, Plus, RefreshCw, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { rememberDocumentNumbers, resolveDocumentNumbers } from "../../lib/documentNumbers";
@@ -25,15 +26,18 @@ function signedInName() {
     return "";
   }
 }
-import { A, Card, DocumentHistoryPanel, Field, inputStyle, SectionHeader, useConfirm } from "../../components/ui";
+import { A, Card, DocumentHistoryPanel, Field, FoldList, inputStyle, SectionHeader, useConfirm } from "../../components/ui";
+import { RecordNotes } from "../../components/record/RecordNotes";
 import { DocumentShell } from "../../components/document/DocumentShell";
 import { BackToListLink } from "../procurement/BackToListLink";
+import { LoadingRecord } from "../../components/ui/loading";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { EntityLink } from "../../components/business/EntityLink";
-import { Reveal } from "../../components/motion/Motion";
+import { bulkButtonClass, useBulkSteps } from "../../components/bulk/useBulkSteps";
+import { copyToRequestPath } from "./copyToRequest";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -47,6 +51,7 @@ import { overrideNeeded, validateSupplierOverride } from "../../../shared/suppli
 import { PriceHistoryFacts, formatUnitPrice, priceHistoryKey, usePriceHistory } from "../procurement/PriceHistoryFacts";
 import { procurementErrorText, type ErrorPair } from "../procurement/procurementErrors";
 import { CREATE_RFQ_PERMISSION, NewRfqDialog } from "../procurement/NewRfqDialog";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Fallback sentences for a failed request; a known error code or HTTP status
 // gets its own sentence (procurementErrors.ts), never the server's raw text.
@@ -330,12 +335,10 @@ const COPY = {
   byInstruction: ["Drafted by a standing instruction", "由定时任务起草"],
   deliverTo: ["Deliver to", "交付地点"],
   searchTitle: ["Purchase request search", "采购申请查询"],
-  searchSubtitle: ["Search requests by number, item, requester and status.", "按申请编号、物料、申请人和状态查询采购申请。"],
+  searchSubtitle: ["Search requests by number, item, supplier, requester and status.", "按申请编号、物料、供应商、申请人和状态查询采购申请。"],
+  searchPlaceholder: ["Number, item, supplier or requester", "单号、物料、供应商或申请人"],
   requestNumber: ["Request number", "申请编号"],
-  itemOrSku: ["Item / SKU", "物料 / SKU"],
-  itemPlaceholder: ["SKU or item name", "SKU 或物料名称"],
   requester: ["Requester", "申请人"],
-  requesterPlaceholder: ["Requester name", "申请人姓名"],
   status: ["Status", "状态"],
   allStatuses: ["All statuses", "全部状态"],
   listTitle: ["Purchase request list", "采购申请列表"],
@@ -381,12 +384,7 @@ const COPY = {
   convertTitleMany: ["Create {count} purchase orders from {number}?", "从 {number} 生成 {count} 张采购订单？"],
   convertApproved: ["Each order starts approved, as the request was. Send it to the supplier, then mark it issued on its page.", "订单随申请一并批准；发给供应商后在订单页标记为已下达。"],
   convertDraft: ["Each order starts as a draft and goes for purchase order approval.", "每张订单以草稿开始，需经采购订单审批。"],
-  combineSelect: ["Select {number} to combine", "选择 {number} 进行合并"],
-  combineSelected: ["{count} approved requests selected", "已选 {count} 张已批准申请"],
-  combineOneMore: ["Tick one more for the same supplier to combine them", "再勾选一张同一供应商的申请即可合并"],
-  combineHint: ["Tick two or more for the same supplier to put them on one purchase order.", "勾选同一供应商的两张或以上申请，可合并为一张采购订单。"],
   combineAction: ["Combine into one order", "合并为一张订单"],
-  combineClear: ["Clear", "清除"],
   combineTitleOne: ["Combine {count} requests into one purchase order?", "将 {count} 张申请合并为一张采购订单？"],
   combineTitleMany: ["Combine {count} requests into {orders} purchase orders?", "将 {count} 张申请合并为 {orders} 张采购订单？"],
   combineBody: ["Lines stay as they are, each with its request number. One order per delivery place. Cancelling the order returns every request to approved.", "各行保持不变并保留申请编号；每个收货地点一张订单。取消订单后所有申请恢复为已批准。"],
@@ -406,6 +404,7 @@ const COPY = {
   defaultNeedBy: ["Default need by", "默认需求日期"],
   changes: ["Changes", "变更记录"],
   more: ["More", "更多"],
+  copyToNew: ["Copy to new request", "复制为新申请"],
   // L1-31: the item field's label in both languages.
   skuOrOther: ["SKU / other", "SKU / 其他"],
 } as const;
@@ -496,7 +495,6 @@ export default function CanonicalProcurementPanel({
   // Combined order (sourcing step 6): approved requests (a cancelled order
   // gives its requests back as approved; the server refuses any with a live one),
   // for someone who may create purchase orders, can be ticked on the list.
-  const [combineIds, setCombineIds] = useState<string[]>([]);
   const [combining, setCombining] = useState(false);
   const combinable = (pr: PR) =>
     pr.status === "approved" && Boolean(permissions?.has(REQUEST_ACTION_PERMISSION["generate-purchase-orders"]));
@@ -516,7 +514,7 @@ export default function CanonicalProcurementPanel({
       setFormOpen(false);
     }
   }, [location.key]);
-  const [filters, setFilters] = useState({ number: "", item: "", requester: "" });
+  const [search, setSearch] = usePlaceState("search", "");
   // The status filter lives in the URL, so the metric cards can set it.
   const statusFilter = searchParams.get("status") || "";
   const setStatusFilter = (status: string) => {
@@ -651,7 +649,9 @@ export default function CanonicalProcurementPanel({
         .then((rows) => {
           setItemSuppliers((current) => ({ ...current, ...Object.fromEntries(rows.map((row) => [row.itemId, row.suppliers])) }));
           const built = rows.map((row) => {
-            const query = prefillLineQuery(shared, { ...row.wanted, itemId: row.itemId });
+            // A copied number counts only in the unit it was given in.
+            const sameUnit = !row.wanted.unit || row.wanted.unit === requestLineUnit(row.item);
+            const query = prefillLineQuery(shared, { ...row.wanted, itemId: row.itemId, ...(sameUnit ? {} : { quantity: "" }) });
             const plan = planPurchaseRequestPrefill({ query, item: { itemId: row.itemId, defaultWarehouseId: row.item.defaultWarehouseId }, suppliers: row.suppliers, today: today(timezone), defaultDate, lastOrders: row.lastOrders });
             const line = lineFromPlan(row.item, row.itemId, plan);
             return { line, prefill: { origin: plan.origin, intent: plan.intent, lineId: line.lineId, ...supplierMinimumPrefill(plan.fields, new URLSearchParams(query)), supplierChoices: plan.supplierChoices } };
@@ -1096,7 +1096,7 @@ export default function CanonicalProcurementPanel({
           ? tr("combinedMany").replace("{orders}", String(orders.length)).replace("{count}", count)
           : tr("combinedOne").replace("{po}", orders[0]?.number || orders[0]?.id || "").replace("{count}", count),
       );
-      setCombineIds([]);
+      bulk.clear();
       if (orders[0]?.id) onNavigate?.("procurement:orders", { entityType: "purchase_order", entityId: orders[0].id });
       await load();
     } catch (e: any) {
@@ -1235,18 +1235,43 @@ export default function CanonicalProcurementPanel({
   const needByOf = (pr: PR) => pr.lines.map((line) => line.needByDate).filter(Boolean).sort()[0] || pr.defaultNeedByDate;
   const lineAmountOf = (line: Line) =>
     line.lineBasis === "amount" ? Number(line.estimatedAmount || 0) : Number(line.quantity || 0) * Number(line.estimatedUnitPrice || 0);
-  const contains = (value: unknown, needle: string) => String(value || "").toLowerCase().includes(needle.trim().toLowerCase());
   const shownRows = rows.filter((pr) =>
     (!statusFilter || pr.status === statusFilter)
-    && (!filters.number.trim() || contains(numberOf(pr), filters.number) || contains(pr.id, filters.number))
-    && (!filters.item.trim() || pr.lines.some((line) => contains(line.sku, filters.item) || contains(line.itemNameSnapshot, filters.item)))
-    && (!filters.requester.trim() || contains(requesterOf(pr), filters.requester)),
+    && matchesSearch(search, [numberOf(pr), pr.id, requesterOf(pr), suppliersOf(pr), ...pr.lines.flatMap((line) => [line.sku, line.itemNameSnapshot])]),
   );
-  const paged = usePagedRows(shownRows, PR_LIST_PAGE_SIZE, JSON.stringify([filters, statusFilter]));
-  const selectedIds = rows.filter((pr) => combineIds.includes(pr.id) && combinable(pr)).map((pr) => pr.id);
-  const toggleSelected = (id: string) => setCombineIds((current) => (current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id]));
+  const paged = usePagedRows(shownRows, PR_LIST_PAGE_SIZE, JSON.stringify([search, statusFilter]));
+  // Tick several requests and submit, approve, order or combine them in one go.
+  const bulk = useBulkSteps<PR>({
+    rows,
+    pageRows: paged.pageRows,
+    idOf: (pr) => pr.id,
+    lineOf: (pr) => {
+      const overrides = pr.lines.filter((line) => hasSupplierOverride(line.supplierOverride));
+      return {
+        name: numberOf(pr),
+        detail: [requesterOf(pr), pr.lines[0]?.itemNameSnapshot, pr.lines.length > 1 ? tr("moreLines").replace("{count}", String(pr.lines.length - 1)) : "", suppliersOf(pr)].filter(Boolean).join(" · "),
+        amount: pr.totalAmount === null || pr.totalAmount === undefined ? null : Number(pr.totalAmount),
+        currency: pr.defaultCurrency,
+        // Approving here skips the detail, so each reason shows here too.
+        note: overrides.length ? overrides.map((line, index) => <SupplierOverrideFlag key={line.lineId || index} override={line.supplierOverride} prefix={line.sku || line.itemNameSnapshot} testId="pr-bulk-supplier-override" />) : undefined,
+      };
+    },
+    stepOf: (pr) => {
+      const actions = actionsFor(pr);
+      return actions.includes("approve") ? "approve" : actions.includes("submit") ? "submit" : combinable(pr) ? "order" : null;
+    },
+    noun: { one: "request", many: "requests", zh: "张采购申请" },
+    money: amount,
+    send: async (pr, step) => {
+      const result = await request<{ createdPurchaseOrders?: { id?: string; number?: string }[] }>(`/api/procurement/requests/${encodeURIComponent(pr.id)}/${step === "order" ? "generate-purchase-orders" : step}`, "POST", { expectedVersion: pr.version, reason: "" });
+      rememberDocumentNumbers("purchase_order", result.createdPurchaseOrders || [], (po: { id?: string; number?: string }) => [po.id, po.number]);
+    },
+    reasonOf: (error) => errorText(error, UPDATE_FAILED),
+    reload: load,
+    testId: "pr-bulk",
+  });
   const resetFilters = () => {
-    setFilters({ number: "", item: "", requester: "" });
+    setSearch("");
     setStatusFilter("");
   };
   const reload = () => load().catch((error) => toast.error(errorText(error, LOAD_FAILED)));
@@ -1294,6 +1319,10 @@ export default function CanonicalProcurementPanel({
     const canRequestQuotes = selected.status === "approved" && Boolean(permissions?.has(CREATE_RFQ_PERMISSION));
     // Cancelling ends the request and waits behind the dots, as on an order.
     const canCancel = detailActions.includes("cancel");
+    // The same items again, on a request of any status.
+    const copyPath = permissions?.has(REQUEST_ACTION_PERMISSION.edit)
+      ? copyToRequestPath(selected.lines.map((line) => ({ itemId: line.itemId, quantity: line.quantity, unit: line.unitSnapshot, supplierId: line.supplierId })))
+      : null;
     const detailButton = (action: RequestAction) => (
       <button
         key={action}
@@ -1324,13 +1353,16 @@ export default function CanonicalProcurementPanel({
           status={statusLabel(selected.status)}
           statusTone={statusToneOf(selected.status)}
           subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : "", selected.source === "automation" ? tr("byInstruction") : ""].filter(Boolean).join(" · ")}</span>}
-          header={detailActions.length > 0 || canRequestQuotes ? (
+          header={detailActions.length > 0 || canRequestQuotes || copyPath ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="pr-detail-actions">
               {/* The main step, then Request quotes, then the rest. */}
               {detailActions.filter((action) => DETAIL_PRIMARY.has(action)).map(detailButton)}
               {canRequestQuotes && <button type="button" data-testid="pr-detail-request-quotes" disabled={busy} onClick={() => setQuotesFor(selected.id)} className={listButtonClass.secondary}>{tr("requestQuotes")}</button>}
               {detailActions.filter((action) => !DETAIL_PRIMARY.has(action) && action !== "cancel").map(detailButton)}
-              {canCancel && <RowMenu label={tr("more")} testId="pr-more">{detailButton("cancel")}</RowMenu>}
+              {(canCancel || copyPath) && <RowMenu label={tr("more")} testId="pr-more">
+                {copyPath && <Link to={copyPath} data-testid="pr-copy" className={rowMenuItemClass}>{tr("copyToNew")}</Link>}
+                {canCancel && detailButton("cancel")}
+              </RowMenu>}
             </div>
           ) : undefined}
           factsTestId="pr-overview"
@@ -1386,18 +1418,24 @@ export default function CanonicalProcurementPanel({
             </table>
           </div>
         </Card>
-        <DocumentHistoryPanel
-          title={tr("changes")}
-          entityType="purchaseRequest"
-          entityId={selected.id}
-          refreshKey={`${selected.version}:${selected.status}`}
-        />
+        <FoldList>
+          <RecordNotes type="purchase_request" id={selected.id} />
+          <DocumentHistoryPanel
+            title={tr("changes")}
+            entityType="purchaseRequest"
+            entityId={selected.id}
+            refreshKey={`${selected.version}:${selected.status}`}
+          />
+        </FoldList>
         </DocumentShell>
         {confirmDialog.element}
         {canRequestQuotes && quotesFor === selected.id && <NewRfqDialog request={selected} onClose={() => setQuotesFor("")} />}
       </div>
     );
   }
+  // On a request's own address, wait for it rather than drawing the list and
+  // its empty counts first, as an item's page does.
+  if (focusKey && !loaded && !selected && !formOpen) return <LoadingRecord back={<BackToListLink list="requests" />} />;
   // An address naming no request in this workspace says so, as the PO page
   // does, rather than showing the list (design audit U-08).
   if (focusKey && loaded && !selected && !formOpen) {
@@ -1405,6 +1443,16 @@ export default function CanonicalProcurementPanel({
       <div className="space-y-3">
         <BackToListLink list="requests" />
         <Card className="p-8 text-center text-xs" style={{ color: A.gray2 }} data-testid="pr-not-found">{tr("notFound")}</Card>
+      </div>
+    );
+  }
+  // No request yet: one card with the way to the first one.
+  if (!formOpen && loaded && !rows.length) {
+    return (
+      <div data-testid="purchase-request-list-page">
+        <NothingYet title={copy("暂无采购申请")} testId="purchase-requests-none">
+          <PrimaryButton onClick={openNewForm} testId="pr-new">{copy("新建采购申请")}</PrimaryButton>
+        </NothingYet>
       </div>
     );
   }
@@ -1425,7 +1473,7 @@ export default function CanonicalProcurementPanel({
         <ListSearchCard
           title={tr("searchTitle")}
           subtitle={tr("searchSubtitle")}
-          activeFilters={[filters.item, filters.requester, statusFilter].filter(Boolean).length}
+          activeFilters={statusFilter ? 1 : 0}
           actions={<>
             <ResetButton onClick={resetFilters} />
             <RefreshButton onClick={reload} />
@@ -1433,14 +1481,8 @@ export default function CanonicalProcurementPanel({
             <PrimaryButton onClick={openNewForm} testId="pr-new">{copy("新建采购申请")}</PrimaryButton>
           </>}
         >
-          <Field label={tr("requestNumber")}>
-            <input value={filters.number} onChange={(event) => setFilters({ ...filters, number: event.target.value })} placeholder="PR-…" style={inputStyle} />
-          </Field>
-          <Field label={tr("itemOrSku")}>
-            <input value={filters.item} onChange={(event) => setFilters({ ...filters, item: event.target.value })} placeholder={tr("itemPlaceholder")} style={inputStyle} />
-          </Field>
-          <Field label={tr("requester")}>
-            <input value={filters.requester} onChange={(event) => setFilters({ ...filters, requester: event.target.value })} placeholder={tr("requesterPlaceholder")} style={inputStyle} />
+          <Field label={tr("searchPlaceholder")}>
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={tr("searchPlaceholder")} style={inputStyle} />
           </Field>
           <Field label={tr("status")}>
             <select aria-label={tr("status")} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} style={inputStyle}>
@@ -1456,7 +1498,7 @@ export default function CanonicalProcurementPanel({
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
               <thead>
                 <tr style={listHeadRowStyle}>
-                  <th className={thClass} style={{ color: A.gray1 }}>{tr("requestNumber")}</th>
+                  <th className={thClass} style={{ color: A.gray1 }}>{bulk.headTick}{tr("requestNumber")}</th>
                   <th className={`${thClass} w-full`} style={{ color: A.gray1 }}>{tr("item")}</th>
                   <th className={thClass} style={{ color: A.gray1 }}>{tr("needBy")}</th>
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("amount")}</th>
@@ -1466,11 +1508,7 @@ export default function CanonicalProcurementPanel({
               </thead>
               <tbody>
                 {!loaded && <ListStateRow colSpan={6} state="loading" />}
-                {loaded && shownRows.length === 0 && (
-                  rows.length === 0
-                    ? <ListStateRow colSpan={6} state="empty" title={copy("暂无采购申请")} detail={copy("点击“新建采购申请”开始录入。")} />
-                    : <ListStateRow colSpan={6} state="empty" title={tr("noMatch")} />
-                )}
+                {loaded && shownRows.length === 0 && <ListStateRow colSpan={6} state="empty" title={tr("noMatch")} />}
                 {paged.pageRows.map((pr, index) => {
                   const overrides = pr.lines.filter((line) => hasSupplierOverride(line.supplierOverride));
                   const suppliers = suppliersOf(pr);
@@ -1478,19 +1516,13 @@ export default function CanonicalProcurementPanel({
                   return (
                     <tr key={pr.id} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
                       <td className={tdIdClass}>
-                        {combinable(pr) && (
-                          <input
-                            type="checkbox"
-                            className="mr-2 h-4 w-4 align-middle"
-                            checked={combineIds.includes(pr.id)}
-                            onChange={() => toggleSelected(pr.id)}
-                            aria-label={tr("combineSelect").replace("{number}", numberOf(pr))}
-                            title={tr("combineHint")}
-                            data-testid={`pr-combine-select-${pr.id}`}
-                          />
-                        )}
-                        <EntityLink kind="purchase_request" id={pr.id} number={numberOf(pr)} className={tableLinkClass} />
-                        <div className="max-w-[200px] truncate text-xs font-normal" style={{ color: A.sub }} title={pr.createdAt ? `${tr("created")} ${dayText(pr.createdAt)}` : undefined}>{[requesterOf(pr), pr.createdAt ? dayText(pr.createdAt) : ""].filter(Boolean).join(" · ")}</div>
+                        <div className="flex items-center">
+                          {bulk.tick(pr)}
+                          <div className="min-w-0">
+                            <EntityLink kind="purchase_request" id={pr.id} number={numberOf(pr)} className={tableLinkClass} />
+                            <div className="max-w-[200px] truncate text-xs font-normal" style={{ color: A.sub }} title={pr.createdAt ? `${tr("created")} ${dayText(pr.createdAt)}` : undefined}>{[requesterOf(pr), pr.createdAt ? dayText(pr.createdAt) : ""].filter(Boolean).join(" · ")}</div>
+                          </div>
+                        </div>
                       </td>
                       <td className={`${tdNameClass} w-full max-w-0`}>
                         <RecordCell
@@ -1552,29 +1584,18 @@ export default function CanonicalProcurementPanel({
               </tbody>
             </table>
           </div>
-          {/* Comes up at the foot of the window with the first box ticked, so it is
-              in sight wherever in the list the box is; clear of the assistant's
-              button. Below zero: the page keeps 80 to 96 px free under its content. */}
-          <div className="pointer-events-none sticky -bottom-[76px] z-30 flex justify-center pl-3 pr-[72px] sm:pr-40">
-            <Reveal open={selectedIds.length > 0}>
-              <div className="pointer-events-auto my-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-slate-900 py-2 pl-4 pr-2 text-[13px] text-white" data-testid="pr-combine-bar" role="status">
-                <span>{selectedIds.length > 1 ? tr("combineSelected").replace("{count}", String(selectedIds.length)) : tr("combineOneMore")}</span>
-                <span className="flex items-center gap-1 whitespace-nowrap">
-                  {selectedIds.length > 1 && (
-                    <button type="button" className={listButtonClass.primary} disabled={combining} onClick={() => void combineSelected(selectedIds)} data-testid="pr-combine-action">
-                      {tr("combineAction")}
-                    </button>
-                  )}
-                  <button type="button" className="inline-flex h-8 items-center rounded-lg px-3 text-[13px] text-slate-300 hover:bg-white/10 hover:text-white max-sm:h-9" onClick={() => setCombineIds([])} data-testid="pr-combine-clear">
-                    {tr("combineClear")}
-                  </button>
-                </span>
-              </div>
-            </Reveal>
-          </div>
+          {bulk.bar((ticked) => {
+            const approved = ticked.filter(combinable);
+            return approved.length > 1 && (
+              <button type="button" className={bulkButtonClass} disabled={combining} onClick={() => void combineSelected(approved.map((pr) => pr.id))} data-testid="pr-combine-action">
+                {tr("combineAction")}{approved.length < ticked.length ? ` (${approved.length})` : ""}
+              </button>
+            );
+          })}
           {loaded && <ListPager page={paged.page} pageSize={PR_LIST_PAGE_SIZE} total={shownRows.length} onPage={paged.setPage} testId="pr-list-pager" />}
         </ListCard>
         {confirmDialog.element}
+        {bulk.dialog}
       </div>
     );
   }

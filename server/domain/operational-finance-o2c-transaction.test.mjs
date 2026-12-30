@@ -574,6 +574,29 @@ test(
         overdueList.items.map((row) => row.customerInvoiceNumber).sort(),
         [cnyNumber, usdNumber],
       );
+      // An invoice past due reads what its customer is asked to pay: their
+      // past-due invoices in its currency, less what is paid or credited.
+      const pastDue = (await read.customerInvoiceDetail(issued.invoice.id, manager)).pastDue;
+      // Not for a role that may not read the amounts.
+      assert.equal((await read.customerInvoiceDetail(issued.invoice.id, viewer)).pastDue, null);
+      assert.deepEqual([pastDue.count, Number(pastDue.total)], [1, 27]);
+      assert.deepEqual(pastDue.invoices.map((row) => [row.id, row.invoiceNumber, Number(row.outstandingAmount)]), [[issued.invoice.id, cnyNumber, 27]]);
+      assert.ok(Number(pastDue.invoices[0].originalAmount) > 27);
+      const notDueRow = await prisma.customerInvoice.findFirst({ where: { tenantId, invoiceNumber: notDueNumber } });
+      assert.equal((await read.customerInvoiceDetail(notDueRow.id, manager)).pastDue, null);
+      // Another customer's invoices are never in it.
+      const later = createOperationalFinanceO2cReadService({ prisma, capabilities, now: () => new Date("2026-08-20T12:00:00.000Z") });
+      assert.deepEqual((await later.customerInvoiceDetail(notDueRow.id, manager)).pastDue.invoices.map((row) => row.invoiceNumber), [notDueNumber]);
+      const { customerId } = await prisma.customerInvoice.findFirst({ where: { tenantId, id: issued.invoice.id } });
+      await prisma.customerInvoice.update({ where: { id: notDueRow.id }, data: { customerId } });
+      // Once both are past due the later one asks for both, oldest first; a disputed one is left out.
+      const both = (await later.customerInvoiceDetail(notDueRow.id, manager)).pastDue;
+      assert.deepEqual([both.count, both.invoices.map((row) => row.invoiceNumber)], [2, [cnyNumber, notDueNumber]]);
+      assert.equal(Number(both.total), both.invoices.reduce((sum, row) => sum + Number(row.outstandingAmount), 0));
+      await prisma.receivableObligation.updateMany({ where: { tenantId, customerInvoiceId: issued.invoice.id }, data: { disputeStatus: "open" } });
+      assert.deepEqual((await later.customerInvoiceDetail(notDueRow.id, manager)).pastDue.invoices.map((row) => row.invoiceNumber), [notDueNumber]);
+      assert.equal((await later.customerInvoiceDetail(issued.invoice.id, manager)).pastDue, null);
+      await prisma.receivableObligation.updateMany({ where: { tenantId, customerInvoiceId: issued.invoice.id }, data: { disputeStatus: "resolved" } });
       const openList = await read.listReceivables({ status: "open" }, viewer);
       assert.deepEqual(
         openList.items.map((row) => row.customerInvoiceNumber).sort(),

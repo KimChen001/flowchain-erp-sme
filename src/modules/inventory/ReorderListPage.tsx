@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { motion } from "motion/react";
 import { ChevronDown, ClipboardList, RefreshCw } from "lucide-react";
 import { A, Card, Field, Modal, inputStyle } from "../../components/ui";
-import { ExportButton, ListSearchCard, rowActionClass } from "../../components/ui/listLayout";
+import { ExportButton, ListSearchCard, LoadingRows, rowActionClass } from "../../components/ui/listLayout";
 import { Reveal } from "../../components/motion/Motion";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { apiJson } from "../../lib/api-client";
@@ -648,7 +648,7 @@ export default function ReorderListPage() {
         </button>}
       </div>
 
-      {state === "loading" && <Card className="p-8 text-sm" style={{ color: A.sub }}>{t("loading")}</Card>}
+      {state === "loading" && <Card className="p-1.5"><LoadingRows label={t("loading")} /></Card>}
       {state === "error" && <Card className="p-8 text-sm" style={{ color: A.red }}>{t("error")}</Card>}
       {state === "unavailable" && <Card className="p-8 text-sm" style={{ color: A.sub }}>{t("notAvailable")}</Card>}
 

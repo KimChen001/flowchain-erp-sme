@@ -18,6 +18,13 @@ const eligibleResponses = (comparison) =>
 export const rfqQuotedLine = (response, rfqLineId) =>
   response?.latestRevision?.lines?.find((line) => line.rfqLineId === rfqLineId && line.lineAuthorityState === 'exact_target_rfq_line') || null
 
+// Whether a quote's own last valid day is before the workspace's day. The
+// price may no longer stand; awarding it stays the buyer's decision.
+export function quoteExpired(validUntil, today) {
+  const until = day(validUntil)
+  return Boolean(until && today && until < today)
+}
+
 // The best value among at least two, unless every one is the same: a marker
 // that every quote carries says nothing.
 function bestOf(cells, valueOf) {

@@ -38,19 +38,22 @@ test("Add supplied item is disabled until an item is picked", () => {
 test("Supplied items are paged 25 at a time with the shared list pager and the true total", () => {
   const source = read("src/modules/srm/Page.tsx");
   assert.match(source, /const SUPPLIED_ITEM_PAGE_SIZE = 25;/);
-  assert.match(source, /usePagedRows\(relationships, SUPPLIED_ITEM_PAGE_SIZE, selected\?\.id \|\| ""\)/);
+  assert.match(source, /usePagedRows\(relationships, SUPPLIED_ITEM_PAGE_SIZE, selected\?\.id \|\| "", "item-page"\)/);
   assert.match(source, /suppliedItems\.pageRows\.map\(\(r, index\) =>/);
   assert.match(source, /<ListPager page=\{suppliedItems\.page\} pageSize=\{SUPPLIED_ITEM_PAGE_SIZE\} total=\{relationships\.length\}[^>]*testId="supplied-item-pager"/);
   // The add-supplied-item row stays above the table.
   assert.ok(source.indexOf('data-testid="add-supplied-item"') < source.indexOf("suppliedItems.pageRows.map"));
 });
 
-test("PO list filters use date inputs and the current PO number format", () => {
-  const source = read("src/modules/purchasing/Page.tsx");
-  assert.match(source, /<input type="date" value=\{filters\.etaFrom\}/);
-  assert.match(source, /<input type="date" value=\{filters\.etaTo\}/);
-  assert.match(source, /placeholder="PO-202611-0001"/);
-  assert.doesNotMatch(source, /PO-2026-1287|placeholder="2026-06-0?1"|placeholder="2026-06-30"/);
+test("the order and request lists have one search box, and dates behind one button", () => {
+  const orders = read("src/modules/purchasing/Page.tsx");
+  const search = orders.slice(orders.indexOf("<ListSearchCard"), orders.indexOf("</ListSearchCard>"));
+  assert.equal(search.match(/<input /g).length, 1);
+  assert.match(search, /<DateRangeFilter label=\{copy\("预计到货"\)\}/);
+  const requests = read("src/modules/purchase-requests/CanonicalProcurementPanel.tsx");
+  assert.equal(requests.slice(requests.indexOf("<ListSearchCard"), requests.indexOf("</ListSearchCard>")).match(/<input /g).length, 1);
+  // Both days are picked from a calendar, not typed as text.
+  assert.equal(read("src/components/ui/listFilters.tsx").match(/type="date"/g).length, 2);
 });
 
 test("Today says when nothing changed today and words units in the interface language", () => {

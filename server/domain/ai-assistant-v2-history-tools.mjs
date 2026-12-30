@@ -5,6 +5,7 @@ import { reportReadAccessFor } from './report-read-access.mjs'
 import { addCalendarDays } from '../../shared/purchase-request-prefill.mjs'
 import { supplierReplyRecordedDates } from './supplier-reply-outcome.mjs'
 import { readRecordedReplyRevisions } from './supplier-reply-revisions.mjs'
+import { notesForAssistant, notesInAnswer } from './record-note-service.mjs'
 
 // What happened to stock and to sales orders, for questions the assistant
 // answered as "not recorded" though the app records them (design audit
@@ -405,7 +406,7 @@ const recordHistory = defineAiTool({
     if (found.error) return found
     const sensitive = can(context, 'audit.read_sensitive')
     const order = found.kind === 'purchase_order'
-    const [read, supplierReplies] = await Promise.all([
+    const [read, supplierReplies, notes] = await Promise.all([
       context.prisma.auditLog.findMany({
         where: { tenantId: context.tenantId, entityId: found.id, entityType: { in: HISTORY_KINDS[found.kind].types } },
         select: { createdAt: true, action: true, summary: true, metadata: true, actor: { select: { name: true } } },
@@ -413,6 +414,7 @@ const recordHistory = defineAiTool({
         take: HISTORY_READ + 1,
       }),
       order ? context.prisma.supplierReply.count({ where: { tenantId: context.tenantId, purchaseOrderId: found.id, state: { not: 'superseded' } } }) : null,
+      ['purchase_order', 'sales_order', 'supplier'].includes(found.kind) ? notesForAssistant(context, found.kind, found.id) : null,
     ])
     const rows = array(read).slice(0, HISTORY_READ)
     const named = [...new Set(rows.filter(isReplyRow).map((row) => text(row.metadata.replyId)))]
@@ -423,6 +425,7 @@ const recordHistory = defineAiTool({
       kind: found.kind,
       ref: aiToolRef(found.kind, found.id, found.label),
       ...(order ? { supplierReplies } : {}),
+      ...notesInAnswer(notes),
       ...(detailed < named.length ? { replyDetails: { detailed, of: named.length } } : {}),
       ...(earlier.length ? { earlierReplies: earlier } : {}),
       ...(array(read).length > HISTORY_READ ? { partial: { limit: HISTORY_READ } } : {}),

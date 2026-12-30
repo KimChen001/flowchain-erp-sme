@@ -1,8 +1,11 @@
 import type { PurchaseOrder } from "../../types/scm";
 import { poLinesOf } from "../../domain/purchasing/helpers";
+import { matchesSearch } from "../../lib/searchWords";
 
 export type PurchaseOrderWorkbenchFilters = {
-  poNumber: string;
+  // The search box: the order's number, its supplier, an item or its buyer.
+  search: string;
+  // A link to the list can also ask for one supplier, item or buyer.
   supplier: string;
   skuOrItem: string;
   // "全部" (all), "open" (the report definition: committed with quantity
@@ -16,7 +19,7 @@ export type PurchaseOrderWorkbenchFilters = {
 };
 
 export const defaultPurchaseOrderWorkbenchFilters: PurchaseOrderWorkbenchFilters = {
-  poNumber: "",
+  search: "",
   supplier: "",
   skuOrItem: "",
   status: "全部",
@@ -104,8 +107,8 @@ export function purchaseOrderMatchesWorkbenchFilters(
   // The open orders by the report definition, from the server's summary.
   openOrderIds?: ReadonlySet<string>,
 ) {
-  // The PO filter finds an order by its document number or its id.
-  if (![order.number, order.orderNumber, order.importedNumber, order.po].some((value) => containsText(value, filters.poNumber))) return false;
+  // An order is found by its document number or its id.
+  if (!matchesSearch(filters.search, [order.number, order.orderNumber, order.importedNumber, order.po, order.supplier, order.owner, order.sourceSku, order.sourceName, ...poLinesOf(order).flatMap((line) => [line.sku, line.itemName])])) return false;
   if (!containsText(order.supplier, filters.supplier)) return false;
   if (!orderMatchesSkuOrItem(order, filters.skuOrItem)) return false;
   if (filters.status === "open") {

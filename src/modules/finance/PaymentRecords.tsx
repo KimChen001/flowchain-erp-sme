@@ -9,6 +9,7 @@ import { typography } from "../../components/ui/typography";
 import { useI18n } from "../../i18n/I18n";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
+import { refusalText } from "../../lib/refusalText";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { StatusChip, TwoStepAction, field } from "./FinanceControls";
 import { listHeadRowStyle, listRowStyle } from "../../components/ui/listLayout";
@@ -195,7 +196,7 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
       else if (code === "PAYMENT_OBLIGATION_STATUS_INVALID") form(say("statusInvalid"));
       else if (code === "FINANCE_CURRENCY_MISMATCH") form(say("currency", { currency: obligation.currency }));
       else if (code === "FINANCE_VERSION_CONFLICT") form(say("changed"));
-      else form(issue.message || say("changed"));
+      else form(refusalText(issue, language));
     }
     return found;
   };
@@ -280,7 +281,8 @@ function RecordPaymentForm({ kind, obligation, onDone, onClose }: {
           </Field>
         </div>
       </div>
-      {after && (
+      {/* Not beside a refusal: the payment will not be recorded as it stands. */}
+      {after && !problems.form.length && (
         <div role="status" data-testid="payment-preview-result" className="flex gap-2 text-sm" style={{ color: A.sub }}>
           <CheckCircle2 className="mt-0.5 shrink-0 text-teal-700" size={16} />
           {/* "Status: Paid"; in Chinese "状态：" takes no space before the chip. */}

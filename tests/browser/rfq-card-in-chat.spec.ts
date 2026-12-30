@@ -186,7 +186,7 @@ test("the RFQ card fits a phone, and a quote changed meanwhile is shown again, n
 
   const revised = await request.post(`/api/procurement/rfqs/${rfq.id}/supplier-responses/LOCAL-DEMO-SUP-001/revisions`, {
     headers: { ...headers, "Idempotency-Key": globalThis.crypto.randomUUID() },
-    data: { supplierId: "LOCAL-DEMO-SUP-001", expectedVersion: 1, submissionMode: "submitted", currency: "USD", lines: [{ rfqLineId: rfq.rfqLineId, quantity: "100.0000", unitPrice: "13.0000" }] },
+    data: { supplierId: "LOCAL-DEMO-SUP-001", expectedVersion: 1, submissionMode: "submitted", currency: "USD", validUntil: "2026-01-15", lines: [{ rfqLineId: rfq.rfqLineId, quantity: "100.0000", unitPrice: "13.0000" }] },
   });
   expect(revised.ok(), await revised.text()).toBeTruthy();
   await card.getByTestId("ai-v2-rfq-award").click();
@@ -195,6 +195,12 @@ test("the RFQ card fits a phone, and a quote changed meanwhile is shown again, n
   await expect(card).toContainText("报价刚有变动");
   await expect(card.getByTestId("ai-v2-rfq-awarded")).toHaveCount(0);
   await expect(card.getByTestId("ai-v2-rfq-award")).toBeEnabled();
+  // The new quote is past its own last day: said on it, and asked about in a note.
+  await expect(card.getByTestId("ai-v2-rfq-expired")).toHaveCount(1);
+  await expect(card.getByTestId("ai-v2-rfq-quote").first().getByTestId("ai-v2-rfq-expired")).toContainText("已过期");
+  await expect(card.getByTestId("ai-v2-rfq-expired-chosen")).toContainText("请先向供应商确认价格");
+  await expect(card.getByTestId("ai-v2-rfq-still-valid")).toHaveAttribute("data-note", /请问下面的价格现在还有效吗？/);
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await shot(page, "rfq-phone-changed");
 });
 

@@ -126,7 +126,7 @@ test("Supplier risks lists the walkthrough's open issues, the earliest date firs
   await expect(rows).toHaveCount(risks.issues.filter((issue: { type: string }) => issue.type === "po_overdue").length);
   const overdueRow = rows.filter({ hasText: overdue.label }).first();
   await expect(overdueRow.locator("td").last()).toHaveText(String(overdue.when.days));
-  await expect(overdueRow.getByRole("link", { name: overdue.label })).toHaveAttribute("href", `/app/procurement/orders/${overdue.entityId}`);
+  await expect(overdueRow.getByRole("link", { name: overdue.label })).toHaveAttribute("href", new RegExp(`^/app/procurement/orders/${overdue.entityId}\\?returnTo=`));
   // Search by supplier narrows to that supplier's rows.
   await page.getByLabel("Issue type filter", { exact: true }).selectOption("");
   await page.getByLabel("Search suppliers", { exact: true }).fill(overdue.supplierName);
@@ -214,14 +214,14 @@ for (const path of [
 }
 
 // With one warehouse the rows leave its name out: it would stand on every one.
+// There is nothing to choose either, so the list has no warehouse filter.
 for (const path of ["/app/inventory/stock", "/app/inventory/movements"]) {
-  test(`${path} names the warehouse in its filter and never shows its id`, async ({ page }) => {
+  test(`${path} offers no filter for its one warehouse and never shows its id`, async ({ page }) => {
     await signIn(page);
-    const { options } = await (await page.request.get("/api/master-data/warehouses/select", { headers: await authHeaders(page) })).json();
-    const warehouse = options.find((option: { id: string }) => option.id === "LOCAL-DEMO-WH-001").label;
     await page.goto(path);
     await expect(page.locator("main tbody tr a[href]").first()).toBeVisible();
-    await expect(page.locator('main option[value="LOCAL-DEMO-WH-001"]').first()).toHaveText(warehouse);
+    await expect(page.locator("main select").first()).toBeVisible();
+    await expect(page.locator('main option[value="LOCAL-DEMO-WH-001"]')).toHaveCount(0);
     await expect(page.locator("main").first()).not.toContainText("LOCAL-DEMO-WH-001");
   });
 }

@@ -1005,6 +1005,10 @@ test('rfq_quotes reads each open RFQ\'s latest quotes through the RFQ comparison
   assert.ok(output.ok, output.error)
   assert.deepEqual(output.result.rows[0], { rfq: output.result.rfqs[0].rfq, supplier: 'Summit Packaging', sku: 'LDM-001', quantity: 50, unit: 'pcs', unitPrice: 92.5, currency: 'USD', deliveryDate: '2026-11-20', validUntil: '2026-11-30', ref: output.result.rfqs[0].ref })
   assert.deepEqual(output.result.rfqs[0].notQuoted, ['Acme Components'])
+  // A quote past its own last day says so; the model need not compare dates.
+  const past = { rfqComparison: { getComparison: async (...args) => { const read = await RECORDED_SERVICES.rfqComparison.getComparison(...args); return { ...read, responses: read.responses.map((response) => ({ ...response, latestRevision: { ...response.latestRevision, validUntil: '2020-01-15T00:00:00.000Z' } })) } } } }
+  const expired = await (await v2({ ctx: { aiReadServices: { ...RECORDED_SERVICES, ...past } } })).run('rfq_quotes', {})
+  assert.deepEqual([expired.result.rows[0].validUntil, expired.result.rows[0].expired], ['2020-01-15', true])
   const tool = AI_ASSISTANT_V2_TOOLS.find((entry) => entry.name === 'rfq_quotes')
   assert.equal(tool.available(facts, context), true)
   assert.equal(tool.available(facts, { ...context, actor: { ...context.actor, permissionCodes: new Set() } }), false)

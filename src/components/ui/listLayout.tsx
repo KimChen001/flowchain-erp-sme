@@ -4,6 +4,7 @@ import { A, Card, Field, FieldDrawing } from "./index";
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { listTableCardsRef } from "./workbenchTable";
 import { useI18n } from "../../i18n/I18n";
+import { LoadingRows } from "./loading";
 
 // The list page layout every procurement tab shares, taken from the purchase
 // order list: a row of numbers, a row with the search, the filters and the
@@ -150,7 +151,7 @@ export function PrimaryButton({ onClick, children, testId }: { onClick: () => vo
 }
 
 type ControlProps = { id?: string; type?: string; placeholder?: string; className?: string; style?: React.CSSProperties; ref?: React.Ref<HTMLSelectElement> };
-const filterBoxClass = "h-8 rounded-lg border border-slate-200 bg-white text-[13px] leading-5 max-md:h-9";
+export const filterBoxClass = "h-8 rounded-lg border border-slate-200 bg-white text-[13px] leading-5 max-md:h-9";
 
 // A choice in the filter row: it shows its own name until something is
 // chosen, then the choice, in blue. The real select lies over it, unseen, so
@@ -203,7 +204,8 @@ function FilterField({ field, first }: { field: React.ReactNode; first: boolean 
 // The search, the filters and the page's buttons in one row that wraps.
 // `title` and `subtitle` are read out, not drawn: the tab names the page.
 // Below 768 px only the first field (the search) shows; the other filters
-// open from a Filters button. The button counts the filters in use
+// open from a Filters button. One or two fit beside the search on a narrow
+// window, so those fold only on a phone. The button counts the filters in use
 // (`activeFilters`), never the fields it hides, so "Filters (2)" means two
 // filters narrow the list.
 export function ListSearchCard({ title, subtitle, actions, children, activeFilters = 0 }: {
@@ -217,6 +219,7 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
   const [filtersOpen, setFiltersOpen] = useState(false);
   const moreFiltersId = useId();
   const [first, ...rest] = React.Children.toArray(children);
+  const few = rest.length <= 2;
   const rowRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const [narrowed, setNarrowed] = useState(false);
@@ -234,14 +237,14 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
       {subtitle && <p className="sr-only">{subtitle}</p>}
       <div ref={rowRef} onInput={readRow} className="flex flex-wrap items-center gap-2" data-testid="list-search-fields">
         <FilterField field={first} first />
-        {rest.length > 0 && <div id={moreFiltersId} className={filtersOpen ? "contents" : "hidden md:contents"} data-testid="list-search-more-filters">{rest.map((field, index) => <FilterField key={index} field={field} first={false} />)}</div>}
+        {rest.length > 0 && <div id={moreFiltersId} className={filtersOpen ? "contents" : few ? "hidden sm:contents" : "hidden md:contents"} data-testid="list-search-more-filters">{rest.map((field, index) => <FilterField key={index} field={field} first={false} />)}</div>}
         {rest.length > 0 && (
           <button
             type="button"
             aria-expanded={filtersOpen}
             aria-controls={moreFiltersId}
             onClick={() => setFiltersOpen((open) => !open)}
-            className={`md:hidden ${listButtonClass.secondary}`}
+            className={`${few ? "sm:hidden" : "md:hidden"} ${listButtonClass.secondary}`}
             data-testid="list-search-filters-toggle"
           >
             <SlidersHorizontal size={13} />
@@ -406,11 +409,14 @@ type ListState = {
   detail?: string;
   onRetry?: () => void;
   testId?: string;
+  /** How many grey rows stand in while it loads: about as many as will come. */
+  rows?: number;
 };
+
+export { LoadingRows };
 
 function ListStateContent({ state, title, detail, onRetry }: ListState) {
   const say = useListCopy();
-  if (state === "loading") return <>{say("loading")}</>;
   return (
     <>
       {title && <div className="font-semibold" style={{ color: A.label }}>{title}</div>}
@@ -420,7 +426,8 @@ function ListStateContent({ state, title, detail, onRetry }: ListState) {
   );
 }
 
-export function ListStateRow({ colSpan, testId, ...content }: ListState & { colSpan: number }) {
+export function ListStateRow({ colSpan, testId, rows, ...content }: ListState & { colSpan: number }) {
+  if (content.state === "loading") return <tr data-testid={testId}><td colSpan={colSpan} className="!p-0"><LoadingRows rows={rows} /></td></tr>;
   return (
     <tr data-testid={testId}>
       <td colSpan={colSpan} className="px-4 py-12 text-center text-sm" style={{ color: A.sub }}>
@@ -431,7 +438,8 @@ export function ListStateRow({ colSpan, testId, ...content }: ListState & { colS
 }
 
 // The same states in a list card that draws no table until its rows arrive.
-export function ListStateBlock({ testId, ...content }: ListState) {
+export function ListStateBlock({ testId, rows, ...content }: ListState) {
+  if (content.state === "loading") return <div data-testid={testId}><LoadingRows rows={rows} /></div>;
   return (
     <div className="px-4 py-12 text-center text-sm" style={{ color: A.sub }} role={content.state === "error" ? "alert" : undefined} data-testid={testId}>
       <ListStateContent {...content} />

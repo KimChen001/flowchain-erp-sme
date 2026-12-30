@@ -5,7 +5,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, ChevronRight, Coins, FileText
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, metricGridClass, rowActionClass, statusToneOf, useListCopy } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, metricGridClass, rowActionClass, statusToneOf, useListCopy } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ListPager } from "../procurement/listPaging";
@@ -21,6 +21,7 @@ import { financeStatusTone, shownBillStatus, shownPayableStatus } from "./Financ
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { PALETTE } from "../reports/charts/chartOptions";
 import { AgingOverview, amountsByCurrency, type LandingAging } from "./AgingOverview";
+import { LoadingList } from "../../components/ui/loading";
 
 // The landing's money, per currency (never added across currencies). A
 // reader who may not read the records gets readable: false and no rows; one
@@ -183,7 +184,7 @@ export function FinanceLanding() {
       .catch((reason) => setError(apiErrorView(reason, language, LOAD_FAILED)));
   }, []);
   if (error) return <Warning title={error.code}>{error.message}</Warning>;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList />;
   const currencies = data.currencyLimitations.currencies;
   const invoices = (n: number) => say(n === 1 ? "invoiceOne" : "invoiceMany", { n: formatNumber(n) });
   const amounts = (rows: Array<{ currency: string; amount: string | null | undefined }>) => amountsByCurrency(rows, { locale, language, currencies });
@@ -293,7 +294,7 @@ const LIST_COPY = {
   searchTitle: ["Supplier invoice search", "采购发票查询"],
   searchSubtitle: ["Search supplier invoices by number, supplier, purchase order, status and variance.", "按发票编号、供应商、采购订单、状态和差异查询采购发票。"],
   search: ["Search", "搜索"],
-  searchPlaceholder: ["Invoice number, supplier or PO, then Enter", "发票编号、供应商或采购订单，按回车查询"],
+  searchPlaceholder: ["Invoice, supplier, PO or receipt", "发票、供应商、采购订单或收货单"],
   supplier: ["Supplier", "供应商"],
   allSuppliers: ["All suppliers", "全部供应商"],
   allStatuses: ["All statuses", "全部状态"],
@@ -319,7 +320,7 @@ const LIST_COPY = {
   creditSearchSubtitle: ["Credit notes raised from posted supplier returns. A credit note is not a refund received.", "由已过账的供应商退货生成的贷项通知单。贷项通知单不等于已收到退款。"],
   matchSearch: ["Match exception search", "匹配异常查询"],
   matchSearchSubtitle: ["Price and quantity differences found when matching invoices.", "发票匹配时发现的价格和数量差异。"],
-  searchRecord: ["Number or supplier, then Enter", "单号或供应商，按回车查询"],
+  searchRecord: ["Number or supplier", "单号或供应商"],
   creditNumber: ["Credit note", "贷项通知单"],
   exceptionNumber: ["Exception", "异常"],
   // What each list shows, and when its first record appears.
@@ -376,7 +377,9 @@ function FinanceList({
   const variance = invoices ? searchParams.get("variance") || (searchParams.get("matchStatus") === "variance" ? "with" : "") : "";
   const page = Math.max(1, Math.floor(Number(searchParams.get("page"))) || 1);
   const [searchText, setSearchText] = useState(search);
-  useEffect(() => setSearchText(search), [search]);
+  // The box follows the address when a link or Reset changes it; what is being
+  // typed (a trailing space) is kept when it searches the same.
+  useEffect(() => setSearchText((typed) => (typed.trim() === search ? typed : search)), [search]);
   const request = useMemo(() => {
     const params = new URLSearchParams();
     if (status) params.set("status", status);
@@ -408,6 +411,13 @@ function FinanceList({
     for (const [key, entry] of Object.entries(changes)) entry ? params.set(key, entry) : params.delete(key);
     setSearchParams(params, { replace: !paging });
   };
+  // The list follows the search box once typing pauses, as the receivables
+  // list does; Enter searches at once.
+  useEffect(() => {
+    if (searchText.trim() === search) return;
+    const timer = window.setTimeout(() => update({ search: searchText.trim() }), 350);
+    return () => window.clearTimeout(timer);
+  }, [searchText, search, searchParams]);
   // A page past the end (the records changed since) goes back to the first.
   useEffect(() => {
     if (data && !data.items.length && data.total > 0 && page > 1) update({ page: "" });
@@ -436,7 +446,7 @@ function FinanceList({
       <button type="button" onClick={load} className={listButtonClass.secondary}>{listSay("retry")}</button>
     </div>
   );
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList figures={0} />;
   const enabled = data.capabilities?.[capability]?.enabled;
   // The workspace's day from the server (design audit B3): never the browser's own.
   const today = workspaceToday;
@@ -486,9 +496,12 @@ function FinanceList({
   }[kind];
   // Nothing recorded yet: one line and the way to the first one, not a search
   // over an empty table.
-  if (kind === "credit" && !rows.length && !anyFilter) return (
-    <div data-testid="operational-finance-credit-list">
-      <NoCreditsYet title={empty[0]} detail={empty[1]} to="/app/procurement/returns" action={tr("openReturns")} />
+  const newInvoice = invoices && enabled ? <Link data-testid="supplier-invoice-new" to="/app/procurement/bills/new" className={listButtonClass.primary}><Plus size={13} />{t("finance.newSupplierInvoice")}</Link> : null;
+  if (!rows.length && !anyFilter && !data.total) return (
+    <div data-testid={`operational-finance-${kind}-list`}>
+      {kind === "credit"
+        ? <NoCreditsYet title={empty[0]} detail={empty[1]} to="/app/procurement/returns" action={tr("openReturns")} />
+        : <NothingYet title={empty[0]} detail={empty[1]} testId={`no-${kind}-yet`}>{newInvoice}</NothingYet>}
     </div>
   );
   const searchField = (placeholder: string) => (
@@ -499,7 +512,6 @@ function FinanceList({
         value={searchText}
         onChange={(event) => setSearchText(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter") update({ search: searchText.trim() }); }}
-        onBlur={() => { if (searchText.trim() !== search) update({ search: searchText.trim() }); }}
         placeholder={placeholder}
         style={inputStyle}
       />
@@ -522,9 +534,7 @@ function FinanceList({
       testId={`operational-finance-${kind}-pager`}
     />
   );
-  const emptyRow = (colSpan: number) => !rows.length && (anyFilter
-    ? <ListStateRow colSpan={colSpan} state="empty" title={tr(invoices ? "noMatch" : "noRows")} />
-    : <ListStateRow colSpan={colSpan} state="empty" title={empty[0]} detail={empty[1]} />);
+  const emptyRow = (colSpan: number) => !rows.length && <ListStateRow colSpan={colSpan} state="empty" title={tr(invoices ? "noMatch" : "noRows")} />;
   return (
     <div className="space-y-5" data-testid={`operational-finance-${kind}-list`}>
       {invoices && (
@@ -555,7 +565,7 @@ function FinanceList({
             <ResetButton onClick={reset} />
             <RefreshButton onClick={load} />
             <ExportButton onClick={() => void exportInvoices()} />
-            {enabled && <Link data-testid="supplier-invoice-new" to="/app/procurement/bills/new" className={listButtonClass.primary}><Plus size={13} />{t("finance.newSupplierInvoice")}</Link>}
+            {newInvoice}
           </>}
         >
           {searchField(tr("searchPlaceholder"))}

@@ -12,6 +12,13 @@ import { apiErrorText } from "../../lib/apiErrorText";
 // A failed step says why in the interface language, never the server's raw
 // English (design audit L16).
 const RETRY_LATER = ["Try again in a moment.", "请稍后重试。"] as const;
+// What the server asks of an answer before it takes it, said under the card.
+const DECISION_CODES: Record<string, readonly [string, string]> = {
+  DECISION_NOTE_REQUIRED: ["Say why in a few words.", "请简单写明原因。"],
+  DECISION_NOTE_TOO_LONG: ["Shorten the note.", "请缩短备注。"],
+  DECISION_REASON_INVALID: ["Choose a reason.", "请选择原因。"],
+  DECISION_RETURN_DAY_INVALID: ["Choose a day from tomorrow to 90 days ahead.", "请选择明天起 90 天内的日期。"],
+};
 // A message the card already wrote in the interface language: shown as it is,
 // not replaced by the generic "try again".
 class CardMessage extends Error {}
@@ -307,7 +314,7 @@ function DecisionCard({ entry, email, canDecide: canDecideSome, decideKinds, tod
     } catch (error) {
       if (error instanceof ApiError && error.code === "DECISION_ALREADY_MADE") { setMessage(t("stale")); onChanged(); }
       else if (error instanceof CardMessage) setMessage(t("failed", { message: error.message }));
-      else setMessage(t("failed", { message: apiErrorText(error, t.language, RETRY_LATER) }));
+      else setMessage(t("failed", { message: apiErrorText(error, t.language, RETRY_LATER, DECISION_CODES) }));
     } finally {
       setBusy(false);
     }

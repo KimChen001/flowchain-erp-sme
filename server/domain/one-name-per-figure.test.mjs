@@ -27,8 +27,5 @@ test('the invoice dashboard heading matches its tab, and the payment terms tab n
 
 test('global search labels customers, which the server searches', () => {
   assert.match(read('server/domain/runtime-business-search.mjs'), /\['customer', 'customers',/)
-  const app = read('src/app/FlowChainApp.tsx')
-  assert.match(app, /customer: \{ en: "Customer", zh: "客户" \},/)
-  assert.match(app, /customer: \{ en: "Customers", zh: "客户" \},/)
-  assert.match(app, /const SEARCH_GROUP_ORDER = \[[^\]]*"customer",[^\]]*\];/)
+  assert.match(read('src/components/search/searchKinds.ts'), /\{ type: "customer", label: \{ en: "Customers", zh: "客户" \}, icon: Users \},/)
 })

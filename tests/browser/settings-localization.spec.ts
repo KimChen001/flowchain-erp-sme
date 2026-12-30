@@ -13,8 +13,8 @@ async function session(page: any, value: any) {
     localStorage.setItem("flowchain:current-user", JSON.stringify(user));
   }, value);
 }
-const zhNavigation = ["我的资料", "公司与工作区", "用户与角色", "仓库与权限", "系统就绪状态", "编号规则", "复核策略", "AI 治理", "操作日志"];
-const enNavigation = ["My profile", "Company & workspace", "Users & roles", "Warehouses & access", "System readiness", "Numbering rules", "Review policies", "AI governance", "Audit log"];
+const zhNavigation = ["我的资料", "公司与工作区", "用户与角色", "仓库与权限", "系统就绪状态", "编号规则", "复核策略", "AI 助手", "操作日志"];
+const enNavigation = ["My profile", "Company & workspace", "Users & roles", "Warehouses & access", "System readiness", "Numbering rules", "Review policies", "AI assistant", "Audit log"];
 
 async function expectNavigation(page: any, labels: string[], rejected: string[]) {
   const nav = page.getByTestId("module-subnav");
@@ -75,49 +75,48 @@ async function forceLanguage(page: any, language: "en-US" | "zh-CN") {
   } }));
 }
 
-test("only the invoice matching tolerances and the AI switch save; settings nothing reads are marked not in effect", async ({ page, request }) => {
+test("settings pages show what FlowChain reads: switches save as they are moved, fields with Save", async ({ page, request }) => {
   const value = await login(request);
   await session(page, value);
   await forceLanguage(page, "en-US");
   const auth = { headers: { authorization: `Bearer ${value.token}` } };
   const before = await (await request.get("/api/settings-runtime", auth)).json();
 
-  // Advanced settings (session timeout, negative stock) sit on an internal page
-  // outside normal navigation; they carry the same notice there.
-  // Numbering is in effect (owner decisions 2026-11-04): one rule per
-  // document type, only the prefix editable, applied types marked.
+  // Numbering (owner decisions 2026-11-04): one line per document type, only
+  // the prefix editable. Save comes with the first change.
   await page.goto("/app/settings/numbering");
-  await expect(page.getByTestId("settings-not-in-effect")).toHaveCount(0);
   const salesOrderRule = page.getByTestId("settings-numbering-rule-NUM-SO");
   await expect(salesOrderRule).toContainText("Sales Order");
   await expect(salesOrderRule).toContainText(/SO-\d{6}-0001/);
-  await expect(salesOrderRule).toContainText("In effect");
-  await expect(page.getByTestId("settings-numbering-rule-NUM-PO")).toContainText("In effect");
-  await expect(page.getByTestId("settings-numbering-rule-NUM-RR")).toContainText("In effect");
-  await expect(page.getByTestId("settings-numbering-rule-NUM-CM")).toContainText("In effect");
-  await expect(page.getByLabel("Prefix for Sales Order", { exact: true })).toBeEnabled();
-  await expect(page.getByTestId("settings-save")).toBeVisible();
-
-  // In the AI section only the AI features switch is in effect; the capability
-  // levels stay read-only. This server has no model configured, and says so.
-  await page.goto("/app/settings/ai");
-  const aiModel = page.getByTestId("settings-ai-model");
-  await expect(aiModel).toContainText("AI features");
-  await expect(page.getByTestId("settings-ai-model-status")).toContainText("No AI model is configured on this server.");
-  const aiNotice = page.getByTestId("settings-not-in-effect");
-  await expect(aiNotice).toContainText("Not in effect yet");
-  // Closed until asked for; opened, it can be read but not changed.
-  await expect(aiNotice.locator("select")).toHaveCount(0);
-  await page.getByTestId("settings-not-in-effect-toggle").click();
-  await expect(aiNotice).toContainText("FlowChain does not use these settings yet");
-  await expect(aiNotice.locator("select").first()).toBeDisabled();
-  const toggle = page.locator("#settings-ai-model-toggle");
-  await expect(toggle).not.toBeChecked();
-  await toggle.check();
+  for (const id of ["NUM-PO", "NUM-RR", "NUM-CM"]) await expect(page.getByTestId(`settings-numbering-rule-${id}`)).toBeVisible();
+  await expect(page.getByTestId("settings-save")).toHaveCount(0);
+  const prefix = page.getByLabel("Prefix for Sales Order", { exact: true });
+  await prefix.fill("po");
+  await expect(salesOrderRule).toContainText("Another document type uses this prefix");
+  await expect(page.getByTestId("settings-numbering-rule-NUM-PO")).not.toContainText("Another document type uses this prefix");
   await page.getByTestId("settings-save").click();
-  await expect(page.getByRole("status").filter({ hasText: "Saved at" })).toBeVisible();
+  await expect(prefix).toBeFocused();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(prefix).toHaveValue("SO");
+  await expect(page.getByTestId("settings-save")).toHaveCount(0);
+
+  // The assistant's switch saves as it is moved. This server has no model
+  // configured, and says so.
+  await page.goto("/app/settings/ai");
+  await expect(page.getByTestId("settings-ai")).toContainText("Use in this workspace");
+  await expect(page.getByTestId("settings-ai-model-status")).toContainText("No AI model is configured on this server.");
+  // What is sent to the model is one click away.
+  await expect(page.getByText("never contact emails or phone numbers")).toHaveCount(0);
+  await page.getByRole("button", { name: "Open What is sent and what is kept" }).click();
+  await expect(page.getByText("never contact emails or phone numbers")).toBeVisible();
+  const toggle = page.getByRole("switch", { name: "Use in this workspace", exact: true });
+  await expect(toggle).not.toBeChecked();
+  const switched = page.waitForResponse((response: any) => response.url().endsWith("/api/settings-runtime/ai") && response.request().method() === "PATCH");
+  await toggle.check();
+  expect((await switched).status()).toBe(200);
+  await expect(page.getByTestId("settings-save")).toHaveCount(0);
   await page.reload();
-  await expect(page.locator("#settings-ai-model-toggle")).toBeChecked();
+  await expect(toggle).toBeChecked();
   const aiAfter = (await (await request.get("/api/settings-runtime", auth)).json()).ai;
   expect(aiAfter.modelAssistEnabled).toBe(true);
   expect(aiAfter.capabilities).toEqual(before.ai.capabilities);
@@ -127,22 +126,27 @@ test("only the invoice matching tolerances and the AI switch save; settings noth
   await page.goto("/app/settings/review");
   const tolerances = page.getByTestId("settings-review-tolerances");
   await expect(tolerances).toContainText("Invoice matching tolerances");
-  await expect(page.getByTestId("settings-not-in-effect")).toContainText("Not in effect yet");
-  await page.getByTestId("settings-not-in-effect-toggle").click();
-  await expect(page.getByLabel("Amount review threshold", { exact: true })).toBeDisabled();
+  // A switch the server refuses goes back, with the reason under it.
+  const approves = page.getByRole("switch", { name: "Approve purchase orders with their request", exact: true });
+  await expect(approves).toBeChecked();
+  await page.route("**/api/settings-runtime/review", (route: any) => route.fulfill({ status: 403, json: { code: "PERMISSION_DENIED", message: "server words" } }), { times: 1 });
+  await approves.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert")).not.toContainText("server words");
+  await expect(approves).toBeChecked();
 
-  const percentage = page.getByLabel("Unit price tolerance (%)", { exact: true });
-  await expect(percentage).toBeEnabled();
+  const percentage = page.getByLabel("Unit price (%)", { exact: true });
   await percentage.fill("150");
   await expect(tolerances).toContainText("Enter a percentage from 0 to 100 with up to 4 decimal places.");
-  await expect(page.getByTestId("settings-save")).toBeDisabled();
+  await page.getByTestId("settings-save").click();
+  await expect(percentage).toBeFocused();
   await percentage.fill("2.5");
-  await page.getByLabel("Line amount tolerance", { exact: true }).fill("10");
+  await page.getByLabel("Line amount", { exact: true }).fill("10");
   await page.getByTestId("settings-save").click();
   await expect(page.getByRole("status")).toContainText("Saved at");
   await page.reload();
-  await expect(page.getByLabel("Unit price tolerance (%)", { exact: true })).toHaveValue("2.5");
-  await expect(page.getByLabel("Line amount tolerance", { exact: true })).toHaveValue("10");
+  await expect(page.getByLabel("Unit price (%)", { exact: true })).toHaveValue("2.5");
+  await expect(page.getByLabel("Line amount", { exact: true })).toHaveValue("10");
 
   // The stored values three-way match reads changed; everything else is kept.
   const after = await (await request.get("/api/settings-runtime", auth)).json();
@@ -158,19 +162,18 @@ test("only the invoice matching tolerances and the AI switch save; settings noth
   expect((await rejected.json()).code).toBe("REVIEW_TOLERANCE_INVALID");
 });
 
-test("not-in-effect settings and matching tolerances are translated into Chinese", async ({ page, request }) => {
+test("the numbering, assistant and review pages are translated into Chinese", async ({ page, request }) => {
   await session(page, await login(request));
   await forceLanguage(page, "zh-CN");
   await page.goto("/app/settings/numbering");
   await expect(page.getByTestId("settings-numbering-rule-NUM-SO")).toContainText("销售订单");
-  await expect(page.getByTestId("settings-numbering-rule-NUM-SO")).toContainText("已生效");
+  await expect(page.getByLabel("销售订单前缀", { exact: true })).toHaveValue("SO");
   await page.goto("/app/settings/ai");
-  await expect(page.getByTestId("settings-ai-model")).toContainText("AI 功能");
+  await expect(page.getByRole("switch", { name: "在本工作区使用", exact: true })).toBeVisible();
   await expect(page.getByTestId("settings-ai-model-status")).toContainText("此服务器没有配置 AI 模型");
   await page.goto("/app/settings/review");
   const tolerances = page.getByTestId("settings-review-tolerances");
   await expect(tolerances).toContainText("发票匹配容差");
-  await expect(page.getByLabel("单价容差（%）", { exact: true })).toBeEnabled();
-  await expect(page.getByTestId("settings-not-in-effect")).toContainText("尚未生效");
-  await expect(page.locator("body")).not.toContainText("Not in effect yet");
+  await expect(page.getByLabel("单价（%）", { exact: true })).toBeEnabled();
+  await expect(page.getByRole("switch", { name: "给逾期订单的供应商发催货邮件", exact: true })).not.toBeChecked();
 });

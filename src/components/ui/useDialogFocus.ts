@@ -30,6 +30,8 @@ export function useDialogFocus(open: boolean, ref: RefObject<HTMLElement | null>
       target.focus({ preventScroll: true });
     });
     const onKey = (event: KeyboardEvent) => {
+      // Escape that drops a half-typed Chinese word belongs to the keyboard.
+      if (event.isComposing) return;
       if (openDialogs[openDialogs.length - 1] !== id) return;
       const node = ref.current;
       if (!node) return;
