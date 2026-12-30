@@ -100,7 +100,9 @@ function decorator(refs: PartRef[], flags: FlagSpan[]): Decorator {
   return { pattern: terms.length ? new RegExp(terms.map(bounded).join("|"), "gi") : null, refs: refMap, flags: flagMap, chipped: new Set() };
 }
 
-function decorate(text: string, d: Decorator, copy: PartCopy, onNavigate: Navigate | undefined, key: string): ReactNode[] {
+// lead: the text starts a list item, so the record it opens with is a chip
+// even when an earlier line had it: a list of orders reads alike.
+function decorate(text: string, d: Decorator, copy: PartCopy, onNavigate: Navigate | undefined, key: string, lead = false): ReactNode[] {
   if (!d.pattern || !text) return [text];
   const out: ReactNode[] = [];
   let last = 0;
@@ -111,7 +113,7 @@ function decorate(text: string, d: Decorator, copy: PartCopy, onNavigate: Naviga
     const flag = d.flags.get(word.toUpperCase());
     if (match.index > last) out.push(text.slice(last, match.index));
     // One chip per record: later mentions read as plain text.
-    if (ref && !d.chipped.has(ref.label.toUpperCase())) {
+    if (ref && (!d.chipped.has(ref.label.toUpperCase()) || (lead && match.index === 0))) {
       d.chipped.add(ref.label.toUpperCase());
       out.push(<span key={`${key}-${match.index}`}><RefChip value={ref} onNavigate={onNavigate}>{word}</RefChip></span>);
     } else if (!ref && flag) {
@@ -125,15 +127,17 @@ function decorate(text: string, d: Decorator, copy: PartCopy, onNavigate: Naviga
 
 // Bold and inline code. A marker left open while the text streams is hidden
 // rather than shown as an asterisk or a backtick.
-function inline(text: string, d: Decorator, copy: PartCopy, onNavigate: Navigate | undefined, key: string): ReactNode[] {
+function inline(text: string, d: Decorator, copy: PartCopy, onNavigate: Navigate | undefined, key: string, item = false): ReactNode[] {
   const out: ReactNode[] = [];
+  let lead = item;
   const tokens = text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__)/);
   tokens.forEach((token, index) => {
     if (!token) return;
     const id = `${key}-${index}`;
     if (/^`[^`]+`$/.test(token)) out.push(<code key={id} className="rounded px-1 text-[12.5px]" style={{ background: A.gray5 }}>{token.slice(1, -1)}</code>);
-    else if (/^(\*\*|__)[^]*\1$/.test(token) && token.length > 4) out.push(<strong key={id} className="font-semibold">{decorate(token.slice(2, -2), d, copy, onNavigate, id)}</strong>);
-    else out.push(...decorate(token.replace(/\*\*|`/g, ""), d, copy, onNavigate, id));
+    else if (/^(\*\*|__)[^]*\1$/.test(token) && token.length > 4) out.push(<strong key={id} className="font-semibold">{decorate(token.slice(2, -2), d, copy, onNavigate, id, lead)}</strong>);
+    else out.push(...decorate(token.replace(/\*\*|`/g, ""), d, copy, onNavigate, id, lead));
+    lead = false;
   });
   return out;
 }
@@ -165,7 +169,7 @@ export function StreamingText({ text, refs = [], flags = [], language, onNavigat
   // and sent); figures the check could not match stay marked.
   const inDraft = decorator([], flags);
   let draft = false;
-  const line = (value: string, key: string) => inline(value, draft ? inDraft : d, copy, onNavigate, key);
+  const line = (value: string, key: string, item = false) => inline(value, draft ? inDraft : d, copy, onNavigate, key, item);
   const render = (blocks: Block[], prefix: string): ReactNode[] => blocks.map((block, at) => {
     const index = `${prefix}${at}`;
     // A drafted message: its own blocks, set off from the answer, with its
@@ -193,8 +197,8 @@ export function StreamingText({ text, refs = [], flags = [], language, onNavigat
             </div>
           )
           : block.kind === "ol"
-          ? <ol key={index} start={block.start} className="list-decimal space-y-1 pl-5">{block.lines.map((value, row) => <li key={row}>{line(value, `${index}-${row}`)}</li>)}</ol>
-          : <ul key={index} className="list-disc space-y-1 pl-5">{block.lines.map((value, row) => <li key={row}>{line(value, `${index}-${row}`)}</li>)}</ul>;
+          ? <ol key={index} start={block.start} className="list-decimal space-y-1 pl-5">{block.lines.map((value, row) => <li key={row}>{line(value, `${index}-${row}`, true)}</li>)}</ol>
+          : <ul key={index} className="list-disc space-y-1 pl-5">{block.lines.map((value, row) => <li key={row}>{line(value, `${index}-${row}`, true)}</li>)}</ul>;
   return (
     <div data-testid="ai-v2-text" lang={copy.language} className="space-y-2 text-sm leading-relaxed" style={{ color: A.label }}>
       {render(markdownBlocks(withoutImagesAndLinks(text)), "")}
