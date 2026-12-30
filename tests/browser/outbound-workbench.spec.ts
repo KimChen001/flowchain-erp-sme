@@ -691,3 +691,77 @@ test("an order is confirmed, reserved, put on a shipment and posted from its car
   await send(`/api/sales/shipments/${encodeURIComponent(after.shipments[0].id)}/reverse`, { expectedShipmentVersion: after.shipments[0].version, reason: "Browser test done", idempotencyKey: "browser-card-reverse" });
   await send(`${orderPath}/cancel`, { expectedOrderVersion: (await read()).order.version, reason: "Browser test done", idempotencyKey: "browser-card-cancel" });
 });
+
+// Delivery risk says what can fill each short line (stock, then purchase
+// orders, then what is not on order) and takes the reader straight to the
+// order's Reserve step.
+test("a short order says what is in stock and opens its reserve step", async ({ page, request }) => {
+  const login = await request.post("/api/auth/login", { data: { company: "Browser Company", email: "kim@example.com", name: "Kim" } });
+  expect(login.ok()).toBeTruthy();
+  const session = await login.json();
+  const headers = { Authorization: `Bearer ${session.token}` };
+  const send = async (path: string, data: Record<string, unknown>) => {
+    const response = await request.post(path, { headers, data });
+    expect(response.ok(), path).toBeTruthy();
+    return response.json();
+  };
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem("flowchain:auth-token", token);
+    localStorage.setItem("flowchain:current-user", JSON.stringify(user));
+  }, session);
+  let language = "en-US";
+  await page.route("**/api/me/localization", (route) =>
+    route.fulfill({ json: { languagePreference: language, defaultLanguage: "en-US", effectiveLanguage: language, locale: "en-US", timezone: "America/New_York" } }));
+  const confirmed = async (name: string, quantity: string) => {
+    const { order } = await send("/api/sales/orders", { customerId: "CUST-PW-ID", currency: "USD", idempotencyKey: `pw-cover-${name}`, lines: [{ itemId: "outbound-browser-item", quantity, unitPrice: "5" }] });
+    await send(`/api/sales/orders/${encodeURIComponent(order.id)}/confirm`, { expectedOrderVersion: order.version, idempotencyKey: `pw-cover-confirm-${name}` });
+    return order.id as string;
+  };
+  const small = await confirmed("small", "1");
+  const large = await confirmed("large", "5000");
+  try {
+    await page.goto("/app/sales/risks");
+    // More than there is: what is in stock, what nobody has ordered, and where to order it.
+    await page.getByTestId(`delivery-risk-open-${large}`).click();
+    await expect(page.getByTestId(`delivery-risk-lines-${large}`)).toContainText(/\d+ in stock · [\d,]+ not on order/);
+    await expect(page.getByTestId(`delivery-risk-reorder-${large}`)).toHaveAttribute("href", "/app/inventory/reorder");
+    // Stock covers it: nothing to order, so no reorder list.
+    await page.getByTestId(`delivery-risk-open-${small}`).click();
+    await expect(page.getByTestId(`delivery-risk-lines-${small}`).locator('[data-testid^="delivery-risk-cover-"]')).toHaveText("In stock");
+    await expect(page.getByTestId(`delivery-risk-reorder-${small}`)).toHaveCount(0);
+
+    // A read that fails says so, and is asked again the next time.
+    const coverPath = `**/api/sales-demand/orders/${encodeURIComponent(small)}/cover`;
+    await page.route(coverPath, (route) => route.fulfill({ status: 500, json: { code: "X", message: "x" } }));
+    await page.reload();
+    await page.getByTestId(`delivery-risk-open-${small}`).click();
+    await expect(page.getByTestId(`delivery-risk-cover-failed-${small}`)).toBeVisible();
+    await expect(page.getByTestId(`delivery-risk-reserve-${small}`)).toHaveCount(0);
+    await page.unroute(coverPath);
+    await page.getByTestId(`delivery-risk-open-${small}`).click();
+    await page.getByTestId(`delivery-risk-open-${small}`).click();
+    await expect(page.getByTestId(`delivery-risk-cover-failed-${small}`)).toHaveCount(0);
+
+    // Straight to Reserve, on the line that can have stock; the address is the order's own.
+    await page.getByTestId(`delivery-risk-reserve-${small}`).click();
+    const reserve = page.getByRole("dialog", { name: "Reserve inventory" });
+    await expect(reserve.getByLabel(/Sales order line/).locator("option:checked")).toHaveText(/^OUT-BROWSER-SKU · To reserve 1 ea/);
+    await expect(page).toHaveURL(new RegExp(`/app/sales/orders/${encodeURIComponent(small)}$`));
+    // Closed, it stays closed after a reload.
+    await reserve.getByTestId("outbound-dialog-cancel").click();
+    await page.reload();
+    await expect(page.getByTestId("open-reserve")).toBeVisible();
+    await expect(reserve).toHaveCount(0);
+
+    language = "zh-CN";
+    await page.goto("/app/sales/risks");
+    await page.getByTestId(`delivery-risk-open-${small}`).click();
+    await expect(page.getByTestId(`delivery-risk-lines-${small}`)).toContainText("有现货");
+    await expect(page.getByTestId(`delivery-risk-reserve-${small}`)).toHaveText("预留库存");
+  } finally {
+    for (const id of [small, large]) {
+      const { order } = await (await request.get(`/api/sales/orders/${encodeURIComponent(id)}/workbench`, { headers })).json();
+      await send(`/api/sales/orders/${encodeURIComponent(id)}/cancel`, { expectedOrderVersion: order.version, reason: "Browser test done", idempotencyKey: `pw-cover-cancel-${id}` });
+    }
+  }
+});

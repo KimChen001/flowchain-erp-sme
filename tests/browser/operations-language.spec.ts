@@ -152,11 +152,22 @@ test('sales risk and evidence views translate system reasons and preserve custom
     deliveryRiskReason: '当前库存与采购证据未显示明显交付风险。', dataLimitations: [],
     linkedPurchaseOrders: [], linkedSuppliers: [], linkedReceivingDocs: [], linkedExceptionCases: [],
   }] } }));
+  // What can fill the shortage, read when the order is opened.
+  await page.route('**/api/sales-demand/orders/SO-TEST/cover', route => route.fulfill({ json: { orderId: 'SO-TEST', stockScope: 'all', canReserve: false, lines: [
+    { lineId: 'order', itemId: 'ITEM-1', sku: 'SKU-1', short: 10, unit: null, stock: 2, uncovered: 1, orders: [
+      { id: 'PO-A', number: 'PO-202609-0001', quantity: 3, dueDay: '2026-09-01', late: true, approved: true },
+      { id: 'PO-B', number: 'PO-202609-0002', quantity: 4, dueDay: null, late: false, approved: false },
+    ] },
+  ] } }));
   await page.goto('/app/sales/risks');
   await expect(page.getByTestId('delivery-risk-rows')).toContainText('SO-TEST');
   // The reason in plain words (round 8b), translated from the server's Chinese.
   await page.getByTestId('delivery-risk-open-SO-TEST').click();
   await expect(page.getByTestId('delivery-risk-rows')).toContainText('Part of the order is not yet reserved or shipped.');
+  await expect(page.getByTestId('delivery-risk-cover-order')).toHaveText(/^2 in stock · 3 on PO-202609-0001 was due .*1.* · 4 on PO-202609-0002, not approved yet · 1 not on order$/);
+  await expect(page.getByTestId('delivery-risk-cover-order').getByRole('link', { name: 'PO-202609-0001' })).toHaveAttribute('href', /^\/app\/procurement\/orders\/PO-A(\?|$)/);
+  await expect(page.getByTestId('delivery-risk-reorder-SO-TEST')).toBeVisible();
+  await expect(page.getByTestId('delivery-risk-reserve-SO-TEST')).toHaveCount(0);
   await expectEnglish(page);
   await page.goto('/app/sales/evidence');
   await expect(page.locator('tbody')).toContainText('Shortage risk');
