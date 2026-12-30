@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { A, Field, inputStyle } from "../../../components/ui";
-import { FieldError, FormActionBar, FormHeader, FormSection, focusFirstInvalid, formGridClass, invalidProps } from "../../../components/ui/formLayout";
+import { FieldError, FormActionBar, FormHeader, FormPart, FormSection, focusFirstInvalid, formGridClass, invalidProps } from "../../../components/ui/formLayout";
 import { listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef } from "../../../components/ui/listLayout";
 import { tableBodyTextClass, tableScrollClass, tdClass, tdIdClass, tdNumericRightClass, thClass, thRightClass } from "../../../components/ui/workbenchTable";
 import { apiJson } from "../../../lib/api-client";
@@ -179,11 +179,9 @@ export default function ReturnCreate() {
         </div>
       </FormHeader>
 
-      <FormSection title={copy("What goes back")} testId="return-lines">
-        {fixedSource && !source ? (
+      <FormPart open={Boolean(source || fixedSource)}><FormSection title={copy("What goes back")} testId="return-lines">
+        {!source ? (
           <p className="text-sm" style={{ color: A.sub }} data-testid="return-source-missing">{supplier ? copy("This receipt cannot be returned: it is not posted, was reversed, or is in a warehouse you cannot see.") : copy("This shipment cannot be returned: it is not posted, was reversed, or is in a warehouse you cannot see.")}</p>
-        ) : !source ? (
-          <p className="text-sm" style={{ color: A.sub }}>{supplier ? copy("Choose a receipt to see its lines.") : copy("Choose a shipment to see its lines.")}</p>
         ) : (
           <div className={`isolate ${tableScrollClass}`} ref={listTableCardsRef}>
             <table className={`w-full min-w-[640px] text-left ${tableBodyTextClass}`}>
@@ -222,7 +220,7 @@ export default function ReturnCreate() {
             </table>
           </div>
         )}
-      </FormSection>
+      </FormSection></FormPart>
 
       <FormActionBar
         onCancel={() => navigate(-1)}

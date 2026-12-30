@@ -1630,7 +1630,7 @@ export default function CanonicalProcurementPanel({
         {prefill && !editing ? <PrefillBanner origin={prefill.origin} intent={prefill.intent} /> : null}
       </FormHeader>
 
-      <FormSection title={tr("requestDetails")}>
+      <FormSection title={tr("requestDetails")} quiet>
         <div className={formGridClass}>
           <Field label={copy("申请人")}>
             <input
@@ -1682,6 +1682,7 @@ export default function CanonicalProcurementPanel({
             <FormLineCard
               key={line.lineId}
               label={`${copy("采购行")} ${index + 1}`}
+              only={lines.length < 2}
               aside={<>{tr("lineAmount")} <strong style={{ color: A.label }}>{amount(lineAmountOf(line), line.currency || currency)}</strong></>}
               remove={{
                 label: `${copy("删除采购行")} ${index + 1}`,
