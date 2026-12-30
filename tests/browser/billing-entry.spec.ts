@@ -283,6 +283,7 @@ test("the new customer invoice form says what is missing under each field", asyn
 
   // Cancel leaves without saving; opened directly, it goes to the invoice list.
   await page.getByRole("button", { name: /^(Cancel|取消)$/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: /^(Discard changes|放弃修改)$/ }).click();
   await expect(page).toHaveURL(/\/app\/sales\/invoices$/);
   expect(created).toBe(false);
 });
