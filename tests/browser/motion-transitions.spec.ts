@@ -96,11 +96,10 @@ test("navigation animates in and leaves no transform behind", async ({ page }) =
 
   await page.goto("/app/reports/procurement?view=analytics");
   await reportMenu(page, /调整当前视图|Customize view/);
-  const drawer = page.getByTestId("dashboard-configuration");
-  await expect(drawer).toHaveCSS("animation-name", "fc-drawer-in");
+  await expect(page.getByRole("dialog")).toHaveCSS("animation-name", "fc-dialog-in");
 });
 
-test("with reduced motion, navigation and drawers do not move", async ({ page }) => {
+test("with reduced motion, navigation and dialogs do not move", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await signIn(page);
   await page.addInitScript(recordPageTransitions);
@@ -114,7 +113,7 @@ test("with reduced motion, navigation and drawers do not move", async ({ page })
   expect(mounts.flatMap((mount) => mount.transforms).filter((transform) => transform !== "none")).toEqual([]);
   await page.goto("/app/reports/procurement?view=analytics");
   await reportMenu(page, /调整当前视图|Customize view/);
-  await expect(page.getByTestId("dashboard-configuration")).toHaveCSS("animation-name", "none");
+  await expect(page.getByRole("dialog")).toHaveCSS("animation-name", "none");
 });
 
 // Back on a list, the reader finds the search, the scroll position and the row

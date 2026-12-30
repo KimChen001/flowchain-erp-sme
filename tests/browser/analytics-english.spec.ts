@@ -25,7 +25,7 @@ test('every analytics page, definitions, customization and workbook uses English
     await expect(dashboard).not.toContainText(/[\u3400-\u9fff]/);
     await reportMenu(page, 'Customize view');
     await expect(page.getByRole('dialog')).not.toContainText(/[\u3400-\u9fff]/);
-    await page.getByRole('button', { name: 'Close customization' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
     // Stock is what is there now: dates, suppliers and customers narrow nothing.
     if (view === 'inventory') {
       await expect(dashboard.getByTestId('bi-global-filters')).toContainText('Stock as it is now');
@@ -195,8 +195,18 @@ test('a populated overview reads in words across areas, and a view saved with th
     await expect(box).not.toBeChecked();
   }
   await expect(page).toHaveURL(/hiddenCharts=overview_service%2Coverview_suppliers%2Coverview_purchases_and_sales(&|$)/);
-  await page.getByRole('button', { name: 'Close customization' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
   await expect(page.locator('[data-chart-id]')).toHaveCount(1);
+  // The default layout brings them back; a row's arrow, or dragging it, moves its chart.
+  await reportMenu(page, 'Customize view');
+  await page.getByRole('button', { name: 'Restore default layout' }).click();
+  await expect(page).not.toHaveURL(/hiddenCharts/);
+  await expect(drawer.getByRole('checkbox', { checked: false })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Restore default layout' })).toBeDisabled();
+  const first = (await drawer.getByRole('listitem').first().innerText()).trim();
+  await drawer.getByRole('button', { name: `Move down ${first}`, exact: true }).click();
+  await expect(page).toHaveURL(/chartOrder=/);
+  await expect(drawer.getByRole('listitem').nth(1)).toContainText(first);
   expect(errors).toEqual([]);
 });
 
@@ -218,14 +228,20 @@ test('populated procurement dashboard uses readable status labels and filters by
   await box.click();
   await expect(box).toBeChecked();
   await expect(page).toHaveURL(/hiddenCharts=none/);
-  await page.getByRole('button', { name: 'Close customization' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
   await expect(chart).toContainText('Partially received');
   await expect(page.getByTestId('bi-dashboard')).not.toContainText('partially_received');
   // The chart's data table lists each slice as a filter, as selecting the slice does.
-  // It is in the chart's one menu, with the downloads and the focus view.
+  // It is in the chart's one menu, with the downloads and the enlarged chart.
   await expect(chart.getByRole('button', { name: 'Show data: Purchase order status' })).toBeHidden();
   await chart.locator('summary').click();
-  await expect(chart.getByRole('button', { name: 'Focus mode: Purchase order status' })).toBeVisible();
+  await chart.getByRole('button', { name: 'Enlarge: Purchase order status' }).click();
+  // The enlarged chart says in words what can be done with it.
+  const large = page.getByRole('dialog', { name: 'Purchase order status' });
+  for (const name of ['Show data', 'Download image', 'Download CSV']) await expect(large.getByRole('button', { name, exact: true })).toBeVisible();
+  await large.getByRole('button', { name: 'Close' }).click();
+  await expect(large).toHaveCount(0);
+  await chart.locator('summary').click();
   await chart.getByRole('button', { name: 'Show data: Purchase order status' }).click();
   await chart.getByTestId('visual-data-table').getByRole('button', { name: 'Partially received', exact: true }).click();
   await expect(page).toHaveURL(/status=partially_received/);
