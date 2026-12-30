@@ -35,7 +35,7 @@ test('sales risk and evidence pages use row-level tables and real evidence selec
   const source = readSource('src', 'modules', 'sales', 'Page.tsx')
 
   assert.match(source, /交付风险查询/)
-  assert.match(source, /缺口指尚未预留或发货的数量，此处未计入在手库存和在途采购。/)
+  assert.match(source, /缺口指尚未预留或发货的数量。展开订单可查看能补上缺口的现货和在途采购。/)
   assert.match(source, /订单证据查询/)
   assert.match(source, /查看证据/)
   assert.match(source, /orderId=/)

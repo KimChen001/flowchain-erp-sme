@@ -1,6 +1,8 @@
 import { buildRuntimeEvidenceGraph } from '../domain/runtime-evidence-graph.mjs'
 import { reportReadAccess, scopeBusinessContext, sendReadAccessError } from '../domain/report-read-access.mjs'
 import { readBusinessContext } from '../services/runtime-business-read-service.mjs'
+import { createOutboundWorkbenchReadService } from '../domain/outbound-workbench-read-service.mjs'
+import { getPrismaClient } from '../persistence/prisma-client.mjs'
 
 // The business read context collection each anchor type is read from.
 const ANCHOR_COLLECTION = {
@@ -12,6 +14,15 @@ const ANCHOR_COLLECTION = {
 function missingAnchor(ctx, entityType, entityId) {
   ctx.send(ctx.res, 404, { error: 'Evidence graph anchor not found', anchor: { entityType, entityId }, dataLimitations: ['record_not_found'] })
   return true
+}
+
+// The shipments and customer invoices of the anchor order, as its own page
+// lists them for this reader. Without a database there are none to read.
+async function readOrderDocuments(ctx, salesOrderId) {
+  const env = ctx.env || process.env
+  const prisma = ctx.outboundPrisma || (env.DATABASE_URL ? await getPrismaClient(env) : null)
+  if (!prisma || !salesOrderId) return null
+  return createOutboundWorkbenchReadService({ prisma }).orderDocuments(salesOrderId, { identity: ctx.identity })
 }
 
 export async function handleEvidenceGraphRoute(ctx) {
@@ -54,6 +65,13 @@ export async function handleEvidenceGraphRoute(ctx) {
       if (order) raw.salesOrders = [...(raw.salesOrders || []), order]
     }
     context = scopeBusinessContext(raw, access)
+    const documents = collection === 'salesOrders' && (context.salesOrders || []).some(isAnchor) ? await readOrderDocuments(ctx, entityId) : null
+    if (documents) context = {
+      ...context,
+      orderShipments: documents.shipments.map((row) => ({ ...row, salesOrderId: entityId })),
+      orderInvoices: documents.invoices.map((row) => ({ ...row, salesOrderId: entityId })),
+      dataLimitations: [...(context.dataLimitations || []), ...(documents.partial ? ['shipments_scoped_to_reader_warehouses'] : [])],
+    }
   } catch (error) { sendReadAccessError(ctx, error); return true }
   const graph = buildRuntimeEvidenceGraph(context, { entityType, entityId })
   if (graph.dataLimitations.includes('record_not_found')) return missingAnchor(ctx, entityType, entityId)

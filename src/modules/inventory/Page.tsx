@@ -14,6 +14,7 @@ import { EntityLink } from "../../components/business/EntityLink";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { DataImportLink } from "../master-data/DataImportLink";
 import { exportRowsToCsv } from "../../lib/data-export";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { fetchAllListRows } from "../../lib/listExport";
 import { toast } from "sonner";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
@@ -21,6 +22,7 @@ import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { useReorderListCopy } from "./reorderListCopy";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 type Item = {
   id?: string;
@@ -309,17 +311,17 @@ export default function InventoryPage({
   const [reorderList, setReorderList] = useState<{ rows?: unknown[]; notJudged?: unknown[] } | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [selectedSku, setSelectedSku] = useState(focus?.entityId || "");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
   // Movements are searched on the server (there can be tens of thousands),
   // a moment after the person stops typing.
-  const [movementQuery, setMovementQuery] = useState("");
+  const [movementQuery, setMovementQuery] = usePlaceState("movementQuery", "");
   // Each load takes the next number; only the latest may show its rows, so a
   // slow earlier response never replaces a newer one.
   const loadRequest = useRef(0);
-  const [warehouse, setWarehouse] = useState("");
-  const [stockStatus, setStockStatus] = useState("");
-  const [movementType, setMovementType] = useState("");
-  const [status, setStatus] = useState("");
+  const [warehouse, setWarehouse] = usePlaceState("warehouse", "");
+  const [stockStatus, setStockStatus] = usePlaceState("stockStatus", "");
+  const [movementType, setMovementType] = usePlaceState("movementType", "");
+  const [status, setStatus] = usePlaceState("status", "");
   const [facets, setFacets] = useState<MovementFacets | null>(null);
   const canOpenRoute = useRouteAvailability();
   const detailRef = useRef<HTMLDivElement>(null);
@@ -361,20 +363,26 @@ export default function InventoryPage({
     .toString();
   // The movement page goes back to 1 whenever the filters or search change.
   const movementFilterKey = [queryString, movementQuery, movementType, warehouse].join("|");
-  const [movementPageState, setMovementPageState] = useState({ key: movementFilterKey, page: 1 });
+  const [movementPageState, setMovementPageState] = usePlaceState("movementPageState", { key: movementFilterKey, page: 1 });
   const movementPage = movementPageState.key === movementFilterKey ? movementPageState.page : 1;
   const setMovementPage = (page: number) => setMovementPageState({ key: movementFilterKey, page });
+  // Movements on screen stay there while another page or filter of them loads.
+  const movementsShown = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
   const load = () => {
     const request = (loadRequest.current += 1);
     const latest = () => request === loadRequest.current;
     const endpoint = endpointFor[view];
-    setServerTotal(null);
+    const stays = view === "movements" && movementsShown.current;
+    movementsShown.current = stays;
+    setRefreshing(stays);
+    if (!stays) setServerTotal(null);
     if (!endpoint) {
       setRows([]);
       setState("ready");
       return;
     }
-    setState("loading");
+    if (!stays) setState("loading");
     const read = (params: URLSearchParams) =>
       apiJson<Record<string, any>>(`${endpoint.url}${params.toString() ? `?${params.toString()}` : ""}`);
     const rowsOf = (payload: Record<string, any>) => (Array.isArray(payload[endpoint.key]) ? payload[endpoint.key] : []);
@@ -424,8 +432,9 @@ export default function InventoryPage({
       });
     }
     work
-      .then(() => { if (latest()) setState("ready"); })
-      .catch(() => { if (latest()) setState("error"); });
+      .then(() => { if (latest()) { movementsShown.current = view === "movements"; setState("ready"); } })
+      .catch(() => { if (latest()) { movementsShown.current = false; setState("error"); } })
+      .finally(() => { if (latest()) setRefreshing(false); });
   };
   useEffect(load, [view, queryString, movementQuery, view === "movements" ? `${movementType}|${warehouse}|${movementPage}` : ""]);
   useEffect(() => {
@@ -685,7 +694,7 @@ export default function InventoryPage({
             style={inputStyle}
           />
         </Field>
-        {(balances || view === "movements") && (
+        {(balances || view === "movements") && worthFiltering(warehouseIds, warehouse) && (
           <Field label={tr("warehouse")}>
             <select value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
               <option value="">{tr("allWarehouses")}</option>
@@ -705,7 +714,7 @@ export default function InventoryPage({
             </select>
           </Field>
         )}
-        {view === "movements" && (
+        {view === "movements" && worthFiltering(movementTypes, movementType) && (
           <Field label={tr("movementType")}>
             <select value={movementType} onChange={(event) => setMovementType(event.target.value)} style={inputStyle}>
               <option value="">{tr("allTypes")}</option>
@@ -713,7 +722,7 @@ export default function InventoryPage({
             </select>
           </Field>
         )}
-        {!balances && view !== "movements" && (
+        {!balances && view !== "movements" && worthFiltering(rows.map((row: any) => row.status), status) && (
           <Field label={tr("status")}>
             <select value={status} onChange={(event) => setStatus(event.target.value)} style={inputStyle}>
               <option value="">{tr("allStatuses")}</option>
@@ -819,7 +828,7 @@ export default function InventoryPage({
               </table>
             )}
             {view === "movements" && (
-              <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
+              <table className={`w-full min-w-[600px] text-left transition-opacity duration-200 ${tableBodyTextClass} ${refreshing ? "opacity-60" : ""}`} aria-busy={refreshing}>
                 {head([[tr("type"), "left"], [tr("skuItem"), "left"], [tr("quantity"), "right"], [tr("date"), "left"]], 1)}
                 <tbody>
                   {stateRow(4)}

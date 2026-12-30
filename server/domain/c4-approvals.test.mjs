@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { refusalText } from '../../src/lib/refusalText.ts'
 import { SELF_APPROVAL_BLOCKED, lastActorOf, otherApproverCount, selfApprovalCheck, selfApprovalRefusal } from './self-approval.mjs'
 import { APPROVAL_ROW_PERMISSIONS, buildTodayWork, rowForApprover } from './today-work.mjs'
 import { DECISION_PERMISSION, DECISION_PERMISSIONS, DRAFTED_DECISION_KINDS, decisionPermissionOf } from './decision-items.mjs'
@@ -80,7 +81,8 @@ test('each first approval checks its own authors and permission, and audits a so
   assert.match(read('server/domain/operational-finance-o2c-command-service.mjs'), /if \(check\.blocked\) blockingIssues\.push\(selfApprovalRefusal\("customer invoice"\)\);/)
   // The page says it in the reader's language; the phone does not call it a conflict.
   assert.match(read('src/lib/apiErrorText.ts'), /SELF_APPROVAL_BLOCKED: \["You raised, edited or submitted this, so someone else who may approve it has to approve it\.", "这张单据由你创建、修改或提交，需要由其他有审批权限的人来审批。"\]/)
-  assert.match(read('src/modules/finance/FinanceControls.tsx'), /knownCodeText\(issue\.code, language\)/)
+  assert.match(read('src/modules/finance/FinanceControls.tsx'), /const describe = \(issue: Issue\) => issueText\?\.\(issue\.code\) \|\| refusalText\(issue, language\)/)
+  assert.match(refusalText({ code: SELF_APPROVAL_BLOCKED, message: 'x' }, 'zh-CN'), /由其他有审批权限的人来审批/)
   assert.match(read('src/modules/mobile/MobileOperationsPage.tsx'), /caught\?\.code !== "SELF_APPROVAL_BLOCKED" && \(caught\?\.status === 409/)
   // The public-data seed approves bills as a second person (seed-history.mjs).
   assert.match(read('scripts/public-data/seed.mjs'), /approver: await scenarioApprover\(prisma, tenantId, financeActor, 'finance\.supplier_invoice\.approve'\)/)

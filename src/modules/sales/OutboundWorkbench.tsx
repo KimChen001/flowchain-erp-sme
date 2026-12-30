@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { RecordNotesBody, useRecordNotes } from "../../components/record/RecordNotes";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -34,6 +35,7 @@ import {
   unitsToPlain,
 } from "./salesOrderFacts";
 import { ApiError, apiJson } from "../../lib/api-client";
+import { refusalText } from "../../lib/refusalText";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { fetchAllListRows } from "../../lib/listExport";
 import { useI18n } from "../../i18n/I18n";
@@ -74,8 +76,10 @@ import { changeSentences, type OrderChanges } from "./orderChange";
 import { ORDER_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { SalesOrderChangePanel } from "./SalesOrderChangePanel";
 import { SalesOrderClosePanel } from "./SalesOrderClosePanel";
+import { useLivePreview } from "./useLivePreview";
 import { SALES_ORDER_CLOSE_REASONS } from "../../i18n/salesOrderCloseReasons";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
+import { useBulkSteps } from "../../components/bulk/useBulkSteps";
 import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from "./salesOrderStatus";
 import { nothingOwed, reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
 import { LoadingRecord } from "../../components/ui/loading";
@@ -520,10 +524,10 @@ function errorMessage(error: unknown) {
   if (error.status === 409) return "记录已被他人修改，请刷新后重试。";
   return "操作未完成，请刷新后重试。";
 }
-// A preview's blocking issue in the interface language when its code is known;
-// otherwise the server's message as sent.
+// A preview's blocking issue in the interface language: this page's words for
+// its code, then the shared ones.
 const issueMessage = (issue: { code: string; message: string }) =>
-  codeMessages[issue.code] ? copy(codeMessages[issue.code]) : issue.message;
+  codeMessages[issue.code] ? copy(codeMessages[issue.code]) : refusalText(issue, activeLanguage);
 // Also what the order's card in the chat says (SalesOrderActionsCard.tsx).
 export const outboundCodeText = (code: string | undefined, language: string): string | undefined => {
   const text = code ? codeMessages[code] : undefined;
@@ -535,10 +539,10 @@ const codeMessages: Record<string, string> = {
   "SALES_ORDER_ON_HOLD": "销售订单当前已暂停，不能执行发货过账。请先恢复订单。",
   "OUTBOUND_CAPABILITY_NOT_AVAILABLE":
     "当前销售订单写入能力未启用，页面保持只读。",
-  "SALES_ORDER_VERSION_CONFLICT": "订单已发生变化，请刷新后重新预览。",
-  "SHIPMENT_VERSION_CONFLICT": "发货单已变化，请刷新后重新预览。",
+  "SALES_ORDER_VERSION_CONFLICT": "订单已发生变化，请核对后再试。",
+  "SHIPMENT_VERSION_CONFLICT": "发货单已发生变化，请核对后再试。",
   "OUTBOUND_CONCURRENT_TRANSACTION_CONFLICT":
-    "库存已发生变化，请刷新后重新预览。",
+    "库存已发生变化，请核对后再试。",
   "IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD":
     "操作内容已改变，请重新开始该操作。",
   "COMMAND_EXECUTION_IN_PROGRESS": "该操作正在处理中，请稍后重试。",
@@ -556,6 +560,18 @@ const codeMessages: Record<string, string> = {
   "SALES_ORDER_REMAINDER_CLOSED": "订单的剩余数量已关闭。如需冲销此发货，请先重新打开订单。",
   "SALES_ORDER_ITEM_INVALID": "订单物料与当前工作区基础资料不一致。",
   "SALES_ORDER_IMPORTED_HISTORY": "该订单已在原系统中完成，不能在此更改。请新建订单。",
+  "SALES_ORDER_ALREADY_CLOSED": "订单已关闭，不能再修改。",
+  "SALES_ORDER_CUSTOMER_NOT_FOUND": "该客户已停用，请选择其他客户。",
+  "SALES_ORDER_CUSTOMER_REQUIRED": "请先为订单选择客户，再确认订单。",
+  "SALES_ORDER_DRAFT_REVISION_INCOMPLETE": "修改期间订单明细已变化，请刷新页面后重新修改。",
+  "SALES_ORDER_LINE_NOT_FOUND": "该行已不在订单上，请刷新页面。",
+  "SALES_ORDER_NOTHING_SHIPPED": "该订单尚未发货，请改为取消订单。",
+  "SALES_ORDER_PRICE_INVALID": "单价须为 0 或更高，最多四位小数。",
+  "SALES_ORDER_PRICE_REQUIRED": "请先填写每一行的单价再确认订单；免费的物料填 0。",
+  "SALES_ORDER_PROMISED_DATE_INVALID": "请重新选择承诺交期。",
+  "SALES_ORDER_QUANTITY_INVALID": "数量须大于 0，最多四位小数。",
+  "SALES_ORDER_REVISION_UNCHANGED": "尚未修改任何内容。",
+  "SALES_ORDER_VALIDATION_FAILED": "请检查订单：需要客户和币种，每行需要物料、大于 0 的数量和不低于 0 的单价。",
 };
 const Section = ({
   title,
@@ -828,17 +844,19 @@ function OrderList() {
     void load();
   }, [load]);
   // The cards count every order on the server; the list shows one page.
-  useEffect(() => {
+  const loadCounts = useCallback(async () => {
     const read = (key: string, filter: string) =>
       apiJson<{ total: number }>(`/api/sales/orders?pageSize=1&${filter}`)
         .then((result) => [key, result.total] as const)
         .catch(() => [key, null] as const);
-    void Promise.all(Object.entries(ORDER_CARDS).map(([key, card]) => read(key, card.filter)))
-      .then((entries) => setCounts(Object.fromEntries(entries)));
+    setCounts(Object.fromEntries(await Promise.all(Object.entries(ORDER_CARDS).map(([key, card]) => read(key, card.filter)))));
   }, []);
+  useEffect(() => {
+    void loadCounts();
+  }, [loadCounts]);
   const filterNames = ["workflowStatus", "reservationStatus", "fulfillmentStatus", "currency"],
-    activeFilters = filterNames.filter((name) => params.get(name)).length;
-  const filtered = ["search", ...filterNames, ...Object.keys(DEMAND_FILTERS)].some((name) => params.get(name));
+    activeFilters = ["status", "currency"].filter((name) => params.get(name)).length;
+  const filtered = ["search", "status", ...filterNames, ...Object.keys(DEMAND_FILTERS)].some((name) => params.get(name));
   // Every order the filters match, page after page from the server, worded
   // as the list shows it (product review 2026-11-20, item 30).
   const exportOrders = async () => {
@@ -890,6 +908,24 @@ function OrderList() {
       </>
     );
   };
+  // Tick several drafts and confirm them in one go, by the order page's own rule.
+  const permissions = usePermissionSet();
+  const bulk = useBulkSteps<Order>({
+    rows: data?.orders || [],
+    pageRows: data?.orders || [],
+    idOf: (row) => row.id,
+    lineOf: (row) => {
+      const total = orderTotal(row.lines || []);
+      return { name: row.orderNumber, detail: row.customerName, amount: total.priced && !total.unpriced ? total.amount : null, currency: row.currency };
+    },
+    stepOf: (row) => (data?.capabilities.salesOrderLifecycle.enabled && permissions?.has("sales_order.submit") && row.workflowStatus === "draft" && !row.importedHistory && row.lines?.length ? "confirm" : null),
+    noun: { one: "order", many: "orders", zh: "张销售订单" },
+    money: (amount, currency) => formatLocaleAmount(amount, currency, locale, { maximumFractionDigits: 2 }),
+    send: (row, step) => apiJson(`/api/sales/orders/${encodeURIComponent(row.id)}/${step}`, { method: "POST", body: JSON.stringify({ expectedOrderVersion: row.version, idempotencyKey: key() }) }),
+    reasonOf: (error) => copy(message(error)),
+    reload: () => Promise.all([load(), loadCounts()]),
+    testId: "so-bulk",
+  });
   // How far the order's shipped goods are invoiced, with the counts in the
   // order's unit when its lines share one. Nothing for an order that has not
   // shipped, or for a reader who may not read customer invoices (the server
@@ -987,25 +1023,19 @@ function OrderList() {
             placeholder={copy("订单号或客户")}
           />
         </Field>
-        <Filter
-          label={copy("流程状态")}
-          value={value("workflowStatus")}
-          onChange={(v) => update({ workflowStatus: v, page: 1 })}
-          values={["draft", "confirmed", "on_hold", "closed", "cancelled"]}
-        />
-        <Filter
-          label={copy("预留状态")}
-          value={value("reservationStatus")}
-          onChange={(v) => update({ reservationStatus: v, page: 1 })}
-          values={["not_reserved", "partially_reserved", "fully_reserved"]}
-        />
-        <Filter
-          label={copy("履约状态")}
-          value={value("fulfillmentStatus")}
-          onChange={(v) => update({ fulfillmentStatus: v, page: 1 })}
-          values={["not_fulfilled", "partially_fulfilled", "fully_fulfilled"]}
-        />
-        <Field label={copy("币种")}>
+        <Field label={copy("状态")}>
+          <select
+            aria-label={copy("状态")}
+            style={inputStyle}
+            value={value("status")}
+            onChange={(e) => update({ status: e.target.value, page: 1 })}
+          >
+            <option value="">{copy("全部")}</option>
+            {ORDER_STATUS_CHOICES.map((choice) => <option key={choice} value={choice}>{say(...orderStatusName(choice))}</option>)}
+            {value("status") === "unshipped" && <option value="unshipped">{say(...orderStatusName("unshipped"))}</option>}
+          </select>
+        </Field>
+        {(currencyOptions.length > 1 || value("currency")) ? <Field label={copy("币种")}>
           <select
             aria-label={copy("币种筛选")}
             style={inputStyle}
@@ -1017,7 +1047,7 @@ function OrderList() {
               <option key={x}>{x}</option>
             ))}
           </select>
-        </Field>
+        </Field> : null}
         <Field label={copy("排序")}>
           <select
             aria-label={copy("订单排序")}
@@ -1065,7 +1095,7 @@ function OrderList() {
           <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{copy("订单号")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{bulk.headTick}{copy("订单号")}</th>
                 {/* The order's one status, the first line of a phone card. */}
                 <th className={thClass} style={{ color: A.gray1 }} data-card-status="">{copy("状态")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
@@ -1080,11 +1110,14 @@ function OrderList() {
                 return (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, data.orders.length)}>
                   <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
-                    <RecordCell title={row.customerName} under={[row.importedHistory ? <span key="imported">{say(`Imported ${row.importedNumber}`, `已导入 ${row.importedNumber}`)}</span> : null, row.customerName]}>
-                      <BusinessEntityLink entityType="sales_order" entityId={row.id} number={row.orderNumber} className={`${tableLinkClass} ${phoneTapClass}`}>
-                        {row.orderNumber}
-                      </BusinessEntityLink>
-                    </RecordCell>
+                    <div className="flex items-center">
+                      {bulk.tick(row)}
+                      <RecordCell title={row.customerName} under={[row.importedHistory ? <span key="imported">{say(`Imported ${row.importedNumber}`, `已导入 ${row.importedNumber}`)}</span> : null, row.customerName]}>
+                        <BusinessEntityLink entityType="sales_order" entityId={row.id} number={row.orderNumber} className={`${tableLinkClass} ${phoneTapClass}`}>
+                          {row.orderNumber}
+                        </BusinessEntityLink>
+                      </RecordCell>
+                    </div>
                   </td>
                   <td className={tdNowrapClass} data-testid={`sales-order-status-${row.id}`}>
                     <StatusChip label={say(...SALES_ORDER_STAGES[stage].label)} tone={SALES_ORDER_STAGES[stage].tone} />
@@ -1119,10 +1152,12 @@ function OrderList() {
             </div>
           )}
         </div>
+        {bulk.bar()}
         {data && (
           <ListPager page={data.page || page} pageSize={data.pageSize || pageSize} total={data.total} onPage={(next) => update({ page: next })} testId="sales-order-list-pager" />
         )}
       </ListCard>
+      {bulk.dialog}
     </div>
   );
 }
@@ -1139,45 +1174,29 @@ const DEMAND_FILTERS: Record<string, Record<string, [string, string]>> = {
   shortage: { "true": ["Short of stock", "存在缺口"] },
   reserved: { "true": ["Stock reserved", "已预留库存"] },
   overdue: { "true": ["Overdue", "已逾期"] },
+  // The list once had a filter for each stored status: a link saved then
+  // still narrows it, and says so here.
+  workflowStatus: { draft: ["Draft", "草稿"], confirmed: ["Confirmed", "已确认"], on_hold: ["On hold", "暂停"], closed: ["Closed", "已关闭"], cancelled: ["Cancelled", "已取消"] },
+  reservationStatus: { not_reserved: ["Nothing reserved", "未预留"], partially_reserved: ["Partly reserved", "部分预留"], fully_reserved: ["Fully reserved", "全部预留"] },
+  fulfillmentStatus: { not_fulfilled: ["Nothing shipped", "未发货"], partially_fulfilled: ["Partly shipped", "部分发货"], fully_fulfilled: ["Shipped in full", "全部发货"] },
+};
+
+// The status filter: the statuses the rows show, in the order an order goes
+// through them, with the ones the card above counts together first.
+const ORDER_STATUS_CHOICES = ["to_fulfill", "draft", "confirmed", "partially_reserved", "ready_to_ship", "partially_fulfilled", "fully_fulfilled", "on_hold", "closed", "cancelled"];
+const orderStatusName = (choice: string): [string, string] => {
+  if (choice === "to_fulfill") return ["To fulfill", "待履约"];
+  if (choice === "unshipped") return ["Still to ship", "未发完"];
+  return SALES_ORDER_STAGES[choice as keyof typeof SALES_ORDER_STAGES].label;
 };
 
 // The four counts above the list, each a filter of the list.
 const ORDER_CARDS: Record<string, { label: [string, string]; note: [string, string]; filter: string; icon: React.ElementType; color: string }> = {
   all: { label: ["Sales orders", "销售订单"], note: ["Every order in this workspace", "当前工作区的全部订单"], filter: "", icon: ShoppingCart, color: A.blue },
-  toFulfill: { label: ["To fulfill", "待履约"], note: ["Confirmed, nothing shipped yet", "已确认，尚未发货"], filter: "workflowStatus=confirmed&fulfillmentStatus=not_fulfilled", icon: PackageOpen, color: A.orange },
-  partial: { label: ["Partly fulfilled", "部分履约"], note: ["Some lines shipped, some open", "部分已发货，部分未发"], filter: "workflowStatus=confirmed&fulfillmentStatus=partially_fulfilled", icon: Truck, color: A.purple },
-  onHold: { label: ["On hold", "暂停"], note: ["Paused until released", "暂停中，待恢复"], filter: "workflowStatus=on_hold", icon: PauseCircle, color: A.red },
+  toFulfill: { label: ["To fulfill", "待履约"], note: ["Confirmed, nothing shipped yet", "已确认，尚未发货"], filter: "status=to_fulfill", icon: PackageOpen, color: A.orange },
+  partial: { label: ["Partly fulfilled", "部分履约"], note: ["Some lines shipped, some open", "部分已发货，部分未发"], filter: "status=partially_fulfilled", icon: Truck, color: A.purple },
+  onHold: { label: ["On hold", "暂停"], note: ["Paused until released", "暂停中，待恢复"], filter: "status=on_hold", icon: PauseCircle, color: A.red },
 };
-
-function Filter({
-  label,
-  value,
-  onChange,
-  values,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  values: string[];
-}) {
-  return (
-    <Field label={label}>
-      <select
-        aria-label={label}
-        style={inputStyle}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="">{copy("全部")}</option>
-        {values.map((x) => (
-          <option value={x} key={x}>
-            {status(x)}
-          </option>
-        ))}
-      </select>
-    </Field>
-  );
-}
 
 type EntryItem = { id: string; sku: string; name: string; unit?: string };
 type EntryCustomer = {
@@ -1473,11 +1492,6 @@ function OrderEntry() {
   useEffect(() => {
     if (workspace.currency) setCurrency((current) => current || workspace.currency);
   }, [workspace.currency]);
-  useEffect(() => {
-    apiJson<EntryData>("/api/sales/order-entry-data")
-      .then((x) => setEntry(x))
-      .catch((e) => setError(message(e)));
-  }, []);
   function chooseCustomer(customer: EntryCustomer | null) {
     setCustomerId(customer?.id || "");
     if (customer?.currency) setCurrency(customer.currency);
@@ -1487,6 +1501,29 @@ function OrderEntry() {
   // the entry data lists exactly those; any other value is ignored.
   const [searchParams] = useSearchParams();
   const presetCustomer = searchParams.get("customerId") || "";
+  // "Copy to new order" (?from=…): the earlier order's customer, items,
+  // quantities and prices, with no date; each is checked again on saving.
+  const copiedFrom = searchParams.get("from") || "";
+  useEffect(() => {
+    const read = async () => {
+      const source = copiedFrom
+        ? await apiJson<{ order: Order; lines: Line[] }>(`/api/sales/orders/${encodeURIComponent(copiedFrom)}/workbench`)
+        : null;
+      const itemIds = (source?.lines || []).map((line) => line.itemId).filter(Boolean).join(",");
+      const data = await apiJson<EntryData>(itemIds ? `/api/sales/order-entry-data?${new URLSearchParams({ itemIds })}` : "/api/sales/order-entry-data");
+      if (source) {
+        const known = new Set(data.items.map((item) => item.id));
+        const kept = source.lines.filter((line) => known.has(line.itemId));
+        const customer = (data.customers || []).find((row) => row.id === source.order.customerId);
+        if (customer) setCustomerId(customer.id);
+        if (source.order.currency) setCurrency(source.order.currency);
+        if (kept.length) setLines(kept.map((line) => draftLine(line.itemId, plainQuantity(line.orderedQuantity), line.unitPrice == null ? "" : plainQuantity(line.unitPrice))));
+        if (kept.length < source.lines.length) toast(say("Items no longer sold were left out.", "已停售的物料没有带入。"));
+      }
+      setEntry(data);
+    };
+    read().catch((e) => setError(message(e)));
+  }, [copiedFrom]);
   const presetApplied = useRef(false);
   useEffect(() => {
     if (!entry || presetApplied.current || !presetCustomer) return;
@@ -1627,7 +1664,6 @@ function OrderDetail({ id }: { id: string }) {
   const [data, setData] = useState<Workbench | null>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
-    [preview, setPreview] = useState<Preview | null>(null),
     [intent, setIntent] = useState(""),
     // The "Change order" dialog, which is its own (SalesOrderChangePanel).
     [changing, setChanging] = useState(false),
@@ -1641,21 +1677,21 @@ function OrderDetail({ id }: { id: string }) {
     // Typed by the person, in their own words: no prefilled reason, which
     // would be taken before the interface language is known.
     [reason, setReason] = useState(""),
-    // A dialog field's message, shown under it: the quantity or the reason.
-    [fieldIssue, setFieldIssue] = useState<{ quantity?: string; reason?: string }>({}),
+    // A dialog field's message, shown under it.
+    [fieldIssue, setFieldIssue] = useState<DialogIssue>({}),
     [editCustomerId, setEditCustomerId] = useState(""),
     [editPromised, setEditPromised] = useState(""),
     [editLines, setEditLines] = useState<DraftLine[]>([]),
     [editEntry, setEditEntry] = useState<EntryData | null>(null),
-    [cancelReason, setCancelReason] = useState(""),
-    [cancelPreview, setCancelPreview] = useState<CancellationPreview | null>(null),
     // The number the server gave the shipment draft just saved.
     [createdShipmentNumber, setCreatedShipmentNumber] = useState(""),
     // Reserving or shipping the whole order: the plan the dialog shows and sends.
     [bulk, setBulk] = useState<{ reserve?: ReserveAllPlan; ship?: ShipAllLine[] } | null>(null),
     [saving, setSaving] = useState(false);
+  const notes = useRecordNotes("sales_order", data?.order.id || "");
   const lifecycleIntents = useRef<Record<string, string>>({}),
-    inFlight = useRef(false);
+    inFlight = useRef(false),
+    dialogRef = useRef<HTMLDivElement>(null);
   // The breadcrumb names the order by its number, not by the id in the address.
   useDetailCrumb(data?.order.orderNumber);
   const refresh = useCallback(async () => {
@@ -1678,6 +1714,21 @@ function OrderDetail({ id }: { id: string }) {
     window.addEventListener(ORDER_CHANGED_EVENT, reread);
     return () => window.removeEventListener(ORDER_CHANGED_EVENT, reread);
   }, [refresh]);
+  // ?step=reserve, from the Delivery risk page: the order opens with its
+  // Reserve step, when this reader can take it. Asked once, then the address
+  // is the order's own again.
+  const [params, setParams] = useSearchParams(),
+    reserveAsked = params.get("step") === "reserve";
+  useEffect(() => {
+    if (!reserveAsked || !data) return;
+    const rest = new URLSearchParams(params);
+    rest.delete("step");
+    setParams(rest, { replace: true });
+    if (!data.availableActions.canReserve) return;
+    const lineIds = [...new Set(reserveAllPlan(data.lines, data.availability).allocations.map((row) => row.salesOrderLineId))];
+    start(lineIds.length > 1 ? "reserve_all" : "reserve");
+    if (lineIds.length === 1) chooseLine(lineIds[0], "reserve");
+  }, [reserveAsked, data]);
   const selectedLine = data?.lines.find((row) => row.id === selectedLineId),
     selectable = data?.availability
       .find((row) => row.salesOrderLineId === selectedLineId)
@@ -1694,24 +1745,14 @@ function OrderDetail({ id }: { id: string }) {
     setSelectedLineId("");
     setSelectedBalanceId("");
     setSelectedReservationId("");
-    setPreview(null);
     setError("");
     setFieldIssue({});
     setReason("");
     setBulk(null);
     // The whole order (design audit L4-08): every open line reserved in one
-    // request, or one shipment for everything reserved. The server's preview
-    // is read as the dialog opens.
-    if (next === "reserve_all" && data) {
-      const plan = reserveAllPlan(data.lines, data.availability);
-      setBulk({ reserve: plan });
-      void previewBulk("reservations/preview", { allocations: plan.allocations });
-    }
-    if (next === "ship_all" && data) {
-      const plan = shipAllPlan(data.lines, data.reservations);
-      setBulk({ ship: plan });
-      void previewBulk("shipments/preview", { lines: plan });
-    }
+    // request, or one shipment for everything reserved.
+    if (next === "reserve_all" && data) setBulk({ reserve: reserveAllPlan(data.lines, data.availability) });
+    if (next === "ship_all" && data) setBulk({ ship: shipAllPlan(data.lines, data.reservations) });
     if (next === "edit" && data) {
       setSelectedLineId(data.lines[0]?.id || "");
       setEditCustomerId(data.order.customerId || "");
@@ -1745,7 +1786,6 @@ function OrderDetail({ id }: { id: string }) {
     setSelectedLineId(lineId);
     setSelectedBalanceId("");
     setSelectedReservationId("");
-    setPreview(null);
     setFieldIssue({});
     setIntentKey(key());
     const line = data?.lines.find((row) => row.id === lineId);
@@ -1770,7 +1810,6 @@ function OrderDetail({ id }: { id: string }) {
   // A balance to reserve from: the quantity becomes what it can give the line.
   function chooseBalance(balanceId: string) {
     setSelectedBalanceId(balanceId);
-    setPreview(null);
     setFieldIssue({});
     setIntentKey(key());
     const line = data?.lines.find((row) => row.id === selectedLineId),
@@ -1782,55 +1821,11 @@ function OrderDetail({ id }: { id: string }) {
   // A reservation's quantity still free to ship or release.
   function chooseReservation(reservationId: string) {
     setSelectedReservationId(reservationId);
-    setPreview(null);
     setFieldIssue({});
     setIntentKey(key());
     const reservation = data?.reservations.find((row) => row.id === reservationId);
     if (reservation && hasQuantity(reservation.allocatableQuantity))
       setQuantity(plainQuantity(reservation.allocatableQuantity));
-  }
-  async function previewBulk(path: string, body: unknown) {
-    try {
-      setPreview(
-        await apiJson(`/api/sales/orders/${encodeURIComponent(id)}/${path}`, {
-          method: "POST",
-          body: JSON.stringify(body),
-        }),
-      );
-    } catch (e) {
-      setError(message(e));
-    }
-  }
-  // Cancelling: the server's plan first, then the command with the same reason.
-  async function previewCancellation() {
-    if (!data) return;
-    setError("");
-    try {
-      setCancelPreview(await apiJson(`/api/sales/orders/${encodeURIComponent(id)}/cancel-preview`, { method: "POST", body: JSON.stringify({}) }));
-    } catch (e) {
-      setError(message(e));
-    }
-  }
-  async function cancelOrder() {
-    if (!data || !cancelPreview?.allowed || !cancelReason.trim() || inFlight.current) return;
-    inFlight.current = true;
-    setSaving(true);
-    try {
-      await apiJson(`/api/sales/orders/${encodeURIComponent(id)}/cancel`, {
-        method: "POST",
-        body: JSON.stringify({ expectedOrderVersion: data.order.version, reason: cancelReason.trim(), idempotencyKey: intentKey }),
-      });
-      setIntent("");
-      setCancelPreview(null);
-      toast.success(say(`Sales order ${data.order.orderNumber} cancelled`, `销售订单 ${data.order.orderNumber} 已取消`));
-      await refresh();
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 409) { setCancelPreview(null); await refresh(); }
-      setError(message(e));
-    } finally {
-      inFlight.current = false;
-      setSaving(false);
-    }
   }
   async function lifecycle(action: "confirm" | "hold" | "resume" | "reopen") {
     if (!data || inFlight.current) return;
@@ -1931,160 +1926,129 @@ function OrderDetail({ id }: { id: string }) {
   const dialogLine = () =>
     selectedLine || (releasable ? data?.lines.find((line) => line.id === releasable.salesOrderLineId) : undefined);
   const inUnit = (value: string | null | undefined, lang: string) => quantityWithUnit(value, dialogLine()?.unit, lang);
-  // What the server would refuse in the dialog, said under its field before
-  // asking: more than the stock there, more than the line still needs, more
-  // than the reservation holds, or no reason for a release. The server's own
+  // More than the stock there, more than the line still needs, or more than the
+  // reservation holds: said under the quantity as it is typed. The server's own
   // rules, told sooner; it checks them again.
-  function dialogIssues() {
-    const issue: { quantity?: string; reason?: string } = {};
+  function tooMuch(): string | undefined {
     const wanted = quantityUnits(quantity.trim());
-    if (wanted === null || wanted <= 0n) issue.quantity = say("Enter a quantity above 0.", "请输入大于 0 的数量。");
-    else if (intent === "reserve" && selectedLine && selectable) {
+    if (wanted === null) return undefined;
+    if (intent === "reserve" && selectedLine && selectable) {
       const available = quantityUnits(selectable.availableQuantity) ?? 0n,
         open = selectedLine.remainingToReserve == null ? null : quantityUnits(selectedLine.remainingToReserve),
         where = place(selectable.warehouseId, selectable.location);
       if (wanted > available)
-        issue.quantity = available > 0n
+        return available > 0n
           ? say(
               `Only ${inUnit(selectable.availableQuantity, "en-US")} available at ${where}. Reserve that much or less.`,
               `${where} 仅可用 ${inUnit(selectable.availableQuantity, "zh-CN")}，请预留不超过此数量。`,
             )
           : say(`Nothing is available at ${where}.`, `${where} 没有可用库存。`);
-      else if (open !== null && wanted > open)
-        issue.quantity = say(
+      if (open !== null && wanted > open)
+        return say(
           `This line needs only ${inUnit(selectedLine.remainingToReserve, "en-US")} more reserved.`,
           `该订单行只需再预留 ${inUnit(selectedLine.remainingToReserve, "zh-CN")}。`,
         );
-    } else if ((intent === "release" || intent === "shipment") && releasable && wanted > (quantityUnits(releasable.allocatableQuantity) ?? 0n)) {
-      issue.quantity =
-        intent === "release"
-          ? say(`Only ${inUnit(releasable.allocatableQuantity, "en-US")} of this reservation can be released.`, `该预留最多可释放 ${inUnit(releasable.allocatableQuantity, "zh-CN")}。`)
-          : say(`Only ${inUnit(releasable.allocatableQuantity, "en-US")} of this reservation is free to ship.`, `该预留可发货的数量为 ${inUnit(releasable.allocatableQuantity, "zh-CN")}。`);
     }
-    if (intent === "release" && !reason.trim()) issue.reason = say("Enter why the stock is released.", "请输入释放原因。");
-    return issue;
+    if ((intent === "release" || intent === "shipment") && releasable && wanted > (quantityUnits(releasable.allocatableQuantity) ?? 0n))
+      return intent === "release"
+        ? say(`Only ${inUnit(releasable.allocatableQuantity, "en-US")} of this reservation can be released.`, `该预留最多可释放 ${inUnit(releasable.allocatableQuantity, "zh-CN")}。`)
+        : say(`Only ${inUnit(releasable.allocatableQuantity, "en-US")} of this reservation is free to ship.`, `该预留可发货的数量为 ${inUnit(releasable.allocatableQuantity, "zh-CN")}。`);
+    return undefined;
   }
-  async function loadPreview() {
-    if (!data) return;
+  const quantityWanted = () => (quantityUnits(quantity.trim()) ?? 0n) > 0n;
+  // What is still missing when the action is clicked, each said under its field.
+  function dialogIssues(): DialogIssue {
+    if (intent === "cancel") return reason.trim() ? {} : { reason: say("Enter why the order is cancelled.", "请输入取消原因。") };
+    if (intent !== "reserve" && intent !== "release" && intent !== "shipment") return {};
+    return {
+      line: intent !== "release" && !selectedLine ? say("Choose an order line.", "请选择订单行。") : undefined,
+      balance: intent === "reserve" && selectedLine && !selectable ? say("Choose where the stock is.", "请选择库存所在的库位。") : undefined,
+      reservation: (intent === "release" || selectedLine) && intent !== "reserve" && !releasable ? say("Choose a reservation.", "请选择预留记录。") : undefined,
+      quantity: quantityWanted() ? tooMuch() : say("Enter a quantity above 0.", "请输入大于 0 的数量。"),
+      reason: intent === "release" && !reason.trim() ? say("Enter why the stock is released.", "请输入释放原因。") : undefined,
+    };
+  }
+  // What the open dialog is about to do: where the server says what it will do,
+  // where it is done, and the body of both.
+  function dialogRequest(): { look: string; save: string; body: Record<string, unknown> } | null {
+    if (intent === "cancel") return { look: "cancel-preview", save: "cancel", body: {} };
+    if (intent === "reserve_all" && bulk?.reserve?.allocations.length)
+      return { look: "reservations/preview", save: "reservations/reserve", body: { allocations: bulk.reserve.allocations } };
+    // One shipment, one number, for every line with stock reserved.
+    if (intent === "ship_all" && bulk?.ship?.length) return { look: "shipments/preview", save: "shipments", body: { lines: bulk.ship } };
+    if (!quantityWanted() || tooMuch()) return null;
+    if (intent === "reserve" && selectedLine && selectable)
+      return {
+        look: "reservations/preview",
+        save: "reservations/reserve",
+        body: { allocations: [{ salesOrderLineId: selectedLine.id, warehouseId: selectable.warehouseId, location: selectable.location, quantity }] },
+      };
+    if (intent === "release" && releasable)
+      return {
+        look: "reservations/release-preview",
+        save: "reservations/release",
+        body: { releases: [{ reservationId: releasable.id, quantity, expectedReservationVersion: releasable.version }] },
+      };
+    // The server assigns the shipment number (DN-YYYYMM-NNNN) on save.
+    if (intent === "shipment" && selectedLine && releasable && releasable.salesOrderLineId === selectedLine.id)
+      return {
+        look: "shipments/preview",
+        save: "shipments",
+        body: { lines: [{ salesOrderLineId: selectedLine.id, allocations: [{ reservationId: releasable.id, quantity }] }] },
+      };
+    return null;
+  }
+  const asking = data ? dialogRequest() : null;
+  const live = useLivePreview<Preview | CancellationPreview>(data && asking && [id, data.order.version, asking], () =>
+    apiJson(`/api/sales/orders/${encodeURIComponent(id)}/${asking!.look}`, {
+      method: "POST",
+      body: JSON.stringify(intent === "release" ? { ...asking!.body, reason: REASON_TO_COME } : asking!.body),
+    }),
+  );
+  const preview = intent === "cancel" ? null : (live.preview as Preview | null),
+    cancelPreview = intent === "cancel" ? (live.preview as CancellationPreview | null) : null,
+    // Only an answer about what the dialog holds now can refuse it.
+    refused = live.current && live.preview?.allowed === false,
+    dialogError = error || (live.problem ? message(live.problem) : "");
+  // One click: the server is asked what will happen unless it has just said so,
+  // and the action runs when it allows it.
+  async function execute() {
+    if (!data || inFlight.current) return;
     const issue = dialogIssues();
     setFieldIssue(issue);
-    if (issue.quantity || issue.reason) {
-      setPreview(null);
+    if (Object.values(issue).some(Boolean)) {
+      focusFirstInvalid(dialogRef.current);
       return;
     }
-    let path = "",
-      body: unknown = {};
-    if (intent === "reserve" && selectedLine && selectable) {
-      path = `reservations/preview`;
-      body = {
-        allocations: [
-          {
-            salesOrderLineId: selectedLine.id,
-            warehouseId: selectable.warehouseId,
-            location: selectable.location,
-            quantity,
-          },
-        ],
-      };
-    } else if (intent === "release" && releasable) {
-      path = `reservations/release-preview`;
-      body = {
-        reason,
-        releases: [
-          {
-            reservationId: releasable.id,
-            quantity,
-            expectedReservationVersion: releasable.version,
-          },
-        ],
-      };
-    } else if (
-      intent === "shipment" &&
-      selectedLine &&
-      releasable &&
-      releasable.salesOrderLineId === selectedLine.id
-    ) {
-      path = `shipments/preview`;
-      body = {
-        lines: [
-          {
-            salesOrderLineId: selectedLine.id,
-            allocations: [{ reservationId: releasable.id, quantity }],
-          },
-        ],
-      };
-    } else return;
-    try {
-      setPreview(
-        await apiJson(`/api/sales/orders/${encodeURIComponent(id)}/${path}`, {
-          method: "POST",
-          body: JSON.stringify(body),
-        }),
-      );
-    } catch (e) {
-      setError(message(e));
-    }
-  }
-  async function execute() {
-    if (!data || !preview || inFlight.current) return;
+    if (!asking) return;
     inFlight.current = true;
     setSaving(true);
+    setError("");
     try {
-      let path = "",
-        body: Record<string, unknown> = {
-          idempotencyKey: intentKey,
-          expectedOrderVersion: data.order.version,
-        };
-      if (intent === "reserve" && selectedLine && selectable) {
-        path = "reservations/reserve";
-        body.allocations = [
-          {
-            salesOrderLineId: selectedLine.id,
-            warehouseId: selectable.warehouseId,
-            location: selectable.location,
-            quantity,
-          },
-        ];
-      } else if (intent === "release" && releasable) {
-        path = "reservations/release";
-        body.reason = reason;
-        body.releases = [
-          {
-            reservationId: releasable.id,
-            quantity,
-            expectedReservationVersion: releasable.version,
-          },
-        ];
-      } else if (intent === "shipment" && selectedLine && releasable) {
-        // The server assigns the shipment number (DN-YYYYMM-NNNN) on save.
-        path = "shipments";
-        body.lines = [
-          {
-            salesOrderLineId: selectedLine.id,
-            allocations: [{ reservationId: releasable.id, quantity }],
-          },
-        ];
-      } else if (intent === "reserve_all" && bulk?.reserve?.allocations.length) {
-        path = "reservations/reserve";
-        body.allocations = bulk.reserve.allocations;
-      } else if (intent === "ship_all" && bulk?.ship?.length) {
-        // One shipment, one number, for every line with stock reserved.
-        path = "shipments";
-        body.lines = bulk.ship;
-      } else return;
+      // Refused, or not to be read: the dialog says why.
+      const plan = await live.read().catch(() => null);
+      if (!plan?.allowed) return;
+      const body: Record<string, unknown> = {
+        ...asking.body,
+        ...(intent === "release" || intent === "cancel" ? { reason: reason.trim() } : {}),
+        idempotencyKey: intentKey,
+        expectedOrderVersion: data.order.version,
+      };
       const result = await apiJson<{ shipment?: { shipmentNumber?: string } }>(
-        `/api/sales/orders/${encodeURIComponent(id)}/${path}`,
+        `/api/sales/orders/${encodeURIComponent(id)}/${asking.save}`,
         {
           method: "POST",
           body: JSON.stringify(body),
         },
       );
-      const shipmentNumber = path === "shipments" ? result?.shipment?.shipmentNumber || "" : "";
+      const shipmentNumber = asking.save === "shipments" ? result?.shipment?.shipmentNumber || "" : "";
       setCreatedShipmentNumber(shipmentNumber);
       const sku = dialogLine()?.sku || "";
       const bulkLines = intent === "ship_all" ? bulk?.ship?.length || 0 : new Set((bulk?.reserve?.allocations || []).map((row) => row.salesOrderLineId)).size;
       toast.success(
-        intent === "reserve_all"
+        intent === "cancel"
+          ? say(`Sales order ${data.order.orderNumber} cancelled`, `销售订单 ${data.order.orderNumber} 已取消`)
+          : intent === "reserve_all"
           ? say(`Stock reserved on ${bulkLines} ${bulkLines === 1 ? "line" : "lines"}`, `已为 ${bulkLines} 行预留库存`)
           : intent === "ship_all"
             ? say(`Shipment ${shipmentNumber} created with ${bulkLines} lines`, `已创建发货单 ${shipmentNumber}，共 ${bulkLines} 行`)
@@ -2095,12 +2059,11 @@ function OrderDetail({ id }: { id: string }) {
             : say(`Shipment ${shipmentNumber} created`, `已创建发货单 ${shipmentNumber}`),
       );
       setIntent("");
-      setPreview(null);
       await refresh();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        setPreview(null);
         await refresh();
+        live.forget();
       }
       setError(message(e));
     } finally {
@@ -2184,25 +2147,27 @@ function OrderDetail({ id }: { id: string }) {
     `${data.lines.length > 1 && x.sku ? `${x.sku} · ` : ""}${say("Free", "可用")} ${qtyIn(x.allocatableQuantity, x.salesOrderLineId)} · ${place(x.warehouseId, x.location)}`;
   const balanceOptionText = (x: Balance) =>
     `${say("Available", "可用")} ${qtyIn(x.availableQuantity, selectedLineId)} · ${place(x.warehouseId, x.location)}${x.selectable ? "" : ` · ${say("No access to this warehouse", "无此仓库的操作权限")}`}`;
-  // The chosen option's figures, under its dropdown.
+  // The chosen option's other figures, under its dropdown: what the option says
+  // already, and what is zero, is left out.
+  const figure = (label: string, quantity: string, lineId?: string) => (hasQuantity(quantity) ? `${label} ${lineId ? qtyIn(quantity, lineId) : formatQuantity(quantity)}` : "");
+  const figures = (...rows: string[]) => rows.filter(Boolean).join(" · ");
   const chosenLineFacts = selectedLine
-    ? say(
-        `Ordered ${qtyIn(selectedLine.orderedQuantity, selectedLine.id)} · Reserved ${formatQuantity(selectedLine.reservedQuantity)} · Shipped ${formatQuantity(selectedLine.fulfilledQuantity)} · To reserve ${selectedLine.remainingToReserve == null ? copy("受限") : formatQuantity(selectedLine.remainingToReserve)}`,
-        `订购 ${qtyIn(selectedLine.orderedQuantity, selectedLine.id)} · 已预留 ${formatQuantity(selectedLine.reservedQuantity)} · 已发货 ${formatQuantity(selectedLine.fulfilledQuantity)} · 待预留 ${selectedLine.remainingToReserve == null ? copy("受限") : formatQuantity(selectedLine.remainingToReserve)}`,
+    ? figures(
+        figure(say("Ordered", "订购"), selectedLine.orderedQuantity, selectedLine.id),
+        figure(say("Reserved", "已预留"), selectedLine.reservedQuantity),
+        figure(say("Shipped", "已发货"), selectedLine.fulfilledQuantity),
       )
     : "";
   const chosenBalance = balanceOptions.find((row) => row.id === selectedBalanceId);
   const chosenBalanceFacts = chosenBalance
-    ? say(
-        `On hand ${formatQuantity(chosenBalance.onHandQuantity)} · Reserved ${formatQuantity(chosenBalance.reservedQuantity)} · Available ${qtyIn(chosenBalance.availableQuantity, selectedLineId)}`,
-        `在手 ${formatQuantity(chosenBalance.onHandQuantity)} · 已预留 ${formatQuantity(chosenBalance.reservedQuantity)} · 可用 ${qtyIn(chosenBalance.availableQuantity, selectedLineId)}`,
-      )
+    ? figures(figure(say("On hand", "在手"), chosenBalance.onHandQuantity), figure(say("Reserved", "已预留"), chosenBalance.reservedQuantity))
     : "";
   const chosenReservation = data.reservations.find((row) => row.id === selectedReservationId);
   const chosenReservationFacts = chosenReservation
-    ? say(
-        `Reserved ${qtyIn(chosenReservation.reservedQuantity, chosenReservation.salesOrderLineId)} · On shipments ${formatQuantity(chosenReservation.allocatedQuantity)} · Shipped ${formatQuantity(chosenReservation.consumedQuantity)} · Released ${formatQuantity(chosenReservation.releasedQuantity)} · Free ${formatQuantity(chosenReservation.allocatableQuantity)}`,
-        `预留 ${qtyIn(chosenReservation.reservedQuantity, chosenReservation.salesOrderLineId)} · 已分配到发货单 ${formatQuantity(chosenReservation.allocatedQuantity)} · 已发货 ${formatQuantity(chosenReservation.consumedQuantity)} · 已释放 ${formatQuantity(chosenReservation.releasedQuantity)} · 可用 ${formatQuantity(chosenReservation.allocatableQuantity)}`,
+    ? figures(
+        figure(say("On shipments", "已分配到发货单"), chosenReservation.allocatedQuantity),
+        figure(say("Shipped", "已发货"), chosenReservation.consumedQuantity),
+        figure(say("Released", "已释放"), chosenReservation.releasedQuantity),
       )
     : "";
   // Lines that need more than the stock they can draw on: the shortage the
@@ -2222,11 +2187,12 @@ function OrderDetail({ id }: { id: string }) {
     invoicing = invoices === null ? null : invoicingState(unitsToPlain(shippedUnits), unitsToPlain(invoicedUnits));
   const closeDialog = () => {
     setIntent("");
-    setPreview(null);
-    setCancelPreview(null);
+    setError("");
     setFieldIssue({});
     setBulk(null);
   };
+  const shownIssue: DialogIssue = { ...fieldIssue, quantity: fieldIssue.quantity || tooMuch() };
+  const invalid = (field: keyof DialogIssue) => (shownIssue[field] ? { "aria-invalid": true, "aria-describedby": issueId(field) } : {});
   // A refusal about quantities says how much there is (the server's
   // message names no figure).
   const availabilityIssue = (issue: { code: string }) => {
@@ -2272,9 +2238,10 @@ function OrderDetail({ id }: { id: string }) {
     ...otherSteps,
     a.canChange && { testId: "open-change-order", label: say("Change order", "修改订单"), run: () => setChanging(true) },
     a.canRelease && { testId: "open-release", label: copy("释放预留"), run: () => start("release") },
+    a.canCopy && { testId: "copy-sales-order", label: say("Copy to new order", "复制为新订单"), run: () => navigate(`/app/sales/orders/new?${new URLSearchParams({ from: id })}`) },
     a.canHold && { testId: "hold-sales-order", label: copy("暂停订单"), run: () => void holdOrder() },
     a.canCloseRemainder && { testId: "open-close-order", label: say("Close remainder", "关闭剩余"), run: () => start("close") },
-    a.canCancel && { testId: "open-cancel-order", label: say("Cancel order", "取消订单"), danger: true, run: () => { start("cancel"); setCancelReason(""); setCancelPreview(null); } },
+    a.canCancel && { testId: "open-cancel-order", label: say("Cancel order", "取消订单"), danger: true, run: () => start("cancel") },
   ].filter(Boolean) as HeaderAction[];
   // The order total and quantities for the header, from the lines as read.
   const total = orderTotal(data.lines),
@@ -2393,6 +2360,7 @@ function OrderDetail({ id }: { id: string }) {
     auditPath = linkTo("audit", { entityLabel: data.order.orderNumber });
   // What stands behind the order's figures: a line each, opened in place.
   const records: RecordRow[] = [
+    ...(notes.hidden ? [] : [{ id: "notes-row", title: say("Notes", "备注"), right: notes.lineWhen(openRecord === "notes-row"), body: <RecordNotesBody record={notes} /> }]),
     ...(data.reservations.length ? [{
       id: "reservations",
       title: copy("预留记录"),
@@ -2477,7 +2445,8 @@ function OrderDetail({ id }: { id: string }) {
     );
   return (
     <div className="space-y-4" data-testid="outbound-order-workbench">
-      {error && (
+      {/* With a dialog open, what went wrong is said in the dialog. */}
+      {error && !intent && (
         <div role="alert" className="rounded-lg bg-red-50 p-3 text-red-700">
           {copy(error)}
         </div>
@@ -2788,44 +2757,31 @@ function OrderDetail({ id }: { id: string }) {
                   : say("Create shipment draft", "创建发货草稿")
           }
           onClose={closeDialog}
+          innerRef={dialogRef}
         >
           {intent === "cancel" ? (
             <div data-testid="cancel-order-panel">
-              <p className="text-sm text-slate-600">
-                {say("Cancelling releases every reservation on this order and cancels its unposted shipments. An order with goods shipped cannot be cancelled.", "取消订单会释放该订单的全部预留并取消未过账的发货单；已有发货过账的订单不能取消。")}
-              </p>
-              <label className="mt-3 block text-sm">
-                {say("Reason", "原因")}
-                <input
-                  data-testid="cancel-order-reason"
-                  aria-label={say("Reason for cancelling", "取消原因")}
-                  className="mt-1 w-full rounded-lg border p-2"
-                  value={cancelReason}
-                  onChange={(e) => { setCancelReason(e.target.value); setIntentKey(key()); }}
-                />
-              </label>
-              {cancelPreview && (
-                <div data-testid="cancel-order-preview" className="mt-3 text-xs">
-                  <div className="font-semibold">{cancelPreview.allowed ? say("The order can be cancelled", "可以取消该订单") : say("The order cannot be cancelled", "该订单不能取消")}</div>
-                  {cancelPreview.blockingIssues.map((issue) => <div className="mt-1 text-red-700" key={issue.code} title={issue.code}>{issueMessage(issue)}</div>)}
-                  {cancelPreview.allowed && (
-                    <div className="mt-2">
-                      {say("Releases {q} reserved across {r} reservations; cancels {s} unposted shipments.", "释放预留 {q}（{r} 条预留），取消未过账发货单 {s} 张。")
-                        .replace("{q}", formatQuantity(cancelPreview.releasedQuantity))
-                        .replace("{r}", String(cancelPreview.reservationImpacts.length))
-                        .replace("{s}", String(cancelPreview.shipmentImpacts.length))}
-                    </div>
-                  )}
-                </div>
+              {cancelPreview ? (
+                <WillHappen testId="cancel-order-preview" allowed={cancelPreview.allowed} current={live.current} issues={cancelPreview.blockingIssues}>
+                  {cancellationSentences(cancelPreview).map((sentence) => <p className="mt-1" key={sentence}>{sentence}</p>)}
+                </WillHappen>
+              ) : (
+                !dialogError && <Checking />
               )}
+              <ReasonField
+                label={say("Reason for cancelling", "取消原因")}
+                testId="cancel-order-reason"
+                placeholder={say("For example: the customer no longer needs it", "例如：客户不再需要")}
+                value={reason}
+                issue={fieldIssue.reason}
+                onChange={(next) => { setReason(next); setFieldIssue({}); setIntentKey(key()); }}
+              />
+              <DialogProblem text={dialogError} />
               <div className="mt-4 flex flex-wrap justify-end gap-2">
                 <Button tone="secondary" disabled={saving} onClick={closeDialog}>
                   {say("Keep order", "不取消")}
                 </Button>
-                <Button testId="cancel-order-preview-button" tone="secondary" disabled={saving} onClick={() => void previewCancellation()}>
-                  {say("Preview", "预览")}
-                </Button>
-                <Button testId="confirm-cancel-order" disabled={!cancelPreview?.allowed || !cancelReason.trim() || saving} onClick={() => void cancelOrder()}>
+                <Button testId="confirm-cancel-order" tone="danger" disabled={refused || saving} onClick={() => void execute()}>
                   {saving ? say("Cancelling…", "正在取消…") : say("Cancel order", "取消订单")}
                 </Button>
               </div>
@@ -2852,8 +2808,8 @@ function OrderDetail({ id }: { id: string }) {
               <p className="text-sm text-slate-600">
                 {intent === "ship_all"
                   ? say(
-                      `One shipment for everything reserved and not yet on a shipment: ${bulk?.ship?.length || 0} lines. Its number is assigned when you save.`,
-                      `为已预留且尚未发货的库存创建一张发货单，共 ${bulk?.ship?.length || 0} 行。保存时自动生成单号。`,
+                      `One shipment for everything reserved and not yet on a shipment: ${bulk?.ship?.length || 0} lines.`,
+                      `为已预留且尚未发货的库存创建一张发货单，共 ${bulk?.ship?.length || 0} 行。`,
                     )
                   : say(
                       "Each open line is reserved from the stock you may use, from the largest balance first.",
@@ -2890,17 +2846,18 @@ function OrderDetail({ id }: { id: string }) {
                 </p>
               )}
               {preview ? (
-                <PreviewView preview={preview} lookup={previewLookup} explain={availabilityIssue} />
+                <PreviewView preview={preview} current={live.current} lookup={previewLookup} explain={availabilityIssue} />
               ) : (
-                <p className="mt-3 text-xs text-slate-500">{say("Checking with the server…", "正在由服务器核对…")}</p>
+                !dialogError && <Checking />
               )}
+              <DialogProblem text={dialogError} />
               <div className="mt-4 flex flex-wrap justify-end gap-2">
                 <Button tone="secondary" testId="outbound-dialog-cancel" disabled={saving} onClick={closeDialog}>
                   {say("Cancel", "取消")}
                 </Button>
                 <Button
                   testId={intent === "ship_all" ? "confirm-ship-all" : "confirm-reserve-all"}
-                  disabled={!preview?.allowed || saving}
+                  disabled={refused || saving}
                   onClick={() => void execute()}
                 >
                   {saving ? copy("处理中…") : intent === "ship_all" ? say("Create shipment", "创建发货单") : say("Reserve", "确认预留")}
@@ -2956,6 +2913,7 @@ function OrderDetail({ id }: { id: string }) {
                   />
                 </div>
               )}
+              <DialogProblem text={dialogError} />
               <div className="mt-4 flex flex-wrap justify-end gap-2">
                 <Button tone="secondary" disabled={saving} onClick={closeDialog}>
                   {say("Cancel", "取消")}
@@ -2972,6 +2930,7 @@ function OrderDetail({ id }: { id: string }) {
                   {copy("订单行")}
                   <select
                     aria-label={copy("销售订单行")}
+                    {...invalid("line")}
                     className="mt-1 w-full rounded-lg border p-2"
                     value={selectedLineId}
                     onChange={(e) => chooseLine(e.target.value)}
@@ -2986,6 +2945,7 @@ function OrderDetail({ id }: { id: string }) {
                   {chosenLineFacts && (
                     <span className="mt-1 block text-xs text-slate-500" data-testid="dialog-line-facts">{chosenLineFacts}</span>
                   )}
+                  <FieldIssue field="line" text={fieldIssue.line} />
                 </label>
               )}
               {intent === "reserve" && (
@@ -2993,6 +2953,7 @@ function OrderDetail({ id }: { id: string }) {
                   {copy("仓库 / 库位")}
                   <select
                     aria-label={copy("库存余额")}
+                    {...invalid("balance")}
                     className="mt-1 w-full rounded-lg border p-2"
                     value={selectedBalanceId}
                     onChange={(e) => chooseBalance(e.target.value)}
@@ -3007,6 +2968,7 @@ function OrderDetail({ id }: { id: string }) {
                   {chosenBalanceFacts && (
                     <span className="mt-1 block text-xs text-slate-500" data-testid="dialog-balance-facts">{chosenBalanceFacts}</span>
                   )}
+                  <FieldIssue field="balance" text={fieldIssue.balance} />
                 </label>
               )}
               {(intent === "release" || intent === "shipment") && (
@@ -3014,6 +2976,7 @@ function OrderDetail({ id }: { id: string }) {
                   {copy("预留记录")}
                   <select
                     aria-label={copy("预留记录")}
+                    {...invalid("reservation")}
                     className="mt-1 w-full rounded-lg border p-2"
                     value={selectedReservationId}
                     onChange={(e) => chooseReservation(e.target.value)}
@@ -3028,6 +2991,7 @@ function OrderDetail({ id }: { id: string }) {
                   {chosenReservationFacts && (
                     <span className="mt-1 block text-xs text-slate-500" data-testid="dialog-reservation-facts">{chosenReservationFacts}</span>
                   )}
+                  <FieldIssue field="reservation" text={fieldIssue.reservation} />
                 </label>
               )}
               <label className="mt-3 block text-sm">
@@ -3035,76 +2999,40 @@ function OrderDetail({ id }: { id: string }) {
                 <input
                   aria-label={copy("交易数量")}
                   inputMode="decimal"
-                  aria-invalid={fieldIssue.quantity ? true : undefined}
-                  aria-describedby={fieldIssue.quantity ? "outbound-quantity-error" : undefined}
+                  {...invalid("quantity")}
                   className="mt-1 w-full rounded-lg border p-2"
                   value={quantity}
                   onChange={(e) => {
                     setQuantity(e.target.value);
-                    setPreview(null);
                     setFieldIssue({});
                     setIntentKey(key());
                   }}
                 />
-                {fieldIssue.quantity && (
-                  <span id="outbound-quantity-error" className="mt-1 block text-xs text-red-600" data-testid="outbound-quantity-error">
-                    {fieldIssue.quantity}
-                  </span>
-                )}
+                <FieldIssue field="quantity" text={shownIssue.quantity} />
               </label>
-              {intent === "shipment" && (
-                <p
-                  className="mt-3 rounded-lg bg-slate-50 p-2 text-sm text-slate-600"
-                  data-testid="shipment-number-on-save"
-                >
-                  {say("Shipment number: assigned when you save", "发货单号：保存时自动生成")}
-                </p>
-              )}
               {intent === "release" && (
-                <label className="mt-3 block text-sm">
-                  {copy("原因")}
-                  <input
-                    aria-label={copy("释放原因")}
-                    placeholder={say("For example: the customer changed the date", "例如：客户改了交期")}
-                    aria-invalid={fieldIssue.reason ? true : undefined}
-                    aria-describedby={fieldIssue.reason ? "outbound-reason-error" : undefined}
-                    className="mt-1 w-full rounded-lg border p-2"
-                    value={reason}
-                    onChange={(e) => {
-                      setReason(e.target.value);
-                      setPreview(null);
-                      setFieldIssue({});
-                      setIntentKey(key());
-                    }}
-                  />
-                  {fieldIssue.reason && (
-                    <span id="outbound-reason-error" className="mt-1 block text-xs text-red-600">
-                      {fieldIssue.reason}
-                    </span>
-                  )}
-                </label>
+                <ReasonField
+                  label={copy("释放原因")}
+                  placeholder={say("For example: the customer changed the date", "例如：客户改了交期")}
+                  value={reason}
+                  issue={fieldIssue.reason}
+                  onChange={(next) => { setReason(next); setFieldIssue({}); setIntentKey(key()); }}
+                />
               )}
               {preview ? (
-                <PreviewView preview={preview} lookup={previewLookup} explain={availabilityIssue} />
+                <PreviewView preview={preview} current={live.current} lookup={previewLookup} explain={availabilityIssue} />
               ) : (
-                <p className="mt-3 text-xs text-slate-500">{previewHint()}</p>
+                asking && !dialogError && <Checking />
               )}
+              <DialogProblem text={dialogError} />
               {/* Buttons on the right, the action last (formLayout.tsx). */}
               <div className="mt-4 flex flex-wrap justify-end gap-2">
                 <Button tone="secondary" testId="outbound-dialog-cancel" disabled={saving} onClick={closeDialog}>
                   {say("Cancel", "取消")}
                 </Button>
                 <Button
-                  testId="outbound-preview"
-                  tone="secondary"
-                  disabled={saving}
-                  onClick={() => void loadPreview()}
-                >
-                  {say("Preview", "预览")}
-                </Button>
-                <Button
                   testId="confirm-outbound-action"
-                  disabled={!preview?.allowed || saving}
+                  disabled={refused || saving}
                   onClick={() => void execute()}
                 >
                   {saving
@@ -3405,8 +3333,6 @@ function ShipmentDetail({ id }: { id: string }) {
   const [data, setData] = useState<ShipmentWorkbench | null>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
-    [preview, setPreview] = useState<Preview | null>(null),
-    [previewing, setPreviewing] = useState(false),
     [intent, setIntent] = useState(""),
     [intentKey, setIntentKey] = useState(""),
     // Typed by the person: no prefilled reason, which would be taken before
@@ -3415,6 +3341,8 @@ function ShipmentDetail({ id }: { id: string }) {
     [reasonIssue, setReasonIssue] = useState(""),
     [openRecord, setOpenRecord] = useState(""),
     [saving, setSaving] = useState(false);
+  const inFlight = useRef(false),
+    dialogRef = useRef<HTMLDivElement>(null);
   // The breadcrumb names the shipment by its number (DN-…), not "Shipment workbench".
   useDetailCrumb(data?.shipment.shipmentNumber);
   const refresh = useCallback(async () => {
@@ -3435,52 +3363,46 @@ function ShipmentDetail({ id }: { id: string }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  // Posting needs no input, so its dialog is one confirmation: the server's
-  // preview is read as it opens and says what will move. Reversing and
-  // cancelling ask for a reason first.
+  // Each dialog is one confirmation: what the server says will move is read as
+  // it opens. Reversing and cancelling also ask for a reason.
   function start(x: string) {
     setIntent(x);
     setIntentKey(key());
-    setPreview(null);
     setReason("");
     setReasonIssue("");
-    if (x === "post") void loadPreview("post");
+    setError("");
   }
   function close() {
     setIntent("");
-    setPreview(null);
     setReasonIssue("");
+    setError("");
   }
-  async function loadPreview(forIntent = intent) {
-    if (forIntent !== "post" && !reason.trim()) {
+  const live = useLivePreview<Preview>(data && intent && [id, data.shipment.version, intent], () =>
+    apiJson(`/api/sales/shipments/${encodeURIComponent(id)}/${intent}-preview`, {
+      method: "POST",
+      body: JSON.stringify(intent === "post" ? {} : { reason: REASON_TO_COME }),
+    }),
+  );
+  const refused = live.current && live.preview?.allowed === false,
+    dialogError = error || (live.problem ? message(live.problem) : "");
+  async function execute() {
+    if (!data || inFlight.current) return;
+    if (intent !== "post" && !reason.trim()) {
       setReasonIssue(
-        forIntent === "reverse"
+        intent === "reverse"
           ? say("Enter why the shipment is reversed.", "请输入冲销原因。")
           : say("Enter why the draft is cancelled.", "请输入取消原因。"),
       );
+      focusFirstInvalid(dialogRef.current);
       return;
     }
-    setPreviewing(true);
-    try {
-      setPreview(
-        await apiJson(
-          `/api/sales/shipments/${encodeURIComponent(id)}/${forIntent}-preview`,
-          {
-            method: "POST",
-            body: JSON.stringify(forIntent === "post" ? {} : { reason: reason.trim() }),
-          },
-        ),
-      );
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setPreviewing(false);
-    }
-  }
-  async function execute() {
-    if (!data || !preview) return;
+    inFlight.current = true;
     setSaving(true);
+    setError("");
     try {
+      // Refused, or not to be read: the dialog says why.
+      const plan = await live.read().catch(() => null);
+      if (!plan?.allowed) return;
       await apiJson(
         `/api/sales/shipments/${encodeURIComponent(id)}/${intent}`,
         {
@@ -3501,15 +3423,15 @@ function ShipmentDetail({ id }: { id: string }) {
             : say(`Shipment draft ${number} cancelled`, `发货草稿 ${number} 已取消`),
       );
       setIntent("");
-      setPreview(null);
       await refresh();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        setPreview(null);
         await refresh();
+        live.forget();
       }
       setError(message(e));
     } finally {
+      inFlight.current = false;
       setSaving(false);
     }
   }
@@ -3645,7 +3567,8 @@ function ShipmentDetail({ id }: { id: string }) {
     );
   return (
     <div className="space-y-4" data-testid="shipment-workbench">
-      {error && (
+      {/* With a dialog open, what went wrong is said in the dialog. */}
+      {error && !intent && (
         <div role="alert" className="rounded-lg bg-red-50 p-3 text-red-700">
           {copy(error)}
         </div>
@@ -3758,57 +3681,36 @@ function ShipmentDetail({ id }: { id: string }) {
                 : say("Cancel shipment draft", "取消发货草稿")
           }
           onClose={close}
+          innerRef={dialogRef}
         >
-          {intent !== "post" && (
-            <label className="block text-sm">
-              {copy("原因")}
-              <input
-                aria-label={copy("操作原因")}
-                placeholder={
-                  intent === "reverse"
-                    ? say("For example: wrong items picked", "例如：拣错了货")
-                    : say("For example: the customer asked to wait", "例如：客户要求暂缓发货")
-                }
-                aria-invalid={reasonIssue ? true : undefined}
-                aria-describedby={reasonIssue ? "shipment-reason-error" : undefined}
-                className="mt-1 w-full rounded-lg border p-2"
-                value={reason}
-                onChange={(e) => {
-                  setReason(e.target.value);
-                  setReasonIssue("");
-                  setPreview(null);
-                }}
-              />
-              {reasonIssue && (
-                <span id="shipment-reason-error" className="mt-1 block text-xs text-red-600">
-                  {reasonIssue}
-                </span>
-              )}
-            </label>
-          )}
-          {preview ? (
-            <PreviewView preview={preview} lookup={previewLookup} />
-          ) : intent === "post" ? (
-            <p className="mt-3 text-xs text-slate-500" data-testid="shipment-post-checking">
-              {previewing ? say("Checking what posting will move…", "正在核对过账将变动的库存…") : ""}
-            </p>
+          {live.preview ? (
+            <PreviewView preview={live.preview} current={live.current} lookup={previewLookup} />
           ) : (
-            <p className="mt-3 text-xs text-slate-500">{previewHint()}</p>
+            !dialogError && <Checking />
           )}
+          {intent !== "post" && (
+            <ReasonField
+              label={copy("操作原因")}
+              placeholder={
+                intent === "reverse"
+                  ? say("For example: wrong items picked", "例如：拣错了货")
+                  : say("For example: the customer asked to wait", "例如：客户要求暂缓发货")
+              }
+              value={reason}
+              issue={reasonIssue}
+              onChange={(next) => { setReason(next); setReasonIssue(""); setIntentKey(key()); }}
+            />
+          )}
+          <DialogProblem text={dialogError} />
           {/* Buttons on the right, the action last (formLayout.tsx). */}
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button tone="secondary" testId="shipment-dialog-cancel" disabled={saving} onClick={close}>
               {intent === "cancel" ? say("Keep draft", "保留草稿") : say("Cancel", "取消")}
             </Button>
-            {intent !== "post" && (
-              <Button tone="secondary" testId="shipment-preview" disabled={saving || previewing} onClick={() => void loadPreview()}>
-                {say("Preview", "预览")}
-              </Button>
-            )}
             <Button
               testId="confirm-shipment-action"
               tone={intent === "reverse" ? "danger" : "primary"}
-              disabled={!preview?.allowed || saving}
+              disabled={refused || saving}
               onClick={() => void execute()}
             >
               {saving
@@ -3990,64 +3892,98 @@ function Timeline({
     </div>
   );
 }
-const previewHint = () =>
-  say("Preview first to see what will change.", "请先预览，查看将发生的变更。");
-// What the server's preview will do, in plain sentences built from the
-// preview itself. Why it is blocked, when it is. The impact counts stay
-// available under "Technical details".
-function PreviewView({
-  preview,
-  lookup,
-  explain,
-}: {
-  preview: Preview;
-  lookup: OutboundPreviewLookup;
+// A preview changes nothing and says the same whatever the reason is; the
+// server only wants one there. The action itself sends the person's own words.
+const REASON_TO_COME = "-";
+type DialogIssue = { line?: string; balance?: string; reservation?: string; quantity?: string; reason?: string };
+const issueId = (field: keyof DialogIssue) => `outbound-${field}-error`;
+const FieldIssue = ({ field, text }: { field: keyof DialogIssue; text?: string }) =>
+  text ? <span id={issueId(field)} className="mt-1 block text-xs text-red-600" data-testid={issueId(field)}>{text}</span> : null;
+// What went wrong while a dialog is open, said in the dialog.
+const DialogProblem = ({ text }: { text: string }) =>
+  text ? <p role="alert" className="mt-3 text-sm text-red-700">{copy(text)}</p> : null;
+const Checking = () => <p className="mt-3 text-sm text-slate-500">{say("Checking…", "正在核对…")}</p>;
+function ReasonField({ label, value, issue, placeholder, testId, onChange }: { label: string; value: string; issue?: string; placeholder: string; testId?: string; onChange: (next: string) => void }) {
+  return (
+    <label className="mt-3 block text-sm">
+      {copy("原因")}
+      <input
+        data-testid={testId}
+        aria-label={label}
+        placeholder={placeholder}
+        aria-invalid={issue ? true : undefined}
+        aria-describedby={issue ? issueId("reason") : undefined}
+        className="mt-1 w-full rounded-lg border p-2"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <FieldIssue field="reason" text={issue} />
+    </label>
+  );
+}
+// What an action will do, or why it can't be done. Paler while a newer answer
+// is on its way.
+function WillHappen({ allowed, current, issues, explain, testId, children }: {
+  allowed: boolean;
+  current: boolean;
+  issues: Array<{ code: string; message: string }>;
   // A sentence after a blocking issue, with the figures it is about.
   explain?: (issue: { code: string; message: string }) => string;
+  testId: string;
+  children: React.ReactNode;
 }) {
-  const sentences = outboundPreviewSentences(activeLanguage, preview, lookup);
   return (
-    <div
-      data-testid="outbound-preview-result"
-      className="mt-3 text-sm"
-    >
+    <div data-testid={testId} aria-live="polite" aria-busy={!current} className={`mt-3 text-sm transition-opacity duration-150 ${current ? "" : "opacity-50"}`}>
       <div className="font-semibold">
-        {preview.allowed ? say("What will happen", "将发生的变更") : say("This can't be done yet", "暂时无法执行")}
+        {allowed ? say("What will happen", "将发生的变更") : say("This can't be done", "无法执行")}
       </div>
-      {preview.blockingIssues.map((x, i) => (
+      {issues.map((x, i) => (
         <div className="mt-1 text-red-700" key={`${x.code}-${i}`} data-testid="outbound-preview-issue">
           {issueMessage(x)}
           {explain?.(x) ? ` ${explain(x)}` : ""}
         </div>
       ))}
-      {sentences.map((sentence, i) => (
+      {children}
+    </div>
+  );
+}
+// The server's preview in plain sentences (outboundPreviewText.ts).
+function PreviewView({ preview, current, lookup, explain }: {
+  preview: Preview;
+  current: boolean;
+  lookup: OutboundPreviewLookup;
+  explain?: (issue: { code: string; message: string }) => string;
+}) {
+  return (
+    <WillHappen testId="outbound-preview-result" allowed={preview.allowed} current={current} issues={preview.blockingIssues} explain={explain}>
+      {outboundPreviewSentences(activeLanguage, preview, lookup).map((sentence, i) => (
         <p className="mt-1" data-testid="outbound-preview-sentence" key={i}>
           {sentence}
         </p>
       ))}
-      <details className="mt-2 text-xs text-slate-500">
-        <summary className="cursor-pointer">{say("Technical details", "技术细节")}</summary>
-        <div className="mt-1">
-          {say(
-            "Stock balances changed {b} · Reservations changed {r} · Order lines changed {l}",
-            "库存余额变更 {b} · 预留变更 {r} · 订单行变更 {l}",
-          )
-            .replace("{b}", String(preview.balanceImpacts.length))
-            .replace("{r}", String(preview.reservationImpacts.length))
-            .replace("{l}", String(preview.salesOrderLineImpacts.length))}
-        </div>
-      </details>
-    </div>
+    </WillHappen>
   );
+}
+// What cancelling an order undoes.
+function cancellationSentences(plan: CancellationPreview): string[] {
+  if (!plan.allowed) return [];
+  const drafts = plan.shipmentImpacts.length;
+  const sentences = [
+    hasQuantity(plan.releasedQuantity) && say(`Releases the stock reserved for this order (${formatQuantity(plan.releasedQuantity)}).`, `释放该订单已预留的库存（${formatQuantity(plan.releasedQuantity)}）。`),
+    drafts > 0 && say(`Cancels ${drafts} unposted ${drafts === 1 ? "shipment" : "shipments"}.`, `取消 ${drafts} 张未过账的发货单。`),
+  ].filter(Boolean) as string[];
+  return sentences.length ? sentences : [say("Nothing is reserved or shipped for this order.", "该订单没有预留，也没有发货。")];
 }
 function ActionDialog({
   title,
   children,
   onClose,
+  innerRef,
 }: {
   title: string;
   children: React.ReactNode;
   onClose: () => void;
+  innerRef?: React.Ref<HTMLDivElement>;
 }) {
   useEffect(() => {
     const close = (e: KeyboardEvent) => {
@@ -4063,7 +3999,7 @@ function ActionDialog({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="fc-dialog-enter max-h-[90vh] w-full max-w-xl overflow-auto rounded-xl bg-white p-5 shadow-xl">
+      <div ref={innerRef} className="fc-dialog-enter max-h-[90vh] w-full max-w-xl overflow-auto rounded-xl bg-white p-5 shadow-xl">
         <div className="mb-4 flex items-start justify-between gap-3">
           <h2 className="font-semibold">{title}</h2>
           {/* A 36 px target, not just the glyph. */}

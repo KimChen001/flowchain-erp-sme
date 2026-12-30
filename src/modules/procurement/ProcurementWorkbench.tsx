@@ -16,6 +16,7 @@ import { QUEUES, daysBetween, heldInvoiceRows, inWorkQueue, workQueueCount, type
 import { useI18n } from "../../i18n/I18n";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { formatCalendarDay, formatLocaleAmount, todayInTimeZone } from "../../lib/format";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Rows to a page, as on the purchase order list (design audit U-14).
 const PAGE_SIZE = 50;
@@ -134,9 +135,9 @@ export function ProcurementWorkbench(_props: { onNavigate?: ProcurementNavigate 
   // never holds up the work queue; null while unread or when it failed.
   const [reorder, setReorder] = useState<ReorderCounts | null>(null);
   const canOpenReorder = canOpenRoute("inventory:reorder");
-  const [query, setQuery] = useState("");
-  const [type, setType] = useState("");
-  const [status, setStatus] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
+  const [type, setType] = usePlaceState("type", "");
+  const [status, setStatus] = usePlaceState("status", "");
   const queueParam = searchParams.get("queue") as Queue | null;
   const queue: Queue = queueParam && QUEUES.includes(queueParam) ? queueParam : "all";
   const setQueue = (next: Queue) => {

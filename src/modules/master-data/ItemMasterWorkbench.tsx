@@ -7,6 +7,7 @@ import { ListPager, usePagedRows } from "../procurement/listPaging";
 const ITEM_PAGE_SIZE = 50;
 import { AlertCircle, ArrowLeft, CheckCircle2, Package, Pencil, Plus, Truck } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { toast } from "sonner";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
@@ -37,6 +38,7 @@ import { ItemForm, type ItemDraft } from "./ItemForm";
 import { problemsOf, type FormProblem } from "./formProblems";
 import { ITEM_FIELDS } from "./itemFields";
 import { taxCodeOptions as taxCodeOptionsOf, warehouseOptions as warehouseOptionsOf, type LinkedOption } from "./linkedFieldOptions";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 export type MasterItem = {
   itemId: string;
@@ -228,7 +230,7 @@ export default function ItemMasterWorkbench({
   const [saving, setSaving] = useState(false);
   const [problems, setProblems] = useState<FormProblem[]>([]);
   const startEditing = (item: MasterItem | null) => { setProblems([]); const draft = item ? draftOf(item) : { ...EMPTY_DRAFT }; setEditing(draft); setEditingFrom(item ? draft : null); };
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
   const [searchParams, setSearchParams] = useSearchParams();
   const status = searchParams.get("status") || "";
   const gap = searchParams.get("gap") || "";
@@ -238,8 +240,8 @@ export default function ItemMasterWorkbench({
     setSearchParams(params, { replace: true });
   };
   const setStatus = (value: string) => setParam("status", value);
-  const [type, setType] = useState("");
-  const [category, setCategory] = useState("");
+  const [type, setType] = usePlaceState("type", "");
+  const [category, setCategory] = usePlaceState("category", "");
   const [error, setError] = useState("");
   const load = async () => {
     const result = await apiJson<{ items: MasterItem[] }>(
@@ -464,18 +466,22 @@ export default function ItemMasterWorkbench({
             <option value="inactive">{copy("Inactive")}</option>
           </select>
         </Field>
-        <Field label={copy("Type")}>
-          <select aria-label={copy("Filter by type")} value={type} onChange={(e) => setType(e.target.value)} style={inputStyle}>
-            <option value="">{copy("All types")}</option>
-            {types.map((code) => <option key={code} value={code}>{typeLabel(code)}</option>)}
-          </select>
-        </Field>
-        <Field label={copy("Category")}>
-          <select aria-label={copy("Filter by category")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
-            <option value="">{copy("All categories")}</option>
-            {categories.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </Field>
+        {worthFiltering(items.map((item) => item.itemType), type) ? (
+          <Field label={copy("Type")}>
+            <select aria-label={copy("Filter by type")} value={type} onChange={(e) => setType(e.target.value)} style={inputStyle}>
+              <option value="">{copy("All types")}</option>
+              {types.map((code) => <option key={code} value={code}>{typeLabel(code)}</option>)}
+            </select>
+          </Field>
+        ) : null}
+        {worthFiltering(items.map((item) => item.category), category) ? (
+          <Field label={copy("Category")}>
+            <select aria-label={copy("Filter by category")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
+              <option value="">{copy("All categories")}</option>
+              {categories.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </Field>
+        ) : null}
         <Field label={copy("Setup gap")}>
           <select aria-label={copy("Filter by setup gap")} value={gap} onChange={(e) => setParam("gap", e.target.value)} style={inputStyle}>
             <option value="">{copy("All items")}</option>

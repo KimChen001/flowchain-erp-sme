@@ -52,6 +52,36 @@ const definitions = [
 function nested(row, key) { return key.split('.').reduce((value, part) => value?.[part], row) }
 
 export function searchRuntimeBusinessContext(context, query, { limit = 15 } = {}) {
+  return searchMatches(context, query).slice(0, Math.max(1, Math.min(100, Number(limit) || 15)))
+}
+
+// The search panel's read: the best few of each kind, so one kind with many
+// matches (every stock row of a common word) never hides the others. `more`
+// names the kinds that have more than are listed. A stock row is left out
+// where its item is listed too: the item's page shows its stock. A record
+// whose name has the words comes before one that only mentions them, and of
+// documents that match alike the newest number comes first.
+export function searchRuntimeByKind(context, query, { perKind = 5 } = {}) {
+  const most = Math.max(1, Math.min(20, Number(perKind) || 5))
+  const wanted = lower(query)
+  const byName = row => [row.label, row.code].some(value => lower(value).includes(wanted) || looseMatch(lower(value), wanted))
+  const matches = searchMatches(context, query)
+    .map(row => (row.score < 90 && byName(row) ? { ...row, score: row.score + 10 } : row))
+    .sort((a, b) => b.score - a.score || (b.number || '').localeCompare(a.number || '') || a.label.localeCompare(b.label))
+  const items = new Set(matches.filter(row => row.type === 'item').flatMap(row => [row.code, row.entityId]).filter(Boolean))
+  const kinds = new Map()
+  for (const row of matches) {
+    if (row.type === 'inventory_item' && items.has(row.code || row.entityId)) continue
+    if (!kinds.has(row.type)) kinds.set(row.type, [])
+    kinds.get(row.type).push(row)
+  }
+  return {
+    results: [...kinds.values()].flatMap(rows => rows.slice(0, most)),
+    more: [...kinds].filter(([, rows]) => rows.length > most).map(([type]) => type),
+  }
+}
+
+function searchMatches(context, query) {
   const normalized = lower(query)
   if (!normalized) return []
   const results = []
@@ -92,5 +122,5 @@ export function searchRuntimeBusinessContext(context, query, { limit = 15 } = {}
       })
     }
   }
-  return results.sort((a, b) => b.score - a.score || a.entityId.localeCompare(b.entityId)).slice(0, Math.max(1, Math.min(100, Number(limit) || 15)))
+  return results.sort((a, b) => b.score - a.score || a.entityId.localeCompare(b.entityId))
 }

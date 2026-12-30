@@ -2,6 +2,11 @@ import { authorizeMutation } from '../domain/mutation-authorization.mjs'
 import { can } from '../auth/authorization-service.mjs'
 import { resolveProvisionedActor } from '../domain/pilot-identity.mjs'
 import { getPrismaClient } from '../persistence/prisma-client.mjs'
+import { capabilityForEnvironment } from '../domain/capability-registry.mjs'
+import { reportReadAccessFor } from '../domain/report-read-access.mjs'
+import { readSalesOrderCover } from '../domain/sales-order-cover.mjs'
+import { tenantCalendarDay } from '../domain/tenant-calendar-day.mjs'
+import { readTenantTimezone } from '../domain/tenant-timezone.mjs'
 
 // The signed-in actor with its permissions: the session identity when it
 // already carries a resolved authorization context, else the provisioned user.
@@ -19,6 +24,9 @@ function query(url) {
   return { q: value('q'), sku: value('sku'), status: value('status'), risk: value('risk'), orderStatus: value('orderStatus'), sort: value('sort'), offset: value('offset'), limit: value('limit') }
 }
 
+// An id as the address carries it; a broken escape finds no order.
+const orderKey = (value) => { try { return decodeURIComponent(value) } catch { return '' } }
+
 export async function handleSalesDemandRoute(ctx) {
   const { req, res, url, send } = ctx
   const repository = ctx.repositories?.salesOrders
@@ -29,8 +37,9 @@ export async function handleSalesDemandRoute(ctx) {
   }
   const filters = () => ({ ...query(url), tenantId: ctx.identity.tenantId })
   // Every sales-demand read returns customer orders, so it needs sales_order.read.
+  let actor
   if (req.method === 'GET') {
-    const actor = await actorFor(ctx)
+    actor = await actorFor(ctx)
     if (!can({ actor, permission: 'sales_order.read', tenantId: actor.tenantId })) {
       send(res, 403, { code: 'PERMISSION_DENIED', message: 'Your role cannot view sales orders.', details: { permission: 'sales_order.read' } })
       return true
@@ -61,6 +70,22 @@ export async function handleSalesDemandRoute(ctx) {
       capability: 'sales-order-lifecycle',
       limitations: ['legacy_sales_demand_mutation_removed'],
     })
+    return true
+  }
+  // What can fill the order's short lines: stock, then purchase orders
+  // (sales-order-cover.mjs), each only for a reader who may see it.
+  const cover = url.pathname.match(/^\/api\/sales-demand\/orders\/([^/]+)\/cover$/)
+  if (req.method === 'GET' && cover) {
+    const env = ctx.env || process.env
+    const order = await repository.getOrder(orderKey(cover[1]), { tenantId: ctx.identity.tenantId })
+    if (!order) {
+      send(res, 404, { code: 'SALES_ORDER_NOT_FOUND', message: 'Sales order was not found.' })
+      return true
+    }
+    const prisma = ctx.outboundPrisma || await getPrismaClient(env)
+    const today = tenantCalendarDay(new Date(), await readTenantTimezone(ctx))
+    const reservationEnabled = capabilityForEnvironment('sales-reservation', env)?.enabled === true
+    send(res, 200, await readSalesOrderCover({ prisma, actor, access: reportReadAccessFor(actor), order, today, reservationEnabled }))
     return true
   }
   const match = url.pathname.match(/^\/api\/sales-demand\/orders\/([^/]+)$/)

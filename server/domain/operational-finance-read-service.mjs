@@ -333,6 +333,20 @@ export function createOperationalFinanceReadService({
     return approverStanding(prisma, current, (permission) => can({ actor: current, permission, tenantId: current.tenantId }), ["supplier_invoice"]);
   }
 
+  // An invoice stores the ids of its purchase order and its receipt; people
+  // search by the numbers the list shows for them.
+  async function invoiceDocumentsWhere(search, current) {
+    const receiptsVisible = can({ actor: current, permission: "receiving.read", tenantId: current.tenantId });
+    const [orders, receipts] = await Promise.all([
+      prisma.purchaseOrder.findMany({ where: { tenantId: current.tenantId, OR: [{ number: containsText(search) }, { importedNumber: containsText(search) }] }, select: { id: true } }),
+      receiptsVisible ? prisma.receivingDocument.findMany({ where: { tenantId: current.tenantId, documentNumber: containsText(search) }, select: { id: true } }) : [],
+    ]);
+    return [
+      ...(orders.length ? [{ relatedPoId: { in: orders.map((row) => row.id) } }] : []),
+      ...(receipts.length ? [{ relatedGrnId: { in: receipts.map((row) => row.id) } }] : []),
+    ];
+  }
+
   async function listSupplierInvoices(query, context) {
     const current = await actor(context);
     assertRead(current, "finance.supplier_invoice.read");
@@ -365,8 +379,10 @@ export function createOperationalFinanceReadService({
           ? {
               OR: [
                 { invoiceNumber: containsText(search) },
-                { supplierName: containsText(search) },
+                // The supplier's name is searched only by a role that may see it.
+                ...(partnerVisible ? [{ supplierName: containsText(search) }] : []),
                 { relatedPoId: containsText(search) },
+                ...(await invoiceDocumentsWhere(search, current)),
               ],
             }
           : {},

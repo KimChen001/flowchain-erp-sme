@@ -232,7 +232,10 @@ test("authorized user records an explicit reviewed award from the exact quotatio
   await choose("LOCAL-DEMO-SUP-001").click();
   await expect(choose("LOCAL-DEMO-SUP-001")).toHaveAttribute("aria-pressed", "true");
   await expect(panel).toContainText("Acme Components");
-  await expect(panel.getByTestId("record-rfq-award")).toBeDisabled();
+  // Without a reason nothing is asked or sent: the field says what is missing.
+  await panel.getByTestId("record-rfq-award").click();
+  await expect(panel).toContainText(/Say why you chose this quote|请说明选择这份报价的理由/);
+  await expect(panel.getByLabel(/Decision reason|决定理由/)).toBeFocused();
   await panel.getByLabel(/Decision reason|决定理由/).fill("Best reviewed balance of price, lead time, and delivery risk.");
   await panel.getByTestId("record-rfq-award").click();
   await page.getByTestId("confirm-dialog-confirm").click();
@@ -284,6 +287,30 @@ test("RFQ list and comparison use English when the user selects English", async 
   // The page has the facts and the award, no notes about itself.
   await expect(comparison).not.toContainText(/About this comparison|does not rank|not a recommendation|Read-only/);
   await expect(comparison).not.toContainText(/供应商报价|比较报价|付款条款|选择|授标/);
+});
+
+test("an expired quote says so, can still be chosen, and comes with a note asking whether it stands", async ({ page, request }) => {
+  await login(page, request);
+  const issues = collectRuntimeIssues(page);
+  const quoteOf = "LOCAL-DEMO-SUP-001";
+  const rfqId = "LOCAL-DEMO-RFQ-COMPARISON-MIXED";
+  await page.route(`**${exactComparisonPath(rfqId)}`, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const quote of body.responses) if (quote.supplierId === quoteOf) quote.latestRevision.validUntil = "2026-01-15T00:00:00.000Z";
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(`/app/procurement/rfq/${rfqId}/comparison`);
+  const row = page.getByTestId("rfq-comparison-valid");
+  await expect(row.getByTestId(`rfq-comparison-expired-${quoteOf}`)).toHaveText(/^(Expired Jan 15, 2026|Jan 15, 2026 已过期)$/);
+  await expect(row.getByTestId(/^rfq-comparison-expired-/)).toHaveCount(1);
+  await expect(row.getByTestId(`rfq-ask-still-valid-${quoteOf}`)).toHaveAttribute("data-note", /Jan 15, 2026[\s\S]*(quoted at|报价) /);
+  await page.getByTestId(`rfq-comparison-choose-${quoteOf}`).click();
+  const panel = page.getByTestId("rfq-award-decision");
+  await expect(panel.getByTestId("rfq-award-expired")).toContainText("Jan 15, 2026");
+  await panel.getByLabel(/Decision reason|决定理由/).fill("The supplier confirmed the price by phone.");
+  await expect(panel.getByTestId("record-rfq-award")).toBeEnabled();
+  expect(issues).toEqual([]);
 });
 
 test("the price list's MOQ shows under a quoted line and marks a quote for less", async ({ page, request }) => {

@@ -3,8 +3,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from '../../src/modules/sales/salesOrderStatus.ts'
 import { outboundOrderStatuses } from './outbound-transaction-policy.mjs'
+import { salesOrderStageWhere } from './sales-order-stage.mjs'
+import { createSalesOrderReadService } from './sales-order-workbench-service.mjs'
 
 const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
+const identity = { authenticated: true, tenantId: 'T', userId: 'U', role: 'manager' }
 const order = (workflowStatus, reservationStatus, fulfillmentStatus) => ({ workflowStatus, reservationStatus, fulfillmentStatus })
 const label = (statuses, language = 0) => SALES_ORDER_STAGES[salesOrderStage(statuses)].label[language]
 const hint = (statuses) => salesOrderStageHint(statuses)?.[0] ?? null
@@ -74,4 +77,51 @@ test('the sales order list follows the purchase order list: one status column, a
   // The Shipment risks card: "3,548 / Sales orders", the list's own term.
   assert.match(sales, /label=\{say\("Sales orders", "销售订单"\)\} value=\{figure\(summary\?\.totalOrders, qty\)\}/)
   assert.doesNotMatch(sales, /"Customer order"/)
+})
+
+// Whether a stored order is one a database filter selects.
+const selects = (where, statuses) => Object.entries(where).every(([field, rule]) => {
+  if (typeof rule === 'string') return statuses[field] === rule
+  if (rule.notIn) return !rule.notIn.includes(statuses[field])
+  return statuses[field] !== rule.not
+})
+
+test('choosing a status lists exactly the orders that show it', () => {
+  const stages = Object.keys(SALES_ORDER_STAGES)
+  for (const workflow of ['draft', 'confirmed', 'on_hold', 'closed', 'cancelled'])
+    for (const reservation of ['not_reserved', 'partially_reserved', 'fully_reserved'])
+      for (const fulfillment of ['not_fulfilled', 'partially_fulfilled', 'fully_fulfilled']) {
+        const stored = order(workflow, reservation, fulfillment)
+        const shown = salesOrderStage(stored)
+        assert.deepEqual(stages.filter((stage) => selects(salesOrderStageWhere(stage), stored)), [shown], JSON.stringify(stored))
+        // The two that stand for several statuses.
+        assert.equal(selects(salesOrderStageWhere('to_fulfill'), stored), ['confirmed', 'partially_reserved', 'ready_to_ship'].includes(shown))
+        assert.equal(selects(salesOrderStageWhere('unshipped'), stored), ['confirmed', 'partially_reserved', 'ready_to_ship', 'partially_fulfilled'].includes(shown))
+      }
+  for (const none of ['', 'nonsense', 'toString']) assert.equal(salesOrderStageWhere(none), null)
+})
+
+test('the order list reads the status from its address, next to the filters old links still carry', async () => {
+  const seen = []
+  const prisma = {
+    user: { findFirst: async () => ({
+      id: 'U', tenantId: 'T', role: 'manager', status: 'active', rolesAssignedAt: new Date('2026-11-01T00:00:00Z'), warehouseScopes: [],
+      roleAssignments: [{ status: 'active', role: { id: 'R', roleKey: 'sales', name: 'Sales', status: 'active', permissions: [{ permissionCode: 'sales_order.read' }] } }],
+    }) },
+    salesOrder: { count: async ({ where }) => { seen.push(where); return 0 }, findMany: async () => [] },
+  }
+  const ask = async (query) => { await createSalesOrderReadService({ prisma }).listOrders(query, { identity }); return seen.at(-1) }
+  assert.deepEqual((await ask({ status: 'unshipped' })).AND, [salesOrderStageWhere('unshipped')])
+  assert.deepEqual(await ask({ workflowStatus: 'draft' }), { tenantId: 'T', workflowStatus: 'draft' })
+  assert.equal((await ask({ status: 'nonsense' })).AND, undefined)
+})
+
+test('every address that opens the order list on a status names one the list has', () => {
+  const page = read('src/modules/sales/OutboundWorkbench.tsx')
+  const choices = JSON.parse(page.match(/const ORDER_STATUS_CHOICES = (\[[^\]]*\])/)[1])
+  assert.deepEqual([...choices].sort(), [...Object.keys(SALES_ORDER_STAGES), 'to_fulfill'].sort())
+  const links = ['src/modules/sales/OutboundWorkbench.tsx', 'src/modules/overview/Page.tsx', 'server/domain/report-semantic-layer.mjs']
+    .flatMap((file) => [...read(file).matchAll(/(?:\/app\/sales\/orders\?|filter: ")status=(\w+)/g)].map((match) => match[1]))
+  assert.ok(links.length >= 6, String(links))
+  for (const status of links) assert.ok(salesOrderStageWhere(status), status)
 })

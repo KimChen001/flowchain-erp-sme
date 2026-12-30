@@ -137,7 +137,8 @@ test('sales order history is imported closed, counts as demand, and is removed a
     const lifecycle = { enabled: true }
     const page = await createOutboundWorkbenchReadService({ prisma, capabilities: { lifecycle, reservation: lifecycle, shipmentDraft: lifecycle } }).orderWorkbench(short.id, admin)
     assert.deepEqual([page.order.importedHistory, page.order.importedNumber, page.order.orderDate, page.order.remainderClose, page.invoices, page.lines[0].closedQuantity, page.lines[0].fulfilledQuantity], [true, '7702', '2026-11-02', null, null, '10.0000', '90.0000'])
-    assert.deepEqual(Object.entries(page.availableActions).filter(([key, value]) => key.startsWith('can') && value).map(([key]) => key), [])
+    // A copy makes a new order and leaves this one as it was; nothing else is offered.
+    assert.deepEqual(Object.entries(page.availableActions).filter(([key, value]) => key.startsWith('can') && value).map(([key]) => key), ['canCopy'])
     assert.deepEqual([page.reconciliation.status, page.evidence.map((row) => row.title)], ['matched', ['已作为历史订单导入']])
     const eastPage = await createOutboundWorkbenchReadService({ prisma, capabilities: { lifecycle } }).orderWorkbench(short.id, as('sh-east', 'business-specialist'))
     assert.equal(eastPage.lines[0].fulfilledQuantity, '90.0000')

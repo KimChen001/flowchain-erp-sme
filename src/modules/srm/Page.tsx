@@ -1,18 +1,20 @@
 import { useLocation } from "react-router";
 import { SupplierForm, type PaymentTermOption } from "./SupplierForm";
+import { RecordNotes } from "../../components/record/RecordNotes";
 import { useDetailBack } from "../../components/navigation/useDetailBack";
 import { supplierCopy } from "./supplierCopy";
 import { SupplierPerformancePanel, supplierPerformanceTabLabel } from "./supplierPerformance";
 import { SupplierActivityCards } from "./supplierActivity";
 import { SupplierTierPanel, TierChip, type Tier, type TierHistoryRow } from "./SupplierTier";
 import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
-import { sortSuppliersBy, useSupplierMetricCells } from "./supplierMetrics";
+import { sortSuppliersBy, supplierFigures, useSupplierMetricCells } from "./supplierMetrics";
 import { Fragment, useEffect, useState, useRef } from "react";
 import { LoadingRecord } from "../../components/ui/loading";
 import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
 import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { Reveal } from "../../components/motion/Motion";
 import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/ui";
@@ -32,6 +34,7 @@ import { DataImportLink } from "../master-data/DataImportLink";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { SupplierContractsPanel } from "../contracts/SupplierContractsPanel";
 import { contractCopy } from "../contracts/contractCopy";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 type Supplier = {
   id: string;
@@ -188,7 +191,6 @@ export default function SupplierMasterPage({
   onActiveContextChange?: (context: any) => void;
 }) {
   const { language, formatNumber } = useI18n();
-  const { count, spendCell, onTimeCell, otifCell, workspaceCurrency: spendCurrency } = useSupplierMetricCells();
   const poPrice = usePoPrice();
   // A failed request in the interface language, never the server's own words.
   const failure = (reason: unknown) => apiErrorText(reason, language, ["Could not save the change. Try again.", "修改保存失败，请重试。"]);
@@ -218,20 +220,22 @@ export default function SupplierMasterPage({
   const [rows, setRows] = useState<Supplier[]>([]),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(false),
-    [query, setQuery] = useState(""),
-    [status, setStatus] = useState(""),
-    [category, setCategory] = useState(""),
-    [tab, setTab] = useState<ListTab>("all"),
-    [owner, setOwner] = useState(""),
+    [query, setQuery] = usePlaceState("query", ""),
+    [status, setStatus] = usePlaceState("status", ""),
+    [category, setCategory] = usePlaceState("category", ""),
+    [tab, setTab] = usePlaceState<ListTab>("tab", "all"),
+    [owner, setOwner] = usePlaceState("owner", ""),
     [counts, setCounts] = useState<TabCounts | null>(null);
   // Every owner seen so far, for the owner filter.
   const [knownOwners, setKnownOwners] = useState<Array<{ id: string; name: string | null }>>([]);
-  // Metrics for every supplier, read once per page load, not on every search.
+  // Metrics for every supplier, read with the page, on Refresh and after a save, not on every search.
   const [insights, setInsights] = useState<SupplierInsights | null>(null);
+  const [insightsFailed, setInsightsFailed] = useState(false);
+  const { count, spendCell, onTimeCell, otifCell, workspaceCurrency: spendCurrency } = useSupplierMetricCells(supplierFigures(insights, insightsFailed));
   const [sortBy, setSortBy] = useState<"name" | "spend" | "overdue" | "issues">("name");
   const loadInsights = async () => {
-    try { setInsights(await request<SupplierInsights>("/api/master-data/supplier-insights")); }
-    catch { setInsights(null); }
+    try { setInsights(await request<SupplierInsights>("/api/master-data/supplier-insights")); setInsightsFailed(false); }
+    catch { setInsights(null); setInsightsFailed(true); }
   };
   useEffect(() => { loadInsights(); }, []);
   const [detailTab, setDetailTab] = useState<"details" | "performance" | "contracts">("details");
@@ -278,7 +282,7 @@ export default function SupplierMasterPage({
       const next = (data.suppliers || []).map((supplier) => normalizeSupplier(supplier));
       setRows(next);
       setCounts(data.counts || null);
-      setKnownCategories((current) => [...new Set([...current, ...next.flatMap((r) => r.categories || [])])]);
+      setKnownCategories((current) => [...new Set([...current, ...next.flatMap((r) => (r.categories?.length ? r.categories : [""]))])]);
       setKnownOwners((current) => {
         const byId = new Map(current.map((person) => [person.id, person]));
         for (const row of next) if (row.businessOwner) byId.set(row.businessOwner.id, row.businessOwner);
@@ -301,7 +305,7 @@ export default function SupplierMasterPage({
     if (focus?.entityType === "supplier" && focus.entityId)
       openDetail(focus.entityId);
   }, [focus?.at]);
-  const categories = knownCategories;
+  const categories = knownCategories.filter(Boolean);
   const openDetail = async (id: string) => {
     try {
       const { supplier } = await request<{ supplier: Supplier }>(
@@ -403,6 +407,7 @@ export default function SupplierMasterPage({
       // flash between the two.
       await openDetail(result.supplier.id);
       setShowForm(false);
+      loadInsights();
       await load();
     } catch (e: unknown) {
       setFieldErrors(
@@ -532,7 +537,7 @@ export default function SupplierMasterPage({
   const relationFormHistoryKey = selected && writes.items ? priceHistoryKey({ itemId: relationForm.itemId, currency: relationForm.currency || selected.defaultCurrency, supplierId: selected.id }) : "";
   const relationshipHistory = usePriceHistory([...relationships.map(relationshipHistoryKey), relationFormHistoryKey]);
   // One page of supplied items; another supplier starts again at page 1.
-  const suppliedItems = usePagedRows(relationships, SUPPLIED_ITEM_PAGE_SIZE, selected?.id || "");
+  const suppliedItems = usePagedRows(relationships, SUPPLIED_ITEM_PAGE_SIZE, selected?.id || "", "item-page");
   // What is recorded about the supplier; an empty field is left out.
   const recordedFacts = (selected ? [
     ["Short name", selected.shortName],
@@ -614,6 +619,7 @@ export default function SupplierMasterPage({
           {/* What is recorded, in one grid; an empty field is left out. */}
           {recordedFacts.length > 0 && <div className="px-5 py-4"><OverviewFieldGrid fields={recordedFacts} /></div>}
           <SupplierTierPanel supplier={selected} canEdit={writes.suppliers} onChanged={async () => { await openDetail(selected.id); await load(); }} />
+          <RecordNotes type="supplier" id={selected.id} />
           </>}
         />
         <Card className="overflow-hidden">
@@ -790,7 +796,7 @@ export default function SupplierMasterPage({
         activeFilters={[status, category, owner].filter(Boolean).length}
         actions={<>
           <ResetButton onClick={resetFilters} />
-          <RefreshButton onClick={load} />
+          <RefreshButton onClick={() => { load(); loadInsights(); }} />
           <ExportButton onClick={exportSuppliers} />
           <DataImportLink type="suppliers" className={listButtonClass.secondary} />
           {writes.suppliers && <PrimaryButton onClick={startCreate} testId="supplier-new">{copy("新增供应商")}</PrimaryButton>}
@@ -816,14 +822,16 @@ export default function SupplierMasterPage({
               <option value="draft">{copy("草稿")}</option>
             </select>
           </Field>
-          <Field label={copy("经营品类")}>
-            <select aria-label={copy("经营品类筛选")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
-              <option value="">{copy("全部品类")}</option>
-              {categories.map((c) => (
-                <option key={c}>{c}</option>
-              ))}
-            </select>
-          </Field>
+          {worthFiltering(knownCategories, category) ? (
+            <Field label={copy("经营品类")}>
+              <select aria-label={copy("经营品类筛选")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
+                <option value="">{copy("全部品类")}</option>
+                {categories.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </Field>
+          ) : null}
           <Field label={copy("Business owner")}>
             <select
               aria-label={copy("Owner filter")}
@@ -863,6 +871,7 @@ export default function SupplierMasterPage({
             </label>
           </div>
         </div>
+          {insightsFailed && <p role="alert" className="px-4 pt-2 text-xs sm:px-5" style={{ color: A.danger }}>{copy("Indicators could not be loaded. Refresh to try again.")}</p>}
           <div className={tableScrollClass}>
             <table className={`w-full min-w-[660px] text-left ${tableBodyTextClass}`}>
               <thead>

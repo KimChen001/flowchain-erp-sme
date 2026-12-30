@@ -61,7 +61,7 @@ export async function readSalesPromises({ prisma, tenantId, today, timeZone }) {
       WHERE o."tenantId" = ${scopedTenantId} AND o."promisedDate" IS NOT NULL AND o."workflowStatus" NOT IN ('draft', 'cancelled', 'canceled')
       GROUP BY o.id
     ), judged AS (
-      SELECT day, customer, currency,
+      SELECT id, day, customer, currency,
         CASE
           WHEN day > ${today} THEN 'waiting'
           WHEN on_time THEN 'on_time'
@@ -73,7 +73,7 @@ export async function readSalesPromises({ prisma, tenantId, today, timeZone }) {
         END AS outcome
       FROM orders
     )
-    SELECT day, customer, currency, outcome, count(*)::int AS orders
+    SELECT day, customer, currency, outcome, count(*)::int AS orders, array_agg(id) AS order_ids
     FROM judged
     GROUP BY day, customer, currency, outcome`
   return (rows || []).map((row) => ({
@@ -83,6 +83,8 @@ export async function readSalesPromises({ prisma, tenantId, today, timeZone }) {
     currency: text(row.currency).toUpperCase(),
     outcome: text(row.outcome),
     count: Number(row.orders) || 0,
+    // The group's orders, so a status chosen in the report can narrow it.
+    orderIds: row.order_ids || [],
   }))
 }
 
@@ -96,12 +98,16 @@ export const overdueSalesOrderWhere = (today) => ({
 })
 
 // The report's figures over those counts. The dates choose orders by promised
-// day; the overdue count is as of today, so the dates do not apply to it. An
-// order's status does not apply either. Null without any promised order: the
+// day; the overdue count is as of today, so the dates do not apply to it.
+// orders, when given, is the set of order ids to count: the ones with the
+// status chosen in the report. Null without any promised order: the
 // workspace does not record promised dates, or they could not be read.
-export function summarizeSalesPromises(groups, { from = '', to = '', customer = '', currency = '' } = {}) {
+export function summarizeSalesPromises(groups, { from = '', to = '', customer = '', currency = '' } = {}, orders = null) {
   if (!Array.isArray(groups) || !groups.length) return null
-  const chosen = groups.filter((row) => (!customer || row.customer === customer) && (!currency || row.currency === currency))
+  const chosen = groups
+    .filter((row) => (!customer || row.customer === customer) && (!currency || row.currency === currency))
+    .map((row) => orders ? { ...row, count: row.orderIds.filter((id) => orders.has(id)).length } : row)
+    .filter((row) => row.count > 0)
   const count = (rows) => rows.reduce((sum, row) => sum + row.count, 0)
   const judged = chosen.filter((row) => SERIES_OF[row.outcome] && (!from || row.day >= from) && (!to || row.day <= to))
   const total = count(judged)

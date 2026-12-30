@@ -16,6 +16,7 @@ import { formatCalendarDay, todayInTimeZone } from "../../lib/format";
 import type { ProcurementDocument } from "./procurementTypes";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { CREATE_RFQ_PERMISSION, NewRfqDialog } from "./NewRfqDialog";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Rows to a page, as on the purchase order list (design audit U-14).
 const PAGE_SIZE = 50;
@@ -49,7 +50,7 @@ const COPY = {
   searchTitle: ["RFQ search", "询价单查询"],
   searchSubtitle: ["Search requests for quotation by number, subject, item, status and due date.", "按询价单号、主题、物料、状态和截止日期查询询价单。"],
   search: ["Search", "搜索"],
-  searchPlaceholder: ["RFQ number, subject or item", "询价单号、主题或物料"],
+  searchPlaceholder: ["RFQ, subject, item or source request", "询价单号、主题、物料或来源申请"],
   status: ["Status", "状态"],
   allStatuses: ["All statuses", "全部状态"],
   quotes: ["Quotes", "报价"],
@@ -83,7 +84,7 @@ export function RfqListPage() {
   const statusLabel = (status?: string) => status ? (RFQ_STATUS_LABELS[status] ? RFQ_STATUS_LABELS[status][language === "en-US" ? 0 : 1] : status) : "—";
   const [rows, setRows] = useState<ProcurementDocument[]>([]);
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
   // "New RFQ" for those the server lets create one (PURCHASE_REQUEST_PERMISSIONS.createRfq).
   const canCreateRfq = Boolean(usePermissionSet()?.has(CREATE_RFQ_PERMISSION));
   const [newRfqOpen, setNewRfqOpen] = useState(false);
@@ -128,7 +129,7 @@ export function RfqListPage() {
     (!status || (RFQ_STATUS_GROUPS[status] ? RFQ_STATUS_GROUPS[status].includes(String(row.status || "")) : row.status === status))
     && (!quotes || (quotes === "complete" ? quotesIn(row) : !quotesIn(row)))
     && (!due || dueSoon(row))
-    && (!needle || [row.number, row.id, row.title, row.itemName, row.category].some((value) => String(value || "").toLowerCase().includes(needle))),
+    && (!needle || [row.number, row.id, row.title, row.itemName, row.sku, row.category, row.prNumber].some((value) => String(value || "").toLowerCase().includes(needle))),
   );
   const paged = usePagedRows(shown, PAGE_SIZE, [status, quotes, due, needle].join("|"));
   // Every RFQ the filters match, worded as the list shows it (design audit U-14).

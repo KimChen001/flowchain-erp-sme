@@ -281,8 +281,13 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
 .fc-dialog-enter { animation: fc-dialog-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .fc-drawer-enter { animation: fc-drawer-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .fc-skeleton { animation: fc-shimmer 1.4s ease-in-out infinite; }
+/* Back on a list, the row that was opened is lit for a moment (usePlaceMemory). */
+@keyframes fc-row-lit { from { background-color: #dbeafe; } }
+.fc-row-return, .fc-row-return > td,
+.fc-module-content table:not(.print-data-table) tr.fc-row-return > td:first-child:not([colspan]) { animation: fc-row-lit 1.6s ease-out; }
 @media (prefers-reduced-motion: reduce) {
-  .fc-overlay-enter, .fc-dialog-enter, .fc-drawer-enter, .fc-skeleton { animation: none !important; }
+  .fc-overlay-enter, .fc-dialog-enter, .fc-drawer-enter, .fc-skeleton, .fc-row-return, .fc-row-return > td,
+  .fc-module-content table:not(.print-data-table) tr.fc-row-return > td:first-child:not([colspan]) { animation: none !important; }
   .fc-module-subnav a { transition: none; }
 }
 

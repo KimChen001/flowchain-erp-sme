@@ -40,6 +40,7 @@ const NOT_ROUTES = {
   'POST /api/inventory/counts/:id': 'The POST branch needs an action after the id; without one it answers 404 INVENTORY_OPERATION_NOT_FOUND.',
   'POST /api/inventory/adjustments/:id': 'The POST branch needs an action after the id; without one it answers 404 INVENTORY_OPERATION_NOT_FOUND.',
   'DELETE /api/ai-runtime/conversations': 'DELETE needs a thread id after the path; without one it answers 405.',
+  'DELETE /api/record-notes': 'DELETE needs a note id after the path; without one no route answers.',
 }
 
 const FROZEN_SETTLEMENT = 'Internal settlement, cashbook and the settlement workflow are frozen (shared/unavailable-product-routes.mjs); no screen sends this step.'

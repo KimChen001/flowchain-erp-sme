@@ -43,6 +43,19 @@ test('the sales report leads with how orders met their promised dates', () => {
   assert.ok(ids.includes('sales_promised_dates') && !ids.includes('sales_shipped_in_full'))
 })
 
+test('a status chosen in the report narrows the promised-date figures to its orders', () => {
+  const line = (fulfilledQuantity) => [{ sku: 'A', orderedQuantity: 5, fulfilledQuantity, unit: 'pcs', amount: 50 }]
+  const orders = [...[1, 2, 3, 4, 5].map((n) => ({ ...order, id: `S${n}`, orderNumber: `S${n}`, status: 'fulfilled', lines: line(5) })), { ...order, id: 'P1', orderNumber: 'P1', status: 'partially_fulfilled', lines: line(2) }]
+  const salesPromises = [group('2026-08-14', 'on_time', 4, { orderIds: ['S1', 'S2', 'S3', 'S4'] }), group('2026-08-20', 'late', 1, { orderIds: ['S5'] }), group('2026-09-09', 'overdue', 1, { orderIds: ['P1'] })]
+  const figures = (context, filters) => { const result = buildRuntimeGovernedReport(context, { subject: 'sales', filters }, { ...options, salesPromises }); return ['sales_order_count', 'shipped_on_time_rate', 'overdue_sales_order_count'].map((id) => kpi(result, id).currentValue) }
+  assert.deepEqual(figures({ salesOrders: orders }, {}), [6, 66.7, 1])
+  assert.deepEqual(figures({ salesOrders: orders }, { status: 'fulfilled' }), [5, 80, 0], 'a shipped order is not overdue')
+  assert.deepEqual(figures({ salesOrders: orders }, { status: 'partially_fulfilled' }), [1, null, 1])
+  // The same from the database's totals, which name each group's orders.
+  const salesOrderGroups = [{ date: '2026-08-01', customer: 'Harbor Homes', currency: 'USD', status: 'fulfilled', count: 5, amount: 250, orderIds: ['S1', 'S2', 'S3', 'S4', 'S5'] }, { date: '2026-08-01', customer: 'Harbor Homes', currency: 'USD', status: 'partially_fulfilled', count: 1, amount: 50, orderIds: ['P1'] }]
+  assert.deepEqual(figures({ salesOrders: [], salesOrderGroups }, { status: 'fulfilled' }), [5, 80, 0])
+})
+
 test('too few orders due give no rate and say why', () => {
   const few = kpi(report({ from: '2026-09-01', to: '2026-09-05' }), 'shipped_on_time_rate')
   assert.deepEqual([few.currentValue, few.dataStatus, few.limitations], [null, 'incomplete', ['insufficient_orders']])

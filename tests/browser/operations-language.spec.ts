@@ -152,11 +152,22 @@ test('sales risk and evidence views translate system reasons and preserve custom
     deliveryRiskReason: '当前库存与采购证据未显示明显交付风险。', dataLimitations: [],
     linkedPurchaseOrders: [], linkedSuppliers: [], linkedReceivingDocs: [], linkedExceptionCases: [],
   }] } }));
+  // What can fill the shortage, read when the order is opened.
+  await page.route('**/api/sales-demand/orders/SO-TEST/cover', route => route.fulfill({ json: { orderId: 'SO-TEST', stockScope: 'all', canReserve: false, lines: [
+    { lineId: 'order', itemId: 'ITEM-1', sku: 'SKU-1', short: 10, unit: null, stock: 2, uncovered: 1, orders: [
+      { id: 'PO-A', number: 'PO-202609-0001', quantity: 3, dueDay: '2026-09-01', late: true, approved: true },
+      { id: 'PO-B', number: 'PO-202609-0002', quantity: 4, dueDay: null, late: false, approved: false },
+    ] },
+  ] } }));
   await page.goto('/app/sales/risks');
   await expect(page.getByTestId('delivery-risk-rows')).toContainText('SO-TEST');
   // The reason in plain words (round 8b), translated from the server's Chinese.
   await page.getByTestId('delivery-risk-open-SO-TEST').click();
   await expect(page.getByTestId('delivery-risk-rows')).toContainText('Part of the order is not yet reserved or shipped.');
+  await expect(page.getByTestId('delivery-risk-cover-order')).toHaveText(/^2 in stock · 3 on PO-202609-0001 was due .*1.* · 4 on PO-202609-0002, not approved yet · 1 not on order$/);
+  await expect(page.getByTestId('delivery-risk-cover-order').getByRole('link', { name: 'PO-202609-0001' })).toHaveAttribute('href', /^\/app\/procurement\/orders\/PO-A(\?|$)/);
+  await expect(page.getByTestId('delivery-risk-reorder-SO-TEST')).toBeVisible();
+  await expect(page.getByTestId('delivery-risk-reserve-SO-TEST')).toHaveCount(0);
   await expectEnglish(page);
   await page.goto('/app/sales/evidence');
   await expect(page.locator('tbody')).toContainText('Shortage risk');
@@ -167,17 +178,35 @@ test('sales risk and evidence views translate system reasons and preserve custom
     anchor: { id: 'SO-TEST', type: 'sales_order', label: 'SO-TEST', summary: '' },
     nodes: [
       { id: 'SO-TEST', type: 'sales_order', label: 'SO-TEST' },
+      { id: 'ship-1', type: 'shipment', label: 'DN-202612-0007', status: 'ready', route: '/app/sales/shipments/ship-1' },
+      { id: 'ar-1', type: 'customer_invoice', label: 'INV-202612-0003', status: 'to_be_paid', route: '/app/sales/invoices/ar-1' },
       { id: 'ITEM-1', type: 'item', label: 'Control module', status: 'active' },
-      { id: 'ITEM-1', type: 'inventory_item', label: 'Control module', status: 'active', route: '/app/inventory/items/ITEM-1' },
+      { id: 'ITEM-1', type: 'inventory_item', label: 'Control module', status: '低库存', route: '/app/inventory/items/ITEM-1' },
+      // An order of many lines: one line an item, the first eight at once.
+      ...Array.from({ length: 11 }, (_, index) => [{ id: `PART-${index}`, type: 'item', label: `Part ${index}`, status: 'active' }, { id: `PART-${index}`, type: 'inventory_item', label: `Part ${index}`, status: 'active', route: `/app/inventory/items/PART-${index}` }]).flat(),
     ],
-    riskSignals: [{ label: '低库存', severity: 'medium', summary: 'Control module 需要复核。' }],
+    riskSignals: [
+      { label: '阻塞', severity: 'high', summary: 'SO-TEST 需要复核。', affectedNodes: ['SO-TEST'] },
+      { label: '低库存', severity: 'medium', summary: 'Control module 需要复核。', affectedNodes: ['ITEM-1'] },
+    ],
     dataLimitations: ['inventory_scoped_to_reader_warehouses'],
   } }));
   await page.getByTestId('evidence-row-SO-TEST').getByText('Shortage risk').click();
   await expect(page).toHaveURL(/orderId=SO-TEST/);
   const evidence = page.getByTestId('evidence-detail-SO-TEST');
-  await expect(evidence.getByTestId('evidence-risk-signal')).toHaveText('Low stock · Control module needs review.');
-  await expect(evidence.getByTestId('evidence-records').getByRole('listitem')).toHaveText(['ItemControl module', 'StockControl module']);
+  // The item's warning is on its line, so it is not said again above the list.
+  await expect(evidence.getByTestId('evidence-risk-signal')).toHaveText('Blocked · SO-TEST needs review.');
+  const lines = evidence.getByTestId('evidence-records').getByRole('listitem');
+  await expect(lines).toHaveCount(8);
+  // What it was shipped and invoiced with, then the item at risk, then the rest.
+  await expect(lines.nth(0)).toHaveText('ShipmentDN-202612-0007Ready to post');
+  await expect(lines.nth(1)).toHaveText('Customer invoiceINV-202612-0003To be paid');
+  await expect(lines.nth(2)).toHaveText('ItemControl moduleLow stock');
+  await expect(lines.nth(3)).toHaveText('ItemPart 0');
+  await expect(evidence.getByRole('link', { name: 'DN-202612-0007', exact: true })).toHaveAttribute('href', /^\/app\/sales\/shipments\/ship-1\?returnTo=/);
+  await evidence.getByRole('button', { name: 'Show all 14', exact: true }).click();
+  await expect(lines).toHaveCount(14);
+  await expect(evidence.getByTestId('evidence-show-all')).toHaveCount(0);
   await expect(evidence.getByRole('link', { name: 'Control module', exact: true })).toHaveAttribute('href', /^\/app\/inventory\/items\/ITEM-1\?returnTo=/);
   await expect(evidence).toContainText('Inventory covers only the warehouses you can see.');
   await expectEnglish(page);

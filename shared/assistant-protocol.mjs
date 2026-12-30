@@ -321,7 +321,7 @@ const rfqInvitation = z.object({
   title: z.string().max(200).nullable(),
   dueDate: day.nullable(),
   lines: z.array(z.object({ label: z.string().min(1).max(330), quantity: amount.nullable(), unit: z.string().max(20).nullable(), needBy: day.nullable() })).min(1).max(RFQ_INVITATION_LINES),
-  suppliers: z.array(z.object({ id, name: label })).min(1).max(RFQ_INVITATION_SUPPLIERS),
+  suppliers: z.array(z.object({ id, name: label, askedAt: z.string().max(40).nullable().optional() })).min(1).max(RFQ_INVITATION_SUPPLIERS),
 })
 const rfqInvitationsProps = rfqInvitation.extend({ ref: refSchema })
 
@@ -368,7 +368,7 @@ const orderChangeProps = z.object({
 // The invoice card (offer_record_actions on a supplier or customer invoice): which
 // invoice, and the steps this user may take on it now. The card reads the
 // invoice itself, as its page does, so it holds no amount here.
-export const INVOICE_STEP_CODES = Object.freeze(['review', 'submit', 'match', 'approve', 'issue'])
+export const INVOICE_STEP_CODES = Object.freeze(['review', 'submit', 'match', 'approve', 'issue', 'remind'])
 const invoiceActionsProps = z.object({
   ref: refSchema,
   steps: z.array(z.enum(INVOICE_STEP_CODES)).min(1).max(INVOICE_STEP_CODES.length),

@@ -97,7 +97,7 @@ test('spend concentration sorts suppliers and carries the running share', () => 
   const trend = chart(report, 'procurement_spend_trend')
   assert.deepEqual(trend.data, [{ name: '2026-09', 'Committed amount': 400, 'Purchase orders': 3 }])
   assert.deepEqual(trend.measures.map(item => [item.key, item.kind, item.axis]), [['Committed amount', 'bar', 0], ['Purchase orders', 'line', 1]])
-  assert.deepEqual(chart(report, 'procurement_spend_treemap').breakdown.Acme, [{ name: 'A item', value: 200 }, { name: 'B item', value: 100 }])
+  assert.deepEqual(chart(report, 'procurement_spend_treemap').breakdown.Acme, [{ name: 'A item', value: 200, filterValue: 'A' }, { name: 'B item', value: 100, filterValue: 'B' }])
 })
 
 test('suppliers beyond the first twelve fold into one bar that does not filter', () => {
@@ -398,10 +398,10 @@ test('finance visuals cover submitted invoices only and keep match counts consis
   const gauge = chart(report, 'finance_match_rate')
   assert.deepEqual(gauge.data, [{ name: 'Invoices matched', value: 50 }])
   assert.deepEqual(gauge.detail, { count: 2, total: 4, exception: 1, pending: 1 })
-  assert.deepEqual(chart(report, 'finance_match_outcome').data, [{ name: 'Matched', value: 2 }, { name: 'Match exception', value: 1 }, { name: 'Awaiting match', value: 1 }])
+  assert.deepEqual(chart(report, 'finance_match_outcome').data, [{ name: 'Matched', value: 2, filterValue: 'matched' }, { name: 'Match exception', value: 1, filterValue: 'exception' }, { name: 'Awaiting match', value: 1, filterValue: 'pending' }])
   const flow = chart(report, 'finance_invoice_flow')
   assert.equal(flow.links.reduce((sum, row) => sum + row.value, 0), 4)
-  assert.deepEqual(flow.links.find(row => row.source === 'Acme' && row.target === 'Match exception'), { source: 'Acme', target: 'Match exception', value: 1 })
+  assert.deepEqual(flow.links.find(row => row.source === 'Acme' && row.target === 'Match exception'), { source: 'Acme', target: 'Match exception', value: 1, supplier: 'Acme', match: 'exception' })
   assert.deepEqual(chart(report, 'finance_variance_by_supplier').data, [{ name: 'Acme', value: 12.5, filterValue: 'Acme' }])
   // The invoice status chart covers every invoice in range, drafts included, so it can filter them.
   assert.equal(chart(report, 'finance_invoice_status').data.reduce((sum, row) => sum + row.value, 0), 5)
@@ -417,7 +417,7 @@ test('sales fulfillment leaves drafts and cancellations out and adds demand only
     { name: 'Shipped', value: 2 },
     { name: 'Shipped in full', value: 1 },
   ])
-  assert.deepEqual(chart(report, 'sales_open_demand').data, [{ name: 'B', value: 10 }, { name: 'A', value: 6 }])
+  assert.deepEqual(chart(report, 'sales_open_demand').data, [{ name: 'B', value: 10, filterValue: 'B' }, { name: 'A', value: 6, filterValue: 'A' }])
   assert.equal(kpi(report, 'order_fulfillment_rate').currentValue, 25)
   assert.equal(kpi(report, 'sales_order_amount').currentValue, 300)
 })
@@ -455,7 +455,7 @@ test('the supplier matrix and scorecard use only suppliers with enough deliverie
   const scorecard = chart(report, 'supplier_scorecard')
   // The scorecard's own measures by its names, with no share of spend (design audit L9-05).
   assert.deepEqual(scorecard.seriesKeys, ['On-time deliveries', 'OTIF', 'Receipt lines without rejection'])
-  assert.deepEqual(scorecard.data, [{ name: 'Acme', 'On-time deliveries': 66.7, OTIF: 66.7, 'Receipt lines without rejection': 100 }])
+  assert.deepEqual(scorecard.data, [{ name: 'Acme', 'On-time deliveries': 66.7, OTIF: 66.7, 'Receipt lines without rejection': 100, filterValue: 'Acme' }])
   // On one PO the six Acme lines are one delivery: no supplier has enough.
   const few = buildRuntimeGovernedReport(scorecardContext(), { subject: 'suppliers' }, asOf)
   assert.deepEqual(chart(few, 'supplier_performance_matrix').data, [])
@@ -526,7 +526,7 @@ test('open sales demand is booked per line and never added across units or SKUs'
   const mixed = order('SO-1', [salesLine('LDM-001', 'pcs', 10, 0), salesLine('CAB-9', 'ft', 50, 0)], { sku: 'LDM-001', orderedQty: 60, fulfilledQty: 0 })
   const report = buildRuntimeGovernedReport(context({ salesOrders: [mixed] }), { subject: 'sales' })
   const demand = chart(report, 'sales_open_demand')
-  assert.deepEqual(demand.data, [{ name: 'CAB-9 (ft)', value: 50 }, { name: 'LDM-001 (pcs)', value: 10 }])
+  assert.deepEqual(demand.data, [{ name: 'CAB-9 (ft)', value: 50, filterValue: 'CAB-9' }, { name: 'LDM-001 (pcs)', value: 10, filterValue: 'LDM-001' }])
   assert.deepEqual(demand.units, ['ft', 'pcs'])
   assert.match(demand.description, /not comparable/)
   const total = kpi(report, 'open_sales_demand')
@@ -543,7 +543,7 @@ test('open sales demand is booked per line and never added across units or SKUs'
   assert.equal(kpi(skus, 'open_sales_demand').currentValue, null)
   assert.deepEqual(kpi(skus, 'open_sales_demand').limitations, ['sales_demand_skus_mixed'])
   assert.equal(kpi(skus, 'open_sales_demand').dataStatus, 'incomplete')
-  assert.deepEqual(chart(skus, 'sales_open_demand').data, [{ name: 'LDM-001 (pcs)', value: 9 }, { name: 'LDM-002 (pcs)', value: 5 }])
+  assert.deepEqual(chart(skus, 'sales_open_demand').data, [{ name: 'LDM-001 (pcs)', value: 9, filterValue: 'LDM-001' }, { name: 'LDM-002 (pcs)', value: 5, filterValue: 'LDM-002' }])
   assert.deepEqual(chart(skus, 'sales_open_demand').units, ['pcs'])
   const so2 = skus.details.find(row => row.id === 'SO-2')
   assert.deepEqual([so2.sku, so2.quantity, so2.unit], ['', null, 'multiple_skus'])

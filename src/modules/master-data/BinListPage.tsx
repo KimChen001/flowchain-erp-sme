@@ -13,11 +13,13 @@ import {
   thRightClass,
 } from "../../components/ui/workbenchTable";
 import { apiJson } from "../../lib/api-client";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { formatDateTimeInTimeZone, formatQuantity } from "../../lib/format";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useI18n } from "../../i18n/I18n";
 import { NOT_PROVIDED, useMasterDataCopy } from "./masterDataCopy";
 import { useRouteAvailability } from "../../app/routeAvailability";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Bins are not kept as records of their own: a bin is the location on a
 // posted stock balance (GET /api/inventory/balances, scoped to the warehouses
@@ -76,8 +78,8 @@ export default function BinListPage() {
   const [balances, setBalances] = useState<Balance[]>([]);
   const [truncated, setTruncated] = useState(false);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const [search, setSearch] = useState("");
-  const [warehouse, setWarehouse] = useState("");
+  const [search, setSearch] = usePlaceState("search", "");
+  const [warehouse, setWarehouse] = usePlaceState("warehouse", "");
   const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
@@ -156,12 +158,14 @@ export default function BinListPage() {
         <Field label={copy("Search")}>
           <input value={search} onChange={(event) => setSearch(event.target.value)} aria-label={copy("Bin search")} placeholder={copy("Bin or warehouse")} style={inputStyle} />
         </Field>
-        <Field label={copy("Warehouse")}>
-          <select aria-label={copy("Warehouse")} value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
-            <option value="">{copy("All warehouses")}</option>
-            {warehouses.map((id) => <option key={id} value={id}>{warehouseName(id)}</option>)}
-          </select>
-        </Field>
+        {worthFiltering(warehouses, warehouse) ? (
+          <Field label={copy("Warehouse")}>
+            <select aria-label={copy("Warehouse")} value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
+              <option value="">{copy("All warehouses")}</option>
+              {warehouses.map((id) => <option key={id} value={id}>{warehouseName(id)}</option>)}
+            </select>
+          </Field>
+        ) : null}
       </ListSearchCard>
 
       <p className="text-sm" style={{ color: A.sub }} data-testid="bin-list-settings-signpost">

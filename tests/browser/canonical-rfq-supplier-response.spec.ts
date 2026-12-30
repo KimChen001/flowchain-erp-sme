@@ -104,9 +104,14 @@ test("planned Supplier progresses draft to submitted revisions with one idempote
   await expect(page.getByTestId("rfq-response-total")).toContainText("—");
   await selectLine(page, LINE_1, "10.0000", "12.3456");
   await expect(page.getByTestId("rfq-response-total")).toContainText("CN¥123.456");
-  // A quote is submitted whole; the lines still without a price are named.
+  // A quote is submitted whole; each line still without a price says so, and the first gets the cursor.
   await page.getByTestId("rfq-response-submit").click();
-  await expect(page.getByTestId("rfq-response-error")).toHaveText(/第 [\d、]+ 行还没有单价。请补上，或先保存草稿。/);
+  const missing = page.getByLabel(`单价 ${lineName(LINE_2)}`);
+  await expect(page.getByTestId(`rfq-response-editor-line-${LINE_2}`)).toContainText("请填写单价，或先保存草稿。");
+  await expect(missing).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator('[data-testid="rfq-supplier-response-editor"] [aria-invalid="true"]').first()).toBeFocused();
+  await expect(firstRow).not.toContainText("请填写单价");
+  await expect(page.getByTestId("rfq-response-error")).toHaveCount(0);
   expect(commands).toEqual([]);
   if (process.env.CARD_SHOTS) await page.screenshot({ path: `${process.env.CARD_SHOTS}/quote-form-desk.png` });
 
@@ -122,7 +127,7 @@ test("planned Supplier progresses draft to submitted revisions with one idempote
     await route.continue();
   });
   await page.getByTestId("rfq-response-save-draft").click();
-  await expect(page.getByTestId("rfq-response-error")).toContainText("无法连接到报价服务");
+  await expect(page.getByTestId("rfq-response-error")).toContainText("无法连接");
   issues.splice(0);
   await page.getByTestId("rfq-response-save-draft").click();
   await expect(page.getByTestId("rfq-response-notice")).toContainText("报价已保存");
@@ -203,7 +208,7 @@ test("submitted quotation preserves date-only values and surfaces a real stale-v
   expect(concurrent.status()).toBe(201);
   await page.getByLabel(`单价 ${lineName(LINE_1)}`).fill("96.0000");
   await page.getByTestId("rfq-response-submit").click();
-  await expect(page.getByTestId("rfq-response-error")).toContainText("报价已被其他操作更新，请重新加载最新版本后再继续。");
+  await expect(page.getByTestId("rfq-response-error")).toContainText("这份报价已在别处更改，请重新加载后再继续。");
   await page.getByRole("button", { name: "重新加载" }).click();
   await expect(await openQuote(page, SUPPLIER_A)).toContainText("报价修订 4 · 当前版本");
 
@@ -288,12 +293,13 @@ test("an RFQ that still takes quotes: a supplier added, a new due date, and a su
 test("response editor renders explicit command failures safely", async ({ page, request }) => {
   await login(page, request);
   const cases = [
-    { status: 401, code: "AUTHENTICATION_REQUIRED", expected: "登录状态已失效" },
-    { status: 403, code: "AUTHORIZATION_DENIED", expected: "没有执行此项报价操作的权限" },
-    { status: 404, code: "SUPPLIER_NOT_FOUND", expected: "当前工作区中找不到该询价单或供应商" },
-    { status: 409, code: "RFQ_RESPONSE_CONCURRENCY_CONFLICT", expected: "报价数据已发生变化" },
-    { status: 422, code: "RFQ_RESPONSE_DECIMAL_INVALID", expected: "数量或单价格式无效" },
-    { status: 500, code: "RFQ_SUPPLIER_RESPONSE_COMMAND_FAILED", expected: "报价服务暂时不可用" },
+    { status: 401, code: "AUTHENTICATION_REQUIRED", expected: "登录已失效" },
+    { status: 403, code: "AUTHORIZATION_DENIED", expected: "你的角色无权查看或修改此内容" },
+    { status: 404, code: "SUPPLIER_NOT_FOUND", expected: "此工作区中已找不到该询价单或供应商" },
+    { status: 409, code: "RFQ_RESPONSE_CONCURRENCY_CONFLICT", expected: "这份报价已在别处更改" },
+    { status: 409, code: "RFQ_RESPONSE_AWARD_EXISTS", expected: "该询价单已授标，报价不能再更改" },
+    { status: 422, code: "RFQ_RESPONSE_DECIMAL_INVALID", expected: "有数量或单价无效" },
+    { status: 500, code: "RFQ_SUPPLIER_RESPONSE_COMMAND_FAILED", expected: "服务暂时不可用" },
   ];
   for (const item of cases) {
     await page.goto(`/app/procurement/rfq/${RFQ_ID}`);
@@ -311,6 +317,6 @@ test("response editor renders explicit command failures safely", async ({ page, 
   const networkPattern = `**${appendPath(SUPPLIER_A)}`;
   await page.route(networkPattern, (route) => route.abort("failed"));
   await page.getByTestId("rfq-response-save-draft").click();
-  await expect(page.getByTestId("rfq-response-error")).toContainText("无法连接到报价服务");
+  await expect(page.getByTestId("rfq-response-error")).toContainText("无法连接");
   await page.unroute(networkPattern);
 });

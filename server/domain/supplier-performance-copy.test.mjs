@@ -108,7 +108,7 @@ test("the supplier list's 90-day on-time column says it counts deliveries agains
   const tooltip = "{count} of {of} deliveries on time against the date on the PO, which may be the buyer's need date"
   // The list and Supplier evaluation share the cell (supplierMetrics.tsx).
   assert.ok(source('src/modules/srm/supplierMetrics.tsx').includes(`"${tooltip}"`))
-  assert.ok(source('src/modules/srm/Page.tsx').includes('useSupplierMetricCells()'))
+  assert.ok(source('src/modules/srm/Page.tsx').includes('useSupplierMetricCells(supplierFigures(insights, insightsFailed))'))
   assert.equal(supplier.supplierCopy(tooltip, 'zh-CN'), '{of} 次交付中 {count} 次按采购订单日期准时（该日期可能是采购方的需求日期）')
   // The header is short; its tooltip says the date is the one on the PO.
   assert.equal(supplier.supplierCopy('On time, 90 days', 'zh-CN'), '90 天准时率')
