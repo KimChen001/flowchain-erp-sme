@@ -551,13 +551,16 @@ export function buildTodayWork(sources = {}, { now = new Date(), timeZone = DEFA
     ...rfqWork(sources.rfqs, sources.purchaseRequests, sources.rfqAwards, today),
     ...contractWork(sources.contracts, today),
   ].filter((row) => rowForApprover(row, approver, authorsOf)).sort(compareTodayWork)
+  const countByKind = (rows) => rows.reduce((counts, item) => ({ ...counts, [item.kind]: (counts[item.kind] || 0) + 1 }), {})
+  const overdue = items.filter((item) => item.overdueDays > 0)
   return {
     today,
     items: todayWorkResponseRows(items),
     total: items.length,
     // How many of each kind, also those past the rows the response carries.
-    byKind: items.reduce((counts, item) => ({ ...counts, [item.kind]: (counts[item.kind] || 0) + 1 }), {}),
-    overdue: items.filter((item) => item.overdueDays > 0).length,
+    byKind: countByKind(items),
+    overdue: overdue.length,
+    overdueByKind: countByKind(overdue),
     // Every row, for the decision items (server/services/decision-item-service.mjs);
     // the response carries only items.
     all: items,

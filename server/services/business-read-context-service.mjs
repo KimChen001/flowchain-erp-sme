@@ -279,6 +279,7 @@ export function buildHomeOverview(context, { now = new Date(), timeZone = DEFAUL
     workTotal: work.total,
     workByKind: work.byKind || {},
     overdue: work.overdue,
+    workOverdueByKind: work.overdueByKind || {},
     todayChanges,
     recentDocuments,
     firstRun: buildFirstRunChecklist(setup, setupOptions),
