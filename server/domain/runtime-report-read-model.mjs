@@ -294,7 +294,7 @@ function value(id, all, inventory, facts) {
   if (id === 'open_sales_demand') return facts.salesDemandTotal.total
   if (id === 'open_po_count') return all.purchase_orders.filter(row => row.isOpen).length
   if (id === 'inventory_on_hand') return facts.inventoryOnHand.total
-  if (id === 'inventory_risk_sku') return inventory.availability.filter(isInventoryRiskSku).length
+  if (id === 'inventory_risk_sku') return all.inventory_balances.filter(isInventoryRiskSku).length
   if (id === 'supplier_count') return all.suppliers.length
   if (id === 'overdue_open_po_count') return facts.overdueOpenPurchaseOrders
   if (id === 'on_time_receipt_rate') return facts.onTimeReceiptRate
@@ -305,8 +305,8 @@ function value(id, all, inventory, facts) {
   if (id === 'order_fulfillment_rate') return facts.orderFulfillmentRate
   if (id === 'shipped_on_time_rate') return facts.salesPromises?.rate ?? null
   if (id === 'overdue_sales_order_count') return facts.salesPromises?.overdue ?? null
-  if (id === 'out_of_stock_sku') return inventory.availability.filter(row => row.stockStatus === 'out_of_stock').length
-  if (id === 'negative_atp_sku') return inventory.availability.filter(row => row.availableToPromise !== null && row.availableToPromise < 0).length
+  if (id === 'out_of_stock_sku') return all.inventory_balances.filter(STOCK_FILTERS.out_of_stock).length
+  if (id === 'negative_atp_sku') return all.inventory_balances.filter(STOCK_FILTERS.short_after_incoming).length
   if (id === 'low_stock_sku') return facts.stockSignals.belowSafetyOnHand
   if (id === 'stock_cover_days') return facts.stockHealth?.coverDays ?? null
   return 0
@@ -557,10 +557,17 @@ export function buildRuntimeGovernedReport(context, input = {}, options = {}) {
   const source = runtimeRows(context, inventory, timeZone)
   const primaryKey = query.subject === 'sales' ? 'sales_orders' : query.subject === 'inventory' ? 'inventory_balances' : query.subject === 'finance' ? 'supplier_invoices' : query.subject === 'suppliers' ? 'suppliers' : 'purchase_orders'
   const all = Object.fromEntries(Object.entries(source).map(([key, value]) => [key, filtered(value, query, applicableFilters(key, primaryKey))]))
-  // The KPIs cover all the stock, the charts the rows a stock filter leaves.
-  const stockHealth = query.subject === 'inventory' ? summarizeStockHealth(source.inventory_balances, options.stockFacts) : null
-  const shownStockHealth = stockHealth && query.stock ? summarizeStockHealth(all.inventory_balances, options.stockFacts) : stockHealth
-  const salesPromises = ['sales', 'overview'].includes(query.subject) && !restriction.subjects.has('sales_orders') ? summarizeSalesPromises(options.salesPromises, query) : null
+  // A stock filter narrows the KPIs and the charts to the same items. With none
+  // of them on hand there is no value to chart, and the KPIs say so.
+  const allStockHealth = query.subject === 'inventory' ? summarizeStockHealth(source.inventory_balances, options.stockFacts) : null
+  const stockHealth = allStockHealth && query.stock ? summarizeStockHealth(all.inventory_balances, options.stockFacts, { chosen: true }) : allStockHealth
+  const shownStockHealth = stockHealth?.value ? stockHealth : null
+  // The promised-date counts carry no status, so one chosen on the sales
+  // dashboard narrows them by the orders that have it.
+  const ordersWithStatus = query.subject === 'sales' && query.status
+    ? new Set((Array.isArray(context.salesOrderGroups) ? context.salesOrderGroups : source.sales_orders).filter(row => statusMatches(row, query.status)).flatMap(row => row.orderIds || [row.id]))
+    : null
+  const salesPromises = ['sales', 'overview'].includes(query.subject) && !restriction.subjects.has('sales_orders') ? summarizeSalesPromises(options.salesPromises, query, ordersWithStatus) : null
   const metricIds = array(input.measures).filter(id => metricDefinitions[id]).length ? input.measures.filter(id => metricDefinitions[id]) : stockHealth ? STOCK_HEALTH_METRICS : salesPromises && query.subject === 'sales' ? SALES_PROMISE_METRICS : dashboardMetrics[query.subject]
   const currencySubject = query.subject === 'sales' ? 'sales_order_groups' : query.subject === 'finance' ? 'supplier_invoices' : ['overview', 'procurement', 'suppliers'].includes(query.subject) ? 'purchase_orders' : null
   const unscopedMoney = stockHealth ? stockHealthMoney(stockHealth.value, stockHealth) : currencySummary(currencySubject ? all[currencySubject].filter(committed[currencySubject]) : [], query)
@@ -597,7 +604,7 @@ export function buildRuntimeGovernedReport(context, input = {}, options = {}) {
   const promisePurchaseOrderIds = query.subject === 'suppliers' && query.currency ? new Set(filtered(source.purchase_orders, { ...query, from: '', to: '', currency: '' }, applicableFilters('purchase_orders', primaryKey)).map(row => row.id)) : null
   const promiseOptions = { graceDays: query.graceDays, warehouseIds: Array.isArray(options.warehouseIds) ? options.warehouseIds : null, purchaseOrderIds: promisePurchaseOrderIds }
   const stockSignals = overviewStockSignals(inventory, options.reorder)
-  const facts = { ...buildDashboardFacts({ context, all, query, purchaseOrderIdsAnyDate, today, timeZone, salesDemand, onTimeWithheld, promiseOptions }), salesDemandTotal: salesDemandTotal(salesDemand), inventoryOnHand: inventoryOnHandTotal(source.inventory_balances, inventory.units), stockSignals, stockHealth, salesPromises }
+  const facts = { ...buildDashboardFacts({ context, all, query, purchaseOrderIdsAnyDate, today, timeZone, salesDemand, onTimeWithheld, promiseOptions }), salesDemandTotal: salesDemandTotal(salesDemand), inventoryOnHand: inventoryOnHandTotal(all.inventory_balances, inventory.units), stockSignals, stockHealth, salesPromises }
   const visuals = options.kpisOnly ? [] : buildDashboardVisuals({ subject: query.subject, context, all, query, purchaseOrderIdsAnyDate, restrictedAmounts: restriction.amounts, restrictedSubjects: restriction.subjects, today, timeZone, salesDemand, onTimeWithheld, promiseOptions, partial, stockHealth: shownStockHealth, salesPromises })
   const inventoryLabels = primaryKey === 'inventory_balances' ? { id: 'SKU', itemName: '物料名称', status: 'Risk' } : primaryKey === 'suppliers' ? { number: '供应商编号' } : {}
   const repeatsId = key => key === 'number' && details.every(row => !text(row.number) || text(row.number) === text(row.id))

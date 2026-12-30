@@ -68,6 +68,7 @@ test('each order is judged by what had shipped on its promised day', async () =>
     const counts = {}
     for (const row of groups) counts[row.outcome] = (counts[row.outcome] || 0) + row.count
     assert.deepEqual(counts, { on_time: 3, late: 3, overdue: 1, waiting: 2, short: 2, undated: 1 })
+    assert.ok(groups.every((row) => row.orderIds.length === row.count), 'each group names its orders')
     assert.deepEqual(await readSalesPromises({ prisma, tenantId: 'sales-promises-other', today: '2026-10-05', timeZone: 'America/New_York' }), [])
 
     let sent

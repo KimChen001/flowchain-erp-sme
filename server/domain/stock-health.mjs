@@ -69,7 +69,7 @@ export async function readStockFacts({ prisma, tenantId, prices = false, warehou
 
 // rows: the report's stock rows ({ id: SKU, quantity: on hand or null }).
 // Null without facts, or when no stocked item has a price.
-export function summarizeStockHealth(rows = [], facts = null) {
+export function summarizeStockHealth(rows = [], facts = null, { chosen = false } = {}) {
   if (facts?.status !== 'ok') return null
   const items = []
   let withoutPrice = 0
@@ -87,9 +87,11 @@ export function summarizeStockHealth(rows = [], facts = null) {
     const days = fact.perDay > 0 ? onHand / fact.perDay : null
     items.push({ sku: text(row.id), value, days, beyond: days === null ? value : value * Math.max(0, 1 - COVER_LIMIT_DAYS / days), abc: fact.abc })
   }
-  if (!items.length) return null
+  if (!items.length && !chosen) return null
   const total = (list, key = 'value') => cents(list.reduce((sum, item) => sum + item[key], 0))
-  const value = total(items)
+  // Chosen items that are all out of stock are worth nothing; ones on hand
+  // without a price have no known value.
+  const value = items.length || !withoutPrice ? total(items) : null
   const unsold = items.filter((item) => item.days === null)
   let from = 0
   const cover = COVER_BUCKETS.map(([name, to]) => {
@@ -101,8 +103,9 @@ export function summarizeStockHealth(rows = [], facts = null) {
     currency: facts.currency,
     value,
     withoutPrice,
-    coverDays: costPerDay > 0 ? Math.round(value / costPerDay) : null,
-    unsoldValue: total(unsold),
+    // Nothing on hand lasts no days, whether or not the items sell.
+    coverDays: value === 0 ? 0 : value !== null && costPerDay > 0 ? Math.round(value / costPerDay) : null,
+    unsoldValue: value === null ? null : total(unsold),
     cover: [...cover, { name: NOT_SOLD, value: total(unsold) }],
     classes: CLASSES.map((abc) => {
       const list = items.filter((item) => item.abc === abc)
