@@ -57,6 +57,9 @@ test('the shell shows the same shapes while it checks access and fetches the pag
 })
 
 test('Today and the reorder list load the same way', () => {
-  assert.equal((read('src/modules/overview/Page.tsx').match(/<LoadingRows rows=\{3\} label=\{t\("loading"\)\} \/>/g) || []).length, 2)
+  // Its three cards from the start: the decisions, the work beside them and the recent documents.
+  const today = read('src/modules/overview/Page.tsx')
+  assert.equal((today.match(/<LoadingRows rows=\{\d\}/g) || []).length, 3)
+  assert.match(today, /const beside = state === "loading" \|\| waiting\.length > 0;/)
   assert.match(read('src/modules/inventory/ReorderListPage.tsx'), /state === "loading" && <Card className="p-1\.5"><LoadingRows label=\{t\("loading"\)\} \/><\/Card>/)
 })

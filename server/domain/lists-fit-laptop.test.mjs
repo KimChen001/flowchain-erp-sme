@@ -69,8 +69,8 @@ test('Today\'s recent documents fit it as well, and a credit note list with noth
   const today = read('src/modules/overview/Page.tsx')
   assert.match(today, /<table className=\{`w-full min-w-\[600px\][^\n]*data-testid="recent-documents"/)
   assert.match(today, /under=\{\[<span key="type" data-testid="recent-document-type">\{type\}<\/span>, row\.partner\]\}/)
-  // theme.css places a dot at the top of its row; in a one-line row it is centred.
-  assert.match(today, /fc-task-dot !mt-0 shrink-0 !self-center/)
+  // A kind of work has two lines, so its dot stands at the first, where theme.css puts it.
+  assert.match(today, /className="fc-task-dot shrink-0"/)
   for (const [path, to] of [['P2p', 'procurement'], ['O2c', 'sales']]) {
     const page = read(`src/modules/finance/OperationalFinance${path}Workbench.tsx`)
     assert.match(page, new RegExp(`<NoCreditsYet [^\\n]*to="/app/${to}/returns" action=\\{tr\\("openReturns"\\)\\} />`), path)

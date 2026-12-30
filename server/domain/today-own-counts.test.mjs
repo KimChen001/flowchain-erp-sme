@@ -23,7 +23,7 @@ test('a kind of work counts all its rows, also those past the ones sent, less it
 test('Today\'s list says so when only decisions wait, and has no line about rows that are not shown', () => {
   const page = read('src/modules/overview/Page.tsx')
   // Rows past those sent are counted in their own group, whose list has them; no line that leads nowhere.
-  assert.match(page, /const total = filter === "all" \? todayKindCount\(overview, kind, rows\.length, decisionKeys\) : rows\.length;/)
+  assert.ok(page.includes('=> (filter === "all" ? todayKindCount(overview, kind, rows.length, decisionKeys) : rows.length);'))
   assert.match(page, /\{total > rows\.length \? \(\s+<Link to=\{KIND_LISTS\[kind\]\}[^\n]*data-testid="today-work-group-list">\{t\("openList"\)\}<\/Link>/)
   assert.doesNotMatch(page, /not-shown|moreNotShown/)
   assert.doesNotMatch(page, /workTotal - items\.length/)
@@ -33,10 +33,10 @@ test('Today\'s list says so when only decisions wait, and has no line about rows
   assert.match(page, /if \(state === "loaded" && hash === "#today-decisions"\) document\.getElementById\("today-decisions"\)\?\.scrollIntoView/)
   assert.match(page, /<div id="today-decisions"/)
   const copy = read('src/modules/overview/todayCopy.ts')
-  assert.match(copy, /noOtherWork: "Nothing else needs action\. The items waiting for your decision are above\.",/)
-  assert.match(copy, /noOtherWork: "没有其他待处理事项。等你决定的事项在上方。",/)
-  assert.match(copy, /noOtherOverdueWork: "Nothing else is overdue\. The overdue items waiting for your decision are above\.",/)
-  assert.match(copy, /noOtherOverdueWork: "没有其他逾期事项。等你决定的逾期事项在上方。",/)
+  assert.match(copy, /noOtherWork: "Nothing else needs action\.",/)
+  assert.match(copy, /noOtherWork: "没有其他待处理事项。",/)
+  assert.match(copy, /noOtherOverdueWork: "Nothing else is overdue\.",/)
+  assert.match(copy, /noOtherOverdueWork: "没有其他逾期事项。",/)
 })
 
 test('Priorities says how many wait for a decision on Today, with a link, instead of "nothing needs attention"', () => {
