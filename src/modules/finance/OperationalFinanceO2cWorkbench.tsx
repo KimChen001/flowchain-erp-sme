@@ -226,7 +226,7 @@ const LIST_COPY = {
   toIssueNote: ["Approved and not yet sent", "已批准但尚未开具"],
   issued: ["Issued", "已开具"],
   issuedNote: ["Sent to the customer", "已发给客户"],
-  overdueInvoices: ["Past due", "已逾期"],
+  overdueInvoices: ["Overdue", "已逾期"],
   overdueInvoicesNote: ["Issued, past the due date and not paid in full", "已开具、已过到期日且未全额收款"],
   openReceivables: ["Open receivables", "未结应收"],
   openReceivablesNote: ["Not yet paid in full", "尚未全额收款"],
