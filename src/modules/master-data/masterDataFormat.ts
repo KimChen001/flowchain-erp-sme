@@ -94,7 +94,8 @@ const zh: Record<string, string> = {
   "{total} bins, {shown} shown": "共 {total} 个库位，当前显示 {shown} 个", "1 bin, {shown} shown": "共 1 个库位，当前显示 {shown} 个",
   "Read the first {count} stock records; bins beyond them are not listed.": "已读取前 {count} 条库存记录，之后的库位未列出。",
   "Loading bins…": "正在加载库位…", "Could not load the bins.": "库位加载失败。", "Try again": "重试",
-  "No bins yet. A bin is listed once stock is received or opening stock is posted into it.": "暂无库位。库位在收货或期初库存过账后才会列出。",
+  "No bins yet": "暂无库位",
+  "A bin is listed once stock is received or opening stock is posted into it.": "库位在收货或期初库存过账后才会列出。",
   "SKUs": "SKU 数", "On hand": "在手", "No bin recorded": "未记录库位", "View stock": "查看库存",
   // Supplier prices: every item-supplier link, read only.
   "Supplier price search": "供应商价格查询",

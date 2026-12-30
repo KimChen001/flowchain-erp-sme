@@ -275,6 +275,43 @@ test('the supplier invoice list shows and counts approved invoices by where thei
   assert.deepEqual((await read.listSupplierInvoices({ status: 'held' }, { identity })).items.map((row) => row.invoiceNumber), ['INV-D004'])
 })
 
+test('supplier invoices are found by the order and receipt numbers the list shows', async () => {
+  const bill = (number, supplierName, relatedPoId, relatedGrnId) => ({
+    id: `BILL-${number}`, tenantId: TENANT, invoiceNumber: number, supplierName, relatedPoId, relatedGrnId, status: 'matched', matchStatus: 'matched',
+    currency: 'USD', totalAmount: '19.6000', invoiceDate: day('2026-11-11'), dueDate: day('2026-12-11'), createdAt: day('2026-11-11'), version: 2, payableObligation: null,
+  })
+  // The invoice keeps ids; the numbers live on the order and the receipt.
+  const bills = [bill('INV-1', 'Acme Home Goods', 'PO-AB12', 'GRN-CD34'), bill('INV-2', 'Globex', 'PO-EF56', null)]
+  const found = async (search, permissions = [...PERMISSIONS, 'receiving.read']) => {
+    const calls = []
+    const prisma = {
+      tenant: { findUnique: async () => ({ timezone: 'Europe/London' }) },
+      user: { findFirst: async () => structuredClone(userWith(permissions)) },
+      supplierInvoice: model(bills, calls, 'supplierInvoice'),
+      purchaseOrder: model([
+        { id: 'PO-AB12', tenantId: TENANT, number: 'PO-202612-0010', importedNumber: 'OLD-77' },
+        { id: 'PO-EF56', tenantId: TENANT, number: 'PO-202612-0011', importedNumber: null },
+        { id: 'PO-AB12', tenantId: 'another-tenant', number: 'PO-209901-0001', importedNumber: null },
+      ], calls, 'purchaseOrder'),
+      receivingDocument: model([{ id: 'GRN-CD34', tenantId: TENANT, documentNumber: 'GRN-202612-0022' }], calls, 'receivingDocument'),
+      payableObligation: { fields: columns },
+      financeMatchException: { groupBy: async () => [] },
+    }
+    const read = createOperationalFinanceReadService({ prisma, capabilities: { 'supplier-invoice': { enabled: true } }, now: () => NOW })
+    return (await read.listSupplierInvoices({ search }, { identity })).items.map((row) => row.invoiceNumber).sort()
+  }
+  assert.deepEqual(await found('PO-202612-0010'), ['INV-1'])
+  assert.deepEqual(await found('202612-001'), ['INV-1', 'INV-2'])
+  assert.deepEqual(await found('old-77'), ['INV-1'])
+  assert.deepEqual(await found('GRN-202612-0022'), ['INV-1'])
+  assert.deepEqual(await found('globex'), ['INV-2'])
+  assert.deepEqual(await found('PO-209901-0001'), [])
+  // A receipt's number and a supplier's name find nothing for a role that may
+  // not see them.
+  assert.deepEqual(await found('GRN-202612-0022', PERMISSIONS), [])
+  assert.deepEqual(await found('globex', PERMISSIONS.filter((code) => code !== 'finance.partner_snapshot.read')), [])
+})
+
 test('billPaymentStatus reads an approved invoice\'s payable, and nothing else', () => {
   assert.equal(billPaymentStatus('approved', 'settled'), 'settled')
   assert.equal(billPaymentStatus('approved', 'partially_settled'), 'partially_settled')

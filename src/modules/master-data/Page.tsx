@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
+import { LoadingList } from "../../components/ui/loading";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCameFrom } from "../../components/navigation/returnTo";
 import { CustomerForm } from "./CustomerForm";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ExportButton, ListCard, ListSearchCard, PrimaryButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
@@ -17,6 +19,7 @@ import { DataImportLink } from "./DataImportLink";
 import { useMasterDataWriteAccess } from "./writeAccess";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { useI18n } from "../../i18n/I18n";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // A workspace can hold a thousand customers or more: the list draws 50 at a time.
 const CUSTOMER_PAGE_SIZE = 50;
@@ -73,8 +76,8 @@ export default function MasterDataPage({
   const { copy } = useMasterDataCopy();
   const { formatNumber } = useI18n();
   const [tab, setTab] = useState<MasterDataTab>(initialView);
-  const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [search, setSearch] = usePlaceState("search", "");
+  const [statusFilter, setStatusFilter] = usePlaceState("statusFilter", "");
   // Creating and editing customers needs master_data.customer.manage. The form
   // takes the list's place and has an address of its own (?new=1, ?edit=code),
   // so a customer's page can open it and the browser's Back closes it.
@@ -144,7 +147,7 @@ export default function MasterDataPage({
     return <ItemMasterWorkbench focus={focus} onNavigate={onNavigate} />;
   }
 
-  if (loadStatus === "loading") return <Card className="p-6" aria-live="polite">{copy("正在加载基础资料…")}</Card>;
+  if (loadStatus === "loading") return <LoadingList figures={0} label={copy("正在加载基础资料…")} />;
   if (!["ready_with_data", "ready_empty"].includes(loadStatus)) {
     return <Card className="p-6"><h2 className="text-sm font-semibold" style={{ color: A.red }}>{copy("基础资料加载失败")}</h2><p className="mt-2 text-sm" style={{ color: A.sub }}>{copy(LOAD_ERRORS[loadStatus] || LOAD_ERRORS.server_error)}</p><button onClick={() => window.location.reload()} className="mt-4 rounded-lg bg-slate-100 px-3 py-2 text-sm">{copy("重新加载")}</button></Card>;
   }
@@ -195,12 +198,14 @@ export default function MasterDataPage({
             placeholder={copy(view.placeholder)}
             style={inputStyle} />
         </Field>
-        <Field label={copy(view.statusLabel)}>
-          <select aria-label={copy(view.statusLabel)} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} style={inputStyle}>
-            <option value="">{copy(view.allStatuses)}</option>
-            {statusOptions.map((value) => <option key={value} value={value}>{copy(value)}</option>)}
-          </select>
-        </Field>
+        {worthFiltering(statusValues, statusFilter) ? (
+          <Field label={copy(view.statusLabel)}>
+            <select aria-label={copy(view.statusLabel)} value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} style={inputStyle}>
+              <option value="">{copy(view.allStatuses)}</option>
+              {statusOptions.map((value) => <option key={value} value={value}>{copy(value)}</option>)}
+            </select>
+          </Field>
+        ) : null}
       </ListSearchCard>
 
       {SETTINGS_SIGNPOSTS[tab] && (

@@ -457,7 +457,7 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   const agingStrip = page.getByTestId("finance-aging-receivables");
   await expect(agingStrip.getByTestId("finance-aging-receivables-CNY-90_plus")).toContainText("39.50");
   await expect(agingStrip.getByTestId("finance-aging-receivables-USD-90_plus")).toContainText("25.00");
-  await expect(agingStrip.getByTestId("finance-aging-receivables-USD-90_plus")).toHaveAttribute("href", "/app/finance/aging?currency=USD");
+  await expect(agingStrip.getByTestId("finance-aging-receivables-USD-90_plus")).toHaveAttribute("href", "/app/finance/aging?bucket=90_plus&currency=USD");
   await expect(page.getByTestId("finance-aging-payables-CNY")).toBeVisible();
   // A bucket with nothing in it is left out.
   await expect(agingStrip.getByTestId("finance-aging-receivables-CNY-current")).toHaveCount(0);
@@ -519,6 +519,11 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   );
   // Match exceptions are reviewed on the bill they belong to.
   await page.goto("/app/procurement/bills");
+  // The list is searched by the numbers it shows: the receipt's as well.
+  const billSearch = page.getByTestId("operational-finance-invoice-list").getByRole("searchbox", { name: /^(Search|搜索)$/ });
+  await billSearch.fill("fin-browser-nothing");
+  await expect(page.getByRole("link", { name: "SUP-INV-BROWSER-VARIANCE", exact: true })).toHaveCount(0);
+  await billSearch.fill("grn-fin-browser");
   await page.getByRole("link", { name: "SUP-INV-BROWSER-VARIANCE", exact: true }).click();
   // The difference reads by its kind, never as the stored code; every one
   // reviewed (above, through the API), the match no longer reads as an exception.
@@ -537,8 +542,8 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await expect(payables.getByTestId("payable-row").filter({ hasText: "SUP-INV-BROWSER-VARIANCE" })).toContainText(/To pay|待付款/);
   // Its own AP- number still finds it.
   const payableSearch = payables.getByRole("searchbox", { name: /^(Search|搜索)$/ });
+  // The list follows the box as one types.
   await payableSearch.fill("AP-BROWSER-VARIANCE");
-  await payableSearch.press("Enter");
   await expect(payables.getByTestId("payable-row")).toHaveCount(1);
   await expect(payables.getByTestId("payable-row")).toContainText("SUP-INV-BROWSER-VARIANCE");
   await page.goto("/app/finance/credits");
@@ -553,7 +558,20 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await expect(page.getByTestId("receivables-aging")).toContainText(
     "多币种，未折算",
   );
-  await expect(page.getByTestId("receivables-aging")).toContainText("America/New_York");
+  await expect(page.getByTestId("aging-split")).toHaveAttribute("title", /America\/New_York/);
+  // Who owes it: one row per customer and currency. An age picked in one
+  // currency leaves only its customers, and picked again leaves them all.
+  const agingCustomers = page.getByTestId("aging-customer");
+  const allAgingCustomers = await agingCustomers.count();
+  await page.getByTestId("aging-USD-90_plus").click();
+  await expect(page).toHaveURL(/bucket=90_plus&currency=USD/);
+  await expect(agingCustomers).toHaveCount(1);
+  await expect(agingCustomers).toContainText("25.00");
+  // A row opens to its invoices, each a link to its page.
+  await agingCustomers.getByRole("button").click();
+  await expect(page.getByTestId("aging-invoice").getByRole("link")).toHaveAttribute("href", /\/app\/sales\/invoices\//);
+  await page.getByTestId("aging-USD-90_plus").click();
+  await expect(agingCustomers).toHaveCount(allAgingCustomers);
   await page.goto("/app/finance/customer-credit-notes");
   await expect(page.getByTestId("customer-credit-notes")).toContainText(
     "CUS-CREDIT-BROWSER-001",

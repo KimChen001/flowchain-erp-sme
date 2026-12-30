@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { belowRecordedMinimum, lowestQuotedTotal, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../shared/rfq-line-markers.mjs";
+import { belowRecordedMinimum, lowestQuotedTotal, quoteExpired, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../shared/rfq-line-markers.mjs";
 
 const line = (rfqLineId, unitPrice, deliveryDate, extra = {}) => ({ rfqLineId, lineAuthorityState: "exact_target_rfq_line", unitPrice, deliveryDate, quantity: "10.0000", ...extra });
 const response = (supplierId, lines, { eligibility = "eligible", currency = "GBP", quotedAmount = null, deliveryDate = null } = {}) => ({
@@ -77,6 +77,14 @@ test("savings against the last price paid, on comparable lines only", () => {
   assert.deepEqual(savingsAgainstLastPaid([{ quantity: "4", unitPrice: "1", lastPaidUnitPrice: undefined }]), { amount: null, comparedLineCount: 0, notComparedLineCount: 1 });
   // Exact to the ten-thousandth: 3 x 0.3333 saved.
   assert.equal(savingsAgainstLastPaid([{ quantity: "3", unitPrice: "0.6667", lastPaidUnitPrice: "1.0000" }]).amount, "0.9999");
+});
+
+test("a quote is expired from the day after its last valid day", () => {
+  assert.equal(quoteExpired("2026-12-20T00:00:00.000Z", "2026-12-21"), true);
+  assert.equal(quoteExpired("2026-12-20T00:00:00.000Z", "2026-12-20"), false);
+  // No date recorded, or the workspace's day not known yet: nothing is said.
+  assert.equal(quoteExpired(null, "2026-12-21"), false);
+  assert.equal(quoteExpired("2026-12-20", ""), false);
 });
 
 test("a quoted quantity below the price list's minimum order quantity", () => {

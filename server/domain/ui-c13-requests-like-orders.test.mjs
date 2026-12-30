@@ -68,7 +68,7 @@ test('both detail headers put the main step first and reject or cancel in one re
   // What ends the record is the menu's last line, in red, as on a sales order.
   assert.match(po, /const MENU_ACTIONS = new Set<WorkflowAction>\(\["cancel", "close"\]\)/)
   assert.match(po, /testId="po-more">\{menu\}\{inMenu\.map\(button\)\}<\/RowMenu>/)
-  assert.match(panel, /canCancel && <RowMenu label=\{tr\("more"\)\} testId="pr-more">\{detailButton\("cancel"\)\}<\/RowMenu>/)
+  assert.match(panel, /testId="pr-more">[\s\S]{0,200}\{canCancel && detailButton\("cancel"\)\}\s*<\/RowMenu>/)
 })
 
 test('one word per idea: Need by, Buyer and Source PR (U-12)', () => {
@@ -81,7 +81,7 @@ test('one word per idea: Need by, Buyer and Source PR (U-12)', () => {
   assert.doesNotMatch(rfq, /Required date|Source purchase request/)
   assert.match(rfq, /tr\("来源采购申请", "Source PR"\)/)
   // The PO list's filter is named as its column is.
-  assert.match(orders, /<Field label=\{copy\("采购负责人"\)\}>\s+<input value=\{filters\.owner\}/)
+  assert.match(orders, /<LinkedFilter label=\{copy\("采购负责人"\)\} value=\{filters\.owner\}/)
   assert.doesNotMatch(orders, /<Field label=\{copy\("负责人"\)\}>/)
 })
 
@@ -92,7 +92,7 @@ test('"New purchase request" gives the form its own address, and Back closes it 
 
 test('the request list pages like the PO list, counts what the filters match and refreshes (U-14, U-15)', () => {
   assert.match(panel, /const PR_LIST_PAGE_SIZE = 50;/)
-  assert.match(panel, /const paged = usePagedRows\(shownRows, PR_LIST_PAGE_SIZE, JSON\.stringify\(\[filters, statusFilter\]\)\);/)
+  assert.match(panel, /const paged = usePagedRows\(shownRows, PR_LIST_PAGE_SIZE, JSON\.stringify\(\[search, statusFilter\]\)\);/)
   assert.match(panel, /<ListCard title=\{tr\("listTitle"\)\} total=\{loaded \? shownRows\.length : undefined\} shown=\{paged\.pageRows\.length\}/)
   assert.match(panel, /<ListPager page=\{paged\.page\} pageSize=\{PR_LIST_PAGE_SIZE\} total=\{shownRows\.length\}/)
   assert.match(panel, /<RefreshButton onClick=\{reload\} \/>/)
@@ -101,9 +101,10 @@ test('the request list pages like the PO list, counts what the filters match and
 })
 
 test('the PO list keeps its page on Refresh and tells an empty workspace from an empty filter (U-15)', () => {
-  assert.match(orders, /if \(!loadedForAddress\) \{\n\s+return <Card className="p-12 text-center text-sm" data-testid="po-loading-state">/)
+  assert.match(orders, /if \(!loadedForAddress\) \{\n\s+return <LoadingRecord back=\{<BackToListLink list="orders" \/>\} label=\{copy\("正在加载采购订单…"\)\} testId="po-loading-state" \/>;/)
   assert.doesNotMatch(orders, /if \(loading \|\| !loadedForAddress\)/)
-  assert.match(orders, /\{filtered\.length === 0 && \(orders\.length === 0\n\s+\? <ListStateRow colSpan=\{6\} state="empty" title=\{say\("No purchase orders yet", "暂无采购订单"\)\}/)
+  assert.match(orders, /if \(!orders\.length\) \{\n\s+return \(\n\s+<NothingYet title=\{say\("No purchase orders yet", "暂无采购订单"\)\}/)
+  assert.match(orders, /\{filtered\.length === 0 && <ListStateRow colSpan=\{6\} state="empty" title=\{copy\("当前工作区没有符合条件的采购订单。"\)\}/)
 })
 
 test('"View three-way match" opens that order\'s matches, Match review the matches that differ, and each match opens by its number (U-20)', () => {
@@ -111,7 +112,7 @@ test('"View three-way match" opens that order\'s matches, Match review the match
   assert.match(orders, /to="\/app\/procurement\/three-way-match\?result=variance" icon=\{ShieldCheck\}/)
   assert.doesNotMatch(orders, /bills\?status=exception/)
   const match = read('src/modules/procurement/ThreeWayMatchListPage.tsx')
-  assert.match(match, /const \[query, setQuery\] = useState\(\(\) => searchParams\.get\("q"\) \|\| ""\);/)
+  assert.match(match, /const \[query, setQuery\] = usePlaceState\("query", searchParams\.get\("q"\) \|\| ""\);/)
   assert.match(match, /<BusinessEntityLink entityType="three_way_match" entityId=\{row\.id\} className=\{tableLinkClass\}>\{invoiceOf\(row\)\}<\/BusinessEntityLink>/)
 })
 
@@ -144,7 +145,9 @@ test('a metric card is its number and name at every width, and a form keeps the 
 test('every list counts what its filters match, says out of how many, and pages (U-14, W-04)', () => {
   const layout = read('src/components/ui/listLayout.tsx')
   assert.match(layout, /matching: \["\{total\} of \{all\} match the filters, \{shown\} shown", "\{all\} 条中 \{total\} 条符合筛选，当前显示 \{shown\} 条"\]/)
-  assert.match(layout, /all !== undefined && all !== total \? say\("matching", \{ total, all, shown: shown \?\? total \}\) : say\("shown"/)
+  // "19 total, 19 shown" says one number twice: the second only on a page cut short.
+  assert.match(layout, /matchingAll: \["\{total\} of \{all\} match the filters", "\{all\} 条中 \{total\} 条符合筛选"\]/)
+  assert.match(layout, /all !== undefined && all !== total \? say\(partly \? "matching" : "matchingAll", \{ total, all, shown: drawn \?\? total \}\) : say\(partly \? "shown" : "shownAll"/)
   for (const [file, pager] of [
     ['src/modules/procurement/RfqListPage.tsx', 'rfq-list-pager'],
     ['src/modules/procurement/ThreeWayMatchListPage.tsx', 'three-way-match-pager'],

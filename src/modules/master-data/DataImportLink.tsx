@@ -20,8 +20,9 @@ export const DATA_IMPORT_PERMISSION: Record<DataImportType, string> = {
   "sales-order-history": "sales_order.submit",
 };
 
-type Access = { enabled: boolean; permissions: Set<string> };
-const NONE: Access = { enabled: false, permissions: new Set() };
+// `loaded` tells "not allowed" from "not read yet".
+type Access = { loaded: boolean; enabled: boolean; permissions: Set<string> };
+const NONE: Access = { loaded: false, enabled: false, permissions: new Set() };
 // One read per session token, shared by every button on the page.
 let cached: { token: string; access: Promise<Access> } | null = null;
 
@@ -33,6 +34,7 @@ function loadAccess(): Promise<Access> {
     readAuthorizationContext(),
   ])
     .then(([capabilities, context]) => ({
+      loaded: true,
       enabled: capabilities.capabilities.some((entry) => entry.id === "data-import" && entry.enabled),
       permissions: new Set(context.effectivePermissions || []),
     }))

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LoadingLines } from "../../components/ui/loading";
 import { AlertTriangle, ExternalLink, FilePlus2 } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { A, Modal } from "../../components/ui";
@@ -124,7 +125,7 @@ function RfqPurchaseOrderDialog({ rfqId, rfqNumber, onClose, onCreated }: { rfqI
       </>
     )}>
       <div className="space-y-4" data-testid="rfq-po-preview">
-        {preview.state === "loading" && <p className="text-xs" role="status" style={{ color: A.sub }}>{tr("正在读取将生成的采购订单…", "Loading the purchase order preview…")}</p>}
+        {preview.state === "loading" && <LoadingLines lines={4} label={tr("正在读取将生成的采购订单…", "Loading the purchase order preview…")} />}
         {preview.state === "error" && <div className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800" role="alert" data-testid="rfq-po-preview-error"><AlertTriangle size={15} className="mt-0.5 shrink-0" />{procurementErrorText(preview.reason, language, PREVIEW_FAILED)}</div>}
         {plan && <>
           <div className="grid gap-3 sm:grid-cols-3">

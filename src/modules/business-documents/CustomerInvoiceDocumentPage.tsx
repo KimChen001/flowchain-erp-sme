@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, RefreshCw, TriangleAlert } from "lucide-react";
+import { LoadingRecord } from "../../components/ui/loading";
+import { ArrowLeft, RefreshCw } from "lucide-react";
+import { backLinkClass } from "../../components/ui/listLayout";
 import { Link } from "react-router";
 import type { CustomerInvoiceDocument, DocumentLanguage } from "../../../shared/business-documents.mjs";
 import { A, Card } from "../../components/ui";
@@ -193,18 +195,16 @@ export function CustomerInvoiceDocumentPage({ invoiceId }: { invoiceId: string }
     );
   }
   const message = { notFound: t("documents.invoiceNotFound"), forbidden: t("documents.invoiceForbidden"), error: t("documents.invoiceLoadFailed") };
+  // The way back stands above, as on every record page.
+  const back = <Link to={backTo} className={backLinkClass}><ArrowLeft size={13} />{t("documents.invoiceBack")}</Link>;
+  if (state === "loading") return <LoadingRecord back={back} label={t("documents.invoiceLoading")} testId="invoice-document-state" />;
   return (
     <div className="space-y-4" data-testid="invoice-document-state">
-      <Card className="p-8 text-center">
-        {state === "loading"
-          ? <div className="text-sm" style={{ color: A.sub }}>{t("documents.invoiceLoading")}</div>
-          : <>
-              <TriangleAlert className="mx-auto text-amber-600" size={30} />
-              <div className="mt-3 text-sm font-semibold" data-testid="invoice-document-unavailable">{message[state as keyof typeof message]}</div>
-              {state === "error" && <button type="button" onClick={() => void load()} className="mt-4 inline-flex items-center gap-2 text-sm font-semibold" style={{ color: A.blue }}><RefreshCw size={15} />{t("documents.retry")}</button>}
-            </>}
+      {back}
+      <Card className="py-16 text-center">
+        <div className="text-sm font-semibold" style={{ color: A.label }} data-testid="invoice-document-unavailable">{message[state as keyof typeof message]}</div>
+        {state === "error" && <button type="button" onClick={() => void load()} className="mt-4 inline-flex items-center gap-2 text-sm font-semibold" style={{ color: A.blue }}><RefreshCw size={15} />{t("documents.retry")}</button>}
       </Card>
-      <Link to={backTo} className="inline-flex items-center gap-2 text-sm font-semibold" style={{ color: A.blue }}><ArrowLeft size={16} />{t("documents.invoiceBack")}</Link>
     </div>
   );
 }

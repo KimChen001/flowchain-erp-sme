@@ -39,6 +39,9 @@ const REF_LABELS: Record<string, readonly [string, string]> = {
   // The reorder list raised its shortfall to the supplier's minimum order;
   // with the shortfall at hand the label names it (REF_DETAIL_LABELS).
   "reorder_list:supplier_minimum": ["Supplier minimum", "按供应商最小起订量"],
+  "earlier_document:gap": ["Same quantity as before", "与原单据的数量相同"],
+  "earlier_document:supplier": ["Same supplier as before", "与原单据的供应商相同"],
+  "earlier_document:item": ["Item from the earlier document", "来自原单据的物料"],
   "item_supplier:moq": ["Raised to the minimum order quantity", "已提高到最小起订量"],
   "item_supplier:lead_time": ["Today plus the supplier lead time", "今天加供应商提前期"],
   "item_supplier:preferred": ["Preferred supplier", "首选供应商"],
@@ -69,6 +72,7 @@ const ORIGIN_LABELS: Record<PrefillOrigin, readonly [string, string]> = {
   ai_assistant: ["the assistant", "助手"],
   today_cockpit: ["Today", "今日概览"],
   reorder_list: ["the reorder list", "补货清单"],
+  earlier_document: ["the earlier document", "原单据"],
   form: ["this form", "本表单"],
 };
 

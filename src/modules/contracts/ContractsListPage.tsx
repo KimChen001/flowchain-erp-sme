@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { LoadingRows } from "../../components/ui/loading";
 import { useNavigate, useSearchParams } from "react-router";
 import { AlarmClock, CalendarClock, FilePen, FileSignature, Plus, Search } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ListSearchCard, RefreshButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
+import { ListSearchCard, NothingYet, RefreshButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
 import { ListPager } from "../procurement/listPaging";
 import { CONTRACT_TYPES } from "../../../shared/contract-status.mjs";
 import { ContractTable } from "./ContractTable";
@@ -21,6 +22,7 @@ import {
   type ContractState,
   type Person,
 } from "./contractShared";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // The Contracts list and Ending soon (docs/contracts-module-design.md §3),
 // laid out like the purchase-order list: cards, a search card with labelled
@@ -41,8 +43,8 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
   const [data, setData] = useState<ContractList | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
-  const [query, setQuery] = useState("");
-  const [type, setType] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
+  const [type, setType] = usePlaceState("type", "");
   const [searchParams, setSearchParams] = useSearchParams();
   const state = ending ? "" : searchParams.get("state") || "";
   const setState = (value: string) => {
@@ -50,8 +52,8 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
     if (value) params.set("state", value); else params.delete("state");
     setSearchParams(params, { replace: true });
   };
-  const [owner, setOwner] = useState("");
-  const [supplierId, setSupplierId] = useState("");
+  const [owner, setOwner] = usePlaceState("owner", "");
+  const [supplierId, setSupplierId] = usePlaceState("supplierId", "");
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
   // Every owner seen so far, so choosing one does not empty the filter's own options.
   const [knownOwners, setKnownOwners] = useState<Person[]>([]);
@@ -59,7 +61,10 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
   const loadedOnce = useRef(false);
   // The list a page at a time (the server pages it); a new search or filter
   // starts at the first page (design audit U-14).
-  const [page, setPage] = useState(1);
+  const filterKey = [query, type, state, owner, supplierId, mode].join("|");
+  const [pageAt, setPageAt] = usePlaceState("page", { key: filterKey, page: 1 });
+  const page = pageAt.key === filterKey ? pageAt.page : 1;
+  const setPage = (next: number) => setPageAt({ key: filterKey, page: next });
 
   const load = async () => {
     const current = ++sequence.current;
@@ -87,7 +92,6 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
       if (current === sequence.current) setLoading(false);
     }
   };
-  useEffect(() => setPage(1), [query, type, state, owner, supplierId, mode]);
   // Filters apply as they change; typing waits for a short pause.
   useEffect(() => {
     const timer = setTimeout(load, loadedOnce.current ? 300 : 0);
@@ -114,6 +118,12 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
     </button>
   ) : null;
   const count = (value: number | undefined) => (counts ? String(value ?? 0) : "—");
+  // No contract at all: one card, not a row of zeros over an empty table.
+  if (counts && !error && !filtered && !counts.all) return (
+    <div data-testid={ending ? "contracts-ending-page" : "contracts-list-page"}>
+      <NothingYet title={t("No contracts yet")} detail={t("Record a signed agreement to track its dates.")} testId="contracts-none">{newButton("contract-new")}</NothingYet>
+    </div>
+  );
 
   return (
     <div className="space-y-5" data-testid={ending ? "contracts-ending-page" : "contracts-list-page"}>
@@ -195,7 +205,7 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
             <button type="button" onClick={load} className="mt-3 text-xs text-blue-600">{t("Retry")}</button>
           </div>
         ) : loading && !data ? (
-          <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{t("Loading…")}</div>
+          <LoadingRows label={t("Loading…")} />
         ) : contracts.length === 0 ? (
           <div className="py-14 text-center text-sm" style={{ color: A.sub }} data-testid="contracts-empty">
             {filtered ? (
@@ -204,16 +214,11 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
                 <br />
                 <span className="text-xs">{t("Reset the filters to see every contract.")}</span>
               </>
-            ) : ending ? (
+            ) : (
               <>
                 <span className="font-semibold" style={{ color: A.label }}>{t("Nothing to act on now")}</span>
                 <br />
                 <span className="text-xs">{t("Contracts whose notice deadline or end date is inside their reminder window are listed here.")}</span>
-              </>
-            ) : (
-              <>
-                <span>{t("No contracts yet. Record a signed agreement to track its dates.")}</span>
-                {canManage && <div className="mt-4 flex justify-center">{newButton("contract-new-empty")}</div>}
               </>
             )}
           </div>

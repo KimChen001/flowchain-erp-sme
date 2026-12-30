@@ -178,22 +178,21 @@ The research workspaces are set as follows:
 In both, the warehouse code is MAIN, with the locations A-01 "Main stock" and
 QC-01 "Quality check".
 
-**Numbering rules** (in effect). Documents are numbered PREFIX-YYYYMM-NNNN:
+**Numbering rules.** Documents are numbered PREFIX-YYYYMM-NNNN:
 - The server assigns the number when the document is saved; nobody types it.
 - The sequence restarts each month in workspace time and grows past four digits when needed.
 - The prefixes are PR, RFQ, PO, GRN, SO, DN, CI, CT, TR, CC and ADJ, and for returns RR (the return), RA (its approval) and RP (its stock movement).
 - Supplier invoices keep the supplier's own number. A customer credit note gets a CM number; a supplier credit note keeps the supplier's own.
 - Only the prefix can be changed (1–8 letters or digits), by an administrator.
-- The page lists **Document**, **Prefix**, **Format this month** and **Status**.
+- Each document type is one line: its name, the number the format gives this month, and the prefix to change.
 
-**Review policies.** Three settings are marked **In effect**:
-- **Purchase order approval**: "A purchase order made from an approved purchase request is approved with it", on in a new workspace.
-- **Supplier follow-up email**: "Let Today email a follow-up to the supplier of an overdue purchase order", off in a new workspace. While it is off, Today offers the text to copy and FlowChain sends no email.
+**Review policies.** Two switches, which take effect as they are moved, and the
+tolerances, which are saved with **Save**:
+- **Approve purchase orders with their request**, on in a new workspace. On: an order made from an approved purchase request is created approved and can be issued right away; the request's approval is recorded on the order. Off: it is created as a draft and needs its own submit and approval.
+- **Email suppliers about late orders**, off in a new workspace. On: someone with the permission confirms the text and then the address, and only then does FlowChain send the email. Replies go to the sender's own email, the email is recorded on the order and shows no prices, and there is at most one per order per day and 20 per workspace per day. Without a mail provider, emails go to the local outbox and are not sent. Off: Today offers the text to copy and FlowChain sends no email.
 - The **Invoice matching tolerances** used by the three-way match (section 4). A new workspace starts with a quantity tolerance of 0, a unit price tolerance of 2 % and a line amount tolerance of 1 currency unit. A workspace that saved its own values keeps them.
 
-The settings under **Other review settings** are marked as not in effect.
-
-**Users & roles**, **Warehouses & access** and **AI governance**: see sections 10 and 8.
+**Users & roles**, **Warehouses & access** and **AI assistant**: see sections 10 and 8.
 
 ### Warehouses
 
@@ -227,7 +226,7 @@ records are skipped, never changed.
 stock, open purchase orders, then purchase order history. For each type:
 1. **Download template**. Headers in English or Chinese are both accepted.
 2. Fill in your rows, keep the header row, and save as CSV (UTF-8) or XLSX.
-3. **Choose file**, then **Check file**. Nothing is saved yet. Each row shows whether it will be created, skipped because it exists, or refused for an error.
+3. Drop the file on the page, or **Choose file**. It is checked at once and nothing is saved yet. Each row shows whether it will be created, skipped because it exists, or refused for an error.
 4. **Import {n} rows**. Rows with errors are never imported.
 5. **Download results** keeps a copy of what happened to each row.
 
@@ -306,12 +305,18 @@ On a phone, rows become cards and the extra filters fold behind **Filters**.
 **Today** lists what is **Waiting for your decision**, each with the next step
 FlowChain prepared. Nothing is created or sent until you click:
 - **An item to reorder:** a purchase request with its supplier and quantity (section 6). **Review and create the request** opens it filled in.
-- **An overdue purchase order:** a follow-up to the supplier with the lines still to receive. **Copy and mark chased** copies the text. When the review policy allows supplier email, **Review and send** asks you to confirm the text, then the address, and sends it; a research workspace writes it to the local outbox only. An order approved but never issued is not chased: the card says to send the order first.
+- **An overdue purchase order:** a follow-up to the supplier with the lines still to receive. **Copy follow-up** copies the text. When the review policy allows supplier email, **Review and send** asks you to confirm the text, then the address, and sends it; a research workspace writes it to the local outbox only. An order approved but never issued is not chased: the card says to send the order first.
 - **An approved purchase request:** the purchase orders it would become, one line per supplier and currency. Before the second click the card says what it will create, for example "Will create 1 approved purchase order", and lists the lines. **Create the purchase orders** makes them.
-- **A supplier invoice held at the match:** each difference, its likely cause and a next step, with a message to the supplier to copy (**Copy and mark contacted**).
+- **A supplier invoice held at the match:** each difference, its likely cause and a next step, with a message to the supplier to copy (**Copy message**).
 
 **Not now** and **Not needed** set a card aside with a reason. It comes back by
 itself when its condition changes materially.
+
+A request sent out for quotes stays on Today as its RFQ, once there is something
+for you to do: open the draft, compare the quotes (every supplier asked has
+answered, or the reply date has passed), create the order after the award, or
+chase an RFQ whose reply date passed without a quote. While suppliers still have
+time to answer, it is not listed.
 
 **1. Purchase request.**
 - **Purchasing › Purchase requests › New purchase request**. For each line enter:
@@ -361,12 +366,13 @@ assistant does not offer it:
 - A draft or open one offers **Cancel RFQ** in the **⋯** at the top. Its quotes stay on record, and its purchase request can then be turned into a purchase order.
 - The quote comparison marks **Lowest price** and **Earliest delivery** on each line when two or more eligible quotes share one currency, and names the invited suppliers with **No quote yet** under the table. **Choose** in a supplier's column opens the award under it: give the reason, then **Record award**. Choosing a quote that is not the lowest total asks you to say why, and the award shows what it saves or costs against the last price paid.
 - Until the award, **Ask for a better price** under a supplier's total on the comparison copies a note to that supplier with its own quoted prices, and what you last ordered from it at when that was less. It never mentions another supplier's quote or price. The assistant's RFQ card offers the same for the quote you choose. You send it yourself, then record the answer with **Add quote revision**.
+- A quote past its own valid-until day is marked **Expired** with the date on the RFQ, on the comparison and in the assistant's RFQ card, until the order is made. You can still award it; the page asks you to check the price first. **Ask if it still stands** copies a note to that supplier with the prices it quoted.
 - That figure is kept with the award when it is recorded (**Recorded at award**), line by line with the order it was compared with, so later orders do not change it.
 - The comparison lists suppliers by supplier ID and does not rank or recommend one. It reads each quote at its latest revision and does not convert currencies. A quote that is a draft, withdrawn or leaves out a line stays on the page but cannot be chosen for the award.
 - An invited status or date is FlowChain's own record; it does not show that an email reached the supplier.
 - Under each quoting supplier the comparison shows its delivery record for the last 90 days, as its supplier page does: **On time** and **OTIF**, or why there is no rate (fewer than 5 deliveries due). There is no combined score.
 - Under each quoted line the comparison shows the supplier's **MOQ in price list** when its item-supplier price records one, and marks **Below MOQ** when the quote is for less in the same unit. The quote stays in the comparison either way.
-- **Suppliers and quotes** lists each supplier once, and shows the one you chose first, marked **Awarded**. A line offers **Copy invitation** until the supplier quotes or the award is recorded; a line with a quote opens to its lines, terms and earlier revisions, with **Add quote revision**. After the award, open a supplier that quoted and was not chosen to find **Copy decline note**, which names no other supplier or price. You send both yourself; FlowChain sends nothing. The assistant can show the invitation as a card (section 8).
+- **Suppliers and quotes** lists each supplier once, and shows the one you chose first, marked **Awarded**. A line offers **Copy invitation** until the supplier quotes or the award is recorded, and **Copy reminder** instead from the day before the reply date, for a supplier asked on an earlier day; a line with a quote opens to its lines, terms and earlier revisions, with **Add quote revision**. After the award, open a supplier that quoted and was not chosen to find **Copy decline note**, which names no other supplier or price. You send them yourself; FlowChain sends nothing. The assistant can show the invitation as a card (section 8).
 
 **4. Issue.**
 1. On the approved order choose **Open PO document**, then **Print or save as PDF**. **Document language** changes the language of one print.
@@ -480,7 +486,11 @@ it. **Reservations**, **Inventory movements** and **Timeline** open in place.
 4. **⋯ › Cancel invoice** asks why and is offered until the invoice is issued; an approved one takes someone who may approve it. The shipped goods can then be invoiced again.
 
 **5. Payment received.** On the issued invoice choose **Record payment
-received**.
+received**. Once it is past its due date, **Copy payment reminder** copies a
+message that lists every invoice this customer has past due in that currency,
+with the total; one the customer disputes is left out. You send it yourself:
+FlowChain sends and records nothing. The invoice's card in the assistant has the
+same button.
 
 **6. Credit note without a return.** While something is still owed on an issued
 invoice, **⋯ › Create credit note** on it gives the customer a credit for a reason.
@@ -634,7 +644,7 @@ the language it prints in. Firefox and Safari print no page numbers.
 The assistant answers only through an AI model. There is no rules engine behind
 it. It answers when three things hold:
 - **The server has a model service.** A deployed server is set up for Claude Sonnet through MIT Parley; a local server uses the settings file given to it.
-- **AI is switched on for the workspace.** An administrator does this in **System administration › AI governance** with "Use an AI model in this workspace". On local development servers every workspace may use the model, and no switch is needed.
+- **AI is switched on for the workspace.** An administrator does this in **System administration › AI assistant** with the **Use in this workspace** switch, which takes effect at once. On local development servers it is on for every workspace, and the page says so in place of the switch.
 - **The workspace is under its monthly cap.** The cap is set per server: $25 in the deployment settings, $20 when none is set.
 
 Otherwise it shows a notice and no answer:
@@ -690,9 +700,9 @@ own session.
 
 **Invitation card.** Ask the assistant for the invitation of an RFQ ("write the
 invitation for RFQ-202612-0001"). The card holds the same text as **Copy
-invitation** on the RFQ's page, for each supplier who has not quoted:
+invitation** or **Copy reminder** on the RFQ's page, for each supplier who has not quoted:
 - pick the supplier and the language of the message, and edit the text;
-- **Copy invitation** copies it. You send it yourself; FlowChain sends and records nothing.
+- **Copy invitation** copies it, or **Copy reminder** from the day before the reply date. You send it yourself; FlowChain sends and records nothing.
 
 **Reorder point card.** Ask the assistant to set a reorder point, or to use a
 suggested one, for up to 10 items.

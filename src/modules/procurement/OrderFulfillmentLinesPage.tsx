@@ -5,7 +5,7 @@ import { AlertTriangle, ChevronDown, ClipboardList, FileClock, Truck } from "luc
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, type StatusTone } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, type StatusTone } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { Reveal } from "../../components/motion/Motion";
 import { POStatusPill } from "../purchasing/components/POStatusPill";
@@ -26,6 +26,7 @@ import type {
   SupplierInvoice,
   SupplierInvoiceLine,
 } from "../../types/scm";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 type PurchaseOrderWorkbenchPayload = {
   purchaseOrders?: PurchaseOrder[];
@@ -255,8 +256,8 @@ export function OrderFulfillmentLinesPage() {
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
   // The failed read, shown as a translated sentence.
   const [error, setError] = useState<unknown>(null);
-  const [query, setQuery] = useState("");
-  const [supplier, setSupplier] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
+  const [supplier, setSupplier] = usePlaceState("supplier", "");
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedView = searchParams.get("view") as View | null;
   const view: View = requestedView && VIEWS.includes(requestedView) ? requestedView : "open";
@@ -316,6 +317,11 @@ export function OrderFulfillmentLinesPage() {
     setView("open");
   };
   const columns = 6;
+  if (state === "loaded" && !rows.length) return (
+    <div data-testid="procurement-order-fulfillment-lines">
+      <NothingYet title={copy("当前工作区暂无采购订单行")} detail={say("The lines of your purchase orders are listed here.", "采购订单的各行会显示在这里。")} testId="order-lines-none" />
+    </div>
+  );
 
   return (
     <div className="space-y-5" data-testid="procurement-order-fulfillment-lines">
@@ -385,10 +391,7 @@ export function OrderFulfillmentLinesPage() {
             <tbody>
               {state === "loading" && <ListStateRow colSpan={columns} state="loading" />}
               {state === "error" && <ListStateRow colSpan={columns} state="error" title={copy("订单履约明细加载失败")} detail={procurementErrorText(error, language, ["Try again in a moment.", "请稍后重试。"])} onRetry={() => void load()} />}
-              {state === "loaded" && rows.length === 0 && (
-                <ListStateRow colSpan={columns} state="empty" title={copy("当前工作区暂无采购订单行")} detail={copy("不会使用固定 PO、收货或发票记录补足空数据。")} />
-              )}
-              {state === "loaded" && rows.length > 0 && filtered.length === 0 && (
+              {state === "loaded" && filtered.length === 0 && (
                 <ListStateRow colSpan={columns} state="empty" title={copy("当前筛选条件下没有订单行")} detail={say("Choose All order lines or clear the search.", "可以切换到“全部订单行”或清除搜索条件。")} />
               )}
               {state === "loaded" && pageRows.map((row, index) => {

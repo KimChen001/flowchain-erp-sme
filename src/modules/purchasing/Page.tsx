@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { RecordNotes } from "../../components/record/RecordNotes";
 import { isOverdueOpen, todayChasesOrder } from "./lateOrders";
 import { toast } from "sonner";
 import {
@@ -21,6 +22,7 @@ import { exportRowsToCsv } from "../../lib/data-export";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { formatCalendarDay, formatCurrencyAmount, instantDayInTimeZone, todayInTimeZone } from "../../lib/format";
 import { typography } from "../../components/ui/typography";
+import { DateRangeFilter, LinkedFilter } from "../../components/ui/listFilters";
 import { usePriceHistoryCopy } from "../procurement/priceHistoryCopy";
 import { PriceHistoryFacts, formatUnitPrice, priceHistoryKey, usePriceHistory } from "../procurement/PriceHistoryFacts";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
@@ -61,6 +63,9 @@ import {
 import { POStatusPill, poStatusToneOf } from "./components/POStatusPill";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
+import { useBulkSteps } from "../../components/bulk/useBulkSteps";
+import { copyToRequestPath } from "../purchase-requests/copyToRequest";
+import { usePermissionSet } from "../../lib/usePermissionSet";
 
 const PO_LIST_PAGE_SIZE = 50;
 import {
@@ -76,7 +81,7 @@ import {
 } from "../../components/ui/workbenchTable";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { DataImportLink } from "../master-data/DataImportLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, rowMenuItemClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, rowMenuItemClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
@@ -105,6 +110,7 @@ import {
   type StoryWords,
   type VarianceState,
 } from "./components/purchaseOrderStory";
+import { LoadingRecord } from "../../components/ui/loading";
 
 // The words this page adds to the shared workspace copy, in English: the
 // receipt, invoice and match states of an order and the next steps before it
@@ -1098,7 +1104,7 @@ function filtersFromAddress(searchParams: URLSearchParams): PurchaseOrderWorkben
   const status = purchaseOrderStatusCode(searchParams.get("status") || "全部");
   return {
     ...defaultPurchaseOrderWorkbenchFilters,
-    poNumber: searchParams.get("po") || "",
+    search: searchParams.get("q") || searchParams.get("po") || "",
     supplier: searchParams.get("supplier") || "",
     skuOrItem: searchParams.get("item") || "",
     status: (purchaseOrderStatusFilterOptions as readonly string[]).includes(status) ? status : "全部",
@@ -1128,6 +1134,7 @@ export default function PurchasingOrdersPage({
   const receiptInvoiceLabel = language === "en-US" ? "Receipt / invoice" : "收货 / 发票";
   const warehouseName = useWarehouseNames();
   const canOpenRoute = useRouteAvailability();
+  const permissions = usePermissionSet();
   const location = useLocation();
   const routerNavigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1245,6 +1252,21 @@ export default function PurchasingOrdersPage({
   // One page of the list is drawn, as on the other long lists; search and
   // filters run over every order, and a new search starts at page 1.
   const paged = usePagedRows(filtered, PO_LIST_PAGE_SIZE, searchParams.toString());
+  const entryRules = usePurchaseOrderEntryRules();
+  // Tick several orders and submit, approve or mark them issued in one go.
+  const bulk = useBulkSteps<PurchaseOrder>({
+    rows: viewMode === "list" ? orders : [],
+    pageRows: viewMode === "list" ? paged.pageRows : [],
+    idOf: (order) => order.po,
+    lineOf: (order) => ({ name: purchaseOrderNumber(order), detail: order.supplier, amount: poAmount(order), currency: order.currency }),
+    stepOf: entryRules.nextStep,
+    noun: { one: "order", many: "orders", zh: "张采购订单" },
+    money: formatCurrencyAmount,
+    send: (order, step) => apiJson(`/api/procurement/orders/${encodeURIComponent(order.po)}/${step}`, { method: "POST", body: JSON.stringify({ expectedVersion: order.version, reason: "" }) }),
+    reasonOf: (error) => procurementErrorText(error, language, ["Try again in a moment.", "请稍后重试。"]),
+    reload: loadWorkbench,
+    testId: "po-bulk",
+  });
   const selectedPO = loadedForAddress ? orders.find((order) => order.po === selectedId) ?? null : null;
   const selectedPOTotals = poTotals(selectedPO);
   // People read document numbers; the ids stay in links and calls.
@@ -1303,7 +1325,6 @@ export default function PurchasingOrdersPage({
   const orderRevisions = useOrderRevisions(selectedPO?.po || "", selectedPO?.version, Boolean(selectedPO?.revisionCount || selectedPO?.pendingChange));
   const orderChange = usePurchaseOrderChange({ poId: selectedPO?.po || "", number: selectedPONumber, status: purchaseOrderStatusCode(selectedPO?.status || ""), changePending: Boolean(selectedPO?.pendingChange), onChanged: loadWorkbench });
   // Which rows of the list may offer Receive and Record supplier invoice.
-  const entryRules = usePurchaseOrderEntryRules();
   // Open orders whose expected arrival is before today in the workspace's timezone.
   // The workspace's day from the server, as Today counts from (design audit B3).
   const today = workspaceToday;
@@ -1346,17 +1367,15 @@ export default function PurchasingOrdersPage({
   // invoice, or with nothing to match yet.
   const matchExceptions = orders.filter((order) => !["已匹配", "差异已批准", "待匹配", "缺少发票", "尚无可匹配", "无需匹配"].includes(matchStatus(order, facts))).length;
 
-  function updateFilter<K extends keyof PurchaseOrderWorkbenchFilters>(key: K, value: PurchaseOrderWorkbenchFilters[K]) {
-    setFilters((current) => {
-      const next = { ...current, [key]: value };
-      const params = new URLSearchParams(searchParams);
-      const queryKeys: Record<keyof PurchaseOrderWorkbenchFilters, string> = { poNumber: "po", supplier: "supplier", skuOrItem: "item", status: "status", source: "source", owner: "owner", etaFrom: "etaFrom", etaTo: "etaTo" };
-      const queryKey = queryKeys[key];
-      const normalized = String(value);
-      if (!normalized || normalized === "全部") params.delete(queryKey); else params.set(queryKey, normalized);
-      setSearchParams(params, { replace: true });
-      return next;
-    });
+  function updateFilters(patch: Partial<PurchaseOrderWorkbenchFilters>) {
+    setFilters((current) => ({ ...current, ...patch }));
+    const queryKeys: Record<keyof PurchaseOrderWorkbenchFilters, string> = { search: "q", supplier: "supplier", skuOrItem: "item", status: "status", source: "source", owner: "owner", etaFrom: "etaFrom", etaTo: "etaTo" };
+    const params = new URLSearchParams(searchParams);
+    if (patch.search !== undefined) params.delete("po");
+    for (const [key, value] of Object.entries(patch) as Array<[keyof PurchaseOrderWorkbenchFilters, string]>) {
+      if (!value || value === "全部") params.delete(queryKeys[key]); else params.set(queryKeys[key], value);
+    }
+    setSearchParams(params, { replace: true });
   }
 
   function resetFilters() {
@@ -1500,9 +1519,14 @@ export default function PurchasingOrdersPage({
     const receivable = entryRules.canReceive(selectedPO.status);
     const approved = purchaseOrderStatusCode(selectedPO.status) === "approved";
     const notYetApproved = ["draft", "pending_approval"].includes(purchaseOrderStatusCode(selectedPO.status));
+    // The same items again: an order starts from a request.
+    const copyPath = canOpenRoute("procurement:requests") && permissions?.has("procurement.purchase_request.create")
+      ? copyToRequestPath((selectedPO.lines || []).map((line) => ({ itemId: line.itemId || line.sku, quantity: line.quantityOrdered, unit: line.unit, supplierId: line.supplierId || selectedPO.supplier })))
+      : null;
     const otherSteps = [
       ...(entryRules.canRecordBill(selectedPO.status) && !selectedPOFullyInvoiced ? [{ testId: "record-bill", label: say("Record supplier invoice", "录入采购发票"), to: recordBillPath(selectedPO.po), shown: !receivable && !approved, next: true }] : []),
       ...(canOpenRoute("procurement:order-document") ? [{ testId: "po-open-document", label: t("documents.openPo"), to: `/app/procurement/orders/${encodeURIComponent(selectedPO.po)}/document`, shown: approved || unsentRevision(selectedPO) || !(receivable || notYetApproved), next: false }] : []),
+      ...(copyPath ? [{ testId: "po-copy", label: say("Copy to new request", "复制为新申请"), to: copyPath, shown: false, next: false }] : []),
     ];
     const stepsShown = otherSteps.filter((step) => step.shown);
     const stepsInMenu = otherSteps.filter((step) => !step.shown);
@@ -1723,6 +1747,7 @@ export default function PurchasingOrdersPage({
         </div>
 
         <FoldList data-testid="po-records">
+        <RecordNotes type="purchase_order" id={selectedPO.po} />
         {/* Read again when the order changes, as recording a supplier reply's dates does. */}
         <PurchaseOrderPromiseDates key={`${selectedPO.po}:${selectedPO.version ?? ""}`} poId={selectedPO.po} onChanged={loadWorkbench} />
         <PurchaseOrderRevisionHistory order={orderRevisions} />
@@ -1772,7 +1797,7 @@ export default function PurchasingOrdersPage({
   // Only the first read of an address shows the loading card; Refresh and an
   // action's re-read keep the page on screen (design audit U-15).
   if (!loadedForAddress) {
-    return <Card className="p-12 text-center text-sm" data-testid="po-loading-state">{copy("正在加载采购订单…")}</Card>;
+    return <LoadingRecord back={<BackToListLink list="orders" />} label={copy("正在加载采购订单…")} testId="po-loading-state" />;
   }
 
   if (loadError) {
@@ -1798,6 +1823,16 @@ export default function PurchasingOrdersPage({
     );
   }
 
+  // No order yet: one card that says where orders come from, and the import.
+  if (!orders.length) {
+    return (
+      <NothingYet title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} testId="purchase-orders-none">
+        <DataImportLink type="open-purchase-orders" className={listButtonClass.secondary} />
+        <Link to="/app/procurement/requests" className={listButtonClass.primary}>{copy("采购申请")}</Link>
+      </NothingYet>
+    );
+  }
+
   return (
     <div className="space-y-5">
       <div className={metricGridClass}>
@@ -1810,7 +1845,7 @@ export default function PurchasingOrdersPage({
       <ListSearchCard
         title={copy("采购订单查询")}
         subtitle={say("Search POs, source PRs and RFQs, suppliers, receipts, invoices, and match status", "查询采购订单、来源采购申请和询价单、供应商、收货、发票和三单匹配状态")}
-        activeFilters={(["supplier", "skuOrItem", "status", "source", "owner", "etaFrom", "etaTo"] as const).filter((key) => filters[key] !== defaultPurchaseOrderWorkbenchFilters[key]).length}
+        activeFilters={(["supplier", "skuOrItem", "status", "source", "owner"] as const).filter((key) => filters[key] !== defaultPurchaseOrderWorkbenchFilters[key]).length + (filters.etaFrom || filters.etaTo ? 1 : 0)}
         actions={<>
           <ResetButton onClick={resetFilters} />
           <RefreshButton onClick={() => loadWorkbench()} />
@@ -1818,45 +1853,30 @@ export default function PurchasingOrdersPage({
           <ExportButton onClick={exportCsv} />
         </>}
       >
-        <Field label={say("PO number", "采购订单号")}>
-          <input value={filters.poNumber} onChange={(event) => updateFilter("poNumber", event.target.value)}
-            placeholder="PO-202611-0001" style={inputStyle} />
-        </Field>
-        <Field label={supplierLabel}>
-          <input value={filters.supplier} onChange={(event) => updateFilter("supplier", event.target.value)}
-            placeholder={copy("供应商名称")} style={inputStyle} />
-        </Field>
-        <Field label={copy("物料 / SKU")}>
-          <input value={filters.skuOrItem} onChange={(event) => updateFilter("skuOrItem", event.target.value)}
-            placeholder={copy("SKU 或品名")} style={inputStyle} />
+        <Field label={say("PO number, supplier, item or buyer", "采购订单号、供应商、物料或负责人")}>
+          <input value={filters.search} onChange={(event) => updateFilters({ search: event.target.value })}
+            placeholder={say("PO, supplier, item or buyer", "单号、供应商、物料或负责人")} style={inputStyle} />
         </Field>
         <Field label={copy("状态")}>
-          <select value={filters.status} onChange={(event) => updateFilter("status", event.target.value as PurchaseOrderWorkbenchFilters["status"])}
+          <select value={filters.status} onChange={(event) => updateFilters({ status: event.target.value })}
             style={inputStyle}>
             {statusOptions.map((status) => <option key={status} value={status}>{statusOptionLabel(status)}</option>)}
           </select>
         </Field>
-        <Field label={copy("来源")}>
-          <select value={filters.source} onChange={(event) => updateFilter("source", event.target.value)}
+        {(sourceOptions.length > 1 || filters.source !== "全部") && <Field label={copy("来源")}>
+          <select value={filters.source} onChange={(event) => updateFilters({ source: event.target.value })}
             style={inputStyle}>
             <option value="全部">{copy("全部")}</option>
             {sourceOptions.map((source) => (
               <option key={source} value={source}>{copy(source === "forecast" ? "预测" : source === "manual" ? "手工" : source)}</option>
             ))}
           </select>
-        </Field>
-        <Field label={copy("采购负责人")}>
-          <input value={filters.owner} onChange={(event) => updateFilter("owner", event.target.value)}
-            placeholder={say("Buyer name", "采购负责人姓名")} style={inputStyle} />
-        </Field>
-        <Field label={say("ETA from", "预计到货起")}>
-          <input type="date" value={filters.etaFrom} max={filters.etaTo || undefined} onChange={(event) => updateFilter("etaFrom", event.target.value)}
-            style={inputStyle} />
-        </Field>
-        <Field label={say("ETA to", "预计到货止")}>
-          <input type="date" value={filters.etaTo} min={filters.etaFrom || undefined} onChange={(event) => updateFilter("etaTo", event.target.value)}
-            style={inputStyle} />
-        </Field>
+        </Field>}
+        <DateRangeFilter label={copy("预计到货")} from={filters.etaFrom} to={filters.etaTo} today={workspaceToday || ""}
+          onChange={(etaFrom, etaTo) => updateFilters({ etaFrom, etaTo })} testId="po-list-eta" />
+        {filters.supplier ? <LinkedFilter label={supplierLabel} value={filters.supplier} onRemove={() => updateFilters({ supplier: "" })} testId="po-list-linked-supplier" /> : null}
+        {filters.skuOrItem ? <LinkedFilter label={say("Item", "物料")} value={filters.skuOrItem} onRemove={() => updateFilters({ skuOrItem: "" })} testId="po-list-linked-item" /> : null}
+        {filters.owner ? <LinkedFilter label={copy("采购负责人")} value={filters.owner} onRemove={() => updateFilters({ owner: "" })} testId="po-list-linked-owner" /> : null}
       </ListSearchCard>
 
       {/* The overdue filter was reachable only from report links and showed no
@@ -1882,7 +1902,7 @@ export default function PurchasingOrdersPage({
           <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} data-testid="po-list-table">
             <thead>
               <tr style={listHeadRowStyle}>
-                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{say("PO number", "采购订单号")}</th>
+                <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{bulk.headTick}{say("PO number", "采购订单号")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("状态")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{say("Expected", "预计到货")}</th>
@@ -1891,10 +1911,7 @@ export default function PurchasingOrdersPage({
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 && (orders.length === 0
-                ? <ListStateRow colSpan={6} state="empty" title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} />
-                : <ListStateRow colSpan={6} state="empty" title={copy("当前工作区没有符合条件的采购订单。")} />
-              )}
+              {filtered.length === 0 && <ListStateRow colSpan={6} state="empty" title={copy("当前工作区没有符合条件的采购订单。")} />}
               {paged.pageRows.map((order, index) => {
                 const firstGrn = grnsForPo(order.po, facts)[0];
                 const firstInvoice = invoicesForPo(order.po, facts)[0];
@@ -1907,9 +1924,12 @@ export default function PurchasingOrdersPage({
                 return (
                   <tr key={order.po} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
                     <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
-                      <RecordCell title={[order.supplier, order.owner].filter(Boolean).join(" · ")} under={[order.supplier, order.owner]}>
-                        <BusinessEntityLink entityType="purchase_order" entityId={order.po} number={purchaseOrderNumber(order)} className={tableLinkClass} />
-                      </RecordCell>
+                      <div className="flex items-center">
+                        {bulk.tick(order)}
+                        <RecordCell title={[order.supplier, order.owner].filter(Boolean).join(" · ")} under={[order.supplier, order.owner]}>
+                          <BusinessEntityLink entityType="purchase_order" entityId={order.po} number={purchaseOrderNumber(order)} className={tableLinkClass} />
+                        </RecordCell>
+                      </div>
                     </td>
                     <td className={tdNowrapClass}><POStatusPill status={order.status} /></td>
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{formatCurrencyAmount(poAmount(order), order.currency)}</td>
@@ -1943,8 +1963,10 @@ export default function PurchasingOrdersPage({
             </tbody>
           </table>
         </div>
+        {bulk.bar()}
         <ListPager page={paged.page} pageSize={PO_LIST_PAGE_SIZE} total={filtered.length} onPage={paged.setPage} testId="po-list-pager" />
       </ListCard>
+      {bulk.dialog}
 
     </div>
   );

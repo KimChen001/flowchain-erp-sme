@@ -2,7 +2,6 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { RetryButton } from "../../components/ui/listLayout";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
-import { Loader2 } from "lucide-react";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { FieldError, FormActionBar, FormHeader, FormLineCard, FormSection, RequiredMark, focusFirstInvalid, formGridClass, invalidProps, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
@@ -20,6 +19,7 @@ import { DocumentNumber } from "../../lib/documentNumbers";
 import { procurementErrorCode, procurementErrorText } from "./procurementErrors";
 import { useMediaQuery } from "./listPaging";
 import { unitLabel } from "../../i18n/unitLabels";
+import { LoadingRecord } from "../../components/ui/loading";
 
 // English source copy with its Chinese translation.
 const COPY: Record<string, [string, string]> = {
@@ -297,7 +297,7 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
     }
   }
 
-  if (state === "loading") return <Card className="flex items-center justify-center gap-2 py-16 text-sm" style={{ color: A.sub }}><Loader2 className="animate-spin" size={16} />{tr("loading")}</Card>;
+  if (state === "loading") return <LoadingRecord label={tr("loading")} />;
   if (state === "error" || !po) return (
     <Card className="py-16 text-center" data-testid="receiving-form-error">
       <div className="text-sm font-semibold" style={{ color: A.label }}>{tr("loadFailed")}</div>

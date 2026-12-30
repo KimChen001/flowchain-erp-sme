@@ -7,6 +7,7 @@ import { procurementApi } from "./procurementApi";
 import type { ProcurementDocument } from "./procurementTypes";
 import { useI18n } from "../../i18n/I18n";
 import { formatCalendarDay, formatLocaleAmount } from "../../lib/format";
+import { LoadingRows } from "../../components/ui/loading";
 
 function money(value: number | undefined, currency: string | undefined, locale: string) {
   if (!Number.isFinite(value)) return "—";
@@ -47,7 +48,7 @@ export function SupplierInvoiceListPage() {
 
       <Card className="overflow-hidden" data-testid="supplier-invoice-record-list">
         {state === "loading" ? (
-          <div className="py-16 text-center text-sm" style={{ color: A.sub }}>{copy("正在读取采购发票…")}</div>
+          <LoadingRows label={copy("正在读取采购发票…")} />
         ) : state === "error" ? (
           <div className="py-16 text-center">
             <div className="text-sm font-semibold">{copy("采购发票加载失败")}</div>

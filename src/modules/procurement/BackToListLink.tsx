@@ -2,6 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import { Link } from "react-router";
 import { useI18n } from "../../i18n/I18n";
 import { useCameFrom } from "../../components/navigation/returnTo";
+import { listAddress } from "../../components/navigation/usePlaceMemory";
 import { backLinkClass } from "../../components/ui/listLayout";
 
 // The purchasing and sales lists a detail page returns to, with the link's wording.
@@ -28,10 +29,11 @@ export { backLinkClass };
 export function BackToListLink({ list, className = "" }: { list: RecordList; className?: string }) {
   const { language } = useI18n();
   const { to, label } = LISTS[list];
-  // Opened from another record, Back goes there; else to the list.
+  // Opened from another record, Back goes there; else to the list, with the
+  // filters and page it was left with.
   const cameFrom = useCameFrom();
   return (
-    <Link to={cameFrom?.to || to} data-testid={`back-to-${list}`} className={`${backLinkClass} ${className}`}>
+    <Link to={cameFrom?.to || listAddress(to)} data-testid={`back-to-${list}`} className={`${backLinkClass} ${className}`}>
       <ArrowLeft size={13} />{cameFrom?.label || label[language === "en-US" ? 0 : 1]}
     </Link>
   );

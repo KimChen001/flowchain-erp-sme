@@ -4,6 +4,7 @@ import { A, Card, Field, FieldDrawing } from "./index";
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { listTableCardsRef } from "./workbenchTable";
 import { useI18n } from "../../i18n/I18n";
+import { LoadingRows } from "./loading";
 
 // The list page layout every procurement tab shares, taken from the purchase
 // order list: a row of numbers, a row with the search, the filters and the
@@ -19,6 +20,9 @@ const COPY = {
   retry: ["Retry", "重试"],
   shown: ["{total} total, {shown} shown", "共 {total} 条，当前显示 {shown} 条"],
   matching: ["{total} of {all} match the filters, {shown} shown", "{all} 条中 {total} 条符合筛选，当前显示 {shown} 条"],
+  // Every row is on the page: the second number would only repeat the first.
+  shownAll: ["{total} total", "共 {total} 条"],
+  matchingAll: ["{total} of {all} match the filters", "{all} 条中 {total} 条符合筛选"],
   filters: ["Filters ({count})", "筛选（{count}）"],
   filtersNone: ["Filters", "筛选"],
   hideFilters: ["Hide filters", "收起筛选"],
@@ -150,7 +154,7 @@ export function PrimaryButton({ onClick, children, testId }: { onClick: () => vo
 }
 
 type ControlProps = { id?: string; type?: string; placeholder?: string; className?: string; style?: React.CSSProperties; ref?: React.Ref<HTMLSelectElement> };
-const filterBoxClass = "h-8 rounded-lg border border-slate-200 bg-white text-[13px] leading-5 max-md:h-9";
+export const filterBoxClass = "h-8 rounded-lg border border-slate-200 bg-white text-[13px] leading-5 max-md:h-9";
 
 // A choice in the filter row: it shows its own name until something is
 // chosen, then the choice, in blue. The real select lies over it, unseen, so
@@ -203,7 +207,8 @@ function FilterField({ field, first }: { field: React.ReactNode; first: boolean 
 // The search, the filters and the page's buttons in one row that wraps.
 // `title` and `subtitle` are read out, not drawn: the tab names the page.
 // Below 768 px only the first field (the search) shows; the other filters
-// open from a Filters button. The button counts the filters in use
+// open from a Filters button. One or two fit beside the search on a narrow
+// window, so those fold only on a phone. The button counts the filters in use
 // (`activeFilters`), never the fields it hides, so "Filters (2)" means two
 // filters narrow the list.
 export function ListSearchCard({ title, subtitle, actions, children, activeFilters = 0 }: {
@@ -217,6 +222,7 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
   const [filtersOpen, setFiltersOpen] = useState(false);
   const moreFiltersId = useId();
   const [first, ...rest] = React.Children.toArray(children);
+  const few = rest.length <= 2;
   const rowRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   const [narrowed, setNarrowed] = useState(false);
@@ -234,14 +240,14 @@ export function ListSearchCard({ title, subtitle, actions, children, activeFilte
       {subtitle && <p className="sr-only">{subtitle}</p>}
       <div ref={rowRef} onInput={readRow} className="flex flex-wrap items-center gap-2" data-testid="list-search-fields">
         <FilterField field={first} first />
-        {rest.length > 0 && <div id={moreFiltersId} className={filtersOpen ? "contents" : "hidden md:contents"} data-testid="list-search-more-filters">{rest.map((field, index) => <FilterField key={index} field={field} first={false} />)}</div>}
+        {rest.length > 0 && <div id={moreFiltersId} className={filtersOpen ? "contents" : few ? "hidden sm:contents" : "hidden md:contents"} data-testid="list-search-more-filters">{rest.map((field, index) => <FilterField key={index} field={field} first={false} />)}</div>}
         {rest.length > 0 && (
           <button
             type="button"
             aria-expanded={filtersOpen}
             aria-controls={moreFiltersId}
             onClick={() => setFiltersOpen((open) => !open)}
-            className={`md:hidden ${listButtonClass.secondary}`}
+            className={`${few ? "sm:hidden" : "md:hidden"} ${listButtonClass.secondary}`}
             data-testid="list-search-filters-toggle"
           >
             <SlidersHorizontal size={13} />
@@ -269,8 +275,9 @@ function openRow(event: React.MouseEvent<HTMLElement>) {
 
 // A list's count line: `total` is the rows the filters match, `shown` the
 // rows this page draws, and `all` the rows before any filter. With a filter
-// that narrows the list it reads "1 of 196 match the filters, 1 shown", not
-// "196 total, 1 shown" (design audit U-14, W-04).
+// that narrows the list it reads "1 of 196 match the filters", not "196
+// total, 1 shown" (design audit U-14, W-04). How many are shown is said only
+// when the page draws fewer than the filters match.
 export function ListCard({ title, total, all, shown, right, children, testId }: {
   title: string;
   total?: number;
@@ -281,6 +288,8 @@ export function ListCard({ title, total, all, shown, right, children, testId }: 
   testId?: string;
 }) {
   const say = useListCopy();
+  const drawn = shown ?? total;
+  const partly = drawn !== total;
   return (
     <Card data-testid={testId}>
       {/* Under a search row the title only repeats the tab, so theme.css
@@ -288,7 +297,7 @@ export function ListCard({ title, total, all, shown, right, children, testId }: 
       <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
         <div className="flex flex-wrap items-baseline gap-x-2">
           <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{title}</div>
-          {total !== undefined && <div className="text-xs" style={{ color: A.sub }} data-testid="list-count">{all !== undefined && all !== total ? say("matching", { total, all, shown: shown ?? total }) : say("shown", { total, shown: shown ?? total })}</div>}
+          {total !== undefined && <div className="text-xs" style={{ color: A.sub }} data-testid="list-count">{all !== undefined && all !== total ? say(partly ? "matching" : "matchingAll", { total, all, shown: drawn ?? total }) : say(partly ? "shown" : "shownAll", { total, shown: drawn ?? total })}</div>}
         </div>
         {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
       </div>
@@ -406,11 +415,14 @@ type ListState = {
   detail?: string;
   onRetry?: () => void;
   testId?: string;
+  /** How many grey rows stand in while it loads: about as many as will come. */
+  rows?: number;
 };
+
+export { LoadingRows };
 
 function ListStateContent({ state, title, detail, onRetry }: ListState) {
   const say = useListCopy();
-  if (state === "loading") return <>{say("loading")}</>;
   return (
     <>
       {title && <div className="font-semibold" style={{ color: A.label }}>{title}</div>}
@@ -420,7 +432,8 @@ function ListStateContent({ state, title, detail, onRetry }: ListState) {
   );
 }
 
-export function ListStateRow({ colSpan, testId, ...content }: ListState & { colSpan: number }) {
+export function ListStateRow({ colSpan, testId, rows, ...content }: ListState & { colSpan: number }) {
+  if (content.state === "loading") return <tr data-testid={testId}><td colSpan={colSpan} className="!p-0"><LoadingRows rows={rows} /></td></tr>;
   return (
     <tr data-testid={testId}>
       <td colSpan={colSpan} className="px-4 py-12 text-center text-sm" style={{ color: A.sub }}>
@@ -431,7 +444,8 @@ export function ListStateRow({ colSpan, testId, ...content }: ListState & { colS
 }
 
 // The same states in a list card that draws no table until its rows arrive.
-export function ListStateBlock({ testId, ...content }: ListState) {
+export function ListStateBlock({ testId, rows, ...content }: ListState) {
+  if (content.state === "loading") return <div data-testid={testId}><LoadingRows rows={rows} /></div>;
   return (
     <div className="px-4 py-12 text-center text-sm" style={{ color: A.sub }} role={content.state === "error" ? "alert" : undefined} data-testid={testId}>
       <ListStateContent {...content} />
@@ -460,15 +474,8 @@ export const listRowStyle = (index: number, count: number): React.CSSProperties 
 // Status tones come from the one table in statusTones.ts (design audit L6-08).
 export { statusToneOf, type StatusTone } from "./statusTones";
 import type { StatusTone } from "./statusTones";
-
-const TONE_CLASS: Record<StatusTone, string> = {
-  success: "bg-teal-50 text-teal-700",
-  warning: "bg-amber-50 text-amber-700",
-  danger: "bg-red-50 text-red-700",
-  info: "bg-blue-50 text-blue-700",
-  neutral: "bg-slate-100 text-slate-600",
-};
+import { StatusLabel } from "./StatusLabel";
 
 export function StatusChip({ label, tone, testId }: { label: string; tone: StatusTone; testId?: string }) {
-  return <span className={`fc-status-chip inline-flex w-fit items-center whitespace-nowrap ${TONE_CLASS[tone]}`} data-testid={testId}>{label}</span>;
+  return <StatusLabel tone={tone} data-testid={testId}>{label}</StatusLabel>;
 }

@@ -1,35 +1,19 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, Plus, Save, ShieldCheck, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { X } from 'lucide-react';
 import { useSearchParams } from 'react-router';
-import { A, Card, Field, RecoveryActions, inputStyle } from '../../components/ui';
+import { Card, Field, inputStyle } from '../../components/ui';
 import { ListSearchCard, ResetButton } from '../../components/ui/listLayout';
 import { AuditEntryList } from './AuditEntryList';
 import { BusinessEntityLink } from '../../components/business/BusinessEntityLink';
 import { businessEntityRouteRegistry, type BusinessEntityType } from '../../components/business/businessEntityRoutes';
-import { AUDIT_PAGE, fetchAiWorkspaceStatus, fetchSettingsAudit, fetchSettingsRuntime, saveSettingsSection, type AiWorkspaceStatus, type SettingsAuditEntry, type SettingsRuntime } from './settingsRuntime';
+import { AUDIT_PAGE, fetchSettingsAudit, type SettingsAuditEntry } from './settingsRuntime';
 import WorkspaceSettings from './WorkspaceSettings';
-import { isTranslationKey, useI18n } from '../../i18n/I18n';
+import { useI18n } from '../../i18n/I18n';
 import { auditEntityIdText, auditEntityLabel, auditSummaryText } from '../../i18n/auditSummaries';
-import { apiErrorText } from '../../lib/apiErrorText';
-import { roleLabel } from '../../../shared/roles.mjs';
 import CustomFieldsSettings from './CustomFieldsSettings';
-import { Reveal } from '../../components/motion/Motion';
-import { DOCUMENT_NUMBER_PREFIX_PATTERN, DOCUMENT_NUMBER_TYPES, formatDocumentNumber, numberingPeriod } from '../../../shared/document-numbering.mjs';
+import { AiSettings, NumberingSettings, ReviewSettings } from './PolicySettings';
 
-type View = Exclude<keyof SettingsRuntime, 'modules' | 'advanced'> | 'audit';
 type NavigateFn = (moduleId: string, focusTarget?: { entityType: string; entityId: string } | null) => void;
-type Translate = ReturnType<typeof useI18n>['t'];
-type TranslationKey = Parameters<Translate>[0];
-
-// Seeded labels are stored per tenant in Chinese, so known ids are shown
-// through the dictionary and anything a tenant added keeps its own label.
-function labelFor(t: Translate, prefix: 'settings.capability' | 'settings.policy', id: string, stored: string) {
-  const key = `${prefix}.${id}`;
-  return isTranslationKey(key) ? t(key) : stored;
-}
-
-// Role codes stored on module rows, by name.
-const roleNames = (roles: string[], language: string) => roles.map((role) => roleLabel(role, language)).join(language === 'en-US' ? ', ' : '、');
 
 // Audit modules and actions are stored codes ("ai_skill", "today_priorities");
 // they are shown as words, with the code kept as a tooltip.
@@ -93,172 +77,6 @@ const humanizeCode = (code: string) => {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : '';
 };
 
-const AI_LEVELS = ['allow', 'review_required', 'draft_only', 'deny'] as const;
-const splitRoles = (value: string) => value.split(/[、,，]\s*/).map((role) => role.trim()).filter(Boolean);
-
-const sectionDescriptions: Record<Exclude<View, 'audit'>, { en: string; zh: string }> = {
-  company: { en: 'Basic information for this workspace.', zh: '维护当前业务空间的基础信息。' },
-  roles: { en: 'Manage members, roles and whether they are active.', zh: '管理访问成员、角色和启用状态。' },
-  numbering: { en: 'Documents are numbered when saved: prefix-year-month-sequence. A new prefix applies to new documents.', zh: '单据保存时自动编号：前缀-年月-流水号。新前缀只用于之后的单据。' },
-  review: { en: 'Approvals, supplier emails and invoice matching.', zh: '审批、供应商邮件和发票匹配。' },
-  ai: { en: 'The assistant and the AI features of this workspace.', zh: '本工作区的助手和 AI 功能。' },
-};
-
-const TOLERANCE_FIELDS = [
-  { key: 'quantityTolerance', label: 'settings.tolerance.quantity', help: 'settings.tolerance.quantityHelp' },
-  { key: 'pricePercentageTolerance', label: 'settings.tolerance.pricePercentage', help: 'settings.tolerance.pricePercentageHelp' },
-  { key: 'priceAbsoluteTolerance', label: 'settings.tolerance.priceAbsolute', help: 'settings.tolerance.priceAbsoluteHelp' },
-  { key: 'amountTolerance', label: 'settings.tolerance.amount', help: 'settings.tolerance.amountHelp' },
-] as const;
-type ToleranceKey = (typeof TOLERANCE_FIELDS)[number]['key'];
-
-// Mirrors the server check: 0 or more, at most four decimal places, and the
-// percentage no higher than 100.
-function toleranceError(key: ToleranceKey, value: string | undefined): TranslationKey | null {
-  const raw = String(value ?? '').trim();
-  if (!/^\d+(\.\d{1,4})?$/.test(raw)) return key === 'pricePercentageTolerance' ? 'settings.tolerance.percentInvalid' : 'settings.tolerance.invalid';
-  if (key === 'pricePercentageTolerance' && Number(raw) > 100) return 'settings.tolerance.percentInvalid';
-  return null;
-}
-
-// The parts of a settings page: parted by a hairline, not boxed again inside the card.
-const sectionClass = 'border-t border-slate-100 pt-4 first:border-0 first:pt-0';
-const sectionTitleClass = 'text-[15px] font-semibold';
-
-// Settings FlowChain does not use yet: one closed line that says so, opened to
-// read what is stored (owner 12/26: no coloured warning box over controls that
-// cannot be used).
-function NotInEffect({ title, children }: { title: string; children: React.ReactNode }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  return <section data-testid="settings-not-in-effect" className={sectionClass}>
-    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} data-testid="settings-not-in-effect-toggle" className="-mx-2 flex w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-slate-50">
-      <span className={sectionTitleClass} style={{ color: A.label }}>{title}</span>
-      <span className="ml-auto text-xs" style={{ color: A.sub }}>{t('settings.notInEffect')}</span>
-      <ChevronDown size={16} className="shrink-0 transition-transform duration-200" style={{ color: A.sub, transform: open ? 'rotate(180deg)' : undefined }} aria-hidden="true" />
-    </button>
-    <Reveal open={open}><p className="pb-3 pt-1 text-xs" style={{ color: A.sub }}>{t('settings.notInEffectDetail')}</p><fieldset disabled className="opacity-70">{children}</fieldset></Reveal>
-  </section>;
-}
-
-const fieldClass = 'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-400';
-const buttonClass = 'inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50';
-
-function Header({ view, dirty, saving, invalid, onSave, onCancel }: { view: Exclude<View, 'audit'>; dirty?: boolean; saving?: boolean; invalid?: boolean; onSave?: () => void; onCancel?: () => void }) {
-  const { t, language } = useI18n();
-  const key = ({ company: 'settings.company', roles: 'settings.roles', numbering: 'settings.numbering', review: 'settings.review', ai: 'settings.ai' } as const)[view];
-  const title = t(key);
-  const description = sectionDescriptions[view][language === 'en-US' ? 'en' : 'zh'];
-  return <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-    <p className="max-w-3xl text-sm" style={{ color: A.sub }} data-section-title={title}>{description}</p>
-    {onSave && <div className="flex gap-2">{dirty && <button onClick={onCancel} disabled={saving} className={`${buttonClass} border border-slate-200 bg-white`}>{t('settings.cancel')}</button>}<button data-testid="settings-save" disabled={!dirty || saving || invalid} onClick={onSave} className={`${buttonClass} text-white`} style={{ background: A.blue }}><Save size={15} />{saving ? t('settings.saving') : dirty ? t('settings.save') : t('settings.saved')}</button></div>}
-  </div>;
-}
-
-// Document numbers (shared/document-numbering.mjs): PREFIX-YYYYMM-NNNN per
-// workspace, type and month, assigned when a document is saved. Only the
-// prefix is a setting; a type not numbered yet says so.
-function Numbering({ value, onChange, timezone }: { value: SettingsRuntime['numbering']; onChange: (v: SettingsRuntime['numbering']) => void; timezone?: string }) {
-  const { t, language } = useI18n();
-  const say = (en: string, zh: string) => (language === 'en-US' ? en : zh);
-  const period = numberingPeriod(new Date(), timezone);
-  const update = (id: string, prefix: string) => onChange({ rules: value.rules.map(rule => rule.id === id ? { ...rule, prefix } : rule) });
-  const prefixes = value.rules.map(rule => rule.prefix.toUpperCase());
-  const byRule = new Map<string, (typeof DOCUMENT_NUMBER_TYPES)[number]>(DOCUMENT_NUMBER_TYPES.map(entry => [entry.ruleId, entry]));
-  return <div className="space-y-3" data-testid="settings-numbering-rules">
-    <div className="overflow-x-auto rounded-xl border border-slate-200">
-      <table className="w-full min-w-[640px] text-left text-sm">
-        <thead><tr className="border-b border-slate-100 text-xs" style={{ color: A.gray1 }}>
-          <th className="px-4 py-3 font-medium">{t('settings.document')}</th>
-          <th className="px-4 py-3 font-medium">{t('settings.prefix')}</th>
-          <th className="px-4 py-3 font-medium">{say('Format this month', '本月编号格式')}</th>
-          <th className="px-4 py-3 font-medium">{say('Status', '状态')}</th>
-        </tr></thead>
-        <tbody>{value.rules.map((rule, index) => {
-          const entry = byRule.get(rule.id);
-          const conflict = prefixes.indexOf(prefixes[index]) !== index;
-          const invalid = !DOCUMENT_NUMBER_PREFIX_PATTERN.test(rule.prefix.toUpperCase());
-          return <tr key={rule.id} className="border-t border-slate-100" data-testid={`settings-numbering-rule-${rule.id}`}>
-            <td className="px-4 py-3 font-medium" style={{ color: A.label }}>{entry ? say(entry.document, entry.zh) : rule.document}</td>
-            <td className="px-4 py-3">
-              <input aria-label={say(`Prefix for ${entry?.document || rule.document}`, `${entry?.zh || rule.document}前缀`)} className={`${fieldClass} w-28 font-mono uppercase`} value={rule.prefix} onChange={e => update(rule.id, e.target.value.replace(/[^a-z0-9]/gi, '').slice(0, 8).toUpperCase())} />
-              {conflict && <span className="mt-1 block text-xs text-red-600">{t('settings.conflict')}</span>}
-              {invalid && <span className="mt-1 block text-xs text-red-600">{say('1 to 8 letters or digits.', '1 到 8 位字母或数字。')}</span>}
-            </td>
-            <td className="px-4 py-3 font-mono text-xs" style={{ color: A.gray1 }}>{invalid ? '—' : formatDocumentNumber(rule.prefix.toUpperCase(), period, 1)}</td>
-            <td className="px-4 py-3">{entry?.applied
-              ? <span className="rounded-full bg-teal-50 px-2 py-0.5 text-xs font-medium text-teal-700">{t('settings.inEffect')}</span>
-              : <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600" title={say('This document type keeps its current numbers until its numbering is switched over.', '此类单据切换编号规则前，暂时沿用现有编号方式。')}>{t('settings.notInEffect')}</span>}</td>
-          </tr>;
-        })}</tbody>
-      </table>
-    </div>
-  </div>;
-}
-
-// Stored risk level codes by name.
-const RISK_LEVELS: Record<string, [string, string]> = { low: ['Low', '低'], medium: ['Medium', '中'], high: ['High', '高'], critical: ['Critical', '严重'] };
-
-function Review({ value, onChange }: { value: SettingsRuntime['review']; onChange: (v: SettingsRuntime['review']) => void }) {
-  const { t, language } = useI18n();
-  const separator = language === 'en-US' ? ', ' : '、';
-  const riskNames = value.riskLevels.map((level) => RISK_LEVELS[level]?.[language === 'en-US' ? 0 : 1] || level).join(separator);
-  const reviewerNames = roleNames(value.reviewerRoles, language);
-  const [amount, setAmount] = useState(120000); const requires = value.enabled && amount >= value.amountThreshold;
-  const approvesPo = value.approvedRequestApprovesPurchaseOrder !== false;
-  const supplierEmail = value.supplierFollowUpEmail === true;
-  return <div className="space-y-5"><section data-testid="settings-review-po-approval" className={sectionClass}>
-    <h2 className={sectionTitleClass} style={{ color: A.label }}>{t('settings.poApproval')}</h2>
-    <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" data-testid="settings-approved-request-approves-po" className="mt-1" checked={approvesPo} onChange={e => onChange({ ...value, approvedRequestApprovesPurchaseOrder: e.target.checked })} /><span><span style={{ color: A.label }}>{t('settings.approvedRequestApprovesPo')}</span><span className="mt-1 block" style={{ color: A.sub }}>{t(approvesPo ? 'settings.approvedRequestApprovesPoOn' : 'settings.approvedRequestApprovesPoOff')}</span></span></label>
-  </section>
-  <section data-testid="settings-review-supplier-email" className={sectionClass}>
-    <h2 className={sectionTitleClass} style={{ color: A.label }}>{t('settings.supplierEmail')}</h2>
-    <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" data-testid="settings-supplier-email" className="mt-1" checked={supplierEmail} onChange={e => onChange({ ...value, supplierFollowUpEmail: e.target.checked })} /><span><span style={{ color: A.label }}>{t('settings.supplierEmailToggle')}</span><span className="mt-1 block" style={{ color: A.sub }}>{t(supplierEmail ? 'settings.supplierEmailOn' : 'settings.supplierEmailOff')}</span></span></label>
-  </section>
-  <section data-testid="settings-review-tolerances" className={sectionClass}>
-    <h2 className={sectionTitleClass} style={{ color: A.label }}>{t('settings.matchingTolerances')}</h2>
-    <p className="mt-1 text-sm" style={{ color: A.sub }}>{t('settings.matchingTolerancesHelp')}</p>
-    <div className="mt-4 grid gap-4 sm:grid-cols-2">{TOLERANCE_FIELDS.map(field => { const error = toleranceError(field.key, value[field.key]); const inputId = `settings-${field.key}`; const helpId = `${inputId}-help`; return <div key={field.key} className="text-sm"><label htmlFor={inputId}>{t(field.label)}</label><input id={inputId} inputMode="decimal" aria-invalid={Boolean(error)} aria-describedby={helpId} className={`${fieldClass} mt-1 ${error ? 'border-red-400' : ''}`} value={value[field.key] ?? ''} onChange={e => onChange({ ...value, [field.key]: e.target.value })} /><span id={helpId} className={`mt-1 block text-xs ${error ? 'text-red-600' : 'text-slate-500'}`}>{error ? t(error) : t(field.help)}</span></div>; })}</div>
-  </section>
-  <NotInEffect title={t('settings.otherReviewSettings')}><div className="grid gap-5 lg:grid-cols-[1fr_320px]"><div className="grid gap-4 sm:grid-cols-2">
-    <label className="text-sm">{t('settings.amountThreshold')}<input type="number" className={`${fieldClass} mt-1`} value={value.amountThreshold} onChange={e => onChange({ ...value, amountThreshold: Number(e.target.value) })} /></label>
-    <label className="text-sm">{t('settings.inventoryTolerance')}<input type="number" className={`${fieldClass} mt-1`} value={value.inventoryTolerancePercent} onChange={e => onChange({ ...value, inventoryTolerancePercent: Number(e.target.value) })} /></label>
-    <div className="text-sm">{t('settings.riskLevels')}<div className={`${fieldClass} mt-1 bg-slate-50`}>{riskNames || t('settings.none')}</div></div>
-    <div className="text-sm">{t('settings.reviewerRoles')}<div className={`${fieldClass} mt-1 bg-slate-50`} title={value.reviewerRoles.join(', ')}>{reviewerNames || t('settings.none')}</div></div>
-    <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={value.enabled} onChange={e => onChange({ ...value, enabled: e.target.checked })} />{t('settings.enableReview')}</label>
-    <div className="sm:col-span-2"><div className="mb-2 text-sm font-medium">{t('settings.reviewPolicyList')}</div><div className="grid gap-2">{(value.policies || []).map(policy => <label key={policy.id} className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 text-sm"><input type="checkbox" checked={policy.enabled} onChange={e => onChange({ ...value, policies: value.policies.map(row => row.id === policy.id ? { ...row, enabled: e.target.checked } : row) })} />{labelFor(t, 'settings.policy', policy.id, policy.name)}</label>)}</div></div>
-  </div><div className="rounded-xl bg-slate-50 p-4"><div className="font-medium">{t('settings.policySimulation')}</div><label className="mt-3 block text-xs">{t('settings.simulatedAmount')}<input type="number" className={`${fieldClass} mt-1`} value={amount} onChange={e => setAmount(Number(e.target.value))} /></label><div className="mt-3 text-sm text-slate-600">{requires ? t('settings.reviewRequired', { roles: reviewerNames }) : t('settings.standardFlow')}</div></div></div></NotInEffect></div>;
-}
-
-// The AI features switch, in effect: off by default; on, the assistant may call
-// the configured model until this month's spend reaches the cap.
-function AiModelSwitch({ value, onChange }: { value: SettingsRuntime['ai']; onChange: (v: SettingsRuntime['ai']) => void }) {
-  const { t, locale } = useI18n();
-  const [status, setStatus] = useState<AiWorkspaceStatus | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => { fetchAiWorkspaceStatus().then(setStatus).catch(() => setFailed(true)); }, []);
-  const money = (amount: number) => new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' }).format(amount);
-  return <section data-testid="settings-ai-model" className="space-y-3">
-    <h2 className={sectionTitleClass} style={{ color: A.label }}>{t('settings.aiModel')}</h2>
-    <p className="text-sm text-slate-600">{t('settings.aiModelHelp')}</p>
-    <label className="flex items-center gap-2 text-sm font-medium"><input id="settings-ai-model-toggle" type="checkbox" checked={value.modelAssistEnabled === true} onChange={e => onChange({ ...value, modelAssistEnabled: e.target.checked })} />{t('settings.aiModelToggle')}</label>
-    <p className="text-xs text-slate-500">{t('settings.aiModelData')}</p>
-    <div role="status" data-testid="settings-ai-model-status" className="text-xs text-slate-600">
-      {failed ? t('settings.aiModelStatusFailed')
-        : !status ? null
-          : !status.providerConfigured ? t('settings.aiModelNoProvider')
-            : !status.optInRequired ? t('settings.aiModelNotRequired')
-              : <>{t('settings.aiModelUsage', { cost: money(status.costUsd), cap: money(status.capUsd), calls: status.calls })}{status.status === 'over_cap' ? <span className="ml-2 text-amber-700">{t('settings.aiModelOverCap')}</span> : null}</>}
-    </div>
-  </section>;
-}
-
-function AiGovernance({ value, onChange }: { value: SettingsRuntime['ai']; onChange: (v: SettingsRuntime['ai']) => void }) {
-  const { t } = useI18n();
-  // Option values are the stored level codes; only the labels are translated.
-  return <><div>{value.capabilities.map(cap => <div key={cap.id} className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 py-2.5 first:border-0"><div className="text-sm font-medium" title={`${t('settings.capabilityId')}: ${cap.id}`}>{labelFor(t, 'settings.capability', cap.id, cap.label)}</div><select aria-label={labelFor(t, 'settings.capability', cap.id, cap.label)} className={`${fieldClass} max-w-[220px]`} value={cap.level} onChange={e => onChange({ ...value, capabilities: value.capabilities.map(x => x.id === cap.id ? { ...x, level: e.target.value } : x) })}>{AI_LEVELS.map(level => <option key={level} value={level}>{t(`settings.level.${level}` as TranslationKey)}</option>)}</select></div>)}</div><div className="mt-4 flex flex-wrap gap-6 rounded-xl bg-slate-50 p-4 text-sm"><label><input type="checkbox" checked={value.evidenceRequired} onChange={e => onChange({ ...value, evidenceRequired: e.target.checked })} /> {t('settings.evidenceRequired')}</label><label>{t('settings.retentionDays')} <input type="number" className="ml-2 w-24 rounded border px-2 py-1" value={value.retainDays} onChange={e => onChange({ ...value, retainDays: Number(e.target.value) })} /></label></div></>;
-}
-
 function Audit() {
   const { t, language, formatDateTime, formatNumber } = useI18n();
   const english = language === 'en-US';
@@ -308,24 +126,11 @@ function Audit() {
   </div>;
 }
 
-export default function SettingsPage({ initialView }: { initialView?: string; onNavigate: NavigateFn }) {
-  const { t, locale, timezone, language } = useI18n();
+export default function SettingsPage({ initialView = 'company' }: { initialView?: string; onNavigate: NavigateFn }) {
   if (initialView === 'custom-fields') return <CustomFieldsSettings />;
-  if (['profile', 'company', 'roles', 'warehouse-access', 'readiness'].includes(initialView || '')) return <WorkspaceSettings view={initialView || 'profile'} />;
-  const view = (initialView || 'company') as View;
-  const [data, setData] = useState<SettingsRuntime | null>(null); const [draft, setDraft] = useState<SettingsRuntime | null>(null); const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [saving, setSaving] = useState(false); const [notice, setNotice] = useState('');
-  useEffect(() => { setLoading(true); fetchSettingsRuntime().then(next => { setData(next); setDraft(next); setError(''); }).catch(err => setError(apiErrorText(err, language, [t('settings.loadFailed'), t('settings.loadFailed')]))).finally(() => setLoading(false)); }, []);
-  if (view === 'audit') return <Audit />;
-  if (loading) return <Card className="p-6"><div className="h-52 animate-pulse rounded-xl bg-slate-100" /></Card>;
-  if (error || !data || !draft) return <Card className="p-6"><div className="text-sm text-red-600">{error || t('settings.loadFailed')}</div><RecoveryActions actions={[{ key: 'reload', label: t('settings.reload'), onClick: () => window.location.reload(), kind: 'list' }]} /></Card>;
-  const section = view as keyof SettingsRuntime;
-  const dirty = JSON.stringify(data[section]) !== JSON.stringify(draft[section]);
-  const numberingPrefixes = draft.numbering.rules.map(rule => rule.prefix.toUpperCase());
-  const invalid = (view === 'review' && TOLERANCE_FIELDS.some(field => toleranceError(field.key, draft.review[field.key]) !== null))
-    || (view === 'numbering' && (new Set(numberingPrefixes).size !== numberingPrefixes.length || numberingPrefixes.some(prefix => !DOCUMENT_NUMBER_PREFIX_PATTERN.test(prefix))));
-  const change = <K extends keyof SettingsRuntime>(next: SettingsRuntime[K]) => { setDraft({ ...draft, [section]: next }); setNotice(''); };
-  const save = async () => { setSaving(true); setNotice(''); try { const result = await saveSettingsSection(section, draft[section]); setData({ ...data, [section]: result.settings }); setDraft({ ...draft, [section]: result.settings }); setNotice(t('settings.savedAt', { time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(new Date()) })); } catch { setNotice(t('settings.saveFailed')); } finally { setSaving(false); } };
-  return <Card className="p-5" data-testid={`settings-${view}`}><Header view={view} dirty={dirty} saving={saving} invalid={invalid} onSave={save} onCancel={() => setDraft(data)} />{notice && <div role="status" className={`mb-4 rounded-lg p-3 text-sm ${notice.startsWith(t('settings.saved').slice(0, 3)) ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700'}`}>{notice}</div>}
-    {view === 'numbering' && <Numbering value={draft.numbering} onChange={change} timezone={timezone} />}{view === 'review' && <Review value={draft.review} onChange={change} />}{view === 'ai' && <div className="space-y-5"><AiModelSwitch value={draft.ai} onChange={change} /><NotInEffect title={language === 'en-US' ? 'Other AI settings' : '其他 AI 设置'}><AiGovernance value={draft.ai} onChange={change} /></NotInEffect></div>}
-    <div className="mt-5 flex items-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500"><ShieldCheck size={14} />{t('settings.auditHint')}</div></Card>;
+  if (initialView === 'numbering') return <NumberingSettings />;
+  if (initialView === 'review') return <ReviewSettings />;
+  if (initialView === 'ai') return <AiSettings />;
+  if (initialView === 'audit') return <Audit />;
+  return <WorkspaceSettings view={initialView} />;
 }

@@ -213,7 +213,8 @@ export type RfqInvitation = {
   title: string | null;
   dueDate: string | null;
   lines: { label: string; quantity: number | null; unit: string | null; needBy: string | null }[];
-  suppliers: { id: string; name: string }[];
+  // askedAt: when the supplier was asked, once the RFQ is open.
+  suppliers: { id: string; name: string; askedAt?: string | null }[];
 };
 export type RfqInvitationsProps = RfqInvitation & { ref: PartRef };
 
@@ -224,7 +225,8 @@ export type RfqActionsProps = { ref: PartRef; steps: RfqStepCode[]; later: RfqSt
 
 // The supplier or customer invoice card (invoice_actions): the invoice, and the steps this
 // user may take on it when the card was built. The card reads the rest itself.
-export type InvoiceStepCode = "review" | "submit" | "match" | "approve" | "issue";
+// remind: a customer invoice past due, with the reminder to copy.
+export type InvoiceStepCode = "review" | "submit" | "match" | "approve" | "issue" | "remind";
 export type InvoiceActionsProps = { ref: PartRef; steps: InvoiceStepCode[] };
 
 // The sales order card (sales_order_actions), in the same way.

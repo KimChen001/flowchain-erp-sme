@@ -57,9 +57,9 @@ test('shared field input and chip typography follows compact SaaS scale', () => 
 })
 
 test('global search results use dedicated search result typography tokens', () => {
-  const source = readSource('src', 'app', 'FlowChainApp.tsx')
+  const source = readSource('src', 'components', 'search', 'SearchPanel.tsx')
 
-  assert.match(source, /import \{ typography \} from "\.\.\/components\/ui\/typography"/)
+  assert.match(source, /import \{ typography \} from "\.\.\/ui\/typography"/)
   assert.match(source, /typography\.searchResultTitle/)
   assert.match(source, /typography\.searchResultMeta/)
   assert.doesNotMatch(source, /<span className="text-\[11px\] font-semibold" style=\{\{ color: A\.label \}\}>搜索结果<\/span>/)

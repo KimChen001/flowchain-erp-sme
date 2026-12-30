@@ -2222,7 +2222,7 @@ const declaredAppRoutes: AppRouteDefinition[] = [
     path: "/app/settings/ai",
     moduleId: "settings",
     moduleLabel: "系统管理",
-    label: "AI 治理",
+    label: "AI 助手",
     parentId: "settings",
     pageType: "settings",
     viewId: "ai",

@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Copy, Plus } from "lucide-react";
 import { Link } from "react-router";
 import { apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
+import { keepTyped } from "../../lib/keepTyped";
 import { ROLE_PROBLEMS } from "./accessProblems";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { Card, useConfirm } from "../../components/ui";
 import { StatusChip, listButtonClass } from "../../components/ui/listLayout";
 import { OpenRow } from "../../components/ui/OpenRow";
 import WorkspaceMembers from "./WorkspaceMembers";
+import { LoadingRows } from "../../components/ui/loading";
 import { permissionLabel } from "./permissionLabels";
 import { useI18n } from "../../i18n/I18n";
 import { ROLE_TEMPLATE_NAMES, roleDisplayName } from "../../../shared/roles.mjs";
@@ -47,12 +49,18 @@ function RoleRow({ role, name, description, catalog, open, onToggle, canManage, 
   const [saving, setSaving] = useState(false);
   const [find, setFind] = useState("");
   const [modules, setModules] = useState<string[]>([]);
-  useEffect(() => { setDraft(role); }, [role.id, role.version]);
+  // Read again after a save, the role keeps what was changed since Save was pressed.
+  const sent = useRef<Role | null>(null);
+  useEffect(() => {
+    const before = sent.current;
+    sent.current = null;
+    setDraft((now) => now.id === role.id && before ? { ...keepTyped(role, now, before), version: role.version } : role);
+  }, [role.id, role.version]);
   const ticked = new Set(draft.permissionCodes);
   const changed = JSON.stringify({ name: draft.name, description: draft.description, status: draft.status, permissionCodes: [...draft.permissionCodes].sort() }) !== JSON.stringify({ name: role.name, description: role.description, status: role.status, permissionCodes: [...role.permissionCodes].sort() });
   const edit = (change: Partial<Role>) => { setNotice(""); setDraft((current) => ({ ...current, ...change })); };
   const toggle = (code: string) => edit({ permissionCodes: ticked.has(code) ? draft.permissionCodes.filter((item) => item !== code) : [...draft.permissionCodes, code] });
-  const save = async () => { setSaving(true); setNotice(await onSave(draft)); setSaving(false); };
+  const save = async () => { sent.current = draft; setSaving(true); setNotice(await onSave(draft)); setSaving(false); };
   const words = find.trim().toLowerCase();
   const groups = catalog
     .map((group) => ({ ...group, label: moduleLabels[group.module]?.[en ? 1 : 0] || group.module }))
@@ -225,7 +233,7 @@ export default function AuthorizationWorkbench() {
         {model && canManage && <button data-testid="create-role" className={listButtonClass.primary} onClick={() => void create()}><Plus size={14}/>{tr("创建角色", "Create role")}</button>}
       </div>
       {notice && <p role="alert" className="px-5 pb-3 text-sm text-rose-700">{notice}</p>}
-      {!model && !notice && <p className="px-5 pb-4 text-sm text-slate-500">{tr("正在加载角色…", "Loading roles…")}</p>}
+      {!model && !notice && <LoadingRows rows={4} label={tr("正在加载角色…", "Loading roles…")} />}
       {model && <ul className="border-t border-slate-100 pb-1">
         {model.roles.map((role) => <RoleRow
           key={role.id}

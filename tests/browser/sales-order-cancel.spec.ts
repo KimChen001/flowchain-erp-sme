@@ -39,18 +39,18 @@ test("a reserved sales order is cancelled from its workbench", async ({ page, re
   await page.getByLabel(/Sales order line|销售订单行/).selectOption({ index: 1 });
   await page.getByLabel(/Inventory balance|库存余额/).selectOption({ index: 1 });
   await page.getByLabel(/Transaction quantity|交易数量/).fill("2.0000");
-  await page.getByTestId("outbound-preview").click();
   await page.getByTestId("confirm-outbound-action").click();
   await expect.poll(async () => (await api(`/api/sales/orders/${encodeURIComponent(orderId)}/workbench`)).order.reservationStatus).toBe("fully_reserved");
 
   await moreAction(page, "open-cancel-order");
   const panel = page.getByTestId("cancel-order-panel");
   await expect(panel).toBeVisible();
-  await expect(page.getByTestId("confirm-cancel-order")).toBeDisabled();
-  await page.getByTestId("cancel-order-preview-button").click();
-  await expect(page.getByTestId("cancel-order-preview")).toContainText(/2/);
-  // Without a reason the order is not cancelled.
-  await expect(page.getByTestId("confirm-cancel-order")).toBeDisabled();
+  // What cancelling undoes is said as the dialog opens.
+  await expect(page.getByTestId("cancel-order-preview")).toContainText(/\(2\)|（2）/);
+  // Without a reason the order is not cancelled: the field says so.
+  await page.getByTestId("confirm-cancel-order").click();
+  await expect(page.getByTestId("cancel-order-reason")).toHaveAttribute("aria-invalid", "true");
+  await expect(panel).toBeVisible();
   await page.getByTestId("cancel-order-reason").fill("Customer cancelled the order");
   await page.getByTestId("confirm-cancel-order").click();
   await expect(panel).toHaveCount(0);
@@ -95,6 +95,29 @@ async function partlyShippedOrder(page: Page, request: APIRequestContext, key: s
 // its stock is free again, and the order can be reopened.
 test("what is left of a partly shipped order is closed, then reopened", async ({ page, request }) => {
   const { orderId, workbench } = await partlyShippedOrder(page, request, "close-spec");
+
+  // The list has one status filter: the status its rows show.
+  const { order } = await workbench();
+  const row = page.getByTestId("outbound-order-list").locator("tbody tr", { hasText: order.orderNumber });
+  const status = page.getByRole("combobox", { name: /^(Status|状态)$/ });
+  await page.goto("/app/sales/orders");
+  await expect(row).toBeVisible();
+  await expect(page.getByRole("combobox", { name: /Workflow status|Reservation status|Fulfillment status|流程状态|预留状态|履约状态/ })).toHaveCount(0);
+  await status.selectOption("partially_fulfilled");
+  await expect(page).toHaveURL(/status=partially_fulfilled/);
+  await expect(row).toBeVisible();
+  await status.selectOption("ready_to_ship");
+  await expect(row).toHaveCount(0);
+  // Today opens the orders with something still to ship.
+  await page.goto("/app/sales/orders?status=unshipped");
+  await expect(row).toBeVisible();
+  await expect(status).toHaveValue("unshipped");
+  // A link saved with one of the stored statuses still narrows the list, and says so.
+  await page.goto("/app/sales/orders?workflowStatus=cancelled");
+  await expect(page.getByTestId("sales-order-demand-filters")).toContainText(/Cancelled|已取消/);
+  await expect(row).toHaveCount(0);
+  await page.getByTestId("sales-order-demand-filters").getByRole("button").click();
+  await expect(row).toBeVisible();
 
   await page.goto(`/app/sales/orders/${encodeURIComponent(orderId)}`);
   await moreAction(page, "open-close-order");

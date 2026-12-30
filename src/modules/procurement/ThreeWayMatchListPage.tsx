@@ -5,7 +5,7 @@ import { AlertCircle, CheckCircle2, Clock3, Scale } from "lucide-react";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, type StatusTone } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, type StatusTone } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { procurementApi } from "./procurementApi";
@@ -14,6 +14,7 @@ import { matchResultOf, type MatchResult } from "./threeWayMatchResult";
 import type { ProcurementDocument } from "./procurementTypes";
 import { useI18n } from "../../i18n/I18n";
 import { formatLocaleAmount } from "../../lib/format";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Rows to a page, as on the purchase order list (design audit U-14).
 const PAGE_SIZE = 50;
@@ -52,7 +53,7 @@ const COPY = {
   loading: ["Loading three-way matches…", "正在读取三单匹配…"],
   loadFailed: ["Three-way matches could not be loaded", "三单匹配加载失败"],
   empty: ["No three-way matches yet", "暂无三单匹配记录"],
-  emptyDetail: ["A match needs a real purchase order, receipt and supplier invoice.", "需要真实采购订单、收货单和采购发票后才能形成匹配。"],
+  emptyDetail: ["An invoice is matched here with its purchase order and receipt.", "采购发票登记后，会在这里和采购订单、收货单核对。"],
   noMatch: ["No matches fit these filters", "没有符合筛选条件的匹配记录"],
 } as const;
 
@@ -74,8 +75,8 @@ export function ThreeWayMatchListPage() {
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
   const [searchParams, setSearchParams] = useSearchParams();
   // A PO's "View three-way match" opens its matches: ?q=<PO number> (design audit U-20).
-  const [query, setQuery] = useState(() => searchParams.get("q") || "");
-  const [supplier, setSupplier] = useState("");
+  const [query, setQuery] = usePlaceState("query", searchParams.get("q") || "");
+  const [supplier, setSupplier] = usePlaceState("supplier", "");
   const result = searchParams.get("result") || "";
   const setResult = (next: string) => {
     const params = new URLSearchParams(searchParams);
@@ -117,6 +118,9 @@ export function ThreeWayMatchListPage() {
     setSupplier("");
     setResult("");
   };
+  if (state === "loaded" && !rows.length) return (
+    <div data-testid="procurement-three-way-match-list"><NothingYet title={tr("empty")} detail={tr("emptyDetail")} testId="three-way-match-none" /></div>
+  );
 
   return (
     <div className="space-y-5" data-testid="procurement-three-way-match-list">
@@ -175,11 +179,7 @@ export function ThreeWayMatchListPage() {
             <tbody>
               {state === "loading" && <ListStateRow colSpan={5} state="loading" />}
               {state === "error" && <ListStateRow colSpan={5} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
-              {state === "loaded" && shown.length === 0 && (
-                rows.length === 0
-                  ? <ListStateRow colSpan={5} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
-                  : <ListStateRow colSpan={5} state="empty" title={tr("noMatch")} />
-              )}
+              {state === "loaded" && shown.length === 0 && <ListStateRow colSpan={5} state="empty" title={tr("noMatch")} />}
               {state === "loaded" && paged.pageRows.map((row, index) => {
                 const reason = row.blockingReason || row.exceptionReason;
                 const variance = Number(row.varianceAmount || 0);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { LoadingRecord } from "../../components/ui/loading";
 import { RetryButton } from "../../components/ui/listLayout";
 import { backLinkClass } from "../../components/ui/listLayout";
 import { ArrowLeft } from "lucide-react";
@@ -192,16 +193,14 @@ export function PurchaseOrderDocumentPage({ orderId }: { orderId: string }) {
     );
   }
   const message = { notFound: t("documents.notFound"), forbidden: t("documents.forbidden"), error: t("documents.loadFailed") };
+  const back = <Link to={backTo} className={backLinkClass}><ArrowLeft size={13} />{t("documents.back")}</Link>;
+  if (state === "loading") return <LoadingRecord back={back} label={t("documents.loading")} testId="po-document-state" />;
   return (
     <div className="space-y-4" data-testid="po-document-state">
-      <Link to={backTo} className={backLinkClass}><ArrowLeft size={13} />{t("documents.back")}</Link>
+      {back}
       <Card className="py-16 text-center">
-        {state === "loading"
-          ? <div className="text-sm" style={{ color: A.sub }}>{t("documents.loading")}</div>
-          : <>
-              <div className="text-sm font-semibold" style={{ color: A.label }} data-testid="po-document-unavailable">{message[state as keyof typeof message]}</div>
-              {state === "error" && <RetryButton onClick={() => void load()} label={t("documents.retry")} />}
-            </>}
+        <div className="text-sm font-semibold" style={{ color: A.label }} data-testid="po-document-unavailable">{message[state as keyof typeof message]}</div>
+        {state === "error" && <RetryButton onClick={() => void load()} label={t("documents.retry")} />}
       </Card>
     </div>
   );

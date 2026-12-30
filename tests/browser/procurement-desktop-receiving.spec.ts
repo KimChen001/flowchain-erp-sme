@@ -21,6 +21,13 @@ test('a manager receives an issued purchase order on the desktop and posts the r
   await expect(page).toHaveURL(/\/app\/procurement\/receiving\/new\?po=browser-receive-po$/)
   const form = page.getByTestId('receiving-form')
   await expect(form).toBeVisible()
+  // The list of orders to receive has one thing to do per row, so a click
+  // anywhere on the row starts that order's receipt.
+  await page.goto('/app/procurement/receiving/new')
+  const toReceive = page.getByTestId('receiving-po-chooser-row').filter({ has: page.locator('a[href$="?po=browser-receive-po"]') })
+  await toReceive.locator('td').last().click()
+  await expect(page).toHaveURL(/\/app\/procurement\/receiving\/new\?po=browser-receive-po$/)
+  await expect(form).toBeVisible()
   await expect(form.getByLabel('Receiving warehouse')).toHaveValue('browser-warehouse')
   await expect(form.getByTestId('receiving-form-line')).toContainText('BROWSER-SKU')
   // A new receipt says where its prefilled values came from.

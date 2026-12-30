@@ -57,6 +57,9 @@ function known(code: string, status: number): Pair | undefined {
   return undefined;
 }
 
+/** The shared wording for a code alone, [English, Chinese]: for refusalText.ts. */
+export const codePair = (code: string): Pair | undefined => known(code, 0);
+
 /**
  * The message for a failed request in the interface language. `fallback` is
  * the page's own [English, Chinese] message for anything not listed above;

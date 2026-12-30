@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useDetailCrumb } from "../navigation/detailCrumb";
+import { listAddress } from "../navigation/usePlaceMemory";
 import { ArrowLeft } from "lucide-react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import type { AppRouteDefinition } from "../../app/routeRegistry";
@@ -18,6 +19,7 @@ import { BusinessEntityLink } from "./BusinessEntityLink";
 import { businessEntityCopy } from "./businessEntityCopy";
 import { CustomerBalanceFacts, CustomerActions, CustomerRelatedRecords, useCustomerOwed, type CustomerSummary } from "./CustomerRelatedRecords";
 import { businessEntityRouteRegistry, type BusinessEntityType } from "./businessEntityRoutes";
+import { LoadingRecord } from "../ui/loading";
 
 type RecordValue = Record<string, unknown>;
 
@@ -169,7 +171,7 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
 
   const routeInfo = businessEntityRouteRegistry[entityType];
   const requestedReturnTo = params.get("returnTo") || "";
-  const returnTo = requestedReturnTo.startsWith("/app/") ? requestedReturnTo : routeInfo.listPath;
+  const returnTo = requestedReturnTo.startsWith("/app/") ? requestedReturnTo : listAddress(routeInfo.listPath);
   const returnLabel = businessEntityCopy(params.get("returnLabel") || routeInfo.returnLabel, language);
   const entityLabel = businessEntityCopy(routeInfo.label, language);
   const lines = useMemo(() => Array.isArray(record?.lines) ? record?.lines as RecordValue[] : [], [record]);
@@ -199,14 +201,15 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
   const facts = fields.filter(([key, value]) => ![heading, recordCode].includes(String(value)) && !(key === "type" && (entityType === "warehouse" || entityType === "bin")));
   const remark = nameOf(record?.comments) || nameOf(record?.notes);
 
-  if (loading) return <Card className="p-8" data-testid="business-entity-detail"><div className="animate-pulse text-sm" style={{ color: A.gray1 }}>{text("loading", { label: entityLabel })}</div></Card>;
+  const back = <Link to={returnTo} className={backLinkClass}><ArrowLeft size={13} />{returnLabel}</Link>;
+  if (loading) return <LoadingRecord back={back} label={text("loading", { label: entityLabel })} testId="business-entity-loading" />;
   if (!record) return <Card className="p-8" data-testid="business-entity-detail"><Link to={returnTo} className="text-sm text-blue-600 hover:underline">← {returnLabel}</Link><h2 className="mt-5 text-lg font-semibold">{text("notFound", { label: entityLabel, id: shownId })}</h2><p className="mt-2 text-sm" style={{ color: A.gray1 }}>{text("notFoundHint")}</p></Card>;
 
   const status = String(record.status || record.matchStatus || record.settlementStatus || "active");
   const format = { locale, currency: recordCurrency, zh, timezone };
   return (
     <div className="space-y-4" data-testid="business-entity-detail" data-entity-type={entityType}>
-      <Link to={returnTo} className={backLinkClass}><ArrowLeft size={13} />{returnLabel}</Link>
+      {back}
       <Card className="p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">

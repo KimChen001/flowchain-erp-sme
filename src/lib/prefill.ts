@@ -5,7 +5,7 @@ import { PREFILL_LINES_MAX as LINES_MAX, addCalendarDays as addDays, parsePrefil
 
 export type PrefillSource = "record" | "default" | "template" | "history" | "workspace_history" | "model";
 export type PrefillOutcome = "accepted" | "edited" | "cleared";
-export type PrefillOrigin = "ai_assistant" | "today_cockpit" | "reorder_list" | "form";
+export type PrefillOrigin = "ai_assistant" | "today_cockpit" | "reorder_list" | "earlier_document" | "form";
 // A suggested value, where it came from, and an id that lets anyone recompute it.
 export type PrefillEntry = { source: PrefillSource; ref?: string; value: string };
 export type SuggestionTrail = { origin: PrefillOrigin; fields: { field: string; source: PrefillSource; ref?: string; outcome: PrefillOutcome }[] };
@@ -20,9 +20,9 @@ export function prefillOrigin(value: unknown): PrefillOrigin {
 }
 
 // Several rows in one request (shared/purchase-request-prefill.mjs, design audit L3-24).
-export type PrefillLine = { itemId: string; quantity: string; supplierId: string; shortfall: string };
+export type PrefillLine = { itemId: string; quantity: string; supplierId: string; shortfall: string; unit?: string };
 export const PREFILL_LINES_MAX: number = LINES_MAX;
-export function prefillLineValue(line: { itemId: string; quantity?: number | string | null; supplierId?: string | null; shortfall?: number | string | null }): string {
+export function prefillLineValue(line: { itemId: string; quantity?: number | string | null; supplierId?: string | null; shortfall?: number | string | null; unit?: string | null }): string {
   return lineValue(line);
 }
 export function parsePrefillLines(values: string[]): PrefillLine[] {

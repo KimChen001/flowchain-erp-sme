@@ -23,7 +23,7 @@ test('the purchasing lists fit a 750 px window: one column says what the record 
     const page = read(path)
     assert.equal((page.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
     // The record's column takes the room the others leave, and cuts its text short.
-    assert.match(page, /w-(?:full|\[4[05]%\] min-w-\[156px\]) max-w-0`\}>\s+<RecordCell/, path)
+    assert.match(page, /w-(?:full|\[4[05]%\] min-w-\[156px\]) max-w-0`\}>\s+(?:<div className="flex items-center">\s+\{bulk\.tick\(order\)\}\s+)?<RecordCell/, path)
     assert.doesNotMatch(page, /rowActionClass\.primary/, path)
   }
 })
@@ -50,8 +50,8 @@ test('the inventory, returns and sales invoice lists fit the same window, with n
     ['src/modules/inventory/Page.tsx', 5],
     ['src/modules/inventory/returns/ReturnLists.tsx', 2],
     ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 1],
-    // Sales invoices, receivables, their aging and customer credit notes.
-    ['src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 4],
+    // Sales invoices, receivables and customer credit notes.
+    ['src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 3],
   ]) {
     const page = read(path)
     assert.equal((page.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, tables, path)
@@ -69,8 +69,8 @@ test('Today\'s recent documents fit it as well, and a credit note list with noth
   const today = read('src/modules/overview/Page.tsx')
   assert.match(today, /<table className=\{`w-full min-w-\[600px\][^\n]*data-testid="recent-documents"/)
   assert.match(today, /under=\{\[<span key="type" data-testid="recent-document-type">\{type\}<\/span>, row\.partner\]\}/)
-  // theme.css places a dot at the top of its row; in a one-line row it is centred.
-  assert.match(today, /fc-task-dot !mt-0 shrink-0 !self-center/)
+  // A kind of work has two lines, so its dot stands at the first, where theme.css puts it.
+  assert.match(today, /className="fc-task-dot shrink-0"/)
   for (const [path, to] of [['P2p', 'procurement'], ['O2c', 'sales']]) {
     const page = read(`src/modules/finance/OperationalFinance${path}Workbench.tsx`)
     assert.match(page, new RegExp(`<NoCreditsYet [^\\n]*to="/app/${to}/returns" action=\\{tr\\("openReturns"\\)\\} />`), path)
@@ -91,7 +91,7 @@ test('supplier prices, orders to receive and print templates fit it, and a list 
   // Only when nothing is recorded and nothing is filtered: a filter that finds nothing keeps its search.
   assert.match(read('src/modules/inventory/returns/ReturnLists.tsx'), /const nothingYet = Boolean\(data\) && !error && !filtered && !Number\(data\.total \|\| 0\) && !rows\.length;/)
   assert.match(read('src/modules/inventory/InventoryOperationsWorkbench.tsx'), /if \(state === "loaded" && !rows\.length\) return/)
-  assert.match(read('src/modules/inventory/Page.tsx'), /if \(state === "ready" && !balances && base\.length === 0 && !activeFilters\.length && !\(view === "movements" && \(movementQuery \|\| movementType \|\| warehouse\)\)\)\s+return <NothingYet/)
+  assert.match(read('src/modules/inventory/Page.tsx'), /if \(state === "ready" && base\.length === 0 && !activeFilters\.length && !\(view === "movements" && \(movementQuery \|\| movementType \|\| warehouse\)\)\)\s+return \(\s+<NothingYet/)
   assert.match(read('src/modules/finance/CreditScreens.tsx'), /<NothingYet title=\{title\} detail=\{detail\} testId="no-credits-yet">/)
 })
 
@@ -99,7 +99,7 @@ test('sales orders, shipments and order evidence fit the same window, and eviden
   const lists = read('src/modules/sales/OutboundWorkbench.tsx')
   // The two lists, an order's lines, and the tables of its and a shipment's records.
   assert.equal((lists.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, 4)
-  assert.equal((lists.match(/w-\[40%\] min-w-\[156px\] max-w-0`\}>\s+<RecordCell/g) || []).length, 2)
+  assert.equal((lists.match(/w-\[40%\] min-w-\[156px\] max-w-0`\}>\s+(?:<div className="flex items-center">\s+\{bulk\.tick\(row\)\}\s+)?<RecordCell/g) || []).length, 2)
   // A column with nothing in any row is left out of a record's table.
   assert.match(lists, /const kept = headers\.map\(\(_, j\) => j\)\.filter\(\(j\) => !\(quiet\.includes\(j\)/)
   const evidence = read('src/modules/sales/Page.tsx')
