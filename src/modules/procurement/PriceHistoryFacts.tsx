@@ -99,6 +99,7 @@ export function PriceHistoryFacts({
   testId,
   excludesThisOrder = false,
   supplierId,
+  beside,
 }: {
   history: PriceHistory | null | undefined;
   state?: LoadState;
@@ -108,10 +109,15 @@ export function PriceHistoryFacts({
   excludesThisOrder?: boolean;
   // The supplier of the document beside it.
   supplierId?: string | null;
+  // The price these facts stand beside. Paid again at the last PO, it says
+  // nothing more, and the wait for the answer is not shown either.
+  beside?: number | string | null;
 }) {
   const copy = usePriceHistoryCopy();
   const text = usePriceFactText();
   if (state === "hidden" || state === "idle") return null;
+  const priced = beside !== undefined && beside !== null && beside !== "";
+  if (priced && (state === "loading" || (history?.latest?.unitPrice != null && Number(history.latest.unitPrice) === Number(beside)))) return null;
   // A named group, so the heading is announced; the note on what these prices
   // are is its tooltip.
   const box = (children: React.ReactNode) => (

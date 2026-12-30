@@ -489,7 +489,8 @@ export function createOperationalFinanceO2cReadService({
         where,
         // Only what the payment state needs of the receivable.
         include: { salesOrder: true, shipment: true, receivableObligation: { select: OBLIGATION_STATE_SELECT } },
-        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        // Newest invoice first; the day an old one was entered or imported does not count.
+        orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }, { id: "asc" }],
         skip: paging.skip,
         take: paging.pageSize,
       }),

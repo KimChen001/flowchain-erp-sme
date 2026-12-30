@@ -65,9 +65,10 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
   const payable = page.getByTestId("supplier-invoice-payable");
   // Nothing paid yet: the payable's number and what is owed, on one line.
   await expect(payable.getByTestId("payment-totals")).toHaveText(/^AP-UI-PAY-BILL · (Outstanding|未结) \S+$/);
-  // One state, one word: "To pay" at the top of the invoice and on its payable.
-  await expect(payable.getByTestId("supplier-invoice-payable-status")).toContainText(/To pay|待付款/);
-  await expect(payable.getByTestId("supplier-invoice-payable-status")).not.toContainText(/Approved|已批准/);
+  // One state, said once: "To pay" at the top of the invoice, not on its payable again.
+  await expect(page.getByTestId("supplier-invoice-status")).toContainText(/To pay|待付款/);
+  await expect(page.getByTestId("supplier-invoice-status")).not.toContainText(/Approved|已批准/);
+  await expect(payable.getByTestId("supplier-invoice-payable-status")).toHaveCount(0);
   // With nothing left to do on the invoice itself, its step is the payment:
   // the button at the top opens the same form below.
   await expect(page.getByTestId("supplier-invoice-pay")).toHaveText(/^(Record payment|登记付款)$/);

@@ -60,7 +60,6 @@ export const english: Record<string, string> = {
   "预览失败": "Could not load the preview",
   "盘点录入失败": "Could not save the counted quantities",
   "正在读取库存操作工作台…": "Loading the workbench…",
-  "返回列表": "Back to list",
   "实盘数量 {n}": "Counted quantity {n}",
   "状态": "Status",
 };

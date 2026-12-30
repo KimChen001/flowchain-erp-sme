@@ -1799,7 +1799,7 @@ function OperationDetail({
     <div className="space-y-4" data-testid={`inventory-${kind}-workbench`}>
       {dialog.element}
       <Link className={backLinkClass} to={cameFrom?.to || listAddress(`/app/inventory/${kind === "transfer" ? "transfers" : kind === "count" ? "counts" : "adjustments"}`)}>
-        <ArrowLeft size={13} />{cameFrom?.label || copy("返回列表")}
+        <ArrowLeft size={13} />{cameFrom?.label || { transfer: say("Back to stock transfers", "返回库存调拨"), count: say("Back to cycle counts", "返回循环盘点"), adjustment: say("Back to stock adjustments", "返回库存调整") }[kind]}
       </Link>
       <ReadOnly entry={entry} />
       {/* One header card, as on every record page: number, status, the next

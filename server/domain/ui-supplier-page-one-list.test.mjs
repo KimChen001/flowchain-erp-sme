@@ -10,9 +10,9 @@ test('a supplier\'s header holds its name, Edit, the menu and the tabs', () => {
   const header = between(page, 'data-testid="supplier-detail-header"', '</Card>')
   assert.match(header, /role="tablist" aria-label=\{selected\.supplierName\}/)
   assert.ok(between(header, 'testId="supplier-more"', '</RowMenu>').includes('data-testid="supplier-toggle-active"'))
-  // In use and without a tier are the usual cases, so neither has a chip.
+  // In use is the usual case, so it has no chip; the tier is the first line under the header, said once.
   assert.match(header, /\{selected\.status !== "active" && <StatusChip/)
-  assert.match(header, /\{selected\.tier && <TierChip/)
+  assert.doesNotMatch(header, /<TierChip/)
 })
 
 test('facts, tier, owner and risks are one list; the tables fill their cards', () => {

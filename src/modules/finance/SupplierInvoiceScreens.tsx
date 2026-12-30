@@ -1214,6 +1214,10 @@ export function SupplierInvoiceDetail() {
   // server's paymentStatus, else read from the payable shown below.
   const paymentStatus = data.paymentStatus ?? (payable && ["settled", "partially_settled"].includes(payable.status) ? payable.status : null);
   const shownStatus = shownBillStatus({ ...data, paymentStatus });
+  const headerStatus = fullyCredited(payable) ? "credited" : shownStatus;
+  const payableStatus = !payable || fullyCredited(payable) ? "credited" : shownPayableStatus(payable.status);
+  // Without tax there is no column of zeros.
+  const taxed = (data.lines || []).some((line: any) => Number(line.enteredTaxAmount || 0) !== 0);
   // When the invoice has no step of its own left, the payable's is the next one.
   const invoiceSteps = actions.filter((action) => !["link_receipt", "revise", "dismiss_duplicate", "reverse_approval"].includes(action)).length;
   const canPay = payableActions.includes("record_payment");
@@ -1267,7 +1271,7 @@ export function SupplierInvoiceDetail() {
               <span data-testid="supplier-invoice-status">
                 {readyToApprove
                   ? <ToneChip label={say("Variance approved, ready to approve", "差异已批准，待批准")} tone="warning" testId="supplier-invoice-ready-to-approve" />
-                  : <StatusChip status={fullyCredited(payable) ? "credited" : shownStatus} />}
+                  : <StatusChip status={headerStatus} />}
               </span>
               {/* With no step of its own, the dots stand beside the number. */}
               {!hasButton && menu}
@@ -1319,7 +1323,7 @@ export function SupplierInvoiceDetail() {
         {/* Phones show each line as a card (listTableCardsRef): the item first. */}
         <div className="overflow-x-auto" ref={listTableCardsRef}>
           <table className={`w-full min-w-[600px] ${tableBodyTextClass}`} data-testid="supplier-invoice-lines-table">
-            <thead><tr className="text-left" style={{ ...listHeadRowStyle, color: A.gray1 }}><th className={thClass} data-card-title="">{say("Item", "物料")}</th><th className={thRightClass}>{t("finance.quantity")}</th><th className={thRightClass}>{t("finance.unitPrice")}</th><th className={thRightClass}>{t("finance.tax")}</th><th className={thRightClass}>{t("finance.amount")}</th></tr></thead>
+            <thead><tr className="text-left" style={{ ...listHeadRowStyle, color: A.gray1 }}><th className={thClass} data-card-title="">{say("Item", "物料")}</th><th className={thRightClass}>{t("finance.quantity")}</th><th className={thRightClass}>{t("finance.unitPrice")}</th>{taxed && <th className={thRightClass}>{t("finance.tax")}</th>}<th className={thRightClass}>{t("finance.amount")}</th></tr></thead>
             <tbody>
               {(data.lines || []).map((line: any, index: number) => {
                 const quantity = Number.isFinite(Number(line.quantity)) && line.quantity !== null && line.quantity !== "" ? Number(line.quantity) : null;
@@ -1328,7 +1332,7 @@ export function SupplierInvoiceDetail() {
                     <td className={tdClass}><ItemCell sku={line.sku} name={line.itemName} /></td>
                     <td className={tdNumericRightClass}>{quantity === null ? "—" : `${formatNumber(quantity)}${line.unit ? ` ${unitLabel(line.unit, language, quantity)}` : ""}`}</td>
                     <td className={tdNumericRightClass}>{money(line.unitPrice, data.currency, locale)}</td>
-                    <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, data.currency, locale)}</td>
+                    {taxed && <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, data.currency, locale)}</td>}
                     <td className={`${tdNumericRightClass} font-semibold`}>{money(line.totalAmount, data.currency, locale)}</td>
                   </tr>
                 );
@@ -1345,7 +1349,8 @@ export function SupplierInvoiceDetail() {
         <FoldShell className="scroll-mt-20 px-5 py-3.5" data-testid="supplier-invoice-payable" id="supplier-invoice-payable">
           <PaymentRecords
             kind="payable" obligation={payable} number={payable.obligationNumber || payable.id} open={paying} onOpenChange={setPaying} onDone={load}
-            status={<span data-testid="supplier-invoice-payable-status"><StatusChip status={fullyCredited(payable) ? "credited" : shownPayableStatus(payable.status)} /></span>}
+            // Said here only when it is not what the header says already.
+            status={payableStatus === headerStatus ? null : <span data-testid="supplier-invoice-payable-status"><StatusChip status={payableStatus} /></span>}
             // Cancelled when its approval was reversed: nothing to pay, only why.
             line={payable.status === "cancelled"
               ? <span data-testid="supplier-invoice-payable-cancelled">{payable.cancellationReason ? say(`Approval reversed: ${payable.cancellationReason}`, `已撤销审批：${payable.cancellationReason}`) : say("Nothing to pay.", "无需付款。")}</span>

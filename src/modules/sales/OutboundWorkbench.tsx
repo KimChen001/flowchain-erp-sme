@@ -3548,12 +3548,21 @@ function ShipmentDetail({ id }: { id: string }) {
       body: <Timeline rows={timeline} lookup={timelineLookup} />,
     }] : []),
   ];
+  // One quantity a line while all of them were posted and invoiced, or none:
+  // the header says which. A column of its own only where they differ.
+  const differs = (amount: (line: (typeof data.lines)[number]) => unknown) =>
+    data.lines.some((line) => Number(amount(line) || 0) !== Number(line.requestedQuantity)) && data.lines.some((line) => Number(amount(line) || 0) !== 0);
+  const postedDiffers = differs((line) => line.postedQuantity), invoicedDiffers = Boolean(invoices) && differs((line) => line.invoicedQuantity);
   // The dots stand beside the page's button, or beside the number when there is none.
   const hasMainAction = Boolean(data.availableActions.canPost || (canInvoice && mayInvoice)),
     menu = (undo.length > 0 || (posted && mayReturn)) && (
       <RowMenu label={say("More", "更多")} testId="shipment-more">
         {posted && <ReturnAction shipmentId={id} />}
         {menuActions(undo, saving)}
+        {/* Why there is no Reverse here, where it is looked for. */}
+        {posted && invoicedAlready && data.availableActions.canReverse && (
+          <p className="px-3 py-2 text-xs text-slate-500" data-testid="shipment-reverse-blocked">{say("Invoiced, so it cannot be reversed.", "已开票，不能再冲销。")}</p>
+        )}
       </RowMenu>
     );
   return (
@@ -3626,25 +3635,17 @@ function ShipmentDetail({ id }: { id: string }) {
             {copy(codeMessages.SALES_ORDER_REMAINDER_CLOSED)}
           </p>
         )}
-        {posted && invoicedAlready && data.availableActions.canReverse && (
-          <p className="mt-3 text-xs text-slate-500" data-testid="shipment-reverse-blocked">
-            {say(
-              "Already invoiced, so it cannot be reversed. To take the goods back, use a customer return.",
-              "已开票，不能再冲销。如需收回货物，请使用客户退货。",
-            )}
-          </p>
-        )}
       </section>
       <LinesCard title={copy("发货行")}>
         <Table
-          headers={[say("Item", "物料"), copy("请求数量"), copy("已过账"), ...(invoices ? [say("Invoiced", "已开票")] : [])]}
+          headers={[say("Item", "物料"), postedDiffers || invoicedDiffers ? copy("请求数量") : say("Quantity", "数量"), ...(postedDiffers ? [copy("已过账")] : []), ...(invoicedDiffers ? [say("Invoiced", "已开票")] : [])]}
           rows={data.lines.map((x) => [
             <ItemCell key="item" sku={x.sku} name={x.itemName} />,
             `${formatQuantity(x.requestedQuantity)} ${unitLabel(x.unit, language, Number(x.requestedQuantity))}`,
-            formatQuantity(x.postedQuantity),
-            ...(invoices ? [formatQuantity(x.invoicedQuantity ?? "0")] : []),
+            ...(postedDiffers ? [formatQuantity(x.postedQuantity)] : []),
+            ...(invoicedDiffers ? [formatQuantity(x.invoicedQuantity ?? "0")] : []),
           ])}
-          numeric={invoices ? [1, 2, 3] : [1, 2]}
+          numeric={[1, 2, 3]}
         />
         {invoicing === "partly_invoiced" && (
           <p className="border-t border-slate-100 px-4 py-2.5 text-xs text-slate-500" data-testid="shipment-invoicing-progress">

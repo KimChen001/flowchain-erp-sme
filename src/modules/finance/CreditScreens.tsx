@@ -664,6 +664,8 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
   const supplier = kind === "supplier";
   const { number, currency } = data;
   const total = money(data.totalAmount, currency);
+  // Without tax there is no column of zeros.
+  const taxed = data.lines.some((line) => Number(line.enteredTaxAmount || 0) !== 0);
 
   // Asks first, then checks and runs: the server's refusal is shown in full.
   const step = async (check: () => Promise<{ allowed: boolean; blockingIssues?: Issue[] }>, run: () => Promise<unknown>, done: string, failed: readonly [string, string]) => {
@@ -753,7 +755,7 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
               <th className={thClass} style={{ color: A.gray1 }}>{say("Item", "物料")}</th>
               <th className={thRightClass} style={{ color: A.gray1 }}>{say("Quantity", "数量")}</th>
               <th className={thRightClass} style={{ color: A.gray1 }}>{say("Unit price", "单价")}</th>
-              <th className={thRightClass} style={{ color: A.gray1 }}>{say("Tax", "税额")}</th>
+              {taxed && <th className={thRightClass} style={{ color: A.gray1 }}>{say("Tax", "税额")}</th>}
               <th className={thRightClass} style={{ color: A.gray1 }}>{say("Amount", "金额")}</th>
             </tr></thead>
             <tbody>{data.lines.map((line, index) => (
@@ -762,7 +764,7 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
                 {/* An amount taken off the line has no quantity. */}
                 <td className={tdNumericRightClass}>{Number(line.quantity) > 0 ? quantity(line.quantity, line.unit) : "—"}</td>
                 <td className={tdNumericRightClass}>{Number(line.quantity) > 0 ? money(line.unitPrice, currency) : "—"}</td>
-                <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, currency)}</td>
+                {taxed && <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, currency)}</td>}
                 <td className={`${tdNumericRightClass} font-semibold`}>{money(line.totalAmount, currency)}</td>
               </tr>
             ))}</tbody>

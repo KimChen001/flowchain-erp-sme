@@ -397,7 +397,8 @@ export function createOperationalFinanceReadService({
         where,
         // The payable's status alone, for the payment state.
         include: { payableObligation: { select: OBLIGATION_STATE_SELECT } },
-        orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        // Newest invoice first; the day an old one was entered or imported does not count.
+        orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }, { id: "asc" }],
         skip,
         take: pageSize,
       }),
