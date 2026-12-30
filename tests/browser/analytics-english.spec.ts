@@ -53,7 +53,7 @@ test('a report page fits a laptop half screen, and says its scope only when aske
     const context = { purchaseOrders: [order('PO-202609-0001', [{ sku: 'A-1', quantity: 20, unit: 'pcs' }]), order('PO-202609-0002', [{ sku: 'A-1', quantity: 2, unit: 'pcs' }, { sku: 'B-2', quantity: 3, unit: 'pcs' }])], salesOrders: [], suppliers: [], items: [], inventoryItems: [], supplierInvoices: [], receipts: [], purchaseRequests: [], currencyContext: 'USD' };
     await route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON()) });
   });
-  await page.goto('/app/reports/overview');
+  await page.goto('/app/reports/procurement?view=analytics');
   const dashboard = page.getByTestId('bi-dashboard');
   const table = dashboard.locator('table').last();
   // The unit stands beside its quantity; the amount carries the currency.
@@ -81,8 +81,11 @@ test('overview covers each area, and its figures and charts open their tabs with
   // One figure per area: purchasing, sales, inventory and supplier invoices.
   for (const [id, label] of [['purchase_order_amount', 'Committed PO amount'], ['sales_order_amount', 'Sales order amount'], ['low_stock_sku', 'Below safety stock (on hand)'], ['invoice_amount', 'Supplier invoice amount']]) await expect(page.getByTestId(`report-kpi-${id}`)).toContainText(label);
   await expect(page.getByTestId('report-kpi-inventory_risk_sku')).toHaveCount(0);
-  // A figure opens its area's analytics tab, keeping the dates.
-  await page.getByTestId('report-kpi-sales_order_amount').click();
+  // With nothing to draw an amount is a plain figure; the chart's title opens
+  // its area's analytics tab, keeping the dates.
+  const lead = page.locator('[data-chart-id="overview_purchases_and_sales"]');
+  await expect(lead.getByTestId('report-kpi-sales_order_amount')).toBeDisabled();
+  await lead.getByRole('button', { name: 'Purchases and sales by month: View business details' }).click();
   await expect(page).toHaveURL(/\/app\/reports\/sales\?/);
   expect([new URL(page.url()).searchParams.get('from'), new URL(page.url()).searchParams.get('to')]).toEqual(['2026-01-01', '2026-12-31']);
   await page.goto(overview);
@@ -130,6 +133,31 @@ const populatedOverview = {
   supplierInvoices: [{ id: 'INV-1', invoiceNumber: 'INV-1', status: 'approved', currency: 'USD', totalAmount: 120, invoiceDate: '2026-09-15', supplierName: 'Acme Components' }],
   suppliers: [], customers: [], receipts: [], dataLimitations: [],
 };
+
+test('an amount over the leading chart shows alone at a click, and both again at the next', async ({ page }) => {
+  await login(page);
+  await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(populatedOverview, route.request().postDataJSON()) }));
+  const overview = '/app/reports/overview?from=2026-01-01&to=2026-12-31';
+  await page.goto(overview);
+  const lead = page.locator('[data-chart-id="overview_purchases_and_sales"]');
+  const sales = lead.getByTestId('report-kpi-sales_order_amount');
+  await expect(sales).toHaveAttribute('aria-pressed', 'false');
+  await sales.click();
+  // Only the chart changes: the page, its dates and the other cards stay.
+  await expect(sales).toHaveAttribute('aria-pressed', 'true');
+  await expect(lead).toHaveAttribute('data-chart-title', 'Sales order amount');
+  await expect(page).toHaveURL(overview);
+  await expect(page.locator('[data-chart-id]')).toHaveCount(4);
+  await sales.click();
+  await expect(lead).toHaveAttribute('data-chart-title', 'Purchases and sales by month');
+  // Below safety stock stands with what needs attention, not among the amounts.
+  await expect(page.getByTestId('overview-attention').getByTestId('report-kpi-low_stock_sku')).toContainText('Below safety stock (on hand)');
+  // The shown amount's title opens its area's analytics tab, keeping the dates.
+  await sales.click();
+  await lead.getByRole('button', { name: 'Sales order amount: View business details' }).click();
+  await expect(page).toHaveURL(/\/app\/reports\/sales\?/);
+  expect(new URL(page.url()).searchParams.get('from')).toBe('2026-01-01');
+});
 
 test('a populated overview reads in words across areas, and a view saved with the old charts still loads', async ({ page }) => {
   await login(page);

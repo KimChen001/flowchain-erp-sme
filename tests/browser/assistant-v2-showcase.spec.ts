@@ -498,8 +498,9 @@ test("a report figure opens the assistant with its dates, and the question goes 
   await page.goto("/app/reports/overview?from=2026-01-01&to=2027-12-31");
   const kpi = page.getByTestId("report-kpi-purchase_order_amount");
   await expect(kpi).toBeVisible();
-  await page.getByTestId("report-ask-purchase_order_amount").click();
-  // The tile's own click did not also open its report.
+  // The leading chart shows the figure picked over it, and is asked about it.
+  await kpi.click();
+  await page.getByTestId("report-ask-overview_purchases_and_sales").click();
   await expect(page).toHaveURL(/\/app\/reports\/overview\?/);
 
   const panel = page.getByTestId("ai-assistant-panel");

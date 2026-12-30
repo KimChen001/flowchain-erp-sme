@@ -19,6 +19,11 @@ type VisualCardProps = {
   onCrossFilter: (key: string, value: string) => void;
   // Opens the assistant on this visual; not given when it cannot answer about it.
   onAsk?: () => void;
+  // What stands over the chart in its card, such as the amounts it is made of.
+  above?: React.ReactNode;
+  height?: number;
+  // No line under the title: the enlarged chart says how it is counted.
+  quiet?: boolean;
 };
 
 const LIMITATION_NOTES: Record<string, string> = {
@@ -91,7 +96,7 @@ function VisualBody({ chart, context, height, mode, chartRef, onCrossFilter }: {
 // One report visual: the chart, or its data as a table. Its title opens the
 // business records behind it; the data table, the downloads and the focus view
 // are in one menu.
-export function VisualCard({ chart, context, className = "", onDrill, onCrossFilter, onAsk }: VisualCardProps) {
+export function VisualCard({ chart, context, className = "", onDrill, onCrossFilter, onAsk, above, height: ownHeight, quiet = false }: VisualCardProps) {
   const { copy } = context;
   const [mode, setMode] = useState<"chart" | "table">("chart");
   const [focused, setFocused] = useState(false);
@@ -109,7 +114,7 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
     ...(ranged.length ? [analyticsSentence("partialRange", context.language, { months: ranged.join(", ") })] : []),
   ];
   const largeContext = useMemo(() => ({ ...context, large: true }), [context]);
-  const height = chartHeight(chart);
+  const height = ownHeight ?? chartHeight(chart);
   const focusDialog = useRef<HTMLDivElement>(null);
   useDialogFocus(focused, focusDialog, () => setFocused(false));
   const downloadImage = async () => {
@@ -139,17 +144,20 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
     <button type="button" className={tool} title={copy("Close focus mode")} aria-label={copy("Close focus mode")} onClick={() => setFocused(false)}><X size={15} color={A.gray1} /></button>
   </div>;
   const cardTools = <div className="-mr-1.5 -mt-1.5 flex shrink-0 items-center gap-0.5">
-    {onAsk && !empty && <button type="button" className={tool} title={copy("Ask about this")} aria-label={`${copy("Ask about this")}: ${title}`} data-testid={`report-ask-${chart.id}`} onClick={onAsk}><Sparkles size={14} color={A.blue} /></button>}
+    {onAsk && (!empty || above) && <button type="button" className={tool} title={copy("Ask about this")} aria-label={`${copy("Ask about this")}: ${title}`} data-testid={`report-ask-${chart.id}`} onClick={onAsk}><Sparkles size={14} color={A.blue} /></button>}
     {!empty && <RowPopover summary={<><MoreHorizontal size={16} color={A.gray1} aria-hidden="true" /><span className="sr-only">{copy("Chart options")}: {title}</span></>} summaryClassName={`${tool} inline-flex`} panelClassName="flex w-max min-w-40 max-w-64 flex-col p-1" closeOnClick testId={`report-chart-menu-${chart.id}`}>
       {[...tools, { key: "focus", icon: Maximize2, label: "Focus mode", disabled: false, run: () => setFocused(true) }].filter(item => !item.disabled).map(({ key, icon: Icon, label, run }) => <button key={key} type="button" aria-label={`${copy(label)}: ${title}`} onClick={run} className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50 max-sm:min-h-9"><Icon size={14} color={A.gray1} aria-hidden="true" />{copy(label)}</button>)}
     </RowPopover>}
   </div>;
-  const note = (inFocus: boolean) => (inFocus ? chart.description : chart.brief || chart.description);
+  // The arrow stays on the line of the title's last word, or its last character
+  // where a language writes no spaces.
+  const lastWord = title.lastIndexOf(" ") + 1 || title.length - 1;
+  const note = (inFocus: boolean) => (inFocus ? chart.description : quiet ? undefined : chart.brief || chart.description);
   const header = (inFocus: boolean) => <div className="flex items-start justify-between gap-3">
     <div className="min-w-0">
       <h2 className={`${inFocus ? "text-base" : "text-sm"} font-semibold`} style={{ color: A.label }}>
         <button type="button" onClick={() => onDrill(chart.drilldownPath)} title={copy("View business details")} aria-label={`${title}: ${copy("View business details")}`} className="group text-left transition-colors hover:text-blue-600 max-sm:min-h-9">
-          {title}<ArrowUpRight size={14} aria-hidden="true" className="ml-1 inline text-slate-300 transition-colors group-hover:text-blue-600" />
+          {title.slice(0, lastWord)}<span className="whitespace-nowrap">{title.slice(lastWord)}<ArrowUpRight size={14} aria-hidden="true" className="ml-1 inline text-slate-300 transition-colors group-hover:text-blue-600" /></span>
         </button>
       </h2>
       {note(inFocus) && <p className="mt-0.5 text-[11px] leading-4" style={{ color: A.gray2 }}>{copy(note(inFocus)!)}</p>}
@@ -163,6 +171,7 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
   return <>
     <Card className={`flex min-w-0 flex-col p-4 ${className}`} data-chart-title={title} data-chart-type={chart.type} data-chart-id={chart.id}>
       {header(false)}
+      {above}
       {/* Cards in a row are equally tall: the chart sits in the middle. */}
       <div className="mt-3 flex flex-1 flex-col justify-center"><VisualBody chart={chart} context={context} height={height} mode={mode} chartRef={chartRef} onCrossFilter={onCrossFilter} /></div>
       {footer}
