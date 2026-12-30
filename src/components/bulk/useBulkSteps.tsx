@@ -185,12 +185,14 @@ export function useBulkSteps<T>({ rows, pageRows, idOf, lineOf, stepOf, noun, mo
       />
     </span>
   ) : null;
-  // A row's box. A row without one keeps its place, so the names line up.
+  // A row's box. In the table a row without one keeps its place, so the names
+  // line up; on a phone each row is a card, and its name starts at the edge
+  // like the lines under it.
   const tick = (row: T) => {
     if (!shown) return null;
     const id = idOf(row);
     return (
-      <span className="inline-flex w-6 shrink-0 items-center">
+      <span className={`inline-flex w-6 shrink-0 items-center ${tickable(row) ? "" : "max-sm:hidden"}`}>
         {tickable(row) && (
           <label className="-m-2.5 inline-flex cursor-pointer p-2.5">
             <input
