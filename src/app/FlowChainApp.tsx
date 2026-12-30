@@ -1,5 +1,10 @@
 import { workspaceCopy } from "../i18n/workspaceCopy";
 import { useBackLabel } from "../components/navigation/backLabel";
+import { useDetailCrumbLabel } from "../components/navigation/detailCrumb";
+import { SearchPanel } from "../components/search/SearchPanel";
+import { forgetRecentRecords, useRememberRecord } from "../components/search/recentRecords";
+import type { RecentRecord, SearchPage } from "../components/search/searchEntries";
+import type { GlobalSearchResult } from "../components/search/searchKinds";
 import { FadeIn, PageSkeleton, PageTransition } from "../components/motion/Motion";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router";
@@ -22,6 +27,8 @@ import {
 } from "lucide-react";
 import { navGroups, navItems } from "./routes.tsx";
 import {
+  appRouteRegistry,
+  breadcrumbRoutes,
   currentRouteFor,
   defaultRouteForModule,
   entityIdForRoutePath,
@@ -31,6 +38,7 @@ import {
   routeByPath,
   routePathForId,
 } from "./routeRegistry";
+import { searchableRouteManifest } from "./routes/route-invariants";
 import { PRODUCT_NAME, PRODUCT_TAGLINE_SIDEBAR } from "../lib/constants";
 import {
   ApiError,
@@ -39,7 +47,6 @@ import {
   CURRENT_USER_KEY,
   migrateLegacySessionStorage,
 } from "../lib/api-client";
-import { apiErrorText } from "../lib/apiErrorText";
 import { roleLabel } from "../../shared/roles.mjs";
 import {
   navigationIntentFromGlobalSearchResult,
@@ -60,8 +67,6 @@ import {
 } from "../components/navigation/ModuleShell";
 import type { WorkflowContext } from "../lib/workflowContext";
 import { buildReturnContext } from "../lib/workflowContext";
-import { DocumentNumber, isDocumentNumberType } from "../lib/documentNumbers";
-import { typography } from "../components/ui/typography";
 import type { WorkspaceUser, PurchaseIntent } from "../types/scm";
 import {
   readExperimentalModuleIds,
@@ -133,29 +138,6 @@ const UniversalIntakePanel = React.lazy(() => import("../modules/intake/Page"));
 // Loaded on its own: its chart library is large and most pages have no chart.
 const ItemDemandPage = React.lazy(() => import("../modules/inventory/ItemDemandPage"));
 
-type GlobalSearchResult = {
-  id: string;
-  type: string;
-  label: string;
-  // A purchase request's, RFQ's or order's document number.
-  number?: string;
-  // An imported order's number in the system used before, when the search matched it.
-  earlierNumber?: string;
-  // The code a person knows a master record by (SKU, supplier code).
-  code?: string;
-  // The record's own page, when it has one.
-  deepLink?: string;
-  subtitle: string;
-  status: string;
-  moduleId: string;
-  entityType: string;
-  entityId: string;
-  entityLabel: string;
-  evidence: Array<{ label: string; value: string }>;
-  score: number;
-  matchedFields: string[];
-};
-
 type GlobalSearchFocus = {
   entityType: string;
   entityId: string;
@@ -169,50 +151,6 @@ type GlobalSearchFocus = {
 type LabelPair = { en: string; zh: string };
 const labelIn = (label: LabelPair | undefined, language: string) =>
   label ? label[language === "en-US" ? "en" : "zh"] : undefined;
-
-const SEARCH_TYPE_LABELS: Record<string, LabelPair> = {
-  sales_order: { en: "Sales order", zh: "销售订单" },
-  purchase_request: { en: "PR", zh: "PR" },
-  rfq: { en: "RFQ", zh: "询价单" },
-  purchase_order: { en: "PO", zh: "PO" },
-  receiving_doc: { en: "GRN", zh: "GRN" },
-  supplier_invoice: { en: "Supplier invoice", zh: "采购发票" },
-  supplier: { en: "Supplier", zh: "供应商" },
-  customer: { en: "Customer", zh: "客户" },
-  item: { en: "Item", zh: "物料" },
-  inventory_item: { en: "Stock", zh: "库存" },
-  warehouse: { en: "Warehouse", zh: "仓库" },
-  bin: { en: "Location", zh: "库位" },
-};
-
-const SEARCH_GROUP_LABELS: Record<string, LabelPair> = {
-  sales_order: { en: "Sales orders", zh: "销售订单" },
-  purchase_request: { en: "Purchase requests", zh: "采购申请" },
-  rfq: { en: "RFQs / sourcing", zh: "询价单 / 寻源" },
-  purchase_order: { en: "Purchase orders", zh: "采购订单" },
-  receiving_doc: { en: "Receipts", zh: "采购收货单" },
-  supplier_invoice: { en: "Supplier invoices", zh: "采购发票" },
-  supplier: { en: "Suppliers", zh: "供应商资料" },
-  customer: { en: "Customers", zh: "客户" },
-  item: { en: "Items", zh: "物料" },
-  inventory_item: { en: "Inventory", zh: "库存" },
-  warehouse: { en: "Warehouses / locations", zh: "仓库 / 库位" },
-};
-
-const SEARCH_GROUP_ORDER = [
-  "sales_order",
-  "purchase_order",
-  "purchase_request",
-  "rfq",
-  "supplier_invoice",
-  "receiving_doc",
-  "supplier",
-  "customer",
-  "item",
-  "inventory_item",
-  "warehouse",
-];
-const SEARCH_GROUP_VISIBLE_LIMIT = 5;
 
 const FOCUS_ENTITY_LABELS: Record<string, LabelPair> = {
   customer_order: { en: "Sales order", zh: "销售订单" },
@@ -232,10 +170,6 @@ const FOCUS_ENTITY_LABELS: Record<string, LabelPair> = {
 };
 const focusEntityLabel = (entityType: string, language: string) =>
   labelIn(FOCUS_ENTITY_LABELS[entityType] || FOCUS_ENTITY_LABELS.record, language);
-
-function searchGroupKey(type: string) {
-  return type === "bin" ? "warehouse" : type;
-}
 
 type PanelErrorBoundaryProps = {
   children: React.ReactNode;
@@ -437,21 +371,13 @@ export default function FlowChainApp() {
   const [expandedNavGroups, setExpandedNavGroups] = useState<
     Record<string, boolean>
   >({});
-  const [searchQuery, setSearchQuery] = useState("");
-  const [searchResults, setSearchResults] = useState<GlobalSearchResult[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState("");
-  // The reader's role hides some record types from search.
-  const [searchRestricted, setSearchRestricted] = useState(false);
-  const [activeSearchIndex, setActiveSearchIndex] = useState(0);
   const [searchFocus, setSearchFocus] = useState<GlobalSearchFocus | null>(
     null,
   );
   const [, setFocusReturnActive] = useState("overview");
   const [, setFocusReturnContext] =
     useState<WorkflowContext | null>(null);
-  const searchRef = useRef<HTMLFormElement | null>(null);
   migrateLegacySessionStorage();
   const [authToken, setAuthToken] = useState(
     () => localStorage.getItem(AUTH_TOKEN_KEY) || "",
@@ -814,32 +740,46 @@ export default function FlowChainApp() {
           ].includes(activeModule)
         ? "max-w-[1360px]"
         : "max-w-[1320px]";
-  const searchGroups = useMemo(() => {
-    const grouped = new Map<string, GlobalSearchResult[]>();
-    searchResults.forEach((result) => {
-      const key = searchGroupKey(result.type);
-      grouped.set(key, [...(grouped.get(key) || []), result]);
-    });
-    return Array.from(grouped.entries())
-      .sort(([left], [right]) => {
-        const leftIndex = SEARCH_GROUP_ORDER.indexOf(left);
-        const rightIndex = SEARCH_GROUP_ORDER.indexOf(right);
-        return (
-          (leftIndex === -1 ? 99 : leftIndex) -
-          (rightIndex === -1 ? 99 : rightIndex)
-        );
-      })
-      .map(([type, results]) => ({
-        type,
-        label: labelIn(SEARCH_GROUP_LABELS[type], language) || type,
-        results: results.slice(0, SEARCH_GROUP_VISIBLE_LIMIT),
-        hiddenCount: Math.max(0, results.length - SEARCH_GROUP_VISIBLE_LIMIT),
-      }));
-  }, [searchResults, language]);
-  const visibleSearchResults = useMemo(
-    () => searchGroups.flatMap((group) => group.results),
-    [searchGroups],
-  );
+  // What the search panel can open by name: the pages of the app this person
+  // may open, and a new purchase request, whose form has no page of its own.
+  // An address that only leads to another page is left out, and two with one
+  // name in a module are one page.
+  const searchPages = useMemo<SearchPage[]>(() => {
+    const byName = new Map<string, SearchPage>();
+    for (const route of searchableRouteManifest(appRouteRegistry, routeAccess)) {
+      if (route.entryBehavior === "redirect-to-default-child" || !canOpenRoute(route.id)) continue;
+      const label = routeLabel(route);
+      byName.set(`${route.moduleId}:${label}`, { id: route.id, path: route.path, label, section: routeLabel(route, true), words: `${label} ${route.label} ${workspaceCopy(route.label, "en-US")}` });
+    }
+    const pages = [...byName.values()];
+    const requests = pages.find((page) => page.id === "procurement:requests");
+    const [en, zh] = ["New purchase request", "新建采购申请"];
+    if (requests) pages.push({ ...requests, id: "procurement:request-new", path: `${requests.path}?mode=create`, label: language === "en-US" ? en : zh, words: `${en} ${zh}` });
+    return pages;
+  }, [routeAccess, canOpenRoute, routeLabel, language]);
+  // A record's list, by which the panel tells records of the same name apart.
+  const recentSection = useCallback((record: RecentRecord) => {
+    const route = routeById(record.routeId);
+    if (!route || !canOpenRoute(route.id)) return null;
+    return routeLabel(breadcrumbRoutes(route).at(-2) || route);
+  }, [canOpenRoute, routeLabel]);
+  useRememberRecord(user?.id || "", activeRoute?.pageType === "detail" ? activeRoute.id : null, location.pathname, useDetailCrumbLabel(location.pathname));
+  // Ctrl K, or / outside a field, opens the search from anywhere.
+  useEffect(() => {
+    if (!user) return;
+    const onKey = (event: KeyboardEvent) => {
+      const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName));
+      const combined = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k";
+      const slash = event.key === "/" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey;
+      if (!combined && !slash) return;
+      // Another dialog keeps the keys while it is open.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) { if (combined) event.preventDefault(); return; }
+      event.preventDefault();
+      setSearchOpen(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [user]);
 
   // "Ask about this" on a report figure: the assistant opens with it. The
   // effect below lets go of it once the user leaves Reports.
@@ -869,50 +809,6 @@ export default function FlowChainApp() {
       return null;
     });
   }, [activeModule]);
-
-  useEffect(() => {
-    setActiveSearchIndex(visibleSearchResults.length ? 0 : -1);
-  }, [visibleSearchResults.length]);
-
-  useEffect(() => {
-    function handlePointerDown(event: MouseEvent) {
-      if (!searchRef.current?.contains(event.target as Node))
-        setSearchOpen(false);
-    }
-    document.addEventListener("mousedown", handlePointerDown);
-    return () => document.removeEventListener("mousedown", handlePointerDown);
-  }, []);
-
-  async function runGlobalSearch(query = searchQuery) {
-    const trimmed = query.trim();
-    setSearchQuery(query);
-    setSearchError("");
-    setSearchRestricted(false);
-    if (!trimmed) {
-      setSearchResults([]);
-      setSearchOpen(false);
-      setActiveSearchIndex(-1);
-      return;
-    }
-    setSearchLoading(true);
-    setSearchOpen(true);
-    try {
-      const payload = await apiJson<{
-        query: string;
-        results: GlobalSearchResult[];
-        total: number;
-        restrictedSubjects?: string[];
-      }>(`/api/search?q=${encodeURIComponent(trimmed)}`);
-      setSearchResults(payload.results);
-      setSearchRestricted(Boolean(payload.restrictedSubjects?.length));
-      setActiveSearchIndex(payload.results.length ? 0 : -1);
-    } catch (error) {
-      setSearchResults([]);
-      setSearchError(apiErrorText(error, language, [t("top.searchUnavailable"), t("top.searchUnavailable")]));
-    } finally {
-      setSearchLoading(false);
-    }
-  }
 
   function applyNavigationIntent(
     intent: CanonicalNavigationIntent,
@@ -1013,6 +909,7 @@ export default function FlowChainApp() {
     );
   }
 
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
   function openSearchResult(result: GlobalSearchResult) {
     // A result with its own page opens that page, with a way back to the page
     // the search was made from.
@@ -1021,8 +918,6 @@ export default function FlowChainApp() {
       params.set("returnTo", `${location.pathname}${location.search}`);
       params.set("returnLabel", backLabel() || (language === "en-US" ? "Back" : "返回"));
       routerNavigate(`${result.deepLink}${result.deepLink.includes("?") ? "&" : "?"}${params.toString()}`);
-      setSearchOpen(false);
-      setActiveSearchIndex(-1);
       return;
     }
     applyNavigationIntent(
@@ -1035,8 +930,6 @@ export default function FlowChainApp() {
         originIntent: "globalSearch",
       },
     );
-    setSearchOpen(false);
-    setActiveSearchIndex(-1);
   }
 
   const panels: Record<string, React.ReactNode> = {
@@ -1326,6 +1219,8 @@ export default function FlowChainApp() {
     try { sessionStorage.setItem(LOCAL_SIGNED_OUT_KEY, "true"); } catch { /* optional */ }
     localStorage.removeItem(AUTH_TOKEN_KEY);
     localStorage.removeItem(CURRENT_USER_KEY);
+    forgetRecentRecords();
+    setSearchOpen(false);
     setAuthToken("");
     setUser(null);
     window.dispatchEvent(new Event("flowchain:localization-changed"));
@@ -1382,6 +1277,17 @@ export default function FlowChainApp() {
       >
         {renderNavigation("sidebar")}
       </aside>
+      {/* Beside the header, not in it: the header is a layer of its own, under the assistant's button. */}
+      <SearchPanel
+        open={searchOpen}
+        onClose={closeSearch}
+        userId={user.id}
+        pages={searchPages}
+        sectionOf={recentSection}
+        onOpenResult={openSearchResult}
+        onOpenPath={routerNavigate}
+        onAsk={assistantPage.ask}
+      />
       {mobileNavOpen && (
         <div className="fc-overlay-enter fixed inset-0 z-50 flex lg:hidden" style={{ background: "rgba(15,23,42,0.4)" }} onMouseDown={(event) => { if (event.target === event.currentTarget) setMobileNavOpen(false); }}>
           <div
@@ -1439,266 +1345,21 @@ export default function FlowChainApp() {
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-            <form
-              ref={searchRef}
-              onSubmit={(event) => {
-                event.preventDefault();
-                runGlobalSearch();
-              }}
-              className="relative hidden sm:block"
+            {/* One search for every page (SearchPanel); on a phone, its icon. */}
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label={t("top.search")}
+              aria-haspopup="dialog"
+              aria-keyshortcuts="Control+K Meta+K"
+              data-testid="open-search"
+              className="flex h-9 w-9 items-center justify-center gap-2 rounded-lg text-xs transition-colors hover:bg-slate-200 sm:h-8 sm:w-52 sm:justify-start sm:bg-slate-100 sm:px-3 xl:w-72"
+              style={{ color: A.gray1 }}
             >
-              <div
-                className="flex items-center gap-2 w-52 xl:w-72 px-3 py-1.5 rounded-lg text-xs focus-within:ring-2 focus-within:ring-blue-500/50"
-                style={{ color: A.gray1, background: A.gray6 }}
-              >
-                <button
-                  type="submit"
-                  className="shrink-0"
-                  aria-label={t("top.search")}
-                >
-                  {searchLoading ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <Search size={14} />
-                  )}
-                </button>
-                <input
-                  value={searchQuery}
-                  onChange={(event) => {
-                    setSearchQuery(event.target.value);
-                    if (!event.target.value.trim()) {
-                      setSearchResults([]);
-                      setSearchOpen(false);
-                    }
-                  }}
-                  onFocus={() => {
-                    if (searchQuery.trim()) setSearchOpen(true);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape") {
-                      setSearchOpen(false);
-                      return;
-                    }
-                    if (!searchOpen || visibleSearchResults.length === 0)
-                      return;
-                    if (event.key === "ArrowDown") {
-                      event.preventDefault();
-                      setActiveSearchIndex(
-                        (current) =>
-                          (current + 1 + visibleSearchResults.length) %
-                          visibleSearchResults.length,
-                      );
-                      return;
-                    }
-                    if (event.key === "ArrowUp") {
-                      event.preventDefault();
-                      setActiveSearchIndex(
-                        (current) =>
-                          (current - 1 + visibleSearchResults.length) %
-                          visibleSearchResults.length,
-                      );
-                      return;
-                    }
-                    if (event.key === "Enter" && activeSearchIndex >= 0) {
-                      event.preventDefault();
-                      openSearchResult(visibleSearchResults[activeSearchIndex]);
-                    }
-                  }}
-                  aria-label={t("top.search")}
-                  placeholder={t("top.search")}
-                  className="w-full bg-transparent outline-none text-xs"
-                  style={{ color: A.label }}
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    aria-label={t("top.searchClear")}
-                    onClick={() => {
-                      setSearchQuery("");
-                      setSearchResults([]);
-                      setSearchOpen(false);
-                      setSearchError("");
-                    }}
-                    className="shrink-0"
-                  >
-                    <X size={13} />
-                  </button>
-                )}
-              </div>
-              {searchOpen && (
-                <div
-                  className="absolute right-0 top-full mt-2 w-[420px] rounded-xl shadow-xl z-30 overflow-hidden"
-                  style={{
-                    background: A.white,
-                    border: `1px solid ${A.border}`,
-                  }}
-                >
-                  <div
-                    className="px-3 py-2 flex items-center justify-between"
-                    style={{ borderBottom: `1px solid ${A.border}` }}
-                  >
-                    <span
-                      className={typography.searchResultTitle}
-                      style={{ color: A.label }}
-                    >
-                      {t("top.searchResults")}
-                    </span>
-                    <span
-                      className={typography.searchResultMeta}
-                      style={{ color: A.gray2 }}
-                    >
-                      {searchLoading
-                        ? t("top.searching")
-                        : t(searchResults.length === 1 ? "top.searchCountOne" : "top.searchCount", { count: searchResults.length })}
-                    </span>
-                  </div>
-                  <div className="max-h-96 overflow-y-auto">
-                    {searchLoading && (
-                      <div
-                        className="px-4 py-6 text-xs flex items-center gap-2"
-                        style={{ color: A.gray1 }}
-                      >
-                        <Loader2 size={14} className="animate-spin" /> {t("top.searching")}
-                      </div>
-                    )}
-                    {!searchLoading && searchError && (
-                      <div
-                        className="px-4 py-6 text-xs"
-                        style={{ color: A.red }}
-                      >
-                        {searchError}
-                      </div>
-                    )}
-                    {!searchLoading &&
-                      !searchError &&
-                      searchResults.length === 0 && (
-                        <div
-                          className="px-4 py-6 text-xs"
-                          style={{ color: A.gray2 }}
-                        >
-                          {t("top.searchEmpty")}
-                        </div>
-                      )}
-                    {!searchLoading &&
-                      !searchError &&
-                      searchGroups.length > 0 &&
-                      (() => {
-                        let rowIndex = -1;
-                        return searchGroups.map((group) => (
-                          <div key={group.type}>
-                            <div
-                              className="px-3 pt-3 pb-1 fc-caption font-semibold uppercase tracking-normal"
-                              style={{ color: A.gray2 }}
-                            >
-                              {group.label}
-                            </div>
-                            {group.results.map((result) => {
-                              rowIndex += 1;
-                              const activeResult =
-                                rowIndex === activeSearchIndex;
-                              // Evidence a person can read; the matched field names are internal.
-                              const hint = result.evidence?.[0]
-                                ? `${workspaceCopy(result.evidence[0].label, language)}: ${result.evidence[0].value}`
-                                : "";
-                              return (
-                                <button
-                                  key={result.id}
-                                  type="button"
-                                  onClick={() => openSearchResult(result)}
-                                  aria-selected={activeResult}
-                                  className="w-full text-left px-3 py-3 transition-colors"
-                                  style={{
-                                    borderBottom: `1px solid ${A.border}`,
-                                    background: activeResult
-                                      ? "#eef4ff"
-                                      : "transparent",
-                                  }}
-                                >
-                                  <div className="flex items-center justify-between gap-3">
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-2">
-                                        <span
-                                          className="fc-caption px-1.5 py-0.5 rounded font-semibold"
-                                          style={{
-                                            background: activeResult
-                                              ? A.white
-                                              : "#eef4ff",
-                                            color: A.blue,
-                                          }}
-                                        >
-                                          {labelIn(SEARCH_TYPE_LABELS[result.type], language) ||
-                                            result.type}
-                                        </span>
-                                        <span
-                                          className={`${typography.searchResultTitle} truncate`}
-                                          style={{ color: A.label }}
-                                        >
-                                          {/* A document shows its number first; its name or party goes underneath. */}
-                                          {isDocumentNumberType(result.entityType)
-                                            ? <DocumentNumber type={result.entityType} id={result.entityId} number={result.number} />
-                                            : result.number || result.label}
-                                        </span>
-                                      </div>
-                                      <div
-                                        className={`${typography.searchResultMeta} mt-1 truncate`}
-                                        style={{ color: A.sub }}
-                                      >
-                                        {/* The status has its own chip, so the line under the title
-                                            names the party of a document or the code of a record. */}
-                                        {isDocumentNumberType(result.entityType) || result.number
-                                          ? [result.label !== result.entityId ? result.label : "", result.earlierNumber ? t("top.searchEarlierNumber", { number: result.earlierNumber }) : ""].filter(Boolean).join(" · ")
-                                          : result.code || (result.subtitle && result.subtitle !== result.status ? result.subtitle : "")}
-                                      </div>
-                                      {hint && (
-                                        <div
-                                          className={`${typography.searchResultMeta} mt-1 truncate`}
-                                          style={{ color: A.gray2 }}
-                                        >
-                                          {hint}
-                                        </div>
-                                      )}
-                                    </div>
-                                    {result.status && (
-                                      <span
-                                        className="shrink-0 fc-caption px-2 py-0.5 rounded-full font-medium"
-                                        style={{
-                                          background: A.gray6,
-                                          color: A.gray1,
-                                        }}
-                                      >
-                                        {workspaceCopy(result.status, language)}
-                                      </span>
-                                    )}
-                                  </div>
-                                </button>
-                              );
-                            })}
-                            {group.hiddenCount > 0 && (
-                              <div
-                                className={`${typography.searchResultMeta} px-3 py-2`}
-                                style={{
-                                  color: A.gray2,
-                                  borderBottom: `1px solid ${A.border}`,
-                                }}
-                              >
-                                {t("top.searchMore", { count: group.hiddenCount })}
-                              </div>
-                            )}
-                          </div>
-                        ));
-                      })()}
-                    {!searchLoading && !searchError && searchRestricted && (
-                      <div
-                        className={`${typography.searchResultMeta} px-3 py-2`}
-                        style={{ color: A.gray2 }}
-                      >
-                        {t("top.searchRestricted")}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </form>
+              <Search className="h-[18px] w-[18px] shrink-0 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+              <span className="hidden min-w-0 flex-1 truncate text-left sm:block">{t("top.search")}</span>
+              <kbd className="hidden shrink-0 font-sans text-[11px] xl:block" aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
+            </button>
             {/* No notification bell: one that is always disabled only distracts (design audit L6-15); Today lists what needs attention. */}
             <div className="relative">
               <button
