@@ -64,7 +64,7 @@ import {
   thClass,
   thRightClass,
 } from "../../components/ui/workbenchTable";
-import { A, Field, inputStyle } from "../../components/ui";
+import { A, Field, Modal, inputStyle } from "../../components/ui";
 import { OpenRow } from "../../components/ui/OpenRow";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
@@ -3974,46 +3974,16 @@ function cancellationSentences(plan: CancellationPreview): string[] {
   ].filter(Boolean) as string[];
   return sentences.length ? sentences : [say("Nothing is reserved or shipped for this order.", "该订单没有预留，也没有发货。")];
 }
-function ActionDialog({
-  title,
-  children,
-  onClose,
-  innerRef,
-}: {
+// The shared dialog (components/ui Modal), wide enough for a form of two columns.
+function ActionDialog({ title, children, onClose, innerRef }: {
   title: string;
   children: React.ReactNode;
   onClose: () => void;
   innerRef?: React.Ref<HTMLDivElement>;
 }) {
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onClose]);
   return (
-    <div
-      className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div ref={innerRef} className="fc-dialog-enter max-h-[90vh] w-full max-w-xl overflow-auto rounded-xl bg-white p-5 shadow-xl">
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 className="font-semibold">{title}</h2>
-          {/* A 36 px target, not just the glyph. */}
-          <button
-            type="button"
-            aria-label={copy("关闭")}
-            onClick={onClose}
-            className="-mr-2 -mt-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
-          >
-            <X size={18} aria-hidden />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <Modal open onClose={onClose} title={title} width={576}>
+      <div ref={innerRef}>{children}</div>
+    </Modal>
   );
 }
