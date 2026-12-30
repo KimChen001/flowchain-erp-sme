@@ -28,21 +28,25 @@ type WorkItem = { kind: string; recordId: string; label: string; date: string | 
 type Decisions = { available: boolean; waiting?: Array<{ key: string; row: WorkItem; draft: any }>; setAside?: Array<{ key: string; row: WorkItem }> };
 type Overview = { today: string; workItems: WorkItem[]; workTotal: number; workByKind: Record<string, number>; overdue: number; todayChanges: number; firstRun: unknown; decisions: Decisions; recentDocuments: Array<{ type: string; number: string; updatedAt: string }> };
 
-// The rows with a decision card, or set aside, leave Today's work
-// (DecisionCards.tsx); the tiles count what is left.
+// Today's work: every row, earliest date first, those with a prepared next
+// step among them (owner 12/30: one list), less those set aside. The server
+// sends the earliest rows of a kind and every prepared step.
 function split(overview: Overview) {
   const waiting = overview.decisions?.available ? overview.decisions.waiting || [] : [];
   const aside = overview.decisions?.available ? overview.decisions.setAside || [] : [];
-  const keys = new Set([...waiting, ...aside].map((entry) => entry.key));
-  const work = overview.workItems.filter((item) => !keys.has(`${item.kind}:${item.recordId}`));
+  const keyOf = (row: WorkItem) => `${row.kind}:${row.recordId}`;
+  const asideKeys = new Set(aside.map((entry) => entry.key));
+  const sent = overview.workItems.filter((item) => !asideKeys.has(keyOf(item)));
+  const extra = waiting.map((entry) => entry.row).filter((row) => !sent.some((item) => keyOf(item) === keyOf(row)));
   return {
     waiting,
-    work,
+    work: [...sent, ...extra].sort((a, b) => (a.date || "9999-12-31").localeCompare(b.date || "9999-12-31")),
+    prepared: new Set(waiting.map((entry) => entry.key)),
+    keyOf,
     // All of a kind, also the rows past those sent.
-    ofKind: (kind: string) => overview.workByKind[kind] - [...keys].filter((key) => key.startsWith(`${kind}:`)).length,
-    // Needs action and Overdue count the same rows: the work and its decisions,
-    // less those set aside (design audit L6-03).
-    workTotal: overview.workTotal - new Set(aside.map((entry) => entry.key)).size,
+    ofKind: (kind: string) => overview.workByKind[kind] - [...asideKeys].filter((key) => key.startsWith(`${kind}:`)).length,
+    // Needs action and Overdue count the same rows (design audit L6-03).
+    workTotal: overview.workTotal - asideKeys.size,
     overdue: overview.overdue - aside.filter((entry) => entry.row.overdueDays > 0).length,
   };
 }
@@ -75,7 +79,7 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   // On the walkthrough every step of the first-day checklist is done.
   expect(overview.firstRun).toBeNull();
 
-  // The drafted kinds wait for a decision, each with its draft.
+  // The drafted kinds, each row with its draft.
   const parts = split(overview);
   expect(overview.decisions.available).toBe(true);
   // A supplier invoice the three-way match held is a drafted kind too (2026-11-13).
@@ -92,8 +96,9 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   const list = root.getByTestId("today-work-list");
   await expect(list).toBeVisible();
   await expect(root.getByTestId("first-run-checklist")).toHaveCount(0);
-  // Two tiles count the rows. Decisions count themselves in their section,
-  // and the documents changed today sit beside Recent documents (owner 11/13).
+  // One list, named once; its two tiles count the rows, and the documents
+  // changed today sit beside Recent documents (owner 11/13).
+  await expect(root).not.toContainText("Waiting for your decision");
   await expect(root.getByTestId("today-tiles").locator("button")).toHaveCount(2);
   await expect(root.getByTestId("today-tile-all")).toContainText(`${parts.workTotal}Needs action`);
   await expect(root.getByTestId("today-tile-overdue")).toContainText(`${parts.overdue}Overdue`);
@@ -103,30 +108,22 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   await expect(page.getByTestId("page-title")).toHaveText("Today");
 
   // One line per kind of work, in the order of each kind's earliest row,
-  // with how many; no row shows until its kind is opened.
+  // with how many; together they are the tile's count.
   const kinds = [...new Set(parts.work.map((item) => item.kind))];
   const groups = list.getByTestId("today-work-group");
   const group = (kind: string) => list.locator(`[data-testid="today-work-group"][data-kind="${kind}"]`);
+  const open = (kind: string) => group(kind).getByTestId("today-work-group-toggle").click();
   expect(await groups.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-kind")))).toEqual(kinds);
   for (const kind of kinds) await expect(group(kind)).toHaveAttribute("data-count", String(parts.ofKind(kind)));
-  await expect(root.getByTestId("today-work-item")).toHaveCount(0);
-  const rowsOf = (kind: string) => root.locator(`[data-testid="today-work-item"][data-kind="${kind}"]`);
+  expect(kinds.reduce((sum, kind) => sum + parts.ofKind(kind), 0)).toBe(parts.workTotal);
 
-  // Opening the first kind lists its rows where the decisions were, ten at
-  // first, the most overdue purchase order first with its reason. The work
-  // card stays where it is.
-  const workCard = root.getByTestId("today-work");
-  const place = await workCard.boundingBox();
+  // The first kind's rows stand beside the list from the start, ten at first,
+  // the earliest first with its reason; a row opens its record.
+  const rowsOf = (kind: string) => group(kind).locator("[data-row]");
   const firstItem = parts.work[0];
-  const firstGroup = group(firstItem.kind);
-  await firstGroup.getByTestId("today-work-group-toggle").click();
-  await expect(firstGroup.getByTestId("today-work-group-toggle")).toHaveAttribute("aria-expanded", "true");
-  const lead = root.getByTestId("today-lead-kind");
-  await expect(lead).toBeVisible();
-  await expect(root.getByTestId("today-decisions")).toBeHidden();
-  const after = await workCard.boundingBox();
-  expect([after!.x, after!.y, after!.width]).toEqual([place!.x, place!.y, place!.width]);
-  const first = lead.getByTestId("today-work-item").first();
+  await expect(group(firstItem.kind).getByTestId("today-work-group-toggle")).toHaveAttribute("aria-expanded", "true");
+  const first = rowsOf(firstItem.kind).first();
+  await expect(first).toBeVisible();
   await expect(first).toContainText(firstItem.label);
   if (firstItem.kind === "purchase_order_overdue") {
     await expect(first).toContainText(new RegExp(`${firstItem.overdueDays} days? overdue`));
@@ -135,75 +132,86 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   const firstCount = parts.work.filter((item) => item.kind === firstItem.kind).length;
   await expect(rowsOf(firstItem.kind)).toHaveCount(Math.min(firstCount, 10));
   if (firstCount > 10) {
-    await lead.getByTestId("today-work-group-all").click();
+    await group(firstItem.kind).getByTestId("today-work-group-all").click();
     await expect(rowsOf(firstItem.kind)).toHaveCount(firstCount);
   }
-  // The sales order row says what is left to reserve.
-  const salesGroup = group("sales_order_to_reserve");
-  await expect(salesGroup).toContainText("Sales order to reserve");
-  await salesGroup.getByTestId("today-work-group-toggle").click();
-  // One kind at a time takes the leading card.
-  await expect(firstGroup.getByTestId("today-work-group-toggle")).toHaveAttribute("aria-expanded", String(firstItem.kind === "sales_order_to_reserve"));
+
+  // Choosing another kind changes only the rows beside the list: the kinds
+  // stay where they are. The sales order row says what is left to reserve.
+  const firstToggle = group(firstItem.kind).getByTestId("today-work-group-toggle");
+  const place = await firstToggle.boundingBox();
+  await expect(group("sales_order_to_reserve")).toContainText("Sales order to reserve");
+  await open("sales_order_to_reserve");
+  await expect(firstToggle).toHaveAttribute("aria-expanded", String(firstItem.kind === "sales_order_to_reserve"));
+  const after = await firstToggle.boundingBox();
+  expect([after!.x, after!.y, after!.width]).toEqual([place!.x, place!.y, place!.width]);
   const salesOrder = rowsOf("sales_order_to_reserve").filter({ hasText: "LOCAL-DEMO-SO-001" });
   await expect(salesOrder).toContainText("35 pcs still to reserve");
   await expect(salesOrder).toContainText("Customer Redwood Retail");
-  // Its row says how many quotes there are and opens the comparison.
-  await group("rfq_to_award").getByTestId("today-work-group-toggle").click();
+  if (firstItem.kind !== "sales_order_to_reserve") await expect(first).toBeHidden();
+  // An RFQ's row says how many quotes there are and opens the comparison.
+  await open("rfq_to_award");
   const quotes = rowsOf("rfq_to_award").filter({ hasText: "LOCAL-DEMO-RFQ-AWARD-001" });
   await expect(quotes).toContainText("2 quotes received");
   await expect(quotes.getByRole("link", { name: "LOCAL-DEMO-RFQ-AWARD-001" }).first()).toHaveAttribute("href", "/app/procurement/rfq/LOCAL-DEMO-RFQ-AWARD-001/comparison");
-  // A reorder row without a decision card opens the purchase request the
-  // reorder list prefills for its item, and the reorder list.
+
+  // An item to reorder: its line holds the request, filled in from the reorder
+  // list, and opens to why; the reorder list is one click away.
   if (await group("reorder_now").count()) {
-    await group("reorder_now").getByTestId("today-work-group-toggle").click();
+    await open("reorder_now");
+    await expect(group("reorder_now").getByTestId("today-work-group-list")).toHaveAttribute("href", "/app/inventory/reorder");
     const reorderRow = rowsOf("reorder_now").first();
-    await expect(reorderRow).toContainText(/Stock position .+, reorder point /);
     const sku = (await reorderRow.getByRole("link").first().innerText()).trim();
     const listRow = reorder.rows.find((row: any) => row.sku === sku);
-    const href = await reorderRow.getByRole("link", { name: "Create purchase request" }).getAttribute("href");
+    const prepared = (await reorderRow.getAttribute("data-testid")) === "today-decision";
+    const href = await reorderRow.getByTestId(prepared ? "decision-primary" : "today-reorder-request").getAttribute("href");
     const url = new URL(href || "", "http://local");
     expect(url.pathname).toBe("/app/procurement/requests");
     expect(url.searchParams.get("itemId")).toBe(listRow.purchaseRequest.itemId);
     expect(url.searchParams.get("origin")).toBe("reorder_list");
     if (listRow.purchaseRequest.quantity !== null) expect(url.searchParams.get("quantity")).toBe(String(listRow.purchaseRequest.quantity));
-    await expect(reorderRow.getByRole("link", { name: "Open reorder list" })).toHaveAttribute("href", "/app/inventory/reorder");
+    if (prepared) {
+      await expect(reorderRow).not.toContainText(/Stock position/);
+      await reorderRow.getByTestId("decision-details").click();
+      await expect(reorderRow).toContainText(/Stock position .+ against reorder point /);
+    }
   }
-  // Back to the decisions.
-  await root.getByTestId("today-lead-back").click();
-  await expect(root.getByTestId("today-work-item")).toHaveCount(0);
-  await expect(root.getByTestId("today-decisions")).toBeVisible();
-  // A card is one line with its main button; Details says why. A reorder
-  // card opens the prefilled request form.
-  const decisions = root.getByTestId("today-decisions");
-  const reorderCard = decisions.locator('[data-testid="today-decision"][data-kind="reorder_now"]').first();
-  if (await reorderCard.count()) {
-    await expect(reorderCard.getByTestId("decision-primary")).toHaveAttribute("href", /^\/app\/procurement\/requests\?itemId=.+origin=reorder_list/);
-    await expect(reorderCard).not.toContainText(/Stock position/);
-    await reorderCard.getByTestId("decision-details").click();
-    await expect(reorderCard).toContainText(/Stock position .+ against reorder point /);
-  }
-  // An overdue order never sent to the supplier is not chased: its card opens
+  // An overdue order never sent to the supplier is not chased: its line opens
   // the order to send it (design audit L11-01).
-  const sendOrder = decisions.locator('[data-testid="today-decision"][data-draft="send_purchase_order"]').first();
+  await open("purchase_order_overdue");
+  const overdueRows = rowsOf("purchase_order_overdue");
+  const sendOrder = overdueRows.and(page.locator('[data-draft="send_purchase_order"]')).first();
   if (await sendOrder.count()) {
     await expect(sendOrder.getByTestId("decision-primary")).toHaveAttribute("href", /^\/app\/procurement\/orders\/.+/);
     await expect(sendOrder).not.toContainText(/still to receive/);
   }
-  // An overdue order's card holds the follow-up to copy; FlowChain sends nothing.
-  const followUp = decisions.locator('[data-testid="today-decision"][data-draft="supplier_follow_up"]').first();
+  // Another overdue order's holds the follow-up to copy; FlowChain sends nothing.
+  const followUp = overdueRows.and(page.locator('[data-draft="supplier_follow_up"]')).first();
   await expect(followUp).toContainText(/still to receive/);
   await followUp.getByTestId("decision-details").click();
   await expect(followUp).toContainText(/still to receive, due /);
   await followUp.getByTestId("decision-follow-up-toggle").click();
-  await expect(followUp.getByTestId("decision-follow-up-text")).toHaveValue(/^Purchase order .+: delivery overdue/);
+  const message = followUp.getByTestId("decision-follow-up-text");
+  await expect(message).toHaveValue(/^Purchase order .+: delivery overdue/);
   await expect(followUp).toContainText("FlowChain does not send it");
+  // What is typed there stays while another kind is read, and when the page
+  // is too narrow for the two side by side.
+  await message.fill("Please confirm the new delivery date.");
+  await open("sales_order_to_reserve");
+  await expect(message).toBeHidden();
+  await open("purchase_order_overdue");
+  await expect(message).toHaveValue("Please confirm the new delivery date.");
+  await page.setViewportSize({ width: 750, height: 900 });
+  await expect(message).toBeVisible();
+  await expect(message).toHaveValue("Please confirm the new delivery date.");
+  await page.setViewportSize({ width: 1280, height: 720 });
 
-  // The overdue tile keeps the kinds with overdue rows, each counting only those.
+  // The overdue tile keeps the kinds with overdue rows, each listing only those.
   await root.getByTestId("today-tile-overdue").click();
   const overdueWork = parts.work.filter((item) => item.overdueDays > 0);
+  await expect(groups).toHaveCount(new Set(overdueWork.map((item) => item.kind)).size);
   expect(await groups.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-kind")))).toEqual([...new Set(overdueWork.map((item) => item.kind))]);
-  // Five cards show before "Show {n} more" (CI's walkthrough has eight overdue).
-  await expect(decisions.getByTestId("today-decision")).toHaveCount(Math.min(5, parts.waiting.filter((entry) => entry.row.overdueDays > 0).length));
+  await expect(overdueRows).toHaveCount(Math.min(10, overdueWork.filter((item) => item.kind === "purchase_order_overdue").length));
   await expect(group("purchase_order_due")).toHaveCount(0);
   await root.getByTestId("today-tile-all").click();
   await expect(groups).toHaveCount(kinds.length);
@@ -224,14 +232,14 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   expect(overview.recentDocuments.every((row) => /T\d{2}:\d{2}/.test(row.updatedAt))).toBe(true);
 
   // A row opens its record.
-  await firstGroup.getByTestId("today-work-group-toggle").click();
+  await firstToggle.click();
   await first.getByRole("link", { name: firstItem.label, exact: true }).first().click();
   await expect(page).toHaveURL(new RegExp(`${firstItem.href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
 });
 
 test("AI priorities lists the earliest row of every kind of Today's work, with their dates", async ({ page }) => {
-  // The earliest row of every kind (the first row of each of Today's kind
-  // lines), then the next earliest, five at least (firstRowsByKind).
+  // The rows Today lists: the earliest of every kind (the first row of each
+  // of its lines), then the next earliest, five at least (firstRowsByKind).
   const headers = await signIn(page);
   const overview: Overview = await (await page.request.get("/api/home/overview", { headers })).json();
   const work = split(overview).work;
@@ -256,20 +264,31 @@ test("Today stays in Chinese for a Chinese reader, with the same rows", async ({
   const root = page.getByTestId("runtime-homepage");
   await expect(root.getByText("今日需处理", { exact: true })).toBeVisible();
   await expect(root.getByTestId("today-tile-all")).toContainText(`${split(overview).workTotal}待处理`);
-  await expect(root.getByTestId("today-decisions")).toContainText("等你决定");
   await expect(root.getByTestId("today-changes")).toContainText(overview.todayChanges ? `今日更新 ${overview.todayChanges} 张` : /最后更改于|今天没有更改/);
   await expect(page.getByTestId("page-title")).toHaveText("今日");
   await expect(root.getByText("销售订单待预留", { exact: true })).toBeVisible();
   const salesGroup = root.locator('[data-testid="today-work-group"][data-kind="sales_order_to_reserve"]');
   await salesGroup.getByTestId("today-work-group-toggle").click();
-  await expect(root.getByTestId("today-lead-back")).toHaveText("返回等你决定");
-  await expect(root.getByTestId("today-work-item").first()).toContainText(CJK);
-  await expect(root.getByTestId("today-work-item").filter({ hasText: "LOCAL-DEMO-SO-001" })).toContainText("仍待预留 35 件");
-  // On half a screen the two cards stand one over the other, and a kind opens under its own line.
+  const salesOrder = salesGroup.getByTestId("today-work-item").filter({ hasText: "LOCAL-DEMO-SO-001" });
+  await expect(salesOrder).toContainText("仍待预留 35 件");
+  // On half a screen the rows open under their kind's line instead of beside the list, and close there.
   await page.setViewportSize({ width: 750, height: 900 });
-  await expect(root.getByTestId("today-lead-kind")).toHaveCount(0);
-  await expect(salesGroup.getByTestId("today-work-item").filter({ hasText: "LOCAL-DEMO-SO-001" })).toContainText("仍待预留 35 件");
-  await expect(root.getByTestId("today-decisions")).toBeVisible();
+  await expect(salesOrder).toBeVisible();
+  const line = await salesGroup.getByTestId("today-work-group-toggle").boundingBox();
+  expect((await salesOrder.boundingBox())!.y).toBeGreaterThanOrEqual(line!.y + line!.height - 1);
+  await salesGroup.getByTestId("today-work-group-toggle").click();
+  await expect(salesOrder).toBeHidden();
+});
+
+test("a link to Today may name one row, which opens there", async ({ page }) => {
+  const headers = await signIn(page);
+  const overview: Overview = await (await page.request.get("/api/home/overview", { headers })).json();
+  const late = split(overview).waiting.filter((entry) => entry.row.kind === "purchase_order_overdue" && entry.draft?.type === "supplier_follow_up").at(-1)!;
+  await page.goto(`/app/overview/risks#${late.key}`);
+  const row = page.locator(`[data-testid="today-decision"][data-key="${late.key}"]`);
+  await expect(row).toBeInViewport();
+  await expect(row.getByTestId("decision-details")).toHaveAttribute("aria-expanded", "true");
+  await expect(row).toContainText(/still to receive, due /);
 });
 
 test("Not now sets a card aside until its day, and Reopen brings it back", async ({ page }) => {
@@ -278,17 +297,18 @@ test("Not now sets a card aside until its day, and Reopen brings it back", async
   const target = split(overview).waiting.find((entry) => entry.row.kind === "purchase_order_overdue");
   expect(target).toBeTruthy();
   await page.goto("/app/overview/risks");
-  const decisions = page.getByTestId("today-decisions");
-  const card = decisions.locator(`[data-testid="today-decision"][data-key="${target!.key}"]`);
+  const work = page.getByTestId("today-work");
+  await work.locator('[data-kind="purchase_order_overdue"]').getByTestId("today-work-group-toggle").click();
+  const card = work.locator(`[data-testid="today-decision"][data-key="${target!.key}"]`);
   // "Not now" and "Not needed" are under the card's Details.
   await card.getByTestId("decision-details").click();
   await card.getByTestId("decision-not-now").click();
   await card.getByRole("button", { name: "Tomorrow" }).click();
   await expect(card).toHaveCount(0);
-  await decisions.getByRole("button", { name: /Set aside \(\d+\)/ }).click();
-  const aside = decisions.getByTestId("today-set-aside-item").filter({ hasText: target!.row.label });
+  await work.getByRole("button", { name: /Set aside \(\d+\)/ }).click();
+  const aside = work.getByTestId("today-set-aside-item").filter({ hasText: target!.row.label });
   await expect(aside).toHaveAttribute("data-decision", "not_now");
   await expect(aside).toContainText(/Not now, until /);
   await aside.getByRole("button", { name: "Reopen" }).click();
-  await expect(decisions.locator(`[data-testid="today-decision"][data-key="${target!.key}"]`)).toContainText("Back again");
+  await expect(card).toContainText("Back again");
 });

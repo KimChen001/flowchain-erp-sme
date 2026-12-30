@@ -16,7 +16,7 @@ test('turning a request into orders on Today takes a second, inline click, as in
   // The first click opens the card and only asks (L11-05: the card then says
   // what it will create); Confirm creates; Cancel goes back.
   assert.match(body, /onClick=\{\(\) => \{ onOpen\(\); setConfirming\(true\); \}\} data-testid="decision-create-orders">\{t\("createOrders"\)\}/)
-  assert.match(body, /disabled=\{busy \|\| !checked\} className=\{BUTTON\.primary\} onClick=\{onCreate\} data-testid="decision-primary">\{busy \? t\("creating"\) : t\("confirmCreate"\)\}/)
+  assert.match(body, /disabled=\{busy \|\| !checked\} className=\{decisionButtonClass\.primary\} onClick=\{onCreate\} data-testid="decision-primary">\{busy \? t\("creating"\) : t\("confirmCreate"\)\}/)
   assert.match(body, /onClick=\{\(\) => setConfirming\(false\)\}>\{t\("cancel"\)\}/)
   assert.equal((body.match(/onClick=\{onCreate\}/g) || []).length, 1)
   for (const line of [

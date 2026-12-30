@@ -461,6 +461,26 @@ div:has(> div > [data-testid="app-main"]) > header { position: relative; z-index
 @container (min-width: 820px) {
   .fc-task-line { grid-template-columns: 8px minmax(0, 1fr) auto auto 32px; grid-template-areas: "dot text due act more"; }
 }
+/* Among the rows of its own kind, a line leads with the record and its date. */
+.fc-task-grouped .fc-task-line { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "text more" "act act"; }
+.fc-task-grouped .fc-task-under { padding-left: 12px; }
+@container (min-width: 540px) {
+  .fc-task-grouped .fc-task-line { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-areas: "text act more"; }
+}
+/* What opens under a line of the list, and closes again without leaving the
+   page: something typed in it is still there. Beside the list (data-side) only
+   the chosen one shows. */
+.fc-fold { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows 220ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s 220ms; }
+.fc-fold > div { min-height: 0; overflow: hidden; border-radius: 10px; background: #f7f9fc; }
+.fc-fold[data-open] { grid-template-rows: 1fr; visibility: visible; transition-delay: 0s; }
+.fc-fold:not([data-side]) .fc-task-line:hover, .fc-fold:not([data-side]) .fc-task-line[data-open] { background: #fff; }
+.fc-fold[data-side] { display: none; }
+.fc-fold[data-side][data-open] { display: block; animation: fc-loading-rows-in 180ms ease-out both; }
+.fc-fold[data-side] > div { background: none; }
+@media (prefers-reduced-motion: reduce) {
+  .fc-fold { transition: none; }
+  .fc-fold[data-side][data-open] { animation: none; }
+}
 /* A line with a date and no button: the date takes the button's place. */
 @container (min-width: 540px) {
   .fc-task-line.fc-task-plain { grid-template-columns: 8px minmax(0, 1fr) auto 32px; grid-template-areas: "dot text due more"; }

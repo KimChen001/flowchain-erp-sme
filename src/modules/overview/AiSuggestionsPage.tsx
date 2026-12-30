@@ -7,10 +7,10 @@ import { useI18n } from "../../i18n/I18n";
 import { apiJson } from "../../lib/api-client";
 import { useDocumentNumbers } from "../../lib/documentNumbers";
 import { todayDateText, todayDateTone, useTodayCopy, type TodayCopyKey, type TodayDated } from "./todayCopy";
-import { firstRowsByKind, todayTileCounts } from "./todayRows";
+import { firstRowsByKind, todayRows, todayTileCounts } from "./todayRows";
 
-type WorkItem = TodayDated & { id: string; entityType: string; recordId: string; label: string; name: string | null; href: string };
-type HomeOverview = { today?: string; workItems: WorkItem[]; workTotal: number; overdue: number; decisions?: { available: boolean; waiting?: Array<{ key: string }>; setAside?: Array<{ key: string; row: { overdueDays: number } }> } };
+type WorkItem = TodayDated & { id: string; kind: string; date: string | null; entityType: string; recordId: string; label: string; name: string | null; href: string };
+type HomeOverview = { today?: string; workItems: WorkItem[]; workTotal: number; overdue: number; decisions?: { available: boolean; waiting?: Array<{ key: string; row: WorkItem }>; setAside?: Array<{ key: string; row: WorkItem }> } };
 
 // AI priorities: the first rows of Today's work (GET /api/home/overview, the
 // rules the rest of the app uses), the same rows Today shows before "Show
@@ -32,9 +32,6 @@ const COPY = {
     openToday: "Open Today's work",
     openReorder: "Open the reorder list",
     none: "Nothing needs attention right now",
-    decisionsOne: "1 of them waits for your decision on Today, with a drafted next step.",
-    decisionsMany: "{n} of them wait for your decision on Today, each with a drafted next step.",
-    openDecisions: "Open Today's decisions",
     noneNote: "When a purchase order is due, an item needs reordering or an invoice waits, it is listed here.",
     loading: "Loading priorities",
     failed: "Could not load priorities",
@@ -51,9 +48,6 @@ const COPY = {
     openToday: "打开今日需处理",
     openReorder: "打开补货清单",
     none: "暂无需要处理的事项",
-    decisionsOne: "其中 1 项在今日页“等你决定”，已起草下一步。",
-    decisionsMany: "其中 {n} 项在今日页“等你决定”，每项都已起草下一步。",
-    openDecisions: "打开今日页的待决定事项",
     noneNote: "采购订单到期、物料需要补货或发票待处理时，会显示在这里。",
     loading: "正在加载重点事项",
     failed: "重点事项加载失败",
@@ -75,20 +69,15 @@ export default function AiSuggestionsPage() {
     try { setOverview(await apiJson<HomeOverview>("/api/home/overview")); setState("loaded"); } catch { setOverview(null); setState("error"); }
   };
   useEffect(() => { void load(); }, []);
-  // A row with a decision card, or set aside, has left Today's work list
-  // (DecisionCards.tsx), so it is not among these rows either.
-  const decided = new Set(overview?.decisions?.available ? [...(overview.decisions.waiting || []), ...(overview.decisions.setAside || [])].map((entry) => entry.key) : []);
-  // The decision cards are counted in the summary and shown on Today, not here.
-  const waitingDecisions = overview?.decisions?.available ? (overview.decisions.waiting || []).length : 0;
-  const items = (overview?.workItems || []).filter((item) => !decided.has(`${item.kind}:${item.recordId}`));
+  // The rows Today lists: all but those set aside.
+  const items = todayRows<WorkItem>(overview);
   const today = overview?.today || "";
   // Today's first rows: the earliest of every kind, then the next earliest.
   const shown = firstRowsByKind(items, SHOWN);
   const shownNumber = useDocumentNumbers(shown.filter((item) => item.label === item.recordId).map((item) => [item.entityType, item.recordId] as const));
   const labelOf = (item: WorkItem) => item.label === item.recordId ? shownNumber(item.entityType, item.recordId) || item.label : item.label;
-  // The summary counts what Today's tiles count (Today's work and its
-  // decisions, less what was set aside); the note under the list counts the
-  // rows the list draws from (design audit L6-04).
+  // The summary counts what Today's tiles count; the note under the list
+  // counts the rows the list draws from (design audit L6-04).
   const { work: total, overdue } = todayTileCounts(overview, items.length);
   const reorder = items.some((item) => item.kind === "reorder_now");
   const linkClass = "text-xs font-semibold text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center";
@@ -102,16 +91,13 @@ export default function AiSuggestionsPage() {
       {state === "error" && <div className="py-8 text-center"><p className="text-sm font-semibold">{copy.failed}</p><button type="button" onClick={() => void load()} className="mt-2 inline-flex items-center gap-1 text-xs text-blue-600"><RefreshCw size={13} />{copy.retry}</button></div>}
       {state === "loaded" && total > 0 && <div className="px-3 pb-2 pt-2">
         <p className="text-[15px] font-semibold leading-6" data-testid="ai-priorities-summary">{total === 1 ? (overdue ? copy.summaryOneOverdue : copy.summaryOne) : fill(copy.summary, { total: count.format(total), overdue: count.format(overdue) })}</p>
-        {waitingDecisions > 0 && <p className="text-xs leading-5" style={{ color: A.sub }} data-testid="ai-priorities-decisions">
-          {waitingDecisions === 1 ? copy.decisionsOne : fill(copy.decisionsMany, { n: count.format(waitingDecisions) })}{" "}
-          <Link to="/app/overview/risks#today-decisions" className="whitespace-nowrap font-semibold text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{copy.openDecisions} →</Link>
-        </p>}
       </div>}
-      {state === "loaded" && !items.length && !waitingDecisions && <div className="py-8 text-center"><p className="text-sm" style={{ color: A.sub }}>{copy.none}</p><p className="mx-auto mt-1 max-w-md text-xs" style={{ color: A.gray2 }}>{copy.noneNote}</p></div>}
+      {state === "loaded" && !items.length && <div className="py-8 text-center"><p className="text-sm" style={{ color: A.sub }}>{copy.none}</p><p className="mx-auto mt-1 max-w-md text-xs" style={{ color: A.gray2 }}>{copy.noneNote}</p></div>}
       {state === "loaded" && items.length > 0 && <>
         <LinkList testId="ai-priorities-list" items={shown.map((item) => {
-          const color = todayDateTone(item, today).color;
-          return { key: item.id, kind: item.kind, to: item.href, dot: color, detail: item.name,
+          // Colour only where something is late, as on Today.
+          const color = item.overdueDays > 0 ? todayDateTone(item, today).color : A.sub;
+          return { key: item.id, kind: item.kind, to: item.href, detail: item.name,
             title: <>{t(`kind_${item.kind}` as TodayCopyKey)} <span className="whitespace-nowrap font-medium" style={{ color: A.blue }}>{labelOf(item)}</span></>,
             end: <span style={{ color }} data-testid="ai-priorities-date">{todayDateText(t.language, locale, item, today)}</span> };
         })} />

@@ -84,8 +84,9 @@ test("the conversion card says it will create approved orders and lists each lin
   });
   await page.route("**/api/decision-items/decide", (route) => route.fulfill({ json: { ok: true } }));
 
-  await page.goto("/app/overview/risks");
-  const card = page.getByTestId("today-decisions").locator('[data-testid="today-decision"][data-key="L1105-KEY"]');
+  // A link to Today that names the kind opens it, with the prepared orders on its row.
+  await page.goto("/app/overview/risks#purchase_request_to_convert");
+  const card = page.getByTestId("today-work").locator('[data-testid="today-decision"][data-key="L1105-KEY"]');
   await expect(card).toContainText("2 purchase orders from this request");
   // Closed, the card reads nothing more.
   expect(previews).toBe(0);
@@ -115,8 +116,9 @@ test("in a workspace that approves orders separately, in Chinese, a refused line
   let created = 0;
   await page.route(`**/api/procurement/requests/${REQUEST_ID}/generate-purchase-orders`, (route) => { created += 1; return route.abort(); });
 
-  await page.goto("/app/overview/risks");
-  const card = page.getByTestId("today-decisions").locator('[data-testid="today-decision"][data-key="L1105-KEY"]');
+  // A link to Today that names the kind opens it, with the prepared orders on its row.
+  await page.goto("/app/overview/risks#purchase_request_to_convert");
+  const card = page.getByTestId("today-work").locator('[data-testid="today-decision"][data-key="L1105-KEY"]');
   await card.getByTestId("decision-create-orders").click();
   await expect(card).toContainText("将生成 1 张采购订单草稿");
   await expect(card.getByTestId("decision-order-status")).toHaveText("本工作区单独审批订单：订单以草稿开始，需再走采购订单审批。");

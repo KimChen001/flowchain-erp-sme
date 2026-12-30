@@ -65,7 +65,11 @@ test("a new workspace shows where to start and only the reorder list's work", as
   await expect(root.getByTestId("today-changes")).not.toContainText("updated today");
   // With nothing changed, the note says so instead of showing today's date.
   await expect(root.getByTestId("today-changes-note")).toHaveText("Nothing changed today");
-  if (waiting.length) await expect(root.getByTestId("today-decision").first()).toContainText("Reorder now");
+  if (waiting.length) {
+    const reorder = root.locator('[data-testid="today-work-group"][data-kind="reorder_now"]');
+    await expect(reorder).toContainText("Reorder now");
+    await expect(reorder.getByTestId("today-decision").first()).toBeVisible();
+  }
   await root.getByTestId("today-tile-overdue").click();
   await expect(root.getByText("Nothing is overdue", { exact: true })).toBeVisible();
 });

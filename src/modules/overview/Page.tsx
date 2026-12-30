@@ -13,17 +13,17 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { documentStatusLabel } from "../../i18n/statusLabels";
 import { reorderListText } from "../inventory/reorderListCopy";
 import { useTodayCopy, type TodayCopyKey } from "./todayCopy";
-import { groupsByKind, reorderRequestHref, type ReorderRequest, todayKindCount, todayTileCounts } from "./todayRows";
-import { LayoutGroup, motion } from "motion/react";
-import { Reveal } from "../../components/motion/Motion";
-import { DecisionSection, type TodayDecisions } from "./DecisionCards";
+import { groupsByKind, reorderRequestHref, type ReorderRequest, todayKindCount, todayLinkTarget, todayRowKey, todayRows, todayTileCounts } from "./todayRows";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { DecisionCard, SetAsideList, decisionButtonClass, decisionRowProps, type DecisionShared, type TodayDecisions } from "./DecisionCards";
 import { useTodayRowFormat } from "./todayRowFormat";
 
 // Today: the work that needs doing, from the rules the rest of the app uses
-// (GET /api/home/overview, server/domain/today-work.mjs), earliest date first,
-// with the earliest row of every kind among the first rows; the first-day
-// checklist while any setup step is open; and the documents changed most
-// recently. Every row links to its record.
+// (GET /api/home/overview, server/domain/today-work.mjs), in one list by kind,
+// earliest date first (owner 12/30: "keep only Today's work"), a row with a
+// prepared next step holding it (DecisionCards.tsx); the first-day checklist
+// while any setup step is open; and the documents changed most recently.
+// Every row links to its record.
 
 type Navigate = (moduleId: string, focus?: { entityType: string; entityId: string } | null, options?: any) => void;
 type WorkKind =
@@ -73,8 +73,7 @@ type HomeOverview = {
   recentDocuments: DocumentRow[];
   firstRun: { steps: SetupStep[]; done: number; total: number } | null;
   // The rows FlowChain prepared a next step for, and those set aside
-  // (DecisionCards.tsx); without a database, { available: false } and
-  // every row stays in Today's work.
+  // (DecisionCards.tsx); without a database, { available: false }.
   decisions?: TodayDecisions;
   hidden: string[];
   limitations: string[];
@@ -117,8 +116,6 @@ const SOURCE_KEYS: Record<string, TodayCopyKey> = {
 const LINK = "fc-entity-link font-semibold text-blue-600 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
 // A text link or button at least 36 px tall on a phone, for a finger.
 const PHONE_TAP = "max-sm:inline-flex max-sm:min-h-9 max-sm:items-center";
-// The same urgency colours (todayDateTone) on the dark card.
-const ON_DARK: Record<string, string> = { "#b91c1c": "#fca5a5", "#b45309": "#fcd34d", "#1d4ed8": "#93c5fd" };
 // An approved supplier invoice still to pay, or an issued customer invoice
 // still to be paid, is in progress (blue); the shared tones do not know the
 // codes.
@@ -139,17 +136,35 @@ function RuntimeHomepage() {
   const [overview, setOverview] = useState<HomeOverview | null>(null);
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
   const [filter, setFilter] = useState<"all" | "overdue">("all");
-  // A link to #today-decisions (Priorities, a late order's page) lands on the
-  // decision cards once they are drawn.
-  const { hash } = useLocation();
-  useEffect(() => {
-    if (state === "loaded" && hash === "#today-decisions") document.getElementById("today-decisions")?.scrollIntoView({ block: "start" });
-  }, [state, hash]);
-  // Today's work is one line per kind; the kinds opened, and those showing
-  // every row rather than the first GROUP_ROWS.
+  // Today's work is one line per kind. Where it is narrow, any of them opens
+  // under its line; on a wide page the chosen one's rows stand beside the
+  // list, and nothing else moves. fullKinds show every row rather than the
+  // first GROUP_ROWS.
   const [openKinds, setOpenKinds] = useState<Partial<Record<WorkKind, boolean>>>({});
+  const [chosen, setChosen] = useState<WorkKind | null>(null);
   const [fullKinds, setFullKinds] = useState<Partial<Record<WorkKind, boolean>>>({});
-  // Wide enough for the two cards side by side (@4xl, 56rem).
+  // A kind once opened stays in the page, with what was opened or typed in it.
+  const seenKinds = useRef(new Set<WorkKind>());
+  // A link may name a kind of work or one of its rows (a late order's page
+  // does): it opens there, once.
+  const { hash } = useLocation();
+  const target = todayLinkTarget(hash);
+  const landed = useRef("");
+  useEffect(() => {
+    if (state !== "loaded" || !target || landed.current === hash) return;
+    landed.current = hash;
+    const kind = target.kind as WorkKind;
+    setFilter("all");
+    setChosen(kind);
+    setOpenKinds((open) => ({ ...open, [kind]: true }));
+    if (target.key && todayRows<WorkItem>(overview).filter((item) => item.kind === kind).slice(GROUP_ROWS).some((item) => todayRowKey(item) === target.key)) setFullKinds((full) => ({ ...full, [kind]: true }));
+    // Once its rows have opened (.fc-fold).
+    window.setTimeout(() => {
+      const row = target.key ? document.querySelector(`[data-row="${CSS.escape(target.key)}"]`) : null;
+      (row || document.querySelector(`[data-testid="today-work-group"][data-kind="${CSS.escape(kind)}"] button`))?.scrollIntoView({ block: "center" });
+    }, 260);
+  }, [state, hash]);
+  // Wide enough for the kinds and the chosen one's rows side by side (56rem).
   const frame = useRef<HTMLDivElement>(null);
   const [wide, setWide] = useState(false);
   useLayoutEffect(() => {
@@ -161,7 +176,7 @@ function RuntimeHomepage() {
     return () => watch.disconnect();
   }, [state === "error"]);
   const mounted = useRef(true);
-  // After a decision Today reloads quietly, so the cards do not flash.
+  // After a decision Today reloads quietly, so the rows do not flash.
   const load = async (quiet = false) => {
     if (!quiet) setState("loading");
     try {
@@ -187,7 +202,7 @@ function RuntimeHomepage() {
   const labelled = [...(overview?.workItems || []), ...waiting.map((entry) => entry.row as WorkItem), ...setAside.map((entry) => entry.row as WorkItem)];
   const shownNumber = useDocumentNumbers(labelled.filter((item) => item.label === item.recordId).map((item) => [item.entityType, item.recordId] as const));
   const labelOf = (item: WorkItem) => item.label === item.recordId ? shownNumber(item.entityType, item.recordId) || item.label : item.label;
-  // A row's date chip and its colours, as the assistant's decision cards show them too.
+  // A row's date and its colours, as the assistant's decision cards show them too.
   const { day, dateText, tone } = useTodayRowFormat(overview?.today || "");
 
   if (state === "error") {
@@ -200,36 +215,34 @@ function RuntimeHomepage() {
   }
 
   const today = overview?.today || "";
-  // Rows with a decision card, or set aside, leave Today's work.
-  const decisionKeys = new Set([...waiting, ...setAside].map((entry) => entry.key));
-  const items = (overview?.workItems || []).filter((item) => !decisionKeys.has(`${item.kind}:${item.recordId}`));
-  // Both tiles count the same rows, Today's work and the decisions waiting on
-  // it, less what was set aside (todayTileCounts). The list below and the
-  // decision cards show those rows.
+  // Every row but those set aside, the ones with a prepared next step among
+  // them. Both tiles count these rows (todayTileCounts), so the kinds add up
+  // to the tile.
+  const asideKeys = (rows: typeof setAside) => new Set(rows.map((entry) => todayRowKey(entry.row)));
+  const prepared = new Map(waiting.map((entry) => [todayRowKey(entry.row), entry]));
+  const items = todayRows<WorkItem>(overview);
   const { work: workTotal, overdue: overdueTotal } = todayTileCounts(overview);
   const shown = filter === "overdue" ? items.filter((item) => item.overdueDays > 0) : items;
   // One line per kind, in the order of each kind's earliest row.
   const groups = groupsByKind(shown);
   // Every one of a kind, also those past the rows that were sent.
   const kindTotal = (kind: WorkKind, rows: WorkItem[]) => (filter === "all"
-    ? todayKindCount(overview, kind, rows.length, decisionKeys)
-    : todayKindCount({ workByKind: overview?.workOverdueByKind }, kind, rows.length, new Set([...waiting, ...setAside].filter((entry) => entry.row.overdueDays > 0).map((entry) => entry.key))));
-  // While decisions wait, they lead the page and Today's work is the dark card
-  // beside them; with none, the work leads.
-  const beside = state === "loading" || waiting.length > 0;
-  // Fewer than four kinds would leave that card half empty: they stand in one
-  // row under the decisions instead. The filter does not change the layout.
-  const kinds = groupsByKind(items).length;
-  const columns = state === "loading" || (beside && kinds >= 4);
-  // Side by side, a kind opens in the leading card, one at a time, and nothing
-  // else moves; stacked, it opens under its own line.
-  const inLead = columns && wide;
-  const picked = inLead ? groups.find((group) => openKinds[group.kind]) : undefined;
-  const toggleKind = (kind: WorkKind) => setOpenKinds((open) => (inLead ? { [kind]: picked?.kind !== kind } : { ...open, [kind]: !open[kind] }));
-  const shade = (item: WorkItem, dark = beside) => (dark ? ON_DARK[tone(item).color] || A.sidebarSub : tone(item).color);
-  // A decision is about as tall as 1.6 kinds of work. Where the work card is
-  // much the taller, the recent documents stand under the decisions, beside it.
-  const workTaller = columns && kinds > 1.6 * Math.min(5, waiting.length) + 2;
+    ? todayKindCount(overview, kind, rows.length, asideKeys(setAside))
+    : todayKindCount({ workByKind: overview?.workOverdueByKind }, kind, rows.length, asideKeys(setAside.filter((entry) => entry.row.overdueDays > 0))));
+  // With one kind there is nothing to choose: it is open from the start.
+  const side = wide && groups.length > 1;
+  const beside = side ? groups.find((group) => group.kind === chosen) || groups[0] : undefined;
+  const isOpen = (kind: WorkKind) => (side ? beside?.kind === kind : openKinds[kind] ?? groups.length === 1);
+  const toggleKind = (kind: WorkKind) => {
+    setChosen(kind);
+    setOpenKinds((open) => (side ? { [kind]: true } : { ...open, [kind]: !isOpen(kind) }));
+  };
+  // Colour only where something is late.
+  const dateColor = (item: WorkItem) => (item.overdueDays > 0 ? tone(item).color : A.sub);
+  const shared: DecisionShared = {
+    canDecide: decisions?.canDecide === true, decideKinds: decisions?.canDecideKinds ?? null, today, day, dateText, tone,
+    kindLabel: (row) => t(`kind_${row.kind}` as TodayCopyKey), labelOf: (row) => labelOf(row as WorkItem), onChanged: () => { void load(true); },
+  };
   const recent = overview?.recentDocuments || [];
   // A unit reads in the interface language (unitLabel): "35 pcs" in English.
   const quantity = (value: unknown, unit?: string | null) => `${formatQuantity(value as number)}${unit ? ` ${unitLabel(unit, t.language, Number(value))}` : ""}`;
@@ -320,47 +333,97 @@ function RuntimeHomepage() {
         ? t("changesNoneLast", { date: day(lastChangeDay) })
         : t("changesNone");
 
-  // Two counts that filter the list below, side by side at their own width:
-  // the number and its name, with what it counts on hover (owner 12/26).
-  // Decisions show their count in their own section, and the documents changed
-  // today sit with Recent documents (owner 11/13: Today was too full).
-  // The chosen one's background slides across, as the tabs above do.
-
-  // A kind's rows: under its line, or in the leading card on a wide page.
-  const kindRows = (kind: WorkKind, rows: WorkItem[], total: number, dark: boolean) => {
-    const listed = fullKinds[kind] ? rows : rows.slice(0, GROUP_ROWS);
-    return (
-      <ul className={`divide-y rounded-lg ${dark ? "mb-2 ml-6 divide-white/10 bg-white/5 [&_a]:!text-blue-300 [&_button]:!text-blue-300" : "divide-slate-100"}`}>
-        {listed.map((item) => (
-          // The whole row opens its record; its other links stand over that.
-          <li key={item.id} className={`relative px-3 py-2.5 transition-colors ${dark ? "hover:bg-white/5" : "rounded-[10px] hover:bg-slate-50"}`} data-testid="today-work-item" data-kind={item.kind}>
-            <div className="flex flex-wrap items-center justify-between gap-x-3">
-              <Link to={item.href} className={`text-xs ${LINK} ${PHONE_TAP} after:absolute after:inset-0`}>{labelOf(item)}</Link>
-              <span className="text-xs tabular-nums" style={{ color: shade(item, dark) }} data-testid="today-work-date">{dateText(item)}</span>
-            </div>
-            <div className="mt-0.5 text-xs" style={{ color: dark ? A.sidebarSub : A.sub }}>{reasons(item).join(" · ")}</div>
-            {item.kind === "reorder_now" || item.actionHref ? (
-              // Each link 36 px tall on a phone, with room between them.
-              <div className="relative z-10 mt-0.5 flex w-fit flex-wrap gap-x-3 text-xs max-sm:gap-x-6">
-                {item.kind === "reorder_now" && reorderHref(item) ? <Link to={reorderHref(item)!} className={`${LINK} ${PHONE_TAP}`} data-testid="today-reorder-request">{t("createRequest")}</Link> : null}
-                {item.actionHref ? <Link to={item.actionHref} className={`${LINK} ${PHONE_TAP}`} data-testid="today-reorder-list">{t("openReorderList")}</Link> : null}
-              </div>
-            ) : null}
-          </li>
+  // Two counts that filter the list under them: the number and its name, with
+  // what it counts on hover (owner 12/26). The documents changed today sit
+  // with Recent documents (owner 11/13: Today was too full). The chosen one's
+  // background slides across, as the tabs above do.
+  const tileSwitch = (
+    <div className="inline-flex max-w-full rounded-xl border bg-white p-1 max-sm:order-last" style={{ borderColor: A.border }} data-testid="today-tiles">
+      <LayoutGroup id="today-tiles">
+        {tiles.map((tile) => (
+          <button
+            key={tile.id}
+            type="button"
+            aria-pressed={filter === tile.id}
+            title={tile.note}
+            onClick={() => setFilter(tile.id)}
+            className="relative flex min-w-0 items-baseline gap-1.5 rounded-lg px-3.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            style={{ color: filter === tile.id ? A.blue : A.label }}
+            data-testid={`today-tile-${tile.id}`}
+          >
+            {/* "—" until Today has loaded, never a 0 that is not true yet. */}
+            {filter === tile.id ? <motion.span layoutId="today-tile-pill" className="fc-subnav-pill" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} /> : null}
+            <div className={TILE_VALUE}>{overview ? tile.value : "—"}</div>
+            <div className="fc-label relative" style={{ color: filter === tile.id ? A.blue : A.sub }}>{tile.label}</div>
+          </button>
         ))}
-        {total > rows.length || rows.length > GROUP_ROWS ? (
-          <li className="px-3 py-2">
-            {/* More than the page was sent: its list page has them all. */}
-            {total > rows.length ? (
-              <Link to={KIND_LISTS[kind]} className={`text-xs ${LINK} ${PHONE_TAP}`} data-testid="today-work-group-list">{t("openList")}</Link>
-            ) : (
-              <button type="button" className={`text-xs font-medium text-blue-600 hover:underline ${PHONE_TAP}`} onClick={() => setFullKinds((full) => ({ ...full, [kind]: !full[kind] }))} data-testid="today-work-group-all">
-                {fullKinds[kind] ? t("showFewer") : t("showAll", { n: rows.length })}
+      </LayoutGroup>
+    </div>
+  );
+
+  // One row of a kind: with a prepared next step, its line holds it and opens
+  // to why; otherwise the whole line opens the record.
+  const workRow = (item: WorkItem) => {
+    const entry = prepared.get(todayRowKey(item));
+    if (entry) return <DecisionCard entry={entry} grouped startOpen={target?.key === todayRowKey(item)} email={decisions?.supplierEmail?.canSend ? decisions.supplierEmail : null} {...shared} />;
+    const request = item.kind === "reorder_now" ? reorderHref(item) : null;
+    return (
+      <div className="@container fc-task-grouped">
+        <div className="fc-task-line relative">
+          <div className="fc-task-text">
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <Link to={item.href} className={`text-[13px] ${LINK} after:absolute after:inset-0`}>{labelOf(item)}</Link>
+              <span className="text-xs tabular-nums" style={{ color: dateColor(item) }} data-testid="today-work-date">{dateText(item)}</span>
+            </div>
+            <div className="text-xs leading-5" style={{ color: A.sub }}>{reasons(item).join(" · ")}</div>
+          </div>
+          {request ? <div className="fc-task-act relative z-10"><Link to={request} className={decisionButtonClass.primary} data-testid="today-reorder-request">{t("createRequest")}</Link></div> : null}
+        </div>
+      </div>
+    );
+  };
+  const kindRows = (kind: WorkKind, rows: WorkItem[], total: number) => {
+    const listed = fullKinds[kind] ? rows : rows.slice(0, GROUP_ROWS);
+    const rest = rows.length - GROUP_ROWS;
+    // More than the page was sent: its list page has them all. The reorder
+    // list says more of each item than its row here.
+    const toList = total > rows.length || kind === "reorder_now";
+    return (
+      <>
+        <ul>
+          {/* A row that is settled, or filtered out, closes up and the rows
+              below move into its place. */}
+          <AnimatePresence initial={false}>
+            {listed.map((item, index) => {
+              const key = todayRowKey(item);
+              const entry = prepared.get(key);
+              return (
+                <motion.li
+                  key={key}
+                  className="fc-task overflow-hidden"
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1, transition: { duration: 0.22, delay: Math.min(Math.max(0, index - GROUP_ROWS), 10) * 0.02 } }}
+                  exit={{ height: 0, opacity: 0, transition: { duration: 0.24 } }}
+                  data-row={key}
+                  {...(entry ? decisionRowProps(entry) : { "data-testid": "today-work-item", "data-kind": item.kind })}
+                >
+                  {workRow(item)}
+                </motion.li>
+              );
+            })}
+          </AnimatePresence>
+        </ul>
+        {toList || rest > 0 ? (
+          <div className="flex flex-wrap items-baseline gap-x-4 px-3 py-2 text-xs leading-5">
+            {rest > 0 ? (
+              <button type="button" className={`text-xs font-medium text-blue-600 hover:underline ${PHONE_TAP}`} aria-expanded={Boolean(fullKinds[kind])} onClick={() => setFullKinds((full) => ({ ...full, [kind]: !full[kind] }))} data-testid="today-work-group-all">
+                {fullKinds[kind] ? t("showFewer") : total > rows.length ? t("showMore", { n: rest }) : t("showAll", { n: total })}
               </button>
-            )}
-          </li>
+            ) : null}
+            {toList ? <Link to={KIND_LISTS[kind]} className={`text-xs ${LINK} ${PHONE_TAP}`} data-testid="today-work-group-list">{t("openList")}</Link> : null}
+          </div>
         ) : null}
-      </ul>
+      </>
     );
   };
 
@@ -392,119 +455,76 @@ function RuntimeHomepage() {
         </Card>
       ) : null}
 
-      <div className="inline-flex max-w-full rounded-xl border bg-white p-1" style={{ borderColor: A.border }} data-testid="today-tiles">
-        <LayoutGroup id="today-tiles">
-        {tiles.map((tile) => (
-          <button
-            key={tile.id}
-            type="button"
-            aria-pressed={filter === tile.id}
-            title={tile.note}
-            onClick={() => setFilter(tile.id)}
-            className="relative flex min-w-0 items-baseline gap-1.5 rounded-lg px-3.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            style={{ color: filter === tile.id ? A.blue : A.label }}
-            data-testid={`today-tile-${tile.id}`}
-          >
-            {/* "—" until Today has loaded, never a 0 that is not true yet. */}
-            {filter === tile.id ? <motion.span layoutId="today-tile-pill" className="fc-subnav-pill" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} /> : null}
-            <div className={TILE_VALUE}>{overview ? tile.value : "—"}</div>
-            <div className="fc-label relative" style={{ color: filter === tile.id ? A.blue : A.sub }}>{tile.label}</div>
-          </button>
-        ))}
-        </LayoutGroup>
+      <div className="@container" ref={frame}>
+        <Card className="p-2 sm:p-3" data-testid="today-work">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-2 pl-3 pr-1 pt-1">
+            <h2 className="text-[15px] font-semibold leading-6">{t("workTitle")}</h2>
+            {tileSwitch}
+            <button onClick={() => load()} aria-label={t("refresh")} title={t("refresh")} className="ml-auto flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-slate-100 max-sm:h-9 max-sm:w-9"><RefreshCw size={15} /></button>
+          </div>
+          {state === "loading" ? (
+            // The kinds, and the chosen one's rows where they stand beside.
+            <div className={wide ? "grid grid-cols-3 gap-x-3" : ""}>
+              <LoadingRows rows={5} label={t("loading")} />
+              {wide ? <div className="col-span-2 border-l pl-3" style={{ borderColor: A.border }}><LoadingRows rows={5} /></div> : null}
+            </div>
+          ) : shown.length === 0 ? (
+            <div className="py-10 text-center text-sm" style={{ color: A.sub }}>
+              <p data-testid="today-work-empty">{filter === "overdue" ? t("noOverdueWork") : t("noWork")}</p>
+              {filter === "all" ? <div className="mx-auto mt-1 max-w-md text-xs">{t("noWorkHint")}</div> : null}
+            </div>
+          ) : (
+            // One line per kind: its name over its earliest date, and how many.
+            // Its rows open under it, or beside the list where it is wide: the
+            // same elements in both, so nothing typed in a row is lost when the
+            // page changes width.
+            <LayoutGroup id="today-kinds">
+              <ul
+                className={`grid ${side ? "gap-x-3 gap-y-0.5" : `grid-flow-dense gap-x-6 ${groups.length > 1 ? "@xl:grid-cols-2" : ""}`}`}
+                style={side ? { gridTemplateColumns: "minmax(0, 1fr) minmax(0, 2fr)", gridTemplateRows: `repeat(${groups.length}, auto) 1fr` } : undefined}
+                data-testid="today-work-list"
+              >
+                {groups.map(({ kind, rows }) => {
+                  const open = isOpen(kind);
+                  if (open) seenKinds.current.add(kind);
+                  const head = rows[0];
+                  const total = kindTotal(kind, rows);
+                  return (
+                    <li key={kind} className={side ? "contents" : `fc-task min-w-0 @xl:first:border-t ${open ? "col-span-full" : ""}`} data-testid="today-work-group" data-kind={kind} data-count={total}>
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() => toggleKind(kind)}
+                        className={`relative flex min-h-11 w-full min-w-0 items-center gap-3 rounded-[10px] py-1.5 pl-3 pr-2 text-left outline-none transition-colors hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-blue-500 ${side ? "col-start-1" : ""}`}
+                        data-testid="today-work-group-toggle"
+                      >
+                        {side && open ? <motion.span layoutId="today-kind-pill" className="fc-subnav-pill" aria-hidden="true" transition={{ type: "spring", stiffness: 520, damping: 42, mass: 0.8 }} /> : null}
+                        <span className="relative min-w-0 flex-1">
+                          <span className="block text-sm font-medium leading-5" style={{ color: side && open ? A.blue : A.label }}>{t(`kind_${kind}` as TodayCopyKey)}</span>
+                          <span className="block text-xs leading-[18px] tabular-nums" style={{ color: dateColor(head) }}>{dateText(head)}</span>
+                        </span>
+                        <span className="relative shrink-0 text-[15px] font-semibold leading-6 tabular-nums" style={{ color: side && open ? A.blue : A.label }} title={t("kindAll", { n: total })} data-testid="today-work-group-count">{total}</span>
+                        {side ? null : <ChevronDown size={16} aria-hidden className={`shrink-0 transition-transform duration-200 ${open ? "rotate-180" : ""}`} style={{ color: A.gray2 }} />}
+                      </button>
+                      <div className={`fc-fold min-w-0 ${side ? "col-start-2 row-span-full border-l pl-3" : ""}`} style={side ? { borderColor: A.border } : undefined} data-side={side ? "" : undefined} data-open={open ? "" : undefined}>
+                        <div>{open || seenKinds.current.has(kind) ? kindRows(kind, rows, total) : null}</div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </LayoutGroup>
+          )}
+          {state === "loaded" && setAside.length ? <SetAsideList entries={setAside} {...shared} /> : null}
+          {state === "loaded" && notes.length ? (
+            <div className="mx-3 space-y-1 pb-1 pt-3 text-xs" style={{ color: A.sub }} data-testid="today-work-notes">
+              {notes.map((note, index) => <p key={index}>{note}</p>)}
+            </div>
+          ) : null}
+        </Card>
       </div>
 
-      <div className="@container" ref={frame}>
-      {/* As tall as each other until something in one of them is opened. */}
-      <div className={columns ? "grid gap-4 has-[[aria-expanded=true]]:items-start @4xl:grid-cols-3" : "space-y-4"} data-testid="today-lead">
-      {state === "loading" ? (
-        <Card className="p-2 sm:p-3 @4xl:col-span-2"><LoadingRows rows={5} label={t("loading")} /></Card>
-      ) : null}
-      {decisions && state === "loaded" ? (
-        <div id="today-decisions" className={`grid min-w-0 scroll-mt-4 grid-cols-1 ${columns ? "@4xl:col-span-2" : ""}`}>
-          {picked ? (
-            <Card key={picked.kind} className="fc-loading-rows p-2 sm:p-3" data-testid="today-lead-kind">
-              <div className="flex flex-wrap items-baseline gap-x-2 px-3 pb-1 pt-2">
-                <h2 className="text-[15px] font-semibold leading-6">{t(`kind_${picked.kind}` as TodayCopyKey)}</h2>
-                <span className="text-[15px] leading-6 tabular-nums" style={{ color: A.sub }}>{kindTotal(picked.kind, picked.rows)}</span>
-                <button type="button" className="ml-auto text-[13px] font-medium text-blue-600 hover:underline" onClick={() => setOpenKinds({})} data-testid="today-lead-back">{t("backToDecisions")}</button>
-              </div>
-              {kindRows(picked.kind, picked.rows, kindTotal(picked.kind, picked.rows), false)}
-            </Card>
-          ) : null}
-          {/* Kept while a kind is read, with what was opened or typed in it. */}
-          <div className="grid min-w-0 grid-cols-1" hidden={Boolean(picked)}>
-          <DecisionSection
-            decisions={decisions}
-            overdueOnly={filter === "overdue"}
-            today={today}
-            day={day}
-            dateText={dateText}
-            tone={tone}
-            kindLabel={(row) => t(`kind_${row.kind}` as TodayCopyKey)}
-            labelOf={(row) => labelOf(row as WorkItem)}
-            onChanged={() => { void load(true); }}
-          />
-          </div>
-        </div>
-      ) : null}
-
-      <Card className={`flex min-w-0 flex-col p-2 sm:p-3 ${workTaller ? "@4xl:row-span-2" : ""}`} style={beside ? { background: A.sidebar, color: "#ffffff" } : undefined} data-testid="today-work">
-        <div className="flex items-center justify-between pb-1 pl-3 pr-2 pt-1">
-          <h2 className="text-[15px] font-semibold leading-6">{t("workTitle")}</h2>
-          <button onClick={() => load()} aria-label={t("refresh")} title={t("refresh")} className={`flex h-8 w-8 items-center justify-center rounded-lg transition-colors ${beside ? "text-white/60 hover:bg-white/10 hover:text-white" : "hover:bg-slate-100"}`}><RefreshCw size={15} /></button>
-        </div>
-        {state === "loading" ? (
-          <LoadingRows rows={5} className="[&_.fc-skeleton]:!bg-white/15 [&_div]:!border-white/10" />
-        ) : shown.length === 0 ? (
-          <div className="py-10 text-center text-sm" style={{ color: beside ? A.sidebarSub : A.sub }}>
-            {/* With decisions waiting beside it, the list is not "nothing to do". */}
-            <p data-testid="today-work-empty">{filter === "overdue" ? (waiting.some((entry) => entry.row.overdueDays > 0) ? t("noOtherOverdueWork") : t("noOverdueWork")) : waiting.length ? t("noOtherWork") : t("noWork")}</p>
-            {filter === "all" && !waiting.length ? <div className="mx-auto mt-1 max-w-md text-xs">{t("noWorkHint")}</div> : null}
-          </div>
-        ) : (
-          // One line per kind: its name over its earliest date, and how many;
-          // opening a kind lists its rows (the first GROUP_ROWS, then "Show all").
-          // Two to a row where the card is wide; an opened one takes the row.
-          <ul className={`grid grid-flow-dense grid-cols-1 gap-x-6 ${columns ? "@xl:@max-4xl:grid-cols-2" : kinds === 2 ? "@xl:grid-cols-2" : kinds > 2 ? "@xl:grid-cols-3" : ""}`} data-testid="today-work-list">
-            {groups.map(({ kind, rows }) => {
-              const open = inLead ? picked?.kind === kind : Boolean(openKinds[kind]);
-              const head = rows[0];
-              const total = kindTotal(kind, rows);
-              return (
-                <li key={kind} className={`fc-task min-w-0 ${beside ? "!border-white/10" : ""} ${columns ? "@xl:@max-4xl:first:border-t" : "@xl:first:border-t"} ${open && !inLead ? "col-span-full" : ""}`} data-testid="today-work-group" data-kind={kind} data-count={total}>
-                  <button
-                    type="button"
-                    aria-expanded={open}
-                    onClick={() => toggleKind(kind)}
-                    className={`flex min-h-11 w-full min-w-0 items-center gap-3 rounded-[10px] py-1.5 pl-3 pr-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-blue-500 ${beside ? "hover:bg-white/10" : "hover:bg-slate-50"} ${open && inLead ? "bg-white/15" : ""}`}
-                    data-testid="today-work-group-toggle"
-                  >
-                    {/* The dot stands at the kind's name, as in the decisions. */}
-                    <span className="fc-task-dot shrink-0" style={{ color: shade(head) }} aria-hidden />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-medium leading-5">{t(`kind_${kind}` as TodayCopyKey)}</span>
-                      <span className="block text-xs leading-[18px] tabular-nums" style={{ color: head.overdueDays > 0 ? shade(head) : beside ? A.sidebarSub : A.sub }}>{dateText(head)}</span>
-                    </span>
-                    <span className="shrink-0 text-xl font-semibold leading-7 tabular-nums" title={t("kindAll", { n: total })} data-testid="today-work-group-count">{total}</span>
-                    <ChevronDown size={16} aria-hidden className={`shrink-0 transition-transform duration-200 ${inLead ? "rotate-90" : open ? "rotate-180" : ""}`} style={{ color: beside ? A.sidebarSub : A.gray2 }} />
-                  </button>
-                  <Reveal open={open && !inLead}>
-                    {kindRows(kind, rows, total, beside)}
-                  </Reveal>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {state === "loaded" && notes.length ? (
-          <div className={`mx-3 mt-auto space-y-1 pt-3 text-xs ${beside ? "text-white/50" : ""}`} style={beside ? undefined : { color: A.sub }} data-testid="today-work-notes">
-            {notes.map((note, index) => <p key={index}>{note}</p>)}
-          </div>
-        ) : null}
-      </Card>
-
-      <Card className={`min-w-0 overflow-hidden ${columns ? (workTaller ? "@4xl:col-span-2" : "@4xl:col-span-3") : ""}`}>
+      <Card className="min-w-0 overflow-hidden">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b px-5 py-3 sm:px-6">
           <h2 className="min-w-0 text-[15px] font-semibold leading-6">{t("recentTitle")}</h2>
           {/* How many documents changed today, and when the last change was. */}
@@ -554,8 +574,6 @@ function RuntimeHomepage() {
           </div>
         )}
       </Card>
-      </div>
-      </div>
     </div>
   );
 }
