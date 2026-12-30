@@ -13,7 +13,7 @@ import { refusalText } from "../../lib/refusalText";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { CreateInvoiceCredit, InvoiceCredits, NoCreditsYet, creditPath, fullyCredited, useMayCreateCredit } from "./CreditScreens";
 import { creditReasonText } from "./creditReasons";
-import { StatusChip, TwoStepAction, shownCustomerInvoiceStatus, useFinanceStatusLabel } from "./FinanceControls";
+import { StatusChip, TwoStepAction, isPastDue, pastDueReads, shownCustomerInvoiceStatus, useFinanceStatusLabel } from "./FinanceControls";
 import { CopyPaymentReminder } from "./PaymentReminder";
 import { PaymentRecords } from "./PaymentRecords";
 import { ReceivablesAgingPage } from "./ReceivablesAgingPage";
@@ -604,7 +604,7 @@ function InvoiceList() {
                 // Issued: where its payment stands, in place of "Issued".
                 const shown = shownCustomerInvoiceStatus(row);
                 // Still owed past its due day: the due date is red, as on the receivables list.
-                const pastDue = (shown === "to_be_paid" || shown === "partially_settled") && Boolean(row.dueDate) && String(row.dueDate).slice(0, 10) < today;
+                const pastDue = (shown === "to_be_paid" || shown === "partially_settled") && isPastDue(row.dueDate, today);
                 return (
                   <tr className={listRowClass} style={listRowStyle(index, data.items.length)} key={row.id} data-testid="customer-invoice-row">
                     <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
@@ -615,7 +615,7 @@ function InvoiceList() {
                     <td className={tdNowrapClass} style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }}>{formatCalendarDay(row.dueDate, locale)}</td>
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</td>
                     <td className={tdNowrapClass}>
-                      <StatusChip status={shown} />
+                      <StatusChip status={pastDueReads(shown, pastDue)} />
                       <NextHint to={path} steps={next} />
                     </td>
                   </tr>
@@ -1331,8 +1331,8 @@ function InvoiceDetail() {
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="fc-page-title" style={{ color: A.label }}>{data.invoiceNumber}</h1>
           <div className="flex flex-wrap items-center gap-1.5" data-testid="customer-invoice-status">
-            <StatusChip status={fullyCredited(receivable) ? "credited" : shownStatus} />
-            {pastDue && <StatusChip status="overdue" />}
+            <StatusChip status={fullyCredited(receivable) ? "credited" : pastDueReads(shownStatus, pastDue)} />
+            {pastDue && shownStatus !== "to_be_paid" && <StatusChip status="overdue" />}
           </div>
         </div>
         {/* The invoice's next step is the one blue button; beside it the document
