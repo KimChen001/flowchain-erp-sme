@@ -16,6 +16,7 @@ import { creditReasonText } from "./creditReasons";
 import { StatusChip, TwoStepAction, shownCustomerInvoiceStatus, useFinanceStatusLabel } from "./FinanceControls";
 import { CopyPaymentReminder } from "./PaymentReminder";
 import { PaymentRecords } from "./PaymentRecords";
+import { ReceivablesAgingPage } from "./ReceivablesAgingPage";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { A, Card, Field, FoldCard, FoldList, FoldShell, inputStyle, useConfirm } from "../../components/ui";
@@ -94,22 +95,6 @@ type ListPayload<T> = {
   counts?: Record<string, number>;
   currencies?: string[];
   capabilities: Record<string, Capability>;
-};
-type AgingPayload = {
-  dataSource: string;
-  timezone: string;
-  currencyAggregationStatus: string;
-  fxConverted: false;
-  groups: Array<{
-    currency: string;
-    count: number;
-    current: string;
-    "1_30": string;
-    "31_60": string;
-    "61_90": string;
-    "90_plus": string;
-    total: string;
-  }>;
 };
 type InvoiceRef = { id: string; invoiceNumber: string; status: string };
 type EntryData = {
@@ -267,24 +252,11 @@ const LIST_COPY = {
   view: ["View", "查看"],
   next: ["Next", "下一步"],
   noMatch: ["Nothing matches these filters", "没有符合筛选条件的记录"],
-  // The page's own title already says "Receivables aging"; the card says what it lists.
-  agingByCurrency: ["By currency", "按币种"],
-  agingCaption: ["Aged by due date ({timezone}), each currency on its own.", "按到期日（{timezone}）计算账龄，各币种分别统计。"],
-  agingCurrency: ["Currency", "币种"],
-  agingCount: ["{count} receivables", "{count} 笔应收"],
-  current: ["Current", "未到期"],
-  days1: ["1–30 days", "1–30 天"],
-  days31: ["31–60 days", "31–60 天"],
-  days61: ["61–90 days", "61–90 天"],
-  days90: ["Over 90 days", "90 天以上"],
-  total: ["Total", "合计"],
   // What each list shows, and when its first record appears.
   emptyInvoices: ["No customer invoices yet", "暂无销售发票"],
   emptyInvoicesDetail: ["Customer invoices appear here once you raise one from a posted shipment.", "根据已过账的发货开具销售发票后，会显示在这里。"],
   emptyReceivables: ["No receivables yet", "暂无应收款"],
   emptyReceivablesDetail: ["A receivable is recorded when a customer invoice is issued, and stays here until it is paid in full.", "销售发票开具后会生成应收款，并在全额收款前一直显示在这里。"],
-  emptyAging: ["Nothing to age yet", "暂无需要统计账龄的应收款"],
-  emptyAgingDetail: ["Once customer invoices are issued, open receivables are grouped here by how far past due they are.", "销售发票开具后，未结应收款会按逾期时长在这里分组。"],
   emptyCredits: ["No credit notes yet", "暂无贷项通知单"],
   // Not yet raised from these pages (design audit L2-02), so the empty list
   // does not promise one.
@@ -741,64 +713,6 @@ function Receivables() {
           </table>
         </div>
         <Pager data={data} testId="receivable-pager" />
-      </ListCard>
-    </div>
-  );
-}
-
-function Aging() {
-  const { t, locale, language } = useI18n();
-  const tr = useListCopyO2c();
-  const [data, setData] = useState<AgingPayload | null>(null);
-  const [error, setError] = useState<ApiErrorView | null>(null);
-  useEffect(() => {
-    void apiJson<AgingPayload>(`/api/finance/aging?${queryString()}`)
-      .then(setData)
-      .catch((reason) => setError(apiErrorView(reason, language, LOAD_FAILED)));
-  }, []);
-  if (error) return <Notice title={error.code}>{error.message}</Notice>;
-  if (!data) return <LoadingList figures={0} />;
-  const buckets = [
-    [tr("current"), "current"],
-    [tr("days1"), "1_30"],
-    [tr("days31"), "31_60"],
-    [tr("days61"), "61_90"],
-    [tr("days90"), "90_plus"],
-  ] as const;
-  if (!data.groups.length) return (
-    <div data-testid="receivables-aging"><NothingYet title={tr("emptyAging")} detail={tr("emptyAgingDetail")} testId="no-aging-yet" /></div>
-  );
-  return (
-    <div className="space-y-5" data-testid="receivables-aging">
-      {data.currencyAggregationStatus === "multi_currency_unconverted" && (
-        <Notice>{t("finance.unconverted")}</Notice>
-      )}
-      <ListCard title={tr("agingByCurrency")} testId="receivables-aging-by-currency">
-        <div className="px-5 pt-3 text-xs" style={{ color: A.sub }}>{tr("agingCaption", { timezone: data.timezone })}</div>
-        <div className={tableScrollClass}>
-          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass} sm:max-lg:[&_:is(th,td)]:!px-2 sm:max-lg:[&_tr>:first-child]:!pl-4`}>
-            <thead>
-              <tr style={listHeadRowStyle}>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("agingCurrency")}</th>
-                {buckets.map(([label]) => <th key={label} className={headClass("right")} style={{ color: A.gray1 }}>{label}</th>)}
-                <th className={headClass("right")} style={{ color: A.gray1 }}>{tr("total")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.groups.map((group, index) => (
-                <tr className={listRowClass} style={listRowStyle(index, data.groups.length)} key={group.currency}>
-                  <td className={tdIdClass}>{group.currency}<div className="text-xs font-normal" style={{ color: A.sub }}>{tr("agingCount", { count: String(group.count) })}</div></td>
-                  {buckets.map(([label, key]) => (
-                    <td key={label} className={tdNumericRightClass} style={{ color: Number(group[key]) ? (key === "current" ? A.label : PAST_DUE_COLOR) : A.gray2 }}>
-                      {money(group[key], group.currency, locale)}
-                    </td>
-                  ))}
-                  <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(group.total, group.currency, locale)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
       </ListCard>
     </div>
   );
@@ -1572,7 +1486,7 @@ export default function OperationalFinanceO2cWorkbench({ view }: { view: O2cView
   if (view === "customer-invoice-new") return <NewInvoice />;
   if (view === "customer-invoice-detail") return <InvoiceDetail />;
   if (view === "receivables") return <Receivables />;
-  if (view === "aging") return <Aging />;
+  if (view === "aging") return <ReceivablesAgingPage />;
   if (view === "customer-credit-notes") return <CreditNotes />;
   return <InvoiceList />;
 }

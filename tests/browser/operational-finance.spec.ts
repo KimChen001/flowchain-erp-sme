@@ -457,7 +457,7 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   const agingStrip = page.getByTestId("finance-aging-receivables");
   await expect(agingStrip.getByTestId("finance-aging-receivables-CNY-90_plus")).toContainText("39.50");
   await expect(agingStrip.getByTestId("finance-aging-receivables-USD-90_plus")).toContainText("25.00");
-  await expect(agingStrip.getByTestId("finance-aging-receivables-USD-90_plus")).toHaveAttribute("href", "/app/finance/aging?currency=USD");
+  await expect(agingStrip.getByTestId("finance-aging-receivables-USD-90_plus")).toHaveAttribute("href", "/app/finance/aging?bucket=90_plus&currency=USD");
   await expect(page.getByTestId("finance-aging-payables-CNY")).toBeVisible();
   // A bucket with nothing in it is left out.
   await expect(agingStrip.getByTestId("finance-aging-receivables-CNY-current")).toHaveCount(0);
@@ -558,7 +558,20 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await expect(page.getByTestId("receivables-aging")).toContainText(
     "多币种，未折算",
   );
-  await expect(page.getByTestId("receivables-aging")).toContainText("America/New_York");
+  await expect(page.getByTestId("aging-split")).toHaveAttribute("title", /America\/New_York/);
+  // Who owes it: one row per customer and currency. An age picked in one
+  // currency leaves only its customers, and picked again leaves them all.
+  const agingCustomers = page.getByTestId("aging-customer");
+  const allAgingCustomers = await agingCustomers.count();
+  await page.getByTestId("aging-USD-90_plus").click();
+  await expect(page).toHaveURL(/bucket=90_plus&currency=USD/);
+  await expect(agingCustomers).toHaveCount(1);
+  await expect(agingCustomers).toContainText("25.00");
+  // A row opens to its invoices, each a link to its page.
+  await agingCustomers.getByRole("button").click();
+  await expect(page.getByTestId("aging-invoice").getByRole("link")).toHaveAttribute("href", /\/app\/sales\/invoices\//);
+  await page.getByTestId("aging-USD-90_plus").click();
+  await expect(agingCustomers).toHaveCount(allAgingCustomers);
   await page.goto("/app/finance/customer-credit-notes");
   await expect(page.getByTestId("customer-credit-notes")).toContainText(
     "CUS-CREDIT-BROWSER-001",
