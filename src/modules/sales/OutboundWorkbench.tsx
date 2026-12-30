@@ -64,8 +64,7 @@ import {
   thClass,
   thRightClass,
 } from "../../components/ui/workbenchTable";
-import { A, Field, inputStyle } from "../../components/ui";
-import { OpenRow } from "../../components/ui/OpenRow";
+import { A, Field, FoldCard, FoldList, Modal, inputStyle } from "../../components/ui";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { useConfirm } from "../../components/ui/ConfirmDialog";
@@ -83,6 +82,7 @@ import { useBulkSteps } from "../../components/bulk/useBulkSteps";
 import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from "./salesOrderStatus";
 import { nothingOwed, reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
 import { LoadingRecord, LoadingLines } from "../../components/ui/loading";
+import { ItemCell } from "../../components/business/ItemCell";
 
 // The interface language for this render. OutboundWorkbench, the root of every
 // page here, sets it from the i18n context before its children render. The
@@ -733,28 +733,24 @@ function InvoiceText({ invoice, fact = false }: { invoice: InvoiceRef; fact?: bo
 // phone the invoices stand under the number.
 // What stands behind an order's or a shipment's figures: a line each, opened
 // in place, one at a time.
-type RecordRow = { id: string; title: string; right: string; body: React.ReactNode };
+type RecordRow = { id: string; title: string; line: string; body: React.ReactNode };
+const countOf = (count: number, one: string, many: string) => say(`${formatQuantity(String(count))} ${count === 1 ? one : many}`, `${formatQuantity(String(count))} 条`);
 const RecordRows = ({ records, open, setOpen }: { records: RecordRow[]; open: string; setOpen: (id: string) => void }) =>
   records.length ? (
-    <section className="overflow-hidden rounded-xl border bg-white shadow-sm" data-testid="outbound-records">
-      <ul>
-        {records.map((record) => (
-          <OpenRow
-            key={record.id}
-            testId={`record-${record.id}`}
-            heading="h2"
-            inset="px-4"
-            title={record.title}
-            name={record.title}
-            right={<span className="min-w-0 truncate text-xs tabular-nums text-slate-500">{record.right}</span>}
-            open={open === record.id}
-            onToggle={() => setOpen(open === record.id ? "" : record.id)}
-          >
-            {record.body}
-          </OpenRow>
-        ))}
-      </ul>
-    </section>
+    <FoldList data-testid="outbound-records">
+      {records.map((record) => (
+        <FoldCard
+          key={record.id}
+          data-testid={`record-${record.id}`}
+          title={record.title}
+          line={<span className="block truncate tabular-nums">{record.line}</span>}
+          open={open === record.id}
+          onToggle={() => setOpen(open === record.id ? "" : record.id)}
+        >
+          {record.body}
+        </FoldCard>
+      ))}
+    </FoldList>
   ) : null;
 const lineLinkClass = "text-sm font-medium tabular-nums text-blue-600 hover:underline";
 const shipmentRowClass = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-2.5 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_auto]";
@@ -2354,11 +2350,11 @@ function OrderDetail({ id }: { id: string }) {
     auditPath = linkTo("audit", { entityLabel: data.order.orderNumber });
   // What stands behind the order's figures: a line each, opened in place.
   const records: RecordRow[] = [
-    ...(notes.hidden ? [] : [{ id: "notes-row", title: say("Notes", "备注"), right: notes.lineWhen(openRecord === "notes-row"), body: <RecordNotesBody record={notes} /> }]),
+    ...(notes.hidden ? [] : [{ id: "notes-row", title: say("Notes", "备注"), line: notes.lineWhen(openRecord === "notes-row"), body: <RecordNotesBody record={notes} /> }]),
     ...(data.reservations.length ? [{
       id: "reservations",
       title: copy("预留记录"),
-      right: String(data.reservations.length),
+      line: countOf(data.reservations.length, "reservation", "reservations"),
       body: (
         <Collapsible total={data.reservations.length} testId="reservations-show-all">
           {(count) => (
@@ -2392,8 +2388,8 @@ function OrderDetail({ id }: { id: string }) {
     }] : []),
     ...(data.movements.length ? [{
       id: "movements",
-      title: copy("库存流水"),
-      right: String(data.movements.length),
+      title: say("Stock movements", "库存流水"),
+      line: countOf(data.movements.length, "movement", "movements"),
       body: (
         <>
           <Collapsible total={data.movements.length} testId="movements-show-all">
@@ -2420,7 +2416,7 @@ function OrderDetail({ id }: { id: string }) {
     ...(lastEvent ? [{
       id: "timeline",
       title: say("Timeline", "时间线"),
-      right: `${copy(lastEvent.title)} · ${stamp(lastEvent.occurredAt)}`,
+      line: `${copy(lastEvent.title)} · ${stamp(lastEvent.occurredAt)}`,
       body: (
         <>
           <Timeline rows={events} lookup={timelineLookup} />
@@ -2588,7 +2584,7 @@ function OrderDetail({ id }: { id: string }) {
             <thead>
               <tr style={listHeadRowStyle}>
                 {[
-                  copy("SKU / 物料"),
+                  say("Item", "物料"),
                   copy("订购"),
                   copy("已预留"),
                   copy("已履约"),
@@ -2621,12 +2617,7 @@ function OrderDetail({ id }: { id: string }) {
                 return (
                   <tr className={listRowClass} style={listRowStyle(lineIndex, pageLines.length)} key={line.id}>
                     <td className="px-4 py-3">
-                      <BusinessEntityLink entityType="item" entityId={line.itemId} className={phoneTapClass}>
-                        {line.sku}
-                      </BusinessEntityLink>
-                      <div className="text-xs text-slate-500">
-                        {line.itemName}
-                      </div>
+                      <ItemCell sku={line.sku} name={line.itemName} itemId={line.itemId} />
                       <div
                         className={`text-xs ${line.unitPrice == null ? "text-amber-700" : "text-slate-500"}`}
                         data-testid="sales-order-line-price"
@@ -3056,7 +3047,7 @@ const PROGRESS_LABELS: Record<SalesProgressStep["key"], [string, string]> = {
   invoiced: ["Invoiced", "开票"],
   paid: ["Paid", "收款"],
 };
-const PROGRESS_COLORS: Record<SalesProgressStep["status"], string> = { done: A.green, current: A.blue, warning: A.orange, pending: A.gray3 };
+const PROGRESS_COLORS: Record<SalesProgressStep["status"], string> = { done: A.success, current: A.blue, warning: A.orange, pending: A.gray3 };
 function SalesOrderProgress({ steps, notes }: { steps: SalesProgressStep[]; notes: Record<string, string> }) {
   return (
     <section className="rounded-xl border bg-white p-4" data-testid="sales-order-progress">
@@ -3111,7 +3102,7 @@ const SHIPMENT_LIST_PAGE_SIZE = 50;
 const SHIPMENT_CARDS: Record<string, { label: [string, string]; note: [string, string]; icon: React.ElementType; color: string }> = {
   all: { label: ["Shipments", "发货单"], note: ["Every shipment you can see", "你可查看的全部发货单"], icon: Truck, color: A.blue },
   to_post: { label: ["To post", "待过账"], note: ["Drafts: stock has not left yet", "草稿：库存尚未出库"], icon: PackageOpen, color: A.orange },
-  posted: { label: ["Posted", "已过账"], note: ["Stock has left the warehouse", "库存已出库"], icon: CheckCircle2, color: A.green },
+  posted: { label: ["Posted", "已过账"], note: ["Stock has left the warehouse", "库存已出库"], icon: CheckCircle2, color: A.success },
   reversed: { label: ["Reversed", "已冲销"], note: ["Posted, then reversed", "过账后已冲销"], icon: AlertTriangle, color: A.red },
 };
 const SHIPMENT_TONE: Record<string, StatusTone> = { posted: "success", ready: "info", draft: "neutral", reversed: "warning", cancelled: "neutral" };
@@ -3498,8 +3489,8 @@ function ShipmentDetail({ id }: { id: string }) {
   const records: RecordRow[] = [
     ...(data.allocations.length || data.movements.length ? [{
       id: "movements",
-      title: copy("分配与库存流水"),
-      right: String(data.movements.length || data.allocations.length),
+      title: say("Stock movements", "分配与库存流水"),
+      line: data.movements.length ? countOf(data.movements.length, "movement", "movements") : countOf(data.allocations.length, "allocation", "allocations"),
       body: (
         <>
           <Collapsible total={data.allocations.length} testId="allocations-show-all">
@@ -3547,7 +3538,7 @@ function ShipmentDetail({ id }: { id: string }) {
     ...(lastEvent ? [{
       id: "timeline",
       title: say("Timeline", "时间线"),
-      right: `${copy(lastEvent.title)} · ${stamp(lastEvent.occurredAt)}`,
+      line: `${copy(lastEvent.title)} · ${stamp(lastEvent.occurredAt)}`,
       body: <Timeline rows={timeline} lookup={timelineLookup} />,
     }] : []),
   ];
@@ -3640,13 +3631,12 @@ function ShipmentDetail({ id }: { id: string }) {
       </section>
       <LinesCard title={copy("发货行")}>
         <Table
-          headers={[copy("SKU / 物料"), copy("请求数量"), copy("已过账"), ...(invoices ? [say("Invoiced", "已开票")] : []), copy("单位")]}
+          headers={[say("Item", "物料"), copy("请求数量"), copy("已过账"), ...(invoices ? [say("Invoiced", "已开票")] : [])]}
           rows={data.lines.map((x) => [
-            `${x.sku} · ${x.itemName}`,
-            formatQuantity(x.requestedQuantity),
+            <ItemCell key="item" sku={x.sku} name={x.itemName} />,
+            `${formatQuantity(x.requestedQuantity)} ${unitLabel(x.unit, language, Number(x.requestedQuantity))}`,
             formatQuantity(x.postedQuantity),
             ...(invoices ? [formatQuantity(x.invoicedQuantity ?? "0")] : []),
-            unitLabel(x.unit, language, Number(x.requestedQuantity)),
           ])}
           numeric={invoices ? [1, 2, 3] : [1, 2]}
         />
@@ -3729,7 +3719,7 @@ function Table({
   quiet = [],
 }: {
   headers: string[];
-  rows: Array<Array<string | number>>;
+  rows: Array<Array<React.ReactNode>>;
   numeric?: number[];
   /** Columns left out while every row has nothing in them. */
   quiet?: number[];
@@ -3754,7 +3744,7 @@ function Table({
             <tr className={listRowClass} style={listRowStyle(i, rows.length)} key={i}>
               {/* A long item name wraps; a number never does. */}
               {kept.map((j) => (
-                <td className={numeric.includes(j) ? tdNumericRightClass : j === 0 && String(row[j]).length > 24 ? "min-w-[156px] whitespace-normal px-4 py-3" : tdNumericClass} key={j}>
+                <td className={numeric.includes(j) ? tdNumericRightClass : j === 0 && (typeof row[j] === "object" || String(row[j]).length > 24) ? "min-w-[156px] whitespace-normal px-4 py-3" : tdNumericClass} key={j}>
                   {row[j]}
                 </td>
               ))}
@@ -3968,46 +3958,16 @@ function cancellationSentences(plan: CancellationPreview): string[] {
   ].filter(Boolean) as string[];
   return sentences.length ? sentences : [say("Nothing is reserved or shipped for this order.", "该订单没有预留，也没有发货。")];
 }
-function ActionDialog({
-  title,
-  children,
-  onClose,
-  innerRef,
-}: {
+// The shared dialog (components/ui Modal), wide enough for a form of two columns.
+function ActionDialog({ title, children, onClose, innerRef }: {
   title: string;
   children: React.ReactNode;
   onClose: () => void;
   innerRef?: React.Ref<HTMLDivElement>;
 }) {
-  useEffect(() => {
-    const close = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", close);
-    return () => window.removeEventListener("keydown", close);
-  }, [onClose]);
   return (
-    <div
-      className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div ref={innerRef} className="fc-dialog-enter max-h-[90vh] w-full max-w-xl overflow-auto rounded-xl bg-white p-5 shadow-xl">
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <h2 className="font-semibold">{title}</h2>
-          {/* A 36 px target, not just the glyph. */}
-          <button
-            type="button"
-            aria-label={copy("关闭")}
-            onClick={onClose}
-            className="-mr-2 -mt-2 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
-          >
-            <X size={18} aria-hidden />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
+    <Modal open onClose={onClose} title={title} width={576}>
+      <div ref={innerRef}>{children}</div>
+    </Modal>
   );
 }

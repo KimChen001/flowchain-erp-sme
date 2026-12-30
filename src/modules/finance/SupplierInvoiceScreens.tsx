@@ -27,6 +27,7 @@ import { BackToListLink, backLinkClass } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { refusalText } from "../../lib/refusalText";
+import { ItemCell } from "../../components/business/ItemCell";
 
 const REFUSALS: Record<string, readonly [string, string]> = {
   FINANCE_VERSION_CONFLICT: ["This record was changed by someone else. Refresh and try again.", "该记录已被他人修改，请刷新后重试。"],
@@ -1340,7 +1341,7 @@ export function SupplierInvoiceDetail() {
                 const quantity = Number.isFinite(Number(line.quantity)) && line.quantity !== null && line.quantity !== "" ? Number(line.quantity) : null;
                 return (
                   <tr key={line.id} style={listRowStyle(index, (data.lines || []).length)}>
-                    <td className={tdClass}>{line.sku} · {line.itemName}</td>
+                    <td className={tdClass}><ItemCell sku={line.sku} name={line.itemName} /></td>
                     <td className={tdNumericRightClass}>{quantity === null ? "—" : `${formatNumber(quantity)}${line.unit ? ` ${unitLabel(line.unit, language, quantity)}` : ""}`}</td>
                     <td className={tdNumericRightClass}>{money(line.unitPrice, data.currency, locale)}</td>
                     <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, data.currency, locale)}</td>

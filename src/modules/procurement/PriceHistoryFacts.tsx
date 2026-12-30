@@ -163,6 +163,28 @@ export function PriceHistoryFacts({
   );
 }
 
+// Under a price a document already has: a line only when it moved since the
+// item's last PO, or when there is no earlier PO to hold it against. The same
+// price again, a price hidden for the role and the wait for the answer say nothing.
+export function PriceChange({ unitPrice, history, state, testId, ...facts }: {
+  unitPrice: number | null;
+  history: PriceHistory | null | undefined;
+  state: LoadState;
+  testId?: string;
+  excludesThisOrder?: boolean;
+  supplierId?: string | null;
+}) {
+  const describe = useQuoteComparisonText();
+  const copy = usePriceHistoryCopy();
+  if (state === "loading" || (state === "loaded" && !history)) return null;
+  if (state === "loaded") {
+    const comparison = compareQuote({ unitPrice: unitPrice === null ? null : String(unitPrice), history });
+    if (["hidden", "no_quote_price"].includes(comparison.status) || (comparison.status === "compared" && Number(comparison.percent) === 0)) return null;
+    if (comparison.status === "compared") return <div className="mt-0.5 text-xs" style={{ color: A.sub }} title={copy("poPriceNote")} data-testid={testId} data-quote-comparison="compared">{describe(comparison)}</div>;
+  }
+  return <PriceHistoryFacts history={history} state={state} testId={testId} {...facts} />;
+}
+
 // A quoted price set against the same item's last PO price and the average of
 // up to 3 in the same currency and unit, as plain text: "vs last PO $4.20
 // (PO-0031, Sep 14, 2026): +7.1%; average of 3: $4.31". No colour, ranking
