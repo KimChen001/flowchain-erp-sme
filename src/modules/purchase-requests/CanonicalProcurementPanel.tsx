@@ -52,6 +52,9 @@ import { overrideNeeded, validateSupplierOverride } from "../../../shared/suppli
 import { PriceHistoryFacts, formatUnitPrice, priceHistoryKey, usePriceHistory } from "../procurement/PriceHistoryFacts";
 import { procurementErrorText, type ErrorPair } from "../procurement/procurementErrors";
 import { CREATE_RFQ_PERMISSION, NewRfqDialog } from "../procurement/NewRfqDialog";
+import { openRfqFor } from "../procurement/newRfq";
+import { procurementApi } from "../procurement/procurementApi";
+import type { ProcurementDocument } from "../procurement/procurementTypes";
 import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Fallback sentences for a failed request; a known error code or HTTP status
@@ -325,6 +328,7 @@ const COPY = {
   createPurchaseOrder: ["Create purchase order", "生成采购订单"],
   // Sourcing step 3: an approved request can go out for quotes instead.
   requestQuotes: ["Request quotes", "发起询价"],
+  openRfq: ["Open {number}", "打开询价单 {number}"],
   approved: ["Approved {number}", "已批准 {number}"],
   // 驳回, as the PO and the language policy say (design audit U-04).
   rejected: ["Rejected {number}", "已驳回 {number}"],
@@ -486,11 +490,26 @@ export default function CanonicalProcurementPanel({
   // A submitted request waits for approval and reads as a PO in that state does:
   // "Pending approval / 待审批"; the stored code stays submitted (design audit U-11).
   const statusLabel = (status: string) => (status === "converted" ? tr("converted") : status === "submitted" ? statusCodeLabel("pending_approval", language) || copy(status) : statusCodeLabel(status, language) || copy(status));
+  // While an RFQ is open for an approved request, the server takes neither an
+  // order nor a cancellation for it (assertNoActiveDownstream): the next step
+  // is on the RFQ. A request keeps its link after the RFQ ends, so the RFQs
+  // are read to tell. Undefined until read; null when they could not be, and
+  // the request's own steps stay.
+  const [rfqs, setRfqs] = useState<ProcurementDocument[] | null | undefined>(undefined);
+  const askedForQuotes = rows.some((pr) => pr.status === "approved" && pr.linkedRfq);
+  useEffect(() => {
+    if (!askedForQuotes) return;
+    let live = true;
+    procurementApi.listDocuments("rfq").then((documents) => { if (live) setRfqs(documents); }, () => { if (live) setRfqs(null); });
+    return () => { live = false; };
+  }, [askedForQuotes, rows]);
+  const openRfqOf = (pr: PR) => (pr.status === "approved" && pr.linkedRfq && rfqs ? openRfqFor(pr, rfqs) : null);
+  const outForQuotes = (pr: PR) => pr.status === "approved" && Boolean(pr.linkedRfq) && (rfqs === undefined || Boolean(openRfqOf(pr)));
   // What this person may do to a request in its status; nothing while the
   // permissions load or when they cannot be read.
   // Approve and Reject only when the server says this reader may approve it,
   // so a requester never meets a button the approval would refuse (C4).
-  const actionsFor = (pr: PR) => (REQUEST_ACTIONS_BY_STATUS[pr.status] || []).filter((action) => Boolean(permissions?.has(REQUEST_ACTION_PERMISSION[action])) && (!APPROVER_ACTIONS.has(action) || pr.canApprove === true));
+  const actionsFor = (pr: PR) => (outForQuotes(pr) ? [] : REQUEST_ACTIONS_BY_STATUS[pr.status] || []).filter((action) => Boolean(permissions?.has(REQUEST_ACTION_PERMISSION[action])) && (!APPROVER_ACTIONS.has(action) || pr.canApprove === true));
   // The request an action is running on, so its buttons cannot be pressed twice.
   const [acting, setActing] = useState("");
   // Combined order (sourcing step 6): approved requests (a cancelled order
@@ -498,7 +517,7 @@ export default function CanonicalProcurementPanel({
   // for someone who may create purchase orders, can be ticked on the list.
   const [combining, setCombining] = useState(false);
   const combinable = (pr: PR) =>
-    pr.status === "approved" && Boolean(permissions?.has(REQUEST_ACTION_PERMISSION["generate-purchase-orders"]));
+    pr.status === "approved" && !outForQuotes(pr) && Boolean(permissions?.has(REQUEST_ACTION_PERMISSION["generate-purchase-orders"]));
   // The request whose "Request quotes" dialog is open, if any.
   const [quotesFor, setQuotesFor] = useState("");
   const actionLabel = (action: RequestAction) =>
@@ -1329,8 +1348,9 @@ export default function CanonicalProcurementPanel({
     const detailActions = [...actionsFor(selected)].sort((a, b) => Number(DETAIL_PRIMARY.has(b)) - Number(DETAIL_PRIMARY.has(a)));
     const busy = submitting || acting === selected.id;
     // An approved request can go out for quotes (sourcing step 3), for those
-    // the server lets create an RFQ; the dialog says when one is already open.
-    const canRequestQuotes = selected.status === "approved" && Boolean(permissions?.has(CREATE_RFQ_PERMISSION));
+    // the server lets create an RFQ. With one open, the page opens it instead.
+    const openRfq = openRfqOf(selected);
+    const canRequestQuotes = selected.status === "approved" && !outForQuotes(selected) && Boolean(permissions?.has(CREATE_RFQ_PERMISSION));
     // Cancelling ends the request and waits behind the dots, as on an order.
     const canCancel = detailActions.includes("cancel");
     // The same items again, on a request of any status.
@@ -1367,10 +1387,11 @@ export default function CanonicalProcurementPanel({
           status={statusLabel(selected.status)}
           statusTone={statusToneOf(selected.status)}
           subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : "", selected.source === "automation" ? tr("byInstruction") : ""].filter(Boolean).join(" · ")}</span>}
-          header={detailActions.length > 0 || canRequestQuotes || copyPath ? (
+          header={detailActions.length > 0 || canRequestQuotes || openRfq || copyPath ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="pr-detail-actions">
               {/* The main step, then Request quotes, then the rest. */}
               {detailActions.filter((action) => DETAIL_PRIMARY.has(action)).map(detailButton)}
+              {openRfq?.id && <Link to={`/app/procurement/rfq/${encodeURIComponent(openRfq.id)}`} data-testid="pr-detail-open-rfq" className={listButtonClass.primary}>{tr("openRfq").replace("{number}", openRfq.number || openRfq.id)}</Link>}
               {canRequestQuotes && <button type="button" data-testid="pr-detail-request-quotes" disabled={busy} onClick={() => setQuotesFor(selected.id)} className={listButtonClass.secondary}>{tr("requestQuotes")}</button>}
               {detailActions.filter((action) => !DETAIL_PRIMARY.has(action) && action !== "cancel").map(detailButton)}
               {(canCancel || copyPath) && <RowMenu label={tr("more")} testId="pr-more">
@@ -1526,6 +1547,7 @@ export default function CanonicalProcurementPanel({
                   const overrides = pr.lines.filter((line) => hasSupplierOverride(line.supplierOverride));
                   const suppliers = suppliersOf(pr);
                   const rowActions = actionsFor(pr);
+                  const openRfq = openRfqOf(pr);
                   return (
                     <tr key={pr.id} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
                       <td className={tdIdClass}>
@@ -1573,8 +1595,9 @@ export default function CanonicalProcurementPanel({
                         {/* The row opens the request; when it has steps left, a More
                             menu holds them by the detail page's names (design audit U-10). */}
                         <div className="inline-flex">
-                          {rowActions.length > 0 && (
+                          {(rowActions.length > 0 || openRfq?.id) && (
                             <RowMenu label={tr("more")} testId={`pr-row-more-${pr.id}`}>
+                              {openRfq?.id && <Link to={`/app/procurement/rfq/${encodeURIComponent(openRfq.id)}`} data-testid="pr-row-open-rfq" className={`${menuItemClass} font-semibold text-blue-700`}>{tr("openRfq").replace("{number}", openRfq.number || openRfq.id)}</Link>}
                               {[...rowActions].sort((a, b) => Number(DETAIL_PRIMARY.has(b)) - Number(DETAIL_PRIMARY.has(a))).map((action) => (
                                 <button
                                   key={action}
