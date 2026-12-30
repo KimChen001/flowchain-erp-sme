@@ -140,6 +140,39 @@ export function rfqBetterPriceText({ language, supplierName, rfqNumber, title, l
   ].join('\n')
 }
 
+// To a supplier whose quote is past its own valid-until day: do its prices
+// still stand? The lines are those of the better-price note, without what was
+// last paid.
+export function rfqStillValidText({ language, supplierName, rfqNumber, title, validUntil, lines = [] } = {}) {
+  const chinese = isChinese(language)
+  const supplier = text(supplierName)
+  const rfq = rfqName(rfqNumber, title, chinese)
+  const until = text(validUntil)
+  const items = lines.map((line) => quotedLine({ ...line, lastPrice: '' }, chinese))
+  if (chinese) {
+    return [
+      `${supplier || '您好'}${supplier ? '，您好：' : '：'}`,
+      '',
+      `您为${rfq}的报价有效期到 ${until}，已经过期。请问下面的价格现在还有效吗？`,
+      ...items,
+      '',
+      '如果有效，请回复新的有效期；如果有变化，请回复新的单价和交货日期。',
+      '',
+      '谢谢。',
+    ].join('\n')
+  }
+  return [
+    `Hello${supplier ? ` ${supplier}` : ''},`,
+    '',
+    `Your quote for ${rfq} was valid until ${until}. Do these prices still stand?`,
+    ...items,
+    '',
+    'If they do, please reply with a new valid-until date. If not, please send your new unit price and delivery date.',
+    '',
+    'Thank you.',
+  ].join('\n')
+}
+
 export function rfqDeclineText({ language, supplierName, rfqNumber, title } = {}) {
   const chinese = isChinese(language)
   const supplier = text(supplierName)

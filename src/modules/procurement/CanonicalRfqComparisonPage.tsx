@@ -17,8 +17,8 @@ import { betterPriceLines } from "./rfqBetterPrice";
 import { useDocumentNumber } from "../../lib/documentNumbers";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { compareQuote } from "../../../shared/price-history.mjs";
-import { rfqBetterPriceText } from "../../../shared/rfq-supplier-messages.mjs";
-import { belowRecordedMinimum, lowestQuotedTotal, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../../shared/rfq-line-markers.mjs";
+import { rfqBetterPriceText, rfqStillValidText } from "../../../shared/rfq-supplier-messages.mjs";
+import { belowRecordedMinimum, lowestQuotedTotal, quoteExpired, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../../shared/rfq-line-markers.mjs";
 import { recordedMinimumKey, useRecordedMinimums } from "./rfqRecordedMinimums";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
 import { quoteDeliveryDay, rfqMoney, rfqQuantity } from "./rfqFormat";
@@ -104,8 +104,9 @@ function failureState(error: unknown): Exclude<ReadState, "loading" | "loaded" |
 // until) as that day, a recorded time in the workspace timezone, and an
 // amount in the one money format of the purchasing pages.
 function useComparisonFormat() {
-  const { locale, timezone } = useI18n();
+  const { locale, timezone, workspaceToday } = useI18n();
   return {
+    expired: (response?: RfqComparisonResponse) => quoteExpired(response?.latestRevision?.validUntil, workspaceToday),
     dateOnly: (value?: string | null) => (value ? formatCalendarDay(value.slice(0, 10), locale) : "—"),
     date: (value?: string | null) => (value ? formatDateTimeInTimeZone(value, locale, timezone) : "—"),
     exactAmount: (value: string | null | undefined, currency?: string | null) => rfqMoney(value, currency, locale),
@@ -216,7 +217,9 @@ function QuoteTable({ comparison, priceHistory, canAsk, canChoose, chosenId, awa
 }) {
   const { language } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
-  const { date, dateOnly, exactAmount, quantity } = useComparisonFormat();
+  const { date, dateOnly, exactAmount, expired, quantity } = useComparisonFormat();
+  // Once its order is made, or the RFQ is cancelled, the date no longer matters.
+  const undecided = comparison.rfqStatus === "open" || comparison.rfqStatus === "collecting_quotes";
   const { history, historyKeyOf } = priceHistory;
   const scorecard = useSupplierScorecard({ from: "", to: "", graceDays: 0 });
   const recordOf = (supplierId: string) => scorecard.data?.suppliers.find((row) => row.supplierId === supplierId);
@@ -235,7 +238,7 @@ function QuoteTable({ comparison, priceHistory, canAsk, canChoose, chosenId, awa
   const facts: Array<{ key: string; label: string; cell: (response: RfqComparisonResponse) => ReactNode } | false> = [
     { key: "total", label: tr("报价总额", "Quoted total"), cell: (response) => <>
       <div className="flex flex-wrap items-center gap-x-1.5"><span className="text-[15px] font-semibold tabular-nums" style={{ color: A.label }}>{exactAmount(response.latestRevision?.quotedAmount, response.latestRevision?.currency)}</span>{lowestTotals.includes(response.supplierId) && <QuoteMarker label={tr("最低总额", "Lowest total")} testId={`rfq-comparison-lowest-total-${response.supplierId}`} />}</div>
-      {canAsk && <AskBetterPrice comparison={comparison} response={response} priceHistory={priceHistory} />}
+      {canAsk && <AskSupplier kind="better-price" comparison={comparison} response={response} priceHistory={priceHistory} />}
     </> },
     responses.some((response) => response.comparisonEligibility !== "eligible" || response.eligibilityReasons.length > 0) && { key: "eligibility", label: tr("比较资格", "Eligibility"), cell: (response) => <>
       {eligibilityChip(response.comparisonEligibility, language)}
@@ -248,7 +251,10 @@ function QuoteTable({ comparison, priceHistory, canAsk, canChoose, chosenId, awa
     // Each line shows its own delivery date; the quote's own only when it says another.
     responses.some(({ latestRevision: revision }) => revision?.deliveryDate && revision.lines.some((line) => line.deliveryDate && line.deliveryDate.slice(0, 10) !== revision.deliveryDate?.slice(0, 10))) && { key: "delivery", label: tr("交付日期", "Delivery date"), cell: (response) => dateOnly(quoteDeliveryDay(response.latestRevision)) },
     responses.some((response) => response.latestRevision?.paymentTerms) && { key: "terms", label: tr("付款条款", "Payment terms"), cell: (response) => response.latestRevision?.paymentTerms || "—" },
-    responses.some((response) => response.latestRevision?.validUntil) && { key: "valid", label: tr("有效期", "Valid until"), cell: (response) => dateOnly(response.latestRevision?.validUntil) },
+    responses.some((response) => response.latestRevision?.validUntil) && { key: "valid", label: tr("有效期", "Valid until"), cell: (response) => undecided && expired(response) ? <>
+      <span style={{ color: A.danger }} data-testid={`rfq-comparison-expired-${response.supplierId}`}>{tr(`${dateOnly(response.latestRevision?.validUntil)} 已过期`, `Expired ${dateOnly(response.latestRevision?.validUntil)}`)}</span>
+      {canAsk && <AskSupplier kind="still-valid" comparison={comparison} response={response} priceHistory={priceHistory} />}
+    </> : dateOnly(response.latestRevision?.validUntil) },
     { key: "revision", label: tr("报价修订", "Quote revision"), cell: ({ supplierId, latestRevision: revision }) => <div data-testid={`rfq-comparison-revision-${supplierId}`}>
       {revision ? <span className="tabular-nums">{revision.revisionNumber}{revision.submittedAt && <span style={{ color: A.sub }}> · {date(revision.submittedAt)}</span>}</span> : tr("缺少报价修订", "Quote revision missing")}
       {revision?.status && revision.status !== "submitted" && <div className="mt-1"><StatusChip label={localLabel(REVISION_STATUS_LABELS, revision.status, language, revision.statusRaw || tr("未知", "Unknown"))} tone={statusToneOf(revision.status)} /></div>}
@@ -314,12 +320,13 @@ function QuoteTable({ comparison, priceHistory, canAsk, canChoose, chosenId, awa
   );
 }
 
-// Until the award, a drafted request for a better price that a person copies
-// and sends. It says what this supplier quoted, and what it was last ordered
-// from at when that was less; nothing about any other supplier.
-function AskBetterPrice({ comparison, response, priceHistory }: { comparison: RfqSupplierComparison; response: RfqComparisonResponse; priceHistory: ComparisonHistory }) {
+// Until the award, a drafted note that a person copies and sends: a request
+// for a better price, or whether an expired quote still stands. It says what
+// this supplier quoted, and for a better price what it was last ordered from
+// at when that was less; nothing about any other supplier.
+function AskSupplier({ kind, comparison, response, priceHistory }: { kind: "better-price" | "still-valid"; comparison: RfqSupplierComparison; response: RfqComparisonResponse; priceHistory: ComparisonHistory }) {
   const { language } = useI18n();
-  const { exactAmount, quantity } = useComparisonFormat();
+  const { dateOnly, exactAmount, quantity } = useComparisonFormat();
   const rfqNumber = useDocumentNumber("rfq", comparison.rfqId, comparison.rfqNumber);
   const { history, historyKeyOf } = priceHistory;
   const lines = betterPriceLines({
@@ -328,10 +335,12 @@ function AskBetterPrice({ comparison, response, priceHistory }: { comparison: Rf
     money: exactAmount, quantity, unit: (unit, count) => unitLabel(unit, language, Number(count)),
   });
   if (!lines.length) return null;
+  const about = { language, supplierName: response.supplierName || "", rfqNumber, title: comparison.rfqTitle || "", lines };
   return (
     <div className="mt-2">
-      <RfqSupplierMessageButton label={language === "en-US" ? "Ask for a better price" : "请对方再优惠"} testId={`rfq-ask-better-price-${response.supplierId}`}
-        text={rfqBetterPriceText({ language, supplierName: response.supplierName || "", rfqNumber, title: comparison.rfqTitle || "", lines })} />
+      {kind === "better-price"
+        ? <RfqSupplierMessageButton label={language === "en-US" ? "Ask for a better price" : "请对方再优惠"} testId={`rfq-ask-better-price-${response.supplierId}`} text={rfqBetterPriceText(about)} />
+        : <RfqSupplierMessageButton label={language === "en-US" ? "Ask if it still stands" : "问对方是否仍有效"} testId={`rfq-ask-still-valid-${response.supplierId}`} text={rfqStillValidText({ ...about, validUntil: dateOnly(response.latestRevision?.validUntil) })} />}
     </div>
   );
 }
@@ -342,7 +351,7 @@ const canBeAwarded = (response: RfqComparisonResponse) => response.comparisonEli
 function AwardDecisionPanel({ comparison, award, selected, onAward, orderAction, priceHistory }: { comparison: RfqSupplierComparison; award: RfqAwardDecision | null; selected?: RfqComparisonResponse; onAward: (award: RfqAwardDecision) => void; orderAction?: ReactNode; priceHistory: ComparisonHistory }) {
   const { language } = useI18n();
   const tr = (zh: string, en: string) => language === "en-US" ? en : zh;
-  const { date, exactAmount } = useComparisonFormat();
+  const { date, dateOnly, exactAmount, expired } = useComparisonFormat();
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   // What is wrong with the reason, and why the award was refused.
@@ -421,6 +430,7 @@ function AwardDecisionPanel({ comparison, award, selected, onAward, orderAction,
       <span className="text-[15px] font-semibold tabular-nums" style={{ color: A.label }}>{exactAmount(selected.latestRevision?.quotedAmount, selected.latestRevision?.currency)}</span>
     </div>
     {savingsLine(selected)}
+    {expired(selected) && <p className="mt-2 text-xs" style={{ color: A.danger }} data-testid="rfq-award-expired">{tr(`这份报价 ${dateOnly(selected.latestRevision?.validUntil)} 已过期，授标前请先向供应商确认价格。`, `This quote expired on ${dateOnly(selected.latestRevision?.validUntil)}. Check the price with the supplier before you award it.`)}</p>}
     {lowestTotal && !lowestTotal.supplierIds.includes(selected.supplierId) && <p className="mt-2 text-xs text-slate-700" data-testid="rfq-award-not-lowest">{tr(`这不是最低报价总额：${lowestNames} 报价 ${exactAmount(lowestTotal.amount, lowestTotal.currency)}。请在理由中说明选择此报价的原因（如交期、质量或条款）。`, `This is not the lowest quoted total: ${lowestNames} quoted ${exactAmount(lowestTotal.amount, lowestTotal.currency)}. Say in the reason why you chose this quote (for example delivery, quality or terms).`)}</p>}
     <div className="mt-4"><Field label={tr("决定理由", "Decision reason")} required error={reasonProblem}><textarea ref={reasonRef} rows={2} maxLength={2000} value={reason} onChange={(event) => { setReason(event.target.value); setReasonProblem(""); }} style={fieldControlStyle} placeholder={tr("如价格、交期、质量", "For example price, delivery or quality")}/></Field></div>
     {refusal && <div role="alert" data-testid="rfq-award-refusal" className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-rose-700">{refusal.text}{refusal.changed && <button type="button" className={listButtonClass.secondary} onClick={() => window.dispatchEvent(new Event(RFQ_CHANGED_EVENT))}>{tr("刷新", "Refresh")}</button>}</div>}

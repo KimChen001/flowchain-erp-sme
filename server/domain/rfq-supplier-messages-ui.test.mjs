@@ -37,10 +37,24 @@ test('a better price is asked for only before the award, and only about this sup
   const lines = source('src/modules/procurement/rfqBetterPrice.ts')
   const card = source('src/modules/ai-assistant/v2/parts/RfqActionsCard.tsx')
   assert.match(comparison, /const collecting = !award && comparison\.rfqStatus === "collecting_quotes";[\s\S]*canAsk=\{collecting\}/)
-  assert.match(comparison, /\{canAsk && <AskBetterPrice /)
+  assert.match(comparison, /\{canAsk && <AskSupplier kind="better-price" /)
   // An order placed with somebody else is never told to this supplier.
   assert.match(lines, /\.find\(\(fact\) => fact && fact\.supplierId === response\.supplierId\)/)
-  for (const page of [comparison, card]) assert.match(page, /rfqBetterPriceText\(\{ language/)
+  assert.match(comparison, /rfqBetterPriceText\(about\)/)
+  assert.match(card, /rfqBetterPriceText\(\{ language/)
+})
+
+test('an expired quote is marked by the workspace day, can still be awarded, and comes with a note to its supplier', () => {
+  const comparison = source('src/modules/procurement/CanonicalRfqComparisonPage.tsx')
+  const card = source('src/modules/ai-assistant/v2/parts/RfqActionsCard.tsx')
+  assert.match(comparison, /quoteExpired\(response\?\.latestRevision\?\.validUntil, workspaceToday\)/)
+  assert.match(card, /quoteExpired\(response\.latestRevision\?\.validUntil, copy\.workspaceToday\)/)
+  assert.match(detail, /\["open", "collecting_quotes"\]\.includes\(rfqStatus \|\| ""\) && quoteExpired\(quotation\.validity, workspaceToday\)/)
+  // Said, never refused: the date plays no part in whether it can be awarded.
+  assert.match(comparison, /data-testid="record-rfq-award" disabled=\{busy/)
+  assert.doesNotMatch(comparison, /disabled=\{[^}]*expired/)
+  assert.match(comparison, /rfqStillValidText\(\{ \.\.\.about,/)
+  assert.match(card, /rfqStillValidText\(\{ language/)
 })
 
 test('the chosen supplier is marked on the RFQ page, and the page carries no standing notes', () => {

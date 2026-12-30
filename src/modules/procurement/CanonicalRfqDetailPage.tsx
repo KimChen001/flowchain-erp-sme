@@ -20,6 +20,7 @@ import { BackToListLink } from "./BackToListLink";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { quoteDeliveryDay, rfqMoney, rfqQuantity } from "./rfqFormat";
+import { quoteExpired } from "../../../shared/rfq-line-markers.mjs";
 import { RFQ_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { RfqDueDate, RfqInviteSupplier, rfqChangeError } from "./RfqChange";
 import { RfqPurchaseOrderAction, rfqOrderReady } from "./RfqPurchaseOrderAction";
@@ -197,7 +198,7 @@ function SupplierRow({ supplier, quotation, awarded, rfqStatus, currency, index,
   /** Records that this supplier will not quote, or asks it again. */
   answer: ReactNode;
 }) {
-  const { language, locale } = useI18n();
+  const { language, locale, workspaceToday } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const { day, when } = useRfqDates();
   const [open, setOpen] = useState(false);
@@ -215,10 +216,12 @@ function SupplierRow({ supplier, quotation, awarded, rfqStatus, currency, index,
   const hasAuthority = quotation.authorityState === "revision_authoritative";
   const amount = (value: string | number | null | undefined) => money(value, quotation.currency || currency, locale);
   const only = quotation.lines.length === 1 ? quotation.lines[0] : null;
+  // Its order made or the RFQ cancelled, the date no longer matters.
+  const expired = ["open", "collecting_quotes"].includes(rfqStatus || "") && quoteExpired(quotation.validity, workspaceToday);
   // What the supplier gave: a term left blank is left out.
   const terms = ([
     [tr("付款", "Payment"), quotation.paymentTerms],
-    [tr("有效期", "Valid until"), quotation.validity && day(quotation.validity)],
+    [tr("有效期", "Valid until"), !expired && quotation.validity && day(quotation.validity)],
   ] as const).filter(([, value]) => value);
   return <>
     <tr {...rowProps} onClick={(event) => { if (!(event.target as HTMLElement).closest("a,button") && !window.getSelection()?.toString()) setOpen(!open); }}>
@@ -227,6 +230,7 @@ function SupplierRow({ supplier, quotation, awarded, rfqStatus, currency, index,
       <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
         <div className="font-medium">{hasAuthority ? amount(quotation.quotedAmount) : tr("不可用", "Unavailable")}</div>
         {hasAuthority && only && <div className="text-xs" style={{ color: A.sub }}>{amount(only.unitPrice)} / {unitLabel(only.unit, language, 1)}</div>}
+        {expired && quotation.validity && <div className="text-xs" style={{ color: A.danger }} data-testid={`rfq-quote-expired-${supplier.supplierId}`}>{tr(`${day(quotation.validity)} 已过期`, `Expired ${day(quotation.validity)}`)}</div>}
       </td>
       <td className="px-4 py-3">
         <span className="flex items-center justify-between gap-2">

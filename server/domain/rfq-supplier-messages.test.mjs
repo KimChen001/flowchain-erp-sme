@@ -92,6 +92,29 @@ test("the request for a better price says what this supplier quoted, and its own
   assert.match(zh, /：1,200 pcs，报价 £0\.42；上次向您采购的价格是 £0\.38\n- 21977：报价 £1\.10\n/);
 });
 
+// What an expired quote's supplier is asked.
+import { rfqStillValidText } from "../../shared/rfq-supplier-messages.mjs";
+
+test("an expired quote's note asks whether its own prices still stand, without what was last paid", () => {
+  const lines = [{ label: "21977", quantity: "1,200", unit: "pcs", price: "£0.42", lastPrice: "£0.38" }];
+  assert.equal(rfqStillValidText({ language: "en-US", supplierName: "Acme Ltd", rfqNumber: "RFQ-1", title: "Scissors", validUntil: "Dec 20, 2026", lines }), [
+    "Hello Acme Ltd,",
+    "",
+    "Your quote for RFQ-1 (Scissors) was valid until Dec 20, 2026. Do these prices still stand?",
+    "- 21977: 1,200 pcs, quoted at £0.42",
+    "",
+    "If they do, please reply with a new valid-until date. If not, please send your new unit price and delivery date.",
+    "",
+    "Thank you.",
+  ].join("\n"));
+  const zh = rfqStillValidText({ language: "zh-CN", supplierName: "甲公司", rfqNumber: "RFQ-1", validUntil: "2026年12月20日", lines });
+  assert.match(zh, /^甲公司，您好：\n\n您为询价单 RFQ-1 的报价有效期到 2026年12月20日，已经过期。请问下面的价格现在还有效吗？\n- 21977：1,200 pcs，报价 £0\.42\n/);
+  assert.doesNotMatch(zh, /0\.38/);
+  // Our own purchase request's number is never in it, nor RFQ twice.
+  const ours = rfqStillValidText({ language: "en-US", rfqNumber: "RFQ-202612-0001", title: "RFQ for PR-202611-0008", validUntil: "Dec 20, 2026", lines });
+  assert.match(ours, /^Hello,\n\nYour quote for RFQ-202612-0001 was valid/);
+});
+
 test("the decline note thanks the supplier and names no other supplier or price", () => {
   const en = rfqDeclineText({ language: "en-US", supplierName: "Acme Ltd", rfqNumber: "RFQ-1", title: "Scissors" });
   assert.equal(en, "Hello Acme Ltd,\n\nThank you for your quote for RFQ-1 (Scissors). This time we chose another quote. We will keep your offer in mind for future orders.\n\nThank you.");
