@@ -92,12 +92,15 @@ test("the reorder list ranks by order-by date and prints every input, in English
   await expect(rows.nth(1)).toHaveAttribute("data-testid", "reorder-row-RL-A");
   await expect(rows.nth(2)).toHaveAttribute("data-testid", "reorder-row-RL-D");
   const c = page.getByTestId("reorder-row-RL-C");
-  await expect(c.getByTestId("reorder-order-by")).toContainText("Order now");
+  // Due now is the heading over its rows, said once; the others give a day.
+  await expect(page.getByTestId("reorder-group-now")).toHaveText("Order now1");
+  await expect(page.getByTestId("reorder-group-later")).toHaveText("Order later2");
+  await expect(c.getByTestId("reorder-order-by")).toHaveCount(0);
   // The bar reads the position against the reorder point.
   await expect(c.getByTestId("reorder-position")).toContainText("5 pcs");
   await expect(c.getByTestId("reorder-position")).toContainText("15 pcs short");
   await expect(c.getByTestId("reorder-position")).toHaveAttribute("title", "Stock position 5 pcs, reorder point 20 pcs");
-  await expect(page.getByTestId("reorder-list-count")).toHaveText("3 items · 1 to order now");
+  await expect(page.getByTestId("reorder-list-count")).toHaveText("3 items");
   // One line each: a row without notes stays under 64 px. Its figures are not drawn until it is opened.
   expect((await c.boundingBox())!.height).toBeLessThan(64);
   await expect(page.getByTestId("reorder-stock")).toHaveCount(0);
@@ -408,7 +411,7 @@ test("ticked rows open one purchase request with a line each, and their suggesti
 test("the reorder list is available in Chinese and says when nothing needs ordering", async ({ page }) => {
   await open(page, "zh-CN");
   await expect(page.getByRole("heading", { level: 1, name: "补货清单" })).toBeVisible();
-  await expect(page.getByTestId("reorder-row-RL-C")).toContainText("立即下单");
+  await expect(page.getByTestId("reorder-group-now")).toContainText("立即下单");
   await page.getByTestId("reorder-list-method-toggle").click();
   await expect(page.getByTestId("reorder-list-horizon")).toContainText("所有未到货的采购订单行都计入在途");
   // "库存位置（含在途）", never 头寸 (UI review 7).
