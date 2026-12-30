@@ -21,15 +21,17 @@ const SUB_TABS = [
   { id: "analytics", to: "/app/reports/procurement", label: ["Dashboard", "分析看板"] },
   { id: "orders", to: "/app/reports/procurement?view=orders", label: ["Open purchase orders", "未结采购订单"] },
 ] as const;
-// The open purchase orders report's own URL filters: a link with any of them
-// opens that report.
-const ORDER_PARAMS = ["status", "scope", "overdue", "from", "to", "supplier", "currency", "search", "sort", "direction", "hiddenColumns"];
+// The filters only the open purchase orders report has: a link with any of them
+// opens that report. Dates, supplier, currency and a status are the
+// dashboard's too, so picking one there stays on the dashboard; "open" is no
+// status of an order, only the report's scope.
+const ORDER_PARAMS = ["scope", "overdue", "search", "supplierId", "sort", "direction", "hiddenColumns"];
 
 export default function ReportsPanel({ onNavigate, onAskAbout, initialView = "overview" }: ReportsPanelProps) {
   const [params] = useSearchParams();
   const { language } = useI18n();
   const openOrders = initialView === "procurement" && !params.has("savedView") && params.get("view") !== "analytics"
-    && (params.get("view") === "orders" || ORDER_PARAMS.some(name => params.has(name)));
+    && (params.get("view") === "orders" || params.get("status") === "open" || ORDER_PARAMS.some(name => params.has(name)));
   if (initialView === "library") return <ReportLibraryV2 />;
   const current = openOrders ? "orders" : "analytics";
   return <div className="space-y-4">
