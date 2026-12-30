@@ -106,9 +106,15 @@ test("a manager records a draft, activates it and adds the signed file; Ending s
   await expect(page.getByTestId("contract-activate-start")).toHaveValue(plus(-10));
   await page.getByTestId("contract-activate-confirm").click();
   await expect(page.getByTestId("contract-header").getByTestId("contract-state-chip")).toHaveText("Ending soon");
-  await expect(page.getByTestId("contract-key-date-line")).toContainText("Ends");
+  // The dates stand once, among the facts, with the reminder under the one it counts to.
+  await expect(page.getByTestId("contract-facts")).toContainText("Reminder 60 days before");
   await expect(page.getByTestId("contract-action-activate")).toHaveCount(0);
+  // Renewing is the next step; ending it early is in the menu.
+  await expect(page.getByTestId("contract-action-renew")).toBeVisible();
+  await expect(page.getByTestId("contract-action-terminate")).toBeHidden();
+  await page.getByTestId("contract-more").locator("summary").click();
   await expect(page.getByTestId("contract-action-terminate")).toBeVisible();
+  await page.keyboard.press("Escape");
 
   // A signed PDF, uploaded, listed and downloadable.
   await page.getByTestId("contract-file-input").setInputFiles({ name: "signed-agreement.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n") });
@@ -118,6 +124,8 @@ test("a manager records a draft, activates it and adds the signed file; Ending s
   expect((await download).suggestedFilename()).toBe("signed-agreement.pdf");
   // History: readable action names, newest first, never the stored codes.
   const history = page.getByTestId("contract-history");
+  await expect(history).toContainText("File added");
+  await page.getByTestId("contract-history-toggle").click();
   await expect(history.getByTestId("contract-history-entry")).toHaveCount(3);
   await expect(history.getByTestId("contract-history-entry").first()).toContainText("File added");
   await expect(history).toContainText("Activated");
@@ -192,8 +200,8 @@ test("the contract pages read in Chinese", async ({ page }) => {
 
   await page.goto(`/app/contracts/${contract.id}`);
   await expect(page.getByTestId("contract-header").getByTestId("contract-state-chip")).toHaveText("通知截止将至");
-  await expect(page.getByTestId("contract-dates")).toContainText("自动续约");
-  await expect(page.getByTestId("contract-dates")).toContainText("30 天");
+  await expect(page.getByTestId("contract-facts")).toContainText("自动续约");
+  await expect(page.getByTestId("contract-facts")).toContainText("到期前 30 天");
   await expect(page.getByTestId("contract-notice-deadline")).toBeVisible();
   await expect(page.getByTestId("contract-history")).toContainText("已生效");
   await expect(page.getByTestId("contract-action-renew")).toHaveText("续约");
@@ -213,12 +221,13 @@ test("a change made meanwhile is refused and offered for reload", async ({ page 
   // Someone else changes it after the page loaded.
   const changed = await page.request.patch(`/api/contracts/${contract.id}`, { headers, data: { expectedVersion: contract.version, notes: "Changed elsewhere" } });
   expect(changed.status()).toBe(200);
+  await page.getByTestId("contract-more").locator("summary").click();
   await page.getByTestId("contract-action-terminate").click();
   await page.getByTestId("contract-terminate-reason").fill("Supplier closed the plant");
   await page.getByTestId("contract-terminate-confirm").click();
   await expect(page.getByTestId("contract-action-error")).toContainText("This contract was changed by someone else. Reload it to see the latest version.");
   await page.getByTestId("contract-reload").click();
-  await expect(page.getByTestId("contract-terms")).toContainText("Changed elsewhere");
+  await expect(page.getByTestId("contract-notes")).toContainText("Changed elsewhere");
   await expect(page.getByTestId("contract-action-error")).toHaveCount(0);
 });
 

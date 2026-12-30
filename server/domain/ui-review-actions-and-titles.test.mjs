@@ -68,9 +68,11 @@ test("Today says when nothing changed today and words units in the interface lan
   assert.match(copy, /changesNone: "今天没有更改"/);
 });
 
-test("contract detail actions are keyed", () => {
+// They were an array and needed keys; now each stands in its place on the page.
+test("contract detail actions are written out, not an unkeyed array", () => {
   const source = read("src/modules/contracts/ContractDetailPage.tsx");
-  assert.match(source, /<button key=\{testId\} type="button" data-testid=\{testId\}/);
+  assert.doesNotMatch(source, /actions\.push\(/);
+  for (const action of ["activate", "renew", "edit", "terminate", "delete", "add-file"]) assert.match(source, new RegExp(`data-testid="contract-action-${action}"`));
 });
 
 test("detail page titles are one H1 in the shared page-title style", () => {

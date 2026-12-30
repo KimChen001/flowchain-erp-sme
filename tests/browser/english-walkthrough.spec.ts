@@ -148,9 +148,10 @@ test("the walkthrough's contracts: notice due and ending soon on Ending soon, ea
   await expect(page.getByTestId("contracts-count")).toHaveText("3 contracts, 3 shown");
   await expect(page.getByTestId("contract-row").filter({ hasText: "CT-DE000003" }).getByTestId("contract-state-chip")).toHaveText("Active");
   await page.goto("/app/contracts/LOCAL-DEMO-CT-002");
-  await expect(page.getByTestId("contract-dates")).toContainText("Renews automatically");
+  await expect(page.getByTestId("contract-facts")).toContainText("Renews automatically");
   await expect(page.getByTestId("contract-history")).toContainText("Activated");
-  await expect(page.getByTestId("contract-renewals")).toContainText("No renewal recorded.");
+  // Nothing renewed it, so nothing is said about renewals.
+  await expect(page.getByTestId("contract-renewals")).toHaveCount(0);
 });
 
 test("variance types show as labels, not stored codes", async ({ page }) => {
