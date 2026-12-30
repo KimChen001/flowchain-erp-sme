@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
-import { A, Card } from "../../components/ui";
+import { A, Modal } from "../../components/ui";
 import { apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { exportWorkbookSheets } from "../../lib/excel/excelWorkbookService";
 import { useI18n } from "../../i18n/I18n";
+import { listButtonClass } from "../../components/ui/listLayout";
 
 // The supplier reply outcome export (GET /api/admin/supplier-reply-export,
 // server/services/supplier-reply-export.mjs): one sheet of replies with their
@@ -12,8 +13,9 @@ import { useI18n } from "../../i18n/I18n";
 // source. Column names are codes, the same in both languages, so a script
 // reads any export. Reply text and notes come only from a public-data
 // workspace (DD-7). A third sheet, About, says what the export holds and
-// whether a sheet was cut. Shown to people with settings.export.read and
-// procurement.purchase_order.read, the two the server checks.
+// whether a sheet was cut. A dialog of the report library, offered to people
+// with settings.export.read and procurement.purchase_order.read, the two the
+// server checks.
 
 type ExportAnswer = {
   window: { from: string; to: string };
@@ -28,8 +30,7 @@ type ExportAnswer = {
 type Pair = readonly [english: string, chinese: string];
 
 const COPY = {
-  title: ["Supplier reply export", "供应商回复导出"],
-  intro: ["One row per supplier reply, and a second sheet of promised-date changes.", "每条供应商回复一行，第二个工作表列出承诺日期修改。"],
+  title: ["Export supplier replies", "导出供应商回复"],
   privacy: ["Codes, ids and dates only. Names and written text are included on public-data workspaces only.", "只含代码、编号和日期。名称和文字内容只在公开数据工作区导出。"],
   from: ["From", "开始日期"],
   to: ["To", "结束日期"],
@@ -53,7 +54,7 @@ const ERRORS: Record<string, Pair> = {
 
 const field = "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm";
 
-export default function SupplierReplyExport() {
+export function SupplierReplyExport({ onClose }: { onClose: () => void }) {
   const { language } = useI18n();
   const zh = language === "zh-CN";
   const say = (pair: Pair) => pair[zh ? 1 : 0];
@@ -93,26 +94,27 @@ export default function SupplierReplyExport() {
     }
   }
 
+  const day = (label: Pair, value: string, onChange: (value: string) => void, testId: string, bounds: { min?: string; max?: string }) => (
+    <label className="grid gap-1 text-sm">
+      <span className="font-medium">{say(label)}</span>
+      <input type="date" data-testid={testId} className={field} value={value} {...bounds} onChange={(event) => onChange(event.target.value)} />
+    </label>
+  );
   return (
-    <Card className="p-5" data-testid="supplier-reply-export">
-      <h2 className="text-[15px] font-semibold">{say(COPY.title)}</h2>
-      <p className="mt-1 max-w-3xl text-sm text-slate-500">{say(COPY.intro)}</p>
-      <p className="mt-1 max-w-3xl text-sm text-slate-500">{say(COPY.privacy)}</p>
-      <div className="mt-3 flex flex-wrap items-end gap-3">
-        <label className="grid gap-1 text-sm">
-          <span className="font-medium">{say(COPY.from)}</span>
-          <input type="date" aria-label={say(COPY.from)} data-testid="supplier-reply-export-from" className={field} value={from} max={to || undefined} onChange={(event) => setFrom(event.target.value)} />
-        </label>
-        <label className="grid gap-1 text-sm">
-          <span className="font-medium">{say(COPY.to)}</span>
-          <input type="date" aria-label={say(COPY.to)} data-testid="supplier-reply-export-to" className={field} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} />
-        </label>
-        <button type="button" data-testid="supplier-reply-export-run" disabled={busy} onClick={run} className="inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ background: A.blue }}>
-          <Download size={15} />{say(busy ? COPY.exporting : COPY.export)}
-        </button>
+    <Modal open onClose={onClose} title={say(COPY.title)} width={480} footer={
+      <button type="button" data-testid="supplier-reply-export-run" disabled={busy} onClick={run} className={listButtonClass.primary}>
+        <Download size={15} />{say(busy ? COPY.exporting : COPY.export)}
+      </button>
+    }>
+      <div data-testid="supplier-reply-export">
+        <div className="grid grid-cols-2 gap-3">
+          {day(COPY.from, from, setFrom, "supplier-reply-export-from", { max: to || undefined })}
+          {day(COPY.to, to, setTo, "supplier-reply-export-to", { min: from || undefined })}
+        </div>
+        <p className="mt-2 text-xs" style={{ color: A.sub }}>{say(COPY.defaultWindow)}</p>
+        <p className="mt-1 text-xs" style={{ color: A.sub }}>{say(COPY.privacy)}</p>
+        {status && <p role="status" className="mt-3 text-sm" style={{ color: status.tone === "error" ? A.red : status.tone === "warn" ? A.orange : A.green }}>{status.text}</p>}
       </div>
-      <p className="mt-2 text-xs text-slate-500">{say(COPY.defaultWindow)}</p>
-      {status && <p role="status" className="mt-2 text-sm" style={{ color: status.tone === "error" ? A.red : status.tone === "warn" ? A.orange : A.green }}>{status.text}</p>}
-    </Card>
+    </Modal>
   );
 }

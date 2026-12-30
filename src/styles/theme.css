@@ -532,6 +532,8 @@ th { text-wrap-style: balance; }
 a.fc-link-line:hover { background: #f7f9fc; }
 a.fc-link-line:active { background: #eef2f8; }
 div.fc-link-line { grid-template-columns: 8px minmax(0, 1fr) auto; min-height: 44px; }
+/* Among lines that open, one that does not keeps the width of their arrow. */
+.fc-task-list:has(a.fc-link-line) > li > div.fc-link-line { grid-template-columns: 8px minmax(0, 1fr) auto 16px; }
 .fc-link-icon { display: flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 9px; background: #eff6ff; color: #2563eb; }
 .fc-link-dot { width: 8px; height: 8px; border-radius: 999px; }
 .fc-link-go { color: #94a3b8; transition: translate 200ms cubic-bezier(0.2, 0.8, 0.2, 1), color 160ms ease; }
