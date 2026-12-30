@@ -8,6 +8,7 @@ import type { GlobalSearchResult } from "../components/search/searchKinds";
 import { FadeIn, PageSkeleton, PageTransition } from "../components/motion/Motion";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { usePlaceMemory } from "../components/navigation/usePlaceMemory";
 import { Toaster } from "sonner";
 import {
   AlertTriangle,
@@ -416,6 +417,8 @@ export default function FlowChainApp() {
       return null;
     }
   });
+  const mainRef = useRef<HTMLElement | null>(null);
+  usePlaceMemory(mainRef, Boolean(user));
 
   useEffect(() => {
     const refreshExperiments = () =>
@@ -480,6 +483,9 @@ export default function FlowChainApp() {
   }, [mobileNavOpen]);
 
   const activeRoute = routeByPath(location.pathname);
+  // A record named by its own address is in focus only while that address is
+  // shown: back on the list, the list must not open the record again.
+  const pageFocus = searchFocus?.source === "detailUrl" && !(activeRoute?.entityIdParam && entityIdForRoutePath(activeRoute, location.pathname) === searchFocus.entityId) ? null : searchFocus;
   const active = activeRoute?.id || "not-found";
   const activeModule = activeRoute?.moduleId || "overview";
   // The record a detail page's address names, for the assistant when the page
@@ -943,7 +949,7 @@ export default function FlowChainApp() {
     sales: (
       <SalesDemandPage
         initialView={activeView as any}
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
         onOpenAi={() => setAiOpenSignal(Date.now())}
       />
@@ -952,7 +958,7 @@ export default function FlowChainApp() {
     inventory: activeView === "bins" ? <BinListPage /> : (
       <InventoryPanel
         initialView={activeView as any}
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
       />
@@ -962,7 +968,7 @@ export default function FlowChainApp() {
       <ProcurementPanel
         view="requests"
         intent={purchaseIntent}
-        focus={searchFocus}
+        focus={pageFocus}
         onOpenRfq={() => navigateTo("procurement:rfq")}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
@@ -971,14 +977,14 @@ export default function FlowChainApp() {
     purchasing: (
       <ProcurementPanel
         view="orders"
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
       />
     ),
     rfq: (
       <ProcurementPanel
         view="rfq"
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
       />
@@ -1004,7 +1010,7 @@ export default function FlowChainApp() {
       <ProcurementPanel
         view={activeView as any}
         intent={purchaseIntent}
-        focus={searchFocus}
+        focus={pageFocus}
         onOpenRfq={() => navigateTo("procurement:rfq")}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
@@ -1013,7 +1019,7 @@ export default function FlowChainApp() {
     srm: (
       <SrmPage
         initialView={activeView as any}
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
       />
@@ -1021,7 +1027,7 @@ export default function FlowChainApp() {
     "master-data": (
       <MasterDataPage
         initialView={activeView as any}
-        focus={searchFocus}
+        focus={pageFocus}
         onNavigate={navigateTo}
         onActiveContextChange={setAiActiveContext}
       />
@@ -1437,6 +1443,7 @@ export default function FlowChainApp() {
           <main
             className="flex-1 overflow-auto p-3 pb-20 sm:p-6 sm:pb-24"
             data-testid="app-main"
+            ref={mainRef}
           >
             {localStatus?.publicData && (
               <div className={`mx-auto w-full ${contentMaxWidthClass}`}>

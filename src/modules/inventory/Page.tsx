@@ -21,6 +21,7 @@ import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { useReorderListCopy } from "./reorderListCopy";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 type Item = {
   id?: string;
@@ -309,17 +310,17 @@ export default function InventoryPage({
   const [reorderList, setReorderList] = useState<{ rows?: unknown[]; notJudged?: unknown[] } | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [selectedSku, setSelectedSku] = useState(focus?.entityId || "");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
   // Movements are searched on the server (there can be tens of thousands),
   // a moment after the person stops typing.
-  const [movementQuery, setMovementQuery] = useState("");
+  const [movementQuery, setMovementQuery] = usePlaceState("movementQuery", "");
   // Each load takes the next number; only the latest may show its rows, so a
   // slow earlier response never replaces a newer one.
   const loadRequest = useRef(0);
-  const [warehouse, setWarehouse] = useState("");
-  const [stockStatus, setStockStatus] = useState("");
-  const [movementType, setMovementType] = useState("");
-  const [status, setStatus] = useState("");
+  const [warehouse, setWarehouse] = usePlaceState("warehouse", "");
+  const [stockStatus, setStockStatus] = usePlaceState("stockStatus", "");
+  const [movementType, setMovementType] = usePlaceState("movementType", "");
+  const [status, setStatus] = usePlaceState("status", "");
   const [facets, setFacets] = useState<MovementFacets | null>(null);
   const canOpenRoute = useRouteAvailability();
   const detailRef = useRef<HTMLDivElement>(null);
@@ -361,7 +362,7 @@ export default function InventoryPage({
     .toString();
   // The movement page goes back to 1 whenever the filters or search change.
   const movementFilterKey = [queryString, movementQuery, movementType, warehouse].join("|");
-  const [movementPageState, setMovementPageState] = useState({ key: movementFilterKey, page: 1 });
+  const [movementPageState, setMovementPageState] = usePlaceState("movementPageState", { key: movementFilterKey, page: 1 });
   const movementPage = movementPageState.key === movementFilterKey ? movementPageState.page : 1;
   const setMovementPage = (page: number) => setMovementPageState({ key: movementFilterKey, page });
   const load = () => {

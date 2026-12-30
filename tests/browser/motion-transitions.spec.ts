@@ -116,3 +116,59 @@ test("with reduced motion, navigation and drawers do not move", async ({ page })
   await reportMenu(page, /调整当前视图|Customize view/);
   await expect(page.getByTestId("dashboard-configuration")).toHaveCSS("animation-name", "none");
 });
+
+// Back on a list, the reader finds the search, the scroll position and the row
+// that was opened; a tab or the menu starts the list anew.
+test("a list is shown where it was left, by the browser's Back and by the record's own link", async ({ page }) => {
+  await signIn(page);
+  await page.setViewportSize({ width: 1010, height: 420 });
+  await page.goto("/app/master-data/items");
+  const main = page.getByTestId("app-main");
+  const rows = main.locator("tbody > tr");
+  const search = main.getByRole("textbox").first();
+  await expect(rows.nth(1)).toBeVisible();
+  await search.fill("-");
+  const count = await rows.count();
+  expect(count).toBeGreaterThan(1);
+  const row = rows.nth(count - 1);
+  const opened = row.getByRole("link").or(row.getByRole("button")).first();
+  const name = (await opened.innerText()).trim();
+  await main.evaluate((element) => { element.scrollTop = 160; });
+  await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThan(80);
+
+  for (const way of ["browser", "link"]) {
+    await opened.click();
+    await expect(page).toHaveURL(/\/app\/master-data\/items\/./);
+    await expect(rows.filter({ hasText: name })).toHaveCount(0);
+    await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBe(0);
+    if (way === "browser") await page.goBack();
+    else await main.getByRole("button", { name: /^(Back to items|返回物料)$/ }).click();
+    await expect(page).toHaveURL(/\/app\/master-data\/items$/);
+    await expect(main.locator(".fc-row-return")).toContainText(name);
+    await expect(search).toHaveValue("-");
+    await expect.poll(() => main.evaluate((element) => element.scrollTop)).toBeGreaterThan(80);
+    await expect(main.locator(".fc-row-return")).toHaveCount(0);
+  }
+
+  // The page's tab is a new start.
+  await opened.click();
+  await expect(page).toHaveURL(/\/app\/master-data\/items\/./);
+  await page.getByTestId("module-subnav").getByRole("link").first().click();
+  await expect(rows.nth(1)).toBeVisible();
+  await expect(search).toHaveValue("");
+  expect(await main.evaluate((element) => element.scrollTop)).toBe(0);
+});
+
+test("the browser's Back from a supplier shows the supplier list, not the supplier again", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/app/master-data/suppliers");
+  const main = page.getByTestId("app-main");
+  await main.locator("tbody > tr").first().getByRole("button").or(main.locator("tbody > tr").first().getByRole("link")).first().click();
+  await expect(page.getByTestId("supplier-detail-header")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/app\/master-data\/suppliers$/);
+  await expect(page.getByTestId("supplier-detail-header")).toHaveCount(0);
+  await expect(main.locator(".fc-row-return")).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByTestId("supplier-detail-header")).toHaveCount(0);
+});
