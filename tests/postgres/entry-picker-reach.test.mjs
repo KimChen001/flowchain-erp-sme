@@ -120,6 +120,10 @@ test('the entry forms reach the 201st item, the 101st order and the 2,001st cust
     const customerForm = await call(prisma, '/api/finance/entry-data?side=customer')
     assert.deepEqual(customerForm.body.postedShipments.map((row) => row.shipmentNumber), ['DN-ER-1'])
     assert.equal(customerForm.body.receivingDocuments, undefined)
+    // The list comes without lines; the chosen shipment brings its own.
+    assert.equal(customerForm.body.postedShipments[0].lines, undefined)
+    const chosen = await call(prisma, '/api/finance/entry-data?side=customer&shipment=ER-SHIP')
+    assert.deepEqual(chosen.body.postedShipments.map((row) => row.lines.map((line) => Number(line.remainingQuantity))), [[2]])
   } finally {
     await prisma.$disconnect()
   }

@@ -39,7 +39,7 @@ import { PREVIEW_CUSTOMER_INVOICE_STATUSES, PRINTABLE_CUSTOMER_INVOICE_STATUSES 
 // approved (to check before issuing).
 const documentStatuses: readonly string[] = [...PREVIEW_CUSTOMER_INVOICE_STATUSES, ...PRINTABLE_CUSTOMER_INVOICE_STATUSES];
 import { formatCalendarDay, formatDateTimeInTimeZone, formatQuantity, todayInTimeZone } from "../../lib/format";
-import { LoadingList, LoadingRecord } from "../../components/ui/loading";
+import { LoadingLines, LoadingList, LoadingRecord } from "../../components/ui/loading";
 
 type Capability = { enabled?: boolean; maturity?: string; reason?: string };
 type Invoice = {
@@ -113,7 +113,8 @@ type EntryData = {
     // Something is left to invoice; the invoices (drafts included) already on it.
     invoiceable?: boolean;
     invoices?: InvoiceRef[];
-    lines: Array<{
+    // Absent in the list to choose from; read once the shipment is chosen.
+    lines?: Array<{
       id: string;
       sku: string;
       itemName: string;
@@ -844,10 +845,10 @@ function NewInvoice() {
   // Opened from a sales order (?salesOrder=) or a shipment (?shipment=), the
   // server reads that order's or shipment's posted shipments, however old;
   // otherwise the newest with something left to invoice.
-  // `keep`: the shipment already chosen, kept when the wider list leaves it out.
+  // `keep`: the shipment already chosen, kept with its lines in the wider list.
   const loadEntry = useCallback((filter: Record<string, string>, keep?: EntryData["postedShipments"][number]) => {
     void apiJson<EntryData>(`/api/finance/entry-data?${new URLSearchParams({ side: "customer", ...filter })}`)
-      .then((next) => setEntry(keep && !next.postedShipments.some((row) => row.id === keep.id) ? { ...next, postedShipments: [keep, ...next.postedShipments] } : next))
+      .then((next) => setEntry(keep ? { ...next, postedShipments: [keep, ...next.postedShipments.filter((row) => row.id !== keep.id)] } : next))
       .catch((reason) => setLoadError(apiErrorView(reason, language, LOAD_FAILED)));
   }, [language]);
   useEffect(() => {
@@ -858,7 +859,7 @@ function NewInvoice() {
   // Each line starts at what is shipped and not yet on an invoice; a line
   // with nothing left starts empty and is not invoiced.
   const leftToInvoice = (row: EntryData["postedShipments"][number]) =>
-    Object.fromEntries(row.lines.map((line) => {
+    Object.fromEntries((row.lines || []).map((line) => {
       const left = Number(line.remainingQuantity ?? line.postedQuantity);
       return [line.id, left > 0 ? String(left) : ""];
     }));
@@ -896,6 +897,25 @@ function NewInvoice() {
       }
     }
   }, [entry]);
+  const chosen = useRef("");
+  const chooseShipment = (id: string) => {
+    const next = entry?.postedShipments.find((row) => row.id === id);
+    chosen.current = next?.id || "";
+    setShipmentId(chosen.current);
+    setQuantities(next ? leftToInvoice(next) : {});
+    setTaxes({});
+    setServerIssues(noIssues());
+    setFailure(null);
+    if (!next || next.lines) return;
+    void apiJson<EntryData>(`/api/finance/entry-data?${new URLSearchParams({ side: "customer", shipment: id })}`)
+      .then((read) => {
+        // No longer posted, or invoiced meanwhile: its lines have nothing left.
+        const full = read.postedShipments[0] || { ...next, lines: [] };
+        setEntry((current) => current && { ...current, postedShipments: current.postedShipments.map((row) => (row.id === id ? full : row)) });
+        if (chosen.current === id) setQuantities(leftToInvoice(full));
+      })
+      .catch((reason) => { if (chosen.current === id) setFailure(apiErrorView(reason, language, LOAD_FAILED)); });
+  };
   const shipment = useMemo(
     () => entry?.postedShipments.find((row) => row.id === shipmentId),
     [entry, shipmentId],
@@ -959,11 +979,11 @@ function NewInvoice() {
   const lineText = (lineId: string, key?: string) => {
     if (!key) return null;
     if (key === "quantityOver") {
-      const line = shipment?.lines.find((row) => row.id === lineId);
+      const line = shipment?.lines?.find((row) => row.id === lineId);
       return say("quantityOver", { left: line ? quantityText(line.remainingQuantity ?? line.postedQuantity, line.unit) : "" });
     }
     if (key === "quantityOverReturned") {
-      const line = shipment?.lines.find((row) => row.id === lineId);
+      const line = shipment?.lines?.find((row) => row.id === lineId);
       return say("quantityOverReturned", { left: quantityText(serverIssues.lines[lineId]?.left, line?.unit) });
     }
     return key in FORM_COPY ? say(key as FormCopyKey) : key;
@@ -1134,13 +1154,7 @@ function NewInvoice() {
               empty={say("chooseShipment")}
               value={shipmentId}
               options={choices.map((row) => ({ value: row.id, label: row.shipmentNumber, detail: [row.salesOrderNumber, row.customerName, row.currency].filter(Boolean).join(" · "), chosen: `${row.shipmentNumber} · ${row.customerName}` }))}
-              onChange={(option) => {
-                const next = entry.postedShipments.find((row) => row.id === option?.value);
-                setShipmentId(next?.id || "");
-                setQuantities(next ? leftToInvoice(next) : {});
-                setTaxes({});
-                setServerIssues(noIssues());
-              }}
+              onChange={(option) => chooseShipment(option?.value || "")}
               required
               error={text(fieldIssue("shipment"))}
               hint={choices.length ? undefined : say("noShipments")}
@@ -1162,7 +1176,8 @@ function NewInvoice() {
 
       <FormPart open={Boolean(shipment)}><FormSection title={say("lines")} description={say("linesIntro")}>
         <div className="space-y-3">
-          {shipment?.lines.map((line, index) => {
+          {shipment && !shipment.lines && !failure && <LoadingLines lines={4} />}
+          {shipment?.lines?.map((line, index) => {
             const whole = lineText(line.id, lineIssue(line.id, "line"));
             return (
               <FormLineCard key={line.id} label={lineLabel(index)} testId="customer-invoice-line">

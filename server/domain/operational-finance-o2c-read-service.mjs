@@ -935,10 +935,11 @@ export function createOperationalFinanceO2cReadService({
     const shipmentViews = shipments.map(shipmentView);
     return {
       // Opened from an order or a shipment: all of its posted shipments, each
-      // saying what is left. Otherwise only those with something left.
+      // saying what is left. Otherwise only those with something left; the
+      // form reads the lines of the one chosen (?shipment=).
       postedShipments: focused
         ? shipmentViews
-        : shipmentViews.filter((row) => row.invoiceable),
+        : shipmentViews.filter((row) => row.invoiceable).map(({ lines, ...row }) => (formOnly ? row : { ...row, lines })),
       // The order or shipment the form was opened from (the endpoint is shared
       // with the supplier side, hence the long name).
       customerInvoiceSource: {
