@@ -449,9 +449,9 @@ test("a reader of one warehouse gets nothing checked against the whole item's re
   await expect(page.getByTestId("reorder-list-page").locator(ROWS)).toHaveCount(0);
 });
 
-test("the inventory warnings page links to the reorder list", async ({ page }) => {
+test("the balances' Items to reorder card opens the reorder list", async ({ page }) => {
   await open(page);
-  await page.goto("/app/inventory/warnings");
-  await page.getByTestId("inventory-warnings-reorder-link").click();
+  await page.goto("/app/inventory/stock");
+  await page.getByTestId("inventory-stock-cards").getByRole("link").nth(1).click();
   await expect(page).toHaveURL(/\/app\/inventory\/reorder$/);
 });

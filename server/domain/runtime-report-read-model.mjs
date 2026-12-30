@@ -178,7 +178,7 @@ const metricDefinitions = {
   // stock-signals.mjs), not a mix of shelf and position statuses (design audit
   // L3-07, L6-06): the reorder list's "order now" is its own figure, "Items to
   // reorder", in Needs attention, as on Today.
-  low_stock_sku: ['Below safety stock (on hand)', 'inventory_balances', 'number', 'SKUs whose stock on hand is under their safety stock, whether or not orders are coming, as the inventory warnings count them. Items to reorder by stock position are counted apart, as on the reorder list.', '/app/inventory/warnings?signal=below_safety'],
+  low_stock_sku: ['Below safety stock (on hand)', 'inventory_balances', 'number', 'SKUs whose stock on hand is under their safety stock, whether or not orders are coming, as the inventory balances count them. Items to reorder by stock position are counted apart, as on the reorder list.', '/app/inventory/stock?signal=below_safety'],
 }
 
 // A KPI's drill-through filter for the report's own detail rows: each value

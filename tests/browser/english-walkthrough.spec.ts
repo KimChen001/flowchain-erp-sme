@@ -28,7 +28,6 @@ const ROUTES = [
   "/app/procurement/three-way-match",
   "/app/inventory/stock",
   "/app/inventory/movements",
-  "/app/inventory/warnings",
   "/app/sales/orders",
   "/app/master-data/items",
   "/app/master-data/item-suppliers",

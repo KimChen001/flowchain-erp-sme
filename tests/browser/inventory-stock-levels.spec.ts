@@ -54,12 +54,32 @@ test("the balances and warnings pages judge an item on its stock over every loca
     await expect(row).not.toContainText(BELOW_SAFETY);
   }
 
+  // What needs a person: the old warnings address opens the balances so filtered.
   await page.goto("/app/inventory/warnings");
+  await expect(page).toHaveURL(/\/app\/inventory\/stock\?signal=attention$/);
   const warned = page.locator("main tbody tr");
   await expect(warned).toHaveCount(2);
   await expect(warned.filter({ hasText: "SEAL-400" })).toContainText(REPLENISH);
   await expect(warned.filter({ hasText: "LAMP-200" })).toContainText(COVERED);
-  // One item to reorder, as on the reorder list; one shelf below safety stock, covered.
-  const cards = page.getByTestId("inventory-warning-cards");
+  // One item to reorder, as on the reorder list; one shelf below safety stock,
+  // covered, and its card leaves that one row.
+  const cards = page.getByTestId("inventory-stock-cards");
   await expect(cards).toContainText(/Items to reorder\s*1|1\s*Items to reorder|待补货物料\s*1|1\s*待补货物料/);
+  await expect(cards.getByRole("link").nth(1)).toHaveAttribute("href", "/app/inventory/reorder");
+  await cards.getByRole("link").nth(2).click();
+  await expect(page).toHaveURL(/signal=below_safety$/);
+  await expect(warned).toHaveCount(1);
+  await expect(warned).toContainText("LAMP-200");
+  // The same two from the filter, without an address.
+  await page.goto("/app/inventory/stock");
+  await expect(warned).toHaveCount(4);
+  const status = page.locator('select:has(option[value="attention"])');
+  await status.selectOption("attention");
+  await expect(warned).toHaveCount(2);
+  await expect(page).toHaveURL(/signal=attention$/);
+  // One choice, and one button that clears it.
+  await page.getByRole("button", { name: /^(Reset|重置)$/ }).click();
+  await expect(page).toHaveURL(/\/app\/inventory\/stock$/);
+  await expect(status).toHaveValue("");
+  await expect(warned).toHaveCount(4);
 });
