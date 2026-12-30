@@ -19,9 +19,9 @@ export function addCalendarDays(day, days) {
   return date.toISOString().slice(0, 10)
 }
 
-// Values a handoff computed carry a reference to it: the assistant's, or the
-// reorder list's. Values from elsewhere stay generic.
-const HANDOFF_REF_PREFIX = Object.freeze({ ai_assistant: 'assistant', reorder_list: 'reorder_list' })
+// Values a handoff computed carry a reference to it: the assistant's, the
+// reorder list's, or the earlier order or request it copies. Values from elsewhere stay generic.
+const HANDOFF_REF_PREFIX = Object.freeze({ ai_assistant: 'assistant', reorder_list: 'reorder_list', earlier_document: 'earlier_document' })
 // The assistant says where its quantity and reason came from (quantityFrom,
 // reasonFrom): the user's words in the chat, or the reorder list.
 const QUANTITY_REFS = Object.freeze({ user: 'quantity', reorder_list: 'reorder_quantity' })
@@ -203,22 +203,24 @@ export function planPurchaseRequestPrefill({ query = {}, item = {}, suppliers = 
 // Several reorder list rows in one request (design audit L3-24): one `line`
 // query value per row, item~quantity~supplier~shortfall. The shortfall is
 // given only when the quantity was raised to the supplier's minimum, so the
-// form labels it as that minimum (quantityFrom=supplier_minimum). At most
+// form labels it as that minimum (quantityFrom=supplier_minimum). A copied
+// line adds its unit, so its number is never read in another one. At most
 // PREFILL_LINES_MAX lines; the form plans each one as it plans a single line.
 export const PREFILL_LINES_MAX = 50
 const clean = (value) => text(value).replace(/~/g, '')
-export function prefillLineValue({ itemId, quantity, supplierId, shortfall } = {}) {
-  return [itemId, quantity, supplierId, shortfall].map((value) => (value === null || value === undefined ? '' : clean(value))).join('~')
+export function prefillLineValue({ itemId, quantity, supplierId, shortfall, unit } = {}) {
+  const parts = unit ? [itemId, quantity, supplierId, shortfall, unit] : [itemId, quantity, supplierId, shortfall]
+  return parts.map((value) => (value === null || value === undefined ? '' : clean(value))).join('~')
 }
 export function parsePrefillLines(values = []) {
   const seen = new Set()
   const lines = []
   for (const value of values) {
     if (lines.length >= PREFILL_LINES_MAX) break
-    const [itemId = '', quantity = '', supplierId = '', shortfall = ''] = text(value).split('~').map(text)
+    const [itemId = '', quantity = '', supplierId = '', shortfall = '', unit = ''] = text(value).split('~').map(text)
     if (!itemId || seen.has(itemId)) continue
     seen.add(itemId)
-    lines.push({ itemId, quantity: positive(quantity) === null ? '' : quantity, supplierId, shortfall: positive(shortfall) === null ? '' : shortfall })
+    lines.push({ itemId, quantity: positive(quantity) === null ? '' : quantity, supplierId, shortfall: positive(shortfall) === null ? '' : shortfall, ...(unit ? { unit } : {}) })
   }
   return lines
 }

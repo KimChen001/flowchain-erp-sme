@@ -603,6 +603,35 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
   expect(cancelled.ok()).toBeTruthy();
 });
 
+test("an order is copied to a new one: customer, items, quantities and prices, no date, nothing saved until asked", async ({ page, request }) => {
+  const login = await request.post("/api/auth/login", { data: { email: "kim@example.com", name: "Kim", company: "Browser Company" } });
+  const session = await login.json();
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem("flowchain:auth-token", token);
+    localStorage.setItem("flowchain:current-user", JSON.stringify(user));
+  }, session);
+  const headers = { Authorization: `Bearer ${session.token}` };
+  const created = await request.post("/api/sales/orders", {
+    headers,
+    data: { customerId: "CUST-PW-ID", currency: "USD", promisedDate: "2027-03-01", idempotencyKey: "browser-copy-create", lines: [{ itemId: "outbound-browser-item", quantity: "7", unitPrice: "5.25" }] },
+  });
+  expect(created.status()).toBe(201);
+  const { order } = await created.json();
+  const writes: string[] = [];
+  page.on("request", (sent) => { if (sent.method() !== "GET" && sent.url().includes("/api/sales/")) writes.push(sent.url()); });
+  await page.goto(`/app/sales/orders/${encodeURIComponent(order.id)}`);
+  await moreAction(page, "copy-sales-order");
+  await expect(page).toHaveURL(new RegExp(`/app/sales/orders/new\\?from=${order.id}$`));
+  await expect(page.getByRole("combobox", { name: "客户" })).toHaveValue(/Playwright Customer/);
+  await expect(page.getByLabel("数量（第 1 行）")).toHaveValue("7");
+  await expect(page.getByLabel("单价（第 1 行）")).toHaveValue("5.25");
+  await expect(page.getByLabel("承诺交期")).toHaveValue("");
+  expect(writes).toEqual([]);
+  await page.getByTestId("create-sales-order").click();
+  await expect(page.getByTestId("outbound-order-workbench")).toBeVisible();
+  expect(page.url()).not.toContain(order.id);
+});
+
 // The assistant's sales order card (offer_record_actions on a sales order):
 // the answer is stubbed, the card reads and changes the real order with the
 // user's own clicks, from the draft to the posted shipment.

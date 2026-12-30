@@ -1487,11 +1487,6 @@ function OrderEntry() {
   useEffect(() => {
     if (workspace.currency) setCurrency((current) => current || workspace.currency);
   }, [workspace.currency]);
-  useEffect(() => {
-    apiJson<EntryData>("/api/sales/order-entry-data")
-      .then((x) => setEntry(x))
-      .catch((e) => setError(message(e)));
-  }, []);
   function chooseCustomer(customer: EntryCustomer | null) {
     setCustomerId(customer?.id || "");
     if (customer?.currency) setCurrency(customer.currency);
@@ -1501,6 +1496,29 @@ function OrderEntry() {
   // the entry data lists exactly those; any other value is ignored.
   const [searchParams] = useSearchParams();
   const presetCustomer = searchParams.get("customerId") || "";
+  // "Copy to new order" (?from=…): the earlier order's customer, items,
+  // quantities and prices, with no date; each is checked again on saving.
+  const copiedFrom = searchParams.get("from") || "";
+  useEffect(() => {
+    const read = async () => {
+      const source = copiedFrom
+        ? await apiJson<{ order: Order; lines: Line[] }>(`/api/sales/orders/${encodeURIComponent(copiedFrom)}/workbench`)
+        : null;
+      const itemIds = (source?.lines || []).map((line) => line.itemId).filter(Boolean).join(",");
+      const data = await apiJson<EntryData>(itemIds ? `/api/sales/order-entry-data?${new URLSearchParams({ itemIds })}` : "/api/sales/order-entry-data");
+      if (source) {
+        const known = new Set(data.items.map((item) => item.id));
+        const kept = source.lines.filter((line) => known.has(line.itemId));
+        const customer = (data.customers || []).find((row) => row.id === source.order.customerId);
+        if (customer) setCustomerId(customer.id);
+        if (source.order.currency) setCurrency(source.order.currency);
+        if (kept.length) setLines(kept.map((line) => draftLine(line.itemId, plainQuantity(line.orderedQuantity), line.unitPrice == null ? "" : plainQuantity(line.unitPrice))));
+        if (kept.length < source.lines.length) toast(say("Items no longer sold were left out.", "已停售的物料没有带入。"));
+      }
+      setEntry(data);
+    };
+    read().catch((e) => setError(message(e)));
+  }, [copiedFrom]);
   const presetApplied = useRef(false);
   useEffect(() => {
     if (!entry || presetApplied.current || !presetCustomer) return;
@@ -2221,6 +2239,7 @@ function OrderDetail({ id }: { id: string }) {
     ...otherSteps,
     a.canChange && { testId: "open-change-order", label: say("Change order", "修改订单"), run: () => setChanging(true) },
     a.canRelease && { testId: "open-release", label: copy("释放预留"), run: () => start("release") },
+    a.canCopy && { testId: "copy-sales-order", label: say("Copy to new order", "复制为新订单"), run: () => navigate(`/app/sales/orders/new?${new URLSearchParams({ from: id })}`) },
     a.canHold && { testId: "hold-sales-order", label: copy("暂停订单"), run: () => void holdOrder() },
     a.canCloseRemainder && { testId: "open-close-order", label: say("Close remainder", "关闭剩余"), run: () => start("close") },
     a.canCancel && { testId: "open-cancel-order", label: say("Cancel order", "取消订单"), danger: true, run: () => start("cancel") },

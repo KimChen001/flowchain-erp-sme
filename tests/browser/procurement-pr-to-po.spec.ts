@@ -347,6 +347,12 @@ test('a line that skips the preferred supplier asks why, and the approver sees t
   await page.getByRole('button', { name: 'Go back' }).click()
   await expect(page.getByTestId('cancel-request-dialog')).toHaveCount(0)
   await expect(page.getByTestId('pr-more').locator('summary')).toBeFocused()
+  // Copying opens a new request with the same item and quantity; nothing is saved.
+  await page.getByTestId('pr-more').locator('summary').click()
+  await page.getByTestId('pr-copy').click()
+  await expect(page).toHaveURL(/origin=earlier_document/)
+  await expect(field(page, 'Quantity').locator('input')).toHaveValue('6')
+  await page.goto(`/app/procurement/requests/${encodeURIComponent(submitted.id)}`)
   await expect(page.getByTestId('pr-overview')).toContainText('Default need by')
   // The request opens by its number as well as by its id (design audit U-08).
   if (submitted.number) {

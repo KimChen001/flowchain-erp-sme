@@ -791,6 +791,8 @@ export function createOutboundWorkbenchReadService({
       // again (sales-order-close.mjs).
       canCloseRemainder: lifecycleEnabled && permission(actor, "sales_order.cancel") && remainderCloseIssues(order).length === 0,
       canReopen: lifecycleEnabled && permission(actor, "sales_order.cancel") && reopenIssue(order) === null,
+      // A new order with the same customer and lines, for those who may enter one.
+      canCopy: lifecycleEnabled && permission(actor, "sales_order.create"),
       canReserve: steps.canReserve,
       canRelease:
         reservationEnabled &&
