@@ -1,3 +1,4 @@
+import { useLocation } from "react-router";
 import { SupplierForm, type PaymentTermOption } from "./SupplierForm";
 import { RecordNotes } from "../../components/record/RecordNotes";
 import { useDetailBack } from "../../components/navigation/useDetailBack";
@@ -8,6 +9,7 @@ import { SupplierTierPanel, TierChip, type Tier, type TierHistoryRow } from "./S
 import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
 import { sortSuppliersBy, supplierFigures, useSupplierMetricCells } from "./supplierMetrics";
 import { Fragment, useEffect, useState, useRef } from "react";
+import { LoadingRecord } from "../../components/ui/loading";
 import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
 import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -236,6 +238,10 @@ export default function SupplierMasterPage({
   };
   useEffect(() => { loadInsights(); }, []);
   const [detailTab, setDetailTab] = useState<"details" | "performance" | "contracts">("details");
+  // At a supplier's own address the page waits for that supplier rather than
+  // drawing the list first; read or refused, the wait ends.
+  const { pathname } = useLocation();
+  const [opening, setOpening] = useState(() => /^\/app\/master-data\/suppliers\/[^/]+$/.test(pathname));
   const [selected, setSelected] = useState<Supplier | null>(null),
     [editing, setEditing] = useState<Supplier | null>(null),
     [form, setForm] = useState<any>(empty()),
@@ -307,6 +313,7 @@ export default function SupplierMasterPage({
       const normalizedSupplier = normalizeSupplier(supplier);
       if (normalizedSupplier.id !== selected?.id) { setDetailTab("details"); setAddingItem(false); }
       setSelected(normalizedSupplier);
+      setOpening(false);
       const [rels, catalog] = await Promise.allSettled([
         request<{ relationships: Relationship[] }>(
           `/api/master-data/suppliers/${encodeURIComponent(id)}/items`,
@@ -328,6 +335,7 @@ export default function SupplierMasterPage({
         entityLabel: normalizedSupplier.supplierName,
       });
     } catch (e: any) {
+      setOpening(false);
       toast.error(apiErrorText(e, language, ["Could not load this supplier. Try again.", "供应商加载失败，请重试。"]));
     }
   };
@@ -551,16 +559,16 @@ export default function SupplierMasterPage({
     .filter(([, value]) => String(value || "").trim())
     .map(([label, value]) => ({ label: copy(label), value }));
   if (showForm) return <SupplierForm form={form} editing={!!editing} saving={saving} errors={fieldErrors} currencyWarning={currencyWarning} workspaceCurrency={workspaceCurrency} paymentTerms={paymentTerms} onChange={(key, value) => { setForm((current: any) => ({ ...current, [key]: value })); setFieldErrors(current => current.filter(error => error.field !== key)); }} onSave={save} onCancel={() => setShowForm(false)} />;
+  const back = (
+    <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9" onClick={detailBack.back}>
+      <ArrowLeft size={13} />{detailBack.label}
+    </button>
+  );
+  if (opening && !selected) return <LoadingRecord back={back} />;
   if (selected)
     return (
       <div className="space-y-4">
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9"
-          onClick={detailBack.back}
-        >
-          <ArrowLeft size={13} />
-          {detailBack.label}</button>
+        {back}
         {/* The header card carries the tabs, so every tab keeps the supplier's name (UI review 11). */}
         <Card className="overflow-hidden" data-testid="supplier-detail-header">
           <div className="flex items-start justify-between gap-3 px-5 pt-5">

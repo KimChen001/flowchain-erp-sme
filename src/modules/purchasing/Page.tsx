@@ -109,6 +109,7 @@ import {
   type StoryWords,
   type VarianceState,
 } from "./components/purchaseOrderStory";
+import { LoadingRecord } from "../../components/ui/loading";
 
 // The words this page adds to the shared workspace copy, in English: the
 // receipt, invoice and match states of an order and the next steps before it
@@ -1797,7 +1798,7 @@ export default function PurchasingOrdersPage({
   // Only the first read of an address shows the loading card; Refresh and an
   // action's re-read keep the page on screen (design audit U-15).
   if (!loadedForAddress) {
-    return <Card className="p-12 text-center text-sm" data-testid="po-loading-state">{copy("正在加载采购订单…")}</Card>;
+    return <LoadingRecord back={<BackToListLink list="orders" />} label={copy("正在加载采购订单…")} testId="po-loading-state" />;
   }
 
   if (loadError) {

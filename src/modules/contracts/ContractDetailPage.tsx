@@ -30,6 +30,7 @@ import {
   type ContractHistoryRow,
   type FieldIssue,
 } from "./contractShared";
+import { LoadingRecord } from "../../components/ui/loading";
 
 // One contract (docs/contracts-module-design.md §3): its header and the
 // actions its state allows, then its terms, dates, value, signed files,
@@ -107,7 +108,7 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
       </Card>
     );
   }
-  if (!detail || !contract) return <Card className="p-8 text-center text-xs" style={{ color: A.sub }}>{t("Loading…")}</Card>;
+  if (!detail || !contract) return <LoadingRecord />;
 
   const manage = detail.access.manage;
   const valueHidden = contract.restrictedFields.includes("totalValue");

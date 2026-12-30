@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { LoadingRows } from "../../components/ui/loading";
 import { useNavigate, useSearchParams } from "react-router";
 import { AlarmClock, CalendarClock, FilePen, FileSignature, Plus, Search } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
@@ -204,7 +205,7 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
             <button type="button" onClick={load} className="mt-3 text-xs text-blue-600">{t("Retry")}</button>
           </div>
         ) : loading && !data ? (
-          <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{t("Loading…")}</div>
+          <LoadingRows label={t("Loading…")} />
         ) : contracts.length === 0 ? (
           <div className="py-14 text-center text-sm" style={{ color: A.sub }} data-testid="contracts-empty">
             {filtered ? (

@@ -35,6 +35,7 @@ import { PREVIEW_CUSTOMER_INVOICE_STATUSES, PRINTABLE_CUSTOMER_INVOICE_STATUSES 
 // approved (to check before issuing).
 const documentStatuses: readonly string[] = [...PREVIEW_CUSTOMER_INVOICE_STATUSES, ...PRINTABLE_CUSTOMER_INVOICE_STATUSES];
 import { formatCalendarDay, formatDateTimeInTimeZone, formatQuantity, todayInTimeZone } from "../../lib/format";
+import { LoadingList, LoadingRecord } from "../../components/ui/loading";
 
 type Capability = { enabled?: boolean; maturity?: string; reason?: string };
 type Invoice = {
@@ -565,7 +566,7 @@ function InvoiceList() {
     }), timezone);
   };
   if (error) return <Notice title={error.code}>{error.message}</Notice>;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList />;
   const enabled =
     data.capabilities["customer-invoice"]?.enabled && canPrepare();
   const count = (key: string) => String(data.counts?.[key] ?? 0);
@@ -667,7 +668,7 @@ function Receivables() {
   // Overdue first, then the rest still owed, then paid; each newest first.
   const { data, error, load } = useFinanceList<Receivable>("/api/finance/receivables", "sort=attention");
   if (error) return <Notice title={error.code}>{error.message}</Notice>;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList />;
   // The workspace's day from the server (design audit B3): never the browser's own.
   const today = workspaceToday;
   const count = (key: string) => String(data.counts?.[key] ?? 0);
@@ -752,7 +753,7 @@ function Aging() {
       .catch((reason) => setError(apiErrorView(reason, language, LOAD_FAILED)));
   }, []);
   if (error) return <Notice title={error.code}>{error.message}</Notice>;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList figures={0} />;
   const buckets = [
     [tr("current"), "current"],
     [tr("days1"), "1_30"],
@@ -804,7 +805,7 @@ function CreditNotes() {
   const tr = useListCopyO2c();
   const { data, error, load } = useFinanceList<CreditNote>("/api/finance/customer-credit-notes");
   if (error) return <Notice title={error.code}>{error.message}</Notice>;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList figures={0} />;
   if (!data.items.length && !filtered()) return (
     <div data-testid="customer-credit-notes">
       <NoCreditsYet title={tr("emptyCredits")} detail={tr("emptyCreditsDetail")} to="/app/sales/returns" action={tr("openReturns")} />
@@ -1150,7 +1151,7 @@ function NewInvoice() {
       setSaving(false);
     }
   };
-  if (!entry) return loadError ? <Notice title={loadError.code}>{loadError.message}</Notice> : <Card className="p-6">{t("common.loading")}</Card>;
+  if (!entry) return loadError ? <Notice title={loadError.code}>{loadError.message}</Notice> : <LoadingRecord />;
   const enabled = entry.capabilities["customer-invoice"]?.enabled && canPrepare();
   // Only shipments with something left to invoice (the one already chosen stays).
   const choices = entry.postedShipments.filter((row) => (invoiceable(row) || row.id === shipmentId) && (!orderFilter || row.salesOrderId === orderFilter));
@@ -1330,7 +1331,7 @@ function InvoiceDetail() {
       </Card>
     );
   }
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingRecord back={<BackToListLink list="customer-invoices" />} />;
   const base = `/api/finance/customer-invoices/${encodeURIComponent(data.id)}`;
   const actions: string[] = Array.isArray(data.availableActions) ? data.availableActions : [];
   const version = () => ({ expectedVersion: data.version });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
-import { Loader2, Printer } from "lucide-react";
+import { Printer } from "lucide-react";
 import { RequiredMark, fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { refusalText } from "../../lib/refusalText";
@@ -26,6 +26,7 @@ import { formatCalendarDay, formatDecimal, formatInstantDay } from "../business-
 import { DocumentNumber } from "../../lib/documentNumbers";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
+import { LoadingRecord } from "../../components/ui/loading";
 
 type Capability = { enabled?: boolean; maturity?: string };
 type Detail = {
@@ -320,7 +321,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     } finally { setSaving(false); }
   }
 
-  if (loading) return <div className="space-y-3"><BackToListLink list="receiving" /><Card className="flex items-center justify-center gap-2 py-16 text-sm" style={{ color: A.sub }} data-testid="receiving-loading"><Loader2 className="animate-spin" size={16} />{say("Loading receipt…", "正在读取收货单…")}</Card></div>;
+  if (loading) return <LoadingRecord back={<BackToListLink list="receiving" />} label={say("Loading receipt…", "正在读取收货单…")} testId="receiving-loading" />;
   if (!detail) return <div className="space-y-3"><BackToListLink list="receiving" /><Card className="py-16 text-center" data-testid="receiving-error" title={errorCode}><div className="text-sm font-semibold" style={{ color: A.label }}>{error || say("This receipt is unavailable.", "该收货单暂时无法查看。")}</div><RetryButton onClick={() => void refresh()} label={say("Retry", "重试")} /></Card></div>;
 
   const unavailable = say("Unavailable", "不可用");

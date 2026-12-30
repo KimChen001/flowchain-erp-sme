@@ -12,6 +12,7 @@ import {
   outcomeParts, reliabilityRows, reliabilityScope, uneventfulOrders,
   type OutcomePart, type ReliabilityReplies, type ReliabilityRevisions, type SupplierReliability,
 } from "./supplierReliability";
+import { LoadingRows } from "../../components/ui/loading";
 
 // Promised dates and supplier replies over 90 days, per supplier, below the
 // indicator table on Supplier evaluation (docs/supplier-reply-dates-design.md
@@ -168,7 +169,7 @@ export function SupplierReliabilityCard({ suppliers, loadKey = 0, hidden = false
       {failed ? (
         <p role="alert" className="px-5 py-4 text-xs" style={{ color: A.danger }}>{t("Promised-date changes and replies could not be loaded. Refresh to try again.")}</p>
       ) : !data ? (
-        <div className="p-6 text-center text-xs" style={{ color: A.sub }}>{t("Loading…")}</div>
+        <LoadingRows rows={3} label={t("Loading…")} />
       ) : rows.listed.length === 0 ? (
         <p className="px-5 py-6 text-center text-xs" style={{ color: A.sub }} data-testid="supplier-reliability-empty">{emptyText}</p>
       ) : uneventful !== null ? (

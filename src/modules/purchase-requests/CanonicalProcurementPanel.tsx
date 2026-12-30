@@ -29,6 +29,7 @@ import { A, Card, DocumentHistoryPanel, Field, FoldList, inputStyle, SectionHead
 import { RecordNotes } from "../../components/record/RecordNotes";
 import { DocumentShell } from "../../components/document/DocumentShell";
 import { BackToListLink } from "../procurement/BackToListLink";
+import { LoadingRecord } from "../../components/ui/loading";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { EntityLink } from "../../components/business/EntityLink";
@@ -1436,6 +1437,9 @@ export default function CanonicalProcurementPanel({
       </div>
     );
   }
+  // On a request's own address, wait for it rather than drawing the list and
+  // its empty counts first, as an item's page does.
+  if (focusKey && !loaded && !selected && !formOpen) return <LoadingRecord back={<BackToListLink list="requests" />} />;
   // An address naming no request in this workspace says so, as the PO page
   // does, rather than showing the list (design audit U-08).
   if (focusKey && loaded && !selected && !formOpen) {
