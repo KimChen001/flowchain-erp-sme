@@ -20,11 +20,15 @@ test('what is left of one order line is closed while the other line stays open',
   const lines = page.getByTestId('po-line-cards').locator('tbody tr')
   const line = lines.filter({ hasText: 'Browser Item' })
   await expect(line).toContainText('6 to come')
+  // Closing what is left is behind the line's dots, not a link on every row.
+  await expect(page.getByTestId('po-line-close-browser-line-close-1')).toBeHidden()
+  const more = page.getByTestId('po-line-more-browser-line-close-1').locator('summary')
   await line.scrollIntoViewIfNeeded()
   await shot('line-close-before')
 
   // Going back changes nothing.
   const close = page.getByTestId('po-line-close-browser-line-close-1')
+  await more.click()
   await close.click()
   const dialog = page.getByRole('alertdialog', { name: 'Close what is left of this line?' })
   await expect(dialog).toContainText('The remaining 6 ea of BROWSER-SKU will not be received. Goods already received stay in stock, and the other lines are not affected.')
@@ -32,6 +36,7 @@ test('what is left of one order line is closed while the other line stays open',
   await dialog.getByRole('button', { name: 'Go back' }).click()
   expect((await order()).version).toBe(0)
 
+  await more.click()
   await close.click()
   await page.getByTestId('confirm-dialog-field').fill('Discontinued by the supplier')
   const answer = page.waitForResponse((response) => response.request().method() === 'POST' && response.url().endsWith('/lines/browser-line-close-1/close'))
@@ -44,7 +49,7 @@ test('what is left of one order line is closed while the other line stays open',
   await expect(line).not.toContainText('to come')
   // The last line still to come is ended with Close PO, so it offers nothing here.
   await expect(lines.filter({ hasText: 'Browser Liner' })).toContainText('Not received')
-  await expect(page.getByRole('button', { name: /^Close remainder/ })).toHaveCount(0)
+  await expect(page.locator('[data-testid^="po-line-more-"]')).toHaveCount(0)
   await expect(page.getByText('Receive the remaining 5 ea')).toBeVisible()
   await shot('line-close-after')
   const saved = await order()

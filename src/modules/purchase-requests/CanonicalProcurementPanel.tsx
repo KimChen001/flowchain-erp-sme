@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { rememberDocumentNumbers, resolveDocumentNumbers } from "../../lib/documentNumbers";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { ApiError, apiJson, CURRENT_USER_KEY } from "../../lib/api-client";
+import { ItemCell } from "../../components/business/ItemCell";
 
 // The signed-in person's name as the app stored it at sign-in; the server
 // still records the requester from the session, whatever this shows.
@@ -1392,8 +1393,7 @@ export default function CanonicalProcurementPanel({
                 {selected.lines.map((line, index) => (
                   <tr key={line.lineId} className={`${listRowClass} align-top`} style={listRowStyle(index, selected.lines.length)} data-testid="pr-detail-line">
                     <td className={`${tdClass} min-w-[150px] max-w-[240px]`}>
-                      <div className="line-clamp-2 font-medium" style={{ color: A.label }} title={line.itemNameSnapshot}>{line.itemNameSnapshot || "—"}</div>
-                      <div className="text-[11px]" style={{ color: A.sub }}>{line.sku || tr("nonCatalog")}</div>
+                      <ItemCell sku={line.sku} name={line.itemNameSnapshot} itemId={line.itemId} noSku={tr("nonCatalog")} />
                       {/* Two lines in the table; whole on a phone card, where there is no tooltip to read the rest. */}
                       {line.internalLineComment && <div className="mt-1 text-[11px]" style={{ color: A.sub }}><div className="line-clamp-2 max-sm:line-clamp-none max-sm:whitespace-normal max-sm:break-words" title={line.internalLineComment} data-testid="pr-detail-line-note">{line.internalLineComment}</div></div>}
                     </td>

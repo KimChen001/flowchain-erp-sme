@@ -33,6 +33,7 @@ import { addCalendarDays } from "../../lib/prefill";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { PREVIEW_CUSTOMER_INVOICE_STATUSES, PRINTABLE_CUSTOMER_INVOICE_STATUSES } from "../../../shared/business-documents.mjs";
+import { ItemCell } from "../../components/business/ItemCell";
 
 // The invoice statuses whose document is worth opening: issued (to send) and
 // approved (to check before issuing).
@@ -1167,7 +1168,7 @@ function NewInvoice() {
             return (
               <FormLineCard key={line.id} label={lineLabel(index)} testId="customer-invoice-line">
                 <div className="mb-3 text-sm">
-                  <div className="font-medium" style={{ color: A.label }}>{line.sku}{line.itemName ? ` · ${line.itemName}` : ""}</div>
+                  <ItemCell sku={line.sku} name={line.itemName} link={false} />
                   {/* Shipped, already on an invoice (drafts included) and left: the quantity starts at what is left. */}
                   <div className="text-xs" style={{ color: A.sub }} data-testid="customer-invoice-line-progress">
                     {decimalUnits(line.returnedQuantity ?? "0") ? say("lineProgressReturned", { shipped: quantityText(line.postedQuantity, line.unit), invoiced: quantityText(line.invoicedQuantity ?? "0", line.unit), returned: quantityText(line.returnedQuantity, line.unit), left: quantityText(line.remainingQuantity ?? line.postedQuantity, line.unit) }) : say("lineProgress", { shipped: quantityText(line.postedQuantity, line.unit), invoiced: quantityText(line.invoicedQuantity ?? "0", line.unit), left: quantityText(line.remainingQuantity ?? line.postedQuantity, line.unit) })}
@@ -1415,8 +1416,7 @@ function InvoiceDetail() {
               {lines.map((line, index) => (
                 <tr key={line.id} style={listRowStyle(index, lines.length)}>
                   <td className="px-4 py-3">
-                    <span className="font-medium tabular-nums" style={{ color: A.label }}>{line.sku}</span>
-                    {line.itemName && <span style={{ color: A.sub }}> · {line.itemName}</span>}
+                    <ItemCell sku={line.sku} name={line.itemName} />
                   </td>
                   <td className={tdNumericRightClass}>{formatQuantity(line.quantity)}{line.unit ? ` ${unitLabel(line.unit, language, Number(line.quantity))}` : ""}</td>
                   <td className={tdNumericRightClass}>{money(line.unitPrice, data.currency, locale)}</td>

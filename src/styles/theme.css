@@ -539,6 +539,11 @@ div.fc-link-line { grid-template-columns: 8px minmax(0, 1fr) auto; min-height: 4
 /* A press is felt: buttons and number cards give a little. */
 button.rounded-lg:active:not(:disabled), a.rounded-lg:active, .fc-metric:active .fc-metric-card, .fc-task-act > :active { scale: 0.97; }
 button.rounded-lg, a.rounded-lg, .fc-metric-card { transition-property: color, background-color, border-color, box-shadow, opacity, scale; transition-duration: 150ms; }
+/* An item named on a document's line is text until the pointer finds it: the
+   line is about its quantities, and ten blue names in a table are ten calls. */
+.fc-item-link { color: inherit; font-weight: inherit; }
+.fc-item-link:hover, .fc-item-link:focus-visible { color: #2563eb; }
+@media (max-width: 639.98px) { .fc-item-link { display: inline-block; padding-block: 6px; margin-block: -6px; } }
 /* A list row opens its record on a click anywhere: its number answers the
    pointer, and the row darkens while it is pressed. */
 .fc-open-rows tr[data-card-row="record"]:has(> [data-card-role="title"] a[href]) { cursor: pointer; }
