@@ -81,14 +81,13 @@ export function agingRows(rows: readonly CustomerAging[], filter: { bucket?: Agi
 
 // What each currency's customers owe together.
 export function agingTotals(rows: readonly CustomerAging[]) {
-  const totals = new Map<string, { currency: string; total: AgingPart; buckets: Record<AgingKey, AgingPart>; largest: AgingPart }>();
+  const totals = new Map<string, { currency: string; total: AgingPart; buckets: Record<AgingKey, AgingPart> }>();
   for (const row of rows) {
     let sum = totals.get(row.currency);
-    if (!sum) totals.set(row.currency, (sum = { currency: row.currency, total: part(), buckets: emptyBuckets(), largest: part() }));
+    if (!sum) totals.set(row.currency, (sum = { currency: row.currency, total: part(), buckets: emptyBuckets() }));
     const join = (to: AgingPart, from: AgingPart) => { to.count += from.count; to.amount += from.amount; };
     join(sum.total, row.total);
     for (const key of AGING_KEYS) join(sum.buckets[key], row.buckets[key]);
-    if (larger(row.total, sum.largest) < 0) sum.largest = row.total;
   }
   return [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency));
 }

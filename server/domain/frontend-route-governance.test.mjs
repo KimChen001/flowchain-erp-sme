@@ -666,6 +666,9 @@ test("moved bill and invoice routes redirect to their new pages", () => {
     ["/app/procurement/invoices/LOCAL-DEMO-INV-001", "", "/app/procurement/bills/LOCAL-DEMO-INV-001"],
     ["/app/finance/three-way-match", "?status=open", "/app/procurement/bills?status=exception"],
     ["/app/finance/customer-invoices/CI-7", "", "/app/sales/invoices/CI-7"],
+    // The warnings are a filter of the balances; an older link's own signal stays.
+    ["/app/inventory/warnings", "", "/app/inventory/stock?signal=attention"],
+    ["/app/inventory/warnings", "?signal=below_safety", "/app/inventory/stock?signal=below_safety"],
   ])
     assert.equal(registry.redirectTargetForPath(from, search), to, from);
   assert.equal(registry.redirectTargetForPath("/app/procurement/bills"), null);

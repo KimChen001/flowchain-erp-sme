@@ -38,7 +38,7 @@ test("the most overdue customer comes first, and a picked age keeps who owes in 
 
 test("the split on top is the customers' sum, each currency on its own", () => {
   const [gbp, usd] = agingTotals(agingByCustomer(items));
-  assert.deepEqual([gbp.currency, gbp.total, gbp.largest.amount], ["GBP", { count: 4, amount: 10_503_000n }, 9_000_000n]);
+  assert.deepEqual([gbp.currency, gbp.total], ["GBP", { count: 4, amount: 10_503_000n }]);
   assert.deepEqual(Object.values(gbp.buckets).map((part) => part.count), [2, 1, 1, 0, 0]);
   assert.deepEqual([usd.currency, usd.total], ["USD", { count: 1, amount: 75_000n }]);
 });

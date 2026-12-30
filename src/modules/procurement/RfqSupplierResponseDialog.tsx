@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, Save, Send } from "lucide-react";
-import { A, Card, Field, Modal } from "../../components/ui";
+import { A, Field, Modal } from "../../components/ui";
 import { fieldControlStyle, focusFirstInvalid } from "../../components/ui/formLayout";
 import { listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableScrollClass, tdClass, thClass } from "../../components/ui/workbenchTable";
@@ -11,7 +11,6 @@ import { RFQ_QUOTE_CODES } from "./rfqRefusals";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { useWorkspaceCurrency } from "../../lib/useWorkspaceCurrency";
-import { PrefillSourceChip } from "../../components/prefill/PrefillSource";
 import { buildSuggestionTrail, type PrefillEntry } from "../../lib/prefill";
 import { PriceHistoryFacts, priceHistoryKey, usePriceHistory } from "./PriceHistoryFacts";
 import { rfqMoney, rfqQuantity } from "./rfqFormat";
@@ -248,18 +247,16 @@ export function RfqSupplierResponseDialog({
   return (
     <Modal open={open} onClose={submitting ? () => undefined : onClose} title={title} subtitle={`${participant?.supplierName || participant?.supplierId || "—"} · ${record.number || record.id}`} width={900} footer={(
       <>
-        <button type="button" className={`${listButtonClass.secondary} disabled:opacity-60`} disabled={submitting} onClick={onClose}>{tr("取消", "Cancel")}</button>
-        <button type="button" data-testid="rfq-response-save-draft" className={`${listButtonClass.secondary} disabled:cursor-not-allowed disabled:opacity-60`} disabled={submitting || !canSubmit} onClick={() => void submit("draft")}><Save size={13} />{tr("保存草稿", "Save draft")}</button>
+        <button type="button" className={listButtonClass.outline} disabled={submitting} onClick={onClose}>{tr("取消", "Cancel")}</button>
+        <button type="button" data-testid="rfq-response-save-draft" className={listButtonClass.outline} disabled={submitting || !canSubmit} onClick={() => void submit("draft")}><Save size={13} />{tr("保存草稿", "Save draft")}</button>
         <button type="button" data-testid="rfq-response-submit" className={`${listButtonClass.primary} disabled:cursor-not-allowed`} disabled={submitting || !canSubmit} onClick={() => void submit("submitted")}><Send size={13} />{submitting ? tr("保存中…", "Saving…") : tr("提交报价", "Submit quote")}</button>
       </>
     )}>
       <div ref={editorRef} className="space-y-5" data-testid="rfq-supplier-response-editor">
-        <p className="text-xs" style={{ color: A.sub }}>{!canSubmit
+        {(!canSubmit || mode === "append") && <p className="text-xs" style={{ color: A.sub }}>{!canSubmit
           ? tr("当前用户没有执行此项报价操作的权限。", "You do not have permission to perform this quotation action.")
-          : mode === "append"
-            ? tr(`保存后成为报价修订 ${revision + 1}，报价修订 ${revision} 保留不变。`, `This becomes quote revision ${revision + 1}; quote revision ${revision} stays as it is.`)
-            : tr("草稿不算供应商已报价，提交后才算。", "A draft does not count as the supplier's quote until it is submitted.")}</p>
-        <Card className="overflow-hidden" data-testid="rfq-response-line-editor">
+          : tr(`保存后成为报价修订 ${revision + 1}，报价修订 ${revision} 保留不变。`, `This becomes quote revision ${revision + 1}; quote revision ${revision} stays as it is.`)}</p>}
+        <div className="-mx-4" data-testid="rfq-response-line-editor">
           <div className={tableScrollClass} ref={listTableCardsRef}>
             <table className={`w-full text-left ${tableBodyTextClass}`}>
               <thead><tr style={listHeadRowStyle}>{headers.map((label) => <th className={thClass} style={{ color: A.gray1 }} key={label}>{label}</th>)}</tr></thead>
@@ -272,14 +269,14 @@ export function RfqSupplierResponseDialog({
                   <td className={tdClass}><div className="font-medium">{several ? `${index + 1}. ` : ""}{line.sku || line.itemName || line.itemId || "—"}</div>{line.sku && line.itemName ? <div className="mt-0.5 font-normal" style={{ color: A.sub }}>{line.itemName}</div> : null}</td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums">{rfqQuantity(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))}</td>
                   <td className={tdClass}><input aria-label={`${tr("单价", "Unit price")} ${lineName}`} className={lineInputClass} inputMode="decimal" value={editable.unitPrice} onChange={(event) => updateLine(line.id, "unitPrice", event.target.value)} placeholder="0.00" {...price.wire} />{price.note}{historyKeyOf(line) && <div className="max-w-[260px]"><PriceHistoryFacts supplierId={participant?.supplierId} history={priceHistory.histories.get(historyKeyOf(line))} state={priceHistory.state} testId={`rfq-response-price-history-${line.id}`} /></div>}</td>
-                  <td className={tdClass}><input aria-label={`${tr("报价数量", "Quoted quantity")} ${lineName}`} className={lineInputClass} inputMode="decimal" value={editable.quantity} onChange={(event) => updateLine(line.id, "quantity", event.target.value)} placeholder="0" {...quantity.wire} />{quantity.note}<div><PrefillSourceChip entry={linePrefill[line.id]?.quantity} current={editable.quantity} testId={`rfq-response-prefill-quantity-${line.id}`} /></div></td>
-                  <td className={tdClass}><input aria-label={`${tr("行交期", "Line delivery date")} ${lineName}`} type="date" className={lineInputClass} value={editable.deliveryDate || ""} onChange={(event) => updateLine(line.id, "deliveryDate", event.target.value)} {...arrival.wire} />{arrival.note}<div><PrefillSourceChip entry={linePrefill[line.id]?.deliveryDate} current={editable.deliveryDate || ""} testId={`rfq-response-prefill-date-${line.id}`} /></div></td>
+                  <td className={tdClass}><input aria-label={`${tr("报价数量", "Quoted quantity")} ${lineName}`} className={lineInputClass} inputMode="decimal" value={editable.quantity} onChange={(event) => updateLine(line.id, "quantity", event.target.value)} placeholder="0" {...quantity.wire} />{quantity.note}</td>
+                  <td className={tdClass}><input aria-label={`${tr("行交期", "Line delivery date")} ${lineName}`} type="date" className={lineInputClass} value={editable.deliveryDate || ""} onChange={(event) => updateLine(line.id, "deliveryDate", event.target.value)} {...arrival.wire} />{arrival.note}</td>
                 </tr>;
               })}</tbody>
             </table>
           </div>
           <div className="flex items-baseline justify-end gap-3 border-t border-slate-100 px-4 py-3 text-sm" data-testid="rfq-response-total"><span style={{ color: A.sub }}>{tr("合计", "Total")}</span><span className="font-semibold tabular-nums">{total ? rfqMoney(total, currency, locale) : "—"}</span></div>
-        </Card>
+        </div>
         <div className={`grid gap-3 sm:grid-cols-2 ${overallDate ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
           <Field label={tr("币种", "Currency")} error={problems.currency}><input className="uppercase" style={fieldControlStyle} maxLength={3} value={currency} onChange={(event) => { setCurrency(event.target.value.toUpperCase()); settle("currency"); }} /></Field>
           <Field label={tr("付款条款", "Payment terms")}><input style={fieldControlStyle} placeholder={tr("例如 NET30", "For example, NET30")} value={paymentTerms} onChange={(event) => setPaymentTerms(event.target.value)} /></Field>

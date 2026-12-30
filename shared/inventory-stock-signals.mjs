@@ -30,9 +30,11 @@ const number = (value) => {
 }
 
 export const STOCK_STATES = Object.freeze(['out', 'replenish', 'below_safety', 'on_order', 'ok'])
-// The signals a link can ask the warnings view for (?signal=), each the flag
-// its card counts, so the rows shown are the card's count.
-export const STOCK_SIGNAL_FILTERS = Object.freeze({ replenish: 'needsReplenishment', below_safety: 'belowSafetyOnHand', covered: 'coveredByOpenOrders' })
+// The signals a link can ask the balances for (?signal=), each the flag its
+// card counts, so the rows shown are the card's count. "attention" is every
+// item to reorder or below its safety stock; "none" those of them with nothing
+// available.
+export const STOCK_SIGNAL_FILTERS = Object.freeze({ attention: 'warned', replenish: 'needsReplenishment', below_safety: 'belowSafetyOnHand', covered: 'coveredByOpenOrders', none: 'noneAvailable' })
 
 // balances: the stock records shown (availableQuantity, onHandQuantity,
 // safetyStock, reorderPoint per row). reorderList: the reorder list response
@@ -60,6 +62,7 @@ export function inventoryStockSignals({ balances = [], reorderList = null } = {}
     signal.belowSafetyOnHand = signal.safetyStock > 0 && signal.available < signal.safetyStock
     signal.coveredByOpenOrders = signal.belowSafetyOnHand && signal.positionKnown && !signal.needsReplenishment && (signal.incoming ?? 0) > 0
     signal.warned = signal.needsReplenishment || signal.belowSafetyOnHand
+    signal.noneAvailable = signal.warned && signal.available <= 0
     signal.onOrder = !signal.warned && signal.positionKnown && signal.reorderPoint > 0 && signal.available <= signal.reorderPoint && (signal.incoming ?? 0) > 0
   }
   return signals
@@ -91,7 +94,7 @@ export function stockSignalCounts(signals) {
     needsReplenishment: all.filter((signal) => signal.needsReplenishment).length,
     belowSafetyOnHand: all.filter((signal) => signal.belowSafetyOnHand).length,
     coveredByOpenOrders: all.filter((signal) => signal.coveredByOpenOrders).length,
-    noneAvailable: warned.filter((signal) => signal.available <= 0).length,
+    noneAvailable: all.filter((signal) => signal.noneAvailable).length,
     positionUnknown: all.some((signal) => !signal.positionKnown),
   }
 }

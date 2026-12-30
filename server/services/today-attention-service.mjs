@@ -1,6 +1,5 @@
 import { overdueReceivableWhere } from '../domain/operational-finance-o2c-read-service.mjs'
 import { overduePayableWhere } from '../domain/operational-finance-read-service.mjs'
-import { todayAttention } from '../domain/today-attention.mjs'
 import { databaseClient } from '../domain/today-work-read-service.mjs'
 
 const PAST_DUE = [
@@ -10,7 +9,7 @@ const PAST_DUE = [
 
 // Today reads at most 100 overdue receivables and as many payables. Past that
 // the count and the amount come from every one of them, by the same rule.
-async function readPastDueTotals(ctx, reader, limitations) {
+export async function readPastDueTotals(ctx, reader, limitations) {
   const cut = PAST_DUE.filter(({ subject }) => limitations.includes(`truncated:${subject}`))
   const totals = {}
   await Promise.all(cut.map(async ({ kind, model, where }) => {
@@ -30,7 +29,9 @@ async function readPastDueTotals(ctx, reader, limitations) {
   return totals
 }
 
-/** What needs attention for this reader, from the rows Today just read. */
-export async function readTodayAttention(ctx, reader, limitations) {
-  return todayAttention({ rows: reader.work.all, itemsShort: reader.work.itemsShort, pastDueTotals: await readPastDueTotals(ctx, reader, limitations) })
+/** The limitations left once a cut kind is counted in full: its earliest rows
+ * are listed, as for every long kind, and nothing is missing from its count. */
+export function limitationsAfterTotals(limitations, totals) {
+  const counted = new Set(PAST_DUE.filter(({ kind }) => totals[kind]).map(({ subject }) => `truncated:${subject}`))
+  return limitations.filter((code) => !counted.has(code))
 }

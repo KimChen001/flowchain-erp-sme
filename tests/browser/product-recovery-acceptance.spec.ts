@@ -85,7 +85,8 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await page.goto("/app/procurement/orders/LOCAL-DEMO-PO-001");
   // The PO number is the page's one H1, as on every detail page.
   await expect(page.getByRole("heading", { level: 1, name: "LOCAL-DEMO-PO-001", exact: true })).toBeVisible();
-  await expect(page.getByTestId("po-line-name").first()).toHaveText("第 1 行");
+  // A line is named by its item, with the SKU under it; the line's id is for support.
+  await expect(page.getByTestId("po-line-name").first()).toHaveText("TST-001");
   await expect(page.getByTestId("po-line-name").first()).toHaveAttribute("title", "LOCAL-DEMO-PO-001-LINE-001");
   await expect(page.locator("main").first()).not.toContainText("LOCAL-DEMO-PO-001-LINE-001");
   await expect(page.getByText("LOCAL-DEMO-GRN-001", { exact: true }).first()).toBeVisible();
@@ -110,16 +111,18 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   // what the order waits on; the receipt line is valued at its accepted 20 pcs.
   await expect(page.getByTestId("po-next-action")).toHaveText("复核采购发票的差异");
   await expect(page.getByTestId("po-receipt-amount").first()).toHaveText("$2,000.00");
-  await expect(page.getByTestId("po-receipt-invoice").first()).toContainText("LOCAL-DEMO-INV-001 · 第 1 行");
+  await expect(page.getByTestId("po-receipt-invoice").first()).toHaveText("LOCAL-DEMO-INV-001");
 
   await page.goto("/app/procurement/orders/LOCAL-DEMO-PO-002");
   await expect(page.getByTestId("po-line-name").first()).toHaveAttribute("title", "LOCAL-DEMO-PO-002-LINE-001");
   // Nothing is received or invoiced yet: the step line says so, and no empty card repeats it.
   await expect(page.getByTestId("po-match-lines")).toHaveCount(0);
-  // Issued and nothing received: one name for the state, and the next action is to receive.
-  await expect(page.getByTestId("po-next-action")).toHaveText("到货后收货 40 件");
-  await expect(page.getByTestId("po-line-cards")).toContainText("未收货");
-  await expect(page.getByTestId("po-line-cards")).not.toContainText("待收货");
+  // Issued and nothing received: the step line says it once, and the blue
+  // button is the next step, so neither the lines nor a sentence repeat it.
+  await expect(page.getByTestId("po-progress")).toContainText("未收货");
+  await expect(page.getByTestId("po-next-action")).toHaveCount(0);
+  await expect(page.getByTestId("po-line-cards")).toContainText("40 件");
+  await expect(page.getByTestId("po-line-cards")).not.toContainText(/未收货|待收货/);
   // Said once, on the step line; the overview shows payment once there is some.
   await expect(page.getByText("暂无应付", { exact: true })).toHaveCount(1);
   await expect(page.getByTestId("po-progress")).toContainText("暂无应付");
@@ -230,14 +233,14 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   // below its safety stock of 30, but 70 on order (PO-001's 30 left and
   // PO-015's 40) keep it above its reorder point of 40: below safety stock on
   // hand, covered by open orders. The other items are above theirs.
-  await page.goto("/app/inventory/warnings");
+  await page.goto("/app/inventory/stock?signal=attention");
   await expect(page.getByTestId("inventory-item-TST-001")).toContainText("低于安全库存");
   await expect(page.getByTestId("inventory-item-TST-001")).toContainText("已有在途采购覆盖");
   await expect(page.getByTestId("inventory-item-TST-001")).toContainText("30 / 40");
   await expect(page.getByTestId("inventory-item-TST-002")).toContainText("立即下单");
   await expect(page.getByTestId("inventory-item-TST-002")).toContainText("100 / 270");
   await expect(page.getByTestId("inventory-item-TST-003")).toHaveCount(0);
-  await capture(page, "09-inventory-warnings");
+  await capture(page, "09-inventory-attention");
 
   await page.goto("/app/procurement/workbench");
   // The walkthrough scenario has one submitted purchase request, 21 purchase

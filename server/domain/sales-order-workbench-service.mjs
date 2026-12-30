@@ -242,7 +242,7 @@ export function createSalesOrderReadService({ prisma, lifecycleCapability = { en
     assertAuthorized({ actor, permission: 'sales_order.read', tenantId: actor.tenantId })
     const page = Math.max(1, Number(query.page) || 1), pageSize = Math.min(100, Math.max(1, Number(query.pageSize) || 20))
     const where = { tenantId: actor.tenantId }
-    const search = escapeLikePattern(text(query.search)); if (search) where.OR = [{ orderNumber: { contains: search, mode: 'insensitive' } }, { importedNumber: { contains: search, mode: 'insensitive' } }, { customerName: { contains: search, mode: 'insensitive' } }]
+    const search = escapeLikePattern(text(query.search)); if (search) where.OR = [{ orderNumber: { contains: search, mode: 'insensitive' } }, { importedNumber: { contains: search, mode: 'insensitive' } }, { customerName: { contains: search, mode: 'insensitive' } }, { lines: { some: { OR: [{ sku: { contains: search, mode: 'insensitive' } }, { itemName: { contains: search, mode: 'insensitive' } }] } } }]
     for (const key of ['workflowStatus', 'reservationStatus', 'fulfillmentStatus', 'currency']) if (text(query[key])) where[key] = text(query[key])
     if (text(query.customer)) where.customerName = { contains: escapeLikePattern(text(query.customer)), mode: 'insensitive' }
     const demand = [salesOrderStageWhere(text(query.status)), salesOrderRiskWhere(query.risk), text(query.shortage) === 'true' ? SALES_ORDER_DEMAND_FILTERS.shortage : null, text(query.reserved) === 'true' ? SALES_ORDER_DEMAND_FILTERS.reserved : null, text(query.overdue) === 'true' ? overdueSalesOrderWhere(await workspaceToday(actor.tenantId)) : null].filter(Boolean)

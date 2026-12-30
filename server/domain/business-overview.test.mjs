@@ -172,7 +172,7 @@ test('saved views and links that name the old overview charts still load', async
   // Chart ids a saved view names that the report no longer has are ignored:
   // they hide nothing, do not count against "keep one chart visible", and are not saved again.
   const source = await readFile(new URL('../../src/modules/reports/BiDashboard.tsx', import.meta.url), 'utf8');
-  assert.match(source, /const hiddenChartIds = useMemo\(\(\) => knownChartIds\(\(params\.get\("hiddenCharts"\) \|\| ""\)\.split\(","\)\.filter\(Boolean\), report\?\.charts\), \[params, report\]\);/);
+  assert.match(source, /const hiddenChartIds = useMemo\(\(\) => knownChartIds\(chartsOff\(view, params\), report\?\.charts\), \[params, report, view\]\);/);
   assert.match(source, /const knownChartIds = \(ids: string\[\], charts: Array<\{ id: string \}> \| undefined\) => charts \? ids\.filter\(\(id\) => charts\.some\(\(chart\) => chart\.id === id\)\) : ids;/);
   // Chart order sorts unknown ids last and keeps only the charts shown.
   assert.match(source, /return \(ai < 0 \? Number\.MAX_SAFE_INTEGER : ai\) - \(bi < 0 \? Number\.MAX_SAFE_INTEGER : bi\);/);
@@ -189,7 +189,7 @@ test('the overview\'s key findings cover sales, purchasing and stock, from the f
   assert.deepEqual(findings(report).map((item) => [item.id, item.figure, item.text, item.path]), [
     ['overview_last_month', 'GBP 400', '2026-09, the last whole month: GBP 400 in sales orders and GBP 500 in committed purchases.', '/app/reports/sales'],
     // Without the reorder list (no database here) only the shelf is named.
-    ['stock', '2', '2 items are below safety stock on hand.', '/app/inventory/warnings?signal=below_safety'],
+    ['stock', '2', '2 items are below safety stock on hand.', '/app/inventory/stock?signal=below_safety'],
     ['busiest_supplier', '2', 'Acme has the most committed purchase orders: 2.', '/app/reports/procurement?view=analytics'],
   ]);
   assert.deepEqual(findings(report, 'zh-CN').map((item) => item.text), [

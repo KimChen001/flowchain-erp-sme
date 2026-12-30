@@ -115,11 +115,18 @@ test('the due date starts 7 days from the workspace today, or at an earlier need
 
 test('an approved request\'s page offers Request quotes with the same dialog', () => {
   assert.match(requests, /import \{ CREATE_RFQ_PERMISSION, NewRfqDialog \} from "\.\.\/procurement\/NewRfqDialog";/)
-  assert.match(requests, /const canRequestQuotes = selected\.status === "approved" && Boolean\(permissions\?\.has\(CREATE_RFQ_PERMISSION\)\);/)
+  assert.match(requests, /const canRequestQuotes = selected\.status === "approved" && !outForQuotes\(selected\) && Boolean\(permissions\?\.has\(CREATE_RFQ_PERMISSION\)\);/)
   assert.match(requests, /data-testid="pr-detail-request-quotes"/)
   assert.match(requests, /requestQuotes: \["Request quotes", "发起询价"\]/)
   assert.match(requests, /\{canRequestQuotes && quotesFor === selected\.id && <NewRfqDialog request=\{selected\} onClose=\{\(\) => setQuotesFor\(""\)\} \/>\}/)
-  // The dialog says when the request already has an open RFQ, and links it.
+  // With an RFQ open, the server takes no order and no cancellation for the
+  // request: its page, its row and the bulk steps offer the RFQ instead.
+  assert.match(requests, /\(outForQuotes\(pr\) \? \[\] : REQUEST_ACTIONS_BY_STATUS\[pr\.status\] \|\| \[\]\)/)
+  assert.match(requests, /pr\.status === "approved" && !outForQuotes\(pr\) && Boolean\(/)
+  assert.match(requests, /data-testid="pr-detail-open-rfq" className=\{listButtonClass\.primary\}/)
+  assert.match(requests, /data-testid="pr-row-open-rfq"/)
+  assert.match(requests, /openRfq: \["Open \{number\}", "打开询价单 \{number\}"\]/)
+  // The dialog from the RFQ list says when a request already has one, and links it.
   assert.match(dialog, /data-testid="new-rfq-open-rfq-link"/)
 })
 

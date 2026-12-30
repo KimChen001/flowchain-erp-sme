@@ -19,6 +19,23 @@ function owed(rows) {
   return [...totals].map(([currency, amount]) => ({ currency, amount }))
 }
 
+/** Today's counts with every overdue receivable and payable in them, also
+ * those past the rows it read: the page said 100 where the assistant beside it
+ * said 559. pastDueTotals as below; a total that could not be read adds none. */
+export function withPastDueTotals(work, pastDueTotals = {}) {
+  const byKind = { ...work.byKind }
+  const overdueByKind = { ...work.overdueByKind }
+  let unread = 0
+  for (const [kind, totals] of Object.entries(pastDueTotals)) {
+    const more = Math.max(0, (totals?.count || 0) - (byKind[kind] || 0))
+    if (!more) continue
+    byKind[kind] = (byKind[kind] || 0) + more
+    overdueByKind[kind] = (overdueByKind[kind] || 0) + more
+    unread += more
+  }
+  return { ...work, byKind, overdueByKind, total: work.total + unread, overdue: work.overdue + unread }
+}
+
 const byAmount = (a, b) => b.amount - a.amount || a.currency.localeCompare(b.currency)
 
 // rows: every row of Today's work this reader sees. pastDueTotals: { [kind]:

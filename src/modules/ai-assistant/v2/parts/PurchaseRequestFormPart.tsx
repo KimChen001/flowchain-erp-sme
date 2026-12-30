@@ -51,7 +51,6 @@ export type ItemSupplier = { id: string; name?: string; supplierName?: string; p
 // A supplier as the Suppliers list sends it (GET /api/master-data/suppliers).
 export type WorkspaceSupplier = { id: string; name?: string; supplierName?: string; status?: string; defaultCurrency?: string | null };
 
-const TEAL_TEXT = "#0F766E";
 const ORANGE = toneStyle("warning");
 const REQUEST_ROUTE = businessEntityRouteRegistry.purchase_request.listRouteId;
 const OTHER_SUPPLIER = "__other_supplier__";
@@ -283,10 +282,13 @@ function linkErrorText(error: unknown, copy: PartCopy, name: string, sku: string
   return key ? `${head} ${copy.t(key as TranslationKey)}` : head;
 }
 
-const chipStyle = { background: "#F0FDFA", color: TEAL_TEXT };
-const Chip = ({ children, style = chipStyle, testId }: { children: ReactNode; style?: { background: string; color: string }; testId?: string }) =>
-  <span data-testid={testId} className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium leading-4" style={style}>{children}</span>;
-const SourceChip = ({ children }: { children: ReactNode }) => <Chip testId="ai-v2-pr-source">{children}</Chip>;
+// A coloured label is for what needs a look; where a value came from is plain
+// grey text beside the field's name.
+const Chip = ({ children, testId }: { children: ReactNode; testId?: string }) =>
+  <span data-testid={testId} className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11.5px] font-medium leading-4" style={ORANGE}>{children}</span>;
+const Source = ({ children }: { children: ReactNode }) => <span data-testid="ai-v2-pr-source" style={{ color: A.gray1 }}>{children}</span>;
+const FieldName = ({ children, source }: { children: ReactNode; source?: string }) =>
+  <span className="block text-[12px] leading-4" style={{ color: A.sub }}><span>{children}</span>{source ? <> · <Source>{source}</Source></> : null}</span>;
 const linkClass = "text-[13px] font-medium hover:underline disabled:cursor-not-allowed disabled:opacity-50 max-sm:min-h-9";
 const inputClass = "w-full rounded-lg px-2 py-1.5 text-[13px]";
 const inputStyle = { border: `1px solid ${A.gray4}`, background: A.white, color: A.label };
@@ -608,7 +610,7 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
         {canAddAll ? <button type="button" data-testid="ai-v2-pr-add-all" onClick={() => setLines((current) => current.map((line) => line.origin === "suggested" && !line.row.covered ? { ...line, checked: true } : line))} className={linkClass} style={{ color: A.blue }}>{copy.t("ai.v2.form.addAll")}</button> : null}
       </div>
       {props.suggested.length ? <p style={{ color: A.sub }}>{copy.t("ai.v2.form.suggested")} · {copy.t("ai.v2.form.tickHint")}</p> : null}
-      <ul className="space-y-2">
+      <ul className="divide-y divide-slate-100">
         {lines.map((line) => {
           const { row } = line;
           const covered = Boolean(row.covered) && !line.allowCovered;
@@ -651,7 +653,7 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
           ].filter(Boolean);
           const shortSoon = Boolean(row.needByDate.shortWeekOf) && line.needByDate > String(row.needByDate.shortWeekOf);
           return (
-            <li key={line.key} data-testid="ai-v2-pr-row" data-origin={line.origin} data-checked={line.checked ? "true" : "false"} data-covered={row.covered ? "true" : "false"} className="space-y-1.5 rounded-lg p-2" style={{ border: `1px solid ${A.gray5}` }}>
+            <li key={line.key} data-testid="ai-v2-pr-row" data-origin={line.origin} data-checked={line.checked ? "true" : "false"} data-covered={row.covered ? "true" : "false"} className="space-y-2 py-3 first:pt-0 last:pb-0">
               <div className="flex items-start gap-2">
                 <input type="checkbox" data-testid="ai-v2-pr-tick" checked={line.checked} disabled={covered} onChange={(event) => update(line.key, { checked: event.target.checked })} aria-label={copy.t("ai.v2.form.select", { sku: row.item.sku })} className="mt-1 h-4 w-4 shrink-0" />
                 <div className="min-w-0 flex-1">
@@ -670,23 +672,25 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
                 {line.origin === "added" ? <button type="button" onClick={() => setLines((current) => current.filter((other) => other.key !== line.key))} aria-label={copy.t("ai.v2.form.remove", { sku: row.item.sku })} className="p-0.5 max-sm:flex max-sm:h-9 max-sm:w-9 max-sm:items-center max-sm:justify-center" style={{ color: A.gray1 }}><X size={14} /></button> : null}
               </div>
               {line.checked ? (
-                <div data-testid="ai-v2-pr-line-fields" className="grid gap-2 pl-6">
-                  <label data-testid="ai-v2-pr-field" data-field="quantity" className="space-y-0.5">
-                    <span className="block text-[12px]" style={{ color: A.sub }}>{unit ? copy.t("ai.v2.form.quantityUnit", { unit }) : copy.t("ai.v2.form.quantity")}</span>
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      <input type="number" min="0" step="any" inputMode="decimal" value={line.quantity} onChange={(event) => update(line.key, { quantity: event.target.value })} className={`${inputClass} max-w-[8rem]`} style={inputStyle} />
-                      {quantitySource ? <SourceChip>{quantitySource}</SourceChip> : null}
-                    </span>
+                <div data-testid="ai-v2-pr-line-fields" className="grid grid-cols-2 gap-x-3 gap-y-2.5 pl-6">
+                  <label data-testid="ai-v2-pr-field" data-field="quantity" className="flex min-w-0 flex-col justify-end gap-1">
+                    <FieldName source={quantitySource}>{unit ? copy.t("ai.v2.form.quantityUnit", { unit }) : copy.t("ai.v2.form.quantity")}</FieldName>
+                    <input type="number" min="0" step="any" inputMode="decimal" value={line.quantity} onChange={(event) => update(line.key, { quantity: event.target.value })} className={inputClass} style={inputStyle} />
                   </label>
-                  <label data-testid="ai-v2-pr-field" data-field="supplier" className="space-y-0.5">
-                    <span className="block text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.form.supplier")}</span>
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      <select value={line.supplierId} onChange={(event) => (event.target.value === OTHER_SUPPLIER ? update(line.key, { picking: true }) : chooseSupplier(line, event.target.value))} className={`${inputClass} max-w-[16rem]`} style={inputStyle}>
+                  <label data-testid="ai-v2-pr-field" data-field="needBy" className="flex min-w-0 flex-col justify-end gap-1">
+                    <FieldName source={needBySource}>{copy.t("ai.v2.form.needBy")}</FieldName>
+                    <input type="date" value={line.needByDate} onChange={(event) => update(line.key, { needByDate: event.target.value, needByEdited: true })} className={inputClass} style={inputStyle} />
+                  </label>
+                  {shortSoon ? <span className="col-span-2"><Chip testId="ai-v2-pr-short-week"><AlertTriangle size={11} aria-hidden />{copy.t("ai.v2.form.shortWeek", { date: copy.day(String(row.needByDate.shortWeekOf)) })}</Chip></span> : null}
+                  <div className="col-span-2 grid gap-2">
+                  <label data-testid="ai-v2-pr-field" data-field="supplier" className="block space-y-1">
+                    <FieldName source={supplierSource}>{copy.t("ai.v2.form.supplier")}</FieldName>
+                    <span className="block">
+                      <select value={line.supplierId} onChange={(event) => (event.target.value === OTHER_SUPPLIER ? update(line.key, { picking: true }) : chooseSupplier(line, event.target.value))} className={inputClass} style={inputStyle}>
                         {!line.supplierId ? <option value="">{copy.t("ai.v2.form.pickSupplier")}</option> : null}
-                        {options.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.preferred ? copy.t("ai.v2.form.preferred", { name: supplier.name }) : supplier.link === "new" ? copy.t("ai.v2.form.newOption", { name: supplier.name }) : supplier.name}</option>)}
+                        {options.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.preferred && options.length > 1 ? copy.t("ai.v2.form.preferred", { name: supplier.name }) : supplier.link === "new" ? copy.t("ai.v2.form.newOption", { name: supplier.name }) : supplier.name}</option>)}
                         {props.canLinkSuppliers ? <option value={OTHER_SUPPLIER}>{copy.t("ai.v2.form.otherSupplier")}</option> : null}
                       </select>
-                      {supplierSource ? <SourceChip>{supplierSource}</SourceChip> : null}
                     </span>
                   </label>
                   {line.picking && props.canLinkSuppliers ? <OtherSupplierPicker copy={copy} exclude={new Set(options.map((supplier) => supplier.id))} onPick={(supplier) => pickOther(line, supplier)} onCancel={() => update(line.key, { picking: false })} /> : null}
@@ -712,14 +716,6 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
                       </label>
                     </div>
                   ) : null}
-                  <label data-testid="ai-v2-pr-field" data-field="needBy" className="space-y-0.5">
-                    <span className="block text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.form.needBy")}</span>
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      <input type="date" value={line.needByDate} onChange={(event) => update(line.key, { needByDate: event.target.value, needByEdited: true })} className={`${inputClass} max-w-[10rem]`} style={inputStyle} />
-                      {needBySource ? <SourceChip>{needBySource}</SourceChip> : null}
-                      {shortSoon ? <Chip testId="ai-v2-pr-short-week" style={ORANGE}><AlertTriangle size={11} aria-hidden />{copy.t("ai.v2.form.shortWeek", { date: copy.day(String(row.needByDate.shortWeekOf)) })}</Chip> : null}
-                    </span>
-                  </label>
                   {fresh ? (
                     // The new supplier's terms: the link records them and the request line uses the price.
                     <div data-testid="ai-v2-pr-new-terms" className="flex flex-wrap gap-2">
@@ -742,11 +738,12 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
                       <span data-testid="ai-v2-pr-field" data-field="price">
                         <span className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.form.price")} </span>
                         {price.value !== null
-                          ? <><span className="tabular-nums" style={{ color: A.label }}>{copy.value(price.value, "money", price.currency)}</span> <SourceChip>{copy.t("ai.v2.form.referencePrice")}</SourceChip></>
+                          ? <><span className="tabular-nums" style={{ color: A.label }}>{copy.value(price.value, "money", price.currency)}</span> <span className="text-[12px]">· <Source>{copy.t("ai.v2.form.referencePrice")}</Source></span></>
                           : <span data-testid="ai-v2-pr-price-unavailable" style={{ color: ORANGE.color }}>{copy.t(price.source === "masked" ? "ai.v2.form.priceMasked" : "ai.v2.form.priceMissing")}</span>}
                       </span>
                     )}
-                    {row.warehouse ? <span data-testid="ai-v2-pr-field" data-field="warehouse"><span className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.form.warehouse")} </span><span style={{ color: A.label }}>{row.warehouse.label === row.warehouse.id ? warehouseName(row.warehouse.id) : row.warehouse.label}</span> <SourceChip>{copy.t("ai.v2.form.source.item_default")}</SourceChip></span> : null}
+                    {row.warehouse ? <span data-testid="ai-v2-pr-field" data-field="warehouse"><span className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.form.warehouse")} </span><span style={{ color: A.label }}>{row.warehouse.label === row.warehouse.id ? warehouseName(row.warehouse.id) : row.warehouse.label}</span> <span className="text-[12px]">· <Source>{copy.t("ai.v2.form.source.item_default")}</Source></span></span> : null}
+                  </div>
                   </div>
                 </div>
               ) : null}

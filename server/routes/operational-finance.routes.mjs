@@ -136,12 +136,14 @@ export async function handleOperationalFinanceRoute(ctx) {
   try {
     const { read, command, o2cRead, o2cCommand, settlementRead, settlementCommand, transferCommand, advanceCommand, payment, creditRead, invoiceDocuments } = await services(ctx);
     if (ctx.req.method === "GET" && path === "/api/finance/entry-data") {
+      // ?side=: only what the supplier or the customer invoice form shows.
+      const { side } = query(ctx.url);
       const [p2p, o2c, settlement] = await Promise.all([
         // ?po=, ?receipt= or ?supplier=: the supplier invoice form (L2-12).
-        read.entryData(ctx, query(ctx.url)),
+        side === "customer" ? {} : read.entryData(ctx, query(ctx.url)),
         // ?salesOrder= or ?shipment=: the customer invoice form opened from one.
-        o2cRead.entryData(ctx, query(ctx.url)),
-        settlementRead.entryData(ctx),
+        side === "supplier" ? {} : o2cRead.entryData(ctx, query(ctx.url)),
+        side === "supplier" || side === "customer" ? {} : settlementRead.entryData(ctx),
       ]);
       ctx.send(ctx.res, 200, { ...p2p, ...o2c, ...settlement, capabilities: capabilities(ctx.env || process.env) });
       return true;

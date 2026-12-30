@@ -73,7 +73,7 @@ export function ReceivingListPage() {
     (!posting || (posting === "rejected" ? rejected(row) : postingOf(row) === posting))
     && (!supplier || row.supplierName === supplier)
     && (!warehouse || row.warehouse?.name === warehouse)
-    && (!needle || [row.documentNumber, row.id, row.poNumber, row.poId, row.supplierName, row.receiver].some((value) => String(value || "").toLowerCase().includes(needle))),
+    && (!needle || [row.documentNumber, row.id, row.poNumber, row.poId, row.supplierName, row.receiver, row.itemText].some((value) => String(value || "").toLowerCase().includes(needle))),
   );
   const suppliers = [...new Set(rows.map((row) => row.supplierName || "").filter(Boolean))].sort();
   const warehouses = [...new Set(rows.map((row) => row.warehouse?.name || "").filter(Boolean))].sort();
@@ -128,7 +128,7 @@ export function ReceivingListPage() {
         </>}
       >
         <Field label={tr("搜索", "Search")}>
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr("收货单、采购订单或供应商", "Receipt, purchase order or supplier")} style={inputStyle} />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr("收货单、采购订单、供应商或物料", "Receipt, order, supplier or item")} style={inputStyle} />
         </Field>
         {worthFiltering(rows.map((row) => row.supplierName), supplier) ? (
           <Field label={tr("供应商", "Supplier")}>

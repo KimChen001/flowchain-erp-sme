@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Field, ModalFooter, inputStyle } from "../../components/ui";
 import { LoadingLines } from "../../components/ui/loading";
 import { listButtonClass } from "../../components/ui/listLayout";
 import { SALES_ORDER_CLOSE_REASONS } from "../../i18n/salesOrderCloseReasons";
@@ -75,24 +76,22 @@ export function SalesOrderClosePanel({ order, language, issueText, errorText, on
           ))}
         </ul>
       )}
-      <label className="mt-3 block text-sm">
-        {say("Reason", "原因")}
-        <select data-testid="close-order-reason" className="mt-1 w-full rounded-lg border bg-white p-2" value={reasonCode} onChange={(event) => change(() => setReasonCode(event.target.value))}>
+      <div className="mt-3"><Field label={say("Reason", "原因")} required>
+        <select data-testid="close-order-reason" style={inputStyle} value={reasonCode} onChange={(event) => change(() => setReasonCode(event.target.value))}>
           <option value="">{say("Choose a reason", "选择原因")}</option>
           {Object.entries(SALES_ORDER_CLOSE_REASONS).map(([code, label]) => <option value={code} key={code}>{say(...label)}</option>)}
         </select>
-      </label>
-      <label className="mt-3 block text-sm">
-        {reasonCode === "other" ? say("Note", "备注") : say("Note (optional)", "备注（可选）")}
-        <input data-testid="close-order-note" className="mt-1 w-full rounded-lg border p-2" maxLength={500} value={note} onChange={(event) => change(() => setNote(event.target.value))} />
-      </label>
+      </Field></div>
+      <div className="mt-3"><Field label={say("Note", "备注")} required={reasonCode === "other"}>
+        <input data-testid="close-order-note" style={inputStyle} maxLength={500} value={note} onChange={(event) => change(() => setNote(event.target.value))} />
+      </Field></div>
       {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <button type="button" className={listButtonClass.secondary} disabled={saving} onClick={onClose}>{say("Go back", "返回")}</button>
+      <ModalFooter>
+        <button type="button" className={listButtonClass.outline} disabled={saving} onClick={onClose}>{say("Go back", "返回")}</button>
         <button type="button" className={listButtonClass.primary} data-testid="confirm-close-order" disabled={!ready || saving} onClick={() => void close()}>
           {saving ? say("Closing…", "正在关闭…") : say("Close remainder", "关闭剩余")}
         </button>
-      </div>
+      </ModalFooter>
     </div>
   );
 }

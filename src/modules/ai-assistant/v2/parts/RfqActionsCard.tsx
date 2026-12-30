@@ -229,20 +229,20 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
           ))}
         </fieldset>
       ) : null}
-      {choosing && comparison && comparison.lines.length > 1 ? <Link className="inline-flex min-h-9 items-center text-[12px] font-medium underline" style={{ color: A.sub }} to={`/app/procurement/rfq/${encodeURIComponent(rfqRef.id)}/comparison`}>{copy.t("ai.v2.rfq.byLine")}</Link> : null}
+      {choosing && comparison && comparison.lines.length > 1 ? <Link className="inline-flex min-h-9 items-center text-[12px] font-medium hover:underline" style={{ color: A.blue }} to={`/app/procurement/rfq/${encodeURIComponent(rfqRef.id)}/comparison`}>{copy.t("ai.v2.rfq.byLine")}</Link> : null}
       {!award && incomplete.length ? <p className="text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-incomplete">{copy.t("ai.v2.rfq.incomplete", { names: names(incomplete) })}</p> : null}
       {waiting.length ? (
         <div className="text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-waiting">
           <p className="flex flex-wrap items-baseline justify-between gap-x-3">
             <span>{recording ? copy.t("ai.v2.rfq.waitingTitle") : copy.t("ai.v2.rfq.waiting", { names: names(waiting.map((supplier) => supplier.supplierName || supplier.supplierId)) })}</span>
-            {toInvite.length ? <button type="button" data-testid="ai-v2-rfq-invite" aria-expanded={inviting} className="min-h-9 font-medium underline" onClick={() => setInviting(!inviting)}>{copy.t(reminding ? "ai.v2.invite.reminderTitle" : "ai.v2.rfq.invite")}</button> : null}
+            {toInvite.length ? <button type="button" data-testid="ai-v2-rfq-invite" aria-expanded={inviting} className="min-h-9 font-medium hover:underline" style={{ color: A.blue }} onClick={() => setInviting(!inviting)}>{copy.t(reminding ? "ai.v2.invite.reminderTitle" : "ai.v2.rfq.invite")}</button> : null}
           </p>
           {recording ? (
             <ul>
               {waiting.map((supplier) => (
                 <li key={supplier.supplierId} className="flex flex-wrap items-baseline justify-between gap-x-3">
                   <span className="text-[13px]" style={{ color: A.label }}>{supplier.supplierName || supplier.supplierId}</span>
-                  <button type="button" data-testid="ai-v2-rfq-quote-record" data-business-id={supplier.supplierId} className="min-h-9 font-medium underline" onClick={() => setQuoting(supplier.supplierId)}>{copy.t("ai.v2.rfq.recordQuote")}</button>
+                  <button type="button" data-testid="ai-v2-rfq-quote-record" data-business-id={supplier.supplierId} className="min-h-9 font-medium hover:underline" style={{ color: A.blue }} onClick={() => setQuoting(supplier.supplierId)}>{copy.t("ai.v2.rfq.recordQuote")}</button>
                 </li>
               ))}
             </ul>
