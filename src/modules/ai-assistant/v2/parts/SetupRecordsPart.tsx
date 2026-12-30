@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { A } from "../../../../components/ui";
 import { isTranslationKey, type TranslationKey } from "../../../../i18n/I18n";
 import { ApiError, apiJson } from "../../../../lib/api-client";
+import { orderedCurrencyCodes } from "../../../../lib/currencyOptions";
 import { RefChip, cardStyle, toneStyle, usePartCopy, type Navigate, type PartCopy } from "./partKit";
 import type { PartRef, SetupFormProps, SetupItemRow, SetupReceipt, SetupRowResult, SetupSupplierRow, SetupValueSource } from "./types";
 
@@ -460,7 +461,11 @@ export function SetupRecordsPart({ props, partId, language, onNavigate, receipt:
                   <label data-testid="ai-v2-setup-field" data-field="currency" data-source={draft.currency !== first.currency ? "edited" : draft.currency ? "user_typed" : "default"} className="space-y-0.5">
                     <span className="block text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.setup.field.currency")}</span>
                     <span className="flex flex-wrap items-center gap-1.5">
-                      <input type="text" value={draft.currency} maxLength={3} placeholder={currency} onChange={(event) => set({ currency: event.target.value.toUpperCase() })} className={`${inputClass} max-w-[6rem]`} style={inputStyle} />
+                      {/* Left as it is, the record takes the currency named first. */}
+                      <select value={draft.currency === currency ? "" : draft.currency} onChange={(event) => set({ currency: event.target.value })} className={`${inputClass} max-w-[6rem]`} style={inputStyle}>
+                        <option value="">{currency || "—"}</option>
+                        {orderedCurrencyCodes(currency, null, draft.currency).filter((code) => code !== currency).map((code) => <option key={code} value={code}>{code}</option>)}
+                      </select>
                       {!draft.currency ? <SourceChip>{copy.t("ai.v2.setup.source.default", { currency })}</SourceChip> : null}
                     </span>
                     {issueList(issues, "currency")}

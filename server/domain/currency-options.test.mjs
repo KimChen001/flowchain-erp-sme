@@ -21,3 +21,12 @@ test('purchase request, supplier and outbound currency lists use the shared orde
     assert.match(source, /orderedCurrencyCodes\(/, file)
   }
 })
+
+// A quote and the assistant's two forms took a typed code, which could be one that does not exist.
+test('a currency is chosen from the list, never typed', async () => {
+  for (const path of ['src/modules/procurement/RfqSupplierResponseDialog.tsx', 'src/modules/ai-assistant/v2/parts/PurchaseRequestFormPart.tsx', 'src/modules/ai-assistant/v2/parts/SetupRecordsPart.tsx']) {
+    const source = await readFile(new URL(`../../${path}`, import.meta.url), 'utf8')
+    assert.match(source, /orderedCurrencyCodes\(/, path)
+    assert.doesNotMatch(source, /<input[^>]*maxLength=\{3\}/, path)
+  }
+})
