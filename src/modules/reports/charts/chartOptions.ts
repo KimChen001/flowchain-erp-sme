@@ -2,10 +2,11 @@ import type { EChartsCoreOption } from "echarts/core";
 import type { ReportChart, ReportMeasure } from "../governedReports";
 import { STATUS_CHART_COLORS } from "../../../components/ui/statusTones.ts";
 import { placeLabels, type Placed } from "./labelPlacement.ts";
+import { axisMonth, isMonth, isMonthly } from "./months.ts";
 
 // ECharts options for each report visual type. Business names (suppliers,
-// customers, SKUs, months) are shown as recorded; status codes, stage names
-// and measure names are interface copy and go through the context's labels.
+// customers, SKUs) are shown as recorded; months, status codes, stage names
+// and measure names go through the context's labels.
 
 export type ChartContext = {
   copy: (value: string) => string;
@@ -14,6 +15,8 @@ export type ChartContext = {
   compact: (value: number, unit: string, currencyCode?: string | null) => string;
   ratio: (count: number, total: number) => string;
   language: string;
+  /** The workspace's regional format, for the months along an axis. */
+  locale?: string;
   large?: boolean;
   /** One color per supplier (or other business name) across the page's charts, so a supplier keeps its color. */
   entityColor?: (name: string) => string | undefined;
@@ -72,6 +75,20 @@ function periodLabel(chart: ReportChart, ctx: ChartContext, name: string, partia
   // On a second line, so the label stays as narrow as the months beside it.
   return reason ? `${shown}\n${ctx.copy(reason === "to_date" ? "(to date)" : "(part month)")}` : shown;
 }
+// Up to this many months each keep their label under the chart; a longer
+// series lets ECharts choose, so every label then carries its year.
+const EVERY_MONTH = 14;
+// The label settings of a month axis: "Dec", with the year under the first
+// month and each January. The axis itself holds whole names, for the tooltip.
+function monthTicks(chart: ReportChart, ctx: ChartContext, periods: string[], partial = partialOf(chart)): Record<string, unknown> | null {
+  if (periods.length > EVERY_MONTH || !isMonthly(chart)) return null;
+  return { interval: 0, lineHeight: 14, formatter: (shown: string, index: number) => {
+    const period = periods[index] ?? "";
+    if (!isMonth(period)) return shown;
+    const reason = partial.get(period);
+    return `${axisMonth(period, index, ctx.locale || ctx.language)}${reason ? `\n${ctx.copy(reason === "to_date" ? "(to date)" : "(part month)")}` : ""}`;
+  } };
+}
 const PARTIAL_BAR = { opacity: 0.45, borderType: "dashed", borderWidth: 1, decal: { symbol: "rect", symbolSize: 1, dashArrayX: [1, 0], dashArrayY: [2, 4], rotation: -Math.PI / 4, color: "rgba(255,255,255,0.7)" } };
 const colorFor = (name: string, index: number, palette = PALETTE) => SEMANTIC[name] || slot(index, palette);
 const escape = (value: unknown) => String(value ?? "").replace(/[&<>"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[char] || char);
@@ -106,6 +123,8 @@ function valueAxis(ctx: ChartContext, unit: string, currencyCode: string | null 
   return { type: "value", axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: GRID_LINE } }, axisLabel: axisLabel(ctx, { formatter: (value: number) => ctx.compact(value, unit, currencyCode) }), ...extra };
 }
 
+const NO_SCALE = { axisLabel: { show: false }, splitLine: { show: false } };
+
 // Long names break onto a second line rather than being cut short.
 function categoryAxis(ctx: ChartContext, names: string[], extra: Record<string, unknown> = {}) {
   return { type: "category", data: names, axisLine: { lineStyle: { color: AXIS_LINE } }, axisTick: { show: false }, axisLabel: axisLabel(ctx, { width: 120, overflow: "break" }), ...extra };
@@ -122,6 +141,8 @@ function cartesian(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const single = keys.length === 1;
   // A card that names its colors itself asks for no legend.
   const named = keys.length > 1 && chart.legend !== false;
+  // Bars that carry their value need no scale beside them.
+  const valued = single && !line && rows.length <= 16;
   const partial = partialOf(chart);
   const series = keys.map((key, index) => {
     const color = slot(index, palette);
@@ -132,7 +153,7 @@ function cartesian(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
       ...(line ? { smooth: 0.35, symbol: "circle", symbolSize: 8, showSymbol: rows.length <= 24, lineStyle: { width: 2, color }, itemStyle: { color, borderColor: "#fff", borderWidth: 2 } } : { barMaxWidth: sideways ? 18 : 36, itemStyle: { color, borderRadius: stacked ? 0 : sideways ? [0, 4, 4, 0] : [4, 4, 0, 0] } }),
       ...(chart.type === "area" ? { areaStyle: { color, opacity: 0.12 } } : {}),
       emphasis: { focus: "series" },
-      ...(single && !line && rows.length <= 16 ? { label: { show: true, position: sideways ? "right" : "top", color: SUB, fontSize: ctx.large ? 12 : 10, formatter: (param: TooltipParam) => ctx.compact(num((param.data as Row)?.value) ?? 0, unit, chart.currencyCode) } } : {}),
+      ...(valued ? { label: { show: true, position: sideways ? "right" : "top", color: SUB, fontSize: ctx.large ? 12 : 10, formatter: (param: TooltipParam) => ctx.compact(num((param.data as Row)?.value) ?? 0, unit, chart.currencyCode) } } : {}),
       data: rows.map(row => {
         const value = num(row[key]);
         const partBar = !line && partial.has(String(row.name ?? "")) ? { itemStyle: { color, borderColor: color, borderRadius: stacked ? 0 : sideways ? [0, 4, 4, 0] : [4, 4, 0, 0], ...PARTIAL_BAR } } : {};
@@ -142,8 +163,9 @@ function cartesian(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   });
   const names = rows.map(row => periodLabel(chart, ctx, String(row.name ?? ""), partial));
   // A few bars keep every name; hideOverlap still drops one that has no room.
-  const categories = categoryAxis(ctx, names, sideways ? { inverse: true, axisLabel: axisLabel(ctx, { width: 150, overflow: "break", lineHeight: 14, interval: 0 }) } : names.length <= 6 ? { axisLabel: axisLabel(ctx, { interval: 0 }) } : {});
-  const values = valueAxis(ctx, unit, chart.currencyCode, !sideways && unit === "percentage" ? { min: 0, max: 100 } : {});
+  const ticks = sideways ? null : monthTicks(chart, ctx, rows.map(row => String(row.name ?? "")), partial);
+  const categories = categoryAxis(ctx, names, sideways ? { inverse: true, axisLabel: axisLabel(ctx, { width: 150, overflow: "break", lineHeight: 14, interval: 0 }) } : ticks ? { axisLabel: axisLabel(ctx, ticks) } : names.length <= 6 ? { axisLabel: axisLabel(ctx, { interval: 0 }) } : {});
+  const values = valueAxis(ctx, unit, chart.currencyCode, { ...(!sideways && unit === "percentage" ? { min: 0, max: 100 } : {}), ...(valued ? NO_SCALE : {}) });
   return {
     ...base(chart),
     legend: named ? legend(ctx) : { show: false },
@@ -166,6 +188,7 @@ function combo(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
     return valueAxis(ctx, measure.unit, chart.currencyCode, index ? { splitLine: { show: false } } : {});
   });
   const partial = partialOf(chart);
+  const ticks = monthTicks(chart, ctx, rows.map(row => String(row.name ?? "")), partial);
   const isPartial = (index: number) => partial.has(String(rows[index]?.name ?? ""));
   // The measure each series draws: a line with a partial month gets a second,
   // dashed series for the stretch to and from that month.
@@ -198,7 +221,7 @@ function combo(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
       return [`<b>${escape(list[0]?.name ?? (Array.isArray(params) ? params[0]?.name : ""))}</b>`, ...list.map(param => `${param.marker}${escape(param.seriesName)}&nbsp;&nbsp;<b>${escape(ctx.format(num((param.data as Row)?.value), seriesMeasure[param.seriesIndex ?? 0]?.unit || "number", chart.currencyCode))}</b>`)].join("<br/>");
     } }),
     grid: grid(),
-    xAxis: categoryAxis(ctx, rows.map(row => periodLabel(chart, ctx, String(row.name ?? ""), partial))),
+    xAxis: categoryAxis(ctx, rows.map(row => periodLabel(chart, ctx, String(row.name ?? ""), partial)), ticks ? { axisLabel: axisLabel(ctx, ticks) } : {}),
     yAxis,
     series,
   };
@@ -357,7 +380,7 @@ function waterfall(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
     } }),
     grid: grid({ right: 64 }),
     yAxis: categoryAxis(ctx, rows.map(row => ctx.category(chart, String(row.name ?? ""))), { inverse: true, axisLabel: axisLabel(ctx, { width: ctx.large ? 200 : 130, overflow: "break", lineHeight: 14, interval: 0, color: INK }) }),
-    xAxis: valueAxis(ctx, unit, chart.currencyCode),
+    xAxis: valueAxis(ctx, unit, chart.currencyCode, NO_SCALE),
     series: [
       { name: "lift", type: "bar", stack: "bridge", silent: true, itemStyle: { color: "transparent" }, emphasis: { disabled: true }, tooltip: { show: false }, data: lift },
       { name: ctx.copy("Total"), type: "bar", stack: "bridge", barMaxWidth: 26, itemStyle: { color: PALETTE[0], borderRadius: 4 }, label: label(""), data: total },
@@ -415,7 +438,9 @@ function heatmap(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const values = rows.flatMap(row => columns.map(key => num(row[key]) ?? 0));
   const max = Math.max(1, ...values);
   const partial = partialOf(chart);
-  const columnLabel = (key: string) => chart.statusLabels ? ctx.category(chart, key) : partial.has(key) ? periodLabel(chart, ctx, key, partial) : key;
+  const columnLabel = (key: string) => chart.statusLabels ? ctx.category(chart, key) : isMonth(key) ? periodLabel(chart, ctx, key, partial) : key;
+  // A few columns have room for "Oct 2026" on one line.
+  const ticks = columns.length > 6 ? monthTicks(chart, ctx, columns, partial) : null;
   return {
     ...base(chart),
     tooltip: tooltip({ trigger: "item", formatter: (param: TooltipParam) => {
@@ -423,10 +448,11 @@ function heatmap(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
       return `<b>${escape(ctx.category(chart, String(rows[y]?.name ?? "")))}</b> · ${escape(columnLabel(columns[x]))}<br/>${escape(ctx.format(value, chart.unit || "number"))}`;
     } }),
     // A fixed name column: the outer bounds do not hold the wrapped names here.
-    grid: grid({ top: 8, bottom: 56, left: ctx.large ? 176 : 152, outerBoundsMode: "none" }),
-    xAxis: categoryAxis(ctx, columns.map(columnLabel), { splitArea: { show: false }, axisLine: { show: false }, axisLabel: axisLabel(ctx, { interval: 0 }) }),
+    grid: grid({ top: 8, bottom: 40, left: ctx.large ? 176 : 152, outerBoundsMode: "none" }),
+    xAxis: categoryAxis(ctx, columns.map(columnLabel), { splitArea: { show: false }, axisLine: { show: false }, axisLabel: axisLabel(ctx, ticks ?? { interval: 0 }) }),
     yAxis: categoryAxis(ctx, rows.map(row => ctx.category(chart, String(row.name ?? ""))), { inverse: true, axisLine: { show: false }, axisLabel: axisLabel(ctx, { lineHeight: 13, interval: 0, formatter: (value: string) => wrap(value, 20) }) }),
-    visualMap: { min: 0, max, calculable: false, orient: "horizontal", left: "center", bottom: 0, itemWidth: 10, itemHeight: 140, text: [ctx.copy("More"), ctx.copy("Less")], textStyle: { color: SUB, fontSize: 10 }, inRange: { color: ["#eff6ff", "#93c5fd", "#2563eb", "#1e3a8a"] } },
+    // Each cell says its number, so the shades need no key.
+    visualMap: { min: 0, max, show: false, inRange: { color: ["#eff6ff", "#93c5fd", "#2563eb", "#1e3a8a"] } },
     series: [{
       type: "heatmap",
       itemStyle: { borderColor: "#fff", borderWidth: 3, borderRadius: 5 },
@@ -628,7 +654,7 @@ export function chartOption(chart: ReportChart, ctx: ChartContext): EChartsCoreO
 export function chartHeight(chart: ReportChart) {
   const rows = (chart.data || []).length;
   if (chart.type === "horizontal_bar" || (chart.type === "stacked_bar" && chart.orientation === "horizontal")) return Math.max(260, rows * 30 + 56);
-  if (chart.type === "heatmap") return Math.max(250, rows * 36 + 88);
+  if (chart.type === "heatmap") return Math.max(234, rows * 36 + 72);
   // A donut with its legend beneath: one more legend row for every three parts.
   if (chart.type === "donut") return 212 + Math.ceil(Math.min(rows, 12) / 3) * 22;
   if (chart.type === "funnel") return Math.max(200, rows * 44 + 16);

@@ -8,7 +8,7 @@ import type { ReportChart } from "./governedReports";
 import { EChart, type EChartHandle } from "./charts/EChart";
 import { chartHeight, chartIsEmpty, chartOption, type ChartContext } from "./charts/chartOptions";
 import { chartTable, chartTableCsv } from "./charts/chartTable";
-import { analyticsSentence } from "./analyticsCopy";
+import { isMonth } from "./charts/months";
 
 type VisualCardProps = {
   chart: ReportChart;
@@ -21,8 +21,6 @@ type VisualCardProps = {
   // What stands over the chart in its card, such as the amounts it is made of.
   above?: React.ReactNode;
   height?: number;
-  // No line under the title: the enlarged chart says how it is counted.
-  quiet?: boolean;
 };
 
 const LIMITATION_NOTES: Record<string, string> = {
@@ -92,10 +90,11 @@ function VisualBody({ chart, context, height, mode, chartRef, onCrossFilter }: {
   return <EChart ref={chartRef} option={option} height={height} language={context.language} label={title} onClick={event => { const pick = picked(event); if (pick) onCrossFilter(...pick); }} clickable={event => Boolean(picked(event)) || zooms(event)} />;
 }
 
-// One report visual: the chart, or its data as a table. Its title opens the
+// One report visual: the chart, or its data as a table. No line under the
+// title: the enlarged chart says how it is counted. Its title opens the
 // business records behind it; the data table, the downloads and the focus view
 // are in one menu.
-export function VisualCard({ chart, context, className = "", onDrill, onCrossFilter, onAsk, above, height: ownHeight, quiet = false }: VisualCardProps) {
+export function VisualCard({ chart, context, className = "", onDrill, onCrossFilter, onAsk, above, height: ownHeight }: VisualCardProps) {
   const { copy } = context;
   const [mode, setMode] = useState<"chart" | "table">("chart");
   const [focused, setFocused] = useState(false);
@@ -104,14 +103,6 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
   const title = copy(chart.title);
   const empty = chartIsEmpty(chart);
   const notes = [...new Set((chart.limitations || []).map(code => LIMITATION_NOTES[code]).filter(Boolean))];
-  // A month the chart holds only part of is said in words under it, as well
-  // as drawn lighter.
-  const partial = chart.partialPeriods || [];
-  const ranged = partial.filter(item => item.reason === "range").map(item => item.period);
-  const partialNotes = empty ? [] : [
-    ...partial.filter(item => item.reason === "to_date").map(item => analyticsSentence("partialToDate", context.language, { month: item.period })),
-    ...(ranged.length ? [analyticsSentence("partialRange", context.language, { months: ranged.join(", ") })] : []),
-  ];
   const largeContext = useMemo(() => ({ ...context, large: true }), [context]);
   const height = ownHeight ?? chartHeight(chart);
   const downloadImage = async () => {
@@ -125,7 +116,9 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
   };
   const downloadCsv = () => {
     // The byte order mark lets spreadsheet tools read the file as UTF-8.
-    download(fileName(title, "csv"), new Blob([String.fromCharCode(0xfeff), chartTableCsv(chartTable(chart, context))], { type: "text/csv;charset=utf-8" }));
+    // A month stays "2026-12" there, as the workbook has it.
+    const category: ChartContext["category"] = (from, name) => isMonth(name) ? name : context.category(from, name);
+    download(fileName(title, "csv"), new Blob([String.fromCharCode(0xfeff), chartTableCsv(chartTable(chart, { ...context, category }))], { type: "text/csv;charset=utf-8" }));
     toast.success(copy("Chart data downloaded"), { description: title });
   };
   // 36 px on a phone, like the rest of the app's row actions (12/21 Reports pass: they were 26 px).
@@ -144,7 +137,6 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
   // The arrow stays on the line of the title's last word, or its last character
   // where a language writes no spaces.
   const lastWord = title.lastIndexOf(" ") + 1 || title.length - 1;
-  const note = quiet ? undefined : chart.brief || chart.description;
   const header = <div className="flex items-start justify-between gap-3">
     <div className="min-w-0">
       <h2 className="text-sm font-semibold" style={{ color: A.label }}>
@@ -152,12 +144,10 @@ export function VisualCard({ chart, context, className = "", onDrill, onCrossFil
           {title.slice(0, lastWord)}<span className="whitespace-nowrap">{title.slice(lastWord)}<ArrowUpRight size={14} aria-hidden="true" className="ml-1 inline text-slate-300 transition-colors group-hover:text-blue-600" /></span>
         </button>
       </h2>
-      {note && <p className="mt-0.5 text-[11px] leading-4" style={{ color: A.gray2 }}>{copy(note)}</p>}
     </div>
     {cardTools}
   </div>;
-  const footer = partialNotes.length + notes.length > 0 ? <div className="mt-2 space-y-0.5">
-    {partialNotes.map(note => <p key={note} className="text-[11px]" style={{ color: A.gray1 }} data-testid="visual-partial-note">{note}</p>)}
+  const footer = notes.length > 0 ? <div className="mt-2 space-y-0.5">
     {notes.map(note => <p key={note} className="text-[11px]" style={{ color: A.orange }}>{copy(note)}</p>)}
   </div> : null;
   return <>

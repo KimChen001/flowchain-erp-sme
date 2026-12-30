@@ -18,6 +18,7 @@ import type { AboutReport } from "../ai-assistant/v2/aboutReport";
 import { useReportFindings } from "../ai-assistant/PageHelp";
 import { reportFigureHasDates, reportFigureTopic } from "../../../shared/assistant-report-figures.mjs";
 import { PALETTE, type ChartContext } from "./charts/chartOptions";
+import { isMonth, isMonthly, monthName } from "./charts/months";
 import { reportInsights } from "./reportInsights";
 import { toast } from "sonner";
 import { Reveal } from "../../components/motion/Motion";
@@ -294,11 +295,12 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
     copy,
     entityColor: (name) => supplierColors.size ? supplierColors.get(name) ?? OTHER_COLOR : undefined,
     // A name the server ends with its stock unit, "84077 (pcs)", shows the unit in the interface language.
-    category: (chart, name) => isStatusChart(chart) ? reportStatusCopy(name, language) : withUnitLabel(copy(name), chart.units, language),
+    category: (chart, name) => isStatusChart(chart) ? reportStatusCopy(name, language) : isMonth(name) && isMonthly(chart) ? monthName(name, locale) : withUnitLabel(copy(name), chart.units, language),
     format: (value, unit, currencyCode) => value === null ? "—" : formatMetric(value, unit, currencyCode ?? report?.dataScope.currencyCode ?? null, { locale, language }),
     compact: (value, unit, currencyCode) => compactValue(value, unit, currencyCode ?? report?.dataScope.currencyCode ?? null, locale),
     ratio: (count, total) => language === "zh-CN" ? `${count} / ${total}` : `${count} of ${total}`,
     language,
+    locale,
   }), [copy, language, locale, report, supplierColors]);
   const insights = useMemo(() => report ? reportInsights(view, report, { language, format: chartContext.format, category: chartContext.category, label: copy }) : [], [report, view, language, chartContext, copy]);
   // A compared KPI's change: in points for a rate, in percent for an amount or
@@ -324,7 +326,7 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
   const setFilter = (key: string, value: string, fallback?: string) => { const next = new URLSearchParams(params); if (!value || value === fallback || value.startsWith("全部")) next.delete(key); else next.set(key, value); setParams(next, { replace: true }); };
   // A status filter, a stock status too, shows the status label; other filters
   // show their own words or the value as recorded.
-  const filterValueLabel = (key: string, value: string) => key === "status" || (key === "stock" && !FILTER_VALUE_LABELS[value]) ? reportStatusCopy(value, language) : (language === "en-US" ? FILTER_VALUE_LABELS_EN[value] : FILTER_VALUE_LABELS[value]) || value;
+  const filterValueLabel = (key: string, value: string) => key === "period" && isMonth(value) ? monthName(value, locale) : key === "status" || (key === "stock" && !FILTER_VALUE_LABELS[value]) ? reportStatusCopy(value, language) : (language === "en-US" ? FILTER_VALUE_LABELS_EN[value] : FILTER_VALUE_LABELS[value]) || value;
   const crossFilter = (key: string, value: string) => {
     // A bar of one item opens it. The overview has no list of stock, so a stock
     // status picked there opens the dashboard that has.
@@ -495,7 +497,7 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
       {belowFigures}
       {/* What needs attention sits above the charts. */}
       {lead && plan ? <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-        <VisualCard key={lead.id} chart={leadChart(plan, lead, leadIds, picked)} context={chartContext} className="lg:col-span-8" height={300} quiet onDrill={drill} onCrossFilter={crossFilter}
+        <VisualCard key={lead.id} chart={leadChart(plan, lead, leadIds, picked)} context={chartContext} className="lg:col-span-8" height={300} onDrill={drill} onCrossFilter={crossFilter}
           onAsk={picked ? askAbout(picked.id, copy(picked.label)) : askAbout(lead.id, copy(lead.title))}
           above={<LeadFigures lead={plan} figures={leadFigures.map((item) => figureOf(item, report))} picked={picked?.id || ""} copy={copy} label={copy(lead.title)}
             drawn={new Set(picked ? [picked.id] : drawnFigures(plan, lead, leadIds))}
@@ -503,7 +505,7 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
         <OverviewAttention className="lg:col-span-4" title={view === "overview" ? undefined : "Key figures"} items={report.attention || []} figures={otherFigures.map((item) => figureOf(item, report))} copy={copy} onDrill={drill} />
       </div> : view === "overview" && report.attention?.length ? <OverviewAttention items={report.attention} copy={copy} onDrill={drill} /> : null}
 
-      {pageEmpty ? <Card className="p-8 text-center" data-testid="report-empty-state"><div className="text-sm font-semibold" style={{ color: A.label }}>{copy(EMPTY_PAGE[view]!)}</div><div className="mt-1 text-xs" style={{ color: A.sub }}>{copy("Adjust the dates or filters, or add records, and the charts will appear here.")}</div></Card> : visualization !== "table" && (shownCharts.length ? <div className={`grid grid-cols-1 gap-3 lg:grid-cols-12 ${lead ? "sm:max-lg:grid-flow-dense sm:max-lg:grid-cols-2" : ""}`}>{gridCharts.map((chart, index) => <VisualCard key={chart.id} chart={chart} context={chartContext} quiet={Boolean(lead)} className={`${SPAN_CLASS[gridSpans[index]]} ${halfScreen(chart)}`} onDrill={drill} onCrossFilter={crossFilter} onAsk={askAbout(chart.id, copy(chart.title))} />)}</div> : <Card className="p-8 text-center"><div className="text-sm font-semibold">{copy("当前筛选没有显示图表")}</div><button onClick={() => setFilter("hiddenCharts", "")} className="mt-2 text-xs" style={{ color: A.blue }}>{copy("恢复默认图表")}</button></Card>)}
+      {pageEmpty ? <Card className="p-8 text-center" data-testid="report-empty-state"><div className="text-sm font-semibold" style={{ color: A.label }}>{copy(EMPTY_PAGE[view]!)}</div><div className="mt-1 text-xs" style={{ color: A.sub }}>{copy("Adjust the dates or filters, or add records, and the charts will appear here.")}</div></Card> : visualization !== "table" && (shownCharts.length ? <div className={`grid grid-cols-1 gap-3 lg:grid-cols-12 ${lead ? "sm:max-lg:grid-flow-dense sm:max-lg:grid-cols-2" : ""}`}>{gridCharts.map((chart, index) => <VisualCard key={chart.id} chart={chart} context={chartContext} className={`${SPAN_CLASS[gridSpans[index]]} ${halfScreen(chart)}`} onDrill={drill} onCrossFilter={crossFilter} onAsk={askAbout(chart.id, copy(chart.title))} />)}</div> : <Card className="p-8 text-center"><div className="text-sm font-semibold">{copy("当前筛选没有显示图表")}</div><button onClick={() => setFilter("hiddenCharts", "")} className="mt-2 text-xs" style={{ color: A.blue }}>{copy("恢复默认图表")}</button></Card>)}
       {!pageEmpty && limitationLabels.length > 0 && <div className="px-1 text-[11px] leading-5" style={{ color: A.sub }} data-testid="reports-data-scope-limitations"><span className="font-medium">{copy("数据范围说明")}</span>{limitationLabels.map((label) => <span key={label}>{" · "}{copy(label)}</span>)}</div>}
       {/* The leading overview stops at its figures: the orders behind them are Procurement analytics' table. */}
       {!pageEmpty && !(lead && view === "overview") && view !== "suppliers" && <Card><div className="px-4 py-3 flex items-center justify-between gap-2" style={{ borderBottom: `1px solid ${A.border}` }}><div className="min-w-0"><h2 className="text-sm font-semibold">{copy(({ overview: "Purchase order details", procurement: "Purchase order details", sales: "Sales order details", inventory: "Inventory details", finance: "Invoice details", suppliers: "Supplier details" })[view])}</h2><p className="mt-1 text-[11px]" style={{ color: A.sub }} title={view === "overview" || view === "procurement" ? copy("All purchase orders in range, every status.") : undefined}>{analyticsSentence("detailCount", language, { shown: count.format(Math.min(report.details.length, 15)), total: count.format(detailTotal) }, detailTotal)}</p></div></div>{report.details.length ? <div className="overflow-x-auto" ref={listTableCardsRef}><table className={`w-full min-w-[600px] text-xs ${tableColumns.length > 7 ? "sm:max-lg:[&_:is(th,td)]:!px-1.5" : "sm:max-lg:[&_:is(th,td)]:!px-2"} sm:max-lg:[&_tr>:first-child]:!pl-4 sm:max-lg:[&_tr>:last-child]:!pr-4`}><thead><tr>{tableColumns.map((column) => <th key={column.key} className={`px-4 py-2 font-medium ${figureColumn(column) ? "text-right" : "text-left"}`} style={{ color: A.gray1 }}>{copy(column.key === "id" ? idHeader(column.label) : column.label)}</th>)}</tr></thead><tbody>{shownRows.map((row, index) => <tr key={String(row.id || index)} style={{ borderTop: `1px solid ${A.border}` }}>{tableColumns.map((column) => <td key={column.key} className={`px-4 py-2 ${column.type === "text" && !["status", "stockStatus", "sku"].includes(column.key) ? "" : "whitespace-nowrap"} ${figureColumn(column) ? "text-right tabular-nums" : ""}`}>{recordCell(column, row)}</td>)}</tr>)}</tbody></table></div> : <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{copy("No business records in this range. Adjust the filters or add business data.")}</div>}</Card>}
