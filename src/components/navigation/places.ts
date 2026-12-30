@@ -4,9 +4,12 @@
 // Kept in memory only, so nothing about the records outlives the tab.
 
 export type PlaceRow = { name: string; index: number };
+/** A record a list links to: its page, its link (with the way back) and its row. */
+export type PlaceRecord = { path: string; to: string; name: string; index: number };
 /** `top` is how far the page was scrolled, `tableTop` its long table in its own
- * box, `kept` what the page asked to find again (its search, filters, page number). */
-export type Place = { path: string; url: string; top: number; tableTop: number; row: PlaceRow | null; kept: Map<string, unknown>; from: Place | null };
+ * box, `kept` what the page asked to find again (its search, filters, page number),
+ * `records` what it listed when one of them was opened. */
+export type Place = { path: string; url: string; top: number; tableTop: number; row: PlaceRow | null; kept: Map<string, unknown>; records: PlaceRecord[]; from: Place | null };
 export type Arrival = {
   /** The router's key for this history entry. */
   key: string;
@@ -66,7 +69,7 @@ export function createPlaces() {
         return { place, back: true };
       }
       const from: Place | null = fresh || type === "POP" ? null : type === "REPLACE" ? here?.from ?? null : here;
-      here = { path, url, top: 0, tableTop: 0, row: null, kept: new Map(), from };
+      here = { path, url, top: 0, tableTop: 0, row: null, kept: new Map(), records: [], from };
       remember(key, here);
       return { place: here, back: false };
     },
@@ -76,6 +79,20 @@ export function createPlaces() {
     addressOf(address: string): string {
       const path = address.split("?")[0];
       return trail().find((step) => step.path === path)?.url ?? address;
+    },
+
+    /** The records above and below this one in the list it was opened from. */
+    stepsFrom(path: string): { previous?: PlaceRecord; next?: PlaceRecord } | null {
+      const records = trail().find((step) => step.records.some((record) => record.path === path))?.records;
+      if (!records || records.length < 2) return null;
+      const at = records.findIndex((record) => record.path === path);
+      return { previous: records[at - 1], next: records[at + 1] };
+    },
+
+    /** Back on the list, the record last looked at is the one to find. */
+    stepTo(record: PlaceRecord) {
+      const list = trail().find((step) => step.records.includes(record));
+      if (list) list.row = { name: record.name, index: record.index };
     },
 
     clear() {

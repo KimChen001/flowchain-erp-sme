@@ -79,3 +79,22 @@ test("places stay in memory: no record name is written to browser storage", () =
     assert.doesNotMatch(readFileSync(new URL(`../../src/components/navigation/${file}`, import.meta.url), "utf8"), /localStorage|sessionStorage/, file);
   }
 });
+
+test("a record opened from a list steps to the ones above and below it", () => {
+  const places = createPlaces();
+  const record = (id, index) => ({ path: `/app/sales/orders/${id}`, to: `/app/sales/orders/${id}?returnTo=x`, name: id, index });
+  go(places, "a", "/app/sales/orders?page=2");
+  places.here().records = [record("SO-1", 0), record("SO-2", 1), record("SO-3", 2)];
+  // Known while the page is drawn, before its arrival is recorded, and after.
+  assert.equal(places.stepsFrom("/app/sales/orders/SO-2").next.name, "SO-3");
+  go(places, "b", "/app/sales/orders/SO-2");
+  const { previous, next } = places.stepsFrom("/app/sales/orders/SO-2");
+  assert.deepEqual([previous.name, next.name], ["SO-1", "SO-3"]);
+  places.stepTo(next);
+  go(places, "c", "/app/sales/orders/SO-3", { type: "REPLACE" });
+  assert.equal(places.stepsFrom("/app/sales/orders/SO-3").next, undefined);
+  const { place, back } = go(places, "a", "/app/sales/orders?page=2", { type: "POP" });
+  assert.deepEqual([back, place.row.name], [true, "SO-3"]);
+  // A record the list does not hold has no neighbours.
+  assert.equal(places.stepsFrom("/app/master-data/items/1"), null);
+});
