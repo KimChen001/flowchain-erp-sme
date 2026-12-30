@@ -47,7 +47,7 @@ type Dialog =
   | null;
 
 const FIELD_NAMES: Record<string, string> = {
-  title: "Title", externalReference: "Their reference", type: "Type", supplierId: "Supplier", ownerId: "Owner",
+  title: "Title", externalReference: "Supplier's contract number", type: "Type", supplierId: "Supplier", ownerId: "Owner",
   startDate: "Start date", endDate: "End date", signedOn: "Signed on", renewal: "Renewal", noticeDays: "Notice period",
   reminderDays: "Remind me", paymentTermsId: "Payment terms", currency: "Currency", totalValue: "Total value", notes: "Notes",
 };
@@ -220,7 +220,7 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
             <div className="mt-1 text-base font-medium" style={{ color: A.label }} data-testid="contract-title">{contract.title}</div>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: A.sub }}>
               {contract.supplier && <span>{t("Supplier")}: <EntityLink kind="supplier" id={contract.supplier.id}>{contract.supplier.name}</EntityLink></span>}
-              {contract.externalReference && <span>{t("Their reference")}: {contract.externalReference}</span>}
+              {contract.externalReference && <span>{t("Supplier's contract number")}: {contract.externalReference}</span>}
               {contract.keyDate && keyKind && <span data-testid="contract-key-date-line">{t(keyKind)} {f.day(contract.keyDate)}</span>}
             </div>
             {contract.terminatesOn && <p className="mt-2 text-xs" style={{ color: A.sub }} data-testid="contract-terminates-note">{t("Termination recorded, effective {date}. It stays in force, and on Today, until then.", { date: f.day(contract.terminatesOn) })}</p>}
@@ -243,7 +243,7 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
             {row("Type", t(TYPE_LABEL[contract.type] || "Other"))}
             {row("Supplier", contract.supplier ? <EntityLink kind="supplier" id={contract.supplier.id}>{contract.supplier.name}</EntityLink> : null)}
             {row("Owner", contract.owner?.name || null)}
-            {row("Their reference", contract.externalReference)}
+            {row("Supplier's contract number", contract.externalReference)}
             {row("Payment terms", contract.paymentTermsId ? (terms[contract.paymentTermsId] ? `${terms[contract.paymentTermsId]} (${contract.paymentTermsId})` : contract.paymentTermsId) : null)}
             {contract.status === "terminated" && row(contract.terminatesOn ? "Terminates on" : "Terminated on", f.day(contract.terminatedOn))}
           </div>

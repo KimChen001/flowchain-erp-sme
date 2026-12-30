@@ -51,7 +51,7 @@ One record per signed agreement:
 | Field | Notes |
 | --- | --- |
 | Number | System number `CT-xxxxxxxx`, shown everywhere. |
-| Their reference | Optional. The number on the signed document, which is often the supplier's. Searchable. |
+| Supplier's contract number | Optional. The number on the signed document, which is often the supplier's. Searchable. |
 | Title | Required, for example "2026 packaging supply agreement". |
 | Type | Purchase agreement, Service agreement, NDA, Quality agreement, Other ([D2](#11-decisions-for-the-owner)). |
 | Supplier | Required in K1. The model keeps a counterparty type so customer contracts can come later without a new table. |

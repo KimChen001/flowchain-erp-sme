@@ -204,4 +204,13 @@ test('suppliers, their evaluation and contracts use the shared search card; the 
   assert.doesNotMatch(form, /Required fields/)
   assert.match(form, /<FormActionBar\n\s+onCancel=\{onCancel\}\n\s+submit=\{\{ label: t\(editing \? "Save changes" : "Save draft"\), onClick: \(\) => void save\(\), busy: saving, testId: "contract-save" \}\}/)
   assert.match(form, /messageTestId="contract-form-error"/)
+  // Its fields stand as on every other form, two groups of them; the labels
+  // carry the unit and what the number is, so no line explains them.
+  assert.equal(form.match(/<FormSection /g)?.length, 2)
+  assert.equal(form.match(/className=\{formGridClass\}/g)?.length, 2)
+  assert.doesNotMatch(form, /<Card|const (label|hint) =|disabled=\{locked\}/)
+  assert.match(form, /focusFirstInvalid\(formRef\.current\)/)
+  assert.match(form, /t\("Notice \(days before the end\)"\)/)
+  // Supplier prices finds an item by typing it: no second list of every item.
+  assert.doesNotMatch(read('src/modules/master-data/ItemSupplierPricesPage.tsx'), /itemId, setItemId|Filter by item/)
 })
