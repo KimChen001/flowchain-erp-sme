@@ -100,7 +100,7 @@ export function SalesOrderChangePanel({ order: opened, lines: openedLines, start
   }
 
   const refusal = (key: string) => (refused?.line === key ? <p className="mt-2 text-xs text-red-700" role="alert" data-testid="so-change-refused">{refused.text}</p> : null);
-  const iconButton = "-my-1 flex h-7 w-7 items-center justify-center rounded-md text-red-600 hover:bg-red-50 max-sm:h-9 max-sm:w-9";
+  const iconButton = "-my-1 flex h-7 w-7 items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 max-sm:h-9 max-sm:w-9";
   const removeLabel = (name: string) => say(`Remove ${name}`, `移除 ${name}`);
   return (
     <Modal

@@ -192,7 +192,7 @@ export function ConfirmDialog({ open, title, description, confirmLabel, cancelLa
           {field && (
             <div className="px-5 pt-4">
               <label htmlFor={fieldId} className="mb-1.5 block text-[13px] font-semibold leading-5" style={{ color: A.sub }}>
-                {field.label}{required && <span aria-hidden="true" style={{ color: A.red }}> *</span>}
+                {field.label}{required && <span aria-hidden="true" className="text-blue-600">*</span>}
               </label>
               {field.multiline === false
                 ? <input type="text" {...fieldProps} />

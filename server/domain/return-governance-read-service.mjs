@@ -32,6 +32,10 @@ const fail = (code, message, status = 400, details) => {
   throw new ReturnGovernanceReadError(code, message, status, details);
 };
 const text = (value) => String(value ?? "").trim();
+// How many documents a search for a return's source shows, and how it reads.
+const SOURCES_SHOWN = 20;
+const SOURCES_BATCH = 30;
+const SOURCES_READ = 300;
 const iso = (value) => (value ? new Date(value).toISOString() : null);
 
 function page(query = {}) {
@@ -684,11 +688,63 @@ export function createReturnGovernanceReadService({
     };
   }
 
-  // What a return can start from: the latest posted shipments and receipts,
-  // or only the receipt or shipment asked for, however old it is. Every line
-  // says how much of it can still go back.
+  // The shipments or receipts a new return can start from: the newest, or
+  // those the text finds by number, order, partner or item, however old they
+  // are. Only what the person may read and something can still go back from.
+  // The lines come with the document once it is chosen (entryData below).
+  async function findSources(resolved, type, search) {
+    const supplier = type === "supplier_return";
+    const model = supplier ? prisma.receivingDocument : prisma.shipmentDocument;
+    // Every word typed is somewhere in the document, as in the form's own lists.
+    const words = search.split(/\s+/).filter(Boolean).slice(0, 6);
+    const matches = await Promise.all(words.map(async (word) => {
+      const has = (field) => ({ [field]: { contains: word, mode: "insensitive" } });
+      if (!supplier) return { OR: [has("shipmentNumber"), { salesOrder: { OR: [has("orderNumber"), has("customerName")] } }, { lines: { some: { OR: [has("sku"), { item: has("name") }] } } }] };
+      const orders = await prisma.purchaseOrder.findMany({ where: { tenantId: resolved.tenantId, ...has("number") }, select: { id: true }, orderBy: { createdAt: "desc" }, take: 200 });
+      return { OR: [has("documentNumber"), has("id"), has("poId"), { poId: { in: orders.map((row) => row.id) } }, has("supplierName"), { lines: { some: { OR: [has("sku"), has("itemName")] } } }] };
+    }));
+    const where = { tenantId: resolved.tenantId, postingStatus: "posted", reversedAt: null, AND: matches };
+    const select = supplier
+      ? { id: true, documentNumber: true, poId: true, supplierName: true, postedAt: true, warehouseId: true, lines: { select: { id: true, acceptedQty: true, warehouseId: true } } }
+      : { id: true, shipmentNumber: true, postedAt: true, salesOrder: { select: { orderNumber: true, customerName: true } }, lines: { select: { id: true, postedQuantity: true, allocations: { select: { warehouseId: true } } } } };
+    const found = [];
+    let read = 0;
+    let last = false;
+    while (found.length <= SOURCES_SHOWN && !last && read < SOURCES_READ) {
+      const rows = await model.findMany({ where, select, orderBy: [{ postedAt: "desc" }, { id: "asc" }], skip: read, take: SOURCES_BATCH });
+      read += rows.length;
+      last = rows.length < SOURCES_BATCH;
+      const readable = rows.filter((row) => row.lines.length && row.lines.every((line) => canRead(resolved, supplier
+        ? [text(line.warehouseId || row.warehouseId)].filter(Boolean)
+        : line.allocations.map((allocation) => allocation.warehouseId))));
+      const left = await returnableBySourceLine(supplier ? "ReceivingDocument" : "ShipmentDocument", resolved.tenantId, readable, (line) => (supplier ? line.acceptedQty : line.postedQuantity));
+      found.push(...readable.filter((row) => row.lines.some((line) => left.get(line.id) > 0n)));
+    }
+    const shown = found.slice(0, SOURCES_SHOWN);
+    const numbers = supplier
+      ? new Map((await prisma.purchaseOrder.findMany({ where: { tenantId: resolved.tenantId, id: { in: shown.map((row) => row.poId).filter(Boolean) } }, select: { id: true, number: true } })).map((row) => [row.id, row.number || row.id]))
+      : new Map();
+    return {
+      sources: shown.map((row) => ({
+        id: row.id,
+        documentNumber: supplier ? row.documentNumber || row.id : row.shipmentNumber,
+        orderNumber: supplier ? numbers.get(row.poId) || row.poId : row.salesOrder.orderNumber,
+        partnerName: supplier ? row.supplierName : row.salesOrder.customerName,
+        postedAt: iso(row.postedAt),
+      })),
+      more: found.length > SOURCES_SHOWN || !last,
+    };
+  }
+
+  // What a return can start from: the shipments or receipts of one type the
+  // text finds, the one asked for by id with its lines, or the latest of
+  // both. Every line says how much of it can still go back.
   async function entryData(context, filters = {}) {
     const resolved = await actor(context);
+    const type = text(filters.type);
+    if (type === "customer_return" || type === "supplier_return") {
+      return { ...entryAnswer(resolved), ...(await findSources(resolved, type, text(filters.q).slice(0, 100))) };
+    }
     const receipt = text(filters.receipt);
     const shipment = text(filters.shipment);
     const [shipments, receivings] = await Promise.all([
@@ -780,12 +836,18 @@ export function createReturnGovernanceReadService({
           row.lines.every((line) => canRead(resolved, line.warehouseIds)),
       );
     return {
-      dataSource: "Authoritative PostgreSQL",
-      capabilities,
+      ...entryAnswer(resolved),
       sources: {
         customer_return: customerSources,
         supplier_return: supplierSources,
       },
+    };
+  }
+
+  function entryAnswer(resolved) {
+    return {
+      dataSource: "Authoritative PostgreSQL",
+      capabilities,
       availableActions: {
         createCustomerReturn: permission(resolved, "returns.request.create") && permission(resolved, "returns.customer_request.manage"),
         createSupplierReturn: permission(resolved, "returns.request.create"),

@@ -79,7 +79,7 @@ function stockHealth(signals: NonNullable<GovernedReport["stockSignals"]>, zh: b
   const reorder = signals.needsReplenishment;
   const below = signals.belowSafetyOnHand;
   const covered = signals.coveredByOpenOrders;
-  if (!below && !reorder) return { id: "stock", tone: "positive", figure: n(0), path: "/app/inventory/warnings", text: reorder === null
+  if (!below && !reorder) return { id: "stock", tone: "positive", figure: n(0), path: "/app/inventory/stock", text: reorder === null
     ? zh ? "没有物料的现有库存低于安全库存。" : "No item's stock on hand is below its safety stock."
     : zh ? "没有物料需要补货，也没有物料的现有库存低于安全库存。" : "No item needs reordering, and no item's stock on hand is below its safety stock." };
   const reorderText = reorder === null ? "" : zh ? `${n(reorder)} 个物料按库存头寸需要补货` : `${n(reorder)} ${plural(reorder, "item needs", "items need")} reordering by stock position`;
@@ -92,7 +92,7 @@ function stockHealth(signals: NonNullable<GovernedReport["stockSignals"]>, zh: b
   const text = zh ? `${parts.join("；")}。` : `${parts.join("; ")}.`;
   // Attention while something must be ordered or a low shelf is not covered.
   const attention = (reorder ?? 0) > 0 || (covered === null ? below > 0 : below > covered);
-  return { id: "stock", tone: attention ? "attention" : "neutral", figure: n(reorder ?? below), path: reorder ? "/app/inventory/warnings?signal=replenish" : "/app/inventory/warnings?signal=below_safety", text: zh ? text : text.charAt(0).toUpperCase() + text.slice(1) };
+  return { id: "stock", tone: attention ? "attention" : "neutral", figure: n(reorder ?? below), path: reorder ? "/app/inventory/stock?signal=replenish" : "/app/inventory/stock?signal=below_safety", text: zh ? text : text.charAt(0).toUpperCase() + text.slice(1) };
 }
 
 // The supplier with the most committed purchase orders, from the overview's

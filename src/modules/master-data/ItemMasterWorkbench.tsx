@@ -128,10 +128,10 @@ type SupplierName = { id: string; supplierCode?: string; supplierName?: string }
 // The item page names the SKU and the name in its title, and leaves out these
 // descriptive fields when they are blank; Edit item shows every field.
 const TITLE_FIELDS = new Set<keyof MasterItem>(["sku", "itemName"]);
-const OPTIONAL_FIELDS = new Set<keyof MasterItem>(["shortName", "brand", "specification", "taxCodeId", "barcode", "manufacturerPartNumber", "comments"]);
+const OPTIONAL_FIELDS = new Set<keyof MasterItem>(["shortName", "brand", "specification", "taxCodeId", "barcode", "manufacturerPartNumber", "comments", "orderUpToLevel", "lotSize"]);
 
 export function itemPageFields(item: MasterItem) {
-  return ITEM_FIELDS.filter(([key]) => !TITLE_FIELDS.has(key) && !(OPTIONAL_FIELDS.has(key) && !String(item[key] ?? "").trim()));
+  return ITEM_FIELDS.filter(([key]) => !TITLE_FIELDS.has(key) && !(key === "purchaseUnit" && item.purchaseUnit === item.baseUnit) && !(OPTIONAL_FIELDS.has(key) && !String(item[key] ?? "").trim()));
 }
 
 function normalizeMasterItem(item: Partial<MasterItem> & Record<string, unknown>): MasterItem {
@@ -192,7 +192,7 @@ export default function ItemMasterWorkbench({
   const { copy, language, locale } = useMasterDataCopy();
   const { formatDateTime, formatNumber } = useI18n();
   // Records written by an import or a seed name "system" as their author.
-  const actorName = (value?: string | null) => (!value || value === "system" ? (language === "en-US" ? "System" : "系统") : value);
+  const byPerson = (value?: string | null) => Boolean(value) && value !== "system";
   const warehouseName = useWarehouseNames();
   // Creating and editing items needs master_data.item.manage.
   const canEdit = useMasterDataWriteAccess().items;
@@ -396,8 +396,9 @@ export default function ItemMasterWorkbench({
           <StatusChip label={statusLabel(selected.status)} tone={selected.status === "active" ? "success" : "neutral"} />
         </div>
         {selected.itemName && selected.itemName !== selected.sku && <p className="mt-1 text-xs tabular-nums" style={{ color: A.sub }} data-testid="item-detail-sku">{selected.sku}</p>}
-        {canEdit && (
-          <div className="mt-3">
+        {/* Its suppliers are set on their own pages. */}
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {canEdit && (
             <button
               type="button"
               onClick={() => startEditing(selected)}
@@ -406,17 +407,17 @@ export default function ItemMasterWorkbench({
               <Pencil size={13} />
               {copy("Edit item")}
             </button>
-          </div>
-        )}
-        <OverviewFieldGrid className="mt-4" fields={itemPageFields(selected).map(([key, label]) => ({ label: copy(label), value: detailValue(selected, key) }))} />
-        {/* When it was made and last changed; its suppliers are set on their own pages. */}
-        <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs" style={{ color: A.sub }}>
-          <span>{copy("Created: {by} · {at}", { by: actorName(selected.createdBy), at: auditTime(selected.createdAt) })}</span>
-          {selected.updatedAt !== selected.createdAt && <span>{copy("Updated: {by} · {at}", { by: actorName(selected.updatedBy), at: auditTime(selected.updatedAt) })}</span>}
-          <span className="sm:ml-auto" data-testid="item-detail-suppliers-hint" title={copy("Suppliers for this item are added on each supplier's page, under Supplied items; Set as preferred there makes one the default.")}>
-            <Link to="/app/master-data/suppliers" className="font-medium text-blue-600 hover:underline">{copy("Open suppliers")}</Link>
+          )}
+          <span className="text-xs" data-testid="item-detail-suppliers-hint" title={copy("Suppliers for this item are added on each supplier's page, under Supplied items; Set as preferred there makes one the default.")}>
+            <Link to="/app/master-data/suppliers" className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{copy("Open suppliers")}</Link>
           </span>
-        </p>
+        </div>
+        <OverviewFieldGrid className="mt-4" fields={itemPageFields(selected).map(([key, label]) => ({ label: copy(label), value: detailValue(selected, key) }))} />
+        {/* Who made it and last changed it, when that was a person. */}
+        {(byPerson(selected.createdBy) || (selected.updatedAt !== selected.createdAt && byPerson(selected.updatedBy))) && <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs" style={{ color: A.sub }}>
+          {byPerson(selected.createdBy) && <span>{copy("Created: {by} · {at}", { by: selected.createdBy, at: auditTime(selected.createdAt) })}</span>}
+          {selected.updatedAt !== selected.createdAt && byPerson(selected.updatedBy) && <span>{copy("Updated: {by} · {at}", { by: selected.updatedBy, at: auditTime(selected.updatedAt) })}</span>}
+        </p>}
       </Card>
       {/* Its stock per warehouse, latest movements and orders still to ship. */}
       <ItemStockAndOrders itemId={selected.itemId} sku={selected.sku} baseUnit={selected.baseUnit} />

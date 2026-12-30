@@ -94,6 +94,18 @@ test('the workspace numbers returns, and the page reads what can still go back',
     const latest = (await get(prisma, '/api/returns/entry-data')).body.sources
     assert.equal(latest.supplier_return.length, 200)
     assert.ok(!latest.supplier_return.some((row) => row.id === 'RN-GRN'))
+    // Searching finds it too, by its own number, its order, its supplier with
+    // a newer one's, or its item; the list is short and says there is more.
+    const search = async (type, q) => (await get(prisma, `/api/returns/entry-data?${new URLSearchParams({ type, q })}`)).body
+    const newest = await search('supplier_return', '')
+    assert.deepEqual([newest.sources.length, newest.more, newest.sources[0].documentNumber, newest.sources[0].lines], [20, true, 'RN-NEW-000', undefined])
+    assert.equal(newest.availableActions.createSupplierReturn, true)
+    assert.deepEqual((await search('supplier_return', 'grn-1')).sources, [{ id: 'RN-GRN', documentNumber: 'GRN-1', orderNumber: 'RN-PO', partnerName: 'Harbor Supply', postedAt: '2026-01-05T15:00:00.000Z' }])
+    assert.equal((await search('supplier_return', 'grn-1')).more, false)
+    assert.equal((await search('supplier_return', 'bearing')).sources.length, 20)
+    assert.deepEqual((await search('supplier_return', 'no such receipt')).sources, [])
+    assert.deepEqual((await search('supplier_return', 'harbor GRN-2')).sources.map((row) => row.id), ['RN-GRN2'])
+    for (const q of ['shp-1', 'SO-1', 'bay stores', 'RN-1', 'bearing']) assert.deepEqual((await search('customer_return', q)).sources.map((row) => row.id), ['RN-SHIP'], q)
     const fromReceipt = (await get(prisma, '/api/returns/entry-data?receipt=RN-GRN')).body.sources
     assert.deepEqual([fromReceipt.supplier_return.map((row) => row.id), fromReceipt.customer_return], [['RN-GRN'], []])
     assert.equal(fromReceipt.supplier_return[0].lines[0].returnableQuantity, '10.0000')

@@ -189,7 +189,7 @@ test('the overview\'s key findings cover sales, purchasing and stock, from the f
   assert.deepEqual(findings(report).map((item) => [item.id, item.figure, item.text, item.path]), [
     ['overview_last_month', 'GBP 400', '2026-09, the last whole month: GBP 400 in sales orders and GBP 500 in committed purchases.', '/app/reports/sales'],
     // Without the reorder list (no database here) only the shelf is named.
-    ['stock', '2', '2 items are below safety stock on hand.', '/app/inventory/warnings?signal=below_safety'],
+    ['stock', '2', '2 items are below safety stock on hand.', '/app/inventory/stock?signal=below_safety'],
     ['busiest_supplier', '2', 'Acme has the most committed purchase orders: 2.', '/app/reports/procurement?view=analytics'],
   ]);
   assert.deepEqual(findings(report, 'zh-CN').map((item) => item.text), [

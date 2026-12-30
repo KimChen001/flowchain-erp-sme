@@ -203,8 +203,6 @@ test("an invoice opened from its shipment is submitted, approved and issued on s
   await page.goto("/app/sales/invoices/new?shipment=finance-browser-shipment-USD");
   await expect(page.getByTestId("customer-invoice-shipment")).toHaveValue("finance-browser-shipment-USD");
   await expect(page.getByTestId("customer-invoice-line").first().locator("input").first()).toHaveValue("10");
-  // No number to type: the server assigns CI-YYYYMM-NNNN when the draft is saved.
-  await expect(page.getByTestId("customer-invoice-number-on-save")).toHaveText(/Invoice number: assigned when you save|发票编号：保存时自动生成/);
   await page.getByTestId("customer-invoice-due").fill("2026-11-15");
   // Create draft checks the form, previews the invoice and creates it in one click.
   await page.getByTestId("customer-invoice-create").click();
@@ -242,7 +240,8 @@ test("the new customer invoice form says what is missing under each field", asyn
   await signIn(page, "manager@example.com");
   await page.goto("/app/sales/invoices/new");
   const form = page.getByTestId("new-customer-invoice");
-  await expect(form.getByTestId("customer-invoice-number-on-save")).toHaveText(/Invoice number: assigned when you save|发票编号：保存时自动生成/);
+  // The invoice lines come in once a shipment is chosen; no empty card waits for them.
+  await expect(form.getByTestId("customer-invoice-line")).toHaveCount(0);
   // The shipment menu says what to choose rather than showing a dash.
   await expect(page.getByTestId("customer-invoice-shipment").locator("option").first()).toHaveText(/Choose a posted shipment|选择正式发货单/);
   await expect(page.getByTestId("customer-invoice-create")).toBeEnabled();
@@ -283,6 +282,7 @@ test("the new customer invoice form says what is missing under each field", asyn
 
   // Cancel leaves without saving; opened directly, it goes to the invoice list.
   await page.getByRole("button", { name: /^(Cancel|取消)$/ }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: /^(Discard changes|放弃修改)$/ }).click();
   await expect(page).toHaveURL(/\/app\/sales\/invoices$/);
   expect(created).toBe(false);
 });

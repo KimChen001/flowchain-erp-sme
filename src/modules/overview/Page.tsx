@@ -67,6 +67,7 @@ type HomeOverview = {
   workItems: WorkItem[];
   workTotal: number;
   workByKind?: Record<string, number>;
+  workOverdueByKind?: Record<string, number>;
   overdue: number;
   todayChanges: number;
   recentDocuments: DocumentRow[];
@@ -209,8 +210,10 @@ function RuntimeHomepage() {
   const shown = filter === "overdue" ? items.filter((item) => item.overdueDays > 0) : items;
   // One line per kind, in the order of each kind's earliest row.
   const groups = groupsByKind(shown);
-  // Overdue lists only the overdue ones, so it counts those it has.
-  const kindTotal = (kind: WorkKind, rows: WorkItem[]) => (filter === "all" ? todayKindCount(overview, kind, rows.length, decisionKeys) : rows.length);
+  // Every one of a kind, also those past the rows that were sent.
+  const kindTotal = (kind: WorkKind, rows: WorkItem[]) => (filter === "all"
+    ? todayKindCount(overview, kind, rows.length, decisionKeys)
+    : todayKindCount({ workByKind: overview?.workOverdueByKind }, kind, rows.length, new Set([...waiting, ...setAside].filter((entry) => entry.row.overdueDays > 0).map((entry) => entry.key))));
   // While decisions wait, they lead the page and Today's work is the dark card
   // beside them; with none, the work leads.
   const beside = state === "loading" || waiting.length > 0;

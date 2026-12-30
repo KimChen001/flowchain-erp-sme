@@ -44,7 +44,7 @@ export const english: Record<string, string> = {
   "盘点仓库": "Count warehouse",
   "盲盘": "Blind count",
   "可用 {n}": "available {n}",
-  "建立盘点快照": "Take count snapshot",
+  "开始盘点": "Start count",
   "调整单号": "Adjustment number",
   "原因": "Reason",
   "调整原因": "Adjustment reason",

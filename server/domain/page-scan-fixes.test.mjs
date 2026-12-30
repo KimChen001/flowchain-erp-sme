@@ -16,7 +16,7 @@ test('the finance lists say what they hold in the search card, not in a warning 
 
 test('an empty choice says what to choose, short enough for its field', async () => {
   const [invoice, transfer] = await Promise.all([read('src/modules/finance/SupplierInvoiceScreens.tsx'), read('src/modules/inventory/InventoryOperationsWorkbench.tsx')])
-  assert.match(invoice, /<option value="">\{t\("ai\.v2\.form\.pickSupplier"\)\}<\/option>\s*\{entry\.suppliers\.map/)
+  assert.match(invoice, /empty=\{t\("ai\.v2\.form\.pickSupplier"\)\}\s*value=\{supplierId\}\s*options=\{entry\.suppliers\.map/)
   assert.match(transfer, /say\("Warehouse and item first", "先选仓库和物料"\)/)
 })
 

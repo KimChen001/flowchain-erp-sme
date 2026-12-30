@@ -107,7 +107,11 @@ test('finance reads check the read permission and hide amounts and suppliers by 
     const specialistPo = specialistEntry.body.purchaseOrders.find((row) => row.id === 'FR-PO')
     assert.equal(specialistPo.lines[0].unitPrice, null)
     assert.equal(specialistEntry.body.fieldVisibility.unitPrice.visible, false)
-    assert.ok(specialistEntry.body.receivingDocuments.some((row) => row.id === 'FR-GRN'))
+    // Invoiced in full, the receipt is no longer offered; opened from its
+    // order it is there, and says so.
+    assert.ok(!specialistEntry.body.receivingDocuments.some((row) => row.id === 'FR-GRN'))
+    const fromOrder = await call(prisma, 'specialist', '/api/finance/entry-data?po=FR-PO&side=supplier')
+    assert.equal(fromOrder.body.receivingDocuments.find((row) => row.id === 'FR-GRN').leftToInvoice, false)
     const adminEntry = await call(prisma, 'admin', '/api/finance/entry-data')
     assert.equal(Number(adminEntry.body.purchaseOrders.find((row) => row.id === 'FR-PO').lines[0].unitPrice), 10)
 

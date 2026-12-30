@@ -113,10 +113,12 @@ function SettingSelect({ label, value, options, onChange, disabled = false, lock
 
 // Cancel and Save come with the first change and go once it is saved, which a
 // short line then says.
-function SaveActions({ state, onCancel, onSave }: { state: SaveState; onCancel: () => void; onSave: () => void }) {
+// `confirm` names the one button shown while nothing has changed: details that
+// came filled in can then be confirmed as they are.
+function SaveActions({ state, onCancel, onSave, confirm }: { state: SaveState; onCancel: () => void; onSave: () => void; confirm?: string }) {
   const { t, locale } = useI18n();
   const savedAt = state === "success" ? new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date()) : "";
-  if (state === "saved") return null;
+  if (state === "saved") return confirm ? <button type="button" data-testid="settings-confirm" className={`${button} text-white`} style={{ background: A.blue }} onClick={onSave}>{confirm}</button> : null;
   if (state === "success") return <span role="status" className="text-xs leading-9" style={{ color: A.sub }}>{t("settings.savedAt", { time: savedAt })}</span>;
   return <div className="flex flex-wrap items-center justify-end gap-2">
     {state === "failure" && <span role="alert" className="text-xs text-red-600">{t("settings.saveFailed")}</span>}
@@ -289,6 +291,9 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   // Someone who reads or grants warehouse access is sent every warehouse, but
   // their own default warehouse must still be one they can read.
   const ownWarehouseIds = new Set((profile.warehouseScopes || []).map(scope => scope.warehouseId));
+  // The base currency and timezone lock with the first posted record, so a
+  // workspace nobody has saved is asked to confirm them while it still can.
+  const companyToConfirm = !workspace.workspaceCompletedAt && !workspace.baseCurrencyLocked;
   // A warehouse is maintained by an administrator with operate access to it.
   const ownOperateIds = new Set((profile.warehouseScopes || []).filter(scope => scope.accessLevel === "operate").map(scope => scope.warehouseId));
   const scopeTarget = canReadUsers ? users.find(user => user.id === scopeUserId) : undefined;
@@ -301,19 +306,24 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   // what needs attention first. A line opens the page that settles it.
   if (view === "readiness") {
     const pages: Record<string, string | undefined> = {
+      profile: "/app/settings/profile",
+      "own-warehouses": "/app/settings/warehouse-access",
       workspace: "/app/settings/company",
       warehouses: "/app/settings/warehouse-access",
       users: canReadUsers ? "/app/settings/roles" : undefined,
       warehouse_scopes: canReadUsers ? "/app/settings/warehouse-access" : undefined,
       imports: "/app/master-data/import",
     };
-    // Until the server's checks arrive, the workspace profile is read from the page's own copy.
-    const checks = diagnostics?.checks || [{ id: "workspace", status: workspace.workspaceCompletedAt ? "pass" : "warn", detail: "" }];
+    const english = language === "en-US";
+    // A line that needs attention says what is missing. The profile and the
+    // company details are read from the page's own copy, which knows it.
+    const empty = [!profile.name.trim() && t("settings.profileName"), !profile.jobTitle?.trim() && t("settings.jobTitle")].filter(Boolean).join(english ? ", " : "、");
+    const mine = (key: string, title: string, missing: string) => ({ key, to: pages[key], title, detail: missing || undefined, status: missing ? "warn" : "pass" });
     const lines = [
-      { key: "profile", to: "/app/settings/profile", title: t("settings.profile"), detail: undefined, status: profile.profileCompletedAt ? "pass" : "warn" },
-      { key: "own-warehouses", to: "/app/settings/warehouse-access", title: language === "en-US" ? "My warehouse access" : "我的仓库权限", detail: undefined, status: ownWarehouseIds.size > 0 ? "pass" : "warn" },
-      // The workspace profile's detail only repeats its status.
-      ...checks.map(check => ({ key: check.id, to: pages[check.id], title: diagnosticWord("check", check.id), detail: check.detail && check.id !== "workspace" ? diagnosticDetail(check.detail, language) : undefined, status: check.status })),
+      mine("profile", t("settings.profile"), empty && `${english ? "Still empty: " : "待填写："}${empty}`),
+      mine("own-warehouses", english ? "My warehouse access" : "我的仓库权限", ownWarehouseIds.size > 0 ? "" : english ? "No warehouse yet" : "还没有可用的仓库"),
+      mine("workspace", diagnosticWord("check", "workspace"), companyToConfirm ? english ? "Confirm the base currency and timezone" : "请确认本位币和时区" : ""),
+      ...(diagnostics?.checks || []).filter(check => check.id !== "workspace").map(check => ({ key: check.id, to: pages[check.id], title: diagnosticWord("check", check.id), detail: check.detail ? diagnosticDetail(check.detail, language) : undefined, status: check.status })),
     ];
     const tone = (status: string) => status === "pass" ? A.green : status === "fail" ? A.red : A.orange;
     const rank = (status: string) => status === "fail" ? 0 : status === "pass" ? 2 : 1;
@@ -373,7 +383,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     {/* Under the fields, so they stay where they are when the buttons appear. */}
     <div className="mt-5 flex flex-wrap items-start justify-end gap-3 empty:hidden">
       {view === "profile" && <SaveActions state={profileState} onCancel={() => setProfile(savedProfile)} onSave={saveProfile} />}
-      {view === "company" && canEditWorkspace && <SaveActions state={workspaceState} onCancel={() => setWorkspace(savedWorkspace)} onSave={saveWorkspace} />}
+      {view === "company" && canEditWorkspace && <SaveActions state={workspaceState} onCancel={() => setWorkspace(savedWorkspace)} onSave={saveWorkspace} confirm={companyToConfirm ? language === "en-US" ? "Confirm details" : "确认资料" : undefined} />}
     </div>
   </Card>;
   // The letterhead and document templates sit with the company they print.

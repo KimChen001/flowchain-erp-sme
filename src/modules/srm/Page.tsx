@@ -11,7 +11,7 @@ import { sortSuppliersBy, supplierFigures, useSupplierMetricCells } from "./supp
 import { Fragment, useEffect, useState, useRef } from "react";
 import { LoadingRecord } from "../../components/ui/loading";
 import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
-import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { worthFiltering } from "../../lib/worthFiltering";
@@ -232,7 +232,7 @@ export default function SupplierMasterPage({
   const [insights, setInsights] = useState<SupplierInsights | null>(null);
   const [insightsFailed, setInsightsFailed] = useState(false);
   const { count, spendCell, onTimeCell, otifCell, workspaceCurrency: spendCurrency } = useSupplierMetricCells(supplierFigures(insights, insightsFailed));
-  const [sortBy, setSortBy] = useState<"name" | "spend" | "overdue" | "issues">("name");
+  const [sortBy, setSortBy] = usePlaceState<"name" | "spend" | "overdue" | "issues">("sort", "name");
   const loadInsights = async () => {
     try { setInsights(await request<SupplierInsights>("/api/master-data/supplier-insights")); setInsightsFailed(false); }
     catch { setInsights(null); setInsightsFailed(true); }
@@ -803,16 +803,7 @@ export default function SupplierMasterPage({
         </>}
       >
           <Field label={copy("Search")}>
-            <label className="flex items-center gap-2" style={{ ...inputStyle, paddingTop: 0, paddingBottom: 0 }}>
-              <Search size={14} style={{ color: A.gray2 }} />
-              <input
-                aria-label={copy("搜索供应商")}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={copy("编号或名称")}
-                className="h-9 min-w-0 flex-1 bg-transparent outline-none"
-              />
-            </label>
+            <input aria-label={copy("搜索供应商")} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={copy("编号或名称")} style={inputStyle} />
           </Field>
           <Field label={copy("状态")}>
             <select aria-label={copy("状态筛选")} value={status} onChange={(e) => setStatus(e.target.value)} style={inputStyle}>
@@ -832,7 +823,7 @@ export default function SupplierMasterPage({
               </select>
             </Field>
           ) : null}
-          <Field label={copy("Business owner")}>
+          <Field label={copy("负责人")}>
             <select
               aria-label={copy("Owner filter")}
               value={tab === "mine" ? "" : owner}

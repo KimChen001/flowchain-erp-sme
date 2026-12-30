@@ -16,11 +16,11 @@ backend-authorized.
 
 ## Classification summary
 
-- Core: 81
+- Core: 80
 - Extension: 54
 - Internal: 0
 - Frozen: 12
-- Legacy: 15
+- Legacy: 16
 - Total: 162
 
 ## Default SME navigation
@@ -170,7 +170,7 @@ classification and navigation metadata.
 | `inventory:count` | `/app/inventory/counts` | 循环盘点 | `inventory` | EXTENSION | SECONDARY | no | inventory | `src/modules/inventory` | /api/inventory-* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | cycle-count | inventory.count.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
 | `inventory:count:new` | `/app/inventory/counts/new` | 新建循环盘点 | `inventory` | EXTENSION | CONTEXTUAL | no | inventory | `src/modules/inventory` | /api/inventory-* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | cycle-count | inventory.count.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
 | `inventory:count-detail` | `/app/inventory/counts/:id` | 循环盘点工作台 | `inventory` | EXTENSION | CONTEXTUAL | no | cycle_count | `src/modules/inventory` | /api/inventory-* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | cycle-count | inventory.count.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
-| `inventory:warnings` | `/app/inventory/warnings` | 库存预警 | `inventory` | CORE | SECONDARY | no | inventory | `src/modules/inventory` | /api/inventory-* | Tenant-scoped PostgreSQL repositories | AUTHORITATIVE | UNAVAILABLE | — | inventory.balance.read | PERMISSION_REQUIRED | — | Runtime authorization and tenant scope remain enforced by the API. |
+| `inventory:warnings` | `/app/inventory/warnings` | 库存预警 | `inventory` | LEGACY | HIDDEN | no | inventory | `src/modules/inventory` | /api/inventory-* | Retired legacy route | RETIRED | RETIRED | — | inventory.balance.read | LEGACY_REDIRECT | inventory:stock | Moved; redirects to inventory:stock. |
 | `inventory:reorder` | `/app/inventory/reorder` | 补货清单 | `inventory` | CORE | SECONDARY | no | inventory | `src/modules/inventory` | /api/inventory-* | Tenant-scoped PostgreSQL repositories | AUTHORITATIVE | UNAVAILABLE | — | inventory.balance.read | PERMISSION_REQUIRED | — | Runtime authorization and tenant scope remain enforced by the API. |
 | `inventory:demand` | `/app/inventory/demand` | 需求与预测 | `inventory` | CORE | SECONDARY | no | inventory | `src/modules/inventory` | /api/inventory-* | Tenant-scoped PostgreSQL repositories | AUTHORITATIVE | UNAVAILABLE | — | inventory.balance.read | PERMISSION_REQUIRED | — | Runtime authorization and tenant scope remain enforced by the API. |
 | `inventory:transfer` | `/app/inventory/transfers` | 库存调拨 | `inventory` | EXTENSION | SECONDARY | no | inventory | `src/modules/inventory` | /api/inventory-* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | stock-transfer | inventory.transfer.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |

@@ -127,7 +127,7 @@ test('a bill opened from an order with several receipts starts on the oldest one
   assert.equal(firstUnbilledReceipt(order('0'), [rejected, older]), older)
 })
 
-test('the new invoice form never says "No receipt yet" above listed receipts and hints at a price above the PO', () => {
+test('the new invoice form never says "No receipt to invoice" above listed receipts and hints at a price above the PO', () => {
   const screens = read('src/modules/finance/SupplierInvoiceScreens.tsx')
   assert.match(screens, /receipts\.length \? t\("finance\.chooseReceipt"\) : poId \? t\("finance\.noReceiptYet"\)/)
   assert.match(screens, /receipts\.length \? t\("finance\.billWithoutReceipt"\) : t\("finance\.billBeforeReceipt"\)/)
@@ -192,7 +192,16 @@ test('payment amounts are offered as the currency writes them', async () => {
 
 // Round 7b, the re-walk of the flow (2026-11-11).
 test('an invoice shows where its payment stands, and an exception with every difference approved reads ready to approve', async () => {
-  const { shownBillStatus, shownPayableStatus, financeStatusTone } = await load('controls')
+  const { shownBillStatus, shownPayableStatus, financeStatusTone, isPastDue, pastDueReads } = await load('controls')
+  // Past its due day an unpaid invoice has one status, Overdue; one partly
+  // paid, held or paid keeps its own, and its due date is red.
+  assert.equal(pastDueReads('to_pay', true), 'overdue')
+  assert.equal(pastDueReads('to_be_paid', true), 'overdue')
+  assert.equal(pastDueReads('to_pay', false), 'to_pay')
+  for (const status of ['partially_settled', 'held', 'settled', 'credited', 'disputed']) assert.equal(pastDueReads(status, true), status)
+  assert.equal(isPastDue('2026-12-28T00:00:00.000Z', '2026-12-29'), true)
+  assert.equal(isPastDue('2026-12-29T00:00:00.000Z', '2026-12-29'), false, 'due today is not late')
+  assert.equal(isPastDue(null, '2026-12-29'), false)
   // The payable under an invoice, and its row in the payables list, use the invoice's word.
   assert.equal(shownPayableStatus('approved'), 'to_pay')
   assert.equal(shownPayableStatus('held'), 'held')

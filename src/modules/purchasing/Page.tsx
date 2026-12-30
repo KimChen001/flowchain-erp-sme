@@ -20,11 +20,12 @@ import { ApiError, apiJson } from "../../lib/api-client";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
+import { ItemCell } from "../../components/business/ItemCell";
 import { formatCalendarDay, formatCurrencyAmount, instantDayInTimeZone, todayInTimeZone } from "../../lib/format";
 import { typography } from "../../components/ui/typography";
 import { DateRangeFilter, LinkedFilter } from "../../components/ui/listFilters";
 import { usePriceHistoryCopy } from "../procurement/priceHistoryCopy";
-import { PriceHistoryFacts, formatUnitPrice, priceHistoryKey, usePriceHistory } from "../procurement/PriceHistoryFacts";
+import { PriceChange, formatUnitPrice, priceHistoryKey, usePriceHistory } from "../procurement/PriceHistoryFacts";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { documentNumberFor, rememberDocumentNumbers, resolveDocumentNumbers, useDocumentNumber } from "../../lib/documentNumbers";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
@@ -172,6 +173,7 @@ type PoEvidenceRow = {
   poLineId: string;
   // The line's position on the PO, shown instead of its internal id.
   lineNumber: number;
+  itemId?: string;
   sourcePrLine: string;
   sourceRfqLine: string;
   sku: string;
@@ -348,29 +350,33 @@ function useLineName() {
 }
 
 // The order's lines as one table, a row per line: what was ordered, received
-// and invoiced, the date expected with one status under it, and the amount
-// with its price. A line's earlier prices sit under its name; its source
-// request or RFQ only when it has one.
+// and invoiced, the date expected, and the amount with its price. A row says
+// only what is its own: a state every line shares is the order's, and is on
+// the step line; a price is held against the last one only when it moved; what
+// can be done to one line is behind its dots.
 // Below 640 px the shared phone layout turns each row into a card.
 // A second chip only when the line needs attention beyond its status: billed
 // before receipt, or received and not yet billed.
 const LINE_ATTENTION_RISKS = new Set(["已票未收风险", "已收未票风险"]);
-function PurchaseOrderLineCards({ rows, currency, priceHistory, closeAction }: { rows: PoEvidenceRow[]; currency?: string; priceHistory?: (poLineId: string) => React.ReactNode; closeAction?: (line: PoEvidenceRow, quantity: string) => React.ReactNode }) {
+function PurchaseOrderLineCards({ rows, currency, sourceInHeader, priceHistory, closeAction }: { rows: PoEvidenceRow[]; currency?: string; sourceInHeader: boolean; priceHistory?: (line: PoEvidenceRow) => React.ReactNode; closeAction?: (line: PoEvidenceRow, quantity: string) => React.ReactNode }) {
   const copy = useWorkspaceCopy();
   const say = useSay();
   const day = useCalendarDay();
-  const lineName = useLineName();
   const { formatNumber, language, locale } = useI18n();
   if (!rows.length) {
     return <Card className="p-8 text-center text-xs" style={{ color: A.gray2 }}>{copy("当前采购订单没有明细行。")}</Card>;
   }
   // The warehouse shows per line only when the lines go to different places.
   const warehouses = new Set(rows.map((line) => line.warehouse).filter(Boolean));
+  const oneState = rows.every((line) => line.status === rows[0].status);
   const qty = (value: number, unit: string) => `${formatNumber(value)} ${unitLabel(unit, language, value)}`;
+  const count = (value: number) => <div style={value ? undefined : { color: A.gray2 }}>{formatNumber(value)}</div>;
   const source = (line: PoEvidenceRow) => [
     line.sourcePrLine && line.sourcePrLine !== "无采购申请" ? `${say("From", "来自")} ${line.sourcePrLine}` : "",
     line.sourceRfqLine && line.sourceRfqLine !== "未经询价" ? `${say("Quoted in", "询价")} ${line.sourceRfqLine}` : "",
   ].filter(Boolean).join(" · ");
+  // Lines from the one request or RFQ: the header names it.
+  const oneSource = sourceInHeader && new Set(rows.map(source)).size === 1;
   const headers = [
     [say("Item", "物料"), "left"], [say("Ordered", "订购"), "right"], [say("Received", "已收"), "right"],
     [say("Invoiced", "已开票"), "right"], [say("Expected", "预计到货"), "left"], [say("Amount", "金额"), "right"],
@@ -379,35 +385,34 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory, closeAction }: {
     <Card className="overflow-hidden p-0">
       <div className={tableScrollClass} data-testid="po-line-cards" ref={listTableCardsRef}>
         <table className={`w-full min-w-[600px] ${tableBodyTextClass}`}>
-          <thead><tr style={listHeadRowStyle}>{headers.map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}</tr></thead>
+          <thead><tr style={listHeadRowStyle}>{headers.map(([label, align]) => <th key={label} className={align === "right" ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>)}{closeAction && <th className="w-12" aria-label={copy("更多")} />}</tr></thead>
           <tbody>
             {rows.map((line, index) => {
               const fmt = (value: number) => formatCurrencyAmount(value, line.currency || currency);
-              const from = source(line);
+              const from = oneSource ? "" : source(line);
               return (
                 <tr key={line.poLineId} className={`${listRowClass} align-top`} style={listRowStyle(index, rows.length)}>
                   <td className="min-w-[160px] px-4 py-3">
-                    <div className="font-medium" style={{ color: A.label }}>{line.sku} · {line.itemName}</div>
-                    <div className="mt-0.5 text-[11px]" style={{ color: A.sub }}><span title={line.poLineId} data-testid="po-line-name">{lineName(line.lineNumber)}</span>{from ? ` · ${from}` : ""}</div>
-                    {line.supplierOverride ? <div className="mt-1"><SupplierOverrideFlag override={line.supplierOverride} testId="po-line-supplier-override" /></div> : null}
-                    {warehouses.size > 1 && line.warehouse ? <div className="mt-0.5 text-[11px]" style={{ color: A.sub }}>{say("To", "送至")} {line.warehouse}</div> : null}
-                    {priceHistory?.(line.poLineId)}
+                    <ItemCell sku={line.sku} name={line.itemName} itemId={line.itemId} skuTitle={line.poLineId} skuTestId="po-line-name" under={from}>
+                      {line.supplierOverride ? <div className="mt-1"><SupplierOverrideFlag override={line.supplierOverride} testId="po-line-supplier-override" /></div> : null}
+                      {warehouses.size > 1 && line.warehouse ? <div className="mt-0.5 text-xs" style={{ color: A.sub }}>{say("To", "送至")} {line.warehouse}</div> : null}
+                      {priceHistory?.(line)}
+                    </ItemCell>
                   </td>
                   <td className={tdNumericRightClass}>{qty(line.quantity, line.unit)}</td>
                   <td className={tdNumericRightClass}>
-                    <div>{qty(line.receivedQty, line.unit)}</div>
+                    {count(line.receivedQty)}
                     {line.remainingQty > 0 && line.receivedQty > 0 ? <div className="text-[11px]" style={{ color: A.sub }}>{say(`${formatNumber(line.remainingQty)} to come`, `还差 ${formatNumber(line.remainingQty)}`)}</div> : null}
                     {line.closedQty > 0 ? <div className="text-[11px]" style={{ color: A.sub }} data-testid="po-line-closed-remainder">{say(`${formatNumber(line.closedQty)} closed`, `已关闭 ${formatNumber(line.closedQty)}`)}</div> : null}
                   </td>
-                  <td className={tdNumericRightClass}>{qty(line.invoicedQty, line.unit)}</td>
+                  <td className={tdNumericRightClass}>{count(line.invoicedQty)}</td>
                   <td className={tdNowrapClass}>
                     <div>{day(line.promisedDate)}</div>
                     {line.requiredDate && line.requiredDate !== line.promisedDate ? <div className="text-[11px]" style={{ color: A.sub }}>{say("Needed", "需求")} {day(line.requiredDate)}</div> : null}
-                    <div className="mt-1 flex flex-col items-start gap-1 max-sm:flex-row max-sm:flex-wrap max-sm:items-center">
-                      {statusChip(line.status)}
+                    <div className="mt-1 flex flex-col items-start gap-1 empty:hidden max-sm:flex-row max-sm:flex-wrap max-sm:items-center">
+                      {oneState ? null : statusChip(line.status)}
                       {LINE_ATTENTION_RISKS.has(line.risk) ? <StatusChip label={copy(line.risk)} tone={evidenceTone(line.risk)} /> : null}
                       {line.closedQty > 0 && line.closeReason ? <div className="max-w-[120px] whitespace-normal break-words text-[11px]" style={{ color: A.sub }} data-testid="po-line-close-reason">{line.closeReason}</div> : null}
-                      {closeAction?.(line, qty(line.remainingQty, line.unit))}
                     </div>
                   </td>
                   <td className={tdNumericRightClass}>
@@ -415,6 +420,7 @@ function PurchaseOrderLineCards({ rows, currency, priceHistory, closeAction }: {
                     {/* Up to 4 decimals when the price has them, so quantity × price is the amount (fresh walk 11/18). */}
                     <div className="text-[11px]" style={{ color: A.sub }}>{say(`${formatUnitPrice(line.unitPrice, line.currency || currency, locale)} each`, `单价 ${formatUnitPrice(line.unitPrice, line.currency || currency, locale)}`)}</div>
                   </td>
+                  {closeAction && <td className={rowMenuCellClass}>{closeAction(line, qty(line.remainingQty, line.unit))}</td>}
                 </tr>
               );
             })}
@@ -750,6 +756,7 @@ function buildPoLineRows(po: PurchaseOrder, facts: ProcurementRuntimeFacts, sour
     return {
       poLineId: line.poLineId,
       lineNumber: index + 1,
+      itemId: line.itemId,
       currency: line.currency || po.currency,
       sourcePrLine: line.sourcePurchaseRequestNumber || (po.sourceRequest ? sourceNumbers.request || po.sourceRequest : "无采购申请"),
       sourceRfqLine: po.sourceRfq ? sourceNumbers.rfq || po.sourceRfq : "未经询价",
@@ -1276,33 +1283,31 @@ export default function PurchasingOrdersPage({
   // The breadcrumb names the order by its number, not the id in the address.
   useDetailCrumb(viewMode === "detail" ? selectedPONumber : null);
   const lineName = useLineName();
-  // The receipt, invoice and match tables name a line by its position on its
-  // document, as the line cards do; a placeholder ("not received yet") is
-  // translated, and an id the page cannot place is shown as it is.
+  // The receipt, invoice and match tables name a line by its SKU, as the line
+  // cards do, with its position only when the order has that SKU twice; a
+  // placeholder ("not received yet") is translated, and an id the page cannot
+  // place is shown as it is.
   const poLineLabel = (id: string) => {
-    const position = poLinesOf(selectedPO).findIndex((line) => line.poLineId === id);
-    return position >= 0 ? lineName(position + 1) : copy(id);
+    const lines = poLinesOf(selectedPO);
+    const position = lines.findIndex((line) => line.poLineId === id);
+    if (position < 0) return copy(id);
+    const { sku } = lines[position];
+    if (!sku) return lineName(position + 1);
+    return lines.filter((line) => line.sku === sku).length > 1 ? `${sku} · ${lineName(position + 1)}` : sku;
   };
-  // "GRN-202611-0008 · Line 1" for a receipt line id: the GRN number, never
-  // the receipt's id; "" for a line the page cannot place.
+  // The receipt's number for one of its lines, never its id; "" for a line the
+  // page cannot place.
   const receiptLineLabel = (id: string) => {
-    for (const grn of receivingRecords) {
-      const position = grnLinesOf(grn).findIndex((line) => line.grnLineId === id);
-      if (position >= 0) return `${receiptNumberOf(grn)} · ${lineName(position + 1)}`;
-    }
-    return "";
+    const grn = receivingRecords.find((record) => grnLinesOf(record).some((line) => line.grnLineId === id));
+    return grn ? receiptNumberOf(grn) : "";
   };
   // A line id for a tooltip: none for the "no receipt / invoice yet"
   // placeholders (尚未收货, 尚未开票, 待补齐), which are markers, not ids.
   const lineIdTitle = (id: string) => (!id || /尚未|待补齐/.test(id) ? undefined : id);
-  // "INV-UI7-B002 · Line 1" for a supplier invoice line id: the supplier's
-  // invoice number, never the record's id; "" for a line the page cannot place.
+  // The supplier's invoice number for one of its lines, never the record's id.
   const invoiceLineLabel = (id: string) => {
-    for (const invoice of invoiceRecords) {
-      const position = invoiceLinesOf(invoice).findIndex((line) => line.lineId === id);
-      if (position >= 0) return `${invoiceNumberOf(invoice)} · ${lineName(position + 1)}`;
-    }
-    return "";
+    const invoice = invoiceRecords.find((record) => invoiceLinesOf(record).some((line) => line.lineId === id));
+    return invoice ? invoiceNumberOf(invoice) : "";
   };
   // The numbers of receipts and supplier invoices, by id.
   const receiptNumberFor = (id: string) => {
@@ -1458,7 +1463,7 @@ export default function PurchasingOrdersPage({
     const fmt = (value: number | null) => formatCurrencyAmount(value, selectedPO.currency);
     const hideAmounts = amountsHidden(selectedPO);
     const poLines = buildPoLineRows(selectedPO, facts, { request: sourceRequestNumber, rfq: sourceRfqNumber }).map((row) => ({ ...row, warehouse: warehouseName(row.warehouse) }));
-    const closableLines = closableLineIds(String(selectedPO.status || ""), poLines);
+    const closableLines = closableLineIds(String(selectedPO.status || ""), permissions?.has("procurement.purchase_order.reject") ? poLines : []);
     const grnRows = buildGrnRows(selectedPO, facts);
     const invoiceRows = buildInvoiceRows(selectedPO, facts);
     const matchRows = buildMatchRows(selectedPO, facts);
@@ -1534,7 +1539,8 @@ export default function PurchasingOrdersPage({
     // One line under the buttons: what to do next, unless the status, the
     // blue button, the waiting change or the payment says it already.
     const next = nextActionForPo(selectedPO, facts);
-    const nextAction = ["submit", "awaiting_approval", "cancelled", "change_waiting", "pay"].includes(next.kind) ? "" : poActionText(next, orderWords);
+    const buttonSaysIt = (next.kind === "receive" && !next.started && receivable) || (next.kind === "invoice_rest" && stepsShown.some((step) => step.testId === "record-bill"));
+    const nextAction = buttonSaysIt || ["submit", "awaiting_approval", "cancelled", "change_waiting", "pay"].includes(next.kind) ? "" : poActionText(next, orderWords);
     const payment = paymentOf(selectedPO, facts);
     const overviewFields: OverviewField[] = [
       // The supplier stands under the number.
@@ -1563,7 +1569,7 @@ export default function PurchasingOrdersPage({
     const grnColumns: EvidenceColumn<GrnEvidenceRow>[] = [
       { key: "grn", label: say("Receipt", "收货单"), width: 190, render: (row) => <>
         <button type="button" className={`${tableLinkClass} ${evidenceLinkClass} whitespace-nowrap text-blue-600`} onClick={() => openReceipt(row.grn)} data-testid="po-receipt-number">{row.receiptNumber}</button>
-        <Sub><span title={lineIdTitle(row.grnLineId)}>{lineLabel(row.poLineId)} · {copy(row.sku)}</span></Sub>
+        <Sub><span title={lineIdTitle(row.grnLineId)}>{lineLabel(row.poLineId)}</span></Sub>
       </> },
       // Accepted into stock, with what was rejected beside it.
       { key: "receivedQty", label: copy("收货数量"), width: 110, align: "right", render: (row) => <span data-testid="po-receipt-quantity">
@@ -1599,7 +1605,7 @@ export default function PurchasingOrdersPage({
         {canOpenInvoice
           ? <button type="button" className={`${tableLinkClass} ${evidenceLinkClass} whitespace-nowrap text-blue-600`} onClick={() => openInvoice(row.invoiceNumber)} data-testid="po-invoice-number">{row.displayNumber}</button>
           : <span className="whitespace-nowrap font-medium" style={{ color: A.blue }} data-testid="po-invoice-number">{row.displayNumber}</span>}
-        <Sub><span title={lineIdTitle(row.invoiceLineId)}>{lineLabel(row.poLineId)} · {copy(row.sku)}</span></Sub>
+        <Sub><span title={lineIdTitle(row.invoiceLineId)}>{lineLabel(row.poLineId)}</span></Sub>
         <Sub><span title={lineIdTitle(row.grnLineId)}>{say("Receipt: ", "收货：")}{receiptLineLabel(row.grnLineId) || say("not linked", "未关联")}</span></Sub>
       </> },
       { key: "quantity", label: copy("开票数量"), width: 110, align: "right", render: (row) => <>
@@ -1737,12 +1743,9 @@ export default function PurchasingOrdersPage({
           <PurchaseOrderLineCards
             rows={poLines}
             currency={selectedPO.currency}
-            closeAction={(line, quantity) => closableLines.has(line.poLineId) ? <PurchaseOrderLineClose poId={selectedPO.po} version={selectedPO.version} lineId={line.poLineId} item={line.sku} quantity={quantity} onChanged={loadWorkbench} /> : null}
-            priceHistory={(poLineId) => poLineHistoryKeys.get(poLineId) ? (
-              <div className="mt-1">
-                <PriceHistoryFacts history={poPriceHistory.histories.get(poLineHistoryKeys.get(poLineId) || "")} state={poPriceHistory.state} testId={`po-line-price-history-${poLineId}`} excludesThisOrder supplierId={selectedPO.supplierId} />
-              </div>
-            ) : null}
+            sourceInHeader={relatedLinks.length > 0}
+            closeAction={closableLines.size ? (line, quantity) => closableLines.has(line.poLineId) ? <PurchaseOrderLineClose poId={selectedPO.po} version={selectedPO.version} lineId={line.poLineId} item={line.sku} quantity={quantity} onChanged={loadWorkbench} /> : null : undefined}
+            priceHistory={(line) => poLineHistoryKeys.get(line.poLineId) ? <PriceChange unitPrice={hideAmounts ? null : line.unitPrice} history={poPriceHistory.histories.get(poLineHistoryKeys.get(line.poLineId) || "")} state={poPriceHistory.state} testId={`po-line-price-history-${line.poLineId}`} excludesThisOrder supplierId={selectedPO.supplierId} /> : null}
           />
         </div>
 
@@ -1765,7 +1768,7 @@ export default function PurchasingOrdersPage({
             <div className="px-5 py-3">
               <div className="text-xs font-semibold" style={{ color: A.label }}>{copy("AI 已定位：收货、发票差异与建议下一步")}</div>
               <div className="mt-1 text-[11px] leading-5" style={{ color: A.gray1 }}>
-                {copy(receivedStatus(selectedPO, facts))} · {copy(invoiceStatus(selectedPO, facts))}{copy("· 建议：")}{nextAction}
+                {copy(receivedStatus(selectedPO, facts))} · {copy(invoiceStatus(selectedPO, facts))}{copy("· 建议：")}{poActionText(next, orderWords)}
               </div>
             </div>
           ) : null}
@@ -1827,7 +1830,7 @@ export default function PurchasingOrdersPage({
   if (!orders.length) {
     return (
       <NothingYet title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} testId="purchase-orders-none">
-        <DataImportLink type="open-purchase-orders" className={listButtonClass.secondary} />
+        <DataImportLink named type="open-purchase-orders" className={listButtonClass.secondary} />
         <Link to="/app/procurement/requests" className={listButtonClass.primary}>{copy("采购申请")}</Link>
       </NothingYet>
     );
@@ -1849,8 +1852,8 @@ export default function PurchasingOrdersPage({
         actions={<>
           <ResetButton onClick={resetFilters} />
           <RefreshButton onClick={() => loadWorkbench()} />
-          <DataImportLink type="open-purchase-orders" className={listButtonClass.secondary} />
           <ExportButton onClick={exportCsv} />
+          <DataImportLink type="open-purchase-orders" className={listButtonClass.secondary} />
         </>}
       >
         <Field label={say("PO number, supplier, item or buyer", "采购订单号、供应商、物料或负责人")}>
@@ -1904,9 +1907,9 @@ export default function PurchasingOrdersPage({
               <tr style={listHeadRowStyle}>
                 <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{bulk.headTick}{say("PO number", "采购订单号")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("状态")}</th>
-                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
+                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("金额")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{say("Expected", "预计到货")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{receiptInvoiceLabel}</th>
+                <th className={`${thClass} max-lg:!whitespace-normal`} style={{ color: A.gray1 }}>{receiptInvoiceLabel}</th>
                 <th aria-label={copy("操作")} />
               </tr>
             </thead>
@@ -1923,7 +1926,7 @@ export default function PurchasingOrdersPage({
                 const menuItemClass = "w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50 max-sm:min-h-9";
                 return (
                   <tr key={order.po} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
-                    <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                    <td className={`${tdNameClass} w-[40%] min-w-[168px] max-w-0`}>
                       <div className="flex items-center">
                         {bulk.tick(order)}
                         <RecordCell title={[order.supplier, order.owner].filter(Boolean).join(" · ")} under={[order.supplier, order.owner]}>

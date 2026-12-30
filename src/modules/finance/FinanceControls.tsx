@@ -66,6 +66,11 @@ export const shownBillStatus = (row: { status?: unknown; matchStatus?: unknown; 
 // the word its invoice uses. The stored status (approved) does not change.
 export const shownPayableStatus = (status: unknown) => (status === "approved" ? "to_pay" : String(status || ""));
 
+// One status a row: an invoice nothing has been paid on reads "Overdue" past
+// its due day, in place of "To pay" / "To be paid", not beside it.
+export const pastDueReads = (status: string, pastDue: boolean) => (pastDue && (status === "to_pay" || status === "to_be_paid") ? "overdue" : status);
+export const isPastDue = (dueDate: unknown, today: string) => Boolean(dueDate) && String(dueDate).slice(0, 10) < today;
+
 // The status a customer invoice shows. Once issued, where its payment stands
 // (to_be_paid, partially_settled, settled): the server's paymentStatus, else
 // read from the receivable shown with it (the invoice page); a disputed

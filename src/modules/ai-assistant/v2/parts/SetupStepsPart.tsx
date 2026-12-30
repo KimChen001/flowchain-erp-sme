@@ -30,10 +30,12 @@ export function SetupStepsPart({ props, language, onNavigate }: { props: SetupSt
           return (
             <li key={step.id} data-testid="ai-v2-setup-step" data-step={step.id} data-done={step.done ? "true" : "false"} className="flex items-start gap-2">
               {step.done ? <CheckCircle2 size={15} className="mt-0.5 shrink-0" style={{ color: TEAL_TEXT }} aria-hidden /> : <Circle size={15} className="mt-0.5 shrink-0" style={{ color: A.gray2 }} aria-hidden />}
-              <div className="min-w-0 flex-1">
-                <div style={{ color: A.label }}>{index + 1}. {copy.t(`ai.v2.setup.step.${step.id}`)}</div>
-                <div className="text-[12px]" style={{ color: step.done ? TEAL_TEXT : A.sub }}>{state}</div>
-              </div>
+              <span className="min-w-0 flex-1" style={{ color: A.label }}>{index + 1}. {copy.t(`ai.v2.setup.step.${step.id}`)}</span>
+              {/* The tick and the empty circle say done and not started; the words are for a screen reader. */}
+              {step.blocked && !step.done
+                ? <span className="shrink-0 text-[12px]" style={{ color: A.sub }}>{state}</span>
+                : <span className="sr-only">{state}</span>}
+              {step.done ? <span aria-hidden className="shrink-0 tabular-nums" style={{ color: A.sub }}>{copy.number(step.count)}</span> : null}
               {route ? (
                 <button
                   type="button"

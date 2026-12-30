@@ -419,6 +419,9 @@ export type ProcurementDocument = {
   title?: string;
   itemName?: string;
   sku?: string;
+  // An RFQ for more than one item names them all; the item and the quantity
+  // beside it are its first line's.
+  items?: Array<{ sku: string; itemName: string }>;
   quantity?: number;
   unit?: string;
   supplierCount?: number;

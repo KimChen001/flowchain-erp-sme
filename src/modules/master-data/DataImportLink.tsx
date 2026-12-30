@@ -58,18 +58,23 @@ export function useDataImportAccess(): Access {
   return access;
 }
 
-export function DataImportLink({ type, className }: { type: DataImportType; className?: string }) {
+// In a list's search row it folds to its icon on a narrow window, like Refresh
+// and Export beside it: with its words, the row broke in two and left the
+// second half empty. `named` keeps the words, where the card has nothing else.
+export function DataImportLink({ type, className, named = false }: { type: DataImportType; className?: string; named?: boolean }) {
   const { copy } = useDataImportCopy();
   const access = useDataImportAccess();
   if (!access.enabled || !access.permissions.has(DATA_IMPORT_PERMISSION[type])) return null;
+  const name = copy(type === "opening-stock" ? "Import opening stock" : type === "open-purchase-orders" ? "Import open orders" : type === "sales-order-history" ? "Import past orders" : "Import");
   return (
     <Link
       to={`/app/master-data/import?type=${type}`}
       data-testid={`data-import-link-${type}`}
-      className={className || "inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700"}
+      title={named ? undefined : name}
+      className={`${className || "inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700"} ${named ? "" : "max-lg:w-8 max-lg:justify-center max-lg:!bg-transparent max-lg:!px-0 max-lg:hover:!bg-slate-100 max-sm:w-9"}`}
     >
-      <Upload size={13} />
-      {copy(type === "opening-stock" ? "Import opening stock" : type === "open-purchase-orders" ? "Import open orders" : type === "sales-order-history" ? "Import past orders" : "Import")}
+      <Upload size={named ? 13 : 14} />
+      <span className={named ? undefined : "max-lg:sr-only"}>{name}</span>
     </Link>
   );
 }
