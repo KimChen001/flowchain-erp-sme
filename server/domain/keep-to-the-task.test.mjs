@@ -12,7 +12,8 @@ const between = (source, from, to) => {
 }
 
 test('shipment risks are the orders at risk, without the sales totals', () => {
-  const view = between(read('src/modules/sales/Page.tsx'), 'function RiskView()', 'function EvidenceChainView(')
+  const page = read('src/modules/sales/Page.tsx')
+  const view = page.slice(page.indexOf('function RiskView()'))
   assert.doesNotMatch(view, /MetricCard/)
   assert.doesNotMatch(view, /sales-demand\/summary/)
   assert.match(view, /<ListCard title="" total=/)

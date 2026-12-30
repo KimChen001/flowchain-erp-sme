@@ -16,11 +16,11 @@ backend-authorized.
 
 ## Classification summary
 
-- Core: 80
+- Core: 79
 - Extension: 54
 - Internal: 0
 - Frozen: 12
-- Legacy: 16
+- Legacy: 17
 - Total: 162
 
 ## Default SME navigation
@@ -146,7 +146,7 @@ classification and navigation metadata.
 | `sales:returns` | `/app/sales/returns` | 客户退货 | `sales` | EXTENSION | SECONDARY | no | sales | `src/modules/sales` | /api/sales-orders/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | return-request | returns.request.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
 | `sales:returns:new` | `/app/sales/returns/new` | 新建退货 | `sales` | EXTENSION | CONTEXTUAL | no | sales | `src/modules/sales` | /api/sales-orders/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | return-request | returns.request.read | CAPABILITY_REQUIRED | — | Available only when its exact capability and permission are enabled. |
 | `sales:risks` | `/app/sales/risks` | 交付风险 | `sales` | CORE | SECONDARY | no | sales | `src/modules/sales` | /api/sales-orders/* | Tenant-scoped PostgreSQL repositories | AUTHORITATIVE | UNAVAILABLE | sales | sales_order.read | CAPABILITY_REQUIRED | — | Runtime authorization and tenant scope remain enforced by the API. |
-| `sales:evidence` | `/app/sales/evidence` | 订单证据链 | `sales` | CORE | SECONDARY | no | sales | `src/modules/sales` | /api/sales-orders/* | Tenant-scoped PostgreSQL repositories | AUTHORITATIVE | UNAVAILABLE | sales | sales_order.read | CAPABILITY_REQUIRED | — | Runtime authorization and tenant scope remain enforced by the API. |
+| `sales:evidence` | `/app/sales/evidence` | 订单证据链 | `sales` | LEGACY | HIDDEN | no | sales | `src/modules/sales` | /api/sales-orders/* | Retired legacy route | RETIRED | RETIRED | sales | sales_order.read | LEGACY_REDIRECT | sales:orders | Moved; redirects to sales:orders. |
 | `sales:order-detail` | `/app/sales/orders/:id` | 销售订单详情 | `sales` | CORE | CONTEXTUAL | no | sales_order | `src/modules/sales` | /api/sales-orders/* | Tenant-scoped PostgreSQL repositories | AUTHORITATIVE | UNAVAILABLE | sales | sales_order.read | CAPABILITY_REQUIRED | — | Runtime authorization and tenant scope remain enforced by the API. |
 | `sales:shipment-detail` | `/app/sales/shipments/:id` | 发货工作台 | `sales` | EXTENSION | CONTEXTUAL | no | shipment | `src/modules/sales` | /api/sales-orders/* | Tenant-scoped PostgreSQL repositories | CAPABILITY_GATED | CAPABILITY_GATED | sales | shipment.read | CAPABILITY_REQUIRED | — | Reading needs shipment.read; a reader limited to some warehouses sees the shipments in them. Drafting, posting and reversing need the outbound capabilities, checked by the API. |
 | `sales:delivery-detail` | `/app/sales/deliveries/:id` | 发货单详情 | `sales` | FROZEN | HIDDEN | no | delivery_note | `src/modules/sales` | /api/sales-orders/* | Capability or direct-route boundary | UNAVAILABLE | UNAVAILABLE | sales-shipment-draft | shipment.read | FROZEN_UNAVAILABLE | — | No authoritative enabled product capability is claimed. |

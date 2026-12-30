@@ -669,6 +669,9 @@ test("moved bill and invoice routes redirect to their new pages", () => {
     // The warnings are a filter of the balances; an older link's own signal stays.
     ["/app/inventory/warnings", "", "/app/inventory/stock?signal=attention"],
     ["/app/inventory/warnings", "?signal=below_safety", "/app/inventory/stock?signal=below_safety"],
+    // An order's records are on its own page; a link that names the order opens it.
+    ["/app/sales/evidence", "?orderId=SO%2F7", "/app/sales/orders/SO%2F7"],
+    ["/app/sales/evidence", "", "/app/sales/orders"],
   ])
     assert.equal(registry.redirectTargetForPath(from, search), to, from);
   assert.equal(registry.redirectTargetForPath("/app/procurement/bills"), null);

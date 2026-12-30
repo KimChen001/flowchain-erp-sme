@@ -68,13 +68,7 @@ test('the sales order list follows the purchase order list: one status column, a
   assert.match(source, /ref=\{listTableCardsRef\} data-testid="sales-order-lines-table"/)
   assert.match(source, /<div className=\{tableScrollClass\} ref=\{listTableCardsRef\}>/)
 
-  const sales = read('src/modules/sales/Page.tsx')
-  // Order evidence pages 50 as well, so the same orders read the same pages.
-  assert.match(sales, /const EVIDENCE_PAGE_SIZE = 50;/)
-  // A shipped order reads "Fulfilled" / 已履约 there too, not "Completed".
-  assert.match(sales, /"fulfilled": "已履约"/)
-  assert.match(sales, /StatusChip label=\{copy\(orderStatusLabel\(order\)\)\}/)
-  assert.doesNotMatch(sales, /"Customer order"/)
+  assert.doesNotMatch(read('src/modules/sales/Page.tsx'), /"Customer order"/)
 })
 
 // Whether a stored order is one a database filter selects.

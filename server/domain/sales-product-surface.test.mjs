@@ -31,16 +31,15 @@ test('sales detail presents business-facing Chinese section names', () => {
   }
 })
 
-test('sales risk and evidence pages use row-level tables and real evidence selection', () => {
+test('shipment risks name the shortage and open the order; an order\'s records are on its own page', () => {
   const source = readSource('src', 'modules', 'sales', 'Page.tsx')
 
   assert.match(source, /交付风险查询/)
   assert.match(source, /缺口指尚未预留或发货的数量。展开订单可查看能补上缺口的现货和在途采购。/)
-  assert.match(source, /订单证据查询/)
-  assert.match(source, /查看证据/)
-  assert.match(source, /orderId=/)
+  // The evidence page listed the orders a third time for records the order page shows.
+  assert.doesNotMatch(source, /证据|sales\/evidence|evidence-graph/)
   assert.match(source, /EntityLink kind="sales_order"/)
-  assert.match(source, /EntityLink kind="item" id=\{order\.itemId\}/)
+  assert.match(source, /EntityLink kind="item" id=\{line\.itemId\}/)
   assert.doesNotMatch(source, /EntityLink kind="item" id=\{order\.sku\}/)
   assert.doesNotMatch(source, /客户订单 → SKU → 库存可用量 → 采购订单 → 供应商 → 收货单/)
 })
