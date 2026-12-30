@@ -73,6 +73,37 @@ test("the response editor shows the item's earlier PO prices beside the unit pri
   expect(historyKeys[0]).toContain(`LOCAL-DEMO-ITEM-001|pcs|CNY`);
 });
 
+test("a half-typed quote is not lost to Escape or a click outside", async ({ page, request }) => {
+  await login(page, request);
+  await page.goto(`/app/procurement/rfq/${RFQ_ID}`);
+  const opener = page.getByTestId(`rfq-response-action-${SUPPLIER_B}`);
+  const dialog = page.getByRole("dialog", { name: "录入报价" });
+  const question = page.getByTestId("dialog-leave-question");
+  // Nothing typed: it closes at once.
+  await opener.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await opener.click();
+  const price = page.getByTestId(`rfq-response-editor-line-${LINE_1}`).getByLabel(`单价 ${lineName(LINE_1)}`);
+  await price.fill("12.5");
+  // The question takes the place of the dialog's own buttons.
+  await page.keyboard.press("Escape");
+  await expect(question).toContainText("这里填写的内容将会丢失。");
+  await expect(page.getByTestId("rfq-response-submit")).toBeHidden();
+  await expect(question.getByRole("button", { name: "继续编辑" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(question).toHaveCount(0);
+  await expect(price).toHaveValue("12.5");
+  await expect(price).toBeFocused();
+  await expect(page.getByTestId("rfq-response-submit")).toBeVisible();
+  await page.mouse.click(4, 300);
+  await question.getByRole("button", { name: "放弃修改" }).click();
+  await expect(dialog).toHaveCount(0);
+  await opener.click();
+  await expect(price).toHaveValue("");
+});
+
 test("planned Supplier progresses draft to submitted revisions with one idempotent retry", async ({ page, request }) => {
   await login(page, request);
   const issues = runtimeIssues(page);

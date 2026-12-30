@@ -3957,7 +3957,7 @@ function ActionDialog({ title, children, onClose, innerRef }: {
   innerRef?: React.Ref<HTMLDivElement>;
 }) {
   return (
-    <Modal open onClose={onClose} title={title} width={576}>
+    <Modal open form onClose={onClose} title={title} width={576}>
       <div ref={innerRef}>{children}</div>
     </Modal>
   );

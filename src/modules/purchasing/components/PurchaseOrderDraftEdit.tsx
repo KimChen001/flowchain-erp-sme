@@ -104,6 +104,7 @@ export function PurchaseOrderDraftEdit({ poId, number, status, version, onChange
       {fields && (
         <Modal
           open
+          form={!busy}
           onClose={close}
           title={tr("title", { po: number })}
           width={680}

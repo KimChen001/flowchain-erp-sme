@@ -45,3 +45,26 @@ test('the quote dialog has no box in the box and no notes on where a default cam
   const quote = read('src/modules/procurement/RfqSupplierResponseDialog.tsx')
   assert.doesNotMatch(quote, /PrefillSourceChip|<Card/)
 })
+
+test('a dialog that is filled in asks before a slip drops it, in its own footer and not in a second dialog', () => {
+  const ui = read('src/components/ui/index.tsx')
+  const modal = between(ui, 'export function Modal({', '\n}\n')
+  // Nothing typed, or a dialog that is only read: it closes at once.
+  assert.match(modal, /if \(!form \|\| !typed\.current\) \{ onClose\(\); return; \}/)
+  // Escape, a click outside and × all go through the question; Escape again keeps the form.
+  assert.match(modal, /useDialogFocus\(open, dialog, \(\) => \(asking \? keep\(\) : dismiss\(\)\)\)/)
+  assert.equal(modal.match(/onClick=\{dismiss\}/g).length, 2)
+  // The buttons step aside for it, so what they hold is kept.
+  assert.match(modal, /<div ref=\{setSlot\} hidden=\{asking\}/)
+  assert.match(modal, /role="alertdialog"[^>]*data-testid="dialog-leave-question"/)
+  assert.doesNotMatch(modal.slice(modal.indexOf('dialog-leave-question')), /fixed inset-0/)
+  // Every dialog with fields to fill in says so, and none while it saves.
+  const forms = {
+    'src/modules/contracts/ContractDetailPage.tsx': 2, 'src/modules/inventory/ReorderListPage.tsx': 1, 'src/modules/procurement/NewRfqDialog.tsx': 1,
+    'src/modules/procurement/RfqSupplierResponseDialog.tsx': 1, 'src/modules/purchasing/components/PurchaseOrderChange.tsx': 1,
+    'src/modules/purchasing/components/PurchaseOrderDraftEdit.tsx': 1, 'src/modules/sales/SalesOrderChangePanel.tsx': 1, 'src/modules/reports/ReportBuilder.tsx': 1,
+  }
+  for (const [file, times] of Object.entries(forms)) assert.equal(read(file).match(/\bform=\{(showForm && )?!(busy|saving|submitting)\}/g)?.length, times, file)
+  for (const file of ['src/modules/sales/OutboundWorkbench.tsx', 'src/modules/receiving/ReceivingPostingWorkbench.tsx']) assert.match(read(file), /<Modal open form onClose/, file)
+  assert.match(read('src/modules/ai-assistant/KnowledgeLibrary.tsx'), /<Modal open form=\{view\.at === 'import'\}/)
+})

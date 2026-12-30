@@ -577,7 +577,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     </FoldList>
 
     {/* A reversal that cannot be done shows only why, and the return where that is the way. */}
-    {preview && <Modal open onClose={() => setPreview(null)} width={640}
+    {preview && <Modal open form onClose={() => setPreview(null)} width={640}
       title={preview.operation === "post" ? say(`Post ${documentNumber}`, `过账 ${documentNumber}`) : reversalBlocked ? say(`${documentNumber} cannot be reversed`, `${documentNumber} 不能冲销`) : say(`Reverse ${documentNumber}`, `冲销 ${documentNumber}`)}
       footer={<><button className={DIALOG_CANCEL} onClick={() => setPreview(null)}>{reversalBlocked ? say("Close", "关闭") : say("Cancel", "取消")}</button>{!reversalBlocked && <button data-testid="confirm-receiving-action" disabled={!preview.allowed || saving || (preview.operation === 'reverse' && !reason.trim())} onClick={() => void confirm()} className={`inline-flex h-9 items-center rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-40 ${preview.operation === 'reverse' ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'}`}>{saving ? say('Saving…', '正在保存…') : preview.operation === 'post' ? say('Confirm posting', '确认过账') : say('Confirm reversal', '确认冲销')}</button>}</>}>
       <div className="space-y-4" data-testid="impact-preview">

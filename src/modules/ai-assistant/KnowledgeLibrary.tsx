@@ -168,7 +168,7 @@ export function KnowledgeLibrary({ onClose }: { onClose: () => void }) {
   ].filter(Boolean) : [];
 
   return <div data-testid="knowledge-library" className="relative z-[80]">
-    <Modal open onClose={close} title={view.at === 'import' ? say('Import a document', '导入资料') : say('Knowledge library', '公司知识库')} width={640} footer={footer}>
+    <Modal open form={view.at === 'import'} onClose={close} title={view.at === 'import' ? say('Import a document', '导入资料') : say('Knowledge library', '公司知识库')} width={640} footer={footer}>
       <div ref={body}>
         {error && <p role="alert" className="mb-4 text-[13px] text-red-600">{error}</p>}
         <FadeIn key={view.at === 'document' ? view.id : view.at}>

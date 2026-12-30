@@ -291,6 +291,7 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
       </FoldList>
 
       <Modal
+        form={!busy}
         open={dialog?.kind === "activate"}
         onClose={() => setDialog(null)}
         title={t("Activate contract")}
@@ -313,6 +314,7 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
       </Modal>
 
       <Modal
+        form={!busy}
         open={dialog?.kind === "terminate"}
         onClose={() => setDialog(null)}
         title={t("Terminate contract")}

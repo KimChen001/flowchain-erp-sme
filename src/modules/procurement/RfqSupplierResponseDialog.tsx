@@ -246,7 +246,7 @@ export function RfqSupplierResponseDialog({
   };
   const headers = [tr("物料", "Item"), tr("需求数量", "Requested"), tr("单价", "Unit price"), tr("报价数量", "Quoted quantity"), tr("交期", "Delivery date")];
   return (
-    <Modal open={open} onClose={submitting ? () => undefined : onClose} title={title} subtitle={`${participant?.supplierName || participant?.supplierId || "—"} · ${record.number || record.id}`} width={900} footer={(
+    <Modal open={open} form={!submitting} onClose={submitting ? () => undefined : onClose} title={title} subtitle={`${participant?.supplierName || participant?.supplierId || "—"} · ${record.number || record.id}`} width={900} footer={(
       <>
         <button type="button" className={listButtonClass.outline} disabled={submitting} onClick={onClose}>{tr("取消", "Cancel")}</button>
         <button type="button" data-testid="rfq-response-save-draft" className={listButtonClass.outline} disabled={submitting || !canSubmit} onClick={() => void submit("draft")}><Save size={13} />{tr("保存草稿", "Save draft")}</button>

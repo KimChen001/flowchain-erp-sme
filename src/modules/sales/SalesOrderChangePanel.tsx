@@ -105,6 +105,7 @@ export function SalesOrderChangePanel({ order: opened, lines: openedLines, start
   return (
     <Modal
       open
+      form={!busy}
       onClose={close}
       title={say(`Change ${order.orderNumber}`, `修改 ${order.orderNumber}`)}
       width={680}

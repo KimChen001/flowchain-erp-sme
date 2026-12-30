@@ -33,7 +33,8 @@ test('a status chip keeps its colour but darkens it until it reads on its tint',
 test('the shared modal, fields and inputs carry the semantics the sweep found missing', async () => {
   const ui = await readFile(new URL('../../src/components/ui/index.tsx', import.meta.url), 'utf8')
   assert.match(ui, /role="dialog" aria-modal="true" aria-labelledby=\{titleId\}/)
-  assert.match(ui, /useDialogFocus\(open, dialog, onClose\)/)
+  // Escape closes it, or asks first when something was typed (one-dialog-look.test.mjs).
+  assert.match(ui, /useDialogFocus\(open, dialog, \(\) => \(asking \? keep\(\) : dismiss\(\)\)\)/)
   assert.match(ui, /<label htmlFor=\{child \? controlId : undefined\}/)
   // The shared input style no longer removes the outline, so fields show focus.
   const inputStyle = ui.slice(ui.indexOf('export const inputStyle'), ui.indexOf('};', ui.indexOf('export const inputStyle')))
