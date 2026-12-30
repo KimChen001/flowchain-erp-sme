@@ -190,7 +190,7 @@ Suppliers · Items · Reports
     receipt are chosen and each accepted quantity is offered. A purchase order
     without a posted receipt offers what was ordered and not yet billed; the
     bill then waits for its receipt (step 1c). The form can also be switched
-    to "No receipt yet" by hand.
+    to "No receipt to invoice" by hand.
   - "Create invoice" on a sales order with a posted shipment and on a posted
     shipment. It opens `/app/sales/invoices/new?salesOrder=…` or `?shipment=…`
     with the shipment chosen and each shipped quantity offered.

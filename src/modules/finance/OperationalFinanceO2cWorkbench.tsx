@@ -17,6 +17,7 @@ import { StatusChip, TwoStepAction, isPastDue, pastDueReads, shownCustomerInvoic
 import { CopyPaymentReminder } from "./PaymentReminder";
 import { PaymentRecords } from "./PaymentRecords";
 import { ReceivablesAgingPage } from "./ReceivablesAgingPage";
+import { SearchSelect } from "../../components/ui/SearchSelect";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { A, Card, Field, FoldCard, FoldList, FoldShell, inputStyle, useConfirm } from "../../components/ui";
@@ -39,7 +40,7 @@ import { ItemCell } from "../../components/business/ItemCell";
 // approved (to check before issuing).
 const documentStatuses: readonly string[] = [...PREVIEW_CUSTOMER_INVOICE_STATUSES, ...PRINTABLE_CUSTOMER_INVOICE_STATUSES];
 import { formatCalendarDay, formatDateTimeInTimeZone, formatQuantity, todayInTimeZone } from "../../lib/format";
-import { LoadingList, LoadingRecord } from "../../components/ui/loading";
+import { LoadingLines, LoadingList, LoadingRecord } from "../../components/ui/loading";
 
 type Capability = { enabled?: boolean; maturity?: string; reason?: string };
 type Invoice = {
@@ -113,7 +114,8 @@ type EntryData = {
     // Something is left to invoice; the invoices (drafts included) already on it.
     invoiceable?: boolean;
     invoices?: InvoiceRef[];
-    lines: Array<{
+    // Absent in the list to choose from; read once the shipment is chosen.
+    lines?: Array<{
       id: string;
       sku: string;
       itemName: string;
@@ -315,6 +317,7 @@ function useDetailCopy() {
 // server refuses, by its codes.
 const FORM_COPY = {
   details: ["Invoice details", "发票信息"],
+  findShipment: ["Search by shipment, order or customer", "按发货单、订单或客户搜索"],
   chooseShipment: ["Choose a posted shipment", "选择正式发货单"],
   noShipments: ["No posted shipment is waiting to be invoiced", "暂无可开票的发货单"],
   openShipments: ["Open shipments", "打开发货单"],
@@ -842,24 +845,22 @@ function NewInvoice() {
   const [onInvoices, setOnInvoices] = useState<{ text: string; invoices: InvoiceRef[] } | null>(null);
   // Opened from a sales order (?salesOrder=) or a shipment (?shipment=), the
   // server reads that order's or shipment's posted shipments, however old;
-  // otherwise the recent ones with something left to invoice.
-  // `keep`: the shipment already chosen, kept when the wider list leaves it out.
-  const loadEntry = useCallback((filter: string, keep?: EntryData["postedShipments"][number]) => {
-    void apiJson<EntryData>(`/api/finance/entry-data${filter ? `?${filter}` : ""}`)
-      .then((next) => setEntry(keep && !next.postedShipments.some((row) => row.id === keep.id) ? { ...next, postedShipments: [keep, ...next.postedShipments] } : next))
+  // otherwise the newest with something left to invoice.
+  // `keep`: the shipment already chosen, kept with its lines in the wider list.
+  const loadEntry = useCallback((filter: Record<string, string>, keep?: EntryData["postedShipments"][number]) => {
+    void apiJson<EntryData>(`/api/finance/entry-data?${new URLSearchParams({ side: "customer", ...filter })}`)
+      .then((next) => setEntry(keep ? { ...next, postedShipments: [keep, ...next.postedShipments.filter((row) => row.id !== keep.id)] } : next))
       .catch((reason) => setLoadError(apiErrorView(reason, language, LOAD_FAILED)));
   }, [language]);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const filter = new URLSearchParams();
-    if (params.get("shipment")) filter.set("shipment", params.get("shipment") as string);
-    else if (params.get("salesOrder")) filter.set("salesOrder", params.get("salesOrder") as string);
-    loadEntry(filter.toString());
+    const shipment = params.get("shipment"), salesOrder = params.get("salesOrder");
+    loadEntry(shipment ? { shipment } : salesOrder ? { salesOrder } : {});
   }, []);
   // Each line starts at what is shipped and not yet on an invoice; a line
   // with nothing left starts empty and is not invoiced.
   const leftToInvoice = (row: EntryData["postedShipments"][number]) =>
-    Object.fromEntries(row.lines.map((line) => {
+    Object.fromEntries((row.lines || []).map((line) => {
       const left = Number(line.remainingQuantity ?? line.postedQuantity);
       return [line.id, left > 0 ? String(left) : ""];
     }));
@@ -897,6 +898,25 @@ function NewInvoice() {
       }
     }
   }, [entry]);
+  const chosen = useRef("");
+  const chooseShipment = (id: string) => {
+    const next = entry?.postedShipments.find((row) => row.id === id);
+    chosen.current = next?.id || "";
+    setShipmentId(chosen.current);
+    setQuantities(next ? leftToInvoice(next) : {});
+    setTaxes({});
+    setServerIssues(noIssues());
+    setFailure(null);
+    if (!next || next.lines) return;
+    void apiJson<EntryData>(`/api/finance/entry-data?${new URLSearchParams({ side: "customer", shipment: id })}`)
+      .then((read) => {
+        // No longer posted, or invoiced meanwhile: its lines have nothing left.
+        const full = read.postedShipments[0] || { ...next, lines: [] };
+        setEntry((current) => current && { ...current, postedShipments: current.postedShipments.map((row) => (row.id === id ? full : row)) });
+        if (chosen.current === id) setQuantities(leftToInvoice(full));
+      })
+      .catch((reason) => { if (chosen.current === id) setFailure(apiErrorView(reason, language, LOAD_FAILED)); });
+  };
   const shipment = useMemo(
     () => entry?.postedShipments.find((row) => row.id === shipmentId),
     [entry, shipmentId],
@@ -960,11 +980,11 @@ function NewInvoice() {
   const lineText = (lineId: string, key?: string) => {
     if (!key) return null;
     if (key === "quantityOver") {
-      const line = shipment?.lines.find((row) => row.id === lineId);
+      const line = shipment?.lines?.find((row) => row.id === lineId);
       return say("quantityOver", { left: line ? quantityText(line.remainingQuantity ?? line.postedQuantity, line.unit) : "" });
     }
     if (key === "quantityOverReturned") {
-      const line = shipment?.lines.find((row) => row.id === lineId);
+      const line = shipment?.lines?.find((row) => row.id === lineId);
       return say("quantityOverReturned", { left: quantityText(serverIssues.lines[lineId]?.left, line?.unit) });
     }
     return key in FORM_COPY ? say(key as FormCopyKey) : key;
@@ -1112,39 +1132,27 @@ function NewInvoice() {
         </Notice>
       )}
       <FormSection title={say("details")} quiet>
-        {shipment && (
-          <dl className="mb-4 grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4" data-testid="customer-invoice-source">
-            <div><dt style={{ color: A.sub }}>{say("customer")}</dt><dd className="mt-1 font-medium">{shipment.customerName || "—"}</dd></div>
-            <div><dt style={{ color: A.sub }}>{say("salesOrder")}</dt><dd className="mt-1 font-medium"><OrderLink id={shipment.salesOrderId} number={shipment.salesOrderNumber} /></dd></div>
-            <div><dt style={{ color: A.sub }}>{say("currency")}</dt><dd className="mt-1 font-medium">{shipment.currency}</dd></div>
-          </dl>
-        )}
         {orderFilter && (
           <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-600" data-testid="customer-invoice-order-filter">
             {/* The order by its number, linked; never its id. */}
             <span>{t("finance.shipmentsForOrder")} <OrderLink id={orderFilter} number={filterOrderNumber} /></span>
-            <button type="button" className="font-semibold text-blue-600" onClick={() => { setOrderFilter(""); loadEntry("", shipment); }}>{t("finance.showAllShipments")}</button>
+            <button type="button" className="font-semibold text-blue-600" onClick={() => { setOrderFilter(""); loadEntry({}, shipment); }}>{t("finance.showAllShipments")}</button>
           </div>
         )}
         <div className={formGridClass}>
-          <div className="sm:col-span-2">
-            <Field label={t("finance.postedShipment")} required error={text(fieldIssue("shipment"))} hint={choices.length ? undefined : say("noShipments")}>
-              <select
-                data-testid="customer-invoice-shipment"
-                value={shipmentId}
-                onChange={(event) => {
-                  const next = entry.postedShipments.find((row) => row.id === event.target.value);
-                  setShipmentId(event.target.value);
-                  setQuantities(next ? leftToInvoice(next) : {});
-                  setTaxes({});
-                  setServerIssues(noIssues());
-                }}
-                style={inputStyle}
-              >
-                <option value="">{say("chooseShipment")}</option>
-                {choices.map((row) => <option value={row.id} key={row.id}>{row.shipmentNumber} · {row.customerName} · {row.currency}</option>)}
-              </select>
-            </Field>
+          <div className="lg:col-span-2">
+            <SearchSelect
+              testId="customer-invoice-shipment"
+              label={t("finance.postedShipment")}
+              placeholder={say("findShipment")}
+              empty={say("chooseShipment")}
+              value={shipmentId}
+              options={choices.map((row) => ({ value: row.id, label: row.shipmentNumber, detail: [row.salesOrderNumber, row.customerName, row.currency].filter(Boolean).join(" · "), chosen: row.shipmentNumber }))}
+              onChange={(option) => chooseShipment(option?.value || "")}
+              required
+              error={text(fieldIssue("shipment"))}
+              hint={choices.length ? undefined : say("noShipments")}
+            />
           </div>
           <Field label={t("finance.dueDate")} required error={text(fieldIssue("due"))}>
             <input type="date" data-testid="customer-invoice-due" value={dueDate} onChange={(event) => { setDueDate(event.target.value); setDueTyped(true); }} style={inputStyle} />
@@ -1158,11 +1166,20 @@ function NewInvoice() {
             )}
           </Field>
         </div>
+        {/* Under the fields: choosing a shipment does not move them. */}
+        {shipment && (
+          <dl className="mt-4 grid gap-4 text-xs sm:grid-cols-3" data-testid="customer-invoice-source">
+            <div><dt style={{ color: A.sub }}>{say("customer")}</dt><dd className="mt-1 font-medium">{shipment.customerName || "—"}</dd></div>
+            <div><dt style={{ color: A.sub }}>{say("salesOrder")}</dt><dd className="mt-1 font-medium"><OrderLink id={shipment.salesOrderId} number={shipment.salesOrderNumber} /></dd></div>
+            <div><dt style={{ color: A.sub }}>{say("currency")}</dt><dd className="mt-1 font-medium">{shipment.currency}</dd></div>
+          </dl>
+        )}
       </FormSection>
 
       <FormPart open={Boolean(shipment)}><FormSection title={say("lines")} description={say("linesIntro")}>
         <div className="space-y-3">
-          {shipment?.lines.map((line, index) => {
+          {shipment && !shipment.lines && !failure && <LoadingLines lines={4} />}
+          {shipment?.lines?.map((line, index) => {
             const whole = lineText(line.id, lineIssue(line.id, "line"));
             return (
               <FormLineCard key={line.id} label={lineLabel(index)} testId="customer-invoice-line">
