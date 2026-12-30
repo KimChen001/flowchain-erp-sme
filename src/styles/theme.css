@@ -353,8 +353,9 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
 .fc-metric:hover > .fc-metric-card { background-color: #f0f6ff; border-color: #bfdbfe !important; }
 .fc-metric:active > .fc-metric-card { background-color: #e0edff; }
 
-/* The list under a search row: the tab already names it. */
-.fc-list-search ~ .fc-list-title, .fc-list-search ~ * .fc-list-title {
+/* The list under a search row, or one too short for it (.fc-list-named): the
+   tab already names it. */
+.fc-list-named .fc-list-title, .fc-list-search ~ .fc-list-title, .fc-list-search ~ * .fc-list-title {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
 }
 
