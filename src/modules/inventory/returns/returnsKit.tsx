@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { Link } from "react-router";
 import { A, Card } from "../../../components/ui";
 import { useCameFrom } from "../../../components/navigation/returnTo";
+import { listAddress } from "../../../components/navigation/usePlaceMemory";
 import { RetryButton, RowMenu, StatusChip, backLinkClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, statusToneOf } from "../../../components/ui/listLayout";
 import { tableBodyTextClass, tableScrollClass, tdClass, tdNumericRightClass, thClass, thRightClass } from "../../../components/ui/workbenchTable";
 import { useI18n } from "../../../i18n/I18n";
@@ -109,7 +110,7 @@ export function ReadOnly({ capabilities }: { capabilities?: Record<string, Capab
 /** Back to where a return belongs, or to the record its reader came from. */
 export function BackLink({ to, children }: { to: string; children: ReactNode }) {
   const cameFrom = useCameFrom();
-  return <Link to={cameFrom?.to || to} className={backLinkClass}><ArrowLeft size={13} />{cameFrom?.label || children}</Link>;
+  return <Link to={cameFrom?.to || listAddress(to)} className={backLinkClass}><ArrowLeft size={13} />{cameFrom?.label || children}</Link>;
 }
 
 /** How a return, its approval and its stock movement start, like every other

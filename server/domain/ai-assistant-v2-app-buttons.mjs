@@ -20,7 +20,10 @@ export const ASSISTANT_APP_BUTTONS = Object.freeze([
   { where: 'a request or order card in chat', buttons: [['Check and save', '核对并保存'], ['Approve', '批准'], ['Reject', '驳回'], ['Create purchase order', '生成采购订单'], ['Mark as issued', '标记为已下达']] },
   { where: 'a reorder point card in chat', buttons: [['Save reorder point', '保存再订货点']] },
   { where: 'an RFQ card in chat', buttons: [['Copy invitation', '复制邀请邮件']] },
-  { where: 'a purchase order\'s page', buttons: [['Submit for approval', '提交审批'], ['Approve', '批准'], ['Reject', '驳回'], ['Mark as issued', '标记为已下达'], ['Cancel PO', '取消采购订单'], ['Close PO', '关闭采购订单'], ['Change order', '修改订单'], ['Change promised date', '修改承诺交期'], ['Save revision', '保存修改'], ['Receive', '收货']] },
+  { where: 'a purchase order\'s page', buttons: [['Submit for approval', '提交审批'], ['Approve', '批准'], ['Reject', '驳回'], ['Mark as issued', '标记为已下达'], ['Change promised date', '修改承诺交期'], ['Save revision', '保存修改'], ['Receive', '收货']],
+    // Drawn only once the three dots beside the main button are opened, so an
+    // answer has to say so.
+    inMenu: [['Change order', '修改订单'], ['Cancel PO', '取消采购订单'], ['Close PO', '关闭采购订单']] },
   { where: 'the receiving form', buttons: [['Save draft', '保存草稿'], ['Save and submit', '保存并提交']] },
   { where: 'a decision card on Today', buttons: [['Review and create the request', '核对并创建申请'], ['Copy and mark chased', '复制并记为已催'], ['Review and send', '核对并发送'], ['Create the purchase orders', '生成采购订单'], ['Open the request', '打开申请'], ['Copy and mark contacted', '复制并记为已联系'], ['Open the invoice', '打开发票'], ['Check the receipt', '核对收货'], ['Not now', '以后再说'], ['Not needed', '不需要'], ['Reopen', '重新打开']] },
   // The three-way match on a supplier invoice's page: Match (Match again once
@@ -29,8 +32,12 @@ export const ASSISTANT_APP_BUTTONS = Object.freeze([
   { where: "a supplier invoice's page or its card in chat", buttons: [['Match', '匹配'], ['Match again', '重新匹配'], ['Approve difference', '批准差异'], ['Reject difference', '驳回差异'], ['Accept at received quantity', '按实收数量接受']] },
 ])
 
+// Every button of a place, the ones in its ⋯ menu included.
+export const buttonsOf = (group) => [...group.buttons, ...(group.inMenu || [])]
+
 // The prompt's line: every button with both labels, by where it is.
-export const assistantAppButtonsLine = () => `- The app's buttons, by place (English / 中文): ${ASSISTANT_APP_BUTTONS.map((group) => `${group.where}: ${group.buttons.map(([en, zh]) => `${en} / ${zh}`).join(', ')}`).join('; ')}. Name only these buttons, in answerLanguage exactly as written; describe any other step without a button name.`
+const named = (buttons) => buttons.map(([en, zh]) => `${en} / ${zh}`).join(', ')
+export const assistantAppButtonsLine = () => `- The app's buttons, by place (English / 中文): ${ASSISTANT_APP_BUTTONS.map((group) => `${group.where}: ${named(group.buttons)}${group.inMenu ? `, in its ⋯ menu ${named(group.inMenu)}` : ''}`).join('; ')}. Name only these, in answerLanguage as written, and say when one is in the ⋯ menu; describe other steps without a button name.`
 
 // A label as compared: NFKC, lower case, no quotes, stars or spaces, and no
 // count of lines after it ("Create draft request (2 lines)", 创建草稿申请（1 行）)
@@ -38,14 +45,22 @@ export const assistantAppButtonsLine = () => `- The app's buttons, by place (Eng
 const normal = (label) => String(label ?? '').normalize('NFKC').toLowerCase()
   .replace(/\(\s*\d+\s*(?:lines?|行)\s*\)\s*$/u, '')
   .replace(/\bsave\s+\d+\s+reorder\s+points\b/u, 'save reorder point').replace(/保存\s*\d+\s*个再订货点/u, '保存再订货点')
-  .replace(/[\s"'“”‘’「」『』*_.,:;!?。，：；！？]+/gu, '')
-const KNOWN = new Set(ASSISTANT_APP_BUTTONS.flatMap((group) => group.buttons.flat()).map(normal))
+  .replace(/[\s"'“”‘’「」『』*_.,:;!?。，：；！？⋯·]+/gu, '')
+// The ⋯ button itself is named by its dots (nothing is left of them) or by
+// the name a screen reader says, More / 更多.
+const KNOWN = new Set(['', 'More', '更多', ...ASSISTANT_APP_BUTTONS.flatMap((group) => buttonsOf(group).flat())].map(normal))
 const known = (label) => {
   if (KNOWN.has(normal(label))) return true
-  // Both labels given together: 修改承诺交期（Change promised date）, Close PO / 关闭采购订单.
-  const parts = String(label).normalize('NFKC').split(/[()（）/]/u).map((part) => part.trim()).filter(Boolean)
+  // Both labels given together: 修改承诺交期（Change promised date）, Close PO / 关闭采购订单,
+  // or the menu and the button in it: ⋯ › Close PO.
+  const parts = String(label).normalize('NFKC').split(/[()（）/›>→]/u).map((part) => part.trim()).filter(Boolean)
   return parts.length > 1 && parts.every((part) => KNOWN.has(normal(part)))
 }
+
+// Buttons a card draws that the prompt leaves out, to keep it short: an answer
+// may still name them.
+const CARD_BUTTONS = [['Copy reminder', '复制催报价邮件'], ['Copy payment reminder', '复制催款邮件']]
+for (const label of CARD_BUTTONS.flat()) KNOWN.add(normal(label))
 
 // Where a text names a button: after click, press, tap or hit (点击, 按下,
 // 点 after 再, 然后, 请 and the like; 按 alone is "by", as in 按“到期日”排序)

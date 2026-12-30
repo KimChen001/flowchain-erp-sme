@@ -17,6 +17,7 @@ import { DataImportLink } from "./DataImportLink";
 import { ListPager } from "../procurement/listPaging";
 import { formatLocaleAmount } from "../../lib/format";
 import { NOT_PROVIDED, useMasterDataCopy } from "./masterDataCopy";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Supplier prices (owner decision 2026-10-09): every item-supplier link across
 // items, from GET /api/master-data/item-suppliers. Read only; links are
@@ -59,16 +60,16 @@ export default function ItemSupplierPricesPage() {
   const { copy, locale } = useMasterDataCopy();
   const [rows, setRows] = useState<LinkRow[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = usePlaceState("page", 1);
   const [truncated, setTruncated] = useState(false);
   const [pricesVisible, setPricesVisible] = useState(true);
   const [loading, setLoading] = useState(true);
   // The count reads "—" until the first page arrives, never "0 links".
   const [ready, setReady] = useState(false);
   const [error, setError] = useState(false);
-  const [query, setQuery] = useState("");
-  const [supplierId, setSupplierId] = useState("");
-  const [itemId, setItemId] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
+  const [supplierId, setSupplierId] = usePlaceState("supplierId", "");
+  const [itemId, setItemId] = usePlaceState("itemId", "");
   // The filters' options come with an unfiltered read and are kept, so
   // choosing one never empties the lists.
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
@@ -100,9 +101,11 @@ export default function ItemSupplierPricesPage() {
       if (current === sequence.current) setLoading(false);
     }
   };
-  // Filters apply as they change; typing waits for a short pause.
+  // Filters apply as they change; typing waits for a short pause. The first
+  // read is of the page the reader was on.
   useEffect(() => {
-    const timer = setTimeout(() => load(1), loadedOnce.current ? 300 : 0);
+    const first = !loadedOnce.current;
+    const timer = setTimeout(() => load(first ? page : 1), first ? 0 : 300);
     loadedOnce.current = true;
     return () => clearTimeout(timer);
   }, [query, supplierId, itemId]);

@@ -18,6 +18,7 @@ import { OPEN_PURCHASE_REQUEST_STATUSES } from '../../shared/purchase-suggestion
 import { can } from '../auth/authorization-service.mjs'
 import { APPROVAL_KINDS, approverStanding, mayApprove } from './self-approval.mjs'
 import { instantCalendarDay } from './tenant-calendar-day.mjs'
+import { rfqNextStep } from './rfq-next-step.mjs'
 
 // Open sales orders outside the business context's latest orders, read by id
 // for the chat's list of orders still to ship.
@@ -678,11 +679,12 @@ export async function readAiSkillFacts(skillContext, { openPurchaseRequests = fa
     const open = array(business.rfqs).filter((row) => ['open', 'collecting_quotes'].includes(text(row.status)))
     const evidence = await rfqEvidence(prisma, tenantId, open)
     // Without the participation tables the row counters are the only source.
-    const rows = open.map((row) => ({ id: text(row.id), number: text(row.number || row.id), title: text(row.title) || text(row.number || row.id), responses: evidence ? evidence.responses.get(text(row.id)) || 0 : amount(row.quoted) ?? 0, awarded: evidence ? evidence.awarded.has(text(row.id)) : Boolean(text(row.bestSupplier)), invited: amount(row.suppliers), due: text(row.due).slice(0, 10) || null }))
+    const rows = open.map((row) => ({ id: text(row.id), number: text(row.number || row.id), title: text(row.title) || text(row.number || row.id), status: text(row.status), responses: evidence ? evidence.responses.get(text(row.id)) || 0 : amount(row.quoted) ?? 0, awarded: evidence ? evidence.awarded.has(text(row.id)) : Boolean(text(row.bestSupplier)), invited: amount(row.suppliers), due: text(row.due).slice(0, 10) || null }))
     facts.rfqs = {
       // Every open RFQ without an award, with or without quotes.
       open: rows.filter((row) => !row.awarded),
-      readyToAward: rows.filter((row) => row.responses > 0 && !row.awarded).map(({ id, number, title, responses, awarded, due }) => ({ id, number, title, responses, awarded, due })),
+      // As Today: every supplier asked has answered, or the reply date passed.
+      readyToAward: rows.filter((row) => row.responses > 0 && rfqNextStep({ status: row.status, waiting: (row.invited ?? 0) - row.responses, due: row.due, today: facts.today, awarded: row.awarded }) === 'award').map(({ id, number, title, responses, awarded, due }) => ({ id, number, title, responses, awarded, due })),
     }
   }
 

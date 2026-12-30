@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Printer } from "lucide-react";
 import { RequiredMark, fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
 import { ApiError, apiJson } from "../../lib/api-client";
+import { refusalText } from "../../lib/refusalText";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { A, Card, FoldCard, FoldList, Modal, useConfirm } from "../../components/ui";
@@ -178,7 +179,7 @@ const record = (value: unknown): Record<string, unknown> => (value && typeof val
 function errorMessage(error: unknown, language: string, fallback: Pair = ["Receiving data could not be loaded.", "收货数据加载失败。"]) {
   const index = language === "en-US" ? 0 : 1;
   if (!(error instanceof ApiError)) return fallback[index];
-  return ERROR_COPY[error.code || ""]?.[index] || procurementErrorText(error, language, fallback);
+  return (ERROR_COPY[error.code || ""] || ISSUE_COPY[error.code || ""])?.[index] || procurementErrorText(error, language, fallback);
 }
 
 // The sentence after "The receipt could not be submitted." when the code has none of its own.
@@ -337,7 +338,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   // Status codes stay stored as codes; only their label follows the language.
   const statusText = (code?: string | null) => code ? statusCodeLabel(code, language) || code.replaceAll("_", " ") : unavailable;
   const chip = (code?: string | null) => <StatusChip label={statusText(code)} tone={statusToneOf(code)} />;
-  const issueText = (issue: { code: string; message: string }) => language === "en-US" ? issue.message || ISSUE_COPY[issue.code]?.[0] || issue.code : ISSUE_COPY[issue.code]?.[1] || issue.message;
+  const issueText = (issue: { code: string; message: string }) => ISSUE_COPY[issue.code] ? (language === "en-US" ? issue.message || ISSUE_COPY[issue.code][0] : ISSUE_COPY[issue.code][1]) : refusalText(issue, language);
   // The timeline says what happened and who did it. Command bookkeeping
   // repeats the change log, and notes are shown once below, so both stay out.
   const shownEvents = events.filter((event) => event.type !== "human_activity" && event.type !== "limitation");

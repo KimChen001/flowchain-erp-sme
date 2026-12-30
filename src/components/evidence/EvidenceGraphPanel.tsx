@@ -1,14 +1,18 @@
+import { useId, useState } from "react";
 import { AlertTriangle } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { A } from "../ui";
 import { RetryButton, StatusChip, statusToneOf } from "../ui/listLayout";
 import { mostSeriousTone } from "../ui/statusTones";
+import { Reveal } from "../motion/Motion";
 import { BusinessEntityLink } from "../business/BusinessEntityLink";
 import { businessEntityRouteRegistry, type BusinessEntityType } from "../business/businessEntityRoutes";
 import { useBackLabel } from "../navigation/backLabel";
 import type { CanonicalFocusTarget } from "../../lib/evidenceLinks";
 import { useI18n } from "../../i18n/I18n";
+import { documentStatusLabel, statusCodeLabel } from "../../i18n/statusLabels";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
+import { EVIDENCE_ROWS_SHOWN, evidenceRows, foldsEvidence } from "./evidenceRecords";
 
 export type EvidenceGraphNode = {
   id: string;
@@ -62,6 +66,8 @@ const typeLabels: Record<string, string> = {
   supplier: "供应商",
   supplier_invoice: "采购发票",
   exception_case: "异常工单",
+  shipment: "发货单",
+  customer_invoice: "销售发票",
 };
 
 const limitationLabels: Record<string, string> = {
@@ -78,6 +84,7 @@ const limitationLabels: Record<string, string> = {
   invoice_runtime_has_no_records: "当前工作区暂无可关联的发票记录",
   // business-read-context-service: a reader limited to some warehouses.
   inventory_scoped_to_reader_warehouses: "库存仅包含你可查看的仓库",
+  shipments_scoped_to_reader_warehouses: "其他仓库的发货单未列出",
 };
 
 // English display copy for this panel. Record labels and summaries from the API
@@ -97,8 +104,10 @@ const english: Record<string, string> = {
   "当前工作区暂无可关联的收货记录": "No receiving records in this workspace can be linked.",
   "当前工作区暂无可关联的发票记录": "No invoice records in this workspace can be linked.",
   "库存仅包含你可查看的仓库": "Inventory covers only the warehouses you can see.",
+  "其他仓库的发货单未列出": "Shipments from other warehouses are not listed.",
+  "发货单": "Shipment", "销售发票": "Customer invoice",
   "需复核": "Needs review", "没有关联的记录。": "No linked records.",
-  "正在读取证据链...": "Loading evidence...", "低库存": "Low stock", "缺货": "Out of stock", "阻塞": "Blocked", "异常": "Exception",
+  "正在读取证据链...": "Loading evidence...", "低库存": "Low stock", "接近安全库存": "Near safety stock", "缺货": "Out of stock", "阻塞": "Blocked", "异常": "Exception",
 };
 
 function useEvidenceCopy() {
@@ -132,6 +141,11 @@ export default function EvidenceGraphPanel({ graph, loading, error, onRetry }: {
   onRetry?: () => void;
 }) {
   const t = useEvidenceCopy();
+  const { t: say, language } = useI18n();
+  const stateLabel = (type: string, state: string) => documentStatusLabel(type, state, language) || statusCodeLabel(state, language) || t(state);
+  // The order whose whole list was asked for; another order opens folded.
+  const [wholeOf, setWholeOf] = useState("");
+  const restId = useId();
   if (loading) return <p className="text-xs" role="status" style={{ color: A.sub }}>{t("正在读取证据链...")}</p>;
   if (error || !graph) return error ? (
     <div role="alert" className="flex flex-wrap items-center gap-3 text-xs text-amber-700">
@@ -139,31 +153,37 @@ export default function EvidenceGraphPanel({ graph, loading, error, onRetry }: {
       {onRetry && <RetryButton onClick={onRetry} className="" />}
     </div>
   ) : null;
-  const { anchor, riskSignals = [], dataLimitations = [] } = graph;
-  const records = (graph.nodes || []).filter((node) => !(node.type === anchor?.type && node.id === anchor?.id));
+  const { anchor, dataLimitations = [] } = graph;
+  const { rows, signals } = evidenceRows(graph);
+  const folds = foldsEvidence(rows.length);
+  const whole = Boolean(anchor?.id) && wholeOf === anchor?.id;
+  const line = ({ key, type, node, state }: (typeof rows)[number]) => (
+    <li key={key} className="flex min-h-9 items-center gap-3 py-1.5">
+      <span className="w-24 shrink-0" style={{ color: A.sub }}>{t(typeLabels[type] || "业务记录")}</span>
+      <span className="min-w-0 flex-1 truncate"><RecordLink node={node} /></span>
+      {state && <StatusChip label={stateLabel(type, state)} tone={statusToneOf(state)} />}
+    </li>
+  );
   return (
     <div className="text-xs leading-5" data-testid="evidence-graph-panel">
-      {anchor?.summary && riskSignals.length === 0 && <p style={{ color: A.sub }}>{t(anchor.summary)}</p>}
-      {riskSignals.map((signal, index) => (
+      {anchor?.summary && signals.length === 0 && <p style={{ color: A.sub }}>{t(anchor.summary)}</p>}
+      {signals.map((signal, index) => (
         <p key={`${signal.label}-${index}`} className={`flex items-start gap-1.5 ${mostSeriousTone(`${signal.severity || ""} ${signal.label || ""}`) === "danger" ? "text-red-700" : "text-amber-700"}`} data-testid="evidence-risk-signal">
           <AlertTriangle size={13} className="mt-1" aria-hidden="true" />
           <span>{[signal.label || "需复核", signal.summary].filter(Boolean).map((part) => t(String(part))).join(" · ")}</span>
         </p>
       ))}
-      {records.length ? (
-        <ul className="mt-1 divide-y divide-slate-100" data-testid="evidence-records">
-          {records.map((node) => {
-            // A status is said when it tells the reader something: not that an item is active.
-            const state = node.riskLabel || (node.type === "item" || node.type === "inventory_item" || node.type === "supplier" ? "" : node.status);
-            return (
-              <li key={`${node.type}-${node.id}`} className="flex min-h-9 items-center gap-3 py-1.5">
-                <span className="w-24 shrink-0" style={{ color: A.sub }}>{t(typeLabels[node.type] || "业务记录")}</span>
-                <span className="min-w-0 flex-1 truncate"><RecordLink node={node} /></span>
-                {state && <StatusChip label={t(state)} tone={statusToneOf(state)} />}
-              </li>
-            );
-          })}
-        </ul>
+      {rows.length ? (
+        <div className="mt-1" data-testid="evidence-records">
+          <ul className="divide-y divide-slate-100">{(folds ? rows.slice(0, EVIDENCE_ROWS_SHOWN) : rows).map(line)}</ul>
+          {folds && <div id={restId}><Reveal open={whole}><ul className="divide-y divide-slate-100 border-t border-slate-100">{rows.slice(EVIDENCE_ROWS_SHOWN).map(line)}</ul></Reveal></div>}
+          {folds && !whole && (
+            <button type="button" onClick={() => setWholeOf(anchor?.id || "")} aria-expanded={false} aria-controls={restId} data-testid="evidence-show-all"
+              className="min-h-9 rounded-sm font-semibold text-blue-600 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+              {say("ai.v2.showAll", { count: rows.length })}
+            </button>
+          )}
+        </div>
       ) : <p className="mt-1" style={{ color: A.sub }}>{t("没有关联的记录。")}</p>}
       {dataLimitations.length > 0 && <p className="mt-2 text-[11px]" style={{ color: A.sub }} data-testid="evidence-data-limitations">{dataLimitations.map((code) => t(limitationLabels[code] || code)).join(" ")}</p>}
     </div>

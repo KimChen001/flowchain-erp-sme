@@ -12,10 +12,10 @@ test('every detail page\'s Back reads where the reader came from by one rule', (
   assert.ok(rule.includes('if (!to.startsWith("/app/") || !label || to.split("?")[0] === pathname) return null;'))
   const list = read('src/modules/procurement/BackToListLink.tsx')
   assert.ok(list.includes('const cameFrom = useCameFrom();'))
-  assert.ok(list.includes('<Link to={cameFrom?.to || to}'))
+  assert.ok(list.includes('<Link to={cameFrom?.to || listAddress(to)}'))
   assert.ok(list.includes('{cameFrom?.label || label[language === "en-US" ? 0 : 1]}'))
   const items = read('src/components/navigation/useDetailBack.ts')
-  assert.ok(items.includes('navigate(cameFrom?.to || listPath)'))
+  assert.ok(items.includes('navigate(cameFrom?.to || listAddress(listPath))'))
 })
 
 test('an RFQ and its request open each other and their orders with the way back', () => {

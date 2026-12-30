@@ -125,12 +125,20 @@ test("a document template opens in place, and Save comes with the first change",
   await expect(page.getByLabel("Phone", { exact: true })).toHaveCount(0);
   await expect(letterhead).toContainText("020 7946 0000");
   await page.getByTestId("document-template-invoice-column-tax").check();
+  // What is typed while the save is under way stays, not saved yet.
+  await page.route("**/api/settings-runtime/documents", async (route) => { await new Promise((done) => setTimeout(done, 800)); await route.continue(); }, { times: 1 });
+  await save.click();
+  await expect(save).toBeDisabled();
+  await page.getByTestId("document-template-letterhead-toggle").click();
+  await page.getByLabel("Phone", { exact: true }).fill("020 7946 0001");
+  await expect(save).toBeEnabled();
+  await expect(page.getByLabel("Phone", { exact: true })).toHaveValue("020 7946 0001");
   await save.click();
   await expect(save).toHaveCount(0);
   await expect(page.getByTestId("document-template-settings").getByRole("status")).toHaveText("Saved");
 
   await page.reload();
-  await expect(letterhead).toContainText("020 7946 0000");
+  await expect(letterhead).toContainText("020 7946 0001");
   await expect(page.getByTestId("document-template-invoice")).toContainText("Tax per line");
   // Put both back for the specs that run after this one.
   await page.getByTestId("document-template-letterhead-toggle").click();

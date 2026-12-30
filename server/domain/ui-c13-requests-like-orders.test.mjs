@@ -68,7 +68,7 @@ test('both detail headers put the main step first and reject or cancel in one re
   // What ends the record is the menu's last line, in red, as on a sales order.
   assert.match(po, /const MENU_ACTIONS = new Set<WorkflowAction>\(\["cancel", "close"\]\)/)
   assert.match(po, /testId="po-more">\{menu\}\{inMenu\.map\(button\)\}<\/RowMenu>/)
-  assert.match(panel, /canCancel && <RowMenu label=\{tr\("more"\)\} testId="pr-more">\{detailButton\("cancel"\)\}<\/RowMenu>/)
+  assert.match(panel, /testId="pr-more">[\s\S]{0,200}\{canCancel && detailButton\("cancel"\)\}\s*<\/RowMenu>/)
 })
 
 test('one word per idea: Need by, Buyer and Source PR (U-12)', () => {
@@ -81,7 +81,7 @@ test('one word per idea: Need by, Buyer and Source PR (U-12)', () => {
   assert.doesNotMatch(rfq, /Required date|Source purchase request/)
   assert.match(rfq, /tr\("来源采购申请", "Source PR"\)/)
   // The PO list's filter is named as its column is.
-  assert.match(orders, /<Field label=\{copy\("采购负责人"\)\}>\s+<input value=\{filters\.owner\}/)
+  assert.match(orders, /<LinkedFilter label=\{copy\("采购负责人"\)\} value=\{filters\.owner\}/)
   assert.doesNotMatch(orders, /<Field label=\{copy\("负责人"\)\}>/)
 })
 
@@ -112,7 +112,7 @@ test('"View three-way match" opens that order\'s matches, Match review the match
   assert.match(orders, /to="\/app\/procurement\/three-way-match\?result=variance" icon=\{ShieldCheck\}/)
   assert.doesNotMatch(orders, /bills\?status=exception/)
   const match = read('src/modules/procurement/ThreeWayMatchListPage.tsx')
-  assert.match(match, /const \[query, setQuery\] = useState\(\(\) => searchParams\.get\("q"\) \|\| ""\);/)
+  assert.match(match, /const \[query, setQuery\] = usePlaceState\("query", searchParams\.get\("q"\) \|\| ""\);/)
   assert.match(match, /<BusinessEntityLink entityType="three_way_match" entityId=\{row\.id\} className=\{tableLinkClass\}>\{invoiceOf\(row\)\}<\/BusinessEntityLink>/)
 })
 

@@ -375,6 +375,41 @@ export function overdueReceivableWhere(asOf, timezone) {
   };
 }
 
+// What a customer is asked to pay from one of its invoices: every invoice of
+// theirs in that currency past due and not disputed, oldest first, with the
+// count and total of all of them. Null unless this invoice is one of them.
+// `row` is the invoice with its receivableObligation.
+export const PAST_DUE_LISTED = 50;
+export async function customerPastDue(prisma, row, asOf = new Date()) {
+  const own = row?.receivableObligation;
+  if (!own || own.disputeStatus === "open" || !["open", "partially_settled", "overdue"].includes(own.status) || !(Number(own.outstandingAmount) > 0)) return null;
+  const tenant = await prisma.tenant.findUnique({ where: { id: row.tenantId }, select: { timezone: true } });
+  const timezone = tenant?.timezone || DEFAULT_TENANT_TIMEZONE;
+  if (!(new Date(own.dueDate) < overdueBefore(asOf, timezone))) return null;
+  const where = {
+    tenantId: row.tenantId,
+    currency: row.currency,
+    disputeStatus: { not: "open" },
+    ...overdueReceivableWhere(asOf, timezone),
+    customerInvoice: { is: row.customerId ? { customerId: row.customerId } : { id: row.id } },
+  };
+  const [rows, all] = await Promise.all([
+    prisma.receivableObligation.findMany({ where, include: { customerInvoice: { select: { invoiceNumber: true } } }, orderBy: [{ dueDate: "asc" }, { id: "asc" }], take: PAST_DUE_LISTED }),
+    prisma.receivableObligation.aggregate({ where, _count: { _all: true }, _sum: { outstandingAmount: true } }),
+  ]);
+  return {
+    count: all._count._all,
+    total: decimal(all._sum.outstandingAmount),
+    invoices: rows.map((entry) => ({
+      id: entry.customerInvoiceId,
+      invoiceNumber: entry.customerInvoice.invoiceNumber,
+      dueDate: serial(entry.dueDate),
+      originalAmount: decimal(entry.originalAmount),
+      outstandingAmount: decimal(entry.outstandingAmount),
+    })),
+  };
+}
+
 // A receivable not yet paid in full, disputed or not: what aging counts. The
 // "Open receivables" card and the list's "outstanding" filter both use it.
 export function outstandingReceivableWhere() {
@@ -539,6 +574,8 @@ export function createOperationalFinanceO2cReadService({
             }),
           }
         : null,
+      // For the reminder a user may copy; only for one who may read the amounts.
+      pastDue: amountsVisible && can({ actor: current, permission: "finance.receivable.read", tenantId: current.tenantId }) ? await customerPastDue(prisma, row, now()) : null,
       customerCreditNotes: (can({ actor: current, permission: "finance.customer_credit.read", tenantId: current.tenantId }) ? row.creditNotes : []).map((note) =>
         creditSummary(note, current, capabilities),
       ),

@@ -46,6 +46,15 @@ test('search and the evidence graph are scoped to the signed-in reader', async (
     for (const [warehouseId, onHand] of [['SG-EAST', '150.0000'], ['SG-WEST', '999.0000']]) {
       await prisma.inventoryBalance.create({ data: { id: `sg-balance-${warehouseId}`, tenantId, itemId: 'SG-ITEM', sku: 'SG-SKU', itemName: 'Valve', warehouseId, warehouseKey: warehouseId, location: 'A-01', locationKey: 'a-01', onHandQuantity: onHand, reservedQuantity: '0', availableQuantity: onHand, unit: 'EA', status: 'available' } })
     }
+    // Two shipments of the order, one from each warehouse, each invoiced.
+    for (const [index, warehouseId, postingStatus, invoiceStatus] of [[1, 'SG-EAST', 'posted', 'draft'], [2, 'SG-WEST', 'unposted', 'submitted']]) {
+      await prisma.inventoryReservation.create({ data: { id: `SG-RES-${index}`, tenantId, salesOrderId: 'SG-SO', salesOrderLineId: 'SG-SO-L1', itemId: 'SG-ITEM', sku: 'SG-SKU', warehouseId, reservedQuantity: '1.0000', reservedById: users.admin.id } })
+      await prisma.shipmentDocument.create({ data: {
+        id: `SG-SHIP-${index}`, tenantId, shipmentNumber: `SG-DN-${index}`, salesOrderId: 'SG-SO', workflowStatus: 'ready', postingStatus,
+        lines: { create: [{ id: `SG-SHIP-L${index}`, salesOrderLineId: 'SG-SO-L1', itemId: 'SG-ITEM', sku: 'SG-SKU', requestedQuantity: '1.0000', unit: 'EA', allocations: { create: [{ id: `SG-ALLOC-${index}`, tenantId, reservationId: `SG-RES-${index}`, warehouseId, quantity: '1.0000' }] } }] },
+      } })
+      await prisma.customerInvoice.create({ data: { id: `SG-AR-${index}`, tenantId, invoiceNumber: `SG-CINV-${index}`, salesOrderId: 'SG-SO', shipmentId: `SG-SHIP-${index}`, customerNameSnapshot: 'Redwood Retail', invoiceDate: new Date('2026-12-01T00:00:00Z'), dueDate: new Date('2026-12-31T00:00:00Z'), subtotalAmount: '7319.0000', totalAmount: '7319.0000', currency: 'USD', status: invoiceStatus } })
+    }
     const repositories = createDatabaseRepositoryRegistry({ env, prisma })
     const call = async (handler, identity, path) => {
       let sent
@@ -111,6 +120,25 @@ test('search and the evidence graph are scoped to the signed-in reader', async (
     assert.equal(JSON.stringify(eastGraph.body).includes('SG-WEST'), false)
     assert.ok(types((await search('east', 'SG-SKU')).body).includes('inventory_item'))
     assert.deepEqual(types((await search('east', 'SG-WEST')).body).filter((type) => type === 'inventory_item'), [])
+
+    // An order's shipments and invoices, by number and with their status: all of
+    // them for the administrator, the East shipment and its invoice for the
+    // East reader, who is told that some are left out.
+    const documents = (body) => body.nodes.filter((node) => ['shipment', 'customer_invoice'].includes(node.entityType)).map((node) => [node.label, node.status, node.canonicalRoute])
+    const orderGraph = await graph('admin', '/api/evidence-graph/sales-order/SG-SO')
+    assert.equal(orderGraph.status, 200)
+    assert.deepEqual(documents(orderGraph.body), [
+      ['SG-DN-1', 'posted', '/app/sales/shipments/SG-SHIP-1'], ['SG-DN-2', 'ready', '/app/sales/shipments/SG-SHIP-2'],
+      ['SG-CINV-1', 'draft', '/app/sales/invoices/SG-AR-1'], ['SG-CINV-2', 'submitted', '/app/sales/invoices/SG-AR-2'],
+    ])
+    assert.equal(orderGraph.body.dataLimitations.includes('shipments_scoped_to_reader_warehouses'), false)
+    const eastOrder = await graph('east', '/api/evidence-graph/sales-order/SG-SO')
+    assert.equal(eastOrder.status, 200)
+    assert.deepEqual(documents(eastOrder.body).map(([number]) => number), ['SG-DN-1', 'SG-CINV-1'])
+    assert.equal(/SG-DN-2|SG-CINV-2|SG-SHIP-2|SG-AR-2/.test(JSON.stringify(eastOrder.body)), false)
+    assert.ok(eastOrder.body.dataLimitations.includes('shipments_scoped_to_reader_warehouses'))
+    // Their amounts are not part of the chain for anyone.
+    assert.equal(JSON.stringify(orderGraph.body).includes('7319'), false)
 
     // A reader who cannot be resolved gets the identity error, not a 500.
     const signedOut = { authenticated: false }

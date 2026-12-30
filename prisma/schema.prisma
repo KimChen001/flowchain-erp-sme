@@ -25,6 +25,7 @@ model Tenant {
   knowledgeDocuments                    AiKnowledgeDocument[]
   aiUsageMonthly                        AiUsageMonthly[]
   automationRules                       AutomationRule[]
+  recordNotes                           RecordNote[]
   automationRuns                        AutomationRun[]
   users                                 User[]
   suppliers                             Supplier[]
@@ -579,6 +580,7 @@ model User {
   supplierTiersSet     Supplier[]                  @relation("SupplierTierSetBy")
   decisionItemsDecided DecisionItem[]              @relation("DecisionItemDecidedBy")
   automationRules      AutomationRule[]            @relation("AutomationRuleOwner")
+  recordNotes          RecordNote[]
   invitationsSent      WorkspaceInvitation[]       @relation("InvitationInviter")
   invitationsAccepted  WorkspaceInvitation[]       @relation("InvitationAcceptor")
   workspaceSessions    WorkspaceSession[]
@@ -989,6 +991,24 @@ model ActionDraftAuditTrail {
   actionDraft ActionDraft @relation(fields: [actionDraftId], references: [id], onDelete: Cascade)
 
   @@index([actionDraftId, createdAt])
+}
+
+// What people write on a record for their colleagues
+// (server/domain/record-note-service.mjs). A removed note keeps its row.
+model RecordNote {
+  id         String    @id
+  tenantId   String
+  recordType String
+  recordId   String
+  body       String
+  authorId   String
+  createdAt  DateTime  @default(now())
+  removedAt  DateTime?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  author User   @relation(fields: [authorId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, recordType, recordId, createdAt])
 }
 
 model AuditLog {

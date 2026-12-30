@@ -67,6 +67,8 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   // Bills waiting for their match, and the confirmed sales order still to reserve.
   expect(ids("bill_to_match").length).toBeGreaterThan(0);
   expect(overview.workItems.some((item) => item.kind === "sales_order_to_reserve" && item.label === "LOCAL-DEMO-SO-001")).toBe(true);
+  // An RFQ every supplier has quoted on waits for its award.
+  expect(ids("rfq_to_award")).toContain("LOCAL-DEMO-RFQ-AWARD-001");
   // Earliest date first; rows without a date last.
   const dates = overview.workItems.map((item) => item.date || "9999-12-31");
   expect(dates).toEqual([...dates].sort());
@@ -134,6 +136,11 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   const salesOrder = salesGroup.getByTestId("today-work-item").filter({ hasText: "LOCAL-DEMO-SO-001" });
   await expect(salesOrder).toContainText("35 pcs still to reserve");
   await expect(salesOrder).toContainText("Customer Redwood Retail");
+  // Its row says how many quotes there are and opens the comparison.
+  await group("rfq_to_award").getByTestId("today-work-group-toggle").click();
+  const quotes = group("rfq_to_award").getByTestId("today-work-item").filter({ hasText: "LOCAL-DEMO-RFQ-AWARD-001" });
+  await expect(quotes).toContainText("2 quotes received");
+  await expect(quotes.getByRole("link", { name: "LOCAL-DEMO-RFQ-AWARD-001" }).first()).toHaveAttribute("href", "/app/procurement/rfq/LOCAL-DEMO-RFQ-AWARD-001/comparison");
   // A reorder row without a decision card opens the purchase request the
   // reorder list prefills for its item, and the reorder list.
   if (await group("reorder_now").count()) {

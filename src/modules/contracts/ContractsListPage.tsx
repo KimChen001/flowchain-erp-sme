@@ -22,6 +22,7 @@ import {
   type ContractState,
   type Person,
 } from "./contractShared";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // The Contracts list and Ending soon (docs/contracts-module-design.md §3),
 // laid out like the purchase-order list: cards, a search card with labelled
@@ -42,8 +43,8 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
   const [data, setData] = useState<ContractList | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
-  const [query, setQuery] = useState("");
-  const [type, setType] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
+  const [type, setType] = usePlaceState("type", "");
   const [searchParams, setSearchParams] = useSearchParams();
   const state = ending ? "" : searchParams.get("state") || "";
   const setState = (value: string) => {
@@ -51,8 +52,8 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
     if (value) params.set("state", value); else params.delete("state");
     setSearchParams(params, { replace: true });
   };
-  const [owner, setOwner] = useState("");
-  const [supplierId, setSupplierId] = useState("");
+  const [owner, setOwner] = usePlaceState("owner", "");
+  const [supplierId, setSupplierId] = usePlaceState("supplierId", "");
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
   // Every owner seen so far, so choosing one does not empty the filter's own options.
   const [knownOwners, setKnownOwners] = useState<Person[]>([]);
@@ -60,7 +61,10 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
   const loadedOnce = useRef(false);
   // The list a page at a time (the server pages it); a new search or filter
   // starts at the first page (design audit U-14).
-  const [page, setPage] = useState(1);
+  const filterKey = [query, type, state, owner, supplierId, mode].join("|");
+  const [pageAt, setPageAt] = usePlaceState("page", { key: filterKey, page: 1 });
+  const page = pageAt.key === filterKey ? pageAt.page : 1;
+  const setPage = (next: number) => setPageAt({ key: filterKey, page: next });
 
   const load = async () => {
     const current = ++sequence.current;
@@ -88,7 +92,6 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
       if (current === sequence.current) setLoading(false);
     }
   };
-  useEffect(() => setPage(1), [query, type, state, owner, supplierId, mode]);
   // Filters apply as they change; typing waits for a short pause.
   useEffect(() => {
     const timer = setTimeout(load, loadedOnce.current ? 300 : 0);

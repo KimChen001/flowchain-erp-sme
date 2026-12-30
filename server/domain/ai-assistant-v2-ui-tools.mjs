@@ -16,7 +16,7 @@ import { capabilityForEnvironment } from './capability-registry.mjs'
 import { OrderChangePreviewError, previewOrderChange } from './order-change-preview.mjs'
 import { approvalAuthorIds, approverStanding, mayApprove } from './self-approval.mjs'
 import { supplierInvoiceSteps } from './operational-finance-read-service.mjs'
-import { customerInvoiceSteps } from './operational-finance-o2c-read-service.mjs'
+import { customerInvoiceSteps, customerPastDue } from './operational-finance-o2c-read-service.mjs'
 import { awaitingReceipt } from './operational-finance-policy.mjs'
 import { canPostShipment, salesOrderSteps } from './outbound-workbench-read-service.mjs'
 import { currentSalesOrderLines } from './sales-order-revision.mjs'
@@ -1448,7 +1448,7 @@ const invitable = (row) => {
   const quoted = new Set(array(row.quotations).map((entry) => entry.supplierId))
   return array(row.supplierParticipations)
     .filter((entry) => text(entry.supplier?.name) && !quoted.has(entry.supplierId) && !NOT_INVITED.has(rfqStatusOf('rfqSupplierParticipation', entry.status)))
-    .map((entry) => ({ id: entry.supplierId, name: text(entry.supplier.name).slice(0, 200) }))
+    .map((entry) => ({ id: entry.supplierId, name: text(entry.supplier.name).slice(0, 200), ...(entry.invitedAt ? { askedAt: new Date(entry.invitedAt).toISOString() } : {}) }))
 }
 
 // The invitation to quote, or null when nobody is to be invited any more or
@@ -1573,13 +1573,15 @@ async function customerInvoiceActions(ctx, ref) {
   let row
   let standing
   try {
-    row = await ctx.prisma.customerInvoice.findFirst({ where: { id: ref.id, tenantId: ctx.tenantId } })
+    row = await ctx.prisma.customerInvoice.findFirst({ where: { id: ref.id, tenantId: ctx.tenantId }, include: { receivableObligation: true } })
     standing = row && await approverStanding(ctx.prisma, { tenantId: ctx.tenantId, userId: actorUserId(actor) }, (permission) => allowedTo(actor, permission), ['customer_invoice'])
   } catch {
     return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
   }
   if (!row) return fail('record_unavailable', `${ref.label} is not a record of this workspace the user can act on. Say so; do not show a card.`)
   const steps = customerInvoiceSteps(actor, row, standing).filter((step) => step in CUSTOMER_INVOICE_STEP_PERMISSIONS)
+  // Issued and past due: the card holds the reminder to copy for the customer.
+  if (!steps.length && allowedTo(actor, 'finance.receivable.read') && allowedTo(actor, 'finance.amounts.read') && await customerPastDue(ctx.prisma, row).catch(() => null)) steps.push('remind')
   const label = text(row.invoiceNumber) || ref.id
   if (steps.length) return part('invoice_actions', { ref: { ...ref, label }, steps }, [{ ...ref, label }])
   const status = fold(row.status).replace(/_/g, ' ')
@@ -1845,13 +1847,13 @@ const suggestOrderChange = defineUiTool({
     const calculated = new Set((ctx.results instanceof Map ? [...ctx.results.values()] : []).filter((entry) => entry?.tool === 'calculate').map((entry) => decimalOf(entry.output?.result)))
     const made = lines.flatMap(({ sku, quantity, unitPrice }) => [quantity || undefined, unitPrice].filter((value) => isNumber(value) && !words.number(value) && !calculated.has(value)).map((value) => `${value} for ${sku}`))
     if (made.length) return fail('not_typed', `${made.join(', ')}: not a value the user typed or a calculate result. Use calculate for a difference ("10 more"), or ask the user; never choose one.`)
-    if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order".')
+    if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order" in the ⋯ menu.')
     let change
     try {
       change = await previewOrderChange(ctx.prisma, { tenantId: ctx.tenantId, order: input.order, lines, promisedDate, mayChange: (type) => mayChangeOrder(actor, type) })
     } catch (error) {
       if (error instanceof OrderChangePreviewError) return fail('cannot_change', `${error.message} Tell the user that in plain words; do not show a card.`)
-      return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order".')
+      return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order" in the ⋯ menu.')
     }
     const pair = (value) => (value ? { from: decimalOf(value.from), to: decimalOf(value.to) } : null)
     const purchase = change.type === 'purchase_order'

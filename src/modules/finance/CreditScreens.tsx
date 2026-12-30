@@ -12,7 +12,7 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { formatCalendarDay } from "../../lib/format";
-import { knownCodeText } from "../../lib/apiErrorText";
+import { refusalText } from "../../lib/refusalText";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { procurementErrorText } from "../procurement/procurementErrors";
 import { BackLink, returnRequestPath } from "../inventory/returns/returnsKit";
@@ -77,7 +77,7 @@ function useCreditText() {
     amount === null || amount === undefined || amount === "" ? "—" : new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 4 }).format(Number(amount));
   const quantity = (value: string, unit: string) => `${formatNumber(Number(value))} ${unitLabel(unit, language)}`.trim();
   const refusal = (issue: Issue | undefined) =>
-    (issue?.code && REFUSALS[issue.code]?.[language === "en-US" ? 0 : 1]) || (language === "en-US" ? issue?.message : issue?.code && knownCodeText(issue.code, language)) || issue?.message || say("It could not be done. Try again.", "操作失败，请重试。");
+    (issue?.code && REFUSALS[issue.code]?.[language === "en-US" ? 0 : 1]) || (issue?.code ? refusalText(issue, language) : say("It could not be done. Try again.", "操作失败，请重试。"));
   const failure = (cause: unknown, fallback: readonly [string, string]) =>
     cause instanceof ApiError && cause.code && REFUSALS[cause.code] ? refusal({ code: cause.code }) : procurementErrorText(cause, language, fallback);
   return { t, locale, language, say, money, quantity, refusal, failure };

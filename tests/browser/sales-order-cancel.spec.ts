@@ -39,18 +39,18 @@ test("a reserved sales order is cancelled from its workbench", async ({ page, re
   await page.getByLabel(/Sales order line|销售订单行/).selectOption({ index: 1 });
   await page.getByLabel(/Inventory balance|库存余额/).selectOption({ index: 1 });
   await page.getByLabel(/Transaction quantity|交易数量/).fill("2.0000");
-  await page.getByTestId("outbound-preview").click();
   await page.getByTestId("confirm-outbound-action").click();
   await expect.poll(async () => (await api(`/api/sales/orders/${encodeURIComponent(orderId)}/workbench`)).order.reservationStatus).toBe("fully_reserved");
 
   await moreAction(page, "open-cancel-order");
   const panel = page.getByTestId("cancel-order-panel");
   await expect(panel).toBeVisible();
-  await expect(page.getByTestId("confirm-cancel-order")).toBeDisabled();
-  await page.getByTestId("cancel-order-preview-button").click();
-  await expect(page.getByTestId("cancel-order-preview")).toContainText(/2/);
-  // Without a reason the order is not cancelled.
-  await expect(page.getByTestId("confirm-cancel-order")).toBeDisabled();
+  // What cancelling undoes is said as the dialog opens.
+  await expect(page.getByTestId("cancel-order-preview")).toContainText(/\(2\)|（2）/);
+  // Without a reason the order is not cancelled: the field says so.
+  await page.getByTestId("confirm-cancel-order").click();
+  await expect(page.getByTestId("cancel-order-reason")).toHaveAttribute("aria-invalid", "true");
+  await expect(panel).toBeVisible();
   await page.getByTestId("cancel-order-reason").fill("Customer cancelled the order");
   await page.getByTestId("confirm-cancel-order").click();
   await expect(panel).toHaveCount(0);

@@ -3,15 +3,9 @@ import { useI18n } from "../../i18n/I18n";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { apiErrorText } from "../../lib/apiErrorText";
+import { STOCK_REFUSALS } from "./stockRefusals";
 // Display copy for the inventory workbench (inventoryOperationsCopyMaps.ts).
 import { chinese, chineseCodes, english, englishCodes } from "./inventoryOperationsCopyMaps";
-
-// Server refusals shown in this page's own words. The code is matched; any
-// other code reads as the shared message for its kind (signed out, no access,
-// changed) or the caller's fallback, never the server's English.
-const errorCodeCopy: Record<string, string> = {
-  ADJUSTMENT_OPENING_BALANCE_EXISTS: "This item already has stock or stock history at this location, so opening stock cannot be recorded. Use another reason to correct it.",
-};
 
 function translate(language: string, label: string, vars: Record<string, string | number> = {}): string {
   const text = language === "en-US" ? english[label] || workspaceCopy(label, language) : chinese[label] || label;
@@ -36,15 +30,12 @@ export function useInventoryOperationsCopy() {
   return useMemo(() => ({
     copy: (label: string, vars?: Record<string, string | number>) => translate(language, label, vars),
     inventoryCodeLabel: (code: string) => codeLabel(language, code),
-    // A refusal code this page knows, in the active language, or undefined.
-    issueText: (code?: string) => (code && errorCodeCopy[code] ? translate(language, errorCodeCopy[code]) : undefined),
-    // What a failed request shows: refusal codes this page knows in its own
-    // words, other failures as the shared message or the fallback.
-    errorText: (reason: unknown, fallback: string) => {
-      const code = (reason as { code?: unknown } | null)?.code;
-      const known = typeof code === "string" && errorCodeCopy[code];
-      if (known) return translate(language, known);
-      return apiErrorText(reason, language, [translate("en-US", fallback), translate("zh-CN", fallback)]);
-    },
+    // Why a plan is refused, in the active language, or undefined.
+    issueText: (code?: string) => (code ? STOCK_REFUSALS[code]?.[language === "en-US" ? 0 : 1] : undefined),
+    // What a failed request shows: this page's words for the server's code,
+    // then the shared message for its kind (signed out, no access), then the
+    // caller's fallback, never the server's English.
+    errorText: (reason: unknown, fallback: string) =>
+      apiErrorText(reason, language, [translate("en-US", fallback), translate("zh-CN", fallback)], STOCK_REFUSALS),
   }), [language]);
 }

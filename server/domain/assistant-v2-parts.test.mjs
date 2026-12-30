@@ -46,6 +46,7 @@ async function loadClient() {
     import CustomerInvoiceActionsCard from './src/modules/ai-assistant/v2/parts/CustomerInvoiceActionsCard.tsx'
     export const customerInvoiceCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(CustomerInvoiceActionsCard, { onNavigate: navigate, ...props })))
     import RfqActionsCard from './src/modules/ai-assistant/v2/parts/RfqActionsCard.tsx'
+    export { requestNote } from './src/modules/ai-assistant/v2/parts/RfqInvitationsPart.tsx'
     export { quoteDeliveryDay } from './src/modules/procurement/rfqFormat.ts'
     export const rfqCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(RfqActionsCard, { onNavigate: navigate, ...props })))
     import SalesOrderActionsCard from './src/modules/ai-assistant/v2/parts/SalesOrderActionsCard.tsx'
@@ -1107,6 +1108,14 @@ test('the invitation card writes the RFQ page\'s note for each supplier, to edit
   const zh = answer({ language: 'zh-CN' })
   assert.match(zh, /Acme Components，您好：/)
   assert.match(zh, /复制邀请邮件/)
+  // A supplier asked before a reply date that has passed gets the reminder.
+  const late = { ...props, dueDate: '2020-01-10', suppliers: [{ ...props.suppliers[0], askedAt: '2020-01-02T09:00:00.000Z' }] }
+  assert.ok(safeParsePartProps('rfq_invitations', late).success)
+  const copy = { number: String, day: (value) => value, timezone: 'UTC', workspaceToday: '2020-01-12' }
+  const reminder = client.requestNote(late, late.suppliers[0], 'en-US', copy)
+  assert.equal(reminder.kind, 'reminder')
+  assert.match(reminder.text, /We asked for your quote for RFQ-202612-0001 \(Sensors\) by 2020-01-10 and have not received it yet:/)
+  assert.equal(client.requestNote(late, props.suppliers[1], 'en-US', copy).kind, 'invitation')
   // One supplier needs no picker, and a saved conversation's card no longer acts.
   const one = client.answer({ parts: [ui('p2', 'rfq_invitations', { ...props, suppliers: props.suppliers.slice(0, 1) }, [props.ref])], language: 'en-US' })
   assert.equal(count(one, /<option/g), 2)
@@ -1172,6 +1181,11 @@ test('the customer invoice card shows what it bills and the one step its page of
   assert.match(issue, /data-testid="ai-v2-customer-invoice-issue" data-one-step="true"[^>]*>Issue/)
   assert.doesNotMatch(issue, /ai-v2-customer-invoice-(submit|approve)|Cancel/)
   assert.match(card(invoice({ status: 'issued', paymentStatus: 'to_be_paid', availableActions: [] })), /Waiting for the customer&#x27;s payment/)
+  assert.doesNotMatch(card(invoice({ status: 'issued', paymentStatus: 'to_be_paid', availableActions: [] })), /ai-v2-customer-invoice-remind/)
+  // Past due: the reminder for every invoice this customer has past due.
+  const overdue = card(invoice({ status: 'issued', paymentStatus: 'to_be_paid', availableActions: [], pastDue: { count: 2, total: '225.0000', invoices: [{ id: 'CINV-0', invoiceNumber: 'CI-202611-0003', dueDate: '2026-12-01', originalAmount: '150.0000', outstandingAmount: '100.0000' }, { id: 'CINV-1', invoiceNumber: 'CI-202612-0007', dueDate: '2026-12-20', originalAmount: '125.0000', outstandingAmount: '125.0000' }] } }))
+  assert.match(overdue, /ai-v2-customer-invoice-remind"[^>]*>Copy payment reminder</)
+  assert.match(overdue, /- CI-202611-0003: \$100\.00 left of \$150\.00, due Dec 1, 2026\n- CI-202612-0007: \$125\.00, due Dec 20, 2026\n\nTotal: \$225\.00\./)
   assert.match(card(invoice({ status: 'issued', paymentStatus: 'settled', availableActions: [] })), /No step left for you here\./)
   // Amounts the role cannot see are left out, never 0.
   assert.doesNotMatch(card(invoice({ totalAmount: null, lines: [{ id: 'L1', sku: 'SKU-1', quantity: '10', unit: 'pcs', lineAmount: null }] })), /\$/)

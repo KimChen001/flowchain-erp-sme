@@ -15,6 +15,7 @@ import { exportRowsToCsv } from "../../lib/data-export";
 import { instantDayInTimeZone } from "../../lib/format";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useRouteAvailability } from "../../app/routeAvailability";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Receipts drawn at a time; the cards, search and filters cover every receipt.
 const PAGE_SIZE = 50;
@@ -37,9 +38,9 @@ export function ReceivingListPage() {
     : workspaceCopy(status, language);
   const [rows, setRows] = useState<ReceiptListItem[]>([]);
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
-  const [query, setQuery] = useState("");
-  const [supplier, setSupplier] = useState("");
-  const [warehouse, setWarehouse] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
+  const [supplier, setSupplier] = usePlaceState("supplier", "");
+  const [warehouse, setWarehouse] = usePlaceState("warehouse", "");
   const [searchParams, setSearchParams] = useSearchParams();
   // The posting filter lives in the address, so the metric cards can set it.
   const posting = searchParams.get("posting") || "";

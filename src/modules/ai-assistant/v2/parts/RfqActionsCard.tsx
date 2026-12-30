@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
-import { lowestQuotedTotal, rfqQuotedLine } from "../../../../../shared/rfq-line-markers.mjs";
-import { rfqBetterPriceText } from "../../../../../shared/rfq-supplier-messages.mjs";
+import { lowestQuotedTotal, quoteExpired, rfqQuotedLine } from "../../../../../shared/rfq-line-markers.mjs";
+import { rfqBetterPriceText, rfqStillValidText } from "../../../../../shared/rfq-supplier-messages.mjs";
 import { A, useConfirm } from "../../../../components/ui";
 import { fieldControlStyle, fieldLabelClass, fieldLabelStyle } from "../../../../components/ui/formLayout";
 import { RetryButton, listButtonClass } from "../../../../components/ui/listLayout";
@@ -14,12 +14,13 @@ import { RfqSupplierMessageButton } from "../../../procurement/RfqSupplierMessag
 import { RfqSupplierResponseDialog } from "../../../procurement/RfqSupplierResponseDialog";
 import { procurementApi } from "../../../procurement/procurementApi";
 import { procurementErrorText } from "../../../procurement/procurementErrors";
+import { RFQ_AWARD_CODES } from "../../../procurement/rfqRefusals";
 import type { ProcurementRfqDocument, RfqAwardDecision, RfqComparisonResponse, RfqSupplierComparison } from "../../../procurement/procurementTypes";
 import { betterPriceLines } from "../../../procurement/rfqBetterPrice";
 import { quoteDeliveryDay, rfqMoney, rfqQuantity } from "../../../procurement/rfqFormat";
 import { RFQ_CHANGED_EVENT } from "../../../purchasing/orderChanged";
 import { paymentTermsLabel, quantityWithUnit } from "../../../sales/salesOrderFacts";
-import { RfqInvitationsPart } from "./RfqInvitationsPart";
+import { RfqInvitationsPart, requestNote } from "./RfqInvitationsPart";
 import { RefChip, usePartCopy, type Navigate } from "./partKit";
 import type { PartRef, RfqInvitation, RfqStepCode } from "./types";
 
@@ -89,9 +90,11 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
   const asked = data?.record.suppliers.knownParticipants || [];
   const waiting = award || !["draft", "open", "collecting_quotes"].includes(status || "") ? [] : asked.filter((supplier) => !responses.some((response) => response.supplierId === supplier.supplierId) && !["declined", "withdrawn", "closed"].includes(supplier.status || ""));
   const toInvite = (invitation?.suppliers || []).filter((supplier) => waiting.some((row) => row.supplierId === supplier.id));
+  const reminding = Boolean(invitation && toInvite.length) && toInvite.every((supplier) => requestNote({ ref: rfqRef, ...invitation! }, supplier, copy.language, copy).kind === "reminder");
   const opening = status === "draft" && !award && steps.includes("open");
   const recording = (status === "open" || status === "collecting_quotes") && steps.includes("quote");
   const inviting = invitingNow ?? (status !== "draft" && !responses.length);
+  const expiredOn = (response: RfqComparisonResponse) => quoteExpired(response.latestRevision?.validUntil, copy.workspaceToday) ? copy.day(String(response.latestRevision?.validUntil).slice(0, 10)) : "";
   const comparing = Boolean(status === "collecting_quotes" && !award && quotes.length);
   const choosing = comparing && steps.includes("award");
   const ordering = Boolean(award && comparison?.rfqStatus === "collecting_quotes");
@@ -107,7 +110,8 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
     ].filter(Boolean).join(" · ");
   };
 
-  // What a request for a better price would say to the chosen supplier.
+  // What a note to the chosen supplier would say: a request for a better price,
+  // or whether an expired quote still stands.
   const asking = comparison && chosen ? betterPriceLines({
     comparison, response: chosen, money,
     quantity: (value) => rfqQuantity(value, copy.locale), unit: (unit, count) => unitLabel(unit, copy.language, Number(count)),
@@ -160,7 +164,7 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
       if (!alive.current) return;
       // Awarded or quoted again meanwhile: show it as it now is.
       const changed = cause instanceof ApiError && cause.status === 409;
-      setError(changed ? copy.t("ai.v2.rfq.changed") : procurementErrorText(cause, copy.language, ["The award decision could not be recorded.", "授标决定无法记录。"]));
+      setError(changed ? copy.t("ai.v2.rfq.changed") : procurementErrorText(cause, copy.language, ["The award was not recorded. Try again.", "授标未记录，请重试。"], RFQ_AWARD_CODES));
       if (changed) load();
     } finally {
       if (alive.current) setBusy(false);
@@ -177,6 +181,7 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
         <span>{facts(response)}</span>
         {lowest?.supplierIds.includes(response.supplierId) ? <span data-testid="ai-v2-rfq-lowest">{copy.t("ai.v2.rfq.lowest")}</span> : null}
       </span>
+      {expiredOn(response) ? <span className="block text-[12px]" style={{ color: A.danger }} data-testid="ai-v2-rfq-expired">{copy.t("ai.v2.rfq.expired", { date: expiredOn(response) })}</span> : null}
     </span>
   );
 
@@ -230,7 +235,7 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
         <div className="text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-waiting">
           <p className="flex flex-wrap items-baseline justify-between gap-x-3">
             <span>{recording ? copy.t("ai.v2.rfq.waitingTitle") : copy.t("ai.v2.rfq.waiting", { names: names(waiting.map((supplier) => supplier.supplierName || supplier.supplierId)) })}</span>
-            {toInvite.length ? <button type="button" data-testid="ai-v2-rfq-invite" aria-expanded={inviting} className="min-h-9 font-medium underline" onClick={() => setInviting(!inviting)}>{copy.t("ai.v2.rfq.invite")}</button> : null}
+            {toInvite.length ? <button type="button" data-testid="ai-v2-rfq-invite" aria-expanded={inviting} className="min-h-9 font-medium underline" onClick={() => setInviting(!inviting)}>{copy.t(reminding ? "ai.v2.invite.reminderTitle" : "ai.v2.rfq.invite")}</button> : null}
           </p>
           {recording ? (
             <ul>
@@ -253,9 +258,12 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
       ) : null}
       {choosing && chosen ? (
         <div className="space-y-2">
+          {expiredOn(chosen) ? <p className="text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-expired-chosen">{copy.t("ai.v2.rfq.expiredChosen")}</p> : null}
           {lowest && !lowest.supplierIds.includes(chosen.supplierId) ? <p className="text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-not-lowest">{copy.t("ai.v2.rfq.notLowest", { names: names(lowest.supplierIds.map((id) => nameOf(responses.find((response) => response.supplierId === id)) || id)), amount: money(lowest.amount, lowest.currency) })}</p> : null}
           <label className={fieldLabelClass} style={fieldLabelStyle}>{copy.t("ai.v2.rfq.reason")}<textarea data-testid="ai-v2-rfq-reason" rows={2} maxLength={2000} value={reason} onChange={(event) => setReason(event.target.value)} className="font-normal" style={fieldControlStyle} placeholder={copy.t("ai.v2.rfq.reasonHint")} /></label>
           <button type="button" data-testid="ai-v2-rfq-award" disabled={busy || !reason.trim()} onClick={() => void record()} className={`${listButtonClass.primary} disabled:cursor-not-allowed disabled:opacity-60`}>{copy.t("ai.v2.rfq.award")}</button>
+          {asking.length && comparison && expiredOn(chosen) ? <RfqSupplierMessageButton key={`valid:${chosen.supplierId}`} label={copy.t("ai.v2.rfq.stillValid")} testId="ai-v2-rfq-still-valid"
+            text={rfqStillValidText({ language: copy.language, supplierName: nameOf(chosen), rfqNumber: rfqRef.label, title: comparison.rfqTitle || "", validUntil: expiredOn(chosen), lines: asking })} /> : null}
           {asking.length && comparison ? <RfqSupplierMessageButton key={chosen.supplierId} label={copy.t("ai.v2.rfq.betterPrice")} testId="ai-v2-rfq-better-price"
             text={rfqBetterPriceText({ language: copy.language, supplierName: nameOf(chosen), rfqNumber: rfqRef.label, title: comparison.rfqTitle || "", lines: asking })} /> : null}
           {error ? <Notice>{error}</Notice> : null}

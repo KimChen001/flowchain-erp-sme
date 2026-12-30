@@ -96,3 +96,20 @@ test('search reads inventory from the reader\'s warehouses only', async () => {
   assert.ok(!types(east.payload).includes('inventory_item'))
   assert.ok(types((await search('SKU-1', roleAccess('operations-specialist', ['WH-EAST']))).payload).includes('inventory_item'))
 })
+
+test('the search panel reads by kind, with the same limits on what the reader may see', async () => {
+  let response
+  const read = async (query, access) => {
+    await handleSearchRoute({
+      req: { method: 'GET' }, res: {}, url: new URL(`http://local/api/search?q=${encodeURIComponent(query)}&perKind=1`),
+      repositories: repositories({}), dataMode: 'user', identity: { authenticated: true, tenantId: 'tenant-s' }, reportReadAccess: access,
+      send: (_res, status, payload) => { response = { status, payload: JSON.parse(JSON.stringify(payload)) } },
+    })
+    return response.payload
+  }
+  const all = await read('SKU', roleAccess('*'))
+  assert.deepEqual([types(all).filter(type => type === 'item').length, all.more.includes('item'), all.total], [1, true, all.results.length])
+  const east = await read('SKU-2', roleAccess('*', ['WH-EAST']))
+  assert.equal(types(east).includes('inventory_item'), false)
+  assert.deepEqual(await read('', roleAccess('*')).then(({ results, more }) => [results, more]), [[], []])
+})

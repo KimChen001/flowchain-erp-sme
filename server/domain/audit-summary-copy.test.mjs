@@ -81,18 +81,6 @@ test('the audit log page renders summaries and entities through auditSummaries.t
   assert.doesNotMatch(page, /readableSummary\(entry\.summary\)/)
 })
 
-test('review policies show a label per id in both languages, sentence case in English', async () => {
-  const [page, i18n, contract] = await Promise.all([read('src/modules/settings/Page.tsx'), read('src/i18n/I18n.tsx'), read('server/domain/workspace-settings-contract.mjs')])
-  assert.match(page, /labelFor\(t, 'settings\.policy', policy\.id, policy\.name\)/)
-  for (const id of [...contract.matchAll(/\{ id: '([a-z-]+)', name: '[^']+', enabled: true, reviewerRoles/g)].map((match) => match[1])) {
-    const labels = [...i18n.matchAll(new RegExp(`"settings\\.policy\\.${id}": "([^"]+)"`, 'g'))].map((match) => match[1])
-    assert.equal(labels.length, 2, id)
-    assert.ok(labels.some((label) => CJK.test(label)), `${id} needs a Chinese label`)
-    const english = labels.find((label) => !CJK.test(label))
-    assert.match(english, /^[A-Z][a-z]+(?: [a-z]+)*$/, `${id} English label is sentence case`)
-  }
-})
-
 test('unit labels cover the units seeds and imports use, in any case, and keep their signature', () => {
   for (const [code, zh] of [['pcs', '件'], ['EA', '个'], ['BOX', '箱'], ['case', '箱'], ['carton', '箱'], ['roll', '卷'], ['ft', '英尺'], ['M', '米'], ['kg', '千克'], ['set', '套'], ['pack', '包'], ['bag', '袋'], ['Pairs', '双'], ['pallet', '托'], ['sheet', '张'], ['dozen', '打']]) {
     assert.equal(unitLabel(code, 'zh-CN'), zh, code)

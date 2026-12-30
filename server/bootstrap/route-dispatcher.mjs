@@ -36,6 +36,7 @@ import { handleReceivingRoute } from "../routes/receiving.routes.mjs";
 import { handleReportViewsRoute } from "../routes/report-views.routes.mjs";
 import { handleDecisionItemsRoute } from "../routes/decision-items.routes.mjs";
 import { handleAutomationRulesRoute } from "../routes/automation-rules.routes.mjs";
+import { handleRecordNotesRoute } from "../routes/record-notes.routes.mjs";
 import { handleSupplierRepliesRoute } from "../routes/supplier-replies.routes.mjs";
 import { handleSupplierReplyStockRoute } from "../routes/supplier-reply-stock.routes.mjs";
 import { handleSupplierReliabilityRoute } from "../routes/supplier-reliability.routes.mjs";
@@ -68,6 +69,7 @@ const orderedRouteHandlers = Object.freeze([
   handleBusinessReadContextRoute,
   handleDecisionItemsRoute,
   handleAutomationRulesRoute,
+  handleRecordNotesRoute,
   // Before the procurement read routes, which take /api/procurement/orders/:id.
   handleSupplierRepliesRoute,
   // A reply card's stock line, before the procurement read routes too.
