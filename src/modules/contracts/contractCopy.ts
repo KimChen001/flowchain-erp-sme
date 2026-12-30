@@ -26,7 +26,7 @@ const zh: Record<string, string> = {
   'Owner': '负责人', 'All owners': '全部负责人', 'Mine': '我负责的', 'No owner': '无负责人', 'Owner filter': '负责人筛选',
   'Supplier': '供应商', 'All suppliers': '全部供应商', 'Supplier filter': '供应商筛选', 'Reset': '重置', 'Refresh': '刷新',
   // List card and table.
-  'Contract list': '合同列表', '{total} contracts, {shown} shown': '共 {total} 份合同，当前显示 {shown} 份', '1 contract, {shown} shown': '共 1 份合同，当前显示 {shown} 份',
+  'Contract list': '合同列表', '{total} contracts': '共 {total} 份合同', '1 contract': '共 1 份合同', '{total} contracts, {shown} shown': '共 {total} 份合同，当前显示 {shown} 份', '1 contract, {shown} shown': '共 1 份合同，当前显示 {shown} 份',
   'Number': '合同编号', 'Title': '标题', 'Start': '开始', 'End': '结束', 'Key date': '关键日期', 'Status': '合同状态', 'Actions': '操作',
   'Open': '打开', 'Edit': '编辑',
   'No contracts yet': '暂无合同', 'Record a signed agreement to track its dates.': '记录一份已签署的协议，即可跟踪其关键日期。',
@@ -68,8 +68,7 @@ const zh: Record<string, string> = {
   'File removed': '文件已移除', 'Renewal draft created': '续约草稿已创建', 'Contract saved': '合同已保存',
   'Reload': '重新加载', 'Working…': '处理中…',
   // Form.
-  'Record a signed agreement. It is saved as a draft; activate it once the signed date and start date are in.': '记录一份已签署的协议。保存后为草稿，填写签署日期和开始日期后即可生效。',
-  'The contract number is assigned when you save. Put the number on the signed document in Their reference.': '合同编号在保存时自动生成。签署文件上的编号请填入“对方编号”。',
+  'The number on the signed document.': '签署文件上的编号。',
   'Required fields': '必填字段', 'Choose a supplier': '选择供应商', 'Choose a type': '选择类型',
   "The supplier's business owner": '供应商的业务负责人', 'Gets the reminders on Today.': '在“今日”页接收提醒。',
   'Leave empty for an open-ended contract.': '无固定到期日时请留空。',

@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { TODAY_ATTENTION_FACTS, todayAttention } from './today-attention.mjs'
+import { TODAY_ATTENTION_FACTS, todayAttention, withPastDueTotals } from './today-attention.mjs'
+import { limitationsAfterTotals } from '../services/today-attention-service.mjs'
 
 const row = (kind, detail = {}) => ({ kind, detail })
 const owed = (kind, outstanding, currency = 'USD') => row(kind, { outstanding, currency })
@@ -38,6 +39,24 @@ test('rows cut at their limit are counted by the database, or not mentioned', ()
   const all = { count: 559, amounts: [{ currency: 'EUR', amount: 3 }, { currency: 'GBP', amount: 80688 }] }
   assert.deepEqual(todayAttention({ rows, pastDueTotals: { receivable_overdue: all } }), [{ code: 'receivables_overdue', count: 559, amounts: [{ currency: 'GBP', amount: 80688 }, { currency: 'EUR', amount: 3 }] }])
   assert.deepEqual(todayAttention({ rows, pastDueTotals: { receivable_overdue: null } }), [])
+})
+
+test("Today's counts hold every overdue receivable, as the assistant says", () => {
+  const work = { total: 190, overdue: 129, byKind: { receivable_overdue: 100, payable_overdue: 13, reorder_now: 4 }, overdueByKind: { receivable_overdue: 100, payable_overdue: 13 }, items: [] }
+  const counted = withPastDueTotals(work, { receivable_overdue: { count: 559, amounts: null } })
+  assert.deepEqual([counted.total, counted.overdue, counted.byKind], [649, 588, { receivable_overdue: 559, payable_overdue: 13, reorder_now: 4 }])
+  assert.deepEqual(counted.overdueByKind, { receivable_overdue: 559, payable_overdue: 13 })
+  // Not cut, or not readable: the counts stay as they were read.
+  assert.deepEqual(withPastDueTotals(work), work)
+  assert.deepEqual(withPastDueTotals(work, { receivable_overdue: null }), work)
+  // A receivable paid between the two reads never lowers what is listed.
+  assert.equal(withPastDueTotals(work, { receivable_overdue: { count: 99 } }).total, 190)
+})
+
+test('a kind counted in full is not said to be incomplete', () => {
+  const limitations = ['truncated:receivables', 'truncated:payables', 'truncated:contracts']
+  assert.deepEqual(limitationsAfterTotals(limitations, { receivable_overdue: { count: 559 }, payable_overdue: null }), ['truncated:payables', 'truncated:contracts'])
+  assert.deepEqual(limitationsAfterTotals(limitations, {}), limitations)
 })
 
 test('every fact has its line, its one and its question in both languages', () => {

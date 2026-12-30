@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { AlertTriangle, Boxes, ListChecks, PackageOpen, Warehouse } from "lucide-react";
+import { AlertTriangle, Boxes, PackageOpen, Warehouse } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { STOCK_SIGNAL_FILTERS, inventoryStockSignals, stockSignalCounts, stockSignalMatches, stockStateOf as stockSignalState } from "../../../shared/inventory-stock-signals.mjs";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
@@ -19,7 +19,6 @@ import { fetchAllListRows } from "../../lib/listExport";
 import { toast } from "sonner";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
-import { useReorderListCopy } from "./reorderListCopy";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { usePlaceState } from "../../components/navigation/usePlaceMemory";
@@ -107,7 +106,7 @@ const BALANCE_PAGE_LIMIT = 50;
 // page of 50 at a time, as on the other long lists, with the type, warehouse
 // and search applied there.
 const MOVEMENT_PAGE_SIZE = 50;
-// The other lists (balances, warnings, lots, serials) hold every row in the
+// The other lists (balances, lots, serials) hold every row in the
 // browser, so search and the cards count them all, and draw 50 at a time.
 const LIST_PAGE_SIZE = 50;
 const RECORD_WIDTH = "w-[40%] min-w-[156px]";
@@ -128,7 +127,6 @@ const INTERNAL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 const endpointFor: Record<string, { url: string; key: string }> = {
   overview: { url: "/api/inventory/balances", key: "balances" },
-  warnings: { url: "/api/inventory/balances", key: "balances" },
   lots: { url: "/api/inventory/lots", key: "lots" },
   serials: { url: "/api/inventory/serials", key: "serials" },
   movements: { url: "/api/inventory/movements", key: "movements" },
@@ -144,24 +142,16 @@ const COPY = {
   shortCount: ["Items to reorder", "待补货物料"],
   shortNote: ["Same count as the reorder list", "与补货清单一致"],
   positionUnknown: ["The reorder list cannot judge your view, so only stock on hand is shown", "补货清单无法判断你可见的库存，因此只显示现有库存信号"],
-  reserved: ["Reserved lines", "有预留的行"],
-  reservedNote: ["Balances with stock held for orders", "为订单预留了库存的余额"],
-  warehouses: ["Warehouses", "仓库"],
-  warehousesNote: ["Warehouses holding stock you can see", "你可查看且有库存的仓库"],
-  // The warnings page counts its own warnings rather than repeating the stock page's cards.
   belowSafety: ["Below safety stock (on hand)", "低于安全库存（现有）"],
   // On a row: the longer label pushed the Actions column out of view at 1440 px.
   belowSafetyRow: ["Below safety stock", "低于安全库存"],
   belowSafetyNote: ["Orders on the way are not counted", "未计入在途采购"],
   covered: ["Covered by open orders", "已有在途采购覆盖"],
-  coveredNote: ["Low now, with enough on order", "现有量偏低，但在途采购足够"],
   coveredShort: ["covered by open orders", "已有在途采购覆盖"],
   noneAvailable: ["Nothing available", "无可用库存"],
-  noneAvailableNote: ["Items with a warning and no stock available", "有预警且没有可用库存的物料"],
+  noneAvailableNote: ["Items to reorder or below safety stock, with none available", "需要补货或低于安全库存，且没有可用库存的物料"],
   searchBalances: ["Inventory search", "库存查询"],
   searchBalancesSubtitle: ["Only posted stock is shown.", "仅显示已过账的库存记录。"],
-  searchWarnings: ["Warning search", "预警查询"],
-  searchWarningsSubtitle: ["Items to reorder, and items below their safety stock.", "需要补货的物料，以及低于安全库存的物料。"],
   searchMovements: ["Movement search", "流水查询"],
   searchMovementsSubtitle: ["Posted receipts, shipments, transfers and adjustments.", "已过账的入库、出库、调拨和调整。"],
   searchLots: ["Lot search", "批次查询"],
@@ -176,6 +166,8 @@ const COPY = {
   allWarehouses: ["All warehouses", "全部仓库"],
   stockStatus: ["Stock status", "库存状态"],
   allStock: ["All stock", "全部库存"],
+  // To reorder, or below the safety stock.
+  needsAttention: ["Needs attention", "需要关注"],
   sufficient: ["Sufficient", "库存充足"],
   // The export's own columns (product review 2026-11-20, item 30).
   exportSku: ["SKU", "SKU"],
@@ -189,14 +181,12 @@ const COPY = {
   // Under the reorder point on hand, with open purchase orders keeping the position above it (design audit L7-22).
   onOrder: ["On order", "已有在途采购"],
   onOrderNote: ["Stock on hand is at or below the reorder point; open purchase orders keep the position above it", "现有量等于或低于再订货点，在途采购使库存头寸高于再订货点"],
-  stockSignal: ["Stock signal", "库存信号"],
   outOfStock: ["Out of stock", "缺货"],
   movementType: ["Movement type", "流水类型"],
   allTypes: ["All types", "全部类型"],
   status: ["Status", "状态"],
   allStatuses: ["All statuses", "全部状态"],
   balanceList: ["Inventory balance list", "库存余额列表"],
-  warningList: ["Warning list", "预警列表"],
   movementList: ["Movement list", "库存流水列表"],
   lotList: ["Lot list", "批次列表"],
   serialList: ["Serial number list", "序列号列表"],
@@ -222,8 +212,6 @@ const COPY = {
   loadFailed: ["Inventory could not be loaded", "库存数据加载失败"],
   noMatch: ["Nothing matches these filters", "没有符合筛选条件的记录"],
   reorderList: ["Open the reorder list", "打开补货清单"],
-  activeFilters: ["Filtered by", "当前筛选"],
-  clearFilters: ["Clear filters", "清除筛选"],
   closeDetail: ["Close", "关闭"],
   // Filter values that are internal ids, named instead of shown.
   selectedOrder: ["selected order", "所选订单"],
@@ -242,10 +230,6 @@ const emptyStateFor = (copy: (label: string) => string): Record<string, { title:
   movements: {
     title: copy("暂无库存流水"),
     description: copy("收货、发货、调拨或调整过账后，会显示在这里。"),
-  },
-  warnings: {
-    title: copy("当前没有库存预警"),
-    description: copy("当前可见库存余额未低于安全库存或再订货点。"),
   },
   lots: {
     title: copy("当前工作区暂无批次记录"),
@@ -301,7 +285,6 @@ export default function InventoryPage({
   const { language, locale, timezone } = useI18n();
   const tr = (key: keyof typeof COPY) => COPY[key][language === "en-US" ? 0 : 1];
   const statusLabel = (code?: string) => (code ? statusCodeLabel(code, language) || copy(code) : "—");
-  const reorderCopy = useReorderListCopy();
   const [searchParams, setSearchParams] = useSearchParams();
   const [rows, setRows] = useState<any[]>([]);
   // The server's count for the list's filters, when it pages the list.
@@ -388,8 +371,8 @@ export default function InventoryPage({
     const rowsOf = (payload: Record<string, any>) => (Array.isArray(payload[endpoint.key]) ? payload[endpoint.key] : []);
     const totalOf = (payload: Record<string, any>) => (Number.isFinite(Number(payload.total)) ? Number(payload.total) : null);
     let work: Promise<void>;
-    if (view === "overview" || view === "warnings") {
-      // Every stock record, a page at a time: the search box, the warnings and
+    if (view === "overview") {
+      // Every stock record, a page at a time: the search box, the filters and
       // the cards are worked out over all of them, never over the first page.
       const reorder = apiJson<{ rows?: unknown[]; notJudged?: unknown[] }>("/api/inventory/reorder-list").catch(() => null);
       work = (async () => {
@@ -448,28 +431,23 @@ export default function InventoryPage({
   const items = rows as Item[];
   const signals = useMemo(() => inventoryStockSignals({ balances: items, reorderList }), [items, reorderList]);
   const signalCounts = useMemo(() => stockSignalCounts(signals), [signals]);
-  const base = useMemo(
-    () => (view === "warnings" ? items.filter((item) => signals.get(item.sku)?.warned) : rows),
-    [items, rows, signals, view],
-  );
   const stockStateOf = (item: Item) => stockSignalState(signals.get(item.sku), item);
   // ?signal= (a report or card link): the items its card counts, so the rows
   // shown are that count (design audit L6-05). An unknown value is ignored.
   const signalFilter = Object.hasOwn(STOCK_SIGNAL_FILTERS, searchParams.get("signal") || "") ? searchParams.get("signal")! : "";
-  const visible = base.filter((row: any) => {
-    if (view === "overview" || view === "warnings") {
+  const visible = rows.filter((row: any) => {
+    if (view === "overview") {
       const item = row as Item;
       return contains(query, item.sku, item.itemName, item.name)
         && (!warehouse || (item.warehouseId || item.defaultWarehouseId) === warehouse)
-        && (!stockStatus || stockStateOf(item) === stockStatus)
-        && (!signalFilter || stockSignalMatches(signals.get(item.sku), signalFilter));
+        && (signalFilter ? stockSignalMatches(signals.get(item.sku), signalFilter) : !stockStatus || stockStateOf(item) === stockStatus);
     }
     // The server has already searched and filtered the page of movements.
     if (view === "movements") return true;
     return contains(query, row.lotId, row.lot, row.serialId, row.sn, row.id, row.sku, row.itemName)
       && (!status || row.status === status);
   });
-  // Balances and warnings: every row the filters show, with the stock
+  // Balances: every row the filters show, with the stock
   // status the list shows. Movements come a page at a time from the server,
   // so their export (below) reads every page itself.
   const stockStateText = (item: Item) => {
@@ -492,7 +470,7 @@ export default function InventoryPage({
     [tr("exportReorderPoint")]: thresholdNumber(item.reorderPoint) ?? "",
     [tr("status")]: stockStateText(item),
   }));
-  const exportStock = () => void exportRowsToCsv(view === "warnings" ? "inventory-warnings-export.csv" : "inventory-balances-export.csv", stockExportRows(visible as Item[]), timezone);
+  const exportStock = () => void exportRowsToCsv("inventory-balances-export.csv", stockExportRows(visible as Item[]), timezone);
   // Movements: every one the search and filters match, read page after page
   // from the server (fetchAllListRows, up to its limit, as the shipments and
   // sales orders exports read them), worded as the list shows them.
@@ -523,10 +501,10 @@ export default function InventoryPage({
   const drawn: any[] = view === "movements" ? visible : paged.pageRows;
   // The count line: every row the view holds, and those the filters match
   // when they narrow it (the server filters movements itself).
-  const listAll = view === "movements" && serverTotal !== null ? serverTotal : view === "overview" && serverTotal !== null ? Math.max(serverTotal, base.length) : base.length;
-  const narrowed = view !== "movements" && visible.length !== base.length;
+  const listAll = view === "movements" && serverTotal !== null ? serverTotal : view === "overview" && serverTotal !== null ? Math.max(serverTotal, rows.length) : rows.length;
+  const narrowed = view !== "movements" && visible.length !== rows.length;
   const selected =
-    view === "overview" || view === "warnings"
+    view === "overview"
       ? items.find(
           (row) => row.sku === selectedSku || row.itemId === selectedSku,
         )
@@ -547,7 +525,6 @@ export default function InventoryPage({
     if (name === "movementType") return movementTypeLabel(value, language);
     if (name === "warehouseId") return warehouseName(value) || named("selectedRecord");
     if (name === "status") return statusLabel(value);
-    if (name === "signal") return tr(value === "replenish" ? "short" : value === "below_safety" ? "belowSafety" : "covered");
     return named("selectedRecord");
   };
   const activeFilters = [
@@ -561,17 +538,19 @@ export default function InventoryPage({
     { name: "movementType", en: "Movement type", zh: "流水类型" },
     { name: "itemId", en: "Item", zh: "物料" },
     { name: "status", en: "Status", zh: "状态" },
-    ...(signalFilter ? [{ name: "signal", en: COPY.stockSignal[0], zh: COPY.stockSignal[1] }] : []),
   ].flatMap(({ name, en, zh }) =>
     searchParams.get(name)
       ? [{ name, label: english ? en : zh, value: filterValue(name, searchParams.get(name)!) }]
       : [],
   );
-  const clearFilters = () => {
+  // One stock status: a card, a link and the list's own choice all set it.
+  const chooseStockStatus = (value: string) => {
+    const signal = Object.hasOwn(STOCK_SIGNAL_FILTERS, value);
+    setStockStatus(signal ? "" : value);
     const next = new URLSearchParams(searchParams);
-    supportedFilterNames.forEach((name) => next.delete(name));
-    next.delete("signal");
-    setSearchParams(next);
+    if (signal) next.set("signal", value);
+    else next.delete("signal");
+    if (next.toString() !== searchParams.toString()) setSearchParams(next);
   };
   const reset = () => {
     setQuery("");
@@ -579,7 +558,9 @@ export default function InventoryPage({
     setStockStatus("");
     setMovementType("");
     setStatus("");
-    if (activeFilters.length) clearFilters();
+    const next = new URLSearchParams(searchParams);
+    [...supportedFilterNames, "signal"].forEach((name) => next.delete(name));
+    if (next.toString() !== searchParams.toString()) setSearchParams(next);
   };
   const emptyState = emptyStateFor(copy)[view] || {
     title: copy("当前工作区暂无库存记录"),
@@ -604,14 +585,14 @@ export default function InventoryPage({
     return row.sourceDocumentId && !INTERNAL_ID.test(row.sourceDocumentId) ? row.sourceDocumentId : <span style={{ color: A.gray2 }}>—</span>;
   };
   const statuses = [...new Set(rows.map((row: any) => row.status).filter(Boolean))] as string[];
-  const balances = view === "overview" || view === "warnings";
+  const balances = view === "overview";
   const count = (value: number) => (state === "ready" ? String(value) : "—");
   // Items to reorder needs the stock position; without it the card says so.
   const replenishCount = () => (state === "ready" && signalCounts.positionUnknown ? "—" : count(signalCounts.needsReplenishment));
   const stateRow = (colSpan: number) =>
     state === "loading" ? <ListStateRow colSpan={colSpan} state="loading" />
       : state === "error" ? <ListStateRow colSpan={colSpan} state="error" title={tr("loadFailed")} onRetry={load} />
-        : visible.length === 0 ? (base.length === 0 && !activeFilters.length && !(view === "movements" && (movementQuery || movementType || warehouse))
+        : visible.length === 0 ? (rows.length === 0 && !activeFilters.length && !signalFilter && !(view === "movements" && (movementQuery || movementType || warehouse))
           ? <ListStateRow colSpan={colSpan} state="empty" title={emptyState.title} detail={emptyState.description} />
           : <ListStateRow colSpan={colSpan} state="empty" title={tr("noMatch")} />)
           : null;
@@ -638,40 +619,26 @@ export default function InventoryPage({
       </tr>
     </thead>
   );
-  const searchTitle = { overview: "searchBalances", warnings: "searchWarnings", movements: "searchMovements", lots: "searchLots", serials: "searchSerials", exceptions: "searchExceptions" }[view] as keyof typeof COPY | undefined;
-  const searchSubtitle = view === "overview" ? tr("searchBalancesSubtitle") : view === "warnings" ? tr("searchWarningsSubtitle") : view === "movements" ? tr("searchMovementsSubtitle") : tr("searchTrackedSubtitle");
-  const listTitle = { overview: "balanceList", warnings: "warningList", movements: "movementList", lots: "lotList", serials: "serialList", exceptions: "exceptionList" }[view] as keyof typeof COPY | undefined;
+  const searchTitle = { overview: "searchBalances", movements: "searchMovements", lots: "searchLots", serials: "searchSerials", exceptions: "searchExceptions" }[view] as keyof typeof COPY | undefined;
+  const searchSubtitle = view === "overview" ? tr("searchBalancesSubtitle") : view === "movements" ? tr("searchMovementsSubtitle") : tr("searchTrackedSubtitle");
+  const listTitle = { overview: "balanceList", movements: "movementList", lots: "lotList", serials: "serialList", exceptions: "exceptionList" }[view] as keyof typeof COPY | undefined;
 
-  const reorderLink = (
-    <Link to="/app/inventory/reorder" data-testid="inventory-warnings-reorder-link" className={listButtonClass.export} title={reorderCopy("fromWarnings")}>
-      <ListChecks size={13} />{tr("reorderList")}
-    </Link>
-  );
   // Before the first record of a kind, and while no item is short: one card,
   // not zeros over an empty table.
-  if (state === "ready" && base.length === 0 && !activeFilters.length && !(view === "movements" && (movementQuery || movementType || warehouse)))
+  if (state === "ready" && rows.length === 0 && !activeFilters.length && !signalFilter && !(view === "movements" && (movementQuery || movementType || warehouse)))
     return (
       <NothingYet title={emptyState.title} detail={view === "overview" ? undefined : emptyState.description} testId={`inventory-${view}-none`}>
         {view === "overview" && <DataImportLink type="opening-stock" className={listButtonClass.secondary} />}
-        {view === "warnings" && reorderLink}
       </NothingYet>
     );
   return (
     <div className="space-y-5">
-      {view === "warnings" && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="inventory-warning-cards">
-          <ActionableMetricCard label={tr("shortCount")} value={replenishCount()} description={signalCounts.positionUnknown ? tr("positionUnknown") : tr("shortNote")} to="/app/inventory/reorder" icon={AlertTriangle} color={A.orange} />
-          <ActionableMetricCard label={tr("belowSafety")} value={count(signalCounts.belowSafetyOnHand)} description={tr("belowSafetyNote")} to="/app/inventory/warnings" icon={PackageOpen} color={A.red} />
-          <ActionableMetricCard label={tr("covered")} value={state === "ready" && signalCounts.positionUnknown ? "—" : count(signalCounts.coveredByOpenOrders)} description={tr("coveredNote")} to="/app/inventory/warnings" icon={Boxes} color={A.blue} />
-          <ActionableMetricCard label={tr("noneAvailable")} value={count(signalCounts.noneAvailable)} description={tr("noneAvailableNote")} to="/app/inventory/warnings" icon={Warehouse} color={A.gray1} />
-        </div>
-      )}
       {view === "overview" && (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="inventory-stock-cards">
           <ActionableMetricCard label={tr("stockedItems")} value={count(new Set(items.map((item) => item.sku)).size)} description={tr("stockedItemsNote")} to="/app/inventory/stock" icon={Boxes} color={A.blue} />
           <ActionableMetricCard label={tr("shortCount")} value={replenishCount()} description={signalCounts.positionUnknown ? tr("positionUnknown") : tr("shortNote")} to="/app/inventory/reorder" icon={AlertTriangle} color={A.orange} />
-          <ActionableMetricCard label={tr("reserved")} value={count(items.filter((item) => Number(item.reservedQuantity || 0) > 0).length)} description={tr("reservedNote")} to="/app/inventory/stock" icon={PackageOpen} color={A.purple} />
-          <ActionableMetricCard label={tr("warehouses")} value={count(warehouseIds.length)} description={tr("warehousesNote")} to="/app/inventory/stock" icon={Warehouse} color={A.gray1} />
+          <ActionableMetricCard label={tr("belowSafety")} value={count(signalCounts.belowSafetyOnHand)} description={tr("belowSafetyNote")} to="/app/inventory/stock?signal=below_safety" icon={PackageOpen} color={A.red} />
+          <ActionableMetricCard label={tr("noneAvailable")} value={count(signalCounts.noneAvailable)} description={tr("noneAvailableNote")} to="/app/inventory/stock?signal=none" icon={Warehouse} color={A.gray1} />
         </div>
       )}
 
@@ -681,10 +648,9 @@ export default function InventoryPage({
         actions={<>
           <ResetButton onClick={reset} />
           <RefreshButton onClick={load} />
-          {(view === "overview" || view === "warnings") && state === "ready" && <ExportButton onClick={exportStock} />}
+          {view === "overview" && state === "ready" && <ExportButton onClick={exportStock} />}
           {view === "movements" && state === "ready" && <ExportButton onClick={() => void exportMovements()} />}
-          {view === "warnings" && reorderLink}
-        </>}
+          </>}
       >
         <Field label={tr("search")}>
           <input
@@ -704,13 +670,16 @@ export default function InventoryPage({
         )}
         {balances && (
           <Field label={tr("stockStatus")}>
-            <select value={stockStatus} onChange={(event) => setStockStatus(event.target.value)} style={inputStyle}>
+            <select value={signalFilter || stockStatus} onChange={(event) => chooseStockStatus(event.target.value)} style={inputStyle}>
               <option value="">{tr("allStock")}</option>
+              <option value="attention">{tr("needsAttention")}</option>
               <option value="replenish">{tr("short")}</option>
               <option value="below_safety">{tr("belowSafety")}</option>
               <option value="out">{tr("outOfStock")}</option>
               <option value="on_order">{tr("onOrder")}</option>
               <option value="ok">{tr("sufficient")}</option>
+              {signalFilter === "none" && <option value="none">{tr("noneAvailable")}</option>}
+              {signalFilter === "covered" && <option value="covered">{tr("covered")}</option>}
             </select>
           </Field>
         )}
@@ -731,21 +700,15 @@ export default function InventoryPage({
           </Field>
         )}
         {activeFilters.length > 0 && (
-          <div className="md:col-span-2 lg:col-span-4" data-testid="inventory-active-filters">
-            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs">
-              <span className="font-semibold" style={{ color: A.sub }}>{tr("activeFilters")}</span>
-              {activeFilters.map((filter) => (
-                <Chip
-                  key={filter.name}
-                  label={`${filter.label}: ${filter.value}`}
-                  color={A.blue}
-                  bg="#eef5ff"
-                />
-              ))}
-              <button type="button" className={`ml-auto ${listButtonClass.secondary}`} onClick={clearFilters}>
-                {tr("clearFilters")}
-              </button>
-            </div>
+          <div className="flex flex-wrap items-center gap-2" data-testid="inventory-active-filters">
+            {activeFilters.map((filter) => (
+              <Chip
+                key={filter.name}
+                label={`${filter.label}: ${filter.value}`}
+                color={A.blue}
+                bg="#eef5ff"
+              />
+            ))}
           </div>
         )}
       </ListSearchCard>

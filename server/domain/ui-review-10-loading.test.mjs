@@ -23,10 +23,10 @@ test('counts read "—" until their first answer arrives, never a 0 that is not 
 
   const evaluation = await read('src/modules/srm/SupplierEvaluationPage.tsx')
   assert.match(evaluation, /setCounts\(data\.counts \|\| null\);\s+setReady\(true\);/)
-  assert.match(evaluation, /\{ready \? t\(total === 1 \? "1 supplier, \{shown\} shown"/)
+  assert.match(evaluation, /\{ready \? t\(shown\.length === total \? \(total === 1 \? "1 supplier"/)
 
   const risks = await read('src/modules/srm/SupplierRisksPage.tsx')
-  assert.match(risks, /\{data \? t\(issues\.length === 1 \? "1 issue, \{shown\} shown"/)
+  assert.match(risks, /\{data \? t\(shown\.length === issues\.length \? \(issues\.length === 1 \? "1 issue"/)
 })
 
 // M5's empty supplier invoice, payable and receivable pages looked broken

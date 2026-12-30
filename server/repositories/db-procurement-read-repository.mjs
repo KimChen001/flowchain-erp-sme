@@ -294,6 +294,7 @@ export function mapRfq(record = {}, quotations = [], participations = [], { time
   const line = firstLine(record)
   const meta = metadata(record)
   const counts = rfqSupplierCounts(record, quotations, participations)
+  const lines = asArray(record.lines)
   return {
     id: record.id,
     number: procurementDocumentNumber(record),
@@ -315,6 +316,10 @@ export function mapRfq(record = {}, quotations = [], participations = [], { time
     itemId: text(line.itemId || meta.itemId),
     quantity: numberFrom(line.quantity, numberFrom(meta.quantity, 0)),
     unit: text(line.unit || meta.unit),
+    // The item and the quantity above are the first line's. An RFQ for more
+    // than one item names them all, so a list neither gives one line's
+    // quantity as the RFQ's nor hides the other items from a search.
+    ...(lines.length > 1 ? { items: lines.map((entry) => ({ sku: text(entry.sku), itemName: text(entry.itemName) })) } : {}),
     currency: text(record.currency),
     createdAt: instantCalendarDay(record.createdAt, timeZone),
     updatedAt: instantCalendarDay(record.updatedAt, timeZone),

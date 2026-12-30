@@ -23,7 +23,6 @@ const ROUTES = [
   "/app/inventory/stock",
   // With filter chips: their labels are copy, their values are as given.
   "/app/inventory/movements?movementType=receipt&status=posted",
-  "/app/inventory/warnings",
   "/app/inventory/lots",
   "/app/inventory/serials",
   "/app/inventory/transfers",
@@ -171,7 +170,8 @@ test.describe("sales delivery risks with the trial orders", () => {
     await page.goto("/app/master-data/items/TST-001");
     await settle(page);
     await expect(page.getByTestId("item-stock").getByRole("link", { name: "Stock records" })).toHaveAttribute("href", "/app/inventory/stock?sku=TST-001");
-    await expect(page.getByTestId("item-movements")).toBeVisible();
+    // Part of its purchase order was received, so the item has movements.
+    await expect(page.getByTestId("item-movement-row").first()).toBeVisible();
     await expect(page.getByTestId("item-open-orders").getByRole("link", { name: "LOCAL-TRIAL-SO-101" })).toBeVisible();
     await expect(page.getByTestId("item-stock").getByRole("link", { name: "Open purchase orders" })).toHaveAttribute("href", "/app/procurement/orders?item=TST-001&status=open");
     await expectEnglish(page);

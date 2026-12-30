@@ -40,7 +40,9 @@ test('the item page leaves out blank descriptive fields and keeps the replenishm
   const { itemPageFields } = await load(`export { itemPageFields } from './src/modules/master-data/ItemMasterWorkbench.tsx'`)
   const blank = { sku: 'SKU-1', itemName: 'Valve', itemType: 'finished_good', category: 'Valves', baseUnit: 'EA', purchaseUnit: '', brand: ' ', barcode: '', comments: undefined, safetyStock: null, reorderPoint: null }
   const keys = itemPageFields(blank).map(([key]) => key)
-  assert.deepEqual(keys, ['itemType', 'category', 'baseUnit', 'purchaseUnit', 'defaultWarehouseId', 'safetyStock', 'reorderPoint', 'orderUpToLevel', 'lotSize', 'minimumOrderQuantity', 'purchaseLeadTimeDays'])
+  assert.deepEqual(keys, ['itemType', 'category', 'baseUnit', 'purchaseUnit', 'defaultWarehouseId', 'safetyStock', 'reorderPoint', 'minimumOrderQuantity', 'purchaseLeadTimeDays'])
+  // Refinements few items have, and a purchase unit that says the base unit again.
+  assert.deepEqual(itemPageFields({ ...blank, purchaseUnit: 'EA', lotSize: 12 }).map(([key]) => key).filter((key) => ['purchaseUnit', 'orderUpToLevel', 'lotSize'].includes(key)), ['lotSize'])
   assert.ok(itemPageFields({ ...blank, brand: 'Acme' }).some(([key]) => key === 'brand'), 'a filled one is shown')
 })
 

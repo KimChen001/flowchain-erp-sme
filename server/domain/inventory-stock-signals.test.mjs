@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { inventoryStockSignals, stockSignalCounts, stockStateOf } from '../../shared/inventory-stock-signals.mjs'
+import { inventoryStockSignals, stockSignalCounts, stockSignalMatches, stockStateOf } from '../../shared/inventory-stock-signals.mjs'
 
 const balance = (sku, available, safetyStock, reorderPoint, extra = {}) => ({ sku, availableQuantity: String(available), onHandQuantity: String(available), safetyStock: String(safetyStock), reorderPoint: String(reorderPoint), ...extra })
 const reorderRow = (sku, position, incoming, reorderPoint) => ({ sku, position, incoming, reorderPoint, orderNow: position <= reorderPoint })
@@ -69,4 +69,20 @@ test('without the reorder list the position is unknown and only the shelf is jud
   }
   // No safety stock recorded: never below it.
   assert.equal(inventoryStockSignals({ balances: [balance('X', 0, 0, 0)], reorderList: null }).get('X').belowSafetyOnHand, false)
+})
+
+test('?signal=attention is every item to reorder or below its safety stock, and each card opens the rows it counts', () => {
+  const balances = [
+    { sku: 'LOW', availableQuantity: 5, onHandQuantity: 5, safetyStock: 10, reorderPoint: 20 },
+    { sku: 'DUE', availableQuantity: 0, onHandQuantity: 0, safetyStock: 0, reorderPoint: 20 },
+    { sku: 'FINE', availableQuantity: 90, onHandQuantity: 90, safetyStock: 10, reorderPoint: 20 },
+    { sku: 'IDLE', availableQuantity: 0, onHandQuantity: 0, safetyStock: 0, reorderPoint: 0 },
+  ]
+  const signals = inventoryStockSignals({ balances, reorderList: { rows: [{ sku: 'DUE', position: 0, incoming: 0, orderNow: true }, { sku: 'LOW', position: 60, incoming: 55, orderNow: false }], notJudged: [] } })
+  const matching = (filter) => [...signals.values()].filter((signal) => stockSignalMatches(signal, filter)).map((signal) => signal.sku)
+  assert.deepEqual(matching('attention'), ['LOW', 'DUE'])
+  // An item nobody keeps a level for is not "nothing available".
+  assert.deepEqual(matching('none'), ['DUE'])
+  const counts = stockSignalCounts(signals)
+  assert.deepEqual([matching('replenish').length, matching('below_safety').length, matching('none').length], [counts.needsReplenishment, counts.belowSafetyOnHand, counts.noneAvailable])
 })

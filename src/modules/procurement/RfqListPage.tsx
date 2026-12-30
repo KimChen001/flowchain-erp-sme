@@ -66,6 +66,7 @@ const COPY = {
   exportCategory: ["Category", "类别"],
   exportUnit: ["Unit", "单位"],
   quantity: ["Quantity", "数量"],
+  severalItems: ["{count} items", "{count} 种物料"],
   responses: ["Supplier responses", "供应商回复"],
   compare: ["Compare quotes", "比较报价"],
   fromRequest: ["From", "来源"],
@@ -124,22 +125,24 @@ export function RfqListPage() {
   const dueSoon = (row: ProcurementDocument) => isOpen(row) && Boolean(inAWeek) && Boolean(row.dueDate) && String(row.dueDate) <= inAWeek;
   const overdue = (row: ProcurementDocument) => isOpen(row) && Boolean(row.dueDate) && String(row.dueDate) < today;
   const quantityOf = (row: ProcurementDocument) => row.quantity !== null && row.quantity !== undefined && Number.isFinite(Number(row.quantity)) ? `${formatNumber(Number(row.quantity))} ${unitLabel(row.unit, language, Number(row.quantity))}`.trim() : "";
+  // An RFQ for more than one item names them all (items); the row says how many.
+  const itemNamesOf = (row: ProcurementDocument) => (row.items || [row]).map((item) => item.itemName || item.sku || "").filter(Boolean).join("; ");
   const needle = query.trim().toLowerCase();
   const shown = rows.filter((row) =>
     (!status || (RFQ_STATUS_GROUPS[status] ? RFQ_STATUS_GROUPS[status].includes(String(row.status || "")) : row.status === status))
     && (!quotes || (quotes === "complete" ? quotesIn(row) : !quotesIn(row)))
     && (!due || dueSoon(row))
-    && (!needle || [row.number, row.id, row.title, row.itemName, row.sku, row.category, row.prNumber].some((value) => String(value || "").toLowerCase().includes(needle))),
+    && (!needle || [row.number, row.id, row.title, row.itemName, row.sku, row.category, row.prNumber, ...(row.items || []).flatMap((item) => [item.sku, item.itemName])].some((value) => String(value || "").toLowerCase().includes(needle))),
   );
   const paged = usePagedRows(shown, PAGE_SIZE, [status, quotes, due, needle].join("|"));
   // Every RFQ the filters match, worded as the list shows it (design audit U-14).
   const exportRfqs = () => exportRowsToCsv("rfqs-export.csv", shown.map((row) => ({
     [tr("rfq")]: row.number || row.id,
     [tr("subject")]: row.title || "",
-    [tr("exportItem")]: row.itemName || "",
+    [tr("exportItem")]: itemNamesOf(row),
     [tr("exportCategory")]: row.category || "",
-    [tr("quantity")]: row.quantity ?? "",
-    [tr("exportUnit")]: row.unit || "",
+    [tr("quantity")]: row.items ? "" : row.quantity ?? "",
+    [tr("exportUnit")]: row.items ? "" : row.unit || "",
     [tr("responses")]: `${row.respondedSupplierCount ?? 0} / ${row.supplierCount ?? 0}`,
     [tr("due")]: row.dueDate ? String(row.dueDate).slice(0, 10) : "",
     [tr("status")]: statusLabel(row.status),
@@ -237,7 +240,7 @@ export function RfqListPage() {
                     </td>
                     {/* The quantity asked for, then the item when the subject does not name it. */}
                     <td className={`${tdNameClass} w-full max-w-0`}>
-                      <RecordCell title={[row.title, row.itemName, row.category].filter(Boolean).join(" · ")} under={[quantityOf(row), row.itemName && !String(row.title || "").includes(row.itemName) ? row.itemName : "", row.category]}>{row.title || "—"}</RecordCell>
+                      <RecordCell title={[row.title, itemNamesOf(row), row.category].filter(Boolean).join(" · ")} under={row.items ? [tr("severalItems").replace("{count}", String(row.items.length)), row.category] : [quantityOf(row), row.itemName && !String(row.title || "").includes(row.itemName) ? row.itemName : "", row.category]}>{row.title || "—"}</RecordCell>
                     </td>
                     <td className={tdNowrapClass}>
                       <StatusChip label={`${responded} / ${row.supplierCount ?? 0}`} tone={quotesIn(row) ? "success" : responded > 0 ? "info" : "neutral"} />

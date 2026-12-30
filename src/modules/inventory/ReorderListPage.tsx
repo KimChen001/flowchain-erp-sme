@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { motion } from "motion/react";
 import { ChevronDown, ClipboardList, RefreshCw } from "lucide-react";
 import { A, Card, Field, Modal, inputStyle } from "../../components/ui";
-import { ExportButton, ListSearchCard, LoadingRows, rowActionClass } from "../../components/ui/listLayout";
+import { ExportButton, ListSearchCard, LoadingRows, listButtonClass, rowActionClass } from "../../components/ui/listLayout";
 import { Reveal } from "../../components/motion/Motion";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { apiJson } from "../../lib/api-client";
@@ -165,6 +165,10 @@ const oneDecimal = (value: number | null | undefined) => (value === null || valu
 // stored.
 const withUnit = (value: number | null | undefined, unit: string | null, language?: string) => (value === null || value === undefined ? "—" : `${formatQuantity(value)}${unit ? ` ${language ? unitLabel(unit, language, value) : unit}` : ""}`);
 
+// Counted all the same: said in grey. What was left out of the count, or has to
+// be typed in by hand, is orange.
+const COUNTED_FLAGS = new Set(["po_line_late", "po_line_no_due_day"]);
+
 function flagText(flag: Flag, t: ReturnType<typeof useReorderListCopy>, locale: string, today: string) {
   const hidden = !flag.orderNumber;
   const byCode: Record<string, () => string> = {
@@ -258,9 +262,9 @@ function AdoptSuggestionsDialog({ rows, t, onClose, onDone }: { rows: ReorderRow
       title={t.count("adoptTitle", rows.length)}
       footer={
         <>
-          <button type="button" onClick={onClose} disabled={running} className="rounded-md px-3 py-2 text-xs">{failures.length ? t("close") : t("dialogCancel")}</button>
+          <button type="button" onClick={onClose} disabled={running} className={listButtonClass.outline}>{failures.length ? t("close") : t("dialogCancel")}</button>
           {!failures.length && (
-            <button type="button" onClick={save} disabled={running} data-testid="reorder-adopt-confirm" className="rounded-md px-3 py-2 text-xs font-semibold text-white disabled:opacity-60" style={{ background: A.blue }}>
+            <button type="button" onClick={save} disabled={running} data-testid="reorder-adopt-confirm" className={listButtonClass.primary}>
               {running ? t("adoptProgress", { done: (done ?? 0) + 1, n: rows.length }) : t.count("adoptConfirm", rows.length)}
             </button>
           )}
@@ -362,7 +366,7 @@ function PositionBar({ row, t }: { row: ReorderRow; t: Copy }) {
     <div className="fc-stock-bar" data-testid="reorder-position" title={t("positionOfPoint", { position: withUnit(row.position, row.unit, t.language), point: withUnit(row.reorderPoint, row.unit, t.language) })}>
       <div className="flex items-baseline justify-between gap-2 whitespace-nowrap tabular-nums">
         <span className="text-xs font-semibold">{withUnit(row.position, row.unit, t.language)}</span>
-        <span className={small} style={{ color: row.shortfall > 0 ? A.orange : A.sub }}>{row.shortfall > 0 ? t("shortBy", { value: withUnit(row.shortfall, row.unit, t.language) }) : row.position > row.reorderPoint ? t("aboveBy", { value: withUnit(oneDecimal(row.position - row.reorderPoint), row.unit, t.language) }) : t("atPoint")}</span>
+        <span className={small} style={{ color: A.sub }}>{row.shortfall > 0 ? t("shortBy", { value: withUnit(row.shortfall, row.unit, t.language) }) : row.position > row.reorderPoint ? t("aboveBy", { value: withUnit(oneDecimal(row.position - row.reorderPoint), row.unit, t.language) }) : t("atPoint")}</span>
       </div>
       <div className="relative mt-1 h-1.5 rounded-full" style={{ background: "#e8edf3" }} aria-hidden="true">
         <motion.div className="h-full origin-left rounded-full" style={{ width: `${filled}%`, background: row.orderNow ? A.orange : A.blue }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }} />
@@ -425,8 +429,8 @@ function SetReorderPointDialog({ row, forecast, t, onClose, onSaved }: { row: Re
       title={t("dialogTitle", { sku: row.sku })}
       footer={
         <>
-          <button type="button" onClick={onClose} className="rounded-md px-3 py-2 text-xs">{t("dialogCancel")}</button>
-          <button type="button" onClick={save} disabled={saving} data-testid="reorder-set-point-confirm" className="rounded-md px-3 py-2 text-xs font-semibold text-white disabled:opacity-60" style={{ background: A.blue }}>
+          <button type="button" onClick={onClose} className={listButtonClass.outline}>{t("dialogCancel")}</button>
+          <button type="button" onClick={save} disabled={saving} data-testid="reorder-set-point-confirm" className={listButtonClass.primary}>
             {saving ? t("dialogSaving") : t("dialogConfirm")}
           </button>
         </>
@@ -710,7 +714,7 @@ export default function ReorderListPage() {
               <div className="flex min-h-11 items-center gap-x-3 py-1 pl-3 pr-2 text-xs">
                 <input type="checkbox" className="shrink-0" checked={pageAllSelected} onChange={(event) => toggle(pageIds, event.target.checked)} aria-label={t("selectPage")} data-testid="reorder-select-page" />
                 {selectedRows.length === 0 ? (
-                  <span style={{ color: A.sub }} data-testid="reorder-list-count">{t.count("rowCount", rows.length)}{dueNow ? ` · ${t("dueNow", { n: dueNow })}` : ""}</span>
+                  <span style={{ color: A.sub }} data-testid="reorder-list-count">{t.count("rowCount", rows.length)}</span>
                 ) : (
                   <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.18 }} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" data-testid="reorder-selection">
                     <span className="font-semibold" data-testid="reorder-selection-count">{t.count("selectedCount", selectedRows.length)}</span>
@@ -735,7 +739,9 @@ export default function ReorderListPage() {
               {/* The body holds the rows and their pager, as ListCard's does: a new page scrolls back to the card's top. */}
               <div>
                 <ul className="fc-task-list" data-testid="reorder-rows">
-                  {pageRows.map((row) => {
+                  {pageRows.map((row, index) => {
+                    // The list runs from the most urgent, so what is due now stands together under one heading.
+                    const startsGroup = dueNow > 0 && (index === 0 || pageRows[index - 1].orderNow !== row.orderNow);
                     // The request's reason, in the interface language with its unit labels ("23 pcs", "23 件").
                     const reason = t("reason", { position: withUnit(row.position, row.unit, t.language), reorderPoint: withUnit(row.reorderPoint, row.unit, t.language), date: row.orderByDate });
                     const stock: [ReorderListCopyKey, number][] = [["colOnHand", row.onHand], ["colReserved", row.reserved], ["colIncoming", row.incoming], ["colRequested", row.requested ?? 0], ["colBackorders", row.backorders ?? 0], ["colPosition", row.position]];
@@ -751,7 +757,13 @@ export default function ReorderListPage() {
                     const open = opened === row.itemId;
                     const turn = () => setOpened(open ? "" : row.itemId);
                     return (
-                      <li key={row.itemId} data-testid={`reorder-row-${row.sku}`} className="fc-task">
+                      <Fragment key={row.itemId}>
+                      {startsGroup && (
+                        <li className="px-4 pb-1.5 pt-4" data-testid={row.orderNow ? "reorder-group-now" : "reorder-group-later"}>
+                          <h2 className="text-[13px] font-semibold" style={{ color: A.label }}>{t(row.orderNow ? "orderNow" : "orderLater")}<span className="ml-1.5 font-normal tabular-nums" style={{ color: A.sub }}>{formatQuantity(row.orderNow ? dueNow : rows.length - dueNow)}</span></h2>
+                        </li>
+                      )}
+                      <li data-testid={`reorder-row-${row.sku}`} className="fc-task">
                         <div
                           className="fc-task-line fc-stock-line"
                           data-open={open || undefined}
@@ -766,7 +778,7 @@ export default function ReorderListPage() {
                             <div className="truncate text-[12px] leading-[18px]" style={{ color: A.sub }}>{row.sku}{supplier ? ` · ${supplier.name}` : ""}</div>
                             {row.flags.length > 0 && (
                               <ul className={`mt-0.5 space-y-0.5 ${small}`} data-testid="reorder-flags">
-                                {row.flags.map((flag, index) => <li key={`${flag.code}-${index}`} style={{ color: A.orange }}>{flagText(flag, t, locale, list.today)}</li>)}
+                                {row.flags.map((flag, index) => <li key={`${flag.code}-${index}`} style={{ color: COUNTED_FLAGS.has(flag.code) ? A.sub : A.orange }}>{flagText(flag, t, locale, list.today)}</li>)}
                               </ul>
                             )}
                             {requestedDocs.length > 0 && (
@@ -774,12 +786,10 @@ export default function ReorderListPage() {
                             )}
                           </div>
                           <PositionBar row={row} t={t} />
-                          <span className="fc-task-due" data-testid="reorder-order-by" title={formatDay(row.orderByDate, locale)} style={{ color: row.orderNow ? A.orange : A.sub }}>
-                            {row.orderNow ? <span className="font-semibold">{t("orderNow")}</span> : <>
-                              <span className="block" style={{ color: A.label }}>{formatDay(row.orderByDate, locale)}</span>
-                              <span className={`block ${small}`}>{row.daysUntilOrderBy === 0 ? t("today") : row.daysUntilOrderBy === 1 ? t("inOneDay") : t("inDays", { n: row.daysUntilOrderBy })}</span>
-                            </>}
-                          </span>
+                          {!row.orderNow && <span className="fc-task-due" data-testid="reorder-order-by" title={formatDay(row.orderByDate, locale)} style={{ color: A.sub }}>
+                            <span className="block" style={{ color: A.label }}>{formatDay(row.orderByDate, locale)}</span>
+                            <span className={`block ${small}`}>{row.daysUntilOrderBy === 0 ? t("today") : row.daysUntilOrderBy === 1 ? t("inOneDay") : t("inDays", { n: row.daysUntilOrderBy })}</span>
+                          </span>}
                           <div className="fc-task-act">
                             <Link to={purchaseRequestHref(row, reason)} data-testid={`reorder-create-request-${row.sku}`} className={`${rowActionClass.primary} inline-block whitespace-nowrap !no-underline max-sm:px-3 max-sm:py-1.5`}>
                               {t("createRequest")}
@@ -844,6 +854,7 @@ export default function ReorderListPage() {
                           </dl>
                         </Reveal>
                       </li>
+                      </Fragment>
                     );
                   })}
                 </ul>

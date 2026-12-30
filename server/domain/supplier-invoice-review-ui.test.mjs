@@ -127,7 +127,7 @@ test('a bill opened from an order with several receipts starts on the oldest one
   assert.equal(firstUnbilledReceipt(order('0'), [rejected, older]), older)
 })
 
-test('the new invoice form never says "No receipt yet" above listed receipts and hints at a price above the PO', () => {
+test('the new invoice form never says "No receipt to invoice" above listed receipts and hints at a price above the PO', () => {
   const screens = read('src/modules/finance/SupplierInvoiceScreens.tsx')
   assert.match(screens, /receipts\.length \? t\("finance\.chooseReceipt"\) : poId \? t\("finance\.noReceiptYet"\)/)
   assert.match(screens, /receipts\.length \? t\("finance\.billWithoutReceipt"\) : t\("finance\.billBeforeReceipt"\)/)

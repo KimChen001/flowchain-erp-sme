@@ -134,7 +134,7 @@ test('the overview stock finding names the two signals apart, and says how many 
   const report = buildRuntimeGovernedReport(business(), { subject: 'overview' }, { ...asOf, reorder })
   // L7-19: "22 below safety stock and 4 below reorder point" read as two parts
   // of one whole. W-03: the low shelf did not say open orders cover it.
-  assert.deepEqual([finding(report).text, finding(report).path, finding(report).tone], ['1 item needs reordering by stock position; 2 items are below safety stock on hand, 1 of them covered by open orders.', '/app/inventory/warnings?signal=replenish', 'attention'])
+  assert.deepEqual([finding(report).text, finding(report).path, finding(report).tone], ['1 item needs reordering by stock position; 2 items are below safety stock on hand, 1 of them covered by open orders.', '/app/inventory/stock?signal=replenish', 'attention'])
   assert.equal(finding(report, 'zh-CN').text, '1 个物料按库存头寸需要补货；2 个物料的现有库存低于安全库存，其中 1 个已有在途采购覆盖。')
   // Every low shelf covered and nothing to order: said so, not as a warning.
   const covered = { orderNow: 0, rows: [{ sku: 'A', position: 40, incoming: 40, orderNow: false }, { sku: 'D', position: 90, incoming: 60, orderNow: false }], notJudged: [] }

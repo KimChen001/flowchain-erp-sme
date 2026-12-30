@@ -51,14 +51,14 @@ function Rows({ rows, copy }: { rows: Row[]; copy: PartCopy }) {
           </li>
         ))}
       </ul>
-      {!all ? <button type="button" className="min-h-9 text-[12px] font-medium underline" style={{ color: A.sub }} onClick={() => setOpened(true)}>{copy.t("ai.v2.sales.showAll", { count: rows.length })}</button> : null}
+      {!all ? <button type="button" className="min-h-9 text-[12px] font-medium hover:underline" style={{ color: A.blue }} onClick={() => setOpened(true)}>{copy.t("ai.v2.sales.showAll", { count: rows.length })}</button> : null}
     </>
   );
 }
 
 function Step({ testId, title, children }: { testId: string; title: string; children: ReactNode }) {
   return (
-    <div className="space-y-2 rounded-xl bg-slate-50 p-3" data-testid={testId}>
+    <div className="space-y-2 border-t border-slate-100 pt-2.5" data-testid={testId}>
       <p className="font-medium" style={{ color: A.label }}>{title}</p>
       {children}
     </div>
