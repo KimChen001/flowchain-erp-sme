@@ -162,7 +162,7 @@ test('findings 9 and 10: the request note wraps on a phone, its unit reads in wo
   const panel = read('src/modules/purchase-requests/CanonicalProcurementPanel.tsx')
   const workbench = read('src/modules/procurement/ProcurementWorkbench.tsx')
   assert.match(panel, /className="line-clamp-2 max-sm:line-clamp-none max-sm:whitespace-normal max-sm:break-words" title=\{line\.internalLineComment\} data-testid="pr-detail-line-note"/)
-  assert.match(panel, /value=\{line\.unitSnapshot \? unitLabel\(line\.unitSnapshot, language\) : ""\} data-testid="pr-line-unit"/)
+  assert.match(panel, /tr\("quantityIn"\)\.replace\("\{unit\}", unitLabel\(line\.unitSnapshot, language\)\)/)
   assert.match(workbench, /reorderNote: \["\{now\} to order now · \{n\} items checked", "需立即下单 \{now\} 项 · 已检查 \{n\} 项"\]/)
   // The reorder list is asked for only after the queue's three lists.
   const load = workbench.slice(workbench.indexOf('const load = async'), workbench.indexOf('useEffect(() => { void load(); }'))

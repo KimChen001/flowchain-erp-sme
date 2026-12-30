@@ -94,8 +94,9 @@ test('a new request has no need-by date of today; a line\'s date comes from its 
   // The form's first line starts without a date too.
   assert.match(panel, /\[lines, setLines\] = useState<Line\[\]>\(\(\) => \[makeLine\(\)\]\),/)
   assert.doesNotMatch(panel, /makeLine\(today\(/)
-  // The lead time still sets a line still on the (empty) default.
-  assert.match(panel, /i === index && line\.needByDate === defaultDate && !keepsUserDate\(line\) \? \{ \.\.\.line, needByDate: leadDate \}/)
+  // The lead time sets a line still on the (empty) default, never a date the
+  // person chose for the whole request.
+  assert.match(panel, /i === index && !\(dateChosen\.current && line\.needByDate\) && line\.needByDate === defaultDate && !keepsUserDate\(line\) \? \{ \.\.\.line, needByDate: leadDate \}/)
 })
 
 test('a rejected PO says what can be done, not "revise it" (L1-09)', () => {

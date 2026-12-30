@@ -43,7 +43,7 @@ test('PO detail uses shared recovery actions', () => {
 })
 
 test('procurement PR details expose canonical recovery paths', () => {
-  assert.match(purchaseRequestsSource, /返回采购申请列表/)
+  assert.match(purchaseRequestsSource, /<BackToListLink/)
   assert.match(purchaseRequestsSource, /"procurement:orders"/)
   assert.match(purchaseRequestsSource, /entityType:\s*"purchase_order"/)
 })
