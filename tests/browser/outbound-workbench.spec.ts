@@ -93,7 +93,8 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   // The reservations are one line until they are opened, by keyboard too.
   const reservations = page.getByTestId("record-reservations");
   await expect(reservations.locator("table")).toHaveCount(0);
-  await reservations.getByRole("button", { name: "展开 预留记录" }).focus();
+  await expect(reservations).toContainText("1 条");
+  await reservations.getByRole("button", { name: /^预留记录/ }).focus();
   await page.keyboard.press("Enter");
   await expect(reservations.locator("tbody tr")).toHaveCount(1);
 

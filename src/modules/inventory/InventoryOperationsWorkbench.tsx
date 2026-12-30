@@ -26,6 +26,7 @@ import { useI18n } from "../../i18n/I18n";
 import { DataImportLink } from "../master-data/DataImportLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { LoadingList, LoadingRecord } from "../../components/ui/loading";
+import { ItemCell } from "../../components/business/ItemCell";
 
 // Lines and movements on a document page, 50 at a time.
 const DETAIL_PAGE_SIZE = 50;
@@ -1832,8 +1833,7 @@ function OperationDetail({
               {linePage.pageRows.map((line: any, index) => (
                 <tr key={line.id} className={listRowClass} style={listRowStyle(index, linePage.pageRows.length)} data-testid="inventory-operation-line">
                   <td className={tdClass}>
-                    <div className="font-medium" style={{ color: A.label }}>{line.itemName || line.sku}</div>
-                    {line.itemName && <div className="text-xs tabular-nums" style={{ color: A.sub }}>{line.sku}</div>}
+                    <ItemCell sku={line.sku} name={line.itemName} link={!(kind === "count" && actions.canEdit)} />
                   </td>
                   {columns.map((column) => <td key={column.label} className={column.numeric ? tdNumericRightClass : tdClass}>{column.cell(line)}</td>)}
                 </tr>

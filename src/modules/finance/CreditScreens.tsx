@@ -19,6 +19,7 @@ import { BackLink, returnRequestPath } from "../inventory/returns/returnsKit";
 import { CREDIT_REASONS, creditReasonText, type CreditKind } from "./creditReasons";
 import { Notice, StatusChip } from "./FinanceControls";
 import { LoadingRecord } from "../../components/ui/loading";
+import { ItemCell } from "../../components/business/ItemCell";
 
 // Credit notes (order changes and reverse flows design 4.3 and 4.4). One is
 // started from a posted return, with the returned goods at the price they were
@@ -757,7 +758,7 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
             </tr></thead>
             <tbody>{data.lines.map((line, index) => (
               <tr key={line.id} className={listRowClass} style={listRowStyle(index, data.lines.length)}>
-                <td className={tdClass}><div className="font-medium" style={{ color: A.label }}>{line.itemName || line.sku}</div>{line.itemName && <div className="text-xs tabular-nums" style={{ color: A.sub }}>{line.sku}</div>}</td>
+                <td className={tdClass}><ItemCell sku={line.sku} name={line.itemName} /></td>
                 {/* An amount taken off the line has no quantity. */}
                 <td className={tdNumericRightClass}>{Number(line.quantity) > 0 ? quantity(line.quantity, line.unit) : "—"}</td>
                 <td className={tdNumericRightClass}>{Number(line.quantity) > 0 ? money(line.unitPrice, currency) : "—"}</td>
