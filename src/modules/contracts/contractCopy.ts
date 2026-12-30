@@ -42,7 +42,7 @@ const zh: Record<string, string> = {
   'Nothing to act on now': '目前没有需处理的合同',
   'Contracts whose notice deadline or end date is inside their reminder window are listed here.': '通知截止日或到期日进入提醒期的合同会列在这里。',
   // Detail.
-  'Contract': '合同记录', 'Their reference': '对方编号', 'Terms': '条款', 'Dates and renewal': '日期与续约', 'Value': '金额',
+  'Contract': '合同记录', "Supplier's contract number": '供应商合同编号', 'Terms': '条款', 'Dates and renewal': '日期与续约', 'Value': '金额',
   'Files': '文件', 'Renewal links': '续约关联', 'History': '历史记录',
   'Start date': '开始日期', 'End date': '到期日', 'Signed on': '签署日期', 'Renewal': '续约方式', 'Notice period': '通知期',
   'Notice deadline': '通知截止日', 'Remind me': '提前提醒', '{n} days': '{n} 天', '1 day': '1 天', '{n} days before the key date': '关键日期前 {n} 天',
@@ -68,15 +68,11 @@ const zh: Record<string, string> = {
   'File removed': '文件已移除', 'Renewal draft created': '续约草稿已创建', 'Contract saved': '合同已保存',
   'Reload': '重新加载', 'Working…': '处理中…',
   // Form.
-  'The number on the signed document.': '签署文件上的编号。',
   'Required fields': '必填字段', 'Choose a supplier': '选择供应商', 'Choose a type': '选择类型',
-  "The supplier's business owner": '供应商的业务负责人', 'Gets the reminders on Today.': '在“今日”页接收提醒。',
-  'Leave empty for an open-ended contract.': '无固定到期日时请留空。',
-  'Days before the end date by which notice must be given.': '必须在到期日前多少天发出通知。',
-  'Days before the key date that it shows on Today and Ending soon.': '在关键日期前多少天出现在“今日”和“即将到期”中。',
+  "The supplier's business owner": '供应商的业务负责人', 'Remind the owner (days before)': '提前提醒负责人（天）',
+  'Leave empty if there is none': '没有到期日时请留空', 'Notice (days before the end)': '通知期（到期前天数）',
   'Choose currency': '选择币种', 'Save draft': '保存草稿', 'Save changes': '保存修改', 'Saving…': '正在保存…',
-  'An active contract keeps its supplier and type. Renew it to change them.': '生效中的合同不能更改供应商和类型。如需更改，请续约。',
-  'Could not load the workspace users. The owner defaults to the supplier\'s business owner.': '工作区用户加载失败，负责人默认为供应商的业务负责人。',
+  'Could not load the workspace users.': '工作区用户加载失败。',
   'Could not load the workspace payment terms.': '工作区付款条款加载失败。', 'Could not load suppliers.': '供应商数据加载失败。',
   // Supplier page tab.
   "This supplier's contracts": '该供应商的合同', 'No contracts with this supplier yet.': '该供应商暂无合同。',

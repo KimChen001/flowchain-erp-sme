@@ -39,7 +39,7 @@ export function ContractTable({ contracts, canManage, showSupplier = true, testI
               <tr key={contract.id} data-testid="contract-row" data-contract-id={contract.id} data-state={contract.state} className="transition-colors hover:bg-blue-50/40" style={{ borderBottom: index < contracts.length - 1 ? "0.5px solid rgba(0,0,0,0.04)" : "none" }}>
                 <td className={`${td} sticky left-0 z-10 whitespace-nowrap bg-white pl-4 font-medium`}>
                   <EntityLink kind="contract" id={contract.id} className={tableLinkClass}>{contract.number}</EntityLink>
-                  {contract.externalReference && <div className="max-w-[150px] truncate text-[11px] font-normal" style={{ color: A.sub }} title={`${t("Their reference")}: ${contract.externalReference}`}>{contract.externalReference}</div>}
+                  {contract.externalReference && <div className="max-w-[150px] truncate text-[11px] font-normal" style={{ color: A.sub }} title={`${t("Supplier's contract number")}: ${contract.externalReference}`}>{contract.externalReference}</div>}
                 </td>
                 <td className={`${td} min-w-[140px] max-w-[190px]`} title={contract.title}>
                   <div className="line-clamp-2 font-medium" style={{ color: A.label }}>{contract.title}</div>

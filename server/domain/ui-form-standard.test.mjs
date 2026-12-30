@@ -118,7 +118,7 @@ test('a form starts with its fields: nothing above them explains the save or the
   const create = ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 'src/modules/sales/OutboundWorkbench.tsx', 'src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 'src/modules/finance/SupplierInvoiceScreens.tsx', 'src/modules/procurement/ReceivingForm.tsx', 'src/modules/contracts/ContractForm.tsx', 'src/modules/inventory/returns/ReturnCreate.tsx']
   for (const file of create) assert.doesNotMatch(read(file), /assigned when you save|保存时自动生成|Saved as a draft\.|"保存为草稿[。，]/, file)
   // The first group is named by the page, so its title is for screen readers.
-  for (const [file, times] of Object.entries({ [create[0]]: 3, [create[1]]: 1, [create[2]]: 1, [create[3]]: 1, [create[4]]: 1, 'src/modules/purchase-requests/CanonicalProcurementPanel.tsx': 1, 'src/modules/master-data/CustomerForm.tsx': 1, 'src/modules/master-data/ItemForm.tsx': 1, 'src/modules/srm/SupplierForm.tsx': 1 }))
+  for (const [file, times] of Object.entries({ [create[0]]: 3, [create[1]]: 1, [create[2]]: 1, [create[3]]: 1, [create[4]]: 1, 'src/modules/purchase-requests/CanonicalProcurementPanel.tsx': 1, 'src/modules/master-data/CustomerForm.tsx': 1, 'src/modules/master-data/ItemForm.tsx': 1, 'src/modules/srm/SupplierForm.tsx': 1, 'src/modules/contracts/ContractForm.tsx': 1 }))
     assert.equal(read(file).match(/<FormSection title=[^\n]*? quiet>/g)?.length, times, file)
 })
 

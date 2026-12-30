@@ -40,7 +40,6 @@ type LinkRow = {
   item: { itemId: string; sku: string; itemName: string; status: string | null };
   supplier: { supplierId: string; supplierCode: string; supplierName: string; status: string | null };
 };
-type ItemOption = { id: string; sku: string; itemName: string };
 type SupplierOption = { id: string; supplierCode: string; supplierName: string };
 type LinkPage = {
   rows: LinkRow[];
@@ -48,7 +47,7 @@ type LinkPage = {
   limit: number;
   offset: number;
   truncated: boolean;
-  options?: { items: ItemOption[]; suppliers: SupplierOption[] };
+  options?: { suppliers: SupplierOption[] };
   visibility: { prices: boolean };
 };
 
@@ -69,11 +68,9 @@ export default function ItemSupplierPricesPage() {
   const [error, setError] = useState(false);
   const [query, setQuery] = usePlaceState("query", "");
   const [supplierId, setSupplierId] = usePlaceState("supplierId", "");
-  const [itemId, setItemId] = usePlaceState("itemId", "");
-  // The filters' options come with an unfiltered read and are kept, so
-  // choosing one never empties the lists.
+  // The suppliers come with an unfiltered read and are kept, so choosing one
+  // never empties the list. An item is found by typing it in the search.
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([]);
-  const [items, setItems] = useState<ItemOption[]>([]);
   const sequence = useRef(0);
   const loadedOnce = useRef(false);
 
@@ -83,7 +80,7 @@ export default function ItemSupplierPricesPage() {
     setError(false);
     setPage(nextPage);
     try {
-      const params = new URLSearchParams({ query, supplierId, itemId, limit: String(PAGE_SIZE), offset: String((nextPage - 1) * PAGE_SIZE) });
+      const params = new URLSearchParams({ query, supplierId, limit: String(PAGE_SIZE), offset: String((nextPage - 1) * PAGE_SIZE) });
       const page = await apiJson<LinkPage>(`/api/master-data/item-suppliers?${params}`);
       if (current !== sequence.current) return;
       setRows(page.rows);
@@ -91,10 +88,7 @@ export default function ItemSupplierPricesPage() {
       setReady(true);
       setTruncated(Boolean(page.truncated));
       setPricesVisible(page.visibility?.prices !== false);
-      if (page.options) {
-        setSuppliers(page.options.suppliers);
-        setItems(page.options.items);
-      }
+      if (page.options) setSuppliers(page.options.suppliers);
     } catch {
       if (current === sequence.current) setError(true);
     } finally {
@@ -108,10 +102,10 @@ export default function ItemSupplierPricesPage() {
     const timer = setTimeout(() => load(first ? page : 1), first ? 0 : 300);
     loadedOnce.current = true;
     return () => clearTimeout(timer);
-  }, [query, supplierId, itemId]);
+  }, [query, supplierId]);
 
-  const filtered = Boolean(query || supplierId || itemId);
-  const resetFilters = () => { setQuery(""); setSupplierId(""); setItemId(""); };
+  const filtered = Boolean(query || supplierId);
+  const resetFilters = () => { setQuery(""); setSupplierId(""); };
   const number = (value: number, digits = 0) => value.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: Math.max(digits, 4) });
   const muted = (title: string) => <span title={title} style={{ color: A.gray2 }}>{NOT_PROVIDED}</span>;
   const price = (row: LinkRow) => {
@@ -124,7 +118,7 @@ export default function ItemSupplierPricesPage() {
       <ListSearchCard
         title={copy("Supplier price search")}
         subtitle={copy("Read only. Search every item's suppliers by item, supplier or supplier SKU.")}
-        activeFilters={[supplierId, itemId].filter(Boolean).length}
+        activeFilters={[supplierId].filter(Boolean).length}
         actions={<>
           <ResetButton onClick={resetFilters} />
           <RefreshButton onClick={() => load(page)} />
@@ -140,17 +134,11 @@ export default function ItemSupplierPricesPage() {
               {suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.supplierName} · {supplier.supplierCode}</option>)}
             </select>
           </Field>
-          <Field label={copy("Item")}>
-            <select aria-label={copy("Filter by item")} value={itemId} onChange={(event) => setItemId(event.target.value)} style={inputStyle}>
-              <option value="">{copy("All items")}</option>
-              {items.map((item) => <option key={item.id} value={item.id}>{item.sku}{item.itemName ? ` · ${item.itemName}` : ""}</option>)}
-            </select>
-          </Field>
       </ListSearchCard>
 
       <ListCard title={copy("Supplier price list")} total={ready ? total : undefined} shown={rows.length}>
         {!pricesVisible && <p className="px-4 pt-3 text-[11px] sm:px-5" style={{ color: A.sub }} data-testid="item-supplier-prices-hidden">{copy("Reference prices are hidden for your role.")}</p>}
-        {truncated && <p className="px-4 pt-1 text-[11px] text-amber-700 sm:px-5">{copy("Not every link could be read at once. Choose a supplier or an item to see all of its links.")}</p>}
+        {truncated && <p className="px-4 pt-1 text-[11px] text-amber-700 sm:px-5">{copy("Not every link could be read at once. Choose a supplier to see all of its links.")}</p>}
         {/* Loading, a load error and nothing to show as every list shows them. */}
         {error ? (
           <ListStateBlock state="error" title={copy("Could not load supplier prices.")} onRetry={() => load(page)} />

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { apiJson } from "../../lib/api-client";
-import { A, Card, inputStyle } from "../../components/ui";
-import { FormActionBar, FormHeader } from "../../components/ui/formLayout";
+import { A, Field, inputStyle } from "../../components/ui";
+import { FormActionBar, FormHeader, FormSection, fieldLabelClass, fieldLabelStyle, focusFirstInvalid, formGridClass } from "../../components/ui/formLayout";
+import { SearchSelect } from "../../components/ui/SearchSelect";
+import type { SearchOption } from "../../components/ui/searchOptions";
 import { orderedCurrencyCodes } from "../../lib/currencyOptions";
 import { useWorkspaceCurrency } from "../../lib/useWorkspaceCurrency";
 import { CONTRACT_DEFAULT_REMINDER_DAYS, CONTRACT_MAX_NOTICE_DAYS, CONTRACT_MAX_REMINDER_DAYS, CONTRACT_RENEWALS, CONTRACT_TYPES } from "../../../shared/contract-status.mjs";
@@ -80,7 +82,8 @@ export function ContractForm({ contract = null, initialSupplierId = "", onSaved,
   const [issues, setIssues] = useState<FieldIssue[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
-  const [suppliers, setSuppliers] = useState<Option[] | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [suppliers, setSuppliers] = useState<SearchOption[] | null>([]);
   const [owners, setOwners] = useState<Person[] | null>([]);
   const [terms, setTerms] = useState<Option[] | null>([]);
   const workspace = useWorkspaceCurrency();
@@ -90,7 +93,7 @@ export function ContractForm({ contract = null, initialSupplierId = "", onSaved,
   useEffect(() => { setForm(initial); setIssues([]); setError(null); }, [initial]);
   useEffect(() => {
     apiJson<{ suppliers: Array<{ id: string; supplierName?: string; name?: string; supplierCode?: string }> }>("/api/master-data/suppliers")
-      .then(({ suppliers: rows }) => setSuppliers((rows || []).map((row) => ({ id: row.id, label: String(row.supplierName || row.name || row.id) }))))
+      .then(({ suppliers: rows }) => setSuppliers((rows || []).map((row) => ({ value: row.id, label: String(row.supplierName || row.name || row.id) }))))
       .catch(() => setSuppliers(null));
     apiJson<{ owners: Person[] }>("/api/master-data/supplier-owners")
       .then(({ owners: rows }) => setOwners(rows || []))
@@ -110,7 +113,7 @@ export function ContractForm({ contract = null, initialSupplierId = "", onSaved,
   const supplierOptions = useMemo(() => {
     const rows = suppliers || [];
     const current = contract?.supplier;
-    return current && !rows.some((row) => row.id === current.id) ? [...rows, { id: current.id, label: current.name }] : rows;
+    return current && !rows.some((row) => row.value === current.id) ? [...rows, { value: current.id, label: current.name }] : rows;
   }, [suppliers, contract]);
   const ownerOptions = useMemo(() => {
     const rows = owners || [];
@@ -165,160 +168,124 @@ export function ContractForm({ contract = null, initialSupplierId = "", onSaved,
     } catch (caught) {
       setIssues(fieldIssues(caught));
       setError(caught);
+      focusFirstInvalid(formRef.current);
     } finally {
       setSaving(false);
     }
   };
 
-  const label = (field: string, text: string, required = false) => (
-    <label htmlFor={`contract-${field}`} className="text-[13px] font-semibold" style={{ color: A.sub }}>
-      {t(text)}{required && <span className="ml-1 text-blue-600">*</span>}
-    </label>
-  );
-  const fieldError = (field: string) => {
+  const problem = (field: string) => {
     const issue = issueFor(field);
-    return issue ? <p id={`contract-error-${field}`} className="mt-1 text-xs text-red-600" data-testid={`contract-error-${field}`}>{fieldIssueText(issue, t)}</p> : null;
+    return issue ? fieldIssueText(issue, t) : undefined;
   };
-  const control = (field: keyof Form) => ({
-    id: `contract-${field}`,
-    value: form[field],
-    "aria-invalid": Boolean(issueFor(field)),
-    "aria-describedby": issueFor(field) ? `contract-error-${field}` : undefined,
-    style: inputStyle,
-  });
-  const hint = (text: string) => <p className="mt-1 text-[12px]" style={{ color: A.gray2 }}>{t(text)}</p>;
+  // Every control keeps the id the form's tests and labels know it by.
+  const control = (field: keyof Form) => ({ id: `contract-${field}`, value: form[field], style: inputStyle });
+  const fact = (name: string, value: string) => (
+    <div className="space-y-1.5">
+      <div className={fieldLabelClass} style={fieldLabelStyle}>{t(name)}</div>
+      <p className="py-2 text-[13px] leading-5" style={{ color: A.label }}>{value}</p>
+    </div>
+  );
 
   return (
-    <form noValidate data-testid="contract-form" onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-4">
+    <form ref={formRef} noValidate data-testid="contract-form" onSubmit={(event) => { event.preventDefault(); void save(); }} className="space-y-4">
       {/* A new contract's page already carries its title. */}
       {editing && <FormHeader title={`${t("Edit contract")} ${contract!.number}`} />}
 
-      <Card className="p-4 sm:p-5">
-        <h3 className="fc-section-title" style={{ color: A.label }}>{t("Terms")}</h3>
-        <div className="mt-4 grid gap-x-5 gap-y-4 sm:grid-cols-2">
+      <FormSection title={t("Terms")} quiet>
+        <div className={formGridClass}>
           <div className="sm:col-span-2">
-            {label("title", "Title", true)}
-            <input {...control("title")} maxLength={200} onChange={(event) => set("title", event.target.value)} />
-            {fieldError("title")}
+            <Field label={t("Title")} required error={problem("title")}>
+              <input {...control("title")} maxLength={200} onChange={(event) => set("title", event.target.value)} />
+            </Field>
           </div>
-          <div>
-            {label("externalReference", "Their reference")}
+          {/* An active contract keeps its supplier and type, so they are read here. */}
+          {locked ? fact("Supplier", contract?.supplier?.name || form.supplierId) : (
+            <SearchSelect
+              label={t("Supplier")}
+              required
+              placeholder={t("Choose a supplier")}
+              empty={t("Choose a supplier")}
+              value={form.supplierId}
+              options={supplierOptions}
+              onChange={(option) => set("supplierId", option?.value || "")}
+              error={problem("supplierId")}
+              hint={suppliers === null ? t("Could not load suppliers.") : undefined}
+              testId="contract-supplier"
+            />
+          )}
+          {locked ? fact("Type", t(TYPE_LABEL[form.type] || "Other")) : (
+            <Field label={t("Type")} required error={problem("type")}>
+              <select {...control("type")} onChange={(event) => set("type", event.target.value)}>
+                <option value="">{t("Choose a type")}</option>
+                {CONTRACT_TYPES.map((value) => <option key={value} value={value}>{t(TYPE_LABEL[value])}</option>)}
+              </select>
+            </Field>
+          )}
+          <Field label={t("Supplier's contract number")} error={problem("externalReference")}>
             <input {...control("externalReference")} maxLength={100} onChange={(event) => set("externalReference", event.target.value)} />
-            {hint("The number on the signed document.")}
-            {fieldError("externalReference")}
-          </div>
-          <div>
-            {label("type", "Type", true)}
-            <select {...control("type")} disabled={locked} onChange={(event) => set("type", event.target.value)}>
-              <option value="">{t("Choose a type")}</option>
-              {CONTRACT_TYPES.map((value) => <option key={value} value={value}>{t(TYPE_LABEL[value])}</option>)}
-            </select>
-            {fieldError("type")}
-          </div>
-          <div>
-            {label("supplierId", "Supplier", true)}
-            <select {...control("supplierId")} disabled={locked} onChange={(event) => set("supplierId", event.target.value)}>
-              <option value="">{t("Choose a supplier")}</option>
-              {supplierOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-            </select>
-            {suppliers === null && <p className="mt-1 text-xs text-amber-700">{t("Could not load suppliers.")}</p>}
-            {locked && hint("An active contract keeps its supplier and type. Renew it to change them.")}
-            {fieldError("supplierId")}
-          </div>
-          <div>
-            {label("ownerId", "Owner")}
-            <select {...control("ownerId")} onChange={(event) => set("ownerId", event.target.value)}>
-              <option value="">{t(editing ? "No owner" : "The supplier's business owner")}</option>
-              {ownerOptions.map((person) => <option key={person.id} value={person.id}>{person.name || person.id}</option>)}
-            </select>
-            {hint(owners === null ? "Could not load the workspace users. The owner defaults to the supplier's business owner." : "Gets the reminders on Today.")}
-            {fieldError("ownerId")}
-          </div>
-          <div>
-            {label("paymentTermsId", "Payment terms")}
+          </Field>
+          <Field label={t("Payment terms")} error={problem("paymentTermsId")} hint={terms === null ? t("Could not load the workspace payment terms.") : undefined}>
             <select {...control("paymentTermsId")} onChange={(event) => set("paymentTermsId", event.target.value)}>
               <option value="">{t("Not recorded")}</option>
               {termOptions.map((option) => <option key={option.id} value={option.id}>{option.label === option.id ? option.id : `${option.label} (${option.id})`}</option>)}
             </select>
-            {terms === null && <p className="mt-1 text-xs text-amber-700">{t("Could not load the workspace payment terms.")}</p>}
-            {fieldError("paymentTermsId")}
-          </div>
-        </div>
-      </Card>
-
-      <Card className="p-4 sm:p-5">
-        <h3 className="fc-section-title" style={{ color: A.label }}>{t("Dates and renewal")}</h3>
-        <div className="mt-4 grid gap-x-5 gap-y-4 sm:grid-cols-3">
-          <div>
-            {label("startDate", "Start date")}
-            <input {...control("startDate")} type="date" onChange={(event) => set("startDate", event.target.value)} />
-            {fieldError("startDate")}
-          </div>
-          <div>
-            {label("endDate", "End date")}
-            <input {...control("endDate")} type="date" onChange={(event) => set("endDate", event.target.value)} />
-            {hint("Leave empty for an open-ended contract.")}
-            {fieldError("endDate")}
-          </div>
-          {editing && locked && (
-            <div>
-              {label("signedOn", "Signed on")}
-              <input {...control("signedOn")} type="date" onChange={(event) => set("signedOn", event.target.value)} />
-              {fieldError("signedOn")}
-            </div>
+          </Field>
+          {valueHidden ? fact("Total value", t("Hidden for your role")) : (
+            <>
+              <Field label={t("Total value")} error={problem("totalValue")}>
+                <input {...control("totalValue")} inputMode="decimal" onChange={(event) => set("totalValue", event.target.value)} />
+              </Field>
+              <Field label={t("Currency")} error={problem("currency")}>
+                <select {...control("currency")} onChange={(event) => set("currency", event.target.value)}>
+                  <option value="">{t("Choose currency")}</option>
+                  {currencies.map((code) => <option key={code} value={code}>{code}</option>)}
+                </select>
+              </Field>
+            </>
           )}
-          <div>
-            {label("renewal", "Renewal")}
+        </div>
+      </FormSection>
+
+      <FormSection title={t("Dates and renewal")}>
+        <div className={formGridClass}>
+          <Field label={t("Start date")} error={problem("startDate")}>
+            <input {...control("startDate")} type="date" onChange={(event) => set("startDate", event.target.value)} />
+          </Field>
+          <Field label={t("End date")} error={problem("endDate")} hint={form.endDate ? undefined : t("Leave empty if there is none")}>
+            <input {...control("endDate")} type="date" onChange={(event) => set("endDate", event.target.value)} />
+          </Field>
+          {editing && locked && (
+            <Field label={t("Signed on")} error={problem("signedOn")}>
+              <input {...control("signedOn")} type="date" onChange={(event) => set("signedOn", event.target.value)} />
+            </Field>
+          )}
+          <Field label={t("Renewal")} error={problem("renewal")}>
             <select {...control("renewal")} onChange={(event) => set("renewal", event.target.value)}>
               {CONTRACT_RENEWALS.map((value) => <option key={value} value={value}>{t(RENEWAL_LABEL[value])}</option>)}
             </select>
-            {fieldError("renewal")}
-          </div>
+          </Field>
           {form.renewal === "automatic" && (
-            <div>
-              {label("noticeDays", "Notice period")}
+            <Field label={t("Notice (days before the end)")} error={problem("noticeDays")}>
               <input {...control("noticeDays")} type="number" min={0} max={CONTRACT_MAX_NOTICE_DAYS} step={1} onChange={(event) => set("noticeDays", event.target.value)} />
-              {hint("Days before the end date by which notice must be given.")}
-              {fieldError("noticeDays")}
-            </div>
+            </Field>
           )}
-          <div>
-            {label("reminderDays", "Remind me")}
+          <Field label={t("Owner")} error={problem("ownerId")} hint={owners === null ? t("Could not load the workspace users.") : undefined}>
+            <select {...control("ownerId")} onChange={(event) => set("ownerId", event.target.value)}>
+              <option value="">{t(editing ? "No owner" : "The supplier's business owner")}</option>
+              {ownerOptions.map((person) => <option key={person.id} value={person.id}>{person.name || person.id}</option>)}
+            </select>
+          </Field>
+          <Field label={t("Remind the owner (days before)")} error={problem("reminderDays")}>
             <input {...control("reminderDays")} type="number" min={0} max={CONTRACT_MAX_REMINDER_DAYS} step={1} onChange={(event) => set("reminderDays", event.target.value)} />
-            {hint("Days before the key date that it shows on Today and Ending soon.")}
-            {fieldError("reminderDays")}
+          </Field>
+          <div className="sm:col-span-2 lg:col-span-4">
+            <Field label={t("Notes")} error={problem("notes")}>
+              <textarea {...control("notes")} rows={3} maxLength={4000} onChange={(event) => set("notes", event.target.value)} />
+            </Field>
           </div>
         </div>
-      </Card>
-
-      <Card className="p-4 sm:p-5">
-        <h3 className="fc-section-title" style={{ color: A.label }}>{t("Value")}</h3>
-        {valueHidden ? (
-          <p className="mt-3 text-sm" style={{ color: A.sub }}>{t("Hidden for your role")}</p>
-        ) : (
-          <div className="mt-4 grid gap-x-5 gap-y-4 sm:grid-cols-3">
-            <div>
-              {label("currency", "Currency")}
-              <select {...control("currency")} onChange={(event) => set("currency", event.target.value)}>
-                <option value="">{t("Choose currency")}</option>
-                {currencies.map((code) => <option key={code} value={code}>{code}</option>)}
-              </select>
-              {fieldError("currency")}
-            </div>
-            <div>
-              {label("totalValue", "Total value")}
-              <input {...control("totalValue")} inputMode="decimal" onChange={(event) => set("totalValue", event.target.value)} />
-              {fieldError("totalValue")}
-            </div>
-          </div>
-        )}
-      </Card>
-
-      <Card className="p-4 sm:p-5">
-        {label("notes", "Notes")}
-        <textarea {...control("notes")} rows={3} maxLength={4000} onChange={(event) => set("notes", event.target.value)} />
-        {fieldError("notes")}
-      </Card>
+      </FormSection>
 
       <FormActionBar
         onCancel={onCancel}

@@ -69,10 +69,11 @@ test("a manager records a draft, activates it and adds the signed file; Ending s
   await page.getByTestId("supplier-contract-new").click();
   await expect(page).toHaveURL(new RegExp(`/app/contracts/new\\?supplierId=${supplierId}$`));
   await expect(page.getByTestId("page-title")).toHaveText("New contract");
-  await expect(page.locator("#contract-supplierId")).toHaveValue(supplierId);
+  // A short list of suppliers is a menu, a long one is typed: either shows the supplier.
+  await expect(page.getByTestId("contract-supplier")).toHaveValue(new RegExp(`${supplierId}|${stamp}`));
   await expect(page.locator("#contract-reminderDays")).toHaveValue("60");
   // The number on the signed document has a field; the contract's own comes with the save.
-  await expect(page.getByText("The number on the signed document.", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Supplier's contract number", { exact: true })).toBeVisible();
   // Notice days show only for a contract that renews automatically.
   await expect(page.locator("#contract-noticeDays")).toHaveCount(0);
   await page.locator("#contract-renewal").selectOption("automatic");
@@ -81,8 +82,10 @@ test("a manager records a draft, activates it and adds the signed file; Ending s
 
   // The server's field errors, in English.
   await page.getByTestId("contract-save").click();
-  await expect(page.getByTestId("contract-error-title")).toHaveText("Enter a title.");
-  await expect(page.getByTestId("contract-error-type")).toHaveText("Choose a contract type.");
+  await expect(page.locator("#contract-title-error")).toHaveText("Enter a title.");
+  await expect(page.locator("#contract-type-error")).toHaveText("Choose a contract type.");
+  // The first of them has the cursor.
+  await expect(page.locator("#contract-title")).toBeFocused();
   await page.locator("#contract-title").fill(title);
   await page.locator("#contract-externalReference").fill(`CP-${stamp}`);
   await page.locator("#contract-type").selectOption("purchase_agreement");
