@@ -10,7 +10,7 @@ import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { procurementApi } from "./procurementApi";
 import { ListPager, usePagedRows } from "./listPaging";
-import { matchResultOf, type MatchResult } from "./threeWayMatchResult";
+import { matchReason, matchResultOf, type MatchReasonLine, type MatchResult } from "./threeWayMatchResult";
 import type { ProcurementDocument } from "./procurementTypes";
 import { useI18n } from "../../i18n/I18n";
 import { formatLocaleAmount } from "../../lib/format";
@@ -60,7 +60,7 @@ const COPY = {
 // A match as the list reads it: the read model adds the supplier's invoice
 // number (invoiceNumber) and the receipt's GRN number (grnNumber), when
 // recorded, to the ids it links by.
-type MatchRow = ProcurementDocument & { grnNumber?: string };
+type MatchRow = ProcurementDocument & { grnNumber?: string; lines?: MatchReasonLine[] };
 
 // Each match reads as Matched, Pending or Variances by its match status
 // (matchResultOf): the cards and ?result= use the same rule, and a match
@@ -69,7 +69,7 @@ const RESULT_TONE: Record<MatchResult, StatusTone> = { matched: "success", pendi
 
 export function ThreeWayMatchListPage() {
   const copy = useWorkspaceCopy();
-  const { locale, language } = useI18n();
+  const { locale, language, formatNumber } = useI18n();
   const tr = (key: keyof typeof COPY) => COPY[key][language === "en-US" ? 0 : 1];
   const [rows, setRows] = useState<MatchRow[]>([]);
   const [state, setState] = useState<"loading" | "loaded" | "error">("loading");
@@ -160,7 +160,7 @@ export function ThreeWayMatchListPage() {
       </ListSearchCard>
 
       <ListCard title={tr("listTitle")} total={state === "loaded" ? shown.length : undefined} all={state === "loaded" ? rows.length : undefined} shown={paged.pageRows.length} testId="three-way-match-record-list">
-        {/* The match by its invoice number with the supplier under it, the PO
+        {/* The match by its invoice number with the supplier and what differs under it, the PO
             and receipt by theirs, the invoice amount, the variance and the
             status. The whole PO amount is not a column: an
             invoice may bill part of the order, and the match page compares
@@ -181,7 +181,8 @@ export function ThreeWayMatchListPage() {
               {state === "error" && <ListStateRow colSpan={5} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
               {state === "loaded" && shown.length === 0 && <ListStateRow colSpan={5} state="empty" title={tr("noMatch")} />}
               {state === "loaded" && paged.pageRows.map((row, index) => {
-                const reason = row.blockingReason || row.exceptionReason;
+                // What the lines differ by, while it waits on someone.
+                const reason = matchResultOf(row) === "matched" ? "" : matchReason(row.lines, { language, quantity: formatNumber, money: (value) => money(value, row.currency, locale) });
                 const variance = Number(row.varianceAmount || 0);
                 return (
                   <tr key={row.id} className={`${listRowClass} align-top`} style={listRowStyle(index, paged.pageRows.length)} data-testid="three-way-match-row">
@@ -189,6 +190,7 @@ export function ThreeWayMatchListPage() {
                       <RecordCell title={[invoiceOf(row), row.supplierName].filter(Boolean).join(" · ")} under={[row.supplierName || tr("noSupplier")]}>
                         <BusinessEntityLink entityType="three_way_match" entityId={row.id} className={tableLinkClass}>{invoiceOf(row)}</BusinessEntityLink>
                       </RecordCell>
+                      {reason && <div className="truncate text-xs" style={{ color: A.sub }} title={reason} data-testid="three-way-match-reason">{reason}</div>}
                     </td>
                     <td className={tdNowrapClass}>
                       <div className="flex flex-col gap-0.5 text-[12px]">
@@ -201,7 +203,6 @@ export function ThreeWayMatchListPage() {
                     <td className={tdNumericRightClass} style={{ color: variance && matchResultOf(row) === "variance" ? STATUS_TONE_COLORS.danger.color : A.sub }}>{variance ? money(row.varianceAmount, row.currency, locale) : "—"}</td>
                     <td className={tdNameClass}>
                       <StatusChip label={copy(row.matchStatus || row.status || "—")} tone={RESULT_TONE[matchResultOf(row)]} />
-                      {reason && <div className="mt-1 max-w-[200px] whitespace-normal xl:max-w-[260px] text-[11px] leading-4 text-amber-800">{copy(reason)}</div>}
                     </td>
                   </tr>
                 );
