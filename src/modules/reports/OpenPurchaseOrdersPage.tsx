@@ -211,7 +211,8 @@ export function OpenPurchaseOrdersPage() {
     {error ? <Card><ListStateBlock state="error" title={t(error)} onRetry={error === DATE_ERROR ? undefined : () => setRevision(value => value + 1)} /></Card>
       // The orders on screen stay there while a filter is applied to them.
       : !report ? <LoadingList figures={0} label={t('Loading report…')} testId="open-po-loading" /> : <div className={`space-y-3 transition-opacity duration-200 ${loading ? 'opacity-60' : ''}`} aria-busy={loading} data-testid="open-po-figures">
-      {report.dueWindows.some(window => window.orders > 0) && <DueStrip title={t('Open orders by due date')} windows={report.dueWindows} chosen={due} name={key => t(DUE_NAMES[key] || key)} format={value => count.format(value)} onChoose={chooseDue} />}
+      {/* Also with no open order, while a part is chosen: the strip says what narrows the list. */}
+      {(due || report.dueWindows.some(window => window.orders > 0)) && <DueStrip title={t('Open orders by due date')} windows={report.dueWindows} chosen={due} name={key => t(DUE_NAMES[key] || key)} format={value => count.format(value)} onChoose={chooseDue} />}
       <ListCard
         title={t('Open purchase orders')}
         left={<div className="flex rounded-lg p-0.5" style={{ background: A.gray5 }} role="group" aria-label={t('Order scope')}>{SCOPES.filter(([key]) => key !== 'incomplete' || report.missingData > 0 || scope === 'incomplete').map(([key, label]) => { const active = scope === key || (key === 'open' && scope === 'overdue'); return <button key={key} type="button" aria-pressed={active} onClick={() => choose(key)} className="whitespace-nowrap rounded-md px-3 py-1 text-xs font-medium transition-colors" style={active ? { background: A.white, color: A.label, boxShadow: '0 1px 3px rgba(0,0,0,0.1)' } : { color: A.sub }}>{t(label)}{key === 'incomplete' ? ` ${count.format(report.missingData)}` : ''}</button>; })}</div>}
