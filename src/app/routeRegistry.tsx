@@ -1075,18 +1075,20 @@ const declaredAppRoutes: AppRouteDefinition[] = [
     viewId: "risks",
     order: 45,
   }),
-  page({
+  // An order's records are on its own page now (legacyRouteRedirects).
+  {
     id: "sales:evidence",
     path: "/app/sales/evidence",
     moduleId: "sales",
     moduleLabel: "销售管理",
     label: "订单证据链",
-    description: "查看销售订单的跨单据关联。",
     parentId: "sales",
     pageType: "analysis",
-    viewId: "evidence",
+    showInSidebar: false,
+    showInModuleNav: false,
+    showInBreadcrumb: true,
     order: 46,
-  }),
+  },
   {
     id: "sales:order-detail",
     path: "/app/sales/orders/:id",
@@ -2436,6 +2438,8 @@ export function redirectTargetForPath(
     !route.canonicalReplacement
   )
     return null;
+  const opened = route.canonicalOpens && new URLSearchParams(search).get(route.canonicalOpens.by);
+  if (opened) return routeById(route.canonicalOpens!.to)?.path.replace(/:\w+/, encodeURIComponent(opened)) ?? null;
   const destination = routeById(route.canonicalReplacement);
   if (!destination) return null;
   const params = routeParamsForPath(route, pathname) || {};

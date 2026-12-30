@@ -61,6 +61,7 @@ export type RouteAuthorityMetadata = {
   // Query string a redirect uses instead of the visited one.
   canonicalSearch?: string;
   canonicalKeeps?: string;
+  canonicalOpens?: { by: string; to: string };
   knownLimitations?: string;
 };
 

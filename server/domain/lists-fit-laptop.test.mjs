@@ -95,19 +95,13 @@ test('supplier prices, orders to receive and print templates fit it, and a list 
   assert.match(read('src/modules/finance/CreditScreens.tsx'), /<NothingYet title=\{title\} detail=\{detail\} testId="no-credits-yet">/)
 })
 
-test('sales orders, shipments and order evidence fit the same window, and evidence opens under its row', () => {
+test('sales orders, shipments and their records fit the same window', () => {
   const lists = read('src/modules/sales/OutboundWorkbench.tsx')
   // The two lists, an order's lines, and the tables of its and a shipment's records.
   assert.equal((lists.match(/<table className=\{`w-full min-w-\[600px\]/g) || []).length, 4)
   assert.equal((lists.match(/w-\[40%\] min-w-\[156px\] max-w-0`\}>\s+(?:<div className="flex items-center">\s+\{bulk\.tick\(row\)\}\s+)?<RecordCell/g) || []).length, 2)
   // A column with nothing in any row is left out of a record's table.
   assert.match(lists, /const kept = headers\.map\(\(_, j\) => j\)\.filter\(\(j\) => !\(quiet\.includes\(j\)/)
-  const evidence = read('src/modules/sales/Page.tsx')
-  assert.match(evidence, /<table className=\{`w-full min-w-\[600px\]/)
-  assert.match(evidence, /<Reveal open=\{open\}><div className="px-4 pb-4 pt-1">\{panel\}<\/div><\/Reveal>/)
-  assert.doesNotMatch(evidence, /rowActionClass\.primary/)
-  // One list of records, with no box around each.
-  assert.doesNotMatch(read('src/components/evidence/EvidenceGraphPanel.tsx'), /<Card|SectionHeader/)
 })
 
 test('a click anywhere on a list row opens its record, and leaves the row\'s own buttons and selected text alone', () => {

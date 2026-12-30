@@ -169,54 +169,13 @@ test('sales risk and evidence views translate system reasons and preserve custom
   await expect(page.getByTestId('delivery-risk-reorder-SO-TEST')).toBeVisible();
   await expect(page.getByTestId('delivery-risk-reserve-SO-TEST')).toHaveCount(0);
   await expectEnglish(page);
-  await page.goto('/app/sales/evidence');
-  await expect(page.locator('tbody')).toContainText('Shortage risk');
-  await expect(page.getByRole('row', { name: /SO-SHIPPED/ })).toContainText('Fulfilled');
-  await expect(page.locator('tbody')).not.toContainText('Completed');
-  // The evidence opens under its row, and closes the same way.
-  await page.route('**/api/evidence-graph/sales-order/SO-TEST', route => route.fulfill({ json: {
-    anchor: { id: 'SO-TEST', type: 'sales_order', label: 'SO-TEST', summary: '' },
-    nodes: [
-      { id: 'SO-TEST', type: 'sales_order', label: 'SO-TEST' },
-      { id: 'ship-1', type: 'shipment', label: 'DN-202612-0007', status: 'ready', route: '/app/sales/shipments/ship-1' },
-      { id: 'ar-1', type: 'customer_invoice', label: 'INV-202612-0003', status: 'to_be_paid', route: '/app/sales/invoices/ar-1' },
-      { id: 'ITEM-1', type: 'item', label: 'Control module', status: 'active' },
-      { id: 'ITEM-1', type: 'inventory_item', label: 'Control module', status: '低库存', route: '/app/inventory/items/ITEM-1' },
-      // An order of many lines: one line an item, the first eight at once.
-      ...Array.from({ length: 11 }, (_, index) => [{ id: `PART-${index}`, type: 'item', label: `Part ${index}`, status: 'active' }, { id: `PART-${index}`, type: 'inventory_item', label: `Part ${index}`, status: 'active', route: `/app/inventory/items/PART-${index}` }]).flat(),
-    ],
-    riskSignals: [
-      { label: '阻塞', severity: 'high', summary: 'SO-TEST 需要复核。', affectedNodes: ['SO-TEST'] },
-      { label: '低库存', severity: 'medium', summary: 'Control module 需要复核。', affectedNodes: ['ITEM-1'] },
-    ],
-    dataLimitations: ['inventory_scoped_to_reader_warehouses'],
-  } }));
-  await page.getByTestId('evidence-row-SO-TEST').getByText('Shortage risk').click();
-  await expect(page).toHaveURL(/orderId=SO-TEST/);
-  const evidence = page.getByTestId('evidence-detail-SO-TEST');
-  // The item's warning is on its line, so it is not said again above the list.
-  await expect(evidence.getByTestId('evidence-risk-signal')).toHaveText('Blocked · SO-TEST needs review.');
-  const lines = evidence.getByTestId('evidence-records').getByRole('listitem');
-  await expect(lines).toHaveCount(8);
-  // What it was shipped and invoiced with, then the item at risk, then the rest.
-  await expect(lines.nth(0)).toHaveText('ShipmentDN-202612-0007Ready to post');
-  await expect(lines.nth(1)).toHaveText('Customer invoiceINV-202612-0003To be paid');
-  await expect(lines.nth(2)).toHaveText('ItemControl moduleLow stock');
-  await expect(lines.nth(3)).toHaveText('ItemPart 0');
-  await expect(evidence.getByRole('link', { name: 'DN-202612-0007', exact: true })).toHaveAttribute('href', /^\/app\/sales\/shipments\/ship-1\?returnTo=/);
-  await evidence.getByRole('button', { name: 'Show all 14', exact: true }).click();
-  await expect(lines).toHaveCount(14);
-  await expect(evidence.getByTestId('evidence-show-all')).toHaveCount(0);
-  await expect(evidence.getByRole('link', { name: 'Control module', exact: true })).toHaveAttribute('href', /^\/app\/inventory\/items\/ITEM-1\?returnTo=/);
-  await expect(evidence).toContainText('Inventory covers only the warehouses you can see.');
-  await expectEnglish(page);
-  await page.getByTestId('evidence-open-SO-TEST').click();
-  await expect(page.getByTestId('evidence-graph-panel')).toHaveCount(0);
-  await expect(page).not.toHaveURL(/orderId=/);
+  // The old evidence address opens the order it named.
+  await page.goto('/app/sales/evidence?orderId=SO-TEST');
+  await expect(page).toHaveURL(/\/app\/sales\/orders\/SO-TEST$/);
+  await page.goto('/app/sales/risks');
   customerName = '示例客户';
   await page.reload();
-  await expect(page.locator('tbody')).toContainText('示例客户');
-  await expect(page.locator('tbody')).toContainText('Shortage risk');
+  await expect(page.getByTestId('delivery-risk-rows')).toContainText('示例客户');
 });
 
 for (const financeEnabled of [false, true]) {

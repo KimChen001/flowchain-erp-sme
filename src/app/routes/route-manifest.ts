@@ -35,7 +35,7 @@ export const routeClassificationIds: Record<RouteClassification, Set<string>> = 
     inventory inventory:stock inventory:movements
     inventory:reorder inventory:demand inventory:lots inventory:serials inventory:bins
     inventory:exceptions
-    sales sales:orders sales:shipments sales:risks sales:evidence sales:order-detail
+    sales sales:orders sales:shipments sales:risks sales:order-detail
     sales:invoices sales:invoice-detail sales:invoice-document
     reports reports:overview reports:procurement reports:sales
     reports:inventory reports:finance reports:suppliers reports:library
@@ -88,7 +88,7 @@ export const routeClassificationIds: Record<RouteClassification, Set<string>> = 
     finance:customer-invoices finance:customer-invoice-new
     finance:customer-invoice-detail
     procurement:contracts
-    inventory:warnings
+    inventory:warnings sales:evidence
   `),
 };
 
@@ -139,12 +139,13 @@ const primaryNavigation: Record<
 
 // Retired routes that moved. A stored link, a typed URL or a navigation by
 // the old id lands on the replacement; `search` replaces the query string,
-// but a link's own value for the parameter `keeps` names stays.
+// but a link's own value for the parameter `keeps` names stays. A link that
+// names a record in the parameter `opens.by` lands on that record's page.
 // Supplier invoices ("bills") moved under Purchasing and customer invoices
 // under Sales on 2026-10-03 (docs/bills-invoices-and-accounting-handoff.md).
 export const legacyRouteRedirects: Record<
   string,
-  { to: string; search?: string; keeps?: string }
+  { to: string; search?: string; keeps?: string; opens?: { by: string; to: string } }
 > = {
   imports: { to: "master-data:import" },
   "procurement:invoices": { to: "procurement:bills" },
@@ -162,6 +163,9 @@ export const legacyRouteRedirects: Record<
   // The warnings were the balances again, fewer of them: a filter there since
   // 2026-12-30.
   "inventory:warnings": { to: "inventory:stock", search: "signal=attention", keeps: "signal" },
+  // An order's evidence was its items, shipments and invoices, which its own
+  // page shows: retired 2026-12-30.
+  "sales:evidence": { to: "sales:orders", opens: { by: "orderId", to: "sales:order-detail" } },
 };
 
 // Bill and invoice pages anyone with the read permission can open; recording,
@@ -643,6 +647,7 @@ export function authorityForRoute(
     canonicalReplacement: legacyRouteRedirects[route.id]?.to,
     canonicalSearch: legacyRouteRedirects[route.id]?.search,
     canonicalKeeps: legacyRouteRedirects[route.id]?.keeps,
+    canonicalOpens: legacyRouteRedirects[route.id]?.opens,
     knownLimitations: limitationFor(route, classification),
   };
 }

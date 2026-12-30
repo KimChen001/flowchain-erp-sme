@@ -42,10 +42,10 @@ export const operationsEnglish: Record<string, string> = {
   '预计总额': 'Estimated total', '张': 'requests', '暂无采购申请': 'No purchase requests', '申请编号': 'Request number',
   '提交': 'Submit', '批准': 'Approve', '撤回': 'Withdraw', '生成采购订单': 'Create purchase order',
   '运营部': 'Operations', '采购部': 'Purchasing', '财务部': 'Finance', '销售部': 'Sales', '仓储部': 'Warehousing',
-  '当前工作区缺少完整库存分配记录': 'Complete inventory allocation records are unavailable in this workspace',
-  '当前工作区缺少完整采购订单关联': 'Complete purchase order links are unavailable in this workspace',
-  '当前工作区缺少完整收货记录': 'Complete receiving records are unavailable in this workspace',
-  '当前工作区缺少完整供应商风险记录': 'Complete supplier risk records are unavailable in this workspace',
+ 
+ 
+ 
+ 
   '当前数据范围有限，需人工复核': 'Data coverage is limited; manual review is required',
   '未找到对应记录': 'Record not found', '尚未关联权威库存可用量': 'Stock on hand is not counted here',
   '尚未关联采购在途与供应商交付承诺': 'Incoming purchases are not counted here',
@@ -55,7 +55,7 @@ export const operationsEnglish: Record<string, string> = {
   '查看当前工作区全部订单': 'View all workspace orders', '缺口数量': 'Shortage quantity',
   '查看影响交付承诺的订单': 'View orders affecting delivery commitments', '已预留数量': 'Reserved quantity',
   '查看库存分配证据': 'View inventory allocation evidence', '正在读取销售订单…': 'Loading customer orders…',
-  '当前工作区暂无销售订单记录。后续可通过订单导入或业务数据接入生成销售订单视图。': 'No customer orders in this workspace. Import orders or connect business data to get started.',
+ 
   '销售订单列表': 'Customer orders', '条': 'records', '销售订单号': 'Customer order number', '订单数量': 'Order quantity',
   '缺口': 'Shortage', '承诺交期': 'Promised date', '交付风险查询': 'Shipment risk review',
   '条风险订单': 'orders at risk', '风险': 'Risk', '风险原因': 'Risk reason', '数据限制：': 'Note: ',
@@ -73,12 +73,12 @@ export const operationsEnglish: Record<string, string> = {
   '订单读取：已进入当前工作区视图': 'Order loaded into the current workspace view',
   '库存复核：根据可承诺量和在途采购判断': 'Inventory review uses available-to-promise quantities and incoming purchases',
   '后续动作：负责人确认后进入业务流程': 'Next actions enter the business workflow after owner confirmation',
-  '当前暂未读取到完整证据链，请返回销售订单列表或切换业务对象后重试。': 'The complete evidence chain is unavailable. Return to customer orders or select another record and try again.',
+ 
   '工作区关联摘要': 'Workspace relationship summary', '销售订单：': 'Customer order: ', 'SKU库存：': 'SKU inventory: ',
   '· 已预留': ' · Reserved ', '· 缺口': ' · Shortage ', '采购订单：': 'Purchase order: ', '供应商：': 'Supplier: ', '收货单：': 'Receipt: ',
   '发票财务：按当前采购和收货记录人工追溯': 'Invoice and finance: trace manually using current purchase and receiving records',
   '异常工单：': 'Exception cases: ', '当前仅显示工作区内可追溯的关联摘要，需人工复核。': 'This summary shows traceable workspace relationships and requires manual review.',
-  '订单证据查询': 'Order evidence review', '选择销售订单后读取其真实关联记录、风险信号和数据限制。': 'Select a sales order to review its linked records, risk signals, and data limitations.',
+ 
   '已选择': 'Selected', '请选择一条销售订单读取证据。页面只展示当前工作区能够核验的关联记录、风险信号和数据限制。': 'Select a sales order to load evidence. Only verifiable workspace records, risk signals, and data limitations are shown.',
   '等待收货': 'Awaiting receipt', '等待发票': 'Awaiting invoice', '生成内部差异说明草稿': 'Draft an internal variance explanation',
   '来源确认': 'Source confirmation', '来源待补齐': 'Source missing', 'PO 已建立': 'PO created',

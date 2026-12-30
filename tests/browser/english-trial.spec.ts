@@ -32,9 +32,6 @@ const ROUTES = [
   "/app/inventory/adjustments",
   "/app/inventory/adjustments/new",
   "/app/sales/risks",
-  // Without an order selected: the evidence graph of an order carries the
-  // server's Chinese risk summaries (docs/interface-language-policy.md).
-  "/app/sales/evidence",
   "/app/sales/invoices",
   "/app/finance/overview",
   "/app/finance/payables",
@@ -218,20 +215,6 @@ test.describe("sales delivery risks with the trial orders", () => {
     await expect(page.getByRole("link", { name: /^Sales orders: / })).toHaveCount(0);
     await expectEnglish(page);
 
-    await page.goto("/app/sales/evidence");
-    await settle(page);
-    const evidenceRow = page.getByRole("row", { name: /LOCAL-TRIAL-SO-102/ });
-    await expect(evidenceRow).toContainText("Lakeside Outfitters");
-    await expect(evidenceRow).toContainText("Shortage risk");
-    await expect(evidenceRow).toContainText("Blocked");
-    await expect(page.getByRole("row", { name: /LOCAL-TRIAL-SO-101/ })).toContainText("Flow Controller and 2 more");
-    await expectEnglish(page);
-    // A shipped order reads "Fulfilled", as on the sales order list and detail.
-    await page.getByLabel("Status filter").selectOption("fulfilled");
-    await settle(page);
-    await expect(page.locator("tbody").getByText("Fulfilled", { exact: true }).first()).toBeVisible();
-    await expect(page.locator("tbody")).not.toContainText("Completed");
-
     // The sales order list: one status per order, with its amount and promised date.
     await page.goto("/app/sales/orders?search=LOCAL-TRIAL-SO-10");
     await settle(page);
@@ -265,14 +248,6 @@ test.describe("sales delivery risks with the trial orders", () => {
     await page.getByTestId("delivery-risk-open-LOCAL-TRIAL-SO-102").click();
     await expect(onHold).toContainText("订单已暂停。");
     await expect(page.locator("main").first()).not.toContainText(/Unnamed customer|Blocked|and 2 more/);
-
-    await page.goto("/app/sales/evidence");
-    await settle(page);
-    await expect(page.getByRole("row", { name: /LOCAL-TRIAL-SO-102/ })).toContainText("缺货风险");
-    await page.getByLabel("状态筛选").selectOption("fulfilled");
-    await settle(page);
-    await expect(page.locator("tbody").getByText("已履约", { exact: true }).first()).toBeVisible();
-    await expect(page.locator("tbody")).not.toContainText("已完成");
 
     await page.goto("/app/sales/orders?search=LOCAL-TRIAL-SO-10");
     await settle(page);

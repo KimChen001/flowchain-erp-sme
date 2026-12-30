@@ -3,31 +3,19 @@ import { useI18n } from "../../i18n/I18n";
 import { salesDemandEnglish } from "./salesDemandCopy";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { ApiError, apiJson } from "../../lib/api-client";
+import { apiJson } from "../../lib/api-client";
 import { formatCalendarDay } from "../../lib/format";
 import { unitLabel } from "../../i18n/unitLabels";
-import { A, Card, Field, SectionHeader, inputStyle } from "../../components/ui";
-import EvidenceGraphPanel, { type EvidenceGraphResponse, type EvidenceNavigate } from "../../components/evidence/EvidenceGraphPanel";
+import { A, SectionHeader } from "../../components/ui";
 import { Reveal } from "../../components/motion/Motion";
 import { ReturnList } from "../inventory/returns/ReturnLists";
-import { Link, Navigate, useLocation, useSearchParams } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ListCard, ListSearchCard, ListStateBlock, ListStateRow, NothingYet, RecordCell, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { ListCard, ListStateBlock, NothingYet, listButtonClass } from "../../components/ui/listLayout";
 import { ListPager } from "../procurement/listPaging";
-import {
-  tableBodyTextClass,
-  tableLinkClass,
-  tdNumericRightClass,
-  thRightClass,
-  tableScrollClass,
-  tdNameClass,
-  tdNowrapClass,
-  thClass,
-} from "../../components/ui/workbenchTable";
 import OutboundWorkbench from "./OutboundWorkbench";
 import { coverParts, needsOrdering, type OrderCover } from "./shortageCover";
 
-const RESTRICTED_GRAPH = "evidence.restricted";
 const LOAD_ERROR = "当前未读取到销售订单记录，请检查工作区数据或刷新后重试。";
 
 type SalesOrder = {
@@ -87,19 +75,8 @@ function riskLines(order: SalesOrder) {
   return { shown: shown.slice(0, RISK_LINES), more: Math.max(0, lines.length - Math.min(shown.length, RISK_LINES)), short: short.length, of: lines.length };
 }
 
-type FocusTarget = {
-  entityType: string;
-  entityId: string;
-  entityLabel?: string;
-} | null;
-
-type SalesView = "orders" | "risks" | "evidence";
-
 type SalesDemandPageProps = {
-  initialView?: "risks" | "evidence" | string;
-  focus?: FocusTarget;
-  onNavigate?: EvidenceNavigate;
-  onOpenAi?: () => void;
+  initialView?: string;
 };
 
 const riskColor: Record<string, string> = {
@@ -109,28 +86,7 @@ const riskColor: Record<string, string> = {
   low: A.green,
 };
 
-// Brand tones for the risk levels; order status labels use statusToneOf.
-const RISK_TONE: Record<string, StatusTone> = { blocked: "danger", high: "danger", medium: "warning", low: "neutral" };
-// Fifty orders a page, as the sales order list and the purchase order list
-// show, so the same orders read the same number of pages on each.
-const EVIDENCE_PAGE_SIZE = 50;
 const RISK_PAGE_SIZE = 25;
-
-// The statuses the read API gives an order, by their code (status, and the
-// orderStatus the list filter sends); the label is translated where it is
-// shown. A shipped order is "Fulfilled" / 已履约, the word the sales order list
-// and detail use, not the read API's 已完成 ("Completed").
-const ORDER_STATUS_LABELS: Record<string, string> = {
-  "shortage_risk": "缺货风险",
-  "ready_to_ship": "可发货",
-  "partially_fulfilled": "部分履约",
-  "fulfilled": "已履约",
-  "closed": "已关闭",
-  "cancelled": "已取消",
-  "draft": "草稿",
-  "confirmed": "已确认",
-  "on_hold": "已暂停",
-};
 
 // The risk reason by level, in plain words; another reason is shown as sent.
 function riskReason(order: SalesOrder, say: (english: string, chinese: string) => string, copy: (label: string) => string) {
@@ -169,11 +125,6 @@ function useSalesCopy() {
     return { copy, say, customerLabel, itemLabel, itemParts };
   }, [language]);
 }
-
-// An order's status as shown: by its code when the page knows it, else the
-// read API's label as sent. Both are translated where they are shown.
-const orderStatusLabel = (order: Pick<SalesOrder, "status" | "statusLabel">) =>
-  (order.status && ORDER_STATUS_LABELS[order.status]) || order.statusLabel;
 
 // An order is named by its document number; its stored id is never shown.
 const orderNumberOf = (order: Pick<SalesOrder, "orderNumber" | "salesOrderId">) => order.orderNumber || order.salesOrderId;
@@ -217,70 +168,13 @@ function useOrderPage(filters: Record<string, string>, page: number, pageSize: n
   return { ...state, pages: Math.max(1, Math.ceil(state.total / pageSize)), retry: () => setAttempt((value) => value + 1) };
 }
 
-// A typed value, once typing pauses, so a search reads the server once.
-function useSettled(value: string, delay = 300) {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return settled;
-}
-
-function viewFromInitial(initialView?: string): SalesView {
-  if (initialView === "evidence") return "evidence";
-  if (initialView === "risks") return "risks";
-  return "orders";
-}
-
-export default function SalesDemandPage(props: SalesDemandPageProps) {
+export default function SalesDemandPage({ initialView }: SalesDemandPageProps) {
   const location = useLocation();
   if (location.pathname === "/app/sales/orders" || location.pathname === "/app/sales/orders/new" || /^\/app\/sales\/orders\/[^/]+$/.test(location.pathname) || /^\/app\/sales\/shipments(\/[^/]+)?$/.test(location.pathname)) return <OutboundWorkbench />;
-  if (props.initialView === "returns-new") return <Navigate to="/app/inventory/returns/requests/new?type=customer_return" replace />;
-  if (props.initialView === "returns") return <ReturnList kind="requests" only="customer_return" />;
+  if (initialView === "returns-new") return <Navigate to="/app/inventory/returns/requests/new?type=customer_return" replace />;
+  if (initialView === "returns") return <ReturnList kind="requests" only="customer_return" />;
   // The order list is the sales order workbench list, read a page at a time.
-  if (viewFromInitial(props.initialView) === "orders") return <OutboundWorkbench />;
-  return <SalesDemandCore {...props} />;
-}
-
-function SalesDemandCore({ initialView, focus }: SalesDemandPageProps) {
-  const view = viewFromInitial(initialView);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedOrderId, setSelectedOrderId] = useState(() => searchParams.get("orderId") || "");
-
-  useEffect(() => {
-    if (view !== "evidence" || focus?.entityId) return;
-    const orderId = searchParams.get("orderId") || "";
-    if (orderId !== selectedOrderId) setSelectedOrderId(orderId);
-  }, [focus?.entityId, searchParams, selectedOrderId, view]);
-
-  function selectEvidenceOrder(orderId: string) {
-    setSelectedOrderId(orderId);
-    const next = new URLSearchParams(searchParams);
-    if (orderId) next.set("orderId", orderId);
-    else next.delete("orderId");
-    setSearchParams(next, { replace: true });
-  }
-
-  // A sales order in focus is chosen; an item in focus chooses the latest
-  // order for it.
-  useEffect(() => {
-    if (!focus?.entityId) return;
-    if (focus.entityType === "sales_order" || focus.entityType === "customer_order") {
-      setSelectedOrderId(focus.entityId);
-      return;
-    }
-    if (focus.entityType === "inventory_item" || focus.entityType === "item" || focus.entityType === "sku") {
-      let alive = true;
-      apiJson<{ orders?: SalesOrder[] }>(`/api/sales-demand/orders?sku=${encodeURIComponent(focus.entityId)}&limit=1`)
-        .then((payload) => { const related = payload.orders?.[0]; if (alive && related) setSelectedOrderId(related.salesOrderId); })
-        .catch(() => {});
-      return () => { alive = false; };
-    }
-  }, [focus?.entityId, focus?.entityType]);
-
-  if (view === "evidence") return <EvidenceChainView selectedOrderId={selectedOrderId} onSelectOrder={selectEvidenceOrder} />;
-  return <RiskView />;
+  return initialView === "risks" ? <RiskView /> : <OutboundWorkbench />;
 }
 
 // One order at risk: a line with what is short and when it was promised, which
@@ -365,7 +259,6 @@ function RiskOrder({ order, open, onToggle }: { order: SalesOrder; open: boolean
             {cover.value?.canReserve && <Link to={`/app/sales/orders/${encodeURIComponent(id)}?step=reserve`} className={listButtonClass.primary} data-testid={`delivery-risk-reserve-${id}`}>{say("Reserve stock", "预留库存")}</Link>}
             <Link to={`/app/sales/orders/${encodeURIComponent(order.salesOrderId)}`} className={listButtonClass.secondary}>{more > 0 ? say(`View order, ${more} more ${more === 1 ? "line" : "lines"}`, `查看订单（还有 ${more} 行）`) : copy("查看订单")}</Link>
             {asks && cover.state !== "loading" && needsOrdering(cover.value) && <Link to="/app/inventory/reorder" className={listButtonClass.secondary} data-testid={`delivery-risk-reorder-${order.salesOrderId}`}>{say("Reorder list", "补货清单")}</Link>}
-            <Link to={`/app/sales/evidence?orderId=${encodeURIComponent(order.salesOrderId)}`} className={listButtonClass.secondary}>{copy("查看证据")}</Link>
           </div>
         </div>
       </Reveal>
@@ -399,204 +292,5 @@ function RiskView() {
         )}
       {risks.pages > 1 && <ListPager page={Math.min(page, risks.pages)} pageSize={RISK_PAGE_SIZE} total={risks.total} onPage={setPage} testId="sales-demand-pager" />}
     </ListCard>
-  );
-}
-
-function EvidenceChainView({
-  selectedOrderId,
-  onSelectOrder,
-}: {
-  selectedOrderId: string;
-  onSelectOrder: (orderId: string) => void;
-}) {
-  const { copy, say, customerLabel, itemLabel, itemParts } = useSalesCopy();
-  const qty = useQty();
-  const [graph, setGraph] = useState<EvidenceGraphResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const { t } = useI18n();
-  const [query, setQuery] = useState("");
-  const [risk, setRisk] = useState("");
-  const [status, setStatus] = useState("");
-  const [page, setPage] = useState(1);
-  // The list is searched, filtered and read a page at a time on the server,
-  // so every order in the workspace can be reached, however many there are.
-  const search = useSettled(query.trim());
-  const list = useOrderPage({ q: search, risk, orderStatus: status }, page, EVIDENCE_PAGE_SIZE, true);
-  // The rows opened since the page was read: a closed one stays, shut, so it
-  // can close the way it opened.
-  const [opened, setOpened] = useState<Record<string, true>>({});
-  const current = Math.min(page, list.pages);
-  // The chosen order: from the page when it is there, else read by itself.
-  const [chosenOrder, setChosenOrder] = useState<SalesOrder | null>(null);
-  const selectedOrder = list.orders.find((order) => order.salesOrderId === selectedOrderId) || (chosenOrder?.salesOrderId === selectedOrderId ? chosenOrder : null);
-  const selectedNumber = selectedOrder ? orderNumberOf(selectedOrder) : "";
-  // A 403 means the reader's role cannot open this record's evidence chain;
-  // it is translated when shown so a language change applies to it.
-  const graphError = (reason: unknown) => reason instanceof ApiError && reason.status === 403
-    ? RESTRICTED_GRAPH
-    : "当前暂未读取到完整证据链，请返回销售订单列表或切换业务对象后重试。";
-
-  useEffect(() => {
-    if (!selectedOrderId || list.orders.some((order) => order.salesOrderId === selectedOrderId)) return;
-    let alive = true;
-    apiJson<{ order?: SalesOrder }>(`/api/sales-demand/orders/${encodeURIComponent(selectedOrderId)}`)
-      .then((payload) => { if (alive) setChosenOrder(payload.order || null); })
-      .catch(() => { if (alive) setChosenOrder(null); });
-    return () => { alive = false; };
-  }, [selectedOrderId, list.orders]);
-
-  useEffect(() => {
-    if (!selectedOrderId) {
-      setGraph(null);
-      setError("");
-      return;
-    }
-    let alive = true;
-    setLoading(true);
-    setError("");
-    apiJson<EvidenceGraphResponse>(`/api/evidence-graph/sales-order/${encodeURIComponent(selectedOrderId)}`)
-      .then((payload) => {
-        if (!alive) return;
-        setGraph(payload);
-      })
-      .catch((reason) => {
-        if (!alive) return;
-        setGraph(null);
-        setError(graphError(reason));
-      })
-      .finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
-  }, [selectedOrderId]);
-
-  function retry() {
-    if (!selectedOrderId) return;
-    setGraph(null);
-    setError("");
-    setLoading(true);
-    apiJson<EvidenceGraphResponse>(`/api/evidence-graph/sales-order/${encodeURIComponent(selectedOrderId)}`)
-      .then(setGraph)
-      .catch((reason) => setError(graphError(reason)))
-      .finally(() => setLoading(false));
-  }
-
-  const reset = () => { setQuery(""); setRisk(""); setStatus(""); setPage(1); };
-  const toggle = (orderId: string) => onSelectOrder(orderId === selectedOrderId ? "" : orderId);
-  const clickRow = (event: React.MouseEvent, orderId: string) => {
-    if ((event.target as HTMLElement).closest("a, button") || window.getSelection()?.toString()) return;
-    event.stopPropagation();
-    toggle(orderId);
-  };
-  useEffect(() => { if (selectedOrderId) setOpened((before) => ({ ...before, [selectedOrderId]: true })); }, [selectedOrderId]);
-  const panel = <EvidenceGraphPanel graph={graph} loading={loading} error={error === RESTRICTED_GRAPH ? t("evidence.restricted") : copy(error)} onRetry={retry} />;
-  // An order opened from another page may not be on this page of the list.
-  const elsewhere = Boolean(selectedOrderId) && !list.loading && !list.orders.some((order) => order.salesOrderId === selectedOrderId);
-  // A new search starts again from the first page.
-  useEffect(() => { setPage(1); }, [search]);
-
-  return (
-    <div className="space-y-5">
-      {elsewhere && (
-        <Card className="p-4" data-testid="evidence-elsewhere">
-          <div className="mb-1 flex items-center justify-between gap-3">
-            <div className="min-w-0 text-sm">
-              <EntityLink kind="sales_order" id={selectedOrderId}>{selectedNumber || copy("销售订单")}</EntityLink>
-              {selectedOrder && <span className="ml-2 text-xs" style={{ color: A.sub }}>{customerLabel(selectedOrder)}</span>}
-            </div>
-            <button type="button" onClick={() => onSelectOrder("")} className={listButtonClass.secondary}>{say("Close", "关闭")}</button>
-          </div>
-          {panel}
-        </Card>
-      )}
-
-      <ListSearchCard
-        title={copy("订单证据查询")}
-        subtitle={copy("选择销售订单后读取其真实关联记录、风险信号和数据限制。")}
-        activeFilters={[risk, status].filter(Boolean).length}
-        actions={<ResetButton onClick={reset} />}
-      >
-        <Field label={say("Search", "搜索")}>
-          <input aria-label={say("Search sales orders", "搜索销售订单")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={say("Order, customer or SKU", "订单、客户或 SKU")} style={inputStyle} />
-        </Field>
-        <Field label={say("Shipment risk", "交付风险")}>
-          <select aria-label={say("Shipment risk filter", "交付风险筛选")} value={risk} onChange={(event) => { setRisk(event.target.value); setPage(1); }} style={inputStyle}>
-            <option value="">{say("All risk levels", "全部风险")}</option>
-            <option value="blocked">{copy("已阻塞")}</option>
-            <option value="high">{copy("高风险")}</option>
-            <option value="low">{copy("正常")}</option>
-          </select>
-        </Field>
-        <Field label={say("Status", "状态")}>
-          <select aria-label={say("Status filter", "状态筛选")} value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }} style={inputStyle}>
-            <option value="">{say("All statuses", "全部状态")}</option>
-            {Object.entries(ORDER_STATUS_LABELS).map(([code, label]) => <option key={code} value={code}>{copy(label)}</option>)}
-          </select>
-        </Field>
-      </ListSearchCard>
-
-      <ListCard title={say("Sales orders", "销售订单")} total={list.loading ? undefined : list.total} shown={list.orders.length}>
-        <div className={tableScrollClass}>
-          <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`}>
-            <thead>
-              <tr style={listHeadRowStyle}>
-                <th className={`${thClass} w-[35%]`} style={{ color: A.gray1 }}>{copy("销售订单")}</th>
-                <th className={`${thClass} w-[35%]`} style={{ color: A.gray1 }}>{copy("SKU / 物料")}</th>
-                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("缺口")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{copy("状态")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.loading && list.orders.length === 0 && <ListStateRow colSpan={4} state="loading" />}
-              {list.error && <ListStateRow colSpan={4} state="error" title={copy(list.error)} onRetry={list.retry} />}
-              {!list.loading && !list.error && list.orders.length === 0 && <ListStateRow colSpan={4} state="empty" title={search || risk || status ? say("No sales orders match these filters", "没有符合筛选条件的销售订单") : copy("当前工作区暂无销售订单记录。后续可通过订单导入或业务数据接入生成销售订单视图。")} />}
-              {list.orders.map((order, index) => {
-                const open = selectedOrderId === order.salesOrderId;
-                const number = orderNumberOf(order);
-                return (
-                  <Fragment key={order.salesOrderId}>
-                    <tr className={`${listRowClass} cursor-pointer`} style={open ? undefined : listRowStyle(index, list.orders.length)} onClick={(event) => clickRow(event, order.salesOrderId)} data-testid={`evidence-row-${order.salesOrderId}`}>
-                      <td className={`${tdNameClass} w-[35%] min-w-[156px] max-w-0`}>
-                        <RecordCell title={customerLabel(order)} under={[customerLabel(order)]}>
-                          <EntityLink kind="sales_order" id={order.salesOrderId} className={tableLinkClass}>{number}</EntityLink>
-                        </RecordCell>
-                      </td>
-                      <td className={`${tdNameClass} w-[35%] min-w-[156px] max-w-0`}>
-                        <EntityLink kind="item" id={order.itemId} className={tableLinkClass}>{order.sku}</EntityLink>
-                        {/* A long name is cut; how many more items there are is not. */}
-                        <div className="flex text-xs" style={{ color: A.sub }} title={itemLabel(order)}>
-                          <span className="truncate">{itemParts(order).name}</span>
-                          <span className="shrink-0 whitespace-pre">{itemParts(order).more}</span>
-                        </div>
-                      </td>
-                      <td className={`${tdNumericRightClass}${order.shortageQty > 0 ? " font-semibold text-red-700" : ""}`} style={order.shortageQty > 0 ? undefined : { color: A.gray2 }}>{qty(order.shortageQty)}</td>
-                      {/* The delivery risk is said when there is one. */}
-                      <td className={tdNowrapClass}>
-                        <span className="flex items-center justify-between gap-2">
-                          <span className="inline-flex flex-wrap gap-1">
-                            <StatusChip label={copy(orderStatusLabel(order))} tone={statusToneOf(order.statusLabel)} />
-                            {order.deliveryRiskLevel !== "low" && <StatusChip label={copy(order.deliveryRiskLabel)} tone={RISK_TONE[order.deliveryRiskLevel] || "neutral"} />}
-                          </span>
-                          <button type="button" className="-my-1 rounded-md p-1 hover:bg-slate-100 max-sm:p-2" onClick={() => toggle(order.salesOrderId)} aria-expanded={open} aria-label={`${copy("查看证据")} ${number}`} data-testid={`evidence-open-${order.salesOrderId}`}>
-                            <ChevronDown size={14} aria-hidden="true" className={`transition-[rotate] duration-200 ${open ? "rotate-180" : ""}`} style={{ color: A.gray1 }} />
-                          </button>
-                        </span>
-                      </td>
-                    </tr>
-                    {(open || order.salesOrderId in opened) && (
-                      <tr data-testid={`evidence-detail-${order.salesOrderId}`} style={open ? listRowStyle(index, list.orders.length) : undefined}>
-                        <td colSpan={4} className="!p-0">
-                          <Reveal open={open}><div className="px-4 pb-4 pt-1">{panel}</div></Reveal>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <ListPager page={current} pageSize={EVIDENCE_PAGE_SIZE} total={list.total} onPage={setPage} testId="sales-demand-pager" />
-      </ListCard>
-    </div>
   );
 }

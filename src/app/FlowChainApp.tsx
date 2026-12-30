@@ -933,10 +933,7 @@ export default function FlowChainApp() {
     ),
     sales: (
       <SalesDemandPage
-        initialView={activeView as any}
-        focus={pageFocus}
-        onNavigate={navigateTo}
-        onOpenAi={() => setAiOpenSignal(Date.now())}
+        initialView={activeView}
       />
     ),
     // Master data > Locations / bins lists the bins found on posted stock.

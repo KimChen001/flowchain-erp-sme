@@ -102,7 +102,6 @@ test('no page keeps its own status colour table (L6-08, U-05, U-06, L6-17)', () 
   assert.match(read('src/modules/srm/Page.tsx'), /<StatusChip label=\{copy\(statusLabel\[row\.status\]\)\} tone=\{statusToneOf\(row\.status\)\} \/>/)
   // The evidence graph colours by codes: variance, overdue and pending
   // approval were green, 质检中 orange for its 中.
-  assert.doesNotMatch(read('src/components/evidence/EvidenceGraphPanel.tsx'), /\/medium\|中\|关注\|待\|缺\//)
   assert.equal(mostSeriousTone('variance'), 'danger')
   assert.equal(mostSeriousTone('overdue'), 'danger')
   assert.equal(mostSeriousTone('pending_approval'), 'warning')
