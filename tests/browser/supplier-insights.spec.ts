@@ -169,3 +169,28 @@ test('Supplier prices lists every item-supplier link and hides the reference pri
   await expect(viewer.getByTestId('item-supplier-prices-hidden')).toHaveText('Reference prices are hidden for your role.');
   await expect(viewer.locator('main')).not.toContainText('12.5');
 });
+
+test('figures that are loading or could not be read say so, and Refresh reads them again', async ({ page }) => {
+  await login(page);
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  let reads = 0;
+  await page.route('**/api/master-data/supplier-insights', async route => {
+    reads += 1;
+    if (reads > 1) return route.continue();
+    await held;
+    return route.fulfill({ status: 503, json: { code: 'SERVICE_UNAVAILABLE', message: 'x' } });
+  });
+  await page.goto('/app/master-data/suppliers');
+  await expect(page.getByTestId('supplier-figure-loading').first()).toBeVisible();
+  await expect(page.getByTitle('Hidden for your role')).toHaveCount(0);
+  answer();
+  const failed = page.getByRole('alert').filter({ hasText: 'Indicators could not be loaded. Refresh to try again.' });
+  await expect(failed).toBeVisible();
+  await expect(page.getByTestId('supplier-figure-loading')).toHaveCount(0);
+  await expect(page.getByTitle('Hidden for your role')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(failed).toHaveCount(0);
+  await expect(page.getByTestId('supplier-figure-loading')).toHaveCount(0);
+  expect(reads).toBe(2);
+});

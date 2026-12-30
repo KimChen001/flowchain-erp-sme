@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, Clock3, PackageCheck, Plus } from "lucide-
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { receivingApi, type ReceiptListItem } from "./receivingApi";
@@ -97,6 +97,12 @@ export function ReceivingListPage() {
     [tr("流程状态", "Workflow")]: row.workflowStatus ? statusLabel(row.workflowStatus) : "",
     [tr("收货人", "Receiver")]: row.receiver || "",
   })), timezone);
+  const newReceipt = canPrepareReceipt ? <Link to="/app/procurement/receiving/new" className={listButtonClass.primary} data-testid="receiving-new"><Plus size={13} />{tr("新建收货单", "New receipt")}</Link> : null;
+  if (state === "loaded" && !rows.length) return (
+    <div data-testid="procurement-receiving-list">
+      <NothingYet title={tr("当前工作区暂无收货记录", "No receipts yet")} detail={tr("在采购订单上收货后，收货单会显示在这里。", "Receipts appear here after goods are received against a purchase order.")} testId="receiving-none">{newReceipt}</NothingYet>
+    </div>
+  );
 
   return (
     <div className="space-y-5" data-testid="procurement-receiving-list">
@@ -117,7 +123,7 @@ export function ReceivingListPage() {
           <ResetButton onClick={reset} />
           <RefreshButton onClick={() => void load()} />
           <ExportButton onClick={() => void exportReceipts()} />
-          {canPrepareReceipt && <Link to="/app/procurement/receiving/new" className={listButtonClass.primary} data-testid="receiving-new"><Plus size={13} />{tr("新建收货单", "New receipt")}</Link>}
+          {newReceipt}
         </>}
       >
         <Field label={tr("搜索", "Search")}>
@@ -161,11 +167,7 @@ export function ReceivingListPage() {
             <tbody>
               {state === "loading" && <ListStateRow colSpan={5} state="loading" />}
               {state === "error" && <ListStateRow colSpan={5} state="error" title={tr("收货记录加载失败", "Could not load receiving records")} onRetry={() => void load()} />}
-              {state === "loaded" && shown.length === 0 && (
-                rows.length === 0
-                  ? <ListStateRow colSpan={5} state="empty" title={tr("当前工作区暂无收货记录", "No receipts yet")} detail={tr("在采购订单上收货后，收货单会显示在这里。", "Receipts appear here after you receive against a purchase order.")} />
-                  : <ListStateRow colSpan={5} state="empty" title={tr("没有符合筛选条件的收货单", "No receipts match these filters")} />
-              )}
+              {state === "loaded" && shown.length === 0 && <ListStateRow colSpan={5} state="empty" title={tr("没有符合筛选条件的收货单", "No receipts match these filters")} />}
               {state === "loaded" && pageRows.map((row, index) => (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, pageRows.length)}>
                   <td className={`${tdIdClass} max-w-[240px]`}>

@@ -359,6 +359,14 @@ test('a line that skips the preferred supplier asks why, and the approver sees t
     await page.goto(`/app/procurement/requests/${encodeURIComponent(submitted.number)}`)
     await expect(page.getByTestId('document-header')).toContainText(submitted.number)
   }
+  // A note for colleagues: one line with the newest note, opened to write.
+  await expect(page.getByTestId('record-notes-card')).toContainText('Write one for your colleagues')
+  await page.getByTestId('record-notes-toggle').click()
+  await page.getByTestId('record-note-text').fill('Quoted 3.20 by phone.')
+  await page.getByTestId('record-note-text').press('Control+Enter')
+  await expect(page.getByTestId('record-note')).toContainText('Quoted 3.20 by phone.')
+  await page.getByTestId('record-notes-toggle').click()
+  await expect(page.getByTestId('record-notes-toggle')).toContainText('Quoted 3.20 by phone.')
   await page.goto('/app/procurement/requests/PR-NOT-THERE')
   await expect(page.getByTestId('pr-not-found')).toHaveText('Purchase request not found.')
   await page.goto(`/app/procurement/requests/${encodeURIComponent(submitted.id)}`)

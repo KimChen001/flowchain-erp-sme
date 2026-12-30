@@ -1,12 +1,15 @@
+import { useLocation } from "react-router";
 import { SupplierForm, type PaymentTermOption } from "./SupplierForm";
+import { RecordNotes } from "../../components/record/RecordNotes";
 import { useDetailBack } from "../../components/navigation/useDetailBack";
 import { supplierCopy } from "./supplierCopy";
 import { SupplierPerformancePanel, supplierPerformanceTabLabel } from "./supplierPerformance";
 import { SupplierActivityCards } from "./supplierActivity";
 import { SupplierTierPanel, TierChip, type Tier, type TierHistoryRow } from "./SupplierTier";
 import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
-import { sortSuppliersBy, useSupplierMetricCells } from "./supplierMetrics";
+import { sortSuppliersBy, supplierFigures, useSupplierMetricCells } from "./supplierMetrics";
 import { Fragment, useEffect, useState, useRef } from "react";
+import { LoadingRecord } from "../../components/ui/loading";
 import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
 import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw, Search } from "lucide-react";
 import { toast } from "sonner";
@@ -187,7 +190,6 @@ export default function SupplierMasterPage({
   onActiveContextChange?: (context: any) => void;
 }) {
   const { language, formatNumber } = useI18n();
-  const { count, spendCell, onTimeCell, otifCell, workspaceCurrency: spendCurrency } = useSupplierMetricCells();
   const poPrice = usePoPrice();
   // A failed request in the interface language, never the server's own words.
   const failure = (reason: unknown) => apiErrorText(reason, language, ["Could not save the change. Try again.", "修改保存失败，请重试。"]);
@@ -225,15 +227,21 @@ export default function SupplierMasterPage({
     [counts, setCounts] = useState<TabCounts | null>(null);
   // Every owner seen so far, for the owner filter.
   const [knownOwners, setKnownOwners] = useState<Array<{ id: string; name: string | null }>>([]);
-  // Metrics for every supplier, read once per page load, not on every search.
+  // Metrics for every supplier, read with the page, on Refresh and after a save, not on every search.
   const [insights, setInsights] = useState<SupplierInsights | null>(null);
+  const [insightsFailed, setInsightsFailed] = useState(false);
+  const { count, spendCell, onTimeCell, otifCell, workspaceCurrency: spendCurrency } = useSupplierMetricCells(supplierFigures(insights, insightsFailed));
   const [sortBy, setSortBy] = useState<"name" | "spend" | "overdue" | "issues">("name");
   const loadInsights = async () => {
-    try { setInsights(await request<SupplierInsights>("/api/master-data/supplier-insights")); }
-    catch { setInsights(null); }
+    try { setInsights(await request<SupplierInsights>("/api/master-data/supplier-insights")); setInsightsFailed(false); }
+    catch { setInsights(null); setInsightsFailed(true); }
   };
   useEffect(() => { loadInsights(); }, []);
   const [detailTab, setDetailTab] = useState<"details" | "performance" | "contracts">("details");
+  // At a supplier's own address the page waits for that supplier rather than
+  // drawing the list first; read or refused, the wait ends.
+  const { pathname } = useLocation();
+  const [opening, setOpening] = useState(() => /^\/app\/master-data\/suppliers\/[^/]+$/.test(pathname));
   const [selected, setSelected] = useState<Supplier | null>(null),
     [editing, setEditing] = useState<Supplier | null>(null),
     [form, setForm] = useState<any>(empty()),
@@ -305,6 +313,7 @@ export default function SupplierMasterPage({
       const normalizedSupplier = normalizeSupplier(supplier);
       if (normalizedSupplier.id !== selected?.id) { setDetailTab("details"); setAddingItem(false); }
       setSelected(normalizedSupplier);
+      setOpening(false);
       const [rels, catalog] = await Promise.allSettled([
         request<{ relationships: Relationship[] }>(
           `/api/master-data/suppliers/${encodeURIComponent(id)}/items`,
@@ -326,6 +335,7 @@ export default function SupplierMasterPage({
         entityLabel: normalizedSupplier.supplierName,
       });
     } catch (e: any) {
+      setOpening(false);
       toast.error(apiErrorText(e, language, ["Could not load this supplier. Try again.", "供应商加载失败，请重试。"]));
     }
   };
@@ -396,6 +406,7 @@ export default function SupplierMasterPage({
       // flash between the two.
       await openDetail(result.supplier.id);
       setShowForm(false);
+      loadInsights();
       await load();
     } catch (e: unknown) {
       setFieldErrors(
@@ -548,16 +559,16 @@ export default function SupplierMasterPage({
     .filter(([, value]) => String(value || "").trim())
     .map(([label, value]) => ({ label: copy(label), value }));
   if (showForm) return <SupplierForm form={form} editing={!!editing} saving={saving} errors={fieldErrors} currencyWarning={currencyWarning} workspaceCurrency={workspaceCurrency} paymentTerms={paymentTerms} onChange={(key, value) => { setForm((current: any) => ({ ...current, [key]: value })); setFieldErrors(current => current.filter(error => error.field !== key)); }} onSave={save} onCancel={() => setShowForm(false)} />;
+  const back = (
+    <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9" onClick={detailBack.back}>
+      <ArrowLeft size={13} />{detailBack.label}
+    </button>
+  );
+  if (opening && !selected) return <LoadingRecord back={back} />;
   if (selected)
     return (
       <div className="space-y-4">
-        <button
-          type="button"
-          className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9"
-          onClick={detailBack.back}
-        >
-          <ArrowLeft size={13} />
-          {detailBack.label}</button>
+        {back}
         {/* The header card carries the tabs, so every tab keeps the supplier's name (UI review 11). */}
         <Card className="overflow-hidden" data-testid="supplier-detail-header">
           <div className="flex items-start justify-between gap-3 px-5 pt-5">
@@ -607,6 +618,7 @@ export default function SupplierMasterPage({
           {/* What is recorded, in one grid; an empty field is left out. */}
           {recordedFacts.length > 0 && <div className="px-5 py-4"><OverviewFieldGrid fields={recordedFacts} /></div>}
           <SupplierTierPanel supplier={selected} canEdit={writes.suppliers} onChanged={async () => { await openDetail(selected.id); await load(); }} />
+          <RecordNotes type="supplier" id={selected.id} />
           </>}
         />
         <Card className="overflow-hidden">
@@ -783,7 +795,7 @@ export default function SupplierMasterPage({
         activeFilters={[status, category, owner].filter(Boolean).length}
         actions={<>
           <ResetButton onClick={resetFilters} />
-          <RefreshButton onClick={load} />
+          <RefreshButton onClick={() => { load(); loadInsights(); }} />
           <ExportButton onClick={exportSuppliers} />
           <DataImportLink type="suppliers" className={listButtonClass.secondary} />
           {writes.suppliers && <PrimaryButton onClick={startCreate} testId="supplier-new">{copy("新增供应商")}</PrimaryButton>}
@@ -856,6 +868,7 @@ export default function SupplierMasterPage({
             </label>
           </div>
         </div>
+          {insightsFailed && <p role="alert" className="px-4 pt-2 text-xs sm:px-5" style={{ color: A.danger }}>{copy("Indicators could not be loaded. Refresh to try again.")}</p>}
           <div className={tableScrollClass}>
             <table className={`w-full min-w-[660px] text-left ${tableBodyTextClass}`}>
               <thead>

@@ -151,6 +151,16 @@ test("a customer payment settles the receivable of an issued invoice", async ({ 
   // Issued, nothing received yet: the invoice reads To be paid and points to the payment.
   await expect(page.getByTestId("customer-invoice-status")).toContainText(/To be paid|待收款/);
   await expect(page.getByTestId("customer-invoice-pay")).toBeVisible();
+  // Past due: the reminder to copy for the customer, gone once it is paid.
+  const remind = page.getByTestId("customer-invoice-remind");
+  await expect(remind).toHaveText(/^(Copy payment reminder|复制催款邮件)$/);
+  await expect(remind).toHaveAttribute("data-note", new RegExp(`- ${invoiceNumber}[:：] ?\\S+[,，] ?(due Nov 15, 2026|到期日 2026年11月15日)`));
+  if (process.env.PAY_SHOTS) for (const width of [728, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByTestId("customer-invoice-actions").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env.PAY_SHOTS}/invoice-${width}.png` });
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
   await recordPayment(page, { reference: "WIRE-77", status: /Paid|已结清/ });
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: /Customer payment of .+ recorded|已登记收款 / })).toBeVisible();
   await expect(receivable.getByTestId("payment-row")).toHaveCount(1);
@@ -159,6 +169,7 @@ test("a customer payment settles the receivable of an issued invoice", async ({ 
   await expect(page.getByTestId("customer-invoice-status")).toContainText(/Paid|已结清/);
   await expect(page.getByTestId("customer-invoice-status")).not.toContainText(/Issued|已开具/);
   await expect(page.getByTestId("customer-invoice-pay")).toHaveCount(0);
+  await expect(page.getByTestId("customer-invoice-remind")).toHaveCount(0);
   await page.getByTestId("customer-invoice-history-toggle").click();
   await expect(page.getByTestId("customer-invoice-history-payment")).toContainText("WIRE-77");
 

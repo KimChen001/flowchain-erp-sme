@@ -60,7 +60,7 @@ export const operationalSettingsSeed = {
   },
   ai: {
     // Off by default: the workspace calls no model until an administrator
-    // switches AI features on (ai-workspace-access.mjs).
+    // switches the assistant on (ai-workspace-access.mjs).
     modelAssistEnabled: false,
     capabilities: [
       { id: 'answer', label: '业务问答与解释', level: 'allow' },
@@ -88,8 +88,8 @@ export const operationalSettingsSeed = {
 // PO and invoice documents print the document settings
 // (purchase-order-document-read-service.mjs, customer-invoice-document-read-service.mjs);
 // the print-layout editor in the browser prints with the saved layouts.
-// Nothing reads the other sections yet, so the settings UI shows them
-// read-only as "Not in effect yet" and keeps their stored values.
+// Nothing reads the other settings yet, so the settings pages do not show
+// them; saving a section sends their stored values back as they were.
 export const REVIEW_TOLERANCE_FIELDS = ['quantityTolerance', 'pricePercentageTolerance', 'priceAbsoluteTolerance', 'amountTolerance']
 export const OPERATIONAL_SETTINGS_IN_EFFECT = Object.freeze({ numbering: ['prefix'], review: [...REVIEW_TOLERANCE_FIELDS, 'approvedRequestApprovesPurchaseOrder', 'supplierFollowUpEmail'], modules: [], ai: ['modelAssistEnabled'], advanced: [], documents: ['documentLanguage', 'letterhead', 'purchaseOrder', 'customerInvoice', 'layouts'] })
 const TOLERANCE_PATTERN = /^\d+(\.\d{1,4})?$/

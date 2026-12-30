@@ -35,6 +35,8 @@ const PRICE_EVIDENCE_ORDER_STATUSES = [PURCHASE_ORDER_STATUS.APPROVED, PURCHASE_
 //   payables          overdue by the payables list's rule
 //                     (overduePayableWhere), the same way; finance.payable.read
 //                     (design audit L7-12 / L7-18).
+//   RFQ awards        which RFQs collecting quotes are awarded, and to whom;
+//                     procurement.purchase_order.read, as the RFQ pages.
 //   contracts         with the contracts capability on and
 //                     contracts.contract.read: active contracts whose notice
 //                     deadline or end date is inside their reminder window,
@@ -238,6 +240,17 @@ export async function readTodayWorkSources(ctx, { access, rawContext, now, today
         status: row.status,
       }))
     }))
+  }
+  // Which RFQs with quotes are already awarded, and to whom: the RFQ's own row
+  // does not say until its order is made.
+  if (access.collections.rfqs) {
+    const collecting = [...new Set((rawContext?.rfqs || []).filter((row) => row?.id && row.status === 'collecting_quotes').map((row) => String(row.id)))]
+    if (collecting.length) {
+      reads.push(attempt('rfq_awards', async () => {
+        const rows = await prisma.rfqAwardDecision.findMany({ where: { tenantId, rfqId: { in: collecting } }, select: { rfqId: true, supplier: { select: { name: true } } } })
+        sources.rfqAwards = new Map(rows.map((row) => [row.rfqId, row.supplier?.name || '']))
+      }))
+    }
   }
   const contracts = home.contracts || {}
   if (contractsEnabled(ctx.env || process.env) && contracts.read && (contracts.manage || contracts.userId)) {

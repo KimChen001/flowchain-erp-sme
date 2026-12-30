@@ -4,6 +4,7 @@ import { A, Card, Field, FieldDrawing } from "./index";
 import { useWorkspaceCopy } from "../../i18n/useWorkspaceCopy";
 import { listTableCardsRef } from "./workbenchTable";
 import { useI18n } from "../../i18n/I18n";
+import { LoadingRows } from "./loading";
 
 // The list page layout every procurement tab shares, taken from the purchase
 // order list: a row of numbers, a row with the search, the filters and the
@@ -408,11 +409,14 @@ type ListState = {
   detail?: string;
   onRetry?: () => void;
   testId?: string;
+  /** How many grey rows stand in while it loads: about as many as will come. */
+  rows?: number;
 };
+
+export { LoadingRows };
 
 function ListStateContent({ state, title, detail, onRetry }: ListState) {
   const say = useListCopy();
-  if (state === "loading") return <>{say("loading")}</>;
   return (
     <>
       {title && <div className="font-semibold" style={{ color: A.label }}>{title}</div>}
@@ -422,7 +426,8 @@ function ListStateContent({ state, title, detail, onRetry }: ListState) {
   );
 }
 
-export function ListStateRow({ colSpan, testId, ...content }: ListState & { colSpan: number }) {
+export function ListStateRow({ colSpan, testId, rows, ...content }: ListState & { colSpan: number }) {
+  if (content.state === "loading") return <tr data-testid={testId}><td colSpan={colSpan} className="!p-0"><LoadingRows rows={rows} /></td></tr>;
   return (
     <tr data-testid={testId}>
       <td colSpan={colSpan} className="px-4 py-12 text-center text-sm" style={{ color: A.sub }}>
@@ -433,7 +438,8 @@ export function ListStateRow({ colSpan, testId, ...content }: ListState & { colS
 }
 
 // The same states in a list card that draws no table until its rows arrive.
-export function ListStateBlock({ testId, ...content }: ListState) {
+export function ListStateBlock({ testId, rows, ...content }: ListState) {
+  if (content.state === "loading") return <div data-testid={testId}><LoadingRows rows={rows} /></div>;
   return (
     <div className="px-4 py-12 text-center text-sm" style={{ color: A.sub }} role={content.state === "error" ? "alert" : undefined} data-testid={testId}>
       <ListStateContent {...content} />

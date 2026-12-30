@@ -26,16 +26,18 @@ function signedInName() {
     return "";
   }
 }
-import { A, Card, DocumentHistoryPanel, Field, inputStyle, SectionHeader, useConfirm } from "../../components/ui";
+import { A, Card, DocumentHistoryPanel, Field, FoldList, inputStyle, SectionHeader, useConfirm } from "../../components/ui";
+import { RecordNotes } from "../../components/record/RecordNotes";
 import { DocumentShell } from "../../components/document/DocumentShell";
 import { BackToListLink } from "../procurement/BackToListLink";
+import { LoadingRecord } from "../../components/ui/loading";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { EntityLink } from "../../components/business/EntityLink";
 import { bulkButtonClass, useBulkSteps } from "../../components/bulk/useBulkSteps";
 import { copyToRequestPath } from "./copyToRequest";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -1416,18 +1418,24 @@ export default function CanonicalProcurementPanel({
             </table>
           </div>
         </Card>
-        <DocumentHistoryPanel
-          title={tr("changes")}
-          entityType="purchaseRequest"
-          entityId={selected.id}
-          refreshKey={`${selected.version}:${selected.status}`}
-        />
+        <FoldList>
+          <RecordNotes type="purchase_request" id={selected.id} />
+          <DocumentHistoryPanel
+            title={tr("changes")}
+            entityType="purchaseRequest"
+            entityId={selected.id}
+            refreshKey={`${selected.version}:${selected.status}`}
+          />
+        </FoldList>
         </DocumentShell>
         {confirmDialog.element}
         {canRequestQuotes && quotesFor === selected.id && <NewRfqDialog request={selected} onClose={() => setQuotesFor("")} />}
       </div>
     );
   }
+  // On a request's own address, wait for it rather than drawing the list and
+  // its empty counts first, as an item's page does.
+  if (focusKey && !loaded && !selected && !formOpen) return <LoadingRecord back={<BackToListLink list="requests" />} />;
   // An address naming no request in this workspace says so, as the PO page
   // does, rather than showing the list (design audit U-08).
   if (focusKey && loaded && !selected && !formOpen) {
@@ -1435,6 +1443,16 @@ export default function CanonicalProcurementPanel({
       <div className="space-y-3">
         <BackToListLink list="requests" />
         <Card className="p-8 text-center text-xs" style={{ color: A.gray2 }} data-testid="pr-not-found">{tr("notFound")}</Card>
+      </div>
+    );
+  }
+  // No request yet: one card with the way to the first one.
+  if (!formOpen && loaded && !rows.length) {
+    return (
+      <div data-testid="purchase-request-list-page">
+        <NothingYet title={copy("暂无采购申请")} testId="purchase-requests-none">
+          <PrimaryButton onClick={openNewForm} testId="pr-new">{copy("新建采购申请")}</PrimaryButton>
+        </NothingYet>
       </div>
     );
   }
@@ -1490,11 +1508,7 @@ export default function CanonicalProcurementPanel({
               </thead>
               <tbody>
                 {!loaded && <ListStateRow colSpan={6} state="loading" />}
-                {loaded && shownRows.length === 0 && (
-                  rows.length === 0
-                    ? <ListStateRow colSpan={6} state="empty" title={copy("暂无采购申请")} detail={copy("点击“新建采购申请”开始录入。")} />
-                    : <ListStateRow colSpan={6} state="empty" title={tr("noMatch")} />
-                )}
+                {loaded && shownRows.length === 0 && <ListStateRow colSpan={6} state="empty" title={tr("noMatch")} />}
                 {paged.pageRows.map((pr, index) => {
                   const overrides = pr.lines.filter((line) => hasSupplierOverride(line.supplierOverride));
                   const suppliers = suppliersOf(pr);

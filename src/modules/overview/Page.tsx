@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
 import { ArrowRight, CheckCircle2, ChevronDown, Circle, RefreshCw } from "lucide-react";
 import { A, Card } from "../../components/ui";
-import { RecordCell, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { LoadingRows, RecordCell, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import AiSuggestionsPage from "./AiSuggestionsPage";
 import { useI18n } from "../../i18n/I18n";
@@ -30,6 +30,7 @@ type WorkKind =
   | "purchase_order_overdue" | "purchase_order_due" | "reorder_now" | "bill_exception" | "bill_to_approve" | "bill_to_match"
   | "bill_awaiting_receipt" | "customer_invoice_to_issue" | "receivable_overdue" | "payable_overdue" | "sales_order_to_reserve" | "sales_order_to_ship"
   | "purchase_order_to_approve" | "purchase_order_change_to_approve" | "purchase_request_to_approve" | "purchase_request_to_convert" | "draft_purchase_order"
+  | "rfq_to_order" | "rfq_to_award" | "rfq_without_quotes" | "rfq_to_open"
   | "contract_notice_due" | "contract_ending" | "contract_past_end";
 // The list that has every row of a kind, for the ones past those listed here.
 const KIND_LISTS: Record<WorkKind, string> = {
@@ -39,6 +40,7 @@ const KIND_LISTS: Record<WorkKind, string> = {
   customer_invoice_to_issue: "/app/sales/invoices?status=approved", receivable_overdue: "/app/finance/receivables?status=overdue", payable_overdue: "/app/finance/payables?status=overdue",
   sales_order_to_reserve: "/app/sales/orders?status=unshipped", sales_order_to_ship: "/app/sales/orders?status=unshipped",
   purchase_request_to_approve: "/app/procurement/requests?status=submitted", purchase_request_to_convert: "/app/procurement/requests?status=approved",
+  rfq_to_order: "/app/procurement/rfq?status=collecting_quotes", rfq_to_award: "/app/procurement/rfq?status=collecting_quotes", rfq_without_quotes: "/app/procurement/rfq?status=open", rfq_to_open: "/app/procurement/rfq?status=draft",
   contract_notice_due: "/app/contracts", contract_ending: "/app/contracts", contract_past_end: "/app/contracts",
 };
 type WorkItem = {
@@ -109,6 +111,7 @@ const SOURCE_KEYS: Record<string, TodayCopyKey> = {
   setup_counts: "sourceSetup",
   database: "sourceDatabase",
   contracts: "sourceContracts",
+  rfq_awards: "sourceRfqAwards",
 };
 const LINK = "fc-entity-link font-semibold text-blue-600 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
 // A text link or button at least 36 px tall on a phone, for a finger.
@@ -243,6 +246,10 @@ function RuntimeHomepage() {
         case "purchase_request_to_approve": return [amount === null ? null : t("requestAmount", { amount: money(d.amount, d.currency) })];
         case "purchase_request_to_convert": return [t("requestConvert")];
         case "draft_purchase_order": return [supplier];
+        case "rfq_to_order": return [d.title, item.name ? t("rfqAwardedTo", { name: item.name }) : null];
+        case "rfq_to_award": return [d.title, t.count("rfqQuotesIn", Number(d.quoted) || 0)];
+        case "rfq_without_quotes": return [d.title, d.waiting > 0 ? t.count("rfqNoReply", Number(d.waiting)) : t(d.quoted > 0 ? "rfqQuoteDraft" : "rfqNobodyLeft")];
+        case "rfq_to_open": return [d.title, t("rfqNotAsked")];
         case "contract_notice_due": return [d.title, supplier, d.endDate ? t("renewsUnlessNotice", { date: day(d.endDate) }) : null];
         // A termination recorded from a day still to come ends it then; no renewal applies.
         case "contract_ending": return [d.title, supplier, d.terminatesOn ? t("terminationRecorded") : d.renewal === "by_agreement" ? t("renewByAgreement") : null];
@@ -358,7 +365,7 @@ function RuntimeHomepage() {
           <button onClick={() => load()} aria-label={t("refresh")} title={t("refresh")} className="flex h-8 w-8 items-center justify-center rounded-lg hover:bg-slate-100"><RefreshCw size={15} /></button>
         </div>
         {state === "loading" ? (
-          <div className="py-10 text-center text-xs">{t("loading")}</div>
+          <LoadingRows rows={3} label={t("loading")} />
         ) : shown.length === 0 ? (
           <div className="py-10 text-center text-sm" style={{ color: A.sub }}>
             {/* With decisions waiting above, the list is not "nothing to do". */}
@@ -455,7 +462,7 @@ function RuntimeHomepage() {
           </div>
         </div>
         {state === "loading" ? (
-          <div className="py-10 text-center text-xs">{t("loading")}</div>
+          <LoadingRows rows={3} label={t("loading")} />
         ) : recent.length === 0 ? (
           <div className="py-12 text-center text-sm" style={{ color: A.sub }}><p>{t("recentEmpty")}</p><p className="text-xs">{t("recentEmptyHint")}</p></div>
         ) : (

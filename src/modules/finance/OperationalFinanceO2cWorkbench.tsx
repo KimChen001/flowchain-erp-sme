@@ -8,16 +8,18 @@ import { exportRowsToCsv } from "../../lib/data-export";
 import { fetchAllListRows } from "../../lib/listExport";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { apiErrorView, type ApiErrorView } from "../../lib/apiErrorText";
+import { refusalText } from "../../lib/refusalText";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { CreateInvoiceCredit, InvoiceCredits, NoCreditsYet, creditPath, fullyCredited, useMayCreateCredit } from "./CreditScreens";
 import { creditReasonText } from "./creditReasons";
 import { StatusChip, TwoStepAction, shownCustomerInvoiceStatus, useFinanceStatusLabel } from "./FinanceControls";
+import { CopyPaymentReminder } from "./PaymentReminder";
 import { PaymentRecords } from "./PaymentRecords";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { A, Card, Field, FoldCard, FoldList, FoldShell, inputStyle, useConfirm } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, RowMenu, listButtonClass, rowMenuItemClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, metricGridClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, RowMenu, listButtonClass, rowMenuItemClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, metricGridClass } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
@@ -34,6 +36,7 @@ import { PREVIEW_CUSTOMER_INVOICE_STATUSES, PRINTABLE_CUSTOMER_INVOICE_STATUSES 
 // approved (to check before issuing).
 const documentStatuses: readonly string[] = [...PREVIEW_CUSTOMER_INVOICE_STATUSES, ...PRINTABLE_CUSTOMER_INVOICE_STATUSES];
 import { formatCalendarDay, formatDateTimeInTimeZone, formatQuantity, todayInTimeZone } from "../../lib/format";
+import { LoadingList, LoadingRecord } from "../../components/ui/loading";
 
 type Capability = { enabled?: boolean; maturity?: string; reason?: string };
 type Invoice = {
@@ -564,12 +567,19 @@ function InvoiceList() {
     }), timezone);
   };
   if (error) return <Notice title={error.code}>{error.message}</Notice>;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList />;
   const enabled =
     data.capabilities["customer-invoice"]?.enabled && canPrepare();
   const count = (key: string) => String(data.counts?.[key] ?? 0);
   // The workspace's day from the server (design audit B3): never the browser's own.
   const today = workspaceToday;
+  if (!data.total && !filtered()) return (
+    <div data-testid="customer-invoice-workbench">
+      <NothingYet title={tr("emptyInvoices")} detail={tr("emptyInvoicesDetail")} testId="no-customer-invoices-yet">
+        {enabled && <Link to="/app/sales/invoices/new" className={listButtonClass.primary}><FilePlus2 size={13} />{t("finance.newCustomerInvoice")}</Link>}
+      </NothingYet>
+    </div>
+  );
   return (
     <div className="space-y-5" data-testid="customer-invoice-workbench">
       <div className={metricGridClass} data-testid="customer-invoice-metrics">
@@ -612,9 +622,7 @@ function InvoiceList() {
               </tr>
             </thead>
             <tbody>
-              {!data.items.length && (filtered()
-                ? <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />
-                : <ListStateRow colSpan={4} state="empty" title={tr("emptyInvoices")} detail={tr("emptyInvoicesDetail")} />)}
+              {!data.items.length && <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />}
               {data.items.map((row, index) => {
                 const next = row.availableActions.filter((action) => action !== "cancel").map((action) => t(`finance.action.${action}` as Parameters<typeof t>[0]));
                 const path = `/app/sales/invoices/${encodeURIComponent(row.id)}`;
@@ -661,10 +669,13 @@ function Receivables() {
   // Overdue first, then the rest still owed, then paid; each newest first.
   const { data, error, load } = useFinanceList<Receivable>("/api/finance/receivables", "sort=attention");
   if (error) return <Notice title={error.code}>{error.message}</Notice>;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList />;
   // The workspace's day from the server (design audit B3): never the browser's own.
   const today = workspaceToday;
   const count = (key: string) => String(data.counts?.[key] ?? 0);
+  if (!data.total && !filtered()) return (
+    <div data-testid="receivables-workbench"><NothingYet title={tr("emptyReceivables")} detail={tr("emptyReceivablesDetail")} testId="no-receivables-yet" /></div>
+  );
   return (
     <div className="space-y-5" data-testid="receivables-workbench">
       <div className={metricGridClass} data-testid="receivable-metrics">
@@ -693,9 +704,7 @@ function Receivables() {
               </tr>
             </thead>
             <tbody>
-              {!data.items.length && (filtered()
-                ? <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />
-                : <ListStateRow colSpan={4} state="empty" title={tr("emptyReceivables")} detail={tr("emptyReceivablesDetail")} />)}
+              {!data.items.length && <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />}
               {data.items.map((row, index) => {
                 const invoicePath = row.customerInvoiceId ? `/app/sales/invoices/${encodeURIComponent(row.customerInvoiceId)}` : "";
                 const pastDue = receivablePastDue(row, today);
@@ -745,7 +754,7 @@ function Aging() {
       .catch((reason) => setError(apiErrorView(reason, language, LOAD_FAILED)));
   }, []);
   if (error) return <Notice title={error.code}>{error.message}</Notice>;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList figures={0} />;
   const buckets = [
     [tr("current"), "current"],
     [tr("days1"), "1_30"],
@@ -753,6 +762,9 @@ function Aging() {
     [tr("days61"), "61_90"],
     [tr("days90"), "90_plus"],
   ] as const;
+  if (!data.groups.length) return (
+    <div data-testid="receivables-aging"><NothingYet title={tr("emptyAging")} detail={tr("emptyAgingDetail")} testId="no-aging-yet" /></div>
+  );
   return (
     <div className="space-y-5" data-testid="receivables-aging">
       {data.currencyAggregationStatus === "multi_currency_unconverted" && (
@@ -770,7 +782,6 @@ function Aging() {
               </tr>
             </thead>
             <tbody>
-              {!data.groups.length && <ListStateRow colSpan={7} state="empty" title={tr("emptyAging")} detail={tr("emptyAgingDetail")} />}
               {data.groups.map((group, index) => (
                 <tr className={listRowClass} style={listRowStyle(index, data.groups.length)} key={group.currency}>
                   <td className={tdIdClass}>{group.currency}<div className="text-xs font-normal" style={{ color: A.sub }}>{tr("agingCount", { count: String(group.count) })}</div></td>
@@ -795,7 +806,7 @@ function CreditNotes() {
   const tr = useListCopyO2c();
   const { data, error, load } = useFinanceList<CreditNote>("/api/finance/customer-credit-notes");
   if (error) return <Notice title={error.code}>{error.message}</Notice>;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList figures={0} />;
   if (!data.items.length && !filtered()) return (
     <div data-testid="customer-credit-notes">
       <NoCreditsYet title={tr("emptyCredits")} detail={tr("emptyCreditsDetail")} to="/app/sales/returns" action={tr("openReturns")} />
@@ -1081,11 +1092,11 @@ function NewInvoice() {
             const left = shipped - invoiced - returned;
             onLine(lineId, "quantity", "quantityOverReturned");
             placed.lines[lineId] = { ...placed.lines[lineId], left: unitsText(left > 0n ? left : 0n) };
-          } else if (!onLine(lineId, "quantity", "quantityOver")) placed.form.push(issue.message);
+          } else if (!onLine(lineId, "quantity", "quantityOver")) placed.form.push(refusalText(issue, language));
           break;
         }
         case "FINANCE_DECIMAL_INVALID":
-          if (!onLine(lineId, /entered tax/i.test(issue.message) ? "tax" : "quantity", /entered tax/i.test(issue.message) ? "taxInvalid" : "quantityInvalid")) placed.form.push(issue.message);
+          if (!onLine(lineId, /entered tax/i.test(issue.message) ? "tax" : "quantity", /entered tax/i.test(issue.message) ? "taxInvalid" : "quantityInvalid")) placed.form.push(refusalText(issue, language));
           break;
         case "SALES_PRICE_FACT_REQUIRED":
           if (!onLine(lineId, "line", "noPrice")) placed.form.push("noPrice");
@@ -1097,7 +1108,7 @@ function NewInvoice() {
           placed.form.push("currencyMismatch");
           break;
         default:
-          placed.form.push(issue.message || issue.code);
+          placed.form.push(refusalText(issue, language));
       }
     }
     return placed;
@@ -1141,7 +1152,7 @@ function NewInvoice() {
       setSaving(false);
     }
   };
-  if (!entry) return loadError ? <Notice title={loadError.code}>{loadError.message}</Notice> : <Card className="p-6">{t("common.loading")}</Card>;
+  if (!entry) return loadError ? <Notice title={loadError.code}>{loadError.message}</Notice> : <LoadingRecord />;
   const enabled = entry.capabilities["customer-invoice"]?.enabled && canPrepare();
   // Only shipments with something left to invoice (the one already chosen stays).
   const choices = entry.postedShipments.filter((row) => (invoiceable(row) || row.id === shipmentId) && (!orderFilter || row.salesOrderId === orderFilter));
@@ -1321,7 +1332,7 @@ function InvoiceDetail() {
       </Card>
     );
   }
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingRecord back={<BackToListLink list="customer-invoices" />} />;
   const base = `/api/finance/customer-invoices/${encodeURIComponent(data.id)}`;
   const actions: string[] = Array.isArray(data.availableActions) ? data.availableActions : [];
   const version = () => ({ expectedVersion: data.version });
@@ -1419,6 +1430,7 @@ function InvoiceDetail() {
                 <FileText size={13} />{t("documents.openInvoice")}
               </Link>
             )}
+            {data.pastDue && <CopyPaymentReminder pastDue={data.pastDue} customerName={data.customerName} currency={data.currency} className={listButtonClass.secondary} testId="customer-invoice-remind" />}
             {(mayCredit || actions.includes("cancel")) && <RowMenu label={say("more")} testId="customer-invoice-more">
               {mayCredit && <CreateInvoiceCredit kind="customer" invoiceId={data.id} />}
               {actions.includes("cancel") && (

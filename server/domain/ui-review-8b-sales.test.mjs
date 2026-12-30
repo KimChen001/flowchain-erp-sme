@@ -213,9 +213,8 @@ test('#12 #22 the posted shipment page: invoice first, reversal an outlined undo
   assert.doesNotMatch(shipmentPage, /copy\("入"\)/)
   assert.match(shipmentPage, /data-testid="shipment-customer"/)
   for (const fact of ['shipment-warehouse', 'shipment-date']) assert.match(shipmentPage, new RegExp(`testId="${fact}"`))
-  // Posting is one confirmation: the preview is read as the dialog opens.
-  assert.match(shipmentPage, /if \(x === "post"\) void loadPreview\("post"\)/)
-  assert.match(shipmentPage, /intent !== "post" && \(\s*<Button tone="secondary" testId="shipment-preview"/)
+  // Posting is one confirmation: what it moves is read as the dialog opens.
+  assert.match(shipmentPage, /useLivePreview<Preview>\(data && intent && \[id, data\.shipment\.version, intent\]/)
 })
 
 test('#16 #17 no reason is prefilled before the language is known, and every sales action toasts', () => {

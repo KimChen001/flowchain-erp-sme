@@ -2,7 +2,8 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ArrowLeft, ArrowLeftRight, ArrowRight, ClipboardCheck, Plus, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
-import { apiJson } from "../../lib/api-client";
+import { ApiError, apiJson } from "../../lib/api-client";
+import { countsAfterRead } from "./countEntry";
 import { A, Card, Field, FoldCard, FoldList, inputStyle, useConfirm } from "../../components/ui";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { useCameFrom } from "../../components/navigation/returnTo";
@@ -23,6 +24,7 @@ import { movementTypeLabel } from "../../i18n/statusLabels";
 import { useI18n } from "../../i18n/I18n";
 import { DataImportLink } from "../master-data/DataImportLink";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
+import { LoadingList, LoadingRecord } from "../../components/ui/loading";
 
 // Lines and movements on a document page, 50 at a time.
 const DETAIL_PAGE_SIZE = 50;
@@ -116,9 +118,7 @@ export default function InventoryOperationsWorkbench() {
   if (error) return <Card className="p-8 text-sm text-red-600">{error}</Card>;
   if (!entry)
     return (
-      <Card className="p-8 text-sm text-slate-500">
-        {copy("正在读取正式库存操作数据…")}
-      </Card>
+      <LoadingList figures={0} label={copy("正在读取正式库存操作数据…")} />
     );
   const path = location.pathname,
     parts = path.split("/").filter(Boolean),
@@ -1360,26 +1360,8 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
   );
 }
 
-// A refusal a posting, reversal or cancellation preview gives, in the page's
-// own words. Any other code reads as the general message, never the code.
-const PLAN_ISSUES: Record<string, [string, string]> = {
-  ADJUSTMENT_BELOW_RESERVED_NOT_SAFE: ["This would take a stock record below what is available or reserved.", "调整后库存会低于可用量或已预留数量。"],
-  ADJUSTMENT_NET_ZERO_NOT_ALLOWED: ["The lines for one stock record add up to no change.", "同一库存记录的调整行合计为零。"],
-  ADJUSTMENT_NEGATIVE_INVENTORY: ["Opening stock and stock at a new location must be above 0.", "期初库存和新库位的库存必须大于 0。"],
-  ADJUSTMENT_INVALID_STATE: ["Only an adjustment marked ready can be posted. Refresh the page.", "只有已就绪的调整单可以过账，请刷新页面。"],
-  ADJUSTMENT_REVERSAL_NOT_SAFE: ["Reversing would take a stock record below what is available or reserved.", "冲销后库存会低于可用量或已预留数量。"],
-  ADJUSTMENT_ALREADY_REVERSED: ["This adjustment is already reversed.", "此调整单已冲销。"],
-  TRANSFER_SOURCE_BALANCE_NOT_FOUND: ["The source location holds no stock of this item.", "调出库位没有此物料的库存。"],
-  TRANSFER_INSUFFICIENT_AVAILABLE: ["The source location does not have enough stock available.", "调出库位的可用库存不足。"],
-  TRANSFER_INVALID_ROUTE: ["Each line needs a target that differs from its source and a quantity above 0.", "每行的调入位置须与调出位置不同，数量须大于 0。"],
-  TRANSFER_REVERSAL_NOT_SAFE: ["Reversing would take a stock record below what is available or reserved.", "冲销后库存会低于可用量或已预留数量。"],
-  TRANSFER_ALREADY_REVERSED: ["This transfer is already reversed.", "此调拨单已冲销。"],
-  COUNT_BALANCE_CHANGED: ["Stock changed after the snapshot was taken. Start a new count.", "快照后库存已变化，请重新建立盘点。"],
-  COUNT_BELOW_RESERVED_NOT_SAFE: ["The counted quantity is below what is reserved.", "实盘数量低于已预留数量。"],
-  COUNT_REVIEW_REQUIRED: ["Review the count before posting it.", "过账前请先复核盘点。"],
-  COUNT_LINE_INCOMPLETE: ["Enter a counted quantity on every line.", "请为每一行录入实盘数量。"],
-  COUNT_REVERSAL_UNSUPPORTED: ["A posted count cannot be reversed. Post an adjustment instead.", "已过账的盘点不能冲销，请改用库存调整。"],
-};
+// Refused because the document or its stock changed since the page read it.
+const isConflict = (reason: unknown) => reason instanceof ApiError && reason.status === 409;
 
 // What was done to a document, from the last word of its recorded event
 // ("stock_transfer_posted").
@@ -1454,24 +1436,20 @@ function OperationDetail({
     [counts, setCounts] = useState<Record<string, string>>({}),
     // What a refused save of the counted quantities says, beside its button.
     [countError, setCountError] = useState("");
-  const load = () =>
-    apiJson<any>(config.url)
+  const load = (keep: Record<string, string> = {}) => {
+    const before = counts;
+    return apiJson<any>(config.url)
       .then((next) => {
+        const read = Object.fromEntries((next.lines || []).map((line: any) => [line.id, plainNumber(line.countedQuantity)]));
         setData(next);
-        setCounts(
-          Object.fromEntries(
-            (next.lines || []).map((line: any) => [
-              line.id,
-              plainNumber(line.countedQuantity),
-            ]),
-          ),
-        );
+        setCounts((now) => countsAfterRead({ ...read, ...keep }, now, before));
         return next;
       })
       .catch((reasonValue) => {
         setError(errorText(reasonValue, "加载失败"));
         return null;
       });
+  };
   useEffect(() => {
     void load();
   }, [config.url]);
@@ -1516,6 +1494,8 @@ function OperationDetail({
       await load();
       refresh();
     } catch (reasonValue) {
+      // Someone else was first: the page shows where the document stands now.
+      if (isConflict(reasonValue)) await load();
       setError(errorText(reasonValue, "操作失败"));
     } finally {
       setBusy("");
@@ -1525,7 +1505,7 @@ function OperationDetail({
   // server's own plan for it.
   const planText = (plan: Plan) =>
     (plan.blockingIssues || [])
-      .map((item) => issueText(item.code) || (item.code && PLAN_ISSUES[item.code] ? say(...PLAN_ISSUES[item.code]) : ""))
+      .map((item) => issueText(item.code) || "")
       .filter((text, index, all) => text && all.indexOf(text) === index)
       .join(" ") || say("This can't be done now. Refresh the page and try again.", "目前无法执行，请刷新页面后重试。");
   const stockChange = (plan: Plan) => {
@@ -1583,6 +1563,7 @@ function OperationDetail({
     setBusy("");
     if (!plan) return;
     if (!plan.allowed) {
+      await load();
       setError(planText(plan));
       return;
     }
@@ -1606,6 +1587,7 @@ function OperationDetail({
     setBusy("");
     if (!plan) return;
     if (!plan.allowed) {
+      await load();
       setError(planText(plan));
       return;
     }
@@ -1666,7 +1648,14 @@ function OperationDetail({
       });
       return (await load())?.session?.version ?? null;
     } catch (reasonValue) {
-      refused(errorText(reasonValue, "盘点录入失败"));
+      const text = errorText(reasonValue, "盘点录入失败");
+      // Someone else changed the count first: it is read again, what was typed
+      // stays, and the next save goes in. A count no longer open says so above.
+      const now = isConflict(reasonValue)
+        ? await load(Object.fromEntries(changedCounts.map((line) => [line.id, counts[line.id]])))
+        : null;
+      if (now && !now.availableActions?.canEdit) setError(text);
+      else refused(text);
       return null;
     } finally {
       setBusy("");
@@ -1695,11 +1684,7 @@ function OperationDetail({
     return [warehouseName(warehouseId || "") || "", location || ""].filter(Boolean).join(" / ") || "—";
   }
   if (!data)
-    return (
-      <Card className="p-8 text-sm text-slate-500">
-        {error || copy("正在读取库存操作工作台…")}
-      </Card>
-    );
+    return error ? <Card className="p-8 text-sm text-slate-500">{error}</Card> : <LoadingRecord label={copy("正在读取库存操作工作台…")} />;
   const actions = data.availableActions || {};
   const lines: any[] = data.lines || [];
   const movements: any[] = data.movements || [];

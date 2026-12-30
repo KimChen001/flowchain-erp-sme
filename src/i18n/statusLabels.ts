@@ -101,6 +101,10 @@ const documentStatusCodes: Record<string, Record<string, [string, string]>> = {
   customer_invoice: {
     issued: ["Issued", "已开具"],
   },
+  // As the shipment pages say it.
+  shipment: {
+    ready: ["Ready to post", "待过账"],
+  },
 };
 
 // The label of a status on one type of document (the type codes Today's

@@ -14,6 +14,7 @@ import { procurementApi } from "./procurementApi";
 import { BackToListLink } from "./BackToListLink";
 import { looksLikeStoredId, useDetailCrumb } from "../../components/navigation/detailCrumb";
 import type { ProcurementDocument } from "./procurementTypes";
+import { LoadingRecord } from "../../components/ui/loading";
 
 // The read model adds the receipt's GRN number (grnNumber) and the supplier's
 // invoice number (invoiceNumber) when they are recorded.
@@ -397,13 +398,13 @@ export function ProcurementDocumentDetailPage({
     ? match?.lineMatchStatus === "variance" ? "Some lines differ from the order price or the quantity received." : ""
     : storedReason;
 
+  if (state === "loading") return <LoadingRecord back={<BackToListLink list={isInvoice ? "bills" : "match"} />} label={copy("Loading…")} />;
+
   return (
     <div className="space-y-4" data-testid={`procurement-${kind}-detail`}>
       <BackToListLink list={isInvoice ? "bills" : "match"} />
       <Card className="p-4 sm:p-5">
-        {state === "loading" ? (
-          <div className="py-16 text-center text-sm" style={{ color: A.sub }}>{copy("Loading…")}</div>
-        ) : state === "notFound" ? (
+        {state === "notFound" ? (
           <div className="py-16 text-center" data-testid="procurement-document-not-found">
             <div className="text-sm font-semibold">{copy("This document was not found in the current workspace, or you cannot see it.")}</div>
             <div className="mt-2 text-xs" style={{ color: A.sub }}>{copy("Document number: {id}", { id: documentId })}</div>

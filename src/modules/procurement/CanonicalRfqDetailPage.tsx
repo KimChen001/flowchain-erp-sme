@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Ban, ChevronDown, FilePlus2, Play, Scale, TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 import { A, Card, useConfirm } from "../../components/ui";
+import { RecordNotes } from "../../components/record/RecordNotes";
 import { RowMenu, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableScrollClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ApiError } from "../../lib/api-client";
@@ -12,19 +13,21 @@ import { procurementApi } from "./procurementApi";
 import { RfqSupplierResponseDialog } from "./RfqSupplierResponseDialog";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
-import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
+import { formatCalendarDay, formatDateTimeInTimeZone, instantDayInTimeZone } from "../../lib/format";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { BackToListLink } from "./BackToListLink";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { quoteDeliveryDay, rfqMoney, rfqQuantity } from "./rfqFormat";
+import { quoteExpired } from "../../../shared/rfq-line-markers.mjs";
 import { RFQ_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { RfqDueDate, RfqInviteSupplier, rfqChangeError } from "./RfqChange";
 import { RfqPurchaseOrderAction, rfqOrderReady } from "./RfqPurchaseOrderAction";
 import { RfqSupplierMessageButton } from "./RfqSupplierMessageButton";
-import { rfqDeclineText, rfqInvitationText } from "../../../shared/rfq-supplier-messages.mjs";
+import { rfqDeclineText, rfqRequestNote } from "../../../shared/rfq-supplier-messages.mjs";
 import type { ProcurementQuotationRevision, ProcurementRfqDocument, ProcurementRfqQuotation, RfqAwardDecision } from "./procurementTypes";
+import { LoadingRecord } from "../../components/ui/loading";
 
 type ReadState = "loading" | "loaded" | "notFound" | "unauthenticated" | "forbidden" | "error" | "network" | "malformed";
 
@@ -195,7 +198,7 @@ function SupplierRow({ supplier, quotation, awarded, rfqStatus, currency, index,
   /** Records that this supplier will not quote, or asks it again. */
   answer: ReactNode;
 }) {
-  const { language, locale } = useI18n();
+  const { language, locale, workspaceToday } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   const { day, when } = useRfqDates();
   const [open, setOpen] = useState(false);
@@ -206,17 +209,19 @@ function SupplierRow({ supplier, quotation, awarded, rfqStatus, currency, index,
   if (!quotation) return (
     <tr {...rowProps}>
       {first}
-      <td colSpan={2} className="px-4 py-2"><div className="flex flex-wrap justify-end gap-2">{invite}{record}</div></td>
+      <td colSpan={2} className="px-4 py-2">{(invite || record) && <div className="flex flex-wrap justify-end gap-2">{invite}{record}</div>}</td>
       <td className="px-4 py-3"><span className="flex items-center justify-between gap-2">{state}{answer}</span></td>
     </tr>
   );
   const hasAuthority = quotation.authorityState === "revision_authoritative";
   const amount = (value: string | number | null | undefined) => money(value, quotation.currency || currency, locale);
   const only = quotation.lines.length === 1 ? quotation.lines[0] : null;
+  // Its order made or the RFQ cancelled, the date no longer matters.
+  const expired = ["open", "collecting_quotes"].includes(rfqStatus || "") && quoteExpired(quotation.validity, workspaceToday);
   // What the supplier gave: a term left blank is left out.
   const terms = ([
     [tr("付款", "Payment"), quotation.paymentTerms],
-    [tr("有效期", "Valid until"), quotation.validity && day(quotation.validity)],
+    [tr("有效期", "Valid until"), !expired && quotation.validity && day(quotation.validity)],
   ] as const).filter(([, value]) => value);
   return <>
     <tr {...rowProps} onClick={(event) => { if (!(event.target as HTMLElement).closest("a,button") && !window.getSelection()?.toString()) setOpen(!open); }}>
@@ -225,6 +230,7 @@ function SupplierRow({ supplier, quotation, awarded, rfqStatus, currency, index,
       <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums">
         <div className="font-medium">{hasAuthority ? amount(quotation.quotedAmount) : tr("不可用", "Unavailable")}</div>
         {hasAuthority && only && <div className="text-xs" style={{ color: A.sub }}>{amount(only.unitPrice)} / {unitLabel(only.unit, language, 1)}</div>}
+        {expired && quotation.validity && <div className="text-xs" style={{ color: A.danger }} data-testid={`rfq-quote-expired-${supplier.supplierId}`}>{tr(`${day(quotation.validity)} 已过期`, `Expired ${day(quotation.validity)}`)}</div>}
       </td>
       <td className="px-4 py-3">
         <span className="flex items-center justify-between gap-2">
@@ -255,7 +261,7 @@ function SupplierRow({ supplier, quotation, awarded, rfqStatus, currency, index,
 const CANCELLABLE_RFQ = ["draft", "open", "collecting_quotes"];
 
 function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransition, notice, onReload, onSuccessReload, onTransitioned, onChanged }: { record: ProcurementRfqDocument; award: RfqAwardDecision | null; canCompare: boolean; canCreate: boolean; canRevise: boolean; canTransition: boolean; notice: string | null; onReload: () => Promise<void>; onSuccessReload: () => Promise<void>; onTransitioned: (action: "open" | "cancel") => Promise<void>; onChanged: (notice: string) => Promise<void> }) {
-  const { language, locale, workspaceToday } = useI18n();
+  const { language, locale, timezone, workspaceToday } = useI18n();
   const tr: Tr = (zh, en) => language === "en-US" ? en : zh;
   // Open a draft RFQ, or cancel one that is not closed (design audit L1-01,
   // A7): before this the desktop had no way to move an RFQ, so a request with
@@ -322,7 +328,11 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
     unit: line.unit ? unitLabel(line.unit, language, Number(line.quantity)) : "",
     needBy: line.requiredDate ? day(line.requiredDate) : "",
   }));
-  const invitationFor = (supplierName: string) => rfqInvitationText({ language, supplierName, rfqNumber, title: record.title || "", dueDate: record.dueDate ? day(record.dueDate) : "", lines: invitationLines });
+  // An invitation, or a reminder once the reply date is a day away or past.
+  const requestNoteFor = (supplier: typeof record.suppliers.knownParticipants[number]) => rfqRequestNote({
+    language, supplierName: supplier.supplierName || "", rfqNumber, title: record.title || "", lines: invitationLines,
+    dueDay: record.dueDate || "", askedDay: instantDayInTimeZone(supplier.invitedAt, timezone), today: workspaceToday, formatDay: day,
+  });
   const declineFor = (supplierName: string) => rfqDeclineText({ language, supplierName, rfqNumber, title: record.title || "" });
   const invitationOpen = !award && ["draft", "open", "collecting_quotes"].includes(record.status || "");
   const invitableNow = (supplier: typeof record.suppliers.knownParticipants[number]) => invitationOpen && !quotationFor(supplier.supplierId) && !["declined", "withdrawn", "closed"].includes(supplier.status || "");
@@ -414,6 +424,7 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
               const disabledByStatus = !responseWorkflowOpen || ["declined", "withdrawn", "closed"].includes(supplier.status || "");
               const supplierName = supplier.supplierName || "";
               const action = !disabledByStatus && (quotation ? canRevise : canCreate) && <button type="button" data-testid={`rfq-response-action-${supplier.supplierId}`} className={`${rowActionClass.primary} shrink-0 gap-1`} onClick={() => openEditor(supplier)}><FilePlus2 size={13} />{quotation ? tr("新增报价修订", "Add quote revision") : tr("录入报价", "Record quotation")}</button>;
+              const request = invitableNow(supplier) ? requestNoteFor(supplier) : null;
               return <SupplierRow
                 key={supplier.supplierId}
                 supplier={supplier}
@@ -425,8 +436,8 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
                 count={record.suppliers.knownParticipants.length}
                 record={action}
                 revise={action}
-                invite={invitableNow(supplier)
-                  ? <RfqSupplierMessageButton label={tr("复制邀请邮件", "Copy invitation")} text={invitationFor(supplierName)} testId={`rfq-copy-invitation-${supplier.supplierId}`} />
+                invite={request
+                  ? <RfqSupplierMessageButton label={request.kind === "reminder" ? tr("复制催报价邮件", "Copy reminder") : tr("复制邀请邮件", "Copy invitation")} text={request.text} testId={`rfq-copy-${request.kind}-${supplier.supplierId}`} />
                   : declinableNow(supplier) ? <RfqSupplierMessageButton label={tr("复制未中选通知", "Copy decline note")} text={declineFor(supplierName)} testId={`rfq-copy-decline-${supplier.supplierId}`} /> : null}
                 answer={canChange && record.status !== "draft" && ["planned", "invited_internal", "declined"].includes(supplier.status || "") && <RowMenu label={tr(`${supplierName} 的更多操作`, `More for ${supplierName}`)} testId={`rfq-supplier-more-${supplier.supplierId}`}>
                   {supplier.status === "declined"
@@ -439,6 +450,8 @@ function LoadedRfq({ record, award, canCompare, canCreate, canRevise, canTransit
         )}
         {canChange && <RfqInviteSupplier record={record} onChanged={onChanged} />}
       </Card>
+
+      <RecordNotes type="rfq" id={record.id} />
 
       {recordNotes.length > 0 && <Card className="p-4" data-testid="rfq-data-limitations">
         <div className="flex items-center gap-2"><TriangleAlert size={16} className="text-amber-600" /><h2 className="fc-section-title" style={{ color: A.label }}>{tr("记录说明", "About these records")}</h2></div>
@@ -512,14 +525,13 @@ export function CanonicalRfqDetailPage({ documentId, effectivePermissionCodes, a
     network: tr("无法连接到询价单服务，请检查网络后重试。", "The RFQ service could not be reached. Check your connection and try again."),
   };
 
+  if (state === "loading") return <LoadingRecord back={<BackToListLink list="rfq" />} label={tr("正在读取询价单…", "Loading RFQ…")} />;
   return (
     <div className="space-y-4" data-testid="canonical-rfq-detail-state">
       <BackToListLink list="rfq" />
       <Card className="py-16 text-center">
-        {state === "loading" ? <div className="text-sm" style={{ color: A.sub }}>{tr("正在读取询价单…", "Loading RFQ…")}</div> : <>
-          <div className="text-sm font-semibold" style={{ color: A.label }}>{messages[state]}</div>
-          {state !== "malformed" && <RetryButton onClick={() => void load()} label={tr("重试", "Retry")} />}
-        </>}
+        <div className="text-sm font-semibold" style={{ color: A.label }}>{messages[state]}</div>
+        {state !== "malformed" && <RetryButton onClick={() => void load()} label={tr("重试", "Retry")} />}
       </Card>
     </div>
   );

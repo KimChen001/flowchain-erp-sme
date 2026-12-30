@@ -29,7 +29,7 @@ test('the RFQ list offers New RFQ only with the permission the server checks to 
   // The empty list points to New RFQ, and says where an RFQ starts to those who cannot make one.
   assert.match(list, /emptyDetail: \["Choose New RFQ to ask suppliers for quotes on an approved purchase request\.", "选择“新建询价单”，为已批准的采购申请向供应商询价。"\]/)
   assert.match(list, /tr\(canCreateRfq \? "emptyDetail" : "emptyDetailReadOnly"\)/)
-  assert.match(list, /\{canCreateRfq && <div className="mt-3 flex justify-center"><PrimaryButton onClick=\{\(\) => setNewRfqOpen\(true\)\} testId="rfq-empty-new">/)
+  assert.match(list, /testId="rfq-list-empty">\n\s+\{canCreateRfq && <PrimaryButton onClick=\{\(\) => setNewRfqOpen\(true\)\} testId="rfq-new">/)
 })
 
 test('the dialog posts to the request\'s RFQ command and opens the new RFQ', () => {

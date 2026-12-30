@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { AlertCircle, ClipboardCheck, ListChecks, PackageSearch, Truck } from "lucide-react";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { apiJson } from "../../lib/api-client";
@@ -7,7 +7,7 @@ import { purchaseOrderStatusCode } from "../purchasing/filters";
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateRow, NothingYet, PrimaryButton, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { tableLinkClass, tableScrollClass, tdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass, tableBodyTextClass } from "../../components/ui/workbenchTable";
 import { procurementApi } from "./procurementApi";
 import { ListPager, usePagedRows } from "./listPaging";
@@ -191,6 +191,15 @@ export function ProcurementWorkbench(_props: { onNavigate?: ProcurementNavigate 
   const money = (row: ProcurementWorkItem) => row.amount === null || !Number.isFinite(Number(row.amount)) ? "—" : formatLocaleAmount(Number(row.amount), row.currency, locale, { maximumFractionDigits: 2 });
   const queueLink = (name: Queue) => `/app/procurement/workbench${name === "all" ? "" : `?queue=${name}`}`;
   const value = (name: Queue) => ready ? String(count(name)) : "—";
+  // Nothing under way: one card with the way to start, and what is short of stock.
+  if (ready && !rows.length) return (
+    <div data-testid="procurement-workbench">
+      <NothingYet title={tr("empty")} detail={tr("emptyDetail")} testId="workbench-none">
+        {canOpenReorder && Boolean(reorder?.orderNow) && <Link to="/app/inventory/reorder" className={listButtonClass.secondary}>{tr("reorder")} · {reorder!.orderNow}</Link>}
+        <PrimaryButton onClick={() => navigate("/app/procurement/requests?mode=create")} testId="workbench-new-request">{tr("newRequest")}</PrimaryButton>
+      </NothingYet>
+    </div>
+  );
   return (
     <div className="space-y-5" data-testid="procurement-workbench">
       <div className={`grid grid-cols-2 gap-3 ${canOpenReorder ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
@@ -254,11 +263,7 @@ export function ProcurementWorkbench(_props: { onNavigate?: ProcurementNavigate 
             <tbody>
               {(state === "loading" || (state === "loaded" && !workspaceToday)) && <ListStateRow colSpan={4} state="loading" />}
               {state === "error" && <ListStateRow colSpan={4} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
-              {ready && shown.length === 0 && (
-                rows.length === 0
-                  ? <ListStateRow colSpan={4} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
-                  : <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />
-              )}
+              {ready && shown.length === 0 && <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />}
               {ready && paged.pageRows.map((row, index) => {
                 // A held invoice names the order it bills; the rest name their first item.
                 const about = row.kind === "supplier_invoice"

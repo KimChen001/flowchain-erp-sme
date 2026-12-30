@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { RecordNotes } from "../record/RecordNotes";
 import { Plus } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { formatCalendarDay, formatLocaleAmount } from "../../lib/format";
@@ -276,7 +277,7 @@ export function CustomerRelatedRecords({ customer, owed }: { customer: CustomerS
     return values.reduce<bigint>((sum, value) => sum + (value as bigint), 0n);
   };
   const empty = (colSpan: number, load: Load<unknown>, none: string) =>
-    load.state === "loading" ? <ListStateRow colSpan={colSpan} state="loading" />
+    load.state === "loading" ? <ListStateRow colSpan={colSpan} state="loading" rows={2} />
       : load.state === "error" ? <ListStateRow colSpan={colSpan} state="error" title={text("loadFailed")} />
         : load.rows.length === 0 ? <ListStateRow colSpan={colSpan} state="empty" title={none} />
           : null;
@@ -285,6 +286,7 @@ export function CustomerRelatedRecords({ customer, owed }: { customer: CustomerS
   const showBalance = owed.state !== "hidden";
   return (
     <div className="space-y-4" data-testid="customer-related-records">
+      <RecordNotes type="customer" id={customer.id} />
       {orders.state !== "hidden" && (
         <ListCard
           title={text("orders")}

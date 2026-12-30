@@ -5,7 +5,7 @@ import { AlertCircle, AlertTriangle, CheckCircle2, ChevronRight, Coins, FileText
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, metricGridClass, rowActionClass, statusToneOf, useListCopy } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, metricGridClass, rowActionClass, statusToneOf, useListCopy } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ListPager } from "../procurement/listPaging";
@@ -21,6 +21,7 @@ import { financeStatusTone, shownBillStatus, shownPayableStatus } from "./Financ
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { PALETTE } from "../reports/charts/chartOptions";
 import { AgingOverview, amountsByCurrency, type LandingAging } from "./AgingOverview";
+import { LoadingList } from "../../components/ui/loading";
 
 // The landing's money, per currency (never added across currencies). A
 // reader who may not read the records gets readable: false and no rows; one
@@ -183,7 +184,7 @@ export function FinanceLanding() {
       .catch((reason) => setError(apiErrorView(reason, language, LOAD_FAILED)));
   }, []);
   if (error) return <Warning title={error.code}>{error.message}</Warning>;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList />;
   const currencies = data.currencyLimitations.currencies;
   const invoices = (n: number) => say(n === 1 ? "invoiceOne" : "invoiceMany", { n: formatNumber(n) });
   const amounts = (rows: Array<{ currency: string; amount: string | null | undefined }>) => amountsByCurrency(rows, { locale, language, currencies });
@@ -436,7 +437,7 @@ function FinanceList({
       <button type="button" onClick={load} className={listButtonClass.secondary}>{listSay("retry")}</button>
     </div>
   );
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingList figures={0} />;
   const enabled = data.capabilities?.[capability]?.enabled;
   // The workspace's day from the server (design audit B3): never the browser's own.
   const today = workspaceToday;
@@ -486,9 +487,12 @@ function FinanceList({
   }[kind];
   // Nothing recorded yet: one line and the way to the first one, not a search
   // over an empty table.
-  if (kind === "credit" && !rows.length && !anyFilter) return (
-    <div data-testid="operational-finance-credit-list">
-      <NoCreditsYet title={empty[0]} detail={empty[1]} to="/app/procurement/returns" action={tr("openReturns")} />
+  const newInvoice = invoices && enabled ? <Link data-testid="supplier-invoice-new" to="/app/procurement/bills/new" className={listButtonClass.primary}><Plus size={13} />{t("finance.newSupplierInvoice")}</Link> : null;
+  if (!rows.length && !anyFilter && !data.total) return (
+    <div data-testid={`operational-finance-${kind}-list`}>
+      {kind === "credit"
+        ? <NoCreditsYet title={empty[0]} detail={empty[1]} to="/app/procurement/returns" action={tr("openReturns")} />
+        : <NothingYet title={empty[0]} detail={empty[1]} testId={`no-${kind}-yet`}>{newInvoice}</NothingYet>}
     </div>
   );
   const searchField = (placeholder: string) => (
@@ -522,9 +526,7 @@ function FinanceList({
       testId={`operational-finance-${kind}-pager`}
     />
   );
-  const emptyRow = (colSpan: number) => !rows.length && (anyFilter
-    ? <ListStateRow colSpan={colSpan} state="empty" title={tr(invoices ? "noMatch" : "noRows")} />
-    : <ListStateRow colSpan={colSpan} state="empty" title={empty[0]} detail={empty[1]} />);
+  const emptyRow = (colSpan: number) => !rows.length && <ListStateRow colSpan={colSpan} state="empty" title={tr(invoices ? "noMatch" : "noRows")} />;
   return (
     <div className="space-y-5" data-testid={`operational-finance-${kind}-list`}>
       {invoices && (
@@ -555,7 +557,7 @@ function FinanceList({
             <ResetButton onClick={reset} />
             <RefreshButton onClick={load} />
             <ExportButton onClick={() => void exportInvoices()} />
-            {enabled && <Link data-testid="supplier-invoice-new" to="/app/procurement/bills/new" className={listButtonClass.primary}><Plus size={13} />{t("finance.newSupplierInvoice")}</Link>}
+            {newInvoice}
           </>}
         >
           {searchField(tr("searchPlaceholder"))}

@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { RecordNotes } from "../../components/record/RecordNotes";
 import { isOverdueOpen, todayChasesOrder } from "./lateOrders";
 import { toast } from "sonner";
 import {
@@ -80,7 +81,7 @@ import {
 } from "../../components/ui/workbenchTable";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { DataImportLink } from "../master-data/DataImportLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, rowMenuItemClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, listButtonClass, RefreshButton, ResetButton, RowMenu, StatusChip, metricGridClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuCellClass, rowMenuItemClass, statusToneOf, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
@@ -109,6 +110,7 @@ import {
   type StoryWords,
   type VarianceState,
 } from "./components/purchaseOrderStory";
+import { LoadingRecord } from "../../components/ui/loading";
 
 // The words this page adds to the shared workspace copy, in English: the
 // receipt, invoice and match states of an order and the next steps before it
@@ -1745,6 +1747,7 @@ export default function PurchasingOrdersPage({
         </div>
 
         <FoldList data-testid="po-records">
+        <RecordNotes type="purchase_order" id={selectedPO.po} />
         {/* Read again when the order changes, as recording a supplier reply's dates does. */}
         <PurchaseOrderPromiseDates key={`${selectedPO.po}:${selectedPO.version ?? ""}`} poId={selectedPO.po} onChanged={loadWorkbench} />
         <PurchaseOrderRevisionHistory order={orderRevisions} />
@@ -1794,7 +1797,7 @@ export default function PurchasingOrdersPage({
   // Only the first read of an address shows the loading card; Refresh and an
   // action's re-read keep the page on screen (design audit U-15).
   if (!loadedForAddress) {
-    return <Card className="p-12 text-center text-sm" data-testid="po-loading-state">{copy("正在加载采购订单…")}</Card>;
+    return <LoadingRecord back={<BackToListLink list="orders" />} label={copy("正在加载采购订单…")} testId="po-loading-state" />;
   }
 
   if (loadError) {
@@ -1817,6 +1820,16 @@ export default function PurchasingOrdersPage({
           </Card>
         )}
       </div>
+    );
+  }
+
+  // No order yet: one card that says where orders come from, and the import.
+  if (!orders.length) {
+    return (
+      <NothingYet title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} testId="purchase-orders-none">
+        <DataImportLink type="open-purchase-orders" className={listButtonClass.secondary} />
+        <Link to="/app/procurement/requests" className={listButtonClass.primary}>{copy("采购申请")}</Link>
+      </NothingYet>
     );
   }
 
@@ -1898,10 +1911,7 @@ export default function PurchasingOrdersPage({
               </tr>
             </thead>
             <tbody>
-              {filtered.length === 0 && (orders.length === 0
-                ? <ListStateRow colSpan={6} state="empty" title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} />
-                : <ListStateRow colSpan={6} state="empty" title={copy("当前工作区没有符合条件的采购订单。")} />
-              )}
+              {filtered.length === 0 && <ListStateRow colSpan={6} state="empty" title={copy("当前工作区没有符合条件的采购订单。")} />}
               {paged.pageRows.map((order, index) => {
                 const firstGrn = grnsForPo(order.po, facts)[0];
                 const firstInvoice = invoicesForPo(order.po, facts)[0];
