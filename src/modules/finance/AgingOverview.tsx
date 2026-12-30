@@ -75,7 +75,7 @@ export function agingWeight(row: { count: number; amount: string | null }, amoun
 
 type Part = { key: string; label: string; color: string; to: string; count: number; amount: string | null; title: string };
 
-// One side of what is owed: its name and total, a bar split by how late it
+// One side of what is owed: its total, a bar split by how late it
 // is, and the parts of the bar that hold something. Pointing at a part, or
 // moving to it with the keyboard, lights it up in the bar; it opens the list
 // it counts. One block per currency.
@@ -114,25 +114,24 @@ function AgingSide({ title, view, held, heldLink, empty, to, linkFor, testId }: 
     });
     return [...buckets, { key: "held", label: say("heldRow"), color: HELD_COLOR, to: heldLink, count: heldGroup.count, amount: heldGroup.amount, title: [invoices(heldGroup.count), ...ages, say("heldNote")].join("\n") }];
   };
-  const name = <Link to={to} className="group inline-flex min-h-9 items-center gap-0.5 text-sm font-semibold sm:min-h-0" style={{ color: A.label }}>
-    {title}<ChevronRight size={14} aria-hidden="true" className="transition-transform duration-200 group-hover:translate-x-0.5" style={{ color: A.gray1 }} />
-  </Link>;
 
   return (
-    <section className="min-w-0 space-y-5" data-testid={testId} onMouseLeave={() => setActive(null)}>
+    <Card className="min-w-0 p-4 sm:p-5" data-testid={testId} onMouseLeave={() => setActive(null)}>
+      <Link to={to} className="group flex w-fit min-h-9 items-center gap-0.5 text-sm font-semibold sm:min-h-0" style={{ color: A.label }}>
+        {title}<ChevronRight size={14} aria-hidden="true" className="transition-transform duration-200 group-hover:translate-x-0.5" style={{ color: A.gray1 }} />
+      </Link>
       {!view.readable || !whole.groups.length ? (
-        <div>{name}<div className="mt-1 text-[13px]" style={{ color: A.sub }}>{view.readable ? empty : say("hidden")}</div></div>
+        <div className="mt-1 text-[13px]" style={{ color: A.sub }}>{view.readable ? empty : say("hidden")}</div>
       ) : whole.groups.map((group, index) => {
         const parts = partsOf(group.currency);
         return (
-          <div key={group.currency} data-testid={`${testId}-${group.currency}`}>
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-              {index === 0 ? name : <span />}
-              <span className="text-xs" style={{ color: A.sub }}>
-                {whole.amountsVisible && <><span className="text-sm font-semibold tabular-nums" style={{ color: A.label }}>{shownAmount(group, group.currency, true)}</span> · </>}{invoices(group.count)}
-              </span>
+          <div key={group.currency} className={index ? "mt-5" : "mt-1"} data-testid={`${testId}-${group.currency}`}>
+            {/* An amount the reader may not see leaves the number of invoices. */}
+            <div className="flex flex-wrap items-baseline gap-x-2">
+              <span className="fc-kpi-value [overflow-wrap:anywhere]" style={{ color: A.label }}>{whole.amountsVisible ? shownAmount(group, group.currency, true) : invoices(group.count)}</span>
+              {whole.amountsVisible && <span className="text-xs" style={{ color: A.sub }}>{invoices(group.count)}</span>}
             </div>
-            <motion.div className="mt-2 flex h-3 w-full origin-left gap-0.5 overflow-hidden rounded-full" aria-hidden="true" initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}>
+            <motion.div className="mt-3 flex h-3 w-full origin-left gap-0.5 overflow-hidden rounded-full" aria-hidden="true" initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}>
               {parts.map((part) => (
                 <span key={part.key} className="h-full transition-opacity duration-200" onMouseEnter={() => setActive(`${group.currency}:${part.key}`)}
                   style={{ flexGrow: agingWeight(part, whole.amountsVisible), flexBasis: 0, minWidth: 4, background: part.color, opacity: active && active !== `${group.currency}:${part.key}` ? 0.3 : 1 }} />
@@ -154,12 +153,13 @@ function AgingSide({ title, view, held, heldLink, empty, to, linkFor, testId }: 
           </div>
         );
       })}
-      {view.readable && whole.groups.length > 0 && !whole.amountsVisible && <div className="text-xs" style={{ color: A.sub }}>{say("counts")}</div>}
-    </section>
+      {view.readable && whole.groups.length > 0 && !whole.amountsVisible && <div className="mt-2 text-xs" style={{ color: A.sub }}>{say("counts")}</div>}
+    </Card>
   );
 }
 
-// What customers owe us beside what we owe, by days past the due date.
+// What customers owe us beside what we owe, by days past the due date: one
+// card each, the total first. The page's amounts stand here once.
 export function AgingOverview({ aging, day }: { aging: LandingAging; day: string }) {
   const { language } = useI18n();
   const say = (key: CopyKey, values: Record<string, string> = {}) =>
@@ -172,13 +172,13 @@ export function AgingOverview({ aging, day }: { aging: LandingAging; day: string
   const payableLink = (bucket: AgingBucketKey) =>
     bucket === "current" ? "/app/finance/payables?status=outstanding" : "/app/finance/payables?status=overdue";
   return (
-    <Card className="p-4 sm:p-5" data-testid="finance-aging" title={say("caption", { day })}>
+    <div className="@container" data-testid="finance-aging" title={say("caption", { day })}>
       <h2 className="sr-only">{say("title")}</h2>
-      <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
-        <AgingSide title={say("receivables")} view={aging.receivables} empty={say("nothingOwed")} to="/app/finance/aging" linkFor={receivableLink} testId="finance-aging-receivables" />
+      <div className="grid gap-4 @2xl:grid-cols-2">
+        <AgingSide title={say("receivables")} view={aging.receivables} empty={say("nothingOwed")} to="/app/finance/receivables?status=outstanding" linkFor={receivableLink} testId="finance-aging-receivables" />
         <AgingSide title={say("payables")} view={aging.payables} empty={say("nothingToPay")} to="/app/finance/payables?status=outstanding" linkFor={payableLink} testId="finance-aging-payables"
           held={aging.heldForMatch && aging.payablesWithHeld ? { view: aging.heldForMatch, total: aging.payablesWithHeld } : undefined} heldLink="/app/procurement/bills?status=exception" />
       </div>
-    </Card>
+    </div>
   );
 }

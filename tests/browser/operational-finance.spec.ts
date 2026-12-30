@@ -444,26 +444,56 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   // The overview shows the money first, one amount per currency and never
   // added together: CNY 52 less the 25 credit plus the 12.50 invoice, and
   // USD 25, all owed and all overdue.
-  const overviewCards = page.getByTestId("finance-overview-cards");
-  const owedTile = overviewCards.getByRole("link", { name: /^(应收未收|Owed to us):/ });
-  await expect(owedTile).toContainText("39.50");
-  await expect(owedTile).toContainText("25.00");
-  await expect(owedTile).toHaveAttribute("title", /3 张发票已开具|3 invoices issued/);
-  const overdueTile = overviewCards.getByRole("link", { name: /^(逾期应收款|Overdue receivables):/ });
-  await expect(overdueTile).toContainText("39.50");
-  await expect(overdueTile).toContainText("25.00");
-  // The aging strip: due 2026-07-10, so every receivable is over 90 days
-  // past due, and each bucket opens the aging page for its currency.
   const agingStrip = page.getByTestId("finance-aging-receivables");
+  await expect(agingStrip.getByTestId("finance-aging-receivables-CNY")).toContainText(/39\.50\s*(2 张发票|2 invoices)/);
+  await expect(agingStrip.getByTestId("finance-aging-receivables-USD")).toContainText(/25\.00\s*(1 张发票|1 invoice)/);
+  // Due 2026-07-10, so every receivable is over 90 days past due, and each
+  // bucket opens the aging page for its currency.
   await expect(agingStrip.getByTestId("finance-aging-receivables-CNY-90_plus")).toContainText("39.50");
   await expect(agingStrip.getByTestId("finance-aging-receivables-USD-90_plus")).toContainText("25.00");
   await expect(agingStrip.getByTestId("finance-aging-receivables-USD-90_plus")).toHaveAttribute("href", "/app/finance/aging?bucket=90_plus&currency=USD");
   await expect(page.getByTestId("finance-aging-payables-CNY")).toBeVisible();
   // A bucket with nothing in it is left out.
   await expect(agingStrip.getByTestId("finance-aging-receivables-CNY-current")).toHaveCount(0);
+  // Nothing here falls due any more, so no weeks are drawn. With some that
+  // do, the week pointed at, or reached with the keyboard, gives its amounts;
+  // the next currency has its own.
+  await expect(page.getByTestId("finance-due-weeks")).toHaveCount(0);
+  const starts = ["2026-12-30", "2027-01-04", "2027-01-11", "2027-01-18", "2027-01-25", "2027-02-01"];
+  const side = (groups: Record<string, number[]>) => ({ readable: true, amountsVisible: true, groups: Object.entries(groups).map(([currency, amounts]) => ({ currency, weeks: amounts.map((amount) => ({ count: amount ? 1 : 0, amount: amount.toFixed(4) })) })) });
+  await page.route("**/api/finance/landing", async (route) => {
+    const response = await route.fetch();
+    const dueWeeks = {
+      weeks: starts.map((from, index) => ({ from, to: ["2027-01-03", "2027-01-10", "2027-01-17", "2027-01-24", "2027-01-31", null][index] })),
+      receivables: side({ CNY: [1200, 0, 300.5, 0, 0, 40], USD: [0, 75, 0, 0, 0, 0] }), payables: side({ CNY: [0, 610, 20, 0, 0, 0] }),
+    };
+    await route.fulfill({ response, json: { ...(await response.json()), dueWeeks } });
+  });
+  await page.reload();
+  const weeks = page.getByTestId("finance-due-weeks");
+  const week = weeks.getByTestId("finance-due-week");
+  const shown = page.getByTestId("finance-due-weeks-amounts");
+  await expect(week).toHaveCount(6);
+  await expect(shown).toContainText("1,200.00");
+  await week.nth(2).hover();
+  await expect(shown).toContainText("300.50");
+  await expect(shown).toContainText("20.00");
+  await week.nth(1).focus();
+  await expect(shown).toContainText("610.00");
+  await weeks.getByRole("button", { name: "USD", exact: true }).click();
+  await week.nth(1).click();
+  await expect(shown).toContainText("75.00");
+  await expect(shown).not.toContainText("610.00");
+  await page.unroute("**/api/finance/landing");
+  await page.reload();
+  await expect(weeks).toHaveCount(0);
+  // The total opens the list it counts.
+  await agingStrip.getByRole("link", { name: /^(客户欠我们|Owed to us)$/ }).click();
+  await expect(page).toHaveURL(/\/app\/finance\/receivables\?status=outstanding$/);
+  await expect(page.getByTestId("receivables-workbench").getByTestId("receivable-row")).toHaveCount(3);
   // Every receivable here is past its 2026-07-10 due date, so the overdue
-  // card's link must list them although none has the stored status overdue.
-  await overdueTile.click();
+  // filter must list them although none has the stored status overdue.
+  await page.getByTestId("receivable-metrics").getByRole("link", { name: /已逾期|Overdue/ }).click();
   await expect(page).toHaveURL(/\/app\/finance\/receivables\?status=overdue$/);
   const receivables = page.getByTestId("receivables-workbench");
   for (const number of [cnyNumber, usdNumber, uiNumber])
@@ -492,11 +522,11 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await page.goto("/app/finance/overview");
   await expect(page.getByTestId("operational-finance-landing")).toBeVisible();
   // One notice, and the cards are router links to the lists they count.
-  await expect(page.getByTestId("finance-overview-notice")).toContainText(/应付款和应收款记录的是欠款|Payables and receivables record what is owed/);
-  // Four money and decision tiles; the other counts are rows, left out at 0.
-  await expect(page.getByTestId("finance-overview-cards").getByRole("link")).toHaveCount(4);
+  await expect(page.getByTestId("finance-overview-notice")).toContainText(/不会付款或收款|does not pay or collect money/);
+  // Each amount stands once; the other counts are rows, left out at 0.
+  await expect(page.getByTestId("operational-finance-landing").getByTestId("metric-card")).toHaveCount(0);
   await expect(page.getByTestId("operational-finance-landing").getByRole("link", { name: /^(有争议的应收款|Disputed receivables): / })).toHaveCount(0);
-  await page.getByTestId("finance-overview-cards").getByRole("link", { name: /^(待付款|To pay):/ }).click();
+  await page.getByTestId("finance-aging-payables").getByRole("link", { name: /^(我们欠供应商|We owe)$/ }).click();
   await expect(page).toHaveURL(/\/app\/finance\/payables\?status=outstanding$/);
   await expect(page.getByTestId("operational-finance-payable-list")).toContainText("SUP-INV-BROWSER-EXACT");
   await page.goto("/app/finance/overview");
@@ -596,12 +626,12 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   ).toHaveAttribute("aria-disabled", "true");
   await viewerPage.goto("/app/finance/overview");
   // The viewer reads receivables and payables but not their amounts: the
-  // counts stay, each tile says its amount is hidden, and the aging bar
-  // counts invoices. No amount reaches the page.
+  // counts stand in their place, the bar counts invoices, and the weeks are
+  // not drawn. No amount reaches the page.
   const viewerLanding = viewerPage.getByTestId("operational-finance-landing");
-  const viewerOwed = viewerLanding.getByTestId("finance-overview-cards").getByRole("link", { name: /^(应收未收|Owed to us):/ });
-  await expect(viewerOwed).toContainText(/3 张发票|3 invoices/);
-  await expect(viewerOwed).toHaveAttribute("title", /当前角色无权查看金额|amount hidden for your role/);
+  await expect(viewerLanding.getByTestId("finance-aging-receivables-CNY")).toContainText(/2 张发票|2 invoices/);
+  await expect(viewerLanding.getByTestId("finance-aging-receivables-USD")).toContainText(/1 张发票|1 invoice/);
+  await expect(viewerLanding.getByTestId("finance-due-weeks")).toHaveCount(0);
   await expect(viewerLanding.getByTestId("finance-aging-receivables")).toContainText(/当前角色无权查看金额|Amounts hidden for your role/);
   await expect(viewerLanding.getByTestId("finance-aging-receivables-CNY-90_plus")).toContainText("2");
   await expect(viewerLanding).not.toContainText("39.50");

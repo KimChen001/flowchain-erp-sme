@@ -19,24 +19,16 @@ import { NoCreditsYet, creditPath } from "./CreditScreens";
 import { creditReasonText } from "./creditReasons";
 import { financeStatusTone, isPastDue, pastDueReads, shownBillStatus, shownPayableStatus } from "./FinanceControls";
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
-import { PALETTE } from "../reports/charts/chartOptions";
-import { AgingOverview, amountsByCurrency, type LandingAging } from "./AgingOverview";
+import { AgingOverview, type LandingAging } from "./AgingOverview";
+import { DueWeeks, type DueWeeksData } from "./DueWeeks";
 import { LoadingList } from "../../components/ui/loading";
 
-// The landing's money, per currency (never added across currencies). A
-// reader who may not read the records gets readable: false and no rows; one
-// who may read them but not their amounts gets the counts with null amounts.
-type LandingMoney = {
-  readable: boolean;
-  amountsVisible: boolean;
-  byCurrency: Array<{ currency: string; count: number; amount: string | null; dueSoonCount?: number; dueSoonAmount?: string | null }>;
-};
 type Landing = {
   dataSource: string;
   timezone?: string;
   cards: Record<string, number>;
-  money?: { dueSoonDays: number; payables: LandingMoney; receivables: LandingMoney; overdueReceivables: LandingMoney };
   aging?: LandingAging;
+  dueWeeks?: DueWeeksData;
   currencyLimitations: {
     currencies: string[];
     aggregationStatus: string;
@@ -125,24 +117,8 @@ function Warning({ children, title, testId }: { children: ReactNode; title?: str
 // code stays in the notice's tooltip.
 const LOAD_FAILED = ["Could not load this finance page. Try again.", "财务页面加载失败，请重试。"] as const;
 
-// What each overview card counts. Amount tiles read "{n invoices} …" under
-// the amount, or the plain note under the count when the amount is hidden.
 const LANDING_COPY = {
-  toPay: ["To pay", "待付款"],
-  owedToUs: ["Owed to us", "应收未收"],
-  invoiceOne: ["1 invoice", "1 张发票"],
-  invoiceMany: ["{n} invoices", "{n} 张发票"],
-  toPayCounted: ["{invoices} approved, not paid in full", "{invoices}已批准，未全额付款"],
-  toPayNote: ["Approved, not yet paid in full", "已批准，尚未全额付款"],
-  dueSoon: ["{amount} due within {days} days", "{days} 天内到期 {amount}"],
-  nothingDueSoon: ["nothing due within {days} days", "{days} 天内没有到期"],
-  owedCounted: ["{invoices} issued, not paid in full", "{invoices}已开具，未全额收款"],
-  owedNote: ["Issued, not yet paid in full", "已开具，尚未全额收款"],
-  overdueCounted: ["{invoices} past the due date", "{invoices}已过到期日"],
-  overdueNote: ["Past the due date and not paid in full", "已过到期日且未全额收款"],
-  amountHidden: ["amount hidden for your role", "当前角色无权查看金额"],
   awaitingMatch: ["Submitted, waiting for the three-way match", "已提交，等待三单匹配"],
-  matchExceptions: ["Supplier invoices held by a match exception: a price or quantity differs from the PO or receipt", "因匹配例外被扣住的采购发票：价格或数量与采购订单、收货不一致"],
   awaitingIssue: ["Approved, not yet sent to the customer", "已批准，尚未开具给客户"],
   disputedReceivables: ["The customer has raised a dispute", "客户提出了争议"],
   supplierCredits: ["Raised from posted supplier returns", "由已过账的供应商退货生成"],
@@ -173,7 +149,7 @@ function CountRow({ label, value, description, to, icon: Icon, color }: { label:
 }
 
 export function FinanceLanding() {
-  const { t, language, locale, formatNumber } = useI18n();
+  const { t, language, locale } = useI18n();
   const say = (key: LandingCopyKey, values: Record<string, string> = {}) =>
     LANDING_COPY[key][language === "en-US" ? 0 : 1].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
   const [data, setData] = useState<Landing | null>(null);
@@ -186,36 +162,6 @@ export function FinanceLanding() {
   if (error) return <Warning title={error.code}>{error.message}</Warning>;
   if (!data) return <LoadingList />;
   const currencies = data.currencyLimitations.currencies;
-  const invoices = (n: number) => say(n === 1 ? "invoiceOne" : "invoiceMany", { n: formatNumber(n) });
-  const amounts = (rows: Array<{ currency: string; amount: string | null | undefined }>) => amountsByCurrency(rows, { locale, language, currencies });
-  const days = String(data.money?.dueSoonDays ?? 7);
-  // An amount tile: the amount per currency over "{n invoices} …"; for a
-  // reader who may not see the amount, the count over the plain note. A
-  // server without the amounts (an older API) shows the count alone.
-  const amountTile = (
-    totals: LandingMoney | undefined,
-    count: number | undefined,
-    counted: LandingCopyKey,
-    plain: LandingCopyKey,
-    extra?: string,
-  ) => {
-    if (totals?.amountsVisible)
-      return { value: amounts(totals.byCurrency), description: [say(counted, { invoices: invoices(count ?? 0) }), extra].filter(Boolean).join(" · ") };
-    const value = count === undefined ? "—" : String(count);
-    // An amount this role may not see: the card says what it counts instead.
-    return totals ? { value: count === undefined ? "—" : invoices(count), description: `${say(plain)} · ${say("amountHidden")}` } : { value, description: say(plain) };
-  };
-  const payables = data.money?.payables;
-  const dueSoonRows = (payables?.byCurrency || []).filter((row) => (row.dueSoonCount || 0) > 0);
-  const toPayCount = data.cards.approvedPayableObligations;
-  const dueSoonText = !payables?.amountsVisible || !toPayCount
-    ? undefined
-    : dueSoonRows.length
-      ? say("dueSoon", { amount: amounts(dueSoonRows.map((row) => ({ currency: row.currency, amount: row.dueSoonAmount }))), days })
-      : say("nothingDueSoon", { days });
-  const toPay = amountTile(payables, toPayCount, "toPayCounted", "toPayNote", dueSoonText);
-  const owed = amountTile(data.money?.receivables, data.cards.openReceivables, "owedCounted", "owedNote");
-  const overdue = amountTile(data.money?.overdueReceivables, data.cards.overdueReceivables, "overdueCounted", "overdueNote");
   // Each row opens the list it counts, with the same filter; one with
   // nothing in it is left out (owner 12/26: no row of zeros).
   const others = ([
@@ -240,13 +186,8 @@ export function FinanceLanding() {
         <Coins size={13} className="shrink-0" />
         <span>{currencyLine}</span>
       </div>
-      <div className={metricGridClass} data-testid="finance-overview-cards">
-        <ActionableMetricCard label={say("toPay")} value={toPay.value} description={toPay.description} to="/app/finance/payables?status=outstanding" icon={Wallet} color={A.blue} />
-        <ActionableMetricCard label={say("owedToUs")} value={owed.value} description={owed.description} to="/app/finance/receivables?status=outstanding" icon={Coins} color={PALETTE[1]} />
-        <ActionableMetricCard label={t("finance.overdueReceivables")} value={overdue.value} description={overdue.description} to="/app/finance/receivables?status=overdue" icon={AlertTriangle} color={A.red} />
-        <ActionableMetricCard label={t("finance.matchExceptions")} value={String(data.cards.matchExceptions || 0)} description={say("matchExceptions")} to="/app/procurement/bills?status=exception" icon={AlertCircle} color={A.orange} />
-      </div>
       {data.aging && <AgingOverview aging={data.aging} day={asOfDay} />}
+      {data.dueWeeks && <DueWeeks due={data.dueWeeks} />}
       {others.length > 0 && (
         <Card className="divide-y divide-slate-100 overflow-hidden" data-testid="finance-overview-secondary">
           {others.map(([key, label, description, to, icon, color]) => (

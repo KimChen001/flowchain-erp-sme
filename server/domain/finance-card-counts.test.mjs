@@ -117,17 +117,20 @@ const services = () => {
     o2c: createOperationalFinanceO2cReadService({ prisma: client, now: () => NOW }),
   }
 }
-const page = readFileSync(new URL('../../src/modules/finance/OperationalFinanceP2pWorkbench.tsx', import.meta.url), 'utf8')
+const page = ['OperationalFinanceP2pWorkbench', 'AgingOverview']
+  .map((file) => readFileSync(new URL(`../../src/modules/finance/${file}.tsx`, import.meta.url), 'utf8')).join('\n')
 const read = (fn, query) => fn(query, { identity })
 
 test('every finance overview card counts the rows of the list it opens', async () => {
   const { p2p, o2c } = services()
   const landing = await o2c.landing({ identity })
-  // card: [its link on the overview, the list read with that link's filter]
+  // count: [its link on the overview, the list read with that link's filter].
+  // What we owe, are owed and is held stand there as amounts; what is overdue
+  // is set out by days, each opening the aging page.
   const cards = {
     approvedPayableObligations: ['/app/finance/payables?status=outstanding', () => read(p2p.listPayables, { status: 'outstanding' })],
     openReceivables: ['/app/finance/receivables?status=outstanding', () => read(o2c.listReceivables, { status: 'outstanding' })],
-    overdueReceivables: ['/app/finance/receivables?status=overdue', () => read(o2c.listReceivables, { status: 'overdue' })],
+    overdueReceivables: [null, () => read(o2c.listReceivables, { status: 'overdue' })],
     matchExceptions: ['/app/procurement/bills?status=exception', () => read(p2p.listSupplierInvoices, { status: 'exception' })],
     supplierInvoicesAwaitingMatch: ['/app/procurement/bills?status=submitted', () => read(p2p.listSupplierInvoices, { status: 'submitted' })],
     customerInvoicesAwaitingIssue: ['/app/sales/invoices?status=approved', () => read(o2c.listCustomerInvoices, { status: 'approved' })],
@@ -137,8 +140,8 @@ test('every finance overview card counts the rows of the list it opens', async (
   }
   assert.deepEqual(Object.keys(landing.cards).sort(), Object.keys(cards).sort(), 'every card is checked')
   for (const [card, [link, list]] of Object.entries(cards)) {
-    assert.ok(page.includes(`"${link}"`), `${card} opens ${link}`)
-    assert.equal(landing.cards[card], (await list()).total, `${card} = the rows of ${link}`)
+    if (link) assert.ok(page.includes(`"${link}"`), `${card} opens ${link}`)
+    assert.equal(landing.cards[card], (await list()).total, `${card} = the rows of its list`)
   }
   // The numbers themselves: both submitted invoices, also the one waiting
   // for its receipt; all four held by a match exception, also the rejected
