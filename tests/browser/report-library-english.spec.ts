@@ -13,8 +13,10 @@ test('report library and every available builder subject are English', async ({ 
   await page.goto('/app/reports/library');
   const library = page.getByTestId('report-library-v2');
   await expect(library.getByRole('heading', { name: 'Report library', exact: true })).toBeVisible();
-  // One line per standard report, each a link as a whole.
-  await expect(library.getByTestId('report-library-standard').getByRole('link')).toHaveCount(5);
+  // One line per standard report, each a link as a whole. The supplier replies
+  // come with the reader's permissions, a moment after the five boards.
+  await expect(library.getByTestId('report-library-standard').getByRole('link', { name: /^Supplier replies/ })).toBeVisible();
+  await expect(library.getByTestId('report-library-standard').getByRole('link')).toHaveCount(6);
   await expect(library).not.toContainText(/[\u3400-\u9fff]/);
   for (const label of ['My reports', 'Team reports', 'Recently opened']) {
     await library.getByText(label, { exact: true }).click();
