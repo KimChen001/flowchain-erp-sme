@@ -46,6 +46,7 @@ async function loadClient() {
     import CustomerInvoiceActionsCard from './src/modules/ai-assistant/v2/parts/CustomerInvoiceActionsCard.tsx'
     export const customerInvoiceCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(CustomerInvoiceActionsCard, { onNavigate: navigate, ...props })))
     import RfqActionsCard from './src/modules/ai-assistant/v2/parts/RfqActionsCard.tsx'
+    export { requestNote } from './src/modules/ai-assistant/v2/parts/RfqInvitationsPart.tsx'
     export { quoteDeliveryDay } from './src/modules/procurement/rfqFormat.ts'
     export const rfqCard = (props) => renderToStaticMarkup(createElement(StaticRouter, { location: '/' }, createElement(RfqActionsCard, { onNavigate: navigate, ...props })))
     import SalesOrderActionsCard from './src/modules/ai-assistant/v2/parts/SalesOrderActionsCard.tsx'
@@ -1107,6 +1108,14 @@ test('the invitation card writes the RFQ page\'s note for each supplier, to edit
   const zh = answer({ language: 'zh-CN' })
   assert.match(zh, /Acme Components，您好：/)
   assert.match(zh, /复制邀请邮件/)
+  // A supplier asked before a reply date that has passed gets the reminder.
+  const late = { ...props, dueDate: '2020-01-10', suppliers: [{ ...props.suppliers[0], askedAt: '2020-01-02T09:00:00.000Z' }] }
+  assert.ok(safeParsePartProps('rfq_invitations', late).success)
+  const copy = { number: String, day: (value) => value, timezone: 'UTC', workspaceToday: '2020-01-12' }
+  const reminder = client.requestNote(late, late.suppliers[0], 'en-US', copy)
+  assert.equal(reminder.kind, 'reminder')
+  assert.match(reminder.text, /We asked for your quote for RFQ-202612-0001 \(Sensors\) by 2020-01-10 and have not received it yet:/)
+  assert.equal(client.requestNote(late, props.suppliers[1], 'en-US', copy).kind, 'invitation')
   // One supplier needs no picker, and a saved conversation's card no longer acts.
   const one = client.answer({ parts: [ui('p2', 'rfq_invitations', { ...props, suppliers: props.suppliers.slice(0, 1) }, [props.ref])], language: 'en-US' })
   assert.equal(count(one, /<option/g), 2)

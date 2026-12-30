@@ -213,7 +213,8 @@ export type RfqInvitation = {
   title: string | null;
   dueDate: string | null;
   lines: { label: string; quantity: number | null; unit: string | null; needBy: string | null }[];
-  suppliers: { id: string; name: string }[];
+  // askedAt: when the supplier was asked, once the RFQ is open.
+  suppliers: { id: string; name: string; askedAt?: string | null }[];
 };
 export type RfqInvitationsProps = RfqInvitation & { ref: PartRef };
 

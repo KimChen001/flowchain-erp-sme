@@ -321,7 +321,7 @@ const rfqInvitation = z.object({
   title: z.string().max(200).nullable(),
   dueDate: day.nullable(),
   lines: z.array(z.object({ label: z.string().min(1).max(330), quantity: amount.nullable(), unit: z.string().max(20).nullable(), needBy: day.nullable() })).min(1).max(RFQ_INVITATION_LINES),
-  suppliers: z.array(z.object({ id, name: label })).min(1).max(RFQ_INVITATION_SUPPLIERS),
+  suppliers: z.array(z.object({ id, name: label, askedAt: z.string().max(40).nullable().optional() })).min(1).max(RFQ_INVITATION_SUPPLIERS),
 })
 const rfqInvitationsProps = rfqInvitation.extend({ ref: refSchema })
 

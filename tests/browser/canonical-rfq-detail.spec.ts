@@ -176,6 +176,38 @@ test("encoded empty RFQ remains a valid authoritative record with subsection emp
   expect(runtimeIssues).toEqual([]);
 });
 
+test("a supplier asked before a reply date that has passed is reminded, not invited again", async ({ page, request }) => {
+  await login(page, request);
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString();
+  let due = day(-3).slice(0, 10);
+  await page.route(`**${exactRfqPath(RFQ_ID)}`, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const record = body.document ?? body.record ?? body;
+    record.dueDate = due;
+    for (const supplier of record.suppliers.knownParticipants) supplier.invitedAt = day(-10);
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(`/app/procurement/rfq/${encodeURIComponent(RFQ_ID)}`);
+  const remind = page.getByTestId("rfq-copy-reminder-LOCAL-DEMO-SUP-002");
+  await expect(remind).toHaveText("复制催报价邮件");
+  await expect(remind).toHaveAttribute("data-note", /我们曾请您在 .+ 前就询价单 .+报价，目前还没有收到：\n- TST-001 [\s\S]*如果不报价，也请告诉我们。/);
+  await expect(page.locator('[data-testid^="rfq-copy-invitation-"]')).toHaveCount(0);
+  if (process.env.RFQ_SHOTS) for (const width of [728, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.getByTestId("rfq-suppliers").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${process.env.RFQ_SHOTS}/remind-${width}.png` });
+  }
+  // On a phone a supplier that will not quote has no empty "Delivery" under it.
+  await page.setViewportSize({ width: 390, height: 900 });
+  await expect(page.getByTestId("rfq-participant-LOCAL-DEMO-SUP-003").locator("[data-label]")).toHaveCount(0);
+  // With a week still to go it is the invitation, by its date.
+  due = day(7).slice(0, 10);
+  await page.reload();
+  await expect(page.getByTestId("rfq-copy-invitation-LOCAL-DEMO-SUP-002")).toHaveText("复制邀请邮件");
+  await expect(remind).toHaveCount(0);
+});
+
 test("RFQ detail distinguishes 404 401 403 500 and network failures without fallback data", async ({ page, request }) => {
   await login(page, request);
   const documentRequests: string[] = [];

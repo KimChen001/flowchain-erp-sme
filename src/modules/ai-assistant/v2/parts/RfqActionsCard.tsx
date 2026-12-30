@@ -20,7 +20,7 @@ import { betterPriceLines } from "../../../procurement/rfqBetterPrice";
 import { quoteDeliveryDay, rfqMoney, rfqQuantity } from "../../../procurement/rfqFormat";
 import { RFQ_CHANGED_EVENT } from "../../../purchasing/orderChanged";
 import { paymentTermsLabel, quantityWithUnit } from "../../../sales/salesOrderFacts";
-import { RfqInvitationsPart } from "./RfqInvitationsPart";
+import { RfqInvitationsPart, requestNote } from "./RfqInvitationsPart";
 import { RefChip, usePartCopy, type Navigate } from "./partKit";
 import type { PartRef, RfqInvitation, RfqStepCode } from "./types";
 
@@ -90,6 +90,7 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
   const asked = data?.record.suppliers.knownParticipants || [];
   const waiting = award || !["draft", "open", "collecting_quotes"].includes(status || "") ? [] : asked.filter((supplier) => !responses.some((response) => response.supplierId === supplier.supplierId) && !["declined", "withdrawn", "closed"].includes(supplier.status || ""));
   const toInvite = (invitation?.suppliers || []).filter((supplier) => waiting.some((row) => row.supplierId === supplier.id));
+  const reminding = Boolean(invitation && toInvite.length) && toInvite.every((supplier) => requestNote({ ref: rfqRef, ...invitation! }, supplier, copy.language, copy).kind === "reminder");
   const opening = status === "draft" && !award && steps.includes("open");
   const recording = (status === "open" || status === "collecting_quotes") && steps.includes("quote");
   const inviting = invitingNow ?? (status !== "draft" && !responses.length);
@@ -231,7 +232,7 @@ export default function RfqActionsCard({ rfqRef, steps, invitation, onNavigate, 
         <div className="text-[12px]" style={{ color: A.sub }} data-testid="ai-v2-rfq-waiting">
           <p className="flex flex-wrap items-baseline justify-between gap-x-3">
             <span>{recording ? copy.t("ai.v2.rfq.waitingTitle") : copy.t("ai.v2.rfq.waiting", { names: names(waiting.map((supplier) => supplier.supplierName || supplier.supplierId)) })}</span>
-            {toInvite.length ? <button type="button" data-testid="ai-v2-rfq-invite" aria-expanded={inviting} className="min-h-9 font-medium underline" onClick={() => setInviting(!inviting)}>{copy.t("ai.v2.rfq.invite")}</button> : null}
+            {toInvite.length ? <button type="button" data-testid="ai-v2-rfq-invite" aria-expanded={inviting} className="min-h-9 font-medium underline" onClick={() => setInviting(!inviting)}>{copy.t(reminding ? "ai.v2.invite.reminderTitle" : "ai.v2.rfq.invite")}</button> : null}
           </p>
           {recording ? (
             <ul>

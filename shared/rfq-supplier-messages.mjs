@@ -1,6 +1,6 @@
 // Plain notes a buyer copies and sends to a supplier about an RFQ: an
-// invitation to quote, a request for a better price, and a note to a supplier
-// whose quote was not chosen. FlowChain sends nothing. No note names another
+// invitation to quote, a reminder that the quote is still missing, a request
+// for a better price, and a note to a supplier whose quote was not chosen. FlowChain sends nothing. No note names another
 // supplier or what another supplier quoted or was paid. Quantities and dates arrive already formatted for the reader.
 
 const text = (value) => String(value ?? '').trim()
@@ -53,6 +53,53 @@ export function rfqInvitationText({ language, supplierName, rfqNumber, title, du
     '',
     'Thank you.',
   ].join('\n')
+}
+
+// overdue: the reply date has passed. The lines are listed again, so the
+// supplier can answer without looking for the invitation.
+export function rfqReminderText({ language, supplierName, rfqNumber, title, dueDate, overdue = false, lines = [] } = {}) {
+  const chinese = isChinese(language)
+  const supplier = text(supplierName)
+  const rfq = rfqName(rfqNumber, title, chinese)
+  const due = text(dueDate)
+  const items = lines.map((line) => invitationLine(line, chinese))
+  if (chinese) {
+    return [
+      `${supplier || '您好'}${supplier ? '，您好：' : '：'}`,
+      '',
+      overdue ? `我们曾请您在 ${due} 前就${rfq}报价，目前还没有收到：` : `我们还在等您对${rfq}的报价，请在 ${due} 前回复：`,
+      ...items,
+      '',
+      overdue ? '如果仍可报价，请回复单价、交货日期和付款条件；如果不报价，也请告诉我们。' : '请回复单价、交货日期和付款条件；如果不报价，也请告诉我们。',
+      '',
+      '谢谢。',
+    ].join('\n')
+  }
+  return [
+    `Hello${supplier ? ` ${supplier}` : ''},`,
+    '',
+    overdue ? `We asked for your quote for ${rfq} by ${due} and have not received it yet:` : `We are still waiting for your quote for ${rfq}, due by ${due}:`,
+    ...items,
+    '',
+    `${overdue ? 'If you can still quote, please' : 'Please'} reply with your unit price, delivery date and payment terms. If you will not quote, please let us know.`,
+    '',
+    'Thank you.',
+  ].join('\n')
+}
+
+const dayAfter = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+
+// The note for a supplier who has not quoted. One asked on an earlier day gets
+// a reminder from the day before the reply date; anyone else is invited, and
+// never by a date that has passed. dueDay, askedDay and today are workspace
+// days (YYYY-MM-DD, or empty when not known); formatDay writes one for the reader.
+export function rfqRequestNote({ dueDay, askedDay, today, formatDay = text, ...note } = {}) {
+  const due = text(dueDay)
+  const now = text(today)
+  const asked = text(askedDay)
+  const overdue = Boolean(due && now && due < now)
+  if (due && now && asked && asked < now && due <= dayAfter(now)) return { kind: 'reminder', text: rfqReminderText({ ...note, dueDate: formatDay(due), overdue }) }
+  return { kind: 'invitation', text: rfqInvitationText({ ...note, dueDate: due && !overdue ? formatDay(due) : '' }) }
 }
 
 // lastPrice is what this same supplier was last ordered from at, or empty.
