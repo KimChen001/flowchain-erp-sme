@@ -17,6 +17,7 @@ import { StatusChip, backLinkClass, listButtonClass, statusToneOf } from "../ui/
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { BusinessEntityLink } from "./BusinessEntityLink";
 import { businessEntityCopy } from "./businessEntityCopy";
+import { PaymentTermUsers } from "./PaymentTermUsers";
 import { CustomerBalanceFacts, CustomerActions, CustomerRelatedRecords, useCustomerOwed, type CustomerSummary } from "./CustomerRelatedRecords";
 import { businessEntityRouteRegistry, type BusinessEntityType } from "./businessEntityRoutes";
 import { LoadingRecord } from "../ui/loading";
@@ -237,6 +238,7 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
       </Card>
 
       {customer && <CustomerRelatedRecords customer={customer} owed={owed} />}
+      {entityType === "payment_term" && record && <PaymentTermUsers code={id} name={nameOf(record.name) || nameOf(record.label)} />}
 
       {links.length > 0 && <Card className="p-5"><SectionHeader title={text("related")} /><div className="flex flex-wrap gap-2">{links.map((link) => <BusinessEntityLink key={`${link.type}-${link.id}`} entityType={link.type} entityId={link.id} returnLabel={text("back", { label: entityLabel, id: shownId })} className="inline-flex rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs">{businessEntityCopy(link.label, language)} · {isDocumentNumberType(link.type) ? <DocumentNumber type={link.type} id={link.id} /> : link.id}</BusinessEntityLink>)}</div></Card>}
 

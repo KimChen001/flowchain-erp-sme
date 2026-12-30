@@ -105,7 +105,8 @@ export function ReturnList({ kind, only }: { kind: Kind; only?: ReturnKind }) {
   const nothingYet = Boolean(data) && !error && !filtered && !Number(data.total || 0) && !rows.length;
   return (
     <div className="space-y-4" data-testid={only ? `${only}-list` : `return-${kind}-list`}>
-      {!only && <ReturnTabs current={`/app/inventory/returns/${kind}`} />}
+      {/* Without a request there is nothing authorized or posted either. */}
+      {!only && !(nothingYet && kind === "requests") && <ReturnTabs current={`/app/inventory/returns/${kind}`} />}
       <ReadOnly capabilities={data?.capabilities} />
       {nothingYet ? <NothingYet title={copy("No returns yet")} detail={kind === "requests" ? copy("Start one from a posted receipt or shipment.") : undefined}>{newReturn}</NothingYet> : <>
       <ListSearchCard
