@@ -627,7 +627,7 @@ export default function FloatingAiAssistant({
                 <div role="menu" className="absolute right-0 top-9 z-10 w-52 rounded-xl bg-white p-1 shadow-lg" style={{ border: `1px solid ${A.gray4}` }}>
                   <button type="button" role="menuitem" data-testid="ai-knowledge-library" onClick={() => { setMenuOpen(false); setKnowledgeOpen(true); }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-50" style={{ color: A.label }}>
                     <BookOpen size={15} style={{ color: A.gray1 }} aria-hidden />
-                    {zh ? "管理资料" : "Knowledge library"}
+                    {zh ? "公司知识库" : "Knowledge library"}
                   </button>
                   {instructionsHere ? (
                     <button type="button" role="menuitem" data-testid="ai-standing-instructions" onClick={openInstructions} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-slate-50" style={{ color: A.label }}>
