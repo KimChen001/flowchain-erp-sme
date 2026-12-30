@@ -113,7 +113,7 @@ test("Supplier risks lists the walkthrough's open issues, the earliest date firs
   await page.goto("/app/master-data/supplier-risks");
   const rows = page.getByTestId("supplier-risk-row");
   await expect(rows).toHaveCount(risks.issues.length);
-  await expect(page.getByTestId("supplier-risks-count")).toHaveText(`${risks.issues.length} issues, ${risks.issues.length} shown`);
+  await expect(page.getByTestId("supplier-risks-count")).toHaveText(`${risks.issues.length} issues`);
   // By date, never by a score: the dated rows ascend.
   const dates = (await page.getByTestId("supplier-risk-date").evaluateAll((cells) => cells.map((cell) => cell.getAttribute("data-date") || ""))).filter(Boolean);
   expect(dates).toEqual([...dates].sort());
