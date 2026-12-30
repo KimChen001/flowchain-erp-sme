@@ -1016,7 +1016,7 @@ function OrderList() {
             value={value("search")}
             onChange={(e) => update({ search: e.target.value, page: 1 })}
             style={inputStyle}
-            placeholder={copy("订单号或客户")}
+            placeholder={copy("订单号、客户或物料")}
           />
         </Field>
         <Field label={copy("状态")}>

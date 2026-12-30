@@ -17,7 +17,7 @@ import { apiErrorView, type ApiErrorView } from "../../lib/apiErrorText";
 import { formatCalendarDay, todayInTimeZone } from "../../lib/format";
 import { NoCreditsYet, creditPath } from "./CreditScreens";
 import { creditReasonText } from "./creditReasons";
-import { financeStatusTone, shownBillStatus, shownPayableStatus } from "./FinanceControls";
+import { financeStatusTone, isPastDue, pastDueReads, shownBillStatus, shownPayableStatus } from "./FinanceControls";
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { PALETTE } from "../reports/charts/chartOptions";
 import { AgingOverview, amountsByCurrency, type LandingAging } from "./AgingOverview";
@@ -621,8 +621,11 @@ function FinanceList({
                   // An invoice whose every match difference was approved is no
                   // longer an open variance: it reads "Variance approved" until
                   // the invoice itself is approved. Once approved it reads where
-                  // its payment stands: To pay, Partly paid or Paid.
+                  // its payment stands: To pay (Overdue past its due day),
+                  // Partly paid or Paid.
                   const rawStatus = shownBillStatus(row);
+                  const pastDue = (rawStatus === "to_pay" || rawStatus === "partially_settled") && isPastDue(row.dueDate, today);
+                  const shownStatus = pastDueReads(rawStatus, pastDue);
                   const next = actionsOf(row, ["cancel"]);
                   const varianceAmount = Number(row.varianceAmount || 0);
                   // The variance amount is the price difference only; a quantity
@@ -642,7 +645,7 @@ function FinanceList({
                       </td>
                       <td className={tdNowrapClass}>
                         <div>{formatCalendarDay(row.invoiceDate, locale)}</div>
-                        {row.dueDate && <div className="text-[11px]" style={{ color: A.sub }}>{tr("due")} {formatCalendarDay(row.dueDate, locale)}</div>}
+                        {row.dueDate && <div className="text-[11px]" style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }}>{tr("due")} {formatCalendarDay(row.dueDate, locale)}</div>}
                       </td>
                       <td className={tdNumericRightClass}>
                         <span className="font-semibold" style={{ color: A.label }}>{money(row.totalAmount, row.currency, locale)}</span>
@@ -655,7 +658,7 @@ function FinanceList({
                       </td>
                       <td className={tdNowrapClass}>
                         <div className="flex flex-wrap items-center gap-1">
-                          <StatusChip label={statusText(rawStatus)} tone={financeStatusTone(rawStatus)} />
+                          <StatusChip label={statusText(shownStatus)} tone={financeStatusTone(shownStatus)} />
                           {row.awaitingReceipt && (
                             <span data-testid="bill-awaiting-receipt">
                               <StatusChip label={t("finance.awaitingReceipt")} tone="warning" />
@@ -690,8 +693,8 @@ function FinanceList({
                   const billId = String(row.supplierInvoiceId || "");
                   const rawStatus = statusOf(row);
                   // "credited" when credit notes took off all of it.
-                  const shownStatus = shownPayableStatus(row.paymentStatus || rawStatus);
-                  const pastDue = PAYABLE_OPEN_STATUSES.includes(rawStatus) && Number(row.outstandingAmount ?? 1) !== 0 && Boolean(row.dueDate) && String(row.dueDate).slice(0, 10) < today;
+                  const pastDue = PAYABLE_OPEN_STATUSES.includes(rawStatus) && Number(row.outstandingAmount ?? 1) !== 0 && isPastDue(row.dueDate, today);
+                  const shownStatus = pastDueReads(shownPayableStatus(row.paymentStatus || rawStatus), pastDue);
                   return (
                     <tr className={listRowClass} style={listRowStyle(index, rows.length)} key={id} data-testid="payable-row">
                       <td className={`${tdNameClass} w-[45%] min-w-[156px] max-w-0`}>
@@ -705,10 +708,7 @@ function FinanceList({
                       <td className={tdNowrapClass} style={{ color: pastDue ? PAST_DUE_COLOR : A.sub }}>{formatCalendarDay(row.dueDate, locale)}</td>
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(row.outstandingAmount, row.currency, locale)}</td>
                       <td className={tdNowrapClass}>
-                        <div className="flex flex-wrap items-center gap-1">
-                          <StatusChip label={statusText(shownStatus)} tone={statusToneOf(shownStatus)} />
-                          {pastDue && <StatusChip label={statusText("overdue")} tone="danger" />}
-                        </div>
+                        <StatusChip label={statusText(shownStatus)} tone={statusToneOf(shownStatus)} />
                       </td>
                     </tr>
                   );
