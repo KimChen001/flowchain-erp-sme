@@ -6,7 +6,7 @@ const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), '
 const between = (source, from, to) => { const start = source.indexOf(from); assert.ok(start >= 0, from); return source.slice(start, source.indexOf(to, start)) }
 
 test('both invoice lists start at the newest invoice date, not the last one entered', () => {
-  const order = 'orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }, { id: "asc" }]'
+  const order = 'orderBy: [{ invoiceDate: "desc" }, { createdAt: "desc" }, { invoiceNumber: "desc" }, { id: "asc" }]'
   assert.ok(between(read('server/domain/operational-finance-o2c-read-service.mjs'), 'prisma.customerInvoice.findMany({', 'take:').includes(order))
   assert.ok(between(read('server/domain/operational-finance-read-service.mjs'), 'prisma.supplierInvoice.findMany({\n        where,', 'take:').includes(order))
 })
