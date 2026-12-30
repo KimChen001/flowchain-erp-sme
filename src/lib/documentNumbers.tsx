@@ -12,8 +12,9 @@ import { apiJson } from "./api-client";
  * Numbers come from the payload when it carries them (`number`, `poNumber` …)
  * and otherwise from one batched lookup per tick:
  * GET /api/procurement/document-numbers?purchase_order=<id>,<id>&purchase_request=<id>&rfq=<id>
- * Results are kept for the session. While a number loads, or when the lookup
- * fails or omits an id, the id is shown, so nothing is hidden.
+ * Results are kept for the session. When the lookup fails or omits an id, the
+ * id is shown, so nothing is hidden. While a number loads, an id the server
+ * made up (PO-E818F229) reads "PO-…": nobody knows the record by it.
  */
 export type DocumentNumberType = "purchase_order" | "purchase_request" | "rfq";
 
@@ -28,6 +29,9 @@ const known: Record<DocumentNumberType, Map<string, string>> = { purchase_order:
 // Ids already asked for (in flight, answered or failed): never asked twice in a session.
 const asked: Record<DocumentNumberType, Set<string>> = { purchase_order: new Set(), purchase_request: new Set(), rfq: new Set() };
 const queued: Record<DocumentNumberType, Set<string>> = { purchase_order: new Set(), purchase_request: new Set(), rfq: new Set() };
+// Ids whose lookup has not come back yet.
+const looking: Record<DocumentNumberType, Set<string>> = { purchase_order: new Set(), purchase_request: new Set(), rfq: new Set() };
+const GENERATED_ID = /^(PO|PR|RFQ)-[0-9A-F]{8}$/;
 const waiters = new Set<() => void>();
 const listeners = new Set<() => void>();
 let snapshot = 0;
@@ -95,8 +99,10 @@ async function lookUp(batch: Record<DocumentNumberType, string[]>) {
       if (numbers && typeof numbers === "object") for (const [id, number] of Object.entries(numbers)) rememberDocumentNumber(type, id, number);
     }
   } catch {
-    // The id stays on screen; the lookup is not repeated in this session.
+    // The id is shown; the lookup is not repeated in this session.
   }
+  for (const type of documentNumberTypes) for (const id of batch[type]) looking[type].delete(id);
+  notify();
 }
 
 function flush() {
@@ -128,6 +134,7 @@ function request(type: DocumentNumberType, ids: readonly unknown[]) {
     if (!key || asked[type].has(key)) continue;
     asked[type].add(key);
     queued[type].add(key);
+    looking[type].add(key);
     added = true;
   }
   if (added && !flushTimer) flushTimer = setTimeout(flush, 0);
@@ -154,16 +161,26 @@ function getSnapshot() {
   return snapshot;
 }
 
+// What a page draws: the number, or its place while an id the server made up
+// waits for one. `asking`: this page looks the number up, so an id not asked
+// for yet is about to be.
+function shownNumber(type: DocumentNumberType, key: string, asking: boolean) {
+  const value = documentNumberFor(type, key);
+  const waiting = looking[type].has(key) || (asking && !asked[type].has(key));
+  return value === key && waiting && GENERATED_ID.test(key) ? `${key.slice(0, key.indexOf("-"))}-…` : value;
+}
+
 /**
  * The number to show for a document: `number` when the payload carries it,
- * else the remembered or looked-up number, else the id. A null type (another
- * kind of record) returns the id unchanged and looks nothing up.
+ * else the remembered or looked-up number, else the id ("PO-…" while a
+ * generated id's number loads). A null type (another kind of record) returns
+ * the id unchanged and looks nothing up.
  */
 export function useDocumentNumber(type: DocumentNumberType | null | undefined, id: unknown, number?: unknown) {
   const key = clean(id);
   const given = numberOf(key, number);
   // Re-renders only when this document's number arrives, not on every lookup.
-  const current = useSyncExternalStore(subscribe, () => (type && key ? documentNumberFor(type, key) : key), () => key);
+  const current = useSyncExternalStore(subscribe, () => (type && key ? shownNumber(type, key, true) : key), () => key);
   useEffect(() => {
     if (!type || !key) return;
     if (given) rememberDocumentNumber(type, key, given);
@@ -177,7 +194,7 @@ export function useDocumentNumber(type: DocumentNumberType | null | undefined, i
  * For a list of records of any kind, as [entityType, id] pairs: looks up the
  * numbers of the purchase requests, RFQs and purchase orders among them
  * together and returns a function from (entityType, id) to the text to show:
- * the number for those documents (the id while it loads or when unknown),
+ * the number for those documents (its place while it loads, the id when unknown),
  * the id for any other kind of record.
  */
 export function useDocumentNumbers(refs: ReadonlyArray<readonly [unknown, unknown]>) {
@@ -191,10 +208,10 @@ export function useDocumentNumbers(refs: ReadonlyArray<readonly [unknown, unknow
     }
   }, [signature]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useCallback((type: unknown, id: unknown) => isDocumentNumberType(type) ? documentNumberFor(type, id) : clean(id), [version]);
+  return useCallback((type: unknown, id: unknown) => isDocumentNumberType(type) && clean(id) ? shownNumber(type, clean(id), signature.split("\u0000").includes(`${type}\u0001${clean(id)}`)) : clean(id), [version, signature]);
 }
 
-/** Shows a document's number as text (its id while the number loads or when it has none). */
+/** Shows a document's number as text (its id when it has none). */
 export function DocumentNumber({ type, id, number, fallback = "" }: { type: DocumentNumberType; id?: string | null; number?: string | null; fallback?: string }) {
   const value = useDocumentNumber(type, id, number);
   return <>{value || fallback}</>;
