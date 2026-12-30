@@ -1,6 +1,6 @@
 import { buildHomeOverview, createBusinessReadContextService, todayWorkOf } from './business-read-context-service.mjs'
 import { syncTodayDecisions } from './decision-item-service.mjs'
-import { readTodayAttention } from './today-attention-service.mjs'
+import { limitationsAfterTotals, readPastDueTotals } from './today-attention-service.mjs'
 import { supplierEmailSettingOn } from './supplier-follow-up-email-service.mjs'
 import { can } from '../auth/authorization-service.mjs'
 import { DRAFTED_DECISION_KINDS, decisionPermissionOf } from '../domain/decision-items.mjs'
@@ -9,6 +9,7 @@ import { reportReadAccess, scopeBusinessContext } from '../domain/report-read-ac
 import { SUPPLIER_EMAIL_PERMISSION, supplierEmailDelivery } from '../domain/supplier-follow-up-email.mjs'
 import { tenantCalendarDay } from '../domain/tenant-calendar-day.mjs'
 import { readTenantTimezone } from '../domain/tenant-timezone.mjs'
+import { todayAttention, withPastDueTotals } from '../domain/today-attention.mjs'
 import { databaseClient, readTodayWorkSources, todayHiddenWork } from '../domain/today-work-read-service.mjs'
 import { APPROVAL_ROW_PERMISSIONS } from '../domain/today-work.mjs'
 import { otherApproverCount } from '../domain/self-approval.mjs'
@@ -117,6 +118,9 @@ export async function todayDecisions(ctx, reader) {
 // GET /api/home/overview for the reader.
 export async function readHomeOverview(ctx) {
   const reader = await readTodayForReader(ctx)
-  const [decisions, attention] = await Promise.all([todayDecisions(ctx, reader), readTodayAttention(ctx, reader, todayReadLimitations(reader))])
-  return { ...buildHomeOverview(reader.context, { now: reader.now, timeZone: reader.timeZone, ...reader.read, hidden: reader.hidden, work: reader.work, decisions }), attention }
+  const [decisions, pastDueTotals] = await Promise.all([todayDecisions(ctx, reader), readPastDueTotals(ctx, reader, todayReadLimitations(reader))])
+  const attention = todayAttention({ rows: reader.work.all, itemsShort: reader.work.itemsShort, pastDueTotals })
+  const work = withPastDueTotals(reader.work, pastDueTotals)
+  const limitations = limitationsAfterTotals(reader.read.limitations || [], pastDueTotals)
+  return { ...buildHomeOverview(reader.context, { now: reader.now, timeZone: reader.timeZone, ...reader.read, limitations, hidden: reader.hidden, work, decisions }), attention }
 }
