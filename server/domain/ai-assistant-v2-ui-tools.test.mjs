@@ -1355,7 +1355,8 @@ test('a customer invoice\'s card names the step this user may take on it now, as
     const ws = await workspace({ roleKey })
     ws.ctx.results.set('tu_bills', { tool: 'attention_list', output: { rows: [{ ref: { type: 'customer_invoice', id: 'CINV-1', label: 'CI-202612-0007' } }] } })
     const reads = []
-    ws.ctx.prisma = { customerInvoice: { findFirst: async (query) => { if (down) throw new Error('down'); reads.push(query.where); return over === null ? null : { id: 'CINV-1', tenantId: TENANT, invoiceNumber: 'CI-202612-0007', status: 'approved', submittedById: 'someone-else', ...over } } } }
+    const owed = { findMany: async () => [], aggregate: async () => ({ _count: { _all: 1 }, _sum: { outstandingAmount: '120' } }) }
+    ws.ctx.prisma = { tenant: { findUnique: async () => ({ timezone: 'UTC' }) }, receivableObligation: owed, customerInvoice: { findFirst: async (query) => { if (down) throw new Error('down'); reads.push(query.where); return over === null ? null : { id: 'CINV-1', tenantId: TENANT, invoiceNumber: 'CI-202612-0007', status: 'approved', submittedById: 'someone-else', ...over } } } }
     return { ws, reads, built: await tool('offer_record_actions').build({ source: 'attention_list#1', ref: { type: 'customer_invoice', id: 'CINV-1' } }, ws.ctx) }
   }
   const { built, reads } = await card({})
@@ -1375,6 +1376,10 @@ test('a customer invoice\'s card names the step this user may take on it now, as
   const issued = (await card({ status: 'issued' })).built
   assertError(issued, 'nothing_to_offer')
   assert.match(issued.error.message, /what follows is the customer's payment, recorded on its page/)
+  // Past due: the reminder to copy, for a user who may read what is owed.
+  const receivableObligation = { disputeStatus: 'none', status: 'open', outstandingAmount: '120', dueDate: new Date('2020-01-10T00:00:00Z') }
+  assert.deepEqual(assertPart((await card({ status: 'issued', currency: 'USD', customerId: 'CUS-1', receivableObligation })).built, 'invoice_actions').steps, ['remind'])
+  for (const over of [{ disputeStatus: 'open' }, { status: 'settled', outstandingAmount: '0' }, { dueDate: new Date('2999-01-10T00:00:00Z') }]) assertError((await card({ status: 'issued', receivableObligation: { ...receivableObligation, ...over } })).built, 'nothing_to_offer')
   assertError((await card({ status: 'cancelled' })).built, 'nothing_to_offer')
   assertError((await card(null)).built, 'record_unavailable')
   assertError((await card({}, { down: true })).built, 'record_unavailable')

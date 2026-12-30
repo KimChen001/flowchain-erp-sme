@@ -57,6 +57,11 @@ const known = (label) => {
   return parts.length > 1 && parts.every((part) => KNOWN.has(normal(part)))
 }
 
+// Buttons a card draws that the prompt leaves out, to keep it short: an answer
+// may still name them.
+const CARD_BUTTONS = [['Copy reminder', '复制催报价邮件'], ['Copy payment reminder', '复制催款邮件']]
+for (const label of CARD_BUTTONS.flat()) KNOWN.add(normal(label))
+
 // Where a text names a button: after click, press, tap or hit (点击, 按下,
 // 点 after 再, 然后, 请 and the like; 按 alone is "by", as in 按“到期日”排序)
 // in quotes or bold; or in quotes or bold before "button" (按钮, 操作).

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { A } from "../../../../components/ui";
-import { RetryButton } from "../../../../components/ui/listLayout";
+import { RetryButton, listButtonClass } from "../../../../components/ui/listLayout";
 import { apiJson } from "../../../../lib/api-client";
 import { Notice, StatusChip, TwoStepAction, shownCustomerInvoiceStatus } from "../../../finance/FinanceControls";
+import { CopyPaymentReminder, type CustomerPastDue } from "../../../finance/PaymentReminder";
 import { quantityWithUnit } from "../../../sales/salesOrderFacts";
 import { RefChip, usePartCopy, type Navigate } from "./partKit";
 import type { PartRef } from "./types";
@@ -20,6 +21,7 @@ type Invoice = {
   paymentStatus?: string | null;
   version: number;
   availableActions?: string[];
+  pastDue?: CustomerPastDue | null;
   lines?: Array<{ id: string; sku: string; quantity: string; unit: string; lineAmount?: string | null }>;
 };
 const STEPS = ["submit", "approve", "issue"] as const;
@@ -27,7 +29,8 @@ const LINES_SHOWN = 7;
 
 // The customer invoice as its page reads it (GET /api/finance/customer-invoices/:id):
 // what it bills, and its page's own Submit, Approve and Issue, each checked
-// again by the server. After each step the invoice is read again. Cancelling
+// again by the server. One past due offers the reminder to copy for the
+// customer. After each step the invoice is read again. Cancelling
 // it and recording a payment stay on its page.
 export default function CustomerInvoiceActionsCard({ invoiceRef, onNavigate, initial = null }: {
   invoiceRef: PartRef;
@@ -59,6 +62,7 @@ export default function CustomerInvoiceActionsCard({ invoiceRef, onNavigate, ini
         <span className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.customerInvoice.title")}</span>
         <RefChip value={invoiceRef} onNavigate={onNavigate} />
         {invoice ? <StatusChip status={shownCustomerInvoiceStatus(invoice)} /> : null}
+        {invoice?.pastDue ? <StatusChip status="overdue" /> : null}
       </p>
       {invoice ? <p style={{ color: A.sub }}>{[invoice.customerName, money(invoice.totalAmount), invoice.salesOrderNumber, invoice.dueDate ? copy.t("ai.v2.customerInvoice.due", { date: copy.day(invoice.dueDate.slice(0, 10)) }) : ""].filter(Boolean).join(" · ")}</p> : null}
       {failed ? <div className="space-y-2"><Notice>{copy.t("ai.v2.invoice.failed")}</Notice><RetryButton onClick={load} label={copy.t("finance.retry")} className="" /></div> : null}
@@ -79,6 +83,7 @@ export default function CustomerInvoiceActionsCard({ invoiceRef, onNavigate, ini
           {steps.map((step) => (
             <TwoStepAction key={step} label={copy.t(`finance.action.${step}`)} testId={`ai-v2-customer-invoice-${step}`} oneStep previewUrl={`${base}/${step}-preview`} runUrl={`${base}/${step}`} payload={() => ({ expectedVersion: invoice.version })} onDone={() => { toast.success(copy.t(`ai.v2.customerInvoice.done.${step}`, { invoice: invoice.invoiceNumber })); load(); }} onStale={load} />
           ))}
+          {invoice.pastDue ? <CopyPaymentReminder pastDue={invoice.pastDue} customerName={invoice.customerName} currency={invoice.currency || ""} className={listButtonClass.primary} testId="ai-v2-customer-invoice-remind" /> : null}
           {!steps.length ? <span className="text-[12px]" style={{ color: A.sub }}>{copy.t(invoice.status === "issued" && invoice.paymentStatus !== "settled" ? "ai.v2.customerInvoice.awaitingPayment" : "ai.v2.invoice.done")}</span> : null}
         </div>
       ) : null}

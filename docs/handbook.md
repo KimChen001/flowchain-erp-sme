@@ -479,7 +479,11 @@ it. **Reservations**, **Inventory movements** and **Timeline** open in place.
 4. **⋯ › Cancel invoice** asks why and is offered until the invoice is issued; an approved one takes someone who may approve it. The shipped goods can then be invoiced again.
 
 **5. Payment received.** On the issued invoice choose **Record payment
-received**.
+received**. Once it is past its due date, **Copy payment reminder** copies a
+message that lists every invoice this customer has past due in that currency,
+with the total; one the customer disputes is left out. You send it yourself:
+FlowChain sends and records nothing. The invoice's card in the assistant has the
+same button.
 
 **6. Credit note without a return.** While something is still owed on an issued
 invoice, **⋯ › Create credit note** on it gives the customer a credit for a reason.

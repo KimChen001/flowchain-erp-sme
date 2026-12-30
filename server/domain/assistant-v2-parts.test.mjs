@@ -1181,6 +1181,11 @@ test('the customer invoice card shows what it bills and the one step its page of
   assert.match(issue, /data-testid="ai-v2-customer-invoice-issue" data-one-step="true"[^>]*>Issue/)
   assert.doesNotMatch(issue, /ai-v2-customer-invoice-(submit|approve)|Cancel/)
   assert.match(card(invoice({ status: 'issued', paymentStatus: 'to_be_paid', availableActions: [] })), /Waiting for the customer&#x27;s payment/)
+  assert.doesNotMatch(card(invoice({ status: 'issued', paymentStatus: 'to_be_paid', availableActions: [] })), /ai-v2-customer-invoice-remind/)
+  // Past due: the reminder for every invoice this customer has past due.
+  const overdue = card(invoice({ status: 'issued', paymentStatus: 'to_be_paid', availableActions: [], pastDue: { count: 2, total: '225.0000', invoices: [{ id: 'CINV-0', invoiceNumber: 'CI-202611-0003', dueDate: '2026-12-01', originalAmount: '150.0000', outstandingAmount: '100.0000' }, { id: 'CINV-1', invoiceNumber: 'CI-202612-0007', dueDate: '2026-12-20', originalAmount: '125.0000', outstandingAmount: '125.0000' }] } }))
+  assert.match(overdue, /ai-v2-customer-invoice-remind"[^>]*>Copy payment reminder</)
+  assert.match(overdue, /- CI-202611-0003: \$100\.00 left of \$150\.00, due Dec 1, 2026\n- CI-202612-0007: \$125\.00, due Dec 20, 2026\n\nTotal: \$225\.00\./)
   assert.match(card(invoice({ status: 'issued', paymentStatus: 'settled', availableActions: [] })), /No step left for you here\./)
   // Amounts the role cannot see are left out, never 0.
   assert.doesNotMatch(card(invoice({ totalAmount: null, lines: [{ id: 'L1', sku: 'SKU-1', quantity: '10', unit: 'pcs', lineAmount: null }] })), /\$/)
