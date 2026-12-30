@@ -495,12 +495,12 @@ test('a supplier the item has not approved says Create adds it, and asks for its
   assert.match(markup, /<option value="__other_supplier__">Another supplier…<\/option>/)
   // Its price, currency and lead time are the user's to give; the currency starts as the workspace's.
   assert.match(markup, /data-testid="ai-v2-pr-new-terms"/)
-  assert.match(markup, /Currency<\/span><input type="text" maxLength="3"[^>]*value="USD"/)
+  assert.match(markup, /Currency<\/span><select [^>]*><option value="USD" selected="">USD<\/option>/)
   assert.doesNotMatch(markup, /data-testid="ai-v2-pr-price-unavailable"/)
   // SKU-1007 prefers Acme Packaging, so the reason is asked here: the full form cannot pick Northstar.
   assert.match(markup, /data-testid="ai-v2-pr-reason"[^]*Why not the preferred supplier \(Acme Packaging\)\?/)
   assert.match(markup, /data-testid="ai-v2-pr-create" data-primary="true" disabled=""/)
-  assert.match(markup, /data-testid="ai-v2-pr-blocked"[^]*For each new supplier, enter a unit price and a 3-letter currency code/)
+  assert.match(markup, /data-testid="ai-v2-pr-blocked"[^]*For each new supplier, enter a unit price and choose a currency/)
   const chinese = client.form({ props, language: 'zh-CN' })
   for (const text of ['Northstar Electronics 还不是 SKU-1007 的批准供应商。点击创建时会将其添加为批准供应商。', 'Northstar Electronics（尚未批准）', '其他供应商…', '为什么不选首选供应商（Acme Packaging）？', '币种']) assert.ok(chinese.includes(text), text)
   // A role that may not add approved suppliers is not offered another one.

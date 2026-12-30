@@ -7,6 +7,7 @@ import { SUPPLIER_OVERRIDE_COPY, supplierOverrideReasonLabel } from "../../../..
 import { isTranslationKey, type TranslationKey } from "../../../../i18n/I18n";
 import { unitLabel } from "../../../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../../../lib/api-client";
+import { orderedCurrencyCodes } from "../../../../lib/currencyOptions";
 import { todayInTimeZone } from "../../../../lib/format";
 import { addCalendarDays, buildSuggestionTrail, type PrefillEntry } from "../../../../lib/prefill";
 import { useWarehouseNames } from "../../../../lib/useWarehouseNames";
@@ -98,7 +99,7 @@ const optionOf = (line: FormLine) => supplierOptions(line).find((supplier) => su
 const isNewSupplier = (line: FormLine) => optionOf(line)?.link === "new";
 
 // A new supplier's terms as the link and the request take them: a price of
-// zero or more in a 3-letter currency, and a lead time in whole days or none.
+// zero or more in a chosen currency, and a lead time in whole days or none.
 function linkTermsOf(line: FormLine) {
   const priceText = line.terms.price.trim();
   const leadText = line.terms.leadTime.trim();
@@ -725,7 +726,10 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
                       </label>
                       <label className="space-y-0.5">
                         <span className="block text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.form.currency")}</span>
-                        <input type="text" maxLength={3} value={line.terms.currency} onChange={(event) => setTerms(line, { currency: event.target.value.toUpperCase() })} className={`${inputClass} max-w-[5rem]`} style={inputStyle} />
+                        <select value={line.terms.currency} onChange={(event) => setTerms(line, { currency: event.target.value })} className={`${inputClass} max-w-[5.5rem]`} style={inputStyle}>
+                          {line.terms.currency ? null : <option value="">—</option>}
+                          {orderedCurrencyCodes(props.workspaceCurrency, null, line.terms.currency).map((code) => <option key={code} value={code}>{code}</option>)}
+                        </select>
                       </label>
                       <label className="space-y-0.5">
                         <span className="block text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.form.leadTimeDays")}</span>

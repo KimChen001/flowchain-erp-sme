@@ -10,6 +10,7 @@ import { procurementErrorText } from "./procurementErrors";
 import { RFQ_QUOTE_CODES } from "./rfqRefusals";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
+import { orderedCurrencyCodes } from "../../lib/currencyOptions";
 import { useWorkspaceCurrency } from "../../lib/useWorkspaceCurrency";
 import { buildSuggestionTrail, type PrefillEntry } from "../../lib/prefill";
 import { PriceHistoryFacts, priceHistoryKey, usePriceHistory } from "./PriceHistoryFacts";
@@ -171,7 +172,7 @@ export function RfqSupplierResponseDialog({
       if (!isNonNegative(line.unitPrice)) found[`${line.rfqLineId}.unitPrice`] = tr("请输入 0 或以上的单价，最多四位小数。", "Enter a price of 0 or more, with at most four decimal places.");
       if (line.deliveryDate && !DATE_PATTERN.test(line.deliveryDate)) found[`${line.rfqLineId}.deliveryDate`] = tr("请检查该日期。", "Check this date.");
     }
-    if (!/^[A-Za-z]{3}$/.test(currency.trim())) found.currency = tr("请输入三位币种代码，例如 USD。", "Enter a three-letter currency, such as USD.");
+    if (!/^[A-Za-z]{3}$/.test(currency.trim())) found.currency = tr("请选择币种。", "Choose a currency.");
     if (validUntil && !DATE_PATTERN.test(validUntil)) found.validUntil = tr("请检查该日期。", "Check this date.");
     if (deliveryDate && !DATE_PATTERN.test(deliveryDate)) found.deliveryDate = tr("请检查该日期。", "Check this date.");
     return found;
@@ -268,9 +269,9 @@ export function RfqSupplierResponseDialog({
                 return <tr className={`${listRowClass} align-top`} style={listRowStyle(index, record.lines.length)} data-testid={`rfq-response-editor-line-${line.id}`} key={line.id}>
                   <td className={tdClass}><div className="font-medium">{several ? `${index + 1}. ` : ""}{line.sku || line.itemName || line.itemId || "—"}</div>{line.sku && line.itemName ? <div className="mt-0.5 font-normal" style={{ color: A.sub }}>{line.itemName}</div> : null}</td>
                   <td className="whitespace-nowrap px-4 py-3 tabular-nums">{rfqQuantity(line.quantity, locale)} {unitLabel(line.unit, language, Number(line.quantity))}</td>
-                  <td className={tdClass}><input aria-label={`${tr("单价", "Unit price")} ${lineName}`} className={lineInputClass} inputMode="decimal" value={editable.unitPrice} onChange={(event) => updateLine(line.id, "unitPrice", event.target.value)} placeholder="0.00" {...price.wire} />{price.note}{historyKeyOf(line) && <div className="max-w-[260px]"><PriceHistoryFacts supplierId={participant?.supplierId} history={priceHistory.histories.get(historyKeyOf(line))} state={priceHistory.state} testId={`rfq-response-price-history-${line.id}`} /></div>}</td>
-                  <td className={tdClass}><input aria-label={`${tr("报价数量", "Quoted quantity")} ${lineName}`} className={lineInputClass} inputMode="decimal" value={editable.quantity} onChange={(event) => updateLine(line.id, "quantity", event.target.value)} placeholder="0" {...quantity.wire} />{quantity.note}</td>
-                  <td className={tdClass}><input aria-label={`${tr("行交期", "Line delivery date")} ${lineName}`} type="date" className={lineInputClass} value={editable.deliveryDate || ""} onChange={(event) => updateLine(line.id, "deliveryDate", event.target.value)} {...arrival.wire} />{arrival.note}</td>
+                  <td className={tdClass}><div className="min-w-0 max-sm:flex-1"><input aria-label={`${tr("单价", "Unit price")} ${lineName}`} className={lineInputClass} inputMode="decimal" value={editable.unitPrice} onChange={(event) => updateLine(line.id, "unitPrice", event.target.value)} placeholder="0.00" {...price.wire} />{price.note}{historyKeyOf(line) && <div className="max-w-[260px]"><PriceHistoryFacts supplierId={participant?.supplierId} history={priceHistory.histories.get(historyKeyOf(line))} state={priceHistory.state} testId={`rfq-response-price-history-${line.id}`} /></div>}</div></td>
+                  <td className={tdClass}><div className="min-w-0 max-sm:flex-1"><input aria-label={`${tr("报价数量", "Quoted quantity")} ${lineName}`} className={lineInputClass} inputMode="decimal" value={editable.quantity} onChange={(event) => updateLine(line.id, "quantity", event.target.value)} placeholder="0" {...quantity.wire} />{quantity.note}</div></td>
+                  <td className={tdClass}><div className="min-w-0 max-sm:flex-1"><input aria-label={`${tr("行交期", "Line delivery date")} ${lineName}`} type="date" className={lineInputClass} value={editable.deliveryDate || ""} onChange={(event) => updateLine(line.id, "deliveryDate", event.target.value)} {...arrival.wire} />{arrival.note}</div></td>
                 </tr>;
               })}</tbody>
             </table>
@@ -278,7 +279,10 @@ export function RfqSupplierResponseDialog({
           <div className="flex items-baseline justify-end gap-3 border-t border-slate-100 px-4 py-3 text-sm" data-testid="rfq-response-total"><span style={{ color: A.sub }}>{tr("合计", "Total")}</span><span className="font-semibold tabular-nums">{total ? rfqMoney(total, currency, locale) : "—"}</span></div>
         </div>
         <div className={`grid gap-3 sm:grid-cols-2 ${overallDate ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
-          <Field label={tr("币种", "Currency")} error={problems.currency}><input className="uppercase" style={fieldControlStyle} maxLength={3} value={currency} onChange={(event) => { setCurrency(event.target.value.toUpperCase()); settle("currency"); }} /></Field>
+          <Field label={tr("币种", "Currency")} error={problems.currency}><select style={fieldControlStyle} value={currency} onChange={(event) => { setCurrency(event.target.value); settle("currency"); }}>
+            {currency ? null : <option value="">{tr("选择币种", "Choose a currency")}</option>}
+            {orderedCurrencyCodes(workspace.currency, null, currency).map((code) => <option key={code} value={code}>{code}</option>)}
+          </select></Field>
           <Field label={tr("付款条款", "Payment terms")}><input style={fieldControlStyle} placeholder={tr("例如 NET30", "For example, NET30")} value={paymentTerms} onChange={(event) => setPaymentTerms(event.target.value)} /></Field>
           <Field label={tr("报价有效期", "Quotation valid until")} error={problems.validUntil}><input type="date" style={fieldControlStyle} value={validUntil} onChange={(event) => { setValidUntil(event.target.value); settle("validUntil"); }} /></Field>
           {overallDate ? <Field label={tr("整体交付日期", "Overall delivery date")} error={problems.deliveryDate}><input type="date" style={fieldControlStyle} value={deliveryDate} onChange={(event) => { setDeliveryDate(event.target.value); settle("deliveryDate"); }} /></Field> : null}
