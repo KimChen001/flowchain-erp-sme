@@ -1315,7 +1315,7 @@ export default function FlowChainApp() {
         {/* Topbar. Above a table's sticky header (z 31, theme.css), which
             would otherwise cover the menus that open from here. */}
         <header
-          className="relative z-[35] h-12 flex items-center justify-between px-3 sm:px-6 shrink-0 bg-white"
+          className="relative z-[35] h-12 flex items-center justify-between gap-3 px-3 sm:px-6 shrink-0 bg-white"
           style={{
             borderBottom: `1px solid ${A.border}`,
           }}

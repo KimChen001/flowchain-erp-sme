@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import {
   tableBodyTextClass,
   tableLinkClass,
@@ -528,7 +528,7 @@ export default function ItemMasterWorkbench({
                   {canEdit && (
                     // fc-menu-cell: on a phone card it stands in the corner.
                     <td className={`fc-menu-cell ${tdNowrapClass} text-right`}>
-                      <button type="button" className={rowActionClass.neutral} aria-label={`${copy("编辑")} ${item.sku}`} onClick={() => { setSelected(item); startEditing(item); }}>{copy("编辑")}</button>
+                      <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 max-sm:h-9 max-sm:w-9" title={copy("编辑")} aria-label={`${copy("编辑")} ${item.sku}`} onClick={() => { setSelected(item); startEditing(item); }}><Pencil size={15} aria-hidden="true" /></button>
                     </td>
                   )}
                 </tr>
