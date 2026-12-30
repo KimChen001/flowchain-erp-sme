@@ -1,4 +1,5 @@
 import { SupplierForm, type PaymentTermOption } from "./SupplierForm";
+import { RecordNotes } from "../../components/record/RecordNotes";
 import { useDetailBack } from "../../components/navigation/useDetailBack";
 import { supplierCopy } from "./supplierCopy";
 import { SupplierPerformancePanel, supplierPerformanceTabLabel } from "./supplierPerformance";
@@ -609,6 +610,7 @@ export default function SupplierMasterPage({
           {/* What is recorded, in one grid; an empty field is left out. */}
           {recordedFacts.length > 0 && <div className="px-5 py-4"><OverviewFieldGrid fields={recordedFacts} /></div>}
           <SupplierTierPanel supplier={selected} canEdit={writes.suppliers} onChanged={async () => { await openDetail(selected.id); await load(); }} />
+          <RecordNotes type="supplier" id={selected.id} />
           </>}
         />
         <Card className="overflow-hidden">

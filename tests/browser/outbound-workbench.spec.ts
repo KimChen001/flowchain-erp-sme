@@ -525,6 +525,38 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
 // all" and "Ship all" make one reservation request and one shipment, not one
 // per line; the Shipments tab under Sales lists it with both lines; the
 // order's steps show where it stands.
+test("a note on an order is written, stays after a reload, and is deleted by its author in two steps", async ({ page, request }) => {
+  const login = await request.post("/api/auth/login", { data: { email: "kim@example.com", name: "Kim", company: "Browser Company" } });
+  const session = await login.json();
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem("flowchain:auth-token", token);
+    localStorage.setItem("flowchain:current-user", JSON.stringify(user));
+  }, session);
+  const created = await request.post("/api/sales/orders", {
+    headers: { Authorization: `Bearer ${session.token}` },
+    data: { customerId: "CUST-PW-ID", currency: "USD", idempotencyKey: "browser-note-create", lines: [{ itemId: "outbound-browser-item", quantity: "1", unitPrice: "5" }] },
+  });
+  const { order } = await created.json();
+  await page.goto(`/app/sales/orders/${encodeURIComponent(order.id)}`);
+  const line = page.getByTestId("record-notes-row");
+  await expect(page.getByTestId("record-notes")).toHaveCount(0);
+  await line.locator("button[aria-expanded]").first().click();
+  const words = page.getByTestId("record-note-text");
+  await expect(page.getByTestId("record-note-save")).toBeHidden();
+  await words.fill("客户要求周五前到货。\n电话确认过。");
+  await page.getByTestId("record-note-save").click();
+  await expect(page.getByTestId("record-note")).toHaveCount(1);
+  await expect(words).toHaveValue("");
+  await page.reload();
+  // The closed line shows the newest note.
+  await expect(line).toContainText("客户要求周五前到货。 电话确认过。");
+  await line.locator("button[aria-expanded]").first().click();
+  await page.getByTestId("record-note-delete").click();
+  await expect(page.getByTestId("record-note")).toHaveCount(1);
+  await page.getByTestId("record-note-delete-confirm").click();
+  await expect(page.getByTestId("record-note")).toHaveCount(0);
+});
+
 test("reserve all and ship all make one shipment for a two-line order, listed under Sales", async ({ page, request }) => {
   const login = await request.post("/api/auth/login", { data: { email: "kim@example.com", name: "Kim", company: "Browser Company" } });
   expect(login.ok()).toBeTruthy();
