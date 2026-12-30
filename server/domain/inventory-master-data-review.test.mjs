@@ -52,9 +52,9 @@ test('an inventory document page has a title, its facts once, and pages its line
   // The movements are one line, how many of each kind, until opened.
   assert.match(detail, /toggleTestId="operation-movements-toggle"/)
   assert.match(detail, /data-testid="operation-movements-summary">\{movementKinds \|\|/)
-  // The next step is the one blue button under the number; the rest is
+  // The next step is the one blue button beside the number; the rest is
   // behind the dots, and there is no card of actions further down.
-  assert.match(detail, /\{next && <div className="mt-3 [^"]*" data-testid="inventory-operation-actions">\{next\}\{dots\}<\/div>\}/)
+  assert.match(detail, /\{next && <div className="fc-record-actions [^"]*" data-testid="inventory-operation-actions">\{next\}\{dots\}<\/div>\}/)
   assert.doesNotMatch(detail, /可执行动作|MOVEMENT_FOLD_AFTER/)
   // One status per document: the posting once posted or reversed.
   assert.match(workbench, /row\.postingStatus === "posted" \|\| row\.postingStatus === "reversed" \? row\.postingStatus : row\.workflowStatus/)

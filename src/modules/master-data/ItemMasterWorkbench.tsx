@@ -387,7 +387,7 @@ export default function ItemMasterWorkbench({
     return (
       <div className="space-y-4">
       {back}
-      <Card className="p-5">
+      <Card className="fc-record-head p-5">
         {/* As on a customer's page: the name, its SKU under it, then what can be done. */}
         <div className="flex flex-wrap items-center gap-2">
           <ItemTitle className={onDetailRoute ? "fc-page-title" : "text-base font-semibold"} style={{ color: A.label }} data-testid="item-detail-title">
@@ -397,7 +397,7 @@ export default function ItemMasterWorkbench({
         </div>
         {selected.itemName && selected.itemName !== selected.sku && <p className="mt-1 text-xs tabular-nums" style={{ color: A.sub }} data-testid="item-detail-sku">{selected.sku}</p>}
         {/* Its suppliers are set on their own pages. */}
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
           {canEdit && (
             <button
               type="button"

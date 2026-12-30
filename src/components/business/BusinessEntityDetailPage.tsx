@@ -68,7 +68,7 @@ const CODE_KEYS = new Set(["status", "matchStatus", "settlementStatus", "taxType
 
 const COPY = {
   yes: ["Yes", "是"], no: ["No", "否"], notRecorded: ["Not recorded", "未记录"], loading: ["Loading {label}…", "正在读取 {label}…"], notFound: ["{label} {id} was not found", "未找到 {label} {id}"],
-  notFoundHint: ["This number does not exist, so it is shown as missing instead of as a link.", "该编号不存在，已按缺失对象处理，没有伪装为可用链接。"],
+  notFoundHint: ["It may have been removed, or the number may be wrong.", "它可能已被删除，或编号有误。"],
   related: ["Related records", "关联业务对象"], back: ["Back to {label} {id}", "返回 {label} {id}"],
   lines: ["Lines", "行级明细"], history: ["History", "操作历史"], historyUpdate: ["Status updated", "业务状态更新"], system: ["System", "系统"],
 } satisfies Record<string, [string, string]>;
@@ -209,8 +209,8 @@ export function BusinessEntityDetailPage({ route }: { route: AppRouteDefinition 
   return (
     <div className="space-y-4" data-testid="business-entity-detail" data-entity-type={entityType}>
       {back}
-      <Card className="p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+      <Card className="fc-record-head p-5">
+        <div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <h1 className="fc-page-title tabular-nums" style={{ color: A.label }}>{heading}</h1>

@@ -62,7 +62,7 @@ export function DocumentShell({
   status,
   statusTone: tone,
   actions,
-  header,
+  note,
   facts,
   factsTestId,
   children,
@@ -75,8 +75,8 @@ export function DocumentShell({
   status?: string;
   statusTone?: DocumentTone;
   actions?: React.ReactNode;
-  // More of the header inside its card: the page's next steps and related links.
-  header?: React.ReactNode;
+  // One line under what the record is: what it waits for.
+  note?: React.ReactNode;
   // What the record says about itself, last in the header card.
   facts?: OverviewField[];
   factsTestId?: string;
@@ -89,11 +89,11 @@ export function DocumentShell({
   const chipTone = tone === "purple" ? "info" : tone || statusToneOf(status);
   // The header card every detail page uses (UI review 11): the title (H1) with
   // its status beside it, then what the record is and with whom, actions on
-  // the right, and the rest of the header in the same card.
+  // the right, and the record's facts in the same card.
   return (
     <div className="space-y-4">
       <Card className="p-5" data-testid="document-header">
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+        <div className="fc-record-head">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="fc-page-title" style={{ color: A.label }}>{copy(title)}</h1>
@@ -106,9 +106,10 @@ export function DocumentShell({
               {documentNo && subtitle ? <span> · </span> : null}
               {subtitle}
             </div>
+            {note}
           </div>
           {actions || onClose ? (
-            <div className="flex flex-wrap items-center gap-2 shrink-0 sm:justify-end">
+            <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2">
               {actions}
               {onClose && (
                 <button onClick={onClose} className="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-gray-100 transition-colors" style={{ color: A.gray1 }}>
@@ -118,7 +119,6 @@ export function DocumentShell({
             </div>
           ) : null}
         </div>
-        {header ? <div className="mt-4">{header}</div> : null}
         {facts?.length ? <OverviewFieldGrid className="mt-5" fields={facts} testId={factsTestId} /> : null}
       </Card>
       {children}
@@ -132,11 +132,11 @@ export function DocumentShell({
 export type OverviewField = { label: string; value: React.ReactNode; helper?: React.ReactNode; testId?: string };
 // They stand in the header card, with no card or heading of their own: a grey
 // label over a semibold value, two columns on a phone, as many as fit above.
-const FACT_COLUMNS: Record<number, string> = { 5: "sm:grid-cols-3 lg:grid-cols-5", 6: "sm:grid-cols-3 xl:grid-cols-6", 8: "sm:grid-cols-4" };
+const FACT_COLUMNS: Record<number, string> = { 5: "sm:grid-cols-3 lg:grid-cols-5", 6: "sm:grid-cols-3 xl:grid-cols-6", 7: "sm:grid-cols-4 xl:grid-cols-7", 8: "sm:grid-cols-4" };
 export function OverviewFieldGrid({ fields, className = "", testId }: { fields: OverviewField[]; className?: string; testId?: string }) {
   return (
-    // Five, six and eight facts fill their rows at any width: no row of four
-    // with one or two left over.
+    // Five, six and eight facts fill their rows at any width, and seven leave
+    // three: no row with one or two left over.
     <dl className={`grid grid-cols-2 gap-x-4 gap-y-3 ${FACT_COLUMNS[fields.length] || "sm:grid-cols-[repeat(auto-fill,minmax(136px,1fr))]"} ${className}`} data-testid={testId}>
       {fields.map((field) => (
         <div key={field.label} className="min-w-0">

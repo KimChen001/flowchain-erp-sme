@@ -2479,7 +2479,7 @@ function OrderDetail({ id }: { id: string }) {
         </div>
       )}
       <BackToListLink list="sales-orders" />
-      <section className="rounded-xl border bg-white p-5" data-testid="sales-order-header">
+      <section className="fc-record-head rounded-xl border bg-white p-5" data-testid="sales-order-header">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="fc-page-title">{data.order.orderNumber}</h1>
           {/* One status, as the order list shows it; the steps below say how
@@ -2489,7 +2489,7 @@ function OrderDetail({ id }: { id: string }) {
             <StatusChip label={say(...SALES_ORDER_STAGES[stage].label)} tone={SALES_ORDER_STAGES[stage].tone} />
             {stageHint && <span className="text-xs text-slate-500">{say(...stageHint)}</span>}
           </div>
-          {!hasMainAction && menu}
+          {!hasMainAction && menu && <span className="ml-auto">{menu}</span>}
         </div>
         <p className="mt-1 text-xs text-slate-500" data-testid="sales-order-customer">
           {say("Sales order", "销售订单")} · {data.order.customerId && data.order.customerName
@@ -2510,7 +2510,7 @@ function OrderDetail({ id }: { id: string }) {
             ].filter(Boolean).join(" · ")}
           </p>
         )}
-        <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="sales-order-actions">
+        <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="sales-order-actions">
           {nextStep && <Button dense testId={nextStep.testId} disabled={saving} onClick={nextStep.run}>{nextStep.label}</Button>}
           {!nextStep && canInvoice && <InvoiceButton salesOrderId={id} primary />}
           {a.canEditDraft && (
@@ -3574,7 +3574,7 @@ function ShipmentDetail({ id }: { id: string }) {
         </div>
       )}
       <BackToListLink list="shipments" />
-      <section className="rounded-xl border bg-white p-5" data-testid="shipment-header">
+      <section className="fc-record-head rounded-xl border bg-white p-5" data-testid="shipment-header">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="fc-page-title">{data.shipment.shipmentNumber}</h1>
           <div className="flex flex-wrap items-center gap-2" data-testid="shipment-status">
@@ -3585,14 +3585,14 @@ function ShipmentDetail({ id }: { id: string }) {
               </span>
             )}
           </div>
-          {!hasMainAction && menu}
+          {!hasMainAction && menu && <span className="ml-auto">{menu}</span>}
         </div>
         <p className="mt-1 text-xs text-slate-500" data-testid="shipment-customer">
           {say("Shipment", "发货单")} · {data.salesOrder.customerName || "—"}
         </p>
         {/* Posting is a draft's next step, and invoicing the goods a posted
             shipment's; what undoes the shipment is in the menu. */}
-        <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="shipment-actions">
+        <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="shipment-actions">
           {data.availableActions.canPost && (
             <Button dense testId="open-post" onClick={() => start("post")}>
               {copy("过账发货")}
