@@ -66,5 +66,9 @@ test('a dialog that is filled in asks before a slip drops it, in its own footer 
   }
   for (const [file, times] of Object.entries(forms)) assert.equal(read(file).match(/\bform=\{(showForm && )?!(busy|saving|submitting)\}/g)?.length, times, file)
   for (const file of ['src/modules/sales/OutboundWorkbench.tsx', 'src/modules/receiving/ReceivingPostingWorkbench.tsx']) assert.match(read(file), /<Modal open form onClose/, file)
-  assert.match(read('src/modules/ai-assistant/KnowledgeLibrary.tsx'), /<Modal open form=\{view\.at === 'import'\}/)
+  // The library goes back to its list and keeps what was written, so there is
+  // nothing to ask.
+  const library = read('src/modules/ai-assistant/KnowledgeLibrary.tsx')
+  assert.match(library, /<Modal open onClose=\{close\}/)
+  assert.match(library, /const close = \(\) => \(view\.at === 'import' && typed \? go\(\{ at: 'list' \}\) : onClose\(\)\);/)
 })
