@@ -855,8 +855,8 @@ function OrderList() {
     void loadCounts();
   }, [loadCounts]);
   const filterNames = ["workflowStatus", "reservationStatus", "fulfillmentStatus", "currency"],
-    activeFilters = filterNames.filter((name) => params.get(name)).length;
-  const filtered = ["search", ...filterNames, ...Object.keys(DEMAND_FILTERS)].some((name) => params.get(name));
+    activeFilters = ["status", "currency"].filter((name) => params.get(name)).length;
+  const filtered = ["search", "status", ...filterNames, ...Object.keys(DEMAND_FILTERS)].some((name) => params.get(name));
   // Every order the filters match, page after page from the server, worded
   // as the list shows it (product review 2026-11-20, item 30).
   const exportOrders = async () => {
@@ -1023,25 +1023,19 @@ function OrderList() {
             placeholder={copy("订单号或客户")}
           />
         </Field>
-        <Filter
-          label={copy("流程状态")}
-          value={value("workflowStatus")}
-          onChange={(v) => update({ workflowStatus: v, page: 1 })}
-          values={["draft", "confirmed", "on_hold", "closed", "cancelled"]}
-        />
-        <Filter
-          label={copy("预留状态")}
-          value={value("reservationStatus")}
-          onChange={(v) => update({ reservationStatus: v, page: 1 })}
-          values={["not_reserved", "partially_reserved", "fully_reserved"]}
-        />
-        <Filter
-          label={copy("履约状态")}
-          value={value("fulfillmentStatus")}
-          onChange={(v) => update({ fulfillmentStatus: v, page: 1 })}
-          values={["not_fulfilled", "partially_fulfilled", "fully_fulfilled"]}
-        />
-        <Field label={copy("币种")}>
+        <Field label={copy("状态")}>
+          <select
+            aria-label={copy("状态")}
+            style={inputStyle}
+            value={value("status")}
+            onChange={(e) => update({ status: e.target.value, page: 1 })}
+          >
+            <option value="">{copy("全部")}</option>
+            {ORDER_STATUS_CHOICES.map((choice) => <option key={choice} value={choice}>{say(...orderStatusName(choice))}</option>)}
+            {value("status") === "unshipped" && <option value="unshipped">{say(...orderStatusName("unshipped"))}</option>}
+          </select>
+        </Field>
+        {(currencyOptions.length > 1 || value("currency")) ? <Field label={copy("币种")}>
           <select
             aria-label={copy("币种筛选")}
             style={inputStyle}
@@ -1053,7 +1047,7 @@ function OrderList() {
               <option key={x}>{x}</option>
             ))}
           </select>
-        </Field>
+        </Field> : null}
         <Field label={copy("排序")}>
           <select
             aria-label={copy("订单排序")}
@@ -1180,45 +1174,29 @@ const DEMAND_FILTERS: Record<string, Record<string, [string, string]>> = {
   shortage: { "true": ["Short of stock", "存在缺口"] },
   reserved: { "true": ["Stock reserved", "已预留库存"] },
   overdue: { "true": ["Overdue", "已逾期"] },
+  // The list once had a filter for each stored status: a link saved then
+  // still narrows it, and says so here.
+  workflowStatus: { draft: ["Draft", "草稿"], confirmed: ["Confirmed", "已确认"], on_hold: ["On hold", "暂停"], closed: ["Closed", "已关闭"], cancelled: ["Cancelled", "已取消"] },
+  reservationStatus: { not_reserved: ["Nothing reserved", "未预留"], partially_reserved: ["Partly reserved", "部分预留"], fully_reserved: ["Fully reserved", "全部预留"] },
+  fulfillmentStatus: { not_fulfilled: ["Nothing shipped", "未发货"], partially_fulfilled: ["Partly shipped", "部分发货"], fully_fulfilled: ["Shipped in full", "全部发货"] },
+};
+
+// The status filter: the statuses the rows show, in the order an order goes
+// through them, with the ones the card above counts together first.
+const ORDER_STATUS_CHOICES = ["to_fulfill", "draft", "confirmed", "partially_reserved", "ready_to_ship", "partially_fulfilled", "fully_fulfilled", "on_hold", "closed", "cancelled"];
+const orderStatusName = (choice: string): [string, string] => {
+  if (choice === "to_fulfill") return ["To fulfill", "待履约"];
+  if (choice === "unshipped") return ["Still to ship", "未发完"];
+  return SALES_ORDER_STAGES[choice as keyof typeof SALES_ORDER_STAGES].label;
 };
 
 // The four counts above the list, each a filter of the list.
 const ORDER_CARDS: Record<string, { label: [string, string]; note: [string, string]; filter: string; icon: React.ElementType; color: string }> = {
   all: { label: ["Sales orders", "销售订单"], note: ["Every order in this workspace", "当前工作区的全部订单"], filter: "", icon: ShoppingCart, color: A.blue },
-  toFulfill: { label: ["To fulfill", "待履约"], note: ["Confirmed, nothing shipped yet", "已确认，尚未发货"], filter: "workflowStatus=confirmed&fulfillmentStatus=not_fulfilled", icon: PackageOpen, color: A.orange },
-  partial: { label: ["Partly fulfilled", "部分履约"], note: ["Some lines shipped, some open", "部分已发货，部分未发"], filter: "workflowStatus=confirmed&fulfillmentStatus=partially_fulfilled", icon: Truck, color: A.purple },
-  onHold: { label: ["On hold", "暂停"], note: ["Paused until released", "暂停中，待恢复"], filter: "workflowStatus=on_hold", icon: PauseCircle, color: A.red },
+  toFulfill: { label: ["To fulfill", "待履约"], note: ["Confirmed, nothing shipped yet", "已确认，尚未发货"], filter: "status=to_fulfill", icon: PackageOpen, color: A.orange },
+  partial: { label: ["Partly fulfilled", "部分履约"], note: ["Some lines shipped, some open", "部分已发货，部分未发"], filter: "status=partially_fulfilled", icon: Truck, color: A.purple },
+  onHold: { label: ["On hold", "暂停"], note: ["Paused until released", "暂停中，待恢复"], filter: "status=on_hold", icon: PauseCircle, color: A.red },
 };
-
-function Filter({
-  label,
-  value,
-  onChange,
-  values,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  values: string[];
-}) {
-  return (
-    <Field label={label}>
-      <select
-        aria-label={label}
-        style={inputStyle}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        <option value="">{copy("全部")}</option>
-        {values.map((x) => (
-          <option value={x} key={x}>
-            {status(x)}
-          </option>
-        ))}
-      </select>
-    </Field>
-  );
-}
 
 type EntryItem = { id: string; sku: string; name: string; unit?: string };
 type EntryCustomer = {
