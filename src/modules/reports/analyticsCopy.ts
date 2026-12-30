@@ -31,7 +31,7 @@ const chinese: Record<string, string> = {
   'Close customization': '关闭调整当前视图', 'Ranking size': '排行榜显示数量', 'Chart visibility and order': '图表显示与顺序',
   'Hidden': '已隐藏', 'Visible': '已显示', 'Move up': '上移', 'Move down': '下移', 'Restore default layout': '恢复默认布局',
   'Current filtered scope': '当前筛选范围', 'Calculation': '口径说明', 'Date field': '时间字段', 'Version': '版本',
-  'Dashboard filtered': '已筛选当前看板', 'Kept after refresh': '刷新页面后仍会保留', 'Keep at least one chart visible': '至少保留一个可见图表',
+  'Dashboard filtered': '已筛选当前看板', 'Filter removed': '已取消筛选', 'Kept after refresh': '刷新页面后仍会保留', 'Keep at least one chart visible': '至少保留一个可见图表',
   'Name this view': '保存当前视图名称', 'View saved': '视图已保存', 'Could not save view': '保存视图失败', 'Please try again': '请重试',
   'Workbook exported': '看板工作簿已导出', 'Could not export workbook': '导出失败',
   'Single currency': '单一币种', 'Filtered currency': '已筛选币种', 'Currency code': '币种代码', 'Currency name': '币种显示名称',

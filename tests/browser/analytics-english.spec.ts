@@ -342,3 +342,36 @@ test('a stock status picked on a chart shows its items, and a bar of one item op
   await expect(page).toHaveURL(/\/app\/reports\/inventory\?.*stock=out_of_stock/);
   await expect(dashboard.locator('tr', { hasText: 'TST-003' }).last()).toBeVisible();
 });
+
+test('a match outcome picked on the finance dashboard shows its invoices, and the same row takes it off', async ({ page }) => {
+  await login(page);
+  const invoice = (id: string, supplierName: string, matchStatus: string) => ({ id, invoiceNumber: id, supplierName, status: 'submitted', matchStatus, invoiceDate: '2026-12-02', totalAmount: 10, currency: 'USD' });
+  const context = { purchaseOrders: [], salesOrders: [], suppliers: [], items: [], inventoryItems: [], receipts: [], supplierInvoices: [invoice('BILL-1', 'Harbor Supply', 'matched'), invoice('BILL-2', 'Harbor Supply', 'exception'), invoice('BILL-3', 'Orchard Trading', 'matched')], dataLimitations: [] };
+  await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON()) }));
+  await page.goto('/app/reports/finance');
+  const dashboard = page.getByTestId('bi-dashboard');
+  const filters = page.getByTestId('bi-global-filters');
+  await expect(dashboard.locator('tr', { hasText: 'BILL-1' })).toBeVisible();
+  const asTable = async (id: string, title: string) => {
+    const chart = page.locator(`[data-chart-id="${id}"]`);
+    await chart.locator('summary').click();
+    await chart.getByRole('button', { name: `Show data: ${title}` }).click();
+    return chart.getByTestId('visual-data-table');
+  };
+  const outcome = await asTable('finance_match_outcome', 'Match outcome');
+  await outcome.getByRole('button', { name: 'Match exception', exact: true }).click();
+  await expect(page).toHaveURL(/match=exception/);
+  await expect(filters).toContainText('Three-way match: Match exception');
+  await expect(dashboard.locator('tr', { hasText: 'BILL-2' })).toBeVisible();
+  await expect(dashboard.locator('tr', { hasText: 'BILL-1' })).toHaveCount(0);
+  await outcome.getByRole('button', { name: 'Match exception', exact: true }).click();
+  await expect(page).not.toHaveURL(/match=/);
+  await expect(page.getByText('Filter removed', { exact: true })).toBeVisible();
+  await expect(dashboard.locator('tr', { hasText: 'BILL-1' })).toBeVisible();
+  // A band of the invoice flow is one supplier's.
+  const flow = await asTable('finance_invoice_flow', 'Invoices from supplier to match outcome');
+  await flow.getByRole('button', { name: /^Orchard Trading/ }).click();
+  await expect(page).toHaveURL(/supplier=Orchard(\+|%20)Trading/);
+  await expect(dashboard.locator('tr', { hasText: 'BILL-3' }).last()).toBeVisible();
+  await expect(dashboard.locator('tr', { hasText: 'BILL-2' })).toHaveCount(0);
+});

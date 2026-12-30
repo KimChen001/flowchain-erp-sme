@@ -54,7 +54,7 @@ const STAGES = ["#4f46e5", "#2563eb", "#0ea5e9", "#14b8a6", "#16a34a"];
 
 const rowsOf = (chart: ReportChart) => (chart.data || []) as Row[];
 const num = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : value === null || value === undefined || value === "" || value === "-" ? null : Number.isFinite(Number(value)) ? Number(value) : null;
-const filterValueOf = (row: Row) => String(row.filterValue ?? row.name ?? "");
+const filterValueOf = (row: Row) => String(row.filterValue ?? (["Undated", "Unspecified"].includes(String(row.name)) ? "" : row.name ?? ""));
 const slot = (index: number, palette = PALETTE) => palette[index] ?? OTHER;
 // A business name's page-wide color when the page set one, else its slot here.
 const entitySlot = (ctx: ChartContext, name: string, index: number) => ctx.entityColor?.(name) ?? slot(index);
@@ -382,7 +382,7 @@ function treemap(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
       upperLabel: { show: false },
       itemStyle: { borderColor: "#fff", borderWidth: 2, gapWidth: 2, borderRadius: 6 },
       levels: [{ itemStyle: { borderWidth: 0, gapWidth: 3 } }, { colorSaturation: [0.35, 0.55], itemStyle: { gapWidth: 2, borderRadius: 4 } }],
-      data: rows.map((row, index) => ({ name: ctx.category(chart, String(row.name ?? "")), value: num(row.value), filterValue: filterValueOf(row), itemStyle: { color: entitySlot(ctx, String(row.name ?? ""), index) }, children: (chart.breakdown?.[String(row.name)] || []).map(item => ({ name: ctx.category(chart, item.name), value: item.value })) })),
+      data: rows.map((row, index) => ({ name: ctx.category(chart, String(row.name ?? "")), value: num(row.value), filterValue: filterValueOf(row), itemStyle: { color: entitySlot(ctx, String(row.name ?? ""), index) }, children: (chart.breakdown?.[String(row.name)] || []).map(item => ({ name: ctx.category(chart, item.name), value: item.value, filterKey: "item", filterValue: item.filterValue ?? "" })) })),
     }],
   };
 }
@@ -468,6 +468,9 @@ function sankey(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const sources = [...new Set(links.map(link => link.source))];
   const targets = [...new Set(links.map(link => link.target))];
   const label = (name: string) => targets.includes(name) ? ctx.copy(name) : name;
+  // A supplier or its band picks the supplier, an outcome picks the outcome.
+  const supplierOf = (name: string) => links.find(link => link.source === name)?.supplier ?? "";
+  const outcomeOf = (name: string) => links.find(link => link.target === name)?.match ?? "";
   return {
     ...base(chart),
     tooltip: tooltip({ trigger: "item", formatter: (param: TooltipParam & { dataType?: string }) => {
@@ -478,8 +481,8 @@ function sankey(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
       type: "sankey", left: 4, right: 128, top: 8, bottom: 8, nodeWidth: 14, nodeGap: 10, nodeAlign: "justify", draggable: false,
       emphasis: { focus: "adjacency" }, lineStyle: { color: "gradient", curveness: 0.5, opacity: 0.32 }, label: { color: INK, fontSize: ctx.large ? 13 : 11 },
       itemStyle: { borderWidth: 0, borderRadius: 3 },
-      data: [...sources.map((name, index) => ({ name, itemStyle: { color: slot(index) } })), ...targets.map((name, index) => ({ name: label(name), itemStyle: { color: SEMANTIC[name] || slot(sources.length + index) } }))],
-      links: links.map(link => ({ source: link.source, target: label(link.target), value: link.value })),
+      data: [...sources.map((name, index) => ({ name, filterValue: supplierOf(name), itemStyle: { color: slot(index) } })), ...targets.map((name, index) => ({ name: label(name), filterKey: "match", filterValue: outcomeOf(name), itemStyle: { color: SEMANTIC[name] || slot(sources.length + index) } }))],
+      links: links.map(link => ({ source: link.source, target: label(link.target), value: link.value, filterValue: link.supplier ?? "" })),
     }],
   };
 }
@@ -592,7 +595,7 @@ function radar(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
       return [`<b>${escape(param.name)}</b>`, ...keys.map(key => `${escape(ctx.copy(key))}&nbsp;&nbsp;<b>${escape(ctx.format(num(row?.[key]), "percentage"))}</b>`)].join("<br/>");
     } }),
     radar: { ...radarBase, indicator: names(14), radius: twoRows ? "52%" : "58%", axisName: { color: SUB, fontSize: ctx.large ? 12 : 11, lineHeight: 14 } },
-    series: [{ type: "radar", symbol: "circle", symbolSize: 5, emphasis: { focus: "self", lineStyle: { width: 3 } }, data: rows.map((row, index) => ({ name: String(row.name ?? ""), value: keys.map(key => num(row[key]) ?? 0), lineStyle: { width: 2, color: color(row, index) }, itemStyle: { color: color(row, index) }, areaStyle: { color: color(row, index), opacity: 0.1 } })) }],
+    series: [{ type: "radar", symbol: "circle", symbolSize: 5, emphasis: { focus: "self", lineStyle: { width: 3 } }, data: rows.map((row, index) => ({ name: String(row.name ?? ""), filterValue: filterValueOf(row), value: keys.map(key => num(row[key]) ?? 0), lineStyle: { width: 2, color: color(row, index) }, itemStyle: { color: color(row, index) }, areaStyle: { color: color(row, index), opacity: 0.1 } })) }],
   };
 }
 

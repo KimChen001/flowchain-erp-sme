@@ -267,7 +267,7 @@ function purchaseOrderFacts(context, all, receiptsByPo, invoicesByPo, timeZone) 
       const received = known(line.receivedQuantity)
       const unitPrice = known(line.unitPrice)
       const amount = known(line.amount) ?? (ordered !== null && unitPrice !== null ? ordered * unitPrice : null)
-      return { item: text(line.itemName || line.itemNameSnapshot || line.sku), ordered, received, unitPrice, amount, receivedValue: received !== null && unitPrice !== null ? received * unitPrice : null }
+      return { item: text(line.itemName || line.itemNameSnapshot || line.sku), sku: text(line.sku), ordered, received, unitPrice, amount, receivedValue: received !== null && unitPrice !== null ? received * unitPrice : null }
     })
     const closedShort = isClosedShortPurchaseOrder(row)
     // Closed short: what was received of it (design audit L9-07).
@@ -344,9 +344,14 @@ function spendTreemapVisual(id, pos, scope) {
     const items = po.lines.filter(line => line.amount !== null)
     if (!items.length) continue
     const supplier = po.supplier || 'Unspecified'
-    const current = new Map((breakdown[supplier] || []).map(row => [row.name, row.value]))
-    for (const line of items) current.set(line.item || 'Unspecified', money((current.get(line.item || 'Unspecified') || 0) + line.amount))
-    breakdown[supplier] = [...current].map(([name, value]) => ({ name, value })).sort(byValue)
+    const current = new Map((breakdown[supplier] || []).map(row => [row.name, row]))
+    for (const line of items) {
+      const name = line.item || 'Unspecified'
+      const sum = current.get(name) || { name, value: 0, filterValue: line.sku }
+      // Two SKUs under one name are one block, which opens neither.
+      current.set(name, { name, value: money(sum.value + line.amount), filterValue: sum.filterValue === line.sku ? line.sku : '' })
+    }
+    breakdown[supplier] = [...current.values()].sort(byValue)
   }
   return visual(id, 'Committed spend by supplier and item', 'treemap', grouped(pos, po => po.supplier, po => po.amount), { unit: 'currency', currencyCode: scope.currencyCode, breakdown, drilldownPath: '/app/procurement/orders', crossFilter: 'supplier', brief: 'Select a supplier to see its items.', description: 'Sized by committed order amount. Select a supplier to see the net line value of each item ordered.', limitations: moneyLimitations(scope, pos) })
 }
@@ -503,8 +508,8 @@ function scorecardVisual(id, performance, scope) {
   const size = row => scope.ok ? row.spend ?? -1 : row.orders
   const candidates = performance.filter(row => row.name !== 'Unspecified').sort((a, b) => size(b) - size(a) || a.name.localeCompare(b.name)).slice(0, 5)
   const used = indicators.filter(([, key]) => candidates.some(row => row[key] !== null))
-  const rows = candidates.filter(row => used.every(([, key]) => row[key] !== null)).map(row => ({ name: row.name, ...Object.fromEntries(used.map(([label, key]) => [label, row[key]])) }))
-  return visual(id, 'Supplier scorecard', 'radar', used.length >= 3 ? rows : [], { unit: 'percentage', seriesKeys: used.map(([label]) => label), drilldownPath: '/app/master-data/suppliers', description: 'The largest suppliers by spend, on measures each of them has data for.', emptyState: 'Not enough receipt and invoice history to compare suppliers.' })
+  const rows = candidates.filter(row => used.every(([, key]) => row[key] !== null)).map(row => ({ name: row.name, ...Object.fromEntries(used.map(([label, key]) => [label, row[key]])), filterValue: row.name }))
+  return visual(id, 'Supplier scorecard', 'radar', used.length >= 3 ? rows : [], { unit: 'percentage', seriesKeys: used.map(([label]) => label), drilldownPath: '/app/master-data/suppliers', crossFilter: 'supplier', description: 'The largest suppliers by spend, on measures each of them has data for.', emptyState: 'Not enough receipt and invoice history to compare suppliers.' })
 }
 
 // total is the number of rows before the first `limit` are kept, so a reader
@@ -533,8 +538,8 @@ function matchGaugeVisual(id, invoices) {
 }
 
 function matchOutcomeVisual(id, invoices) {
-  const data = ['matched', 'exception', 'pending'].map(outcome => ({ name: MATCH_OUTCOME_LABELS[outcome], value: invoices.filter(row => row.outcome === outcome).length })).filter(row => row.value > 0)
-  return visual(id, 'Match outcome', 'donut', data, { drilldownPath: '/app/reports/finance?match=submitted', description: 'Submitted invoices by three-way match result.' })
+  const data = ['matched', 'exception', 'pending'].map(outcome => ({ name: MATCH_OUTCOME_LABELS[outcome], value: invoices.filter(row => row.outcome === outcome).length, filterValue: outcome })).filter(row => row.value > 0)
+  return visual(id, 'Match outcome', 'donut', data, { drilldownPath: '/app/reports/finance?match=submitted', crossFilter: 'match', description: 'Submitted invoices by three-way match result.' })
 }
 
 // Supplier to match outcome, counting invoices: the eight suppliers with the
@@ -549,9 +554,9 @@ function invoiceFlowVisual(id, invoices) {
   }
   const rows = [...links].map(([key, value]) => {
     const [source, outcome] = key.split('\u0000')
-    return { source, target: MATCH_OUTCOME_LABELS[outcome], value }
+    return { source, target: MATCH_OUTCOME_LABELS[outcome], value, supplier: [OTHER_SUPPLIERS, 'Unspecified'].includes(source) ? '' : source, match: outcome }
   }).sort((a, b) => b.value - a.value || a.source.localeCompare(b.source))
-  return visual(id, 'Invoices from supplier to match outcome', 'sankey', rows.map(row => ({ name: `${row.source} → ${row.target}`, value: row.value })), { links: rows, targets: Object.values(MATCH_OUTCOME_LABELS), drilldownPath: '/app/procurement/bills', description: 'Each band is a number of submitted invoices.' })
+  return visual(id, 'Invoices from supplier to match outcome', 'sankey', rows.map(row => ({ name: `${row.source} → ${row.target}`, value: row.value, filterValue: row.supplier })), { links: rows, targets: Object.values(MATCH_OUTCOME_LABELS), drilldownPath: '/app/procurement/bills', crossFilter: 'supplier', description: 'Each band is a number of submitted invoices.' })
 }
 
 // Sales orders in scope with their shipping progress, decided per line
