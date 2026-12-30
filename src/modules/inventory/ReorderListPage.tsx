@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { motion } from "motion/react";
 import { ChevronDown, ClipboardList, RefreshCw } from "lucide-react";
@@ -714,7 +714,7 @@ export default function ReorderListPage() {
               <div className="flex min-h-11 items-center gap-x-3 py-1 pl-3 pr-2 text-xs">
                 <input type="checkbox" className="shrink-0" checked={pageAllSelected} onChange={(event) => toggle(pageIds, event.target.checked)} aria-label={t("selectPage")} data-testid="reorder-select-page" />
                 {selectedRows.length === 0 ? (
-                  <span style={{ color: A.sub }} data-testid="reorder-list-count">{t.count("rowCount", rows.length)}{dueNow ? ` · ${t("dueNow", { n: dueNow })}` : ""}</span>
+                  <span style={{ color: A.sub }} data-testid="reorder-list-count">{t.count("rowCount", rows.length)}</span>
                 ) : (
                   <motion.div initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.18 }} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1" data-testid="reorder-selection">
                     <span className="font-semibold" data-testid="reorder-selection-count">{t.count("selectedCount", selectedRows.length)}</span>
@@ -739,7 +739,9 @@ export default function ReorderListPage() {
               {/* The body holds the rows and their pager, as ListCard's does: a new page scrolls back to the card's top. */}
               <div>
                 <ul className="fc-task-list" data-testid="reorder-rows">
-                  {pageRows.map((row) => {
+                  {pageRows.map((row, index) => {
+                    // The list runs from the most urgent, so what is due now stands together under one heading.
+                    const startsGroup = dueNow > 0 && (index === 0 || pageRows[index - 1].orderNow !== row.orderNow);
                     // The request's reason, in the interface language with its unit labels ("23 pcs", "23 件").
                     const reason = t("reason", { position: withUnit(row.position, row.unit, t.language), reorderPoint: withUnit(row.reorderPoint, row.unit, t.language), date: row.orderByDate });
                     const stock: [ReorderListCopyKey, number][] = [["colOnHand", row.onHand], ["colReserved", row.reserved], ["colIncoming", row.incoming], ["colRequested", row.requested ?? 0], ["colBackorders", row.backorders ?? 0], ["colPosition", row.position]];
@@ -755,7 +757,13 @@ export default function ReorderListPage() {
                     const open = opened === row.itemId;
                     const turn = () => setOpened(open ? "" : row.itemId);
                     return (
-                      <li key={row.itemId} data-testid={`reorder-row-${row.sku}`} className="fc-task">
+                      <Fragment key={row.itemId}>
+                      {startsGroup && (
+                        <li className="px-4 pb-1.5 pt-4" data-testid={row.orderNow ? "reorder-group-now" : "reorder-group-later"}>
+                          <h2 className="text-[13px] font-semibold" style={{ color: A.label }}>{t(row.orderNow ? "orderNow" : "orderLater")}<span className="ml-1.5 font-normal tabular-nums" style={{ color: A.sub }}>{formatQuantity(row.orderNow ? dueNow : rows.length - dueNow)}</span></h2>
+                        </li>
+                      )}
+                      <li data-testid={`reorder-row-${row.sku}`} className="fc-task">
                         <div
                           className="fc-task-line fc-stock-line"
                           data-open={open || undefined}
@@ -778,12 +786,10 @@ export default function ReorderListPage() {
                             )}
                           </div>
                           <PositionBar row={row} t={t} />
-                          <span className="fc-task-due" data-testid="reorder-order-by" title={formatDay(row.orderByDate, locale)} style={{ color: row.orderNow ? A.orange : A.sub }}>
-                            {row.orderNow ? <span className="font-semibold">{t("orderNow")}</span> : <>
-                              <span className="block" style={{ color: A.label }}>{formatDay(row.orderByDate, locale)}</span>
-                              <span className={`block ${small}`}>{row.daysUntilOrderBy === 0 ? t("today") : row.daysUntilOrderBy === 1 ? t("inOneDay") : t("inDays", { n: row.daysUntilOrderBy })}</span>
-                            </>}
-                          </span>
+                          {!row.orderNow && <span className="fc-task-due" data-testid="reorder-order-by" title={formatDay(row.orderByDate, locale)} style={{ color: A.sub }}>
+                            <span className="block" style={{ color: A.label }}>{formatDay(row.orderByDate, locale)}</span>
+                            <span className={`block ${small}`}>{row.daysUntilOrderBy === 0 ? t("today") : row.daysUntilOrderBy === 1 ? t("inOneDay") : t("inDays", { n: row.daysUntilOrderBy })}</span>
+                          </span>}
                           <div className="fc-task-act">
                             <Link to={purchaseRequestHref(row, reason)} data-testid={`reorder-create-request-${row.sku}`} className={`${rowActionClass.primary} inline-block whitespace-nowrap !no-underline max-sm:px-3 max-sm:py-1.5`}>
                               {t("createRequest")}
@@ -848,6 +854,7 @@ export default function ReorderListPage() {
                           </dl>
                         </Reveal>
                       </li>
+                      </Fragment>
                     );
                   })}
                 </ul>
