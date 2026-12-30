@@ -123,6 +123,8 @@ export type ComparisonRfqLine = {
   itemName: string | null;
   requestedQuantity: string | null;
   unit: string | null;
+  /** The day the buyer needs it (YYYY-MM-DD). */
+  requiredDate?: string | null;
 };
 export type ComparisonRevisionLine = {
   revisionLineId: string;

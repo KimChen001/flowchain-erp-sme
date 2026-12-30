@@ -43,7 +43,14 @@ function mapRfqLine(line) {
     itemName: text(line.itemName) || null,
     requestedQuantity: exactRfqDecimalString(line.quantity),
     unit: text(line.unit) || null,
+    // The day the buyer needs it, as the RFQ page shows it.
+    requiredDate: calendarDay(line.metadata?.requiredDate ?? line.metadata?.requiredByDate),
   };
+}
+
+function calendarDay(value) {
+  const day = text(value).slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
 }
 
 function lineAuthority(line, targetLineIds) {

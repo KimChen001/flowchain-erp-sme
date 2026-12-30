@@ -22,6 +22,14 @@ test('line markers come from the shared helper and the page says once that suppl
   assert.doesNotMatch(page, /rank or recommend suppliers|not a recommendation|不推荐供应商|Read-only comparison/)
 })
 
+test('a dearer quote says by how much, and a delivery how it stands to the day needed; only a late one is in color', () => {
+  assert.match(page, /const gaps = rfqPriceGaps\(comparison\)/)
+  assert.match(page, /days > 0 \? A\.danger : A\.sub/)
+  assert.match(page, /\$\{count\} days before needed/)
+  // One line's total is its price over again, so only several lines say it twice.
+  assert.match(page, /\{severalLines && <OverLowest gap=\{gaps\.totals/)
+})
+
 test('the quotes are one table, and each invited supplier without a quote is named under it', () => {
   assert.equal(page.match(/<table /g).length, 1)
   assert.match(page, /const noQuote = comparison\.nonResponseParticipants/)

@@ -70,6 +70,44 @@ export function lowestQuotedTotal(comparison) {
   return { supplierIds: [...winners], amount: decimalString(first.amount), currency: first.currency }
 }
 
+// How far a value is above the lowest one: the difference, and its share of
+// the lowest to one decimal (null when the lowest is nothing).
+function aboveLowest(cells) {
+  const gaps = new Map()
+  if (cells.length < 2) return gaps
+  const lowest = cells.reduce((least, cell) => (cell.amount < least ? cell.amount : least), cells[0].amount)
+  for (const cell of cells) {
+    if (cell.amount === lowest) continue
+    const over = cell.amount - lowest
+    gaps.set(cell.key, { amount: decimalString(over), percent: lowest > 0n ? Number(divideRounded(over * 1000n, lowest)) / 10 : null })
+  }
+  return gaps
+}
+
+// What each quote asks over the lowest one: per line by unit price, and per
+// supplier by quoted total. Under the same rule as the markers: two or more
+// eligible quotes in one currency. The lowest itself is not listed.
+export function rfqPriceGaps(comparison) {
+  const none = { lines: new Map(), totals: new Map() }
+  if (comparison?.comparisonAvailability !== 'side_by_side_available') return none
+  const eligible = eligibleResponses(comparison)
+  const known = (cells) => cells.filter((cell) => cell.amount !== null)
+  const lines = new Map((comparison.lines || []).flatMap((line) => [...aboveLowest(known(eligible.flatMap((response) => {
+    const quoted = rfqQuotedLine(response, line.rfqLineId)
+    return quoted ? [{ key: rfqMarkerKey(line.rfqLineId, response.supplierId), amount: decimalUnits(quoted.unitPrice) }] : []
+  })))]))
+  // A total that leaves lines out is no cheaper for it, and is not eligible.
+  const totals = aboveLowest(known(eligible.map((response) => ({ key: response.supplierId, amount: decimalUnits(response.latestRevision.quotedAmount) }))))
+  return { lines, totals }
+}
+
+// Whole days from the need-by day to the quoted delivery: negative is early,
+// positive late, null when either day is not recorded.
+export function daysAfterNeeded(delivery, needBy) {
+  const [from, to] = [day(needBy), day(delivery)].map((value) => (value ? Date.parse(`${value}T00:00:00Z`) : NaN))
+  return Number.isFinite(from) && Number.isFinite(to) ? Math.round((to - from) / 86400000) : null
+}
+
 // What buying at the quoted prices saves (positive) or costs (negative)
 // against the last price paid, on the lines that have a comparable earlier
 // PO price: (last price paid - quoted unit price) x quoted quantity.
