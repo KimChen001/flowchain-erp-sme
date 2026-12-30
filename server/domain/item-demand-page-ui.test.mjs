@@ -77,10 +77,12 @@ test('without an item the page shows the overview; the catalog list answers a se
     assert.ok(overview.includes(`"${key}"`), key)
     assert.equal(copy.split(`    ${key}: "`).length, 3, key)
   }
-  // Four columns fit half a laptop screen; what stands under the demand
-  // pattern and the shipped quantity is left out on a phone.
-  assert.equal(overview.split('<th ').length - 1, 4)
-  assert.equal(overview.split('max-sm:hidden').length - 1, 2)
+  // Five columns fit half a laptop screen; a phone keeps the item, its chart
+  // and the last weeks, without the pattern and the change.
+  assert.equal(overview.split('<th ').length - 1, 5)
+  assert.equal(overview.split('max-sm:hidden').length - 1, 4)
+  // The weeks with sales are drawn, not written out on every row.
+  assert.ok(overview.includes('<MiniBars values={row.periods} label={t("soldWeeks"'))
   // A class and a pattern narrow the list, each count following the other.
   assert.ok(overview.includes('count={inPattern.filter((row) => row.abc === value).length}'))
   assert.ok(overview.includes('count={inClass.filter((row) => row.pattern === value).length}'))

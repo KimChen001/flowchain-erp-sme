@@ -5,6 +5,7 @@ import { formatQuantity } from "../../lib/format";
 import { unitLabel } from "../../i18n/unitLabels";
 import { useItemDemandCopy, type ItemDemandCopyKey } from "./itemDemandCopy";
 import { LoadingRows } from "../../components/ui/loading";
+import { MiniBars } from "../../components/ui/MiniBars";
 
 // The Demand & forecast page before an item is chosen: every item sold in the
 // last 52 weeks, ranked by sales value, with its A/B/C class and demand
@@ -23,6 +24,8 @@ type OverviewRow = {
   change: number | null;
   weeks: number;
   weeksWithSales: number;
+  // Sold in each four weeks of the last 52, oldest first.
+  periods?: number[];
   pattern: Pattern | null;
   abc: "A" | "B" | "C" | null;
   value: number | null;
@@ -140,9 +143,10 @@ export default function ItemDemandOverview({ hidden, onPick }: { hidden: boolean
               <thead>
                 <tr className="text-left text-xs" style={{ color: A.sub }}>
                   <th className="py-2 pr-3 font-medium">{t("colItem")}</th>
-                  {classed && <th className="py-2 pr-3 font-medium whitespace-nowrap">{t("colClass")}</th>}
-                  <th className="py-2 pr-3 font-medium whitespace-nowrap">{t("colPattern")}</th>
+                  <th className="py-2 pr-3 font-medium whitespace-nowrap">{t("colTrend", { n: weeks })}</th>
+                  <th className="py-2 pr-3 font-medium whitespace-nowrap max-sm:hidden">{t("colPattern")}</th>
                   <th className="py-2 pr-3 text-right font-medium whitespace-nowrap max-sm:pr-0">{t("colRecent", { n: recentWeeks })}</th>
+                  <th className="py-2 text-right font-medium whitespace-nowrap max-sm:hidden">{t("colChange", { n: recentWeeks })}</th>
                 </tr>
               </thead>
               <tbody>
@@ -156,19 +160,14 @@ export default function ItemDemandOverview({ hidden, onPick }: { hidden: boolean
                   >
                     <td className="py-1 pr-3">
                       <button onClick={() => onPick(row.itemId)} className="flex min-h-9 max-w-[16rem] flex-col justify-center text-left max-sm:max-w-[9rem]">
-                        <span className="font-semibold" style={{ color: A.blue }}>{row.sku}</span>
-                        <span className="w-full truncate text-xs" style={{ color: A.sub }}>{row.name}</span>
+                        <span className="w-full truncate font-medium" style={{ color: A.label }}>{row.name || row.sku}</span>
+                        <span className="w-full truncate text-xs tabular-nums" style={{ color: A.sub }}>{[row.name ? row.sku : "", row.abc && !abc ? t("filterClass", { abc: row.abc }) : ""].filter(Boolean).join(" · ")}</span>
                       </button>
                     </td>
-                    {classed && <td className="py-1 pr-3 font-semibold" style={{ color: A.label }}>{row.abc || "—"}</td>}
-                    <td className="py-1 pr-3" style={{ color: A.label }}>
-                      {row.pattern ? t(PATTERN_KEYS[row.pattern]) : "—"}
-                      <div className="text-xs tabular-nums max-sm:hidden" style={{ color: A.sub }}>{t("soldWeeks", { n: row.weeksWithSales, total: row.weeks })}</div>
-                    </td>
-                    <td className="py-1 pr-3 text-right tabular-nums whitespace-nowrap max-sm:pr-0">
-                      {withUnit(row.recent, row.unit)}
-                      {row.change !== null && <div className="text-xs max-sm:hidden" style={{ color: A.sub }}>{t("changeBefore", { change: signedPercent(row.change), n: recentWeeks })}</div>}
-                    </td>
+                    <td className="py-1 pr-3">{row.periods && <MiniBars values={row.periods} label={t("soldWeeks", { n: row.weeksWithSales, total: row.weeks })} testId="item-demand-overview-trend" />}</td>
+                    <td className="py-1 pr-3 max-sm:hidden" style={{ color: A.label }}>{row.pattern ? t(PATTERN_KEYS[row.pattern]) : "—"}</td>
+                    <td className="py-1 pr-3 text-right tabular-nums whitespace-nowrap max-sm:pr-0" style={{ color: A.label }}>{withUnit(row.recent, row.unit)}</td>
+                    <td className="py-1 text-right tabular-nums whitespace-nowrap max-sm:hidden" style={{ color: A.sub }}>{row.change === null ? "—" : signedPercent(row.change)}</td>
                   </tr>
                 ))}
               </tbody>
