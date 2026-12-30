@@ -51,8 +51,11 @@ export function DueWeeks({ due }: { due: DueWeeksData }) {
     if (!to) return say("later");
     return week === 0 ? say("thisWeek") : week === 1 ? say("nextWeek") : day.formatRange(new Date(from), new Date(to));
   };
-  const most = Math.max(...due.weeks.flatMap((_, week) => sides.map(([side]) => amountOf(side, week))), 1);
-  const active = pointed ?? picked;
+  // Up to the last week with something in it, four at the least.
+  const last = due.weeks.reduce((found, _, week) => (sides.some(([side]) => amountOf(side, week) > 0) ? week : found), 0);
+  const weeks = due.weeks.slice(0, Math.max(last + 1, 4));
+  const most = Math.max(...weeks.flatMap((_, week) => sides.map(([side]) => amountOf(side, week))), 1);
+  const active = Math.min(pointed ?? picked, weeks.length - 1);
 
   return (
     <Card className="p-4 sm:p-5" data-testid="finance-due-weeks">
@@ -71,7 +74,7 @@ export function DueWeeks({ due }: { due: DueWeeksData }) {
         ))}
       </div>
       <div className="@container mt-3 grid grid-flow-col auto-cols-fr" onMouseLeave={() => setPointed(null)}>
-        {due.weeks.map((week, index) => (
+        {weeks.map((week, index) => (
           <button key={week.from} type="button" data-testid="finance-due-week" aria-pressed={active === index}
             aria-label={`${nameOf(index)}: ${sides.map(([side]) => `${say(side)} ${money(amountOf(side, index))}`).join(", ")}`}
             onMouseEnter={() => setPointed(index)} onFocus={() => setPointed(index)} onBlur={() => setPointed(null)} onClick={() => setPicked(index)}

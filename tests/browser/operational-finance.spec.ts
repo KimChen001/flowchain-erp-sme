@@ -481,6 +481,8 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await week.nth(1).focus();
   await expect(shown).toContainText("610.00");
   await weeks.getByRole("button", { name: "USD", exact: true }).click();
+  // Weeks at the end with nothing in them are left out.
+  await expect(week).toHaveCount(4);
   await week.nth(1).click();
   await expect(shown).toContainText("75.00");
   await expect(shown).not.toContainText("610.00");
