@@ -76,7 +76,7 @@ test('Supplier evaluation filters by tier, and a manager sets a tier there with 
   // The indicators sit beside the tier: no orders yet, so no spend and no open POs.
   await expect(row(alder).locator('td').nth(1)).toHaveText('CN¥0.00');
   await expect(row(alder).locator('td').nth(2)).toHaveText('0');
-  await expect(page.getByTestId('supplier-evaluation-count')).toHaveText('2 suppliers, 2 shown');
+  await expect(page.getByTestId('supplier-evaluation-count')).toHaveText('2 suppliers');
 
   // Tier is a dropdown filter.
   const tierFilter = page.getByLabel('Tier filter', { exact: true });
@@ -126,7 +126,7 @@ test('Supplier risks says when there is nothing to follow up', async ({ page }) 
   await login(page);
   await page.goto('/app/master-data/supplier-risks');
   await expect(page.getByTestId('page-title')).toHaveText('Supplier risks');
-  await expect(page.getByTestId('supplier-risks-count')).toHaveText('0 issues, 0 shown');
+  await expect(page.getByTestId('supplier-risks-count')).toHaveText('0 issues');
   await expect(page.getByTestId('supplier-risks-empty')).toContainText('No open supplier issues');
   await expect(page.getByTestId('supplier-risks-empty')).toContainText('Nothing needs following up now.');
 });
