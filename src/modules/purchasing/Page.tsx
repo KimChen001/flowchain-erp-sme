@@ -1827,7 +1827,7 @@ export default function PurchasingOrdersPage({
   if (!orders.length) {
     return (
       <NothingYet title={say("No purchase orders yet", "暂无采购订单")} detail={say("A purchase order is created from an approved purchase request.", "采购订单由已批准的采购申请生成。")} testId="purchase-orders-none">
-        <DataImportLink type="open-purchase-orders" className={listButtonClass.secondary} />
+        <DataImportLink named type="open-purchase-orders" className={listButtonClass.secondary} />
         <Link to="/app/procurement/requests" className={listButtonClass.primary}>{copy("采购申请")}</Link>
       </NothingYet>
     );
@@ -1849,8 +1849,8 @@ export default function PurchasingOrdersPage({
         actions={<>
           <ResetButton onClick={resetFilters} />
           <RefreshButton onClick={() => loadWorkbench()} />
-          <DataImportLink type="open-purchase-orders" className={listButtonClass.secondary} />
           <ExportButton onClick={exportCsv} />
+          <DataImportLink type="open-purchase-orders" className={listButtonClass.secondary} />
         </>}
       >
         <Field label={say("PO number, supplier, item or buyer", "采购订单号、供应商、物料或负责人")}>
@@ -1904,9 +1904,9 @@ export default function PurchasingOrdersPage({
               <tr style={listHeadRowStyle}>
                 <th className={`${thClass} w-[40%]`} style={{ color: A.gray1 }}>{bulk.headTick}{say("PO number", "采购订单号")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{copy("状态")}</th>
-                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("订单金额")}</th>
+                <th className={thRightClass} style={{ color: A.gray1 }}>{copy("金额")}</th>
                 <th className={thClass} style={{ color: A.gray1 }}>{say("Expected", "预计到货")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{receiptInvoiceLabel}</th>
+                <th className={`${thClass} max-lg:!whitespace-normal`} style={{ color: A.gray1 }}>{receiptInvoiceLabel}</th>
                 <th aria-label={copy("操作")} />
               </tr>
             </thead>
@@ -1923,7 +1923,7 @@ export default function PurchasingOrdersPage({
                 const menuItemClass = "w-full rounded px-2 py-1.5 text-left text-xs hover:bg-slate-50 max-sm:min-h-9";
                 return (
                   <tr key={order.po} className={listRowClass} style={listRowStyle(index, paged.pageRows.length)}>
-                    <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
+                    <td className={`${tdNameClass} w-[40%] min-w-[168px] max-w-0`}>
                       <div className="flex items-center">
                         {bulk.tick(order)}
                         <RecordCell title={[order.supplier, order.owner].filter(Boolean).join(" · ")} under={[order.supplier, order.owner]}>

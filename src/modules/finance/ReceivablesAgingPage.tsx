@@ -197,7 +197,6 @@ export function ReceivablesAgingPage() {
             {pageRows.map((row) => {
               const shown = open === row.key;
               const asideOf = bucket ? row.buckets[bucket] : row.overdue;
-              const largest = totals.find((sum) => sum.currency === row.currency)!.largest;
               return (
                 <tbody key={row.key} className="border-t border-slate-100 first-of-type:border-t-0" data-testid="aging-customer">
                   <tr className={`${listRowClass} cursor-pointer`} onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button") && !window.getSelection()?.toString()) setOpen(shown ? "" : row.key); }}>
@@ -211,10 +210,10 @@ export function ReceivablesAgingPage() {
                       </button>
                     </td>
                     <td className="w-[18%] px-4 py-3 max-sm:!hidden" title={AGING_KEYS.filter((key) => row.buckets[key].count).map((key) => `${say(key)}: ${figure(row.buckets[key], row.currency)}`).join("\n")}>
-                      <span className="block w-full min-w-16" aria-hidden="true">
-                        <span className="flex h-2 gap-px overflow-hidden rounded-full" style={{ width: `${Math.max(4, (100 * weight(row.total)) / (weight(largest) || 1))}%` }}>
-                          <Split buckets={row.buckets} weight={weight} picked={bucket} />
-                        </span>
+                      {/* How the customer's own balance splits, as in the bar on top. Drawn
+                          to the largest customer's size, nearly every bar was a dot. */}
+                      <span className="flex h-1.5 w-full min-w-16 max-w-28 gap-px overflow-hidden rounded-full" aria-hidden="true">
+                        <Split buckets={row.buckets} weight={weight} picked={bucket} />
                       </span>
                     </td>
                     <td className={tdNumericRightClass} style={{ color: row.oldestDays ? A.label : A.gray2 }}>{row.oldestDays ? (row.oldestDays === 1 ? say("daysOne") : say("daysMany", { n: formatNumber(row.oldestDays) })) : "—"}</td>

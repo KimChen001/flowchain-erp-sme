@@ -189,7 +189,7 @@ function FilterField({ field, first }: { field: React.ReactNode; first: boolean 
   const name = copy(field.props.label);
   const control = React.isValidElement<ControlProps>(field.props.children) ? field.props.children : null;
   if (control?.type === "select") return <FilterSelect name={name} select={control} />;
-  const size = first ? "w-full min-w-48 flex-1 md:max-w-80 lg:min-w-40" : "w-36";
+  const size = first ? "w-full min-w-48 flex-1 sm:min-w-36 md:max-w-80" : "w-36";
   if (control?.type !== "input") return <div className={`${size} [&>div>label:first-child]:sr-only`}><FieldDrawing.Provider value={null}>{field}</FieldDrawing.Provider></div>;
   const id = control.props.id || fallbackId;
   const date = control.props.type === "date";
