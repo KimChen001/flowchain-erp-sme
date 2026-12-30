@@ -29,7 +29,7 @@ test('pagination, totals, supplier ranking and export cover all 601 matching ord
   assert.equal(first.total, 601)
   assert.equal(first.summary.open, 601)
   assert.equal(first.summary.totals[0].amount, 601 * 125.5)
-  assert.equal(first.overdueSuppliers[0].count, 601)
+  assert.deepEqual(first.dueWindows[0], { key: 'overdue', orders: 601 })
   assert.equal(last.rows.length, 1)
   assert.equal(last.exportRows.length, 601)
   assert.deepEqual(first.summary, last.summary)
@@ -124,7 +124,7 @@ test('only committed orders with quantity still to receive are open, and only th
   assert.equal(result.summary.open, 1)
   assert.deepEqual(result.rows.map((row) => row.id), ['ISSUED'])
   assert.deepEqual(result.summary.totals, [{ currency: 'USD', amount: 100 }], 'uncommitted and finished amounts are excluded')
-  assert.deepEqual(result.overdueSuppliers.map((row) => row.supplier), ['Committed Supplier'], 'a draft past its date is not overdue')
+  assert.equal(result.dueWindows.reduce((sum, window) => sum + window.orders, 0), 1, 'a draft past its date is not overdue')
 
   // Excluded orders are still reachable, just not counted as open.
   const all = report(rows, { scope: 'all' })
@@ -172,7 +172,6 @@ test('a renamed supplier is one filter choice by id, shown by its current name, 
   ]
   const all = report(rows)
   assert.deepEqual(all.supplierOptions, [{ id: 'SUP-1', name: 'Acme Components' }, { id: 'SUP-2', name: 'Bolt Co' }, { id: 'Walk-in Vendor', name: 'Walk-in Vendor' }])
-  assert.deepEqual(all.overdueSuppliers[0], { supplierId: 'SUP-1', supplier: 'Acme Components', count: 2 })
   const acme = report(rows, { supplierId: 'SUP-1', export: 'true' })
   assert.deepEqual(acme.exportRows.map((row) => [row.id, row.supplier]).sort(), [['NEW', 'Acme Components'], ['OLD', 'Acme Components']])
   assert.deepEqual(report(rows, { supplierId: 'Walk-in Vendor', export: 'true' }).exportRows.map((row) => row.id), ['LOOSE'])
@@ -186,4 +185,30 @@ test('a renamed supplier is one filter choice by id, shown by its current name, 
   } })
   const read = await repository.listForReport({ tenantId: 'tenant-a' })
   assert.deepEqual(read.map((row) => [row.id, row.currentSupplierName, row.supplierSnapshot.supplierName]), [['P1', 'Acme Components', 'Acme Ltd'], ['P2', 'Acme Components', 'Acme Ltd'], ['P3', null, 'Gone Co']])
+})
+
+test('open orders are counted by when they are due, and choosing a stretch keeps every count', () => {
+  const dueOn = (id, promised, over = {}) => po(id, { expectedDate: promised, lines: [{ quantity: 10, receivedQuantity: 0, unit: 'pcs', promisedDate: promised }], ...over })
+  const rows = [
+    dueOn('LATE-2', '2026-09-09'), dueOn('LATE-9', '2026-09-02'), dueOn('TODAY', '2026-09-11'), dueOn('D7', '2026-09-18'), dueOn('D8', '2026-09-19'), dueOn('D14', '2026-09-25'),
+    dueOn('D15', '2026-09-26'), dueOn('D28', '2026-10-09'), dueOn('D29', '2026-10-10'), dueOn('UNDATED', ''),
+    dueOn('DRAFT', '2026-09-01', { status: 'draft' }),
+  ]
+  const all = report(rows)
+  const windows = [['overdue', 2], ['d7', 2], ['d14', 2], ['d21', 1], ['d28', 1], ['later', 1], ['none', 1]].map(([key, orders]) => ({ key, orders }))
+  assert.deepEqual(all.dueWindows, windows)
+  assert.equal(all.missingData, 1)
+  // The latest first, then the soonest due; an order without a date last.
+  assert.deepEqual(all.rows.map((row) => row.id), ['LATE-9', 'LATE-2', 'TODAY', 'D7', 'D8', 'D14', 'D15', 'D28', 'D29', 'UNDATED'])
+  for (const [due, ids] of [['d7', ['TODAY', 'D7']], ['d14', ['D8', 'D14']], ['later', ['D29']], ['none', ['UNDATED']], ['overdue', ['LATE-9', 'LATE-2']]]) {
+    const one = report(rows, { due })
+    assert.deepEqual(one.rows.map((row) => row.id), ids)
+    assert.deepEqual([one.dueWindows, one.missingData], [windows, 1])
+  }
+  // A scope keeps them too; before, the open count fell to the overdue ones.
+  assert.deepEqual(report(rows, { scope: 'overdue' }).dueWindows, windows)
+  assert.deepEqual(report(rows, { scope: 'all' }).dueWindows, windows)
+  // The other filters narrow them, and without an undated order its column goes.
+  assert.deepEqual(report(rows, { search: 'LATE' }).dueWindows.map((window) => window.orders), [2, 0, 0, 0, 0, 0])
+  assert.equal(report(rows, { due: 'someday' }).total, 10)
 })

@@ -278,11 +278,13 @@ function openRow(event: React.MouseEvent<HTMLElement>) {
 // that narrows the list it reads "1 of 196 match the filters", not "196
 // total, 1 shown" (design audit U-14, W-04). How many are shown is said only
 // when the page draws fewer than the filters match.
-export function ListCard({ title, total, all, shown, right, children, testId }: {
+export function ListCard({ title, total, all, shown, left, right, children, testId }: {
   title: string;
   total?: number;
   all?: number;
   shown?: number;
+  /** A switch between views of the list, in the count's place. */
+  left?: React.ReactNode;
   right?: React.ReactNode;
   children: React.ReactNode;
   testId?: string;
@@ -298,6 +300,7 @@ export function ListCard({ title, total, all, shown, right, children, testId }: 
         <div className="flex flex-wrap items-baseline gap-x-2">
           <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{title}</div>
           {total !== undefined && <div className="text-xs" style={{ color: A.sub }} data-testid="list-count">{all !== undefined && all !== total ? say(partly ? "matching" : "matchingAll", { total, all, shown: drawn ?? total }) : say(partly ? "shown" : "shownAll", { total, shown: drawn ?? total })}</div>}
+          {left}
         </div>
         {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
       </div>
