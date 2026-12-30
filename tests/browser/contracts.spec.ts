@@ -71,8 +71,8 @@ test("a manager records a draft, activates it and adds the signed file; Ending s
   await expect(page.getByTestId("page-title")).toHaveText("New contract");
   await expect(page.locator("#contract-supplierId")).toHaveValue(supplierId);
   await expect(page.locator("#contract-reminderDays")).toHaveValue("60");
-  // The server numbers the contract when it is saved; the form says so.
-  await expect(page.getByTestId("contract-number-on-save")).toHaveText("The contract number is assigned when you save. Put the number on the signed document in Their reference.");
+  // The number on the signed document has a field; the contract's own comes with the save.
+  await expect(page.getByText("The number on the signed document.", { exact: true })).toBeVisible();
   // Notice days show only for a contract that renews automatically.
   await expect(page.locator("#contract-noticeDays")).toHaveCount(0);
   await page.locator("#contract-renewal").selectOption("automatic");

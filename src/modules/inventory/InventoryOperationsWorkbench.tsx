@@ -11,7 +11,8 @@ import { listAddress } from "../../components/navigation/usePlaceMemory";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { LinkList } from "../../components/ui/LinkList";
-import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
+import { StockRecordPicker } from "./StockRecordPicker";
+import { FormActionBar, FormLineCard, FormPart, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuItemClass, statusToneOf } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
@@ -610,12 +611,7 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
     <div ref={formRef} className="space-y-5" data-testid="transfer-create">
       <FocusFirstField />
       <ReadOnly entry={entry} />
-      <FormHeader intro={say("Saved as a draft. Stock moves when the transfer is posted.", "保存为草稿，过账后库存才会移动。")}
-        number={{ text: say("Transfer number: assigned when you save", "调拨单号：保存时自动生成"), testId: "transfer-number-on-save" }} />
-      <FormSection
-        title={say("Lines", "调拨行")}
-        description={copy("If the target location has no stock record yet, posting creates it.")}
-      >
+      <FormSection title={say("Lines", "调拨行")} quiet>
         <div className="space-y-3">
           {lines.map((line, index) => {
             const n = index + 1,
@@ -629,6 +625,7 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
               <FormLineCard
                 key={index}
                 label={say(`Line ${n}`, `第 ${n} 行`)}
+                only={lines.length < 2}
                 remove={{
                   label: say(`Remove line ${n}`, `删除第 ${n} 行`),
                   disabled: lines.length < 2,
@@ -795,9 +792,12 @@ function CountCreate({ entry }: { entry: Entry; refresh: () => void }) {
   const say = useSay();
   const formCopy = useFormCopy();
   const blindHintId = useId();
+  const quantityText = (value: string, unit?: string) => `${formatQuantity(value)}${unit ? ` ${unitLabel(unit, language, Number(value))}` : ""}`;
   const navigate = useNavigate(),
     formRef = useRef<HTMLDivElement>(null),
-    [warehouseId, setWarehouseId] = useState(""),
+    operable = entry.warehouses.filter((row) => row.canOperate),
+    // With one warehouse to count there is nothing to choose.
+    [warehouseId, setWarehouseId] = useState(operable.length === 1 ? operable[0].id : ""),
     [blind, setBlind] = useState(true),
     [balanceIds, setBalanceIds] = useState<string[]>([]),
     // A save was refused: the messages show, and go as each field is fixed.
@@ -849,9 +849,7 @@ function CountCreate({ entry }: { entry: Entry; refresh: () => void }) {
     <div ref={formRef} className="space-y-5" data-testid="count-create">
       <FocusFirstField />
       <ReadOnly entry={entry} />
-      <FormHeader intro={say("Takes a snapshot of the recorded quantities of the stock records you tick. Counters then enter what they find.", "为勾选的库存记录建立账面数量快照，盘点人随后录入实盘数量。")}
-        number={{ text: say("Count number: assigned when you save", "盘点单号：保存时自动生成"), testId: "count-number-on-save" }} />
-      <FormSection title={say("Count details", "盘点信息")}>
+      <FormSection title={say("Count details", "盘点信息")} quiet>
         <div className={formGridClass}>
           <Field label={copy("仓库")} required error={shown.warehouseId}>
             <select
@@ -864,13 +862,11 @@ function CountCreate({ entry }: { entry: Entry; refresh: () => void }) {
               }}
             >
               <option value="">{copy("请选择")}</option>
-              {entry.warehouses
-                .filter((row) => row.canOperate)
-                .map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.code} · {row.name}
-                  </option>
-                ))}
+              {operable.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.code} · {row.name}
+                </option>
+              ))}
             </select>
           </Field>
           {/* A checkbox names itself; the top padding lines it up with the
@@ -891,45 +887,30 @@ function CountCreate({ entry }: { entry: Entry; refresh: () => void }) {
           </div>
         </div>
       </FormSection>
-      <FormSection title={say("Stock records to count", "要盘点的库存记录")}>
-        {!warehouseId ? (
-          <p className="text-sm" style={{ color: A.sub }}>
-            {say("Choose a warehouse to see its stock records.", "选择仓库后显示其库存记录。")}
-          </p>
-        ) : !balances.length ? (
+      <FormPart open={Boolean(warehouseId)}><FormSection title={say("Stock records to count", "要盘点的库存记录")}>
+        {!balances.length ? (
           <p className="text-sm" style={{ color: A.sub }}>
             {say("This warehouse has no stock records you can count.", "此仓库没有可盘点的库存记录。")}
           </p>
         ) : (
-          <div className="space-y-2" data-testid="count-create-balances">
-            {balances.map((row) => (
-              <label
-                key={row.id}
-                className="flex items-center gap-3 rounded-lg border p-3 text-sm"
-                style={{ borderColor: A.border }}
-              >
-                <input
-                  type="checkbox"
-                  checked={balanceIds.includes(row.id)}
-                  onChange={(event) =>
-                    setBalanceIds((ids) =>
-                      event.target.checked
-                        ? [...ids, row.id]
-                        : ids.filter((id) => id !== row.id),
-                    )
-                  }
-                />
-                <span>
-                  {row.sku} · {row.location} · {copy("可用 {n}", { n: `${formatQuantity(row.availableQuantity)}${row.unit ? ` ${unitLabel(row.unit, language, Number(row.availableQuantity))}` : ""}` })}
-                </span>
-              </label>
-            ))}
-          </div>
+          <StockRecordPicker
+            testId="count-create-balances"
+            say={say}
+            chosen={balanceIds}
+            onChange={setBalanceIds}
+            records={balances.map((row) => ({
+              id: row.id,
+              sku: row.sku,
+              name: row.itemName || entry.items.find((item) => item.sku === row.sku)?.name,
+              location: row.location,
+              available: copy("可用 {n}", { n: quantityText(row.availableQuantity, row.unit) }),
+            }))}
+          />
         )}
-      </FormSection>
+      </FormSection></FormPart>
       <FormActionBar
         onCancel={() => navigate("/app/inventory/counts")}
-        submit={{ label: copy("建立盘点快照"), onClick: () => void submit(), busy: saving, disabled: !enabled(entry), testId: "create-count" }}
+        submit={{ label: copy("开始盘点"), onClick: () => void submit(), busy: saving, disabled: !enabled(entry), testId: "create-count" }}
         message={formMessage(Object.keys(shown).length > 0, checked ? formIssues : [], error, formCopy("checkFields"))}
         messageTestId="count-create-errors"
       />
@@ -1127,9 +1108,7 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
     <div ref={formRef} className="space-y-5" data-testid="adjustment-create">
       <FocusFirstField />
       <ReadOnly entry={entry} />
-      <FormHeader intro={say("Saved as a draft. Stock changes when the adjustment is posted.", "保存为草稿，过账后库存数量才会变化。")}
-        number={{ text: say("Adjustment number: assigned when you save", "调整单号：保存时自动生成"), testId: "adjustment-number-on-save" }} />
-      <FormSection title={say("Adjustment details", "调整信息")}>
+      <FormSection title={say("Adjustment details", "调整信息")} quiet>
         <div className={formGridClass}>
           <Field label={copy("原因")} required error={shown.reasonCode}>
             <select
@@ -1188,7 +1167,7 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
                 ),
               ];
             return (
-              <FormLineCard key={index} label={say(`Line ${n}`, `第 ${n} 行`)} testId={`adjustment-line-${n}`}>
+              <FormLineCard key={index} label={say(`Line ${n}`, `第 ${n} 行`)} only={lines.length < 2} testId={`adjustment-line-${n}`}>
                 <div className={formGridClass}>
                   {reasonCode === "found_stock" && (
                     <div className="sm:col-span-2">
@@ -1340,7 +1319,8 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
                         )}
                   </p>
                 )}
-                {line.mode === "existing" && (
+                {/* Only for a line that takes stock from a record with some of it reserved. */}
+                {line.mode === "existing" && chosen && change !== null && change < 0n && unitsOf(chosen.availableQuantity) < unitsOf(chosen.onHandQuantity) && (
                   <p
                     className={`mt-3 ${helpTextClass}`}
                     style={{ color: A.gray2 }}

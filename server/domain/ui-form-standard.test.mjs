@@ -93,7 +93,7 @@ test('the purchase request, sales order, receipt, supplier invoice, supplier, it
     const source = read(file)
     // The master data forms share that focus rule (formProblems.ts).
     assert.ok(source.includes('focusFirstInvalid(formRef.current)') || source.includes('useRefusalFocus(formRef, problems)'), `${file} moves focus to the first message`)
-    for (const part of ['<FormHeader', '<FormSection', '<FormActionBar', '<FocusFirstField />', 'formGridClass']) {
+    for (const part of ['<FormSection', '<FormActionBar', '<FocusFirstField />', 'formGridClass']) {
       assert.ok(source.includes(part), `${file} uses ${part}`)
     }
   }
@@ -108,14 +108,27 @@ test('the purchase request, sales order, receipt, supplier invoice, supplier, it
   assert.doesNotMatch(requests, /copy\(e\.message \|\| e\.field\)/)
 })
 
-test('what a form says before its fields is one line on the page, not a card of its own', () => {
+test('a form starts with its fields: nothing above them explains the save or the number', () => {
   const layout = read('src/components/ui/formLayout.tsx')
   const header = layout.slice(layout.indexOf('export function FormHeader('), layout.indexOf('export function FormSection('))
-  assert.match(header, /if \(!children\) return \(\s*<div className="flex flex-wrap items-end justify-between/)
-  assert.match(header, /<RequiredNote className="" \/>/)
-  // The number the server gives is said there, never in a field or a line of its own.
-  for (const file of ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 'src/modules/sales/OutboundWorkbench.tsx', 'src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 'src/modules/procurement/ReceivingForm.tsx', 'src/modules/contracts/ContractForm.tsx'])
-    assert.match(read(file), /number=\{/, file)
+  assert.match(header, /if \(!children\) return <div className="px-1"/)
+  assert.doesNotMatch(header, /intro|number|RequiredNote/)
+  // "* Required" stands in the action bar, where a message about the form goes.
+  assert.match(layout.slice(layout.indexOf('export function FormActionBar')), /\{!message && !inCard && <RequiredNote /)
+  const create = ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 'src/modules/sales/OutboundWorkbench.tsx', 'src/modules/finance/OperationalFinanceO2cWorkbench.tsx', 'src/modules/finance/SupplierInvoiceScreens.tsx', 'src/modules/procurement/ReceivingForm.tsx', 'src/modules/contracts/ContractForm.tsx', 'src/modules/inventory/returns/ReturnCreate.tsx']
+  for (const file of create) assert.doesNotMatch(read(file), /assigned when you save|保存时自动生成|Saved as a draft\.|"保存为草稿[。，]/, file)
+  // The first group is named by the page, so its title is for screen readers.
+  for (const [file, times] of Object.entries({ [create[0]]: 3, [create[1]]: 1, [create[2]]: 1, [create[3]]: 1, [create[4]]: 1, 'src/modules/purchase-requests/CanonicalProcurementPanel.tsx': 1, 'src/modules/master-data/CustomerForm.tsx': 1, 'src/modules/master-data/ItemForm.tsx': 1, 'src/modules/srm/SupplierForm.tsx': 1 }))
+    assert.equal(read(file).match(/<FormSection title=[^\n]*? quiet>/g)?.length, times, file)
+})
+
+test('what needs a choice first comes in with it, not as an empty card', () => {
+  assert.match(read('src/modules/finance/OperationalFinanceO2cWorkbench.tsx'), /<FormPart open=\{Boolean\(shipment\)\}>/)
+  assert.match(read('src/modules/finance/SupplierInvoiceScreens.tsx'), /<FormPart open=\{Boolean\(poId \|\| receiptId\)\}>/)
+  assert.match(read('src/modules/inventory/InventoryOperationsWorkbench.tsx'), /<FormPart open=\{Boolean\(warehouseId\)\}>/)
+  assert.match(read('src/modules/inventory/returns/ReturnCreate.tsx'), /<FormPart open=\{Boolean\(source \|\| fixedSource\)\}>/)
+  // A form with one line does not number it.
+  for (const file of ['src/modules/inventory/InventoryOperationsWorkbench.tsx', 'src/modules/sales/OutboundWorkbench.tsx', 'src/modules/purchase-requests/CanonicalProcurementPanel.tsx']) assert.match(read(file), /only=\{lines\.length (< 2|=== 1)\}/, file)
 })
 
 // Half a laptop screen is about 730 px: a form there stands in two columns,

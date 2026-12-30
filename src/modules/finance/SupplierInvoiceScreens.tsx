@@ -5,7 +5,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { A, Card, Field, FoldList, FoldShell, inputStyle, useConfirm } from "../../components/ui";
-import { FieldError, FormActionBar, FormHeader, FormSection, focusFirstInvalid, formGridClass, invalidProps, useFormCopy, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
+import { FieldError, FormActionBar, FormPart, FormSection, focusFirstInvalid, formGridClass, invalidProps, useFormCopy, fieldLabelClass, fieldLabelStyle } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { RowMenu, StatusChip as ToneChip, useActionClass, listButtonClass, listHeadRowStyle, listRowStyle, type StatusTone, RetryButton } from "../../components/ui/listLayout";
 import { listTableCardsRef, tableBodyTextClass, tdClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
@@ -148,12 +148,10 @@ export const firstUnbilledReceipt = <R extends { lines: Array<{ purchaseOrderLin
 // The entry form follows the form standard (components/ui/formLayout.tsx).
 // English source copy with its Chinese translation.
 const FORM_COPY: Record<string, [string, string]> = {
-  intro: ["Choose the posted receipt, or the purchase order if the goods have not arrived yet.", "选择已过账的收货单；货物未到时，选择采购订单。"],
+  receiptHint: ["Leave empty if the goods have not arrived yet.", "货物还没到时留空。"],
   details: ["Invoice details", "发票信息"],
   lines: ["Lines to invoice", "开票明细"],
-  linesIntroReceipt: ["Each quantity starts at what was received. Clear a quantity to leave that line off this invoice.", "数量默认为已收数量。清空某行的数量，该行就不计入本张发票。"],
-  linesIntroOrder: ["Each quantity starts at what was ordered and not yet invoiced. Clear a quantity to leave that line off this invoice.", "数量默认为已订购、尚未开票的数量。清空某行的数量，该行就不计入本张发票。"],
-  linesNone: ["Choose a purchase order or a posted receipt to list its lines.", "选择采购订单或已过账的收货单后，这里会列出可开票的行。"],
+  linesIntro: ["Clear a quantity to leave that line off this invoice.", "清空某行的数量，该行就不计入本张发票。"],
   sku: ["SKU", "物料编码"],
   item: ["Item", "物料"],
   amount: ["Amount", "金额"],
@@ -473,17 +471,10 @@ export function NewSupplierInvoice() {
   return (
     <div ref={formRef} className="space-y-5" data-testid="new-supplier-invoice">
       <FocusFirstField />
-      <FormHeader intro={tr("intro")}>
-        {(!enabled || notice || sourceNotice) && (
-          <div className="mt-3 space-y-2">
-            {!enabled && <Notice>{t("finance.capabilityDisabled")}</Notice>}
-            {notice && <Notice>{notice}</Notice>}
-            {sourceNotice && <Notice>{sourceNotice}</Notice>}
-          </div>
-        )}
-      </FormHeader>
-
-      <FormSection title={tr("details")}>
+      {!enabled && <Notice>{t("finance.capabilityDisabled")}</Notice>}
+      {notice && <Notice>{notice}</Notice>}
+      {sourceNotice && <Notice>{sourceNotice}</Notice>}
+      <FormSection title={tr("details")} quiet>
         <div className={formGridClass}>
           <Field label={t("finance.supplier")} required error={problems.header.supplier}>
             <select data-testid="supplier-invoice-supplier" style={inputStyle} value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setPoId(""); setReceiptId(""); setLines({}); changed(); loadSupplierDocuments(event.target.value); }}>
@@ -497,7 +488,7 @@ export function NewSupplierInvoice() {
               {orders.map((row) => <option key={row.id} value={row.id}>{row.number || row.id} · {row.currency}</option>)}
             </select>
           </Field>
-          <Field label={t("finance.postedReceipt")}>
+          <Field label={t("finance.postedReceipt")} hint={poId && receipts.length && !receiptId ? tr("receiptHint") : undefined}>
             <select data-testid="supplier-invoice-receipt" style={inputStyle} value={receiptId} onChange={(event) => chooseReceipt(event.target.value)}>
               {/* "No receipt yet" only when the order has none; with receipts listed, a choice. */}
               <option value="">{receipts.length ? t("finance.chooseReceipt") : poId ? t("finance.noReceiptYet") : "—"}</option>
@@ -520,9 +511,9 @@ export function NewSupplierInvoice() {
         </div>
       </FormSection>
 
-      <FormSection
+      <FormPart open={Boolean(poId || receiptId)}><FormSection
         title={tr("lines")}
-        description={formLines.length ? tr(receipt ? "linesIntroReceipt" : "linesIntroOrder") : undefined}
+        description={formLines.length ? tr("linesIntro") : undefined}
         right={billed.length ? <span className="text-sm font-semibold tabular-nums" style={{ color: A.label }} data-testid="supplier-invoice-total">{tax > 0 ? tr("totalWithTax", { amount: money(subtotal + tax, currency, locale), tax: money(tax, currency, locale) }) : tr("total", { amount: money(subtotal, currency, locale) })}</span> : undefined}
         testId="supplier-invoice-lines"
       >
@@ -530,7 +521,6 @@ export function NewSupplierInvoice() {
           {beforeReceipt && orderOpen && <div data-testid="supplier-invoice-before-receipt"><Notice>{receipts.length ? t("finance.billWithoutReceipt") : t("finance.billBeforeReceipt")}</Notice></div>}
           {beforeReceipt && !orderOpen && <Notice>{order?.number || order?.id}: {t("finance.poNotBillable")}</Notice>}
           {receipt && !receipt.lines.length && <Notice>{t("finance.noReceiptLines")}</Notice>}
-          {!poId && !receiptId && <p className="text-sm" style={{ color: A.sub }}>{tr("linesNone")}</p>}
           {formLines.length > 0 && (
             // Phones show each line as a card (listTableCardsRef): the item
             // first, then each figure and input with its column name.
@@ -567,7 +557,7 @@ export function NewSupplierInvoice() {
             </div>
           )}
         </div>
-      </FormSection>
+      </FormSection></FormPart>
 
       <FormActionBar
         onCancel={() => (window.history.length > 1 ? navigate(-1) : navigate("/app/procurement/bills"))}

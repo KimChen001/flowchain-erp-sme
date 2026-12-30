@@ -139,7 +139,9 @@ test('a metric card is its number and name at every width, and a form keeps the 
   assert.match(card, /aria-label=\{`\$\{copy\(label\)\}: \$\{value\}, \$\{copy\(description\)\}`\}/)
   // The assistant's button is 48 px, 12 px from the corner (Panel.tsx).
   assert.match(read('src/modules/ai-assistant/Panel.tsx'), /fixed bottom-3 right-3 z-40 flex h-12 w-12/)
-  assert.match(read('src/components/ui/formLayout.tsx'), /sticky bottom-0 z-\[32\] [^"]*max-sm:pr-16/)
+  // The page ends 80 px above the window's edge, so the bar stands clear of that corner by itself.
+  assert.match(read('src/app/FlowChainApp.tsx'), /<main\s+className="[^"]*pb-20/)
+  assert.match(read('src/components/ui/formLayout.tsx'), /form-action-bar sticky bottom-0 z-\[32\]/)
 })
 
 test('every list counts what its filters match, says out of how many, and pages (U-14, W-04)', () => {
@@ -196,8 +198,8 @@ test('suppliers, their evaluation and contracts use the shared search card; the 
   // The tier is its own button in the evaluation table: no column of buttons.
   assert.match(read('src/modules/srm/SupplierEvaluationPage.tsx'), /data-testid="supplier-evaluation-set-tier"[^\n]*\n\s+<TierChip tier=\{row\.tier\} short \/>/)
   const form = read('src/modules/contracts/ContractForm.tsx')
-  // The form header the other forms have, which says "* Required" itself.
-  assert.match(form, /<FormHeader\n/)
+  // Only an edited contract needs a title of its own; the action bar says "* Required".
+  assert.match(form, /\{editing && <FormHeader title=/)
   assert.doesNotMatch(form, /bg-blue-50/)
   assert.doesNotMatch(form, /Required fields/)
   assert.match(form, /<FormActionBar\n\s+onCancel=\{onCancel\}\n\s+submit=\{\{ label: t\(editing \? "Save changes" : "Save draft"\), onClick: \(\) => void save\(\), busy: saving, testId: "contract-save" \}\}/)

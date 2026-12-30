@@ -1366,6 +1366,7 @@ function OrderLinesField({
           <FormLineCard
             key={line.key}
             label={say(`Line ${n}`, `第 ${n} 行`)}
+            only={lines.length === 1}
             remove={{
               label: say(`Remove line ${n}`, `删除第 ${n} 行`),
               disabled: lines.length === 1,
@@ -1584,14 +1585,7 @@ function OrderEntry() {
     <div ref={formRef} className="space-y-5" data-testid="sales-order-entry">
       <FocusFirstField />
       {/* The page's h1 already says "New sales order". */}
-      <FormHeader
-        intro={say(
-          "Saved as a draft. The SKU, item name and unit are taken from Items when you save.",
-          "保存为草稿。保存时会从物料资料带入 SKU、物料名称和单位。",
-        )}
-        number={{ text: say("Order number: assigned when you save", "订单编号：保存时自动生成"), testId: "sales-order-number-on-save" }}
-      />
-      <FormSection title={say("Order details", "订单信息")}>
+      <FormSection title={say("Order details", "订单信息")} quiet>
         <div className={formGridClass}>
           {/* Two columns wide, so the chosen customer's whole name shows. */}
           <div className="sm:col-span-2">

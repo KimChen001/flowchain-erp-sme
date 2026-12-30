@@ -393,7 +393,7 @@ After posting:
 
 **6. Supplier invoice.**
 - Supplier invoices are under **Purchasing › Supplier invoices**. Choose **Record supplier invoice** on a posted receipt (offered until what arrived is invoiced), or **New supplier invoice**.
-- Enter the supplier's own invoice number, the dates and the invoiced lines, then **Preview** and **Create draft**.
+- Enter the supplier's own invoice number, the dates and the invoiced lines, then **Save draft**.
 - An invoice can be recorded before the goods arrive. It then waits for **Link receipt**.
 - FlowChain flags an invoice that looks like a duplicate.
 - The list's cards are **Awaiting match**, **Match exceptions**, **Matched, to approve**, **To pay**, **Partly paid** and **Paid**.
@@ -481,7 +481,7 @@ it. **Reservations**, **Inventory movements** and **Timeline** open in place.
 
 **4. Customer invoice.**
 1. Customer invoices are under **Sales › Customer invoices**: **Create customer invoice** from a shipment, or **New customer invoice**. The price comes from the sales order and the number (CI-…) is assigned on save.
-2. **Preview** and **Create draft**, then **Submit**, **Approve** and **Issue invoice**. Someone other than the person who submitted it approves it. Issuing creates the receivable under **Payables & receivables › Receivables**.
+2. **Save draft**, then **Submit**, **Approve** and **Issue invoice**. Someone other than the person who submitted it approves it. Issuing creates the receivable under **Payables & receivables › Receivables**.
 3. To send it: **Open invoice document**, then **Print or save as PDF**, and send it yourself. An approved invoice that is not yet issued prints marked "Not issued — do not send."
 4. **⋯ › Cancel invoice** asks why and is offered until the invoice is issued; an approved one takes someone who may approve it. The shipped goods can then be invoiced again.
 

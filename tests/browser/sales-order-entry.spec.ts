@@ -32,8 +32,6 @@ test("a sales order is placed for a customer from Customers, with two lines, and
   await page.goto("/app/sales/orders/new");
   const create = page.getByTestId("create-sales-order");
   await expect(page.getByTestId("sales-order-entry")).toBeVisible();
-  // No order number to type: the server assigns SO-YYYYMM-NNNN on save.
-  await expect(page.getByTestId("sales-order-number-on-save")).toHaveText("Order number: assigned when you save");
   // No free-text customer: the customer is typed and chosen from Customers,
   // searched by number, name or country (a workspace can hold a thousand).
   const customer = page.getByRole("combobox", { name: "Customer", exact: true });
