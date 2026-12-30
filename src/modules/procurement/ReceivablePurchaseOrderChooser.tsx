@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { ArrowLeft } from "lucide-react";
+import { Link } from "react-router";
 import { A, Field, inputStyle } from "../../components/ui";
-import { ListCard, ListSearchCard, ListStateRow, RecordCell, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateRow, RecordCell, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
@@ -15,8 +14,7 @@ import { useRouteAvailability } from "../../app/routeAvailability";
 // English source copy with its Chinese translation.
 const COPY: Record<string, [string, string]> = {
   title: ["New receipt", "新建收货单"],
-  intro: ["A receipt records goods that arrived against a purchase order. Choose the order the goods came in on.", "收货单登记采购订单的到货。请选择本次到货对应的采购订单。"],
-  backToOrders: ["Purchase orders", "采购订单"],
+  intro: ["Choose the order the goods came in on.", "请选择本次到货对应的采购订单。"],
   search: ["Search", "搜索"],
   searchPlaceholder: ["PO number, supplier, SKU or item", "采购订单号、供应商、SKU 或物料"],
   listTitle: ["Purchase orders to receive", "待收货采购订单"],
@@ -92,7 +90,6 @@ export function ReceivablePurchaseOrderChooser() {
   const { language, locale, formatNumber } = useI18n();
   const tr = (key: string, values: Record<string, string | number> = {}) =>
     COPY[key][language === "en-US" ? 0 : 1].replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ""));
-  const navigate = useNavigate();
   const permissions = usePermissionSet();
   const canReceive = Boolean(permissions?.has("receiving.prepare"));
   const canOpenRoute = useRouteAvailability();
@@ -132,15 +129,11 @@ export function ReceivablePurchaseOrderChooser() {
   const open = (row: Receivable) => row.open === null
     ? tr("openLines", { count: formatNumber(row.openLines) })
     : `${formatNumber(row.open)}${row.unit ? ` ${unitLabel(row.unit, language, row.open)}` : ""}`;
-  const backToOrders = (
-    <button type="button" onClick={() => navigate("/app/procurement/orders")} className={listButtonClass.secondary} data-testid="receiving-po-chooser-orders">
-      <ArrowLeft size={13} />{tr("backToOrders")}
-    </button>
-  );
 
   return (
     <div className="space-y-5" data-testid="receiving-po-chooser">
-      <ListSearchCard title={tr("title")} subtitle={tr("intro")} actions={canOpenOrders ? backToOrders : undefined}>
+      <p className="px-1 text-sm" style={{ color: A.sub }}>{tr("intro")}</p>
+      <ListSearchCard title={tr("title")}>
         {canReceive && (
           <Field label={tr("search")}>
             <input aria-label={tr("search")} value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr("searchPlaceholder")} style={inputStyle} />

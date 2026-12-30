@@ -33,7 +33,16 @@ test('a manager receives an issued purchase order on the desktop and posts the r
   // A new receipt says where its prefilled values came from.
   await expect(form.getByTestId('receiving-prefill-warehouse')).toHaveText(/^(Purchase order warehouse|Your default warehouse|Your only warehouse)$/)
   await expect(form.getByTestId('receiving-prefill-arrival')).toHaveText('Now')
-  await expect(form.getByTestId('receiving-prefill-accepted')).toHaveText('Starts at the quantity still to receive')
+  // The reason is asked once something is rejected, and what is rejected comes
+  // off the accepted quantity until the person types their own.
+  await expect(form.getByLabel('Accepted BROWSER-SKU')).toHaveValue('8')
+  await expect(form.getByLabel('Rejection reason BROWSER-SKU')).toHaveCount(0)
+  await form.getByLabel('Rejected BROWSER-SKU').fill('2')
+  await expect(form.getByLabel('Accepted BROWSER-SKU')).toHaveValue('6')
+  await expect(form.getByLabel('Rejection reason BROWSER-SKU')).toBeVisible()
+  await form.getByLabel('Rejected BROWSER-SKU').fill('0')
+  await expect(form.getByLabel('Accepted BROWSER-SKU')).toHaveValue('8')
+  await expect(form.getByLabel('Rejection reason BROWSER-SKU')).toHaveCount(0)
   await form.getByLabel('Accepted BROWSER-SKU').fill('4')
   await form.getByLabel('Rejected BROWSER-SKU').fill('1')
   await form.getByTestId('receiving-form-save').click()
