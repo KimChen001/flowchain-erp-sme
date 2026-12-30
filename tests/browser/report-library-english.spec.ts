@@ -93,3 +93,35 @@ test('the overdue purchase orders line opens the overdue scope of the open purch
   await expect(report).toContainText('Drafts, orders pending approval, and rejected, cancelled or fully received orders are excluded.');
   await expect(report).not.toContainText('Drafts awaiting completion are included');
 });
+
+// The supplier replies leave as a workbook, from the library and not from the
+// settings; the dialog has its own address and asks only for the days.
+test('supplier replies are exported from the library by those who may', async ({ page }) => {
+  await login(page);
+  let allowed = true;
+  await page.route('**/api/authorization/context', async route => {
+    const response = await route.fetch(); const context = await response.json();
+    const own = (context.effectivePermissions || []).filter((code: string) => code !== 'settings.export.read' && code !== 'procurement.purchase_order.read');
+    await route.fulfill({ json: { ...context, effectivePermissions: allowed ? [...own, 'settings.export.read', 'procurement.purchase_order.read'] : own } });
+  });
+  let asked = '';
+  await page.route('**/api/admin/supplier-reply-export**', route => { asked = new URL(route.request().url()).search; return route.fulfill({ status: 400, json: { code: 'SUPPLIER_REPLY_EXPORT_WINDOW_TOO_LONG', message: 'x' } }); });
+  await page.goto('/app/reports/library');
+  await page.getByTestId('report-library-standard').getByRole('link', { name: /^Supplier replies/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export supplier replies' });
+  await expect(dialog).not.toContainText(/[\u3400-\u9fff]/);
+  await dialog.getByLabel('From', { exact: true }).fill('2025-01-01');
+  await dialog.getByLabel('To', { exact: true }).fill('2026-06-30');
+  await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(dialog.getByRole('status')).toHaveText('Choose a window of at most a year.');
+  expect(asked).toContain('from=2025-01-01'); expect(asked).toContain('to=2026-06-30');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/app\/reports\/library$/);
+
+  // Without the permissions there is no line, and the address opens nothing.
+  allowed = false;
+  await page.goto('/app/reports/library?export=supplier-replies');
+  await expect(page.getByTestId('report-library-standard').getByRole('link')).toHaveCount(5);
+  await expect(dialog).toHaveCount(0);
+});

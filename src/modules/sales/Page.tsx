@@ -2,7 +2,7 @@ import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { useI18n } from "../../i18n/I18n";
 import { salesDemandEnglish } from "./salesDemandCopy";
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Boxes, ChevronDown, ClipboardList, PackageSearch } from "lucide-react";
+import { ChevronDown } from "lucide-react";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { formatCalendarDay } from "../../lib/format";
 import { unitLabel } from "../../i18n/unitLabels";
@@ -11,9 +11,8 @@ import EvidenceGraphPanel, { type EvidenceGraphResponse, type EvidenceNavigate }
 import { Reveal } from "../../components/motion/Motion";
 import { ReturnList } from "../inventory/returns/ReturnLists";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router";
-import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ListCard, ListSearchCard, ListStateRow, RecordCell, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateBlock, ListStateRow, NothingYet, RecordCell, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, type StatusTone } from "../../components/ui/listLayout";
 import { ListPager } from "../procurement/listPaging";
 import {
   tableBodyTextClass,
@@ -87,15 +86,6 @@ function riskLines(order: SalesOrder) {
   const shown = short.length ? short : lines;
   return { shown: shown.slice(0, RISK_LINES), more: Math.max(0, lines.length - Math.min(shown.length, RISK_LINES)), short: short.length, of: lines.length };
 }
-
-type SalesSummary = {
-  totalOrders: number;
-  riskOrderCount: number;
-  highRiskOrderCount: number;
-  shortageQty: number;
-  reservedQty: number;
-  affectedCustomerCount: number;
-};
 
 type FocusTarget = {
   entityType: string;
@@ -343,7 +333,7 @@ function RiskOrder({ order, open, onToggle }: { order: SalesOrder; open: boolean
             <EntityLink kind="sales_order" id={order.salesOrderId} className="text-sm font-medium text-blue-600 hover:underline">{orderNumberOf(order)}</EntityLink>
             <span className="text-[13px]" style={{ color: A.label }}>{customerLabel(order)}</span>
           </div>
-          <div className={small} style={{ color: A.sub }}><span className="font-medium" style={{ color }}>{copy(order.deliveryRiskLabel)}</span> · {summary}</div>
+          <div className={small} style={{ color: A.sub }}>{order.deliveryRiskLevel !== "high" && <><span className="font-medium" style={{ color }}>{copy(order.deliveryRiskLabel)}</span> · </>}{summary}</div>
         </div>
         <span className="fc-task-due" style={{ color: A.sub }}>{order.promisedDate ? say(`Promised ${formatCalendarDay(order.promisedDate, locale)}`, `承诺 ${formatCalendarDay(order.promisedDate, locale)}`) : copy("待确认")}</span>
         <button type="button" className="fc-task-more" aria-expanded={open} aria-label={open ? say("Hide the lines", "收起明细") : say("Show the lines", "展开明细")} onClick={onToggle} data-testid={`delivery-risk-open-${order.salesOrderId}`}>
@@ -383,62 +373,32 @@ function RiskOrder({ order, open, onToggle }: { order: SalesOrder; open: boolean
   );
 }
 
-// Delivery risk: the workspace's figures, each opening the order list
-// filtered to the orders it counts, and the orders at risk a page at a time.
+// Shipment risks: the orders at risk, a page at a time, the count said once.
+// Sales totals and reserved stock have their own page, and quantities of
+// different SKUs are never added up.
 function RiskView() {
   const { copy, say } = useSalesCopy();
-  const qty = useQty();
   const [open, setOpen] = useState<string | null>(null);
-  const [summary, setSummary] = useState<SalesSummary | null>(null);
   const [page, setPage] = useState(1);
   const risks = useOrderPage({ risk: "true", sort: "risk" }, page, RISK_PAGE_SIZE, true);
+  const waiting = risks.loading && !risks.orders.length;
 
-  useEffect(() => {
-    let alive = true;
-    apiJson<{ summary?: SalesSummary }>("/api/sales-demand/summary")
-      .then((payload) => { if (alive) setSummary(payload.summary || null); })
-      .catch(() => { if (alive) setSummary(null); });
-    return () => { alive = false; };
-  }, []);
-
-  const figure = (value: number | undefined, format: (value: number) => string = String) => (summary && typeof value === "number" ? format(value) : "—");
-  const highRisk = summary?.highRiskOrderCount ?? 0;
-  const empty = !risks.loading && !risks.error && risks.total === 0;
-
+  if (!risks.loading && !risks.error && risks.total === 0) return <NothingYet title={say("No orders at risk", "没有存在风险的订单")} detail={say("Orders short of stock or on hold show here.", "缺货或暂停的订单会显示在这里。")} testId="delivery-risk-empty" />;
   return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <ActionableMetricCard label={say("Sales orders", "销售订单")} value={figure(summary?.totalOrders, qty)} description={copy("查看当前工作区全部订单")} to="/app/sales/orders" icon={ClipboardList} color={A.blue} />
-        <ActionableMetricCard label={copy("交付风险")} value={figure(summary?.riskOrderCount)} description={say(`${highRisk} high-risk ${highRisk === 1 ? "order" : "orders"}`, `${highRisk} 个高风险订单`)} to="/app/sales/orders?risk=true" icon={AlertTriangle} color={highRisk ? A.red : A.orange} />
-        <ActionableMetricCard label={copy("缺口数量")} value={figure(summary?.shortageQty, qty)} description={copy("查看影响交付承诺的订单")} to="/app/sales/orders?shortage=true" icon={PackageSearch} color={A.red} />
-        <ActionableMetricCard label={copy("已预留数量")} value={figure(summary?.reservedQty, qty)} description={say("Orders with stock reserved", "查看已预留库存的订单")} to="/app/sales/orders?reserved=true" icon={Boxes} color={A.green} />
-      </div>
-
-      {risks.error && <Card className="p-4 text-sm" style={{ color: A.red }}>{copy(risks.error)}</Card>}
-
-      {!risks.error && (
-        <Card>
-          {/* The count is in the cards above; the words here are for a screen reader. */}
-          <div className={risks.loading ? "px-4 pt-3 sm:px-5" : "sr-only"}>
-            <div className="sr-only">
-              <SectionHeader title={copy("交付风险查询")} />
-              <p>{say("Shortage is what is not yet reserved or shipped. Open an order to see the stock and the purchase orders that can fill it.", "缺口指尚未预留或发货的数量。展开订单可查看能补上缺口的现货和在途采购。")}</p>
-            </div>
-            <span className="text-xs" style={{ color: A.sub }}>{risks.loading ? copy("正在读取销售订单…") : say(`${risks.total} ${risks.total === 1 ? "order" : "orders"} at risk`, `${risks.total} 条风险订单`)}</span>
-          </div>
+    <ListCard title="" total={waiting || risks.error ? undefined : risks.total} testId="delivery-risk-list">
+      <div className="sr-only"><SectionHeader title={copy("交付风险查询")} /></div>
+      <p className="sr-only">{say("Shortage is what is not yet reserved or shipped. Open an order to see the stock and the purchase orders that can fill it.", "缺口指尚未预留或发货的数量。展开订单可查看能补上缺口的现货和在途采购。")}</p>
+      {waiting || risks.error
+        ? <ListStateBlock state={risks.error ? "error" : "loading"} title={risks.error ? copy(risks.error) : undefined} onRetry={risks.retry} />
+        : (
           <div className="@container p-1.5">
             <ul className="fc-task-list" data-testid="delivery-risk-rows">
               {risks.orders.map((order) => <RiskOrder key={order.salesOrderId} order={order} open={open === order.salesOrderId} onToggle={() => setOpen(open === order.salesOrderId ? null : order.salesOrderId)} />)}
             </ul>
-            {empty && (
-              <div className="p-6 text-sm" style={{ color: A.sub }}>{copy("当前没有需要进入风险队列的销售订单。")}</div>
-            )}
           </div>
-          {/* The count is in the card's header; the pager shows only when there is more than one page. */}
-          {risks.pages > 1 && <ListPager page={Math.min(page, risks.pages)} pageSize={RISK_PAGE_SIZE} total={risks.total} onPage={setPage} testId="sales-demand-pager" />}
-        </Card>
-      )}
-    </div>
+        )}
+      {risks.pages > 1 && <ListPager page={Math.min(page, risks.pages)} pageSize={RISK_PAGE_SIZE} total={risks.total} onPage={setPage} testId="sales-demand-pager" />}
+    </ListCard>
   );
 }
 
