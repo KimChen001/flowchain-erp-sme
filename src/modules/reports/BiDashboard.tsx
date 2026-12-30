@@ -3,7 +3,7 @@ import { RowMenu, StatusChip, listTableCardsRef, statusToneOf } from "../../comp
 import { analyticsCopy, analyticsSentence, reportStatusCopy } from "./analyticsCopy";
 import { ArrangeCharts } from "./ArrangeCharts";
 import { LeadFigures } from "./LeadFigures";
-import { LEADS, canPick, drawnFigures, leadChart } from "./leadCard";
+import { LEADS, OFF_AT_FIRST, canPick, chartsOff, drawnFigures, leadChart, saysNothing } from "./leadCard";
 import { ReportDateInput } from "./ReportDateInput";
 import { ReportTruncationNotice, truncationSentences } from "./ReportTruncationNotice";
 import { dateRangeLabel, reportWorkbook } from "./reportWorkbook";
@@ -233,16 +233,20 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
   const hasDates = narrowsReport(view, "from");
   // The bar says the dates itself, so only the other filters are named here.
   const filterChips = visibleFilterEntries.filter(([key]) => key !== "from" && key !== "to");
-  const hiddenChartIds = useMemo(() => knownChartIds((params.get("hiddenCharts") || "").split(",").filter(Boolean), report?.charts), [params, report]);
+  const hiddenChartIds = useMemo(() => knownChartIds(chartsOff(view, params), report?.charts), [params, report, view]);
   const chartOrderIds = useMemo(() => (params.get("chartOrder") || "").split(",").filter(Boolean), [params]);
   const orderedCharts = useMemo(() => {
     if (!report) return [];
     const order = chartOrderIds.length ? chartOrderIds : report.charts.map((item) => item.id);
-    return [...report.charts].sort((a, b) => {
+    // With nothing picked, a chart with no records or a single bar is left
+    // out; under a filter it stays in its place and says there are none. The
+    // overview keeps its one chart per area.
+    const charts = visibleFilterEntries.length || view === "overview" ? report.charts : report.charts.filter((chart) => chart.id === LEADS[view]?.chart || !saysNothing(chart));
+    return [...(charts.length ? charts : report.charts)].sort((a, b) => {
       const ai = order.indexOf(a.id); const bi = order.indexOf(b.id);
       return (ai < 0 ? Number.MAX_SAFE_INTEGER : ai) - (bi < 0 ? Number.MAX_SAFE_INTEGER : bi);
     });
-  }, [report, chartOrderIds]);
+  }, [report, chartOrderIds, visibleFilterEntries, view]);
   const selectedColumnKeys = useMemo(() => (params.get("columnOrder") || params.get("columns") || "").split(",").filter(Boolean), [params]);
   const displayedColumns = useMemo(() => {
     if (!report || !selectedColumnKeys.length) return report?.columnDefinitions || [];
@@ -253,13 +257,18 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
   // A quantity no row has (orders of several SKUs) and its unit column say
   // nothing on the page, so the table leaves them to the export as well.
   const shownRows = report?.details.slice(0, 15) || [];
-  const noQuantity = shownRows.length > 0 && shownRows.every((row) => row.quantity === null || row.quantity === undefined || row.quantity === "");
+  // An order of several SKUs has no one quantity, so among orders the item
+  // columns are drawn only when every listed order has them.
+  const blankQuantity = (row: GovernedReport["details"][number]) => row.quantity === null || row.quantity === undefined || row.quantity === "";
+  const ofOrders = view === "sales" || view === "procurement" || view === "overview";
+  const noQuantity = shownRows.length > 0 && (ofOrders ? shownRows.some(blankQuantity) : shownRows.every(blankQuantity));
+  const itemColumns = ofOrders ? ["quantity", "unit", "sku", "fulfilled"] : ["quantity", "unit"];
   // On the page the unit stands beside its quantity ("20 pcs"), an amount
   // already carries its currency, and "open" is what the status says. A view
   // saved with its own columns shows them as chosen; the export has them all.
   const unitBesideQuantity = displayedColumns.some((column) => column.key === "quantity") && displayedColumns.some((column) => column.key === "unit");
   const saidElsewhere = new Set(selectedColumnKeys.length ? [] : ["currency", "isOpen"]);
-  const tableColumns = displayedColumns.filter((column) => column.key !== "number" && !saidElsewhere.has(column.key) && !(unitBesideQuantity && column.key === "unit") && !(noQuantity && (column.key === "quantity" || column.key === "unit"))).slice(0, 11);
+  const tableColumns = displayedColumns.filter((column) => column.key !== "number" && !saidElsewhere.has(column.key) && !(unitBesideQuantity && column.key === "unit") && !(noQuantity && itemColumns.includes(column.key))).slice(0, 11);
   // The ID cell shows the record's number (a document number, a supplier
   // code), so it takes the number column's name; "业务编号" is only the export's
   // name for the stored id.
@@ -330,7 +339,7 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
     setParams(next, { replace: true });
     toast.success(copy(again ? "Filter removed" : "Dashboard filtered"), { description: again ? filterValueLabel(key, value) : `${filterValueLabel(key, value)} · ${copy("Kept after refresh")}` });
   };
-  const toggleChart = (id: string) => { const next = new URLSearchParams(params); const hidden = new Set(hiddenChartIds); if (hidden.has(id)) hidden.delete(id); else if (orderedCharts.length - hidden.size > 1) hidden.add(id); else { toast.error(copy("Keep at least one chart visible")); return; } if (hidden.size) next.set("hiddenCharts", [...hidden].join(",")); else next.delete("hiddenCharts"); setParams(next, { replace: true }); };
+  const toggleChart = (id: string) => { const next = new URLSearchParams(params); const hidden = new Set(hiddenChartIds); if (hidden.has(id)) hidden.delete(id); else if (orderedCharts.length - hidden.size > 1) hidden.add(id); else { toast.error(copy("Keep at least one chart visible")); return; } if (hidden.size || OFF_AT_FIRST[view]) next.set("hiddenCharts", [...hidden].join(",") || "none"); else next.delete("hiddenCharts"); setParams(next, { replace: true }); };
   const resetLayout = () => { const next = new URLSearchParams(params); for (const key of ["hiddenCharts", "chartOrder", "topN"]) next.delete(key); setParams(next, { replace: true }); };
   const drillPath = (path: string) => {
     const target = new URL(path, window.location.origin);
@@ -497,7 +506,7 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
       {pageEmpty ? <Card className="p-8 text-center" data-testid="report-empty-state"><div className="text-sm font-semibold" style={{ color: A.label }}>{copy(EMPTY_PAGE[view]!)}</div><div className="mt-1 text-xs" style={{ color: A.sub }}>{copy("Adjust the dates or filters, or add records, and the charts will appear here.")}</div></Card> : visualization !== "table" && (shownCharts.length ? <div className={`grid grid-cols-1 gap-3 lg:grid-cols-12 ${lead ? "sm:max-lg:grid-flow-dense sm:max-lg:grid-cols-2" : ""}`}>{gridCharts.map((chart, index) => <VisualCard key={chart.id} chart={chart} context={chartContext} quiet={Boolean(lead)} className={`${SPAN_CLASS[gridSpans[index]]} ${halfScreen(chart)}`} onDrill={drill} onCrossFilter={crossFilter} onAsk={askAbout(chart.id, copy(chart.title))} />)}</div> : <Card className="p-8 text-center"><div className="text-sm font-semibold">{copy("当前筛选没有显示图表")}</div><button onClick={() => setFilter("hiddenCharts", "")} className="mt-2 text-xs" style={{ color: A.blue }}>{copy("恢复默认图表")}</button></Card>)}
       {!pageEmpty && limitationLabels.length > 0 && <div className="px-1 text-[11px] leading-5" style={{ color: A.sub }} data-testid="reports-data-scope-limitations"><span className="font-medium">{copy("数据范围说明")}</span>{limitationLabels.map((label) => <span key={label}>{" · "}{copy(label)}</span>)}</div>}
       {/* The leading overview stops at its figures: the orders behind them are Procurement analytics' table. */}
-      {!pageEmpty && !(lead && view === "overview") && <Card><div className="px-4 py-3 flex items-center justify-between gap-2" style={{ borderBottom: `1px solid ${A.border}` }}><div className="min-w-0"><h2 className="text-sm font-semibold">{copy(({ overview: "Purchase order details", procurement: "Purchase order details", sales: "Sales order details", inventory: "Inventory details", finance: "Invoice details", suppliers: "Supplier details" })[view])}</h2><p className="mt-1 text-[11px]" style={{ color: A.sub }} title={view === "overview" || view === "procurement" ? copy("All purchase orders in range, every status.") : undefined}>{analyticsSentence("detailCount", language, { shown: count.format(Math.min(report.details.length, 15)), total: count.format(detailTotal) }, detailTotal)}</p></div></div>{report.details.length ? <div className="overflow-x-auto" ref={listTableCardsRef}><table className={`w-full min-w-[600px] text-xs ${tableColumns.length > 7 ? "sm:max-lg:[&_:is(th,td)]:!px-1.5" : "sm:max-lg:[&_:is(th,td)]:!px-2"} sm:max-lg:[&_tr>:first-child]:!pl-4 sm:max-lg:[&_tr>:last-child]:!pr-4`}><thead><tr>{tableColumns.map((column) => <th key={column.key} className={`px-4 py-2 font-medium ${figureColumn(column) ? "text-right" : "text-left"}`} style={{ color: A.gray1 }}>{copy(column.key === "id" ? idHeader(column.label) : column.label)}</th>)}</tr></thead><tbody>{shownRows.map((row, index) => <tr key={String(row.id || index)} style={{ borderTop: `1px solid ${A.border}` }}>{tableColumns.map((column) => <td key={column.key} className={`px-4 py-2 ${column.type === "text" && !["status", "stockStatus", "sku"].includes(column.key) ? "" : "whitespace-nowrap"} ${figureColumn(column) ? "text-right tabular-nums" : ""}`}>{recordCell(column, row)}</td>)}</tr>)}</tbody></table></div> : <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{copy("No business records in this range. Adjust the filters or add business data.")}</div>}</Card>}
+      {!pageEmpty && !(lead && view === "overview") && view !== "suppliers" && <Card><div className="px-4 py-3 flex items-center justify-between gap-2" style={{ borderBottom: `1px solid ${A.border}` }}><div className="min-w-0"><h2 className="text-sm font-semibold">{copy(({ overview: "Purchase order details", procurement: "Purchase order details", sales: "Sales order details", inventory: "Inventory details", finance: "Invoice details", suppliers: "Supplier details" })[view])}</h2><p className="mt-1 text-[11px]" style={{ color: A.sub }} title={view === "overview" || view === "procurement" ? copy("All purchase orders in range, every status.") : undefined}>{analyticsSentence("detailCount", language, { shown: count.format(Math.min(report.details.length, 15)), total: count.format(detailTotal) }, detailTotal)}</p></div></div>{report.details.length ? <div className="overflow-x-auto" ref={listTableCardsRef}><table className={`w-full min-w-[600px] text-xs ${tableColumns.length > 7 ? "sm:max-lg:[&_:is(th,td)]:!px-1.5" : "sm:max-lg:[&_:is(th,td)]:!px-2"} sm:max-lg:[&_tr>:first-child]:!pl-4 sm:max-lg:[&_tr>:last-child]:!pr-4`}><thead><tr>{tableColumns.map((column) => <th key={column.key} className={`px-4 py-2 font-medium ${figureColumn(column) ? "text-right" : "text-left"}`} style={{ color: A.gray1 }}>{copy(column.key === "id" ? idHeader(column.label) : column.label)}</th>)}</tr></thead><tbody>{shownRows.map((row, index) => <tr key={String(row.id || index)} style={{ borderTop: `1px solid ${A.border}` }}>{tableColumns.map((column) => <td key={column.key} className={`px-4 py-2 ${column.type === "text" && !["status", "stockStatus", "sku"].includes(column.key) ? "" : "whitespace-nowrap"} ${figureColumn(column) ? "text-right tabular-nums" : ""}`}>{recordCell(column, row)}</td>)}</tr>)}</tbody></table></div> : <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{copy("No business records in this range. Adjust the filters or add business data.")}</div>}</Card>}
     </div>}
   </div>;
 }
