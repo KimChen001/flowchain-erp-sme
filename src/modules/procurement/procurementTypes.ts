@@ -418,6 +418,7 @@ export type ProcurementDocument = {
   supplierId?: string;
   title?: string;
   itemName?: string;
+  sku?: string;
   quantity?: number;
   unit?: string;
   supplierCount?: number;

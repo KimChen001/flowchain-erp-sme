@@ -519,6 +519,11 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   );
   // Match exceptions are reviewed on the bill they belong to.
   await page.goto("/app/procurement/bills");
+  // The list is searched by the numbers it shows: the receipt's as well.
+  const billSearch = page.getByTestId("operational-finance-invoice-list").getByRole("searchbox", { name: /^(Search|搜索)$/ });
+  await billSearch.fill("fin-browser-nothing");
+  await expect(page.getByRole("link", { name: "SUP-INV-BROWSER-VARIANCE", exact: true })).toHaveCount(0);
+  await billSearch.fill("grn-fin-browser");
   await page.getByRole("link", { name: "SUP-INV-BROWSER-VARIANCE", exact: true }).click();
   // The difference reads by its kind, never as the stored code; every one
   // reviewed (above, through the API), the match no longer reads as an exception.
@@ -537,8 +542,8 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await expect(payables.getByTestId("payable-row").filter({ hasText: "SUP-INV-BROWSER-VARIANCE" })).toContainText(/To pay|待付款/);
   // Its own AP- number still finds it.
   const payableSearch = payables.getByRole("searchbox", { name: /^(Search|搜索)$/ });
+  // The list follows the box as one types.
   await payableSearch.fill("AP-BROWSER-VARIANCE");
-  await payableSearch.press("Enter");
   await expect(payables.getByTestId("payable-row")).toHaveCount(1);
   await expect(payables.getByTestId("payable-row")).toContainText("SUP-INV-BROWSER-VARIANCE");
   await page.goto("/app/finance/credits");
