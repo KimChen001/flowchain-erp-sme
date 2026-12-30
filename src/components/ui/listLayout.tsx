@@ -20,6 +20,9 @@ const COPY = {
   retry: ["Retry", "重试"],
   shown: ["{total} total, {shown} shown", "共 {total} 条，当前显示 {shown} 条"],
   matching: ["{total} of {all} match the filters, {shown} shown", "{all} 条中 {total} 条符合筛选，当前显示 {shown} 条"],
+  // Every row is on the page: the second number would only repeat the first.
+  shownAll: ["{total} total", "共 {total} 条"],
+  matchingAll: ["{total} of {all} match the filters", "{all} 条中 {total} 条符合筛选"],
   filters: ["Filters ({count})", "筛选（{count}）"],
   filtersNone: ["Filters", "筛选"],
   hideFilters: ["Hide filters", "收起筛选"],
@@ -272,8 +275,9 @@ function openRow(event: React.MouseEvent<HTMLElement>) {
 
 // A list's count line: `total` is the rows the filters match, `shown` the
 // rows this page draws, and `all` the rows before any filter. With a filter
-// that narrows the list it reads "1 of 196 match the filters, 1 shown", not
-// "196 total, 1 shown" (design audit U-14, W-04).
+// that narrows the list it reads "1 of 196 match the filters", not "196
+// total, 1 shown" (design audit U-14, W-04). How many are shown is said only
+// when the page draws fewer than the filters match.
 export function ListCard({ title, total, all, shown, right, children, testId }: {
   title: string;
   total?: number;
@@ -284,6 +288,8 @@ export function ListCard({ title, total, all, shown, right, children, testId }: 
   testId?: string;
 }) {
   const say = useListCopy();
+  const drawn = shown ?? total;
+  const partly = drawn !== total;
   return (
     <Card data-testid={testId}>
       {/* Under a search row the title only repeats the tab, so theme.css
@@ -291,7 +297,7 @@ export function ListCard({ title, total, all, shown, right, children, testId }: 
       <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.08)" }}>
         <div className="flex flex-wrap items-baseline gap-x-2">
           <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{title}</div>
-          {total !== undefined && <div className="text-xs" style={{ color: A.sub }} data-testid="list-count">{all !== undefined && all !== total ? say("matching", { total, all, shown: shown ?? total }) : say("shown", { total, shown: shown ?? total })}</div>}
+          {total !== undefined && <div className="text-xs" style={{ color: A.sub }} data-testid="list-count">{all !== undefined && all !== total ? say(partly ? "matching" : "matchingAll", { total, all, shown: drawn ?? total }) : say(partly ? "shown" : "shownAll", { total, shown: drawn ?? total })}</div>}
         </div>
         {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
       </div>

@@ -29,8 +29,10 @@ test('the orders to receive come from the receiving read, and links go only wher
   // "mark them issued" only for those who may issue.
   assert.match(chooser, /const canOpenOrders = canOpenRoute\("procurement:orders"\);/)
   assert.match(chooser, /\{canOpenOrders\s*\? <Link to="\/app\/procurement\/orders\?status=approved" className=\{`\$\{tableLinkClass\} max-sm:inline-flex max-sm:min-h-9 max-sm:items-center`\}>\{tr\("notIssuedSee"\)\}<\/Link>\s*: tr\("notIssuedAsk"\)\}/)
-  // The order's number links to its page only for those who may open it.
-  assert.match(chooser, /\{canOpenOrder \? <EntityLink kind="purchase_order" id=\{row\.id\} number=\{row\.number\} className=\{tableLinkClass\} \/> : <span className="font-medium">\{row\.number\}<\/span>\}/)
+  // Receiving is all a row does here: the number starts the receipt, a click
+  // on the row follows it, and there is no column of buttons.
+  assert.match(chooser, /<Link to=\{`\/app\/procurement\/receiving\/new\?po=\$\{encodeURIComponent\(row\.id\)\}`\} aria-label=\{`\$\{tr\("receive"\)\} \$\{row\.number\}`\} data-testid="receiving-po-chooser-receive"/)
+  assert.doesNotMatch(chooser, /rowActionClass|tr\("action"\)/)
   // The cut-off note promises no search beyond the rows loaded.
   assert.doesNotMatch(chooser, /search to find another/i)
   assert.match(chooser, /actions=\{canOpenOrders \? backToOrders : undefined\}/)

@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ArrowLeft } from "lucide-react";
 import { A, Field, inputStyle } from "../../components/ui";
-import { EntityLink } from "../../components/business/EntityLink";
-import { ListCard, ListSearchCard, ListStateRow, RecordCell, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass, statusToneOf } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, ListStateRow, RecordCell, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
@@ -27,7 +26,6 @@ const COPY: Record<string, [string, string]> = {
   status: ["Status", "状态"],
   open: ["Open quantity", "未收数量"],
   openLines: ["{count} open lines", "{count} 行未收"],
-  action: ["Action", "操作"],
   receive: ["Receive", "收货"],
   empty: ["No purchase order is waiting to be received", "暂无待收货的采购订单"],
   emptyDetail: ["Issued or partially received purchase orders with quantity still to receive show here.", "已下达或部分收货、仍有未收数量的采购订单会显示在这里。"],
@@ -100,7 +98,6 @@ export function ReceivablePurchaseOrderChooser() {
   const canOpenRoute = useRouteAvailability();
   // The way to the approved orders and to an order's page, for those who may.
   const canOpenOrders = canOpenRoute("procurement:orders");
-  const canOpenOrder = canOpenRoute("procurement:order-detail");
   const [orders, setOrders] = useState<Receivable[]>([]);
   const [notIssued, setNotIssued] = useState(0);
   const [truncated, setTruncated] = useState(false);
@@ -158,39 +155,30 @@ export function ReceivablePurchaseOrderChooser() {
               <tr style={listHeadRowStyle}>
                 {[tr("purchaseOrder"), tr("expected"), tr("status")].map((label, index) => <th key={label} className={`${thClass} ${index ? "" : "w-[36%]"}`} style={{ color: A.gray1 }}>{label}</th>)}
                 <th className={thRightClass} style={{ color: A.gray1 }}>{tr("open")}</th>
-                <th className={thClass} style={{ color: A.gray1 }}>{tr("action")}</th>
               </tr>
             </thead>
             <tbody>
-              {permissions === null && <ListStateRow colSpan={5} state="loading" />}
-              {permissions !== null && !canReceive && <ListStateRow colSpan={5} state="empty" title={tr("cannotReceive")} detail={tr("cannotReceiveDetail")} />}
-              {canReceive && state === "loading" && <ListStateRow colSpan={5} state="loading" />}
-              {canReceive && state === "error" && <ListStateRow colSpan={5} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
+              {permissions === null && <ListStateRow colSpan={4} state="loading" />}
+              {permissions !== null && !canReceive && <ListStateRow colSpan={4} state="empty" title={tr("cannotReceive")} detail={tr("cannotReceiveDetail")} />}
+              {canReceive && state === "loading" && <ListStateRow colSpan={4} state="loading" />}
+              {canReceive && state === "error" && <ListStateRow colSpan={4} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
               {canReceive && state === "loaded" && shown.length === 0 && (
                 orders.length === 0
-                  ? <ListStateRow colSpan={5} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
-                  : <ListStateRow colSpan={5} state="empty" title={tr("noMatch")} />
+                  ? <ListStateRow colSpan={4} state="empty" title={tr("empty")} detail={tr("emptyDetail")} />
+                  : <ListStateRow colSpan={4} state="empty" title={tr("noMatch")} />
               )}
               {canReceive && state === "loaded" && shown.map((row, index) => (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, shown.length)} data-testid="receiving-po-chooser-row">
                   <td className={`${tdNameClass} w-[36%] min-w-[156px] max-w-0`}>
                     <RecordCell title={[row.number, row.supplier].filter(Boolean).join(" · ")} under={[row.supplier]}>
-                      {canOpenOrder ? <EntityLink kind="purchase_order" id={row.id} number={row.number} className={tableLinkClass} /> : <span className="font-medium">{row.number}</span>}
+                      {/* Receiving is all a row does here, so a click anywhere on it starts the receipt. */}
+                      <Link to={`/app/procurement/receiving/new?po=${encodeURIComponent(row.id)}`} aria-label={`${tr("receive")} ${row.number}`} data-testid="receiving-po-chooser-receive" className={`${tableLinkClass} text-blue-600`}>{row.number}</Link>
                     </RecordCell>
                   </td>
                   <td className={tdNowrapClass} style={{ color: A.sub }}>{row.eta ? formatCalendarDay(row.eta, locale) : "—"}</td>
                   <td className={tdNowrapClass}><StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} /></td>
                   <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>
                     {open(row)}
-                  </td>
-                  <td className={tdNowrapClass}>
-                    <button
-                      type="button"
-                      className={rowActionClass.primary}
-                      data-testid="receiving-po-chooser-receive"
-                      aria-label={`${tr("receive")} ${row.number}`}
-                      onClick={() => navigate(`/app/procurement/receiving/new?po=${encodeURIComponent(row.id)}`)}
-                    >{tr("receive")}</button>
                   </td>
                 </tr>
               ))}
