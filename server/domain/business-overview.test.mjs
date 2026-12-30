@@ -172,7 +172,7 @@ test('saved views and links that name the old overview charts still load', async
   // Chart ids a saved view names that the report no longer has are ignored:
   // they hide nothing, do not count against "keep one chart visible", and are not saved again.
   const source = await readFile(new URL('../../src/modules/reports/BiDashboard.tsx', import.meta.url), 'utf8');
-  assert.match(source, /const hiddenChartIds = useMemo\(\(\) => knownChartIds\(\(params\.get\("hiddenCharts"\) \|\| ""\)\.split\(","\)\.filter\(Boolean\), report\?\.charts\), \[params, report\]\);/);
+  assert.match(source, /const hiddenChartIds = useMemo\(\(\) => knownChartIds\(chartsOff\(view, params\), report\?\.charts\), \[params, report, view\]\);/);
   assert.match(source, /const knownChartIds = \(ids: string\[\], charts: Array<\{ id: string \}> \| undefined\) => charts \? ids\.filter\(\(id\) => charts\.some\(\(chart\) => chart\.id === id\)\) : ids;/);
   // Chart order sorts unknown ids last and keeps only the charts shown.
   assert.match(source, /return \(ai < 0 \? Number\.MAX_SAFE_INTEGER : ai\) - \(bi < 0 \? Number\.MAX_SAFE_INTEGER : bi\);/);

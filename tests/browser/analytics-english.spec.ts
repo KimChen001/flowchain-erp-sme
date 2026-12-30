@@ -48,9 +48,10 @@ test('every analytics page, definitions, customization and workbook uses English
 test('a report page fits a laptop half screen, and says its scope only when asked', async ({ page }) => {
   await login(page);
   await page.setViewportSize({ width: 728, height: 900 });
+  let mixed = false;
   await page.route('**/api/reports/query', async route => {
     const order = (id: string, lines: Array<{ sku: string; quantity: number; unit: string }>) => ({ id, supplierName: 'Supplier of long-named components (assumed)', status: 'issued', currency: 'USD', totalAmount: 1234.5, orderDate: '2026-09-10', createdAt: '2026-09-10T12:00:00Z', lines });
-    const context = { purchaseOrders: [order('PO-202609-0001', [{ sku: 'A-1', quantity: 20, unit: 'pcs' }]), order('PO-202609-0002', [{ sku: 'A-1', quantity: 2, unit: 'pcs' }, { sku: 'B-2', quantity: 3, unit: 'pcs' }])], salesOrders: [], suppliers: [], items: [], inventoryItems: [], supplierInvoices: [], receipts: [], purchaseRequests: [], currencyContext: 'USD' };
+    const context = { purchaseOrders: [order('PO-202609-0001', [{ sku: 'A-1', quantity: 20, unit: 'pcs' }]), order('PO-202609-0002', [{ sku: 'A-1', quantity: 2, unit: 'pcs' }, ...(mixed ? [{ sku: 'B-2', quantity: 3, unit: 'pcs' }] : [])])], salesOrders: [], suppliers: [], items: [], inventoryItems: [], supplierInvoices: [], receipts: [], purchaseRequests: [], currencyContext: 'USD' };
     await route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON()) });
   });
   await page.goto('/app/reports/procurement?view=analytics');
@@ -69,6 +70,12 @@ test('a report page fits a laptop half screen, and says its scope only when aske
   await reportMenu(page, 'Metric definitions');
   await expect(page.getByTestId('report-record-counts')).toContainText('2 purchase orders');
   await expect(page.getByTestId('metric-definitions')).toContainText('All dates');
+  // An order of two SKUs has no one quantity: the column goes rather than hold a dash.
+  await expect(table.getByRole('columnheader', { name: 'Quantity', exact: true })).toHaveCount(1);
+  mixed = true;
+  await page.reload();
+  await expect(table.getByRole('row', { name: /PO-202609-0002/ })).toBeVisible();
+  await expect(table.getByRole('columnheader', { name: 'Quantity', exact: true })).toHaveCount(0);
 });
 
 test('overview covers each area, and its figures and charts open their tabs with the date scope', async ({ page }) => {
@@ -201,7 +208,17 @@ test('populated procurement dashboard uses readable status labels and filters by
   });
   // The overview no longer repeats the status donut (round 8); Procurement analytics has it.
   await page.goto('/app/reports/procurement?view=analytics');
+  // The stages chart counts the same orders, so the status chart is off until it is turned on.
   const chart = page.locator('[data-chart-title="Purchase order status"]');
+  await expect(page.locator('[data-chart-id="procurement_lifecycle"]')).toBeVisible();
+  await expect(chart).toHaveCount(0);
+  await reportMenu(page, 'Customize view');
+  const box = page.getByTestId('chart-configuration').getByRole('checkbox', { name: /Purchase order status/ });
+  await expect(box).not.toBeChecked();
+  await box.click();
+  await expect(box).toBeChecked();
+  await expect(page).toHaveURL(/hiddenCharts=none/);
+  await page.getByRole('button', { name: 'Close customization' }).click();
   await expect(chart).toContainText('Partially received');
   await expect(page.getByTestId('bi-dashboard')).not.toContainText('partially_received');
   // The chart's data table lists each slice as a filter, as selecting the slice does.
@@ -313,7 +330,9 @@ test('analytics pages offer only filters the report applies and promise no missi
   });
   await page.reload();
   await expect(page.locator('[data-chart-id="finance_match_rate"]')).toBeVisible();
-  await expect(page.locator('[data-chart-id="finance_match_outcome"]')).toBeVisible();
+  // The outcome and status charts say the same of the same invoices: off until turned on.
+  await expect(page.locator('[data-chart-id="finance_match_outcome"]')).toHaveCount(0);
+  await expect(page.locator('[data-chart-id="finance_invoice_status"]')).toHaveCount(0);
 });
 
 test('analytics subtitles stay accurate in Chinese', async ({ page }) => {
@@ -404,7 +423,7 @@ test('a match outcome picked on the finance dashboard shows its invoices, and th
   const invoice = (id: string, supplierName: string, matchStatus: string) => ({ id, invoiceNumber: id, supplierName, status: 'submitted', matchStatus, invoiceDate: '2026-12-02', totalAmount: 10, currency: 'USD' });
   const context = { purchaseOrders: [], salesOrders: [], suppliers: [], items: [], inventoryItems: [], receipts: [], supplierInvoices: [invoice('BILL-1', 'Harbor Supply', 'matched'), invoice('BILL-2', 'Harbor Supply', 'exception'), invoice('BILL-3', 'Orchard Trading', 'matched')], dataLimitations: [] };
   await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON()) }));
-  await page.goto('/app/reports/finance');
+  await page.goto('/app/reports/finance?hiddenCharts=none');
   const dashboard = page.getByTestId('bi-dashboard');
   const filters = page.getByTestId('bi-global-filters');
   await expect(dashboard.locator('tr', { hasText: 'BILL-1' })).toBeVisible();
