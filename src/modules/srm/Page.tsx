@@ -5,7 +5,7 @@ import { SupplierPerformancePanel, supplierPerformanceTabLabel } from "./supplie
 import { SupplierActivityCards } from "./supplierActivity";
 import { SupplierTierPanel, TierChip, type Tier, type TierHistoryRow } from "./SupplierTier";
 import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
-import { sortSuppliersBy, useSupplierMetricCells } from "./supplierMetrics";
+import { sortSuppliersBy, supplierFigures, useSupplierMetricCells } from "./supplierMetrics";
 import { Fragment, useEffect, useState, useRef } from "react";
 import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
 import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw, Search } from "lucide-react";
@@ -186,7 +186,6 @@ export default function SupplierMasterPage({
   onActiveContextChange?: (context: any) => void;
 }) {
   const { language, formatNumber } = useI18n();
-  const { count, spendCell, onTimeCell, otifCell, workspaceCurrency: spendCurrency } = useSupplierMetricCells();
   const poPrice = usePoPrice();
   // A failed request in the interface language, never the server's own words.
   const failure = (reason: unknown) => apiErrorText(reason, language, ["Could not save the change. Try again.", "修改保存失败，请重试。"]);
@@ -224,12 +223,14 @@ export default function SupplierMasterPage({
     [counts, setCounts] = useState<TabCounts | null>(null);
   // Every owner seen so far, for the owner filter.
   const [knownOwners, setKnownOwners] = useState<Array<{ id: string; name: string | null }>>([]);
-  // Metrics for every supplier, read once per page load, not on every search.
+  // Metrics for every supplier, read with the page, on Refresh and after a save, not on every search.
   const [insights, setInsights] = useState<SupplierInsights | null>(null);
+  const [insightsFailed, setInsightsFailed] = useState(false);
+  const { count, spendCell, onTimeCell, otifCell, workspaceCurrency: spendCurrency } = useSupplierMetricCells(supplierFigures(insights, insightsFailed));
   const [sortBy, setSortBy] = useState<"name" | "spend" | "overdue" | "issues">("name");
   const loadInsights = async () => {
-    try { setInsights(await request<SupplierInsights>("/api/master-data/supplier-insights")); }
-    catch { setInsights(null); }
+    try { setInsights(await request<SupplierInsights>("/api/master-data/supplier-insights")); setInsightsFailed(false); }
+    catch { setInsights(null); setInsightsFailed(true); }
   };
   useEffect(() => { loadInsights(); }, []);
   const [detailTab, setDetailTab] = useState<"details" | "performance" | "contracts">("details");
@@ -395,6 +396,7 @@ export default function SupplierMasterPage({
       // flash between the two.
       await openDetail(result.supplier.id);
       setShowForm(false);
+      loadInsights();
       await load();
     } catch (e: unknown) {
       setFieldErrors(
@@ -782,7 +784,7 @@ export default function SupplierMasterPage({
         activeFilters={[status, category, owner].filter(Boolean).length}
         actions={<>
           <ResetButton onClick={resetFilters} />
-          <RefreshButton onClick={load} />
+          <RefreshButton onClick={() => { load(); loadInsights(); }} />
           <ExportButton onClick={exportSuppliers} />
           <DataImportLink type="suppliers" className={listButtonClass.secondary} />
           {writes.suppliers && <PrimaryButton onClick={startCreate} testId="supplier-new">{copy("新增供应商")}</PrimaryButton>}
@@ -855,6 +857,7 @@ export default function SupplierMasterPage({
             </label>
           </div>
         </div>
+          {insightsFailed && <p role="alert" className="px-4 pt-2 text-xs sm:px-5" style={{ color: A.danger }}>{copy("Indicators could not be loaded. Refresh to try again.")}</p>}
           <div className={tableScrollClass}>
             <table className={`w-full min-w-[660px] text-left ${tableBodyTextClass}`}>
               <thead>
