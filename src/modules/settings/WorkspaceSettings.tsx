@@ -9,7 +9,6 @@ import { LinkList } from "../../components/ui/LinkList";
 import { isTranslationKey, useI18n } from "../../i18n/I18n";
 import AuthorizationWorkbench from "./AuthorizationWorkbench";
 import DocumentTemplateSettings from "./DocumentTemplateSettings";
-import SupplierReplyExport from "./SupplierReplyExport";
 import WarehouseAccess from "./WarehouseAccess";
 import WarehouseMaster from "./WarehouseMaster";
 import { roleDisplayName } from "../../../shared/roles.mjs";
@@ -114,10 +113,12 @@ function SettingSelect({ label, value, options, onChange, disabled = false, lock
 
 // Cancel and Save come with the first change and go once it is saved, which a
 // short line then says.
-function SaveActions({ state, onCancel, onSave }: { state: SaveState; onCancel: () => void; onSave: () => void }) {
+// `confirm` names the one button shown while nothing has changed: details that
+// came filled in can then be confirmed as they are.
+function SaveActions({ state, onCancel, onSave, confirm }: { state: SaveState; onCancel: () => void; onSave: () => void; confirm?: string }) {
   const { t, locale } = useI18n();
   const savedAt = state === "success" ? new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date()) : "";
-  if (state === "saved") return null;
+  if (state === "saved") return confirm ? <button type="button" data-testid="settings-confirm" className={`${button} text-white`} style={{ background: A.blue }} onClick={onSave}>{confirm}</button> : null;
   if (state === "success") return <span role="status" className="text-xs leading-9" style={{ color: A.sub }}>{t("settings.savedAt", { time: savedAt })}</span>;
   return <div className="flex flex-wrap items-center justify-end gap-2">
     {state === "failure" && <span role="alert" className="text-xs text-red-600">{t("settings.saveFailed")}</span>}
@@ -157,12 +158,10 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   const canReadUsers = permissions.has("settings.users.read");
   const canManageUsers = permissions.has("settings.users.manage");
   const canReadDiagnostics = permissions.has("settings.diagnostics.read");
-  // The supplier reply export needs both: it carries order numbers and SKUs.
-  const canExportSupplierReplies = permissions.has("settings.export.read") && permissions.has("procurement.purchase_order.read");
   // Default role templates are shown in the interface language; a renamed or
   // custom role keeps the name the workspace gave it.
   const roleName = (role: AssignedRole) => roleDisplayName(role, language);
-  const diagnosticWord = (kind: "overall" | "status" | "check", code: string) => {
+  const diagnosticWord = (kind: "status" | "check", code: string) => {
     const key = `settings.diagnostics.${kind}.${code}`;
     return isTranslationKey(key) ? t(key) : code.replace(/_/g, " ");
   };
@@ -292,6 +291,9 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   // Someone who reads or grants warehouse access is sent every warehouse, but
   // their own default warehouse must still be one they can read.
   const ownWarehouseIds = new Set((profile.warehouseScopes || []).map(scope => scope.warehouseId));
+  // The base currency and timezone lock with the first posted record, so a
+  // workspace nobody has saved is asked to confirm them while it still can.
+  const companyToConfirm = !workspace.workspaceCompletedAt && !workspace.baseCurrencyLocked;
   // A warehouse is maintained by an administrator with operate access to it.
   const ownOperateIds = new Set((profile.warehouseScopes || []).filter(scope => scope.accessLevel === "operate").map(scope => scope.warehouseId));
   const scopeTarget = canReadUsers ? users.find(user => user.id === scopeUserId) : undefined;
@@ -300,24 +302,34 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   // effective permissions, not the legacy profile role.
   if (view === "roles") return <AuthorizationWorkbench />;
 
-  // What is still to set up, each line opening the page that settles it, then
-  // the server's own checks, what needs attention first.
+  // One list: what the reader still has to set up and the server's own checks,
+  // what needs attention first. A line opens the page that settles it.
   if (view === "readiness") {
-    const setup = [
-      { key: "profile", to: "/app/settings/profile", title: t("settings.profileSection"), ok: Boolean(profile.profileCompletedAt) },
-      { key: "company", to: "/app/settings/company", title: t("settings.workspaceSection"), ok: Boolean(workspace.workspaceCompletedAt) },
-      { key: "warehouse-access", to: "/app/settings/warehouse-access", title: t("settings.accessSection"), ok: ownWarehouseIds.size > 0 },
+    const pages: Record<string, string | undefined> = {
+      profile: "/app/settings/profile",
+      "own-warehouses": "/app/settings/warehouse-access",
+      workspace: "/app/settings/company",
+      warehouses: "/app/settings/warehouse-access",
+      users: canReadUsers ? "/app/settings/roles" : undefined,
+      warehouse_scopes: canReadUsers ? "/app/settings/warehouse-access" : undefined,
+      imports: "/app/master-data/import",
+    };
+    const english = language === "en-US";
+    // A line that needs attention says what is missing. The profile and the
+    // company details are read from the page's own copy, which knows it.
+    const empty = [!profile.name.trim() && t("settings.profileName"), !profile.jobTitle?.trim() && t("settings.jobTitle")].filter(Boolean).join(english ? ", " : "、");
+    const mine = (key: string, title: string, missing: string) => ({ key, to: pages[key], title, detail: missing || undefined, status: missing ? "warn" : "pass" });
+    const lines = [
+      mine("profile", t("settings.profile"), empty && `${english ? "Still empty: " : "待填写："}${empty}`),
+      mine("own-warehouses", english ? "My warehouse access" : "我的仓库权限", ownWarehouseIds.size > 0 ? "" : english ? "No warehouse yet" : "还没有可用的仓库"),
+      mine("workspace", diagnosticWord("check", "workspace"), companyToConfirm ? english ? "Confirm the base currency and timezone" : "请确认本位币和时区" : ""),
+      ...(diagnostics?.checks || []).filter(check => check.id !== "workspace").map(check => ({ key: check.id, to: pages[check.id], title: diagnosticWord("check", check.id), detail: check.detail ? diagnosticDetail(check.detail, language) : undefined, status: check.status })),
     ];
     const tone = (status: string) => status === "pass" ? A.green : status === "fail" ? A.red : A.orange;
     const rank = (status: string) => status === "fail" ? 0 : status === "pass" ? 2 : 1;
     return <div className="space-y-4" data-testid="workspace-settings-readiness">
       {notice && <div role="status" className="rounded-lg bg-slate-50 p-3 text-sm">{notice}</div>}
-      <Card className="p-1.5"><LinkList testId="readiness-setup" items={setup.map(({ ok, ...item }) => ({ ...item, dot: ok ? A.green : A.orange, end: <span style={{ color: ok ? A.sub : A.orange }}>{ok ? t("settings.ready") : t("settings.needsSetup")}</span> }))} /></Card>
-      {canReadDiagnostics && diagnostics && <Card className="p-1.5" data-testid="admin-diagnostics">
-        <div className="flex items-baseline justify-between gap-3 px-3 pb-1 pt-2" title={formatDateTime(diagnostics.generatedAt)}><h2 className="text-[15px] font-semibold leading-6">{language === "en-US" ? "Workspace checks" : "工作区检查"}</h2><span className="text-xs" style={{ color: tone(diagnostics.overall) }}>{diagnosticWord("overall", diagnostics.overall)}</span></div>
-        <LinkList items={[...diagnostics.checks].sort((a, b) => rank(a.status) - rank(b.status)).map(check => ({ key: check.id, title: diagnosticWord("check", check.id), detail: check.detail ? diagnosticDetail(check.detail, language) : undefined, dot: tone(check.status), end: <span style={{ color: check.status === "pass" ? A.sub : tone(check.status) }}>{diagnosticWord("status", check.status)}</span> }))} />
-      </Card>}
-      {canExportSupplierReplies && <SupplierReplyExport />}
+      <Card className="p-1.5" title={diagnostics ? formatDateTime(diagnostics.generatedAt) : undefined}><LinkList testId="readiness-checks" items={[...lines].sort((a, b) => rank(a.status) - rank(b.status)).map(({ status, ...line }) => ({ ...line, dot: tone(status), end: <span style={{ color: status === "pass" ? A.sub : tone(status) }}>{diagnosticWord("status", status)}</span> }))} /></Card>
     </div>;
   }
 
@@ -371,7 +383,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     {/* Under the fields, so they stay where they are when the buttons appear. */}
     <div className="mt-5 flex flex-wrap items-start justify-end gap-3 empty:hidden">
       {view === "profile" && <SaveActions state={profileState} onCancel={() => setProfile(savedProfile)} onSave={saveProfile} />}
-      {view === "company" && canEditWorkspace && <SaveActions state={workspaceState} onCancel={() => setWorkspace(savedWorkspace)} onSave={saveWorkspace} />}
+      {view === "company" && canEditWorkspace && <SaveActions state={workspaceState} onCancel={() => setWorkspace(savedWorkspace)} onSave={saveWorkspace} confirm={companyToConfirm ? language === "en-US" ? "Confirm details" : "确认资料" : undefined} />}
     </div>
   </Card>;
   // The letterhead and document templates sit with the company they print.
