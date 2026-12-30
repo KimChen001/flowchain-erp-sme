@@ -1287,7 +1287,7 @@ export function SupplierInvoiceDetail() {
         ? <Link to={returnTo} data-testid="back-to-payables" className={backLinkClass}><ArrowLeft size={13} />{say("Back to payables", "返回应付款")}</Link>
         : <BackToListLink list="bills" />}
       {error && <Notice>{error}</Notice>}
-      <Card className="p-5">
+      <Card className="fc-record-head p-5">
         <div>
           <div className="min-w-0">
             {/* The status beside the number, as on every detail page (design audit U-17). */}
@@ -1298,8 +1298,8 @@ export function SupplierInvoiceDetail() {
                   ? <ToneChip label={say("Variance approved, ready to approve", "差异已批准，待批准")} tone="warning" testId="supplier-invoice-ready-to-approve" />
                   : <StatusChip status={headerStatus} />}
               </span>
-              {/* With no step of its own, the dots stand beside the number. */}
-              {!hasButton && menu}
+              {/* With no step of its own, the dots end the number's line. */}
+              {!hasButton && menu && <span className="ml-auto">{menu}</span>}
             </div>
             <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="supplier-invoice-sources">
               {data.supplierName || "—"}
@@ -1309,7 +1309,7 @@ export function SupplierInvoiceDetail() {
             </p>
           </div>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="supplier-invoice-actions" id="supplier-invoice-actions">
+        <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="supplier-invoice-actions" id="supplier-invoice-actions">
           {actions.includes("submit") && <TwoStepAction label={t("finance.action.submit")} testId="invoice-submit" oneStep previewUrl={`${base}/submit-preview`} runUrl={`${base}/submit`} payload={() => version} onDone={load} />}
           {/* An invoice the match held is matched again, e.g. after a late receipt (design audit L2-04). */}
           {actions.includes("match") && <TwoStepAction label={data.status === "exception" ? say("Match again", "重新匹配") : t("finance.action.match")} testId="invoice-match" oneStep previewUrl={`${base}/match-preview`} runUrl={`${base}/match`} payload={() => version} onDone={load} />}

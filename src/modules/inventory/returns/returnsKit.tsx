@@ -123,10 +123,10 @@ export function ReturnHeader({ number, status, statusTestId, about, buttons, men
   const { copy } = useReturnsCopy();
   const dots = menu ? <RowMenu label={copy("More")} testId="return-more">{menu}</RowMenu> : null;
   return (
-    <Card className="p-5">
-      <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{number}</h1><ReturnStatus value={status} testId={statusTestId} />{!buttons && dots}</div>
+    <Card className="fc-record-head p-5">
+      <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{number}</h1><ReturnStatus value={status} testId={statusTestId} />{!buttons && dots && <span className="ml-auto">{dots}</span>}</div>
       <p className="mt-1 text-xs" style={{ color: A.sub }}>{about}</p>
-      {buttons ? <div className="mt-3 flex flex-wrap items-center gap-2">{buttons}{dots}</div> : null}
+      {buttons ? <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2">{buttons}{dots}</div> : null}
       {children}
     </Card>
   );

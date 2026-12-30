@@ -526,10 +526,10 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   return <div className="space-y-4" data-testid="receiving-workbench">
     <BackToListLink list="receiving" />
     {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert" title={errorCode}>{error}</div>}
-    <section className={`${CARD} p-5`} style={cardStyle}>
-      <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{grn.documentNumber}</h1><StatusChip label={statusText(headerStatus)} tone={statusToneOf(headerStatus)} testId="receipt-status" />{!hasButton && menu}</div>
+    <section className={`${CARD} fc-record-head p-5`} style={cardStyle}>
+      <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{grn.documentNumber}</h1><StatusChip label={statusText(headerStatus)} tone={statusToneOf(headerStatus)} testId="receipt-status" />{!hasButton && menu && <span className="ml-auto">{menu}</span>}</div>
       <p className="mt-1 text-xs" style={{ color: A.sub }}>{grn.supplier?.name || say("Unknown supplier", "未知供应商")} · {say("Purchase order", "采购订单")} <a className="font-semibold text-blue-600 hover:underline" href={`/app/procurement/orders/${encodeURIComponent(detail.purchaseOrder.id)}`}><DocumentNumber type="purchase_order" id={detail.purchaseOrder.id} number={detail.purchaseOrder.number} /></a></p>
-      {hasButton && <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="receiving-actions">{buttons}{menu}</div>}
+      {hasButton && <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2" data-testid="receiving-actions">{buttons}{menu}</div>}
       {detail.availableActions.canSubmit && <p className={NOTE}>{draftCopy("draftNote")}</p>}
       {operation === "post" && canOfferAction && capability?.enabled && !detail.availableActions.canSubmit && <p className={NOTE} data-testid="receiving-ready-note">{draftCopy("readyNote")}</p>}
       {grn.importedHistory && <p className={NOTE} data-testid="receiving-imported-note">{say("Imported with its purchase order: received before this workspace started, so it adds nothing to stock.", "随采购订单导入：这批货在启用本工作区之前已收，不增加库存。")}</p>}

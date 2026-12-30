@@ -1773,14 +1773,14 @@ function OperationDetail({
       <ReadOnly entry={entry} />
       {/* One header card, as on every record page: number, status, the next
           step, and the facts. */}
-      <Card className="p-5" data-testid="inventory-operation-facts">
+      <Card className="fc-record-head p-5" data-testid="inventory-operation-facts">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="fc-page-title" style={{ color: A.label }}>{title}</h1>
           <Status value={documentStatus(document)} />
-          {!next && dots}
+          {!next && dots && <span className="ml-auto">{dots}</span>}
         </div>
         <p className="mt-1 text-xs" style={{ color: A.sub }}>{about}</p>
-        {next && <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="inventory-operation-actions">{next}{dots}</div>}
+        {next && <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2" data-testid="inventory-operation-actions">{next}{dots}</div>}
         {error && <p role="alert" className="mt-3 text-sm text-red-600" data-testid="inventory-operation-error">{error}</p>}
         {blind && <p className="mt-2 text-xs text-slate-500" data-testid="count-blind">{say("Blind count: what is on record is not shown while counting.", "盲盘：盘点时不显示记录数量。")}</p>}
         <OverviewFieldGrid className="mt-5" fields={facts.map(([label, value]) => ({ label, value }))} />

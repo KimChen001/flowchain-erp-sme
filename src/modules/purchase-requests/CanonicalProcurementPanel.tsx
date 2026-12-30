@@ -1386,7 +1386,7 @@ export default function CanonicalProcurementPanel({
           status={statusLabel(selected.status)}
           statusTone={statusToneOf(selected.status)}
           subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : "", selected.source === "automation" ? tr("byInstruction") : ""].filter(Boolean).join(" · ")}</span>}
-          header={detailActions.length > 0 || canRequestQuotes || openRfq || copyPath ? (
+          actions={detailActions.length > 0 || canRequestQuotes || openRfq || copyPath ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="pr-detail-actions">
               {/* The main step, then Request quotes, then the rest. */}
               {detailActions.filter((action) => DETAIL_PRIMARY.has(action)).map(detailButton)}

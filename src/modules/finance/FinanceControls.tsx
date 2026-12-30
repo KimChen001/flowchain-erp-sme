@@ -215,7 +215,7 @@ export function TwoStepAction({ label, testId, previewUrl, runUrl, payload, reas
   if (!open) return <button type="button" data-testid={testId} data-one-step={oneStep && !reasonLabel ? "true" : undefined} disabled={busy} className={tone === "secondary" ? `${listButtonClass.secondary} disabled:opacity-50` : listButtonClass[tone]} onClick={() => (oneStep && !reasonLabel ? void runAtOnce() : setOpen(true))}>{busy ? t("finance.working") : label}</button>;
   const reasonErrorId = `${reasonId}-error`;
   return (
-    <div className="w-full space-y-2 rounded-xl border border-slate-200 p-3" data-testid={`${testId}-panel`}>
+    <div className="fc-step-panel w-full space-y-2 rounded-xl border border-slate-200 p-3" data-testid={`${testId}-panel`}>
       <div className="text-sm font-semibold">{label}</div>
       {note && <div className="text-xs text-slate-600" data-testid={`${testId}-note`}>{note}</div>}
       {reasonLabel && (

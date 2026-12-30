@@ -722,13 +722,13 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
   return (
     <div className="space-y-4" data-testid="credit-detail">
       <BackLink to={supplier ? "/app/finance/credits" : "/app/finance/customer-credit-notes"}>{supplier ? say("Back to supplier credit notes", "返回供应商贷项通知单") : say("Back to customer credit notes", "返回客户贷项通知单")}</BackLink>
-      <Card className="p-5">
+      <Card className="fc-record-head p-5">
         {/* As on every record page: the number and its status, the next step
             as the one blue button, and the rest behind the dots. */}
-        <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title" style={{ color: A.label }}>{number}</h1><span data-testid="credit-status"><StatusChip status={data.status} /></span>{!mayApprove && dots}</div>
+        <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title" style={{ color: A.label }}>{number}</h1><span data-testid="credit-status"><StatusChip status={data.status} /></span>{!mayApprove && dots && <span className="ml-auto">{dots}</span>}</div>
         <p className="mt-1 text-xs" style={{ color: A.sub }}>{supplier ? say("Supplier credit note", "供应商贷项通知单") : say("Customer credit note", "客户贷项通知单")}</p>
         {mayApprove && (
-          <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="credit-actions">
+          <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2" data-testid="credit-actions">
             <button type="button" className={listButtonClass.primary} disabled={busy} onClick={() => void approve()} data-testid="credit-approve">{say("Approve", "批准")}</button>
             {dots}
           </div>

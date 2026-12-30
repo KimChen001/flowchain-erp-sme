@@ -1713,10 +1713,11 @@ export default function PurchasingOrdersPage({
         status={selectedPO.status}
         statusTone={poStatusToneOf(selectedPO.status)}
         subtitle={selectedPO.supplier}
-        header={<div className="space-y-3" data-testid="po-header-actions">
+        note={nextAction && <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="po-next-action">{nextAction}</p>}
+        actions={<div data-testid="po-header-actions">
           {/* The step that moves the order on is the one blue button; what can
               wait is behind the dots. */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 min-[700px]:justify-end">
             <PurchaseOrderReceiveAction poId={selectedPO.po} status={selectedPO.status} />
             <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} menu={orderChange.item || stepsInMenu.length > 0 ? <>
               {orderChange.item}
@@ -1727,7 +1728,6 @@ export default function PurchasingOrdersPage({
               {stepsShown.map((step) => <button key={step.testId} type="button" data-testid={step.testId} onClick={() => routerNavigate(step.to)} className={step.next ? listButtonClass.primary : poSecondaryButtonClass}>{step.label}</button>)}
             </PurchaseOrderWorkflowActions>
           </div>
-          {nextAction && <p className="text-xs" style={{ color: A.sub }} data-testid="po-next-action">{nextAction}</p>}
           {orderChange.dialog}
         </div>}
         facts={overviewFields}

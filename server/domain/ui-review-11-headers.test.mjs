@@ -7,13 +7,15 @@ const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8
 // UI review 11: every detail page opens with one header card: the title (H1)
 // with its status beside it, what the record is and with whom under it, and
 // the actions on the right or inside the card.
-test('the PO page header is a card with the status beside the title and the next steps inside', async () => {
+test('the PO page header is a card with the status beside the title and the next steps at the right', async () => {
   const shell = await read('src/components/document/DocumentShell.tsx')
   assert.match(shell, /<Card className="p-5" data-testid="document-header">/)
   assert.match(shell, /<h1 className="fc-page-title" style=\{\{ color: A\.label \}\}>\{copy\(title\)\}<\/h1>\s*\{status && <StatusChip label=\{copy\(status\)\}/)
-  assert.match(shell, /\{header \? <div className="mt-4">\{header\}<\/div> : null\}/)
+  assert.match(shell, /<div className="fc-record-actions [^"]*">\s*\{actions\}/)
   const po = await read('src/modules/purchasing/Page.tsx')
-  assert.match(po, /header=\{<div className="space-y-3" data-testid="po-header-actions">/)
+  assert.match(po, /actions=\{<div data-testid="po-header-actions">/)
+  // What the order waits for is one line under its supplier, not a line among the buttons.
+  assert.match(po, /note=\{nextAction && <p [^>]*data-testid="po-next-action">/)
 })
 
 test('the three-way match and supplier invoice read pages have one header card, Refresh inside it', async () => {

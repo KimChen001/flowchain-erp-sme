@@ -1347,7 +1347,7 @@ function InvoiceDetail() {
     <div className="space-y-4" data-testid="customer-invoice-detail">
       {error && <Notice title={error.code}>{error.message}</Notice>}
       <BackToListLink list="customer-invoices" />
-      <Card className="p-5">
+      <Card className="fc-record-head p-5">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="fc-page-title" style={{ color: A.label }}>{data.invoiceNumber}</h1>
           <div className="flex flex-wrap items-center gap-1.5" data-testid="customer-invoice-status">
@@ -1356,7 +1356,7 @@ function InvoiceDetail() {
         </div>
         {/* The invoice's next step is the one blue button; beside it the document
             to send. What undoes or corrects the invoice is behind the dots. */}
-        <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="customer-invoice-actions">
+        <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="customer-invoice-actions">
             {steps.includes("submit") && <TwoStepAction label={t("finance.action.submit")} testId="customer-invoice-submit" oneStep previewUrl={`${base}/submit-preview`} runUrl={`${base}/submit`} payload={version} onDone={done("toastSubmitted")} />}
             {steps.includes("approve") && <TwoStepAction label={t("finance.action.approve")} testId="customer-invoice-approve" oneStep previewUrl={`${base}/approve-preview`} runUrl={`${base}/approve`} payload={version} onDone={done("toastApproved")} />}
             {steps.includes("issue") && <TwoStepAction label={t("finance.action.issue")} testId="customer-invoice-issue" oneStep previewUrl={`${base}/issue-preview`} runUrl={`${base}/issue`} payload={version} onDone={done("toastIssued")} />}

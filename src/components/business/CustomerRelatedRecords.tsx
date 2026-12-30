@@ -168,7 +168,7 @@ export function CustomerActions({ customer }: { customer: CustomerSummary }) {
   const here = `/app/master-data/customers/${encodeURIComponent(customer.code)}`;
   const editTo = `/app/master-data/customers?${new URLSearchParams({ edit: customer.code, returnTo: here, returnLabel: customer.name || customer.code })}`;
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2" data-testid="customer-actions">
+    <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2" data-testid="customer-actions">
       {canOrder && (
         <Link to={`/app/sales/orders/new?customerId=${encodeURIComponent(customer.id)}`} className={listButtonClass.primary} data-testid="customer-new-sales-order">
           <Plus size={13} />{say("newOrder")}
