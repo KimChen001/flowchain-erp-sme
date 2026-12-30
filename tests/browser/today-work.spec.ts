@@ -109,43 +109,54 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   const group = (kind: string) => list.locator(`[data-testid="today-work-group"][data-kind="${kind}"]`);
   expect(await groups.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-kind")))).toEqual(kinds);
   for (const kind of kinds) await expect(group(kind)).toHaveAttribute("data-count", String(parts.ofKind(kind)));
-  await expect(list.getByTestId("today-work-item")).toHaveCount(0);
+  await expect(root.getByTestId("today-work-item")).toHaveCount(0);
+  const rowsOf = (kind: string) => root.locator(`[data-testid="today-work-item"][data-kind="${kind}"]`);
 
-  // Opening the first kind lists its rows, ten at first, the most overdue
-  // purchase order first with its reason.
+  // Opening the first kind lists its rows where the decisions were, ten at
+  // first, the most overdue purchase order first with its reason. The work
+  // card stays where it is.
+  const workCard = root.getByTestId("today-work");
+  const place = await workCard.boundingBox();
   const firstItem = parts.work[0];
   const firstGroup = group(firstItem.kind);
   await firstGroup.getByTestId("today-work-group-toggle").click();
   await expect(firstGroup.getByTestId("today-work-group-toggle")).toHaveAttribute("aria-expanded", "true");
-  const first = firstGroup.getByTestId("today-work-item").first();
+  const lead = root.getByTestId("today-lead-kind");
+  await expect(lead).toBeVisible();
+  await expect(root.getByTestId("today-decisions")).toBeHidden();
+  const after = await workCard.boundingBox();
+  expect([after!.x, after!.y, after!.width]).toEqual([place!.x, place!.y, place!.width]);
+  const first = lead.getByTestId("today-work-item").first();
   await expect(first).toContainText(firstItem.label);
   if (firstItem.kind === "purchase_order_overdue") {
     await expect(first).toContainText(new RegExp(`${firstItem.overdueDays} days? overdue`));
     await expect(first).toContainText(/still to receive|lines? still to receive/);
   }
   const firstCount = parts.work.filter((item) => item.kind === firstItem.kind).length;
-  await expect(firstGroup.getByTestId("today-work-item")).toHaveCount(Math.min(firstCount, 10));
+  await expect(rowsOf(firstItem.kind)).toHaveCount(Math.min(firstCount, 10));
   if (firstCount > 10) {
-    await firstGroup.getByTestId("today-work-group-all").click();
-    await expect(firstGroup.getByTestId("today-work-item")).toHaveCount(firstCount);
+    await lead.getByTestId("today-work-group-all").click();
+    await expect(rowsOf(firstItem.kind)).toHaveCount(firstCount);
   }
   // The sales order row says what is left to reserve.
   const salesGroup = group("sales_order_to_reserve");
   await expect(salesGroup).toContainText("Sales order to reserve");
   await salesGroup.getByTestId("today-work-group-toggle").click();
-  const salesOrder = salesGroup.getByTestId("today-work-item").filter({ hasText: "LOCAL-DEMO-SO-001" });
+  // One kind at a time takes the leading card.
+  await expect(firstGroup.getByTestId("today-work-group-toggle")).toHaveAttribute("aria-expanded", String(firstItem.kind === "sales_order_to_reserve"));
+  const salesOrder = rowsOf("sales_order_to_reserve").filter({ hasText: "LOCAL-DEMO-SO-001" });
   await expect(salesOrder).toContainText("35 pcs still to reserve");
   await expect(salesOrder).toContainText("Customer Redwood Retail");
   // Its row says how many quotes there are and opens the comparison.
   await group("rfq_to_award").getByTestId("today-work-group-toggle").click();
-  const quotes = group("rfq_to_award").getByTestId("today-work-item").filter({ hasText: "LOCAL-DEMO-RFQ-AWARD-001" });
+  const quotes = rowsOf("rfq_to_award").filter({ hasText: "LOCAL-DEMO-RFQ-AWARD-001" });
   await expect(quotes).toContainText("2 quotes received");
   await expect(quotes.getByRole("link", { name: "LOCAL-DEMO-RFQ-AWARD-001" }).first()).toHaveAttribute("href", "/app/procurement/rfq/LOCAL-DEMO-RFQ-AWARD-001/comparison");
   // A reorder row without a decision card opens the purchase request the
   // reorder list prefills for its item, and the reorder list.
   if (await group("reorder_now").count()) {
     await group("reorder_now").getByTestId("today-work-group-toggle").click();
-    const reorderRow = group("reorder_now").getByTestId("today-work-item").first();
+    const reorderRow = rowsOf("reorder_now").first();
     await expect(reorderRow).toContainText(/Stock position .+, reorder point /);
     const sku = (await reorderRow.getByRole("link").first().innerText()).trim();
     const listRow = reorder.rows.find((row: any) => row.sku === sku);
@@ -157,6 +168,10 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
     if (listRow.purchaseRequest.quantity !== null) expect(url.searchParams.get("quantity")).toBe(String(listRow.purchaseRequest.quantity));
     await expect(reorderRow.getByRole("link", { name: "Open reorder list" })).toHaveAttribute("href", "/app/inventory/reorder");
   }
+  // Back to the decisions.
+  await root.getByTestId("today-lead-back").click();
+  await expect(root.getByTestId("today-work-item")).toHaveCount(0);
+  await expect(root.getByTestId("today-decisions")).toBeVisible();
   // A card is one line with its main button; Details says why. A reorder
   // card opens the prefilled request form.
   const decisions = root.getByTestId("today-decisions");
@@ -209,6 +224,7 @@ test("Today lists the walkthrough's work from the report and reorder rules, earl
   expect(overview.recentDocuments.every((row) => /T\d{2}:\d{2}/.test(row.updatedAt))).toBe(true);
 
   // A row opens its record.
+  await firstGroup.getByTestId("today-work-group-toggle").click();
   await first.getByRole("link", { name: firstItem.label, exact: true }).first().click();
   await expect(page).toHaveURL(new RegExp(`${firstItem.href.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
 });
@@ -246,8 +262,14 @@ test("Today stays in Chinese for a Chinese reader, with the same rows", async ({
   await expect(root.getByText("销售订单待预留", { exact: true })).toBeVisible();
   const salesGroup = root.locator('[data-testid="today-work-group"][data-kind="sales_order_to_reserve"]');
   await salesGroup.getByTestId("today-work-group-toggle").click();
-  await expect(salesGroup.getByTestId("today-work-item").first()).toContainText(CJK);
+  await expect(root.getByTestId("today-lead-back")).toHaveText("返回等你决定");
+  await expect(root.getByTestId("today-work-item").first()).toContainText(CJK);
+  await expect(root.getByTestId("today-work-item").filter({ hasText: "LOCAL-DEMO-SO-001" })).toContainText("仍待预留 35 件");
+  // On half a screen the two cards stand one over the other, and a kind opens under its own line.
+  await page.setViewportSize({ width: 750, height: 900 });
+  await expect(root.getByTestId("today-lead-kind")).toHaveCount(0);
   await expect(salesGroup.getByTestId("today-work-item").filter({ hasText: "LOCAL-DEMO-SO-001" })).toContainText("仍待预留 35 件");
+  await expect(root.getByTestId("today-decisions")).toBeVisible();
 });
 
 test("Not now sets a card aside until its day, and Reopen brings it back", async ({ page }) => {

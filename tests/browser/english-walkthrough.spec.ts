@@ -247,9 +247,9 @@ test("purchase request amounts use the document currency", async ({ page }) => {
   // 11/13): open the requests' line, and all its rows.
   const requests = page.locator('[data-testid="today-work-group"][data-kind="purchase_request_to_approve"]');
   await requests.getByTestId("today-work-group-toggle").click();
-  const showAll = requests.getByTestId("today-work-group-all");
+  const showAll = page.getByTestId("today-work-group-all");
   if (await showAll.count()) await showAll.click();
-  await expect(requests.getByText("Request amount $5,000.00")).toBeVisible();
+  await expect(page.getByTestId("runtime-homepage").getByText("Request amount $5,000.00")).toBeVisible();
   // Recent documents of every type show the amount in the document's
   // currency; on the walkthrough the bills written last lead the list.
   await expect(page.getByTestId("recent-documents").locator("tbody tr").first()).toContainText(/\$\d{1,3}(,\d{3})*\.\d{2}/);
