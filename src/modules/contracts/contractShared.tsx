@@ -1,4 +1,5 @@
-import { STATUS_TONE_COLORS, type StatusTone } from "../../components/ui/statusTones";
+import type { StatusTone } from "../../components/ui/statusTones";
+import { StatusLabel } from "../../components/ui/StatusLabel";
 import { useCallback, useMemo } from "react";
 import { ApiError, apiJson, AUTH_TOKEN_KEY } from "../../lib/api-client";
 import { documentToneStyle, type DocumentTone } from "../../components/document/DocumentShell";
@@ -167,11 +168,10 @@ export function ContractStateChip({ state, terminatesOn = null, testId = "contra
   const t = useContractCopy();
   const f = useContractFormat();
   // The list chips' colours (design audit U-06), not a second palette.
-  const style = STATUS_TONE_COLORS[(STATE_TONE[state] || "neutral") as StatusTone];
   return (
-    <span className="fc-status-chip inline-flex w-fit items-center whitespace-nowrap" data-testid={testId} data-state={state} data-terminates-on={terminatesOn || undefined} style={{ color: style.color, background: style.background }}>
+    <StatusLabel tone={(STATE_TONE[state] || "neutral") as StatusTone} data-testid={testId} data-state={state} data-terminates-on={terminatesOn || undefined}>
       {t(STATE_LABEL[state] || "Changed")}{terminatesOn ? ` · ${t("Terminates on {date}", { date: f.day(terminatesOn) })}` : ""}
-    </span>
+    </StatusLabel>
   );
 }
 

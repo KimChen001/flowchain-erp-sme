@@ -303,7 +303,7 @@ export function DocumentHistoryPanel({
             const actor = auditActorName(entry.actor);
             const details = detailsOf(entry);
             return (
-              <div key={id} className="border-l-2 border-blue-200 pb-3 pl-3 last:pb-0" data-testid="document-history-entry">
+              <div key={id} className="pb-3 last:pb-0" data-testid="document-history-entry">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-[11px] font-semibold" style={{ color: entry.action === "system_validation_blocked" ? A.red : A.label }}>

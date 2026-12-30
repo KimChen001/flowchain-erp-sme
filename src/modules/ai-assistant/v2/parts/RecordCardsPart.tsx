@@ -12,8 +12,6 @@ function relativeDate(date: RelativeDate, copy: PartCopy) {
   return date.value ? copy.day(date.value) : "";
 }
 
-const EDGE = { overdue: toneStyle("danger").color, pending: "#F97316", info: A.blue };
-
 // Up to six records, each a card: its code as a chip that opens it, its
 // label and status, how late or how soon, and one or two of its figures.
 export function RecordCardsPart({ props, language, onNavigate }: { props: RecordCardsProps; language?: string; onNavigate?: Navigate }) {
@@ -21,7 +19,7 @@ export function RecordCardsPart({ props, language, onNavigate }: { props: Record
   return (
     <ul data-testid="ai-v2-records" lang={copy.language} className="space-y-2">
       {props.cards.map((card) => (
-        <li key={`${card.ref.type}:${card.ref.id}`} data-testid="ai-v2-record-card" className="rounded-xl px-3 py-2 text-[13px]" style={{ ...cardStyle, ...(props.emphasis ? { borderLeft: `3px solid ${EDGE[props.emphasis]}` } : {}) }}>
+        <li key={`${card.ref.type}:${card.ref.id}`} data-testid="ai-v2-record-card" className="rounded-xl px-3 py-2 text-[13px]" style={cardStyle}>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <RefChip value={card.ref} onNavigate={onNavigate} />
             {card.title ? <span className="min-w-0 truncate" style={{ color: A.label }}>{card.title}</span> : null}

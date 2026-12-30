@@ -1453,13 +1453,13 @@ function InvoiceDetail() {
       {historyEntries.length + payments.length > 0 && <FoldCard title={say("history")} line={lastStep} toggleTestId="customer-invoice-history-toggle" data-testid="customer-invoice-history">
         <ol className="space-y-2 text-sm">
           {historyEntries.map((entry) => (
-            <li key={entry.key} className="border-l-2 pl-3" style={{ borderColor: entry.key === "cancelled" ? "#fca5a5" : A.border }} data-testid={`customer-invoice-history-${entry.key}`}>
+            <li key={entry.key} data-testid={`customer-invoice-history-${entry.key}`}>
               <div className="font-medium" style={{ color: A.label }}>{entry.label}</div>
               <div className="text-xs" style={{ color: A.sub }}>{formatDateTimeInTimeZone(entry.at, locale, timezone)}</div>
             </li>
           ))}
           {payments.map((payment) => (
-            <li key={payment.id} className="border-l-2 pl-3" style={{ borderColor: A.border }} data-testid="customer-invoice-history-payment">
+            <li key={payment.id} data-testid="customer-invoice-history-payment">
               <div className="font-medium" style={{ color: payment.status === "voided" ? A.sub : A.label }}>
                 {paymentText(payment)}
               </div>

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { STATUS_CHART_COLORS, STATUS_TONE_CODES, STATUS_TONE_COLORS, STATUS_TONE_SHADES, knownStatusTone, mostSeriousTone, statusToneOf } from '../../src/components/ui/statusTones.ts'
 import { statusCodeLabel } from '../../src/i18n/statusLabels.ts'
 
@@ -98,7 +98,7 @@ test('no page keeps its own status colour table (L6-08, U-05, U-06, L6-17)', () 
   assert.doesNotMatch(shell, /export function statusTone\(/)
   assert.match(shell, /<StatusChip label=\{copy\(status\)\} tone=\{chipTone\} testId="document-status" \/>/)
   // Contracts and suppliers draw the list chip's colours.
-  assert.match(read('src/modules/contracts/contractShared.tsx'), /STATUS_TONE_COLORS\[\(STATE_TONE\[state\] \|\| "neutral"\) as StatusTone\]/)
+  assert.match(read('src/modules/contracts/contractShared.tsx'), /<StatusLabel tone=\{\(STATE_TONE\[state\] \|\| "neutral"\) as StatusTone\}/)
   assert.match(read('src/modules/srm/Page.tsx'), /<StatusChip label=\{copy\(statusLabel\[row\.status\]\)\} tone=\{statusToneOf\(row\.status\)\} \/>/)
   // The evidence graph colours by codes: variance, overdue and pending
   // approval were green, 质检中 orange for its 中.
@@ -143,4 +143,17 @@ test('each detail page puts its status beside its number, and cancels in red in 
   // Reversing an approval is not the end of the invoice: a plain button, with
   // the same dialog.
   assert.match(invoice, /\{actions\.includes\("reverse_approval"\) && <ReasonedStep\n[^\n]* testId="invoice-reverse-approval" tone="secondary"\n/)
+})
+// Owner 12/29: a coloured label is kept for what waits on someone or went
+// wrong, and no list or history carries a coloured bar down its left side.
+test('only a status that needs someone is a coloured label, and no row has a decorative left bar', () => {
+  const label = read('src/components/ui/StatusLabel.tsx')
+  assert.match(label, /const STANDS_OUT: ReadonlyArray<StatusTone> = \["warning", "danger"\];/)
+  assert.match(read('src/components/ui/listLayout.tsx'), /return <StatusLabel tone=\{tone\} data-testid=\{testId\}>\{label\}<\/StatusLabel>;/)
+  assert.match(read('src/modules/ai-assistant/v2/parts/partKit.tsx'), /<StatusLabel tone=\{statusTone\(status\)\} data-testid="ai-v2-status">/)
+  // A quotation in an answer keeps its bar: there it means something.
+  const barred = readdirSync(new URL('../../src/', import.meta.url), { recursive: true })
+    .map((file) => String(file).replaceAll('\\', '/'))
+    .filter((file) => /\.(?:tsx|css)$/.test(file) && /border-l-(?:2|4|8)\b|borderLeft: ?[`"']?[2-9]px/.test(read(`src/${file}`)))
+  assert.deepEqual(barred, ['modules/ai-assistant/v2/parts/StreamingText.tsx'])
 })

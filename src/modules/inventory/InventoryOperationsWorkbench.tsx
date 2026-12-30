@@ -1892,7 +1892,7 @@ function OperationDetail({
             line={[eventLabel(lastEvent), time(lastEvent.occurredAt), lastEvent.actor?.name].filter(Boolean).join(" · ")}>
             <ul className="space-y-3">
               {events.map((event, index) => (
-                <li key={`${event.eventType}-${index}`} className="flex gap-3 border-l-2 border-blue-200 pl-3">
+                <li key={`${event.eventType}-${index}`} className="flex gap-3">
                   <span className="w-40 shrink-0 text-xs tabular-nums" style={{ color: A.sub }}>{time(event.occurredAt)}</span>
                   <span className="text-sm"><span className="font-medium">{eventLabel(event)}</span>{event.actor?.name ? <span style={{ color: A.sub }}> · {event.actor.name}</span> : null}</span>
                 </li>

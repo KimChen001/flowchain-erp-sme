@@ -3850,7 +3850,7 @@ function Timeline({
     else runs.push([row]);
   }
   const event = (x: Workbench["evidence"][number], key: string) => (
-    <div className="border-l-2 border-blue-200 pl-3 text-sm" key={key}>
+    <div className="text-sm" key={key}>
       <div className="font-semibold">{copy(x.title)}</div>
       <div className="text-xs text-slate-500">
         {stamp(x.occurredAt)}
@@ -3870,7 +3870,7 @@ function Timeline({
         const first = stamp(run[0].occurredAt),
           last = stamp(run[run.length - 1].occurredAt);
         return [
-          <details className="border-l-2 border-blue-200 pl-3 text-sm" key={`run-${r}`} data-testid="outbound-timeline-run">
+          <details className="text-sm" key={`run-${r}`} data-testid="outbound-timeline-run">
             <summary className="cursor-pointer list-none">
               <span className="font-semibold">{copy(run[0].title)}</span>
               <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
@@ -3880,7 +3880,7 @@ function Timeline({
                 {first === last ? first : `${first} – ${last}`} · <span className="text-blue-600">{say("Show each", "逐条查看")}</span>
               </span>
             </summary>
-            <div className="mt-2 space-y-2">
+            <div className="ml-4 mt-2 space-y-2">
               <Collapsible total={run.length} few={10}>
                 {(count) => run.slice(0, count).map((x, i) => event(x, `${r}-${i}-${x.entityId}`))}
               </Collapsible>

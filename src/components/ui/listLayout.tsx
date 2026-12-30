@@ -468,15 +468,8 @@ export const listRowStyle = (index: number, count: number): React.CSSProperties 
 // Status tones come from the one table in statusTones.ts (design audit L6-08).
 export { statusToneOf, type StatusTone } from "./statusTones";
 import type { StatusTone } from "./statusTones";
-
-const TONE_CLASS: Record<StatusTone, string> = {
-  success: "bg-teal-50 text-teal-700",
-  warning: "bg-amber-50 text-amber-700",
-  danger: "bg-red-50 text-red-700",
-  info: "bg-blue-50 text-blue-700",
-  neutral: "bg-slate-100 text-slate-600",
-};
+import { StatusLabel } from "./StatusLabel";
 
 export function StatusChip({ label, tone, testId }: { label: string; tone: StatusTone; testId?: string }) {
-  return <span className={`fc-status-chip inline-flex w-fit items-center whitespace-nowrap ${TONE_CLASS[tone]}`} data-testid={testId}>{label}</span>;
+  return <StatusLabel tone={tone} data-testid={testId}>{label}</StatusLabel>;
 }

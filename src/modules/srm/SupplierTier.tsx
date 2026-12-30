@@ -64,14 +64,8 @@ export const shortTierLabel = (tier: Tier) => (tier ? `Tier ${tier}` : "Not tier
 export function TierChip({ tier, short = false, testId = "supplier-tier-chip" }: { tier: Tier; short?: boolean; testId?: string }) {
   const { language } = useI18n();
   const t = (value: string) => supplierCopy(value, language);
-  const style = tier === 1
-    ? { background: "#2563EB", color: "#FFFFFF", border: "1px solid #2563EB" }
-    : tier === 2
-      ? { background: "#EFF6FF", color: "#1D4ED8", border: "1px solid #BFDBFE" }
-      : tier === 3
-        ? { background: "#F1F5F9", color: "#334155", border: "1px solid #E2E8F0" }
-        : { background: "transparent", color: "#64748B", border: "1px dashed #CBD5E1" };
-  return <span data-testid={testId} data-tier={tier ?? "none"} className="fc-status-chip whitespace-nowrap" style={style}>
+  // A tier is a fact, not something to act on: text, the higher the darker.
+  return <span data-testid={testId} data-tier={tier ?? "none"} className={`inline-flex min-h-6 items-center whitespace-nowrap text-xs ${tier === 1 ? "font-semibold" : "font-medium"}`} style={{ color: tier === 1 || tier === 2 ? A.label : tier === 3 ? A.sub : A.gray2 }}>
     {t(short ? shortTierLabel(tier) : tierLabel(tier))}
   </span>;
 }
@@ -215,7 +209,7 @@ export function SupplierTierPanel({ supplier, canEdit, onChanged }: { supplier: 
     </form></Reveal>
 
     {told && <ol data-testid="supplier-tier-history" className="mt-4 space-y-2">
-        {history.map((row, index) => <li key={index} className="border-l-2 pl-3 text-xs" style={{ borderColor: A.border }}>
+        {history.map((row, index) => <li key={index} className="text-xs">
           <div style={{ color: A.sub }}>{formatDateTime(row.at)} · {person(row.by)}</div>
           {row.kind === "tier"
             ? <div><span className="font-semibold">{t(shortTierLabel(row.fromTier ?? null))} → {t(shortTierLabel(row.toTier ?? null))}</span>{row.acceptedSuggestion ? ` · ${t("Suggestion accepted")}` : ""}{row.reason && index !== saidAbove ? <span>: {row.reason}</span> : null}</div>
