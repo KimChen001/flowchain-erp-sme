@@ -959,7 +959,7 @@ function OrderList() {
   if (data && !error && !filtered && !data.total) return (
     <div data-testid="outbound-order-list">
       <NothingYet title={say("No sales orders yet", "暂无销售订单")} detail={data.capabilities.salesOrderLifecycle.enabled ? undefined : copy("销售订单当前为只读，不能新建或更改。")} testId="sales-orders-none">
-        <DataImportLink type="sales-order-history" className={listButtonClass.secondary} />
+        <DataImportLink named type="sales-order-history" className={listButtonClass.secondary} />
         {data.capabilities.salesOrderLifecycle.enabled && (
           <Link to="/app/sales/orders/new" className={listButtonClass.primary}>
             <Plus size={13} />
