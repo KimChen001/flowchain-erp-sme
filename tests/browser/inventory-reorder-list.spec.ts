@@ -335,9 +335,20 @@ test("a reorder point below the suggestion is highlighted, and only a confirmed 
   // Cancel: nothing is written.
   await a.getByTestId("reorder-set-point-RL-A").click();
   const dialog = page.getByTestId("reorder-set-point-dialog");
-  await expect(dialog).toContainText("Recorded now: 30 pcs.");
-  await expect(dialog).toContainText("Suggested: 45 pcs, enough for the next 17 days (lead time 10 days + 7 review days)");
-  await expect(page.getByTestId("reorder-set-point-value")).toHaveValue("45");
+  await expect(dialog).toContainText(/Now\s*30 pcs/);
+  // The suggestion is picked; another number can be typed, and it picked again.
+  // How it is worked out is on hover. The recorded value cannot be saved again.
+  const suggested = page.getByTestId("reorder-set-point-use-suggested");
+  const field = page.getByTestId("reorder-set-point-value");
+  await expect(suggested).toContainText("Covers 17 days, from the last 90 days of shipments");
+  await expect(suggested).toHaveAttribute("title", /^Lead time 10 days \+ 7 review days = 17 days\./);
+  await expect(suggested).toHaveAttribute("aria-pressed", "true");
+  await expect(field).toHaveValue("45");
+  await field.fill("30");
+  await expect(suggested).toHaveAttribute("aria-pressed", "false");
+  await expect(page.getByTestId("reorder-set-point-confirm")).toBeDisabled();
+  await suggested.click();
+  await expect(field).toHaveValue("45");
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
   expect(writes).toEqual([]);

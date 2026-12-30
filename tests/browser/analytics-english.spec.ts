@@ -421,7 +421,6 @@ test('a stock status picked on a chart shows its items, and a bar of one item op
   const position = page.locator('[data-chart-id="inventory_stock_position"]');
   await position.locator('summary').click();
   await position.getByRole('button', { name: 'Show data: Stock position by SKU' }).click();
-  await expect(position.getByText('Select an item to open it.', { exact: true })).toBeVisible();
   await position.getByRole('button', { name: 'TST-001', exact: true }).click();
   await expect(page).toHaveURL(/\/app\/master-data\/items\/TST-001/);
   // The overview has no list of stock: the status opens the dashboard that has.

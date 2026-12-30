@@ -534,9 +534,9 @@ from the return instead (section 6).
   - otherwise the reorder point plus 7 days of average demand, shown as "Orders up to {level} (assumed)", with the rule in its tooltip. This is an app default, changed on the item.
   - The quantity is rounded up to the item's **Lot size**, then raised to the supplier's minimum order. Both fields are on the item form.
 - **Suggested reorder point.**
-  - It shows under the recorded value as **Suggested {value}**, in orange when the recorded value is more than 30 % below it. Section 9 says how it is worked out.
-  - **Set reorder point…** opens a dialog prefilled with the suggestion. **Set reorder point** saves it as an audited item update. Until then the list keeps using the recorded value. The assistant can show the same step as a card (section 8).
-- **TimesFM.** When the workspace runs the local forecast service, a **TimesFM {value}** line under the suggestion gives the same quantity forecast by TimesFM 2.5, an open time-series model run on the same computer, from up to two years of shipments. The set dialog then offers **Use suggested** or **Use TimesFM**. Without the service there is no TimesFM line.
+  - It shows under the recorded value as **Suggested {value}**, in orange when the recorded value is more than 30 % below it, and is left out when it is the recorded value. Section 9 says how it is worked out.
+  - **Set reorder point…** opens a dialog with the value now and the suggestion, which is picked; click a figure to use it, or type another number. **Set reorder point** saves it as an audited item update. Until then the list keeps using the recorded value. The assistant can show the same step as a card (section 8).
+- **TimesFM.** When the workspace runs the local forecast service, a **TimesFM {value}** line under the suggestion gives the same quantity forecast by TimesFM 2.5, an open time-series model run on the same computer, from up to two years of shipments. The set dialog then has it as a second figure to pick. Without the service there is no TimesFM line.
 - **Several rows at once.** Tick rows (or the rows on a page):
   - **Create one purchase request ({n} lines)** opens one prefilled request with a line per row, up to 50 lines.
   - **Adopt suggested reorder points ({n})** lists each change, then sets each item's reorder point to its suggestion (never the TimesFM figure) as audited item updates.

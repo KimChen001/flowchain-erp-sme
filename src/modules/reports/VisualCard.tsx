@@ -70,7 +70,6 @@ function VisualBody({ chart, context, height, mode, chartRef, onCrossFilter }: {
   if (mode === "table") {
     const filterable = Boolean(chart.crossFilter) && chart.type !== "treemap";
     return <div className="overflow-auto" style={{ maxHeight: height }} data-testid="visual-data-table">
-      {filterable && <p className="mb-2 text-[11px]" style={{ color: A.sub }}>{copy(chart.crossFilter === "item" ? "Select an item to open it." : "Select a row to filter the dashboard.")}</p>}
       <table className="w-full text-xs">
         <thead><tr style={{ borderBottom: `1px solid ${A.border}` }}><th className="py-1.5 pr-3 text-left font-medium" style={{ color: A.gray1 }}>{table.dimension}</th>{table.columns.map(column => <th key={column.key} className="py-1.5 pl-3 text-right font-medium" style={{ color: A.gray1 }}>{column.label}</th>)}</tr></thead>
         <tbody>{table.rows.map((row, index) => <tr key={`${row.label}-${index}`} style={{ borderTop: `1px solid ${A.border}` }}>
