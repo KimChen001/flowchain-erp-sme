@@ -165,7 +165,7 @@ explains the settings you will see in the research ones.
 ### Workspace settings
 
 **System administration › Company & workspace** has:
-- **Workspace name**, the company name, **Default interface language**, **Regional format** (en-US, en-GB or zh-CN), **Timezone** and **Base currency**. The base currency and the time zone are locked once posted transactions exist.
+- **Workspace name**, the company name, **Default interface language**, **Regional format** (United States, United Kingdom or China), **Timezone** and **Base currency**. The base currency and the time zone are locked once posted transactions exist.
 - **Documents:** the letterhead, the **Default document language**, and the purchase order and customer invoice templates used when a document is printed or saved as PDF.
 
 The research workspaces are set as follows:

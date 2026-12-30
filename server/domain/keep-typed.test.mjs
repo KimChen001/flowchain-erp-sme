@@ -27,6 +27,10 @@ test('the forms that stay open after a save use it', () => {
   const workspace = read('src/modules/settings/WorkspaceSettings.tsx')
   assert.match(workspace, /setWorkspace\(now => now && keepTyped\(next, now, workspace\)\); setSavedWorkspace\(next\);/)
   assert.match(workspace, /setProfile\(now => now && keepTyped\(next, now, profile\)\); setSavedProfile\(next\);/)
+  // The approval email switch sends the profile as last saved, whole: the server
+  // clears a default warehouse that is left out.
+  assert.match(workspace, /JSON\.stringify\(\{ \.\.\.savedProfile, approvalEmailsEnabled: on \}\)/)
+  assert.match(workspace, /setProfile\(now => now && keepTyped\(next, now, savedProfile\)\); setSavedProfile\(next\);/)
   const roles = read('src/modules/settings/AuthorizationWorkbench.tsx')
   assert.match(roles, /const before = sent\.current;\s+sent\.current = null;\s+setDraft\(\(now\) => now\.id === role\.id && before \? \{ \.\.\.keepTyped\(role, now, before\), version: role\.version \} : role\);/)
 })

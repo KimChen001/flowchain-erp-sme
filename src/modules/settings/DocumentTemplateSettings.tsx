@@ -176,8 +176,8 @@ export default function DocumentTemplateSettings({ canEdit }: { canEdit: boolean
 
       <label className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-5 py-3 text-sm font-medium" style={{ borderColor: A.border, color: A.label }}>{t("documents.templates.documentLanguage")}
         <select aria-label={t("documents.templates.documentLanguage")} disabled={!canEdit} className={`${field} font-normal sm:!w-56`} value={draft.documentLanguage} onChange={(event) => { setDraft({ ...draft, documentLanguage: event.target.value === "zh-CN" ? "zh-CN" : "en-US" }); touched(); }}>
-          <option value="en-US">{t("settings.english")} — en-US</option>
-          <option value="zh-CN">{t("settings.chinese")} — zh-CN</option>
+          <option value="en-US">{t("settings.english")}</option>
+          <option value="zh-CN">{t("settings.chinese")}</option>
         </select>
       </label>
 

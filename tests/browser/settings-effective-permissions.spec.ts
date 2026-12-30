@@ -203,6 +203,45 @@ test("a legacy admin reduced to Read-only Viewer cannot edit company settings", 
   await expect(page.getByTestId("profile-roles")).toHaveValue("只读查看者");
 });
 
+test("approval emails switch on and off at once, apart from what is typed on the profile", async ({ page, request }) => {
+  const { delegate } = await setUpUsers(request);
+  const value = await login(request, delegate);
+  await session(page, value);
+  await forceLanguage(page, "en-US");
+  const stored = async () => (await request.get("/api/me/profile", auth(value.token))).json();
+  const before = await stored();
+
+  await page.goto("/app/settings/profile");
+  const emails = page.getByRole("switch", { name: "Email me when something is waiting for my approval" });
+  await expect(emails).toBeChecked();
+  await expect(page.getByTestId("settings-save")).toHaveCount(0);
+
+  // A job title typed and not saved stays typed, and is not sent with the switch.
+  await page.getByLabel("Job title", { exact: true }).fill("Typed, not saved");
+  await emails.click();
+  await expect(emails).not.toBeChecked();
+  await expect.poll(async () => (await stored()).approvalEmailsEnabled).toBe(false);
+  const after = await stored();
+  for (const key of ["name", "jobTitle", "languagePreference", "defaultWarehouseId"]) expect(after[key], key).toEqual(before[key]);
+  await expect(page.getByLabel("Job title", { exact: true })).toHaveValue("Typed, not saved");
+  await expect(page.getByTestId("settings-save")).toBeEnabled();
+
+  // Saving the fields afterwards keeps the choice.
+  await page.getByTestId("settings-save").click();
+  await expect(page.getByTestId("settings-save")).toHaveCount(0);
+  expect(await stored()).toMatchObject({ jobTitle: "Typed, not saved", approvalEmailsEnabled: false });
+
+  // A refused change moves the switch back and says so.
+  await page.route("**/api/me/profile", (route: any) => route.request().method() === "PATCH" ? route.fulfill({ status: 500, json: { error: "down" } }) : route.fallback());
+  await emails.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(emails).not.toBeChecked();
+  await page.unroute("**/api/me/profile");
+  await emails.click();
+  await expect.poll(async () => (await stored()).approvalEmailsEnabled).toBe(true);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("a member who may only read warehouse access sees a teammate's access on every warehouse", async ({ page, request }) => {
   const { reader } = await setUpUsers(request);
   const value = await login(request, reader);
