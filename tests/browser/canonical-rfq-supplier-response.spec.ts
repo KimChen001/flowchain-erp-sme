@@ -104,6 +104,48 @@ test("a half-typed quote is not lost to Escape or a click outside", async ({ pag
   await expect(price).toHaveValue("");
 });
 
+test("Back asks in the dialog before a half-typed quote is lost", async ({ page, request }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await login(page, request);
+  await page.goto("/app/procurement/rfq");
+  await page.getByTestId("procurement-rfq-list").locator(`a[href$="/procurement/rfq/${RFQ_ID}"]`).first().click();
+  const here = new RegExp(`/procurement/rfq/${RFQ_ID}$`);
+  await expect(page).toHaveURL(here);
+  const opener = page.getByTestId(`rfq-response-action-${SUPPLIER_B}`);
+  const dialog = page.getByRole("dialog", { name: "录入报价" });
+  const question = page.getByTestId("dialog-leave-question");
+  await opener.click();
+  const price = page.getByTestId(`rfq-response-editor-line-${LINE_1}`).getByLabel(`单价 ${lineName(LINE_1)}`);
+  await price.fill("12.5");
+  await page.goBack();
+  // One question, in the dialog's own footer.
+  await expect(question).toContainText("这里填写的内容将会丢失。");
+  await expect(page.getByTestId("unsaved-changes-dialog")).toHaveCount(0);
+  await question.getByRole("button", { name: "继续编辑" }).click();
+  await expect(page).toHaveURL(here);
+  await expect(price).toHaveValue("12.5");
+  // Typing on answers it too.
+  await page.goBack();
+  await expect(question).toBeVisible();
+  await price.fill("13");
+  await expect(question).toHaveCount(0);
+  await expect(page).toHaveURL(here);
+  await page.goBack();
+  await question.getByRole("button", { name: "放弃修改" }).click();
+  await expect(page).toHaveURL(/\/procurement\/rfq$/);
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId("procurement-rfq-list")).toBeVisible();
+  // Nothing typed: Back goes back.
+  await page.goForward();
+  await opener.click();
+  await expect(dialog).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/procurement\/rfq$/);
+  await expect(dialog).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test("planned Supplier progresses draft to submitted revisions with one idempotent retry", async ({ page, request }) => {
   await login(page, request);
   const issues = runtimeIssues(page);

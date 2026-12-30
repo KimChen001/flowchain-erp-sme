@@ -50,10 +50,18 @@ test('a dialog that is filled in asks before a slip drops it, in its own footer 
   const ui = read('src/components/ui/index.tsx')
   const modal = between(ui, 'export function Modal({', '\n}\n')
   // Nothing typed, or a dialog that is only read: it closes at once.
-  assert.match(modal, /if \(!form \|\| !typed\.current\) \{ onClose\(\); return; \}/)
+  assert.match(modal, /if \(!form \|\| !typed\) \{ onClose\(\); return; \}/)
   // Escape, a click outside and × all go through the question; Escape again keeps the form.
   assert.match(modal, /useDialogFocus\(open, dialog, \(\) => \(asking \? keep\(\) : dismiss\(\)\)\)/)
   assert.equal(modal.match(/onClick=\{dismiss\}/g).length, 2)
+  // Back or a link asks there too: the page's own question stays away while a dialog can ask.
+  assert.match(modal, /unsaved\.register\(\{ key, label: "", askHere: /)
+  const guard = read('src/components/navigation/UnsavedChangesProvider.tsx')
+  assert.match(guard, /const open = \(blocker\.state === "blocked" && dirty && !dialog\) \|\| Boolean\(asking\);/)
+  assert.match(guard, /if \(!live\.current\.size\) \{ answer\("proceed"\); return; \}/)
+  // Answered once: the router throws on a second answer to the same page change.
+  assert.match(guard, /answered\.current === blocker\) return;/)
+  assert.doesNotMatch(guard, /blocker\.(proceed|reset)/)
   // The buttons step aside for it, so what they hold is kept.
   assert.match(modal, /<div ref=\{setSlot\} hidden=\{asking\}/)
   assert.match(modal, /role="alertdialog"[^>]*data-testid="dialog-leave-question"/)

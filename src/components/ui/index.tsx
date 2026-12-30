@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { Reveal } from "../motion/Motion";
 import { useDialogFocus } from "./useDialogFocus";
+import { UnsavedContext } from "../navigation/unsavedContext";
 import { readableOn } from "./contrast";
 export { contrastRatio, readableOn } from "./contrast";
 import { ArrowDownRight, ArrowLeft, ArrowUpRight, ChevronDown, Home, List, X } from "lucide-react";
@@ -453,9 +454,9 @@ const dialogFooterClass = "px-6 py-4 flex flex-wrap items-center justify-end gap
 const dialogFooterStyle: React.CSSProperties = { borderTop: "0.5px solid rgba(0,0,0,0.06)", background: A.gray6 };
 
 // `form`: the dialog is filled in. Once something is typed, the ways out that
-// are easy to hit by accident (Escape, a click outside, ×) ask first, in the
-// dialog's own footer: never a second dialog on top. Cancel closes at once, as
-// it says. Pass false while it saves.
+// are easy to hit by accident (Escape, a click outside, ×, the browser's Back)
+// ask first, in the dialog's own footer: never a second dialog on top. Cancel
+// closes at once, as it says. Pass false while it saves.
 export function Modal({ open, onClose, title, subtitle, width = 560, children, footer, form = false }: {
   open: boolean; onClose: () => void; title: string; subtitle?: string;
   width?: number; children: React.ReactNode; footer?: React.ReactNode; form?: boolean;
@@ -466,27 +467,42 @@ export function Modal({ open, onClose, title, subtitle, width = 560, children, f
   const titleId = useId();
   // A real dialog: named by its title, focus moves in and stays, Escape
   // closes it and focus returns to the opener (useDialogFocus).
-  const typed = useRef(false);
+  const [typed, setTyped] = useState(false);
   const field = useRef<HTMLElement | null>(null);
   const [asking, setAsking] = useState(false);
-  useEffect(() => { if (!open) { typed.current = false; setAsking(false); } }, [open]);
-  const dismiss = () => {
-    if (!form || !typed.current) { onClose(); return; }
+  // The page change that waits for the answer, when that is what asked.
+  const leaving = useRef<{ stay: () => void; leave: () => void } | null>(null);
+  useEffect(() => { if (!open) { setTyped(false); setAsking(false); leaving.current = null; } }, [open]);
+  const question = () => {
     const focused = document.activeElement;
     if (!asking) field.current = focused instanceof HTMLElement && dialog.current?.contains(focused) ? focused : null;
     setAsking(true);
   };
+  const dismiss = () => {
+    if (!form || !typed) { onClose(); return; }
+    question();
+  };
+  const stay = () => { setAsking(false); leaving.current?.stay(); leaving.current = null; };
   const keep = () => {
-    setAsking(false);
+    stay();
     requestAnimationFrame(() => (field.current || dialog.current)?.focus({ preventScroll: true }));
   };
+  const discard = () => { onClose(); leaving.current?.leave(); leaving.current = null; };
+  const unsaved = useContext(UnsavedContext);
+  const key = useId();
+  const ask = useRef(question);
+  ask.current = question;
+  useEffect(() => {
+    if (!unsaved || !open || !form || !typed) return;
+    return unsaved.register({ key, label: "", askHere: (answer) => { leaving.current = answer; ask.current(); } });
+  }, [unsaved, open, form, typed, key]);
   useDialogFocus(open, dialog, () => (asking ? keep() : dismiss()));
   if (!open) return null;
   return (
     <div className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center p-6"
       style={{ background: "rgba(0,0,0,0.32)", backdropFilter: "blur(10px)" }}
       onClick={dismiss}>
-      <div onClick={(e) => e.stopPropagation()} onInput={() => { typed.current = true; setAsking(false); }} ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+      <div onClick={(e) => e.stopPropagation()} onInput={() => { setTyped(true); if (asking) stay(); }} ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
         className="fc-dialog-enter bg-white rounded-2xl flex flex-col max-h-[88vh] overflow-hidden outline-none"
         style={{ width: `min(${width}px, calc(100vw - 32px))`, boxShadow: "0 24px 60px rgba(0,0,0,0.24), 0 0 0 0.5px rgba(0,0,0,0.08)" }}>
         <div className="px-6 pt-5 pb-4 flex items-start justify-between" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
@@ -506,7 +522,7 @@ export function Modal({ open, onClose, title, subtitle, width = 560, children, f
           <div role="alertdialog" aria-label={copy("这里填写的内容将会丢失。")} data-testid="dialog-leave-question" className={`${dialogFooterClass} fc-overlay-enter`} style={dialogFooterStyle}>
             <p className="mr-auto text-[13px] font-medium max-sm:basis-full" style={{ color: A.label }}>{copy("这里填写的内容将会丢失。")}</p>
             <button type="button" autoFocus className="fc-action-button fc-action-secondary" onClick={keep}>{copy("继续编辑")}</button>
-            <button type="button" className="fc-action-button fc-action-danger" onClick={onClose}>{copy("放弃修改")}</button>
+            <button type="button" className="fc-action-button fc-action-danger" onClick={discard}>{copy("放弃修改")}</button>
           </div>
         )}
       </div>
