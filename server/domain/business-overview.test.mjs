@@ -89,7 +89,7 @@ test('the overview has one figure per area, and each opens its analytics tab', (
   // Purchases, sales, stock and suppliers, each chart opening its tab and keeping its filter.
   assert.deepEqual(report.charts.map((row) => [row.id, row.type, row.drilldownPath, row.crossFilter]), [
     ['overview_purchases_and_sales', 'bar', '/app/reports/sales', 'period'],
-    ['overview_stock_status', 'donut', '/app/reports/inventory', null],
+    ['overview_stock_status', 'donut', '/app/reports/inventory', 'stock'],
     ['overview_service', 'bar', '/app/reports/sales', 'period'],
     ['overview_suppliers', 'horizontal_bar', '/app/reports/procurement?view=analytics', 'supplier'],
   ]);

@@ -312,3 +312,33 @@ test('inventory report shows translated stock status codes in English and Chines
     }
   }
 });
+
+test('a stock status picked on a chart shows its items, and a bar of one item opens it', async ({ page }) => {
+  await login(page);
+  await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(walkthroughInventory, route.request().postDataJSON()) }));
+  await page.goto('/app/reports/inventory');
+  const dashboard = page.getByTestId('bi-dashboard');
+  await expect(dashboard.locator('tr', { hasText: 'TST-003' })).toBeVisible();
+  const status = page.locator('[data-chart-id="inventory_stock_status"]');
+  await status.locator('summary').click();
+  await status.getByRole('button', { name: 'Show data: Stock status' }).click();
+  await status.getByTestId('visual-data-table').getByRole('button', { name: 'Below safety stock', exact: true }).click();
+  await expect(page).toHaveURL(/stock=below_safety_stock/);
+  await expect(page.getByTestId('bi-global-filters')).toContainText('Stock: Below safety stock');
+  await expect(dashboard.locator('tr', { hasText: 'TST-001' }).last()).toBeVisible();
+  await expect(dashboard.locator('tr', { hasText: 'TST-003' })).toHaveCount(0);
+  const position = page.locator('[data-chart-id="inventory_stock_position"]');
+  await position.locator('summary').click();
+  await position.getByRole('button', { name: 'Show data: Stock position by SKU' }).click();
+  await expect(position.getByText('Select an item to open it.', { exact: true })).toBeVisible();
+  await position.getByRole('button', { name: 'TST-001', exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/master-data\/items\/TST-001/);
+  // The overview has no list of stock: the status opens the dashboard that has.
+  await page.goto('/app/reports/overview');
+  const overview = page.locator('[data-chart-id="overview_stock_status"]');
+  await overview.locator('summary').click();
+  await overview.getByRole('button', { name: 'Show data: SKUs by stock status' }).click();
+  await overview.getByRole('button', { name: 'Out of stock', exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/reports\/inventory\?.*stock=out_of_stock/);
+  await expect(dashboard.locator('tr', { hasText: 'TST-003' }).last()).toBeVisible();
+});

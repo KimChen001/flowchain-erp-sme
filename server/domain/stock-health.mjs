@@ -25,12 +25,15 @@ import { findManyWithinLimit } from '../repositories/repository-read-scope.mjs'
 export const COVER_LIMIT_DAYS = 90
 export const STOCK_LINK_LIMIT = 10 * ITEM_SUPPLIER_LINK_READ_CAP
 const DAYS_PER_WEEK = 7
-// Days, short enough for every bar to keep its label on a phone.
-const COVER_BUCKETS = Object.freeze([['0–30', 30], ['30–90', COVER_LIMIT_DAYS], ['90–180', 180], ['180+', Infinity]])
+// Days, short enough for every bar to keep its label on a phone, with the
+// value of the report's stock filter that shows a bar's items.
+const COVER_BUCKETS = Object.freeze([['0–30', 30, 'cover_30'], ['30–90', COVER_LIMIT_DAYS, 'cover_90'], ['90–180', 180, 'cover_180'], ['180+', Infinity, 'cover_over_180']])
 export const NOT_SOLD = 'No sales'
 export const WITHIN_LIMIT = 'Up to 90 days of sales'
 export const BEYOND_LIMIT = 'Beyond 90 days of sales'
+const NOT_SOLD_FILTER = 'not_sold'
 const CLASSES = Object.freeze(['A', 'B', 'C'])
+const classFilter = (abc) => `class_${abc.toLowerCase()}`
 
 const text = (value) => String(value ?? '').trim()
 const cents = (value) => Math.round(value * 100) / 100
@@ -67,6 +70,26 @@ export async function readStockFacts({ prisma, tenantId, prices = false, warehou
   }
 }
 
+// One stock row's worth and days, for an item on hand with a price; else null.
+function valuedStock(row, facts) {
+  const fact = facts?.items?.get(text(row.id))
+  const onHand = Number(row.quantity) || 0
+  if (!fact || fact.unitPrice === null || !(onHand > 0)) return null
+  return { value: onHand * fact.unitPrice, days: fact.perDay > 0 ? onHand / fact.perDay : null, abc: fact.abc }
+}
+
+const coverFilterOf = (days) => days === null ? NOT_SOLD_FILTER : COVER_BUCKETS.find(([, to]) => days < to)[2]
+
+// The report's stock filters that need a price and a pace: the items of one
+// bar of the charts below. Without facts none can be told, so none match.
+export const STOCK_HEALTH_FILTERS = Object.freeze({
+  ...Object.fromEntries([...COVER_BUCKETS.map(([, , filter]) => filter), NOT_SOLD_FILTER].map((filter) => [filter, (row, facts) => {
+    const stock = valuedStock(row, facts)
+    return Boolean(stock) && coverFilterOf(stock.days) === filter
+  }])),
+  ...Object.fromEntries(CLASSES.map((abc) => [classFilter(abc), (row, facts) => valuedStock(row, facts)?.abc === abc])),
+})
+
 // rows: the report's stock rows ({ id: SKU, quantity: on hand or null }).
 // Null without facts, or when no stocked item has a price.
 export function summarizeStockHealth(rows = [], facts = null, { chosen = false } = {}) {
@@ -82,10 +105,10 @@ export function summarizeStockHealth(rows = [], facts = null, { chosen = false }
       continue
     }
     costPerDay += fact.perDay * fact.unitPrice
-    if (!(onHand > 0)) continue
-    const value = onHand * fact.unitPrice
-    const days = fact.perDay > 0 ? onHand / fact.perDay : null
-    items.push({ sku: text(row.id), value, days, beyond: days === null ? value : value * Math.max(0, 1 - COVER_LIMIT_DAYS / days), abc: fact.abc })
+    const stock = valuedStock(row, facts)
+    if (!stock) continue
+    const { value, days, abc } = stock
+    items.push({ sku: text(row.id), value, days, beyond: days === null ? value : value * Math.max(0, 1 - COVER_LIMIT_DAYS / days), abc })
   }
   if (!items.length && !chosen) return null
   const total = (list, key = 'value') => cents(list.reduce((sum, item) => sum + item[key], 0))
@@ -93,12 +116,7 @@ export function summarizeStockHealth(rows = [], facts = null, { chosen = false }
   // without a price have no known value.
   const value = items.length || !withoutPrice ? total(items) : null
   const unsold = items.filter((item) => item.days === null)
-  let from = 0
-  const cover = COVER_BUCKETS.map(([name, to]) => {
-    const list = items.filter((item) => item.days !== null && item.days >= from && item.days < to)
-    from = to
-    return { name, value: total(list) }
-  })
+  const cover = COVER_BUCKETS.map(([name, , filterValue]) => ({ name, value: total(items.filter((item) => coverFilterOf(item.days) === filterValue)), filterValue }))
   return {
     currency: facts.currency,
     value,
@@ -106,11 +124,11 @@ export function summarizeStockHealth(rows = [], facts = null, { chosen = false }
     // Nothing on hand lasts no days, whether or not the items sell.
     coverDays: value === 0 ? 0 : value !== null && costPerDay > 0 ? Math.round(value / costPerDay) : null,
     unsoldValue: value === null ? null : total(unsold),
-    cover: [...cover, { name: NOT_SOLD, value: total(unsold) }],
+    cover: [...cover, { name: NOT_SOLD, value: total(unsold), filterValue: NOT_SOLD_FILTER }],
     classes: CLASSES.map((abc) => {
       const list = items.filter((item) => item.abc === abc)
       const beyond = total(list, 'beyond')
-      return { name: abc, [WITHIN_LIMIT]: cents(total(list) - beyond), [BEYOND_LIMIT]: beyond, items: list.length }
+      return { name: abc, [WITHIN_LIMIT]: cents(total(list) - beyond), [BEYOND_LIMIT]: beyond, filterValue: classFilter(abc), items: list.length }
     }).filter((row) => row.items).map(({ items: _items, ...row }) => row),
     beyond: items.filter((item) => cents(item.beyond) > 0).map((item) => ({ name: item.sku, value: cents(item.beyond) })),
   }

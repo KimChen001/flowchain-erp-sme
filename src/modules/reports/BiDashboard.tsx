@@ -83,8 +83,8 @@ const LIST_DRILL_KEYS: Record<string, string[]> = { "/app/procurement/orders": [
 const FILTER_LABELS: Record<string, string> = { from: "开始", to: "结束", company: "公司", warehouse: "仓库", supplier: "供应商", customer: "客户", category: "品类", currency: "币种", matchStatus: "匹配状态", status: "状态", risk: "风险", aging: "账龄", varianceType: "差异类型", stock: "库存", match: "三单匹配" };
 // English counterparts for the filter chips; the Chinese maps above stay the zh copy.
 const FILTER_LABELS_EN: Record<string, string> = { from: "From", to: "To", company: "Company", warehouse: "Warehouse", supplier: "Supplier", customer: "Customer", category: "Category", currency: "Currency", matchStatus: "Match status", status: "Status", risk: "Risk", aging: "Aging", varianceType: "Variance type", stock: "Stock", match: "Three-way match" };
-const FILTER_VALUE_LABELS_EN: Record<string, string> = { matched: "Matched", variance: "Variance found", pending: "Pending match", blocked: "Blocked", delivered: "Delivered", partial: "Partially delivered", open: "Open", "below-safety": "Below safety stock", submitted: "Submitted", exception: "Exception", out_of_stock: "Out of stock", short_for_sales: "Short for sales orders", short_after_incoming: "Short after incoming" };
-const FILTER_VALUE_LABELS: Record<string, string> = { matched: "已匹配", variance: "存在差异", pending: "待匹配", blocked: "阻断", delivered: "已交付", partial: "部分交付", open: "未结", "below-safety": "低于安全库存", submitted: "已提交", exception: "有例外", out_of_stock: "缺货", short_for_sales: "不足以满足销售订单", short_after_incoming: "计入在途后仍不足" };
+const FILTER_VALUE_LABELS_EN: Record<string, string> = { matched: "Matched", variance: "Variance found", pending: "Pending match", blocked: "Blocked", delivered: "Delivered", partial: "Partially delivered", open: "Open", "below-safety": "Below safety stock", submitted: "Submitted", exception: "Exception", out_of_stock: "Out of stock", short_for_sales: "Short for sales orders", short_after_incoming: "Short after incoming", cover_30: "0–30 days of supply", cover_90: "30–90 days of supply", cover_180: "90–180 days of supply", cover_over_180: "180+ days of supply", not_sold: "No sales in 13 weeks", class_a: "A items", class_b: "B items", class_c: "C items" };
+const FILTER_VALUE_LABELS: Record<string, string> = { matched: "已匹配", variance: "存在差异", pending: "待匹配", blocked: "阻断", delivered: "已交付", partial: "部分交付", open: "未结", "below-safety": "低于安全库存", submitted: "已提交", exception: "有例外", out_of_stock: "缺货", short_for_sales: "不足以满足销售订单", short_after_incoming: "计入在途后仍不足", cover_30: "可用 0–30 天", cover_90: "可用 30–90 天", cover_180: "可用 90–180 天", cover_over_180: "可用 180 天以上", not_sold: "13 周未售出", class_a: "A 类物料", class_b: "B 类物料", class_c: "C 类物料" };
 // Customer-facing wording; a code without a label gets the general note.
 const LIMITATION_FALLBACK = "Some figures may be incomplete for this range.";
 const LIMITATION_LABELS: Record<string, string> = {
@@ -309,9 +309,14 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
   const load = () => { if (filters.from && filters.to && filters.from > filters.to) { setError(copy("Start date must not be after end date.")); setLoading(false); return; } setLoading(true); setError(""); fetchGovernedReport(view, { ...filters, comparison }).then(setReport).catch((reason) => { const failure = apiErrorView(reason, language, ["Something went wrong while loading this report. Try again.", "加载报表时出错，请重试。"]); setError(failure.message); setErrorCode(failure.code); }).finally(() => setLoading(false)); };
   useEffect(load, [view, queryKey]);
   const setFilter = (key: string, value: string, fallback?: string) => { const next = new URLSearchParams(params); if (!value || value === fallback || value.startsWith("全部")) next.delete(key); else next.set(key, value); setParams(next, { replace: true }); };
-  // A status filter shows the status label; other filters show the value as recorded.
-  const filterValueLabel = (key: string, value: string) => key === "status" ? reportStatusCopy(value, language) : (language === "en-US" ? FILTER_VALUE_LABELS_EN[value] : FILTER_VALUE_LABELS[value]) || value;
+  // A status filter, a stock status too, shows the status label; other filters
+  // show their own words or the value as recorded.
+  const filterValueLabel = (key: string, value: string) => key === "status" || (key === "stock" && !FILTER_VALUE_LABELS[value]) ? reportStatusCopy(value, language) : (language === "en-US" ? FILTER_VALUE_LABELS_EN[value] : FILTER_VALUE_LABELS[value]) || value;
   const crossFilter = (key: string, value: string) => {
+    // A bar of one item opens it. The overview has no list of stock, so a stock
+    // status picked there opens the dashboard that has.
+    if (key === "item") { drill(`/app/master-data/items/${encodeURIComponent(value)}`); return; }
+    if (key === "stock" && view === "overview") { drill(`/app/reports/inventory?stock=${value}`); return; }
     if (key === "period" && /^\d{4}-\d{2}$/.test(value)) {
       const next = new URLSearchParams(params); const [year, month] = value.split("-").map(Number);
       next.set("from", `${value}-01`); next.set("to", new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10)); setParams(next, { replace: true });
