@@ -42,7 +42,7 @@ test('the inventory create forms use the sections and one action bar of the stan
 
 test('each form marks what the server refuses a save without and says it under the field', () => {
   const transfer = FORMS.TransferCreate.body
-  assert.match(transfer, /<Field\s+label=\{copy\("物料"\)\} required error=\{shown\[`\$\{at\}\.itemId`\]\}/)
+  assert.match(transfer, /<SearchSelect\s+label=\{copy\("物料"\)\}[\s\S]*?required\s+error=\{shown\[`\$\{at\}\.itemId`\]\}/)
   assert.match(transfer, /<Field\s+label=\{copy\("数量"\)\} required error=\{shown\[`\$\{at\}\.quantity`\]\}/)
   // The server saves a draft without either warehouse, but posting takes the
   // stock from a stock record of the source warehouse and puts it in the
@@ -67,7 +67,10 @@ test('each form marks what the server refuses a save without and says it under t
   // The reason starts unchosen, so the server's "a supported reason is
   // required" is said under it.
   assert.match(adjustment, /<Field label=\{copy\("原因"\)\} required error=\{shown\.reasonCode\}>/)
-  for (const [label, field] of [['库存余额', 'inventoryBalanceId'], ['物料', 'itemId'], ['仓库', 'warehouseId'], ['调整数量', 'adjustmentQuantity']]) {
+  for (const [label, field] of [['库存余额', 'inventoryBalanceId'], ['物料', 'itemId']]) {
+    assert.match(adjustment, new RegExp(`<SearchSelect\\s+label=\\{copy\\("${label}"\\)\\}[\\s\\S]*?required\\s+error=\\{shown\\[\`\\$\\{at\\}\\.${field}\`\\]\\}`), field)
+  }
+  for (const [label, field] of [['仓库', 'warehouseId'], ['调整数量', 'adjustmentQuantity']]) {
     assert.match(adjustment, new RegExp(`<Field label=\\{copy\\("${label}"\\)\\} required error=\\{shown\\[\`\\$\\{at\\}\\.${field}\`\\]\\}`), field)
   }
   // Notes are needed only for the reason Other: not starred, aria-required then.

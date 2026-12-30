@@ -542,7 +542,7 @@ from the return instead (section 6).
 
 **Returns** (**Inventory › Returns**; also **Purchasing › Supplier returns** and
 **Sales › Customer returns**). Goods go back from the document that moved them:
-1. On a posted receipt choose **⋯ › Return to supplier**, or on a posted shipment **Customer return**. **New return** on the list lets you choose the document there.
+1. On a posted receipt choose **⋯ › Return to supplier**, or on a posted shipment **Customer return**. **New return** on the list lets you find the document there by its number, order, customer or supplier, or an item on it, however old it is.
 2. Enter a **Return quantity** on each line that goes back. **Can go back** is what was received or shipped, less what other returns already cover. Choose a **Reason**: damaged, wrong item, quality problem, more than ordered, or other. For a supplier return also choose what the **Supplier gives**: a credit for the goods, or replacement goods. A replacement puts the returned quantity back on order.
 3. Choose **Submit return**, or **Save as draft**. The number (RR-…) is assigned on save.
 4. Someone else who may approve it (section 10) chooses **Approve** or **Reject**. A supplier return names where the goods leave from: available stock or quarantine.

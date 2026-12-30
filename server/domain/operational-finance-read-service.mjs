@@ -937,7 +937,7 @@ export function createOperationalFinanceReadService({
           where: { tenantId: current.tenantId, status: "active" },
           select: { id: true, code: true, name: true, metadata: true },
           orderBy: { name: "asc" },
-          take: 100,
+          take: 1000,
         }),
         prisma.purchaseOrder.findMany({
           where: { tenantId: current.tenantId, ...(supplierFilter ? { supplierId: supplierFilter } : {}) },
