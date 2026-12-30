@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
+import { createServer as createHttpServer } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
 import { resolve } from 'node:path'
 import { createScmServer } from '../../server/bootstrap/scm-server.mjs'
@@ -41,17 +42,25 @@ async function startInProcess() {
 }
 
 // A deploy is a new server process: nothing in memory survives it.
-async function startChildProcess() {
-  const port = await freePort()
+// Test files run side by side, so another file's server can take the free port first. That server
+// answers the health check too, so wait for this child's own start line, and try another port if it stops.
+async function startChildProcess(pickPort = freePort, triesLeft = 3) {
+  const port = await pickPort()
   const child = spawn(process.execPath, ['server/index.mjs'], { cwd: root, env: { ...process.env, SCM_API_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'] })
   let output = ''
+  let ended = false
+  child.once('close', () => { ended = true })
   child.stdout.on('data', (chunk) => { output += chunk })
   child.stderr.on('data', (chunk) => { output += chunk })
   const base = `http://127.0.0.1:${port}`
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (child.exitCode !== null) throw new Error(`server exited: ${output}`)
-    try { if ((await fetch(`${base}/api/health`)).ok) break } catch {}
-    await new Promise((done) => setTimeout(done, 100))
+  const deadline = Date.now() + 30_000
+  while (!output.includes(`listening on ${base}`)) {
+    if (ended) {
+      if (output.includes('EADDRINUSE') && triesLeft > 1) return startChildProcess(freePort, triesLeft - 1)
+      throw new Error(`server exited: ${output}`)
+    }
+    if (Date.now() > deadline) { child.kill(); throw new Error(`server did not start: ${output}`) }
+    await new Promise((done) => setTimeout(done, 50))
   }
   return { base, close: () => new Promise((done) => { child.once('exit', done); child.kill() }) }
 }
@@ -99,6 +108,23 @@ test('a session created by one server process stays valid in a fresh process on 
     assert.equal(me.body.tenantId, tenantId)
   } finally {
     await second.close()
+  }
+})
+
+test('a fresh server process is never mistaken for another server on the port it was given', async () => {
+  const other = createHttpServer((_request, response) => response.end('{}'))
+  await new Promise((done) => other.listen(0, done))
+  const { port } = other.address()
+  try {
+    const child = await startChildProcess(async () => port)
+    try {
+      assert.notEqual(child.base, `http://127.0.0.1:${port}`)
+      assert.equal((await call(child.base, 'GET', '/api/auth/me')).status, 401)
+    } finally {
+      await child.close()
+    }
+  } finally {
+    await new Promise((done) => { other.close(done); other.closeAllConnections() })
   }
 })
 
