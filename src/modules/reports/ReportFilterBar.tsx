@@ -44,7 +44,12 @@ export function ReportFilterBar({ periods, from, to, onDates, onFilter, onClear,
   const bar = (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        {periods.length > 0 ? <div className="inline-flex flex-wrap rounded-lg p-0.5" style={{ background: A.gray6 }} role="group" aria-label={copy("Date range")}>
+        {/* A phone has no room for the periods side by side: one list, on the line of the filters. */}
+        {periods.length > 0 && <select aria-label={copy("Date range")} data-testid="report-period-select" value={current?.key || "dates"} onChange={(event) => { const next = periods.find((period) => period.key === event.target.value); if (next) onDates(next.range); }} className="h-9 rounded-lg bg-slate-50 px-2.5 text-[13px] font-medium text-slate-900 sm:hidden">
+          {!current && <option value="dates">{dateRangeLabel(from, to, copy, (day) => formatCalendarDay(day, locale))}</option>}
+          {periods.map((period) => <option key={period.key} value={period.key}>{copy(period.label)}</option>)}
+        </select>}
+        {periods.length > 0 ? <div className="inline-flex flex-wrap rounded-lg p-0.5 max-sm:hidden" style={{ background: A.gray6 }} role="group" aria-label={copy("Date range")}>
           {periods.map((period) => {
             const active = period === current;
             return (
