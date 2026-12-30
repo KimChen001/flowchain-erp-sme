@@ -252,6 +252,7 @@ export function todayWorkOf(context, sources = {}, { now = new Date(), timeZone 
     reportPurchaseOrders: sources.reportPurchaseOrders,
     purchaseRequests: context.purchaseRequests,
     rfqs: context.rfqs,
+    rfqAwards: sources.rfqAwards,
     supplierInvoices: context.supplierInvoices,
     salesOrders: context.salesOrders,
     allocationRows: sources.allocationRows,

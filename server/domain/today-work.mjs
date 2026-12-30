@@ -3,6 +3,7 @@ import { buildOpenPurchaseOrdersReport, purchaseOrderDueDay, purchaseOrderReport
 import { reportCalendarDay } from './open-purchase-order.mjs'
 import { awaitingReceipt } from './operational-finance-policy.mjs'
 import { PURCHASE_ORDER_STATUS, normalizeProcurementAuthorityStatus } from './procurement-status-authority.mjs'
+import { rfqNextStep } from './rfq-next-step.mjs'
 import { DEFAULT_TENANT_TIMEZONE, instantCalendarDay, tenantCalendarDay } from './tenant-calendar-day.mjs'
 
 // The work Today lists, from the rules the rest of the app already uses. No
@@ -68,6 +69,10 @@ export const TODAY_WORK_KINDS = Object.freeze([
   'purchase_request_to_approve',
   'purchase_request_to_convert',
   'draft_purchase_order',
+  'rfq_to_order',
+  'rfq_to_award',
+  'rfq_without_quotes',
+  'rfq_to_open',
   'contract_notice_due',
   'contract_ending',
   'contract_past_end',
@@ -360,7 +365,8 @@ function salesOrderWork(salesOrders, today) {
 
 // An approved request with an RFQ that is neither cancelled nor closed cannot
 // be turned into a purchase order yet (design audit L11-06): Today leaves it
-// out until the RFQ is cancelled.
+// out until the RFQ is cancelled, and shows what the RFQ waits for instead
+// (rfqWork).
 const RFQ_DONE = new Set(['cancelled', 'closed'])
 function requestsWithOpenRfq(rfqs) {
   return new Set(array(rfqs).filter((rfq) => !RFQ_DONE.has(text(rfq.status))).map((rfq) => text(rfq.linkedPr || rfq.sourceRequest || rfq.sourceRequestId)).filter(Boolean))
@@ -399,6 +405,41 @@ function purchasingWork(purchaseRequests, purchaseOrders, rfqs) {
     })]
   })
   return [...requestRows, ...orderRows]
+}
+
+// The RFQs that wait for the buyer (rfq-next-step.mjs): opened, chased when
+// nobody quoted, decided, or ordered. The date is the day its request is
+// needed, as on the request's own row; an RFQ without quotes has its reply
+// date, and is late from the day after. awards: RFQ id to the supplier chosen,
+// null when it could not be read, and then nothing is said about an RFQ that
+// has quotes.
+const RFQ_WORK_KIND = Object.freeze({ open: 'rfq_to_open', award: 'rfq_to_award', order: 'rfq_to_order', no_quotes: 'rfq_without_quotes' })
+function rfqWork(rfqs, purchaseRequests, awards, today) {
+  const requests = new Map(array(purchaseRequests).map((request) => [text(request.id), request]))
+  return array(rfqs).flatMap((rfq) => {
+    const id = text(rfq.id)
+    const status = text(rfq.status)
+    if (!id || (status === 'collecting_quotes' && !awards)) return []
+    const asked = quantity(rfq.suppliers ?? rfq.supplierCount) ?? 0
+    const quoted = quantity(rfq.quoted ?? rfq.respondedSupplierCount) ?? 0
+    const waiting = Math.max(0, asked - quoted)
+    const due = calendarDay(rfq.due || rfq.dueDate)
+    const awarded = awards?.has(id) || false
+    const kind = RFQ_WORK_KIND[rfqNextStep({ status, waiting, due, today, awarded })]
+    if (!kind) return []
+    const request = requests.get(text(rfq.linkedPr || rfq.sourceRequest || rfq.sourceRequestId))
+    const late = kind === 'rfq_without_quotes' && Boolean(due)
+    const page = `/app/procurement/rfq/${encode(id)}`
+    return [row(kind, 'rfq', id, {
+      label: text(rfq.number) || id,
+      name: awarded ? text(awards.get(id)) || null : null,
+      href: kind === 'rfq_to_award' ? `${page}/comparison` : page,
+      date: (late ? due : calendarDay(request?.requiredDate || request?.defaultNeedByDate)) || null,
+      dateKind: late ? 'due' : 'required',
+      overdueDays: late ? daysLate(due, today) : 0,
+      detail: { title: text(rfq.title) || null, asked, quoted, waiting },
+    })]
+  })
 }
 
 // Contracts (docs/contracts-module-design.md §5), as readContractWork reads
@@ -507,6 +548,7 @@ export function buildTodayWork(sources = {}, { now = new Date(), timeZone = DEFA
     ...payableWork(sources.payables, today),
     ...salesOrderWork(sources.salesOrders, today),
     ...purchasingWork(sources.purchaseRequests, sources.purchaseOrders, sources.rfqs),
+    ...rfqWork(sources.rfqs, sources.purchaseRequests, sources.rfqAwards, today),
     ...contractWork(sources.contracts, today),
   ].filter((row) => rowForApprover(row, approver, authorsOf)).sort(compareTodayWork)
   return {
