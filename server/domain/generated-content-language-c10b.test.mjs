@@ -80,7 +80,7 @@ test('purchase request checks speak English on the server, and the page names an
   for (const message of messages) assert.doesNotMatch(message, /[一-鿿]/, message)
   const panel = read('src/modules/purchase-requests/CanonicalProcurementPanel.tsx')
   assert.match(panel, /ITEM_HAS_NO_APPROVED_SUPPLIER: \["This item has no approved supplier yet\./)
-  assert.match(panel, /<Field label=\{tr\("skuOrOther"\)\} required/)
+  assert.match(panel, /<SearchSelect\s+label=\{tr\("item"\)\}/)
   assert.doesNotMatch(read('src/modules/purchasing/Page.tsx'), /"件"\)/)
 })
 

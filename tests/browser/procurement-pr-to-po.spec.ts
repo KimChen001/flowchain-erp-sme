@@ -2,7 +2,7 @@ import { test, expect, type APIRequestContext, type Page } from '@playwright/tes
 
 // Drives the purchase request panel and the PO detail page against the real
 // PostgreSQL API started by scripts/browser-receiving-api.mjs.
-const field = (page: Page, label: string) => page.locator('div.space-y-1\\.5', { has: page.locator('label', { hasText: new RegExp(`^${label}$`) }) })
+const field = (page: Page, label: string) => page.locator('div.space-y-1\\.5', { has: page.locator('label', { hasText: new RegExp(`^${label}( \\(\\w+\\))?$`) }) })
 
 test('a manager takes a purchase request to an issued purchase order in the browser', async ({ page, request }) => {
   const login = await request.post('/api/auth/login', { data: { company: 'Browser Company', name: 'Kim', email: 'kim@example.com' } })
@@ -23,7 +23,22 @@ test('a manager takes a purchase request to an issued purchase order in the brow
   await expect(page.getByTestId('purchase-request-list-page')).toBeVisible()
   await expect(page.getByTestId('purchase-request-form')).toHaveCount(0)
   await page.getByRole('button', { name: 'New purchase request' }).click()
-  await page.getByLabel('SKU 1').selectOption('browser-pr-item')
+  // A catalog line asks for the item, not for what the item already says; an
+  // empty request shows no total.
+  const form = page.getByTestId('purchase-request-form')
+  await expect(form.locator('input[readonly]')).toHaveCount(0)
+  await expect(form.getByTestId('purchase-request-total')).toHaveCount(0)
+  // A date for the whole request goes to its lines.
+  await page.getByLabel('Default need by').fill('2026-12-20')
+  await expect(field(page, 'Need by').locator('input').first()).toHaveValue('2026-12-20')
+  await page.getByLabel('Default need by').fill('')
+  await expect(field(page, 'Need by').locator('input').first()).toHaveValue('')
+  // Something not in the catalog is described instead.
+  await form.getByRole('button', { name: 'Not in the catalog' }).click()
+  await expect(page.getByLabel('Item name / description 1')).toBeVisible()
+  await expect(field(page, 'Specification').locator('input')).toBeEditable()
+  await form.getByRole('button', { name: 'Catalog item' }).click()
+  await page.getByLabel('Item 1').selectOption('browser-pr-item')
   const supplier = page.getByLabel('Supplier 1')
   await expect(supplier.locator('option[value="browser-supplier"]')).toHaveCount(1)
   await expect(supplier).toHaveValue('browser-supplier')
@@ -45,6 +60,7 @@ test('a manager takes a purchase request to an issued purchase order in the brow
   await expect(page.getByTestId('purchase-request-form-errors')).toHaveText('Check the highlighted fields.')
   await field(page, 'Quantity').locator('input').fill('12')
   await expect(field(page, 'Quantity').locator('input')).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(form.getByTestId('purchase-request-total')).toHaveText('Estimated total $49.20')
   await field(page, 'Destination warehouse or service location').locator('select').selectOption('browser-warehouse')
   // No default need-by date of today, and this supplier has no lead time, so
   // the line's date is the requester's to pick (design audit L7-09).
@@ -117,7 +133,7 @@ test('a manager takes a purchase request to an issued purchase order in the brow
   // PO price, labelled as an ordered price, and the estimated price stays the
   // supplier's reference price (4.25): nothing is filled in from history.
   await page.goto('/app/procurement/requests?mode=create')
-  await page.getByLabel('SKU 1').selectOption('browser-pr-item')
+  await page.getByLabel('Item 1').selectOption('browser-pr-item')
   await expect(page.getByTestId('pr-line-price-history-1-latest')).toContainText(`Last PO $4.10 / ea · ${po.number || po.id}`)
   await expect(page.getByTestId('pr-line-price-history-1')).toHaveAttribute('title', /not invoiced or paid prices/)
   await expect(page.getByLabel('Estimated unit price 1')).toHaveValue('4.25')
@@ -138,7 +154,7 @@ test('a purchase request opened from the assistant arrives prefilled, labels eac
   const reason = '3 available against a reorder point of 20; nothing incoming covers it.'
   await page.goto(`/app/procurement/requests?mode=create&itemId=browser-pr-item&sku=browser-pr-item&quantity=17&reason=${encodeURIComponent(reason)}&origin=ai_assistant`)
   await expect(page.getByTestId('prefill-banner')).toContainText('Prefilled from the assistant')
-  await expect(page.getByLabel('SKU 1')).toHaveValue('browser-pr-item')
+  await expect(page.getByLabel('Item 1')).toHaveValue('browser-pr-item')
   await expect(page.getByLabel('Supplier 1')).toHaveValue('browser-supplier')
   await expect(field(page, 'Quantity').locator('input')).toHaveValue('17')
   await expect(page.getByLabel('Estimated unit price 1')).toHaveValue('4.25')
@@ -193,8 +209,8 @@ test('a purchase request opened from the assistant arrives prefilled, labels eac
   // Several reorder list rows (design audit L3-24): a line each, planned and
   // labelled as one row is.
   await page.goto(`/app/procurement/requests?origin=reorder_list&reason=Reorder&line=${encodeURIComponent('browser-pr-item~20~browser-supplier~19')}&line=${encodeURIComponent('browser-item~5~~')}`)
-  await expect(page.getByLabel('SKU 1')).toHaveValue('browser-pr-item')
-  await expect(page.getByLabel('SKU 2')).toHaveValue('browser-item')
+  await expect(page.getByLabel('Item 1')).toHaveValue('browser-pr-item')
+  await expect(page.getByLabel('Item 2')).toHaveValue('browser-item')
   const quantities = page.getByTestId('prefill-source-quantity')
   await expect(quantities).toHaveCount(2)
   await expect(quantities.nth(0)).toHaveText('Supplier minimum (shortfall 19 ea)')
@@ -221,6 +237,17 @@ async function supplierChoiceData(request: APIRequestContext, headers: Record<st
   return ids
 }
 
+// The item field is a menu up to 12 items; a longer list is typed into, and
+// the items these tests add take the workspace past that.
+async function chooseItem(page: Page, id: string, sku: string) {
+  const item = page.getByLabel('Item 1')
+  await expect(async () => {
+    if ((await item.evaluate((element) => element.tagName)) === 'SELECT') return void (await item.selectOption(id, { timeout: 500 }))
+    await item.fill(sku)
+    await page.getByRole('option', { name: sku }).click({ timeout: 1000 })
+  }).toPass()
+}
+
 async function signIn(page: Page, request: APIRequestContext) {
   const login = await request.post('/api/auth/login', { data: { company: 'Browser Company', name: 'Kim', email: 'kim@example.com' } })
   expect(login.ok()).toBeTruthy()
@@ -239,7 +266,7 @@ test('with several approved sources and none preferred, the supplier stays empty
   await page.route('**/api/procurement/item-supplier-orders**', (route) => route.fulfill({ json: { itemId: ids.nonePreferred, timeZone: 'America/New_York', lastOrders: [{ supplierId: ids.crane, purchaseOrderId: 'PO-0031', orderNumber: 'PO-0031', day: '2026-09-14', dateSource: 'issue_date' }] } }))
 
   await page.goto(`/app/procurement/requests?mode=create&itemId=${encodeURIComponent(ids.nonePreferred)}&quantity=5&origin=ai_assistant`)
-  await expect(page.getByLabel('SKU 1')).toHaveValue(ids.nonePreferred)
+  await expect(page.getByLabel('Item 1')).toHaveValue(new RegExp(`${ids.nonePreferred}|SC-Tape-${ids.stamp}`))
   await expect(page.getByLabel('Supplier 1')).toHaveValue('')
   await expect(page.getByTestId('prefill-source-supplierId')).toHaveText('Choose a supplier: several approved sources, none preferred')
   // Nothing of a supplier nobody chose: no reference price, no lead-time date.
@@ -284,7 +311,7 @@ test('a line that skips the preferred supplier asks why, and the approver sees t
   const before = new Set((await api('/api/procurement/requests')).map((pr: { id: string }) => pr.id))
 
   await page.goto('/app/procurement/requests?mode=create')
-  await page.getByLabel('SKU 1').selectOption(ids.withPreferred)
+  await chooseItem(page, ids.withPreferred, `SC-Wrap-${ids.stamp}`)
   await expect(page.getByLabel('Supplier 1')).toHaveValue(ids.acme)
   await expect(page.getByTestId('supplier-override-reason-1')).toHaveCount(0)
   // The preferred supplier's 5-day lead time sets the need-by date, so the
@@ -405,7 +432,7 @@ test.describe('a browser on UTC just after midnight UTC', () => {
     const inFiveDays = new Date(Date.parse(`${workspaceDay}T12:00:00Z`) + 5 * 86400000).toISOString().slice(0, 10)
 
     await page.goto('/app/procurement/requests?mode=create')
-    await page.getByLabel('SKU 1').selectOption(ids.withPreferred)
+    await chooseItem(page, ids.withPreferred, `SC-Wrap-${ids.stamp}`)
     await expect(page.getByLabel('Supplier 1')).toHaveValue(ids.acme)
     // No default date to disagree with (design audit L7-09); the lead-time
     // date counts from the workspace day.

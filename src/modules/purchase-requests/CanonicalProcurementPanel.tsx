@@ -14,20 +14,11 @@ import { CheckCircle2, ClipboardCheck, FileText, Plus, Truck } from "lucide-reac
 import { toast } from "sonner";
 import { rememberDocumentNumbers, resolveDocumentNumbers } from "../../lib/documentNumbers";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
-import { ApiError, apiJson, CURRENT_USER_KEY } from "../../lib/api-client";
+import { ApiError, apiJson } from "../../lib/api-client";
 import { ItemCell } from "../../components/business/ItemCell";
 
-// The signed-in person's name as the app stored it at sign-in; the server
-// still records the requester from the session, whatever this shows.
-function signedInName() {
-  try {
-    const user = JSON.parse(localStorage.getItem(CURRENT_USER_KEY) || "null");
-    return typeof user?.name === "string" ? user.name.trim() : "";
-  } catch {
-    return "";
-  }
-}
-import { A, Card, DocumentHistoryPanel, Field, FoldList, inputStyle, SectionHeader, useConfirm } from "../../components/ui";
+import { A, Card, DocumentHistoryPanel, Field, FoldList, inputStyle, SectionHeader, SegmentedControl, useConfirm } from "../../components/ui";
+import { SearchSelect } from "../../components/ui/SearchSelect";
 import { RecordNotes } from "../../components/record/RecordNotes";
 import { DocumentShell } from "../../components/document/DocumentShell";
 import { BackToListLink } from "../procurement/BackToListLink";
@@ -365,7 +356,6 @@ const COPY = {
   preferred: ["Preferred", "首选"],
   edit: ["Edit", "编辑"],
   submitForApproval: ["Submit for approval", "提交审批"],
-  backToRequest: ["Back to the purchase request", "返回采购申请"],
   rejectTitle: ["Reject this purchase request?", "驳回该采购申请？"],
   rejectBody: ["It will not be approved or turned into a purchase order.", "该申请将不会被批准，也不会生成采购订单。"],
   rejectReason: ["Why is it rejected?", "驳回原因"],
@@ -411,7 +401,13 @@ const COPY = {
   more: ["More", "更多"],
   copyToNew: ["Copy to new request", "复制为新申请"],
   // L1-31: the item field's label in both languages.
-  skuOrOther: ["SKU / other", "SKU / 其他"],
+  findItem: ["Search by SKU or name", "按 SKU 或名称搜索"],
+  chooseItem: ["Choose an item", "选择物料"],
+  inCatalog: ["Catalog item", "目录物料"],
+  notInCatalog: ["Not in the catalog", "非目录物料"],
+  byQuantity: ["By quantity", "按数量"],
+  byAmount: ["By amount", "按金额"],
+  quantityIn: ["Quantity ({unit})", "数量（{unit}）"],
 } as const;
 const request = <T,>(url: string, method = "GET", body?: unknown) =>
   apiJson<T>(url, {
@@ -616,6 +612,15 @@ export default function CanonicalProcurementPanel({
   const followLineDate = (day: string) => {
     if (/^\d{4}-\d{2}-\d{2}$/.test(day)) setDefaultDate(day);
   };
+  // The person's own default date goes to the lines that have none or still
+  // follow it, and a supplier's lead time does not move it.
+  const dateChosen = useRef(false);
+  const chooseDefaultDate = (day: string) => {
+    dateChosen.current = Boolean(day);
+    setDefaultDate(day);
+    setLines((current) => current.map((line) => ((!line.needByDate || line.needByDate === defaultDate) && !keepsUserDate(line) ? { ...line, needByDate: day } : line)));
+    setErrors((current) => current.filter((error) => error.field !== "defaultNeedByDate" && !/^lines\.\d+\.needByDate$/.test(error.field || "")));
+  };
   // The request line a prefill plan fills for an item: the item's own
   // snapshot and the plan's values (one line, or each of several).
   const lineFromPlan = (item: Item, itemId: string, plan: ReturnType<typeof planPurchaseRequestPrefill>): Line => ({
@@ -782,7 +787,7 @@ export default function CanonicalProcurementPanel({
     if (supplier?.leadTimeDays === null || supplier?.leadTimeDays === undefined || !Number.isInteger(days) || days < 0) return;
     const leadDate = addCalendarDays(today(timezone), days);
     setLines((current) =>
-      current.map((line, i) => (i === index && line.needByDate === defaultDate && !keepsUserDate(line) ? { ...line, needByDate: leadDate } : line)),
+      current.map((line, i) => (i === index && !(dateChosen.current && line.needByDate) && line.needByDate === defaultDate && !keepsUserDate(line) ? { ...line, needByDate: leadDate } : line)),
     );
   };
   // The date the user named in a request the assistant filled in.
@@ -883,6 +888,10 @@ export default function CanonicalProcurementPanel({
       const match = OVERRIDE_FIELD.exec(error.field || "");
       return match && Number(match[1]) === index ? [[match[2], error.code || (match[2] === "note" ? "NOTE_LENGTH" : "REASON_REQUIRED")]] : [];
     })) as { reasonCode?: string; note?: string };
+  const itemOptions = useMemo(
+    () => items.map((item) => ({ value: item.itemId || item.id || "", label: item.sku || "", detail: item.itemName || item.name || "", chosen: [item.sku, item.itemName || item.name].filter(Boolean).join(" · ") })),
+    [items],
+  );
   const total = useMemo(
     () =>
       lines.reduce(
@@ -898,7 +907,12 @@ export default function CanonicalProcurementPanel({
   const reset = () => {
     setEditing(null);
     setPrefills([]);
-    setLines([makeLine(defaultDate)]);
+    // A new form starts afresh, not with what the last request had.
+    dateChosen.current = false;
+    setDepartmentId("operations");
+    setCurrency(workspaceCurrency);
+    setDefaultDate("");
+    setLines([makeLine("")]);
     setErrors([]);
   };
   const openNewForm = () => {
@@ -1216,6 +1230,7 @@ export default function CanonicalProcurementPanel({
     setDepartmentId(pr.departmentId);
     setCurrency(pr.defaultCurrency || "");
     setDefaultDate(pr.defaultNeedByDate || "");
+    dateChosen.current = Boolean(pr.defaultNeedByDate);
     setLines(
       pr.lines.map((l) => ({
         ...l,
@@ -1649,21 +1664,12 @@ export default function CanonicalProcurementPanel({
       <FocusFirstField />
       <FormHeader
         title={editing ? `${copy("编辑采购申请")} ${numberOf(editing)}` : copy("新建采购申请")}
-        back={{ label: editingSelected ? tr("backToRequest") : copy("返回采购申请列表"), onClick: closeForm }}
       >
         {prefill && !editing ? <PrefillBanner origin={prefill.origin} intent={prefill.intent} /> : null}
       </FormHeader>
 
       <FormSection title={tr("requestDetails")} quiet>
-        <div className={formGridClass}>
-          <Field label={copy("申请人")}>
-            <input
-              aria-label={copy("申请人")}
-              readOnly
-              value={signedInName() || copy("由服务端当前用户确定")}
-              style={{ ...inputStyle, background: A.gray6, color: A.sub }}
-            />
-          </Field>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label={copy("部门")}>
             <select
               aria-label={copy("部门")}
@@ -1690,24 +1696,22 @@ export default function CanonicalProcurementPanel({
               aria-label={copy("默认需求日期")}
               type="date"
               value={defaultDate}
-              onChange={(e) => { setDefaultDate(e.target.value); clearFieldErrors(["defaultNeedByDate"]); }}
+              onChange={(e) => chooseDefaultDate(e.target.value)}
               style={inputStyle}
             />
           </Field>
         </div>
       </FormSection>
 
-      <FormSection
-        title={tr("lines")}
-        right={<span className="text-sm font-semibold tabular-nums" style={{ color: A.label }}>{copy("预计总额")} {amount(total, currency)}</span>}
-      >
+      <FormSection title={tr("lines")}>
         <div className="space-y-3">
           {lines.map((line, index) => (
             <FormLineCard
               key={line.lineId}
               label={`${copy("采购行")} ${index + 1}`}
               only={lines.length < 2}
-              aside={<>{tr("lineAmount")} <strong style={{ color: A.label }}>{amount(lineAmountOf(line), line.currency || currency)}</strong></>}
+              // One line's amount is the total under it.
+              aside={lines.length > 1 ? <>{tr("lineAmount")} <strong style={{ color: A.label }}>{amount(lineAmountOf(line), line.currency || currency)}</strong></> : undefined}
               remove={{
                 label: `${copy("删除采购行")} ${index + 1}`,
                 disabled: lines.length < 2,
@@ -1726,78 +1730,55 @@ export default function CanonicalProcurementPanel({
                 },
               }}
             >
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-                <Field label={copy("采购类型")}>
-                  <select
-                    value={line.sourceType}
-                    onChange={(e) => {
-                      const sourceType = e.target.value as Line["sourceType"];
-                      patchLine(index, {
-                        ...makeLine(defaultDate),
-                        lineId: line.lineId,
-                        sourceType,
-                        currency,
-                      });
-                    }}
-                    style={inputStyle}
-                  >
-                    <option value="catalog_item">{copy("目录物料")}</option>
-                    <option value="non_catalog_item">{copy("其他（非目录物料）")}</option>
-                  </select>
-                </Field>
-                <Field label={copy("计价方式")}>
-                  <select
-                    value={line.lineBasis}
-                    onChange={(e) =>
-                      patchLine(index, {
-                        lineBasis: e.target.value as Line["lineBasis"],
-                        quantity: "",
-                        estimatedUnitPrice: "",
-                        estimatedAmount: "",
-                      })
-                    }
-                    style={inputStyle}
-                  >
-                    <option value="quantity">{copy("数量型")}</option>
-                    <option value="amount">{copy("金额 / 服务型")}</option>
-                  </select>
-                </Field>
-                <div className="sm:col-span-1 xl:col-span-2">
-                  <Field label={tr("skuOrOther")} required={line.sourceType === "catalog_item"} error={line.sourceType === "catalog_item" ? lineError(index, "itemId") : null}>
-                    {line.sourceType === "catalog_item" ? (
-                      <select
-                        aria-label={`SKU ${index + 1}`}
+              <div className="mb-3 flex flex-wrap gap-2">
+                <SegmentedControl
+                  value={line.sourceType}
+                  options={[{ value: "catalog_item", label: tr("inCatalog") }, { value: "non_catalog_item", label: tr("notInCatalog") }]}
+                  onChange={(value) => {
+                    if (value !== line.sourceType) patchLine(index, { ...makeLine(defaultDate), lineId: line.lineId, sourceType: value as Line["sourceType"], currency });
+                  }}
+                />
+                <SegmentedControl
+                  value={line.lineBasis}
+                  options={[{ value: "quantity", label: tr("byQuantity") }, { value: "amount", label: tr("byAmount") }]}
+                  onChange={(value) => {
+                    if (value !== line.lineBasis) patchLine(index, { lineBasis: value as Line["lineBasis"], quantity: "", estimatedUnitPrice: "", estimatedAmount: "" });
+                  }}
+                />
+              </div>
+              <div className={formGridClass}>
+                <div className="lg:col-span-2">
+                  {line.sourceType === "catalog_item" ? (
+                    <>
+                      <SearchSelect
+                        label={tr("item")}
+                        ariaLabel={`${tr("item")} ${index + 1}`}
+                        placeholder={tr("findItem")}
+                        empty={tr("chooseItem")}
                         value={line.itemId || ""}
-                        onChange={(e) => selectItem(index, e.target.value)}
+                        options={itemOptions}
+                        // An item no longer purchasable still shows on the request that has it.
+                        current={line.itemId ? { value: line.itemId, label: line.sku || "", detail: line.itemNameSnapshot, chosen: [line.sku, line.itemNameSnapshot].filter(Boolean).join(" · ") } : null}
+                        onChange={(option) => void selectItem(index, option?.value || "")}
+                        required
+                        error={lineError(index, "itemId") || lineError(index, "itemNameSnapshot") || undefined}
+                        hint={line.specificationSnapshot || undefined}
+                      />
+                      {prefillChip(line, "itemId")}
+                    </>
+                  ) : (
+                    <Field label={copy("物料名称 / 描述")} required error={lineError(index, "itemNameSnapshot")}>
+                      <input
+                        aria-label={`${copy("物料名称 / 描述")} ${index + 1}`}
+                        value={line.itemNameSnapshot}
+                        onChange={(e) => patchLine(index, { itemNameSnapshot: e.target.value })}
                         style={inputStyle}
-                      >
-                        <option value="">{copy("搜索或选择 SKU")}</option>
-                        {items.map((i) => (
-                          <option key={i.itemId || i.id} value={i.itemId || i.id}>
-                            {i.sku} · {i.itemName || i.name}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input readOnly value={copy("非目录")} style={{ ...inputStyle, background: A.gray6, color: A.sub }} />
-                    )}
-                    {prefillChip(line, "itemId")}
-                  </Field>
+                      />
+                      {prefillChip(line, "itemNameSnapshot")}
+                    </Field>
+                  )}
                 </div>
-                <div className="sm:col-span-3 xl:col-span-2">
-                  <Field label={copy("物料名称 / 描述")} required={line.sourceType === "non_catalog_item"} error={lineError(index, "itemNameSnapshot")}>
-                    <input
-                      readOnly={line.sourceType === "catalog_item"}
-                      value={line.itemNameSnapshot}
-                      onChange={(e) =>
-                        patchLine(index, { itemNameSnapshot: e.target.value })
-                      }
-                      style={line.sourceType === "catalog_item" ? { ...inputStyle, background: A.gray6 } : inputStyle}
-                    />
-                    {prefillChip(line, "itemNameSnapshot")}
-                  </Field>
-                </div>
-                <div className="sm:col-span-3 xl:col-span-2">
+                <div className="lg:col-span-2">
                   <Field label={tr("supplier")} required error={lineError(index, "supplierId")}>
                     <select
                       aria-label={`${tr("supplier")} ${index + 1}`}
@@ -1858,40 +1839,33 @@ export default function CanonicalProcurementPanel({
                       )}
                   </Field>
                 </div>
-                <div className="sm:col-span-1 xl:col-span-2">
-                  <Field label={copy("品类")}>
-                    {line.sourceType === "catalog_item" ? <input readOnly value={line.commodityId} style={{ ...inputStyle, background: A.gray6 }} /> : <select value={line.commodityId} onChange={(e) => patchLine(index, { commodityId: e.target.value })} style={inputStyle}><option value="">{copy("选择品类")}</option>{commodities.map((option) => <option key={option.id} value={option.id}>{copy(option.label)}</option>)}</select>}
-                  </Field>
-                </div>
-                <div className="sm:col-span-2 xl:col-span-2">
-                  <Field label={copy("规格")}>
-                    <input
-                      readOnly={line.sourceType === "catalog_item"}
-                      value={line.specificationSnapshot}
-                      onChange={(e) =>
-                        patchLine(index, {
-                          specificationSnapshot: e.target.value,
-                        })
-                      }
-                      style={line.sourceType === "catalog_item" ? { ...inputStyle, background: A.gray6 } : inputStyle}
-                    />
-                  </Field>
-                </div>
-                {line.lineBasis === "quantity" && (
+                {line.sourceType === "non_catalog_item" && (
                   <>
-                    <Field label={copy("单位")} required={line.sourceType === "non_catalog_item"} error={line.sourceType === "non_catalog_item" ? lineError(index, "unitSnapshot") : null}>
-                      {/* The item's unit in the interface language ("件" for pcs); the stored code stays. */}
-                      {line.sourceType === "catalog_item" ? <input readOnly value={line.unitSnapshot ? unitLabel(line.unitSnapshot, language) : ""} data-testid="pr-line-unit" style={{ ...inputStyle, background: A.gray6 }} /> : <select value={line.unitSnapshot || ""} onChange={(e) => patchLine(index, { unitSnapshot: e.target.value })} style={inputStyle}><option value="">{copy("选择单位")}</option>{units.map((option) => <option key={option.id} value={option.id}>{copy(option.label)}</option>)}</select>}
-                      {prefillChip(line, "unitSnapshot")}
+                    <Field label={copy("品类")}>
+                      <select value={line.commodityId} onChange={(e) => patchLine(index, { commodityId: e.target.value })} style={inputStyle}><option value="">{copy("选择品类")}</option>{commodities.map((option) => <option key={option.id} value={option.id}>{copy(option.label)}</option>)}</select>
                     </Field>
-                    <Field label={copy("数量")} required error={lineError(index, "quantity")}>
+                    <div className={line.lineBasis === "quantity" ? "lg:col-span-2" : "lg:col-span-3"}>
+                      <Field label={copy("规格")}>
+                        <input value={line.specificationSnapshot} onChange={(e) => patchLine(index, { specificationSnapshot: e.target.value })} style={inputStyle} />
+                      </Field>
+                    </div>
+                    {line.lineBasis === "quantity" && (
+                      <Field label={copy("单位")} required error={lineError(index, "unitSnapshot")}>
+                        <select value={line.unitSnapshot || ""} onChange={(e) => patchLine(index, { unitSnapshot: e.target.value })} style={inputStyle}><option value="">{copy("选择单位")}</option>{units.map((option) => <option key={option.id} value={option.id}>{copy(option.label)}</option>)}</select>
+                        {prefillChip(line, "unitSnapshot")}
+                      </Field>
+                    )}
+                  </>
+                )}
+                {line.lineBasis === "quantity" ? (
+                  <>
+                    {/* The item's unit in the interface language ("件" for pcs); the stored code stays. */}
+                    <Field label={line.sourceType === "catalog_item" && line.unitSnapshot ? tr("quantityIn").replace("{unit}", unitLabel(line.unitSnapshot, language)) : copy("数量")} required error={lineError(index, "quantity")}>
                       <input
                         type="number"
                         min="0"
                         value={line.quantity}
-                        onChange={(e) =>
-                          patchLine(index, { quantity: e.target.value })
-                        }
+                        onChange={(e) => patchLine(index, { quantity: e.target.value })}
                         style={inputStyle}
                       />
                       {prefillChip(line, "quantity")}
@@ -1901,7 +1875,6 @@ export default function CanonicalProcurementPanel({
                         aria-label={`${copy("预计单价")} ${index + 1}`}
                         type="number"
                         min="0"
-                        placeholder={copy("请输入")}
                         value={line.estimatedUnitPrice}
                         onChange={(e) =>
                           patchLine(index, {
@@ -1913,41 +1886,19 @@ export default function CanonicalProcurementPanel({
                       {prefillChip(line, "estimatedUnitPrice")}
                     </Field>
                   </>
-                )}
-                {line.lineBasis === "amount" && (
-                  <div className="sm:col-span-3 xl:col-span-3">
-                    <Field label={copy("预计总金额")} required error={lineError(index, "estimatedAmount")}>
-                      <input
-                        type="number"
-                        min="0"
-                        value={line.estimatedAmount}
-                        onChange={(e) =>
-                          patchLine(index, { estimatedAmount: e.target.value })
-                        }
-                        style={inputStyle}
-                      />
-                    </Field>
-                  </div>
-                )}
-                <div className="sm:col-span-2 xl:col-span-2">
-                  <Field label={copy("目标仓库或服务地点")}>
-                    <select
-                      value={line.targetWarehouseId}
+                ) : (
+                  <Field label={copy("预计总金额")} required error={lineError(index, "estimatedAmount")}>
+                    <input
+                      type="number"
+                      min="0"
+                      value={line.estimatedAmount}
                       onChange={(e) =>
-                        patchLine(index, { targetWarehouseId: e.target.value })
+                        patchLine(index, { estimatedAmount: e.target.value })
                       }
                       style={inputStyle}
-                    >
-                      <option value="">{copy("选择地点")}</option>
-                      {warehouses.map((w) => (
-                        <option key={w.id} value={w.id}>
-                          {w.label}
-                        </option>
-                      ))}
-                    </select>
-                    {prefillChip(line, "targetWarehouseId")}
+                    />
                   </Field>
-                </div>
+                )}
                 <Field label={copy("需求日期")} required error={lineError(index, "needByDate")}>
                   <input
                     type="date"
@@ -1958,6 +1909,23 @@ export default function CanonicalProcurementPanel({
                     style={inputStyle}
                   />
                   {prefillChip(line, "needByDate")}
+                </Field>
+                <Field label={copy("目标仓库或服务地点")}>
+                  <select
+                    value={line.targetWarehouseId}
+                    onChange={(e) =>
+                      patchLine(index, { targetWarehouseId: e.target.value })
+                    }
+                    style={inputStyle}
+                  >
+                    <option value="">{copy("选择地点")}</option>
+                    {warehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.label}
+                      </option>
+                    ))}
+                  </select>
+                  {prefillChip(line, "targetWarehouseId")}
                 </Field>
               </div>
               {/* Earlier PO prices for the item, beside the estimated unit price. Display only. */}
@@ -1974,7 +1942,9 @@ export default function CanonicalProcurementPanel({
                     onChange={(e) =>
                       patchLine(index, { internalLineComment: e.target.value })
                     }
-                    rows={2}
+                    // One line that grows with what is typed.
+                    rows={1}
+                    className="field-sizing-content"
                     style={{ ...inputStyle, resize: "vertical" }}
                   />
                   {prefillChip(line, "internalLineComment")}
@@ -1990,8 +1960,7 @@ export default function CanonicalProcurementPanel({
             className={listButtonClass.secondary}
           >
             <Plus size={13} />{copy("新增采购行")}</button>
-          <strong className="text-sm tabular-nums" style={{ color: A.label }}>{copy("预计总额")} {amount(total, currency)}
-          </strong>
+          {total > 0 && <strong className="text-sm tabular-nums" style={{ color: A.label }} data-testid="purchase-request-total">{copy("预计总额")} {amount(total, currency)}</strong>}
         </div>
       </FormSection>
 
