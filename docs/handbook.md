@@ -306,9 +306,9 @@ On a phone, rows become cards and the extra filters fold behind **Filters**.
 **Today** lists what is **Waiting for your decision**, each with the next step
 FlowChain prepared. Nothing is created or sent until you click:
 - **An item to reorder:** a purchase request with its supplier and quantity (section 6). **Review and create the request** opens it filled in.
-- **An overdue purchase order:** a follow-up to the supplier with the lines still to receive. **Copy and mark chased** copies the text. When the review policy allows supplier email, **Review and send** asks you to confirm the text, then the address, and sends it; a research workspace writes it to the local outbox only. An order approved but never issued is not chased: the card says to send the order first.
+- **An overdue purchase order:** a follow-up to the supplier with the lines still to receive. **Copy follow-up** copies the text. When the review policy allows supplier email, **Review and send** asks you to confirm the text, then the address, and sends it; a research workspace writes it to the local outbox only. An order approved but never issued is not chased: the card says to send the order first.
 - **An approved purchase request:** the purchase orders it would become, one line per supplier and currency. Before the second click the card says what it will create, for example "Will create 1 approved purchase order", and lists the lines. **Create the purchase orders** makes them.
-- **A supplier invoice held at the match:** each difference, its likely cause and a next step, with a message to the supplier to copy (**Copy and mark contacted**).
+- **A supplier invoice held at the match:** each difference, its likely cause and a next step, with a message to the supplier to copy (**Copy message**).
 
 **Not now** and **Not needed** set a card aside with a reason. It comes back by
 itself when its condition changes materially.
