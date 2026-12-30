@@ -9,7 +9,6 @@ import { LinkList } from "../../components/ui/LinkList";
 import { isTranslationKey, useI18n } from "../../i18n/I18n";
 import AuthorizationWorkbench from "./AuthorizationWorkbench";
 import DocumentTemplateSettings from "./DocumentTemplateSettings";
-import SupplierReplyExport from "./SupplierReplyExport";
 import WarehouseAccess from "./WarehouseAccess";
 import WarehouseMaster from "./WarehouseMaster";
 import { roleDisplayName } from "../../../shared/roles.mjs";
@@ -157,12 +156,10 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   const canReadUsers = permissions.has("settings.users.read");
   const canManageUsers = permissions.has("settings.users.manage");
   const canReadDiagnostics = permissions.has("settings.diagnostics.read");
-  // The supplier reply export needs both: it carries order numbers and SKUs.
-  const canExportSupplierReplies = permissions.has("settings.export.read") && permissions.has("procurement.purchase_order.read");
   // Default role templates are shown in the interface language; a renamed or
   // custom role keeps the name the workspace gave it.
   const roleName = (role: AssignedRole) => roleDisplayName(role, language);
-  const diagnosticWord = (kind: "overall" | "status" | "check", code: string) => {
+  const diagnosticWord = (kind: "status" | "check", code: string) => {
     const key = `settings.diagnostics.${kind}.${code}`;
     return isTranslationKey(key) ? t(key) : code.replace(/_/g, " ");
   };
@@ -300,24 +297,29 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   // effective permissions, not the legacy profile role.
   if (view === "roles") return <AuthorizationWorkbench />;
 
-  // What is still to set up, each line opening the page that settles it, then
-  // the server's own checks, what needs attention first.
+  // One list: what the reader still has to set up and the server's own checks,
+  // what needs attention first. A line opens the page that settles it.
   if (view === "readiness") {
-    const setup = [
-      { key: "profile", to: "/app/settings/profile", title: t("settings.profileSection"), ok: Boolean(profile.profileCompletedAt) },
-      { key: "company", to: "/app/settings/company", title: t("settings.workspaceSection"), ok: Boolean(workspace.workspaceCompletedAt) },
-      { key: "warehouse-access", to: "/app/settings/warehouse-access", title: t("settings.accessSection"), ok: ownWarehouseIds.size > 0 },
+    const pages: Record<string, string | undefined> = {
+      workspace: "/app/settings/company",
+      warehouses: "/app/settings/warehouse-access",
+      users: canReadUsers ? "/app/settings/roles" : undefined,
+      warehouse_scopes: canReadUsers ? "/app/settings/warehouse-access" : undefined,
+      imports: "/app/master-data/import",
+    };
+    // Until the server's checks arrive, the workspace profile is read from the page's own copy.
+    const checks = diagnostics?.checks || [{ id: "workspace", status: workspace.workspaceCompletedAt ? "pass" : "warn", detail: "" }];
+    const lines = [
+      { key: "profile", to: "/app/settings/profile", title: t("settings.profile"), detail: undefined, status: profile.profileCompletedAt ? "pass" : "warn" },
+      { key: "own-warehouses", to: "/app/settings/warehouse-access", title: language === "en-US" ? "My warehouse access" : "我的仓库权限", detail: undefined, status: ownWarehouseIds.size > 0 ? "pass" : "warn" },
+      // The workspace profile's detail only repeats its status.
+      ...checks.map(check => ({ key: check.id, to: pages[check.id], title: diagnosticWord("check", check.id), detail: check.detail && check.id !== "workspace" ? diagnosticDetail(check.detail, language) : undefined, status: check.status })),
     ];
     const tone = (status: string) => status === "pass" ? A.green : status === "fail" ? A.red : A.orange;
     const rank = (status: string) => status === "fail" ? 0 : status === "pass" ? 2 : 1;
     return <div className="space-y-4" data-testid="workspace-settings-readiness">
       {notice && <div role="status" className="rounded-lg bg-slate-50 p-3 text-sm">{notice}</div>}
-      <Card className="p-1.5"><LinkList testId="readiness-setup" items={setup.map(({ ok, ...item }) => ({ ...item, dot: ok ? A.green : A.orange, end: <span style={{ color: ok ? A.sub : A.orange }}>{ok ? t("settings.ready") : t("settings.needsSetup")}</span> }))} /></Card>
-      {canReadDiagnostics && diagnostics && <Card className="p-1.5" data-testid="admin-diagnostics">
-        <div className="flex items-baseline justify-between gap-3 px-3 pb-1 pt-2" title={formatDateTime(diagnostics.generatedAt)}><h2 className="text-[15px] font-semibold leading-6">{language === "en-US" ? "Workspace checks" : "工作区检查"}</h2><span className="text-xs" style={{ color: tone(diagnostics.overall) }}>{diagnosticWord("overall", diagnostics.overall)}</span></div>
-        <LinkList items={[...diagnostics.checks].sort((a, b) => rank(a.status) - rank(b.status)).map(check => ({ key: check.id, title: diagnosticWord("check", check.id), detail: check.detail ? diagnosticDetail(check.detail, language) : undefined, dot: tone(check.status), end: <span style={{ color: check.status === "pass" ? A.sub : tone(check.status) }}>{diagnosticWord("status", check.status)}</span> }))} />
-      </Card>}
-      {canExportSupplierReplies && <SupplierReplyExport />}
+      <Card className="p-1.5" title={diagnostics ? formatDateTime(diagnostics.generatedAt) : undefined}><LinkList testId="readiness-checks" items={[...lines].sort((a, b) => rank(a.status) - rank(b.status)).map(({ status, ...line }) => ({ ...line, dot: tone(status), end: <span style={{ color: status === "pass" ? A.sub : tone(status) }}>{diagnosticWord("status", status)}</span> }))} /></Card>
     </div>;
   }
 
