@@ -11,6 +11,7 @@ import { listAddress } from "../../components/navigation/usePlaceMemory";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { LinkList } from "../../components/ui/LinkList";
+import { SearchSelect } from "../../components/ui/SearchSelect";
 import { StockRecordPicker } from "./StockRecordPicker";
 import { FormActionBar, FormLineCard, FormPart, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, backLinkClass, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowMenuItemClass, statusToneOf } from "../../components/ui/listLayout";
@@ -636,6 +637,7 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
                 testId={`transfer-line-${n}`}
               >
                 <div className={formGridClass}>
+                  {/* From and to, then what and how many, then the two locations. */}
                   <Field label={copy("来源仓库")} required error={shown[`${at}.sourceWarehouseId`]}>
                     <select
                       aria-label={copy("来源仓库 {n}", { n })}
@@ -649,29 +651,37 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
                       {warehouseOptions}
                     </select>
                   </Field>
-                  <div className="lg:col-span-2">
-                    <Field
-                      label={copy("物料")} required error={shown[`${at}.itemId`]}
-                      hint={line.sourceWarehouseId ? undefined : say("Items with stock in any of your warehouses. Choose the source warehouse to see its own.", "列出你所有仓库中有库存的物料；选择调出仓库后只列该仓库的物料。")}
+                  <Field label={copy("目标仓库")} required error={shown[`${at}.destinationWarehouseId`]}>
+                    <select
+                      aria-label={copy("目标仓库 {n}", { n })}
+                      style={inputStyle}
+                      value={line.destinationWarehouseId}
+                      onChange={(event) =>
+                        update(index, { destinationWarehouseId: event.target.value })
+                      }
                     >
-                      <select
-                        aria-label={copy("调拨物料 {n}", { n })}
-                        style={inputStyle}
-                        value={line.itemId}
-                        onChange={(event) =>
-                          update(index, { itemId: event.target.value })
-                        }
-                      >
-                        <option value="">
-                          {items.length ? copy("请选择") : say("No stock to move in this warehouse", "此仓库没有可调拨的库存")}
-                        </option>
-                        {items.map(({ item, available }) => (
-                          <option key={item.id} value={item.id}>
-                            {item.sku} · {item.name} · {say(`${quantityText(available.units, available.unit)} available`, `可用 ${quantityText(available.units, available.unit)}`)}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
+                      <option value="">{copy("请选择")}</option>
+                      {warehouseOptions}
+                    </select>
+                  </Field>
+                  <div className="lg:col-span-2">
+                    <SearchSelect
+                      label={copy("物料")}
+                      ariaLabel={copy("调拨物料 {n}", { n })}
+                      placeholder={items.length ? say("Search by SKU or item name", "按 SKU 或物料名称搜索") : say("No stock to move in this warehouse", "此仓库没有可调拨的库存")}
+                      empty={items.length ? copy("请选择") : say("No stock to move in this warehouse", "此仓库没有可调拨的库存")}
+                      value={line.itemId}
+                      options={items.map(({ item, available }) => ({
+                        value: item.id,
+                        label: item.sku,
+                        detail: `${item.name} · ${say(`${quantityText(available.units, available.unit)} available`, `可用 ${quantityText(available.units, available.unit)}`)}`,
+                        chosen: `${item.sku} · ${item.name}`,
+                      }))}
+                      onChange={(option) => update(index, { itemId: option?.value || "" })}
+                      required
+                      error={shown[`${at}.itemId`]}
+                      hint={line.sourceWarehouseId ? undefined : say("Items with stock in any of your warehouses. Choose the source warehouse to see its own.", "列出你所有仓库中有库存的物料；选择调出仓库后只列该仓库的物料。")}
+                    />
                   </div>
                   <Field
                     label={copy("数量")} required error={shown[`${at}.quantity`]}
@@ -706,19 +716,6 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
                           {row.location || say("No location", "无库位")} · {say(`${quantityText(row.availableQuantity, row.unit)} available`, `可用 ${quantityText(row.availableQuantity, row.unit)}`)}
                         </option>
                       ))}
-                    </select>
-                  </Field>
-                  <Field label={copy("目标仓库")} required error={shown[`${at}.destinationWarehouseId`]}>
-                    <select
-                      aria-label={copy("目标仓库 {n}", { n })}
-                      style={inputStyle}
-                      value={line.destinationWarehouseId}
-                      onChange={(event) =>
-                        update(index, { destinationWarehouseId: event.target.value })
-                      }
-                    >
-                      <option value="">{copy("请选择")}</option>
-                      {warehouseOptions}
                     </select>
                   </Field>
                   <Field label={copy("目标库位")} error={shown[`${at}.destinationLocation`]}>
@@ -1192,48 +1189,40 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
                   )}
                   {line.mode === "existing" ? (
                     <div className="sm:col-span-2 sm:col-start-1 lg:col-span-3">
-                      <Field label={copy("库存余额")} required error={shown[`${at}.inventoryBalanceId`]}>
-                        <select
-                          aria-label={copy("调整余额 {n}", { n })}
-                          style={inputStyle}
-                          value={line.inventoryBalanceId}
-                          onChange={(event) =>
-                            update(index, { inventoryBalanceId: event.target.value })
-                          }
-                        >
-                          <option value="">{copy("请选择")}</option>
-                          {entry.balances
-                            .filter((row) => row.canOperate)
-                            .map((row) => (
-                              <option key={row.id} value={row.id}>
-                                {row.sku} · {warehouseName(row.warehouseId)} · {row.location} ·{" "}
-                                {quantityText(row.onHandQuantity, row.unit)}
-                              </option>
-                            ))}
-                        </select>
-                      </Field>
+                      <SearchSelect
+                        label={copy("库存余额")}
+                        ariaLabel={copy("调整余额 {n}", { n })}
+                        placeholder={say("Search by SKU, item name or location", "按 SKU、物料名称或库位搜索")}
+                        empty={copy("请选择")}
+                        value={line.inventoryBalanceId}
+                        options={entry.balances.filter((row) => row.canOperate).map((row) => {
+                          const place = [row.itemName, operateWarehouses.length > 1 && warehouseName(row.warehouseId), row.location].filter(Boolean).join(" · ");
+                          return { value: row.id, label: row.sku, detail: `${place} · ${quantityText(row.onHandQuantity, row.unit)}`, chosen: `${row.sku} · ${place}` };
+                        })}
+                        onChange={(option) => update(index, { inventoryBalanceId: option?.value || "" })}
+                        required
+                        error={shown[`${at}.inventoryBalanceId`]}
+                      />
                     </div>
                   ) : (
                     <>
                       <div className="sm:col-start-1">
-                        <Field label={copy("物料")} required error={shown[`${at}.itemId`]}>
-                          <select
-                            aria-label={copy("Adjustment item {n}", { n })}
-                            style={inputStyle}
-                            value={line.itemId}
-                            onChange={(event) =>
-                              update(index, { itemId: event.target.value })
-                            }
-                          >
-                            <option value="">{copy("请选择")}</option>
-                            {entry.items.map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.sku} · {item.name}
-                                {item.unit ? ` · ${unitLabel(item.unit, language)}` : ""}
-                              </option>
-                            ))}
-                          </select>
-                        </Field>
+                        <SearchSelect
+                          label={copy("物料")}
+                          ariaLabel={copy("Adjustment item {n}", { n })}
+                          placeholder={say("Search by SKU or item name", "按 SKU 或物料名称搜索")}
+                          empty={copy("请选择")}
+                          value={line.itemId}
+                          options={entry.items.map((item) => ({
+                            value: item.id,
+                            label: item.sku,
+                            detail: [item.name, item.unit && unitLabel(item.unit, language)].filter(Boolean).join(" · "),
+                            chosen: `${item.sku} · ${item.name}`,
+                          }))}
+                          onChange={(option) => update(index, { itemId: option?.value || "" })}
+                          required
+                          error={shown[`${at}.itemId`]}
+                        />
                       </div>
                       <Field label={copy("仓库")} required error={shown[`${at}.warehouseId`]}>
                         <select

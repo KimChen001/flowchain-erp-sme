@@ -63,7 +63,7 @@ test('the supplier invoice form marks what the server refuses a bill without and
   const invoice = read(FORMS[3])
   // buildSupplierInvoicePlan: supplier, invoice number, invoice date and due date.
   for (const key of ['supplier', 'number', 'invoiceDate', 'dueDate']) {
-    assert.match(invoice, new RegExp(`required error=\\{problems\\.header\\.${key}\\}`), key)
+    assert.match(invoice, new RegExp(`required\\s+error=\\{problems\\.header\\.${key}\\}`), key)
   }
   // One action: Save runs the server's plan, then creates the draft. A
   // missing field never disables it; only a workspace without finance does.

@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { A, Field, inputStyle } from "../../../components/ui";
+import { SearchSelect } from "../../../components/ui/SearchSelect";
+import type { SearchOption } from "../../../components/ui/searchOptions";
 import { FieldError, FormActionBar, FormHeader, FormPart, FormSection, focusFirstInvalid, formGridClass, invalidProps } from "../../../components/ui/formLayout";
 import { listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef } from "../../../components/ui/listLayout";
 import { tableBodyTextClass, tableScrollClass, tdClass, tdIdClass, tdNumericRightClass, thClass, thRightClass } from "../../../components/ui/workbenchTable";
@@ -9,7 +11,7 @@ import { apiJson } from "../../../lib/api-client";
 import { createSecureClientMutationId } from "../../../lib/client-id";
 import { useReturnsCopy } from "../returnsCopy";
 import {
-  BackLink, LoadError, Loading, RETURN_REASONS, ReadOnly, enabled, failureLines, isPositive, returnRequestPath, returnCommand, useReturnFormat,
+  LoadError, Loading, RETURN_REASONS, ReadOnly, enabled, failureLines, isPositive, returnRequestPath, returnCommand, useReturnFormat,
   type Capability, type Failure, type ReturnKind,
 } from "./returnsKit";
 
@@ -22,9 +24,14 @@ type SourceLine = { id: string; sku: string; itemName: string; quantity: string;
 type SourceDocument = { id: string; documentNumber: string; contextDocumentType: string; contextDocumentId: string; partnerName?: string; postedAt?: string | null; lines: SourceLine[] };
 type EntryData = {
   capabilities: Record<string, Capability>;
-  sources: Record<ReturnKind, SourceDocument[]>;
   availableActions: { createCustomerReturn: boolean; createSupplierReturn: boolean };
 };
+
+// A shipment or receipt the search finds; its lines come once it is chosen.
+type FoundSource = { id: string; documentNumber: string; orderNumber?: string | null; partnerName?: string | null; postedAt?: string | null };
+
+const readSource = (type: ReturnKind, id: string) =>
+  apiJson<EntryData & { sources: Record<ReturnKind, SourceDocument[]> }>(`/api/returns/entry-data?${new URLSearchParams({ [type === "supplier_return" ? "receipt" : "shipment"]: id })}`);
 
 const errorId = (lineId: string) => `return-line-${lineId}-error`;
 
@@ -39,7 +46,8 @@ export default function ReturnCreate() {
   const [entry, setEntry] = useState<EntryData | null>(null);
   const [loadError, setLoadError] = useState<Failure | null>(null);
   const [returnType, setReturnType] = useState<ReturnKind>(receipt || params.get("type") === "supplier_return" ? "supplier_return" : "customer_return");
-  const [sourceId, setSourceId] = useState(receipt || shipment);
+  const [picked, setPicked] = useState<SearchOption | null>(null);
+  const [source, setSource] = useState<SourceDocument | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [reasonCode, setReasonCode] = useState("");
   const [note, setNote] = useState("");
@@ -55,18 +63,53 @@ export default function ReturnCreate() {
 
   const load = () => {
     setLoadError(null);
-    const query = receipt ? `?receipt=${encodeURIComponent(receipt)}` : shipment ? `?shipment=${encodeURIComponent(shipment)}` : "";
-    apiJson<EntryData>(`/api/returns/entry-data${query}`).then(setEntry).catch((reason) => setLoadError({ reason, fallback: "Could not load the receipts and shipments" }));
+    const kind: ReturnKind = receipt ? "supplier_return" : "customer_return";
+    const asked = receipt || shipment
+      ? readSource(kind, receipt || shipment).then((answer) => { setSource(answer.sources[kind][0] || null); setEntry(answer); })
+      : apiJson<EntryData>(`/api/returns/entry-data?type=${kind}`).then(setEntry);
+    asked.catch((reason) => setLoadError({ reason, fallback: "Could not load the receipts and shipments" }));
   };
   useEffect(load, [receipt, shipment]);
+
+  // Every posted shipment or receipt with something left to send back, the
+  // newest first, searched as it is typed.
+  const day = useRef(format.day);
+  day.current = format.day;
+  const find = useCallback(async (text: string) => {
+    const answer = await apiJson<{ sources: FoundSource[]; more: boolean }>(`/api/returns/entry-data?${new URLSearchParams({ type: returnType, ...(text ? { q: text } : {}) })}`);
+    return {
+      options: answer.sources.map((row): SearchOption => ({
+        value: row.id,
+        label: row.documentNumber,
+        detail: [row.orderNumber, row.partnerName, day.current(row.postedAt)].filter(Boolean).join(" · "),
+        chosen: [row.documentNumber, row.partnerName].filter(Boolean).join(" · "),
+      })),
+      more: answer.more,
+    };
+  }, [returnType]);
+  const pickedId = useRef("");
+  const pick = (option: SearchOption | null) => {
+    pickedId.current = option?.value || "";
+    setPicked(option);
+    setSource(null);
+    setQuantities({});
+    setFailure(null);
+    if (!option) return;
+    readSource(returnType, option.value)
+      .then((answer) => {
+        if (pickedId.current !== option.value) return;
+        const read = answer.sources[returnType][0] || null;
+        setSource(read);
+        if (!read) setPicked(null);
+      })
+      .catch((reason) => { if (pickedId.current === option.value) { setPicked(null); setFailure({ reason, fallback: "Could not load the receipts and shipments" }); } });
+  };
 
   if (loadError) return <LoadError failure={loadError} retry={load} />;
   if (!entry) return <Loading />;
 
   const fixedSource = Boolean(receipt || shipment);
   const supplier = returnType === "supplier_return";
-  const sources = entry.sources[returnType] || [];
-  const source = sources.find((row) => row.id === sourceId);
   const canCreate = enabled(entry.capabilities) && (supplier ? entry.availableActions.createSupplierReturn : entry.availableActions.createCustomerReturn);
   const entered = (source?.lines || []).filter((line) => (quantities[line.id] || "").trim());
 
@@ -78,15 +121,13 @@ export default function ReturnCreate() {
     return "";
   };
   const reasonError = checked && !reasonCode ? copy("Choose a reason.") : "";
-  const sourceError = checked && !source ? (supplier ? copy("Choose a receipt.") : copy("Choose a shipment.")) : "";
+  const sourceError = checked && !source && !picked ? (supplier ? copy("Choose a receipt.") : copy("Choose a shipment.")) : "";
   const nothingEntered = checked && source && !entered.length;
 
   const changeType = (value: ReturnKind) => {
     setReturnType(value);
-    setSourceId("");
-    setQuantities({});
+    pick(null);
     setResolution("credit");
-    setFailure(null);
   };
 
   const save = async (submit: boolean) => {
@@ -135,7 +176,6 @@ export default function ReturnCreate() {
 
   return (
     <div className="space-y-4" ref={form} data-testid="return-request-create">
-      <BackLink to="/app/inventory/returns/requests">{copy("Back to returns")}</BackLink>
       <ReadOnly capabilities={entry.capabilities} />
       <FormHeader title={fixedSource ? (supplier ? copy("Return to supplier") : copy("Customer return")) : undefined}>
         <div className={`${fixedSource ? "mt-4 " : ""}${formGridClass}`}>
@@ -147,18 +187,24 @@ export default function ReturnCreate() {
               </select>
             </Field>
           )}
-          <Field label={supplier ? copy("Receipt") : copy("Shipment")} required error={sourceError}>
-            {fixedSource
-              ? <input style={{ ...inputStyle, background: A.gray6 }} readOnly value={source ? `${source.documentNumber} · ${source.partnerName || "—"}` : ""} />
-              : (
-                <select style={inputStyle} value={sourceId} onChange={(event) => { setSourceId(event.target.value); setQuantities({}); setFailure(null); }}>
-                  <option value="">{supplier ? copy("Choose a receipt") : copy("Choose a shipment")}</option>
-                  {sources.filter((row) => row.lines.some((line) => isPositive(line.returnableQuantity))).map((row) => (
-                    <option key={row.id} value={row.id}>{[row.documentNumber, row.partnerName, format.day(row.postedAt)].filter(Boolean).join(" · ")}</option>
-                  ))}
-                </select>
-              )}
-          </Field>
+          {fixedSource ? (
+            <Field label={supplier ? copy("Receipt") : copy("Shipment")} required error={sourceError}>
+              <input style={{ ...inputStyle, background: A.gray6 }} readOnly value={source ? `${source.documentNumber} · ${source.partnerName || "—"}` : ""} />
+            </Field>
+          ) : (
+            <SearchSelect
+              key={returnType}
+              testId="return-source"
+              label={supplier ? copy("Receipt") : copy("Shipment")}
+              placeholder={supplier ? copy("Search by receipt, order, supplier or item") : copy("Search by shipment, order, customer or item")}
+              value={picked?.value || ""}
+              current={picked}
+              search={find}
+              onChange={pick}
+              required
+              error={sourceError}
+            />
+          )}
           <Field label={copy("Reason")} required error={reasonError}>
             <select style={inputStyle} value={reasonCode} onChange={(event) => setReasonCode(event.target.value)}>
               <option value="">{copy("Choose a reason")}</option>
@@ -223,7 +269,8 @@ export default function ReturnCreate() {
       </FormSection></FormPart>
 
       <FormActionBar
-        onCancel={() => navigate(-1)}
+        // Opened from a receipt or a shipment, back to it; opened by its address, to the returns.
+        onCancel={() => (window.history.state?.idx > 0 ? navigate(-1) : navigate("/app/inventory/returns/requests"))}
         draft={{ label: copy("Save as draft"), onClick: () => void save(false), busy: saving === "draft", disabled: !canCreate, testId: "save-return-draft" }}
         submit={{ label: copy("Submit return"), onClick: () => void save(true), busy: saving === "submit", disabled: !canCreate, testId: "submit-return" }}
         message={message}

@@ -11,6 +11,7 @@ import { RowMenu, StatusChip as ToneChip, useActionClass, listButtonClass, listH
 import { listTableCardsRef, tableBodyTextClass, tdClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { typography } from "../../components/ui/typography";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
+import { SearchSelect } from "../../components/ui/SearchSelect";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../lib/api-client";
@@ -147,6 +148,9 @@ export const firstUnbilledReceipt = <R extends { lines: Array<{ purchaseOrderLin
 // The entry form follows the form standard (components/ui/formLayout.tsx).
 // English source copy with its Chinese translation.
 const FORM_COPY: Record<string, [string, string]> = {
+  findSupplier: ["Search by supplier name or code", "按供应商名称或编码搜索"],
+  findOrder: ["Search by order number", "按订单号搜索"],
+  findReceipt: ["Search by receipt, order or supplier", "按收货单、订单或供应商搜索"],
   receiptHint: ["Leave empty if the goods have not arrived yet.", "货物还没到时留空。"],
   details: ["Invoice details", "发票信息"],
   lines: ["Lines to invoice", "开票明细"],
@@ -324,6 +328,12 @@ export function NewSupplierInvoice() {
   const chooseReceipt = (id: string) => {
     const next = receipts.find((row) => row.id === id);
     setReceiptId(id);
+    // The receipt says whose goods they are.
+    const from = next && !supplierId && entry?.suppliers.some((row) => row.id === next.supplierId) ? next.supplierId : "";
+    if (from) {
+      setSupplierId(from);
+      loadSupplierDocuments(from);
+    }
     setLines(next ? receivedQuantities(next) : order ? unbilledQuantities(order) : {});
     changed();
   };
@@ -475,25 +485,41 @@ export function NewSupplierInvoice() {
       {sourceNotice && <Notice>{sourceNotice}</Notice>}
       <FormSection title={tr("details")} quiet>
         <div className={formGridClass}>
-          <Field label={t("finance.supplier")} required error={problems.header.supplier}>
-            <select data-testid="supplier-invoice-supplier" style={inputStyle} value={supplierId} onChange={(event) => { setSupplierId(event.target.value); setPoId(""); setReceiptId(""); setLines({}); changed(); loadSupplierDocuments(event.target.value); }}>
-              <option value="">{t("ai.v2.form.pickSupplier")}</option>
-              {entry.suppliers.map((row) => <option key={row.id} value={row.id}>{row.name}{row.code ? ` · ${row.code}` : ""}</option>)}
-            </select>
-          </Field>
-          <Field label={t("finance.purchaseOrder")} error={problems.header.source}>
-            <select data-testid="supplier-invoice-po" style={inputStyle} value={poId} onChange={(event) => chooseOrder(event.target.value)}>
-              <option value="">{t("finance.anyPurchaseOrder")}</option>
-              {orders.map((row) => <option key={row.id} value={row.id}>{row.number || row.id} · {row.currency}</option>)}
-            </select>
-          </Field>
-          <Field label={t("finance.postedReceipt")} hint={poId && receipts.length && !receiptId ? tr("receiptHint") : undefined}>
-            <select data-testid="supplier-invoice-receipt" style={inputStyle} value={receiptId} onChange={(event) => chooseReceipt(event.target.value)}>
-              {/* "No receipt yet" only when the order has none; with receipts listed, a choice. */}
-              <option value="">{receipts.length ? t("finance.chooseReceipt") : poId ? t("finance.noReceiptYet") : "—"}</option>
-              {receipts.map((row) => <option key={row.id} value={row.id}>{row.documentNumber || row.id} · {documentNumberFor("purchase_order", row.poId, row.poNumber) || "—"}{row.supplierName ? ` · ${row.supplierName}` : ""}</option>)}
-            </select>
-          </Field>
+          <SearchSelect
+            testId="supplier-invoice-supplier"
+            label={t("finance.supplier")}
+            placeholder={tr("findSupplier")}
+            empty={t("ai.v2.form.pickSupplier")}
+            value={supplierId}
+            options={entry.suppliers.map((row) => ({ value: row.id, label: row.name, detail: row.code || undefined }))}
+            onChange={(option) => { const id = option?.value || ""; setSupplierId(id); setPoId(""); setReceiptId(""); setLines({}); changed(); loadSupplierDocuments(id); }}
+            required
+            error={problems.header.supplier}
+          />
+          <SearchSelect
+            testId="supplier-invoice-po"
+            label={t("finance.purchaseOrder")}
+            placeholder={tr("findOrder")}
+            empty={t("finance.anyPurchaseOrder")}
+            value={poId}
+            options={orders.map((row) => ({ value: row.id, label: row.number || row.id, detail: row.currency }))}
+            onChange={(option) => chooseOrder(option?.value || "")}
+            error={problems.header.source}
+          />
+          <SearchSelect
+            testId="supplier-invoice-receipt"
+            label={t("finance.postedReceipt")}
+            placeholder={tr("findReceipt")}
+            // "No receipt yet" only when the order has none; with receipts listed, a choice.
+            empty={receipts.length ? t("finance.chooseReceipt") : poId ? t("finance.noReceiptYet") : "—"}
+            value={receiptId}
+            options={receipts.map((row) => {
+              const label = row.documentNumber || row.id, po = documentNumberFor("purchase_order", row.poId, row.poNumber) || "—";
+              return { value: row.id, label, detail: [po, row.supplierName].filter(Boolean).join(" · "), chosen: `${label} · ${po}` };
+            })}
+            onChange={(option) => chooseReceipt(option?.value || "")}
+            hint={poId && receipts.length && !receiptId ? tr("receiptHint") : undefined}
+          />
           <Field label={t("finance.currency")}>
             <input readOnly data-testid="supplier-invoice-currency" style={{ ...inputStyle, background: A.gray6 }} value={currency || "—"} />
           </Field>

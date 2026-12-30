@@ -41,7 +41,8 @@ export function StockRecordPicker({ records, chosen, onChange, say, testId }: {
           <span className="text-xs font-normal tabular-nums" style={{ color: A.sub }} data-testid={`${testId}-chosen`} aria-live="polite">{say(`${chosen.length} of ${records.length} selected`, `已选 ${chosen.length} / ${records.length}`)}</span>
         </label>
       )}
-      <div className="divide-y divide-slate-100" data-testid={testId}>
+      {/* A long list scrolls in place, so Save stays in sight. */}
+      <div className="-mx-2 max-h-[26rem] divide-y divide-slate-100 overflow-y-auto px-2" data-testid={testId}>
         {shown.map((row) => (
           <label key={row.id} className="-mx-2 flex min-h-12 cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 text-[13px] transition-colors hover:bg-slate-50">
             <input type="checkbox" checked={picked.has(row.id)} onChange={(event) => onChange(event.target.checked ? [...chosen, row.id] : chosen.filter((id) => id !== row.id))} />
