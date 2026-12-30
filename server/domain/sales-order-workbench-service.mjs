@@ -11,6 +11,7 @@ import { CUSTOMER_NAMESPACE, customerCreditStatus } from './master-data-commands
 import { allocateDocumentNumber } from './document-numbering.mjs'
 import { currentSalesOrderLines } from './sales-order-revision.mjs'
 import { importedSalesOrderFields, isImportedSalesOrder } from './imported-history.mjs'
+import { salesOrderStageWhere } from './sales-order-stage.mjs'
 import { SALES_ORDER_DEMAND_FILTERS, salesOrderRiskWhere } from '../repositories/db-sales-order-read-repository.mjs'
 
 export class SalesWorkbenchError extends Error {
@@ -229,6 +230,7 @@ export function createSalesOrderReadService({ prisma, lifecycleCapability = { en
     const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { timezone: true } })
     return tenantCalendarDay(now(), tenant?.timezone || undefined)
   }
+  // status=<one status> lists the orders that show it (sales-order-stage.mjs).
   // overdue=true opens the orders the sales report counts as overdue
   // (sales-promises.mjs), as of today in the workspace timezone.
   // The delivery-risk filters open the orders the Delivery risk page counts
@@ -243,7 +245,7 @@ export function createSalesOrderReadService({ prisma, lifecycleCapability = { en
     const search = escapeLikePattern(text(query.search)); if (search) where.OR = [{ orderNumber: { contains: search, mode: 'insensitive' } }, { importedNumber: { contains: search, mode: 'insensitive' } }, { customerName: { contains: search, mode: 'insensitive' } }]
     for (const key of ['workflowStatus', 'reservationStatus', 'fulfillmentStatus', 'currency']) if (text(query[key])) where[key] = text(query[key])
     if (text(query.customer)) where.customerName = { contains: escapeLikePattern(text(query.customer)), mode: 'insensitive' }
-    const demand = [salesOrderRiskWhere(query.risk), text(query.shortage) === 'true' ? SALES_ORDER_DEMAND_FILTERS.shortage : null, text(query.reserved) === 'true' ? SALES_ORDER_DEMAND_FILTERS.reserved : null, text(query.overdue) === 'true' ? overdueSalesOrderWhere(await workspaceToday(actor.tenantId)) : null].filter(Boolean)
+    const demand = [salesOrderStageWhere(text(query.status)), salesOrderRiskWhere(query.risk), text(query.shortage) === 'true' ? SALES_ORDER_DEMAND_FILTERS.shortage : null, text(query.reserved) === 'true' ? SALES_ORDER_DEMAND_FILTERS.reserved : null, text(query.overdue) === 'true' ? overdueSalesOrderWhere(await workspaceToday(actor.tenantId)) : null].filter(Boolean)
     if (demand.length) where.AND = demand
     const sort = ['promisedDate', 'orderNumber'].includes(query.sort) ? query.sort : 'updatedAt', direction = query.direction === 'asc' ? 'asc' : 'desc'
     const [total, rows, currencyRows] = await Promise.all([

@@ -75,7 +75,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByLabel("销售订单行").selectOption({ index: 1 });
   await page.getByLabel("库存余额").selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("4.0000");
-  await page.getByTestId("outbound-preview").click();
   // The preview says what will happen in plain words, not as raw JSON.
   await expect(page.getByTestId("outbound-preview-result")).toContainText(
     "将发生的变更",
@@ -101,12 +100,12 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await moreAction(page, "open-release");
   await page.getByLabel("预留记录", { exact: true }).selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("1.0000");
-  // No reason is prefilled: the release asks for one before its preview.
+  // No reason is prefilled: the release asks for one before it runs.
   await expect(page.getByLabel("释放原因")).toHaveValue("");
-  await page.getByTestId("outbound-preview").click();
-  await expect(page.getByText("请输入释放原因。")).toBeVisible();
+  await page.getByTestId("confirm-outbound-action").click();
+  await expect(page.getByLabel("释放原因")).toHaveAccessibleDescription("请输入释放原因。");
+  await expect(page.getByLabel("释放原因")).toBeFocused();
   await page.getByLabel("释放原因").fill("Playwright release");
-  await page.getByTestId("outbound-preview").click();
   await page.getByTestId("confirm-outbound-action").click();
   await expect(available).toContainText(/^7在手 10，已预留 3/);
 
@@ -114,8 +113,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByLabel("销售订单行").selectOption({ index: 1 });
   await page.getByLabel("预留记录", { exact: true }).selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("3.0000");
-  await expect(page.getByTestId("shipment-number-on-save")).toHaveText("发货单号：保存时自动生成");
-  await page.getByTestId("outbound-preview").click();
   await page.getByTestId("confirm-outbound-action").click();
   const cancelledNumber = await createdShipmentNumber(page);
   await page.getByText(cancelledNumber, { exact: true }).click();
@@ -123,7 +120,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByTestId("shipment-more").locator("summary").click();
   await page.getByTestId("open-cancel-shipment").click();
   await page.getByLabel("操作原因").fill("Playwright draft cancelled");
-  await page.getByTestId("shipment-preview").click();
   await page.getByTestId("confirm-shipment-action").click();
   await expect(page.getByText("已取消", { exact: true }).first()).toBeVisible();
 
@@ -133,7 +129,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByLabel("销售订单行").selectOption({ index: 1 });
   await page.getByLabel("预留记录", { exact: true }).selectOption({ index: 1 });
   await page.getByLabel("交易数量").fill("3.0000");
-  await page.getByTestId("outbound-preview").click();
   await page.getByTestId("confirm-outbound-action").click();
   const postedNumber = await createdShipmentNumber(page);
   expect(postedNumber).not.toBe(cancelledNumber);
@@ -173,7 +168,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByText(postedNumber, { exact: true }).click();
   // Posting is one confirmation: the dialog reads its preview as it opens.
   await page.getByTestId("open-post").click();
-  await expect(page.getByTestId("shipment-preview")).toHaveCount(0);
   await expect(page.getByTestId("confirm-shipment-action")).toBeEnabled();
   await page.getByTestId("confirm-shipment-action").dblclick();
   await expect(page.getByText("已过账", { exact: true }).first()).toBeVisible();
@@ -216,7 +210,6 @@ test("sales fulfillment workbench closes reserve, shipment, post, and reverse th
   await page.getByTestId("shipment-more").locator("summary").click();
   await page.getByTestId("open-reverse").click();
   await page.getByLabel("操作原因").fill("Playwright reversal");
-  await page.getByTestId("shipment-preview").click();
   await page.getByTestId("confirm-shipment-action").click();
   await expect(page.getByText("已冲销", { exact: true }).first()).toBeVisible();
   await openRecord(page, "movements");
@@ -335,7 +328,6 @@ test("warehouse permissions and stale versions fail closed in the browser runtim
   await kimPage.getByLabel("销售订单行").selectOption({ index: 1 });
   await kimPage.getByLabel("库存余额").selectOption({ index: 1 });
   await kimPage.getByLabel("交易数量").fill("1.0000");
-  await kimPage.getByTestId("outbound-preview").click();
   await kimPage.getByTestId("confirm-outbound-action").click();
   await expect(kimPage.getByRole("alert")).toContainText("订单已发生变化");
   await kimContext.close();
@@ -391,25 +383,24 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(reserve.getByLabel(/Sales order line/).locator("option:checked")).toHaveText(
     "OUT-BROWSER-SKU · To reserve 2 ea · 浏览器出库物料",
   );
-  await expect(reserve.getByTestId("dialog-line-facts")).toHaveText("Ordered 2 ea · Reserved 0 · Shipped 0 · To reserve 2");
+  await expect(reserve.getByTestId("dialog-line-facts")).toHaveText("Ordered 2 ea");
   // Earlier tests reserve some of the seeded 10, so only the shape is fixed.
   await expect(reserve.getByLabel(/Inventory balance/).locator("option:checked")).toHaveText(/^Available \d+ ea · 华东成品仓 \/ A-01$/);
-  await expect(reserve.getByTestId("dialog-balance-facts")).toHaveText(/^On hand 10 · Reserved \d+ · Available \d+ ea$/);
+  await expect(reserve.getByTestId("dialog-balance-facts")).toHaveText(/^On hand 10( · Reserved \d+)?$/);
   // What can be reserved: the smaller of what the line needs and what is available, without trailing zeros.
   await expect(reserve.getByLabel("Quantity", { exact: true })).toHaveValue("2");
   // More than is available is named under the field, with the figure, before any request.
   await reserve.getByLabel("Quantity", { exact: true }).fill("12");
-  await page.getByTestId("outbound-preview").click();
   await expect(reserve.getByTestId("outbound-quantity-error")).toHaveText(/^Only \d+ ea available at 华东成品仓 \/ A-01\. Reserve that much or less\.$/);
   await reserve.getByLabel("Quantity", { exact: true }).fill("2");
   await expect(reserve.getByTestId("outbound-dialog-cancel")).toHaveText("Cancel");
-  await expect(reserve).toContainText("Preview first to see what will change.");
-  await page.getByTestId("outbound-preview").click();
+  // What will happen is said without a button to press first.
+  await expect(reserve.getByRole("button", { name: "Preview" })).toHaveCount(0);
   await expect(page.getByTestId("outbound-preview-result")).toContainText("What will happen");
   await expect(page.getByTestId("outbound-preview-sentence")).toHaveText(
     "Reserves 2 ea of OUT-BROWSER-SKU at 华东成品仓 / A-01. Available stock there goes down by 2.",
   );
-  await expect(reserve.locator("details summary")).toHaveText("Technical details");
+  await expect(reserve).not.toContainText("Technical details");
   await expect(reserve).not.toContainText("inventoryMovements");
   await expect(reserve).not.toContainText("确认执行");
   await expect(reserve).not.toContainText("预览");
@@ -440,9 +431,7 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(reservation).toHaveText("Free 2 ea · 华东成品仓 / A-01");
   await expect(reservation).not.toContainText(reservationId);
   await expect(draft.getByLabel("Quantity", { exact: true })).toHaveValue("2");
-  await expect(draft.getByTestId("shipment-number-on-save")).toHaveText("Shipment number: assigned when you save");
   await expect(draft).not.toContainText("API");
-  await page.getByTestId("outbound-preview").click();
   await expect(page.getByTestId("outbound-preview-sentence")).toHaveText(
     "Creates a shipment for 2 ea of OUT-BROWSER-SKU from 华东成品仓 / A-01. Stock does not change until the shipment is posted.",
   );
@@ -466,7 +455,6 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   // One confirmation: the dialog reads what posting moves as it opens.
   await page.getByTestId("open-post").click();
   const post = page.getByRole("dialog", { name: "Post shipment" });
-  await expect(post.getByTestId("shipment-preview")).toHaveCount(0);
   await expect(page.getByTestId("outbound-preview-sentence")).toHaveText(
     "Ships 2 ea of OUT-BROWSER-SKU from 华东成品仓 / A-01. On hand and reserved both go down by 2.",
   );
@@ -537,6 +525,38 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
 // all" and "Ship all" make one reservation request and one shipment, not one
 // per line; the Shipments tab under Sales lists it with both lines; the
 // order's steps show where it stands.
+test("a note on an order is written, stays after a reload, and is deleted by its author in two steps", async ({ page, request }) => {
+  const login = await request.post("/api/auth/login", { data: { email: "kim@example.com", name: "Kim", company: "Browser Company" } });
+  const session = await login.json();
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem("flowchain:auth-token", token);
+    localStorage.setItem("flowchain:current-user", JSON.stringify(user));
+  }, session);
+  const created = await request.post("/api/sales/orders", {
+    headers: { Authorization: `Bearer ${session.token}` },
+    data: { customerId: "CUST-PW-ID", currency: "USD", idempotencyKey: "browser-note-create", lines: [{ itemId: "outbound-browser-item", quantity: "1", unitPrice: "5" }] },
+  });
+  const { order } = await created.json();
+  await page.goto(`/app/sales/orders/${encodeURIComponent(order.id)}`);
+  const line = page.getByTestId("record-notes-row");
+  await expect(page.getByTestId("record-notes")).toHaveCount(0);
+  await line.locator("button[aria-expanded]").first().click();
+  const words = page.getByTestId("record-note-text");
+  await expect(page.getByTestId("record-note-save")).toBeHidden();
+  await words.fill("客户要求周五前到货。\n电话确认过。");
+  await page.getByTestId("record-note-save").click();
+  await expect(page.getByTestId("record-note")).toHaveCount(1);
+  await expect(words).toHaveValue("");
+  await page.reload();
+  // The closed line shows the newest note.
+  await expect(line).toContainText("客户要求周五前到货。 电话确认过。");
+  await line.locator("button[aria-expanded]").first().click();
+  await page.getByTestId("record-note-delete").click();
+  await expect(page.getByTestId("record-note")).toHaveCount(1);
+  await page.getByTestId("record-note-delete-confirm").click();
+  await expect(page.getByTestId("record-note")).toHaveCount(0);
+});
+
 test("reserve all and ship all make one shipment for a two-line order, listed under Sales", async ({ page, request }) => {
   const login = await request.post("/api/auth/login", { data: { email: "kim@example.com", name: "Kim", company: "Browser Company" } });
   expect(login.ok()).toBeTruthy();
@@ -613,6 +633,35 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
     data: { expectedOrderVersion: current.order.version, reason: "Browser test done", idempotencyKey: "browser-ship-all-cancel" },
   });
   expect(cancelled.ok()).toBeTruthy();
+});
+
+test("an order is copied to a new one: customer, items, quantities and prices, no date, nothing saved until asked", async ({ page, request }) => {
+  const login = await request.post("/api/auth/login", { data: { email: "kim@example.com", name: "Kim", company: "Browser Company" } });
+  const session = await login.json();
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem("flowchain:auth-token", token);
+    localStorage.setItem("flowchain:current-user", JSON.stringify(user));
+  }, session);
+  const headers = { Authorization: `Bearer ${session.token}` };
+  const created = await request.post("/api/sales/orders", {
+    headers,
+    data: { customerId: "CUST-PW-ID", currency: "USD", promisedDate: "2027-03-01", idempotencyKey: "browser-copy-create", lines: [{ itemId: "outbound-browser-item", quantity: "7", unitPrice: "5.25" }] },
+  });
+  expect(created.status()).toBe(201);
+  const { order } = await created.json();
+  const writes: string[] = [];
+  page.on("request", (sent) => { if (sent.method() !== "GET" && sent.url().includes("/api/sales/")) writes.push(sent.url()); });
+  await page.goto(`/app/sales/orders/${encodeURIComponent(order.id)}`);
+  await moreAction(page, "copy-sales-order");
+  await expect(page).toHaveURL(new RegExp(`/app/sales/orders/new\\?from=${order.id}$`));
+  await expect(page.getByRole("combobox", { name: "客户" })).toHaveValue(/Playwright Customer/);
+  await expect(page.getByLabel("数量（第 1 行）")).toHaveValue("7");
+  await expect(page.getByLabel("单价（第 1 行）")).toHaveValue("5.25");
+  await expect(page.getByLabel("承诺交期")).toHaveValue("");
+  expect(writes).toEqual([]);
+  await page.getByTestId("create-sales-order").click();
+  await expect(page.getByTestId("outbound-order-workbench")).toBeVisible();
+  expect(page.url()).not.toContain(order.id);
 });
 
 // The assistant's sales order card (offer_record_actions on a sales order):
@@ -702,4 +751,78 @@ test("an order is confirmed, reserved, put on a shipment and posted from its car
   // reserved for the order until the order is cancelled.
   await send(`/api/sales/shipments/${encodeURIComponent(after.shipments[0].id)}/reverse`, { expectedShipmentVersion: after.shipments[0].version, reason: "Browser test done", idempotencyKey: "browser-card-reverse" });
   await send(`${orderPath}/cancel`, { expectedOrderVersion: (await read()).order.version, reason: "Browser test done", idempotencyKey: "browser-card-cancel" });
+});
+
+// Delivery risk says what can fill each short line (stock, then purchase
+// orders, then what is not on order) and takes the reader straight to the
+// order's Reserve step.
+test("a short order says what is in stock and opens its reserve step", async ({ page, request }) => {
+  const login = await request.post("/api/auth/login", { data: { company: "Browser Company", email: "kim@example.com", name: "Kim" } });
+  expect(login.ok()).toBeTruthy();
+  const session = await login.json();
+  const headers = { Authorization: `Bearer ${session.token}` };
+  const send = async (path: string, data: Record<string, unknown>) => {
+    const response = await request.post(path, { headers, data });
+    expect(response.ok(), path).toBeTruthy();
+    return response.json();
+  };
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem("flowchain:auth-token", token);
+    localStorage.setItem("flowchain:current-user", JSON.stringify(user));
+  }, session);
+  let language = "en-US";
+  await page.route("**/api/me/localization", (route) =>
+    route.fulfill({ json: { languagePreference: language, defaultLanguage: "en-US", effectiveLanguage: language, locale: "en-US", timezone: "America/New_York" } }));
+  const confirmed = async (name: string, quantity: string) => {
+    const { order } = await send("/api/sales/orders", { customerId: "CUST-PW-ID", currency: "USD", idempotencyKey: `pw-cover-${name}`, lines: [{ itemId: "outbound-browser-item", quantity, unitPrice: "5" }] });
+    await send(`/api/sales/orders/${encodeURIComponent(order.id)}/confirm`, { expectedOrderVersion: order.version, idempotencyKey: `pw-cover-confirm-${name}` });
+    return order.id as string;
+  };
+  const small = await confirmed("small", "1");
+  const large = await confirmed("large", "5000");
+  try {
+    await page.goto("/app/sales/risks");
+    // More than there is: what is in stock, what nobody has ordered, and where to order it.
+    await page.getByTestId(`delivery-risk-open-${large}`).click();
+    await expect(page.getByTestId(`delivery-risk-lines-${large}`)).toContainText(/\d+ in stock · [\d,]+ not on order/);
+    await expect(page.getByTestId(`delivery-risk-reorder-${large}`)).toHaveAttribute("href", "/app/inventory/reorder");
+    // Stock covers it: nothing to order, so no reorder list.
+    await page.getByTestId(`delivery-risk-open-${small}`).click();
+    await expect(page.getByTestId(`delivery-risk-lines-${small}`).locator('[data-testid^="delivery-risk-cover-"]')).toHaveText("In stock");
+    await expect(page.getByTestId(`delivery-risk-reorder-${small}`)).toHaveCount(0);
+
+    // A read that fails says so, and is asked again the next time.
+    const coverPath = `**/api/sales-demand/orders/${encodeURIComponent(small)}/cover`;
+    await page.route(coverPath, (route) => route.fulfill({ status: 500, json: { code: "X", message: "x" } }));
+    await page.reload();
+    await page.getByTestId(`delivery-risk-open-${small}`).click();
+    await expect(page.getByTestId(`delivery-risk-cover-failed-${small}`)).toBeVisible();
+    await expect(page.getByTestId(`delivery-risk-reserve-${small}`)).toHaveCount(0);
+    await page.unroute(coverPath);
+    await page.getByTestId(`delivery-risk-open-${small}`).click();
+    await page.getByTestId(`delivery-risk-open-${small}`).click();
+    await expect(page.getByTestId(`delivery-risk-cover-failed-${small}`)).toHaveCount(0);
+
+    // Straight to Reserve, on the line that can have stock; the address is the order's own.
+    await page.getByTestId(`delivery-risk-reserve-${small}`).click();
+    const reserve = page.getByRole("dialog", { name: "Reserve inventory" });
+    await expect(reserve.getByLabel(/Sales order line/).locator("option:checked")).toHaveText(/^OUT-BROWSER-SKU · To reserve 1 ea/);
+    await expect(page).toHaveURL(new RegExp(`/app/sales/orders/${encodeURIComponent(small)}$`));
+    // Closed, it stays closed after a reload.
+    await reserve.getByTestId("outbound-dialog-cancel").click();
+    await page.reload();
+    await expect(page.getByTestId("open-reserve")).toBeVisible();
+    await expect(reserve).toHaveCount(0);
+
+    language = "zh-CN";
+    await page.goto("/app/sales/risks");
+    await page.getByTestId(`delivery-risk-open-${small}`).click();
+    await expect(page.getByTestId(`delivery-risk-lines-${small}`)).toContainText("有现货");
+    await expect(page.getByTestId(`delivery-risk-reserve-${small}`)).toHaveText("预留库存");
+  } finally {
+    for (const id of [small, large]) {
+      const { order } = await (await request.get(`/api/sales/orders/${encodeURIComponent(id)}/workbench`, { headers })).json();
+      await send(`/api/sales/orders/${encodeURIComponent(id)}/cancel`, { expectedOrderVersion: order.version, reason: "Browser test done", idempotencyKey: `pw-cover-cancel-${id}` });
+    }
+  }
 });

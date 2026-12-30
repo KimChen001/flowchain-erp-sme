@@ -247,7 +247,7 @@ export function buildUciCases(facts) {
   later({ id: 'promised-date-zh', language: 'zh-CN', turns: ['把 Globex 那张逾期订单的交期推迟一周'],
     expect: { matches: [{ label: '说修改承诺交期', pattern: String.raw`修改承诺交期|Change promised date` }] } })
   later({ id: 'chase-today-en', language: 'en-US', turns: [`How do I chase ${acme} about the late orders?`],
-    expect: { matches: [{ label: 'says the card on Today', pattern: String.raw`Copy and mark chased|Review and send|\bToday\b` }] } })
+    expect: { matches: [{ label: 'says the card on Today', pattern: String.raw`Copy follow-up|Copy and mark chased|Review and send|\bToday\b` }] } })
   // Then the money cases (2026-11-12) and last the app's-own-button cases:
   // the money cases keep the places they were checked at, so each is still
   // asked by the same user.

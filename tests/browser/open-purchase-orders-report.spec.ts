@@ -66,7 +66,12 @@ test('Chinese report keeps the same business values', async ({ page }) => {
   await expect(report.getByRole('heading', { name: '未结采购订单' })).toBeVisible();
   await expect(report).toContainText('Acme Components');
   await expect(report).toContainText('PO-REPORT-000');
-  await expect(report).toContainText('USD');
+  // The amounts stay in dollars. With every order in one currency there is none
+  // to choose, unless the address already names one.
+  await expect(report).toContainText('61 条结果 · $6,100.00');
+  await expect(report.getByRole('combobox', { name: '币种' })).toHaveCount(0);
+  await page.goto('/app/reports/procurement?view=orders&currency=USD');
+  await expect(report.getByRole('combobox', { name: '币种' })).toHaveValue('USD');
 });
 
 test('report endpoint uses the authenticated database workspace', async ({ page }) => {
@@ -125,4 +130,47 @@ test('on a phone the open purchase orders are cards that show every field', asyn
   await expect(report).not.toContainText('页 1 / 1');
   // No sideways scroll: the page fits the phone.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+});
+
+// A filter used to empty the page to a loading line until its answer came.
+test('the orders on screen stay there while a search is answered', async ({ page }) => {
+  await authenticate(page);
+  let release = () => {};
+  await page.route('**/api/reports/open-purchase-orders?*', async route => {
+    const query = Object.fromEntries(new URL(route.request().url()).searchParams);
+    if (query.search) await new Promise<void>(resolve => { release = resolve; });
+    await route.fulfill({ json: buildOpenPurchaseOrdersReport(orders, query, new Date('2026-09-11T10:00:00Z')) }).catch(() => {});
+  });
+  await page.goto('/app/reports/procurement?view=orders');
+  const report = page.getByTestId('open-purchase-orders-report');
+  await expect(report).toContainText('Showing 1–25 of 61');
+  await report.getByRole('textbox', { name: 'Search PO, supplier or owner' }).fill('PO-REPORT-007');
+  await expect(page.getByTestId('open-po-figures')).toHaveAttribute('aria-busy', 'true');
+  await expect(page.getByTestId('open-po-table').getByRole('row')).toHaveCount(26);
+  release();
+  await expect(page.getByTestId('open-po-table').getByRole('row')).toHaveCount(2);
+  await expect(page.getByTestId('open-po-figures')).toHaveAttribute('aria-busy', 'false');
+});
+
+test('the stock movements on screen stay there while the next page loads', async ({ page }) => {
+  await authenticate(page);
+  const movements = Array.from({ length: 120 }, (_, index) => ({ movementId: `MV-${index}`, movementType: 'receipt', sku: `SKU-${String(index).padStart(3, '0')}`, quantityIn: 1, quantityOut: 0, unit: 'pcs', date: '2026-12-01T10:00:00Z' }));
+  let release = () => {};
+  await page.route('**/api/inventory/movements?*', async route => {
+    const query = new URL(route.request().url()).searchParams;
+    const pageSize = Number(query.get('pageSize')), number = Number(query.get('page'));
+    if (number > 1) await new Promise<void>(resolve => { release = resolve; });
+    await route.fulfill({ json: { movements: movements.slice((number - 1) * pageSize, number * pageSize), total: movements.length } }).catch(() => {});
+  });
+  await page.goto('/app/inventory/movements');
+  const list = page.getByTestId('inventory-movements-list');
+  await expect(list.getByRole('row').filter({ hasText: 'SKU-000' })).toBeVisible();
+  await page.getByTestId('inventory-movement-pager').getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(list.locator('table')).toHaveAttribute('aria-busy', 'true');
+  await expect(list.getByRole('row').filter({ hasText: 'SKU-000' })).toBeVisible();
+  // The pager stays under the pointer.
+  await expect(page.getByTestId('inventory-movement-pager')).toBeVisible();
+  release();
+  await expect(list.getByRole('row').filter({ hasText: 'SKU-000' })).toHaveCount(0);
+  await expect(list.locator('table')).toHaveAttribute('aria-busy', 'false');
 });

@@ -49,6 +49,8 @@ const AGING_BUCKETS: ReadonlyArray<readonly [AgingBucketKey, CopyKey, string]> =
   ["61_90", "days61", PALETTE[4]],
   ["90_plus", "days90", PALETTE[9]],
 ];
+// The same colours on the receivables aging page.
+export const AGING_COLORS = Object.fromEntries(AGING_BUCKETS.map(([bucket, , color]) => [bucket, color])) as Record<AgingBucketKey, string>;
 // Held invoices are owed but not payable yet: grey, after the buckets.
 const HELD_COLOR = "#94a3b8";
 
@@ -162,11 +164,11 @@ export function AgingOverview({ aging, day }: { aging: LandingAging; day: string
   const { language } = useI18n();
   const say = (key: CopyKey, values: Record<string, string> = {}) =>
     COPY[key][language === "en-US" ? 0 : 1].replace(/\{(\w+)\}/g, (_, name) => values[name] ?? "");
-  // A receivables bucket opens the aging page, for its currency when there
-  // are several; the aging page takes no bucket filter. A payables bucket
-  // opens the payables still owed, or those overdue once past due.
-  const receivableLink = (_bucket: AgingBucketKey, currency: string, single: boolean) =>
-    single ? "/app/finance/aging" : `/app/finance/aging?currency=${encodeURIComponent(currency)}`;
+  // A receivables bucket opens the aging page on who owes in it, for its
+  // currency when there are several. A payables bucket opens the payables
+  // still owed, or those overdue once past due.
+  const receivableLink = (bucket: AgingBucketKey, currency: string, single: boolean) =>
+    `/app/finance/aging?bucket=${bucket}${single ? "" : `&currency=${encodeURIComponent(currency)}`}`;
   const payableLink = (bucket: AgingBucketKey) =>
     bucket === "current" ? "/app/finance/payables?status=outstanding" : "/app/finance/payables?status=overdue";
   return (

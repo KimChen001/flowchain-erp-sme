@@ -1702,7 +1702,7 @@ test('the prompt offers the record card for the steps it takes, and keeps every 
 // button the app does not have is marked like a figure no result holds.
 test('the prompt lists the app\'s buttons, and a button the app does not have is flagged', async () => {
   assert.match(ASSISTANT_V2_SYSTEM, /Close PO \/ 关闭采购订单/)
-  assert.match(ASSISTANT_V2_SYSTEM, /Copy and mark chased \/ 复制并记为已催/)
+  assert.match(ASSISTANT_V2_SYSTEM, /Copy follow-up \/ 复制催货信息/)
   const { events } = await ask([OVERDUE, [...say('PO-001 is overdue. Open it and click **Cancel order**, or click **Close PO**.'), end()]])
   assertProtocol(events)
   const [flag] = ofType(events, 'flag')

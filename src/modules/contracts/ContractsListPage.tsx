@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { LoadingRows } from "../../components/ui/loading";
 import { useNavigate, useSearchParams } from "react-router";
 import { AlarmClock, CalendarClock, FilePen, FileSignature, Plus, Search } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { A, Card, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ListSearchCard, RefreshButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
+import { ListSearchCard, NothingYet, RefreshButton, ResetButton, listButtonClass } from "../../components/ui/listLayout";
 import { ListPager } from "../procurement/listPaging";
 import { CONTRACT_TYPES } from "../../../shared/contract-status.mjs";
 import { ContractTable } from "./ContractTable";
@@ -117,6 +118,12 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
     </button>
   ) : null;
   const count = (value: number | undefined) => (counts ? String(value ?? 0) : "—");
+  // No contract at all: one card, not a row of zeros over an empty table.
+  if (counts && !error && !filtered && !counts.all) return (
+    <div data-testid={ending ? "contracts-ending-page" : "contracts-list-page"}>
+      <NothingYet title={t("No contracts yet")} detail={t("Record a signed agreement to track its dates.")} testId="contracts-none">{newButton("contract-new")}</NothingYet>
+    </div>
+  );
 
   return (
     <div className="space-y-5" data-testid={ending ? "contracts-ending-page" : "contracts-list-page"}>
@@ -198,7 +205,7 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
             <button type="button" onClick={load} className="mt-3 text-xs text-blue-600">{t("Retry")}</button>
           </div>
         ) : loading && !data ? (
-          <div className="p-8 text-center text-xs" style={{ color: A.sub }}>{t("Loading…")}</div>
+          <LoadingRows label={t("Loading…")} />
         ) : contracts.length === 0 ? (
           <div className="py-14 text-center text-sm" style={{ color: A.sub }} data-testid="contracts-empty">
             {filtered ? (
@@ -207,16 +214,11 @@ export function ContractsListPage({ mode }: { mode: "all" | "ending" }) {
                 <br />
                 <span className="text-xs">{t("Reset the filters to see every contract.")}</span>
               </>
-            ) : ending ? (
+            ) : (
               <>
                 <span className="font-semibold" style={{ color: A.label }}>{t("Nothing to act on now")}</span>
                 <br />
                 <span className="text-xs">{t("Contracts whose notice deadline or end date is inside their reminder window are listed here.")}</span>
-              </>
-            ) : (
-              <>
-                <span>{t("No contracts yet. Record a signed agreement to track its dates.")}</span>
-                {canManage && <div className="mt-4 flex justify-center">{newButton("contract-new-empty")}</div>}
               </>
             )}
           </div>

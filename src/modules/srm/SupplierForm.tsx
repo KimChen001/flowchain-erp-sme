@@ -69,7 +69,7 @@ export function SupplierForm({ form, editing, saving, errors, currencyWarning, w
   </> : null;
   return <form ref={formRef} noValidate data-testid="supplier-form" onSubmit={event => { event.preventDefault(); save(); }} className="space-y-5">
     <FocusFirstField />
-    <FormHeader title={t(editing ? 'Edit supplier' : 'New supplier')} intro={t('Start with the essentials. Add contact and commercial details when available.')}>
+    <FormHeader title={t(editing ? 'Edit supplier' : 'New supplier')}>
       {currencyWarning && <p role="status" className="mt-3 text-xs text-slate-600">{t('Could not load workspace currency. Choose a currency before saving.')}</p>}
     </FormHeader>
     <fieldset disabled={saving} className="space-y-5">

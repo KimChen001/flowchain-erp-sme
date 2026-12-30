@@ -5,6 +5,12 @@ can paste text or import UTF-8 `.txt` / `.md`, PDF, and DOCX product guides and 
 Choose a readership before importing. Members can search and open only accessible
 documents in their authenticated workspace. Archive removes a document from search.
 
+The library is one dialog with three views: the documents, one document to read,
+and the import form. A click on a document opens it in place of the list; archive
+stands under the open document and asks once more in the same place. A document is
+marked only when an administrator has something to do about it: its index failed
+(**Retry**) or is out of date (**Update index**).
+
 **Auto-detect** is the default. Clear live-data questions (including “Which records
 are incomplete?”) use business evidence, even after selecting knowledge mode.
 Product specifications and policies use knowledge search. Questions combining
@@ -37,7 +43,7 @@ Run `node scripts/check-knowledge-provider.mjs` to make a small real embedding
 and generation check using synthetic text. Success requires a validated vector
 and a generated answer citing the supplied passage. It never reads customer
 records and does not print credentials, vectors, or provider response bodies.
-Then use **Reindex** in the knowledge library for existing documents. A configured
+Then use **Update index** in the knowledge library for existing documents. A configured
 key is not proof of service availability; `insufficient_quota` needs project billing
 attention and is not retried like transient rate limiting. Preserve the old index
 until a rebuild succeeds.

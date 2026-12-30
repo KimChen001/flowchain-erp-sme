@@ -1,4 +1,5 @@
 import { STATUS_TONE_COLORS, knownStatusTone } from "../../../../components/ui/statusTones";
+import { StatusLabel } from "../../../../components/ui/StatusLabel";
 import type { ReactNode } from "react";
 import { A } from "../../../../components/ui";
 import { businessEntityRouteRegistry, type BusinessEntityType } from "../../../../components/business/businessEntityRoutes";
@@ -78,7 +79,7 @@ export function codeLabel(code: string, copy: PartCopy) {
 
 export function StatusPill({ status, copy }: { status: StatusValue; copy: PartCopy }) {
   const label = codeLabel(status.code, copy);
-  return <span data-testid="ai-v2-status" data-tone={statusTone(status)} className="inline-flex items-center rounded-full px-2 py-0.5 text-[12px] font-medium leading-5 whitespace-nowrap" style={TONE_STYLE[statusTone(status)]}>{label}</span>;
+  return <StatusLabel tone={statusTone(status)} data-testid="ai-v2-status">{label}</StatusLabel>;
 }
 
 export function toneStyle(tone: StatusTone) {

@@ -6,6 +6,7 @@ import { A, Card, Field } from "../../components/ui";
 import { useI18n } from "../../i18n/I18n";
 import { ApiError } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
+import { keepTyped } from "../../lib/keepTyped";
 import { fetchDocumentSettings, saveDocumentSettings } from "./settingsRuntime";
 
 type Translate = ReturnType<typeof useI18n>["t"];
@@ -123,9 +124,11 @@ export default function DocumentTemplateSettings({ canEdit }: { canEdit: boolean
   if (loadFailed) return <Card className="p-5 text-sm text-red-600">{t("settings.loadFailed")}</Card>;
   if (!draft || !next) return <Card className="p-5"><div className="h-24 animate-pulse rounded-xl bg-slate-100" /></Card>;
 
-  const letterhead = (patch: Partial<DocumentSettings["letterhead"]>) => { setDraft({ ...draft, letterhead: { ...draft.letterhead, ...patch } }); setState("idle"); };
-  const purchaseOrder = (patch: Partial<DocumentSettings["purchaseOrder"]>) => { setDraft({ ...draft, purchaseOrder: { ...draft.purchaseOrder, ...patch } }); setState("idle"); };
-  const customerInvoice = (patch: Partial<DocumentSettings["customerInvoice"]>) => { setDraft({ ...draft, customerInvoice: { ...draft.customerInvoice, ...patch } }); setState("idle"); };
+  // A save under way goes on: only its answer ends it.
+  const touched = () => setState((now) => (now === "saving" ? now : "idle"));
+  const letterhead = (patch: Partial<DocumentSettings["letterhead"]>) => { setDraft({ ...draft, letterhead: { ...draft.letterhead, ...patch } }); touched(); };
+  const purchaseOrder = (patch: Partial<DocumentSettings["purchaseOrder"]>) => { setDraft({ ...draft, purchaseOrder: { ...draft.purchaseOrder, ...patch } }); touched(); };
+  const customerInvoice = (patch: Partial<DocumentSettings["customerInvoice"]>) => { setDraft({ ...draft, customerInvoice: { ...draft.customerInvoice, ...patch } }); touched(); };
   const save = async () => {
     setState("saving");
     try {
@@ -133,7 +136,9 @@ export default function DocumentTemplateSettings({ canEdit }: { canEdit: boolean
       // print-layout editor, so the ones stored now are sent back unchanged.
       const latest = await fetchDocumentSettings();
       const result = await saveDocumentSettings(validateDocumentSettings({ ...next, layouts: latest.layouts, unreadableLayouts: latest.unreadableLayouts }));
-      setSaved(result.settings); setDraft(result.settings); setAddressText(result.settings.letterhead.addressLines.join("\n"));
+      setSaved(result.settings);
+      setDraft((now) => now && keepTyped(result.settings, now, draft));
+      setAddressText((now) => keepTyped(result.settings.letterhead.addressLines.join("\n"), now, addressText));
       setState("saved");
     } catch (saveError) {
       setFailure(saveFailure(t, language, saveError));
@@ -170,7 +175,7 @@ export default function DocumentTemplateSettings({ canEdit }: { canEdit: boolean
       {state === "failed" && <p role="status" data-testid="document-template-save-failed" className="px-5 pb-3 text-sm text-red-600">{failure || t("settings.saveFailed")}</p>}
 
       <label className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-5 py-3 text-sm font-medium" style={{ borderColor: A.border, color: A.label }}>{t("documents.templates.documentLanguage")}
-        <select aria-label={t("documents.templates.documentLanguage")} disabled={!canEdit} className={`${field} font-normal sm:!w-56`} value={draft.documentLanguage} onChange={(event) => { setDraft({ ...draft, documentLanguage: event.target.value === "zh-CN" ? "zh-CN" : "en-US" }); setState("idle"); }}>
+        <select aria-label={t("documents.templates.documentLanguage")} disabled={!canEdit} className={`${field} font-normal sm:!w-56`} value={draft.documentLanguage} onChange={(event) => { setDraft({ ...draft, documentLanguage: event.target.value === "zh-CN" ? "zh-CN" : "en-US" }); touched(); }}>
           <option value="en-US">{t("settings.english")} — en-US</option>
           <option value="zh-CN">{t("settings.chinese")} — zh-CN</option>
         </select>
@@ -185,7 +190,7 @@ export default function DocumentTemplateSettings({ canEdit }: { canEdit: boolean
         <Field label={t("documents.templates.email")}><input type="email" className={field} value={draft.letterhead.email || ""} maxLength={DOCUMENT_SETTINGS_LIMITS.email} onChange={(event) => letterhead({ email: event.target.value })} /></Field>
         <div className="sm:col-span-2">
           <Field label={t("documents.templates.addressLines", { max: DOCUMENT_SETTINGS_LIMITS.addressLines })}>
-            <textarea data-testid="document-template-address" rows={3} className={field} value={addressText} onChange={(event) => { setAddressText(event.target.value); setState("idle"); }} />
+            <textarea data-testid="document-template-address" rows={3} className={field} value={addressText} onChange={(event) => { setAddressText(event.target.value); touched(); }} />
           </Field>
         </div>
       </TemplateRow>

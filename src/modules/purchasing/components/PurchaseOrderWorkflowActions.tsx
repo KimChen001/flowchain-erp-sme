@@ -80,7 +80,8 @@ const COPY: Record<string, [string, string]> = {
 };
 
 // The step that moves the order forward is the page's one primary button.
-const PRIMARY_ACTIONS = new Set<WorkflowAction>(["submit", "approve", "issue"]);
+const BULK_STEPS = ["submit", "approve", "issue"] as const;
+const PRIMARY_ACTIONS = new Set<WorkflowAction>(BULK_STEPS);
 
 // The server refuses a command sent with an older version or for a status the
 // PO has left; both mean the page shows an order that changed elsewhere.
@@ -201,6 +202,10 @@ export function usePurchaseOrderEntryRules() {
   const permissions = usePermissionSet();
   const canOpenRoute = useRouteAvailability();
   return {
+    // The step that moves the order on, by the rules of the detail page's blue
+    // button, for the list's tick boxes.
+    nextStep: (order: { status: string; version?: number; canApprove?: boolean }) =>
+      (Number.isInteger(order.version) ? BULK_STEPS.find((step) => ACTIONS_BY_STATUS[order.status]?.includes(step) && permissions?.has(PERMISSION[step](order.status)) && (step !== "approve" || order.canApprove === true)) : undefined) ?? null,
     canReceive: (status: string) => RECEIVE_STATUSES.has(status) && Boolean(permissions?.has("receiving.prepare")) && canOpenRoute("procurement:receiving:new"),
     canRecordBill: (status: string) => BILLABLE_PO_STATUSES.has(status) && Boolean(permissions?.has("finance.supplier_invoice.create")) && canOpenRoute("procurement:bill-new"),
   };

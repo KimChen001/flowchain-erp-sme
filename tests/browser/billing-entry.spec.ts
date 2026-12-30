@@ -219,8 +219,10 @@ test("an invoice opened from its shipment is submitted, approved and issued on s
   await run(page, "customer-invoice-issue");
   // Issuing opens the receivable; nothing here collects money.
   await expect(page.getByTestId("customer-invoice-receivable")).toContainText(`AR-${invoiceNumber}`);
-  // What is left is the payment, one button that opens its form.
-  await expect(page.getByTestId("customer-invoice-actions").getByRole("button")).toHaveCount(1);
+  // What is left is the payment, one button that opens its form, and the
+  // reminder for the customer, since this invoice is past its due date.
+  await expect(page.getByTestId("customer-invoice-actions").getByRole("button")).toHaveCount(2);
+  await expect(page.getByTestId("customer-invoice-remind")).toBeVisible();
   await expect(page.getByTestId("customer-invoice-pay")).toBeVisible();
   // Each step said so in a toast.
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: new RegExp(`Issued ${invoiceNumber}|已开具 ${invoiceNumber}`) })).toBeVisible();

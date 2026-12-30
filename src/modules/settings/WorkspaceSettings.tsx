@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { LoadingLines } from "../../components/ui/loading";
 import { Save } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
+import { keepTyped } from "../../lib/keepTyped";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { A, Card, Field } from "../../components/ui";
 import { LinkList } from "../../components/ui/LinkList";
@@ -240,7 +242,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     setProfileState("saving");
     try {
       const next = await apiJson<Profile>("/api/me/profile", { method: "PATCH", body: JSON.stringify(profile) });
-      setProfile(next); setSavedProfile(next); setProfileState("success");
+      setProfile(now => now && keepTyped(next, now, profile)); setSavedProfile(next); setProfileState("success");
       window.dispatchEvent(new Event("flowchain:localization-changed"));
     } catch {
       setProfileState("failure");
@@ -251,7 +253,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     setWorkspaceState("saving");
     try {
       const next = await apiJson<Workspace>("/api/workspace", { method: "PATCH", body: JSON.stringify(workspace) });
-      setWorkspace(next); setSavedWorkspace(next); setWorkspaceState("success");
+      setWorkspace(now => now && keepTyped(next, now, workspace)); setSavedWorkspace(next); setWorkspaceState("success");
       window.dispatchEvent(new Event("flowchain:localization-changed"));
     } catch (error) {
       setWorkspaceState("failure");
@@ -271,7 +273,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     } catch (error) { setAccessState("idle"); setNotice(failText(error, "settings.saveFailed")); }
   }
 
-  if (!profile || !workspace) return <Card className="p-6"><div className="h-40 animate-pulse rounded-xl bg-slate-100" /><span className="sr-only">{t("settings.loading")}</span>{notice}</Card>;
+  if (!profile || !workspace) return <Card className="p-6">{notice || <LoadingLines lines={6} label={t("settings.loading")} />}</Card>;
   const languageOptions = [
     { value: "en-US", label: `${t("settings.english")} — en-US` },
     { value: "zh-CN", label: `${t("settings.chinese")} — zh-CN` },
@@ -336,16 +338,9 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   }
 
   const settingsCard = <Card className="p-5" data-testid={`workspace-settings-${view}`}>
-    <div className={`flex flex-wrap items-start justify-between gap-3 ${(view === "profile" || view === "company") ? "" : "hidden"}`}>
-      <p className="max-w-3xl text-sm text-slate-500">{view === "profile"
-        ? (language === "en-US" ? "Your name, interface language, default warehouse and approval emails." : "你的姓名、界面语言、默认仓库和审批邮件。")
-        : (language === "en-US" ? "Names, timezone, currency and language for the whole workspace." : "整个工作区的名称、时区、本位币和语言。")}</p>
-      {view === "profile" && <SaveActions state={profileState} onCancel={() => setProfile(savedProfile)} onSave={saveProfile} />}
-      {view === "company" && canEditWorkspace && <SaveActions state={workspaceState} onCancel={() => setWorkspace(savedWorkspace)} onSave={saveWorkspace} />}
-    </div>
     {notice && <div role="status" className="my-3 rounded-lg bg-slate-50 p-3 text-sm">{notice}</div>}
 
-    {view === "profile" && <div className="mt-4 grid gap-4 sm:grid-cols-2">
+    {view === "profile" && <div className="grid gap-4 sm:grid-cols-2">
       <Field label={t("settings.profileName")}><input className={field} value={profile.name} onChange={event => setProfile({ ...profile, name: event.target.value })} /></Field>
       <Field label={t("settings.jobTitle")}><input className={field} value={profile.jobTitle || ""} onChange={event => setProfile({ ...profile, jobTitle: event.target.value })} /></Field>
       <Field label={t("settings.email")}><input className={`${field} !bg-slate-50`} value={profile.email} readOnly /></Field>
@@ -355,7 +350,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
       <label className="flex items-start gap-2 text-sm sm:col-span-2"><input data-testid="profile-approval-emails" type="checkbox" className="mt-1" checked={profile.approvalEmailsEnabled !== false} onChange={event => setProfile({ ...profile, approvalEmailsEnabled: event.target.checked })} /><span>{t("settings.approvalEmails")}<span className="block text-xs text-slate-500">{t("settings.approvalEmailsHint")}</span></span></label>
     </div>}
 
-    {view === "company" && <div className="mt-4 grid gap-4 sm:grid-cols-2">
+    {view === "company" && <div className="grid gap-4 sm:grid-cols-2">
       <Field label={t("settings.companyName")}><input className={field} value={workspace.companyName} disabled={!canEditWorkspace} onChange={event => setWorkspace({ ...workspace, companyName: event.target.value, legalName: event.target.value })} /></Field>
       <Field label={t("settings.workspaceName")}><input className={field} value={workspace.workspaceName} disabled={!canEditWorkspace} onChange={event => setWorkspace({ ...workspace, workspaceName: event.target.value, name: event.target.value })} /></Field>
       <SettingSelect label={t("settings.timezone")} value={workspace.timezone} options={timezoneOptions} disabled={!canEditWorkspace} locked={workspace.timezoneLocked ? t("settings.timezoneLocked") : ""} onChange={value => setWorkspace({ ...workspace, timezone: value })} />
@@ -373,6 +368,11 @@ export default function WorkspaceSettings({ view }: { view: string }) {
       {!canEditWorkspace && <p data-testid="workspace-read-only" className="text-sm text-amber-700 sm:col-span-2">{t("settings.workspaceOnly")}</p>}
     </div>}
 
+    {/* Under the fields, so they stay where they are when the buttons appear. */}
+    <div className="mt-5 flex flex-wrap items-start justify-end gap-3 empty:hidden">
+      {view === "profile" && <SaveActions state={profileState} onCancel={() => setProfile(savedProfile)} onSave={saveProfile} />}
+      {view === "company" && canEditWorkspace && <SaveActions state={workspaceState} onCancel={() => setWorkspace(savedWorkspace)} onSave={saveWorkspace} />}
+    </div>
   </Card>;
   // The letterhead and document templates sit with the company they print.
   if (view === "company") return <div className="space-y-5">{settingsCard}<DocumentTemplateSettings canEdit={canEditWorkspace} /></div>;

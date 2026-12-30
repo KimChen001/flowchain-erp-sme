@@ -26,7 +26,7 @@ test('posting is one step that shows the stock change before → after (finding 
   const post = detail.slice(detail.indexOf('const post = async () => {'), detail.indexOf('const reverse = async () => {'))
   // The server's preview runs inside the step; a refusal is said in words.
   assert.match(post, /const plan = await readPlan\("post"\);/)
-  assert.match(post, /if \(!plan\.allowed\) \{\s*setError\(planText\(plan\)\);/)
+  assert.match(post, /if \(!plan\.allowed\) \{\s*await load\(\);\s*setError\(planText\(plan\)\);/)
   assert.match(post, /dialog\.confirm\(\{[\s\S]*\{stockChange\(plan\)\}[\s\S]*confirmLabel: say\("Post", "过账"\)/)
   assert.match(post, /if \(confirmed\) await run\("post"\);/)
   // Each stock record's on-hand quantity before and after, from the plan.
@@ -35,7 +35,7 @@ test('posting is one step that shows the stock change before → after (finding 
   assert.doesNotMatch(detail, /inventory-operation-preview"|confirm-inventory-operation|预览允许执行/)
   assert.match(detail, /"operation-post"\)/)
   // A blocking code reads as a sentence, never as the code itself.
-  assert.match(detail, /PLAN_ISSUES\[item\.code\] \? say\(\.\.\.PLAN_ISSUES\[item\.code\]\) : ""/)
+  assert.match(detail, /\.map\(\(item\) => issueText\(item\.code\) \|\| ""\)/)
 })
 
 test('the document page names itself in the breadcrumb, hides reconciliation before posting and turns lines into cards on a phone (finding 23)', () => {

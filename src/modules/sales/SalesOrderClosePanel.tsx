@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LoadingLines } from "../../components/ui/loading";
 import { listButtonClass } from "../../components/ui/listLayout";
 import { SALES_ORDER_CLOSE_REASONS } from "../../i18n/salesOrderCloseReasons";
 import { ApiError, apiJson } from "../../lib/api-client";
@@ -62,7 +63,7 @@ export function SalesOrderClosePanel({ order, language, issueText, errorText, on
         {say("These quantities will not ship. Stock reserved for them is released.", "以下数量将不再发货，为其预留的库存会释放。")}
         {drafts > 0 && say(` ${drafts} unposted ${drafts === 1 ? "shipment is" : "shipments are"} cancelled.`, `未过账的 ${drafts} 张发货单会取消。`)}
       </p>
-      {!plan && !error && <p className="mt-3 text-sm text-slate-500">{say("Loading…", "正在读取…")}</p>}
+      {!plan && !error && <LoadingLines className="mt-3" />}
       {plan && !plan.allowed && plan.blockingIssues.map((issue) => <p className="mt-3 text-sm text-red-700" key={issue.code} title={issue.code}>{issueText(issue)}</p>)}
       {plan?.allowed && (
         <ul className="mt-3 max-h-48 space-y-1 overflow-auto text-sm" data-testid="close-order-lines">

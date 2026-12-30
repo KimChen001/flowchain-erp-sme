@@ -12,12 +12,13 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { formatCalendarDay } from "../../lib/format";
-import { knownCodeText } from "../../lib/apiErrorText";
+import { refusalText } from "../../lib/refusalText";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { procurementErrorText } from "../procurement/procurementErrors";
 import { BackLink, returnRequestPath } from "../inventory/returns/returnsKit";
 import { CREDIT_REASONS, creditReasonText, type CreditKind } from "./creditReasons";
 import { Notice, StatusChip } from "./FinanceControls";
+import { LoadingRecord } from "../../components/ui/loading";
 
 // Credit notes (order changes and reverse flows design 4.3 and 4.4). One is
 // started from a posted return, with the returned goods at the price they were
@@ -76,7 +77,7 @@ function useCreditText() {
     amount === null || amount === undefined || amount === "" ? "—" : new Intl.NumberFormat(locale, { style: "currency", currency, maximumFractionDigits: 4 }).format(Number(amount));
   const quantity = (value: string, unit: string) => `${formatNumber(Number(value))} ${unitLabel(unit, language)}`.trim();
   const refusal = (issue: Issue | undefined) =>
-    (issue?.code && REFUSALS[issue.code]?.[language === "en-US" ? 0 : 1]) || (language === "en-US" ? issue?.message : issue?.code && knownCodeText(issue.code, language)) || issue?.message || say("It could not be done. Try again.", "操作失败，请重试。");
+    (issue?.code && REFUSALS[issue.code]?.[language === "en-US" ? 0 : 1]) || (issue?.code ? refusalText(issue, language) : say("It could not be done. Try again.", "操作失败，请重试。"));
   const failure = (cause: unknown, fallback: readonly [string, string]) =>
     cause instanceof ApiError && cause.code && REFUSALS[cause.code] ? refusal({ code: cause.code }) : procurementErrorText(cause, language, fallback);
   return { t, locale, language, say, money, quantity, refusal, failure };
@@ -327,7 +328,7 @@ function NewReturnCredit({ kind, postingId }: { kind: CreditKind; postingId: str
   const { data, error, load } = useEntry(postingId);
   if (data && data.kind !== kind) return <CreditStart kind={kind}>{say("This return belongs to the other kind of credit note.", "该退货单属于另一类贷项通知单。")}</CreditStart>;
   if (error) return <LoadFailed error={error} retry={load} />;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingRecord />;
   if (data.issue || !data.canCreate)
     return <CreditNotPossible reason={say(...(data.issue ? issueCopy[data.issue] : noRole))} back={{ number: data.returnRequest.number, path: returnRequestPath(data.returnRequest.id) }} />;
   return <ReturnCreditForm key={data.posting.id} entry={data} />;
@@ -469,7 +470,7 @@ function NewInvoiceCredit({ kind, invoiceId }: { kind: CreditKind; invoiceId: st
   }, [kind, invoiceId]);
   useEffect(load, [load]);
   if (error) return <LoadFailed error={error} retry={load} />;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingRecord />;
   if (data.issue || !data.canCreate)
     return <CreditNotPossible reason={say(...(data.issue ? invoiceIssueCopy[data.issue][kind] : noRole))} back={{ number: data.invoice.number, path: invoicePath(kind, data.invoice.id) }} />;
   return <ReasonCreditForm entry={data} />;
@@ -658,7 +659,7 @@ export function CreditDetail({ kind }: { kind: CreditKind }) {
   useEffect(load, [load]);
   useDetailCrumb(data?.number);
   if (error) return <LoadFailed error={error} retry={load} />;
-  if (!data) return <Card className="p-6">{t("common.loading")}</Card>;
+  if (!data) return <LoadingRecord />;
   const supplier = kind === "supplier";
   const { number, currency } = data;
   const total = money(data.totalAmount, currency);

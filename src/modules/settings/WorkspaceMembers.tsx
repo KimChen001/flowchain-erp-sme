@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { LoadingRows } from "../../components/ui/loading";
 import { Copy, Send, UserCheck, UserX } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
@@ -74,7 +75,7 @@ export default function WorkspaceMembers({ access }: { access?: MemberAccess }) 
   }, [en]);
   useEffect(() => { void load(); }, [load]);
 
-  if (!permissions) return <Card className="p-5" data-testid="workspace-members">{tr("Loading members…", "正在加载成员…")}</Card>;
+  if (!permissions) return <Card className="overflow-hidden" data-testid="workspace-members"><LoadingRows rows={4} label={tr("Loading members…", "正在加载成员…")} /></Card>;
   const canRead = permissions.has("settings.users.read");
   if (!canRead && !access) return null;
   const canManage = permissions.has("settings.users.manage");

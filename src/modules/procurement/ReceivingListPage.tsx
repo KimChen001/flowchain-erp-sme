@@ -4,7 +4,7 @@ import { AlertTriangle, CheckCircle2, Clock3, PackageCheck, Plus } from "lucide-
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { receivingApi, type ReceiptListItem } from "./receivingApi";
@@ -12,6 +12,7 @@ import { useI18n } from "../../i18n/I18n";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { ListPager, usePagedRows } from "./listPaging";
 import { exportRowsToCsv } from "../../lib/data-export";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { instantDayInTimeZone } from "../../lib/format";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useRouteAvailability } from "../../app/routeAvailability";
@@ -97,6 +98,12 @@ export function ReceivingListPage() {
     [tr("流程状态", "Workflow")]: row.workflowStatus ? statusLabel(row.workflowStatus) : "",
     [tr("收货人", "Receiver")]: row.receiver || "",
   })), timezone);
+  const newReceipt = canPrepareReceipt ? <Link to="/app/procurement/receiving/new" className={listButtonClass.primary} data-testid="receiving-new"><Plus size={13} />{tr("新建收货单", "New receipt")}</Link> : null;
+  if (state === "loaded" && !rows.length) return (
+    <div data-testid="procurement-receiving-list">
+      <NothingYet title={tr("当前工作区暂无收货记录", "No receipts yet")} detail={tr("在采购订单上收货后，收货单会显示在这里。", "Receipts appear here after goods are received against a purchase order.")} testId="receiving-none">{newReceipt}</NothingYet>
+    </div>
+  );
 
   return (
     <div className="space-y-5" data-testid="procurement-receiving-list">
@@ -117,24 +124,28 @@ export function ReceivingListPage() {
           <ResetButton onClick={reset} />
           <RefreshButton onClick={() => void load()} />
           <ExportButton onClick={() => void exportReceipts()} />
-          {canPrepareReceipt && <Link to="/app/procurement/receiving/new" className={listButtonClass.primary} data-testid="receiving-new"><Plus size={13} />{tr("新建收货单", "New receipt")}</Link>}
+          {newReceipt}
         </>}
       >
         <Field label={tr("搜索", "Search")}>
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={tr("收货单、采购订单或供应商", "Receipt, purchase order or supplier")} style={inputStyle} />
         </Field>
-        <Field label={tr("供应商", "Supplier")}>
-          <select value={supplier} onChange={(event) => setSupplier(event.target.value)} style={inputStyle}>
-            <option value="">{tr("全部供应商", "All suppliers")}</option>
-            {suppliers.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </Field>
-        <Field label={tr("仓库", "Warehouse")}>
-          <select value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
-            <option value="">{tr("全部仓库", "All warehouses")}</option>
-            {warehouses.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </Field>
+        {worthFiltering(rows.map((row) => row.supplierName), supplier) ? (
+          <Field label={tr("供应商", "Supplier")}>
+            <select value={supplier} onChange={(event) => setSupplier(event.target.value)} style={inputStyle}>
+              <option value="">{tr("全部供应商", "All suppliers")}</option>
+              {suppliers.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </Field>
+        ) : null}
+        {worthFiltering(rows.map((row) => row.warehouse?.name), warehouse) ? (
+          <Field label={tr("仓库", "Warehouse")}>
+            <select value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
+              <option value="">{tr("全部仓库", "All warehouses")}</option>
+              {warehouses.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </Field>
+        ) : null}
         <Field label={tr("过账", "Posting")}>
           <select value={posting} onChange={(event) => setPosting(event.target.value)} style={inputStyle}>
             <option value="">{tr("全部", "All")}</option>
@@ -161,11 +172,7 @@ export function ReceivingListPage() {
             <tbody>
               {state === "loading" && <ListStateRow colSpan={5} state="loading" />}
               {state === "error" && <ListStateRow colSpan={5} state="error" title={tr("收货记录加载失败", "Could not load receiving records")} onRetry={() => void load()} />}
-              {state === "loaded" && shown.length === 0 && (
-                rows.length === 0
-                  ? <ListStateRow colSpan={5} state="empty" title={tr("当前工作区暂无收货记录", "No receipts yet")} detail={tr("在采购订单上收货后，收货单会显示在这里。", "Receipts appear here after you receive against a purchase order.")} />
-                  : <ListStateRow colSpan={5} state="empty" title={tr("没有符合筛选条件的收货单", "No receipts match these filters")} />
-              )}
+              {state === "loaded" && shown.length === 0 && <ListStateRow colSpan={5} state="empty" title={tr("没有符合筛选条件的收货单", "No receipts match these filters")} />}
               {state === "loaded" && pageRows.map((row, index) => (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, pageRows.length)}>
                   <td className={`${tdIdClass} max-w-[240px]`}>

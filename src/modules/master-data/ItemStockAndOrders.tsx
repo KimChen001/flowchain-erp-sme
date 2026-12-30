@@ -173,7 +173,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
       ? <Link to={to} className="text-xs font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center">{label}</Link>
       : null;
   const stateRow = (colSpan: number, load: Load<unknown>) =>
-    load.state === "loading" ? <ListStateRow colSpan={colSpan} state="loading" />
+    load.state === "loading" ? <ListStateRow colSpan={colSpan} state="loading" rows={2} />
       : load.state === "error" ? <ListStateRow colSpan={colSpan} state="error" title={text("loadFailed")} />
         : null;
   // A list with nothing in it is one line, not a table's head over a blank.

@@ -119,9 +119,9 @@ test('Today\'s reorder links and "{n} in all" are 36 px tall on a phone, with ro
   assert.match(page, /const PHONE_TAP = "max-sm:inline-flex max-sm:min-h-9 max-sm:items-center"/)
   assert.match(page, /className=\{`\$\{LINK\} \$\{PHONE_TAP\}`\} data-testid="today-reorder-request"/)
   assert.match(page, /className=\{`\$\{LINK\} \$\{PHONE_TAP\}`\} data-testid="today-reorder-list"/)
-  assert.match(page, /flex flex-wrap gap-x-3 text-xs max-sm:gap-x-6/)
+  assert.match(page, /flex w-fit flex-wrap gap-x-3 text-xs max-sm:gap-x-6/)
   // A kind's line is 44 px tall, its "Show all" 36 px on a phone.
-  assert.ok(page.includes('className="flex min-h-11 min-w-0 flex-1 items-center gap-3'))
+  assert.ok(page.includes('className={`flex min-h-11 w-full min-w-0 items-center gap-3'))
   assert.match(page, /\$\{PHONE_TAP\}`\} onClick=\{\(\) => setFullKinds/)
   // A supplier invoice still to pay, or a customer invoice still to be paid
   // (round 8b), reads in progress (blue).

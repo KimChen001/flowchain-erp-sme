@@ -26,8 +26,14 @@ test('every analytics page, definitions, customization and workbook uses English
     await reportMenu(page, 'Customize view');
     await expect(page.getByRole('dialog')).not.toContainText(/[\u3400-\u9fff]/);
     await page.getByRole('button', { name: 'Close customization' }).click();
-    await openReportFilters(page);
-    await expect(dashboard.getByRole('textbox', { name: 'Start date' })).toHaveAttribute('placeholder', 'YYYY-MM-DD');
+    // Stock is what is there now: dates, suppliers and customers narrow nothing.
+    if (view === 'inventory') {
+      await expect(dashboard.getByTestId('bi-global-filters')).toContainText('Stock as it is now');
+      await expect(dashboard.getByTestId('report-filters-toggle')).toHaveCount(0);
+    } else {
+      await openReportFilters(page);
+      await expect(dashboard.getByRole('textbox', { name: 'Start date' })).toHaveAttribute('placeholder', 'YYYY-MM-DD');
+    }
     await expect(dashboard).not.toContainText(/[\u3400-\u9fff]/);
     const pending = page.waitForEvent('download');
     await reportMenu(page, 'Export');
@@ -47,7 +53,7 @@ test('a report page fits a laptop half screen, and says its scope only when aske
     const context = { purchaseOrders: [order('PO-202609-0001', [{ sku: 'A-1', quantity: 20, unit: 'pcs' }]), order('PO-202609-0002', [{ sku: 'A-1', quantity: 2, unit: 'pcs' }, { sku: 'B-2', quantity: 3, unit: 'pcs' }])], salesOrders: [], suppliers: [], items: [], inventoryItems: [], supplierInvoices: [], receipts: [], purchaseRequests: [], currencyContext: 'USD' };
     await route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON()) });
   });
-  await page.goto('/app/reports/overview');
+  await page.goto('/app/reports/procurement?view=analytics');
   const dashboard = page.getByTestId('bi-dashboard');
   const table = dashboard.locator('table').last();
   // The unit stands beside its quantity; the amount carries the currency.
@@ -75,8 +81,11 @@ test('overview covers each area, and its figures and charts open their tabs with
   // One figure per area: purchasing, sales, inventory and supplier invoices.
   for (const [id, label] of [['purchase_order_amount', 'Committed PO amount'], ['sales_order_amount', 'Sales order amount'], ['low_stock_sku', 'Below safety stock (on hand)'], ['invoice_amount', 'Supplier invoice amount']]) await expect(page.getByTestId(`report-kpi-${id}`)).toContainText(label);
   await expect(page.getByTestId('report-kpi-inventory_risk_sku')).toHaveCount(0);
-  // A figure opens its area's analytics tab, keeping the dates.
-  await page.getByTestId('report-kpi-sales_order_amount').click();
+  // With nothing to draw an amount is a plain figure; the chart's title opens
+  // its area's analytics tab, keeping the dates.
+  const lead = page.locator('[data-chart-id="overview_purchases_and_sales"]');
+  await expect(lead.getByTestId('report-kpi-sales_order_amount')).toBeDisabled();
+  await lead.getByRole('button', { name: 'Purchases and sales by month: View business details' }).click();
   await expect(page).toHaveURL(/\/app\/reports\/sales\?/);
   expect([new URL(page.url()).searchParams.get('from'), new URL(page.url()).searchParams.get('to')]).toEqual(['2026-01-01', '2026-12-31']);
   await page.goto(overview);
@@ -124,6 +133,31 @@ const populatedOverview = {
   supplierInvoices: [{ id: 'INV-1', invoiceNumber: 'INV-1', status: 'approved', currency: 'USD', totalAmount: 120, invoiceDate: '2026-09-15', supplierName: 'Acme Components' }],
   suppliers: [], customers: [], receipts: [], dataLimitations: [],
 };
+
+test('an amount over the leading chart shows alone at a click, and both again at the next', async ({ page }) => {
+  await login(page);
+  await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(populatedOverview, route.request().postDataJSON()) }));
+  const overview = '/app/reports/overview?from=2026-01-01&to=2026-12-31';
+  await page.goto(overview);
+  const lead = page.locator('[data-chart-id="overview_purchases_and_sales"]');
+  const sales = lead.getByTestId('report-kpi-sales_order_amount');
+  await expect(sales).toHaveAttribute('aria-pressed', 'false');
+  await sales.click();
+  // Only the chart changes: the page, its dates and the other cards stay.
+  await expect(sales).toHaveAttribute('aria-pressed', 'true');
+  await expect(lead).toHaveAttribute('data-chart-title', 'Sales order amount');
+  await expect(page).toHaveURL(overview);
+  await expect(page.locator('[data-chart-id]')).toHaveCount(4);
+  await sales.click();
+  await expect(lead).toHaveAttribute('data-chart-title', 'Purchases and sales by month');
+  // Below safety stock stands with what needs attention, not among the amounts.
+  await expect(page.getByTestId('overview-attention').getByTestId('report-kpi-low_stock_sku')).toContainText('Below safety stock (on hand)');
+  // The shown amount's title opens its area's analytics tab, keeping the dates.
+  await sales.click();
+  await lead.getByRole('button', { name: 'Sales order amount: View business details' }).click();
+  await expect(page).toHaveURL(/\/app\/reports\/sales\?/);
+  expect(new URL(page.url()).searchParams.get('from')).toBe('2026-01-01');
+});
 
 test('a populated overview reads in words across areas, and a view saved with the old charts still loads', async ({ page }) => {
   await login(page);
@@ -189,6 +223,34 @@ test('populated procurement dashboard uses readable status labels and filters by
   expect(new URL(page.url()).searchParams.has('from')).toBeFalsy();
 });
 
+// The dashboard and the open orders report share an address and some filters: a
+// filter picked on one used to open the other.
+test('a filter picked on the purchasing dashboard stays there, and clearing the open orders report stays on it', async ({ page }) => {
+  await login(page);
+  const context = { purchaseOrders: [{ id: 'PO-DEMO', supplierName: 'Acme Components', status: 'partially_received', currency: 'USD', totalAmount: 900, createdAt: '2026-09-10', orderDate: '2026-09-10', lines: [] }], salesOrders: [], suppliers: [], items: [], inventoryItems: [], supplierInvoices: [], receipts: [], dataLimitations: [] };
+  await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON()) }));
+  const dashboard = page.getByTestId('bi-dashboard');
+  const orders = page.getByTestId('open-purchase-orders-report');
+  await page.goto('/app/reports/procurement');
+  await expect(dashboard).toBeVisible();
+  await page.getByRole('button', { name: 'Year to date', exact: true }).click();
+  await expect(page).toHaveURL(/from=/);
+  await expect(dashboard).toBeVisible();
+  // The address opens the same page again.
+  for (const search of ['supplier=Acme+Components', 'status=partially_received', 'currency=USD&from=2026-01-01']) {
+    await page.goto(`/app/reports/procurement?${search}`);
+    await expect(dashboard).toBeVisible();
+    await expect(orders).toHaveCount(0);
+  }
+  for (const search of ['status=open', 'scope=overdue', 'view=orders&supplier=Acme+Components']) {
+    await page.goto(`/app/reports/procurement?${search}`);
+    await expect(orders).toBeVisible();
+  }
+  await orders.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(orders.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+  await expect(orders).toBeVisible();
+});
+
 test('a date range sets the flow figures against the previous period, in neutral words', async ({ page }) => {
   await login(page);
   await page.route('**/api/reports/query', async route => {
@@ -216,7 +278,7 @@ test('a date range sets the flow figures against the previous period, in neutral
 
 test('analytics pages offer only filters the report applies and promise no missing metrics', async ({ page }) => {
   await login(page);
-  await page.goto('/app/reports/overview?company=Acme&warehouse=Main&category=Bolts&comparison=year_over_year');
+  await page.goto('/app/reports/overview?company=Acme&warehouse=Main&category=Bolts&comparison=year_over_year&supplier=Acme&customer=Fabrikam&currency=USD');
   const filters = page.getByTestId('bi-global-filters');
   await expect(filters.getByRole('textbox')).toHaveCount(0);
   await openReportFilters(page);
@@ -226,6 +288,13 @@ test('analytics pages offer only filters the report applies and promise no missi
   await expect(filters).not.toContainText(/Company:|Warehouse:|Category:/);
   for (const label of ['Supplier', 'Customer', 'Currency']) await expect(filters.getByLabel(label, { exact: true })).toBeVisible();
   for (const label of ['Warehouse', 'Category']) await expect(filters.getByLabel(label, { exact: true })).toHaveCount(0);
+  // Sales orders have no supplier, so that page neither offers it nor names it.
+  await page.goto('/app/reports/sales?supplier=Acme&customer=Fabrikam');
+  await expect(filters.getByTestId('report-filter-chips')).toContainText('Fabrikam');
+  await openReportFilters(page);
+  await expect(filters.getByLabel('Customer', { exact: true })).toBeVisible();
+  await expect(filters.getByLabel('Supplier', { exact: true })).toHaveCount(0);
+  await expect(filters).not.toContainText('Acme');
   for (const [view, subtitle] of [['procurement?view=analytics', 'Track committed purchasing spend and open purchase orders'], ['finance', 'Review submitted supplier invoice amounts'], ['suppliers', 'Review supplier records and committed purchasing spend']]) {
     await page.goto(`/app/reports/${view}`);
     await expect(page.getByTestId('bi-dashboard').getByText(subtitle, { exact: true })).toBeVisible();
@@ -298,4 +367,67 @@ test('inventory report shows translated stock status codes in English and Chines
       expect(details.map(row => [row.SKU, row['Item name'], row.Unit, row['Stock status'], row.Risk])).toEqual([['TST-001', 'Flow Controller', 'pcs', 'Below safety stock', 'High'], ['TST-003', 'Shipping Carton', 'pcs', 'Out of stock', 'Medium']]);
     }
   }
+});
+
+test('a stock status picked on a chart shows its items, and a bar of one item opens it', async ({ page }) => {
+  await login(page);
+  await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(walkthroughInventory, route.request().postDataJSON()) }));
+  await page.goto('/app/reports/inventory');
+  const dashboard = page.getByTestId('bi-dashboard');
+  await expect(dashboard.locator('tr', { hasText: 'TST-003' })).toBeVisible();
+  const status = page.locator('[data-chart-id="inventory_stock_status"]');
+  await status.locator('summary').click();
+  await status.getByRole('button', { name: 'Show data: Stock status' }).click();
+  await status.getByTestId('visual-data-table').getByRole('button', { name: 'Below safety stock', exact: true }).click();
+  await expect(page).toHaveURL(/stock=below_safety_stock/);
+  await expect(page.getByTestId('bi-global-filters')).toContainText('Stock: Below safety stock');
+  await expect(dashboard.locator('tr', { hasText: 'TST-001' }).last()).toBeVisible();
+  await expect(dashboard.locator('tr', { hasText: 'TST-003' })).toHaveCount(0);
+  const position = page.locator('[data-chart-id="inventory_stock_position"]');
+  await position.locator('summary').click();
+  await position.getByRole('button', { name: 'Show data: Stock position by SKU' }).click();
+  await expect(position.getByText('Select an item to open it.', { exact: true })).toBeVisible();
+  await position.getByRole('button', { name: 'TST-001', exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/master-data\/items\/TST-001/);
+  // The overview has no list of stock: the status opens the dashboard that has.
+  await page.goto('/app/reports/overview');
+  const overview = page.locator('[data-chart-id="overview_stock_status"]');
+  await overview.locator('summary').click();
+  await overview.getByRole('button', { name: 'Show data: SKUs by stock status' }).click();
+  await overview.getByRole('button', { name: 'Out of stock', exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/reports\/inventory\?.*stock=out_of_stock/);
+  await expect(dashboard.locator('tr', { hasText: 'TST-003' }).last()).toBeVisible();
+});
+
+test('a match outcome picked on the finance dashboard shows its invoices, and the same row takes it off', async ({ page }) => {
+  await login(page);
+  const invoice = (id: string, supplierName: string, matchStatus: string) => ({ id, invoiceNumber: id, supplierName, status: 'submitted', matchStatus, invoiceDate: '2026-12-02', totalAmount: 10, currency: 'USD' });
+  const context = { purchaseOrders: [], salesOrders: [], suppliers: [], items: [], inventoryItems: [], receipts: [], supplierInvoices: [invoice('BILL-1', 'Harbor Supply', 'matched'), invoice('BILL-2', 'Harbor Supply', 'exception'), invoice('BILL-3', 'Orchard Trading', 'matched')], dataLimitations: [] };
+  await page.route('**/api/reports/query', route => route.fulfill({ json: buildRuntimeGovernedReport(context, route.request().postDataJSON()) }));
+  await page.goto('/app/reports/finance');
+  const dashboard = page.getByTestId('bi-dashboard');
+  const filters = page.getByTestId('bi-global-filters');
+  await expect(dashboard.locator('tr', { hasText: 'BILL-1' })).toBeVisible();
+  const asTable = async (id: string, title: string) => {
+    const chart = page.locator(`[data-chart-id="${id}"]`);
+    await chart.locator('summary').click();
+    await chart.getByRole('button', { name: `Show data: ${title}` }).click();
+    return chart.getByTestId('visual-data-table');
+  };
+  const outcome = await asTable('finance_match_outcome', 'Match outcome');
+  await outcome.getByRole('button', { name: 'Match exception', exact: true }).click();
+  await expect(page).toHaveURL(/match=exception/);
+  await expect(filters).toContainText('Three-way match: Match exception');
+  await expect(dashboard.locator('tr', { hasText: 'BILL-2' })).toBeVisible();
+  await expect(dashboard.locator('tr', { hasText: 'BILL-1' })).toHaveCount(0);
+  await outcome.getByRole('button', { name: 'Match exception', exact: true }).click();
+  await expect(page).not.toHaveURL(/match=/);
+  await expect(page.getByText('Filter removed', { exact: true })).toBeVisible();
+  await expect(dashboard.locator('tr', { hasText: 'BILL-1' })).toBeVisible();
+  // A band of the invoice flow is one supplier's.
+  const flow = await asTable('finance_invoice_flow', 'Invoices from supplier to match outcome');
+  await flow.getByRole('button', { name: /^Orchard Trading/ }).click();
+  await expect(page).toHaveURL(/supplier=Orchard(\+|%20)Trading/);
+  await expect(dashboard.locator('tr', { hasText: 'BILL-3' }).last()).toBeVisible();
+  await expect(dashboard.locator('tr', { hasText: 'BILL-2' })).toHaveCount(0);
 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { LoadingLines, LoadingRows } from "../../components/ui/loading";
 import { CalendarDays, ChevronDown } from "lucide-react";
 import { motion } from "motion/react";
 import { useSearchParams } from "react-router";
@@ -499,7 +500,8 @@ export function SupplierPerformancePanel({ supplierId }: { supplierId: string })
       <div className={`mt-2 transition-opacity duration-200 ${loading && row ? "opacity-60" : ""}`} aria-busy={loading}>
         {error ? <div role="alert" className="rounded-lg bg-red-50 p-3 text-xs text-red-800"><ScorecardError failure={error} onRetry={reload} /></div>
           : row ? <SupplierFigures row={row} limitations={data?.limitations || []} />
-          : <p className="py-6 text-center text-xs" style={{ color: A.sub }}>{tr(loading ? "loading" : "noDeliveries")}</p>}
+          : loading ? <LoadingLines className="px-3" label={tr("loading")} />
+          : <p className="py-6 text-center text-xs" style={{ color: A.sub }}>{tr("noDeliveries")}</p>}
       </div>
       <div className="mt-1 flex flex-wrap px-3"><Definition supplierName={row?.supplierName} /></div>
     </Card>
@@ -566,7 +568,7 @@ export function SupplierPerformanceTable() {
       </div>
       <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("subtitle")}{data?.rules.promiseBasis === "po_date" && <span data-testid="supplier-performance-basis"> {tr("basisNote")}</span>}</p>
       {error ? <div role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-xs text-red-800"><ScorecardError failure={error} onRetry={reload} /></div>
-        : !data ? <p className="py-6 text-center text-xs" style={{ color: A.sub }}>{tr("loading")}</p>
+        : !data ? <LoadingRows label={tr("loading")} />
         : !data.suppliers.length ? <p className="py-6 text-center text-xs" style={{ color: A.sub }}>{tr("noSuppliers")}</p>
         : (
           <div className={`@container mt-2 transition-opacity duration-200 ${loading ? "opacity-60" : ""}`} aria-busy={loading}>

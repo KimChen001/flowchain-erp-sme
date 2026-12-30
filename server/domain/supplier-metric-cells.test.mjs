@@ -17,13 +17,13 @@ async function loadCells() {
   const entry = `
     import { createElement, Fragment } from 'react'
     import { renderToStaticMarkup } from 'react-dom/server'
-    import { useSupplierMetricCells, sortSuppliersBy, spendInOrder } from './src/modules/srm/supplierMetrics.tsx'
-    function Cells({ insight, which }) {
-      const cells = useSupplierMetricCells()
+    import { supplierFigures, useSupplierMetricCells, sortSuppliersBy, spendInOrder } from './src/modules/srm/supplierMetrics.tsx'
+    function Cells({ insight, which, figures }) {
+      const cells = useSupplierMetricCells(figures)
       return createElement(Fragment, null, cells[which](insight))
     }
-    export const cell = (which, insight) => renderToStaticMarkup(createElement(Cells, { which, insight }))
-    export { sortSuppliersBy, spendInOrder }
+    export const cell = (which, insight, figures) => renderToStaticMarkup(createElement(Cells, { which, insight, figures }))
+    export { sortSuppliersBy, spendInOrder, supplierFigures }
   `
   const result = await build({
     stdin: { contents: entry, resolveDir: root, loader: 'tsx', sourcefile: 'supplier-cells-entry.tsx' },
@@ -61,6 +61,21 @@ test('on time and OTIF show a percentage, or below 5 deliveries the counts, neve
   assert.match(cells.cell('onTimeCell', insight({ onTime: rate(1, 5, 5, 2) })), /2 deliveries received in warehouses you cannot see are left out\./)
   // Hidden for the role: a dash, never 0.
   assert.match(cells.cell('otifCell', insight({ otif: null })), /Hidden for your role/)
+})
+
+test('figures still loading or not loaded are not called hidden for the role', async () => {
+  const cells = await loadCells()
+  assert.equal(cells.supplierFigures(null, false), 'loading')
+  assert.equal(cells.supplierFigures(null, true), 'failed')
+  assert.equal(cells.supplierFigures({ suppliers: {} }, false), 'ready')
+  for (const which of ['spendCell', 'onTimeCell', 'otifCell', 'count']) {
+    const loading = cells.cell(which, undefined, 'loading')
+    assert.match(loading, /supplier-figure-loading/, which)
+    assert.equal(textOf(loading), '', which)
+    const failed = cells.cell(which, undefined, 'failed')
+    assert.match(failed, /title="Indicators could not be loaded\. Refresh to try again\."[^>]*>—</, which)
+    assert.doesNotMatch(loading + failed, /Hidden for your role/, which)
+  }
 })
 
 test('spend with amounts missing says it is incomplete instead of showing zero', async () => {

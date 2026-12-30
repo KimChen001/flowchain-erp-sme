@@ -272,7 +272,7 @@ test.describe("the supplier reply card's states", () => {
     await page.goto("/app/overview/risks");
     const chased = page.locator('[data-testid="today-decision"][data-key="purchase_order_overdue:CHASED"]');
     const later = page.locator('[data-testid="today-decision"][data-key="purchase_order_overdue:LATER"]');
-    await expect(chased.getByTestId("decision-primary")).toHaveText("Copy and mark chased");
+    await expect(chased.getByTestId("decision-primary")).toHaveText("Copy follow-up");
     await expect(later.getByTestId("decision-primary")).toBeVisible();
     await expect(later.getByTestId("supplier-reply-open")).toHaveCount(0);
     // Closed, the box reads nothing; opened, it shows the order's open reply.

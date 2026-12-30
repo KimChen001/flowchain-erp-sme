@@ -54,7 +54,7 @@ const STAGES = ["#4f46e5", "#2563eb", "#0ea5e9", "#14b8a6", "#16a34a"];
 
 const rowsOf = (chart: ReportChart) => (chart.data || []) as Row[];
 const num = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : value === null || value === undefined || value === "" || value === "-" ? null : Number.isFinite(Number(value)) ? Number(value) : null;
-const filterValueOf = (row: Row) => String(row.filterValue ?? row.name ?? "");
+const filterValueOf = (row: Row) => String(row.filterValue ?? (["Undated", "Unspecified"].includes(String(row.name)) ? "" : row.name ?? ""));
 const slot = (index: number, palette = PALETTE) => palette[index] ?? OTHER;
 // A business name's page-wide color when the page set one, else its slot here.
 const entitySlot = (ctx: ChartContext, name: string, index: number) => ctx.entityColor?.(name) ?? slot(index);
@@ -97,7 +97,7 @@ function legend(ctx: ChartContext, extra: Record<string, unknown> = {}) {
 // The chart container is labelled with the visual's title and the card's
 // "Show data" table lists its values, so ECharts' generated description is off.
 function base(chart: ReportChart): Record<string, unknown> {
-  return { color: chart.colors?.length ? chart.colors : PALETTE, animationDuration: 650, animationEasing: "cubicOut", textStyle: { fontFamily: CHART_FONT }, aria: { enabled: false } };
+  return { color: chart.colors?.length ? chart.colors : PALETTE, animationDuration: 650, animationEasing: "cubicOut", animationDurationUpdate: 450, animationEasingUpdate: "cubicInOut", textStyle: { fontFamily: CHART_FONT }, aria: { enabled: false } };
 }
 
 const grid = (extra: Record<string, unknown> = {}) => ({ left: 12, right: 16, top: 36, bottom: 4, outerBoundsMode: "same", ...extra });
@@ -120,6 +120,8 @@ function cartesian(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const unit = chart.unit || "number";
   const palette = chart.colors?.length ? chart.colors : PALETTE;
   const single = keys.length === 1;
+  // A card that names its colors itself asks for no legend.
+  const named = keys.length > 1 && chart.legend !== false;
   const partial = partialOf(chart);
   const series = keys.map((key, index) => {
     const color = slot(index, palette);
@@ -144,9 +146,9 @@ function cartesian(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const values = valueAxis(ctx, unit, chart.currencyCode, !sideways && unit === "percentage" ? { min: 0, max: 100 } : {});
   return {
     ...base(chart),
-    legend: keys.length > 1 ? legend(ctx) : { show: false },
+    legend: named ? legend(ctx) : { show: false },
     tooltip: tooltip({ trigger: "axis", axisPointer: { type: line ? "line" : "shadow", shadowStyle: { color: "rgba(37,99,235,0.06)" }, lineStyle: { color: AXIS_LINE } }, valueFormatter: (value: unknown) => ctx.format(num(value), unit, chart.currencyCode) }),
-    grid: grid({ top: keys.length > 1 ? 36 : 12, right: sideways ? 56 : 16 }),
+    grid: grid({ top: named ? 36 : 12, right: sideways ? 56 : 16 }),
     xAxis: sideways ? values : categories,
     yAxis: sideways ? categories : values,
     series,
@@ -189,7 +191,8 @@ function combo(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   });
   return {
     ...base(chart),
-    legend: legend(ctx),
+    // Figures over the card may name the colors instead.
+    legend: chart.legend === false ? { show: false } : legend(ctx),
     tooltip: tooltip({ trigger: "axis", axisPointer: { type: "shadow", shadowStyle: { color: "rgba(37,99,235,0.06)" } }, formatter: (params: TooltipParam[]) => {
       const list = (Array.isArray(params) ? params : [params]).filter((param, index, all) => num((param.data as Row)?.value) !== null && all.findIndex(other => other.seriesName === param.seriesName && num((other.data as Row)?.value) !== null) === index);
       return [`<b>${escape(list[0]?.name ?? (Array.isArray(params) ? params[0]?.name : ""))}</b>`, ...list.map(param => `${param.marker}${escape(param.seriesName)}&nbsp;&nbsp;<b>${escape(ctx.format(num((param.data as Row)?.value), seriesMeasure[param.seriesIndex ?? 0]?.unit || "number", chart.currencyCode))}</b>`)].join("<br/>");
@@ -382,7 +385,7 @@ function treemap(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
       upperLabel: { show: false },
       itemStyle: { borderColor: "#fff", borderWidth: 2, gapWidth: 2, borderRadius: 6 },
       levels: [{ itemStyle: { borderWidth: 0, gapWidth: 3 } }, { colorSaturation: [0.35, 0.55], itemStyle: { gapWidth: 2, borderRadius: 4 } }],
-      data: rows.map((row, index) => ({ name: ctx.category(chart, String(row.name ?? "")), value: num(row.value), filterValue: filterValueOf(row), itemStyle: { color: entitySlot(ctx, String(row.name ?? ""), index) }, children: (chart.breakdown?.[String(row.name)] || []).map(item => ({ name: ctx.category(chart, item.name), value: item.value })) })),
+      data: rows.map((row, index) => ({ name: ctx.category(chart, String(row.name ?? "")), value: num(row.value), filterValue: filterValueOf(row), itemStyle: { color: entitySlot(ctx, String(row.name ?? ""), index) }, children: (chart.breakdown?.[String(row.name)] || []).map(item => ({ name: ctx.category(chart, item.name), value: item.value, filterKey: "item", filterValue: item.filterValue ?? "" })) })),
     }],
   };
 }
@@ -468,6 +471,9 @@ function sankey(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
   const sources = [...new Set(links.map(link => link.source))];
   const targets = [...new Set(links.map(link => link.target))];
   const label = (name: string) => targets.includes(name) ? ctx.copy(name) : name;
+  // A supplier or its band picks the supplier, an outcome picks the outcome.
+  const supplierOf = (name: string) => links.find(link => link.source === name)?.supplier ?? "";
+  const outcomeOf = (name: string) => links.find(link => link.target === name)?.match ?? "";
   return {
     ...base(chart),
     tooltip: tooltip({ trigger: "item", formatter: (param: TooltipParam & { dataType?: string }) => {
@@ -478,8 +484,8 @@ function sankey(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
       type: "sankey", left: 4, right: 128, top: 8, bottom: 8, nodeWidth: 14, nodeGap: 10, nodeAlign: "justify", draggable: false,
       emphasis: { focus: "adjacency" }, lineStyle: { color: "gradient", curveness: 0.5, opacity: 0.32 }, label: { color: INK, fontSize: ctx.large ? 13 : 11 },
       itemStyle: { borderWidth: 0, borderRadius: 3 },
-      data: [...sources.map((name, index) => ({ name, itemStyle: { color: slot(index) } })), ...targets.map((name, index) => ({ name: label(name), itemStyle: { color: SEMANTIC[name] || slot(sources.length + index) } }))],
-      links: links.map(link => ({ source: link.source, target: label(link.target), value: link.value })),
+      data: [...sources.map((name, index) => ({ name, filterValue: supplierOf(name), itemStyle: { color: slot(index) } })), ...targets.map((name, index) => ({ name: label(name), filterKey: "match", filterValue: outcomeOf(name), itemStyle: { color: SEMANTIC[name] || slot(sources.length + index) } }))],
+      links: links.map(link => ({ source: link.source, target: label(link.target), value: link.value, filterValue: link.supplier ?? "" })),
     }],
   };
 }
@@ -592,7 +598,7 @@ function radar(chart: ReportChart, ctx: ChartContext): EChartsCoreOption {
       return [`<b>${escape(param.name)}</b>`, ...keys.map(key => `${escape(ctx.copy(key))}&nbsp;&nbsp;<b>${escape(ctx.format(num(row?.[key]), "percentage"))}</b>`)].join("<br/>");
     } }),
     radar: { ...radarBase, indicator: names(14), radius: twoRows ? "52%" : "58%", axisName: { color: SUB, fontSize: ctx.large ? 12 : 11, lineHeight: 14 } },
-    series: [{ type: "radar", symbol: "circle", symbolSize: 5, emphasis: { focus: "self", lineStyle: { width: 3 } }, data: rows.map((row, index) => ({ name: String(row.name ?? ""), value: keys.map(key => num(row[key]) ?? 0), lineStyle: { width: 2, color: color(row, index) }, itemStyle: { color: color(row, index) }, areaStyle: { color: color(row, index), opacity: 0.1 } })) }],
+    series: [{ type: "radar", symbol: "circle", symbolSize: 5, emphasis: { focus: "self", lineStyle: { width: 3 } }, data: rows.map((row, index) => ({ name: String(row.name ?? ""), filterValue: filterValueOf(row), value: keys.map(key => num(row[key]) ?? 0), lineStyle: { width: 2, color: color(row, index) }, itemStyle: { color: color(row, index) }, areaStyle: { color: color(row, index), opacity: 0.1 } })) }],
   };
 }
 

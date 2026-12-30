@@ -83,7 +83,7 @@ const skillTopic = (id: string) => SKILL_TOPICS[id] || (/^business_query_plan(_v
 
 const SETTINGS_SECTIONS: Record<string, Pair> = {
   company: ["Company & workspace", "公司与工作区"], roles: ["Users & roles", "用户与角色"], numbering: ["Numbering rules", "编号规则"], review: ["Review policies", "复核策略"],
-  modules: ["Menus & modules", "菜单与模块"], ai: ["AI governance", "AI 治理"], advanced: ["Advanced settings", "高级设置"], documents: ["Documents", "单据"],
+  modules: ["Menus & modules", "菜单与模块"], ai: ["AI assistant", "AI 助手"], advanced: ["Advanced settings", "高级设置"], documents: ["Documents", "单据"],
 };
 
 const PR_ACTIONS: Record<string, Pair> = {

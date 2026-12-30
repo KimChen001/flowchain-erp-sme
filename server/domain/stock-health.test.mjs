@@ -23,7 +23,7 @@ test('stock is valued, spread by how long it lasts, and split at 90 days of sale
   assert.equal(health.withoutPrice, 1)
   assert.deepEqual(health.cover.map((row) => row.value), [800, 0, 0, 900, 100])
   assert.equal(health.cover.reduce((sum, row) => sum + row.value, 0), health.value)
-  assert.deepEqual(health.classes, [{ name: 'A', [WITHIN_LIMIT]: 800, [BEYOND_LIMIT]: 0 }, { name: 'B', [WITHIN_LIMIT]: 450, [BEYOND_LIMIT]: 450 }])
+  assert.deepEqual(health.classes, [{ name: 'A', [WITHIN_LIMIT]: 800, [BEYOND_LIMIT]: 0, filterValue: 'class_a' }, { name: 'B', [WITHIN_LIMIT]: 450, [BEYOND_LIMIT]: 450, filterValue: 'class_b' }])
   assert.deepEqual(health.beyond, [{ name: 'SLOW', value: 450 }, { name: 'DEAD', value: 100 }])
 })
 
@@ -89,10 +89,21 @@ test('the inventory report leads with the money in stock, and keeps its quantiti
   assert.ok(!plain.charts.some((item) => item.id.startsWith('inventory_value_')))
 })
 
-test('a stock filter narrows the charts, not the figures', () => {
-  const report = buildRuntimeGovernedReport(CONTEXT, { subject: 'inventory', filters: { stock: 'out_of_stock' } }, { stockFacts: FACTS })
-  assert.equal(report.kpis[0].currentValue, 1800)
+test('a stock filter narrows the figures and the charts to the same items', () => {
+  const context = { ...CONTEXT, inventoryItems: CONTEXT.inventoryItems.map((item) => ({ ...item, reservedQuantity: 0 })) }
+  const stock = (filters) => buildRuntimeGovernedReport(context, { subject: 'inventory', filters }, { stockFacts: FACTS })
+  assert.equal(stock({}).kpis[0].currentValue, 1800)
+  const report = stock({ stock: 'out_of_stock' })
+  assert.deepEqual(report.details.map((row) => row.id), ['OUT'])
+  assert.deepEqual(report.kpis.map((item) => item.id), ['stock_value', 'stock_cover_days', 'stock_unsold_value', 'inventory_risk_sku'])
+  assert.deepEqual(report.kpis.slice(0, 3).map((item) => item.currentValue), [0, 0, 0], 'nothing on hand, of an item that sells')
   assert.ok(!report.charts.some((item) => item.id === 'inventory_value_beyond' && item.data.length))
+})
+
+test('chosen items on hand without a price have no known value, not a value of zero', () => {
+  assert.equal(summarizeStockHealth([], FACTS, { chosen: true }).coverDays, 0)
+  const health = summarizeStockHealth([{ id: 'FREE', quantity: 7 }], FACTS, { chosen: true })
+  assert.deepEqual([health.value, health.unsoldValue, health.coverDays, health.withoutPrice], [null, null, null, 1])
 })
 
 test('every new word of the report has its Chinese', () => {

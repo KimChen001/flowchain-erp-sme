@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { A, Field, inputStyle } from "../../components/ui";
-import { ListCard, ListSearchCard, ListStateBlock, RefreshButton, ResetButton, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
+import { ListCard, ListSearchCard, NothingYet, ListStateBlock, RefreshButton, ResetButton, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import {
   tableBodyTextClass,
   tableLinkClass,
@@ -13,6 +13,7 @@ import {
   thRightClass,
 } from "../../components/ui/workbenchTable";
 import { apiJson } from "../../lib/api-client";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { formatDateTimeInTimeZone, formatQuantity } from "../../lib/format";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useI18n } from "../../i18n/I18n";
@@ -128,13 +129,20 @@ export default function BinListPage() {
   const shown = bins.filter((bin) =>
     (!warehouse || bin.warehouseId === warehouse) &&
     (!query || [bin.location, bin.locationKey, bin.warehouseId, warehouseName(bin.warehouseId)].some((value) => String(value || "").toLowerCase().includes(query))));
-  const filtered = Boolean(query || warehouse);
   // One total per unit: quantities in different units are never added.
   const totals = (byUnit: Map<string, bigint>) => [...byUnit.entries()]
     .map(([unit, units]) => `${formatQuantity(fromUnits(units))}${unit ? ` ${unit}` : ""}`).join(" · ") || NOT_PROVIDED;
   // The inventory balances list filtered to this bin. Stock with no bin has no
   // such filter, so it gets no link.
   const stockLink = (bin: Bin) => `/app/inventory/stock?${new URLSearchParams({ warehouseId: bin.warehouseId, locationKey: bin.locationKey })}`;
+
+  if (state === "ready" && !bins.length) return (
+    <div data-testid="bin-list-page">
+      <NothingYet title={copy("No bins yet")} detail={copy("A bin is listed once stock is received or opening stock is posted into it.")} testId="bins-none">
+        {canOpenRoute("settings:warehouse-access") && <Link to="/app/settings/warehouse-access" className={listButtonClass.secondary}>{copy("Open Warehouses & access")}</Link>}
+      </NothingYet>
+    </div>
+  );
 
   return (
     <div className="space-y-5" data-testid="bin-list-page">
@@ -150,12 +158,14 @@ export default function BinListPage() {
         <Field label={copy("Search")}>
           <input value={search} onChange={(event) => setSearch(event.target.value)} aria-label={copy("Bin search")} placeholder={copy("Bin or warehouse")} style={inputStyle} />
         </Field>
-        <Field label={copy("Warehouse")}>
-          <select aria-label={copy("Warehouse")} value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
-            <option value="">{copy("All warehouses")}</option>
-            {warehouses.map((id) => <option key={id} value={id}>{warehouseName(id)}</option>)}
-          </select>
-        </Field>
+        {worthFiltering(warehouses, warehouse) ? (
+          <Field label={copy("Warehouse")}>
+            <select aria-label={copy("Warehouse")} value={warehouse} onChange={(event) => setWarehouse(event.target.value)} style={inputStyle}>
+              <option value="">{copy("All warehouses")}</option>
+              {warehouses.map((id) => <option key={id} value={id}>{warehouseName(id)}</option>)}
+            </select>
+          </Field>
+        ) : null}
       </ListSearchCard>
 
       <p className="text-sm" style={{ color: A.sub }} data-testid="bin-list-settings-signpost">
@@ -175,7 +185,7 @@ export default function BinListPage() {
           <ListStateBlock state="error" title={copy("Could not load the bins.")} onRetry={() => setReloadKey((key) => key + 1)} />
         ) : shown.length === 0 ? (
           <div className="px-6 py-12 text-center text-sm" style={{ color: A.sub }}>
-            {filtered ? copy("No records match these filters") : copy("No bins yet. A bin is listed once stock is received or opening stock is posted into it.")}
+            {copy("No records match these filters")}
           </div>
         ) : (
           <div className={tableScrollClass}>

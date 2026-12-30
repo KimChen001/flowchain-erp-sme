@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { ASSISTANT_APP_BUTTONS, assistantAppButtonsLine, unknownAppButtons } from './ai-assistant-v2-app-buttons.mjs'
+import { ASSISTANT_APP_BUTTONS, assistantAppButtonsLine, buttonsOf, unknownAppButtons } from './ai-assistant-v2-app-buttons.mjs'
 import { RECORD_ACTION_RULES } from '../../shared/assistant-record-actions.mjs'
 
 // 2026-11-12: answers sent users to a "cancel action" an issued order does not
@@ -12,7 +12,7 @@ test('a button an answer names is checked against the buttons the app has', () =
   assert.deepEqual(unknownAppButtons('请勾选后点击“创建草稿申请（1 行）”。'), [])
   assert.deepEqual(unknownAppButtons('open PO-202610-0023 and click **Close PO**; the **Change promised date** button needs a reason.'), [])
   assert.deepEqual(unknownAppButtons('在订单页面点击“修改承诺交期（Change promised date）”。'), [])
-  assert.deepEqual(unknownAppButtons('On Today, use **Copy and mark chased** or click "Review and send".'), [])
+  assert.deepEqual(unknownAppButtons('On Today, use **Copy follow-up** or click "Review and send".'), [])
   assert.deepEqual(unknownAppButtons('核对后点击“保存再订货点”，两行时点击“保存 2 个再订货点”。 Or click **Save 2 reorder points**.'), [])
   assert.deepEqual(unknownAppButtons('Open PO-202610-0023 and click **Cancel order**.'), ['Cancel order'])
   assert.deepEqual(unknownAppButtons('需要使用系统里的“催货”或“改期”操作。'), ['改期'])
@@ -62,19 +62,39 @@ function labelsOnScreen() {
 
 test('the prompt lists every button with both labels, and each label is on the screen it names', () => {
   const line = assistantAppButtonsLine()
-  for (const group of ASSISTANT_APP_BUTTONS) for (const [en, zh] of group.buttons) assert.ok(line.includes(`${en} / ${zh}`), en)
+  for (const group of ASSISTANT_APP_BUTTONS) for (const [en, zh] of buttonsOf(group)) assert.ok(line.includes(`${en} / ${zh}`), en)
   // Each label is drawn where the group says, so a renamed or removed
   // button fails here first.
   const screens = labelsOnScreen()
   for (const group of ASSISTANT_APP_BUTTONS) {
     const shown = screens.get(group.where)
     assert.ok(shown, `no screen is read for "${group.where}"`)
-    for (const label of group.buttons.flat()) assert.ok(shown.has(label), `${label} is not on ${group.where}`)
+    for (const label of buttonsOf(group).flat()) assert.ok(shown.has(label), `${label} is not on ${group.where}`)
   }
 })
 
+// Answers said "click Close PO" for a button that is not on the page until its
+// three dots are opened.
+test('the buttons in the ⋯ menu of an order are told apart, and naming the menu is no unknown button', () => {
+  const order = ASSISTANT_APP_BUTTONS.find((group) => group.where === 'a purchase order\'s page')
+  const actions = read('src/modules/purchasing/components/PurchaseOrderWorkflowActions.tsx')
+  const change = read('src/modules/purchasing/components/PurchaseOrderChange.tsx')
+  // What the page puts in the menu: cancel and close, and Change order's line.
+  const inMenu = [...actions.match(/const MENU_ACTIONS = new Set<WorkflowAction>\(\[([^\]]*)\]\)/)[1].matchAll(/"([\w-]+)"/g)].map((match) => match[1])
+  const labelOf = (text, key) => text.match(new RegExp(`^\\s*"?${key}"?: \\["([^"]+)", "([^"]+)"\\]`, 'm')).slice(1, 3)
+  assert.match(change, /data-testid="po-change"[^\n]*className=\{rowMenuItemClass\}/)
+  assert.deepEqual([labelOf(change, 'change'), ...inMenu.map((key) => labelOf(actions, key))].sort(), [...order.inMenu].sort())
+  const line = assistantAppButtonsLine()
+  assert.match(line, /Receive \/ 收货, in its ⋯ menu Change order \/ 修改订单, Cancel PO \/ 取消采购订单, Close PO \/ 关闭采购订单;/)
+  assert.match(line, /say when one is in the ⋯ menu/)
+  assert.deepEqual(unknownAppButtons('Open PO-202610-0023, click **⋯**, then click **Close PO**.'), [])
+  assert.deepEqual(unknownAppButtons('Click "..." and then "Change order", or click **⋯ › Cancel PO**.'), [])
+  assert.deepEqual(unknownAppButtons('打开订单，点击“⋯”，再点“关闭采购订单”；也可以点击“更多”。'), [])
+  assert.deepEqual(unknownAppButtons('Click **⋯ › Expedite**.'), ['⋯ › Expedite'])
+})
+
 test('the record card offers no RFQ, and the three-way match buttons of a supplier invoice are known (design audit A7, B2)', () => {
-  const labels = ASSISTANT_APP_BUTTONS.flatMap((group) => group.buttons.flat())
+  const labels = ASSISTANT_APP_BUTTONS.flatMap((group) => buttonsOf(group).flat())
   assert.ok(!labels.includes('Request quotes (RFQ)') && !labels.includes('发起询价'))
   assert.deepEqual(unknownAppButtons('On the request card, click **Request quotes (RFQ)**.'), ['Request quotes (RFQ)'])
   const invoice = ASSISTANT_APP_BUTTONS.find((group) => group.where === 'a supplier invoice\'s page or its card in chat').buttons

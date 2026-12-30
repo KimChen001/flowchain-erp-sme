@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { LoadingRecord } from "../../components/ui/loading";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useDetailBack } from "../../components/navigation/useDetailBack";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
@@ -6,11 +7,12 @@ import { ListPager, usePagedRows } from "../procurement/listPaging";
 const ITEM_PAGE_SIZE = 50;
 import { AlertCircle, ArrowLeft, CheckCircle2, Package, Pencil, Plus, Truck } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
+import { worthFiltering } from "../../lib/worthFiltering";
 import { toast } from "sonner";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { A, Card, Chip, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, rowActionClass } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, RecordCell, RefreshButton, ResetButton, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle } from "../../components/ui/listLayout";
 import {
   tableBodyTextClass,
   tableLinkClass,
@@ -373,19 +375,18 @@ export default function ItemMasterWorkbench({
   // and its empty counts first; an address that names no item shows the list.
   const routeKey = onDetailRoute ? decodeURIComponent(pathname.split("/").pop() || "").toLowerCase() : "";
   const routeNamesItem = !loaded || items.some((row) => [row.itemId, row.sku].some((value) => String(value || "").toLowerCase() === routeKey));
+  // Above the card, as on the other detail pages (BackToListLink).
+  const back = (
+    <button type="button" className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9" onClick={detailBack.back}>
+      <ArrowLeft size={13} />{detailBack.label}
+    </button>
+  );
   if (!selected && onDetailRoute && !error && routeNamesItem)
-    return <Card className="p-5" data-testid="item-detail-loading"><p className="text-sm" style={{ color: A.sub }}>{copy("Loading item…")}</p></Card>;
+    return <LoadingRecord back={back} label={copy("Loading item…")} testId="item-detail-loading" />;
   if (selected)
     return (
       <div className="space-y-4">
-      {/* Above the card, as on the other detail pages (BackToListLink). */}
-      <button
-        type="button"
-        className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline max-sm:min-h-9"
-        onClick={detailBack.back}
-      >
-        <ArrowLeft size={13} />{detailBack.label}
-      </button>
+      {back}
       <Card className="p-5">
         {/* As on a customer's page: the name, its SKU under it, then what can be done. */}
         <div className="flex flex-wrap items-center gap-2">
@@ -465,18 +466,22 @@ export default function ItemMasterWorkbench({
             <option value="inactive">{copy("Inactive")}</option>
           </select>
         </Field>
-        <Field label={copy("Type")}>
-          <select aria-label={copy("Filter by type")} value={type} onChange={(e) => setType(e.target.value)} style={inputStyle}>
-            <option value="">{copy("All types")}</option>
-            {types.map((code) => <option key={code} value={code}>{typeLabel(code)}</option>)}
-          </select>
-        </Field>
-        <Field label={copy("Category")}>
-          <select aria-label={copy("Filter by category")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
-            <option value="">{copy("All categories")}</option>
-            {categories.map((name) => <option key={name} value={name}>{name}</option>)}
-          </select>
-        </Field>
+        {worthFiltering(items.map((item) => item.itemType), type) ? (
+          <Field label={copy("Type")}>
+            <select aria-label={copy("Filter by type")} value={type} onChange={(e) => setType(e.target.value)} style={inputStyle}>
+              <option value="">{copy("All types")}</option>
+              {types.map((code) => <option key={code} value={code}>{typeLabel(code)}</option>)}
+            </select>
+          </Field>
+        ) : null}
+        {worthFiltering(items.map((item) => item.category), category) ? (
+          <Field label={copy("Category")}>
+            <select aria-label={copy("Filter by category")} value={category} onChange={(e) => setCategory(e.target.value)} style={inputStyle}>
+              <option value="">{copy("All categories")}</option>
+              {categories.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          </Field>
+        ) : null}
         <Field label={copy("Setup gap")}>
           <select aria-label={copy("Filter by setup gap")} value={gap} onChange={(e) => setParam("gap", e.target.value)} style={inputStyle}>
             <option value="">{copy("All items")}</option>
@@ -528,7 +533,7 @@ export default function ItemMasterWorkbench({
                   {canEdit && (
                     // fc-menu-cell: on a phone card it stands in the corner.
                     <td className={`fc-menu-cell ${tdNowrapClass} text-right`}>
-                      <button type="button" className={rowActionClass.neutral} aria-label={`${copy("编辑")} ${item.sku}`} onClick={() => { setSelected(item); startEditing(item); }}>{copy("编辑")}</button>
+                      <button type="button" className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 max-sm:h-9 max-sm:w-9" title={copy("编辑")} aria-label={`${copy("编辑")} ${item.sku}`} onClick={() => { setSelected(item); startEditing(item); }}><Pencil size={15} aria-hidden="true" /></button>
                     </td>
                   )}
                 </tr>

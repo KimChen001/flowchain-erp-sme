@@ -9,7 +9,7 @@ const between = (source, from, to) => source.slice(source.indexOf(from), source.
 
 test('an invoice\'s next step is in the header row, and what corrects or undoes it is in the menu', () => {
   const customerRow = between(customer, 'data-testid="customer-invoice-actions"', 'testId="customer-invoice-more"')
-  for (const id of ['customer-invoice-submit', 'customer-invoice-approve', 'customer-invoice-issue', 'customer-invoice-pay', 'customer-invoice-open-document']) assert.ok(customerRow.includes(id), id)
+  for (const id of ['customer-invoice-submit', 'customer-invoice-approve', 'customer-invoice-issue', 'customer-invoice-pay', 'customer-invoice-open-document', 'customer-invoice-remind']) assert.ok(customerRow.includes(id), id)
   const customerMenu = between(customer, 'testId="customer-invoice-more"', '</RowMenu>')
   for (const part of ['<CreateInvoiceCredit kind="customer"', 'customer-invoice-cancel']) assert.ok(customerMenu.includes(part), part)
 

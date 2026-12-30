@@ -12,13 +12,18 @@ const dialog = read('src/modules/procurement/RfqSupplierResponseDialog.tsx')
 const detail = read('src/modules/procurement/CanonicalRfqDetailPage.tsx')
 const numbers = read('src/lib/documentNumbers.tsx')
 
-test('a line is quoted once it has a unit price; the error names the lines without one and comes into view', () => {
+test('a line is quoted once it has a unit price; what is wrong stands under its field, which gets the cursor', () => {
   assert.match(dialog, /const isQuoted = \(line: RfqResponseLineInput\) => line\.unitPrice\.trim\(\) !== "";/)
   assert.match(dialog, /lines: lines\.filter\(isQuoted\)\.map\(/)
-  assert.match(dialog, /`No unit price on line \$\{unpriced\.join\(", "\)\} yet\. Enter it, or save a draft\.`/)
+  assert.match(dialog, /"Enter the unit price, or save a draft\."/)
+  assert.match(dialog, /if \(Object\.keys\(found\)\.length\) \{ focusFirstInvalid\(editorRef\.current\); return; \}/)
+  for (const field of ['price', 'quantity', 'arrival']) assert.match(dialog, new RegExp(`\\{\\.\\.\\.${field}\\.wire\\} />\\{${field}\\.note\\}`), field)
+  for (const field of ['currency', 'validUntil', 'deliveryDate']) assert.match(dialog, new RegExp(`error=\\{problems\\.${field}\\}`), field)
   assert.doesNotMatch(dialog, /type="checkbox"|before saving a draft/)
-  assert.match(dialog, /errorRef\.current\?\.scrollIntoView\?\.\(\{ block: "nearest" \}\)/)
-  assert.match(dialog, /<div ref=\{errorRef\} role="alert"/)
+  // Why the save as a whole failed comes into view, in no red box.
+  assert.match(dialog, /failureRef\.current\?\.scrollIntoView\?\.\(\{ block: "nearest" \}\)/)
+  assert.match(dialog, /<div ref=\{failureRef\} role="alert"/)
+  assert.doesNotMatch(dialog, /bg-red-50/)
 })
 
 test('the line inputs are named by position, never by the line id', () => {

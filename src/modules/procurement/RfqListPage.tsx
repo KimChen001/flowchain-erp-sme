@@ -4,7 +4,7 @@ import { CalendarClock, FileSearch, Inbox, MessageSquareQuote } from "lucide-rea
 import { A, Field, inputStyle } from "../../components/ui";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { EntityLink } from "../../components/business/EntityLink";
-import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
+import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, PrimaryButton, RecordCell, RefreshButton, ResetButton, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { STATUS_TONE_COLORS } from "../../components/ui/statusTones";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, thClass } from "../../components/ui/workbenchTable";
 import { procurementApi } from "./procurementApi";
@@ -50,7 +50,7 @@ const COPY = {
   searchTitle: ["RFQ search", "询价单查询"],
   searchSubtitle: ["Search requests for quotation by number, subject, item, status and due date.", "按询价单号、主题、物料、状态和截止日期查询询价单。"],
   search: ["Search", "搜索"],
-  searchPlaceholder: ["RFQ number, subject or item", "询价单号、主题或物料"],
+  searchPlaceholder: ["RFQ, subject, item or source request", "询价单号、主题、物料或来源申请"],
   status: ["Status", "状态"],
   allStatuses: ["All statuses", "全部状态"],
   quotes: ["Quotes", "报价"],
@@ -129,7 +129,7 @@ export function RfqListPage() {
     (!status || (RFQ_STATUS_GROUPS[status] ? RFQ_STATUS_GROUPS[status].includes(String(row.status || "")) : row.status === status))
     && (!quotes || (quotes === "complete" ? quotesIn(row) : !quotesIn(row)))
     && (!due || dueSoon(row))
-    && (!needle || [row.number, row.id, row.title, row.itemName, row.category].some((value) => String(value || "").toLowerCase().includes(needle))),
+    && (!needle || [row.number, row.id, row.title, row.itemName, row.sku, row.category, row.prNumber].some((value) => String(value || "").toLowerCase().includes(needle))),
   );
   const paged = usePagedRows(shown, PAGE_SIZE, [status, quotes, due, needle].join("|"));
   // Every RFQ the filters match, worded as the list shows it (design audit U-14).
@@ -149,6 +149,14 @@ export function RfqListPage() {
     setSearchParams({}, { replace: true });
   };
   const value = (count: number) => state === "loaded" ? String(count) : "—";
+  if (state === "loaded" && !rows.length) return (
+    <div data-testid="procurement-rfq-list">
+      <NothingYet title={tr("empty")} detail={tr(canCreateRfq ? "emptyDetail" : "emptyDetailReadOnly")} testId="rfq-list-empty">
+        {canCreateRfq && <PrimaryButton onClick={() => setNewRfqOpen(true)} testId="rfq-new">{tr("newRfq")}</PrimaryButton>}
+      </NothingYet>
+      {newRfqOpen && <NewRfqDialog onClose={() => setNewRfqOpen(false)} />}
+    </div>
+  );
 
   return (
     <div className="space-y-5" data-testid="procurement-rfq-list">
@@ -212,20 +220,7 @@ export function RfqListPage() {
             <tbody>
               {state === "loading" && <ListStateRow colSpan={5} state="loading" />}
               {state === "error" && <ListStateRow colSpan={5} state="error" title={tr("loadFailed")} onRetry={() => void load()} />}
-              {state === "loaded" && shown.length === 0 && (
-                rows.length === 0
-                  ? (
-                    // No RFQ yet: the way to start one (ListStateRow's look, with the button).
-                    <tr data-testid="rfq-list-empty">
-                      <td colSpan={5} className="px-4 py-12 text-center text-sm" style={{ color: A.sub }}>
-                        <div className="font-semibold" style={{ color: A.label }}>{tr("empty")}</div>
-                        <div className="mt-1 text-xs">{tr(canCreateRfq ? "emptyDetail" : "emptyDetailReadOnly")}</div>
-                        {canCreateRfq && <div className="mt-3 flex justify-center"><PrimaryButton onClick={() => setNewRfqOpen(true)} testId="rfq-empty-new">{tr("newRfq")}</PrimaryButton></div>}
-                      </td>
-                    </tr>
-                  )
-                  : <ListStateRow colSpan={5} state="empty" title={tr("noMatch")} />
-              )}
+              {state === "loaded" && shown.length === 0 && <ListStateRow colSpan={5} state="empty" title={tr("noMatch")} />}
               {state === "loaded" && paged.pageRows.map((row, index) => {
                 const responded = row.respondedSupplierCount ?? 0;
                 return (
