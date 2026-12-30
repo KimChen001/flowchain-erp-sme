@@ -145,7 +145,7 @@ test("the walkthrough's contracts: notice due and ending soon on Ending soon, ea
   await expect(rows.nth(1)).toContainText("CT-DE000001");
   await expect(rows.nth(1).getByTestId("contract-state-chip")).toHaveText("Ending soon");
   await page.goto("/app/contracts/list");
-  await expect(page.getByTestId("contracts-count")).toHaveText("3 contracts, 3 shown");
+  await expect(page.getByTestId("contracts-count")).toHaveText("3 contracts");
   await expect(page.getByTestId("contract-row").filter({ hasText: "CT-DE000003" }).getByTestId("contract-state-chip")).toHaveText("Active");
   await page.goto("/app/contracts/LOCAL-DEMO-CT-002");
   await expect(page.getByTestId("contract-dates")).toContainText("Renews automatically");

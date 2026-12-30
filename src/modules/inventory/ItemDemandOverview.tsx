@@ -174,7 +174,7 @@ export default function ItemDemandOverview({ hidden, onPick }: { hidden: boolean
             </table>
           </div>}
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" style={{ color: A.sub }}>
-            <span>{t("shownOf", { shown: rows.length, n: matching.length })}</span>
+            <span>{matching.length > rows.length ? t("shownOf", { shown: rows.length, n: matching.length }) : t(matching.length === 1 ? "shownAllOne" : "shownAll", { n: matching.length })}</span>
             {matching.length > shown && (
               <button onClick={() => setShown((value) => value + PAGE)} className="inline-flex min-h-9 items-center font-medium" style={{ color: A.blue }} data-testid="item-demand-overview-more">
                 {t("showMore", { n: Math.min(PAGE, matching.length - shown) })}

@@ -117,7 +117,7 @@ export default function SupplierRisksPage() {
           <div>
             <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{t("Open issues")}</div>
             <div className="text-xs" style={{ color: A.sub }} data-testid="supplier-risks-count">
-              {data ? t(issues.length === 1 ? "1 issue, {shown} shown" : "{total} issues, {shown} shown").replace("{total}", String(issues.length)).replace("{shown}", String(shown.length)) : "—"}
+              {data ? t(shown.length === issues.length ? (issues.length === 1 ? "1 issue" : "{total} issues") : issues.length === 1 ? "1 issue, {shown} shown" : "{total} issues, {shown} shown").replace("{total}", String(issues.length)).replace("{shown}", String(shown.length)) : "—"}
             </div>
           </div>
         </div>
