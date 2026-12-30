@@ -228,7 +228,7 @@ test('populated procurement dashboard uses readable status labels and filters by
   await box.click();
   await expect(box).toBeChecked();
   await expect(page).toHaveURL(/hiddenCharts=none/);
-  await page.getByRole('button', { name: 'Close customization' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
   await expect(chart).toContainText('Partially received');
   await expect(page.getByTestId('bi-dashboard')).not.toContainText('partially_received');
   // The chart's data table lists each slice as a filter, as selecting the slice does.
