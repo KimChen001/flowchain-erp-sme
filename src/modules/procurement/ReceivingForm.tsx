@@ -23,13 +23,9 @@ import { LoadingRecord } from "../../components/ui/loading";
 
 // English source copy with its Chinese translation.
 const COPY: Record<string, [string, string]> = {
-  titleNew: ["Receive purchase order", "采购订单收货"],
   titleEdit: ["Edit receipt draft", "编辑收货草稿"],
-  intro: ["Record what arrived. Accepted quantity goes to stock when the receipt is posted; rejected quantity stays out of stock.", "登记本次到货。收货单过账后，合格数量计入库存；拒收数量不入库。"],
-  numberOnSave: ["The receipt number is assigned when you save.", "收货单号在保存时自动生成。"],
   details: ["Receipt details", "收货信息"],
   linesTitle: ["Lines to receive", "收货明细"],
-  linesIntro: ["Tick the lines that arrived. A rejected quantity needs a reason; a delivery rejected in full is recorded with 0 accepted.", "勾选本次到货的行。有拒收数量时需填写拒收原因；整行拒收时合格数量填 0。"],
   loading: ["Loading the purchase order…", "正在读取采购订单…"],
   loadFailed: ["The purchase order could not be loaded for receiving.", "可收货的采购订单加载失败。"],
   retry: ["Retry", "重试"],
@@ -368,9 +364,9 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
   return (
     <div ref={formRef} className="space-y-5" data-testid="receiving-form">
       <FocusFirstField />
-      <FormHeader title={`${tr(mode === "new" ? "titleNew" : "titleEdit")}${draft?.documentNumber ? ` · ${draft.documentNumber}` : ""}`} intro={tr("intro")}
-        number={mode === "new" ? { text: tr("numberOnSave"), testId: "receiving-number-on-save" } : undefined}>
-        <dl className="mt-4 grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
+      {/* A new receipt's page already carries its title. */}
+      <FormHeader title={mode === "new" ? undefined : `${tr("titleEdit")}${draft?.documentNumber ? ` · ${draft.documentNumber}` : ""}`}>
+        <dl className={`${mode === "new" ? "" : "mt-4 "}grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4`}>
           <div><dt style={{ color: A.sub }}>{tr("purchaseOrder")}</dt><dd className="mt-1 font-medium"><DocumentNumber type="purchase_order" id={po.id} number={po.number} /></dd></div>
           <div><dt style={{ color: A.sub }}>{tr("supplier")}</dt><dd className="mt-1 font-medium">{po.supplierName || "—"}</dd></div>
         </dl>
@@ -378,7 +374,7 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
         {!warehouses.length && <div className="mt-3 text-sm text-slate-700">{tr("noWarehouse")}</div>}
       </FormHeader>
 
-      <FormSection title={tr("details")}>
+      <FormSection title={tr("details")} quiet>
         <div className={formGridClass}>
           <Field label={tr("warehouse")} required error={shown.header.warehouse ? tr(shown.header.warehouse) : null}>
             <select aria-label={tr("warehouse")} value={warehouseId} onChange={(event) => changeWarehouse(event.target.value)} style={inputStyle}>
@@ -400,7 +396,7 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
         </div>
       </FormSection>
 
-      <FormSection title={tr("linesTitle")} description={tr("linesIntro")}>
+      <FormSection title={tr("linesTitle")}>
         {phone ? (
           // A phone: one card per line. The item, then ordered / received /
           // open, then the Receive box, then Accepted and Rejected, then the

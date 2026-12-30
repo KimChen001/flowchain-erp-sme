@@ -1,4 +1,5 @@
 import React, { useRef } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { AlertCircle, ArrowLeft, Trash2 } from "lucide-react";
 import { A, Card, inputStyle } from "./index";
 import { listButtonClass } from "./listLayout";
@@ -12,24 +13,30 @@ import { useFormGuard } from "../navigation/UnsavedChangesProvider";
 // (listLayout.tsx) and FocusFirstField.
 //
 // 1. Sections. The form is a column of cards:
-//    - FormHeader: the form's title (left out when the page's h1 already
-//      says it), one line on what saving does, read-only facts about the
-//      document (its source order, its number on save), any banner (a
-//      prefill note) and the "* Required" note.
-//    - FormSection for each group of fields ("Order details", "Lines"), with
-//      a title and an optional line under it.
+//    - FormHeader, only when it has something to say: the form's title (left
+//      out when the page's h1 already says it), a way back, read-only facts
+//      about the document (its source order), a banner (a prefill note). It
+//      does not explain what saving does (the button says "Save draft") or
+//      that the server numbers the document.
+//    - FormSection for each group of fields, with a title and an optional line
+//      under it. The first group belongs to the page's own name ("New sales
+//      order"), so its title is `quiet`: said to screen readers only. A group
+//      that needs a choice first (an invoice's lines need the shipment) comes
+//      in with FormPart once the choice is made; no card stands empty for it.
 //    - FormActionBar last.
 //    FocusFirstField goes inside the form so focus starts on its first field.
 // 2. Fields. Every control sits in a Field with a visible label; the label
 //    names the control. Header fields use formGridClass: one column on
 //    phones, two from 640 px, four from 1024 px. A document line is a
 //    FormLineCard holding its own grid, which is also one column on phones.
+//    A form with one line does not number it (`only`).
 //    A table of lines (a receipt against an order) keeps its table on wide
 //    screens; below 768 px each line becomes a FormLineCard with its fields
 //    stacked, so nothing a person must fill in sits off-screen.
 // 3. Required fields. A field the save is refused without gets Field's
 //    `required`: a "*" after the label (hidden from screen readers) and
-//    aria-required on the control. FormHeader shows "* Required" once.
+//    aria-required on the control. FormActionBar says "* Required" once,
+//    where a message about the whole form also goes.
 //    Optional fields carry no "(optional)"; a field that is needed only in
 //    some cases (a reason when some goods are rejected) is not starred and
 //    says so in its message.
@@ -87,10 +94,10 @@ export function RequiredMark() {
   return <span aria-hidden="true" className={requiredMarkClass}>*</span>;
 }
 
-export function RequiredNote({ className = "mt-3" }: { className?: string }) {
+export function RequiredNote({ className = "" }: { className?: string }) {
   const say = useFormCopy();
   return (
-    <p className={`${className} text-xs`} style={{ color: A.sub }} data-testid="form-required-note">
+    <p className={`text-xs ${className}`} style={{ color: A.sub }} data-testid="form-required-note">
       <span className={requiredMarkClass}>*</span> {say("required")}
     </p>
   );
@@ -124,17 +131,13 @@ export function focusFirstInvalid(root?: HTMLElement | null) {
 // order"), so the title is not said twice.
 // It is a line on the page, not a card, unless it holds fields or facts of
 // its own (`children`).
-export function FormHeader({ title, intro, number, back, aside, children, testId }: {
+export function FormHeader({ title, back, aside, children, testId }: {
   title?: string;
-  intro?: React.ReactNode;
-  // Said instead of a number field: the server numbers it when it is saved.
-  number?: { text: string; testId: string };
   back?: { label: string; onClick: () => void };
   aside?: React.ReactNode;
   children?: React.ReactNode;
   testId?: string;
 }) {
-  const numbered = number && <p className="text-xs" style={{ color: A.sub }} data-testid={number.testId}>{number.text}</p>;
   const head = (
     <>
       {back && (
@@ -142,33 +145,27 @@ export function FormHeader({ title, intro, number, back, aside, children, testId
           <ArrowLeft size={13} />{back.label}
         </button>
       )}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          {title && <h2 className="mb-1 text-lg font-semibold" style={{ color: A.label }}>{title}</h2>}
-          {intro && <div className="text-xs" style={{ color: A.sub }}>{intro}</div>}
-          {children && numbered ? <div className="mt-1">{numbered}</div> : null}
+      {(title || aside) && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          {title && <h2 className="min-w-0 text-lg font-semibold" style={{ color: A.label }}>{title}</h2>}
+          {aside && <div className="ml-auto flex flex-wrap items-center gap-2">{aside}</div>}
         </div>
-        {children && aside ? <div className="flex flex-wrap items-center gap-2">{aside}</div> : null}
-      </div>
+      )}
     </>
   );
-  if (!children) return (
-    <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 px-1" data-testid={testId}>
-      <div className="min-w-0 flex-1 basis-64">{head}</div>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1">{numbered}<RequiredNote className="" />{aside}</div>
-    </div>
-  );
+  if (!children) return <div className="px-1" data-testid={testId}>{head}</div>;
   return (
     <Card className="p-4 sm:p-5" data-testid={testId}>
       {head}
       {children}
-      <RequiredNote />
     </Card>
   );
 }
 
-export function FormSection({ title, description, right, children, testId }: {
+export function FormSection({ title, quiet = false, description, right, children, testId }: {
   title: string;
+  /** The page's name already says it: the title is for screen readers. */
+  quiet?: boolean;
   description?: React.ReactNode;
   right?: React.ReactNode;
   children: React.ReactNode;
@@ -176,9 +173,9 @@ export function FormSection({ title, description, right, children, testId }: {
 }) {
   return (
     <Card className="p-4 sm:p-5" data-testid={testId}>
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      <div className={quiet && !description && !right ? "sr-only" : "mb-4 flex flex-wrap items-start justify-between gap-3"}>
         <div className="min-w-0">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{title}</h2>
+          <h2 className={quiet ? "sr-only" : "fc-section-title"} style={{ color: A.label }}>{title}</h2>
           {description && <div className="mt-1 text-xs" style={{ color: A.sub }}>{description}</div>}
         </div>
         {right && <div className="ml-auto flex flex-wrap items-center gap-2">{right}</div>}
@@ -188,9 +185,28 @@ export function FormSection({ title, description, right, children, testId }: {
   );
 }
 
-// One document line: its number, an aside (the line amount) and Remove.
-export function FormLineCard({ label, aside, remove, children, testId }: {
+// A part of the form that needs a choice first: it opens under the fields once
+// the choice is made. It is there at once when the form comes with one, and
+// clips only while it moves, so the card keeps its shadow.
+export function FormPart({ open, children }: { open: boolean; children: React.ReactNode }) {
+  const closed = { height: 0, opacity: 0, overflow: "hidden" };
+  return (
+    <AnimatePresence initial={false}>
+      {open && (
+        <motion.div initial={closed} animate={{ height: "auto", opacity: 1, transitionEnd: { overflow: "visible" } }} exit={closed}>
+          {children}
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+// One document line: its number, an aside (the line amount) and Remove. The
+// only line of a form (`only`) has no number to tell it apart and cannot be
+// removed; its aside stands under its fields.
+export function FormLineCard({ label, only = false, aside, remove, children, testId }: {
   label: string;
+  only?: boolean;
   aside?: React.ReactNode;
   remove?: { label: string; onClick: () => void; disabled?: boolean };
   children: React.ReactNode;
@@ -199,7 +215,7 @@ export function FormLineCard({ label, aside, remove, children, testId }: {
   return (
     // Lines are parted by a hairline: a card inside the section's card is a box in a box.
     <div className="border-t border-slate-100 pt-4 first:border-t-0 first:pt-0" data-testid={testId}>
-      <div className="mb-2 flex min-h-7 items-center gap-3">
+      {only ? <span className="sr-only">{label}</span> : <div className="mb-2 flex min-h-7 items-center gap-3">
         <span className="text-[13px] font-semibold" style={{ color: A.label }}>{label}</span>
         {aside && <span className="ml-auto text-xs tabular-nums" style={{ color: A.sub }}>{aside}</span>}
         {remove && (
@@ -214,8 +230,9 @@ export function FormLineCard({ label, aside, remove, children, testId }: {
             <Trash2 size={15} />
           </button>
         )}
-      </div>
+      </div>}
       {children}
+      {only && aside && <div className="mt-3 text-right text-xs tabular-nums" style={{ color: A.sub }}>{aside}</div>}
     </div>
   );
 }
@@ -224,7 +241,9 @@ export type FormAction = { label: string; onClick: () => void; busy?: boolean; d
 
 // Cancel · Save draft · Submit, the primary action last. `message` is about
 // the whole form (see 4 above): it sits left of the buttons, so the bar stays
-// one row on wide screens; `messageTestId` names it for tests.
+// one row on wide screens, where "* Required" stands until there is one (on a
+// phone three buttons take the whole row);
+// `messageTestId` names it for tests.
 export function FormActionBar({ onCancel, draft, submit, message, messageTestId, testId, inCard = false }: {
   onCancel: () => void;
   draft?: FormAction;
@@ -257,6 +276,7 @@ export function FormActionBar({ onCancel, draft, submit, message, messageTestId,
   );
   const content = (
     <>
+      {!message && !inCard && <RequiredNote className={draft ? "max-sm:hidden" : ""} />}
       {message && (
         <div role="alert" className="flex min-w-0 flex-1 basis-60 items-start gap-1.5 text-xs leading-5 text-red-700" data-testid={messageTestId}>
           <AlertCircle size={14} className="mt-[3px] shrink-0" aria-hidden="true" />
@@ -273,7 +293,7 @@ export function FormActionBar({ onCancel, draft, submit, message, messageTestId,
   if (inCard) return <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-testid={testId}>{content}</div>;
   return (
     // Above a line table's header (z 31, theme.css), below an open picker (35).
-    <div ref={bar} className="form-action-bar sticky bottom-0 z-[32] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-white p-3 shadow-sm max-sm:pr-16 sm:px-4" style={{ borderColor: A.border, "--form-action-bar-page": A.bg } as React.CSSProperties} data-testid={testId}>
+    <div ref={bar} className="form-action-bar sticky bottom-0 z-[32] flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border bg-white p-3 shadow-sm sm:px-4" style={{ borderColor: A.border, "--form-action-bar-page": A.bg } as React.CSSProperties} data-testid={testId}>
       {content}
     </div>
   );

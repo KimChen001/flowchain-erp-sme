@@ -23,7 +23,7 @@ import { A, Card, Field, FoldCard, FoldList, FoldShell, inputStyle, useConfirm }
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, RecordCell, RefreshButton, ResetButton, RowMenu, listButtonClass, rowMenuItemClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, metricGridClass } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
-import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
+import { FormActionBar, FormLineCard, FormPart, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { ListPager } from "../procurement/listPaging";
 import { BackToListLink } from "../procurement/BackToListLink";
@@ -238,7 +238,6 @@ const LIST_COPY = {
   settled: ["Paid", "已结清"],
   settledNote: ["Paid in full", "已全额收款"],
   number: ["Invoice number", "发票编号"],
-  numberOnSave: ["Invoice number: assigned when you save", "发票编号：保存时自动生成"],
   creditNumber: ["Credit note", "贷项通知单"],
   customer: ["Customer", "客户"],
   shipment: ["Shipment", "发货单"],
@@ -314,12 +313,12 @@ function useDetailCopy() {
 // The new customer invoice form's copy, and the messages for what the
 // server refuses, by its codes.
 const FORM_COPY = {
-  intro: ["Raise an invoice from a posted shipment. Saving creates a draft to submit for approval; nothing is sent to the customer.", "根据已过账的发货开具发票。保存后生成草稿，再提交审批；不会发给客户。"],
   details: ["Invoice details", "发票信息"],
   chooseShipment: ["Choose a posted shipment", "选择正式发货单"],
-  noShipments: ["No posted shipment is waiting to be invoiced.", "暂无可开票的正式发货单。"],
+  noShipments: ["No posted shipment is waiting to be invoiced", "暂无可开票的发货单"],
+  openShipments: ["Open shipments", "打开发货单"],
   lines: ["Lines", "发票行"],
-  linesIntro: ["Invoice up to what is shipped and not yet on an invoice. A line left empty or at 0 is not invoiced.", "开票数量不超过已发货、尚未开票的数量。数量留空或为 0 的行不开票。"],
+  linesIntro: ["A line left empty or at 0 is not invoiced.", "数量留空或为 0 的行不开票。"],
   // Each line: what was shipped, what is already on an invoice (drafts
   // included) and what is left, which the quantity starts at.
   lineProgress: ["Shipped {shipped} · already invoiced {invoiced} · left to invoice {left}", "已发货 {shipped} · 已开票 {invoiced} · 可开票 {left}"],
@@ -331,7 +330,6 @@ const FORM_COPY = {
   // due date is made up.
   termsMissing: ["{terms} is not set up as a payment term, so the due date is not filled in.", "{terms} 未设置为付款条款，因此未自动填写到期日。"],
   termsAdd: ["Add it under Master data → Payment terms.", "请在“主数据 → 付款条款”中添加。"],
-  linesEmpty: ["Choose a shipment to see its lines.", "选择发货单后显示其明细行。"],
   line: ["Line {n}", "第 {n} 行"],
   customer: ["Customer", "客户"],
   currency: ["Currency", "币种"],
@@ -813,7 +811,6 @@ const issueCount = (issues: InvoiceIssues) => issues.form.length + (issues.shipm
 // refusal goes under its field when it names one, otherwise in the bar.
 function NewInvoice() {
   const { t, locale, language } = useI18n();
-  const tr = useListCopyO2c();
   const statusLabel = useFinanceStatusLabel();
   const formCopy = useFormCopy();
   const navigate = useNavigate();
@@ -1096,6 +1093,12 @@ function NewInvoice() {
     </>
   ) : null;
   const lineLabel = (index: number) => say("line", { n: String(index + 1) });
+  // Nothing to choose from: the form could not be filled in.
+  if (!choices.length && !orderFilter && !onInvoices && !sourceNotice) return (
+    <NothingYet title={say("noShipments")} testId="customer-invoice-no-shipments">
+      <Link to="/app/sales/shipments" className={listButtonClass.secondary}>{say("openShipments")}</Link>
+    </NothingYet>
+  );
   return (
     <div ref={formRef} className="space-y-5" data-testid="new-customer-invoice">
       <FocusFirstField />
@@ -1107,17 +1110,14 @@ function NewInvoice() {
           {onInvoices.invoices.some((invoice) => invoice.status === "draft") && <> {say("draftHolds")}</>}
         </Notice>
       )}
-      <FormHeader intro={say("intro")} number={{ text: tr("numberOnSave"), testId: "customer-invoice-number-on-save" }}>
+      <FormSection title={say("details")} quiet>
         {shipment && (
-          <dl className="mt-4 grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4" data-testid="customer-invoice-source">
+          <dl className="mb-4 grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4" data-testid="customer-invoice-source">
             <div><dt style={{ color: A.sub }}>{say("customer")}</dt><dd className="mt-1 font-medium">{shipment.customerName || "—"}</dd></div>
             <div><dt style={{ color: A.sub }}>{say("salesOrder")}</dt><dd className="mt-1 font-medium"><OrderLink id={shipment.salesOrderId} number={shipment.salesOrderNumber} /></dd></div>
             <div><dt style={{ color: A.sub }}>{say("currency")}</dt><dd className="mt-1 font-medium">{shipment.currency}</dd></div>
           </dl>
         )}
-      </FormHeader>
-
-      <FormSection title={say("details")}>
         {orderFilter && (
           <div className="mb-3 flex flex-wrap items-center gap-2 text-xs text-slate-600" data-testid="customer-invoice-order-filter">
             {/* The order by its number, linked; never its id. */}
@@ -1159,8 +1159,7 @@ function NewInvoice() {
         </div>
       </FormSection>
 
-      <FormSection title={say("lines")} description={say("linesIntro")}>
-        {!shipment && <p className="text-xs" style={{ color: A.sub }} data-testid="customer-invoice-lines-empty">{say("linesEmpty")}</p>}
+      <FormPart open={Boolean(shipment)}><FormSection title={say("lines")} description={say("linesIntro")}>
         <div className="space-y-3">
           {shipment?.lines.map((line, index) => {
             const whole = lineText(line.id, lineIssue(line.id, "line"));
@@ -1187,7 +1186,7 @@ function NewInvoice() {
             );
           })}
         </div>
-      </FormSection>
+      </FormSection></FormPart>
 
       <FormActionBar
         onCancel={() => (locationKey !== "default" ? navigate(-1) : navigate("/app/sales/invoices"))}
