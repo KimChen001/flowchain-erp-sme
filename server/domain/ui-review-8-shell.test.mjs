@@ -87,7 +87,7 @@ test('a page that is not available here always offers a way on', async () => {
   assert.match(app, /"You have access, but this feature is turned off for this workspace\."[^\n]*\n\s*\{blockedRouteLinks\(activeRoute\)\}/)
 })
 
-test('shared list and form buttons are 36 px tall on a phone, and one result reads as one', async () => {
+test('shared list and form buttons are 36 px tall on a phone, and a list of one page has no pager', async () => {
   const list = await read('src/components/ui/listLayout.tsx')
   for (const tone of ['bg-slate-50', 'bg-blue-50', 'bg-blue-600']) assert.ok(list.includes(`inline-flex h-8 items-center gap-1.5 rounded-lg ${tone} px-3 max-sm:h-9`), tone)
   const form = await read('src/components/ui/formLayout.tsx')
@@ -97,8 +97,9 @@ test('shared list and form buttons are 36 px tall on a phone, and one result rea
   assert.ok(note.includes('hover:underline max-sm:min-h-9'), 'what is assumed')
   assert.ok(note.includes('hover:text-slate-800 max-sm:flex max-sm:h-9 max-sm:w-9'), 'hide')
   const pager = await read('src/modules/procurement/listPaging.tsx')
-  assert.ok(pager.includes('pageOne: ["Page 1 of 1 · 1 result", "第 1 / 1 页 · 共 1 条"]'))
-  assert.ok(pager.includes('{total === 1 ? say("pageOne") :'))
+  // "Page 1 of 1" between two buttons that do nothing told a reader nothing;
+  // a page past the last one keeps the way back.
+  assert.ok(pager.includes('if (total <= 0 || (pages === 1 && page <= 1)) return null'))
 })
 
 test("a customer's issued invoices read where their payment stands, as on the invoice page", async () => {

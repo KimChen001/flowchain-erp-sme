@@ -425,7 +425,8 @@ test("the reorder list is available in Chinese and says when nothing needs order
   await expect(page.getByTestId("reorder-row-RL-A").getByTestId("reorder-suggestion")).toHaveAttribute("title", /^过去每 6 段中有 5 段够用 17 天的需求。提前期 10 天/);
   await expect(page.getByTestId("reorder-row-RL-A").getByTestId("reorder-demand")).toContainText("0.8 件/天");
   await expect(page.getByTestId("reorder-row-RL-A").getByTestId("reorder-supplier")).toContainText("提前期 10 天 · 最小起订量未记录");
-  await expect(page.getByTestId("reorder-list-pager")).toContainText("第 1 / 1 页 · 共 3 条");
+  // Three rows fit on one page, so there is no pager under them.
+  await expect(page.getByTestId("reorder-list-pager")).toHaveCount(0);
   await openRow(page, "RL-C");
   await expect(page.getByTestId("reorder-row-RL-C").getByTestId("reorder-suggestion")).toContainText("无建议值：发货日少于 8 天");
   await page.unrouteAll();
