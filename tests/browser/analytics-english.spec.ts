@@ -246,8 +246,8 @@ test('a filter picked on the purchasing dashboard stays there, and clearing the 
     await page.goto(`/app/reports/procurement?${search}`);
     await expect(orders).toBeVisible();
   }
-  await orders.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(orders.getByRole('button', { name: 'Clear filters' })).toHaveCount(0);
+  await orders.getByRole('button', { name: 'Reset' }).click();
+  await expect(orders.getByRole('button', { name: 'Reset' })).toHaveCount(0);
   await expect(orders).toBeVisible();
 });
 

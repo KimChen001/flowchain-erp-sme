@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { reportMenu } from './report-page';
 
 async function login(page: Page, language = 'en-US') {
   const response = await page.request.post('/api/auth/login', { data: { email: 'manager@example.com', name: 'Ignored', company: 'Ignored' } });
@@ -89,7 +90,7 @@ test('the overdue purchase orders line opens the overdue scope of the open purch
   await expect(page).toHaveURL(/\/app\/reports\/procurement\?scope=overdue/);
   const report = page.getByTestId('open-purchase-orders-report');
   await expect(report.getByRole('button', { name: /^Overdue \d+$/ })).toHaveAttribute('aria-pressed', 'true');
-  await report.getByText('Metric definitions', { exact: true }).click();
+  await reportMenu(page, 'Metric definitions');
   await expect(report).toContainText('Drafts, orders pending approval, and rejected, cancelled or fully received orders are excluded.');
   await expect(report).not.toContainText('Drafts awaiting completion are included');
 });

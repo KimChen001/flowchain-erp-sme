@@ -300,8 +300,8 @@ export function ListCard({ title, total, all, shown, left, right, children, test
         <div className="flex flex-wrap items-baseline gap-x-2">
           <div className="fc-list-title text-sm font-semibold" style={{ color: A.label }}>{title}</div>
           {total !== undefined && <div className="text-xs" style={{ color: A.sub }} data-testid="list-count">{all !== undefined && all !== total ? say(partly ? "matching" : "matchingAll", { total, all, shown: drawn ?? total }) : say(partly ? "shown" : "shownAll", { total, shown: drawn ?? total })}</div>}
+          {left}
         </div>
-        {left}
         {right && <div className="ml-auto flex items-center gap-2">{right}</div>}
       </div>
       <div ref={listTableCardsRef} className="fc-open-rows" onClick={openRow}>{children}</div>
