@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { LoadingLines } from "../../components/ui/loading";
 import { Save } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
 import { apiErrorText } from "../../lib/apiErrorText";
@@ -271,7 +272,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     } catch (error) { setAccessState("idle"); setNotice(failText(error, "settings.saveFailed")); }
   }
 
-  if (!profile || !workspace) return <Card className="p-6"><div className="h-40 animate-pulse rounded-xl bg-slate-100" /><span className="sr-only">{t("settings.loading")}</span>{notice}</Card>;
+  if (!profile || !workspace) return <Card className="p-6">{notice || <LoadingLines lines={6} label={t("settings.loading")} />}</Card>;
   const languageOptions = [
     { value: "en-US", label: `${t("settings.english")} — en-US` },
     { value: "zh-CN", label: `${t("settings.chinese")} — zh-CN` },

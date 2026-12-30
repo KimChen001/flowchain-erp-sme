@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { LoadingList } from "../../components/ui/loading";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useCameFrom } from "../../components/navigation/returnTo";
 import { CustomerForm } from "./CustomerForm";
@@ -144,7 +145,7 @@ export default function MasterDataPage({
     return <ItemMasterWorkbench focus={focus} onNavigate={onNavigate} />;
   }
 
-  if (loadStatus === "loading") return <Card className="p-6" aria-live="polite">{copy("正在加载基础资料…")}</Card>;
+  if (loadStatus === "loading") return <LoadingList figures={0} label={copy("正在加载基础资料…")} />;
   if (!["ready_with_data", "ready_empty"].includes(loadStatus)) {
     return <Card className="p-6"><h2 className="text-sm font-semibold" style={{ color: A.red }}>{copy("基础资料加载失败")}</h2><p className="mt-2 text-sm" style={{ color: A.sub }}>{copy(LOAD_ERRORS[loadStatus] || LOAD_ERRORS.server_error)}</p><button onClick={() => window.location.reload()} className="mt-4 rounded-lg bg-slate-100 px-3 py-2 text-sm">{copy("重新加载")}</button></Card>;
   }

@@ -54,6 +54,17 @@ export function LoadingRows({ rows = 6, label, className = "" }: { rows?: number
   return <Status label={label} className={className} testId="loading-rows"><Rows rows={rows} /></Status>;
 }
 
+// Words on their way in a dialog, a panel or under a field.
+export function LoadingLines({ lines = 3, label, className = "", testId = "loading-lines" }: { lines?: number; label?: string; className?: string; testId?: string }) {
+  return (
+    <Status label={label} className={className} testId={testId}>
+      <div aria-hidden="true" className="space-y-3 py-1">
+        {Array.from({ length: lines }, (_, index) => <div key={index}>{bar(["w-3/4", "w-1/2", "w-2/3", "w-2/5"][index % 4])}</div>)}
+      </div>
+    </Status>
+  );
+}
+
 // A record on its way: its number with a status and the facts under them, then
 // its lines. The way back stands above it from the start.
 export function LoadingRecord({ back, facts = 4, lines = 4, label, testId = "loading-record" }: { back?: React.ReactNode; facts?: number; lines?: number; label?: string; testId?: string }) {

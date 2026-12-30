@@ -1,4 +1,5 @@
 import { workspaceCopy } from "../i18n/workspaceCopy";
+import { LoadingList } from "../components/ui/loading";
 import { useBackLabel } from "../components/navigation/backLabel";
 import { FadeIn, PageSkeleton, PageTransition } from "../components/motion/Motion";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
@@ -323,23 +324,7 @@ function CapabilityRouteStatus({
   const { t } = useI18n();
   if (loading) {
     return (
-      <Card
-        className="p-10 text-center"
-        data-testid="capability-route-loading"
-        aria-live="polite"
-      >
-        <Loader2
-          size={20}
-          className="mx-auto animate-spin"
-          style={{ color: A.blue }}
-        />
-        <h1 className="mt-3 text-base font-semibold" style={{ color: A.label }}>
-          {t("capability.loading")}
-        </h1>
-        <p className="mt-2 text-xs" style={{ color: A.sub }}>
-          {t("capability.loadingBody", { module: moduleLabel })}
-        </p>
-      </Card>
+      <LoadingList figures={0} label={t("capability.loading")} testId="capability-route-loading" />
     );
   }
   return (
