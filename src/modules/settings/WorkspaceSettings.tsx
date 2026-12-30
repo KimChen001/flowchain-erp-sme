@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Save } from "lucide-react";
 import { apiJson } from "../../lib/api-client";
+import { keepTyped } from "../../lib/keepTyped";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { A, Card, Field } from "../../components/ui";
 import { LinkList } from "../../components/ui/LinkList";
@@ -240,7 +241,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     setProfileState("saving");
     try {
       const next = await apiJson<Profile>("/api/me/profile", { method: "PATCH", body: JSON.stringify(profile) });
-      setProfile(next); setSavedProfile(next); setProfileState("success");
+      setProfile(now => now && keepTyped(next, now, profile)); setSavedProfile(next); setProfileState("success");
       window.dispatchEvent(new Event("flowchain:localization-changed"));
     } catch {
       setProfileState("failure");
@@ -251,7 +252,7 @@ export default function WorkspaceSettings({ view }: { view: string }) {
     setWorkspaceState("saving");
     try {
       const next = await apiJson<Workspace>("/api/workspace", { method: "PATCH", body: JSON.stringify(workspace) });
-      setWorkspace(next); setSavedWorkspace(next); setWorkspaceState("success");
+      setWorkspace(now => now && keepTyped(next, now, workspace)); setSavedWorkspace(next); setWorkspaceState("success");
       window.dispatchEvent(new Event("flowchain:localization-changed"));
     } catch (error) {
       setWorkspaceState("failure");
