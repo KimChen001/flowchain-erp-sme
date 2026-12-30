@@ -12,8 +12,6 @@ const OWN_LAYER = new Map([
   ['src/components/ui/ConfirmDialog.tsx', 'a yes or no question'],
   ['src/components/ui/index.tsx', 'Modal itself'],
   ['src/modules/ai-assistant/Panel.tsx', 'the assistant on a phone'],
-  ['src/modules/reports/BiDashboard.tsx', 'the drawer that arranges a dashboard'],
-  ['src/modules/reports/VisualCard.tsx', 'a chart at full size'],
 ])
 
 test('no page draws a dialog frame by hand', () => {

@@ -1,6 +1,7 @@
 import { OverviewAttention } from "./OverviewAttention";
 import { RowMenu, StatusChip, listTableCardsRef, statusToneOf } from "../../components/ui/listLayout";
 import { analyticsCopy, analyticsSentence, reportStatusCopy } from "./analyticsCopy";
+import { ArrangeCharts } from "./ArrangeCharts";
 import { LeadFigures } from "./LeadFigures";
 import { LEADS, canPick, drawnFigures, leadChart } from "./leadCard";
 import { ReportDateInput } from "./ReportDateInput";
@@ -8,8 +9,7 @@ import { ReportTruncationNotice, truncationSentences } from "./ReportTruncationN
 import { dateRangeLabel, reportWorkbook } from "./reportWorkbook";
 import { metricCurrency, metricDisplayValue, metricStateLabel } from "./metricDisplay";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { useDialogFocus } from "../../components/ui/useDialogFocus";
-import { ChevronDown, ChevronUp, RefreshCw, RotateCcw, Sparkles, X } from "lucide-react";
+import { RefreshCw, Sparkles, X } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
 import { ReportFilterBar, filterFieldClass, filterLabelClass } from "./ReportFilterBar";
 import { VisualCard } from "./VisualCard";
@@ -217,8 +217,6 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
   const [shownView, setShownView] = useState(""); const latestLoad = useRef(0);
   const loading = fetching && shownView !== view;
   const [methodOpen, setMethodOpen] = useState(false); const [customOpen, setCustomOpen] = useState(false);
-  const customDrawer = useRef<HTMLElement>(null);
-  useDialogFocus(customOpen, customDrawer, () => setCustomOpen(false));
   // Only filters the report service applies are offered. Company, warehouse,
   // category and period comparison are not applied yet, so they are not shown.
   const runtimeOptions = useMemo(() => ({
@@ -333,7 +331,6 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
     toast.success(copy(again ? "Filter removed" : "Dashboard filtered"), { description: again ? filterValueLabel(key, value) : `${filterValueLabel(key, value)} · ${copy("Kept after refresh")}` });
   };
   const toggleChart = (id: string) => { const next = new URLSearchParams(params); const hidden = new Set(hiddenChartIds); if (hidden.has(id)) hidden.delete(id); else if (orderedCharts.length - hidden.size > 1) hidden.add(id); else { toast.error(copy("Keep at least one chart visible")); return; } if (hidden.size) next.set("hiddenCharts", [...hidden].join(",")); else next.delete("hiddenCharts"); setParams(next, { replace: true }); };
-  const moveChart = (id: string, direction: -1 | 1) => { const current = orderedCharts.map((item) => item.id); const index = current.indexOf(id); const target = index + direction; if (index < 0 || target < 0 || target >= current.length) return; [current[index], current[target]] = [current[target], current[index]]; const next = new URLSearchParams(params); next.set("chartOrder", current.join(",")); setParams(next, { replace: true }); };
   const resetLayout = () => { const next = new URLSearchParams(params); for (const key of ["hiddenCharts", "chartOrder", "topN"]) next.delete(key); setParams(next, { replace: true }); };
   const drillPath = (path: string) => {
     const target = new URL(path, window.location.origin);
@@ -446,7 +443,19 @@ export function BiDashboard({ view, onNavigate: _onNavigate, onAskAbout, belowFi
       {hasDates && bounded && <label className={filterLabelClass}>{copy("Compare with")}<select aria-label={copy("Compare with")} value={comparison} onChange={(event) => setFilter("comparison", event.target.value, "previous_period")} className={filterFieldClass}><option value="previous_period">{copy("Previous period")}</option><option value="none">{copy("No comparison")}</option></select></label>}
       {([["supplier", "供应商"], ["customer", "客户"], ["currency", "币种"]] as const).filter(([key]) => narrowsReport(view, key) && (runtimeOptions[key].length > 2 || params.get(key))).map(([key, label]) => <label key={key} className={filterLabelClass}>{copy(label)}<select aria-label={copy(label)} value={params.get(key) || runtimeOptions[key][0]} onChange={(event) => setFilter(key, event.target.value)} className={filterFieldClass}>{runtimeOptions[key].map((option) => <option key={option} value={option}>{copy(option)}</option>)}</select></label>)}
     </ReportFilterBar>
-    {customOpen && <div className="fc-overlay-enter fixed inset-0 z-50 bg-slate-950/20" onMouseDown={(event) => { if (event.currentTarget === event.target) setCustomOpen(false); }}><aside ref={customDrawer} tabIndex={-1} role="dialog" aria-modal="true" aria-label={copy("调整当前视图")} className="fc-drawer-enter outline-none ml-auto h-full w-full max-w-md overflow-y-auto bg-white p-5 shadow-2xl" data-testid="dashboard-configuration"><div className="flex items-start justify-between"><div><h2 className="text-base font-semibold">{copy("调整当前视图")}</h2><p className="mt-1 text-xs" style={{ color: A.sub }}>{copy("调整图表显示与顺序；结果会保留在当前 URL。")}</p></div><button aria-label={copy("关闭调整当前视图")} onClick={() => setCustomOpen(false)} className="rounded-lg p-2 hover:bg-slate-100"><X size={16} /></button></div>{Boolean(report?.rankings.length) && <label className="mt-5 block text-xs font-medium">{copy("排行榜显示数量")}<select aria-label={copy("排行榜显示数量")} value={params.get("topN") || "10"} onChange={(event) => setFilter("topN", event.target.value, "10")} className="mt-1 h-9 w-full rounded-lg px-2" style={{ background: A.gray6 }}><option value="5">Top 5</option><option value="10">Top 10</option><option value="20">Top 20</option></select></label>}{report && <div className="mt-5 space-y-2" data-testid="chart-configuration"><div className="text-xs font-semibold">{copy("图表显示与顺序")}</div>{orderedCharts.map((chart, index) => <div key={chart.id} className="flex items-center rounded-lg p-2" style={{ background: A.gray6 }}><label className="flex flex-1 items-center gap-2 text-xs"><input type="checkbox" checked={!hiddenChartIds.includes(chart.id)} onChange={() => toggleChart(chart.id)} />{copy(chart.title)}<span className="text-slate-500">{copy(hiddenChartIds.includes(chart.id) ? "Hidden" : "Visible")}</span></label>{orderedCharts.length > 1 && <><button type="button" title={`${copy("Move up")} ${copy(chart.title)}`} aria-label={`${copy("Move up")} ${copy(chart.title)}`} disabled={index === 0} onClick={() => moveChart(chart.id, -1)} className="rounded-md p-1.5 hover:bg-white disabled:opacity-30"><ChevronUp size={14} /><span className="sr-only">{copy("上移")}</span></button><button type="button" title={`${copy("Move down")} ${copy(chart.title)}`} aria-label={`${copy("Move down")} ${copy(chart.title)}`} disabled={index === orderedCharts.length - 1} onClick={() => moveChart(chart.id, 1)} className="rounded-md p-1.5 hover:bg-white disabled:opacity-30"><ChevronDown size={14} /><span className="sr-only">{copy("下移")}</span></button></>}</div>)}<button type="button" onClick={resetLayout} className="mt-3 rounded-lg bg-slate-100 px-3 py-2 text-xs"><RotateCcw size={12} className="mr-1 inline" />{copy("恢复默认布局")}</button></div>}</aside></div>}
+    <ArrangeCharts
+      open={customOpen}
+      onClose={() => setCustomOpen(false)}
+      charts={orderedCharts}
+      hidden={hiddenChartIds}
+      onToggle={toggleChart}
+      onOrder={(ids) => setFilter("chartOrder", ids.join(","))}
+      ranking={report?.rankings.length ? params.get("topN") || "10" : undefined}
+      onRanking={(value) => setFilter("topN", value, "10")}
+      changed={["hiddenCharts", "chartOrder", "topN"].some((key) => params.has(key))}
+      onReset={resetLayout}
+      copy={copy}
+    />
     {/* On request only: what the figures cover and how each is counted. */}
     {report && <Reveal open={methodOpen}><Card className="p-4" data-testid="metric-definitions">
       <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">{copy("指标口径")}</h2><button type="button" aria-label={copy("关闭")} onClick={() => setMethodOpen(false)} className="-mr-1 rounded-lg p-1.5 hover:bg-slate-100 max-sm:p-2.5"><X size={15} /></button></div>
