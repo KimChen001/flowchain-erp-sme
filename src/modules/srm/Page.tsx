@@ -5,7 +5,7 @@ import { useDetailBack } from "../../components/navigation/useDetailBack";
 import { supplierCopy } from "./supplierCopy";
 import { SupplierPerformancePanel, supplierPerformanceTabLabel } from "./supplierPerformance";
 import { SupplierActivityCards } from "./supplierActivity";
-import { SupplierTierPanel, TierChip, type Tier, type TierHistoryRow } from "./SupplierTier";
+import { SupplierTierPanel, type Tier, type TierHistoryRow } from "./SupplierTier";
 import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
 import { sortSuppliersBy, supplierFigures, useSupplierMetricCells } from "./supplierMetrics";
 import { Fragment, useEffect, useState, useRef } from "react";
@@ -21,6 +21,7 @@ import { A, Card, Chip, Field, inputStyle, useConfirm } from "../../components/u
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdNameClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, statusToneOf, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowActionClass, rowMenuCellClass, rowMenuItemClass } from "../../components/ui/listLayout";
 import { EntityLink } from "../../components/business/EntityLink";
+import { ItemCell } from "../../components/business/ItemCell";
 import { useI18n } from "../../i18n/I18n";
 import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { useMasterDataWriteAccess } from "../master-data/writeAccess";
@@ -576,7 +577,6 @@ export default function SupplierMasterPage({
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="fc-page-title">{selected.supplierName}</h1>
-                {selected.tier && <TierChip tier={selected.tier} />}
                 {/* In use is the usual case, so only a supplier that is not says so. */}
                 {selected.status !== "active" && <StatusChip label={copy(statusLabel[selected.status])} tone={statusToneOf(selected.status)} />}
               </div>
@@ -722,16 +722,16 @@ export default function SupplierMasterPage({
                   <Fragment key={r.relationshipId}>
                   <tr className={listRowClass} style={listRowStyle(index, suppliedItems.pageRows.length)}>
                     <td className={`${tdClass} min-w-[160px]`}>
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <EntityLink kind="item" id={r.itemId} className={tableLinkClass}>
-                          {r.item?.sku || r.itemId} · {r.item?.itemName || ""}
-                        </EntityLink>
-                        {/* In use and approved is the usual case, so only what differs says so. */}
-                        {r.preferred && <span className="text-xs" style={{ color: A.sub }}>{copy("Preferred")}</span>}
-                        {!r.approved && <StatusChip label={copy("Not approved")} tone="warning" />}
-                        {!r.active && <StatusChip label={copy("停用")} tone="neutral" />}
-                      </div>
-                      {relationshipHistory.state !== "hidden" && relationshipHistoryKey(r) && <PriceHistoryFacts history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} testId={`supplied-item-price-history-${r.itemId}`} />}
+                      <ItemCell sku={r.item?.sku || r.itemId} name={r.item?.itemName} itemId={r.itemId} under={(r.preferred || !r.approved || !r.active) && (
+                        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+                          {/* In use and approved is the usual case, so only what differs says so. */}
+                          {r.preferred && <span>{copy("Preferred")}</span>}
+                          {!r.approved && <StatusChip label={copy("Not approved")} tone="warning" />}
+                          {!r.active && <StatusChip label={copy("停用")} tone="neutral" />}
+                        </span>
+                      )}>
+                        {relationshipHistory.state !== "hidden" && relationshipHistoryKey(r) && <PriceHistoryFacts history={relationshipHistory.histories.get(relationshipHistoryKey(r))} state={relationshipHistory.state} beside={r.referencePrice} testId={`supplied-item-price-history-${r.itemId}`} />}
+                      </ItemCell>
                     </td>
                     <td className={tdNumericRightClass}>{r.leadTimeDays == null ? "—" : copy(r.leadTimeDays === 1 ? "1 day" : "{n} days").replace("{n}", formatNumber(r.leadTimeDays))}</td>
                     <td className={tdNumericRightClass}>{r.minimumOrderQuantity == null ? "—" : formatNumber(r.minimumOrderQuantity)}</td>

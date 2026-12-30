@@ -433,9 +433,10 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   );
   expect(uiIssued.status).toBe("issued");
   expect(uiIssued.receivable.obligationNumber).toBe(`AR-${uiNumber}`);
-  // Due 2026-07-10 and still owed: the receivable reads overdue, as it does
-  // in the receivables list, and the invoice's due date is red.
-  await expect(page.getByTestId("customer-invoice-receivable-status")).toHaveText(/^(已逾期|Overdue)$/);
+  // Due 2026-07-10 and still owed: the header says overdue, so the payment
+  // line under it does not say it again, and the invoice's due date is red.
+  await expect(page.getByTestId("customer-invoice-receivable")).toBeVisible();
+  await expect(page.getByTestId("customer-invoice-receivable-status")).toHaveCount(0);
   await expect(page.getByTestId("customer-invoice-due-date")).toHaveCSS("color", "rgb(185, 28, 28)");
 
   await page.goto("/app/finance/overview");

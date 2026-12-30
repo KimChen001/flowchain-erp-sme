@@ -1276,10 +1276,13 @@ function InvoiceDetail() {
   const today = workspaceToday;
   const pastDue = Boolean(receivable) && receivablePastDue(receivable, today);
   const lines: any[] = data.lines || [];
+  // Without tax there is no column of zeros: the totals under the lines say it.
+  const taxed = lines.some((line) => Number(line.enteredTaxAmount || 0) !== 0);
   const number = String(data.invoiceNumber || "");
   // Issued: where its payment stands (To be paid, Partly paid, Paid) in place
   // of "Issued"; the stored status does not change.
   const shownStatus = shownCustomerInvoiceStatus(data, receivable?.status);
+  const headerStatuses = [fullyCredited(receivable) ? "credited" : pastDueReads(shownStatus, pastDue), ...(pastDue && shownStatus !== "to_be_paid" ? ["overdue"] : [])];
   const receivableActions: string[] = Array.isArray(receivable?.availableActions) ? receivable.availableActions : [];
   const steps = actions.filter((action) => action !== "cancel");
   const canOpenDocument = documentStatuses.includes(data.status) && canOpenRoute("sales:invoice-document");
@@ -1348,8 +1351,7 @@ function InvoiceDetail() {
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="fc-page-title" style={{ color: A.label }}>{data.invoiceNumber}</h1>
           <div className="flex flex-wrap items-center gap-1.5" data-testid="customer-invoice-status">
-            <StatusChip status={fullyCredited(receivable) ? "credited" : pastDueReads(shownStatus, pastDue)} />
-            {pastDue && shownStatus !== "to_be_paid" && <StatusChip status="overdue" />}
+            {headerStatuses.map((status) => <StatusChip key={status} status={status} />)}
           </div>
         </div>
         {/* The invoice's next step is the one blue button; beside it the document
@@ -1424,7 +1426,7 @@ function InvoiceDetail() {
                 <th className={thClass} style={{ color: A.gray1 }}>{tr("item")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.quantity")}</th>
                 <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.unitPrice")}</th>
-                <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.tax")}</th>
+                {taxed && <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.tax")}</th>}
                 <th className={thRightClass} style={{ color: A.gray1 }}>{t("finance.amount")}</th>
               </tr>
             </thead>
@@ -1436,7 +1438,7 @@ function InvoiceDetail() {
                   </td>
                   <td className={tdNumericRightClass}>{formatQuantity(line.quantity)}{line.unit ? ` ${unitLabel(line.unit, language, Number(line.quantity))}` : ""}</td>
                   <td className={tdNumericRightClass}>{money(line.unitPrice, data.currency, locale)}</td>
-                  <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, data.currency, locale)}</td>
+                  {taxed && <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, data.currency, locale)}</td>}
                   <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{money(line.totalAmount, data.currency, locale)}</td>
                 </tr>
               ))}
@@ -1459,7 +1461,8 @@ function InvoiceDetail() {
           {/* The due date is with the invoice's own facts above. */}
           <PaymentRecords
             kind="receivable" obligation={receivable} number={receivable.obligationNumber || receivable.id} open={paying} onOpenChange={setPaying} onDone={load}
-            status={<span data-testid="customer-invoice-receivable-status"><StatusChip status={receivableChip(receivable, today)} /></span>}
+            // Said here only when it is not what the header says already.
+            status={headerStatuses.includes(receivableChip(receivable, today)) ? null : <span data-testid="customer-invoice-receivable-status"><StatusChip status={receivableChip(receivable, today)} /></span>}
           />
         </FoldShell>
       )}

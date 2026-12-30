@@ -65,9 +65,10 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
   const payable = page.getByTestId("supplier-invoice-payable");
   // Nothing paid yet: the payable's number and what is owed, on one line.
   await expect(payable.getByTestId("payment-totals")).toHaveText(/^AP-UI-PAY-BILL · (Outstanding|未结) \S+$/);
-  // One state, one word: "To pay" at the top of the invoice and on its payable.
-  await expect(payable.getByTestId("supplier-invoice-payable-status")).toContainText(/To pay|待付款/);
-  await expect(payable.getByTestId("supplier-invoice-payable-status")).not.toContainText(/Approved|已批准/);
+  // One state, said once: "To pay" at the top of the invoice, not on its payable again.
+  await expect(page.getByTestId("supplier-invoice-status")).toContainText(/To pay|待付款/);
+  await expect(page.getByTestId("supplier-invoice-status")).not.toContainText(/Approved|已批准/);
+  await expect(payable.getByTestId("supplier-invoice-payable-status")).toHaveCount(0);
   // With nothing left to do on the invoice itself, its step is the payment:
   // the button at the top opens the same form below.
   await expect(page.getByTestId("supplier-invoice-pay")).toHaveText(/^(Record payment|登记付款)$/);
@@ -96,7 +97,7 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
   // The form closes and a toast says what was recorded.
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: /Payment of .+ recorded|已登记付款 / })).toBeVisible();
   await expect(payable.getByTestId("payment-row")).toHaveCount(1);
-  await expect(payable).toContainText(/Partly paid|部分付款/);
+  await expect(page.getByTestId("supplier-invoice-status")).toContainText(/Partly paid|部分付款/);
   // The form offers what is still outstanding: paying it settles the bill.
   await recordPayment(page, { reference: "CHK-1002", status: /Paid|已结清/ });
   await expect(payable.getByTestId("payment-row")).toHaveCount(2);
@@ -110,7 +111,7 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
   await run(page, String(voidId), "Check bounced");
   await expect(bounced).toContainText(/Voided|已作废/);
   await expect(bounced).toContainText("Check bounced");
-  await expect(payable).toContainText(/Partly paid|部分付款/);
+  await expect(page.getByTestId("supplier-invoice-status")).toContainText(/Partly paid|部分付款/);
   await expect(payButton(page)).toBeVisible();
 
   // The supplier invoice list says where the payment stands, not "Approved",
@@ -164,7 +165,7 @@ test("a customer payment settles the receivable of an issued invoice", async ({ 
   await recordPayment(page, { reference: "WIRE-77", status: /Paid|已结清/ });
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: /Customer payment of .+ recorded|已登记收款 / })).toBeVisible();
   await expect(receivable.getByTestId("payment-row")).toHaveCount(1);
-  await expect(receivable).toContainText(/Paid|已结清/);
+  await expect(page.getByTestId("customer-invoice-status")).toContainText(/Paid|已结清/);
   // Paid in full shows on the invoice itself, once, and in its history.
   await expect(page.getByTestId("customer-invoice-status")).toContainText(/Paid|已结清/);
   await expect(page.getByTestId("customer-invoice-status")).not.toContainText(/Issued|已开具/);

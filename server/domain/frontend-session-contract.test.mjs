@@ -32,7 +32,7 @@ test('formal entity lists use route-addressable entity links', async () => {
   assert.match(requests, /kind="purchase_order"/)
   assert.match(items, /kind="item"/)
   assert.match(suppliers, /kind="supplier"/)
-  assert.match(suppliers, /kind="item"/)
+  assert.match(suppliers, /<ItemCell sku=\{r\.item\?\.sku \|\| r\.itemId\}/)
   assert.match(orders, /entityType="purchase_order"/)
   assert.match(orders, /"procurement:requests"/)
 })

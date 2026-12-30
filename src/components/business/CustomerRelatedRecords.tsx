@@ -283,7 +283,8 @@ export function CustomerRelatedRecords({ customer, owed }: { customer: CustomerS
           : null;
 
   if (!permissions) return null;
-  const showBalance = owed.state !== "hidden";
+  // Said only when one of these invoices is still owed: a column of zeros says nothing.
+  const showBalance = owed.state === "ready" && invoices.rows.slice(0, RECENT).some((invoice) => { const row = owedByInvoice.get(invoice.id); return Boolean(row) && outstanding(row as Receivable) > 0n; });
   return (
     <div className="space-y-4" data-testid="customer-related-records">
       <FoldList><RecordNotes type="customer" id={customer.id} /></FoldList>
@@ -359,7 +360,7 @@ export function CustomerRelatedRecords({ customer, owed }: { customer: CustomerS
                       {showBalance && (
                         <td className={tdNumericRightClass}>
                           {/* Owed only once issued; an issued invoice with nothing outstanding owes nothing. */}
-                          {owed.state !== "ready" || invoice.status !== "issued" ? "—" : money(open ? outstanding(open) : 0n, invoice.currency, locale)}
+                          {invoice.status !== "issued" ? "—" : money(open ? outstanding(open) : 0n, invoice.currency, locale)}
                         </td>
                       )}
                     </tr>

@@ -43,7 +43,7 @@ test('the line tables of a request, a receipt, an RFQ, an item and a supplier fi
     assert.ok(widths.length >= 5 && widths.reduce((sum, width) => sum + width, 0) <= 698, `${name} ${widths}`)
   }
   // Earlier prices are under the supplied item, not a column of their own.
-  assert.match(read('src/modules/srm/Page.tsx'), /<\/EntityLink>[\s\S]{0,1200}testId=\{`supplied-item-price-history-\$\{r\.itemId\}`\}/)
+  assert.match(read('src/modules/srm/Page.tsx'), /<ItemCell sku=\{r\.item[\s\S]{0,1200}testId=\{`supplied-item-price-history-\$\{r\.itemId\}`\}/)
 })
 
 test('the inventory, returns and sales invoice lists fit the same window, with no Details or View button', () => {
