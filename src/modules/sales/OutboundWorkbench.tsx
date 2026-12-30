@@ -64,7 +64,7 @@ import {
   thClass,
   thRightClass,
 } from "../../components/ui/workbenchTable";
-import { A, Field, Modal, inputStyle } from "../../components/ui";
+import { A, Field, Modal, ModalFooter, inputStyle } from "../../components/ui";
 import { OpenRow } from "../../components/ui/OpenRow";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
@@ -664,7 +664,7 @@ const Button = ({
     // A header button is 32 px on a wide screen and 36 px on a phone, a thumb target.
     className={dense && tone !== "danger"
       ? `${tone === "primary" ? listButtonClass.primary : listButtonClass.secondary} max-sm:h-9 disabled:cursor-not-allowed disabled:opacity-50`
-      : `${tone === "primary" ? "bg-blue-600 text-white" : tone === "danger" ? "bg-red-600 text-white" : "bg-slate-100 text-slate-800"} min-h-9 rounded-lg px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50`}
+      : `${tone === "primary" ? "bg-blue-600 text-white" : tone === "danger" ? "bg-red-600 text-white" : "border border-slate-200 bg-white text-slate-900 hover:bg-slate-50"} min-h-9 rounded-lg px-3 py-2 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50`}
   >
     {children}
   </button>
@@ -1872,7 +1872,6 @@ function OrderDetail({ id }: { id: string }) {
       ),
       confirmLabel: say("Put on hold", "暂停订单"),
       cancelLabel: say("Keep open", "不暂停"),
-      tone: "danger",
       testId: "hold-order-dialog",
     });
     if (confirmed) await lifecycle("hold");
@@ -2777,14 +2776,14 @@ function OrderDetail({ id }: { id: string }) {
                 onChange={(next) => { setReason(next); setFieldIssue({}); setIntentKey(key()); }}
               />
               <DialogProblem text={dialogError} />
-              <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <ModalFooter>
                 <Button tone="secondary" disabled={saving} onClick={closeDialog}>
                   {say("Keep order", "不取消")}
                 </Button>
                 <Button testId="confirm-cancel-order" tone="danger" disabled={refused || saving} onClick={() => void execute()}>
                   {saving ? say("Cancelling…", "正在取消…") : say("Cancel order", "取消订单")}
                 </Button>
-              </div>
+              </ModalFooter>
             </div>
           ) : intent === "close" ? (
             <SalesOrderClosePanel
@@ -2805,18 +2804,15 @@ function OrderDetail({ id }: { id: string }) {
             />
           ) : intent === "reserve_all" || intent === "ship_all" ? (
             <div data-testid={intent === "ship_all" ? "ship-all-panel" : "reserve-all-panel"}>
-              <p className="text-sm text-slate-600">
-                {intent === "ship_all"
-                  ? say(
-                      `One shipment for everything reserved and not yet on a shipment: ${bulk?.ship?.length || 0} lines.`,
-                      `为已预留且尚未发货的库存创建一张发货单，共 ${bulk?.ship?.length || 0} 行。`,
-                    )
-                  : say(
-                      "Each open line is reserved from the stock you may use, from the largest balance first.",
-                      "每个待预留的订单行从你可操作的库存中预留，优先使用数量最多的库位。",
-                    )}
-              </p>
-              <ul className="mt-3 space-y-1 text-sm" data-testid="bulk-plan">
+              {intent === "ship_all" && (
+                <p className="mb-3 text-sm text-slate-600">
+                  {say(
+                    `One shipment for everything reserved and not yet on a shipment: ${bulk?.ship?.length || 0} lines.`,
+                    `为已预留且尚未发货的库存创建一张发货单，共 ${bulk?.ship?.length || 0} 行。`,
+                  )}
+                </p>
+              )}
+              <ul className="space-y-1 text-sm" data-testid="bulk-plan">
                 {bulkRows.map((row) => (
                   <li key={row.key} className="flex flex-wrap items-center justify-between gap-x-3 rounded-lg bg-slate-50 px-3 py-1.5">
                     <span className="font-medium text-slate-700">{row.sku}</span>
@@ -2851,7 +2847,7 @@ function OrderDetail({ id }: { id: string }) {
                 !dialogError && <Checking />
               )}
               <DialogProblem text={dialogError} />
-              <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <ModalFooter>
                 <Button tone="secondary" testId="outbound-dialog-cancel" disabled={saving} onClick={closeDialog}>
                   {say("Cancel", "取消")}
                 </Button>
@@ -2862,7 +2858,7 @@ function OrderDetail({ id }: { id: string }) {
                 >
                   {saving ? copy("处理中…") : intent === "ship_all" ? say("Create shipment", "创建发货单") : say("Reserve", "确认预留")}
                 </Button>
-              </div>
+              </ModalFooter>
             </div>
           ) : intent === "edit" ? (
             <>
@@ -2914,24 +2910,23 @@ function OrderDetail({ id }: { id: string }) {
                 </div>
               )}
               <DialogProblem text={dialogError} />
-              <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <ModalFooter>
                 <Button tone="secondary" disabled={saving} onClick={closeDialog}>
                   {say("Cancel", "取消")}
                 </Button>
                 <Button disabled={saving || !editEntry || !linesReady(editLines)} onClick={() => void reviseDraft()}>
                   {saving ? copy("保存中…") : copy("保存修订")}
                 </Button>
-              </div>
+              </ModalFooter>
             </>
           ) : (
             <>
               {(intent === "reserve" || intent === "shipment") && (
-                <label className="block text-sm">
-                  {copy("订单行")}
+                <Field label={copy("订单行")}>
                   <select
                     aria-label={copy("销售订单行")}
                     {...invalid("line")}
-                    className="mt-1 w-full rounded-lg border p-2"
+                    style={inputStyle}
                     value={selectedLineId}
                     onChange={(e) => chooseLine(e.target.value)}
                   >
@@ -2946,15 +2941,14 @@ function OrderDetail({ id }: { id: string }) {
                     <span className="mt-1 block text-xs text-slate-500" data-testid="dialog-line-facts">{chosenLineFacts}</span>
                   )}
                   <FieldIssue field="line" text={fieldIssue.line} />
-                </label>
+                </Field>
               )}
               {intent === "reserve" && (
-                <label className="mt-3 block text-sm">
-                  {copy("仓库 / 库位")}
+                <div className="mt-3 first:mt-0"><Field label={copy("仓库 / 库位")}>
                   <select
                     aria-label={copy("库存余额")}
                     {...invalid("balance")}
-                    className="mt-1 w-full rounded-lg border p-2"
+                    style={inputStyle}
                     value={selectedBalanceId}
                     onChange={(e) => chooseBalance(e.target.value)}
                   >
@@ -2969,15 +2963,14 @@ function OrderDetail({ id }: { id: string }) {
                     <span className="mt-1 block text-xs text-slate-500" data-testid="dialog-balance-facts">{chosenBalanceFacts}</span>
                   )}
                   <FieldIssue field="balance" text={fieldIssue.balance} />
-                </label>
+                </Field></div>
               )}
               {(intent === "release" || intent === "shipment") && (
-                <label className="mt-3 block text-sm">
-                  {copy("预留记录")}
+                <div className="mt-3 first:mt-0"><Field label={copy("预留记录")}>
                   <select
                     aria-label={copy("预留记录")}
                     {...invalid("reservation")}
-                    className="mt-1 w-full rounded-lg border p-2"
+                    style={inputStyle}
                     value={selectedReservationId}
                     onChange={(e) => chooseReservation(e.target.value)}
                   >
@@ -2992,15 +2985,14 @@ function OrderDetail({ id }: { id: string }) {
                     <span className="mt-1 block text-xs text-slate-500" data-testid="dialog-reservation-facts">{chosenReservationFacts}</span>
                   )}
                   <FieldIssue field="reservation" text={fieldIssue.reservation} />
-                </label>
+                </Field></div>
               )}
-              <label className="mt-3 block text-sm">
-                {dialogLine()?.unit ? say(`Quantity (${unitLabel(dialogLine()?.unit, "en-US")})`, `数量（${unitLabel(dialogLine()?.unit, "zh-CN")}）`) : copy("数量")}
+              <div className="mt-3 first:mt-0"><Field label={dialogLine()?.unit ? say(`Quantity (${unitLabel(dialogLine()?.unit, "en-US")})`, `数量（${unitLabel(dialogLine()?.unit, "zh-CN")}）`) : copy("数量")}>
                 <input
                   aria-label={copy("交易数量")}
                   inputMode="decimal"
                   {...invalid("quantity")}
-                  className="mt-1 w-full rounded-lg border p-2"
+                  style={inputStyle}
                   value={quantity}
                   onChange={(e) => {
                     setQuantity(e.target.value);
@@ -3009,7 +3001,7 @@ function OrderDetail({ id }: { id: string }) {
                   }}
                 />
                 <FieldIssue field="quantity" text={shownIssue.quantity} />
-              </label>
+              </Field></div>
               {intent === "release" && (
                 <ReasonField
                   label={copy("释放原因")}
@@ -3026,7 +3018,7 @@ function OrderDetail({ id }: { id: string }) {
               )}
               <DialogProblem text={dialogError} />
               {/* Buttons on the right, the action last (formLayout.tsx). */}
-              <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <ModalFooter>
                 <Button tone="secondary" testId="outbound-dialog-cancel" disabled={saving} onClick={closeDialog}>
                   {say("Cancel", "取消")}
                 </Button>
@@ -3043,7 +3035,7 @@ function OrderDetail({ id }: { id: string }) {
                         ? say("Release", "确认释放")
                         : say("Create shipment draft", "创建发货草稿")}
                 </Button>
-              </div>
+              </ModalFooter>
             </>
           )}
         </ActionDialog>
@@ -3703,7 +3695,7 @@ function ShipmentDetail({ id }: { id: string }) {
           )}
           <DialogProblem text={dialogError} />
           {/* Buttons on the right, the action last (formLayout.tsx). */}
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <ModalFooter>
             <Button tone="secondary" testId="shipment-dialog-cancel" disabled={saving} onClick={close}>
               {intent === "cancel" ? say("Keep draft", "保留草稿") : say("Cancel", "取消")}
             </Button>
@@ -3721,7 +3713,7 @@ function ShipmentDetail({ id }: { id: string }) {
                     ? say("Reverse shipment", "冲销发货")
                     : say("Cancel shipment draft", "取消发货草稿")}
             </Button>
-          </div>
+          </ModalFooter>
         </ActionDialog>
       )}
     </div>
@@ -3905,20 +3897,19 @@ const DialogProblem = ({ text }: { text: string }) =>
 const Checking = () => <p className="mt-3 text-sm text-slate-500">{say("Checking…", "正在核对…")}</p>;
 function ReasonField({ label, value, issue, placeholder, testId, onChange }: { label: string; value: string; issue?: string; placeholder: string; testId?: string; onChange: (next: string) => void }) {
   return (
-    <label className="mt-3 block text-sm">
-      {copy("原因")}
+    <div className="mt-3 first:mt-0"><Field label={copy("原因")} required>
       <input
         data-testid={testId}
         aria-label={label}
         placeholder={placeholder}
         aria-invalid={issue ? true : undefined}
         aria-describedby={issue ? issueId("reason") : undefined}
-        className="mt-1 w-full rounded-lg border p-2"
+        style={inputStyle}
         value={value}
         onChange={(e) => onChange(e.target.value)}
       />
       <FieldIssue field="reason" text={issue} />
-    </label>
+    </Field></div>
   );
 }
 // What an action will do, or why it can't be done. Paler while a newer answer
@@ -3933,10 +3924,8 @@ function WillHappen({ allowed, current, issues, explain, testId, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <div data-testid={testId} aria-live="polite" aria-busy={!current} className={`mt-3 text-sm transition-opacity duration-150 ${current ? "" : "opacity-50"}`}>
-      <div className="font-semibold">
-        {allowed ? say("What will happen", "将发生的变更") : say("This can't be done", "无法执行")}
-      </div>
+    <div data-testid={testId} aria-live="polite" aria-busy={!current} className={`mt-3 text-sm transition-opacity duration-150 first:mt-0 ${current ? "" : "opacity-50"}`}>
+      {!allowed && !issues.length && <p className="text-red-700">{say("This can't be done", "无法执行")}</p>}
       {issues.map((x, i) => (
         <div className="mt-1 text-red-700" key={`${x.code}-${i}`} data-testid="outbound-preview-issue">
           {issueMessage(x)}

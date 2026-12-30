@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { motion } from "motion/react";
 import { ChevronDown, ClipboardList, RefreshCw } from "lucide-react";
 import { A, Card, Field, Modal, inputStyle } from "../../components/ui";
-import { ExportButton, ListSearchCard, LoadingRows, rowActionClass } from "../../components/ui/listLayout";
+import { ExportButton, ListSearchCard, LoadingRows, listButtonClass, rowActionClass } from "../../components/ui/listLayout";
 import { Reveal } from "../../components/motion/Motion";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { apiJson } from "../../lib/api-client";
@@ -258,9 +258,9 @@ function AdoptSuggestionsDialog({ rows, t, onClose, onDone }: { rows: ReorderRow
       title={t.count("adoptTitle", rows.length)}
       footer={
         <>
-          <button type="button" onClick={onClose} disabled={running} className="rounded-md px-3 py-2 text-xs">{failures.length ? t("close") : t("dialogCancel")}</button>
+          <button type="button" onClick={onClose} disabled={running} className={listButtonClass.outline}>{failures.length ? t("close") : t("dialogCancel")}</button>
           {!failures.length && (
-            <button type="button" onClick={save} disabled={running} data-testid="reorder-adopt-confirm" className="rounded-md px-3 py-2 text-xs font-semibold text-white disabled:opacity-60" style={{ background: A.blue }}>
+            <button type="button" onClick={save} disabled={running} data-testid="reorder-adopt-confirm" className={listButtonClass.primary}>
               {running ? t("adoptProgress", { done: (done ?? 0) + 1, n: rows.length }) : t.count("adoptConfirm", rows.length)}
             </button>
           )}
@@ -425,8 +425,8 @@ function SetReorderPointDialog({ row, forecast, t, onClose, onSaved }: { row: Re
       title={t("dialogTitle", { sku: row.sku })}
       footer={
         <>
-          <button type="button" onClick={onClose} className="rounded-md px-3 py-2 text-xs">{t("dialogCancel")}</button>
-          <button type="button" onClick={save} disabled={saving} data-testid="reorder-set-point-confirm" className="rounded-md px-3 py-2 text-xs font-semibold text-white disabled:opacity-60" style={{ background: A.blue }}>
+          <button type="button" onClick={onClose} className={listButtonClass.outline}>{t("dialogCancel")}</button>
+          <button type="button" onClick={save} disabled={saving} data-testid="reorder-set-point-confirm" className={listButtonClass.primary}>
             {saving ? t("dialogSaving") : t("dialogConfirm")}
           </button>
         </>

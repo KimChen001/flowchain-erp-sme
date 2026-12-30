@@ -1083,8 +1083,9 @@ function ReasonedStep({ previewUrl, runUrl, version, label, tone, testId, title,
     const reason = await dialog.prompt({
       title,
       description,
-      // Holding or releasing a payment can be undone; the others cannot.
-      tone: reasonOptional ? "primary" : "danger",
+      // Red only for what cannot be undone: a hold is released again, and an
+      // invoice whose approval is reversed can be approved again.
+      tone: tone === "danger" ? "danger" : "primary",
       confirmLabel: label,
       cancelLabel: keep,
       testId: `${testId}-dialog`,

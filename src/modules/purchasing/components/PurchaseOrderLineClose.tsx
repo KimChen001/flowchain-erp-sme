@@ -13,7 +13,7 @@ import { procurementErrorCode, procurementErrorText } from "../../procurement/pr
 const COPY: Record<string, [string, string]> = {
   close: ["Close remainder", "关闭剩余"],
   title: ["Close what is left of this line?", "关闭该行的剩余数量？"],
-  body: ["The remaining {quantity} of {item} will not be received. Goods already received stay in stock, and the other lines are not affected.", "{item} 剩余的 {quantity} 将不再收货；已收货物仍保留在库存中，其他行不受影响。"],
+  body: ["The remaining {quantity} of {item} will not be received. Goods already received stay in stock, and the other lines are not affected.", "{item} 剩余的 {quantity}将不再收货；已收货物仍保留在库存中，其他行不受影响。"],
   reason: ["Why is it closed?", "关闭原因"],
   goBack: ["Go back", "返回"],
   done: ["Closed the remaining {quantity} of {item}", "已关闭 {item} 剩余的 {quantity}"],
