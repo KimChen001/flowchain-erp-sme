@@ -104,6 +104,7 @@ test('the workspace numbers returns, and the page reads what can still go back',
     assert.equal((await search('supplier_return', 'grn-1')).more, false)
     assert.equal((await search('supplier_return', 'bearing')).sources.length, 20)
     assert.deepEqual((await search('supplier_return', 'no such receipt')).sources, [])
+    assert.deepEqual((await search('supplier_return', 'harbor GRN-2')).sources.map((row) => row.id), ['RN-GRN2'])
     for (const q of ['shp-1', 'SO-1', 'bay stores', 'RN-1', 'bearing']) assert.deepEqual((await search('customer_return', q)).sources.map((row) => row.id), ['RN-SHIP'], q)
     const fromReceipt = (await get(prisma, '/api/returns/entry-data?receipt=RN-GRN')).body.sources
     assert.deepEqual([fromReceipt.supplier_return.map((row) => row.id), fromReceipt.customer_return], [['RN-GRN'], []])

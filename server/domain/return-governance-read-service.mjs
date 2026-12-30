@@ -694,19 +694,16 @@ export function createReturnGovernanceReadService({
   // The lines come with the document once it is chosen (entryData below).
   async function findSources(resolved, type, search) {
     const supplier = type === "supplier_return";
-    const has = (field) => ({ [field]: { contains: search, mode: "insensitive" } });
     const model = supplier ? prisma.receivingDocument : prisma.shipmentDocument;
-    const orders = supplier && search
-      ? await prisma.purchaseOrder.findMany({ where: { tenantId: resolved.tenantId, ...has("number") }, select: { id: true }, orderBy: { createdAt: "desc" }, take: 200 })
-      : [];
-    const where = {
-      tenantId: resolved.tenantId,
-      postingStatus: "posted",
-      reversedAt: null,
-      ...(!search ? {} : { OR: supplier
-        ? [has("documentNumber"), has("id"), has("poId"), { poId: { in: orders.map((row) => row.id) } }, has("supplierName"), { lines: { some: { OR: [has("sku"), has("itemName")] } } }]
-        : [has("shipmentNumber"), { salesOrder: { OR: [has("orderNumber"), has("customerName")] } }, { lines: { some: { OR: [has("sku"), { item: has("name") }] } } }] }),
-    };
+    // Every word typed is somewhere in the document, as in the form's own lists.
+    const words = search.split(/\s+/).filter(Boolean).slice(0, 6);
+    const matches = await Promise.all(words.map(async (word) => {
+      const has = (field) => ({ [field]: { contains: word, mode: "insensitive" } });
+      if (!supplier) return { OR: [has("shipmentNumber"), { salesOrder: { OR: [has("orderNumber"), has("customerName")] } }, { lines: { some: { OR: [has("sku"), { item: has("name") }] } } }] };
+      const orders = await prisma.purchaseOrder.findMany({ where: { tenantId: resolved.tenantId, ...has("number") }, select: { id: true }, orderBy: { createdAt: "desc" }, take: 200 });
+      return { OR: [has("documentNumber"), has("id"), has("poId"), { poId: { in: orders.map((row) => row.id) } }, has("supplierName"), { lines: { some: { OR: [has("sku"), has("itemName")] } } }] };
+    }));
+    const where = { tenantId: resolved.tenantId, postingStatus: "posted", reversedAt: null, AND: matches };
     const select = supplier
       ? { id: true, documentNumber: true, poId: true, supplierName: true, postedAt: true, warehouseId: true, lines: { select: { id: true, acceptedQty: true, warehouseId: true } } }
       : { id: true, shipmentNumber: true, postedAt: true, salesOrder: { select: { orderNumber: true, customerName: true } }, lines: { select: { id: true, postedQuantity: true, allocations: { select: { warehouseId: true } } } } };
