@@ -6,6 +6,7 @@ import { ApiError, apiJson } from "../../lib/api-client";
 import { A, Card, Modal, inputStyle } from "../../components/ui";
 import { EntityLink } from "../../components/business/EntityLink";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
+import { listAddress } from "../../components/navigation/usePlaceMemory";
 import { ContractForm } from "./ContractForm";
 import { contractMayTerminate } from "../../../shared/contract-status.mjs";
 import {
@@ -206,7 +207,7 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
   return (
     <div className="space-y-4" data-testid="contract-detail" data-contract-id={contract.id} data-state={contract.state}>
       <div>
-        <Link to="/app/contracts/list" className="inline-flex items-center gap-1 text-xs font-medium" style={{ color: A.blue }}><ArrowLeft size={13} />{t("Back to contracts")}</Link>
+        <Link to={listAddress("/app/contracts/list")} className="inline-flex items-center gap-1 text-xs font-medium" style={{ color: A.blue }}><ArrowLeft size={13} />{t("Back to contracts")}</Link>
       </div>
       <Card className="p-5" data-testid="contract-header">
         <div className="flex flex-wrap items-start justify-between gap-4">

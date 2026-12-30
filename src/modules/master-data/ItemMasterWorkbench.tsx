@@ -36,6 +36,7 @@ import { ItemForm, type ItemDraft } from "./ItemForm";
 import { problemsOf, type FormProblem } from "./formProblems";
 import { ITEM_FIELDS } from "./itemFields";
 import { taxCodeOptions as taxCodeOptionsOf, warehouseOptions as warehouseOptionsOf, type LinkedOption } from "./linkedFieldOptions";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 export type MasterItem = {
   itemId: string;
@@ -227,7 +228,7 @@ export default function ItemMasterWorkbench({
   const [saving, setSaving] = useState(false);
   const [problems, setProblems] = useState<FormProblem[]>([]);
   const startEditing = (item: MasterItem | null) => { setProblems([]); const draft = item ? draftOf(item) : { ...EMPTY_DRAFT }; setEditing(draft); setEditingFrom(item ? draft : null); };
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = usePlaceState("query", "");
   const [searchParams, setSearchParams] = useSearchParams();
   const status = searchParams.get("status") || "";
   const gap = searchParams.get("gap") || "";
@@ -237,8 +238,8 @@ export default function ItemMasterWorkbench({
     setSearchParams(params, { replace: true });
   };
   const setStatus = (value: string) => setParam("status", value);
-  const [type, setType] = useState("");
-  const [category, setCategory] = useState("");
+  const [type, setType] = usePlaceState("type", "");
+  const [category, setCategory] = usePlaceState("category", "");
   const [error, setError] = useState("");
   const load = async () => {
     const result = await apiJson<{ items: MasterItem[] }>(

@@ -18,6 +18,7 @@ import {
 } from "../../app/routes/index.ts";
 import { A } from "../ui";
 import { AppBreadcrumb } from "./AppBreadcrumb";
+import { RecordSteps } from "./RecordSteps";
 import { useDetailCrumbLabel } from "./detailCrumb";
 import { useI18n } from "../../i18n/I18n";
 
@@ -103,7 +104,7 @@ export function ModuleShell({ route, children, routeAccess }: { route: GovernedA
           </div>
         </div>
       )}
-      <div className="fc-module-content">{children}</div>
+      <div className="fc-module-content">{route.pageType === "detail" && <RecordSteps />}{children}</div>
     </div>
   );
 }

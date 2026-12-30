@@ -111,7 +111,7 @@ test('"View three-way match" opens that order\'s matches, Match review the match
   assert.match(orders, /to="\/app\/procurement\/three-way-match\?result=variance" icon=\{ShieldCheck\}/)
   assert.doesNotMatch(orders, /bills\?status=exception/)
   const match = read('src/modules/procurement/ThreeWayMatchListPage.tsx')
-  assert.match(match, /const \[query, setQuery\] = useState\(\(\) => searchParams\.get\("q"\) \|\| ""\);/)
+  assert.match(match, /const \[query, setQuery\] = usePlaceState\("query", searchParams\.get\("q"\) \|\| ""\);/)
   assert.match(match, /<BusinessEntityLink entityType="three_way_match" entityId=\{row\.id\} className=\{tableLinkClass\}>\{invoiceOf\(row\)\}<\/BusinessEntityLink>/)
 })
 

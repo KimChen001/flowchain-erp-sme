@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { A } from "../../components/ui";
 import { listButtonClass } from "../../components/ui/listLayout";
 import { useI18n } from "../../i18n/I18n";
+import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Paging for the long procurement and inventory lists, in the look of the
 // sales order list: "Page 2 of 9 · 412 results" with Previous and Next under
@@ -47,8 +48,10 @@ export function ListPager({ page, pageSize, total, onPage, testId = "list-pager"
 
 // One page of rows held in the browser. The page goes back to 1 whenever
 // `resetKey` (the search and filters) changes, and never past the last page.
-export function usePagedRows<T>(rows: T[], pageSize: number, resetKey: string) {
-  const [state, setState] = useState({ key: resetKey, page: 1 });
+// A reader who comes back to the list finds the same page; `name` tells two
+// paged tables on one page apart.
+export function usePagedRows<T>(rows: T[], pageSize: number, resetKey: string, name = "page") {
+  const [state, setState] = usePlaceState(name, { key: resetKey, page: 1 });
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const page = Math.min(state.key === resetKey ? state.page : 1, pages);
   const pageRows = useMemo(() => rows.slice((page - 1) * pageSize, page * pageSize), [rows, page, pageSize]);

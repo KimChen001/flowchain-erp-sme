@@ -6,6 +6,7 @@ import { apiJson } from "../../lib/api-client";
 import { A, Card, Field, FoldCard, FoldList, inputStyle, useConfirm } from "../../components/ui";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { useCameFrom } from "../../components/navigation/returnTo";
+import { listAddress } from "../../components/navigation/usePlaceMemory";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
 import { LinkList } from "../../components/ui/LinkList";
@@ -1681,8 +1682,8 @@ function OperationDetail({
   };
   // A document can hold hundreds of lines (opening stock): the lines and
   // the movements draw 50 at a time.
-  const linePage = usePagedRows<any>(data?.lines || [], DETAIL_PAGE_SIZE, id);
-  const movementPage = usePagedRows<any>(data?.movements || [], DETAIL_PAGE_SIZE, id);
+  const linePage = usePagedRows<any>(data?.lines || [], DETAIL_PAGE_SIZE, id, "line-page");
+  const movementPage = usePagedRows<any>(data?.movements || [], DETAIL_PAGE_SIZE, id, "movement-page");
   const quantityText = (value: unknown, unit?: string | null) =>
     value === null || value === undefined || value === ""
       ? "—"
@@ -1808,7 +1809,7 @@ function OperationDetail({
   return (
     <div className="space-y-4" data-testid={`inventory-${kind}-workbench`}>
       {dialog.element}
-      <Link className={backLinkClass} to={cameFrom?.to || `/app/inventory/${kind === "transfer" ? "transfers" : kind === "count" ? "counts" : "adjustments"}`}>
+      <Link className={backLinkClass} to={cameFrom?.to || listAddress(`/app/inventory/${kind === "transfer" ? "transfers" : kind === "count" ? "counts" : "adjustments"}`)}>
         <ArrowLeft size={13} />{cameFrom?.label || copy("返回列表")}
       </Link>
       <ReadOnly entry={entry} />
