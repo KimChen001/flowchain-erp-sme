@@ -1,3 +1,4 @@
+import { ModalFooter } from "../../components/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { RecordNotesBody, useRecordNotes } from "../../components/record/RecordNotes";
@@ -64,7 +65,7 @@ import {
   thClass,
   thRightClass,
 } from "../../components/ui/workbenchTable";
-import { A, Field, Modal, ModalFooter, inputStyle } from "../../components/ui";
+import { A, Field, Modal, inputStyle } from "../../components/ui";
 import { OpenRow } from "../../components/ui/OpenRow";
 import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
 import { FocusFirstField } from "../../components/ui/FocusFirstField";
