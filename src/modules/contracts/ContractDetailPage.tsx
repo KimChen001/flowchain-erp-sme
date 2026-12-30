@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { ArrowLeft, Download, FileText, Paperclip, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowLeft, Trash2 } from "lucide-react";
 import { ApiError, apiJson } from "../../lib/api-client";
-import { A, Card, Modal, inputStyle } from "../../components/ui";
+import { A, Card, FoldCard, FoldList, FoldShell, Modal, inputStyle } from "../../components/ui";
+import { RowMenu, listButtonClass, rowMenuItemClass } from "../../components/ui/listLayout";
+import { OverviewFieldGrid } from "../../components/document/DocumentShell";
 import { EntityLink } from "../../components/business/EntityLink";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { listAddress } from "../../components/navigation/usePlaceMemory";
@@ -22,7 +24,6 @@ import {
   fieldIssues,
   fileToBase64,
   isVersionConflict,
-  keyDateLabel,
   useContractCopy,
   useContractFormat,
   type ContractDetail,
@@ -33,8 +34,8 @@ import {
 import { LoadingRecord } from "../../components/ui/loading";
 
 // One contract (docs/contracts-module-design.md §3): its header and the
-// actions its state allows, then its terms, dates, value, signed files,
-// renewal links and history. Every action needs contracts.contract.manage
+// actions its state allows, what it says, then its signed files, notes,
+// renewals and history. Every action needs contracts.contract.manage
 // (the response's access.manage) and sends the version the page shows, so a
 // change made meanwhile by someone else is refused and offered for reload.
 
@@ -171,35 +172,30 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
     try { await downloadContractFile(file); } catch { toast.error(t("The file could not be downloaded.")); }
   };
 
-  const action = (label: string, onClick: () => void, testId: string, icon?: ReactNode, tone: "primary" | "secondary" | "danger" | "quiet" = "secondary") => (
-    // Keyed by its test id: the actions render as an array.
-    <button key={testId} type="button" data-testid={testId} disabled={busy || uploading} onClick={onClick} className={`fc-action-button fc-action-${tone} fc-action-compact`}>{icon}{t(label)}</button>
-  );
-  const actions: ReactNode[] = [];
-  if (manage) {
-    if (contract.status !== "terminated") actions.push(action("Edit", () => setEditing(true), "contract-action-edit", <Pencil size={13} />, "quiet"));
-    if (contract.status === "draft") actions.push(action("Activate", () => { setDialogIssues([]); setActivation({ signedOn: contract.signedOn || "", startDate: contract.startDate || "" }); setDialog({ kind: "activate" }); }, "contract-action-activate", undefined, "primary"));
-    if (contract.status === "active" && contract.renewals.length === 0) actions.push(action("Renew", () => setDialog({ kind: "renew" }), "contract-action-renew", <RefreshCw size={13} />));
-    // Only while it is in force, by its shown state: not once it has ended,
-    // is past its end date or was renewed (design audit L9-09).
-    // The date starts at today, or at the first day it may take when that is
-    // later (a contract not started yet), so the default is never refused.
-    if (contractMayTerminate(contract)) actions.push(action("Terminate", () => { setDialogIssues([]); setTermination({ terminatedOn: [detail.today, terminationFrom].filter((value): value is string => Boolean(value)).sort().at(-1) || detail.today, reason: "" }); setDialog({ kind: "terminate" }); }, "contract-action-terminate", undefined, "danger"));
-    actions.push(action(uploading ? "Uploading…" : "Add file", () => fileInput.current?.click(), "contract-action-add-file", <Paperclip size={13} />));
-    if (contract.status === "draft") actions.push(action("Delete draft", () => setDialog({ kind: "delete" }), "contract-action-delete", <Trash2 size={13} />, "danger"));
-  }
-  const keyKind = keyDateLabel(contract);
+  const waiting = busy || uploading;
+  const mayRenew = contract.status === "active" && contract.renewals.length === 0;
+  // Only while it is in force, by its shown state: not once it has ended,
+  // is past its end date or was renewed (design audit L9-09).
+  const mayTerminate = contractMayTerminate(contract);
   // The first day a termination may take: the later of signed and started
   // (contractTerminationDateIssues checks the same on the server).
   const terminationFrom = [contract.signedOn, contract.startDate].filter((value): value is string => Boolean(value)).sort().at(-1) || null;
-  const notRecorded = <span style={{ color: A.gray2 }}>{t("Not recorded")}</span>;
-  const row = (label: string, value: ReactNode, testId?: string) => (
-    <div className="fc-detail-field" data-testid={testId}>
-      <div className="text-[11px]" style={{ color: A.sub }}>{t(label)}</div>
-      <div className="mt-1 text-sm font-medium break-words" style={{ color: A.label }}>{value ?? notRecorded}</div>
-    </div>
-  );
   const days = (value: number) => t(value === 1 ? "1 day" : "{n} days", { n: value });
+  // What the contract says, in the order it is asked for; what was never
+  // recorded and changes nothing (its owner, its terms) is left out.
+  const reminder = t("Reminder {days} before", { days: days(contract.reminderDays) });
+  const facts = [
+    { label: t("Start date"), value: contract.startDate ? f.day(contract.startDate) : t("Not recorded") },
+    { label: t("End date"), value: contract.endDate ? f.day(contract.endDate) : t("No end date"), helper: contract.keyDateKind === "end" ? reminder : undefined },
+    { label: t("Renewal"), value: t(RENEWAL_LABEL[contract.renewal] || "Does not renew") },
+    ...(contract.renewal === "automatic" ? [{ label: t("Notice by"), value: contract.noticeDeadline ? f.day(contract.noticeDeadline) : t("Not recorded"), helper: contract.noticeDeadline ? t("{days} before the end", { days: days(contract.noticeDays) }) : undefined, testId: "contract-notice-deadline" }] : []),
+    { label: t("Total value"), testId: "contract-value", value: valueHidden ? <span data-testid="contract-value-hidden">{t("Hidden for your role")}</span> : contract.totalValue === null ? t("Not recorded") : f.money(contract.totalValue, contract.currency) },
+    ...(contract.paymentTermsId ? [{ label: t("Payment terms"), value: terms[contract.paymentTermsId] || contract.paymentTermsId }] : []),
+    ...(contract.signedOn ? [{ label: t("Signed on"), value: f.day(contract.signedOn) }] : []),
+    ...(contract.owner?.name ? [{ label: t("Owner"), value: contract.owner.name }] : []),
+    ...(contract.status === "terminated" ? [{ label: t(contract.terminatesOn ? "Terminates on" : "Terminated on"), value: f.day(contract.terminatedOn), helper: contract.terminationReason || undefined }] : []),
+  ];
+  const latest = contract.history[0];
   const dialogIssue = (field: string) => {
     const issue = dialogIssues.find((item) => item.field === field);
     return issue ? <p className="mt-1 text-xs text-red-600" data-testid={`contract-dialog-error-${field}`}>{fieldIssueText(issue, t)}</p> : null;
@@ -207,120 +203,92 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
 
   return (
     <div className="space-y-4" data-testid="contract-detail" data-contract-id={contract.id} data-state={contract.state}>
-      <div>
-        <Link to={listAddress("/app/contracts/list")} className="inline-flex items-center gap-1 text-xs font-medium" style={{ color: A.blue }}><ArrowLeft size={13} />{t("Back to contracts")}</Link>
-      </div>
+      <Link to={listAddress("/app/contracts/list")} className="inline-flex items-center gap-1 text-xs font-medium" style={{ color: A.blue }}><ArrowLeft size={13} />{t("Back to contracts")}</Link>
       <Card className="p-5" data-testid="contract-header">
-        <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="fc-page-title tabular-nums" style={{ color: A.label }} data-testid="contract-number">{contract.number}</h1>
               <ContractStateChip state={contract.state} terminatesOn={contract.terminatesOn} />
             </div>
-            <div className="mt-1 text-base font-medium" style={{ color: A.label }} data-testid="contract-title">{contract.title}</div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: A.sub }}>
-              {contract.supplier && <span>{t("Supplier")}: <EntityLink kind="supplier" id={contract.supplier.id}>{contract.supplier.name}</EntityLink></span>}
-              {contract.externalReference && <span>{t("Supplier's contract number")}: {contract.externalReference}</span>}
-              {contract.keyDate && keyKind && <span data-testid="contract-key-date-line">{t(keyKind)} {f.day(contract.keyDate)}</span>}
+            <div className="mt-1 text-sm font-medium" style={{ color: A.label }} data-testid="contract-title">{contract.title}</div>
+            <div className="mt-1 text-xs" style={{ color: A.sub }}>
+              {contract.supplier && <><EntityLink kind="supplier" id={contract.supplier.id}>{contract.supplier.name}</EntityLink>{" · "}</>}
+              {t(TYPE_LABEL[contract.type] || "Other")}
+              {contract.externalReference && <>{" · "}{t("Supplier's contract number")} {contract.externalReference}</>}
             </div>
-            {contract.terminatesOn && <p className="mt-2 text-xs" style={{ color: A.sub }} data-testid="contract-terminates-note">{t("Termination recorded, effective {date}. It stays in force, and on Today, until then.", { date: f.day(contract.terminatesOn) })}</p>}
           </div>
-          {actions.length > 0 && <div className="fc-detail-actions flex flex-wrap items-center gap-2" data-testid="contract-actions">{actions}</div>}
+          {manage && contract.status !== "terminated" && (
+            <div className="flex flex-wrap items-center gap-2" data-testid="contract-actions">
+              {contract.status === "draft" && <button type="button" data-testid="contract-action-activate" className={listButtonClass.primary} disabled={waiting} onClick={() => { setDialogIssues([]); setActivation({ signedOn: contract.signedOn || "", startDate: contract.startDate || "" }); setDialog({ kind: "activate" }); }}>{t("Activate")}</button>}
+              {/* The blue button only once the end or the notice day is near. */}
+              {mayRenew && <button type="button" data-testid="contract-action-renew" className={contract.inReminderWindow ? listButtonClass.primary : listButtonClass.outline} disabled={waiting} onClick={() => setDialog({ kind: "renew" })}>{t("Renew")}</button>}
+              <button type="button" data-testid="contract-action-edit" className={listButtonClass.outline} disabled={waiting} onClick={() => setEditing(true)}>{t("Edit")}</button>
+              {(mayTerminate || contract.status === "draft") && (
+                <RowMenu label={t("More")} testId="contract-more">
+                  {/* The date starts at today, or at the first day it may take when that
+                      is later (a contract not started yet), so the default is never refused. */}
+                  {mayTerminate && <button type="button" data-testid="contract-action-terminate" className={`${rowMenuItemClass} text-red-700`} disabled={waiting} onClick={() => { setDialogIssues([]); setTermination({ terminatedOn: [detail.today, terminationFrom].filter((value): value is string => Boolean(value)).sort().at(-1) || detail.today, reason: "" }); setDialog({ kind: "terminate" }); }}>{t("Terminate")}</button>}
+                  {contract.status === "draft" && <button type="button" data-testid="contract-action-delete" className={`${rowMenuItemClass} text-red-700`} disabled={waiting} onClick={() => setDialog({ kind: "delete" })}>{t("Delete draft")}</button>}
+                </RowMenu>
+              )}
+            </div>
+          )}
         </div>
-        <input ref={fileInput} type="file" accept={CONTRACT_FILE_TYPES.join(",")} className="hidden" data-testid="contract-file-input" onChange={(event) => { const file = event.target.files?.[0]; if (file) void addFile(file); }} />
         {Boolean(actionError) && (
-          <div role="alert" data-testid="contract-action-error" className="mt-4 flex flex-wrap items-center gap-3 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div role="alert" data-testid="contract-action-error" className="mt-3 flex flex-wrap items-center gap-3 text-[13px] text-red-700">
             <span>{contractErrorText(actionError, t)}</span>
-            {isVersionConflict(actionError) && <button type="button" data-testid="contract-reload" className="fc-action-button fc-action-secondary fc-action-compact" onClick={() => void reload()}>{t("Reload")}</button>}
+            {isVersionConflict(actionError) && <button type="button" data-testid="contract-reload" className={listButtonClass.outline} onClick={() => void reload()}>{t("Reload")}</button>}
           </div>
         )}
+        {contract.terminatesOn && <p className="mt-3 text-xs" style={{ color: A.sub }} data-testid="contract-terminates-note">{t("Termination recorded, effective {date}. It stays in force, and on Today, until then.", { date: f.day(contract.terminatesOn) })}</p>}
+        <OverviewFieldGrid className="mt-5" testId="contract-facts" fields={facts} />
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card className="p-5" data-testid="contract-terms">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{t("Terms")}</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {row("Type", t(TYPE_LABEL[contract.type] || "Other"))}
-            {row("Supplier", contract.supplier ? <EntityLink kind="supplier" id={contract.supplier.id}>{contract.supplier.name}</EntityLink> : null)}
-            {row("Owner", contract.owner?.name || null)}
-            {row("Supplier's contract number", contract.externalReference)}
-            {row("Payment terms", contract.paymentTermsId ? (terms[contract.paymentTermsId] ? `${terms[contract.paymentTermsId]} (${contract.paymentTermsId})` : contract.paymentTermsId) : null)}
-            {contract.status === "terminated" && row(contract.terminatesOn ? "Terminates on" : "Terminated on", f.day(contract.terminatedOn))}
+      <FoldList>
+        <FoldShell className="px-5 py-3.5" data-testid="contract-files">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <h2 className="block shrink-0 text-sm font-medium sm:w-36" style={{ color: A.label }}>{t("Files")}</h2>
+            {contract.files.length === 0 && <span className="text-xs" style={{ color: A.sub }}>{t("No signed file yet")}</span>}
+            {manage && (
+              <>
+                <input ref={fileInput} type="file" accept={CONTRACT_FILE_TYPES.join(",")} className="hidden" data-testid="contract-file-input" onChange={(event) => { const file = event.target.files?.[0]; if (file) void addFile(file); }} />
+                <button type="button" data-testid="contract-action-add-file" className={`${listButtonClass.outline} ml-auto`} disabled={waiting} onClick={() => fileInput.current?.click()}>{t(uploading ? "Uploading…" : "Add file")}</button>
+              </>
+            )}
           </div>
-          {contract.status === "terminated" && contract.terminationReason && <div className="mt-3">{row("Termination reason", contract.terminationReason)}</div>}
-          <div className="mt-3">{row("Notes", contract.notes ? <span className="whitespace-pre-wrap font-normal">{contract.notes}</span> : null)}</div>
-        </Card>
-
-        <Card className="p-5" data-testid="contract-dates">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{t("Dates and renewal")}</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {row("Start date", contract.startDate ? f.day(contract.startDate) : null)}
-            {row("End date", contract.endDate ? f.day(contract.endDate) : t("No end date"))}
-            {row("Signed on", contract.signedOn ? f.day(contract.signedOn) : null)}
-            {row("Renewal", t(RENEWAL_LABEL[contract.renewal] || "Does not renew"))}
-            {contract.renewal === "automatic" && row("Notice period", days(contract.noticeDays))}
-            {contract.renewal === "automatic" && row("Notice deadline", contract.noticeDeadline ? f.day(contract.noticeDeadline) : null, "contract-notice-deadline")}
-            {row("Remind me", t("{n} days before the key date", { n: contract.reminderDays }))}
-          </div>
-        </Card>
-
-        <Card className="p-5" data-testid="contract-value">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{t("Value")}</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            {row("Total value", valueHidden ? <span style={{ color: A.sub }} data-testid="contract-value-hidden">{t("Hidden for your role")}</span> : contract.totalValue === null ? null : f.money(contract.totalValue, contract.currency))}
-            {!valueHidden && row("Currency", contract.currency)}
-          </div>
-        </Card>
-
-        <Card className="p-5" data-testid="contract-renewals">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{t("Renewal links")}</h2>
-          <ul className="mt-3 space-y-2 text-sm">
-            {contract.renewsContract && <li data-testid="contract-renews">{t("Renews {number}", { number: "" })}<EntityLink kind="contract" id={contract.renewsContract.id}>{contract.renewsContract.number}</EntityLink></li>}
-            {activeRenewals.map((renewal) => <li key={renewal.id} data-testid="contract-renewed-by">{t("Renewed by {number}", { number: "" })}<EntityLink kind="contract" id={renewal.id}>{renewal.number}</EntityLink></li>)}
-            {openRenewal && <li data-testid="contract-renewal-draft"><EntityLink kind="contract" id={openRenewal.id}>{t("Renewal draft {number} in progress", { number: openRenewal.number })}</EntityLink></li>}
-            {!contract.renewsContract && contract.renewals.length === 0 && <li style={{ color: A.sub }}>{t("No renewal recorded.")}</li>}
-          </ul>
-        </Card>
-      </div>
-
-      <Card className="p-5" data-testid="contract-files">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="fc-section-title" style={{ color: A.label }}>{t("Files")}</h2>
-          <span className="text-[11px]" style={{ color: A.sub }}>{t("PDF or image (JPEG, PNG, WebP), up to 20 MB.")}</span>
-        </div>
-        {contract.files.length === 0 ? (
-          <p className="mt-3 text-sm" style={{ color: A.sub }}>{t("No files yet. Add the signed agreement as a PDF or an image.")}</p>
-        ) : (
-          <ul className="mt-3 divide-y" style={{ borderColor: A.border }}>
-            {contract.files.map((file) => (
-              <li key={file.id} data-testid="contract-file" className="flex flex-wrap items-center justify-between gap-3 py-2.5">
-                <div className="flex min-w-0 items-center gap-2">
-                  <FileText size={16} style={{ color: A.gray1 }} />
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium" style={{ color: A.label }} data-testid="contract-file-name">{file.fileName}</div>
-                    <div className="text-[11px]" style={{ color: A.sub }}>{f.size(file.sizeBytes)} · {t("Added by {name} on {date}", { name: file.createdBy?.name || t("System"), date: f.instant(file.createdAt) })}</div>
+          {contract.files.length > 0 && (
+            <ul className="mt-2 divide-y divide-slate-100">
+              {contract.files.map((file) => (
+                <li key={file.id} data-testid="contract-file" className="flex items-center gap-3 py-2">
+                  <div className="min-w-0 flex-1">
+                    <button type="button" data-testid="contract-file-download" title={t("Download")} className="block max-w-full truncate text-left text-[13px] font-semibold text-blue-600 hover:underline max-sm:min-h-9" onClick={() => void download(file)}><span data-testid="contract-file-name">{file.fileName}</span></button>
+                    <div className="text-xs" style={{ color: A.sub }}>{f.size(file.sizeBytes)} · {t("Added by {name} on {date}", { name: file.createdBy?.name || t("System"), date: f.instant(file.createdAt) })}</div>
                   </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button type="button" data-testid="contract-file-download" className="inline-flex items-center gap-1 text-xs font-semibold" style={{ color: A.blue }} onClick={() => void download(file)}><Download size={13} />{t("Download")}</button>
-                  {manage && <button type="button" data-testid="contract-file-remove" className="text-xs font-semibold" style={{ color: A.red }} disabled={busy} onClick={() => setDialog({ kind: "remove-file", file })}>{t("Remove")}</button>}
-                </div>
-              </li>
-            ))}
-          </ul>
+                  {manage && <button type="button" data-testid="contract-file-remove" aria-label={`${t("Remove")} ${file.fileName}`} title={t("Remove")} className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40" disabled={busy} onClick={() => setDialog({ kind: "remove-file", file })}><Trash2 size={15} /></button>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </FoldShell>
+        {contract.notes && <FoldCard title={t("Notes")} data-testid="contract-notes" line={<span className="whitespace-pre-wrap break-words">{contract.notes}</span>} />}
+        {(contract.renewsContract || contract.renewals.length > 0) && (
+          <FoldCard title={t("Renewals")} data-testid="contract-renewals" line={
+            <span className="flex flex-wrap gap-x-4 gap-y-1">
+              {contract.renewsContract && <span data-testid="contract-renews">{t("Renews {number}", { number: "" })}<EntityLink kind="contract" id={contract.renewsContract.id}>{contract.renewsContract.number}</EntityLink></span>}
+              {activeRenewals.map((renewal) => <span key={renewal.id} data-testid="contract-renewed-by">{t("Renewed by {number}", { number: "" })}<EntityLink kind="contract" id={renewal.id}>{renewal.number}</EntityLink></span>)}
+              {openRenewal && <span data-testid="contract-renewal-draft"><EntityLink kind="contract" id={openRenewal.id}>{t("Renewal draft {number} in progress", { number: openRenewal.number })}</EntityLink></span>}
+            </span>
+          } />
         )}
-      </Card>
-
-      <Card className="p-5" data-testid="contract-history">
-        <h2 className="fc-section-title" style={{ color: A.label }}>{t("History")}</h2>
-        {contract.history.length === 0 ? (
-          <p className="mt-3 text-sm" style={{ color: A.sub }}>{t("No history yet.")}</p>
-        ) : (
-          <ol className="mt-3 space-y-3">
-            {contract.history.map((entry) => <HistoryEntry key={entry.id} entry={entry} />)}
-          </ol>
+        {latest && (
+          <FoldCard title={t("History")} data-testid="contract-history" toggleTestId="contract-history-toggle" line={`${historyText(latest, t, f)[0]} · ${f.instant(latest.at)}`}>
+            <ol className="space-y-3">
+              {contract.history.map((entry) => <HistoryEntry key={entry.id} entry={entry} />)}
+            </ol>
+          </FoldCard>
         )}
-      </Card>
+      </FoldList>
 
       <Modal
         open={dialog?.kind === "activate"}
@@ -406,10 +374,8 @@ export function ContractDetailPage({ contractId }: { contractId: string }) {
   );
 }
 
-// One audit row with a readable action name; never the stored code.
-function HistoryEntry({ entry }: { entry: ContractHistoryRow }) {
-  const t = useContractCopy();
-  const f = useContractFormat();
+// One audit row's readable action name and what it changed; never the stored code.
+function historyText(entry: ContractHistoryRow, t: ReturnType<typeof useContractCopy>, f: ReturnType<typeof useContractFormat>): [string, string] {
   const details = entry.details || {};
   const changed = (changes: Record<string, { before: unknown; after: unknown; restricted?: boolean }> = {}) =>
     Object.entries(changes).map(([field, change]) => {
@@ -417,19 +383,23 @@ function HistoryEntry({ entry }: { entry: ContractHistoryRow }) {
       if (DAY_FIELDS.has(field)) return `${name} ${change.before ? f.day(String(change.before)) : "—"} → ${change.after ? f.day(String(change.after)) : "—"}`;
       return name;
     }).join(", ");
-  const [title, line] = (() => {
-    switch (entry.action) {
-      case "contract_created": return [details.renewsNumber ? t("Created to renew {number}", { number: details.renewsNumber }) : t("Created"), ""];
-      case "contract_updated": return [t("Updated"), details.changes ? t("Changed: {fields}", { fields: changed(details.changes) }) : ""];
-      case "contract_activated": return [t("Activated"), details.signedOn || details.startDate ? t("Signed {signed}, starts {start}", { signed: f.day(details.signedOn), start: f.day(details.startDate) }) : ""];
-      case "contract_terminated": return [t("Terminated"), details.terminatedOn ? t("On {date}: {reason}", { date: f.day(details.terminatedOn), reason: String(details.reason || "") }) : ""];
-      case "contract_renewed": return [t("Renewal started"), details.renewalNumber ? t("Renewal draft {number}", { number: details.renewalNumber }) : ""];
-      case "contract_file_added": return [t("File added"), String(details.fileName || "")];
-      case "contract_file_removed": return [t("File removed"), String(details.fileName || "")];
-      case "contract_draft_deleted": return [t("Draft removed"), ""];
-      default: return [t("Changed"), ""];
-    }
-  })();
+  switch (entry.action) {
+    case "contract_created": return [details.renewsNumber ? t("Created to renew {number}", { number: details.renewsNumber }) : t("Created"), ""];
+    case "contract_updated": return [t("Updated"), details.changes ? t("Changed: {fields}", { fields: changed(details.changes) }) : ""];
+    case "contract_activated": return [t("Activated"), details.signedOn || details.startDate ? t("Signed {signed}, starts {start}", { signed: f.day(details.signedOn), start: f.day(details.startDate) }) : ""];
+    case "contract_terminated": return [t("Terminated"), details.terminatedOn ? t("On {date}: {reason}", { date: f.day(details.terminatedOn), reason: String(details.reason || "") }) : ""];
+    case "contract_renewed": return [t("Renewal started"), details.renewalNumber ? t("Renewal draft {number}", { number: details.renewalNumber }) : ""];
+    case "contract_file_added": return [t("File added"), String(details.fileName || "")];
+    case "contract_file_removed": return [t("File removed"), String(details.fileName || "")];
+    case "contract_draft_deleted": return [t("Draft removed"), ""];
+    default: return [t("Changed"), ""];
+  }
+}
+
+function HistoryEntry({ entry }: { entry: ContractHistoryRow }) {
+  const t = useContractCopy();
+  const f = useContractFormat();
+  const [title, line] = historyText(entry, t, f);
   return (
     <li data-testid="contract-history-entry" data-action={entry.action} className="flex flex-wrap items-start gap-x-3 gap-y-0.5 text-sm">
       <span className="w-44 shrink-0 text-xs tabular-nums" style={{ color: A.sub }}>{f.instant(entry.at)}</span>

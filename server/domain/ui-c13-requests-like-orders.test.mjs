@@ -211,6 +211,14 @@ test('suppliers, their evaluation and contracts use the shared search card; the 
   assert.doesNotMatch(form, /<Card|const (label|hint) =|disabled=\{locked\}/)
   assert.match(form, /focusFirstInvalid\(formRef\.current\)/)
   assert.match(form, /t\("Notice \(days before the end\)"\)/)
+  // The contract's page: one card says what it is, one list holds its records.
+  const page = read('src/modules/contracts/ContractDetailPage.tsx')
+  assert.match(page, /<OverviewFieldGrid className="mt-5" testId="contract-facts" fields=\{facts\} \/>/)
+  assert.equal(page.match(/<FoldList>/g)?.length, 1)
+  assert.doesNotMatch(page, /fc-section-title|No renewal recorded|up to 20 MB/)
+  // At most two buttons and the menu, which holds what ends or deletes it.
+  assert.match(page, /rowMenuItemClass\} text-red-700`\} disabled=\{waiting\}[^\n]*\{t\("Terminate"\)\}/)
+  assert.match(page, /rowMenuItemClass\} text-red-700`\} disabled=\{waiting\}[^\n]*\{t\("Delete draft"\)\}/)
   // Supplier prices finds an item by typing it: no second list of every item.
   assert.doesNotMatch(read('src/modules/master-data/ItemSupplierPricesPage.tsx'), /itemId, setItemId|Filter by item/)
 })
