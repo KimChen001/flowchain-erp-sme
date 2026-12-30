@@ -558,6 +558,18 @@ const codeMessages: Record<string, string> = {
   "SALES_ORDER_REMAINDER_CLOSED": "订单的剩余数量已关闭。如需冲销此发货，请先重新打开订单。",
   "SALES_ORDER_ITEM_INVALID": "订单物料与当前工作区基础资料不一致。",
   "SALES_ORDER_IMPORTED_HISTORY": "该订单已在原系统中完成，不能在此更改。请新建订单。",
+  "SALES_ORDER_ALREADY_CLOSED": "订单已关闭，不能再修改。",
+  "SALES_ORDER_CUSTOMER_NOT_FOUND": "该客户已停用，请选择其他客户。",
+  "SALES_ORDER_CUSTOMER_REQUIRED": "请先为订单选择客户，再确认订单。",
+  "SALES_ORDER_DRAFT_REVISION_INCOMPLETE": "修改期间订单明细已变化，请刷新页面后重新修改。",
+  "SALES_ORDER_LINE_NOT_FOUND": "该行已不在订单上，请刷新页面。",
+  "SALES_ORDER_NOTHING_SHIPPED": "该订单尚未发货，请改为取消订单。",
+  "SALES_ORDER_PRICE_INVALID": "单价须为 0 或更高，最多四位小数。",
+  "SALES_ORDER_PRICE_REQUIRED": "请先填写每一行的单价再确认订单；免费的物料填 0。",
+  "SALES_ORDER_PROMISED_DATE_INVALID": "请重新选择承诺交期。",
+  "SALES_ORDER_QUANTITY_INVALID": "数量须大于 0，最多四位小数。",
+  "SALES_ORDER_REVISION_UNCHANGED": "尚未修改任何内容。",
+  "SALES_ORDER_VALIDATION_FAILED": "请检查订单：需要客户和币种，每行需要物料、大于 0 的数量和不低于 0 的单价。",
 };
 const Section = ({
   title,

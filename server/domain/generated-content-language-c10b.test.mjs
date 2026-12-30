@@ -67,7 +67,7 @@ test('amounts follow the workspace number format (U-07)', () => {
 test('a server error reads in the interface language, never as the server\'s raw English in Chinese (L16)', () => {
   const decisions = read('src/modules/overview/DecisionCards.tsx')
   assert.doesNotMatch(decisions, /t\("failed", \{ message: error instanceof Error \? error\.message/)
-  assert.match(decisions, /t\("failed", \{ message: apiErrorText\(error, t\.language, RETRY_LATER\) \}\)/)
+  assert.match(decisions, /t\("failed", \{ message: apiErrorText\(error, t\.language, RETRY_LATER, DECISION_CODES\) \}\)/)
   const finance = read('src/modules/finance/FinanceControls.tsx')
   assert.match(finance, /const CHANGED_FIRST = \["Someone else changed this first/)
   assert.match(finance, /const failure = \(cause: ApiError\) => issueText\?\.\(cause\.code\)\s*\|\| \(\/_CONFLICT\$\/\.test\(cause\.code \|\| ""\) \? apiErrorText\(\{\}, language, CHANGED_FIRST\) : refusalWords\(cause\.code, language\)\)\s*\|\| \(language === "en-US" \? cause\.message : apiErrorText\(cause, language, cause\.status === 409 \? CHANGED_FIRST/)

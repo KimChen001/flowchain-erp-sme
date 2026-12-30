@@ -178,7 +178,7 @@ const record = (value: unknown): Record<string, unknown> => (value && typeof val
 function errorMessage(error: unknown, language: string, fallback: Pair = ["Receiving data could not be loaded.", "收货数据加载失败。"]) {
   const index = language === "en-US" ? 0 : 1;
   if (!(error instanceof ApiError)) return fallback[index];
-  return ERROR_COPY[error.code || ""]?.[index] || procurementErrorText(error, language, fallback);
+  return (ERROR_COPY[error.code || ""] || ISSUE_COPY[error.code || ""])?.[index] || procurementErrorText(error, language, fallback);
 }
 
 // The sentence after "The receipt could not be submitted." when the code has none of its own.
