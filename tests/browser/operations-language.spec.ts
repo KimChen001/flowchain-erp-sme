@@ -79,6 +79,7 @@ for (const language of ['en-US', 'zh-CN']) {
       supplierName: 'Acme Components', relatedPo: 'PO-TEST', poNumber: 'PO-TEST', currency: 'USD',
       amount: 2400, poAmount: 2000, invoiceAmount: 2400, varianceAmount: 400,
       matchStatus: '差异待处理', blockingReason: 'PO 金额与发票金额存在差异，需复核后处理。',
+      lines: [{ status: 'matched', itemName: 'Bracket' }, { status: 'price_variance', itemName: 'Load cell', invoiceUnitPrice: 12, poUnitPrice: 10, quantityVariance: 0 }],
     }, {
       id: 'MATCH-INV-OTHER', invoiceId: 'INV-OTHER', supplierName: 'Acme Components', relatedPo: 'PO-TEST', poNumber: 'PO-TEST', currency: 'USD',
       invoiceAmount: 100, varianceAmount: 0, matchStatus: 'matched',
@@ -102,7 +103,8 @@ for (const language of ['en-US', 'zh-CN']) {
     const table = page.getByTestId('three-way-match-table');
     expect(await table.evaluate((node) => node.scrollWidth <= node.parentElement!.clientWidth + 1)).toBe(true);
     if (language === 'en-US') await expectEnglish(page);
-    else await expect(page.getByTestId('three-way-match-record-list')).toContainText('需复核后处理');
+    // What the lines differ by, once, and only on the match that has a difference.
+    await expect(page.getByTestId('three-way-match-reason')).toHaveText(language === 'en-US' ? 'Billed at $12.00, ordered at $10.00 · Load cell' : /^开票单价 .*12\.00，订单单价 .*10\.00 · Load cell$/);
     records = false;
     await page.getByRole('button', { name: language === 'en-US' ? 'Refresh' : '刷新', exact: true }).click();
     // The empty list in the reader's language, and no rows left behind (#435

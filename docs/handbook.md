@@ -406,7 +406,7 @@ After posting:
 3. Each line is checked on its own, and differences never offset each other:
    - **Quantity:** what the invoice bills on a purchase order line against what every posted receipt of that line brought in, less what other invoices claim on it. The default tolerance is 0.
    - **Price:** the line's price difference passes within the larger of the unit price tolerances over the quantity and the line amount tolerance: by default the larger of 2 % of the line and 1 currency unit. A difference beyond it is one price exception, never also an amount exception.
-4. Anything else is a **Match exception**: each difference stands at the top of the invoice page, above its lines. **Three-way match** there opens the whole match.
+4. Anything else is a **Match exception**: each difference stands at the top of the invoice page, above its lines. **Three-way match** there opens the whole match, with the lines that differ first. The match list says what differs under the invoice number, such as "Billed at £0.65, ordered at £0.63".
 5. Review each difference with a written resolution:
    - A price difference: **Approve difference** or **Reject difference**.
    - A quantity difference cannot be approved for payment. Reject it; or wait for the goods and choose **Match again**; or choose **Accept at received quantity**, and the amount to pay then leaves out what was not received.

@@ -13,6 +13,7 @@ import { workspaceCopy } from "../../i18n/workspaceCopy";
 import { procurementApi } from "./procurementApi";
 import { BackToListLink } from "./BackToListLink";
 import { looksLikeStoredId, useDetailCrumb } from "../../components/navigation/detailCrumb";
+import { matchReason } from "./threeWayMatchResult";
 import type { ProcurementDocument } from "./procurementTypes";
 import { LoadingRecord } from "../../components/ui/loading";
 
@@ -61,7 +62,6 @@ const zh: Record<string, string> = {
   "Matched": "已匹配", "Price variance": "价格差异", "Amount variance": "金额差异", "Invoiced more than received": "开票数量超出已收",
   "Price and quantity variance": "价格与数量差异", "PO line not found": "未找到采购订单行",
   "Expected at PO prices": "按订单价应开金额", "Invoiced, net of tax": "发票金额（不含税）", "Tax": "税额", "Invoice total": "发票总额（含税）",
-  "Some lines differ from the order price or the quantity received.": "有发票行与订单单价或已收数量不一致。",
   "The variance recorded on the invoice is {amount}; the lines above add up to a different amount.": "发票上记录的差异金额为 {amount}，与上方各行合计不一致。",
   "This match has no line detail, so only the invoice amount and variance are shown.": "该匹配没有行明细，仅显示发票金额和差异。",
   "Amounts are hidden for your role.": "你的角色无法查看金额。",
@@ -184,7 +184,9 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
   locale: string;
 }) {
   const { formatNumber, language } = useI18n();
-  const lines = match.lines || [];
+  // The lines that differ first; each keeps its number on the invoice.
+  const lines = (match.lines || []).map((line, index) => ({ ...line, number: index + 1 }))
+    .sort((a, b) => Number(a.status === "matched") - Number(b.status === "matched"));
   const amount = (value: number | null | undefined) => money(finite(value) ? value : undefined, currency, locale);
   // A variance with its sign: +$200.00 over the PO, -$50.00 under it.
   const signed = (value: number | null | undefined) => !finite(value)
@@ -243,7 +245,7 @@ function LineMatch({ match, invoiceTotal, currency, copy, locale }: {
                 <tr key={line.invoiceLineId || index} className={listRowClass} style={listRowStyle(index, lines.length)} data-testid="three-way-match-line">
                   <td className={`${tdClass} align-top`}>
                     <div className="font-medium" title={[line.poLineId, line.invoiceLineId].filter(Boolean).join(" · ") || undefined}>{[line.sku, line.itemName].filter(Boolean).join(" · ") || "—"}</div>
-                    <div className={subClass} style={{ color: A.sub }}>{[copy("Line {n}", { n: String(index + 1) }), line.unit ? unitLabel(line.unit, language) : ""].filter(Boolean).join(" · ")}</div>
+                    <div className={subClass} style={{ color: A.sub }}>{[copy("Line {n}", { n: String(line.number) }), line.unit ? unitLabel(line.unit, language) : ""].filter(Boolean).join(" · ")}</div>
                   </td>
                   <td className={`${tdNumericRightClass} align-top`}>{qty(line.orderedQty)}</td>
                   <td className={`${tdNumericRightClass} align-top`}>
@@ -312,6 +314,7 @@ export function ProcurementDocumentDetailPage({
   const [relatedMatchNotice, setRelatedMatchNotice] = useState("");
   const [state, setState] = useState<ReadState>("loading");
   const { copy, locale, timezone } = useDetailCopy();
+  const { language, formatNumber } = useI18n();
   // Statuses keep their recorded value; the chip shows its label and tone.
   const statusChip = (value?: string) => value ? <StatusChip label={copy(value)} tone={statusToneOf(value)} /> : "—";
 
@@ -395,7 +398,7 @@ export function ProcurementDocumentDetailPage({
   // With lines, the reason comes from them; the stored reason speaks of PO and
   // invoice totals.
   const blockingReason = varianceApproved ? "" : matchLines
-    ? match?.lineMatchStatus === "variance" ? "Some lines differ from the order price or the quantity received." : ""
+    ? matchReason(matchLines, { language, quantity: formatNumber, money: (value) => money(value, match?.currency || record?.currency, locale) })
     : storedReason;
 
   if (state === "loading") return <LoadingRecord back={<BackToListLink list={isInvoice ? "bills" : "match"} />} label={copy("Loading…")} />;
@@ -483,7 +486,7 @@ export function ProcurementDocumentDetailPage({
 
             {blockingReason && (
               <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" style={{ color: A.sub }} data-testid="three-way-match-blocking-reason">
-                <span>{copy(blockingReason)}</span>
+                <span>{matchLines ? blockingReason : copy(blockingReason)}</span>
                 {canResolveOnInvoice && (
                   <Link to={`/app/procurement/bills/${encodeURIComponent(invoiceId || "")}`} className="whitespace-nowrap font-semibold text-blue-600 hover:underline" data-testid="three-way-match-resolve-link">{copy("Resolve it on the supplier invoice")} →</Link>
                 )}
