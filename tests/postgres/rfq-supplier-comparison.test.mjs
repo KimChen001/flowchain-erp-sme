@@ -87,7 +87,7 @@ test("real PostgreSQL RFQ Supplier Comparison read authority", async (t) => {
         status: "collecting_quotes",
         currency: "CNY",
         lines: { create: [
-          { id: "rfq-comparison-line-1", sku: "CMP-1", itemName: "Comparison Item 1", quantity: "1.0000", unit: "EA" },
+          { id: "rfq-comparison-line-1", sku: "CMP-1", itemName: "Comparison Item 1", quantity: "1.0000", unit: "EA", metadata: { requiredDate: "2027-01-13T00:00:00.000Z" } },
           { id: "rfq-comparison-line-2", sku: "CMP-2", itemName: "Comparison Item 2", quantity: "1.0000", unit: "EA" },
         ] },
       },
@@ -224,6 +224,7 @@ test("real PostgreSQL RFQ Supplier Comparison read authority", async (t) => {
       assert.equal(comparison.externalSupplierIdentityAuthority, "unavailable");
       assert.deepEqual(comparison.currencies, ["CNY", "USD"]);
       assert.deepEqual(comparison.lines.map((line) => line.requestedQuantity), ["1.0000", "1.0000"]);
+      assert.deepEqual(comparison.lines.map((line) => line.requiredDate), ["2027-01-13", null]);
       assert.deepEqual(comparison.responses.map((response) => response.supplierId), [
         "supplier-comparison-a",
         "supplier-comparison-b",

@@ -96,6 +96,12 @@ test("a quote is chosen, awarded and ordered from the RFQ's card in the chat", a
   await expect(quotes.first().getByTestId("ai-v2-rfq-lowest")).toBeVisible();
   // The page beside it names the same delivery day, though only the lines have one.
   await expect(page.getByTestId("rfq-comparison-line-matrix").getByTestId(/^rfq-comparison-cell-.*LOCAL-DEMO-SUP-001$/)).toContainText("Feb 20, 2030");
+  // Needed on Feb 15: the cheaper quote comes late, the dearer one early.
+  const cells = page.getByTestId("rfq-comparison-line-matrix");
+  await expect(cells.getByTestId(/^rfq-comparison-line-/)).toContainText("Need by Feb 15, 2030");
+  await expect(cells.getByTestId(/^rfq-comparison-need-.*SUP-001$/)).toHaveText("5 days after needed");
+  await expect(cells.getByTestId(/^rfq-comparison-need-.*SUP-002$/)).toHaveText("9 days before needed");
+  await expect(cells.getByTestId(/^rfq-comparison-over-/)).toHaveText("+$2.00 (16.7%)");
   // Nothing is chosen for the user.
   await expect(card.getByRole("radio", { checked: true })).toHaveCount(0);
   await expect(card.getByTestId("ai-v2-rfq-award")).toHaveCount(0);

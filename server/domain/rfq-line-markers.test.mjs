@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { belowRecordedMinimum, lowestQuotedTotal, quoteExpired, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../shared/rfq-line-markers.mjs";
+import { belowRecordedMinimum, daysAfterNeeded, lowestQuotedTotal, quoteExpired, rfqLineMarkers, rfqMarkerKey, rfqPriceGaps, savingsAgainstLastPaid } from "../../shared/rfq-line-markers.mjs";
 
 const line = (rfqLineId, unitPrice, deliveryDate, extra = {}) => ({ rfqLineId, lineAuthorityState: "exact_target_rfq_line", unitPrice, deliveryDate, quantity: "10.0000", ...extra });
 const response = (supplierId, lines, { eligibility = "eligible", currency = "GBP", quotedAmount = null, deliveryDate = null } = {}) => ({
@@ -54,6 +54,44 @@ test("no markers unless two eligible quotes share one currency", () => {
   assert.equal(markers.has(rfqMarkerKey("L1", "S2")), false);
   assert.equal(markers.has(rfqMarkerKey("L1", "S3")), false);
   assert.equal(markers.get(rfqMarkerKey("L1", "S1")).lowestPrice, true);
+});
+
+test("what each quote asks over the lowest, per line and in total", () => {
+  const { lines, totals } = rfqPriceGaps(comparison([
+    response("S1", [line("L1", "0.2200", null), line("L2", "3.0000", null)], { quotedAmount: "32.2000" }),
+    response("S2", [line("L1", "0.2000", null), line("L2", "3.0000", null)], { quotedAmount: "32.0000" }),
+    response("S3", [line("L1", "0.3000", null), line("L2", "1.0000", null)], { quotedAmount: "13.0000" }),
+  ]));
+  assert.deepEqual(lines.get(rfqMarkerKey("L1", "S1")), { amount: "0.0200", percent: 10 });
+  assert.deepEqual(lines.get(rfqMarkerKey("L1", "S3")), { amount: "0.1000", percent: 50 });
+  assert.deepEqual(lines.get(rfqMarkerKey("L2", "S1")), { amount: "2.0000", percent: 200 });
+  // The lowest itself has no gap.
+  assert.equal(lines.has(rfqMarkerKey("L1", "S2")), false);
+  assert.equal(lines.has(rfqMarkerKey("L2", "S3")), false);
+  assert.deepEqual([...totals], [["S1", { amount: "19.2000", percent: 147.7 }], ["S2", { amount: "19.0000", percent: 146.2 }]]);
+});
+
+test("no gap without two eligible quotes in one currency, nor a share of a lowest price of nothing", () => {
+  const quotes = [response("S1", [line("L1", "0.2200", null)]), response("S2", [line("L1", "0.0000", null)])];
+  for (const availability of ["multi_currency_unconverted", "single_eligible_response"]) assert.equal(rfqPriceGaps(comparison(quotes, availability)).lines.size, 0);
+  assert.deepEqual(rfqPriceGaps(comparison(quotes)).lines.get(rfqMarkerKey("L1", "S1")), { amount: "0.2200", percent: null });
+  // A withdrawn quote neither sets the lowest nor is set against it.
+  const gaps = rfqPriceGaps(comparison([
+    response("S1", [line("L1", "0.2200", null)]),
+    response("S2", [line("L1", "0.1000", null)], { eligibility: "withdrawn" }),
+    response("S3", [line("L1", "0.2000", null)]),
+  ])).lines;
+  assert.deepEqual([...gaps], [[rfqMarkerKey("L1", "S1"), { amount: "0.0200", percent: 10 }]]);
+});
+
+test("a delivery against the day it is needed, in whole days", () => {
+  assert.equal(daysAfterNeeded("2027-01-02", "2027-01-13"), -11);
+  assert.equal(daysAfterNeeded("2027-01-16T00:00:00.000Z", "2027-01-13"), 3);
+  assert.equal(daysAfterNeeded("2027-01-13", "2027-01-13"), 0);
+  // Across the change to summer time a day is still a day.
+  assert.equal(daysAfterNeeded("2027-03-15", "2027-03-13"), 2);
+  assert.equal(daysAfterNeeded(null, "2027-01-13"), null);
+  assert.equal(daysAfterNeeded("2027-01-13", undefined), null);
 });
 
 test("the lowest quoted total among eligible quotes", () => {

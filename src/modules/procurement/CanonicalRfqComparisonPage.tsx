@@ -18,7 +18,7 @@ import { useDocumentNumber } from "../../lib/documentNumbers";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { compareQuote } from "../../../shared/price-history.mjs";
 import { rfqBetterPriceText, rfqStillValidText } from "../../../shared/rfq-supplier-messages.mjs";
-import { belowRecordedMinimum, lowestQuotedTotal, quoteExpired, rfqLineMarkers, rfqMarkerKey, savingsAgainstLastPaid } from "../../../shared/rfq-line-markers.mjs";
+import { belowRecordedMinimum, daysAfterNeeded, lowestQuotedTotal, quoteExpired, rfqLineMarkers, rfqMarkerKey, rfqPriceGaps, savingsAgainstLastPaid } from "../../../shared/rfq-line-markers.mjs";
 import { recordedMinimumKey, useRecordedMinimums } from "./rfqRecordedMinimums";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
 import { quoteDeliveryDay, rfqMoney, rfqQuantity } from "./rfqFormat";
@@ -194,6 +194,25 @@ function QuoteMarker({ label, testId }: { label: string; testId: string }) {
   return <span className="inline-flex rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-700" data-testid={testId}>{label}</span>;
 }
 
+// What a quote asks over the lowest one: "+£0.02 (10%)".
+function OverLowest({ gap, money, testId }: { gap?: { amount: string; percent: number | null }; money: (value: string) => string; testId: string }) {
+  const { locale } = useI18n();
+  if (!gap) return null;
+  const share = gap.percent === null ? "" : ` (${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(gap.percent)}%)`;
+  return <span className="text-xs tabular-nums" style={{ color: A.sub }} data-testid={testId}>{`+${money(gap.amount)}${share}`}</span>;
+}
+
+// The quoted delivery against the day the buyer needs it. Only a late one is
+// in color.
+function AgainstNeed({ days, tr, testId }: { days: number | null; tr: Tr; testId: string }) {
+  if (days === null) return null;
+  const count = Math.abs(days);
+  const text = days === 0 ? tr("正好在需求日期", "On the day needed")
+    : days < 0 ? tr(`比需求日期早 ${count} 天`, count === 1 ? "1 day before needed" : `${count} days before needed`)
+      : tr(`比需求日期晚 ${count} 天`, count === 1 ? "1 day after needed" : `${count} days after needed`);
+  return <div className="text-xs" style={{ color: days > 0 ? A.danger : A.sub }} data-testid={testId}>{text}</div>;
+}
+
 // The supplier's minimum order quantity from its price list, under a quoted
 // line, marked when the quote is for less (same unit only). A fact beside
 // the quote: nothing is left out or scored for it.
@@ -226,6 +245,7 @@ function QuoteTable({ comparison, priceHistory, canAsk, canChoose, chosenId, awa
   // The lowest unit price and the earliest delivery on each line, among
   // eligible quotes in one currency; ties share the marker.
   const markers = rfqLineMarkers(comparison);
+  const gaps = rfqPriceGaps(comparison);
   const minimums = useRecordedMinimums(comparison.lines.flatMap((line) => [line.itemId, ...comparison.responses.map((response) => quotedLineOf(response, line.rfqLineId)?.itemId)]));
   const { responses, lines } = comparison;
   // Invited suppliers without a quote are named under the table, so a missing
@@ -237,7 +257,7 @@ function QuoteTable({ comparison, priceHistory, canAsk, canChoose, chosenId, awa
   const tint = (response: RfqComparisonResponse) => ([chosenId, awardedId].includes(response.supplierId) ? "bg-blue-50/60" : "");
   const facts: Array<{ key: string; label: string; cell: (response: RfqComparisonResponse) => ReactNode } | false> = [
     { key: "total", label: tr("报价总额", "Quoted total"), cell: (response) => <>
-      <div className="flex flex-wrap items-center gap-x-1.5"><span className="text-[15px] font-semibold tabular-nums" style={{ color: A.label }}>{exactAmount(response.latestRevision?.quotedAmount, response.latestRevision?.currency)}</span>{lowestTotals.includes(response.supplierId) && <QuoteMarker label={tr("最低总额", "Lowest total")} testId={`rfq-comparison-lowest-total-${response.supplierId}`} />}</div>
+      <div className="flex flex-wrap items-center gap-x-1.5"><span className="text-[15px] font-semibold tabular-nums" style={{ color: A.label }}>{exactAmount(response.latestRevision?.quotedAmount, response.latestRevision?.currency)}</span>{lowestTotals.includes(response.supplierId) && <QuoteMarker label={tr("最低总额", "Lowest total")} testId={`rfq-comparison-lowest-total-${response.supplierId}`} />}{severalLines && <OverLowest gap={gaps.totals.get(response.supplierId)} money={(value) => exactAmount(value, response.latestRevision?.currency)} testId={`rfq-comparison-over-total-${response.supplierId}`} />}</div>
       {canAsk && <AskSupplier kind="better-price" comparison={comparison} response={response} priceHistory={priceHistory} />}
     </> },
     responses.some((response) => response.comparisonEligibility !== "eligible" || response.eligibilityReasons.length > 0) && { key: "eligibility", label: tr("比较资格", "Eligibility"), cell: (response) => <>
@@ -288,7 +308,7 @@ function QuoteTable({ comparison, priceHistory, canAsk, canChoose, chosenId, awa
                 {responses.map((response) => <td className={`${tdClass} transition-colors ${tint(response)}`} key={response.supplierId}><div className={quoteWidth}>{row.cell(response)}</div></td>)}
               </tr>)}
               {lines.map((line, index) => <tr className="align-top" style={listRowStyle(rows.length + index, rowCount)} data-testid={`rfq-comparison-line-${line.rfqLineId}`} key={line.rfqLineId}>
-                <th scope="row" className={`${sideClass} text-left font-normal`}><div className={sideWidth}><div className="font-medium" style={{ color: A.label }}>{line.itemName || line.sku || line.itemId || line.rfqLineId}</div>{line.itemName && line.sku && <div className="mt-1" style={{ color: A.sub }}>{line.sku}</div>}<div className="mt-1 tabular-nums" style={{ color: A.sub }}>{quantity(line.requestedQuantity)} {unitLabel(line.unit, language, Number(line.requestedQuantity))}</div></div></th>
+                <th scope="row" className={`${sideClass} text-left font-normal`}><div className={sideWidth}><div className="font-medium" style={{ color: A.label }}>{line.itemName || line.sku || line.itemId || line.rfqLineId}</div>{line.itemName && line.sku && <div className="mt-1" style={{ color: A.sub }}>{line.sku}</div>}<div className="mt-1 tabular-nums" style={{ color: A.sub }}>{quantity(line.requestedQuantity)} {unitLabel(line.unit, language, Number(line.requestedQuantity))}</div>{line.requiredDate && <div className="mt-1" style={{ color: A.sub }}>{tr("需求日期", "Need by")} {dateOnly(line.requiredDate)}</div>}</div></th>
                 {responses.map((response) => {
                   const quotedLine = quotedLineOf(response, line.rfqLineId);
                   const historyKey = historyKeyOf(line, response);
@@ -296,9 +316,10 @@ function QuoteTable({ comparison, priceHistory, canAsk, canChoose, chosenId, awa
                   const currency = response.latestRevision?.currency;
                   const otherQuantity = Number(quotedLine?.quantity) !== Number(line.requestedQuantity);
                   return <td className={`${tdClass} transition-colors ${tint(response)}`} data-testid={`rfq-comparison-cell-${line.rfqLineId}-${response.supplierId}`} key={response.supplierId}>{quotedLine ? <div className={`${quoteWidth} space-y-1`}>
-                    <div className="flex flex-wrap items-center gap-x-1.5"><span className="font-medium tabular-nums" style={{ color: A.label }}>{exactAmount(quotedLine.unitPrice, currency)}</span>{marks?.lowestPrice && <QuoteMarker label={tr("最低单价", "Lowest price")} testId={`rfq-comparison-lowest-${line.rfqLineId}-${response.supplierId}`} />}</div>
+                    <div className="flex flex-wrap items-center gap-x-1.5"><span className="font-medium tabular-nums" style={{ color: A.label }}>{exactAmount(quotedLine.unitPrice, currency)}</span>{marks?.lowestPrice && <QuoteMarker label={tr("最低单价", "Lowest price")} testId={`rfq-comparison-lowest-${line.rfqLineId}-${response.supplierId}`} />}<OverLowest gap={gaps.lines.get(rfqMarkerKey(line.rfqLineId, response.supplierId))} money={(value) => exactAmount(value, currency)} testId={`rfq-comparison-over-${line.rfqLineId}-${response.supplierId}`} /></div>
                     {(severalLines || otherQuantity) && <div className="tabular-nums" style={{ color: A.sub }}>{[otherQuantity && `${quantity(quotedLine.quantity)} ${unitLabel(quotedLine.unit, language, Number(quotedLine.quantity))}`, severalLines && tr(`合计 ${exactAmount(quotedLine.amount, currency)}`, `${exactAmount(quotedLine.amount, currency)} in all`)].filter(Boolean).join(" · ")}</div>}
                     <div className="flex flex-wrap items-center gap-x-1.5" style={{ color: A.sub }}><span>{tr("交期", "Delivery")} {dateOnly(quotedLine.deliveryDate || response.latestRevision?.deliveryDate)}</span>{marks?.earliestDelivery && <QuoteMarker label={tr("最早交期", "Earliest delivery")} testId={`rfq-comparison-earliest-${line.rfqLineId}-${response.supplierId}`} />}</div>
+                    <AgainstNeed days={daysAfterNeeded(quotedLine.deliveryDate || response.latestRevision?.deliveryDate, line.requiredDate)} tr={tr} testId={`rfq-comparison-need-${line.rfqLineId}-${response.supplierId}`} />
                     <RecordedMinimum minimum={minimums.get(recordedMinimumKey(quotedLine.itemId || line.itemId || "", response.supplierId))} quotedQuantity={quotedLine.quantity} sameUnit={!quotedLine.unit || !line.unit || quotedLine.unit === line.unit} quantity={quantity} tr={tr} testId={`rfq-comparison-moq-${line.rfqLineId}-${response.supplierId}`} />
                     {historyKey && <div><QuoteVsHistory unitPrice={quotedLine.unitPrice} history={history.histories.get(historyKey)} state={history.state} testId={`rfq-comparison-history-${line.rfqLineId}-${response.supplierId}`} /></div>}
                   </div> : <span style={{ color: A.sub }}>{tr("未覆盖", "Not covered")}</span>}</td>;
