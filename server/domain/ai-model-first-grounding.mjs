@@ -57,6 +57,9 @@ const NOT_RECORD = /^(?:tier|top|bottom|first|last|next|past|best|worst)-\d+$/i
 
 // A number of three digits or more on its own: no currency, percent or decimals.
 const BARE_NUMBER = /(?<![\w.,£$€¥-])\d{3,}(?![\w%]|[.,]\d)/g
+// A year inside a quarter's name ("Q1 2027", 2027 年第一季度).
+const QUARTER_BEFORE_YEAR = /\b(?:Q[1-4]|quarter)(?:\s+of)?\s*$/i
+const QUARTER_AFTER_YEAR = /^\s*年?\s*(?:Q[1-4](?!\d)|第?[一二三四1-4]\s*季)/i
 // "in 5 of 6 past 21-day stretches" (ai-read-service-tools.mjs) and how
 // answers put it: 5 of the last 6 stretches, 6 段中的 5 段, 6 个 21 天周期中有 5 个.
 const SUGGESTION_RULE = 'in 5 of 6 past '
@@ -980,6 +983,10 @@ export function checkAiModelFirstGrounding({ answer, results = [], refs = [], qu
       || onlyArrive
     const grounded = read
       || (kind === 'plain' && !decimals && factor === 1 && value >= 1900 && value <= 2100 && [...sources.months].some((month) => month.startsWith(String(value))))
+      // The quarter after or before the results' months is a period, not a
+      // figure (2026-12-31: "Q1 2027" was flagged in "next quarter" answers).
+      || (kind === 'plain' && !decimals && factor === 1 && /^\d{4}$/.test(num) && [value - 1, value + 1].some((year) => [...sources.months].some((month) => month.startsWith(`${year}-`)))
+        && (QUARTER_BEFORE_YEAR.test(rest.slice(Math.max(0, at - 14), at)) || QUARTER_AFTER_YEAR.test(rest.slice(at + num.length, at + num.length + 12))))
       || (kind === 'plain' && !decimals && factor === 1 && value >= 2 && listCount(at, num.length) === value)
       // The top N of a list a result holds N rows of ("the top 10 items",
       // 前 10 位; 2026-11-11 on Flash: the 10 was flagged).

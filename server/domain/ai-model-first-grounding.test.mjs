@@ -585,6 +585,13 @@ test('a name\'s or record\'s number said again on its own is no figure', () => {
   assert.deepEqual(kinds(check('Customer 13756 owes £13756.', results)), ['number:£13756'])
 })
 
+test('the year of the quarter next to the results\' months is a period, not a figure', () => {
+  const months = [{ rows: [{ month: '2026-11', amount: 58 }, { month: '2026-12', amount: 79 }] }]
+  for (const said of ['No order is due in Q1 2027.', 'There is no forecast for the first quarter of 2027.', '2027 年第一季度没有订单。', '2027 Q1 没有订单。']) assert.deepEqual(kinds(check(said, months)), [], said)
+  assert.deepEqual(kinds(check('We hold 2027 pcs.', months)), ['number:2027'])
+  assert.deepEqual(kinds(check('No order is due in Q1 2031.', months)), ['number:2031'])
+})
+
 test('the suggested reorder point\'s rule, 5 of 6 past stretches, is read from the list', () => {
   const list = [{ rows: [{ sku: '23308', reorderPoint: 286, suggestedReorderPoint: 388, suggestion: { basis: 'Enough for the next 21 days (lead time 14 + 7 review days) in 5 of 6 past 21-day stretches of the last 90 days of shipments.', coverDays: 21, historyDays: 90 } }] }]
   for (const said of ['Enough for 21 days in 5 of the last 6 stretches.', '在过去 6 段中的 5 段够用。', '6 个 21 天周期中有 5 个能覆盖。', '过去 6 段 21 天里，有 5 段够用。']) assert.deepEqual(kinds(check(said, list)), [], said)
