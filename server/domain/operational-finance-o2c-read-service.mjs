@@ -316,9 +316,9 @@ export function agingBucket(days) {
 }
 
 export const AGING_BUCKETS = Object.freeze(["current", "1_30", "31_60", "61_90", "90_plus"]);
-// The finance landing's "due soon" window for payables: due today or within
-// this many days.
-export const LANDING_DUE_SOON_DAYS = 7;
+// The weeks the finance landing sets out one by one, this week first; what
+// falls due after them stands together.
+export const LANDING_WEEKS = 5;
 
 // Money still owed, by currency and aging bucket, in 1/10000 units: what the
 // aging page totals and the finance landing's aging strip shows. Rows carry
@@ -346,6 +346,36 @@ export function ageByCurrency(rows, asOf, timezone) {
     group.count += 1;
     group.counts[bucket] += 1;
     groups.set(row.currency, group);
+  }
+  return groups;
+}
+
+// The landing's weeks as calendar days: this week from today to Sunday, the
+// whole weeks after it, then everything later (no last day).
+export function landingWeeks(asOf, timezone) {
+  const today = localDateNumber(asOf, timezone);
+  const monday = today - ((new Date(today).getUTCDay() + 6) % 7) * 86_400_000;
+  const day = (number) => new Date(number).toISOString().slice(0, 10);
+  return Array.from({ length: LANDING_WEEKS + 1 }, (_, week) => ({
+    from: day(week === 0 ? today : monday + week * 7 * 86_400_000),
+    to: week === LANDING_WEEKS ? null : day(monday + (week * 7 + 6) * 86_400_000),
+  }));
+}
+
+// Money falling due from today on, by currency and week of landingWeeks, in
+// 1/10000 units. What is past due is in the aging, not here, so the weeks add
+// up to the aging's "current" bucket.
+export function dueByWeek(rows, asOf, timezone) {
+  const weekday = (new Date(localDateNumber(asOf, timezone)).getUTCDay() + 6) % 7;
+  const groups = new Map();
+  for (const row of rows) {
+    const ahead = -agingDays(row.dueDate, asOf, timezone);
+    if (ahead < 0) continue;
+    const weeks = groups.get(row.currency) || Array.from({ length: LANDING_WEEKS + 1 }, () => ({ count: 0, total: 0n }));
+    const week = weeks[Math.min(Math.floor((weekday + ahead) / 7), LANDING_WEEKS)];
+    week.count += 1;
+    week.total += units(row.outstandingAmount);
+    groups.set(row.currency, weeks);
   }
   return groups;
 }
@@ -1003,7 +1033,6 @@ export function createOperationalFinanceO2cReadService({
       openReceivables,
       openPayableRows,
       openReceivableRows,
-      overdueReceivableRows,
       matchHeldRows,
     ] = await Promise.all([
       // Each card counts what the list it opens shows (design audit L2-14):
@@ -1082,9 +1111,6 @@ export function createOperationalFinanceO2cReadService({
       receivablesReadable
         ? prisma.receivableObligation.findMany({ where: { tenantId: current.tenantId, ...outstandingReceivableWhere() }, select: owedFields })
         : noRows,
-      receivablesReadable
-        ? prisma.receivableObligation.findMany({ where: { tenantId: current.tenantId, ...overdueReceivableWhere(asOf, timezone) }, select: owedFields })
-        : noRows,
       heldReadable
         ? prisma.supplierInvoice.findMany({ where: { tenantId: current.tenantId, ...matchHeldInvoiceWhere() }, select: { currency: true, dueDate: true, invoiceDate: true, totalAmount: true, amount: true } })
         : noRows,
@@ -1099,28 +1125,19 @@ export function createOperationalFinanceO2cReadService({
     const owedAging = ageByCurrency([...openPayableRows, ...heldOwedRows], asOf, timezone);
     const payableAging = ageByCurrency(openPayableRows, asOf, timezone);
     const receivableAging = ageByCurrency(openReceivableRows, asOf, timezone);
-    const overdueByCurrency = ageByCurrency(overdueReceivableRows, asOf, timezone);
-    // Payables falling due from today through the next DUE_SOON_DAYS days,
-    // counted in the aging page's days (agingDays: negative before the due day).
-    const dueSoon = ageByCurrency(
-      openPayableRows.filter((row) => {
-        const days = agingDays(row.dueDate, asOf, timezone);
-        return days <= 0 && days >= -LANDING_DUE_SOON_DAYS;
-      }),
-      asOf,
-      timezone,
-    );
     const shown = (value, visible) => (visible ? fixed(value) : null);
     const currencies = (groups) => [...groups.keys()].sort();
-    const totals = (groups, readable) => ({
-      readable,
-      amountsVisible: readable && amountsVisible,
-      byCurrency: currencies(groups).map((currency) => ({
-        currency,
-        count: groups.get(currency).count,
-        amount: shown(groups.get(currency).total, readable && amountsVisible),
-      })),
-    });
+    const weekView = (rows, readable) => {
+      const groups = dueByWeek(rows, asOf, timezone);
+      return {
+        readable,
+        amountsVisible: readable && amountsVisible,
+        groups: currencies(groups).map((currency) => ({
+          currency,
+          weeks: groups.get(currency).map((week) => ({ count: week.count, amount: shown(week.total, readable && amountsVisible) })),
+        })),
+      };
+    };
     const agingView = (groups, readable) => ({
       readable,
       amountsVisible: readable && amountsVisible,
@@ -1138,7 +1155,6 @@ export function createOperationalFinanceO2cReadService({
         };
       }),
     });
-    const payableTotals = totals(payableAging, payablesReadable);
     return {
       dataSource: "Authoritative PostgreSQL",
       generatedAt: asOf.toISOString(),
@@ -1155,29 +1171,23 @@ export function createOperationalFinanceO2cReadService({
         customerCreditNotes,
       },
       // Amounts per currency, never added across currencies.
-      money: {
-        dueSoonDays: LANDING_DUE_SOON_DAYS,
-        payables: {
-          ...payableTotals,
-          byCurrency: payableTotals.byCurrency.map((row) => ({
-            ...row,
-            dueSoonCount: dueSoon.get(row.currency)?.count || 0,
-            dueSoonAmount: shown(dueSoon.get(row.currency)?.total || 0n, payableTotals.amountsVisible),
-          })),
-        },
-        receivables: totals(receivableAging, receivablesReadable),
-        overdueReceivables: totals(overdueByCurrency, receivablesReadable),
-      },
       aging: {
         asOf: asOf.toISOString(),
         receivables: agingView(receivableAging, receivablesReadable),
-        // To pay: the payables still owed, as the "To pay" card counts them.
+        // To pay: the payables still owed, as their list counts them.
         payables: agingView(payableAging, payablesReadable),
         // Held (match exception): supplier invoices the match held.
         heldForMatch: agingView(heldAging, heldReadable),
         // What we owe in all, the two rows above together: the payables
         // aging's total and bar.
         payablesWithHeld: agingView(owedAging, payablesReadable),
+      },
+      // What falls due from today on, week by week: what comes in beside what
+      // is to pay. A held invoice is not to pay until it is approved.
+      dueWeeks: {
+        weeks: landingWeeks(asOf, timezone),
+        receivables: weekView(openReceivableRows, receivablesReadable),
+        payables: weekView(openPayableRows, payablesReadable),
       },
       currencyLimitations: financeCurrencyLimitations(
         payableCurrencies,

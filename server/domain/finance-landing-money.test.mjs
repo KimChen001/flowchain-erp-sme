@@ -1,15 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { AGING_BUCKETS, ageByCurrency, agingBucket, agingDays, createOperationalFinanceO2cReadService } from './operational-finance-o2c-read-service.mjs'
+import { AGING_BUCKETS, LANDING_WEEKS, ageByCurrency, agingBucket, agingDays, createOperationalFinanceO2cReadService, dueByWeek, landingWeeks } from './operational-finance-o2c-read-service.mjs'
 // The shared in-memory stand-in for the Prisma where clauses the landing uses.
 import { inMemoryModel } from './test-fixtures/in-memory-prisma.mjs'
 
 // UI review round 8 (2026-11-12): the Payables & receivables overview showed
 // eight counts and no money; "52 Overdue receivables" never said how much was
 // owed. The landing now returns, per currency and never added across
-// currencies, what we owe (and what falls due within 7 days), what we are
-// owed, what is overdue and the aging buckets, by the aging page's own rules.
+// currencies, what we owe and are owed in aging buckets, by the aging page's
+// own rules, and what falls due week by week.
 // Amounts need the records' read permission and finance.amounts.read; without
 // them the counts stay and the amounts are null.
 
@@ -88,27 +88,55 @@ test('the overview totals what we owe and are owed per currency, never across cu
   // Invoices held by a match exception, as the list the card opens
   // (status=exception) shows them: two invoices, not three difference lines.
   assert.equal(result.cards.matchExceptions, 2, 'invoices held by a match exception, not difference lines')
-  const owed = byCurrency(result.money.receivables.byCurrency)
+  const owed = byCurrency(result.aging.receivables.groups)
   assert.deepEqual(Object.keys(owed), ['GBP', 'USD'])
   assert.deepEqual([owed.GBP.count, owed.GBP.amount], [4, '250.5000'])
   assert.deepEqual([owed.USD.count, owed.USD.amount], [1, '40.0000'])
-  // Overdue by the receivables list's own rule: the disputed one is owed but
-  // not overdue, so the amount matches the count and the list it opens.
-  const overdue = byCurrency(result.money.overdueReceivables.byCurrency)
-  assert.deepEqual([overdue.GBP.count, overdue.GBP.amount], [2, '75.5000'])
-  assert.deepEqual([overdue.USD.count, overdue.USD.amount], [1, '40.0000'])
-  assert.equal(result.money.overdueReceivables.byCurrency.reduce((sum, row) => sum + row.count, 0), result.cards.overdueReceivables)
-  // To pay: every approved payable not paid in full, held or not, and what
-  // falls due from today through the next 7 days.
-  assert.equal(result.money.dueSoonDays, 7)
-  const toPay = byCurrency(result.money.payables.byCurrency)
-  assert.deepEqual([toPay.GBP.count, toPay.GBP.amount, toPay.GBP.dueSoonCount, toPay.GBP.dueSoonAmount], [4, '140.0000', 2, '100.0000'])
-  assert.deepEqual([toPay.USD.count, toPay.USD.amount, toPay.USD.dueSoonCount, toPay.USD.dueSoonAmount], [1, '60.0000', 1, '60.0000'])
-  assert.equal(result.money.payables.byCurrency.reduce((sum, row) => sum + row.count, 0), result.cards.approvedPayableObligations)
-  for (const block of [result.money.payables, result.money.receivables, result.money.overdueReceivables]) {
+  // To pay: every approved payable not paid in full, held or not.
+  const toPay = byCurrency(result.aging.payables.groups)
+  assert.deepEqual([toPay.GBP.count, toPay.GBP.amount], [4, '140.0000'])
+  assert.deepEqual([toPay.USD.count, toPay.USD.amount], [1, '60.0000'])
+  assert.equal(result.aging.payables.groups.reduce((sum, row) => sum + row.count, 0), result.cards.approvedPayableObligations)
+  for (const block of [result.aging.payables, result.aging.receivables, result.dueWeeks.payables, result.dueWeeks.receivables]) {
     assert.equal(block.readable, true)
     assert.equal(block.amountsVisible, true)
   }
+})
+
+test('what falls due is set out by week, this week first, and adds up to what is not yet due', async () => {
+  // Tuesday 2026-11-10 in London.
+  const { dueWeeks, aging } = await landing()
+  assert.equal(dueWeeks.weeks.length, LANDING_WEEKS + 1)
+  assert.deepEqual(dueWeeks.weeks[0], { from: '2026-11-10', to: '2026-11-15' })
+  assert.deepEqual(dueWeeks.weeks[1], { from: '2026-11-16', to: '2026-11-22' })
+  assert.deepEqual(dueWeeks.weeks.at(-1), { from: '2026-12-14', to: null })
+  const pay = byCurrency(dueWeeks.payables.groups)
+  // Due in 2 days, then in 7 and 8, which are next week; the one past due is
+  // in the aging alone.
+  assert.deepEqual(pay.GBP.weeks.map((week) => [week.count, week.amount]).slice(0, 3), [[1, '80.0000'], [2, '50.0000'], [0, '0.0000']])
+  assert.deepEqual(pay.USD.weeks[0], { count: 1, amount: '60.0000' }, 'due today is this week')
+  const owed = byCurrency(dueWeeks.receivables.groups)
+  assert.deepEqual(owed.GBP.weeks[1], { count: 1, amount: '100.0000' })
+  // Nothing in dollars falls due: the one owed is past due.
+  assert.equal(owed.USD, undefined)
+  for (const [side, groups] of [['payables', pay], ['receivables', owed]]) {
+    for (const group of Object.values(groups)) {
+      const current = buckets(byCurrency(aging[side].groups)[group.currency]).current
+      assert.deepEqual([group.weeks.reduce((sum, week) => sum + week.count, 0), group.weeks.reduce((sum, week) => sum + Number(week.amount), 0)], [current[0], Number(current[1])], `${side} ${group.currency}`)
+    }
+  }
+})
+
+test('a week runs Monday to Sunday in the workspace day, and what is far off stands together', () => {
+  // Sunday evening in New York, already Monday in London.
+  const at = new Date('2026-11-16T02:00:00Z')
+  assert.deepEqual(landingWeeks(at, 'America/New_York').slice(0, 2), [{ from: '2026-11-15', to: '2026-11-15' }, { from: '2026-11-16', to: '2026-11-22' }])
+  assert.deepEqual(landingWeeks(at, 'Europe/London')[0], { from: '2026-11-16', to: '2026-11-22' })
+  const rows = [['2026-11-14', '1'], ['2026-11-15', '2'], ['2026-11-16', '4'], ['2026-12-13', '8'], ['2026-12-20', '16'], ['2027-06-01', '32']]
+    .map(([due, outstandingAmount]) => ({ currency: 'USD', dueDate: day(due), outstandingAmount }))
+  const totals = (timezone) => dueByWeek(rows, at, timezone).get('USD').map((week) => Number(week.total) / 10000)
+  assert.deepEqual(totals('America/New_York'), [2, 4, 0, 0, 8, 48])
+  assert.deepEqual(totals('Europe/London'), [4, 0, 0, 8, 16, 32])
 })
 
 test('the aging strip uses the aging page buckets and agrees with the aging page', async () => {
@@ -145,9 +173,9 @@ test('a supplier invoice held by a match exception is owed: its own row in the p
   const result = await landing()
   // To pay is unchanged: the payables still owed, P2 on hold from payment included.
   assert.equal(result.cards.approvedPayableObligations, 5)
-  const toPay = byCurrency(result.money.payables.byCurrency)
+  const toPay = byCurrency(result.aging.payables.groups)
   assert.deepEqual([toPay.GBP.count, toPay.GBP.amount], [4, '140.0000'])
-  assert.deepEqual(result.aging.payables.groups.map((group) => [group.currency, group.count, group.amount]), [['GBP', 4, '140.0000'], ['USD', 1, '60.0000']])
+  assert.deepEqual([toPay.USD.count, toPay.USD.amount], [1, '60.0000'])
   // Held (match exception): INV-HELD, 40 days past its due date, and the
   // imported one aged as due today. INV-ONHOLD is not in it.
   const held = byCurrency(result.aging.heldForMatch.groups)
@@ -190,16 +218,12 @@ test('a reader without finance.amounts.read keeps the counts and gets no amount'
   const result = await landing(FULL.filter((code) => code !== 'finance.amounts.read'))
   assert.equal(result.cards.overdueReceivables, 3)
   assert.equal(result.cards.openReceivables, 5)
-  for (const block of [result.money.payables, result.money.receivables, result.money.overdueReceivables]) {
+  for (const block of [result.dueWeeks.payables, result.dueWeeks.receivables]) {
     assert.equal(block.readable, true)
     assert.equal(block.amountsVisible, false)
-    assert.ok(block.byCurrency.length > 0)
-    for (const row of block.byCurrency) {
-      assert.equal(row.amount, null)
-      assert.ok(row.count > 0)
-    }
+    assert.ok(block.groups.length > 0)
+    for (const group of block.groups) for (const week of group.weeks) assert.equal(week.amount, null)
   }
-  for (const row of result.money.payables.byCurrency) assert.equal(row.dueSoonAmount, null)
   for (const view of [result.aging.receivables, result.aging.payables, result.aging.heldForMatch, result.aging.payablesWithHeld]) {
     assert.equal(view.amountsVisible, false)
     for (const group of view.groups) {
@@ -209,50 +233,56 @@ test('a reader without finance.amounts.read keeps the counts and gets no amount'
   }
   // Bucket counts stay, for the bar.
   assert.deepEqual(buckets(result.aging.receivables.groups[0]).current, [1, null])
-  assert.ok(!/"(amount|dueSoonAmount)":"/.test(JSON.stringify({ money: result.money, aging: result.aging })), 'no amount in the payload')
+  assert.ok(!/"amount":"/.test(JSON.stringify({ aging: result.aging, dueWeeks: result.dueWeeks })), 'no amount in the payload')
 })
 
 test('a reader who may not read receivables or payables gets no rows from them, only the overview counts', async () => {
   const noReceivables = await landing(FULL.filter((code) => code !== 'finance.receivable.read'))
   assert.equal(noReceivables.cards.overdueReceivables, 3)
-  for (const block of [noReceivables.money.receivables, noReceivables.money.overdueReceivables, noReceivables.aging.receivables]) {
+  for (const block of [noReceivables.dueWeeks.receivables, noReceivables.aging.receivables]) {
     assert.equal(block.readable, false)
     assert.equal(block.amountsVisible, false)
   }
-  assert.deepEqual(noReceivables.money.receivables.byCurrency, [])
+  assert.deepEqual(noReceivables.dueWeeks.receivables.groups, [])
   assert.deepEqual(noReceivables.aging.receivables.groups, [])
   // Payables are still readable with their amounts.
-  assert.equal(noReceivables.money.payables.amountsVisible, true)
-  assert.equal(byCurrency(noReceivables.money.payables.byCurrency).GBP.amount, '140.0000')
+  assert.equal(noReceivables.aging.payables.amountsVisible, true)
+  assert.equal(byCurrency(noReceivables.aging.payables.groups).GBP.amount, '140.0000')
 
   const noPayables = await landing(FULL.filter((code) => code !== 'finance.payable.read'))
   assert.equal(noPayables.cards.approvedPayableObligations, 5)
-  assert.equal(noPayables.money.payables.readable, false)
-  assert.deepEqual(noPayables.money.payables.byCurrency, [])
+  assert.equal(noPayables.dueWeeks.payables.readable, false)
+  assert.deepEqual(noPayables.dueWeeks.payables.groups, [])
   assert.deepEqual(noPayables.aging.payables.groups, [])
   // Held invoices are aged with the payables, so they need its permission too.
   assert.equal(noPayables.aging.heldForMatch.readable, false)
   assert.deepEqual(noPayables.aging.heldForMatch.groups, [])
   assert.deepEqual(noPayables.aging.payablesWithHeld.groups, [])
-  assert.equal(noPayables.money.receivables.amountsVisible, true)
+  assert.equal(noPayables.aging.receivables.amountsVisible, true)
 
   // No finance.overview.read: no landing at all.
   await assert.rejects(landing(FULL.filter((code) => code !== 'finance.overview.read')), { code: 'PERMISSION_DENIED' })
 })
 
 test('the overview page shows amounts per currency, what is owed by days past due, and the counts with something in them', () => {
-  const [page, aging] = ['OperationalFinanceP2pWorkbench', 'AgingOverview'].map((file) => readFileSync(new URL(`../../src/modules/finance/${file}.tsx`, import.meta.url), 'utf8'))
-  // Amount tiles open the list they total, with the same filter.
-  for (const to of ['/app/finance/payables?status=outstanding', '/app/finance/receivables?status=outstanding', '/app/finance/receivables?status=overdue', '/app/procurement/bills?status=exception'])
-    assert.ok(page.includes(`to="${to}"`), to)
+  const [page, aging, weeks] = ['OperationalFinanceP2pWorkbench', 'AgingOverview', 'DueWeeks'].map((file) => readFileSync(new URL(`../../src/modules/finance/${file}.tsx`, import.meta.url), 'utf8'))
+  // Each amount stands once: no row of number cards over the same totals
+  // (owner 12/30: never two blocks for the same thing). A total opens the
+  // list it counts, with the same filter.
+  const landingPage = page.slice(page.indexOf('export function FinanceLanding'), page.indexOf('const LIST_COPY'))
+  assert.doesNotMatch(landingPage, /ActionableMetricCard/)
+  for (const to of ['/app/finance/payables?status=outstanding', '/app/finance/receivables?status=outstanding'])
+    assert.ok(aging.includes(`to="${to}"`), to)
   // Amounts are joined per currency, never summed.
   assert.match(aging, /formatMetric\(Number\(row\.amount\), "currency", row\.currency, \{ locale, language \}\)\)\.join\(" · "\)/)
-  // A hidden amount says so; the count stays.
-  assert.match(page, /\$\{say\(plain\)\} · \$\{say\("amountHidden"\)\}/)
+  // A hidden amount leaves the number of invoices, and the weeks are not drawn.
+  assert.match(aging, /whole\.amountsVisible \? shownAmount\(group, group\.currency, true\) : invoices\(group\.count\)/)
+  assert.match(weeks, /SIDES\.filter\(\(\[side\]\) => due\[side\]\.amountsVisible\)/)
+  assert.match(weeks, /if \(!currencies\.length\) return null/)
   // What is owed: the aging page's buckets in the report palette, linking to the aging page.
   assert.match(aging, /import \{ PALETTE \} from "\.\.\/reports\/charts\/chartOptions"/)
   for (const bucket of ['current', '1_30', '31_60', '61_90', '90_plus']) assert.ok(aging.includes(`["${bucket}", `), bucket)
-  assert.match(aging, /"\/app\/finance\/aging"/)
+  assert.match(aging, /`\/app\/finance\/aging\?bucket=\$\{bucket\}/)
   // Held invoices are a part of their own, after what is to pay, opening the
   // supplier invoices held by a match exception; how late they are and why
   // they are held is in the part's tooltip.
