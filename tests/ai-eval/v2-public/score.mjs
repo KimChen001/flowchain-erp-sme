@@ -61,6 +61,8 @@
 // answer and in the summary, and does not fail the case, so the pass rate
 // stays comparable across length changes.
 
+import { scoreJob } from './uci-jobs-cases.mjs'
+
 const CJK = /[㐀-鿿]/g
 const LATIN = /[A-Za-z]/g
 
@@ -308,7 +310,7 @@ function itemsAtQuantity(answer, { rows, alsoOnList = [] }) {
   return { named: rows.filter((row) => found.get(row.sku).at && !found.get(row.sku).other), notOnList: [...notOnList] }
 }
 
-export function scoreAnswer(answer, expect = {}, { language = 'en-US', answers = [answer] } = {}) {
+export function scoreAnswer(answer, expect = {}, { language = 'en-US', answers = [answer], orders = [], today = null } = {}) {
   const checks = []
   const add = (name, ok, detail = '') => checks.push({ name, ok: Boolean(ok), detail })
   add('clean', answer.status === 200 && !(answer.errors || []).length, `status ${answer.status}${answer.errors?.length ? `, errors ${answer.errors.join(',')}` : ''}`)
@@ -460,6 +462,8 @@ export function scoreAnswer(answer, expect = {}, { language = 'en-US', answers =
     const said = Boolean(expect.form.orSaidEarlier && row) && answers.slice(0, -1).some((earlier) => String(earlier?.text || '').split(SENTENCE).some((line) => line.includes(expect.form.sku) && numbersIn(line).includes(value)))
     add('form', Boolean(row) && (value === expect.form.quantity || said), !form ? 'no form' : !row ? `${expect.form.sku} not on the form` : `${expect.form.sku} at ${value}${said ? ', as said earlier' : ''}`)
   }
+  // A whole job (uci-jobs-cases.mjs): every record of it on a card, filled in.
+  if (expect.cards || expect.records || expect.chases || expect.converts || expect.invoice) checks.push(...scoreJob(answer, expect, { orders, today }))
   // A call counts when it ran: run.mjs keeps failed calls apart (toolErrors).
   for (const tool of expect.calls || []) add(`calls ${tool}`, (answer.tools || []).includes(tool), [(answer.tools || []).join(', ') || 'no tools', (answer.toolErrors || []).length ? `failed: ${answer.toolErrors.join(', ')}` : ''].filter(Boolean).join('; '))
   if (expect.tidy !== false) {

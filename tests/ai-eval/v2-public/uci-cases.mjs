@@ -10,6 +10,7 @@
 import { uciEconomics } from './uci-facts.mjs'
 import { buildUciConversationCases } from './uci-conversation-cases.mjs'
 import { buildUciConstraintCases } from './uci-constraint-cases.mjs'
+import { buildUciJobCases } from './uci-jobs-cases.mjs'
 import { buildUciMoneyCases } from './uci-money-cases.mjs'
 import { buildUciPathCases } from './uci-path-cases.mjs'
 import { buildUciRecordsCases } from './uci-records-cases.mjs'
@@ -259,7 +260,7 @@ export function buildUciCases(facts) {
   // the SME buyer questions written by us (2026-11-20), each naming its user.
   const replies = buildUciReplyCases(facts, { manager: UCI_MANAGER })
   const supplierReply = replies.find((row) => row.setup?.supplierReply)?.setup.supplierReply
-  return [...cases, ...buildUciConversationCases(facts), ...buildUciConstraintCases(facts), ...buildUciMoneyCases(facts, { last }), ...actions, ...buildUciPathCases(facts, { last }), ...buildUciRecordsCases(facts, { manager: UCI_MANAGER }), ...replies, ...buildUciSmeCases(facts, { manager: UCI_MANAGER, buyer: UCI_BUYER, supplierReply })]
+  return [...cases, ...buildUciConversationCases(facts), ...buildUciConstraintCases(facts), ...buildUciMoneyCases(facts, { last }), ...actions, ...buildUciPathCases(facts, { last }), ...buildUciRecordsCases(facts, { manager: UCI_MANAGER }), ...replies, ...buildUciSmeCases(facts, { manager: UCI_MANAGER, buyer: UCI_BUYER, supplierReply }), ...buildUciJobCases(facts, { manager: UCI_MANAGER, buyer: UCI_BUYER })]
     .map((row) => (row.asUser || !(MANAGER_KINDS.has(row.kind) || row.id === 'margin-en') ? row : { ...row, asUser: UCI_MANAGER }))
     .map((row) => (UCI_LOOKUPS.has(row.id) ? { ...row, expect: { ...row.expect, brief: true } } : row))
     .map((row) => (UCI_REQUIRED_TOOLS[row.id] ? { ...row, expect: { ...row.expect, calls: UCI_REQUIRED_TOOLS[row.id] } } : row))

@@ -56,6 +56,9 @@ const ORANGE = toneStyle("warning");
 const REQUEST_ROUTE = businessEntityRouteRegistry.purchase_request.listRouteId;
 const OTHER_SUPPLIER = "__other_supplier__";
 const NO_REASON = { reasonCode: "", note: "" };
+// With more lines than this, a ticked line is one row with its quantity, and
+// its other fields open on Edit: ten items of one supplier fit one look.
+const FULL_LINES = 3;
 
 const termsFrom = (option?: ApprovedSupplier | null): LinkTerms => ({
   price: option?.unitPrice === null || option?.unitPrice === undefined ? "" : String(option.unitPrice),
@@ -461,6 +464,8 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
   const [receipt, setReceipt] = useState<PrReceipt | null>(initialReceipt);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // The lines whose other fields the user opened, in a form of many lines.
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
   // The new suppliers this form added (line key to supplier id), and why one could not be added.
   const [linked, setLinked] = useState<Record<string, string>>({});
   const [linkErrors, setLinkErrors] = useState<Record<string, string>>({});
@@ -652,6 +657,9 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
             line.origin === "suggested" && row.suggestedQuantity.value !== null ? copy.t("ai.v2.form.suggestedQuantity", { value: `${copy.number(row.suggestedQuantity.value)}${unit ? ` ${unitFor(row.suggestedQuantity.value)}` : ""}` }) : "",
             row.orderByDate ? copy.t("ai.v2.form.orderBy", { date: copy.day(row.orderByDate) }) : "",
           ].filter(Boolean);
+          // A line that keeps Create off, or one raised to the minimum order,
+          // always shows its fields.
+          const brief = lines.length > FULL_LINES && line.checked && !opened[line.key] && !line.picking && !fresh && row.suggestedQuantity.source !== "user_named_raised_to_moq" && !blockOf(line);
           const shortSoon = Boolean(row.needByDate.shortWeekOf) && line.needByDate > String(row.needByDate.shortWeekOf);
           return (
             <li key={line.key} data-testid="ai-v2-pr-row" data-origin={line.origin} data-checked={line.checked ? "true" : "false"} data-covered={row.covered ? "true" : "false"} className="space-y-2 py-3 first:pt-0 last:pb-0">
@@ -662,7 +670,12 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
                     <RefChip value={{ type: "item", id: row.item.id, label: row.item.sku }} onNavigate={onNavigate} />
                     <span className="min-w-0 truncate" style={{ color: A.label }}>{row.item.name}</span>
                   </div>
-                  {facts.length ? <p className="mt-0.5 text-[12px]" style={{ color: A.sub }}>{facts.join(" · ")}</p> : null}
+                  {brief ? (
+                    <p data-testid="ai-v2-pr-brief" className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px]" style={{ color: A.sub }}>
+                      <span>{[chosen?.name, copy.day(line.needByDate), price.value !== null ? copy.value(price.value, "money", price.currency) : ""].filter(Boolean).join(" · ")}</span>
+                      <button type="button" data-testid="ai-v2-pr-edit" onClick={() => setOpened((current) => ({ ...current, [line.key]: true }))} aria-label={copy.t("ai.v2.form.editLine", { sku: row.item.sku })} className="font-medium hover:underline max-sm:min-h-9" style={{ color: A.blue }}>{copy.t("ai.v2.form.edit")}</button>
+                    </p>
+                  ) : facts.length ? <p className="mt-0.5 text-[12px]" style={{ color: A.sub }}>{facts.join(" · ")}</p> : null}
                   {row.covered ? (
                     <p data-testid="ai-v2-pr-covered" className="mt-1 flex flex-wrap items-center gap-1.5 text-[12px]" style={{ color: ORANGE.color }}>
                       {copy.t("ai.v2.form.covered")} <RefChip value={row.covered.ref} onNavigate={onNavigate} />
@@ -670,9 +683,16 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
                     </p>
                   ) : null}
                 </div>
+                {brief ? (
+                  <label data-testid="ai-v2-pr-field" data-field="quantity" className="flex shrink-0 items-center gap-1.5">
+                    <input type="number" min="0" step="any" inputMode="decimal" aria-label={copy.t("ai.v2.form.quantityOf", { sku: row.item.sku })} value={line.quantity} onChange={(event) => update(line.key, { quantity: event.target.value })} className="w-20 rounded-lg px-2 py-1.5 text-right text-[13px] tabular-nums" style={inputStyle} />
+                    {unit ? <span className="text-[12px]" style={{ color: A.sub }}>{unit}</span> : null}
+                  </label>
+                ) : null}
                 {line.origin === "added" ? <button type="button" onClick={() => setLines((current) => current.filter((other) => other.key !== line.key))} aria-label={copy.t("ai.v2.form.remove", { sku: row.item.sku })} className="p-0.5 max-sm:flex max-sm:h-9 max-sm:w-9 max-sm:items-center max-sm:justify-center" style={{ color: A.gray1 }}><X size={14} /></button> : null}
               </div>
-              {line.checked ? (
+              {brief && shortSoon ? <span className="block pl-6"><Chip testId="ai-v2-pr-short-week"><AlertTriangle size={11} aria-hidden />{copy.t("ai.v2.form.shortWeek", { date: copy.day(String(row.needByDate.shortWeekOf)) })}</Chip></span> : null}
+              {line.checked && !brief ? (
                 <div data-testid="ai-v2-pr-line-fields" className="grid grid-cols-2 gap-x-3 gap-y-2.5 pl-6">
                   <label data-testid="ai-v2-pr-field" data-field="quantity" className="flex min-w-0 flex-col justify-end gap-1">
                     <FieldName source={quantitySource}>{unit ? copy.t("ai.v2.form.quantityUnit", { unit }) : copy.t("ai.v2.form.quantity")}</FieldName>

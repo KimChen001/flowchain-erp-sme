@@ -1,4 +1,4 @@
-import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, ORDER_CHANGE_ROWS, RECORD_ACTION_TYPES, RECORD_EMPHASES, REORDER_POINT_ROWS, RFQ_INVITATION_LINES, RFQ_INVITATION_SUPPLIERS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
+import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, ORDER_CHANGE_ROWS, PR_FORM_LINES, RECORD_ACTION_TYPES, RECORD_EMPHASES, REORDER_POINT_ROWS, RFQ_INVITATION_LINES, RFQ_INVITATION_SUPPLIERS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
 import { RECORD_ACTION_RULES, recordActionsNow } from '../../shared/assistant-record-actions.mjs'
 import { PURCHASE_SUGGESTION_SOURCES, suggestNeedByDate } from '../../shared/purchase-suggestion.mjs'
 import { can } from '../auth/authorization-service.mjs'
@@ -673,7 +673,7 @@ const QUANTITY_SOURCE = Object.freeze({
 })
 const SUPPLIER_SOURCE = Object.freeze({ preferred_supplier: 'preferred', only_approved_supplier: 'only_approved' })
 const canDraft = (actor) => aiSkillVisibility(actor).canDraft
-const MAX_FORM_LINES = 8
+const MAX_FORM_LINES = PR_FORM_LINES
 
 function suggestedQuantity(row) {
   const { value, source } = isObject(row.suggestedQuantity) ? row.suggestedQuantity : {}
@@ -875,9 +875,21 @@ export function namesAnItem(question) {
   return String(question || '').replace(ORDER_WORDS_EN, ' ').replace(ORDER_WORDS_ZH, ' ').replace(/[\s\p{P}\p{S}\d]+/gu, '').length > 0
 }
 
+// Whether the question names the supplier: its whole name, or a word of it
+// that is not a common one ("Globex" for Globex Party Supplies, "21xxx" for
+// Supplier of 21xxx codes).
+const COMMON_SUPPLIER_WORDS = new Set(['supplier', 'suppliers', 'supply', 'supplies', 'company', 'limited', 'group', 'trading', 'goods', 'products', 'codes', 'home', 'party', 'assumed', 'the', 'and', 'for', 'inc', 'ltd', 'llc'])
+export function namesSupplier(question, name) {
+  const asked = said(question)
+  const full = said(name)
+  if (!asked || !full) return false
+  if (asked.includes(full)) return true
+  return full.split(/[^\p{L}\p{N}]+/u).some((word) => (/[^\x00-\x7f]/.test(word) ? word.length >= 2 : word.length >= 3) && !COMMON_SUPPLIER_WORDS.has(word) && asked.includes(word))
+}
+
 const suggestPurchaseRequest = defineUiTool({
   name: 'suggest_purchase_request',
-  description: 'Show the in-chat purchase request form from a suggest_purchase_lines result (source). from user_named: the items the user named in this question, listed in lines. from agreed: the items the user agreed to, named or proposed earlier in this conversation, listed in lines, or no lines for every item of the latest form. from suggestions: the suggested items (all, or those listed in lines), for the user to choose. Quantity, supplier and need-by date in a line are used only for an item the user named or agreed to, and only when the user gave or changed them; otherwise the server fills every value. A line may also carry an item\'s quantity from the latest optimize_order_plan decision, which the form shows as the best plan\'s: after that tool, pass each item\'s decided quantity. A quantity the user named below the item\'s minimum order (minimumOrderQuantity of its suggest_purchase_lines row, the preferred supplier\'s) starts at the minimum, and the form shows what they asked for: say so in one sentence. With another supplier the user named, their quantity stays. The result lists each line as the form shows it; describe those quantities. Named and agreed items are ticked (unless open orders already cover them); the user ticks the rest and creates the draft with their own click.',
+  description: 'Show the in-chat purchase request form from a suggest_purchase_lines result (source). from user_named: the items the user named in this question, listed in lines; for a result with forSupplier, all its items, with only the ones the user changed in lines. from agreed: the items the user agreed to, named or proposed earlier in this conversation, listed in lines, or no lines for every item of the latest form. from suggestions: the suggested items (all, or those listed in lines), for the user to choose. Quantity, supplier and need-by date in a line are used only for an item the user named or agreed to, and only when the user gave or changed them; otherwise the server fills every value. A line may also carry an item\'s quantity from the latest optimize_order_plan decision, which the form shows as the best plan\'s: after that tool, pass each item\'s decided quantity. A quantity the user named below the item\'s minimum order (minimumOrderQuantity) starts at the minimum, and the form shows what they asked for: say so in one sentence. With another supplier the user named, their quantity stays. The result lists each line as the form shows it; describe those quantities. Named and agreed items are ticked.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -914,7 +926,12 @@ const suggestPurchaseRequest = defineUiTool({
     if (source.tool !== 'suggest_purchase_lines') return fail('wrong_source', `suggest_purchase_request takes a suggest_purchase_lines result; ${input.source} is ${source.tool}. Call suggest_purchase_lines for the items first, then suggest_purchase_request with its result as source. No form is shown until then.`)
     const { output } = source
     const lines = array(input.lines)
-    if (input.from === 'user_named' && !lines.length) return fail('invalid_input', 'from user_named needs the named items in lines.')
+    // Every item due from one supplier the user named: the server listed them
+    // (forSupplier), so all of them are the user's, ticked, and a line only
+    // carries what the user changed on one. The supplier is in the user's own
+    // words, never one the model chose.
+    const wholeSupplier = input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name)
+    if (input.from === 'user_named' && !lines.length && !wholeSupplier) return fail('invalid_input', 'from user_named needs the named items in lines.')
     // from agreed (decision V2-4 as revised on 2026-11-04): the items the
     // user said yes to. Each listed one was named in this conversation or
     // offered on an earlier form; no lines means every item of the latest form.
@@ -932,7 +949,7 @@ const suggestPurchaseRequest = defineUiTool({
     const unknown = lines.filter((line) => !bySku.has(fold(line.sku))).map((line) => line.sku)
     if (unknown.length) return fail('foreign_sku', `${unknown.join(', ')} is not in the result of ${input.source} (${rows.map((row) => row.item.sku).join(', ') || 'no rows'}). Call suggest_purchase_lines with those SKUs first.`)
     const linesBySku = new Map(lines.map((line) => [fold(line.sku), line]))
-    const chosen = lines.length ? [...new Set(lines.map((line) => bySku.get(fold(line.sku))))] : agreed ? rows.filter((row) => agreed.has(fold(row.item?.sku))) : rows
+    const chosen = wholeSupplier ? rows.filter((row) => !row.covered || linesBySku.has(fold(row.item?.sku))) : lines.length ? [...new Set(lines.map((line) => bySku.get(fold(line.sku))))] : agreed ? rows.filter((row) => agreed.has(fold(row.item?.sku))) : rows
     if (agreed && !lines.length && !chosen.length) return fail('foreign_sku', `The latest form's items (${[...agreed].join(', ')}) are not in the result of ${input.source}. Call suggest_purchase_lines with those SKUs first.`)
     // An item that is not active cannot be requested; the answer says why.
     const requestable = chosen.filter((row) => row.suggestedQuantity?.source !== PURCHASE_SUGGESTION_SOURCES.itemInactive)
@@ -978,6 +995,8 @@ const suggestPurchaseRequest = defineUiTool({
       const line = linesBySku.get(fold(row.item.sku))
       if (agreed) return { row, isNamed: agreed.has(fold(row.item.sku)), line }
       if (userNamed.has(fold(row.item.sku))) return { row, isNamed: true, line }
+      // A quantity the user did not type leaves the server's.
+      if (wholeSupplier) return { row, isNamed: true, line: line && isNumber(line.quantity) && !typedNumbers.has(line.quantity) ? { ...line, quantity: undefined } : line }
       // A line of the latest form at a quantity the user typed earlier in
       // this conversation stays theirs when they add to the form (2026-11-11
       // on Flash: "add 150 of 84879 too" after "Order 100 cakestands" showed
@@ -1821,13 +1840,13 @@ const mayChangeOrder = (actor, type) => allowedTo(actor, ORDER_CHANGE_PERMISSION
 const mayChangeOrders = (actor) => Object.keys(ORDER_CHANGE_PERMISSIONS).some((type) => mayChangeOrder(actor, type))
 const suggestOrderChange = defineUiTool({
   name: 'suggest_order_change',
-  description: 'Show a card with a change to an approved purchase order or a confirmed sales order (改订单): new quantities, prices or lines, which the user checks and saves.',
+  description: 'Show a card with a change to an approved purchase order or a confirmed sales order (改订单): new quantities, prices or lines, or a new promised date, which the user checks and saves.',
   inputSchema: {
     type: 'object',
     properties: {
       order: { type: 'string' },
       lines: { type: 'array', items: { type: 'object', properties: { sku: { type: 'string' }, quantity: { type: 'number', description: 'New total; 0 removes the line' }, unitPrice: { type: 'number' } }, required: ['sku'], additionalProperties: false } },
-      promisedDate: { type: 'string', description: 'Sales orders only, YYYY-MM-DD' },
+      promisedDate: { type: 'string', description: 'YYYY-MM-DD; on a purchase order without lines' },
       reason: { type: 'string', description: 'Only as the user gave it' },
     },
     required: ['order'],

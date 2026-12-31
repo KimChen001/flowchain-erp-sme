@@ -1,5 +1,6 @@
 import { CUSTOMER_NAMESPACE, customerCreditStatus } from './master-data-commands.mjs'
-import { isPurchaseOrderLineRemoved } from './open-purchase-order.mjs'
+import { isPurchaseOrderLineClosed, isPurchaseOrderLineRemoved } from './open-purchase-order.mjs'
+import { currentPromisedDay } from './purchase-order-promise-dates.mjs'
 import { REVISABLE_PURCHASE_ORDER_STATUSES, planPurchaseOrderRevision, PurchaseOrderRevisionError } from './purchase-order-revision.mjs'
 import { receivingDecimalUnits } from './receiving-transaction-policy.mjs'
 import { currentSalesOrderLines, planSalesOrderRevision, SalesOrderRevisionError } from './sales-order-revision.mjs'
@@ -93,6 +94,10 @@ async function findOrder(client, tenantId, number) {
 // promisedDate, approval }, each line { lineId, itemId, sku, name, unit,
 // quantity: { from, to }, unitPrice: { from, to } | null }: no "from" on a new
 // line, no "to" on a removed one. Throws OrderChangePreviewError.
+//
+// A purchase order's promised date is a revision of its own, with its reason
+// (revisePromisedDates), so it is asked for alone: every line with something
+// still to come takes the new date (promisedDate.lineIds).
 export async function previewOrderChange(client, { tenantId, order: asked, lines: wanted = [], promisedDate, mayChange = () => true, today = new Date().toISOString().slice(0, 10) }) {
   const found = await findOrder(client, tenantId, asked)
   if (!found) refuse('ORDER_NOT_FOUND', `No purchase order or sales order has the number ${text(asked)}.`)
@@ -103,7 +108,15 @@ export async function previewOrderChange(client, { tenantId, order: asked, lines
     if (['draft', 'pending_approval'].includes(order.status)) refuse('ORDER_IS_DRAFT', `${number} is not approved yet: a draft is edited on its page.`)
     if (!REVISABLE_PURCHASE_ORDER_STATUSES.includes(order.status)) refuse('ORDER_CLOSED', `${number} can no longer change; its status is ${order.status.replace(/_/g, ' ')}.`)
     if (order.metadata?.pendingRevision) refuse('CHANGE_WAITING', `A change to ${number} already waits for approval. It is approved, rejected or withdrawn on the order's page first.`)
-    if (promisedDate) refuse('DATE_ELSEWHERE', 'The promised date of a purchase order is changed on its page with "Change promised date".')
+    if (promisedDate) {
+      if (wanted.length) refuse('DATE_ALONE', `A purchase order's promised date is saved apart from its quantities: show one card with promisedDate only for ${number}, and another for its lines.`)
+      const due = found.lines.filter((line) => !isPurchaseOrderLineClosed(line) && receivingDecimalUnits(line.receivedQuantity || 0) < receivingDecimalUnits(line.orderedQuantity || 0))
+      if (!due.length) refuse('NOTHING_TO_COME', `Nothing is still to come on ${number}, so it has no promised date to change.`)
+      const dates = due.map((line) => currentPromisedDay(line, order))
+      const moved = due.filter((line, index) => dates[index] !== promisedDate)
+      if (!moved.length) refuse('DATE_UNCHANGED', `${number} is already promised for ${promisedDate}.`)
+      return { type, order, number, lines: [], promisedDate: { from: dates.filter(Boolean).sort()[0] || null, to: promisedDate, lineIds: moved.map((line) => line.id) }, approval: false }
+    }
   }
 
   const bySku = new Map()

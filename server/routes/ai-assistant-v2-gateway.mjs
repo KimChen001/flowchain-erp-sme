@@ -233,7 +233,7 @@ const RECORD_STEPS = Object.freeze({
     issue: { audit: 'purchase_order_issue', entityType: 'PurchaseOrder', statuses: ['issued', 'partially_received', 'fully_received', 'closed'] },
     // Saved in the order's Change order window, opened from an order change
     // card (suggest_order_change); a bigger order waits for approval.
-    change_order: { audit: { in: ['purchase_order_revised', 'purchase_order_change_requested'] }, entityType: 'PurchaseOrder', statuses: ['approved', 'issued', 'partially_received', 'fully_received', 'closed'] },
+    change_order: { audit: { in: ['purchase_order_revised', 'purchase_order_change_requested', 'purchase_order_promised_dates_revised'] }, entityType: 'PurchaseOrder', statuses: ['approved', 'issued', 'partially_received', 'fully_received', 'closed'] },
   }),
   sales_order: Object.freeze({
     change_order: { audit: 'sales_order_changed', entityType: 'SalesOrder', statuses: ['confirmed', 'on_hold', 'closed', 'cancelled'] },
@@ -306,7 +306,8 @@ async function addActionNote({ context, session, threadId, userId, entry }) {
       const order = await prisma.purchaseOrder.findFirst({ where: { id, tenantId: context.tenantId }, select: { id: true, number: true, status: true, metadata: true } })
       if (!order || !step.statuses.includes(statusCode(order.status))) return 0
       record = { number: orderNumber(order), status: statusCode(order.status) }
-      words = action === 'change_order' ? `${text(audit.action) === 'purchase_order_revised' ? 'changed' : 'asked for a change of'} ${record.number}${changeWords(audit.metadata?.changes)} (status now: ${record.status})${text(audit.action) === 'purchase_order_revised' ? '' : '; the change waits for approval and the order stays as it was until then'}`
+      words = text(audit.action) === 'purchase_order_promised_dates_revised' ? `changed the promised date of ${record.number} (status now: ${record.status})`
+        : action === 'change_order' ? `${text(audit.action) === 'purchase_order_revised' ? 'changed' : 'asked for a change of'} ${record.number}${changeWords(audit.metadata?.changes)} (status now: ${record.status})${text(audit.action) === 'purchase_order_revised' ? '' : '; the change waits for approval and the order stays as it was until then'}`
         : action === 'approve'
         ? `approved ${record.number} (status now: ${record.status})`
         : `marked ${record.number} as issued (status now: ${record.status}); FlowChain records the issue and sends nothing to the supplier`

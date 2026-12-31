@@ -864,6 +864,7 @@ test('a change the user saved from an order change card becomes a note of what w
       cardAudit('purchase_order_change_requested', 'PurchaseOrder', 'PO-ID-2', 'thr_change:msg_1:p3:change_order:v1', { metadata: { changes: { lines: [{ sku: 'LDM-003', quantity: pair('10', '10'), unitPrice: pair('5.0000', '5.5000') }], added: [], removed: [] } } }),
       cardAudit('sales_order_changed', 'SalesOrder', 'SO-ID-1', 'thr_change:msg_1:p4:change_order:v2', { metadata: { changes: { lines: [], added: [], removed: [], promisedDate: pair('2027-01-10', '2027-01-20') } } }),
       cardAudit('sales_order_changed', 'SalesOrder', 'SO-ID-2', 'thr_change:msg_1:p5:change_order:v2', { actorId: 'someone-else' }),
+      cardAudit('purchase_order_promised_dates_revised', 'PurchaseOrder', 'PO-ID-1', 'thr_change:msg_1:p6:change_order:v6', { metadata: { reason: 'Ship late' } }),
     ],
     orders: [{ id: 'PO-ID-1', number: 'PO-202612-0003', tenantId: 'tenant-ai-skills', status: 'issued', metadata: {} }, { id: 'PO-ID-2', number: 'PO-202612-0004', tenantId: 'tenant-ai-skills', status: 'approved', metadata: {} }],
     salesOrders: ['1', '2'].map((n) => ({ id: `SO-ID-${n}`, orderNumber: `SO-202612-000${n}`, workflowStatus: 'confirmed', tenantId: 'tenant-ai-skills' })),
@@ -872,7 +873,7 @@ test('a change the user saved from an order change card becomes a note of what w
   const { ask } = setup({ client, prisma })
   const saved = (part, version, type, id) => ({ actionId: `thr_change:msg_1:${part}:change_order:v${version}`, type, id, action: 'change_order' })
   const formResults = [
-    saved('p2', 4, 'purchase_order', 'PO-ID-1'), saved('p3', 1, 'purchase_order', 'PO-ID-2'), saved('p4', 2, 'sales_order', 'SO-ID-1'),
+    saved('p2', 4, 'purchase_order', 'PO-ID-1'), saved('p3', 1, 'purchase_order', 'PO-ID-2'), saved('p4', 2, 'sales_order', 'SO-ID-1'), saved('p6', 6, 'purchase_order', 'PO-ID-1'),
     // Another user's save, a version nobody saved, and another order under the card's key.
     saved('p5', 2, 'sales_order', 'SO-ID-2'), saved('p2', 5, 'purchase_order', 'PO-ID-1'), saved('p4', 2, 'sales_order', 'SO-ID-2'),
   ]
@@ -881,9 +882,10 @@ test('a change the user saved from an order change card becomes a note of what w
     "Note from the server, not the user's words: with card thr_change:msg_1:p2 the user changed PO-202612-0003: LDM-001 quantity 40 to 50; NEW-1 added, 6; LDM-002 removed (status now: issued).",
     "Note from the server, not the user's words: with card thr_change:msg_1:p3 the user asked for a change of PO-202612-0004: LDM-003 unit price 5 to 5.5 (status now: approved); the change waits for approval and the order stays as it was until then.",
     "Note from the server, not the user's words: with card thr_change:msg_1:p4 the user changed SO-202612-0001: promised date 2027-01-20 (status now: confirmed).",
+    "Note from the server, not the user's words: with card thr_change:msg_1:p6 the user changed the promised date of PO-202612-0003 (status now: issued).",
   ])
   await ask({ threadId: 'thr_change', message: 'And now?', formResults })
-  assert.equal(noteTexts(client.requests[1]).length, 3)
+  assert.equal(noteTexts(client.requests[1]).length, 4)
 })
 
 test('reorder points this user saved with the card become one note, with the item\'s value as it stands now', async () => {

@@ -1,9 +1,11 @@
 import { Suspense, lazy, useState } from "react";
 import { A } from "../../../../components/ui";
 import { unitLabel } from "../../../../i18n/unitLabels";
+import { apiJson } from "../../../../lib/api-client";
 import { formatLocaleAmount } from "../../../../lib/format";
 import type { OrderChangeStart } from "../../../purchasing/draftOrderForm";
 import { ORDER_CHANGED_EVENT } from "../../../purchasing/orderChanged";
+import { procurementErrorText } from "../../../procurement/procurementErrors";
 import { RefChip, cardStyle, toneStyle, usePartCopy, type Navigate, type PartCopy } from "./partKit";
 import type { OrderChangeLine, OrderChangeProps, OrderChangeReceipt } from "./types";
 
@@ -43,18 +45,75 @@ function lineText(line: OrderChangeLine, currency: string, copy: PartCopy) {
   ].filter(Boolean).join(" · ");
 }
 
-export function OrderChangePart({ props, language, onNavigate, receipt = null, onReceipt }: {
+type PurchaseOrderRead = { version: number };
+type Call = (url: string, body?: unknown) => Promise<unknown>;
+const callApi: Call = (url, body) => (body === undefined ? apiJson(url) : apiJson(url, { method: "POST", body: JSON.stringify(body) }));
+
+/** Saves a purchase order's new promised date on its lines still to come,
+ * through the route its page uses, against the order as it is now. */
+export async function savePromisedDate({ props, date, reason, call }: { props: OrderChangeProps; date: string; reason: string; call: Call }): Promise<OrderChangeReceipt> {
+  const url = `/api/procurement/orders/${encodeURIComponent(props.ref.id)}`;
+  const { version } = (await call(url)) as PurchaseOrderRead;
+  const actionId = orderChangeActionId(props.cardId, version);
+  await call(`${url}/promised-dates`, { expectedVersion: version, lines: (props.promisedDate?.lineIds || []).map((purchaseOrderLineId) => ({ purchaseOrderLineId, promisedDate: date })), reason, idempotencyKey: `ai-action:${actionId}` });
+  return { type: "purchase_order", id: props.ref.id, waits: false, steps: [{ actionId, action: "change_order" }] };
+}
+
+// A purchase order's promised date is saved in the card: the date the user
+// gave and why, both theirs to change before the click.
+function PromisedDateForm({ props, copy, call, onSaved }: { props: OrderChangeProps; copy: PartCopy; call: Call; onSaved: (receipt: OrderChangeReceipt, date: string) => void }) {
+  const [date, setDate] = useState(props.promisedDate?.to || "");
+  const [reason, setReason] = useState(props.reason || copy.t("ai.v2.change.dateReason"));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const ready = /^\d{4}-\d{2}-\d{2}$/.test(date) && Boolean(reason.trim());
+  const field = { border: `1px solid ${A.gray4}`, background: A.white, color: A.label };
+  const save = async () => {
+    if (busy || !ready) return;
+    setBusy(true);
+    setError("");
+    try {
+      onSaved(await savePromisedDate({ props, date, reason: reason.trim(), call }), date);
+    } catch (failure) {
+      setError(procurementErrorText(failure, copy.language, ["The promised date could not be changed. Try again.", "承诺交期修改失败，请重试。"]));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="space-y-2.5" data-testid="ai-v2-order-date-form">
+      <div className="grid gap-x-3 gap-y-2 sm:grid-cols-[10rem_1fr]">
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.change.promised")}{props.promisedDate?.from ? ` · ${copy.t("ai.v2.change.dateNow", { date: copy.day(props.promisedDate.from) })}` : ""}</span>
+          <input type="date" data-testid="ai-v2-order-date" value={date} disabled={busy} onChange={(event) => setDate(event.target.value)} className="min-h-9 w-full rounded-lg px-2 py-1.5 text-[13px] tabular-nums" style={field} />
+        </label>
+        <label className="flex min-w-0 flex-col gap-1">
+          <span className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.change.reason")}</span>
+          <input type="text" data-testid="ai-v2-order-date-reason" value={reason} maxLength={500} disabled={busy} onChange={(event) => setReason(event.target.value)} className="min-h-9 w-full rounded-lg px-2 py-1.5 text-[13px]" style={field} />
+        </label>
+      </div>
+      {error ? <p role="alert" data-testid="ai-v2-order-date-error" style={{ color: toneStyle("danger").color }}>{error}</p> : null}
+      <button type="button" data-testid="ai-v2-order-date-save" disabled={busy || !ready} onClick={() => void save()} className="inline-flex min-h-9 items-center rounded-lg px-3 py-2 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" style={{ background: A.blue }}>{copy.t("ai.v2.change.saveDate")}</button>
+    </div>
+  );
+}
+
+export function OrderChangePart({ props, language, onNavigate, receipt = null, onReceipt, call = callApi }: {
   props: OrderChangeProps;
   language?: string;
   onNavigate?: Navigate;
   // What this card already saved, when an earlier answer is shown again.
   receipt?: OrderChangeReceipt | null;
   onReceipt?: (receipt: OrderChangeReceipt) => void;
+  call?: Call;
 }) {
   const copy = usePartCopy(language);
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<OrderChangeReceipt | null>(receipt);
   const type = props.ref.type as OrderChangeReceipt["type"];
+  const byDate = type === "purchase_order" && Boolean(props.promisedDate?.lineIds?.length);
+  // The date as saved, which the user may have changed in the card.
+  const [savedDate, setSavedDate] = useState("");
   const changedElsewhere = () => window.dispatchEvent(new Event(ORDER_CHANGED_EVENT));
   return (
     <section data-testid="ai-v2-order-change" data-card-id={props.cardId} data-saved={saved ? "true" : "false"} lang={copy.language} className="space-y-2 rounded-xl p-3 text-[13px]" style={cardStyle}>
@@ -70,15 +129,27 @@ export function OrderChangePart({ props, language, onNavigate, receipt = null, o
             <span className="tabular-nums" style={{ color: A.label }}>{lineText(line, props.currency, copy)}</span>
           </li>
         ))}
-        {props.promisedDate ? (
+        {props.promisedDate && (!byDate || saved) ? (
           <li data-testid="ai-v2-order-change-date">
             <span className="block" style={{ color: A.sub }}>{copy.t("ai.v2.change.promised")}</span>
-            <span className="tabular-nums" style={{ color: A.label }}>{props.promisedDate.from ? copy.day(props.promisedDate.from) : "—"} → {copy.day(props.promisedDate.to)}</span>
+            <span className="tabular-nums" style={{ color: A.label }}>{props.promisedDate.from ? copy.day(props.promisedDate.from) : "—"} → {copy.day(savedDate || props.promisedDate.to)}</span>
           </li>
         ) : null}
       </ul>
       {saved ? (
         <p data-testid="ai-v2-order-change-saved" style={{ color: toneStyle(saved.waits ? "warning" : "success").color }}>{copy.t(saved.waits ? "ai.v2.change.waits" : "ai.v2.change.saved")}</p>
+      ) : byDate ? (
+        <PromisedDateForm
+          props={props}
+          copy={copy}
+          call={call}
+          onSaved={(done, date) => {
+            setSavedDate(date);
+            setSaved(done);
+            onReceipt?.(done);
+            changedElsewhere();
+          }}
+        />
       ) : (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <button type="button" data-testid="ai-v2-order-change-open" onClick={() => setOpen(true)} className="inline-flex min-h-9 items-center rounded-lg px-3 py-2 text-[13px] font-semibold text-white" style={{ background: A.blue }}>{copy.t("ai.v2.change.open")}</button>

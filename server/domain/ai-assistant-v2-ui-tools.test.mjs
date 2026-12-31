@@ -4,7 +4,7 @@ import { aiSkillScenario } from './test-fixtures/ai-skill-scenario.mjs'
 import { loadAiSkillContext } from './ai-skill-context.mjs'
 import { readAiSkillFacts } from './ai-skill-readers.mjs'
 import { AI_READ_TOOL_COLUMNS, runAiReadTool } from './ai-read-tool-runner.mjs'
-import { AI_ASSISTANT_V2_UI_TOOLS, aiUiColumnCode, aiUiSourceHandles, aiUiToolsFor, namesAnItem } from './ai-assistant-v2-ui-tools.mjs'
+import { AI_ASSISTANT_V2_UI_TOOLS, aiUiColumnCode, aiUiSourceHandles, aiUiToolsFor, namesAnItem, namesSupplier } from './ai-assistant-v2-ui-tools.mjs'
 import { AI_SKILL_SIGNAL_SEVERITY } from './ai-skill-signals.mjs'
 import { safeParsePartProps } from '../../shared/assistant-protocol.mjs'
 import { PURCHASE_SUGGESTION_SOURCES } from '../../shared/purchase-suggestion.mjs'
@@ -387,6 +387,25 @@ test('suggest_purchase_request ticks a named item and keeps the user\'s own valu
   await unnamed.call('toolu_lines', 'suggest_purchase_lines', { skus: ['LDM-001'] })
   const plain = assertPart(unnamed.build('suggest_purchase_request', { source: 'toolu_lines', from: 'user_named', lines: [{ sku: 'LDM-001', quantity: 150 }] }), 'pr_form')
   assert.deepEqual([plain.lines.length, plain.suggested[0].checked, plain.suggested[0].suggestedQuantity.value], [0, false, 100])
+})
+
+test('every item due from a supplier the user named is on the form, ticked, with what the user changed', async () => {
+  const ask = async (question, input = {}) => {
+    const { ctx, call, build } = await workspace()
+    ctx.question = question
+    await call('toolu_lines', 'suggest_purchase_lines', { supplier: 'Acme' })
+    return build('suggest_purchase_request', { source: 'toolu_lines', from: 'user_named', ...input })
+  }
+  const all = assertPart(await ask('Order everything that is due from Acme'), 'pr_form')
+  assert.deepEqual([all.suggested.length, all.lines.map((row) => [row.item.sku, row.checked, row.suggestedQuantity.value])], [0, [['LDM-001', true, 100]]])
+  const changed = assertPart(await ask('Acme 该补的都下了，LDM-001 要 150 个', { lines: [{ sku: 'LDM-001', quantity: 150 }] }), 'pr_form')
+  assert.deepEqual(changed.lines[0].suggestedQuantity, { value: 150, source: 'user_named' })
+  // A quantity the user did not type leaves the server's.
+  assert.equal(assertPart(await ask('Order everything due from Acme', { lines: [{ sku: 'LDM-001', quantity: 175 }] }), 'pr_form').lines[0].suggestedQuantity.value, 100)
+  // A supplier the model chose, not the user, ticks nothing.
+  assertError(await ask('Order what we need'), 'invalid_input')
+  assert.ok(namesSupplier('Globex 该补的都下了', 'Globex Party Supplies') && namesSupplier('all from the supplier of the 21xxx codes', 'Supplier of 21xxx codes (assumed)'))
+  assert.ok(!namesSupplier('order the party supplies', 'Globex Party Supplies') && !namesSupplier('from the 22xxx supplier', 'Supplier of 21xxx codes (assumed)'))
 })
 
 // The solver's decision goes into the form as the server's suggestion: the
@@ -1469,6 +1488,25 @@ test('the order change card holds what the user asked to change, against the ord
   // A sales order, with its own party, currency and promised date; a reason the user did not give is left out.
   const sold = assertPart((await changeCard({ userText: 'SO-202612-0007: 45 LDM-001, delivery Jan 20 2027', input: { order: 'SO-202612-0007', lines: [{ sku: 'LDM-001', quantity: 45 }], promisedDate: '2027-01-20', reason: 'More demand' } })).built, 'order_change')
   assert.deepEqual([sold.ref.type, sold.party, sold.currency, sold.approval, sold.promisedDate, sold.reason], ['sales_order', 'Globex', 'EUR', false, { from: '2027-01-10', to: '2027-01-20' }, null])
+})
+
+test('a purchase order\'s new promised date is a card of its own, for its lines still to come', async () => {
+  const day = (value) => ({ metadata: { promisedDate: value } })
+  const base = { itemId: 'I-1', itemName: 'Item', unit: 'pcs', orderedQuantity: '40', unitPrice: '5', amount: '200' }
+  const lines = [{ ...base, id: 'L-1', sku: 'LDM-001', receivedQuantity: '10', ...day('2026-12-26') }, { ...base, id: 'L-2', sku: 'LDM-002', receivedQuantity: '40', ...day('2026-12-26') }, { ...base, id: 'L-3', sku: 'LDM-003', receivedQuantity: '0', ...day('2026-12-28') }, { ...base, id: 'L-4', sku: 'LDM-004', receivedQuantity: '0', closedAt: '2026-12-20', ...day('2026-12-20') }]
+  const card = async (input, order = { lines }) => (await changeCard({ userText: 'Acme says January 8: the ship was late', input, order })).built
+  const props = assertPart(await card({ promisedDate: '2027-01-08', reason: 'the ship was late' }), 'order_change')
+  assert.deepEqual([props.lines, props.promisedDate, props.approval, props.reason], [[], { from: '2026-12-26', to: '2027-01-08', lineIds: ['L-1', 'L-3'] }, false, 'the ship was late'])
+  for (const [input, order, why] of [
+    [{ promisedDate: '2027-01-08', lines: [{ sku: 'LDM-001', quantity: 8 }] }, { lines }, /saved apart from its quantities/],
+    [{ promisedDate: '2026-12-28' }, { lines: [lines[2]] }, /already promised for 2026-12-28/],
+    [{ promisedDate: '2027-01-08' }, { lines: [lines[1]] }, /Nothing is still to come/],
+    [{ promisedDate: '2027-01-08' }, { lines, status: 'draft' }, /not approved yet/],
+  ]) {
+    const refused = await card(input, order)
+    assertError(refused, 'cannot_change')
+    assert.match(refused.error.message, why)
+  }
 })
 
 test('the order change card takes only values the user typed or calculate gave, and explains what cannot change', async () => {

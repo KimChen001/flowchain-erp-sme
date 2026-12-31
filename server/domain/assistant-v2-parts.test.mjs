@@ -38,9 +38,9 @@ async function loadClient() {
     import { ReorderPointsPart, saveReorderPoint } from './src/modules/ai-assistant/v2/parts/ReorderPointsPart.tsx'
     export const pointCard = (props) => renderToStaticMarkup(createElement(ReorderPointsPart, { onNavigate: navigate, ...props }))
     export { saveReorderPoint }
-    import { OrderChangePart, orderChangeActionId, orderChangeStart } from './src/modules/ai-assistant/v2/parts/OrderChangePart.tsx'
+    import { OrderChangePart, orderChangeActionId, orderChangeStart, savePromisedDate } from './src/modules/ai-assistant/v2/parts/OrderChangePart.tsx'
     export const changeCard = (props) => renderToStaticMarkup(createElement(OrderChangePart, { onNavigate: navigate, ...props }))
-    export { orderChangeActionId, orderChangeStart }
+    export { orderChangeActionId, orderChangeStart, savePromisedDate }
     import { StaticRouter } from 'react-router'
     import InvoiceActionsCard from './src/modules/ai-assistant/v2/parts/InvoiceActionsCard.tsx'
     import CustomerInvoiceActionsCard from './src/modules/ai-assistant/v2/parts/CustomerInvoiceActionsCard.tsx'
@@ -316,6 +316,22 @@ test('the form ticks nothing for the user, and a covered row needs "Order anyway
   assert.match(ticked('zh-CN', 'tote'), />数量（tote）</)
   assert.match(client.form({ props: formProps(), language: 'zh-CN' }), /建议 600 件/)
   assert.doesNotMatch(markup, /Submit for approval|data-testid="ai-v2-pr-submit"/)
+})
+
+test('a form of many ticked lines shows one row each, and opens a line that keeps Create off', async () => {
+  const client = await loadClient()
+  const named = (n, over = {}) => row({ item: item(`itm_${n}`, `SKU-2${n}`, `Item ${n}`), checked: true, suggestedQuantity: { value: n, source: 'user_named' }, ...over })
+  const many = client.form({ props: formProps({ suggested: [], lines: [named(11), named(12), named(13), named(14, { estimatedUnitPrice: { value: null, currency: null, source: 'missing' } })] }) })
+  assert.equal(count(many, /data-testid="ai-v2-pr-brief"/g), 3)
+  assert.equal(count(many, /data-testid="ai-v2-pr-line-fields"/g), 1)
+  assert.equal(count(many, /data-field="quantity"/g), 4)
+  assert.match(many, /aria-label="Quantity of SKU-211"[^>]*value="11"/)
+  assert.match(many, /aria-label="Edit SKU-211"/)
+  assert.match(many, /Acme Packaging · Nov 20, 2026 · \$0\.42/)
+  // Three lines keep every field in view.
+  const few = client.form({ props: formProps({ suggested: [], lines: [named(11), named(12), named(13)] }) })
+  assert.equal(count(few, /data-testid="ai-v2-pr-brief"/g), 0)
+  assert.equal(count(few, /data-testid="ai-v2-pr-line-fields"/g), 3)
 })
 
 test('a named item arrives ticked; a missing price, a masked price or an unclear supplier turn create off', async () => {
@@ -1404,6 +1420,33 @@ test('the order change card shows each line before and after with one button, in
   }
   const answer = client.answer({ parts: [ui('p2', 'order_change', props, [props.ref])], language: 'en-US' })
   assert.match(answer, /data-part-id="p2" data-component="order_change"[^]*data-testid="ai-v2-order-change"/)
+})
+
+test('a purchase order\'s new promised date is saved in the card, with its reason, on its lines still to come', async () => {
+  const client = await loadClient()
+  const props = changeProps({ lines: [], promisedDate: { from: '2026-12-26', to: '2027-01-08', lineIds: ['L-1', 'L-3'] } })
+  assert.ok(safeParsePartProps('order_change', props).success)
+  const en = client.changeCard({ props, language: 'en-US' })
+  assert.match(en, /Promised date · was Dec 26, 2026/)
+  assert.match(en, /data-testid="ai-v2-order-date"[^>]*value="2027-01-08"/)
+  assert.match(en, /data-testid="ai-v2-order-date-reason"[^>]*value="The supplier gave a new date"/)
+  assert.match(en, />Save revision</)
+  assert.doesNotMatch(en, /ai-v2-order-change-open/)
+  assert.doesNotMatch(en, CJK)
+  const zh = client.changeCard({ props: { ...props, reason: '船晚到' }, language: 'zh-CN' })
+  assert.match(zh, /value="船晚到"/)
+  assert.match(zh, />保存修改</)
+  const calls = []
+  const receipt = await client.savePromisedDate({ props, date: '2027-01-09', reason: 'Ship late', call: async (url, body) => { calls.push([url, body]); return { version: 7 } } })
+  const actionId = 'thr_7f2c:msg_19:p2:change_order:v7'
+  assert.deepEqual(calls, [
+    ['/api/procurement/orders/PO-ID-1', undefined],
+    ['/api/procurement/orders/PO-ID-1/promised-dates', { expectedVersion: 7, lines: [{ purchaseOrderLineId: 'L-1', promisedDate: '2027-01-09' }, { purchaseOrderLineId: 'L-3', promisedDate: '2027-01-09' }], reason: 'Ship late', idempotencyKey: `ai-action:${actionId}` }],
+  ])
+  assert.deepEqual(receipt, { type: 'purchase_order', id: 'PO-ID-1', waits: false, steps: [{ actionId, action: 'change_order' }] })
+  const saved = client.changeCard({ props, language: 'en-US', receipt })
+  assert.match(saved, /Dec 26, 2026 → Jan 8, 2027[^]*Changed/)
+  assert.doesNotMatch(saved, /ai-v2-order-date-form/)
 })
 
 test('the change window starts with the card\'s lines, and the save is named by the card and the version', async () => {

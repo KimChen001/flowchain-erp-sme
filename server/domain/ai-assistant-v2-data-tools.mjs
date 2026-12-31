@@ -1,4 +1,4 @@
-import { QUESTION_LIMITS, SETUP_FORM_ROWS } from '../../shared/assistant-protocol.mjs'
+import { PR_FORM_LINES, QUESTION_LIMITS, SETUP_FORM_ROWS } from '../../shared/assistant-protocol.mjs'
 import { AI_TOOL_LIMITS, aiToolList, aiToolPartial, aiToolPurchaseOrder, aiToolRef, aiToolSupplier, defineAiTool } from './ai-read-tool-contract.mjs'
 import { aiStockProjection } from './ai-read-tools.mjs'
 import { runHighestRisk } from './ai-skill-highest-risk.mjs'
@@ -301,6 +301,9 @@ const listOpenPurchaseRequests = defineAiTool({
 const STOCK_SIGNALS = new Set(['stock_shortage', 'stock_below_safety', 'stock_below_reorder'])
 const SUPPLIER_SOURCE = Object.freeze({ 'item_supplier:preferred': 'preferred_supplier', 'item_supplier:only_approved': 'only_approved_supplier' })
 const MAX_SUGGESTED = 8
+// Every item due from one supplier the user named ("order everything due from
+// Globex"): as many as the form holds (assistant-protocol.mjs PR_FORM_LINES).
+const MAX_FROM_SUPPLIER = PR_FORM_LINES
 const PROJECTION_WEEKS = 12
 const COVER_DAYS_MAX = 180
 const COVER_CANDIDATES = 40
@@ -410,6 +413,8 @@ function sizeOf(facts, row, minimum, target, plan = null) {
   const source = COVER_SOURCE[sized.quantity.source]
   return source ? { ...sized, quantity: { ...sized.quantity, source } } : sized
 }
+// The supplier an item's request goes to: the preferred, or the only approved one.
+const ownSupplier = (sources) => sources.find((source) => source.preferred) || (sources.length === 1 ? sources[0] : null)
 const preferredLead = (sources) => (sources.find((source) => source.preferred) || sources[0])?.leadTimeDays ?? null
 
 // The open requests and purchase orders that bring an item (a request only
@@ -429,9 +434,10 @@ function coverRecords(facts, row) {
 
 const suggestPurchaseLines = defineAiTool({
   name: 'suggest_purchase_lines',
-  description: 'Purchase request lines worked out by the server, for the in-chat purchase request form: per item its on-hand stock, safety stock and reorder point, the suggested quantity (once the stock position is at the reorder point or below, up to the order-up-to level orderUpTo, in whole lots, raised to the supplier\'s minimum order; with coverDays, the cover target takes the level\'s place), the supplier (the preferred, or the only approved one), the need-by date (today plus the supplier\'s lead time, with a warning when stock runs short sooner) and the reference price. Items already covered by open requests or orders come back as covered. An item that is not active, or has no stock row, gets no quantity (source item_inactive or no_stock_position). Name SKUs for those items; with none, the items below their stock levels, up to 8, less set-aside ones (setAsideLeftOut). The user chooses which lines to request.',
+  description: 'Purchase request lines worked out by the server, for the in-chat purchase request form: per item its on-hand stock, safety stock and reorder point, the suggested quantity (once the stock position is at the reorder point or below, up to the order-up-to level orderUpTo, in whole lots, raised to the supplier\'s minimum order; with coverDays, the cover target takes the level\'s place), the supplier (the preferred, or the only approved one), the need-by date (today plus the supplier\'s lead time, with a warning when stock runs short sooner) and the reference price. Items already covered by open requests or orders come back as covered. An item that is not active, or has no stock row, gets no quantity (source item_inactive or no_stock_position). Name SKUs for those items; with none, the items below their stock levels, up to 8, less set-aside ones (setAsideLeftOut), or with supplier all of them from that supplier.',
   parameters: {
     skus: { type: 'array', items: { type: 'string' }, maxItems: AI_TOOL_LIMITS.items, description: 'The SKUs the user named.' },
+    supplier: { type: 'string', description: 'A supplier the user wants all due items of ("everything due from Globex", Globex 该补的都下): its name as recorded or a part of it.' },
     limit: { type: 'integer', minimum: 1, maximum: MAX_SUGGESTED, description: `How many items to suggest when none is named, ${MAX_SUGGESTED} by default.` },
     coverDays: { type: 'integer', minimum: 1, maximum: COVER_DAYS_MAX, description: 'Size each line to cover this many days after the order arrives, when the user asks to order for a period ("what we need for the next 2 weeks", 一个月的量): target = average daily demand (posted shipments over the last 90 days) × (lead time + coverDays) + safety stock. Without names, any stocked item that falls short of it is suggested. Each row\'s cover gives the basis; an item without enough shipment history keeps the reorder point quantity (cover.basis says so). "This week" or 这周 says when to order, not a period: leave coverDays out.' },
   },
@@ -471,6 +477,7 @@ const suggestPurchaseLines = defineAiTool({
     }
     const stored = await storedItems(context, [...new Set(rows.map((row) => text(row.itemId)).filter(Boolean))])
     const itemOf = (row) => stored.get(text(row.itemId)) || null
+    const wanted = named ? '' : fold(args.supplier)
     // Recorded demand is read for every question: the reorder point rule
     // orders up to a level a week of it above the reorder point, as the
     // reorder list does (design audit C3).
@@ -508,9 +515,25 @@ const suggestPurchaseLines = defineAiTool({
     const asideOfItem = (row) => asideFor(aside, 'item', row.itemId)
     const leftOut = named ? [] : listed.filter(asideOfItem)
     if (leftOut.length) listed = listed.filter((row) => !asideOfItem(row))
-    const limit = named ? listed.length : args.limit || MAX_SUGGESTED
+    // One supplier's: the items whose own supplier (preferred, else the only
+    // approved one) is it. Each word asked for is in the supplier's name, so
+    // "Globex" is Globex Party Supplies; several such suppliers are named back.
+    const supplierSources = wanted ? candidateSources || await itemSources(context, [...new Set(listed.map(itemOf).filter(Boolean))]) : null
+    let forSupplier = null
+    if (wanted) {
+      const words = wanted.split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+      const ownOf = (row) => ownSupplier(supplierSources.byItem.get(text(row.itemId)) || [])
+      const matches = new Map(listed.map(ownOf).filter((source) => source && (fold(source.name) === wanted || words.every((word) => fold(source.name).includes(word)))).map((source) => [source.id, source]))
+      const exact = [...matches.values()].filter((source) => fold(source.name) === wanted)
+      const found = exact.length ? exact : [...matches.values()]
+      if (!found.length) return { error: 'nothing_due_from_supplier', details: [`No item below its stock level is bought from "${text(args.supplier)}". Suppliers with items due: ${[...new Set(listed.map((row) => ownOf(row)?.name).filter(Boolean))].slice(0, 10).join('; ') || 'none'}.`] }
+      if (found.length > 1) return { error: 'supplier_unclear', details: found.map((source) => source.name) }
+      forSupplier = { id: found[0].id, name: found[0].name }
+      listed = listed.filter((row) => ownOf(row)?.id === forSupplier.id)
+    }
+    const limit = named ? listed.length : forSupplier ? MAX_FROM_SUPPLIER : args.limit || MAX_SUGGESTED
     const shown = listed.slice(0, limit)
-    const { byItem, prices } = candidateSources || await itemSources(context, [...new Set(shown.map(itemOf).filter(Boolean))])
+    const { byItem, prices } = candidateSources || supplierSources || await itemSources(context, [...new Set(shown.map(itemOf).filter(Boolean))])
     const suppliersVisible = Array.isArray(facts.suppliers)
     const suggestions = shown.map((row) => {
       const item = itemOf(row)
@@ -576,6 +599,8 @@ const suggestPurchaseLines = defineAiTool({
       asOf: facts.asOf,
       today: facts.today,
       from: named ? 'named' : 'suggestions',
+      // Every item due from this supplier, less covered and set-aside ones.
+      ...(forSupplier ? { forSupplier } : {}),
       ...(coverDays ? { coverDays } : {}),
       ...(periodLeftOut ? { coverDaysLeftOut: 'The questions name no period to cover, so each line is sized to the reorder point, as the reorder list does.' } : {}),
       pricesHidden: !prices,

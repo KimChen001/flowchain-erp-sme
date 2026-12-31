@@ -155,11 +155,13 @@ export const prFormRowSchema = z.object({
   checked: z.boolean(),
 })
 
+// The most items one request form holds: all that is due from one supplier.
+export const PR_FORM_LINES = 20
 const prFormProps = z.object({
   formId: z.string().min(1).max(160),
   source: id.optional(),
-  suggested: z.array(prFormRowSchema).max(8),
-  lines: z.array(prFormRowSchema).max(8),
+  suggested: z.array(prFormRowSchema).max(PR_FORM_LINES),
+  lines: z.array(prFormRowSchema).max(PR_FORM_LINES),
   canCreate: z.boolean(),
   departmentId: id.optional(),
   // The user may add approved suppliers to items (master_data.item.manage):
@@ -357,7 +359,8 @@ const orderChangeProps = z.object({
     quantity: z.object({ from: amount.nullable(), to: amount.nullable() }),
     unitPrice: z.object({ from: amount.nullable(), to: amount }).nullable(),
   }).refine((line) => (line.lineId === null) === (line.quantity.from === null) && Boolean(line.itemId) === (line.lineId === null) && (line.quantity.from !== null || line.quantity.to !== null), { message: 'a new line has an item, any other its line', path: ['lineId'] })).max(ORDER_CHANGE_ROWS),
-  promisedDate: z.object({ from: day.nullable(), to: day }).nullable(),
+  // lineIds: the purchase order lines still to come, which take the date.
+  promisedDate: z.object({ from: day.nullable(), to: day, lineIds: z.array(id).min(1).max(200).optional() }).nullable(),
   // The change waits for approval once it is saved (a purchase order made bigger).
   approval: z.boolean(),
   // Why, when the user said so; the window asks for it otherwise.
