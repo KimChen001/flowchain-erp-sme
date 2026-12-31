@@ -155,6 +155,8 @@ export function withoutRepeats(parts: AnswerPart[]): AnswerPart[] {
   });
 }
 
+// A decision's key is its kind and its record: purchase_order_overdue:PO-1.
+const decidedRecord = (key: string) => key.slice(key.indexOf(":") + 1);
 // The records an action card holds, by id: the ones its buttons act on.
 function cardRecordIds(part: AnswerPart): string[] {
   if (part.type !== "ui") return [];
@@ -162,17 +164,29 @@ function cardRecordIds(part: AnswerPart): string[] {
   const ids = (rows: ({ ref?: PartRef } | undefined)[] = []) => rows.flatMap((row) => (row?.ref?.id ? [row.ref.id] : []));
   if (part.component === "record_actions") return ids([props.record]);
   if (part.component === "record_batch") return ids(props.records);
-  if (part.component === "sales_order_actions") return ids([props, ...(props.more || [])]);
-  // A decision's key is its kind and its record: purchase_order_overdue:PO-1.
-  if (part.component === "decisions") return (props.keys || []).map((key) => key.slice(key.indexOf(":") + 1));
+  if (["sales_order_actions", "invoice_actions", "rfq_actions", "order_change"].includes(part.component)) return ids([props, ...(props.more || [])]);
+  if (part.component === "decisions") return (props.keys || []).map(decidedRecord);
   return [];
 }
 const NAMES_TABLE = /\btables?\b|\blist(?:ed)?\s+(?:above|below)\b|表格|[上下]表|表[中里]|列表|清单如下/i;
 
 // An answer's parts without a table or list of the very records its action
 // card shows and acts on (2026-12-31: two requests to approve came as a list
-// and again as the card under it). It stays when the text points to it.
+// and again as the card under it). It stays when the text points to it. A
+// record with a card of its own is not a decision card as well: a held
+// invoice came twice, the second one to approve or reject on.
 export function withoutCardRepeats(parts: AnswerPart[]): AnswerPart[] {
+  const own = new Set(parts.filter((part) => part.type === "ui" && part.component !== "decisions").flatMap(cardRecordIds));
+  const once = !own.size ? parts : parts.flatMap((part) => {
+    if (part.type !== "ui" || part.component !== "decisions") return [part];
+    const { keys = [], ...rest } = part.props as { keys?: string[] };
+    const left = keys.filter((key) => !own.has(decidedRecord(key)));
+    return left.length === keys.length ? [part] : left.length ? [{ ...part, props: { ...rest, keys: left } } as AnswerPart] : [];
+  });
+  return withoutTableRepeats(once);
+}
+
+function withoutTableRepeats(parts: AnswerPart[]): AnswerPart[] {
   const held = new Set(parts.flatMap(cardRecordIds));
   if (!held.size || parts.some((part) => part.type === "text" && NAMES_TABLE.test(part.text))) return parts;
   return parts.filter((part) => {
