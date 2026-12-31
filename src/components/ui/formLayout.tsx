@@ -131,6 +131,18 @@ export function focusFirstInvalid(root?: HTMLElement | null, frames = 20) {
   });
 }
 
+// After "Add line": bring the new last line into sight, above the action bar,
+// with the cursor in its first field.
+export function showNewFormLine(root?: HTMLElement | null) {
+  // Two frames: React draws the line in the first.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const line = [...(root || document).querySelectorAll<HTMLElement>("[data-form-line]")].at(-1);
+    if (!line) return;
+    line.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
+    line.scrollIntoView({ block: "center" });
+  }));
+}
+
 // Leave out `title` when the page's h1 already names the form ("New sales
 // order"), so the title is not said twice.
 // It is a line on the page, not a card, unless it holds fields or facts of
@@ -218,7 +230,7 @@ export function FormLineCard({ label, only = false, aside, remove, children, tes
 }) {
   return (
     // Lines are parted by a hairline: a card inside the section's card is a box in a box.
-    <div className="border-t border-slate-100 pt-4 first:border-t-0 first:pt-0" data-testid={testId}>
+    <div className="border-t border-slate-100 pt-4 first:border-t-0 first:pt-0" data-testid={testId} data-form-line="">
       {only ? <span className="sr-only">{label}</span> : <div className="mb-2 flex min-h-7 items-center gap-3">
         <span className="text-[13px] font-semibold" style={{ color: A.label }}>{label}</span>
         {aside && <span className="ml-auto text-xs tabular-nums" style={{ color: A.sub }}>{aside}</span>}

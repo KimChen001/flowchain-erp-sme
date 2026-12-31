@@ -1,7 +1,7 @@
 import { resolveProvisionedActor } from "./pilot-identity.mjs";
 import { can } from "../auth/authorization-service.mjs";
 import { escapeLikePattern } from "../persistence/like-pattern.mjs";
-import { NEWEST_DUE_FIRST, OperationalFinanceReadError, allOf, matchHeldInvoiceWhere, outstandingPayableWhere, pagedInGroups, whereAll } from "./operational-finance-read-service.mjs";
+import { NEWEST_DUE_FIRST, SOONEST_DUE_FIRST, OperationalFinanceReadError, allOf, matchHeldInvoiceWhere, outstandingPayableWhere, pagedInGroups, whereAll } from "./operational-finance-read-service.mjs";
 import { financeFixed as fixed, financeUnits as units } from "./operational-finance-policy.mjs";
 import { paymentRecordsView } from "./payment-record-command-service.mjs";
 import { OBLIGATION_STATE_SELECT, obligationPaymentState, obligationStateWhere } from "./obligation-status-policy.mjs";
@@ -661,18 +661,18 @@ export function createOperationalFinanceO2cReadService({
           : {},
       ),
     };
-    // sort=attention (the receivables page): overdue first, then the rest
-    // still owed, then paid; each newest first. Without it the list keeps
-    // the soonest due first, as the assistant's receivables tool reads it.
+    // sort=attention (the receivables page): overdue first, the newest first;
+    // then the rest still owed, the next to fall due first; then paid, the
+    // newest first. Without it the list keeps the soonest due first, as the
+    // assistant's receivables tool reads it.
     const listed = text(query.sort) === "attention"
       ? pagedInGroups(prisma.receivableObligation, {
           where,
           groups: [
-            overdueReceivableWhere(asOf, timezone),
-            { AND: [outstandingReceivableWhere(), { NOT: allOf(overdueReceivableWhere(asOf, timezone)) }] },
-            { NOT: allOf(outstandingReceivableWhere()) },
+            { where: overdueReceivableWhere(asOf, timezone), orderBy: NEWEST_DUE_FIRST },
+            { where: { AND: [outstandingReceivableWhere(), { NOT: allOf(overdueReceivableWhere(asOf, timezone)) }] }, orderBy: SOONEST_DUE_FIRST },
+            { where: { NOT: allOf(outstandingReceivableWhere()) }, orderBy: NEWEST_DUE_FIRST },
           ],
-          orderBy: NEWEST_DUE_FIRST,
           include: { customerInvoice: true },
           skip: paging.skip,
           take: paging.pageSize,

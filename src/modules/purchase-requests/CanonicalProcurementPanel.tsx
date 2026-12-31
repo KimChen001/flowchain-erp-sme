@@ -31,7 +31,7 @@ import { copyToRequestPath } from "./copyToRequest";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
+import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy, showNewFormLine } from "../../components/ui/formLayout";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { createClientTemporaryId } from "../../lib/client-id";
@@ -355,6 +355,8 @@ const COPY = {
   requestDetails: ["Request details", "申请信息"],
   lines: ["Purchase lines", "采购行"],
   lineAmount: ["Line amount", "行金额"],
+  keepsDate: ["Line {n} keeps {date}", "第 {n} 行仍为 {date}"],
+  keepDates: ["{n} lines keep their own date", "{n} 行保留各自的日期"],
   preferred: ["Preferred", "首选"],
   edit: ["Edit", "编辑"],
   submitForApproval: ["Submit for approval", "提交审批"],
@@ -958,7 +960,13 @@ export default function CanonicalProcurementPanel({
     const line = { ...makeLine(defaultDate), supplierId };
     if (supplierId) setFromSupplier((current) => [...current, line.lineId]);
     setLines([...lines, line]);
+    showNewFormLine(formRef.current);
   };
+  // The lines the default date does not reach, said under it.
+  const ownDates = defaultDate ? lines.flatMap((line, index) => (line.needByDate && line.needByDate !== defaultDate ? [{ n: index + 1, date: line.needByDate }] : [])) : [];
+  const ownDatesText = !ownDates.length ? "" : ownDates.length === 1 && lines.length > 1
+    ? tr("keepsDate").replace("{n}", String(ownDates[0].n)).replace("{date}", dayText(ownDates[0].date))
+    : ownDates.length === 1 ? "" : tr("keepDates").replace("{n}", String(ownDates.length));
   const total = useMemo(
     () =>
       lines.reduce(
@@ -1058,6 +1066,8 @@ export default function CanonicalProcurementPanel({
           expectedVersion: pr.version,
         });
       closeForm();
+      // The list from its top, where the new request is.
+      window.scrollTo({ top: 0 });
       await load();
       toast.success(copy(submit ? "采购申请已提交" : "采购申请草稿已保存"));
     } catch (error: unknown) {
@@ -1771,7 +1781,7 @@ export default function CanonicalProcurementPanel({
               {orderedCurrencyCodes(workspaceCurrency, currencies.map((option) => option.id), currency).map((code) => <option key={code} value={code}>{code}</option>)}
             </select>
           </Field>
-          <Field label={copy("默认需求日期")} error={fieldError("defaultNeedByDate")}>
+          <Field label={copy("默认需求日期")} error={fieldError("defaultNeedByDate")} hint={ownDatesText || undefined}>
             <input
               aria-label={copy("默认需求日期")}
               type="date"

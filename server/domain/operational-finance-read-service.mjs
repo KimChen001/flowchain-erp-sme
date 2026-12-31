@@ -122,11 +122,11 @@ export const whereAll = (...wheres) => {
 };
 
 // A finance list in the order that needs attention first: the rows of
-// `groups` (disjoint, together every row of `where`) one group after the
-// other, each in `orderBy`, paged across the groups. Overdue and open rows
-// come before paid ones however many there are.
-export async function pagedInGroups(model, { where, groups, orderBy, include, skip, take }) {
-  const scoped = groups.map((group) => ({ AND: conditions(where, group) }));
+// `groups` ({ where, orderBy }; disjoint, together every row of `where`) one
+// group after the other, each in its own order, paged across the groups.
+// Overdue and open rows come before paid ones however many there are.
+export async function pagedInGroups(model, { where, groups, include, skip, take }) {
+  const scoped = groups.map((group) => ({ AND: conditions(where, group.where) }));
   const counts = await Promise.all(scoped.map((groupWhere) => model.count({ where: groupWhere })));
   const rows = [];
   let offset = skip;
@@ -135,7 +135,7 @@ export async function pagedInGroups(model, { where, groups, orderBy, include, sk
       offset -= counts[index];
       continue;
     }
-    rows.push(...(await model.findMany({ where: scoped[index], ...(include ? { include } : {}), orderBy, skip: offset, take: take - rows.length })));
+    rows.push(...(await model.findMany({ where: scoped[index], ...(include ? { include } : {}), orderBy: groups[index].orderBy, skip: offset, take: take - rows.length })));
     offset = 0;
   }
   return { total: counts.reduce((sum, count) => sum + count, 0), rows };
@@ -143,6 +143,9 @@ export async function pagedInGroups(model, { where, groups, orderBy, include, sk
 
 // Newest first, with the id as the last tie-break so pages never overlap.
 export const NEWEST_DUE_FIRST = [{ dueDate: "desc" }, { createdAt: "desc" }, { id: "desc" }];
+// What is owed and not yet due: the next to fall due first, so what is due
+// this week is not at the end of the list.
+export const SOONEST_DUE_FIRST = [{ dueDate: "asc" }, { createdAt: "asc" }, { id: "asc" }];
 
 const workspaceZone = async (prisma, tenantId) =>
   (await prisma.tenant.findUnique({ where: { id: tenantId }, select: { timezone: true } }))?.timezone || DEFAULT_TENANT_TIMEZONE;
@@ -814,14 +817,17 @@ export function createOperationalFinanceReadService({
           : {},
       ),
     };
-    // sort=attention (the payables page): overdue first, then the rest still
-    // owed, then paid or cancelled; each newest first. Without it the list
-    // keeps the soonest due first.
+    // sort=attention (the payables page): overdue first, the newest first; then
+    // the rest still owed, the next to fall due first; then paid or cancelled,
+    // the newest first. Without it the list keeps the soonest due first.
     const listed = text(query.sort) === "attention"
       ? pagedInGroups(prisma.payableObligation, {
           where,
-          groups: [overduePayableWhere(asOf, timezone), { AND: [outstandingPayableWhere(), { NOT: allOf(overduePayableWhere(asOf, timezone)) }] }, { NOT: allOf(outstandingPayableWhere()) }],
-          orderBy: NEWEST_DUE_FIRST,
+          groups: [
+            { where: overduePayableWhere(asOf, timezone), orderBy: NEWEST_DUE_FIRST },
+            { where: { AND: [outstandingPayableWhere(), { NOT: allOf(overduePayableWhere(asOf, timezone)) }] }, orderBy: SOONEST_DUE_FIRST },
+            { where: { NOT: allOf(outstandingPayableWhere()) }, orderBy: NEWEST_DUE_FIRST },
+          ],
           include: { supplierInvoice: true },
           skip,
           take: pageSize,

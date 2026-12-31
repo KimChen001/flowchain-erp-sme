@@ -195,13 +195,19 @@ export function PurchaseOrderChangeDialog({ poId, number, start, keyFor, onClose
       </div>}
     >
       <div ref={form} data-testid="po-change-form">
+        {/* Required, so it stands above however many lines the order has. */}
+        <div className="pb-4" style={{ borderBottom: `1px solid ${A.border}` }}>
+          <Field label={tr("reason")} required error={checked && !reason.trim() ? tr("reasonWrong") : null}>
+            <input value={reason} maxLength={500} placeholder={tr("reasonHint")} onChange={(event) => { setMessage(""); setReason(event.target.value); }} style={inputStyle} data-testid="po-change-reason" />
+          </Field>
+        </div>
         {order.lines.map((line, index) => {
           const now = fields.lines[line.id];
           const wrong = checked ? changeLineErrors(line, now, pricesHidden) : [];
           const error = (name: DraftFieldName) => (name === "quantity" && wrong.includes("belowReceived") ? tr("belowReceived", { quantity: typed(line.receivedQuantity) }) : wrong.includes(name) ? tr("quantityWrong") : null);
           const received = Number(line.receivedQuantity || 0) > 0;
           return (
-            <fieldset key={line.id} className="py-4 first:pt-0" style={index ? { borderTop: `1px solid ${A.border}` } : undefined} data-testid={`po-change-line-${line.id}`}>
+            <fieldset key={line.id} className="py-4" style={index ? { borderTop: `1px solid ${A.border}` } : undefined} data-testid={`po-change-line-${line.id}`}>
               <div className="flex items-start gap-3">
                 <legend className={`text-[13px] font-semibold leading-5 ${now.removed ? "text-slate-400 line-through" : ""}`}>{lineName(line)}</legend>
                 <div className="ml-auto flex shrink-0 items-center gap-2 text-xs tabular-nums" style={{ color: A.sub }}>
@@ -261,17 +267,14 @@ export function PurchaseOrderChangeDialog({ poId, number, start, keyFor, onClose
         })}
         {/* A new line has a price: only for who may see prices. */}
         {!pricesHidden && <div className="pb-4"><button type="button" onClick={addLine} data-testid="po-change-add" className="-ml-2 inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-blue-600 hover:bg-blue-50 max-sm:h-9"><Plus size={14} />{tr("add")}</button></div>}
-        <div className={`grid grid-cols-1 gap-3 pt-4 ${canMove ? "sm:grid-cols-2" : ""}`} style={{ borderTop: `1px solid ${A.border}` }}>
-          {canMove && <Field label={tr("warehouse")}>
+        {canMove && <div className="pt-4 sm:max-w-[50%]" style={{ borderTop: `1px solid ${A.border}` }}>
+          <Field label={tr("warehouse")}>
             <select value={fields.warehouseId} onChange={(event) => { touch(); setFields({ ...fields, warehouseId: event.target.value }); }} style={inputStyle} className="max-sm:min-h-9" data-testid="po-change-warehouse">
               {!warehouses.some((option) => option.id === fields.warehouseId) && <option value={fields.warehouseId}>{fields.warehouseId || "—"}</option>}
               {warehouses.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
             </select>
-          </Field>}
-          <Field label={tr("reason")} required error={checked && !reason.trim() ? tr("reasonWrong") : null}>
-            <input value={reason} maxLength={500} placeholder={tr("reasonHint")} onChange={(event) => { setMessage(""); setReason(event.target.value); }} style={inputStyle} data-testid="po-change-reason" />
           </Field>
-        </div>
+        </div>}
         {!pricesHidden && (
           <div className="mt-4 flex items-baseline justify-between text-[13px] font-semibold tabular-nums" data-testid="po-change-total">
             <span>{tr("total")}</span>

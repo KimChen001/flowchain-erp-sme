@@ -28,6 +28,7 @@ import { followUpMessage, followUpSendErrorText, invoiceCorrectionMessage, useDe
 import { formatLocaleAmount } from "../../lib/format";
 import { useTodayRowFormat } from "./todayRowFormat";
 import { SupplierReplies } from "../purchasing/supplierReply/SupplierReplies";
+import { RECORD_PROMISED_DATE } from "../purchasing/components/recordPromisedDate";
 import type { AttentionFact } from "../ai-assistant/v2/AttentionRows";
 
 // The next steps prepared on Today (docs/drafted-decisions-design.md): for each
@@ -521,7 +522,7 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased
           <>
             {email ? <button type="button" disabled={busy || step !== null} className={decisionButtonClass.primary} onClick={() => { setShowMessage(true); setStep("text"); }} data-testid="decision-primary">{t("reviewAndSend")}</button> : null}
             <button type="button" disabled={busy} className={email ? decisionButtonClass.secondary : decisionButtonClass.primary} onClick={() => onChased(text)} data-testid={email ? "decision-copy" : "decision-primary"}>{t("copyAndChased")}</button>
-            <Link to={row.href} className={decisionButtonClass.secondary}>{t("recordNewDate")}</Link>
+            <Link to={row.href} state={RECORD_PROMISED_DATE} className={decisionButtonClass.secondary} data-testid="decision-new-date">{t("recordNewDate")}</Link>
           </>
         ) : null}
       </Actions>
