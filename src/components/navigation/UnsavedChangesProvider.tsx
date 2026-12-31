@@ -1,7 +1,8 @@
-import React, { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useBeforeUnload, useBlocker } from "react-router";
 import { A } from "../ui";
 import { useI18n } from "../../i18n/I18n";
+import { UnsavedContext, type DirtyRegistration } from "./unsavedContext";
 
 // [English, Chinese]
 const copy = {
@@ -14,17 +15,6 @@ const copy = {
   formTitle: ["Leave without saving?", "不保存就离开？"],
   formBody: ["What you entered here will be lost.", "这里填写的内容将会丢失。"],
 } as const;
-
-// `form`: a form with an action bar. Its page may keep the path and open it
-// with ?new=1, so any other address leaves it.
-type DirtyRegistration = { key: string; label: string; form?: boolean; onSave?: () => void | Promise<void> };
-type UnsavedContextValue = {
-  register: (entry: DirtyRegistration) => () => void;
-  // Asks before a form is closed without a change of address; true to go on.
-  ask: () => Promise<boolean>;
-};
-
-const UnsavedContext = createContext<UnsavedContextValue | null>(null);
 
 export function UnsavedChangesProvider({ children }: { children: React.ReactNode }) {
   const [entries, setEntries] = useState<Map<string, DirtyRegistration>>(() => new Map());
@@ -49,9 +39,28 @@ export function UnsavedChangesProvider({ children }: { children: React.ReactNode
   const blocker = useBlocker(({ currentLocation, nextLocation }) =>
     live.current.size > 0 && (currentLocation.pathname !== nextLocation.pathname
       || (currentLocation.search !== nextLocation.search && Array.from(live.current.values()).some((entry) => entry.form))));
-  const open = blocker.state === "blocked" || Boolean(asking);
-  const stay = () => { asking?.(false); setAsking(null); blocker.reset?.(); };
-  const leave = () => { letGo(); asking?.(true); setAsking(null); blocker.proceed?.(); };
+  // Each held page change is answered once: the router throws on a second
+  // answer, and it can still read as held after the first.
+  const answered = useRef<unknown>(null);
+  const answer = useCallback((how: "proceed" | "reset") => {
+    if (blocker.state !== "blocked" || answered.current === blocker) return;
+    answered.current = blocker;
+    blocker[how]();
+  }, [blocker]);
+  // A dialog over the page asks for itself, before anything under it.
+  const dialog = Array.from(entries.values()).reverse().find((entry) => entry.askHere);
+  useEffect(() => {
+    if (blocker.state !== "blocked") return;
+    // What held the page has let go since, as a dialog does that closes on the link it follows.
+    if (!live.current.size) { answer("proceed"); return; }
+    dialog?.askHere?.({
+      stay: () => answer("reset"),
+      leave: () => { live.current.delete(dialog.key); show(); if (!live.current.size) answer("proceed"); },
+    });
+  }, [blocker, dialog, show, answer]);
+  const open = (blocker.state === "blocked" && dirty && !dialog) || Boolean(asking);
+  const stay = () => { asking?.(false); setAsking(null); answer("reset"); };
+  const leave = () => { letGo(); asking?.(true); setAsking(null); answer("proceed"); };
   // Escape keeps the form, as in every other dialog.
   useEffect(() => {
     if (!open) return;
