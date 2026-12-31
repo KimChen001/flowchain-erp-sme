@@ -1,6 +1,7 @@
 import { createSalesOrderReadService, createSalesOrderWorkbenchService, SalesWorkbenchError } from '../domain/sales-order-workbench-service.mjs'
-import { PilotIdentityError } from '../domain/pilot-identity.mjs'
+import { PilotIdentityError, resolveProvisionedActor } from '../domain/pilot-identity.mjs'
 import { createOutboundWorkbenchReadService } from '../domain/outbound-workbench-read-service.mjs'
+import { readLastSalesPrices } from '../domain/sales-last-price.mjs'
 import { getPrismaClient } from '../persistence/prisma-client.mjs'
 import { capabilityForEnvironment } from '../domain/capability-registry.mjs'
 
@@ -14,15 +15,17 @@ export async function handleSalesOrderWorkbenchRoute(ctx) {
   const path = ctx.url.pathname
   const collection = path === '/api/sales/orders'
   const entryData = path === '/api/sales/order-entry-data'
+  // What an item was last sold at, for a new line's unit price.
+  const lastPrices = path === '/api/sales/last-prices'
   const detail = path.match(/^\/api\/sales\/orders\/([^/]+)$/)
   const transition = path.match(/^\/api\/sales\/orders\/([^/]+)\/(confirm|hold|resume)$/)
   const orderRead = path.match(/^\/api\/sales\/orders\/([^/]+)\/(workbench|evidence|links|reconciliation)$/)
   const shipmentRead = path.match(/^\/api\/sales\/shipments\/([^/]+)\/(workbench|evidence|links|reconciliation)$/)
   // The workspace's shipments (design audit L4-28); reading needs shipment.read.
   const shipmentList = path === '/api/sales/shipments'
-  if (!collection && !entryData && !detail && !transition && !orderRead && !shipmentRead && !shipmentList) return false
+  if (!collection && !entryData && !lastPrices && !detail && !transition && !orderRead && !shipmentRead && !shipmentList) return false
   if (!ctx.identity?.authenticated) { ctx.send(ctx.res, 401, { code: 'AUTHENTICATION_REQUIRED', message: 'Authentication is required.' }); return true }
-  const isRead = (collection || entryData || orderRead || shipmentRead || shipmentList) && ctx.req.method === 'GET'
+  const isRead = (collection || entryData || lastPrices || orderRead || shipmentRead || shipmentList) && ctx.req.method === 'GET'
   const isCreate = collection && ctx.req.method === 'POST'
   const isEdit = detail && ctx.req.method === 'PATCH'
   const isTransition = transition && ctx.req.method === 'POST'
@@ -34,6 +37,7 @@ export async function handleSalesOrderWorkbenchRoute(ctx) {
     const context = { identity: ctx.identity }
     if (isRead) {
       if (entryData) { ctx.send(ctx.res, 200, await createSalesOrderReadService({ prisma, lifecycleCapability }).entryData(context, Object.fromEntries(ctx.url.searchParams))); return true }
+      if (lastPrices) { ctx.send(ctx.res, 200, await readLastSalesPrices({ prisma, actor: await resolveProvisionedActor(prisma, ctx.identity), params: Object.fromEntries(ctx.url.searchParams) })); return true }
       if (shipmentList) { ctx.send(ctx.res, 200, await createOutboundWorkbenchReadService({ prisma }).listShipments(Object.fromEntries(ctx.url.searchParams), context)); return true }
       if (orderRead || shipmentRead) {
         const capabilities = {

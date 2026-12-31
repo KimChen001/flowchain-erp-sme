@@ -46,6 +46,7 @@ import { outboundPreviewSentences, type OutboundPreviewLookup } from "./outbound
 import { formatCalendarDay, formatLocaleAmount, formatQuantity, instantDayInTimeZone } from "../../lib/format";
 import { formatInstantDay } from "../business-documents/documentFormat";
 import { ItemPicker, type PickerItem } from "./ItemPicker";
+import { LastPriceNote, useFilledPrices } from "./lastPrices";
 import { movementTypeLabel } from "../../i18n/statusLabels";
 import { unitLabel } from "../../i18n/unitLabels";
 import { createSecureClientMutationId } from "../../lib/client-id";
@@ -1338,12 +1339,14 @@ type LineIssues = { itemId?: string; quantity?: string; unitPrice?: string };
 function OrderLinesField({
   items,
   lines,
+  customerId,
   currency,
   onChange,
   issues = {},
 }: {
   items: EntryItem[];
   lines: DraftLine[];
+  customerId: string;
   currency: string;
   onChange: (lines: DraftLine[]) => void;
   issues?: Record<string, LineIssues>;
@@ -1355,6 +1358,12 @@ function OrderLinesField({
   const [picked, setPicked] = useState<PickerItem[]>([]);
   const known: PickerItem[] = [...items, ...picked];
   const availability = useItemAvailability(lines.map((line) => line.itemId));
+  const lastPriceOf = useFilledPrices({
+    customerId,
+    currency,
+    lines,
+    onFill: (prices) => onChange(lines.map((line) => (line.key in prices ? { ...line, unitPrice: prices[line.key] } : line))),
+  });
   return (
     <div className="space-y-3" data-testid="sales-order-lines">
       {lines.map((line, index) => {
@@ -1411,9 +1420,10 @@ function OrderLinesField({
                 />
               </Field>
             </div>
+            <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs empty:hidden">
             {available !== undefined && (
-              <p
-                className={`mt-2 text-xs ${shortNow ? "text-amber-700" : "text-slate-500"}`}
+              <span
+                className={shortNow ? "text-amber-700" : "text-slate-500"}
                 data-testid={`sales-order-line-available-${n}`}
               >
                 {shortNow
@@ -1422,8 +1432,11 @@ function OrderLinesField({
                       `当前仅可用 ${quantityWithUnit(available, unit, "zh-CN")}。订单仍可保存，其余数量待到货后再预留。`,
                     )
                   : say(`${quantityWithUnit(available, unit, "en-US")} available now`, `当前可用 ${quantityWithUnit(available, unit, "zh-CN")}`)}
-              </p>
+              </span>
             )}
+            {/* Which order the unit price was taken from, or could be. */}
+            <LastPriceNote last={line.itemId ? lastPriceOf(line.itemId) : null} currency={currency} testId={`sales-order-line-last-price-${n}`} />
+            </div>
           </FormLineCard>
         );
       })}
@@ -1633,7 +1646,7 @@ function OrderEntry() {
         </div>
       </FormSection>
       <FormSection title={say("Lines", "订单行")}>
-        <OrderLinesField items={entry.items} lines={lines} currency={currency} onChange={setLines} issues={shown.byLine} />
+        <OrderLinesField items={entry.items} lines={lines} customerId={customerId} currency={currency} onChange={setLines} issues={shown.byLine} />
       </FormSection>
       <FormActionBar
         onCancel={() => nav("/app/sales/orders")}
@@ -2912,6 +2925,7 @@ function OrderDetail({ id }: { id: string }) {
                   <OrderLinesField
                     items={editEntry.items}
                     lines={editLines}
+                    customerId={editCustomerId}
                     currency={data.order.currency}
                     onChange={(next) => {
                       setEditLines(next);
