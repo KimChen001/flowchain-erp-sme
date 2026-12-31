@@ -8,7 +8,7 @@ import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { orderedCurrencyCodes } from "../../lib/currencyOptions";
 import { matchesSearch } from "../../lib/searchWords";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { CheckCircle2, ClipboardCheck, FileText, Plus, Truck } from "lucide-react";
 import { toast } from "sonner";
@@ -44,6 +44,7 @@ import { PriceHistoryFacts, formatUnitPrice, priceHistoryKey, usePriceHistory } 
 import { procurementErrorText, type ErrorPair } from "../procurement/procurementErrors";
 import { CREATE_RFQ_PERMISSION, NewRfqDialog } from "../procurement/NewRfqDialog";
 import { openRfqFor } from "../procurement/newRfq";
+import { requestDaysLate, requestNeedBy } from "../../../shared/request-late.mjs";
 import { procurementApi } from "../procurement/procurementApi";
 import type { ProcurementDocument } from "../procurement/procurementTypes";
 import { usePlaceState } from "../../components/navigation/usePlaceMemory";
@@ -396,7 +397,10 @@ const COPY = {
   rfq: ["RFQ", "询价单"],
   department: ["Department", "部门"],
   currency: ["Currency", "币种"],
-  defaultNeedBy: ["Default need by", "默认需求日期"],
+  earliestNeedBy: ["Earliest need by", "最早需求日期"],
+  // Needed before today and not ordered yet.
+  lateOne: ["1 day late", "逾期 1 天"],
+  late: ["{n} days late", "逾期 {n} 天"],
   changes: ["Changes", "变更记录"],
   more: ["More", "更多"],
   copyToNew: ["Copy to new request", "复制为新申请"],
@@ -423,7 +427,7 @@ export default function CanonicalProcurementPanel({
   focus?: { entityType: string; entityId: string; at: number } | null;
 }) {
   const copy = useWorkspaceCopy();
-  const { timezone, locale, language } = useI18n();
+  const { timezone, locale, language, workspaceToday } = useI18n();
   const errorText = (error: unknown, fallback: ErrorPair) => procurementErrorText(error, language, fallback);
   const warehouseName = useWarehouseNames();
   // Amounts use the document currency; without one they stay a plain number.
@@ -1279,7 +1283,11 @@ export default function CanonicalProcurementPanel({
   const requesterOf = (pr: PR) => pr.requesterName || pr.requester || pr.requesterId || "—";
   const suppliersOf = (pr: PR) =>
     [...new Set(pr.lines.map((line) => line.supplierSnapshot?.supplierName).filter(Boolean))].join(", ");
-  const needByOf = (pr: PR) => pr.lines.map((line) => line.needByDate).filter(Boolean).sort()[0] || pr.defaultNeedByDate;
+  // The red line under the day a request is needed, by the rule Today uses.
+  const lateText = (pr: PR, testId: string) => {
+    const days = requestDaysLate(pr, workspaceToday);
+    return days > 0 ? <span className="block text-[11px] font-medium text-red-700" data-testid={testId}>{days === 1 ? tr("lateOne") : tr("late").replace("{n}", String(days))}</span> : null;
+  };
   const lineAmountOf = (line: Line) =>
     line.lineBasis === "amount" ? Number(line.estimatedAmount || 0) : Number(line.quantity || 0) * Number(line.estimatedUnitPrice || 0);
   const shownRows = rows.filter((pr) =>
@@ -1330,7 +1338,7 @@ export default function CanonicalProcurementPanel({
       [tr("item")]: pr.lines.map((line) => [line.sku, line.itemNameSnapshot].filter(Boolean).join(" ")).join("; "),
       [tr("supplier")]: suppliersOf(pr),
       [tr("requester")]: requesterOf(pr),
-      [tr("needBy")]: needByOf(pr) || "",
+      [tr("needBy")]: requestNeedBy(pr),
       [tr("amount")]: pr.totalAmount ?? "",
       [tr("currency")]: pr.defaultCurrency,
       [tr("status")]: statusLabel(pr.status),
@@ -1389,6 +1397,11 @@ export default function CanonicalProcurementPanel({
       return void act(selected, action);
     };
     const departmentName = departments.find((option) => option.id === selected.departmentId)?.label;
+    // One day and one warehouse for every line stand in the header; the lines
+    // say theirs only where they differ.
+    const lineDays = new Set(selected.lines.map((line) => line.needByDate || selected.defaultNeedByDate || ""));
+    const linePlaces = [...new Set(selected.lines.map((line) => warehouseName(line.targetWarehouseId) || ""))];
+    const daysDiffer = lineDays.size > 1, placesDiffer = linePlaces.length > 1;
     // The PO's header card and overview (DocumentShell): the
     // number with its status, "Purchase request · requester", the steps in the
     // card, then the facts the form asked for (design audit U-09, U-17).
@@ -1400,7 +1413,7 @@ export default function CanonicalProcurementPanel({
           moduleLabel={tr("moduleLabel")}
           status={statusLabel(selected.status)}
           statusTone={statusToneOf(selected.status)}
-          subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : "", selected.source === "automation" ? tr("byInstruction") : ""].filter(Boolean).join(" · ")}</span>}
+          subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : "", selected.source === "automation" ? tr("byInstruction") : ""].filter(Boolean).map((part, index) => <Fragment key={part}>{index ? " · " : ""}<span className="whitespace-nowrap">{part}</span></Fragment>)}</span>}
           actions={detailActions.length > 0 || canRequestQuotes || openRfq || copyPath ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="pr-detail-actions">
               {/* The main step, then Request quotes, then the rest. */}
@@ -1420,9 +1433,11 @@ export default function CanonicalProcurementPanel({
             { label: tr("department"), value: departmentName ? copy(departmentName) : selected.departmentId || "—" },
             // The total already shows the currency; lines in several currencies have no total.
             ...(selected.defaultCurrency && typeof selected.totalAmount !== "number" ? [{ label: tr("currency"), value: selected.defaultCurrency }] : []),
-            { label: tr("defaultNeedBy"), value: dayText(selected.defaultNeedByDate) },
-            // The RFQ it went out on and the orders it became; a request without one says nothing.
-            ...(selected.linkedRfq ? [{ label: tr("rfq"), value: <BusinessEntityLink entityType="rfq" entityId={selected.linkedRfq} number={selected.rfqNumber} /> }] : []),
+            { label: tr(daysDiffer ? "earliestNeedBy" : "needBy"), value: dayText(requestNeedBy(selected)), helper: lateText(selected, "pr-detail-late"), testId: "pr-detail-need-by" },
+            ...(!placesDiffer && linePlaces[0] ? [{ label: tr("deliverTo"), value: linePlaces[0] }] : []),
+            // The RFQ it went out on, unless the button above opens it, and the
+            // orders it became; a request without one says nothing.
+            ...(selected.linkedRfq && openRfq?.id !== selected.linkedRfq ? [{ label: tr("rfq"), value: <BusinessEntityLink entityType="rfq" entityId={selected.linkedRfq} number={selected.rfqNumber} /> }] : []),
             ...(selected.linkedPurchaseOrderIds?.length ? [{ label: copy("关联采购订单"), value: <span className="flex flex-wrap gap-x-2">{selected.linkedPurchaseOrderIds.map((id) => <BusinessEntityLink key={id} entityType="purchase_order" entityId={id} />)}</span> }] : []),
           ]}
         >
@@ -1433,7 +1448,7 @@ export default function CanonicalProcurementPanel({
             <table className={`w-full min-w-[600px] text-left ${tableBodyTextClass}`} aria-label={tr("lines")} data-testid="pr-detail-lines">
               <thead>
                 <tr style={listHeadRowStyle}>
-                  {[tr("item"), tr("supplier"), tr("quantityPrice"), tr("needBy")].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
+                  {[tr("item"), tr("supplier"), tr("quantityPrice"), ...(daysDiffer ? [tr("needBy")] : placesDiffer ? [tr("deliverTo")] : [])].map((label) => <th key={label} className={thClass} style={{ color: A.gray1 }}>{label}</th>)}
                   <th className={thRightClass} style={{ color: A.gray1 }}>{tr("amount")}</th>
                 </tr>
               </thead>
@@ -1455,10 +1470,10 @@ export default function CanonicalProcurementPanel({
                         ? `${quantityText(line)} × ${line.estimatedUnitPrice === null || line.estimatedUnitPrice === undefined || line.estimatedUnitPrice === "" ? "—" : formatUnitPrice(Number(line.estimatedUnitPrice), line.currency || selected.defaultCurrency, locale)}`
                         : copy("金额 / 服务型")}
                     </td>
-                    <td className={tdNowrapClass}>
-                      {dayText(line.needByDate || selected.defaultNeedByDate)}
-                      {warehouseName(line.targetWarehouseId) && <div className="max-w-[160px] truncate text-[11px]" style={{ color: A.sub }} title={`${tr("deliverTo")}: ${warehouseName(line.targetWarehouseId)}`}>{warehouseName(line.targetWarehouseId)}</div>}
-                    </td>
+                    {(daysDiffer || placesDiffer) && <td className={tdNowrapClass}>
+                      {daysDiffer && dayText(line.needByDate || selected.defaultNeedByDate)}
+                      {placesDiffer && warehouseName(line.targetWarehouseId) && <div className="max-w-[160px] truncate text-[11px]" style={{ color: A.sub }} title={`${tr("deliverTo")}: ${warehouseName(line.targetWarehouseId)}`}>{warehouseName(line.targetWarehouseId)}</div>}
+                    </td>}
                     <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{amount(line.estimatedAmount, line.currency || selected.defaultCurrency)}</td>
                   </tr>
                 ))}
@@ -1581,7 +1596,7 @@ export default function CanonicalProcurementPanel({
                           {pr.lines[0]?.itemNameSnapshot || "—"}
                         </RecordCell>
                       </td>
-                      <td className={tdNowrapClass} style={{ color: A.sub }}>{dayText(needByOf(pr))}</td>
+                      <td className={tdNowrapClass} style={{ color: A.sub }}>{dayText(requestNeedBy(pr))}{lateText(pr, `pr-row-late-${pr.id}`)}</td>
                       <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{amount(pr.totalAmount, pr.defaultCurrency)}</td>
                       <td className={tdNameClass}>
                         <StatusChip label={statusLabel(pr.status)} tone={statusToneOf(pr.status)} />

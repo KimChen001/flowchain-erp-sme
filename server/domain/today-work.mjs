@@ -5,6 +5,7 @@ import { awaitingReceipt } from './operational-finance-policy.mjs'
 import { PURCHASE_ORDER_STATUS, normalizeProcurementAuthorityStatus } from './procurement-status-authority.mjs'
 import { rfqNextStep } from './rfq-next-step.mjs'
 import { DEFAULT_TENANT_TIMEZONE, instantCalendarDay, tenantCalendarDay } from './tenant-calendar-day.mjs'
+import { requestDaysLate, requestNeedBy } from '../../shared/request-late.mjs'
 
 // The work Today lists, from the rules the rest of the app already uses. No
 // rule is invented here:
@@ -372,7 +373,7 @@ function requestsWithOpenRfq(rfqs) {
   return new Set(array(rfqs).filter((rfq) => !RFQ_DONE.has(text(rfq.status))).map((rfq) => text(rfq.linkedPr || rfq.sourceRequest || rfq.sourceRequestId)).filter(Boolean))
 }
 
-function purchasingWork(purchaseRequests, purchaseOrders, rfqs) {
+function purchasingWork(purchaseRequests, purchaseOrders, rfqs, today) {
   const openRfqFor = requestsWithOpenRfq(rfqs)
   const requestRows = array(purchaseRequests).flatMap((request) => {
     const status = text(request.status)
@@ -383,8 +384,9 @@ function purchasingWork(purchaseRequests, purchaseOrders, rfqs) {
     return [row(kind, 'purchase_request', id, {
       label: text(request.number) || id,
       href: `/app/procurement/requests/${encode(id)}`,
-      date: calendarDay(request.requiredDate || request.defaultNeedByDate) || null,
+      date: requestNeedBy(request) || null,
       dateKind: 'required',
+      overdueDays: requestDaysLate(request, today),
       detail: kind === 'purchase_request_to_approve'
         ? { amount: quantity(request.totalAmount), currency: text(request.defaultCurrency || request.currency) || null }
         : {},
@@ -409,7 +411,7 @@ function purchasingWork(purchaseRequests, purchaseOrders, rfqs) {
 
 // The RFQs that wait for the buyer (rfq-next-step.mjs): opened, chased when
 // nobody quoted, decided, or ordered. The date is the day its request is
-// needed, as on the request's own row; an RFQ without quotes has its reply
+// needed, late once it is past, as on the request's own row; an RFQ without quotes has its reply
 // date, and is late from the day after. awards: RFQ id to the supplier chosen,
 // null when it could not be read, and then nothing is said about an RFQ that
 // has quotes.
@@ -434,9 +436,9 @@ function rfqWork(rfqs, purchaseRequests, awards, today) {
       label: text(rfq.number) || id,
       name: awarded ? text(awards.get(id)) || null : null,
       href: kind === 'rfq_to_award' ? `${page}/comparison` : page,
-      date: (late ? due : calendarDay(request?.requiredDate || request?.defaultNeedByDate)) || null,
+      date: (late ? due : requestNeedBy(request)) || null,
       dateKind: late ? 'due' : 'required',
-      overdueDays: late ? daysLate(due, today) : 0,
+      overdueDays: late ? daysLate(due, today) : requestDaysLate(request, today),
       detail: { title: text(rfq.title) || null, asked, quoted, waiting },
     })]
   })
@@ -547,7 +549,7 @@ export function buildTodayWork(sources = {}, { now = new Date(), timeZone = DEFA
     ...receivableWork(sources.receivables, today),
     ...payableWork(sources.payables, today),
     ...salesOrderWork(sources.salesOrders, today),
-    ...purchasingWork(sources.purchaseRequests, sources.purchaseOrders, sources.rfqs),
+    ...purchasingWork(sources.purchaseRequests, sources.purchaseOrders, sources.rfqs, today),
     ...rfqWork(sources.rfqs, sources.purchaseRequests, sources.rfqAwards, today),
     ...contractWork(sources.contracts, today),
   ].filter((row) => rowForApprover(row, approver, authorsOf)).sort(compareTodayWork)

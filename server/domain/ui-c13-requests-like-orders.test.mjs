@@ -22,7 +22,12 @@ test('a purchase request\'s detail uses the PO\'s header, overview and change hi
   assert.match(panel, /moduleLabel: \["Purchase request", "采购申请"\]/)
   assert.match(panel, /factsTestId="pr-overview"\s+facts=\{\[/)
   assert.match(orders, /facts=\{overviewFields\}\s+factsTestId="po-overview"/)
-  for (const key of ['estimatedTotal', 'department', 'currency', 'defaultNeedBy']) assert.match(panel, new RegExp(`label: tr\\("${key}"\\)`), key)
+  for (const key of ['estimatedTotal', 'department', 'currency', 'deliverTo']) assert.match(panel, new RegExp(`label: tr\\("${key}"\\)`), key)
+  // One need-by day and one warehouse for every line stand in the header, not on each line.
+  assert.match(panel, /label: tr\(daysDiffer \? "earliestNeedBy" : "needBy"\)/)
+  assert.match(panel, /\{\(daysDiffer \|\| placesDiffer\) && <td/)
+  // The RFQ is named once: by the button that opens it, else among the facts.
+  assert.match(panel, /selected\.linkedRfq && openRfq\?\.id !== selected\.linkedRfq/)
   // The total shows the currency, so it is named only without one.
   assert.ok(panel.includes('...(selected.defaultCurrency && typeof selected.totalAmount !== "number" ? [{ label: tr("currency")'))
   // The RFQ and the orders open from here.
