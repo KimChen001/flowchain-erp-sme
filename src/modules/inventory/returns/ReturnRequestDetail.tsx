@@ -9,6 +9,7 @@ import { FormSection, formGridClass } from "../../../components/ui/formLayout";
 import { listButtonClass, rowMenuItemClass } from "../../../components/ui/listLayout";
 import { apiJson } from "../../../lib/api-client";
 import { ReturnCredits, creditSide } from "../../finance/CreditScreens";
+import { WaitingForApproval } from "../../../components/approval/WaitingForApproval";
 import { useWarehouseNames } from "../../../lib/useWarehouseNames";
 import { useReturnsCopy } from "../returnsCopy";
 import ReturnActivity from "./ReturnActivity";
@@ -100,6 +101,7 @@ export default function ReturnRequestDetail({ id }: { id: string }) {
       <ReadOnly capabilities={data.capabilities} />
       <ReturnHeader number={number} status={request.workflowStatus} statusTestId="return-status"
         about={<>{codeLabel(request.returnType)} · {request.partnerNameSnapshot || "—"} · {supplier ? copy("Receipt") : copy("Shipment")} {sourcePath ? <Link className="font-semibold text-blue-600 hover:underline" to={`${sourcePath}${returnQuery()}`}>{sourceNumber}</Link> : sourceNumber}</>}
+        waiting={request.workflowStatus === "submitted" && !actions.authorize && <WaitingForApproval type="return_authorization" id={id} refreshKey={request.version} />}
         buttons={!draft && (actions.submit || actions.revise) && <>
           {actions.submit && <button type="button" className={listButtonClass.primary} disabled={busy} onClick={() => void submit()} data-testid="submit-return">{copy("Submit return")}</button>}
           {actions.revise && <button type="button" className={listButtonClass.secondary} disabled={busy} onClick={() => setDraft({ reasonCode: request.reasonCode || "", reasonDetail: request.reasonDetail || "", quantities: Object.fromEntries(lines.map((line: any) => [line.id, String(Number(line.requestedQuantity))])) })} data-testid="edit-return-draft">{copy("Edit")}</button>}

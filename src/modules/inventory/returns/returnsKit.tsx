@@ -117,8 +117,8 @@ export function BackLink({ to, children }: { to: string; children: ReactNode }) 
 /** How a return, its approval and its stock movement start, like every other
  * record page: the number with its status, what it is, the next step as the
  * one blue button, and the rest behind the dots. */
-export function ReturnHeader({ number, status, statusTestId, about, buttons, menu, children }: {
-  number: string; status: string; statusTestId: string; about: ReactNode; buttons?: ReactNode; menu?: ReactNode; children?: ReactNode;
+export function ReturnHeader({ number, status, statusTestId, about, waiting, buttons, menu, children }: {
+  number: string; status: string; statusTestId: string; about: ReactNode; waiting?: ReactNode; buttons?: ReactNode; menu?: ReactNode; children?: ReactNode;
 }) {
   const { copy } = useReturnsCopy();
   const dots = menu ? <RowMenu label={copy("More")} testId="return-more">{menu}</RowMenu> : null;
@@ -126,6 +126,7 @@ export function ReturnHeader({ number, status, statusTestId, about, buttons, men
     <Card className="fc-record-head p-5">
       <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{number}</h1><ReturnStatus value={status} testId={statusTestId} />{!buttons && dots && <span className="ml-auto">{dots}</span>}</div>
       <p className="mt-1 text-xs" style={{ color: A.sub }}>{about}</p>
+      {waiting}
       {buttons ? <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2">{buttons}{dots}</div> : null}
       {children}
     </Card>

@@ -47,6 +47,7 @@ import { openRfqFor } from "../procurement/newRfq";
 import { requestDaysLate, requestNeedBy } from "../../../shared/request-late.mjs";
 import { procurementApi } from "../procurement/procurementApi";
 import type { ProcurementDocument } from "../procurement/procurementTypes";
+import { WaitingForApproval } from "../../components/approval/WaitingForApproval";
 import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Fallback sentences for a failed request; a known error code or HTTP status
@@ -1414,6 +1415,7 @@ export default function CanonicalProcurementPanel({
           status={statusLabel(selected.status)}
           statusTone={statusToneOf(selected.status)}
           subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : "", selected.source === "automation" ? tr("byInstruction") : ""].filter(Boolean).map((part, index) => <Fragment key={part}>{index ? " · " : ""}<span className="whitespace-nowrap">{part}</span></Fragment>)}</span>}
+          note={selected.status === "submitted" && !selected.canApprove && <WaitingForApproval type="purchase_request" id={selected.id} refreshKey={selected.version} />}
           actions={detailActions.length > 0 || canRequestQuotes || openRfq || copyPath ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="pr-detail-actions">
               {/* The main step, then Request quotes, then the rest. */}

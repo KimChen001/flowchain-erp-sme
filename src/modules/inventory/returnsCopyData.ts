@@ -58,6 +58,8 @@ export const returnsChinese: Record<string, string> = {
   "All statuses": "全部状态",
   "Nothing matches these filters": "没有符合筛选条件的记录",
   "No returns yet": "还没有退货",
+  "No approved returns yet": "还没有批准的退货",
+  "No goods returned yet": "还没有退出或退回的货",
   "Start one from a posted receipt or shipment.": "从已过账的收货单或发货单开始退货。",
   "Held apart from available stock; it cannot be reserved or sold.": "与可用库存分开存放，不能预留或销售。",
   "Nothing is in quarantine": "没有隔离库存",

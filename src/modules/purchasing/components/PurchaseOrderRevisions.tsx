@@ -9,6 +9,7 @@ import { A, Card, FoldCard, SectionHeader } from "../../../components/ui";
 import { useConfirm } from "../../../components/ui/ConfirmDialog";
 import { StatusChip, listButtonClass } from "../../../components/ui/listLayout";
 import { procurementErrorCode, procurementErrorText } from "../../procurement/procurementErrors";
+import { WaitingForApproval } from "../../../components/approval/WaitingForApproval";
 import { changeSentences, type ChangeWords, type OrderRevision } from "../orderChangeForm";
 
 // The changes made to an order after its approval: the one waiting for a
@@ -127,6 +128,7 @@ export function PurchaseOrderWaitingChange({ order, number, onChanged }: { order
         {revision.amountBefore && revision.amountAfter && revision.amountBefore !== revision.amountAfter && <p className="mt-1 text-[13px] font-semibold tabular-nums" data-testid="po-waiting-change-total">{tr("total", { from: words.money(revision.amountBefore), to: words.money(revision.amountAfter) })}</p>}
         <p className="mt-2 text-xs" style={{ color: A.sub }}>{tr(revision.requestedByName ? "asked" : "askedNoName", { who: revision.requestedByName || "", day, reason: revision.reason })}</p>
         <p className="text-xs" style={{ color: A.sub }}>{tr("stays")}</p>
+        {!order.canApproveRevision && <WaitingForApproval type="purchase_order_change" id={order.id} refreshKey={order.version} />}
         {(order.canApproveRevision || order.canWithdrawRevision) && (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {order.canApproveRevision && <>

@@ -28,6 +28,7 @@ import { procurementErrorCode, procurementErrorText } from "../procurement/procu
 import { matchExceptionLabel } from "../../domain/procurement/variance-types";
 import { refusalText } from "../../lib/refusalText";
 import { ItemCell } from "../../components/business/ItemCell";
+import { WaitingForApproval } from "../../components/approval/WaitingForApproval";
 
 const REFUSALS: Record<string, readonly [string, string]> = {
   FINANCE_VERSION_CONFLICT: ["This record was changed by someone else. Refresh and try again.", "该记录已被他人修改，请刷新后重试。"],
@@ -1321,6 +1322,7 @@ export function SupplierInvoiceDetail() {
               {" · "}{t("finance.receipt")} {data.relatedGrnId ? <BusinessEntityLink entityType="receiving_doc" entityId={data.relatedGrnId}>{data.relatedGrnNumber || data.relatedGrnId}</BusinessEntityLink> : data.awaitingReceipt ? <span className="font-medium text-amber-700">{t("finance.awaitingReceipt")}</span> : "—"}
               {data.relatedPoId && !matched && !matchCard && <>{" · "}{matchLink(t("finance.threeWayMatch"))}</>}
             </p>
+            {(readyToApprove || data.status === "matched") && !actions.includes("approve") && <WaitingForApproval type="supplier_invoice" id={data.id} refreshKey={data.version} />}
           </div>
         </div>
         <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="supplier-invoice-actions" id="supplier-invoice-actions">
