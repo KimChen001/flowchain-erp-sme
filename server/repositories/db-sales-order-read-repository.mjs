@@ -53,7 +53,8 @@ const STATUS_LABELS = Object.freeze({
   partially_fulfilled: '部分履约',
   ready_to_ship: '可发货',
   partially_allocated: '部分分配',
-  shortage_risk: '缺货风险',
+  // Nothing shipped and not all of it reserved: stock may well cover it.
+  shortage_risk: '待预留',
 })
 
 function statusFor(row, orderedQty, reservedQty, fulfilledQty, shortageQty) {

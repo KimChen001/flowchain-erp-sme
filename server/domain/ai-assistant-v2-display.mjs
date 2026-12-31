@@ -182,7 +182,7 @@ const CODE_LABELS = Object.freeze({
   approved: ['Approved', '已批准'], rejected: ['Rejected', '已驳回'], cancelled: ['Cancelled', '已取消'], canceled: ['Cancelled', '已取消'],
   issued: ['Issued', '已下达'], partially_received: ['Partially received', '部分收货'], fully_received: ['Fully received', '全部收货'], received: ['Received', '已收货'],
   closed: ['Closed', '已关闭'], posted: ['Posted', '已过账'], unposted: ['Not posted', '未过账'], overdue: ['Overdue', '已逾期'], disputed: ['Disputed', '有争议'],
-  below_safety_stock: ['Below safety stock', '低于安全库存'], below_reorder_point: ['Below reorder point', '低于再订货点'], out_of_stock: ['Out of stock', '缺货'], shortage_risk: ['Shortage risk', '短缺风险'],
+  below_safety_stock: ['Below safety stock', '低于安全库存'], below_reorder_point: ['Below reorder point', '低于再订货点'], out_of_stock: ['Out of stock', '缺货'], shortage_risk: ['To reserve', '待预留'],
 })
 function codesInWords(value, index) {
   const known = (code) => CODE_LABELS[code] || LABELS.type[code] || LABELS.priority[code]

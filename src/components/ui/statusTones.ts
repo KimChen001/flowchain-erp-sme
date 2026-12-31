@@ -25,15 +25,15 @@ const TONES: Record<StatusTone, string[]> = {
     "read", // a supplier email's other order, read on its own order
   ],
   warning: [
-    "submitted", "pending", "pending_approval", "pending_match", "held", "on_hold", "awaiting_receipt", "unposted", "partially_reserved",
+    "submitted", "pending", "pending_approval", "pending_match", "held", "on_hold", "awaiting_receipt", "unposted", "partially_reserved", "shortage_risk",
     "below_safety_stock", "below_reorder_point", "medium", "due", "warning", "no_response",
-    "待审批", "待匹配", "待处理", "人工复核", "缺少收货",
+    "待审批", "待匹配", "待预留", "待处理", "人工复核", "缺少收货",
     "open_card_kept", "over_limit", // a supplier email's other orders, left for the person
     "低库存", "接近安全库存", // an item's stock against its safety stock, in the evidence chain
   ],
   danger: [
     "rejected", "exception", "variance", "mismatch", "disputed", "overdue", "failed", "blocked", "risk",
-    "out_of_stock", "shortage_risk", "high", "declined",
+    "out_of_stock", "high", "declined",
     "已驳回", "已拒绝", "存在差异", "差异待处理", "异常处理", "重复发票", "缺货风险", "高风险", "阻塞", "缺货",
   ],
   info: [
