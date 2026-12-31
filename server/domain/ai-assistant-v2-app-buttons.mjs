@@ -71,14 +71,15 @@ export const CARD_BUTTONS = Object.freeze([
   ['Confirm approval', '确认批准'], ['Confirm rejection', '确认驳回'], ['Confirm: mark as issued', '确认标记为已下达'],
   ['Open full form', '打开完整表单'], ['Add all suggested', '全部加入'], ['Order anyway', '仍要采购'],
 ])
-export const COUNTED_CARD_BUTTONS = Object.freeze([
-  ['Create {count} records', '创建 {count} 条记录'], ['Submit {count} for approval', '提交 {count} 张审批'], ['Approve {count}', '批准 {count} 张'],
-  ['Turn {count} into purchase orders', '把 {count} 张转成采购订单'], ['Mark {count} as issued', '把 {count} 张标记为已下达'],
-])
+const BATCH_BUTTONS = Object.freeze({ submit: ['Submit {count} for approval', '提交 {count} 张审批'], approve: ['Approve {count}', '批准 {count} 张'], create_po: ['Turn {count} into purchase orders', '把 {count} 张转成采购订单'], issue: ['Mark {count} as issued', '把 {count} 张标记为已下达'] })
+export const COUNTED_CARD_BUTTONS = Object.freeze([['Create {count} records', '创建 {count} 条记录'], ...Object.values(BATCH_BUTTONS)])
 for (const label of CARD_BUTTONS.flat()) KNOWN.add(normal(label))
 for (const label of COUNTED_CARD_BUTTONS.flat()) COUNTED.add(normal(label.replace('{count}', '')))
-// What a sales order card's steps read on their buttons, in a language.
-export const salesStepButtons = (steps, language) => steps.flatMap((step) => (SALES_STEP_BUTTONS[step] ? [SALES_STEP_BUTTONS[step][/^zh/i.test(String(language)) ? 1 : 0]] : []))
+// What the buttons of a sales order's card, or of a card of several records,
+// read in a language.
+const inLanguage = (pair, language) => pair[/^zh/i.test(String(language)) ? 1 : 0]
+export const salesStepButtons = (steps, language) => steps.flatMap((step) => (SALES_STEP_BUTTONS[step] ? [inLanguage(SALES_STEP_BUTTONS[step], language)] : []))
+export const batchButton = (action, count, language) => (BATCH_BUTTONS[action] ? inLanguage(BATCH_BUTTONS[action], language).replace('{count}', String(count)) : '')
 
 // Where a text names a button: after click, press, tap or hit (点击, 按下,
 // 点 after 再, 然后, 请 and the like; 按 alone is "by", as in 按“到期日”排序)

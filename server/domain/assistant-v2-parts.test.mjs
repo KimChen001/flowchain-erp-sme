@@ -1003,7 +1003,13 @@ test('a card of several records takes one step on those ticked, after one confir
   assert.match(idle, /data-testid="ai-v2-batch-button"[^>]*>Approve 2</)
   assert.doesNotMatch(idle, /ai-v2-batch-confirm"/)
   assert.match(client.recordBatch({ props: props(), language: 'en-US', initialConfirm: true }), /Approve the 2 ticked, [^<]*1,219\.60 in total\?/)
-  assert.match(client.recordBatch({ props: props({ action: 'create_po' }), language: 'zh-CN' }), /把 2 张转成采购订单/)
+  const zh = client.recordBatch({ props: props({ action: 'create_po' }), language: 'zh-CN' })
+  assert.match(zh, /把 2 张转成采购订单/)
+  // What it is for by name, with its quantity in the card's language (2026-12-31: "22086 20 pcs").
+  assert.match(idle, />LDM-002 Temperature Sensor<\/span>/)
+  assert.match(idle, /data-testid="ai-v2-batch-details"[^>]*>300 pcs · Northstar Electronics · /)
+  assert.match(zh, /data-testid="ai-v2-batch-details"[^>]*>300 件 · Northstar Electronics · /)
+  assert.match(client.recordBatch({ props: props({ records: [two[0], cardRecord({ ref: ref('purchase_request', 'PR-0240'), lineCount: 3 })] }), language: 'en-US' }), />3 lines<\/span>/)
   // No total across currencies, or when this role sees no amounts.
   assert.equal(client.batchTotal([two[0], cardRecord({ amount: { amount: 5, currency: 'EUR' } })]), null)
   assert.equal(client.batchTotal([two[0], cardRecord({ amount: undefined })]), null)
@@ -1057,7 +1063,7 @@ test('the record card shows each step as a button, and a step past submitting as
   assert.deepEqual(buttons(client.recordCard({ props: draft, language: 'en-US', initialConfirm: 'submit' })), ['submit:Submit for approval'])
   // Chinese follows the answer.
   const zh = client.recordCard({ props: cardProps(), language: 'zh-CN', initialConfirm: 'approve' })
-  assert.match(zh, /批准 PR-0231（LDM-002 300 pcs，供应商 Northstar Electronics）？[^]*确认批准/)
+  assert.match(zh, /批准 PR-0231（LDM-002 300 件，供应商 Northstar Electronics）？[^]*确认批准/)
 })
 
 test('a step posts its route with the record\'s version and the card\'s key; a replay or a conflict reads the record again; an error is worded by its code', async () => {

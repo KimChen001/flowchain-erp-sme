@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { CONFIRMED_RECORD_ACTIONS } from "../../../../../shared/assistant-record-actions.mjs";
 import { A } from "../../../../components/ui";
 import type { TranslationKey } from "../../../../i18n/I18n";
+import { unitLabel } from "../../../../i18n/unitLabels";
 import { apiJson } from "../../../../lib/api-client";
 import { RefChip, cardStyle, toneStyle, usePartCopy, type Navigate, type PartCopy } from "./partKit";
 import { linesText, recordActionErrorText, runRecordAction } from "./RecordActionsPart";
@@ -24,8 +25,14 @@ export function batchTotal(records: ActionRecord[]) {
   return { amount: Math.round(amounts.reduce((sum, entry) => sum + Number(entry?.amount) * 100, 0)) / 100, currency };
 }
 
+// The item by its code and name when the record is for one, else its lines.
+const onlyLine = (record: ActionRecord) => (record.lineCount === 1 && record.lines[0]?.name ? record.lines[0] : null);
+const whatOf = (record: ActionRecord, copy: PartCopy) => {
+  const line = onlyLine(record);
+  return line ? [line.sku, line.name].filter(Boolean).join(" ") : linesText(record, copy);
+};
 const detailsOf = (record: ActionRecord, copy: PartCopy) => [
-  linesText(record, copy),
+  onlyLine(record) && record.lines[0].quantity !== null ? [copy.number(record.lines[0].quantity), record.lines[0].unit ? unitLabel(record.lines[0].unit, copy.language, record.lines[0].quantity) : ""].filter(Boolean).join(" ") : "",
   record.suppliers.join(", "),
   record.amount && record.amount.amount !== null ? copy.money(record.amount.amount, record.amount.currency) : "",
 ].filter(Boolean).join(" · ");
@@ -99,8 +106,9 @@ export function RecordBatchPart({ props, language, onNavigate, receipt = null, o
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                   <RefChip value={record.ref} onNavigate={onNavigate} />
-                  <span className="min-w-0" style={{ color: A.sub }}>{detailsOf(record, copy)}</span>
+                  <span className="min-w-0" style={{ color: A.label }}>{whatOf(record, copy)}</span>
                 </p>
+                <p data-testid="ai-v2-batch-details" className="mt-0.5 text-[12px]" style={{ color: A.sub }}>{detailsOf(record, copy)}</p>
                 {taken ? (
                   <p data-testid="ai-v2-batch-done" className="mt-0.5 flex flex-wrap items-center gap-1.5" style={{ color: toneStyle("success").color }}>
                     {copy.t(`ai.v2.actions.done.${record.type}.${action}` as TranslationKey)}

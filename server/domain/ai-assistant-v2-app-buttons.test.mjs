@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { ASSISTANT_APP_BUTTONS, CARD_BUTTONS, COUNTED_CARD_BUTTONS, SALES_STEP_BUTTONS, assistantAppButtonsLine, buttonsOf, salesStepButtons, unknownAppButtons } from './ai-assistant-v2-app-buttons.mjs'
+import { ASSISTANT_APP_BUTTONS, CARD_BUTTONS, COUNTED_CARD_BUTTONS, SALES_STEP_BUTTONS, assistantAppButtonsLine, batchButton, buttonsOf, salesStepButtons, unknownAppButtons } from './ai-assistant-v2-app-buttons.mjs'
 import { RECORD_ACTION_RULES } from '../../shared/assistant-record-actions.mjs'
 
 // 2026-11-12: answers sent users to a "cancel action" an issued order does not
@@ -31,6 +31,7 @@ test('the buttons cards draw that the prompt leaves out are known, with any coun
   for (const text of ['Click **Reserve** on each order.', '点击“预留”，再点“创建发货单”。', 'Then click **Post shipment**.', 'Click **Approve 2**, then "Confirm approval".', '点击“批准 2 张”，再点“把 3 张转成采购订单”。', 'Click **Create 3 records**.']) assert.deepEqual(unknownAppButtons(text), [], text)
   assert.deepEqual(unknownAppButtons('点击“锁库存”，或点击“批准 2 个月”。'), ['锁库存', '批准 2 个月'])
   assert.deepEqual([salesStepButtons(['reserve', 'ship'], 'zh-CN'), salesStepButtons(['reserve'], 'en-US')], [['预留', '创建发货单'], ['Reserve']])
+  assert.deepEqual([batchButton('approve', 2, 'zh-CN'), batchButton('create_po', 3, 'en-US'), batchButton('reject', 2, 'en-US')], ['批准 2 张', 'Turn 3 into purchase orders', ''])
 })
 
 const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')

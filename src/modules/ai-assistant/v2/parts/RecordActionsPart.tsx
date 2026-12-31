@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { CONFIRMED_RECORD_ACTIONS, REASON_RECORD_ACTIONS, recordActionsNow } from "../../../../../shared/assistant-record-actions.mjs";
 import { A } from "../../../../components/ui";
 import { isTranslationKey, translate, type TranslationKey } from "../../../../i18n/I18n";
+import { unitLabel } from "../../../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../../../lib/api-client";
 import { RefChip, StatusPill, cardStyle, toneStyle, usePartCopy, type Navigate, type PartCopy } from "./partKit";
 import type { ActionRecord, AnswerLanguage, PartRef, RecordActionCode, RecordActionReceipt, RecordActionsProps, RecordActionStep } from "./types";
@@ -117,7 +118,7 @@ export function linesText(record: ActionRecord, copy: PartCopy) {
   const [line] = record.lines;
   if (record.lineCount === 1 && line) {
     const what = line.sku || line.name;
-    if (line.quantity !== null) return copy.t("ai.v2.actions.lineOne", { quantity: copy.number(line.quantity), unit: line.unit || "", sku: what }).replace(/\s+/g, " ").trim();
+    if (line.quantity !== null) return copy.t("ai.v2.actions.lineOne", { quantity: copy.number(line.quantity), unit: line.unit ? unitLabel(line.unit, copy.language, line.quantity) : "", sku: what }).replace(/\s+/g, " ").trim();
     return what;
   }
   return copy.t("ai.v2.actions.lineMany", { count: copy.number(record.lineCount) });
