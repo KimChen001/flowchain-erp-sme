@@ -894,6 +894,15 @@ const EXCEPTION_CHIPS: Record<string, { label: [string, string]; tone: StatusTon
 };
 const ACCEPTED_AT_RECEIVED_CHIP: { label: [string, string]; tone: StatusTone } = { label: ["Accepted at received quantity", "按实收数量接受"], tone: "success" };
 
+// What the match expected on an invoice line where it found a price or a
+// quantity that differs; null where they agree, or when it is not recorded.
+export function expectedOnLine(match: { lines?: MatchLineView[]; exceptions?: MatchExceptionView[] } | null | undefined, invoiceLineId: string, type: string) {
+  const entry = (match?.exceptions || []).find((row) => row.exceptionType === type
+    && Boolean(row.matchLineId) && match?.lines?.some((line) => line.id === row.matchLineId && line.supplierInvoiceLineId === invoiceLineId));
+  const raw = entry?.expectedValue;
+  return raw === null || raw === undefined || raw === "" || !Number.isFinite(Number(raw)) ? null : Number(raw);
+}
+
 // The three-way match of the bill: its status, one line on where the review
 // stands (counted here, in the interface language; the server's stored
 // sentence is not shown), and each line difference with its approve and
@@ -905,7 +914,7 @@ export function MatchCard({ invoice, onDone, embedded = false }: { invoice: any;
   const [followUpError, setFollowUpError] = useState("");
   const match = invoice.match;
   const lines: MatchLineView[] = match.lines || [];
-  const invoiceLines: Array<{ id: string; sku?: string; unit?: string | null }> = invoice.lines || [];
+  const invoiceLines: Array<{ id: string; sku?: string; itemName?: string | null; unit?: string | null }> = invoice.lines || [];
   const exceptions = sortMatchExceptions<MatchExceptionView>(match.exceptions || [], lines.map((line) => line.id));
   const count = (status: string) => exceptions.filter((entry) => entry.status === status).length;
   const open = count("open");
@@ -988,7 +997,9 @@ export function MatchCard({ invoice, onDone, embedded = false }: { invoice: any;
       {exceptions.map((entry) => {
         const chip = entry.acceptedAt === "received_quantity" ? ACCEPTED_AT_RECEIVED_CHIP : EXCEPTION_CHIPS[entry.status];
         const atReceived = quantityAcceptedAtReceived(match.rule, entry.exceptionType);
-        const sku = invoiceLines.length > 1 ? lineOf(entry)?.sku : null;
+        // Which of the lines it is on: the item by name, with its code under it.
+        const line = invoiceLines.length > 1 ? lineOf(entry) : null;
+        const item = line?.itemName || line?.sku;
         const amount = amountFollowingPrice(entry, exceptions, lines);
         const causedBy = following.get(entry.id) || null;
         const shownDifference = difference(entry);
@@ -996,10 +1007,10 @@ export function MatchCard({ invoice, onDone, embedded = false }: { invoice: any;
           <div key={entry.id} className="space-y-2 border-t border-slate-100 pt-3 text-sm" data-testid="match-exception" data-type={entry.exceptionType}>
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="font-medium">{sku ? `${sku} · ` : ""}{matchExceptionLabel(entry.exceptionType, language)}</div>
+                <div className="font-medium">{item ? `${item} · ` : ""}{matchExceptionLabel(entry.exceptionType, language)}</div>
                 <div className="text-xs text-slate-600 tabular-nums" data-testid="match-exception-values">
-                  {say("Expected", "应为")} {value(entry, entry.expectedValue)} · {say("Invoiced", "发票")} {value(entry, entry.actualValue)}
-                  {shownDifference && <> · {say("Difference", "差额")} {shownDifference}</>}
+                  {line?.itemName && line.sku ? `${line.sku} · ` : ""}{say("Expected", "应为")} {value(entry, entry.expectedValue)} · {say("Invoiced", "发票")} {value(entry, entry.actualValue)}
+                  {shownDifference && <> · {say("Difference", "差额")} <span className="whitespace-nowrap">{shownDifference}</span></>}
                 </div>
               </div>
               {/* One still to review has its two buttons below. */}
@@ -1352,11 +1363,17 @@ export function SupplierInvoiceDetail() {
             <tbody>
               {(data.lines || []).map((line: any, index: number) => {
                 const quantity = Number.isFinite(Number(line.quantity)) && line.quantity !== null && line.quantity !== "" ? Number(line.quantity) : null;
+                // What the match expected stands under the figure that differs from it.
+                const expected = (type: string) => {
+                  const raw = expectedOnLine(data.match, line.id, type);
+                  if (raw === null) return null;
+                  return <div className="mt-0.5 text-[11px] font-normal leading-4" style={{ color: A.sub }} data-testid={`invoice-line-expected-${type}`}>{say("Expected", "应为")} {type === "price" ? money(raw, data.currency, locale) : formatNumber(raw)}</div>;
+                };
                 return (
                   <tr key={line.id} style={listRowStyle(index, (data.lines || []).length)}>
                     <td className={tdClass}><ItemCell sku={line.sku} name={line.itemName} /></td>
-                    <td className={tdNumericRightClass}>{quantity === null ? "—" : `${formatNumber(quantity)}${line.unit ? ` ${unitLabel(line.unit, language, quantity)}` : ""}`}</td>
-                    <td className={tdNumericRightClass}>{money(line.unitPrice, data.currency, locale)}</td>
+                    <td className={tdNumericRightClass}>{quantity === null ? "—" : `${formatNumber(quantity)}${line.unit ? ` ${unitLabel(line.unit, language, quantity)}` : ""}`}{expected("quantity")}</td>
+                    <td className={tdNumericRightClass}>{money(line.unitPrice, data.currency, locale)}{expected("price")}</td>
                     {taxed && <td className={tdNumericRightClass}>{money(line.enteredTaxAmount, data.currency, locale)}</td>}
                     <td className={`${tdNumericRightClass} font-semibold`}>{money(line.totalAmount, data.currency, locale)}</td>
                   </tr>

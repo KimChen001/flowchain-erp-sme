@@ -105,6 +105,26 @@ test('approving a price difference also approves the amount difference it alone 
   assert.equal(shownMatchStatus('matched', []), 'matched')
 })
 
+test('a difference names its item, and the line it is on shows what was expected', async () => {
+  const { expectedOnLine } = await load('screens')
+  const match = {
+    lines: [{ id: 'm1', supplierInvoiceLineId: 'l1' }, { id: 'm2', supplierInvoiceLineId: 'l2' }],
+    exceptions: [
+      { id: 'e1', matchLineId: 'm2', exceptionType: 'price', status: 'open', expectedValue: '0.6300' },
+      { id: 'e2', matchLineId: 'm1', exceptionType: 'quantity', status: 'approved', expectedValue: '100' },
+      { id: 'e3', matchLineId: null, exceptionType: 'price', status: 'open', expectedValue: '9' },
+    ],
+  }
+  assert.equal(expectedOnLine(match, 'l2', 'price'), 0.63)
+  assert.equal(expectedOnLine(match, 'l1', 'quantity'), 100)
+  assert.equal(expectedOnLine(match, 'l1', 'price'), null)
+  assert.equal(expectedOnLine(null, 'l1', 'price'), null)
+  // A code alone sent the reader down the lines to find which item it was.
+  const screens = read('src/modules/finance/SupplierInvoiceScreens.tsx')
+  assert.match(screens, /const item = line\?\.itemName \|\| line\?\.sku;/)
+  assert.match(screens, /\{expected\("price"\)\}<\/td>/)
+})
+
 test('a bill opened from an order with several receipts starts on the oldest one not yet invoiced', async () => {
   const { firstUnbilledReceipt } = await load('screens')
   // Entry data lists receipts newest first.
