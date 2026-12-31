@@ -252,3 +252,9 @@ declare module '../../../shared/inventory-stock-signals.mjs' {
   export function stockStateOf(signal: InventoryStockSignal | null | undefined, row?: { availableQuantity?: unknown; onHandQuantity?: unknown } | null): InventoryStockState;
   export function stockSignalCounts(signals: Map<string, InventoryStockSignal>): { warned: number; needsReplenishment: number; belowSafetyOnHand: number; coveredByOpenOrders: number; noneAvailable: number; positionUnknown: boolean };
 }
+
+declare module '../../../shared/request-late.mjs' {
+  type RequestDays = { status?: string; requiredDate?: string | null; defaultNeedByDate?: string | null; lines?: ReadonlyArray<{ needByDate?: string | null }> };
+  export function requestNeedBy(request: RequestDays | null | undefined): string;
+  export function requestDaysLate(request: RequestDays | null | undefined, today: string): number;
+}

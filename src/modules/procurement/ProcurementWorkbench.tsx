@@ -13,6 +13,7 @@ import { procurementApi } from "./procurementApi";
 import { ListPager, usePagedRows } from "./listPaging";
 import type { ProcurementNavigate, ProcurementWorkItem } from "./procurementTypes";
 import { QUEUES, daysBetween, heldInvoiceRows, inWorkQueue, workQueueCount, type Queue, type WorkRow } from "./workQueue";
+import { requestDaysLate, requestNeedBy } from "../../../shared/request-late.mjs";
 import { useI18n } from "../../i18n/I18n";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { formatCalendarDay, formatLocaleAmount, todayInTimeZone } from "../../lib/format";
@@ -76,17 +77,17 @@ const EXPECTED_ORDER_STATUSES = new Set(["approved", "issued", "partially_receiv
 type ReorderCounts = { orderNow: number; listed: number };
 
 type WorkLists = { requests: Awaited<ReturnType<typeof procurementApi.listRequests>>; orders: Awaited<ReturnType<typeof procurementApi.listOrders>>; invoices: Awaited<ReturnType<typeof procurementApi.listDocuments>> };
-// The work rows: requests to approve or source, open orders with their days
+// The work rows: requests to approve or source and open orders, with their days
 // late against `today` (the workspace's day), and held supplier invoices.
 function workRows({ requests, orders, invoices }: WorkLists, today: string): WorkRow[] {
   return [
-    ...requests.filter(row => ["submitted", "approved"].includes(row.status)).map((row): ProcurementWorkItem => {
+    ...requests.filter(row => ["submitted", "approved"].includes(row.status)).map((row): WorkRow => {
       const lines = row.lines || [];
       const suppliers = [...new Set(lines.map(line => line.supplierSnapshot?.supplierName).filter(Boolean))] as string[];
-      const needBy = lines.map(line => line.needByDate).filter(Boolean).sort()[0] || row.defaultNeedByDate;
+      const daysLate = requestDaysLate(row, today);
       // A submitted request waits for approval, as an order in that state does,
       // and reads the same here as on the requests list.
-      return { id: row.id, number: row.number || row.id, kind: "purchase_request", status: row.status === "submitted" ? "pending_approval" : row.status, bucket: row.status === "submitted" ? "approval" : "tracking", amount: row.totalAmount, currency: row.defaultCurrency, item: lines[0]?.itemNameSnapshot || lines[0]?.sku || "", moreLines: Math.max(lines.length - 1, 0), supplier: suppliers.join(", "), dueDate: needBy };
+      return { id: row.id, number: row.number || row.id, kind: "purchase_request", status: row.status === "submitted" ? "pending_approval" : row.status, bucket: row.status === "submitted" ? "approval" : "tracking", amount: row.totalAmount, currency: row.defaultCurrency, item: lines[0]?.itemNameSnapshot || lines[0]?.sku || "", moreLines: Math.max(lines.length - 1, 0), supplier: suppliers.join(", "), dueDate: requestNeedBy(row), daysLate, signals: daysLate ? ["overdue"] : [] };
     }),
     ...orders
       // A fully received, closed or cancelled order needs no more purchasing work.

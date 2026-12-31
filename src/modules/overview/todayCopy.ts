@@ -390,7 +390,7 @@ export function todayDateText(language: string, locale: string, item: TodayDated
   if (item.dateKind === "due") return item.overdueDays > 0 ? todayCount(language, "overdueDays", item.overdueDays) : item.date === today ? t("dueToday") : t("dueOn", { date: day(item.date) });
   if (item.dateKind === "order_by") return item.date <= today ? t("orderToday") : t("orderBy", { date: day(item.date) });
   if (item.dateKind === "promised") return item.overdueDays > 0 ? todayCount(language, "lateDays", item.overdueDays) : item.date === today ? t("promisedToday") : t("promisedOn", { date: day(item.date) });
-  if (item.dateKind === "required") return t("neededBy", { date: day(item.date) });
+  if (item.dateKind === "required") return item.overdueDays > 0 ? todayCount(language, "lateDays", item.overdueDays) : t("neededBy", { date: day(item.date) });
   if (item.dateKind === "notice_by") return item.date === today ? t("noticeToday") : t("noticeBy", { date: day(item.date) });
   if (item.dateKind === "ends") return item.date === today ? t("endsToday") : t("endsOn", { date: day(item.date) });
   if (item.dateKind === "terminates") return t("terminatesOn", { date: day(item.date) });

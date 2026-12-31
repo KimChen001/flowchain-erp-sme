@@ -380,7 +380,20 @@ test('a line that skips the preferred supplier asks why, and the approver sees t
   await expect(page).toHaveURL(/origin=earlier_document/)
   await expect(field(page, 'Quantity').locator('input')).toHaveValue('6')
   await page.goto(`/app/procurement/requests/${encodeURIComponent(submitted.id)}`)
-  await expect(page.getByTestId('pr-overview')).toContainText('Default need by')
+  await expect(page.getByTestId('pr-overview')).toContainText('Need by')
+  // Needed before today and not ordered yet: said under the day, here and in the list.
+  await expect(page.getByTestId('pr-detail-late')).toHaveCount(0)
+  await page.route('**/api/procurement/requests', async (route) => {
+    const response = await route.fetch()
+    const requests = await response.json()
+    for (const pr of requests) if (pr.id === submitted.id) for (const line of pr.lines) line.needByDate = '2026-01-05'
+    await route.fulfill({ response, json: requests })
+  })
+  await page.reload()
+  await expect(page.getByTestId('pr-detail-late')).toHaveText(/^\d+ days late$/)
+  await page.goto('/app/procurement/requests')
+  await expect(page.getByTestId(`pr-row-late-${submitted.id}`)).toHaveText(/^\d+ days late$/)
+  await page.unroute('**/api/procurement/requests')
   // The request opens by its number as well as by its id (design audit U-08).
   if (submitted.number) {
     await page.goto(`/app/procurement/requests/${encodeURIComponent(submitted.number)}`)
