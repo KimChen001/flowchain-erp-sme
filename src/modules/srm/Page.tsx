@@ -1,4 +1,4 @@
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { SupplierForm, type PaymentTermOption } from "./SupplierForm";
 import { RecordNotes } from "../../components/record/RecordNotes";
 import { useDetailBack } from "../../components/navigation/useDetailBack";
@@ -10,6 +10,7 @@ import type { SupplierInsight, SupplierInsights } from "./supplierInsights";
 import { sortSuppliersBy, supplierFigures, useSupplierMetricCells } from "./supplierMetrics";
 import { Fragment, useEffect, useState, useRef } from "react";
 import { LoadingRecord } from "../../components/ui/loading";
+import { usePermissionSet } from "../../lib/usePermissionSet";
 import { EDIT_TERMS_LABEL, SuppliedItemTermsRow } from "./SuppliedItemTermsRow";
 import { ArrowLeft, ChevronDown, Pencil, Plus, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -203,6 +204,8 @@ export default function SupplierMasterPage({
   // Supplier edits need master_data.supplier.manage; the supplied-item links
   // are item edits and need master_data.item.manage.
   const writes = useMasterDataWriteAccess();
+  // A request for what this supplier supplies starts here, for someone who may make one.
+  const mayRequest = Boolean(usePermissionSet()?.has("procurement.purchase_request.create"));
   // The Contracts tab shows only with the contracts capability on and
   // contracts.contract.read, as the Contracts pages themselves do.
   const canReadContracts = useRouteAvailability()("contracts:list");
@@ -573,7 +576,7 @@ export default function SupplierMasterPage({
         {back}
         {/* The header card carries the tabs, so every tab keeps the supplier's name (UI review 11). */}
         <Card className="overflow-hidden" data-testid="supplier-detail-header">
-          <div className="flex items-start justify-between gap-3 px-5 pt-5">
+          <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-5 pt-5">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="fc-page-title">{selected.supplierName}</h1>
@@ -584,8 +587,12 @@ export default function SupplierMasterPage({
                 {selected.supplierCode}
               </div>
             </div>
-          {writes.suppliers && (
+          {(writes.suppliers || (mayRequest && selected.status === "active")) && (
             <div className="flex shrink-0 items-center gap-2">
+              {mayRequest && selected.status === "active" && (
+                <Link to={`/app/procurement/requests?${new URLSearchParams({ mode: "create", supplierId: selected.id })}`} className={listButtonClass.secondary} data-testid="supplier-new-request"><Plus size={13} />{en ? "New purchase request" : "新建采购申请"}</Link>
+              )}
+              {writes.suppliers && <>
               <button
                 type="button"
                 onClick={() => startEdit(selected)}
@@ -598,6 +605,7 @@ export default function SupplierMasterPage({
                   {copy(selected.status === "active" ? "Set inactive" : "Set active")}
                 </button>
               </RowMenu>
+              </>}
             </div>
           )}
           </div>

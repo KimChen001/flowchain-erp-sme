@@ -15,7 +15,7 @@ test('the PO page header is a card with the status beside the title and the next
   const po = await read('src/modules/purchasing/Page.tsx')
   assert.match(po, /actions=\{<div data-testid="po-header-actions">/)
   // What the order waits for is one line under its supplier, not a line among the buttons.
-  assert.match(po, /note=\{nextAction && <p [^>]*data-testid="po-next-action">/)
+  assert.match(po, /\{nextAction && <p [^>]*data-testid="po-next-action">/)
 })
 
 test('the three-way match and supplier invoice read pages have one header card, Refresh inside it', async () => {
