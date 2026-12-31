@@ -362,3 +362,56 @@ test("a late order's page opens its follow-up in place, copies it, and takes it 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   if (process.env.FOLLOW_UP_SHOT) await page.screenshot({ path: process.env.FOLLOW_UP_SHOT, fullPage: true });
 });
+
+// With supplier email on, one click on the order's page sends the message in
+// view to the address on record; another address is a step of its own. The
+// test server keeps mail in its local outbox.
+test("a late order's follow-up is emailed with one click to the supplier's address on record", async ({ page }) => {
+  const headers = await signIn(page);
+  const review = (await (await page.request.get("/api/settings-runtime", { headers })).json()).review;
+  const setEmail = async (on: boolean) => expect((await page.request.patch("/api/settings-runtime/review", { headers, data: { settings: { ...review, supplierFollowUpEmail: on } } })).status()).toBe(200);
+  await setEmail(true);
+  try {
+    const overview: Overview = await (await page.request.get("/api/home/overview", { headers })).json();
+    const late = overview.decisions.waiting?.find((entry) => entry.key.startsWith("purchase_order_overdue:") && entry.draft?.supplier?.email);
+    expect(late, "a late order whose supplier has an email").toBeTruthy();
+    const address = late!.draft.supplier.email.toLowerCase();
+    const sent: any[] = [];
+    page.on("request", (request) => { if (request.url().endsWith("/api/decision-items/send-follow-up")) sent.push(request.postDataJSON()); });
+    await page.goto(late!.row.href);
+    await page.getByTestId("po-late-follow-up").click();
+    const panel = page.getByTestId("record-decision");
+    const send = panel.getByTestId("decision-send");
+    await expect(send).toHaveText(new RegExp(`Send to ${address.replace(/[.]/g, "\\.")}`, "i"));
+
+    // Another address: the one click is put away, and Cancel brings it back.
+    await panel.getByTestId("decision-send-other").click();
+    await expect(send).toHaveCount(0);
+    await panel.getByTestId("decision-send-to").fill("someone@else.example");
+    await expect(panel.getByTestId("decision-send-not-on-record")).toBeVisible();
+    await panel.getByTestId("decision-send-address").getByRole("button", { name: "Cancel" }).click();
+
+    await send.click();
+    await expect(page.getByTestId("record-decision-settled")).toContainText("Emailed on");
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to.toLowerCase()).toBe(address);
+    expect(sent[0].recipientNotOnRecord).toBe(false);
+    expect(sent[0].body).toContain(late!.row.label);
+
+    // The same message again on the same day is not sent twice, and says so.
+    await page.getByTestId("record-decision-again").click();
+    await panel.getByTestId("decision-send").click();
+    await expect(panel).toContainText("so it was not sent twice");
+    await expect(page.getByTestId("record-decision-settled")).toContainText("Emailed on");
+
+    // Once a day: another message is refused, in words, and nothing is lost.
+    await page.getByTestId("record-decision-again").click();
+    await panel.getByTestId("decision-follow-up-text").press("Control+End");
+    await panel.getByTestId("decision-follow-up-text").pressSequentially(" Kim");
+    await panel.getByTestId("decision-send").click();
+    await expect(panel).toContainText("already followed up by email today");
+    await expect(panel.getByTestId("decision-follow-up-text")).toBeVisible();
+  } finally {
+    await setEmail(false);
+  }
+});

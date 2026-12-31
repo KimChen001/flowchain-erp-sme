@@ -148,6 +148,14 @@ test('a follow-up is emailed only when turned on and confirmed, recorded on the 
     assert.equal(retry.payload.repeated, true)
     assert.equal((await readOutbox(outboxPath)).length, 1)
 
+    // Also after a reopen; the item is chased again, since the supplier has it.
+    assert.equal((await request(port, 'POST', '/api/decision-items/reopen', { headers, body: { key } })).status, 200)
+    const same = await send()
+    assert.equal(same.payload.repeated, true)
+    assert.equal((await readOutbox(outboxPath)).length, 1)
+    const asideAgain = (await request(port, 'GET', '/api/home/overview', { headers })).payload.decisions.setAside
+    assert.equal(asideAgain.find((entry) => entry.key === key)?.decision, 'chased')
+
     // 7. After a reopen, a second email to the same order the same day is refused.
     assert.equal((await request(port, 'POST', '/api/decision-items/reopen', { headers, body: { key } })).status, 200)
     const second = await send({ ...email, body: `${email.body}\n\nSecond reminder.` })

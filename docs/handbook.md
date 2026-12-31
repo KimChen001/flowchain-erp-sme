@@ -189,7 +189,7 @@ QC-01 "Quality check".
 **Review policies.** Two switches, which take effect as they are moved, and the
 tolerances, which are saved with **Save**:
 - **Approve purchase orders with their request**, on in a new workspace. On: an order made from an approved purchase request is created approved and can be issued right away; the request's approval is recorded on the order. Off: it is created as a draft and needs its own submit and approval.
-- **Email suppliers about late orders**, off in a new workspace. On: someone with the permission confirms the text and then the address, and only then does FlowChain send the email. Replies go to the sender's own email, the email is recorded on the order and shows no prices, and there is at most one per order per day and 20 per workspace per day. Without a mail provider, emails go to the local outbox and are not sent. Off: Today offers the text to copy and FlowChain sends no email.
+- **Email suppliers about late orders**, off in a new workspace. On: someone with the permission reads the message and sends it with one click to the address on the supplier's record, which the button names; another address is typed in a step of its own. Replies go to the sender's own email, the email is recorded on the order and shows no prices, and there is at most one per order per day and 20 per workspace per day. Without a mail provider, emails go to the local outbox and are not sent. Off: Today offers the text to copy and FlowChain sends no email.
 - The **Invoice matching tolerances** used by the three-way match (section 4). A new workspace starts with a quantity tolerance of 0, a unit price tolerance of 2 % and a line amount tolerance of 1 currency unit. A workspace that saved its own values keeps them.
 
 **Users & roles**, **Warehouses & access** and **AI assistant**: see sections 10 and 8.
@@ -307,7 +307,7 @@ are. Choose a kind to see its rows, earliest date first. Where FlowChain
 prepared the next step, the row holds it. Nothing is created or sent until you
 click:
 - **An item to reorder:** a purchase request with its supplier and quantity (section 6). **Review and create the request** opens it filled in.
-- **An overdue purchase order:** a follow-up to the supplier with the lines still to receive. **Copy follow-up** copies the text. When the review policy allows supplier email, **Review and send** asks you to confirm the text, then the address, and sends it; a research workspace writes it to the local outbox only. An order approved but never issued is not chased: the card says to send the order first.
+- **An overdue purchase order:** a follow-up to the supplier with the lines still to receive. The order's own page opens the same follow-up, under its expected arrival. **Copy follow-up** copies the text. When the review policy allows supplier email, **Review and send** opens the message and **Send to** the supplier's address sends it; a research workspace writes it to the local outbox only. An order approved but never issued is not chased: the card says to send the order first.
 - **An approved purchase request:** the purchase orders it would become, one line per supplier and currency. Before the second click the card says what it will create, for example "Will create 1 approved purchase order", and lists the lines. **Create the purchase orders** makes them.
 - **A supplier invoice held at the match:** each difference, its likely cause and a next step, with a message to the supplier to copy (**Copy message**).
 

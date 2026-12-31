@@ -54,6 +54,11 @@ export async function sendSupplierFollowUp({ prisma, tenantId, actor, row, draft
   const idempotency = createHash('sha256').update(JSON.stringify([key, email.to, email.subject, email.body])).digest('hex')
   const sent = await sentToday(prisma, tenantId, { now, today, timeZone })
   const repeat = sent.find((entry) => entry.metadata?.idempotency === idempotency)
+  // The supplier has it, so an item opened again since is chased again.
+  const markChased = () => repository.decide(tenantId, actor.user.id, row, { ...parseDecision({ option: 'chased' }, { kind: row.kind, today }), note: 'email' }, { now, today }).catch((error) => {
+    if (error?.code !== 'DECISION_ALREADY_MADE') throw error
+  })
+  if (repeat) await markChased()
   if (repeat) return { repeated: true, provider: repeat.metadata.provider, messageId: repeat.metadata.messageId, outbox: repeat.metadata.provider === 'outbox' }
   const live = await repository.findLive(tenantId, key)
   if (live && live.state !== 'open') throw fail(409, 'DECISION_ALREADY_MADE', 'Someone has already decided on this. Reload Today to see who.')
@@ -74,8 +79,6 @@ export async function sendSupplierFollowUp({ prisma, tenantId, actor, row, draft
     metadata: { to: email.to, recipientOnRecord: content.recipientOnRecord, replyTo: replyTo || null, subject: email.subject, body: email.body, provider, messageId: result?.messageId || null, idempotency, decisionItemId: live?.id || null },
   } })
   // The item is chased now; a decision someone took in the meantime stands.
-  await repository.decide(tenantId, actor.user.id, row, { ...parseDecision({ option: 'chased' }, { kind: row.kind, today }), note: 'email' }, { now, today }).catch((error) => {
-    if (error?.code !== 'DECISION_ALREADY_MADE') throw error
-  })
+  await markChased()
   return { repeated: false, provider, messageId: result?.messageId || null, outbox: provider === 'outbox' }
 }

@@ -1,9 +1,9 @@
 import { mailProviderName } from '../mail/mailer.mjs'
 
 // A follow-up email to the supplier of an overdue purchase order, sent from
-// Today (docs/drafted-decisions-design.md §4.11, DD-9). The person confirms
-// the text, then the address; only then does FlowChain send it. These are the
-// rules; the service sends and records.
+// Today (docs/drafted-decisions-design.md §4.11, DD-9). A person
+// sends it, with the message and the address in view, never the assistant or a
+// rule. These are the rules; the service sends and records.
 
 export const SUPPLIER_EMAIL_PERMISSION = 'procurement.supplier_message.send'
 export const SUPPLIER_EMAIL_LIMITS = Object.freeze({
@@ -23,8 +23,8 @@ const EMAIL = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/
 // itself is English for developers.
 const fail = (code, message, field, extra = {}) => Object.assign(new Error(message), { status: 422, code, details: field ? [{ field, message, ...extra }] : [] })
 
-// The email as the card sends it. confirmedTo is the address the person
-// confirmed on the second step; it must be the one sent to.
+// The email as the card sends it. confirmedTo is the address the
+// button named to the person; it must be the one sent to.
 export function parseFollowUpEmail(input = {}) {
   const to = text(input.to).toLowerCase()
   const subject = text(input.subject)

@@ -329,13 +329,14 @@ export function DecisionCard({ entry, email, grouped = false, startOpen = false,
           await decide(entry.key, { option: "chased" });
           return t(onPage ? "copiedOnPage" : "copied");
         })} onSend={(mail) => run(async () => {
-          // The address the person confirmed on the second step is the one sent to.
+          // The address the button named is the one sent to.
           // A refusal says what to change, in the interface language (L5-12).
-          const result = await apiJson<{ outbox?: boolean }>("/api/decision-items/send-follow-up", { method: "POST", body: JSON.stringify({ key: entry.key, to: mail.to, confirmedTo: mail.to, subject: mail.subject, body: mail.body, recipientNotOnRecord: mail.recipientNotOnRecord }) })
+          const result = await apiJson<{ outbox?: boolean; repeated?: boolean }>("/api/decision-items/send-follow-up", { method: "POST", body: JSON.stringify({ key: entry.key, to: mail.to, confirmedTo: mail.to, subject: mail.subject, body: mail.body, recipientNotOnRecord: mail.recipientNotOnRecord }) })
             .catch((error) => {
               const refusal = error instanceof ApiError ? followUpSendErrorText(error.code, error.details?.[0], t.language) : null;
               throw refusal ? new CardMessage(refusal) : error;
             });
+          if (result?.repeated) return t("alreadySent", { to: mail.to });
           return result?.outbox ? t(onPage ? "sentOutboxOnPage" : "sentOutbox") : t(onPage ? "sentEmailOnPage" : "sentEmail", { to: mail.to });
         })} />
           : draft?.type === "send_purchase_order" ? <SendOrderBody draft={draft} row={row} day={day} aside={aside} {...view} />
@@ -450,8 +451,10 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onRecord
   const text = edited && edited.language === mailLanguage ? edited.text : `${generated.subject}\n\n${generated.body}`;
   // On the order's page the message is what was asked for: it is there at once.
   const [showMessage, setShowMessage] = useState(onPage);
-  // Sending takes two confirmations (DD-9): the text, then the address.
-  const [step, setStep] = useState<"text" | "address" | null>(null);
+  // One click sends to the supplier's address on record, which the button
+  // names, with the message in view (owner 2026-12-31; two steps before). An
+  // address typed here is a step of its own.
+  const [step, setStep] = useState<"address" | null>(null);
   const [to, setTo] = useState(draft.supplier.email || "");
   const [subjectLine, ...bodyLines] = text.split("\n");
   // An address other than the supplier's on record is sent only as confirmed
@@ -465,7 +468,7 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onRecord
   const short = linesLeft === 1 && first ? t("followUpShortOne", { sku: first.sku || "—", qty: qty(first.remaining, first.unit) }) : t("followUpShort", { n: linesLeft });
   // Review and send needs the message, so it opens the card first.
   const primary = !canDecide ? null : email
-      ? <button type="button" disabled={busy} className={decisionButtonClass.primary} onClick={() => { onOpen(); setShowMessage(true); setStep("text"); }} data-testid="decision-primary">{t("reviewAndSend")}</button>
+      ? <button type="button" disabled={busy} className={decisionButtonClass.primary} onClick={() => { onOpen(); setShowMessage(true); }} data-testid="decision-primary">{t("reviewAndSend")}</button>
       : <button type="button" disabled={busy} className={decisionButtonClass.primary} onClick={() => onChased(text)} data-testid="decision-primary">{t("copyAndChased")}</button>;
   return (
     <>
@@ -477,7 +480,10 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onRecord
           ? t("followUpBasisOne", { sku: first.sku || "—", qty: qty(first.remaining, first.unit), date: draft.dueDate ? day(draft.dueDate) : "—" })
           : t("followUpBasis", { n: linesLeft, date: draft.dueDate ? day(draft.dueDate) : "—" })}
       </Basis>}
-      <div className="mt-1 text-xs" style={{ color: A.sub }}>{who ? t("followUpTo", { who }) : t("followUpNoEmail")}</div>
+      <div className="mt-1 text-xs" style={{ color: A.sub }}>
+        {who ? t("followUpTo", { who }) : t("followUpNoEmail")}
+        {email && canDecide && step === null && draft.supplier.email ? <button type="button" className="ml-2 font-medium text-blue-600 hover:underline max-sm:min-h-9" onClick={() => setStep("address")} data-testid="decision-send-other">{t("otherAddress")}</button> : null}
+      </div>
       {onPage ? null : <button type="button" className="mt-2 flex items-center gap-1 text-xs font-medium text-blue-600" aria-expanded={showMessage} onClick={() => setShowMessage((value) => !value)} data-testid="decision-follow-up-toggle">
         {showMessage ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
         {showMessage ? t("hideMessage") : t("showMessage")}
@@ -497,15 +503,8 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onRecord
             onChange={(event) => setEdited({ language: mailLanguage, text: event.target.value })}
             data-testid="decision-follow-up-text"
           />
-          <p className="mt-1 text-[11px]" style={{ color: A.sub }}>{email ? t("followUpSendNote") : t("followUpNotSent")}</p>
+          <p className="mt-1 text-[11px]" style={{ color: A.sub }}>{email ? `${t("replyToYou")}${email.outbox ? ` ${t("outboxNote")}` : ""}` : t("followUpNotSent")}</p>
       </Reveal>
-      {email && step === "text" ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs" data-testid="decision-send-text">
-          <span style={{ color: A.sub }}>{t("confirmText")}</span>
-          <button type="button" className={decisionButtonClass.primary} disabled={!mail.subject || !mail.body} onClick={() => setStep("address")} data-testid="decision-send-next">{t("nextRecipient")}</button>
-          <button type="button" className={decisionButtonClass.secondary} onClick={() => setStep(null)}>{t("cancel")}</button>
-        </div>
-      ) : null}
       {email && step === "address" ? (
         <div className="mt-2 space-y-2 rounded-md bg-slate-50 p-3 text-xs" data-testid="decision-send-address">
           <label className="flex flex-wrap items-center gap-2">
@@ -513,17 +512,20 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onRecord
             <input type="email" className="min-w-64 flex-1 rounded border px-2 py-1" value={to} onChange={(event) => setTo(event.target.value)} data-testid="decision-send-to" />
           </label>
           {mail.to && mail.recipientNotOnRecord ? <p className="text-amber-700" data-testid="decision-send-not-on-record">{t("notOnRecord")}</p> : null}
-          <p style={{ color: A.sub }}>{t("replyToYou")}{email.outbox ? " " + t("outboxNote") : ""}</p>
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={decisionButtonClass.primary} disabled={busy || !addressOk} onClick={() => onSend(mail)} data-testid="decision-send-confirm">{t("sendTo", { to: mail.to || "—" })}</button>
-            <button type="button" className={decisionButtonClass.secondary} onClick={() => setStep("text")}>{t("back")}</button>
+            <button type="button" className={decisionButtonClass.primary} disabled={busy || !addressOk || !mail.subject || !mail.body} onClick={() => onSend(mail)} data-testid="decision-send-confirm">{t("sendTo", { to: mail.to || "—" })}</button>
+            <button type="button" className={decisionButtonClass.secondary} onClick={() => { setTo(draft.supplier.email || ""); setStep(null); }}>{t("cancel")}</button>
           </div>
         </div>
       ) : null}
       <Actions aside={aside}>
         {canDecide ? (
           <>
-            {email ? <button type="button" disabled={busy || step !== null} className={decisionButtonClass.primary} onClick={() => { setShowMessage(true); setStep("text"); }} data-testid="decision-primary">{t("reviewAndSend")}</button> : null}
+            {/* The message is read before it goes: closed, the button opens it. */}
+            {!email || step !== null ? null
+              : !showMessage ? <button type="button" disabled={busy} className={decisionButtonClass.primary} onClick={() => setShowMessage(true)} data-testid="decision-primary">{t("reviewAndSend")}</button>
+              : !draft.supplier.email ? <button type="button" disabled={busy} className={decisionButtonClass.primary} onClick={() => setStep("address")} data-testid="decision-primary">{t("giveAddress")}</button>
+              : <button type="button" disabled={busy || !mail.subject || !mail.body} className={decisionButtonClass.primary} onClick={() => onSend(mail)} data-testid="decision-send">{t("sendTo", { to: mail.to })}</button>}
             <button type="button" disabled={busy} className={email ? decisionButtonClass.secondary : decisionButtonClass.primary} onClick={() => onChased(text)} data-testid={email ? "decision-copy" : "decision-primary"}>{t("copyAndChased")}</button>
             {!onPage ? <Link to={row.href} className={decisionButtonClass.secondary}>{t("recordNewDate")}</Link>
               : onRecordDate ? <button type="button" className={decisionButtonClass.secondary} onClick={onRecordDate} data-testid="decision-record-date">{t("recordNewDate")}</button> : null}
