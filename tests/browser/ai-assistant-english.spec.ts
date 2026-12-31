@@ -232,13 +232,16 @@ test("on a report the assistant opens with what stands out there, and a line ope
   await page.goto("/app/reports/overview");
   await expect(page.getByTestId("report-kpi-sales_order_amount")).toContainText("$1,100.00");
   await expect(page.getByTestId("bi-dashboard")).not.toContainText("the last whole month");
+  // Months stand under the chart by name, the year once.
+  await expect(page.locator('[data-chart-id="overview_purchases_and_sales"]')).toContainText("Sep");
+  await expect(page.getByTestId("bi-dashboard")).not.toContainText("2026-09");
   await page.getByTestId("ai-assistant-toggle").click();
   const panel = page.getByTestId("ai-assistant-panel");
   const findings = panel.getByTestId("ai-report-finding");
   // What needs attention comes first.
   await expect(findings).toHaveText([
     "1 item is below safety stock on hand.",
-    "2026-09, the last whole month: $400.00 in sales orders and $500.00 in committed purchases.",
+    "Sep 2026, the last whole month: $400.00 in sales orders and $500.00 in committed purchases.",
     "Acme Components has the most committed purchase orders: 2.",
   ]);
   await expect(panel.getByTestId("ai-attention")).toHaveCount(0);

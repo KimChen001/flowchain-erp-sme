@@ -223,8 +223,6 @@ const SENTENCES: Record<string, [string, string]> = {
   detailCountOne: ['Showing {shown} of 1 record', '显示 {shown} 条，共 1 条记录'],
   detailCountAll: ['{total} records', '共 {total} 条记录'],
   detailCountAllOne: ['1 record', '共 1 条记录'],
-  partialToDate: ['{month} runs to today, so it is not a whole month.', '{month} 为本月至今的数据，不是完整月份。'],
-  partialRange: ['Only part of {months} is in the selected range.', '{months} 只有部分日期在所选范围内。'],
 };
 export function analyticsSentence(key: string, language: string, values: Record<string, string | number> = {}, count?: number) {
   const all = `${key}All`;

@@ -51,7 +51,7 @@ function lifecycle(chart: ReportChart, zh: boolean, format: Format): Insight | n
 // purchases and sales chart: the month to date, or a month the range cuts,
 // would read as a fall. Sales counted from only the latest orders read
 // (salesCut) are left out.
-function lastWholeMonth(chart: ReportChart, zh: boolean, format: Format, salesCut: boolean): Insight | null {
+function lastWholeMonth(chart: ReportChart, zh: boolean, format: Format, salesCut: boolean, category: InsightOptions["category"]): Insight | null {
   const partial = new Set((chart.partialPeriods || []).map(item => item.period));
   const last = (chart.data || []).filter(row => row.name !== "Undated" && !partial.has(String(row.name))).at(-1);
   if (!last) return null;
@@ -60,12 +60,13 @@ function lastWholeMonth(chart: ReportChart, zh: boolean, format: Format, salesCu
   const sales = !salesCut && series.includes("Sales order amount") ? num(last["Sales order amount"]) : null;
   if (purchases === null && sales === null) return null;
   const money = (value: number) => format(value, "currency", chart.currencyCode);
+  const month = category(chart, String(last.name));
   const parts = zh
     ? [sales !== null ? `销售订单 ${money(sales)}` : "", purchases !== null ? `已承诺采购 ${money(purchases)}` : ""].filter(Boolean)
     : [sales !== null ? `${money(sales)} in sales orders` : "", purchases !== null ? `${money(purchases)} in committed purchases` : ""].filter(Boolean);
   return { id: "overview_last_month", tone: "neutral", figure: money(sales ?? purchases ?? 0), path: chart.drilldownPath, text: zh
-    ? `${last.name}（最近一个完整月份）：${parts.join("，")}。`
-    : `${last.name}, the last whole month: ${parts.join(" and ")}.` };
+    ? `${month}（最近一个完整月份）：${parts.join("，")}。`
+    : `${month}, the last whole month: ${parts.join(" and ")}.` };
 }
 
 // Stock, in the inventory pages' two signals (design audit L3-07, L7-19,
@@ -166,7 +167,7 @@ export function reportInsights(view: DashboardView, report: GovernedReport, { la
   // A chart the reader may not read has no data and so no finding.
   if (view === "overview") {
     const money = chartById(report, "overview_purchases_and_sales");
-    if (money) insights.push(lastWholeMonth(money, zh, format, salesCut));
+    if (money) insights.push(lastWholeMonth(money, zh, format, salesCut, category));
     if (report.stockSignals) insights.push(stockHealth(report.stockSignals, zh, format));
     const suppliers = chartById(report, "overview_suppliers");
     if (suppliers) insights.push(busiestSupplier(suppliers, zh, format));

@@ -57,6 +57,9 @@ to each order.
   the page link and survives a refresh.
 - Each visual offers Show data (a table whose rows also filter), focus mode, a PNG
   download, a CSV download (plain numbers, UTF-8) and View business details.
+- Months read by name in the workspace's regional format ("Dec 2026"); filters, the
+  CSV and the workbook keep "2026-12". Bars and cells that carry their value have
+  no scale or color key beside them. How a chart is counted is said when enlarged.
 - In a treemap, selecting a supplier drills into its items; the breadcrumb returns.
 - Date presets (this month, last 3 months, year to date, last 12 months, all
   dates) use the workspace timezone. Exact dates, the comparison and the other

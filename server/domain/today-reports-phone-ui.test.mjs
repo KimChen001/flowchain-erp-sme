@@ -17,7 +17,7 @@ const today = read('src/modules/overview/DecisionCards.tsx')
 test('a unit at the end of a chart category is shown in the interface language', () => {
   assert.ok(units.includes('const suffix = ` (${unit})`;'))
   assert.ok(units.includes('if (unit && name.endsWith(suffix)) return `${name.slice(0, -suffix.length)} (${unitLabel(unit, language)})`;'))
-  assert.ok(dashboard.includes('category: (chart, name) => isStatusChart(chart) ? reportStatusCopy(name, language) : withUnitLabel(copy(name), chart.units, language),'))
+  assert.ok(dashboard.includes('category: (chart, name) => isStatusChart(chart) ? reportStatusCopy(name, language) : isMonth(name) && isMonthly(chart) ? monthName(name, locale) : withUnitLabel(copy(name), chart.units, language),'))
   // The insight names the item as the chart does and words the unit.
   assert.ok(insights.includes('${category(demandChart, String(demand.name))} 的未履约需求最多：${format(num(demand.value), "number")} ${unitLabel(demandUnit, language, num(demand.value))}。'))
   assert.ok(!insights.includes('${demand.name} 的未履约需求最多'))

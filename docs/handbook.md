@@ -592,6 +592,7 @@ analytics** and the **Report library**.
 - **Charts.**
   - Colors follow the brand palette, and status colors keep their meaning: teal done, blue in progress, orange waiting, red a problem, grey draft, cancelled or closed.
   - Statuses are shown as segmented bars, stages as stage bars, and ordered → received → invoiced as a horizontal bridge.
+  - Months read by name in the workspace's regional format. The month to date says **(to date)** and is drawn hatched.
   - Selecting a part of a chart filters the page.
   - Each chart offers **Download image**, **Download CSV** and **Focus mode**.
 
