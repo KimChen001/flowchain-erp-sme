@@ -1,4 +1,4 @@
-import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, ORDER_CHANGE_ROWS, PR_FORM_LINES, RECORD_ACTION_TYPES, RECORD_EMPHASES, REORDER_POINT_ROWS, RFQ_INVITATION_LINES, RFQ_INVITATION_SUPPLIERS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
+import { BATCH_RECORD_ACTIONS, CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, ORDER_CHANGE_ROWS, PR_FORM_LINES, RECORD_ACTION_TYPES, RECORD_BATCH_MAX, RECORD_EMPHASES, REORDER_POINT_ROWS, RFQ_INVITATION_LINES, RFQ_INVITATION_SUPPLIERS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
 import { RECORD_ACTION_RULES, recordActionsNow } from '../../shared/assistant-record-actions.mjs'
 import { PURCHASE_SUGGESTION_SOURCES, suggestNeedByDate } from '../../shared/purchase-suggestion.mjs'
 import { can } from '../auth/authorization-service.mjs'
@@ -1672,14 +1672,105 @@ const OWN_CARDS = Object.freeze({
   sales_order: { show: salesOrderActions, may: () => true },
 })
 
+// One purchase request or order as stored, with the steps this user may take on
+// it now; or why there is none, worded for the model.
+async function recordOffer(ctx, ref) {
+  const { actor } = ctx
+  let stored
+  try {
+    stored = await storedActionRecord(ctx, ref)
+  } catch {
+    return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
+  }
+  if (!stored) return fail('record_unavailable', `${ref.label} is not a record of this workspace the user can act on. Say so; do not show a card.`)
+  const { row, downstream } = stored
+  const type = ref.type
+  const status = fold(row.status)
+  if (!isCode(status)) return fail('record_unavailable', `${ref.label} has no status the card can read; link it instead.`)
+  const amountsVisible = Boolean(aiSkillVisibility(actor).amounts.purchase_order_amounts)
+  const requester = type === 'purchase_request' && text(row.requester) === actorUserId(actor)
+  // Approve and Reject are not offered on the user's own request or order
+  // while someone else may approve it: the approval would refuse them
+  // (design audit C4; self-approval.mjs).
+  const holds = (permission) => allowedTo(actor, permission)
+  const ownRecord = holds(RECORD_STEP_PERMISSIONS[type].approve) && !mayApprove(await approverStanding(ctx.prisma, { tenantId: ctx.tenantId, userId: actorUserId(actor) }, holds, [type]), type, approvalAuthorIds(type, row))
+  // Every step the user's role permits here, whatever the status: the card
+  // offers again from these after each click.
+  const steps = Object.entries(RECORD_STEP_PERMISSIONS[type])
+    .filter(([step, permission]) => allowedTo(actor, permission) && (step !== 'submit' || requester) && !(downstream && step === 'create_po') && !(ownRecord && (step === 'approve' || step === 'reject')))
+    .map(([step]) => step)
+  const lines = array(row.lines)
+  const sourcing = type === 'purchase_request' && steps.includes('create_po')
+  // What createPurchaseOrdersFromPurchaseRequest refuses (DIRECT_PO_NOT_ALLOWED).
+  const poBlocked = sourcing && (!lines.length || lines.some((line) => ['supplierId', 'currency', 'targetWarehouseId'].some((field) => !text(metaOf(line)[field])))) ? 'lines_incomplete' : null
+  const actions = recordActionsNow({ type, status, allowed: steps, poBlocked })
+  if (!actions.length) return nothingToOffer(type, status, ref.label, { steps: Object.keys(RECORD_STEP_PERMISSIONS[type]).filter((step) => allowedTo(actor, RECORD_STEP_PERMISSIONS[type][step])), downstream, poBlocked, ownRecord })
+  const suppliers = [...new Set([text(row.supplierName), ...lines.map((line) => text(metaOf(line).supplierSnapshot?.supplierName))].filter(Boolean))].slice(0, 3).map((name) => name.slice(0, 200))
+  const amount = decimalOf(row.amount)
+  const currency = currencyCode(text(row.currency).toUpperCase())
+  const version = type === 'purchase_order' ? Number(row.version ?? 0) : Number(metaOf(row).version ?? 0)
+  const record = {
+    ref,
+    type,
+    status,
+    version: Number.isInteger(version) && version >= 0 ? version : 0,
+    suppliers,
+    lines: lines.slice(0, RECORD_LINES_SHOWN).map((line) => ({
+      sku: text(line.sku).slice(0, 120) || null,
+      name: text(line.itemName).slice(0, 200),
+      quantity: decimalOf(type === 'purchase_order' ? line.orderedQuantity : line.quantity),
+      unit: text(line.unit).slice(0, 20) || null,
+    })),
+    lineCount: lines.length,
+    ...(amountsVisible && amount !== null && currency ? { amount: { amount, currency } } : {}),
+  }
+  return { record, allowed: steps, actions, ...(poBlocked ? { poBlocked } : {}) }
+}
+
+// Several records of one type in one card ("approve them all"): the step that
+// comes next for the first of them, on every one that admits it. Those that do
+// not are named to the model with why, and are not in the card. Sales orders
+// keep their own cards, one below the other; an invoice or an RFQ is one at a
+// time, since each holds more than a click.
+// What a refusal says of the record, without what it tells the model to do.
+const whyNot = ({ error }) => text(error.message).split(/(?<=\.)\s+/).filter((sentence) => !/^(?:Say|Give)\b|do not show a card/.test(sentence)).join(' ') || text(error.message)
+
+async function severalRecords(ctx, source, refs) {
+  const [{ type }] = refs
+  const leftOut = (failed) => (failed.length ? { note: `Not in the card, say so: ${failed.map((row) => row.why).join(' ')}` } : {})
+  if (type === 'sales_order') {
+    const built = []
+    for (const ref of refs) built.push({ ref, made: await salesOrderActions(ctx, ref) })
+    const shown = built.filter((row) => !row.made.error)
+    if (!shown.length) return built[0].made
+    const [first, ...more] = shown.map((row) => row.made.props)
+    return { ...part('sales_order_actions', { ...first, ...(more.length ? { more } : {}) }, shown.flatMap((row) => row.made.refs)), ...leftOut(built.filter((row) => row.made.error).map((row) => ({ why: whyNot(row.made) }))) }
+  }
+  if (OWN_CARDS[type]) return fail('one_at_a_time', 'Each of these has a card of its own: call offer_record_actions once for each, without more.')
+  const rows = []
+  for (const ref of refs) rows.push({ ref, offered: await recordOffer(ctx, ref) })
+  const open = rows.filter((row) => !row.offered.error)
+  const step = open.flatMap((row) => row.offered.actions).find((action) => BATCH_RECORD_ACTIONS.includes(action))
+  if (!step) return rows[0].offered
+  const ready = open.filter((row) => row.offered.actions.includes(step))
+  const failed = rows.filter((row) => !ready.includes(row)).map((row) => ({ why: row.offered.error ? whyNot(row.offered) : `${row.ref.label} is ${row.offered.record.status.replace(/_/g, ' ')}, so its next step is another one.` }))
+  const cardId = `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`
+  const built = ready.length === 1
+    ? part('record_actions', { cardId, source: source.id, ...ready[0].offered }, [ready[0].ref])
+    : part('record_batch', { cardId, source: source.id, action: step, records: ready.map((row) => row.offered.record) }, ready.map((row) => row.ref))
+  return built.error ? built : { ...built, ...leftOut(failed) }
+}
+
 const offerRecordActions = defineUiTool({
   name: 'offer_record_actions',
-  description: 'Show a card with the steps this user may take now on one purchase request, purchase order, sales order, supplier or customer invoice from a data tool result of this answer (source and its ref). For an RFQ: its invitation to copy, its quotes and its order.',
+  description: 'Show a card with the steps this user may take now on a purchase request, purchase order, sales order, supplier or customer invoice, or an RFQ (its invitation to copy, quotes and order). For several ("approve them all"), one call with the others in more.',
   inputSchema: {
     type: 'object',
     properties: {
-      source: { ...sourceParam, description: 'The source of a data tool result of this answer that holds the record, for example list_purchase_requests#1.' },
+      source: { ...sourceParam, description: 'This answer\'s data result that holds it: list_purchase_requests#1.' },
       ref: refParam,
+      more: { type: 'array', maxItems: RECORD_BATCH_MAX - 1, items: { type: 'string' }, description: 'Ids of the others, same type and source' },
+      reason: { type: 'string', description: 'The user\'s reason to reject' },
     },
     required: ['source', 'ref'],
     additionalProperties: false,
@@ -1698,64 +1789,17 @@ const offerRecordActions = defineUiTool({
     if (found.error) return found
     const [{ ref }] = found.picked
     if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
+    const others = [...new Set(array(input.more).map(text))].filter((id) => id && id !== ref.id)
+    if (others.length) {
+      const more = pickRefs(source, others.map((id) => ({ type: ref.type, id })), input.source)
+      if (more.error) return more
+      return severalRecords(ctx, source, [ref, ...more.picked.map((holder) => holder.ref)])
+    }
     if (card) return card.show(ctx, ref)
-    let stored
-    try {
-      stored = await storedActionRecord(ctx, ref)
-    } catch {
-      return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
-    }
-    if (!stored) return fail('record_unavailable', `${ref.label} is not a record of this workspace the user can act on. Say so; do not show a card.`)
-    const { row, downstream } = stored
-    const type = ref.type
-    const status = fold(row.status)
-    if (!isCode(status)) return fail('record_unavailable', `${ref.label} has no status the card can read; link it instead.`)
-    const amountsVisible = Boolean(aiSkillVisibility(actor).amounts.purchase_order_amounts)
-    const requester = type === 'purchase_request' && text(row.requester) === actorUserId(actor)
-    // Approve and Reject are not offered on the user's own request or order
-    // while someone else may approve it: the approval would refuse them
-    // (design audit C4; self-approval.mjs).
-    const holds = (permission) => allowedTo(actor, permission)
-    const ownRecord = holds(RECORD_STEP_PERMISSIONS[type].approve) && !mayApprove(await approverStanding(ctx.prisma, { tenantId: ctx.tenantId, userId: actorUserId(actor) }, holds, [type]), type, approvalAuthorIds(type, row))
-    // Every step the user's role permits here, whatever the status: the card
-    // offers again from these after each click.
-    const steps = Object.entries(RECORD_STEP_PERMISSIONS[type])
-      .filter(([step, permission]) => allowedTo(actor, permission) && (step !== 'submit' || requester) && !(downstream && step === 'create_po') && !(ownRecord && (step === 'approve' || step === 'reject')))
-      .map(([step]) => step)
-    const lines = array(row.lines)
-    const sourcing = type === 'purchase_request' && steps.includes('create_po')
-    // What createPurchaseOrdersFromPurchaseRequest refuses (DIRECT_PO_NOT_ALLOWED).
-    const poBlocked = sourcing && (!lines.length || lines.some((line) => ['supplierId', 'currency', 'targetWarehouseId'].some((field) => !text(metaOf(line)[field])))) ? 'lines_incomplete' : null
-    const actions = recordActionsNow({ type, status, allowed: steps, poBlocked })
-    if (!actions.length) return nothingToOffer(type, status, ref.label, { steps: Object.keys(RECORD_STEP_PERMISSIONS[type]).filter((step) => allowedTo(actor, RECORD_STEP_PERMISSIONS[type][step])), downstream, poBlocked, ownRecord })
-    const suppliers = [...new Set([text(row.supplierName), ...lines.map((line) => text(metaOf(line).supplierSnapshot?.supplierName))].filter(Boolean))].slice(0, 3).map((name) => name.slice(0, 200))
-    const amount = decimalOf(row.amount)
-    const currency = currencyCode(text(row.currency).toUpperCase())
-    const version = type === 'purchase_order' ? Number(row.version ?? 0) : Number(metaOf(row).version ?? 0)
-    const record = {
-      ref,
-      type,
-      status,
-      version: Number.isInteger(version) && version >= 0 ? version : 0,
-      suppliers,
-      lines: lines.slice(0, RECORD_LINES_SHOWN).map((line) => ({
-        sku: text(line.sku).slice(0, 120) || null,
-        name: text(line.itemName).slice(0, 200),
-        quantity: decimalOf(type === 'purchase_order' ? line.orderedQuantity : line.quantity),
-        unit: text(line.unit).slice(0, 20) || null,
-      })),
-      lineCount: lines.length,
-      ...(amountsVisible && amount !== null && currency ? { amount: { amount, currency } } : {}),
-    }
-    const props = {
-      cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`,
-      source: source.id,
-      record,
-      allowed: steps,
-      actions,
-      ...(poBlocked ? { poBlocked } : {}),
-    }
-    return part('record_actions', props, [ref])
+    const offered = await recordOffer(ctx, ref)
+    if (offered.error) return offered
+    const reason = offered.actions.includes('reject') ? text(input.reason).slice(0, 500) : ''
+    return part('record_actions', { cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`, source: source.id, ...offered, ...(reason ? { reason } : {}) }, [ref])
   },
 })
 
@@ -1864,8 +1908,6 @@ const suggestOrderChange = defineUiTool({
     if (promisedDate && !isDay(promisedDate)) return fail('invalid_input', 'promisedDate must be a real day, YYYY-MM-DD.')
     const words = userWords(ctx.userText)
     const calculated = new Set((ctx.results instanceof Map ? [...ctx.results.values()] : []).filter((entry) => entry?.tool === 'calculate').map((entry) => decimalOf(entry.output?.result)))
-    const made = lines.flatMap(({ sku, quantity, unitPrice }) => [quantity || undefined, unitPrice].filter((value) => isNumber(value) && !words.number(value) && !calculated.has(value)).map((value) => `${value} for ${sku}`))
-    if (made.length) return fail('not_typed', `${made.join(', ')}: not a value the user typed or a calculate result. Use calculate for a difference ("10 more"), or ask the user; never choose one.`)
     if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order" in the ⋯ menu.')
     let change
     try {
@@ -1875,6 +1917,10 @@ const suggestOrderChange = defineUiTool({
       return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order" in the ⋯ menu.')
     }
     const pair = (value) => (value ? { from: decimalOf(value.from), to: decimalOf(value.to) } : null)
+    // Only what would change is checked: a value passed as the order has it
+    // (its own price beside a new quantity, 2026-12-31) changes nothing.
+    const made = change.lines.flatMap((line) => [pair(line.quantity)?.to || null, pair(line.unitPrice)?.to ?? null].filter((value) => value !== null && !words.number(value) && !calculated.has(value)).map((value) => `${value} for ${text(line.sku) || text(line.name)}`))
+    if (made.length) return fail('not_typed', `${made.join(', ')}: not a value the user typed or a calculate result. Use calculate for a difference ("10 more"), or ask the user; never choose one.`)
     const purchase = change.type === 'purchase_order'
     if (!purchase && !capabilityForEnvironment('sales-order-lifecycle', ctx.env || process.env)?.enabled) return fail('cannot_change', 'Changing sales orders is switched off in this workspace. Say so; do not show a card.')
     if (purchase && change.lines.some((line) => line.unitPrice) && !aiSkillVisibility(actor).amounts.purchase_order_amounts) return fail('not_allowed', 'This user\'s role cannot see purchase prices, so it cannot change them. Say so.')

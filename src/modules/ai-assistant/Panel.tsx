@@ -525,9 +525,10 @@ export default function FloatingAiAssistant({
 
   // Each step taken in a record or order change card, reported once, with the next question.
   function recordActionReceipt(cardId: string, receipt: CardReceipt) {
-    const fresh = receipt.steps.filter((step) => !reportedActionsRef.current.has(step.actionId));
+    const taken = ("batch" in receipt ? receipt.batch : [receipt]).flatMap((row) => row.steps.map((step) => ({ actionId: step.actionId, type: row.type, id: row.id, action: step.action })));
+    const fresh = taken.filter((step) => !reportedActionsRef.current.has(step.actionId));
     for (const step of fresh) reportedActionsRef.current.add(step.actionId);
-    if (fresh.length) pendingFormResultsRef.current = [...pendingFormResultsRef.current, ...fresh.map((step) => ({ actionId: step.actionId, type: receipt.type, id: receipt.id, action: step.action }))];
+    if (fresh.length) pendingFormResultsRef.current = [...pendingFormResultsRef.current, ...fresh];
     setActionReceipts((current) => ({ ...current, [cardId]: receipt }));
   }
 

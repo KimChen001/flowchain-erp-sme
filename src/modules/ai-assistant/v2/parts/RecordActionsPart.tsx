@@ -113,7 +113,7 @@ export function cardActions(props: RecordActionsProps, state: RecordState, sourc
 }
 
 // "300 pcs of LDM-002", or "3 lines".
-function linesText(record: ActionRecord, copy: PartCopy) {
+export function linesText(record: ActionRecord, copy: PartCopy) {
   const [line] = record.lines;
   if (record.lineCount === 1 && line) {
     const what = line.sku || line.name;
@@ -161,8 +161,10 @@ export function RecordActionsPart({ props, language, onNavigate, receipt = null,
   const [state, setState] = useState<RecordState>({ status: receipt?.status || record.status, version: receipt?.version ?? record.version });
   const [steps, setSteps] = useState<RecordActionStep[]>(receipt?.steps || []);
   const [sourced, setSourced] = useState(Boolean(receipt?.sourced) || (receipt?.steps || []).some((step) => SOURCING.includes(step.action)));
-  const [confirming, setConfirming] = useState<RecordActionCode | null>(initialConfirm && CONFIRMED_RECORD_ACTIONS.includes(initialConfirm) ? initialConfirm : null);
-  const [reason, setReason] = useState("");
+  // With the user's own reason for rejecting, the card opens on that step, filled in.
+  const asked = props.reason && !receipt && props.actions.includes("reject") ? "reject" : initialConfirm;
+  const [confirming, setConfirming] = useState<RecordActionCode | null>(asked && CONFIRMED_RECORD_ACTIONS.includes(asked) ? asked : null);
+  const [reason, setReason] = useState(asked === "reject" ? props.reason || "" : "");
   const [busy, setBusy] = useState(false);
   // Set at once on a click, so a second click before the card redraws takes nothing.
   const busyRef = useRef(false);

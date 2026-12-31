@@ -22,6 +22,9 @@ async function loadClient() {
     import { renderToStaticMarkup } from 'react-dom/server'
     import { AnswerParts } from './src/modules/ai-assistant/v2/parts/AnswerParts.tsx'
     import { StreamingText } from './src/modules/ai-assistant/v2/parts/StreamingText.tsx'
+    import { RecordBatchPart, batchTotal } from './src/modules/ai-assistant/v2/parts/RecordBatchPart.tsx'
+    export { batchTotal }
+    export const recordBatch = (props) => renderToStaticMarkup(createElement(RecordBatchPart, { onNavigate: navigate, ...props }))
     import { PurchaseRequestFormPart, addedFormRow, createFormRequest, draftRequestBody, initialFormLines, newSupplierLinkBody, newSupplierOption, supplierNamesLinked } from './src/modules/ai-assistant/v2/parts/PurchaseRequestFormPart.tsx'
     const navigate = () => {}
     export const text = (props) => renderToStaticMarkup(createElement(StreamingText, { onNavigate: navigate, ...props }))
@@ -146,7 +149,7 @@ test('the protocol accepts the design example and every event type, and lists th
     assert.ok(result.success, `${line.slice(0, 60)}: ${result.success ? '' : JSON.stringify(result.error.issues)}`)
   }
   assert.deepEqual([...STREAM_EVENT_TYPES], ['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions', 'rfq_actions'])
+  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'record_batch', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions', 'rfq_actions'])
   const envelope = { v: 2, seq: 3 }
   for (const event of [
     { ...envelope, type: 'flag', partId: 'p1', spans: [{ text: '600', kind: 'number', reason: 'not_in_tool_results' }] },
@@ -974,6 +977,45 @@ test('the record card passes the protocol, and never offers a step the user is n
   assert.ok(!safeParsePartProps('record_actions', cardProps({ actions: [] })).success)
   assert.ok(!safeParsePartProps('record_actions', cardProps({ record: cardRecord({ type: 'supplier_invoice' }) })).success)
   assert.ok(!safeParsePartProps('record_actions', cardProps({ path: { recommendation: 'manual_review', reasons: [] } })).success)
+})
+
+test('a card of several records takes one step on those ticked, after one confirming question with their total', async () => {
+  const client = await loadClient()
+  const two = [cardRecord(), cardRecord({ ref: ref('purchase_request', 'PR-0240'), version: 1, amount: { amount: 19.6, currency: 'USD' } })]
+  const props = (over = {}) => ({ cardId: CARD, source: 'toolu_01', action: 'approve', records: two, ...over })
+  assert.ok(safeParsePartProps('record_batch', props()).success)
+  assert.ok(!safeParsePartProps('record_batch', props({ action: 'reject' })).success, 'a rejection has a reason of its own')
+  assert.ok(!safeParsePartProps('record_batch', props({ records: [two[0]] })).success)
+  assert.ok(!safeParsePartProps('record_batch', props({ records: [two[0], two[0]] })).success)
+  assert.ok(!safeParsePartProps('record_batch', props({ records: [two[0], cardRecord({ ref: ref('purchase_order', 'PO-1'), type: 'purchase_order' })] })).success)
+
+  const idle = client.recordBatch({ props: props(), language: 'en-US' })
+  assert.equal(count(idle, /data-testid="ai-v2-batch-row"/g), 2)
+  assert.equal(count(idle, /type="checkbox"[^>]*checked=""/g), 2)
+  assert.match(idle, /Requests waiting for your approval/)
+  assert.match(idle, /data-testid="ai-v2-batch-button"[^>]*>Approve 2</)
+  assert.doesNotMatch(idle, /ai-v2-batch-confirm"/)
+  assert.match(client.recordBatch({ props: props(), language: 'en-US', initialConfirm: true }), /Approve the 2 ticked, [^<]*1,219\.60 in total\?/)
+  assert.match(client.recordBatch({ props: props({ action: 'create_po' }), language: 'zh-CN' }), /把 2 张转成采购订单/)
+  // No total across currencies, or when this role sees no amounts.
+  assert.equal(client.batchTotal([two[0], cardRecord({ amount: { amount: 5, currency: 'EUR' } })]), null)
+  assert.equal(client.batchTotal([two[0], cardRecord({ amount: undefined })]), null)
+
+  // What it did stays on its line, with the order it made; the rest can still go.
+  const receipt = { batch: [{ type: 'purchase_request', id: 'PR-0231', status: 'converted', version: 4, steps: [{ actionId: `${CARD}:r0:create_po:v3`, action: 'create_po', created: [ref('purchase_order', 'PO-0301')] }] }] }
+  const after = client.answer({ parts: [ui('p2', 'record_batch', props({ action: 'create_po' }), two.map((record) => record.ref))], language: 'en-US', actionReceipts: { p2: receipt } })
+  assert.match(after, /data-record="PR-0231" data-done="true"[^]*data-business-id="PO-0301"/)
+  assert.match(after, /data-testid="ai-v2-batch-button"[^>]*>Turn 1 into purchase orders</)
+})
+
+test('a rejection with the user\'s own reason opens on its confirming question, filled in', async () => {
+  const client = await loadClient()
+  const props = cardProps({ reason: 'we have enough' })
+  assert.ok(safeParsePartProps('record_actions', props).success)
+  const markup = client.recordCard({ props, language: 'en-US' })
+  assert.match(markup, /data-testid="ai-v2-record-confirm" data-action="reject"/)
+  assert.match(markup, /<textarea[^>]*>we have enough<\/textarea>/)
+  assert.doesNotMatch(markup, /data-testid="ai-v2-record-confirm-button"[^>]*disabled=""/)
 })
 
 test('the record card shows each step as a button, and a step past submitting asks a second, inline Confirm that says what will happen', async () => {

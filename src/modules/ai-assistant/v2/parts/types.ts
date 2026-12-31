@@ -183,7 +183,11 @@ export type RecordActionsProps = {
   actions: RecordActionCode[];
   path?: RecordPath;
   poBlocked?: "lines_incomplete";
+  // What the user said a rejection is for: the card opens on it.
+  reason?: string;
 };
+// One step on several records of one type, taken together (record_batch).
+export type RecordBatchProps = { cardId: string; source?: string; action: RecordActionCode; records: ActionRecord[] };
 // What a card's clicks did: each step taken, with the records it created,
 // and the record as it now stands. type and id say which record, for the
 // next question's report.
@@ -205,7 +209,9 @@ export type OrderChangeProps = { cardId: string; ref: PartRef; party: string | n
 // What the user saved from it: waits when the change needs an approval first.
 export type OrderChangeReceipt = { type: "purchase_order" | "sales_order"; id: string; waits: boolean; steps: { actionId: string; action: "change_order" }[] };
 // The receipts of the cards whose steps the server checks by their audit row.
-export type CardReceipt = RecordActionReceipt | OrderChangeReceipt;
+// What a card of several records did: a receipt for each it took the step on.
+export type RecordBatchReceipt = { batch: RecordActionReceipt[] };
+export type CardReceipt = RecordActionReceipt | OrderChangeReceipt | RecordBatchReceipt;
 
 // The invitation card (rfq_invitations): what an RFQ asks for and the
 // suppliers asked who have not quoted.
@@ -231,7 +237,7 @@ export type InvoiceActionsProps = { ref: PartRef; steps: InvoiceStepCode[] };
 
 // The sales order card (sales_order_actions), in the same way.
 export type SalesOrderStepCode = "confirm" | "reserve" | "ship" | "post";
-export type SalesOrderActionsProps = { ref: PartRef; steps: SalesOrderStepCode[] };
+export type SalesOrderActionsProps = { ref: PartRef; steps: SalesOrderStepCode[]; more?: { ref: PartRef; steps: SalesOrderStepCode[] }[] };
 
 // What one row of a setup card came to: the record it created (an item also
 // with its supplier link, when it has a supplier), or why it failed.

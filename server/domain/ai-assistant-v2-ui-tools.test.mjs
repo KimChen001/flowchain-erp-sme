@@ -996,6 +996,29 @@ test('the record card steps follow the commands\' own status rules', () => {
   assert.deepEqual(recordActionsNow({ type: 'purchase_request', status: 'approved', allowed: ['create_po'], poBlocked: 'lines_incomplete' }), [])
 })
 
+// Whole jobs 2026-12-31: "approve them all" came as one card and a list to do elsewhere.
+test('several records of one type come in one card with the step they share; the others are named', async () => {
+  const requests = { 'PR-0231': storedRequest('PR-0231', 'submitted'), 'PR-0234': storedRequest('PR-0234', 'approved'), 'PR-0241': storedRequest('PR-0241', 'submitted') }
+  const admin = await recordCard({ requests, orders: {} })
+  const offer = (id, more, over = {}) => tool('offer_record_actions').build({ source: 'list_purchase_requests#1', ref: { type: 'purchase_request', id }, more, ...over }, admin.ctx)
+  const built = await offer('PR-0231', ['PR-0241', 'PR-0234'])
+  const props = assertPart(built, 'record_batch')
+  assert.equal(props.action, 'approve')
+  assert.deepEqual(props.records.map((record) => [record.ref.id, record.status]), [['PR-0231', 'submitted'], ['PR-0241', 'submitted']])
+  assert.match(built.note, /^Not in the card, say so: PR-0234 is approved, so its next step is another one\.$/)
+  // One left that admits it: its own card.
+  requests['PR-0241'].status = 'converted'
+  const single = await offer('PR-0234', ['PR-0241'])
+  assert.deepEqual(assertPart(single, 'record_actions').actions, ['create_po'])
+  assert.match(single.note, /PR-0241 is converted/)
+  assert.doesNotMatch(single.note, /do not show a card/)
+  // A record no result holds is refused, as the one record is.
+  assertError(await offer('PR-0231', ['PR-9999']), 'foreign_ref')
+  // The reason goes with a rejection only.
+  assert.equal(assertPart(await offer('PR-0231', [], { reason: 'we have enough' }), 'record_actions').reason, 'we have enough')
+  assert.ok(!('reason' in assertPart(await offer('PR-0234', [], { reason: 'we have enough' }), 'record_actions')))
+})
+
 // Design audit L1-01 (batch A7): an RFQ cannot yet become a purchase order, so
 // the card never offers or recommends one, whatever the request's amount or
 // suppliers, and an older card that still lists it does not draw it.
@@ -1517,6 +1540,8 @@ test('the order change card takes only values the user typed or calculate gave, 
   assert.equal(assertPart(await made.ws.build('suggest_order_change', { order: 'PO-202612-0003', ...lines(50) }), 'order_change').lines[0].quantity.to, 50)
   const typed = (input, extra = {}) => changeCard({ userText: 'LDM-001 40 50 5 0 -5 2 lines', input, ...extra }).then(({ built }) => built)
   assertError(await typed(lines(50, { unitPrice: 4.75 })), 'not_typed')
+  // The price as the order has it changes nothing, so it needs no words (2026-12-31).
+  assert.equal(assertPart((await changeCard({ userText: 'LDM-001 on PO-202612-0003 to 50', input: lines(50, { unitPrice: 5 }) })).built, 'order_change').lines[0].unitPrice, null)
   for (const input of [{ lines: [{ sku: 'LDM-001' }] }, lines(-5), { lines: [{ sku: 'LDM-001', quantity: 5 }, { sku: 'ldm-001', quantity: 50 }] }, { lines: [{ sku: '', quantity: 5 }] }, { lines: Array.from({ length: 11 }, (_, index) => ({ sku: `S-${index}`, quantity: 5 })) }, { ...lines(50), promisedDate: '2027-02-30' }]) assertError(await typed(input), 'invalid_input')
   // What the save would refuse is said, not offered: unchanged, no change at all, a draft, no such order.
   for (const [input, order] of [[lines(40)], [{ lines: [] }], [lines(50), { status: 'draft' }], [{ order: 'PO-404', ...lines(50) }]]) assertError(await typed(input, { order }), 'cannot_change')
