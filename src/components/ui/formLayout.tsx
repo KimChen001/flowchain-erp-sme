@@ -116,11 +116,16 @@ export const invalidProps = (errorId: string, error?: string | null) =>
 // After a refused save: focus the first field with a message, inside `root`
 // (the form) when given, and bring it to the middle of the window so the
 // action bar does not cover it. Runs after React has drawn the messages.
-export function focusFirstInvalid(root?: HTMLElement | null) {
+// The next frame can come before the messages are drawn (a slow machine), so it
+// looks again for a few frames.
+export function focusFirstInvalid(root?: HTMLElement | null, frames = 20) {
   requestAnimationFrame(() => {
     const scope: ParentNode = root || document;
     const field = scope.querySelector<HTMLElement>('[aria-invalid="true"]');
-    if (!field) return;
+    if (!field) {
+      if (frames > 1) focusFirstInvalid(root, frames - 1);
+      return;
+    }
     field.focus({ preventScroll: true });
     field.scrollIntoView({ block: "center" });
   });
