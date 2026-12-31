@@ -312,3 +312,53 @@ test("Not now sets a card aside until its day, and Reopen brings it back", async
   await aside.getByRole("button", { name: "Reopen" }).click();
   await expect(card).toContainText("Back again");
 });
+
+// A late order's follow-up opens on the order's own page: the same prepared
+// message as on Today, already open; done here, it is set aside on Today too.
+test("a late order's page opens its follow-up in place, copies it, and takes it again", async ({ page }) => {
+  const headers = await signIn(page);
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => { (window as any).__copied = text; } } });
+  });
+  const read = async (): Promise<Overview> => (await page.request.get("/api/home/overview", { headers })).json();
+  const late = (await read()).decisions.waiting?.find((entry) => entry.key.startsWith("purchase_order_overdue:") && entry.draft?.type === "supplier_follow_up");
+  expect(late, "the walkthrough has a late order to chase").toBeTruthy();
+  const order = late!.row;
+
+  await page.goto(order.href);
+  await expect(page.getByTestId("record-decision")).toHaveCount(0);
+  await page.getByTestId("po-late-follow-up").click();
+  const panel = page.getByTestId("record-decision");
+  // The message is there at once, and nothing left the page.
+  await expect(panel.getByTestId("decision-follow-up-text")).toHaveValue(new RegExp(order.label));
+  expect(new URL(page.url()).pathname).toBe(order.href);
+  await expect(panel.getByRole("link", { name: order.label })).toHaveCount(0);
+  // English apart from the choice of the message's language.
+  expect((await panel.innerText()).replace("中文", "")).not.toMatch(CJK);
+
+  // A new promised date is given in the page's own form.
+  await panel.getByTestId("decision-record-date").click();
+  await expect(page.getByTestId("po-promise-table")).toBeVisible();
+
+  await panel.getByTestId("decision-primary").click();
+  await expect(page.getByTestId("record-decision-settled")).toContainText("Followed up on");
+  expect(await page.evaluate(() => (window as any).__copied)).toContain(order.label);
+  expect((await read()).decisions.setAside?.some((entry) => entry.key === late!.key)).toBe(true);
+
+  // Again: the message is back, and the order waits on Today as before.
+  await page.getByTestId("record-decision-again").click();
+  await expect(panel.getByTestId("decision-follow-up-text")).toBeVisible();
+  expect((await read()).decisions.waiting?.some((entry) => entry.key === late!.key)).toBe(true);
+  await page.getByTestId("record-decision-close").click();
+  await expect(panel).toHaveCount(0);
+
+  // On a phone and in Chinese, nothing runs over the edge.
+  await signIn(page, "zh-CN");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(order.href);
+  await page.getByTestId("po-late-follow-up").click();
+  await expect(panel.getByRole("heading", { name: "催供应商" })).toBeVisible();
+  await expect(panel.getByTestId("decision-primary")).toHaveText("复制催货信息");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  if (process.env.FOLLOW_UP_SHOT) await page.screenshot({ path: process.env.FOLLOW_UP_SHOT, fullPage: true });
+});

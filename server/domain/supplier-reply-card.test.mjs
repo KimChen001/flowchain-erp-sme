@@ -200,7 +200,8 @@ test('the paste box sits on a chased overdue item and on the order page; buttons
   // only an order the supplier has.
   assert.match(today, /entry\.row\.kind === "purchase_order_overdue" && \(entry\.decision === "chased" \|\| Boolean\(entry\.chasedOn\)\) && !entry\.row\.detail\?\.notIssued;/)
   assert.match(today, /\{takesSupplierReply\(entry\) \? <SupplierReplies orderId=\{entry\.row\.recordId\} entry="today" onRecorded=\{onChanged\} \/> : null\}/)
-  assert.match(today, /\{takesSupplierReply\(entry\) \? <div className="pb-2"><SupplierReplies orderId=\{row\.recordId\} entry="today" onRecorded=\{onChanged\} \/><\/div> : null\}/)
+  // Not in the follow-up opened on the order's page, which has its own box.
+  assert.match(today, /\{!onPage && takesSupplierReply\(entry\) \? <div className="pb-2"><SupplierReplies orderId=\{row\.recordId\} entry="today" onRecorded=\{onChanged\} \/><\/div> : null\}/)
   const page = read('src/modules/purchasing/Page.tsx')
   assert.match(page, /<SupplierReplies orderId=\{selectedPO\.po\} orderStatus=\{String\(selectedPO\.status \|\| ""\)\} entry="order" onRecorded=\{loadWorkbench\} \/>/)
   // The promised dates are read again after a recording changes the order.

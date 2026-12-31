@@ -32,7 +32,9 @@ const COPY: Record<string, [string, string]> = {
   allSame: ["All {n} lines are promised for {date}, as first promised.", "全部 {n} 行承诺交期均为 {date}，与原始承诺一致。"],
 };
 
-export function PurchaseOrderPromiseDates({ poId, onChanged }: { poId: string; onChanged?: () => void }) {
+// asked: counts up when another part of the page asks for a new date: the card
+// opens, with the form ready when one line is still to come.
+export function PurchaseOrderPromiseDates({ poId, asked = 0, onChanged }: { poId: string; asked?: number; onChanged?: () => void }) {
   const { language, locale, timezone } = useI18n();
   const tr = (key: string) => COPY[key][language === "en-US" ? 0 : 1];
   const day = useMemo(() => { const format = new Intl.DateTimeFormat(locale, { timeZone: "UTC", year: "numeric", month: "short", day: "numeric" }); return (value: string | null) => (value ? format.format(new Date(`${value.slice(0, 10)}T12:00:00Z`)) : "—"); }, [locale]);
@@ -48,6 +50,15 @@ export function PurchaseOrderPromiseDates({ poId, onChanged }: { poId: string; o
   useEffect(() => {
     readAuthorizationContext().then((context) => setCanRevise((context.effectivePermissions || []).includes("procurement.purchase_order.revise"))).catch(() => setCanRevise(false));
   }, []);
+  const [answered, setAnswered] = useState(asked);
+  useEffect(() => {
+    if (!po || asked === answered) return;
+    setAnswered(asked);
+    setExpanded(true);
+    const coming = po.lines.filter((line) => !line.closedAt && Number(line.receivedQuantity || 0) < Number(line.orderedQuantity || 0));
+    if (coming.length === 1 && canRevise && REVISABLE.has(po.status)) setForm({ lineId: coming[0].id, date: coming[0].promisedDate || "", reason: "" });
+    window.requestAnimationFrame(() => document.getElementById("po-promise-dates")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, [asked, answered, po, canRevise]);
   if (!po || !po.lines.length) return null;
   const revisable = canRevise && REVISABLE.has(po.status);
   // While every line keeps the date first promised, the card is one line and
@@ -76,6 +87,8 @@ export function PurchaseOrderPromiseDates({ poId, onChanged }: { poId: string; o
   return (
     <FoldCard
       title={tr("title")}
+      id="po-promise-dates"
+      className="scroll-mt-20"
       data-testid="po-promise-dates"
       toggleTestId="po-promise-toggle"
       line={unchanged ? <span data-testid="po-promise-summary">{po.lines.length > 1 ? tr("allSame").replace("{n}", String(po.lines.length)).replace("{date}", day(firstDate)) : day(firstDate)}</span> : undefined}
