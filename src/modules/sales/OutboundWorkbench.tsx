@@ -1736,6 +1736,12 @@ function OrderDetail({ id }: { id: string }) {
         row.id === selectedReservationId &&
         row.allocatableQuantity !== "0.0000",
     );
+  // The lines with something still to reserve or to ship; one whose figure
+  // this person may not read stays.
+  const linesToDo = (forIntent: string) => (data?.lines || []).filter((line) => {
+    const left = forIntent === "shipment" ? line.remainingToFulfill : line.remainingToReserve;
+    return left == null || hasQuantity(left);
+  });
   function start(next: string) {
     setIntent(next);
     setCreatedShipmentNumber("");
@@ -1761,9 +1767,10 @@ function OrderDetail({ id }: { id: string }) {
         .then(setEditEntry)
         .catch((e) => setError(message(e)));
     }
-    // With only one order line, or one reservation to release, it is chosen.
-    if ((next === "reserve" || next === "shipment") && data?.lines.length === 1)
-      chooseLine(data.lines[0].id, next);
+    // With only one line left to do, or one reservation to release, it is chosen.
+    const left = linesToDo(next);
+    if ((next === "reserve" || next === "shipment") && left.length === 1)
+      chooseLine(left[0].id, next);
     if (next === "release" && data) {
       const open = data.reservations.filter((row) => hasQuantity(row.allocatableQuantity));
       if (open.length === 1) chooseReservation(open[0].id);
@@ -2040,6 +2047,8 @@ function OrderDetail({ id }: { id: string }) {
         },
       );
       if (postNext && result?.shipment?.id) {
+        // What was chosen here is saved: the window closes, so leaving asks nothing.
+        setIntent("");
         navigate(shipmentPath(result.shipment.id), POST_ON_ARRIVAL);
         return;
       }
@@ -2092,7 +2101,7 @@ function OrderDetail({ id }: { id: string }) {
     canReserve: Boolean(data.availableActions.canReserve) && openToReserve && !shippedInFull,
     canHold: Boolean(data.availableActions.canHold) && !shippedInFull,
   };
-  const lineOptions = data.lines,
+  const lineOptions = linesToDo(intent),
     reservationOptions = data.reservations.filter(
       (row) =>
         (!selectedLineId || row.salesOrderLineId === selectedLineId) &&

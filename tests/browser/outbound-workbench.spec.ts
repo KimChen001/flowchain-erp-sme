@@ -667,6 +667,66 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
   expect(cancelled.ok()).toBeTruthy();
 });
 
+// Something chosen in the window is saved by "Create and post", so leaving it
+// for the shipment asks nothing about losing it. A line with nothing left to
+// ship is not offered, and the only one left is chosen.
+test("a shipment for one line, changed in its window, is created and opens to be posted", async ({ page, request }) => {
+  const login = await request.post("/api/auth/login", { data: { email: "kim@example.com", name: "Kim", company: "Browser Company" } });
+  expect(login.ok()).toBeTruthy();
+  const session = await login.json();
+  await page.addInitScript(({ token, user }) => {
+    localStorage.setItem("flowchain:auth-token", token);
+    localStorage.setItem("flowchain:current-user", JSON.stringify(user));
+  }, session);
+  const headers = { Authorization: `Bearer ${session.token}` };
+  const created = await request.post("/api/sales/orders", {
+    headers,
+    data: {
+      customerId: "CUST-PW-ID",
+      currency: "USD",
+      idempotencyKey: "browser-ship-one-create",
+      lines: [
+        { itemId: "outbound-browser-item", quantity: "1", unitPrice: "5" },
+        { itemId: "outbound-browser-item", quantity: "2", unitPrice: "6" },
+      ],
+    },
+  });
+  expect(created.status()).toBe(201);
+  const { order } = await created.json();
+  const confirmed = await request.post(`/api/sales/orders/${encodeURIComponent(order.id)}/confirm`, {
+    headers,
+    data: { expectedOrderVersion: order.version, idempotencyKey: "browser-ship-one-confirm" },
+  });
+  expect(confirmed.ok()).toBeTruthy();
+  await page.goto(`/app/sales/orders/${encodeURIComponent(order.id)}`);
+  await page.getByTestId("open-reserve-all").click();
+  await page.getByTestId("confirm-reserve-all").click();
+  await expect(page.getByTestId("sales-order-step-reserved")).toHaveAttribute("data-status", "done");
+
+  const shipOne = async (choose?: number) => {
+    await expect(page.getByTestId("sales-order-progress")).toBeVisible();
+    const open = page.getByTestId("open-shipment-draft");
+    if (!(await open.isVisible())) await page.getByTestId("sales-order-more").click();
+    await open.click();
+    const line = page.locator("[role=dialog] select").first();
+    if (choose) await line.selectOption({ index: choose });
+    return line;
+  };
+  await shipOne(1);
+  await page.getByTestId("confirm-outbound-action-post").click();
+  await expect(page.getByTestId("shipment-workbench")).toBeVisible();
+  await expect(page.getByTestId("confirm-shipment-action")).toBeEnabled();
+  await page.getByTestId("confirm-shipment-action").click();
+  await expect(page.getByTestId("shipment-status")).toContainText(/Posted|已过账/);
+
+  // One line left: it is the only choice besides the empty one, and is chosen.
+  await page.goto(`/app/sales/orders/${encodeURIComponent(order.id)}`);
+  const line = await shipOne();
+  await expect(line.locator("option")).toHaveCount(2);
+  await expect(line.locator("option:checked")).toContainText(/(To ship|待发货) 2 /);
+  await expect(page.getByTestId("confirm-outbound-action-post")).toBeEnabled();
+});
+
 test("an order is copied to a new one: customer, items, quantities and prices, no date, nothing saved until asked", async ({ page, request }) => {
   const login = await request.post("/api/auth/login", { data: { email: "kim@example.com", name: "Kim", company: "Browser Company" } });
   const session = await login.json();
