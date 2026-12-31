@@ -144,13 +144,18 @@ test("a quote is chosen, awarded and ordered from the RFQ's card in the chat", a
   await card.getByTestId("ai-v2-rfq-orders").getByTestId("ai-record-chip").click();
   await expect(page).toHaveURL(/\/app\/procurement\/orders\//);
   // The order closed the RFQ: its page puts the chosen supplier first and says so.
+  // While its number is looked up, the order never goes by its internal id.
+  await page.route("**/api/procurement/document-numbers?**", async (route) => { await new Promise((resolve) => setTimeout(resolve, 1500)); await route.continue(); });
   await page.goto(`/app/procurement/rfq/${rfq.id}`);
+  await expect(page.getByTestId("rfq-purchase-order-link")).toHaveText("Purchase order PO-…");
   const states = page.getByTestId(/^rfq-participant-states-/);
   await expect(states.first()).toHaveAttribute("data-testid", "rfq-participant-states-LOCAL-DEMO-SUP-002");
   await expect(states.first()).toHaveText("Awarded");
   await expect(states.filter({ hasText: "Awarded" })).toHaveCount(1);
   await shot(page, "rfq-page-closed");
   // Its request names the RFQ and the order, and its history has the step.
+  await expect(page.getByTestId("rfq-purchase-order-link")).toHaveText(/PO-\d{6}-\d{4}$/);
+  await page.unroute("**/api/procurement/document-numbers?**");
   const order = await page.getByTestId("rfq-purchase-order-link").innerText();
   await page.getByTestId("canonical-rfq-detail").getByRole("link", { name: /PR-\d{6}-\d{4}/ }).click();
   const facts = page.getByTestId("pr-overview");
