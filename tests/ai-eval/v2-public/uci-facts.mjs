@@ -135,6 +135,20 @@ export function uciFacts(plan, { today = plan.seedDay } = {}) {
     return { shipped, days }
   }
 
+  // The suggested reorder point: what covered the lead time plus 7 days in 75
+  // of the last 90 stretches of that many days, the 90 days wrapping around
+  // (docs of the reorder list). None under 8 days with shipments.
+  const suggestedPoint = (row) => {
+    if (!row.daily || recentHistory(row).days < 8) return null
+    const cover = (plan.assumptions?.leadTimeDays ?? PUBLIC_DATA_WORKSPACE_ASSUMPTIONS.leadTimeDays) + 7
+    const perDay = Array.from({ length: DEMAND_WINDOW_DAYS }, (_, day) => {
+      const index = todayIndex - DEMAND_WINDOW_DAYS + day
+      return index >= 0 && index < plan.days ? Math.max(0, (Number(row.daily[index]) || 0) - unshippedFor(row.key, (line) => line.index === index)) : 0
+    })
+    const sums = perDay.map((_, start) => sum(Array.from({ length: cover }, (_, offset) => perDay[(start + offset) % DEMAND_WINDOW_DAYS]), (value) => value)).sort((left, right) => left - right)
+    return Math.ceil(sums[Math.ceil(DEMAND_WINDOW_DAYS * 5 / 6) - 1])
+  }
+
   // Late: issued, promised before today, not fully received.
   const late = open.filter((order) => order.promised < todayIndex).map((order) => ({
     supplier: suppliers.get(order.supplierKey)?.name,
@@ -351,6 +365,8 @@ export function uciFacts(plan, { today = plan.seedDay } = {}) {
     skus: plan.items.map((row) => row.sku),
     prices: Object.fromEntries(plan.items.map((row) => [row.sku, costOf(row)])),
     minimums: Object.fromEntries(plan.items.map((row) => [row.sku, row.minimumOrderQuantity])),
+    // The reorder point the reorder list suggests, by SKU (suggestedPoint).
+    suggestedPoints: Object.fromEntries(plan.items.map((row) => [row.sku, suggestedPoint(row)])),
     scene: plan.scene,
     holdingRate: UCI_HOLDING_RATE,
   }

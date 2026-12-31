@@ -40,6 +40,7 @@ test('list_sales_orders gives each line still to ship and reserved; a reserved o
   const result = (await runAiReadTool('list_sales_orders', {}, { facts, context })).result
   const byNumber = Object.fromEntries(result.rows.map((row) => [row.orderNumber, row]))
   assert.match(result.note, /stillToShip/)
+  assert.deepEqual(['SO-001', 'SO-002', 'SO-003'].map((number) => byNumber[number].toReserve), [35, 0, 0])
   assert.deepEqual(byNumber['SO-001'].lines, [{ sku: 'LDM-001', stillToShip: 35, reserved: 0, notShippedOrReserved: 35 }])
   // Reserved in full: nothing left to reserve, all of it still to ship.
   assert.deepEqual(byNumber['SO-002'].lines, [{ sku: 'LDM-001', stillToShip: 20, reserved: 20, notShippedOrReserved: 0 }])

@@ -75,17 +75,20 @@ export function buildUciJobCases(facts, { manager, buyer }) {
     expect: { cards: [{ component: 'order_change', with: [second.sku, `"to":${second.onOrder - 60}`] }] } })
 
   // Stock settings.
-  const low = facts.reorder.slice(0, 1).map((row) => row.sku)
-  if (low.length) add({ id: 'job-rop-one-zh', asUser: buyer, language: 'zh-CN', turns: [`把 ${low[0]} 的再订货点改成建议的`],
-    expect: { cards: [{ component: 'reorder_points', with: [low[0]] }] } })
+  // An item whose recorded point is well under the suggested one.
+  const low = facts.skus.map((sku) => ({ sku, recorded: facts.item(sku).reorderPoint, suggested: facts.suggestedPoints[sku] }))
+    .filter((row) => row.suggested > row.recorded * 1.3).sort((a, b) => a.suggested / a.recorded - b.suggested / b.recorded)[0]
+  if (low) add({ id: 'job-rop-one-zh', asUser: buyer, language: 'zh-CN', turns: [`把 ${low.sku} 的再订货点改成建议的`],
+    expect: { cards: [{ component: 'reorder_points', with: [low.sku, `"value":${low.suggested}`] }] } })
 
   // Customers.
   if (reserved.length) add({ id: 'job-ship-reserved-en', asUser: manager, language: 'en-US', turns: ['Ship the sales orders whose stock is already reserved'],
     expect: { records: { component: 'sales_order_actions', action: 'ship', atLeast: reserved.length } } })
   if (unreserved.length) add({ id: 'job-reserve-zh', asUser: manager, language: 'zh-CN', turns: ['还没锁库存的销售订单，都拿出来让我锁'],
     expect: { records: { component: 'sales_order_actions', action: 'reserve', atLeast: unreserved.length } } })
-  add({ id: 'job-remind-customer-zh', asUser: manager, language: 'zh-CN', turns: ['逾期最久的那张客户发票，帮我写个催款'],
-    expect: { records: { component: 'invoice_actions', action: 'remind', atLeast: 1 } } })
+  // A supplier told in one sentence.
+  add({ id: 'job-new-supplier-zh', asUser: manager, language: 'zh-CN', turns: ['新加一家供应商 Harbour Gifts，联系邮箱 orders@harbourgifts.example'],
+    expect: { cards: [{ component: 'setup_form', with: ['Harbour Gifts', 'orders@harbourgifts.example'] }] } })
 
   // A supplier invoice held on its price, and quotes to ask for.
   const held = facts.supplierInvoices?.differences?.[0]
@@ -95,6 +98,13 @@ export function buildUciJobCases(facts, { manager, buyer }) {
     expect: { cards: [{ anyOf: ['rfq_actions', 'rfq_invitations'], with: ['invit'] }] } })
   return cases
 }
+
+// The records a component's cards stand for: one each, several in one card of
+// a single step (record_batch), or a sales order card with more below it.
+const recordCards = (parts, component) => parts.flatMap(({ component: name, props }) => {
+  if (component === 'record_actions' && name === 'record_batch') return props.records.map((record) => ({ record, actions: [props.action] }))
+  return name === component ? [props, ...(props.more || [])] : []
+})
 
 // What a job's cards hold, for the scorer.
 export function scoreJob(answer, expect, { orders = [], today }) {
@@ -113,9 +123,7 @@ export function scoreJob(answer, expect, { orders = [], today }) {
   // offering the step asked for.
   if (expect.records) {
     const { component, action, skus, atLeast } = expect.records
-    const cards = parts.filter((part) => part.component === component || part.component === `${component}_list`)
-      .flatMap((part) => part.props?.records || part.props?.cards || [part.props])
-      .filter((props) => json(props?.actions || props?.steps).includes(`"${action}"`))
+    const cards = recordCards(parts, component).filter((props) => json(props?.actions || props?.steps).includes(`"${action}"`))
     const records = new Set(cards.map((props) => props?.record?.ref?.id || props?.ref?.id))
     if (skus) {
       const missing = skus.filter((sku) => !cards.some((props) => json(props).includes(`"${sku}"`)))
@@ -136,7 +144,7 @@ export function scoreJob(answer, expect, { orders = [], today }) {
   // "Create purchase order".
   if (expect.converts) {
     const keys = parts.filter((part) => part.component === 'decisions').flatMap((part) => part.props?.keys || []).filter((key) => key.startsWith('purchase_request_to_convert:'))
-    const cards = parts.filter((part) => /^record_actions/.test(part.component)).flatMap((part) => part.props?.records || [part.props]).filter((props) => json(props?.actions).includes('"create_po"'))
+    const cards = recordCards(parts, 'record_actions').filter((props) => json(props?.actions).includes('"create_po"'))
     const done = new Set([...keys.map((key) => key.split(':').slice(1).join(':')), ...cards.map((props) => props?.record?.ref?.id)])
     add('an order to create for each approved request', done.size >= expect.converts.length, `${done.size} of ${expect.converts.length}; shown: ${shown}`)
   }
