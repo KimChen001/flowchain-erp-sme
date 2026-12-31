@@ -80,7 +80,7 @@ import { useLivePreview } from "./useLivePreview";
 import { SALES_ORDER_CLOSE_REASONS } from "../../i18n/salesOrderCloseReasons";
 import { ListPager, usePagedRows } from "../procurement/listPaging";
 import { useBulkSteps } from "../../components/bulk/useBulkSteps";
-import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from "./salesOrderStatus";
+import { SALES_ORDER_STAGES, daysLateText, daysPast, owedOn, salesOrderDaysLate, salesOrderStage, salesOrderStageHint } from "./salesOrderStatus";
 import { nothingOwed, reserveAllPlan, salesOrderProgress, shipAllPlan, type ReserveAllPlan, type SalesProgressStep, type ShipAllLine } from "./outboundPlans";
 import { LoadingRecord, LoadingLines } from "../../components/ui/loading";
 import { ItemCell } from "../../components/business/ItemCell";
@@ -153,7 +153,7 @@ type Line = {
   version: number;
 };
 // A customer invoice on the order or shipment, for a reader who may read them.
-type InvoiceRef = { id: string; invoiceNumber: string; status: string; paymentStatus?: string | null; shipmentId: string };
+type InvoiceRef = { id: string; invoiceNumber: string; status: string; paymentStatus?: string | null; outstandingAmount?: string | null; dueDate?: string | null; shipmentId: string };
 type Balance = {
   id: string;
   warehouseId: string;
@@ -599,6 +599,8 @@ const LinesCard = ({ title, children }: { title: string; children: React.ReactNo
     {children}
   </section>
 );
+// "9 days late", in the red a late date has everywhere, on a line of its own.
+const LateText = ({ days, testId }: { days: number; testId?: string }) => <span className="block text-[11px] font-medium text-red-700" data-testid={testId}>{say(...daysLateText(days))}</span>;
 // One of the record's key facts in the header, as every record page shows
 // them (OverviewFieldGrid): a grey label over its value, with an optional note.
 // A link in a fact is a 36 px thumb target on a phone without moving its line.
@@ -783,7 +785,7 @@ const ORDER_LIST_PAGE_SIZE = 50;
 
 function OrderList() {
   const workspace = useWorkspaceCurrency();
-  const { locale } = useI18n();
+  const { locale, workspaceToday } = useI18n();
   const [params, setParams] = useSearchParams(),
     [data, setData] = useState<{
       orders: Order[];
@@ -1103,7 +1105,8 @@ function OrderList() {
             <tbody>
               {data?.orders.map((row, index) => {
                 const stage = salesOrderStage(row),
-                  hint = salesOrderStageHint(row, stage);
+                  hint = salesOrderStageHint(row, stage),
+                  late = salesOrderDaysLate(row, workspaceToday);
                 return (
                 <tr key={row.id} className={listRowClass} style={listRowStyle(index, data.orders.length)}>
                   <td className={`${tdNameClass} w-[40%] min-w-[156px] max-w-0`}>
@@ -1123,6 +1126,7 @@ function OrderList() {
                   <td className={`${tdNumericRightClass} font-semibold`} style={{ color: A.label }}>{amountCell(row)}</td>
                   <td className={tdNowrapClass} style={{ color: row.promisedDate ? A.label : A.sub }}>
                     {row.promisedDate ? formatCalendarDay(row.promisedDate, locale) : say("Not set", "未设置")}
+                    {late > 0 && <LateText days={late} testId={`sales-order-late-${row.id}`} />}
                   </td>
                   {/* What went out and what was billed, in words; colour only where someone has to look. */}
                   <td className={tdNowrapClass}>
@@ -1650,7 +1654,7 @@ function OrderDetail({ id }: { id: string }) {
   const warehouseName = useWarehouseNames();
   const place = usePlace();
   const stamp = useStamp();
-  const { locale, language, timezone } = useI18n();
+  const { locale, language, timezone, workspaceToday } = useI18n();
   const dialog = useConfirm();
   const [data, setData] = useState<Workbench | null>(null),
     [error, setError] = useState(""),
@@ -2300,8 +2304,9 @@ function OrderDetail({ id }: { id: string }) {
     stageHint = salesOrderStageHint(data.order, stage);
   // The order's steps (design audit L7-42), each with a short note.
   const billing = (invoices || []).filter((invoice) => !["draft", "cancelled", "void", "voided"].includes(invoice.status)),
-    unpaid = billing.filter((invoice) => !nothingOwed(invoice)).length,
-    postedShipments = data.shipments.filter((shipment) => shipment.postingStatus === "posted").length;
+    unpaid = billing.filter((invoice) => !nothingOwed(invoice)),
+    owed = owedOn(unpaid),
+    postedDays = data.shipments.filter((shipment) => shipment.postingStatus === "posted").map((shipment) => shipment.postedAt || "").sort();
   const progress = salesOrderProgress({ workflowStatus: data.order.workflowStatus, lines: data.lines, invoicing, invoices });
   const stepDone = (key: SalesProgressStep["key"]) => progress.find((step) => step.key === key)?.status === "done";
   // The day an imported order was placed is a calendar day, in no timezone.
@@ -2310,7 +2315,21 @@ function OrderDetail({ id }: { id: string }) {
     : data.order.createdAt
       ? formatInstantDay(data.order.createdAt, locale, timezone)
       : "";
-  const progressNotes: Record<string, string> = {
+  // What is left to ship, while the order is with the warehouse: one total when
+  // the lines share a unit, else how many lines. Nothing when this reader
+  // sees only some of the warehouses.
+  const open = ["confirmed", "on_hold"].includes(data.order.workflowStatus) && data.lines.every((line) => line.remainingToFulfill != null) ? data.lines.filter((line) => hasQuantity(line.remainingToFulfill)) : [];
+  const toShip: React.ReactNode = !open.length
+    ? ""
+    : lineUnits.length === 1
+      ? <>{say("", "待发货 ")}<span className="whitespace-nowrap">{formatQuantity(unitsText(open.reduce((sum, line) => sum + (decimalUnits(line.remainingToFulfill || "0") ?? 0n), 0n)))} {unitLabel(lineUnits[0], language, 2)}</span>{say(" to ship", "")}</>
+      : say(`${open.length} ${open.length === 1 ? "line" : "lines"} to ship`, `${open.length} 行待发货`);
+  const daysLate = salesOrderDaysLate(data.order, workspaceToday),
+    paymentLate = daysPast(owed.due, workspaceToday);
+  // The step line says the day it was ordered, unless it says where a draft, a
+  // held or a cancelled order stands.
+  const dayOnStep = !data.order.importedHistory && !["draft", "cancelled", "on_hold"].includes(data.order.workflowStatus);
+  const progressNotes: Record<string, React.ReactNode> = {
     ordered:
       data.order.workflowStatus === "draft"
         ? say("Draft", "草稿")
@@ -2320,17 +2339,23 @@ function OrderDetail({ id }: { id: string }) {
             ? say("On hold", "已暂停")
             : orderDay,
     reserved: stepDone("reserved") ? say("Reserved", "已预留") : status(data.order.reservationStatus),
-    shipped: postedShipments
-      ? say(`${postedShipments} ${postedShipments === 1 ? "shipment" : "shipments"} posted`, `已过账 ${postedShipments} 张发货单`)
-      : status(data.order.fulfillmentStatus),
+    // What is left, else the day the last of it went out.
+    shipped: toShip || (stepDone("shipped") && postedDays.length ? formatInstantDay(postedDays[postedDays.length - 1], locale, timezone) : status(data.order.fulfillmentStatus)),
     invoiced: invoicing === null ? "—" : say(...INVOICING_STATES[invoicing].label),
     paid:
       invoices === null
         ? "—"
         : stepDone("paid")
           ? say("Paid", "已收款")
-          : unpaid
-            ? say(`${unpaid} ${unpaid === 1 ? "invoice" : "invoices"} to be paid`, `${unpaid} 张发票待收款`)
+          : unpaid.length
+            ? <>
+                {owed.amount === null
+                  ? say(`${unpaid.length} ${unpaid.length === 1 ? "invoice" : "invoices"} to be paid`, `${unpaid.length} 张发票待收款`)
+                  : say(`${money(owed.amount)} to be paid`, `待收 ${money(owed.amount)}`)}
+                {paymentLate > 0
+                  ? <LateText days={paymentLate} testId="sales-order-payment-late" />
+                  : owed.due && <span className="block" data-testid="sales-order-payment-due">{owed.more ? say("First due ", "最早到期 ") : say("Due ", "到期 ")}{formatCalendarDay(owed.due, locale)}</span>}
+              </>
             : "",
   };
   // A note adds to its step's name: a finished step does not say its name
@@ -2529,11 +2554,11 @@ function OrderDetail({ id }: { id: string }) {
         {/* The order version is an internal edit counter, so it is not shown. */}
         <dl
           data-testid="sales-order-facts"
-          className={`${factsClass} ${data.order.importedHistory ? "sm:grid-cols-5" : "sm:grid-cols-4"}`}
+          className={`${factsClass} ${data.order.importedHistory ? "sm:grid-cols-5" : dayOnStep ? "sm:grid-cols-3" : "sm:grid-cols-4"}`}
         >
           <HeaderFact
             testId="sales-order-total"
-            label={say(`Order total (${data.order.currency})`, `订单总额（${data.order.currency}）`)}
+            label={say("Order total", "订单总额")}
             tone={data.lines.length && total.unpriced ? "warning" : "default"}
             note={
               !data.lines.length
@@ -2562,9 +2587,9 @@ function OrderDetail({ id }: { id: string }) {
               lineUnits.length === 1 ? `${orderedText} ${unitLabel(lineUnits[0], language, 2)}` : "",
             ].filter(Boolean).join(" · ")}
           </HeaderFact>
-          {/* The order date, as the PO page shows its created date (design audit L7-43). */}
-          <HeaderFact label={say("Order date", "下单日期")}>{orderDay || "—"}</HeaderFact>
-          <HeaderFact label={say("Promised date", "承诺交期")} tone={data.order.promisedDate ? "default" : "muted"}>
+          {/* The order date (design audit L7-43), when the step line does not say it. */}
+          {!dayOnStep && <HeaderFact label={say("Order date", "下单日期")}>{orderDay || "—"}</HeaderFact>}
+          <HeaderFact label={say("Promised date", "承诺交期")} tone={data.order.promisedDate ? "default" : "muted"} note={daysLate > 0 && <LateText days={daysLate} testId="sales-order-late" />}>
             {data.order.promisedDate ? formatCalendarDay(data.order.promisedDate, locale) : say("Not set", "未设置")}
           </HeaderFact>
           {/* An imported order last changed on the day of its last shipment;
@@ -3041,7 +3066,7 @@ const PROGRESS_LABELS: Record<SalesProgressStep["key"], [string, string]> = {
   paid: ["Paid", "收款"],
 };
 const PROGRESS_COLORS: Record<SalesProgressStep["status"], string> = { done: A.success, current: A.blue, warning: A.orange, pending: A.gray3 };
-function SalesOrderProgress({ steps, notes }: { steps: SalesProgressStep[]; notes: Record<string, string> }) {
+function SalesOrderProgress({ steps, notes }: { steps: SalesProgressStep[]; notes: Record<string, React.ReactNode> }) {
   return (
     <section className="rounded-xl border bg-white p-4" data-testid="sales-order-progress">
       {/* Five steps fit a phone: no sideways scroll, the notes wrap. */}

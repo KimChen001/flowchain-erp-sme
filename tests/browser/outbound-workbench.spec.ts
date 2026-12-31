@@ -568,6 +568,7 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
     data: {
       customerId: "CUST-PW-ID",
       currency: "USD",
+      promisedDate: new Date(Date.now() - 4 * 86_400_000).toISOString().slice(0, 10),
       idempotencyKey: "browser-ship-all-create",
       lines: [
         { itemId: "outbound-browser-item", quantity: "1", unitPrice: "5" },
@@ -587,6 +588,13 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
   await expect(page.getByTestId("sales-order-progress")).toBeVisible();
   await expect(page.getByTestId("sales-order-step-ordered")).toHaveAttribute("data-status", "done");
   await expect(page.getByTestId("sales-order-step-reserved")).toHaveAttribute("data-status", "current");
+  // Promised four days ago (one more or less by the workspace's day) and not
+  // shipped: late, here and in the list, with how much is left to ship.
+  await expect(page.getByTestId("sales-order-late")).toHaveText(/^([345] days late|逾期 [345] 天)$/);
+  await expect(page.getByTestId("sales-order-step-shipped")).toContainText(/2 \S+ to ship|待发货 2/);
+  await page.goto("/app/sales/orders");
+  await expect(page.getByTestId(`sales-order-late-${order.id}`)).toBeVisible();
+  await page.goto(`/app/sales/orders/${encodeURIComponent(order.id)}`);
   // One blue button: the next step. Reserving one line is in the menu.
   await expect(page.getByTestId("sales-order-actions").locator("button.bg-blue-600")).toHaveCount(1);
   await expect(page.getByTestId("open-reserve")).toBeHidden();

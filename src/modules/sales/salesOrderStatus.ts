@@ -64,3 +64,33 @@ export function salesOrderStageHint(order: SalesOrderStatuses, stage = salesOrde
   if (order.reservationStatus === "partially_reserved") return ["Partly reserved", "部分预留"];
   return null;
 }
+
+const DAY = 86_400_000;
+const calendarDay = (value?: string | null) => String(value || "").slice(0, 10);
+
+// Days past a calendar day, 0 when it has not passed or is not set.
+export function daysPast(day: string | null | undefined, today: string): number {
+  const late = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${calendarDay(day)}T00:00:00Z`)) / DAY);
+  return Number.isFinite(late) && late > 0 ? late : 0;
+}
+
+// Days past the promised date while goods are still to ship, by the rule Today
+// uses: a confirmed order, not shipped in full.
+export function salesOrderDaysLate(order: SalesOrderStatuses & { promisedDate?: string | null }, today: string): number {
+  if (order.workflowStatus !== "confirmed" || order.fulfillmentStatus === "fully_fulfilled") return 0;
+  return daysPast(order.promisedDate, today);
+}
+
+export const daysLateText = (days: number): [string, string] => [days === 1 ? "1 day late" : `${days} days late`, `逾期 ${days} 天`];
+
+// What the customer still owes on the order's invoices and the first day it is
+// due. The amount is null when one of them is not known to this reader.
+export function owedOn(invoices: Array<{ outstandingAmount?: string | null; dueDate?: string | null }>): { amount: number | null; due: string | null; more: boolean } {
+  const amounts = invoices.map((invoice) => (invoice.outstandingAmount == null ? null : Number(invoice.outstandingAmount)));
+  const days = invoices.map((invoice) => calendarDay(invoice.dueDate)).filter(Boolean).sort();
+  return {
+    amount: amounts.length && amounts.every((amount) => amount !== null && Number.isFinite(amount)) ? Math.round(amounts.reduce<number>((sum, amount) => sum + (amount || 0), 0) * 100) / 100 : null,
+    due: days[0] || null,
+    more: days.length > 0 && days[days.length - 1] !== days[0],
+  };
+}
