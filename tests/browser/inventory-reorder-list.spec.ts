@@ -140,7 +140,7 @@ test("the reorder list ranks by order-by date and prints every input, in English
   await expect(d.getByTestId("reorder-flags")).toContainText("Purchase unit differs (CASE); enter the quantity in the stock unit");
   // A late line in the list's own year reads without the year.
   await expect(d.getByTestId("reorder-flags")).toContainText("Counts PO-0038, was due Oct 1");
-  await expect(d).toContainText("405 pcs");
+  await expect(d).toContainText("400 pcs on hand · 5 on order");
   // The suggested reorder point beside the recorded one: 9 on 8 days in a
   // row, 10 days' lead time + 7 = 17-day stretches, the 75th of 90 holds 45.
   // The row follows the rule above the table, so why it is 45 is in the
