@@ -70,6 +70,12 @@ export function promisedLinesNow(shown: PromisedLine[], order: PurchaseOrderRead
     return !row || row.closedAt || Number(row.remainingQuantity ?? 1) <= 0 ? [] : [{ ...line, from: row.promisedDate || null }];
   });
 }
+// The lines still ticked after the order was read again: not one someone gave
+// another date meanwhile, which the user looks at first.
+export function tickedStill(ticked: Set<string>, before: PromisedLine[], now: PromisedLine[]) {
+  const was = new Map(before.map((line) => [line.lineId, line.from]));
+  return new Set(now.filter((line) => ticked.has(line.lineId) && was.get(line.lineId) === line.from).map((line) => line.lineId));
+}
 // The refusals that mean the order is no longer as the card shows it.
 const ORDER_MOVED = /^(?:SYNC_VERSION_CONFLICT|PURCHASE_ORDER_WORKFLOW_CONFLICT|IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD|PROMISED_DATE_UNCHANGED|PURCHASE_ORDER_LINE_NOT_FOUND)\b/;
 
@@ -99,6 +105,7 @@ function PromisedDateForm({ props, copy, call, onSaved }: { props: OrderChangePr
       const fresh = ORDER_MOVED.test(procurementErrorCode(failure) || "") ? ((await call(orderUrl(props)).catch(() => null)) as PurchaseOrderRead | null) : null;
       if (fresh) {
         const lines = promisedLinesNow(order.lines, fresh);
+        setTicked((current) => tickedStill(current, order.lines, lines));
         setOrder({ version: fresh.version, lines });
         setTogether(false);
         setError(copy.t(lines.length ? "ai.v2.change.dateMoved" : "ai.v2.change.dateNoLines"));

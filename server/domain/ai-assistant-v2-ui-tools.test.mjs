@@ -447,6 +447,10 @@ test('an item the user leaves out of "order everything" is in the form and not t
   // Something no item answers to: nothing is ticked on a guess.
   assertError(await ask('Order everything from Acme except the teapots', { from: 'user_named' }), 'invalid_input')
   assert.deepEqual(assertPart(await ask('Order everything from Acme except the teapots', { from: 'suggestions' }), 'pr_form').lines, [])
+  // One of two not found is said, and nothing is ticked on a guess.
+  assert.match((await ask('Order everything from Acme except the teapots', { from: 'suggestions' })).note, /^Nothing is ticked: no item of this list answers to what the user leaves out \(teapot\)/)
+  // A shortage leaves nothing out.
+  assert.equal(assertPart(await ask('Order everything from Acme, we have no flow controllers left', { from: 'suggestions' }), 'pr_form').lines.length, 1)
   // An item that is not due is not in the form anyway: the rest stays theirs.
   assert.deepEqual(assertPart(await ask('Order everything from Acme except the temperature sensors', { from: 'suggestions' }), 'pr_form').lines.map((row) => row.item.sku), ['LDM-001'])
   // No exclusion: as before.
@@ -1103,6 +1107,15 @@ test('a card of several takes the step the user asked for, whichever record come
   // Both, and not which is which: each line has its own Reject.
   assert.equal((await card('Let me approve or reject these', ['PR-0231', 'PR-0241']))[0], 'approve')
   assert.deepEqual((await card('Approve PR-0231 and PR-0241, reject PR-0250', ['PR-0231', 'PR-0241'])).slice(0, 3), ['approve', ['PR-0231', 'PR-0241'], undefined])
+  // Which is which is said (second review): each record gets its own step.
+  const apart = await offer('Approve PR-0231 and reject PR-0241', ['PR-0231', 'PR-0241'])
+  assert.deepEqual(assertPart(apart, 'record_actions').record.ref.id, 'PR-0231')
+  assert.match(apart.note, /PR-0241 is to be rejected: call offer_record_actions for it too/)
+  assert.deepEqual((await card('Reject the two for the sensors, we have enough, and approve the rest', ['PR-0231', 'PR-0241'], { reason: 'we have enough' })).slice(0, 3), ['reject', ['PR-0231', 'PR-0241'], 'we have enough'])
+  assert.deepEqual((await card('Turn these two requests down, we have enough', ['PR-0231', 'PR-0241'], { reason: 'we have enough' })).slice(0, 3), ['reject', ['PR-0231', 'PR-0241'], 'we have enough'])
+  assert.deepEqual((await card('Don’t reject these two, we still need them', ['PR-0231', 'PR-0241'], { reason: 'we still need them' })).slice(0, 3), ['approve', ['PR-0231', 'PR-0241'], undefined])
+  // Never the opposite of a rejection: approved ones cannot be rejected.
+  assertError(await offer('Reject these two, we have enough', ['PR-0234', 'PR-0235']), 'cannot_reject')
   // None can take it: the card says it offers another step.
   const other = await card('Approve these', ['PR-0234', 'PR-0235'])
   assert.equal(other[0], 'create_po')

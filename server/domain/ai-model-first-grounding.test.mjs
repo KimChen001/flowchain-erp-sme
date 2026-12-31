@@ -583,6 +583,7 @@ test('a name\'s or record\'s number said again on its own is no figure', () => {
   assert.deepEqual(kinds(check('SO-202612-0557 and 0559 wait.', results)), ['number:0559'])
   assert.deepEqual(kinds(check('13756 units are short on SO-202612-0557.', results)), ['number:13756'])
   assert.deepEqual(kinds(check('Customer 13756 owes £13756.', results)), ['number:£13756'])
+  for (const said of ['0557 and 0558 are both for Customer 13756.', '0558 has a gap of 148.', '0557 只差 68 件。']) assert.deepEqual(kinds(check(said, results)), [], said)
   // Review 2026-12-31: a made-up figure that equals the customer's number.
   for (const said of ['Customer 13756 owes GBP 13756.', 'Customer 13756 owes 13756 GBP.', 'Customer 13756 needs 13756 pcs.', 'Customer 13756 has waited 13756 days.', 'Customer 13756 owes 13756.', 'Customer 13756 共欠 13756 的货款。', 'Customer 13756 欠款 13756 英镑。', 'SO-202612-0557 needs 0557 pcs.']) assert.equal(check(said, results).problems.length, 1, said)
   assert.deepEqual(kinds(check("13756's two orders wait, and customer 13756 has no other. 客户 13756 没有别的订单。", results)), [])
@@ -593,6 +594,8 @@ test('the year of the quarter next to the results\' months is a period, not a fi
   for (const said of ['No order is due in Q1 2027.', 'There is no forecast for the first quarter of 2027.', '2027 年第一季度没有订单。', '2027 Q1 没有订单。']) assert.deepEqual(kinds(check(said, months)), [], said)
   assert.deepEqual(kinds(check('We hold 2027 pcs.', months)), ['number:2027'])
   assert.deepEqual(kinds(check('No order is due in Q1 2031.', months)), ['number:2031'])
+  // A word of three letters is no currency (second review).
+  for (const said of ['Q1 2027 has no orders.', 'In Q1 2027 the demand is not known yet.', 'Nothing is planned for Q1 2027 and later.']) assert.deepEqual(kinds(check(said, months)), [], said)
   // Review 2026-12-31: a quantity said right after a quarter is a figure.
   for (const said of ['In Q4 2025 pcs were sold.', 'Last quarter 2027 units were sold.', 'Q1 2027 pcs are due.', 'We sold 2027 件 last quarter.']) assert.equal(check(said, months).problems.length, 1, said)
 })

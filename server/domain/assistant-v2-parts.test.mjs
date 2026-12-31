@@ -42,9 +42,9 @@ async function loadClient() {
     import { ReorderPointsPart, saveReorderPoint } from './src/modules/ai-assistant/v2/parts/ReorderPointsPart.tsx'
     export const pointCard = (props) => renderToStaticMarkup(createElement(ReorderPointsPart, { onNavigate: navigate, ...props }))
     export { saveReorderPoint }
-    import { OrderChangePart, orderChangeActionId, orderChangeStart, promisedLinesNow, savePromisedDate } from './src/modules/ai-assistant/v2/parts/OrderChangePart.tsx'
+    import { OrderChangePart, orderChangeActionId, orderChangeStart, promisedLinesNow, savePromisedDate, tickedStill } from './src/modules/ai-assistant/v2/parts/OrderChangePart.tsx'
     export const changeCard = (props) => renderToStaticMarkup(createElement(OrderChangePart, { onNavigate: navigate, ...props }))
-    export { orderChangeActionId, orderChangeStart, promisedLinesNow, savePromisedDate }
+    export { orderChangeActionId, orderChangeStart, promisedLinesNow, savePromisedDate, tickedStill }
     import { StaticRouter } from 'react-router'
     import InvoiceActionsCard from './src/modules/ai-assistant/v2/parts/InvoiceActionsCard.tsx'
     import CustomerInvoiceActionsCard from './src/modules/ai-assistant/v2/parts/CustomerInvoiceActionsCard.tsx'
@@ -1580,6 +1580,9 @@ test('a purchase order\'s new promised date is saved in the card, with its reaso
   const listed = client.changeCard({ props: apart, language: 'en-US' })
   assert.deepEqual([...listed.matchAll(/data-testid="ai-v2-order-date-line"[^>]*data-item="([^"]*)"[^]*?<input type="checkbox"([^>]*)>[^]*?tabular-nums"[^>]*>([^<]*)</g)].map((match) => [match[1], /checked/.test(match[2]), match[3]]), [['LDM-001', true, 'Dec 26, 2026'], ['LDM-002', false, 'Mar 15, 2027']])
   assert.doesNotMatch(listed, /ai-v2-order-date-all|was Dec 26/)
+  // Read again after a colleague's change: a line with a newer date is not ticked.
+  const before = [promised('L-1', 'LDM-001', '2026-12-26'), promised('L-2', 'LDM-002', '2026-12-26'), promised('L-3', 'LDM-003', '2027-03-15', false)]
+  assert.deepEqual([...client.tickedStill(new Set(['L-1', 'L-2']), before, [promised('L-1', 'LDM-001', '2027-02-20'), before[1], before[2]])], ['L-2'])
   // Saved, the card says which lines moved and to when, as the user left them.
   const one = client.changeCard({ props: apart, language: 'en-US', receipt: { type: 'purchase_order', id: 'PO-ID-1', waits: false, steps: [], dates: { date: '2027-01-09', lines: [promised('L-2', 'LDM-002', '2027-03-15')] } } })
   assert.match(one, /data-testid="ai-v2-order-change-date"[^]*LDM-002[^]*Mar 15, 2027[^]*Jan 9, 2027/)

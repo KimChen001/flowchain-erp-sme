@@ -63,8 +63,10 @@ const BARE_NUMBER = /(?<![\w.,£$€¥-])\d{3,}(?![\w%]|[.,]\d)/g
 const NAMED_BEFORE = /(?:\b(?:customer|client|supplier|vendor)|客户|供应商)\s*#?$/i
 const FIGURE_BEFORE = /(?:[£$€¥]|\b[A-Z]{3}|[共欠为是达有付收约计额超])\s*$/
 const NAMED_AFTER = /^(?:['’]s\s|\s*的)/
-const UNIT_AFTER = /^\s*(?:pcs|pieces?|units?|days?|weeks?|months?|hours?|boxe?s?|packs?|sets?|cases?|kg|pounds?|dollars?|euros?|[A-Z]{3}\b|[件个箱套张条包盒只支瓶台天周月元镑])/i
-const standsForName = (before, after) => !UNIT_AFTER.test(after) && (NAMED_BEFORE.test(before) || (NAMED_AFTER.test(after) && !FIGURE_BEFORE.test(before)))
+const UNIT_WORD = /^\s*(?:(?:pcs|pieces?|units?|days?|weeks?|months?|hours?|boxe?s?|packs?|sets?|cases?|kg|pounds?|dollars?|euros?)\b|[件个箱套张条包盒支瓶台天周月元镑]|只(?![差有剩要能够缺是需])|英镑|美元|欧元)/i
+const CURRENCY_CODE = /^\s*[A-Z]{3}\b/
+const unitAfter = (after) => UNIT_WORD.test(after) || CURRENCY_CODE.test(after)
+const standsForName = (before, after) => !unitAfter(after) && (NAMED_BEFORE.test(before) || (NAMED_AFTER.test(after) && !FIGURE_BEFORE.test(before)))
 // A year inside a quarter's name ("Q1 2027", "the first quarter of 2027",
 // 2027 年第一季度), not a quantity after one ("last quarter 2027 units").
 const QUARTER_BEFORE_YEAR = /\b(?:Q[1-4](?:\s+of)?|quarter\s+of)\s*$/i
@@ -887,7 +889,7 @@ export function checkAiModelFirstGrounding({ answer, results = [], refs = [], qu
   // (2026-12-31 on Flash: "两张 13756 的订单" after Customer 13756, and "0558"
   // for SO-202612-0558). A quantity is never written with a leading zero, so
   // such a number is a record's end when a result holds that record.
-  rest = rest.replace(BARE_NUMBER, (digits, at) => ((nameNumbers.has(digits) && standsForName(rest.slice(Math.max(0, at - 16), at), rest.slice(at + digits.length, at + digits.length + 12))) || (/^0/.test(digits) && !UNIT_AFTER.test(rest.slice(at + digits.length, at + digits.length + 12)) && new RegExp(`-${digits}(?![a-z0-9])`).test(sources.haystack)) ? blank(digits) : digits))
+  rest = rest.replace(BARE_NUMBER, (digits, at) => ((nameNumbers.has(digits) && standsForName(rest.slice(Math.max(0, at - 16), at), rest.slice(at + digits.length, at + digits.length + 12))) || (/^0/.test(digits) && !unitAfter(rest.slice(at + digits.length, at + digits.length + 12)) && new RegExp(`-${digits}(?![a-z0-9])`).test(sources.haystack)) ? blank(digits) : digits))
   // The suggested reorder point's own rule, as reorder_list words it.
   if (sources.haystack.includes(SUGGESTION_RULE)) for (const pattern of SUGGESTION_RULE_SAID) rest = rest.replace(pattern, (said) => ` ${said.slice(1, -1)} `)
   // A name written beside a SKU, in quotes or in brackets, is that SKU's item
@@ -996,7 +998,7 @@ export function checkAiModelFirstGrounding({ answer, results = [], refs = [], qu
       // The quarter after or before the results' months is a period, not a
       // figure (2026-12-31: "Q1 2027" was flagged in "next quarter" answers).
       || (kind === 'plain' && !decimals && factor === 1 && /^\d{4}$/.test(num) && [value - 1, value + 1].some((year) => [...sources.months].some((month) => month.startsWith(`${year}-`)))
-        && !UNIT_AFTER.test(rest.slice(at + num.length, at + num.length + 12))
+        && !unitAfter(rest.slice(at + num.length, at + num.length + 12))
         && (QUARTER_BEFORE_YEAR.test(rest.slice(Math.max(0, at - 14), at)) || QUARTER_AFTER_YEAR.test(rest.slice(at + num.length, at + num.length + 12))))
       || (kind === 'plain' && !decimals && factor === 1 && value >= 2 && listCount(at, num.length) === value)
       // The top N of a list a result holds N rows of ("the top 10 items",

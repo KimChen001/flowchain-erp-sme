@@ -905,17 +905,18 @@ export function namesSupplier(question, name) {
   return full.split(/[^\p{L}\p{N}]+/u).some((word) => (/[^\x00-\x7f]/.test(word) ? word.length >= 2 : word.length >= 3) && !COMMON_SUPPLIER_WORDS.has(word) && asked.includes(word))
 }
 
-// Whether something the user leaves out is an item of this workspace that the
-// result does not list: it is not due, and the others are still all theirs.
-async function leftOutNotDue(ctx, things) {
+// Of the things the user leaves out that no item of the result answers to,
+// those that are no other item of this workspace either. The others are not
+// due, so the rest of the list is still all the user's.
+async function leftOutUnknown(ctx, things, listed) {
+  const said = things.slice(0, 5)
   try {
-    const tenantId = ctx.tenantId
-    const found = await Promise.all(things.slice(0, 5).map((words) => ctx.prisma.item.findFirst({
-      where: { tenantId, OR: [{ sku: { in: words, mode: 'insensitive' } }, { AND: words.slice(0, 5).map((word) => ({ name: { contains: word, mode: 'insensitive' } })) }] }, select: { id: true },
+    const found = await Promise.all(said.map((words) => ctx.prisma.item.findFirst({
+      where: { tenantId: ctx.tenantId, sku: { notIn: array(listed).filter(Boolean) }, OR: [{ sku: { in: words, mode: 'insensitive' } }, { AND: words.slice(0, 5).map((word) => ({ name: { contains: word, mode: 'insensitive' } })) }] }, select: { id: true },
     })))
-    return found.some(Boolean)
+    return said.filter((_words, index) => !found[index]).map((words) => words.join(' '))
   } catch {
-    return false
+    return said.map((words) => words.join(' '))
   }
 }
 
@@ -967,13 +968,17 @@ const suggestPurchaseRequest = defineUiTool({
     // came unticked).
     // What the user leaves out ("everything except the doormats") is in the
     // form, not ticked; one no item answers to is for the user to choose.
-    const leftOut = input.from === 'agreed' ? { any: false, skus: new Set() } : leftOutItems(ctx.question, array(output.rows).map((row) => ({ sku: row.item?.sku, name: row.item?.name })))
-    if (leftOut.any && !leftOut.skus.size && leftOut.things.length && ctx.leftOutNotDue === undefined && ctx.prisma && ctx.tenantId) {
-      return leftOutNotDue(ctx, leftOut.things).then((notDue) => suggestPurchaseRequest.build(input, { ...ctx, leftOutNotDue: notDue }))
+    const everything = (input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name)) || ordersAll(ctx.question) || (input.from === 'agreed' && !lines.length)
+    const leftOut = everything ? leftOutItems(ctx.question, array(output.rows).map((row) => ({ sku: row.item?.sku, name: row.item?.name }))) : { any: false, skus: new Set(), things: [] }
+    // A thing no item of the list answers to: an item that is not due, or one
+    // said in other words, which the form must not guess.
+    if (leftOut.things.length && ctx.leftOutUnknown === undefined && ctx.prisma && ctx.tenantId) {
+      return leftOutUnknown(ctx, leftOut.things, array(output.rows).map((row) => row.item?.sku)).then((unknown) => suggestPurchaseRequest.build(input, { ...ctx, leftOutUnknown: unknown }))
     }
-    const wholeSupplier = !(leftOut.any && !leftOut.skus.size && !ctx.leftOutNotDue) && ((input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name))
+    const unknownThings = leftOut.things.length ? ctx.leftOutUnknown ?? leftOut.things.map((words) => words.join(' ')) : []
+    const wholeSupplier = !unknownThings.length && ((input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name))
       || (input.from !== 'agreed' && ordersAll(ctx.question) && array(output.rows).length > 0 && array(output.rows).every((row) => namesSupplier(ctx.question, row.supplier?.name))))
-    if (input.from === 'user_named' && !lines.length && !wholeSupplier) return fail('invalid_input', leftOut.any ? 'The user leaves something out that no item of this result names: pass from suggestions, so the user ticks the items, and say which one you could not find.' : 'from user_named needs the named items in lines.')
+    if (input.from === 'user_named' && !lines.length && !wholeSupplier) return fail('invalid_input', unknownThings.length ? 'The user leaves something out that no item of this result names: pass from suggestions, so the user ticks the items, and say which one you could not find.' : 'from user_named needs the named items in lines.')
     // from agreed (decision V2-4 as revised on 2026-11-04): the items the
     // user said yes to. Each listed one was named in this conversation or
     // offered on an earlier form; no lines means every item of the latest form.
@@ -1035,7 +1040,7 @@ const suggestPurchaseRequest = defineUiTool({
     }
     const entries = requestable.map((row) => {
       const line = linesBySku.get(fold(row.item.sku))
-      if (agreed) return { row, isNamed: agreed.has(fold(row.item.sku)), line }
+      if (agreed && !leftOut.skus.has(fold(row.item.sku))) return { row, isNamed: agreed.has(fold(row.item.sku)) && !unknownThings.length, line }
       if (leftOut.skus.has(fold(row.item.sku)) && !(isNumber(line?.quantity) && typedNumbers.has(line.quantity))) return { row, isNamed: false, line: undefined }
       if (userNamed.has(fold(row.item.sku))) return { row, isNamed: true, line }
       // A quantity the user did not type leaves the server's.
@@ -1071,7 +1076,11 @@ const suggestPurchaseRequest = defineUiTool({
       const refs = [...requestable.flatMap((row) => [refOf(row.ref), ...array(row.covered?.by).map((entry) => refOf(entry.ref))]), ...added]
       const built = part('pr_form', props, refs)
       const out = suggested.filter((row) => leftOut.skus.has(fold(row.item.sku))).map((row) => row.item.sku)
-      return built.error || !out.length ? built : { ...built, note: `Not ticked, as the user left it out: ${out.join(', ')}. Say so.` }
+      const note = [
+        ...(out.length ? [`Not ticked, as the user left it out: ${out.join(', ')}. Say so.`] : []),
+        ...(unknownThings.length ? [`Nothing is ticked: no item of this list answers to what the user leaves out (${unknownThings.join(', ')}). Say so and ask the user to tick the items.`] : []),
+      ].join(' ')
+      return built.error || !note ? built : { ...built, note }
     }
     // The workspace's suppliers are read only when the user named one that the
     // result does not list as approved for its item.
@@ -1806,16 +1815,23 @@ async function severalRecords(ctx, source, refs, reason) {
   const labels = refs.map((ref) => ref.label)
   // A reason the model passes answers "why?" after a rejection was asked for.
   const said = askedSteps(ctx.question, labels)
-  const asked = said.length || !text(reason) || saysNotToReject(ctx.question) ? said : ['reject']
-  // Asked for both and not which is which: the approval card, where each line
-  // has its own Reject.
-  const step = [...asked.filter((action) => action !== 'reject'), 'reject'].find((action) => asked.includes(action) && admits(action))
+  const givesReason = Boolean(text(reason)) && !saysNotToReject(ctx.question)
+  const asked = said.length || !givesReason ? said : ['reject']
+  // Asked for both and not which is which: with a reason these are the ones to
+  // reject, without one the approval card, where each line has its own Reject.
+  const others = asked.filter((action) => action !== 'reject')
+  const step = (givesReason ? ['reject', ...others] : [...others, 'reject']).find((action) => asked.includes(action) && admits(action))
     || BATCH_RECORD_ACTIONS.filter((action) => action !== 'reject' && admits(action)).sort((a, b) => admits(b) - admits(a))[0]
   if (!step) return rows[0].offered
+  // Never the opposite of a rejection asked for.
+  if (asked.length === 1 && asked[0] === 'reject' && step !== 'reject') return fail('cannot_reject', `${labels.join(', ')}: none of these can be rejected (${type === 'purchase_order' ? 'a purchase order has no Reject here; its author changes it or it is not issued' : 'only a request waiting for approval can'}). Say so and link them; do not show a card.`)
+  // Asked for one record, another step ("approve PR-1 and reject PR-2").
+  const otherwise = (row) => { const theirs = askedSteps(ctx.question, [row.ref.label]); return asked.length > 1 && theirs.length === 1 && theirs[0] !== step ? theirs[0] : null }
   // Another step than the one asked for is said, never slipped in.
   const instead = asked.length && !asked.includes(step) ? 'None of these can take the step the user asked for; the card offers the one they are at. Say so. ' : ''
-  const ready = open.filter((row) => row.offered.actions.includes(step))
-  const failed = rows.filter((row) => !ready.includes(row)).map((row) => ({ why: row.offered.error ? whyNot(row.offered) : `${row.ref.label} is ${row.offered.record.status.replace(/_/g, ' ')}, so its next step is another one.` }))
+  const ready = open.filter((row) => row.offered.actions.includes(step) && !otherwise(row))
+  if (!ready.length) return rows[0].offered
+  const failed = rows.filter((row) => !ready.includes(row)).map((row) => ({ why: row.offered.error ? whyNot(row.offered) : otherwise(row) ? `${row.ref.label} is to be ${otherwise(row) === 'reject' ? 'rejected' : 'handled by another step'}: call offer_record_actions for it too.` : `${row.ref.label} is ${row.offered.record.status.replace(/_/g, ' ')}, so its next step is another one.` }))
   const cardId = `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`
   const why = step === 'reject' ? (text(reason) || saidReason(ctx.question, labels)).slice(0, 500) : ''
   const built = ready.length === 1
