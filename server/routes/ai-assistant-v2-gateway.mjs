@@ -147,8 +147,30 @@ async function addFormNotes({ context, session, threadId, userId, formResults })
   // A record card reports each step the user took in it ({ actionId, type,
   // id, action }); forms report what they created.
   const taken = formResults.filter((row) => row && typeof row === 'object' && 'actionId' in row)
-  for (const entry of taken.filter((row) => row.type !== 'item').slice(0, ACTION_RESULTS)) {
-    added += await addActionNote({ context, session, threadId, userId, entry })
+  const steps = taken.filter((row) => row.type !== 'item')
+  const noted = new Map()
+  for (const entry of steps.slice(0, ACTION_RESULTS)) {
+    const step = await confirmedStep({ context, session, threadId, userId, entry })
+    if (!step || noted.has(step.key)) continue
+    noted.set(step.key, step)
+  }
+  // The same step on several records of one card is one note.
+  for (const rows of Map.groupBy(noted.values(), (row) => `${row.card}|${row.kind}`).values()) {
+    const [{ key, form, card, words }] = rows
+    for (const row of rows.slice(1)) session.forms.set(row.key, row.form)
+    const { type, action, status } = form.action
+    const told = rows.length === 1 ? words
+      : STEP_WORDS[action] ? `${STEP_WORDS[action]} ${rows.map((row) => row.form.action.number).join(', ')}${action === 'submit' ? ' for approval' : ''}${action === 'issue' ? ' as issued' : ''} (status of each now: ${status})${action === 'issue' && type === 'purchase_order' ? '; FlowChain records the issue and sends nothing to the supplier' : ''}`
+        : rows.map((row) => row.words).join('; ')
+    session.note(key, form, { role: 'user', content: [{ type: 'text', text: `${SERVER_NOTE_PREFIX}, not the user's words: with card ${card} the user ${told}.` }] })
+    added += 1
+  }
+  // Beyond that, that there were more: which records, a read says.
+  const morePrefix = `steps:${threadId}:`
+  const more = steps.slice(ACTION_RESULTS).map((row) => text(row.actionId)).filter((id) => ACTION_ID.test(id) && id.startsWith(`${threadId}:`))
+  if (more.length && !session.forms.has(`${morePrefix}${more[0]}`)) {
+    session.note(`${morePrefix}${more[0]}`, {}, { role: 'user', content: [{ type: 'text', text: `${SERVER_NOTE_PREFIX}, not the user's words: the user's cards report ${more.length} more step${more.length === 1 ? '' : 's'} than are listed here. Read a record again before saying where it stands.` }] })
+    added += 1
   }
   added += await addReorderPointNote({ context, session, threadId, userId, entries: taken.filter((row) => row.type === 'item').slice(0, REORDER_POINT_RESULTS) })
   for (const entry of formResults.filter((row) => !(row && typeof row === 'object' && 'actionId' in row)).slice(0, FORM_RESULTS)) {
@@ -240,7 +262,9 @@ const RECORD_STEPS = Object.freeze({
   }),
 })
 const ACTION_ID = /^[\w:-]{1,200}$/
-const ACTION_RESULTS = 10
+// Two full cards of ten between questions: approve them all, then turn them
+// into orders (review 2026-12-31: steps after the tenth were never told).
+const ACTION_RESULTS = 20
 const statusCode = (value) => (STATUS.test(text(value).toLowerCase()) ? text(value).toLowerCase() : 'unknown')
 const orderNumber = (row) => noteName(row?.number) || noteName(row?.metadata?.orderNumber) || text(row?.id)
 
@@ -272,14 +296,15 @@ function changeWords(changes) {
 // leads to. Anything else is ignored. The note says what the user did, so the
 // model may say it; the thread keeps the step, which the loop accepts as
 // backing for saying it was taken.
-async function addActionNote({ context, session, threadId, userId, entry }) {
+const STEP_WORDS = Object.freeze({ submit: 'submitted', approve: 'approved', reject: 'rejected', issue: 'marked' })
+async function confirmedStep({ context, session, threadId, userId, entry }) {
   const actionId = text(entry?.actionId)
   const type = text(entry?.type)
   const id = text(entry?.id)
   const action = text(entry?.action)
   const step = RECORD_STEPS[type]?.[action]
   const key = `action:${actionId}`
-  if (!step || !ACTION_ID.test(actionId) || !actionId.startsWith(`${threadId}:`) || !new RegExp(`:${action}:v\\d{1,9}$`).test(actionId) || !RECORD_ID.test(id) || session.forms.has(key)) return 0
+  if (!step || !ACTION_ID.test(actionId) || !actionId.startsWith(`${threadId}:`) || !new RegExp(`:${action}:v\\d{1,9}$`).test(actionId) || !RECORD_ID.test(id) || session.forms.has(key)) return null
   try {
     const { prisma, tenantId } = context
     const audits = await prisma.auditLog.findMany({
@@ -292,19 +317,19 @@ async function addActionNote({ context, session, threadId, userId, entry }) {
       const metadata = row?.metadata && typeof row.metadata === 'object' ? row.metadata : {}
       return text(row.actorId) === userId && metadata.idempotencyKey === `ai-action:${actionId}` && (step.entityType === 'Rfq' ? text(metadata.purchaseRequestId) === id : text(row.entityId) === id)
     })
-    if (!audit) return 0
+    if (!audit) return null
     const cardId = actionId.replace(new RegExp(`:${action}:v\\d{1,9}$`), '')
     let words
     let record
     let created = []
     if (type === 'sales_order') {
       const order = await prisma.salesOrder.findFirst({ where: { id, tenantId }, select: { orderNumber: true, workflowStatus: true } })
-      if (!order || !step.statuses.includes(statusCode(order.workflowStatus))) return 0
+      if (!order || !step.statuses.includes(statusCode(order.workflowStatus))) return null
       record = { number: text(order.orderNumber), status: statusCode(order.workflowStatus) }
       words = `changed ${record.number}${changeWords(audit.metadata?.changes)} (status now: ${record.status})`
     } else if (type === 'purchase_order') {
       const order = await prisma.purchaseOrder.findFirst({ where: { id, tenantId: context.tenantId }, select: { id: true, number: true, status: true, metadata: true } })
-      if (!order || !step.statuses.includes(statusCode(order.status))) return 0
+      if (!order || !step.statuses.includes(statusCode(order.status))) return null
       record = { number: orderNumber(order), status: statusCode(order.status) }
       words = text(audit.action) === 'purchase_order_promised_dates_revised' ? `changed the promised date of ${record.number} (status now: ${record.status})`
         : action === 'change_order' ? `${text(audit.action) === 'purchase_order_revised' ? 'changed' : 'asked for a change of'} ${record.number}${changeWords(audit.metadata?.changes)} (status now: ${record.status})${text(audit.action) === 'purchase_order_revised' ? '' : '; the change waits for approval and the order stays as it was until then'}`
@@ -313,28 +338,29 @@ async function addActionNote({ context, session, threadId, userId, entry }) {
         : `marked ${record.number} as issued (status now: ${record.status}); FlowChain records the issue and sends nothing to the supplier`
     } else {
       const request = await prisma.purchaseRequest.findFirst({ where: { id, tenantId: context.tenantId }, select: { id: true, status: true } })
-      if (!request || !step.statuses.includes(statusCode(request.status))) return 0
+      if (!request || !step.statuses.includes(statusCode(request.status))) return null
       record = { number: text(request.id), status: statusCode(request.status) }
       if (action === 'create_po') {
         const ids = (Array.isArray(audit.metadata?.purchaseOrderIds) ? audit.metadata.purchaseOrderIds : []).map(text).filter((value) => RECORD_ID.test(value)).slice(0, 10)
         const orders = ids.length ? await prisma.purchaseOrder.findMany({ where: { tenantId: context.tenantId, id: { in: ids } }, select: { id: true, number: true, status: true, metadata: true } }) : []
         created = (Array.isArray(orders) ? orders : []).map((order) => ({ type: 'purchase_order', number: orderNumber(order), status: statusCode(order.status) }))
-        if (!created.length) return 0
+        if (!created.length) return null
         words = `created ${created.map((order) => `${order.number} (status: ${order.status})`).join(' and ')} from ${record.number} (status now: ${record.status})`
       } else if (action === 'create_rfq') {
         const rfq = await prisma.rfq.findFirst({ where: { id: text(audit.entityId), tenantId: context.tenantId, sourceRequestId: id }, select: { id: true, status: true } })
-        if (!rfq) return 0
+        if (!rfq) return null
         created = [{ type: 'rfq', number: text(rfq.id), status: statusCode(rfq.status) }]
         words = `created ${created[0].number} (status: ${created[0].status}; nothing is sent to suppliers until the RFQ is opened) from ${record.number} to request quotes`
       } else {
-        words = `${{ submit: 'submitted', approve: 'approved', reject: 'rejected' }[action]} ${record.number}${action === 'submit' ? ' for approval' : ''} (status now: ${record.status})`
+        words = `${STEP_WORDS[action]} ${record.number}${action === 'submit' ? ' for approval' : ''} (status now: ${record.status})`
       }
     }
-    session.note(key, { action: { type, action, id, number: record.number, status: record.status, created } }, { role: 'user', content: [{ type: 'text', text: `${SERVER_NOTE_PREFIX}, not the user's words: with card ${cardId} the user ${words}.` }] })
-    return 1
+    // A card of several names each record's row (:r0) after its own id.
+    const card = cardId.replace(/:r\d+$/, '')
+    return { key, card: action === 'change_order' ? cardId : card, kind: action === 'change_order' ? key : `${type}:${action}:${record.status}`, words, form: { action: { type, action, id, number: record.number, status: record.status, created } } }
   } catch {
     // An unreadable report adds no note; the answer goes on.
-    return 0
+    return null
   }
 }
 

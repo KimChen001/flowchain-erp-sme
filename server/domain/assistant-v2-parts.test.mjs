@@ -1062,6 +1062,9 @@ test('a table of the very records an action card holds is left out, unless the t
   const decisions = (keys) => ui('p2', 'decisions', { source: 'decision_items#1', keys, more: 3 })
   assert.deepEqual(shown([decisions(['bill_exception:INV-1']), invoice]), ['p3'])
   assert.deepEqual(client.withoutCardRepeats([decisions(['bill_exception:INV-1', 'purchase_order_overdue:PO-1']), invoice])[0].props.keys, ['purchase_order_overdue:PO-1'])
+  // A late order's new date and the message to its supplier are two jobs.
+  const change = ui('p3', 'order_change', { cardId: CARD, ref: ref('purchase_order', 'PO-1'), rows: [] })
+  assert.deepEqual(shown([decisions(['purchase_order_overdue:PO-1']), change]), ['p2', 'p3'])
   // A reopened answer keeps it: its card no longer acts.
   const parts = [table(refs), card]
   assert.doesNotMatch(client.answer({ parts, language: 'en-US' }), /data-component="table"/)

@@ -921,6 +921,26 @@ test('a change the user saved from an order change card becomes a note of what w
   assert.equal(noteTexts(client.requests[1]).length, 4)
 })
 
+test('a card of ten approved and then ordered is told in full, and steps past that are not passed over in silence', async () => {
+  const ids = Array.from({ length: 22 }, (_, n) => `PO-ID-${n + 1}`)
+  const action = (n) => `thr_batch:msg_1:p2:r${n}:approve:v1`
+  const prisma = cardStepPrisma({
+    audits: ids.map((id, n) => cardAudit('purchase_order_approve', 'PurchaseOrder', id, action(n))),
+    orders: ids.map((id, n) => ({ id, number: `PO-202612-${String(n + 1).padStart(4, '0')}`, tenantId: 'tenant-ai-skills', status: 'approved', metadata: {} })),
+  })
+  const client = createScriptedModelClient([[...say('Noted.'), end()], [...say('Again.'), end()]])
+  const { ask } = setup({ client, prisma })
+  const formResults = ids.map((id, n) => ({ actionId: action(n), type: 'purchase_order', id, action: 'approve' }))
+  await ask({ threadId: 'thr_batch', message: 'What next?', formResults })
+  const notes = noteTexts(client.requests[0])
+  const told = ids.slice(0, 20).map((_, n) => `PO-202612-${String(n + 1).padStart(4, '0')}`).join(', ')
+  assert.equal(notes[0], `Note from the server, not the user's words: with card thr_batch:msg_1:p2 the user approved ${told} (status of each now: approved).`)
+  assert.equal(notes.length, 2)
+  assert.equal(notes[1], "Note from the server, not the user's words: the user's cards report 2 more steps than are listed here. Read a record again before saying where it stands.")
+  await ask({ threadId: 'thr_batch', message: 'And now?', formResults })
+  assert.equal(noteTexts(client.requests[1]).length, 2)
+})
+
 test('reorder points this user saved with the card become one note, with the item\'s value as it stands now', async () => {
   const saved = (entityId, version, extra = {}) => ({ tenantId: 'tenant-ai-skills', action: 'update', entityType: 'item', entityId, actorId: ME, createdAt: new Date(Date.now() - 60 * 1000), metadata: { version }, ...extra })
   const item = (id, sku, reorderPoint) => ({ id, sku, unit: 'pcs', reorderPoint, metadata: {}, tenantId: 'tenant-ai-skills' })

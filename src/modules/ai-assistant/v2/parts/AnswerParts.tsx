@@ -175,9 +175,11 @@ const NAMES_TABLE = /\btables?\b|\blist(?:ed)?\s+(?:above|below)\b|表格|[上�
 // card shows and acts on (2026-12-31: two requests to approve came as a list
 // and again as the card under it). It stays when the text points to it. A
 // record with a card of its own is not a decision card as well: a held
-// invoice came twice, the second one to approve or reject on.
+// invoice came twice, the second one to approve or reject on. An order change
+// card is no such card: it writes down the supplier's new date, while the
+// decision card of a late order holds the message to the supplier.
 export function withoutCardRepeats(parts: AnswerPart[]): AnswerPart[] {
-  const own = new Set(parts.filter((part) => part.type === "ui" && part.component !== "decisions").flatMap(cardRecordIds));
+  const own = new Set(parts.filter((part) => part.type === "ui" && part.component !== "decisions" && part.component !== "order_change").flatMap(cardRecordIds));
   const once = !own.size ? parts : parts.flatMap((part) => {
     if (part.type !== "ui" || part.component !== "decisions") return [part];
     const { keys = [], ...rest } = part.props as { keys?: string[] };
