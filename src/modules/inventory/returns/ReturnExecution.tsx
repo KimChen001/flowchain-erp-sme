@@ -14,6 +14,7 @@ import { FailureNote, failureLines, isPositive, postReturnExecution, returnComma
 // one can be meant.
 
 type Balance = { id: string; warehouseId: string; location: string; onHandQuantity: string; availableQuantity?: string | null; quarantineQuantity?: string | null };
+type Bin = { code?: string | null; name?: string | null; status?: string | null };
 type Choice = { quantity: string; source: string; location: string; destination: string; destinationLocation: string };
 
 // Choices that ask the server for a stock record of its own instead of an
@@ -33,6 +34,8 @@ export default function ReturnExecution({ authorizationId, onDone }: { authoriza
   const warehouseName = useWarehouseNames();
   const dialog = useConfirm();
   const { data, error } = useRecord(`/api/returns/authorizations/${encodeURIComponent(authorizationId)}/workbench`);
+  // The kept locations of each warehouse the goods can come back to.
+  const [bins, setBins] = useState<Record<string, Bin[]>>({});
   const [balances, setBalances] = useState<Record<string, { available: Balance[]; quarantine: Balance[] }> | null>(null);
   const [choices, setChoices] = useState<Record<string, Partial<Choice>>>({});
   const [failure, setFailure] = useState<Failure | null>(null);
@@ -46,6 +49,12 @@ export default function ReturnExecution({ authorizationId, onDone }: { authoriza
     Promise.all(skus.map(async (sku) => [sku, { available: await options("balances", sku), quarantine: await options("quarantine-balances", sku) }] as const))
       .then((entries) => { if (alive) setBalances(Object.fromEntries(entries)); })
       .catch((reason) => { if (alive) setFailure({ reason, fallback: "Could not load the stock locations" }); });
+    // Without them a new location is typed, as before.
+    if (data.authorization.lines.some((line: any) => line.dispositionRoute === RECEIVE))
+      for (const id of new Set<string>(data.requestLines.flatMap((line: any) => line.sourceWarehouseIds || [])))
+        apiJson<{ bins?: Bin[] }>(`/api/master-data/warehouses/${encodeURIComponent(id)}/bins`)
+          .then((value) => { if (alive) setBins((current) => ({ ...current, [id]: (value.bins || []).filter((bin) => bin.code && bin.status !== "inactive") })); })
+          .catch(() => undefined);
     return () => { alive = false; };
   }, [data]);
 
@@ -171,8 +180,11 @@ export default function ReturnExecution({ authorizationId, onDone }: { authoriza
                   </select>
                 </Field>
                 {choice.source.startsWith(NEW_QUARANTINE) && (
-                  <Field label={copy("Location")}>
-                    <input aria-label={copy("Quarantine location {sku}", { sku })} style={inputStyle} value={choice.location} onChange={(event) => set(line.id, { location: event.target.value })} />
+                  <Field label={copy("Location in {warehouse}", { warehouse: warehouseName(choice.source.slice(NEW_QUARANTINE.length)) })}>
+                    <input aria-label={copy("Quarantine location {sku}", { sku })} list={`quarantine-locations-${line.id}`} style={inputStyle} value={choice.location} onChange={(event) => set(line.id, { location: event.target.value })} />
+                    <datalist id={`quarantine-locations-${line.id}`}>
+                      {(bins[choice.source.slice(NEW_QUARANTINE.length)] || []).map((bin) => <option key={bin.code} value={bin.code!}>{bin.name || bin.code}</option>)}
+                    </datalist>
                   </Field>
                 )}
                 {choice.destinations.length > 0 && (

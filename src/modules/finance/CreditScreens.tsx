@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { A, Card, Field, FoldShell, inputStyle, useConfirm, useFoldTitleClass } from "../../components/ui";
@@ -35,6 +35,8 @@ type EntryLine = { invoiceLineId: string; returnPostingLineId: string; sku: stri
 type Entry = {
   kind: CreditKind; posting: { id: string; number: string }; returnRequest: { id: string; number: string }; partnerName: string | null; canCreate: boolean;
   credits: CreditSummary[]; invoices: Array<{ id: string; number: string; status: string; currency: string; owed: Owed; lines: EntryLine[] }>;
+  /** With "not_invoiced": the invoices the goods are on that still wait for approval. */
+  waitingInvoices?: Array<{ id: string; number: string }>;
   issue: null | "return_reversed" | "return_not_posted" | "replacement" | "not_invoiced" | "left_out" | "fully_credited";
 };
 type Issue = { code?: string; message?: string };
@@ -93,6 +95,21 @@ const issueCopy: Record<NonNullable<Entry["issue"]>, readonly [string, string]> 
   fully_credited: ["Everything on this return is already credited.", "该退货已全部开具贷项。"],
 };
 
+// Why a return has nothing to credit. Goods on an invoice that only waits for
+// its approval name it, since approving it is what comes first.
+function EntryIssue({ entry }: { entry: Entry }) {
+  const { say } = useCreditText();
+  if (!entry.issue) return null;
+  const waiting = entry.issue === "not_invoiced" ? entry.waitingInvoices || [] : [];
+  if (!waiting.length) return <>{say(...issueCopy[entry.issue])}</>;
+  const numbers = waiting.map((row, index) => <Fragment key={row.id}>{index > 0 && say(", ", "、")}<Link className={`${linkClass} tabular-nums`} to={invoicePath(entry.kind, row.id)}>{row.number}</Link></Fragment>);
+  return (
+    <span data-testid="credit-waits-for-invoice">
+      {say("The returned goods are on ", "退回的货物在发票 ")}{numbers}{say(", not approved yet. Once it is, they can be credited here.", " 上，该发票还没有批准。批准后可在这里贷记。")}
+    </span>
+  );
+}
+
 const useEntry = (postingId: string) => {
   const [data, setData] = useState<Entry | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -138,7 +155,7 @@ function PostingCredits({ postingId }: { postingId: string }) {
   const titleClass = useFoldTitleClass();
   if (!data) return null;
   const canCreate = data.canCreate && !data.issue;
-  const note = data.issue === "not_invoiced" || data.issue === "left_out" ? say(...issueCopy[data.issue]) : "";
+  const note = data.issue === "not_invoiced" || data.issue === "left_out";
   if (!data.credits.length && !canCreate && !(note && data.canCreate)) return null;
   return (
     <FoldShell className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5" data-testid="return-credits">
@@ -154,7 +171,7 @@ function PostingCredits({ postingId }: { postingId: string }) {
           ))}
         </ul>
       )}
-      {!data.credits.length && note && <p className="text-xs leading-5" style={{ color: A.sub }}>{note}</p>}
+      {!data.credits.length && note && <p className="text-xs leading-5" style={{ color: A.sub }}><EntryIssue entry={data} /></p>}
       {canCreate && <Link className={`${listButtonClass.primary} ml-auto !no-underline`} to={newCreditPath(data.kind, postingId)} data-testid="create-credit">{say("Create credit note", "新建贷项通知单")}</Link>}
     </FoldShell>
   );
@@ -271,7 +288,7 @@ function CreditStart({ kind, children }: { kind: CreditKind; children: React.Rea
   );
 }
 
-function CreditNotPossible({ reason, back }: { reason: string; back: { number: string; path: string } }) {
+function CreditNotPossible({ reason, back }: { reason: ReactNode; back: { number: string; path: string } }) {
   const { say } = useCreditText();
   return (
     <Card className="space-y-3 p-8 text-center text-sm" data-testid="credit-not-possible">
@@ -367,7 +384,7 @@ function NewReturnCredit({ kind, postingId }: { kind: CreditKind; postingId: str
   if (error) return <LoadFailed error={error} retry={load} />;
   if (!data) return <LoadingRecord />;
   if (data.issue || !data.canCreate)
-    return <CreditNotPossible reason={say(...(data.issue ? issueCopy[data.issue] : noRole))} back={{ number: data.returnRequest.number, path: returnRequestPath(data.returnRequest.id) }} />;
+    return <CreditNotPossible reason={data.issue ? <EntryIssue entry={data} /> : say(...noRole)} back={{ number: data.returnRequest.number, path: returnRequestPath(data.returnRequest.id) }} />;
   return <ReturnCreditForm key={data.posting.id} entry={data} />;
 }
 

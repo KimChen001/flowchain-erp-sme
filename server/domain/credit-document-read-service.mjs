@@ -145,6 +145,7 @@ export function createCreditDocumentReadService({ prisma, capabilities = {} } = 
       amountsVisible: who.amounts,
       credits: credits.map((row) => creditSummary(row, side, who)),
       invoices: [],
+      waitingInvoices: [],
       issue: null,
     };
     if (posting.postingStatus !== "posted" || posting.reversedAt) return { ...base, issue: posting.reversedAt ? "return_reversed" : "return_not_posted" };
@@ -160,7 +161,17 @@ export function createCreditDocumentReadService({ prisma, capabilities = {} } = 
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         })
       : [];
-    if (!invoices.length) return { ...base, issue: "not_invoiced" };
+    if (!invoices.length) {
+      // On an invoice that only waits for its approval: the page names it.
+      const waiting = sources.length && side.waitingInvoiceStatuses.length
+        ? await prisma[side.invoiceModel].findMany({
+            where: { tenantId, status: { in: [...side.waitingInvoiceStatuses] }, lines: { some: { [side.sourceLine]: { in: sources } } } },
+            select: { id: true, invoiceNumber: true },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          })
+        : [];
+      return { ...base, issue: "not_invoiced", waitingInvoices: waiting.map((row) => ({ id: row.id, number: row.invoiceNumber || row.id })) };
+    }
     const prior = await prisma[side.creditLineModel].findMany({
       where: {
         [side.creditRelation]: { tenantId, status: { in: [...CREDIT_HOLDING_STATUSES] } },

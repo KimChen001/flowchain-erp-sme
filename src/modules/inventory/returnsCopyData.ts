@@ -17,6 +17,7 @@ export const returnsChinese: Record<string, string> = {
   "Item": "物料",
   "Warehouse": "仓库",
   "Location": "库位",
+  "Location in {warehouse}": "{warehouse} 里的库位",
   "No location": "未填库位",
   "Status": "状态",
   "Type": "类型",

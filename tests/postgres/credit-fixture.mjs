@@ -75,11 +75,16 @@ export async function postedReturn(suffix, { customer = false, quantity = '2', r
 }
 
 // An issued customer invoice for 4 x 12.50 plus 2 tax.
-export async function issuedSale(suffix) {
+export async function submittedSale(suffix) {
   await prisma.salesOrder.create({ data: { id: `CR-SO-${suffix}`, tenantId, orderNumber: `CR-SO-${suffix}`, customerId: 'CR-CUS', customerName: 'Bay Retail', workflowStatus: 'confirmed', reservationStatus: 'fully_reserved', fulfillmentStatus: 'fully_fulfilled', currency: 'USD', lines: { create: { id: `CR-SOL-${suffix}`, itemId: 'CR-ITEM', sku: 'CR-SKU', itemName: 'Valve', orderedQuantity: '4', fulfilledQuantity: '4', unit: 'EA', unitPrice: '12.5', amount: '50' } } } })
   await prisma.shipmentDocument.create({ data: { id: `CR-SHIP-${suffix}`, tenantId, shipmentNumber: `CR-SHIP-${suffix}`, salesOrderId: `CR-SO-${suffix}`, workflowStatus: 'ready', postingStatus: 'posted', postedAt: new Date('2026-09-01T12:00:00.000Z'), postedById: users.admin.id, lines: { create: { id: `CR-SHIPL-${suffix}`, salesOrderLineId: `CR-SOL-${suffix}`, itemId: 'CR-ITEM', sku: 'CR-SKU', requestedQuantity: '4', postedQuantity: '4', unit: 'EA' } } } })
   const id = (await done('admin', sales, { shipmentId: `CR-SHIP-${suffix}`, currency: 'USD', invoiceDate: '2026-09-01T00:00:00.000Z', dueDate: '2026-10-01T00:00:00.000Z', totalAmount: '52', idempotencyKey: `cr-sale-${suffix}`, lines: [{ shipmentLineId: `CR-SHIPL-${suffix}`, quantity: '4', enteredTaxAmount: '2' }] })).invoice.id
   await done('admin', `${sales}/${id}/submit`, { expectedVersion: 0, idempotencyKey: `cr-sale-submit-${suffix}` })
+  return id
+}
+
+export async function issuedSale(suffix) {
+  const id = await submittedSale(suffix)
   await done('finance', `${sales}/${id}/approve`, { expectedVersion: 1, idempotencyKey: `cr-sale-approve-${suffix}` })
   await done('admin', `${sales}/${id}/issue`, { expectedVersion: 2, idempotencyKey: `cr-sale-issue-${suffix}` })
   return id

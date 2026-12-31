@@ -564,7 +564,8 @@ approval of its own, then moves them to available stock.
 
 **Credit note for a return.** Once the goods have gone back and they are on an
 approved invoice, the return page and the invoice page both offer **Create
-credit note**:
+credit note**. When the goods are on a customer invoice that still waits for
+approval, the return page names it: approve it first, then credit the return:
 1. The lines are the returned goods, at the price they were invoiced at with their share of the invoiced tax. Credit less by changing the **Credit quantity**.
 2. For a supplier return enter the number on the supplier's credit note. FlowChain numbers a customer credit note itself.
 3. **Save draft**, then **Approve** (section 10). Approving takes the credit off what is owed on the invoice; no money moves. A draft can be cancelled with a reason, and the goods can then be credited again.
