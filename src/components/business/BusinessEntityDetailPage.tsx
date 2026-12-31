@@ -68,7 +68,7 @@ const NOT_RECORDED_KEYS = new Set(["paymentTerms", "paymentTermsId"]);
 const CODE_KEYS = new Set(["status", "matchStatus", "settlementStatus", "taxType", "type", "creditStatus"]);
 
 const COPY = {
-  yes: ["Yes", "是"], no: ["No", "否"], notRecorded: ["Not recorded", "未记录"], loading: ["Loading {label}…", "正在读取 {label}…"], notFound: ["{label} {id} was not found", "未找到 {label} {id}"],
+  yes: ["Yes", "是"], no: ["No", "否"], notRecorded: ["Not recorded", "未记录"], loading: ["Loading {label}…", "正在读取 {label}…"], notFound: ["{label} {id} was not found", "未找到{label} {id}"],
   notFoundHint: ["It may have been removed, or the number may be wrong.", "它可能已被删除，或编号有误。"],
   related: ["Related records", "关联业务对象"], back: ["Back to {label} {id}", "返回 {label} {id}"],
   lines: ["Lines", "行级明细"], history: ["History", "操作历史"], historyUpdate: ["Status updated", "业务状态更新"], system: ["System", "系统"],

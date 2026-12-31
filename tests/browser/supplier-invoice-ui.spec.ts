@@ -171,6 +171,9 @@ test("a price difference is one difference, approved with one note", async ({ pa
   const amount = match.locator('[data-testid="match-exception"][data-type="amount"]');
   await expect(price).toContainText(/Price difference|价格差异/);
   await expect(amount).toHaveCount(0);
+  // The line it is on says what was expected, under the invoiced price.
+  await expect(page.getByTestId("invoice-line-expected-price")).toHaveCount(1);
+  await expect(page.getByTestId("invoice-line-expected-price")).toContainText(/^(Expected|应为) /);
   // What is left to do stands above the lines.
   const above = async () => (await match.boundingBox())!.y < (await page.getByTestId("supplier-invoice-lines-table").boundingBox())!.y;
   expect(await above()).toBe(true);
