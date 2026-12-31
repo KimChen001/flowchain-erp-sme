@@ -28,6 +28,7 @@ import { followUpMessage, followUpSendErrorText, invoiceCorrectionMessage, useDe
 import { formatLocaleAmount } from "../../lib/format";
 import { useTodayRowFormat } from "./todayRowFormat";
 import { SupplierReplies } from "../purchasing/supplierReply/SupplierReplies";
+import { RECORD_PROMISED_DATE } from "../purchasing/components/recordPromisedDate";
 import type { AttentionFact } from "../ai-assistant/v2/AttentionRows";
 
 // The next steps prepared on Today (docs/drafted-decisions-design.md): for each
@@ -243,9 +244,8 @@ const SETTLED_MS = 900;
 // grouped: among the rows of its own kind on Today, which already names the
 // kind: the record's number leads, with its date beside it. startOpen: the row
 // a link to Today named. onPage: on the record's own page (RecordDecision.tsx),
-// where the page is the line: the card is open, and onRecordDate goes to the
-// page's own form for a new promised date.
-export function DecisionCard({ entry, email, grouped = false, startOpen = false, onPage = false, onRecordDate, canDecide: canDecideSome, decideKinds, today, day, dateText, tone, kindLabel, labelOf, onChanged }: DecisionShared & { entry: WaitingEntry; email: SupplierEmail | null; grouped?: boolean; startOpen?: boolean; onPage?: boolean; onRecordDate?: () => void }) {
+// where the page is the line: the card is open.
+export function DecisionCard({ entry, email, grouped = false, startOpen = false, onPage = false, canDecide: canDecideSome, decideKinds, today, day, dateText, tone, kindLabel, labelOf, onChanged }: DecisionShared & { entry: WaitingEntry; email: SupplierEmail | null; grouped?: boolean; startOpen?: boolean; onPage?: boolean }) {
   const t = useDecisionCopy();
   const { row, draft } = entry;
   // This card's kind, by its own permission (design audit L11-09).
@@ -324,7 +324,7 @@ export function DecisionCard({ entry, email, grouped = false, startOpen = false,
   return (
     <div className={`@container ${grouped ? "fc-task-grouped" : ""} ${onPage ? "fc-task-page" : ""}`}>
       {draft?.type === "purchase_request" ? <ReorderBody draft={draft} row={row} day={day} busy={busy} canDecide={canDecide} aside={aside} {...view} />
-        : draft?.type === "supplier_follow_up" ? <FollowUpBody draft={draft} row={row} day={day} busy={busy} canDecide={canDecide} aside={aside} email={email} onRecordDate={onRecordDate} {...view} onChased={(text) => run(async () => {
+        : draft?.type === "supplier_follow_up" ? <FollowUpBody draft={draft} row={row} day={day} busy={busy} canDecide={canDecide} aside={aside} email={email} {...view} onChased={(text) => run(async () => {
           try { await navigator.clipboard.writeText(text); } catch { throw new CardMessage(t("copyFailed")); }
           await decide(entry.key, { option: "chased" });
           return t(onPage ? "copiedOnPage" : "copied");
@@ -429,7 +429,7 @@ function ReorderBody({ draft, row, day, busy, canDecide, aside, open, line }: Vi
   );
 }
 
-function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onRecordDate, onChased, onSend, open, line, onOpen, onPage = false }: View & { draft: FollowUpDraft; onRecordDate?: () => void; row: TodayRow; day: (value: string) => string; busy: boolean; canDecide: boolean; aside: ReactNode; email: SupplierEmail | null; onChased: (text: string) => void; onSend: (mail: { to: string; subject: string; body: string; recipientNotOnRecord: boolean }) => void }) {
+function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onChased, onSend, open, line, onOpen, onPage = false }: View & { draft: FollowUpDraft; row: TodayRow; day: (value: string) => string; busy: boolean; canDecide: boolean; aside: ReactNode; email: SupplierEmail | null; onChased: (text: string) => void; onSend: (mail: { to: string; subject: string; body: string; recipientNotOnRecord: boolean }) => void }) {
   const t = useDecisionCopy();
   const { language } = useI18n();
   const [mailLanguage, setMailLanguage] = useState<"en-US" | "zh-CN">(language === "zh-CN" ? "zh-CN" : "en-US");
@@ -527,8 +527,7 @@ function FollowUpBody({ draft, row, day, busy, canDecide, aside, email, onRecord
               : !draft.supplier.email ? <button type="button" disabled={busy} className={decisionButtonClass.primary} onClick={() => setStep("address")} data-testid="decision-primary">{t("giveAddress")}</button>
               : <button type="button" disabled={busy || !mail.subject || !mail.body} className={decisionButtonClass.primary} onClick={() => onSend(mail)} data-testid="decision-send">{t("sendTo", { to: mail.to })}</button>}
             <button type="button" disabled={busy} className={email ? decisionButtonClass.secondary : decisionButtonClass.primary} onClick={() => onChased(text)} data-testid={email ? "decision-copy" : "decision-primary"}>{t("copyAndChased")}</button>
-            {!onPage ? <Link to={row.href} className={decisionButtonClass.secondary}>{t("recordNewDate")}</Link>
-              : onRecordDate ? <button type="button" className={decisionButtonClass.secondary} onClick={onRecordDate} data-testid="decision-record-date">{t("recordNewDate")}</button> : null}
+            <Link to={row.href} replace={onPage} state={RECORD_PROMISED_DATE} className={decisionButtonClass.secondary} data-testid="decision-record-date">{t("recordNewDate")}</Link>
           </>
         ) : null}
       </Actions>

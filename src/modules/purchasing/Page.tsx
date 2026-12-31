@@ -1184,10 +1184,8 @@ export default function PurchasingOrdersPage({
   const [selectedId, setSelectedId] = useState(canonicalDetailId);
   const viewMode: PurchaseOrderViewMode = canonicalDetailId ? "detail" : "list";
   const [highlightedArea, setHighlightedArea] = useState("");
-  // The late order whose follow-up to the supplier is open on its page, and
-  // how often the panel asked for the promised dates' form.
+  // The late order whose follow-up to the supplier is open on its page.
   const [followingUp, setFollowingUp] = useState("");
-  const [dateAsked, setDateAsked] = useState(0);
   const fulfillmentFocusRef = useRef<HTMLElement | null>(null);
   const facts = useMemo<ProcurementRuntimeFacts>(() => ({
     receivingDocs: receivingRecords,
@@ -1754,7 +1752,7 @@ export default function PurchasingOrdersPage({
         factsTestId="po-overview"
       >
         {chasedOnToday && followingUp === selectedPO.po && <Card className="p-5"><React.Suspense fallback={<div className="min-h-24" />}>
-          <RecordDecision decisionKey={`purchase_order_overdue:${selectedPO.po}`} title={say("Follow up with the supplier", "催供应商")} onRecordDate={() => setDateAsked((asked) => asked + 1)} onClose={() => setFollowingUp("")} />
+          <RecordDecision decisionKey={`purchase_order_overdue:${selectedPO.po}`} title={say("Follow up with the supplier", "催供应商")} onClose={() => setFollowingUp("")} />
         </React.Suspense></Card>}
 
         <PurchaseOrderWaitingChange order={orderRevisions} number={selectedPONumber} onChanged={loadWorkbench} />
@@ -1776,7 +1774,7 @@ export default function PurchasingOrdersPage({
         <FoldList data-testid="po-records">
         <RecordNotes type="purchase_order" id={selectedPO.po} />
         {/* Read again when the order changes, as recording a supplier reply's dates does. */}
-        <PurchaseOrderPromiseDates key={`${selectedPO.po}:${selectedPO.version ?? ""}`} poId={selectedPO.po} asked={dateAsked} onChanged={loadWorkbench} />
+        <PurchaseOrderPromiseDates key={`${selectedPO.po}:${selectedPO.version ?? ""}`} poId={selectedPO.po} onChanged={loadWorkbench} />
         <PurchaseOrderRevisionHistory order={orderRevisions} />
         <SupplierReplies orderId={selectedPO.po} orderStatus={String(selectedPO.status || "")} entry="order" onRecorded={loadWorkbench} />
 

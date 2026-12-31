@@ -338,7 +338,7 @@ test("a late order's page opens its follow-up in place, copies it, and takes it 
 
   // A new promised date is given in the page's own form.
   await panel.getByTestId("decision-record-date").click();
-  await expect(page.getByTestId("po-promise-table")).toBeVisible();
+  await expect(page.getByTestId("po-promise-form").getByLabel("New promised date")).toBeFocused();
 
   await panel.getByTestId("decision-primary").click();
   await expect(page.getByTestId("record-decision-settled")).toContainText("Followed up on");

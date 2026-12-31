@@ -14,7 +14,7 @@ import { useTodayRowFormat } from "./todayRowFormat";
 // Today, without the line that names the record, which the page already does.
 // What was done here is done on Today too. Once settled it says when, and the
 // step can be taken again.
-export default function RecordDecision({ decisionKey, title, onRecordDate, onClose }: { decisionKey: string; title: string; onRecordDate?: () => void; onClose: () => void }) {
+export default function RecordDecision({ decisionKey, title, onClose }: { decisionKey: string; title: string; onClose: () => void }) {
   const t = useDecisionCopy();
   const [overview, setOverview] = useState<{ today: string; decisions?: TodayDecisions } | null>(null);
   const [failed, setFailed] = useState(false);
@@ -57,7 +57,7 @@ export default function RecordDecision({ decisionKey, title, onRecordDate, onClo
         : !overview ? <LoadingLines />
         : entry ? (
           <div {...decisionRowProps(entry)}>
-            <DecisionCard key={entry.raisedAt || entry.key} entry={entry} onPage onRecordDate={onRecordDate} email={decisions?.supplierEmail?.canSend ? decisions.supplierEmail : null} canDecide={decisions?.canDecide === true} decideKinds={decisions?.canDecideKinds ?? null} today={today} day={day} dateText={dateText} tone={tone} kindLabel={kindLabel} labelOf={(row: TodayRow) => row.label} onChanged={() => { void load(); }} />
+            <DecisionCard key={entry.raisedAt || entry.key} entry={entry} onPage email={decisions?.supplierEmail?.canSend ? decisions.supplierEmail : null} canDecide={decisions?.canDecide === true} decideKinds={decisions?.canDecideKinds ?? null} today={today} day={day} dateText={dateText} tone={tone} kindLabel={kindLabel} labelOf={(row: TodayRow) => row.label} onChanged={() => { void load(); }} />
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs" data-testid="record-decision-settled">
