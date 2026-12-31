@@ -118,10 +118,10 @@ function PromisedDateForm({ props, copy, call, onSaved }: { props: OrderChangePr
         <ul className="space-y-1.5">
           {order.lines.map((line) => (
             <li key={line.lineId} data-testid="ai-v2-order-date-line" data-item={line.sku}>
-              <label className="flex items-start gap-2">
-                <input type="checkbox" className="mt-0.5" checked={ticked.has(line.lineId)} disabled={busy} onChange={(event) => { const next = new Set(ticked); if (event.target.checked) next.add(line.lineId); else next.delete(line.lineId); setTicked(next); }} />
-                <span className="min-w-0 flex-1 truncate" style={{ color: A.label }} title={line.name}>{[line.sku, line.name].filter(Boolean).join(" · ")}</span>
-                <span className="shrink-0 tabular-nums" style={{ color: A.sub }}>{line.from ? copy.day(line.from) : "—"}</span>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" className="shrink-0" checked={ticked.has(line.lineId)} disabled={busy} onChange={(event) => { const next = new Set(ticked); if (event.target.checked) next.add(line.lineId); else next.delete(line.lineId); setTicked(next); }} />
+                <span className="min-w-0 flex-1 truncate text-[13px]" style={{ color: A.label }} title={line.name}>{[line.sku, line.name].filter(Boolean).join(" · ")}</span>
+                <span className="shrink-0 text-[13px] tabular-nums" style={{ color: A.sub }}>{line.from ? copy.day(line.from) : "—"}</span>
               </label>
             </li>
           ))}
@@ -158,9 +158,10 @@ export function OrderChangePart({ props, language, onNavigate, receipt = null, o
   const type = props.ref.type as OrderChangeReceipt["type"];
   const byDate = type === "purchase_order" && Boolean(props.promisedDate?.lines?.length);
   // The date and lines as saved, which the user may have changed in the card.
-  const [savedDates, setSavedDates] = useState<SavedDates | null>(null);
+  const [savedDates, setSavedDates] = useState<SavedDates | null>(receipt?.dates || null);
   const moved = savedDates?.lines || props.promisedDate?.lines?.filter((line) => line.moves) || [];
-  const oneDate = moved.every((line) => line.from === moved[0].from);
+  // One line of its own only when every line moved, from one date.
+  const oneDate = moved.length === props.promisedDate?.lines?.length && moved.every((line) => line.from === moved[0].from);
   const changedElsewhere = () => window.dispatchEvent(new Event(ORDER_CHANGED_EVENT));
   return (
     <section data-testid="ai-v2-order-change" data-card-id={props.cardId} data-saved={saved ? "true" : "false"} lang={copy.language} className="space-y-2 rounded-xl p-3 text-[13px]" style={cardStyle}>
@@ -193,7 +194,7 @@ export function OrderChangePart({ props, language, onNavigate, receipt = null, o
           onSaved={(done, dates) => {
             setSavedDates(dates);
             setSaved(done);
-            onReceipt?.(done);
+            onReceipt?.({ ...done, dates });
             changedElsewhere();
           }}
         />

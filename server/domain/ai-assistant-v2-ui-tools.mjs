@@ -1990,7 +1990,7 @@ const suggestOrderChange = defineUiTool({
       reason: text(input.reason) && words.text(input.reason) ? text(input.reason).slice(0, 500) : null,
     }, [ref])
     if (built.error || !stay.length) return built
-    return { ...built, note: `Not ticked on the card, so say they keep their date: ${stay.slice(0, 10).map((line) => `${line.sku} (${line.from || 'no date'})`).join(', ')}${stay.length > 10 ? ` and ${stay.length - 10} more` : ''}.` }
+    return { ...built, note: `Not ticked on the card, so say they keep their date (the user may tick them there too): ${stay.slice(0, 10).map((line) => `${line.sku} (${line.from || 'no date'})`).join(', ')}${stay.length > 10 ? ` and ${stay.length - 10} more` : ''}.` }
   },
 })
 

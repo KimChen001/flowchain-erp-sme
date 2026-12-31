@@ -1580,6 +1580,10 @@ test('a purchase order\'s new promised date is saved in the card, with its reaso
   const listed = client.changeCard({ props: apart, language: 'en-US' })
   assert.deepEqual([...listed.matchAll(/data-testid="ai-v2-order-date-line"[^>]*data-item="([^"]*)"[^]*?<input type="checkbox"([^>]*)>[^]*?tabular-nums"[^>]*>([^<]*)</g)].map((match) => [match[1], /checked/.test(match[2]), match[3]]), [['LDM-001', true, 'Dec 26, 2026'], ['LDM-002', false, 'Mar 15, 2027']])
   assert.doesNotMatch(listed, /ai-v2-order-date-all|was Dec 26/)
+  // Saved, the card says which lines moved and to when, as the user left them.
+  const one = client.changeCard({ props: apart, language: 'en-US', receipt: { type: 'purchase_order', id: 'PO-ID-1', waits: false, steps: [], dates: { date: '2027-01-09', lines: [promised('L-2', 'LDM-002', '2027-03-15')] } } })
+  assert.match(one, /data-testid="ai-v2-order-change-date"[^]*LDM-002[^]*Mar 15, 2027[^]*Jan 9, 2027/)
+  assert.doesNotMatch(one, /LDM-001/)
   assert.match(en, /data-testid="ai-v2-order-date"[^>]*value="2027-01-08"/)
   assert.match(en, /data-testid="ai-v2-order-date-reason"[^>]*value="The supplier gave a new date"/)
   assert.match(en, />Save revision</)

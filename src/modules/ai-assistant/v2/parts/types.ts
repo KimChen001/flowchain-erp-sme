@@ -211,7 +211,7 @@ export type OrderChangeLine = { lineId: string | null; itemId: string | null; sk
 export type PromisedLine = { lineId: string; sku: string; name: string; from: string | null; moves: boolean };
 export type OrderChangeProps = { cardId: string; ref: PartRef; party: string | null; currency: string; lines: OrderChangeLine[]; promisedDate: { from: string | null; to: string; version?: number; lines?: PromisedLine[] } | null; approval: boolean; reason: string | null };
 // What the user saved from it: waits when the change needs an approval first.
-export type OrderChangeReceipt = { type: "purchase_order" | "sales_order"; id: string; waits: boolean; steps: { actionId: string; action: "change_order" }[] };
+export type OrderChangeReceipt = { type: "purchase_order" | "sales_order"; id: string; waits: boolean; steps: { actionId: string; action: "change_order" }[]; dates?: { date: string; lines: PromisedLine[] } };
 // The receipts of the cards whose steps the server checks by their audit row.
 // What a card of several records did: a receipt for each it took the step on.
 export type RecordBatchReceipt = { batch: RecordActionReceipt[] };

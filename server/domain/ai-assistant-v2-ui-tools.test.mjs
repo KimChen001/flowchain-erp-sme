@@ -1608,7 +1608,7 @@ test('a purchase order\'s new promised date is a card of its own, for its lines 
   // A line promised for later keeps its date, and the answer is told so.
   const later = await card({ promisedDate: '2027-01-08' }, { lines: [lines[0], { ...lines[2], ...day('2027-03-15') }] })
   assert.deepEqual(assertPart(later, 'order_change').promisedDate.lines.map((line) => line.moves), [true, false])
-  assert.match(later.note, /keep their date: LDM-003 \(2027-03-15\)\./)
+  assert.match(later.note, /keep their date \(the user may tick them there too\): LDM-003 \(2027-03-15\)\./)
   for (const [input, order, why] of [
     [{ promisedDate: '2027-01-08', lines: [{ sku: 'LDM-001', quantity: 8 }] }, { lines }, /saved apart from its quantities/],
     [{ promisedDate: '2026-12-28' }, { lines: [lines[2]] }, /already promised for 2026-12-28/],
