@@ -7,7 +7,7 @@ import { runAiReadTool } from './ai-read-tool-runner.mjs'
 import { createScriptedModelClient } from './ai-assistant-v2-model/scripted.mjs'
 import { answerAssistantV2 } from './ai-assistant-v2.mjs'
 import { AI_ASSISTANT_V2_UI_TOOLS } from './ai-assistant-v2-ui-tools.mjs'
-import { aiCalculationGrounded, checkAiModelFirstGrounding } from './ai-model-first-grounding.mjs'
+import { aiCalculationGrounded, aiGroundedCalculationOutput, checkAiModelFirstGrounding } from './ai-model-first-grounding.mjs'
 import { FLAG_CASES } from '../../tests/ai-eval/v2-public/flag-cases.mjs'
 
 // Design audit 2026-11-15, batch C11 ("核对诚实度与评测"): what the answer check
@@ -150,8 +150,8 @@ test('a week shift or a multiple the user asked for grounds that calculation, an
   assert.equal(grounded(chain, 'What would three times the minimum order cost?', { output: { results: [{ result: 150 }, { result: 957 }] } }), true)
   assert.equal(grounded({ operation: 'product', values: [50, 2] }, '起订量的两倍要多少钱？'), true)
   // Not a later result for an earlier calculation.
-  const reversed = { calculations: [{ operation: 'product', values: [150, 6.38] }, { operation: 'product', values: [50, 3] }] }
-  assert.equal(grounded(reversed, 'What would three times the minimum order cost?', { output: { results: [{ result: 957 }, { result: 150 }] } }), false)
+  const reversed = { calculations: [{ operation: 'sum', values: [957, 6.38] }, { operation: 'product', values: [150, 6.38] }] }
+  assert.equal(grounded(reversed, 'What would three times the minimum order cost?', { output: { results: [{ result: 963.38 }, { result: 957 }] } }), false)
 })
 
 test('words do not ground a calculation where they do not mean a shift or a multiple (review probes)', () => {
@@ -234,4 +234,22 @@ test('#404 recheck: 延期一周, 晚到一周 and "another week late" are a wee
     assert.equal(grounded(-7, question), false, question)
   }
   assert.equal(grounded(7, 'It came a week later than the last one'), false)
+})
+
+// 2026-12-31 on Flash: one calculation from nowhere in a call of five had the
+// other four flagged, and 3 × 50 passed as 150 had its cost flagged.
+test('of a call of several calculations, those with grounded inputs ground the answer', () => {
+  const results = [{ rows: [{ month: '2026-10', amount: 73716.15 }, { month: '2026-11', amount: 58171.02 }], minimumOrderQuantity: 50, unitPrice: 6.38 }]
+  const input = { calculations: [{ operation: 'sum', values: [73716.15, 58171.02] }, { operation: 'product', values: [131887.17, 7] }, { operation: 'average', values: [73716.15, 58171.02] }] }
+  const output = { results: [{ label: 'both', result: 131887.17 }, { label: 'times seven', result: 923210.19 }, { label: 'a month', result: 65943.585 }] }
+  assert.equal(aiCalculationGrounded(input, { results, output }), false)
+  assert.deepEqual(aiGroundedCalculationOutput(input, { results, output }).results.map((row) => row.label), ['both', 'a month'])
+  // Nothing grounded, nothing kept; all of it, the output as it is.
+  assert.equal(aiGroundedCalculationOutput({ operation: 'sum', values: [12345, 67890] }, { results, output: { result: 80235 } }), null)
+  const plain = { result: 131887.17 }
+  assert.equal(aiGroundedCalculationOutput({ operation: 'sum', values: [73716.15, 58171.02] }, { results, output: plain }), plain)
+  // A multiple the user asked for, as the model worked it out itself.
+  const asked = (question) => aiGroundedCalculationOutput({ operation: 'product', values: [150, 6.38] }, { results, question, output: { result: 957 } })
+  assert.deepEqual(asked('What would three times the minimum order cost?'), { result: 957, multiples: [150] })
+  assert.equal(asked('What would the minimum order cost?'), null)
 })

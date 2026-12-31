@@ -7,10 +7,12 @@ import { FollowupChips } from "./FollowupChips";
 import { InvoiceActionsPart } from "./InvoiceActionsPart";
 import { KpiTilesPart } from "./KpiTilesPart";
 import { A } from "../../../../components/ui";
+import { LanguageScope } from "../../../../i18n/I18n";
 import { usePartCopy, type Navigate } from "./partKit";
 import { OrderChangePart } from "./OrderChangePart";
 import { PurchaseRequestFormPart } from "./PurchaseRequestFormPart";
 import { RecordActionsPart } from "./RecordActionsPart";
+import { RecordBatchPart } from "./RecordBatchPart";
 import { ReorderPointsPart } from "./ReorderPointsPart";
 import { RfqActionsPart } from "./RfqActionsPart";
 import { RfqInvitationsPart } from "./RfqInvitationsPart";
@@ -20,7 +22,7 @@ import { SetupRecordsPart } from "./SetupRecordsPart";
 import { SetupStepsPart } from "./SetupStepsPart";
 import { StreamingText } from "./StreamingText";
 import { TodayDecisionCards } from "../../../overview/DecisionCards";
-import type { AnswerPart, CardReceipt, OrderChangeReceipt, PartRef, PrReceipt, RecordActionReceipt, ReorderPointsReceipt, SetupReceipt } from "./types";
+import type { AnswerPart, CardReceipt, OrderChangeReceipt, PartRef, PrReceipt, RecordActionReceipt, RecordBatchReceipt, ReorderPointsReceipt, SetupReceipt } from "./types";
 
 type Context = {
   threadId: string;
@@ -69,6 +71,7 @@ const RENDERERS: Record<string, (part: Extract<AnswerPart, { type: "ui" }>, prop
   setup_steps: (_part, props, context) => <SetupStepsPart props={props} language={context.language} onNavigate={context.onNavigate} />,
   setup_form: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <SetupRecordsPart props={props} partId={part.id} language={context.language} onNavigate={context.onNavigate} receipt={context.setupReceipts?.[part.id] || null} onReceipt={context.onSetupReceipt ? (receipt) => context.onSetupReceipt?.(part.id, receipt) : undefined} />,
   record_actions: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RecordActionsPart props={props} language={context.language} onNavigate={context.onNavigate} receipt={(context.actionReceipts?.[part.id] as RecordActionReceipt | undefined) || null} onReceipt={context.onActionReceipt ? (receipt) => context.onActionReceipt?.(part.id, receipt) : undefined} />,
+  record_batch: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RecordBatchPart props={props} language={context.language} onNavigate={context.onNavigate} receipt={(context.actionReceipts?.[part.id] as RecordBatchReceipt | undefined) || null} onReceipt={context.onActionReceipt ? (receipt) => context.onActionReceipt?.(part.id, receipt) : undefined} />,
   reorder_points: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <ReorderPointsPart props={props} language={context.language} onNavigate={context.onNavigate} receipt={context.pointReceipts?.[part.id] || null} onReceipt={context.onPointReceipt ? (receipt) => context.onPointReceipt?.(part.id, receipt) : undefined} />,
   order_change: (part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <OrderChangePart props={props} language={context.language} onNavigate={context.onNavigate} receipt={(context.actionReceipts?.[part.id] as OrderChangeReceipt | undefined) || null} onReceipt={context.onActionReceipt ? (receipt) => context.onActionReceipt?.(part.id, receipt) : undefined} />,
   rfq_invitations: (_part, props, context) => context.inactive ? <InactiveCard language={context.language} /> : <RfqInvitationsPart props={props} language={context.language} onNavigate={context.onNavigate} />,
@@ -153,6 +156,51 @@ export function withoutRepeats(parts: AnswerPart[]): AnswerPart[] {
   });
 }
 
+// A decision's key is its kind and its record: purchase_order_overdue:PO-1.
+const decidedRecord = (key: string) => key.slice(key.indexOf(":") + 1);
+// The records an action card holds, by id: the ones its buttons act on.
+function cardRecordIds(part: AnswerPart): string[] {
+  if (part.type !== "ui") return [];
+  const props = part.props as { record?: { ref?: PartRef }; records?: { ref?: PartRef }[]; ref?: PartRef; more?: { ref?: PartRef }[]; keys?: string[] };
+  const ids = (rows: ({ ref?: PartRef } | undefined)[] = []) => rows.flatMap((row) => (row?.ref?.id ? [row.ref.id] : []));
+  if (part.component === "record_actions") return ids([props.record]);
+  if (part.component === "record_batch") return ids(props.records);
+  if (["sales_order_actions", "invoice_actions", "rfq_actions", "order_change"].includes(part.component)) return ids([props, ...(props.more || [])]);
+  if (part.component === "decisions") return (props.keys || []).map(decidedRecord);
+  return [];
+}
+const NAMES_TABLE = /\btables?\b|\blist(?:ed)?\s+(?:above|below)\b|表格|[上下]表|表[中里]|列表|清单如下/i;
+
+// An answer's parts without a table or list of the very records its action
+// card shows and acts on (2026-12-31: two requests to approve came as a list
+// and again as the card under it). It stays when the text points to it. A
+// record with a card of its own is not a decision card as well: a held
+// invoice came twice, the second one to approve or reject on. An order change
+// card is no such card: it writes down the supplier's new date, while the
+// decision card of a late order holds the message to the supplier.
+export function withoutCardRepeats(parts: AnswerPart[]): AnswerPart[] {
+  const own = new Set(parts.filter((part) => part.type === "ui" && part.component !== "decisions" && part.component !== "order_change").flatMap(cardRecordIds));
+  const once = !own.size ? parts : parts.flatMap((part) => {
+    if (part.type !== "ui" || part.component !== "decisions") return [part];
+    const { keys = [], ...rest } = part.props as { keys?: string[] };
+    const left = keys.filter((key) => !own.has(decidedRecord(key)));
+    return left.length === keys.length ? [part] : left.length ? [{ ...part, props: { ...rest, keys: left } } as AnswerPart] : [];
+  });
+  return withoutTableRepeats(once);
+}
+
+function withoutTableRepeats(parts: AnswerPart[]): AnswerPart[] {
+  const held = new Set(parts.flatMap(cardRecordIds));
+  if (!held.size || parts.some((part) => part.type === "text" && NAMES_TABLE.test(part.text))) return parts;
+  return parts.filter((part) => {
+    if (part.type !== "ui" || (part.component !== "table" && part.component !== "records")) return true;
+    const props = part.props as { columns?: { code: string; kind: string }[]; rows?: Record<string, unknown>[]; more?: boolean; cards?: { ref?: PartRef }[] };
+    const subject = props.columns?.find((column) => column.kind === "ref")?.code;
+    const ids = part.component === "records" ? (props.cards || []).map((card) => card.ref?.id) : subject && !props.more ? (props.rows || []).map((row) => (row[subject] as PartRef | null)?.id) : [];
+    return !ids.length || !ids.every((id) => id && held.has(id));
+  });
+}
+
 // An answer's parts in the order they streamed, its first text above the
 // first table, chart or form, and the follow-up chips last. Text is chipped
 // only for the records the server named in this answer (the thread's refs,
@@ -163,7 +211,9 @@ export function AnswerParts({ parts, refs = [], latest = true, ...context }: Omi
   const known = [...refs, ...parts.flatMap((part) => part.refs || [])];
   const full: Context = { ...context, refs: known, latest };
   const chips = parts.filter((part) => part.type === "ui" && part.component === "followups").slice(-1);
-  const ordered = [...withoutRepeats(textFirst(parts.filter((part) => !(part.type === "ui" && part.component === "followups")))), ...chips];
+  // A reopened answer keeps the table, since its card no longer acts.
+  const main = withoutRepeats(textFirst(parts.filter((part) => !(part.type === "ui" && part.component === "followups"))));
+  const ordered = [...(context.inactive ? main : withoutCardRepeats(main)), ...chips];
   const asking = parts.some((part) => part.type === "ui" && part.component === "choices");
   return (
     <div data-testid="ai-v2-answer" className="space-y-3">
@@ -185,7 +235,9 @@ export function AnswerParts({ parts, refs = [], latest = true, ...context }: Omi
         if (!render) return null;
         const parsed = safeParsePartProps(part.component, part.props);
         if (!parsed.success) return null;
-        return <div key={part.id} data-part-id={part.id} data-component={part.component}>{render(part, parsed.data as never, full)}</div>;
+        // Cards made of a page's own controls read in the answer's language too:
+        // it said to click 预留 on a button that read Reserve (2026-12-31).
+        return <div key={part.id} data-part-id={part.id} data-component={part.component}><LanguageScope language={context.language}>{render(part, parsed.data as never, full)}</LanguageScope></div>;
       })}
     </div>
   );

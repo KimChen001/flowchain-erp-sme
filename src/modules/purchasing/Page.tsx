@@ -88,7 +88,7 @@ import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
 import { usePurchaseOrderChange } from "./components/PurchaseOrderChange";
-import { ORDER_CHANGED_EVENT } from "./orderChanged";
+import { ORDER_CHANGED_EVENT, WORK_CHANGED_EVENT } from "./orderChanged";
 import { PurchaseOrderRevisionHistory, PurchaseOrderRevisionSent, PurchaseOrderWaitingChange, useOrderRevisions } from "./components/PurchaseOrderRevisions";
 import { PurchaseOrderDraftEdit } from "./components/PurchaseOrderDraftEdit";
 import { PurchaseOrderPromiseDates } from "./components/PurchaseOrderPromiseDates";
@@ -1187,10 +1187,20 @@ export default function PurchasingOrdersPage({
     supplierInvoices: invoiceRecords,
   }), [receivingRecords, invoiceRecords]);
 
-  const loadWorkbench = React.useCallback(() => {
+  // The address on the page, and the last read asked for and drawn: an answer
+  // for another address, or older than the one drawn, is dropped.
+  const reads = useRef({ address: "", asked: 0, drawn: 0 });
+  reads.current.address = canonicalDetailId;
+  // A quiet read leaves the page as it is until the answer is in, and when it
+  // fails: a change saved in the assistant takes nothing off the page.
+  const readWorkbench = React.useCallback((quiet: boolean) => {
     let alive = true;
-    setLoading(true);
-    setLoadError(null);
+    const ticket = ++reads.current.asked;
+    const current = () => alive && reads.current.address === canonicalDetailId && ticket > reads.current.drawn;
+    if (!quiet) {
+      setLoading(true);
+      setLoadError(null);
+    }
     // The detail reads only its order, with that order's receipts and
     // invoices; the list reads every order.
     const read: Promise<PurchaseOrderWorkbenchPayload> = canonicalDetailId
@@ -1199,7 +1209,9 @@ export default function PurchasingOrdersPage({
       : apiJson<PurchaseOrderWorkbenchPayload>("/api/purchase-orders-workbench?view=list");
     read
       .then((data) => {
-        if (!alive) return;
+        if (!current()) return;
+        reads.current.drawn = ticket;
+        setLoadError(null);
         rememberDocumentNumbers("purchase_order", data.purchaseOrders, (order) => [order.po, order.number || order.orderNumber]);
         setOrders(data.purchaseOrders || []);
         setReceivingRecords(data.receivingDocs || []);
@@ -1210,7 +1222,7 @@ export default function PurchasingOrdersPage({
         setLoadedFor(canonicalDetailId);
       })
       .catch((error) => {
-        if (!alive) return;
+        if (quiet || !current()) return;
         setOrders([]);
         setReceivingRecords([]);
         setInvoiceRecords([]);
@@ -1221,17 +1233,25 @@ export default function PurchasingOrdersPage({
         if (canonicalDetailId && error instanceof ApiError && error.status === 404) return;
         setLoadError({ error });
       })
-      .finally(() => { if (alive) setLoading(false); });
+      .finally(() => { if (!quiet && alive && reads.current.address === canonicalDetailId) setLoading(false); });
     return () => { alive = false; };
   }, [canonicalDetailId]);
+  const loadWorkbench = React.useCallback(() => readWorkbench(false), [readWorkbench]);
 
   useEffect(() => loadWorkbench(), [loadWorkbench]);
-  // A change saved in the assistant beside the page shows here too.
+  // A change saved in the assistant beside the page shows here too; several in
+  // a row (approve all) read once.
   useEffect(() => {
-    const reread = () => { loadWorkbench(); };
+    let timer = 0;
+    const reread = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { readWorkbench(true); }, 400); };
     window.addEventListener(ORDER_CHANGED_EVENT, reread);
-    return () => window.removeEventListener(ORDER_CHANGED_EVENT, reread);
-  }, [loadWorkbench]);
+    window.addEventListener(WORK_CHANGED_EVENT, reread);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener(ORDER_CHANGED_EVENT, reread);
+      window.removeEventListener(WORK_CHANGED_EVENT, reread);
+    };
+  }, [readWorkbench]);
 
   useEffect(() => {
     setSelectedId(canonicalDetailId);

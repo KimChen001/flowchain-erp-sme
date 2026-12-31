@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { CONFIRMED_RECORD_ACTIONS, REASON_RECORD_ACTIONS, recordActionsNow } from "../../../../../shared/assistant-record-actions.mjs";
 import { A } from "../../../../components/ui";
 import { isTranslationKey, translate, type TranslationKey } from "../../../../i18n/I18n";
+import { unitLabel } from "../../../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../../../lib/api-client";
 import { RefChip, StatusPill, cardStyle, toneStyle, usePartCopy, type Navigate, type PartCopy } from "./partKit";
 import type { ActionRecord, AnswerLanguage, PartRef, RecordActionCode, RecordActionReceipt, RecordActionsProps, RecordActionStep } from "./types";
@@ -21,7 +22,7 @@ type Get = (url: string) => Promise<unknown>;
 type RecordState = { status: string; version: number };
 export type RecordActionOutcome =
   | { status: "done"; record: RecordState; step: RecordActionStep }
-  | { status: "changed"; record: RecordState; code: string }
+  | { status: "changed"; record: RecordState; now: ActionRecord; code: string }
   | { status: "failed"; code: string };
 
 // A record changed, or a step that already happened: read it again.
@@ -45,6 +46,32 @@ export function recordActionRequest(record: Pick<ActionRecord, "type" | "ref">, 
   return {
     url: `${recordUrl(record)}/${path}`,
     body: { expectedVersion: version, idempotencyKey: `ai-action:${actionId}`, ...(REASON_RECORD_ACTIONS.includes(action) ? { reason: reason.trim() } : {}) },
+  };
+}
+
+type StoredRecord = {
+  status?: string; version?: number; currency?: string; defaultCurrency?: string; totalAmount?: number | string | null; requiredDate?: string | null;
+  supplierSnapshot?: { supplierName?: string } | null;
+  lines?: { sku?: string; itemName?: string; quantity?: number | string | null; orderedQuantity?: number | string | null; unit?: string; needByDate?: string | null; supplierSnapshot?: { supplierName?: string } | null }[];
+};
+const numberOf = (value: unknown) => (value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? null : Number(value));
+
+// The card's record as it is stored now, from the page's own read of it: the
+// quantity, supplier, amount and date someone changed since the card was
+// shown. An amount the card did not show stays out.
+export function recordNow(record: ActionRecord, stored: unknown): ActionRecord {
+  const now = (stored && typeof stored === "object" ? stored : {}) as StoredRecord;
+  const state = { status: String(now.status || record.status), version: Number(now.version ?? record.version) };
+  if (!Array.isArray(now.lines)) return { ...record, ...state };
+  const currency = now.currency || now.defaultCurrency || record.amount?.currency || "";
+  const suppliers = [...new Set([now.supplierSnapshot?.supplierName, ...now.lines.map((line) => line.supplierSnapshot?.supplierName)].filter((name): name is string => Boolean(name)))].slice(0, 3);
+  const neededBy = [now.requiredDate, ...now.lines.map((line) => line.needByDate)].map((day) => String(day || "").slice(0, 10)).filter(Boolean).sort()[0];
+  return {
+    ...record, ...state, suppliers,
+    lines: now.lines.slice(0, Math.max(1, record.lines.length)).map((line) => ({ sku: line.sku || null, name: line.itemName || "", quantity: numberOf(line.orderedQuantity ?? line.quantity), unit: line.unit || null })),
+    lineCount: now.lines.length,
+    ...(record.amount && currency ? { amount: { amount: numberOf(now.totalAmount), currency } } : {}),
+    ...(record.type === "purchase_request" && neededBy ? { neededBy } : {}),
   };
 }
 
@@ -75,7 +102,7 @@ const codeOf = (failure: unknown) => (failure instanceof ApiError ? failure.code
 // session. A replay returns the first answer, so the record is read again for
 // where it stands now; so is a record that changed since the card was shown.
 export async function runRecordAction({ record, cardId, state, action, reason = "", post, get }: {
-  record: Pick<ActionRecord, "type" | "ref">;
+  record: ActionRecord;
   cardId: string;
   state: RecordState;
   action: RecordActionCode;
@@ -85,10 +112,7 @@ export async function runRecordAction({ record, cardId, state, action, reason = 
 }): Promise<RecordActionOutcome> {
   const actionId = recordActionId(cardId, action, state.version);
   const { url, body } = recordActionRequest(record, action, { version: state.version, actionId, reason });
-  const reread = async (): Promise<RecordState> => {
-    const current = (await get(recordUrl(record))) as { status?: string; version?: number };
-    return { status: String(current?.status || state.status), version: Number(current?.version ?? state.version) };
-  };
+  const reread = async () => recordNow({ ...record, ...state }, await get(recordUrl(record)));
   try {
     const result = await post(url, body);
     const next = resultOf(record, action, result);
@@ -98,7 +122,8 @@ export async function runRecordAction({ record, cardId, state, action, reason = 
     const code = codeOf(failure);
     if (!CONFLICT_CODES.has(code)) return { status: "failed", code };
     try {
-      return { status: "changed", record: await reread(), code };
+      const now = await reread();
+      return { status: "changed", record: { status: now.status, version: now.version }, now, code };
     } catch {
       return { status: "failed", code };
     }
@@ -113,11 +138,11 @@ export function cardActions(props: RecordActionsProps, state: RecordState, sourc
 }
 
 // "300 pcs of LDM-002", or "3 lines".
-function linesText(record: ActionRecord, copy: PartCopy) {
+export function linesText(record: ActionRecord, copy: PartCopy) {
   const [line] = record.lines;
   if (record.lineCount === 1 && line) {
     const what = line.sku || line.name;
-    if (line.quantity !== null) return copy.t("ai.v2.actions.lineOne", { quantity: copy.number(line.quantity), unit: line.unit || "", sku: what }).replace(/\s+/g, " ").trim();
+    if (line.quantity !== null) return copy.t("ai.v2.actions.lineOne", { quantity: copy.number(line.quantity), unit: line.unit ? unitLabel(line.unit, copy.language, line.quantity) : "", sku: what }).replace(/\s+/g, " ").trim();
     return what;
   }
   return copy.t("ai.v2.actions.lineMany", { count: copy.number(record.lineCount) });
@@ -157,12 +182,15 @@ export function RecordActionsPart({ props, language, onNavigate, receipt = null,
   initialConfirm?: RecordActionCode | null;
 }) {
   const copy = usePartCopy(language);
-  const { record } = props;
+  // As the card was made, or as read again after someone changed it.
+  const [record, setRecord] = useState(props.record);
   const [state, setState] = useState<RecordState>({ status: receipt?.status || record.status, version: receipt?.version ?? record.version });
   const [steps, setSteps] = useState<RecordActionStep[]>(receipt?.steps || []);
   const [sourced, setSourced] = useState(Boolean(receipt?.sourced) || (receipt?.steps || []).some((step) => SOURCING.includes(step.action)));
-  const [confirming, setConfirming] = useState<RecordActionCode | null>(initialConfirm && CONFIRMED_RECORD_ACTIONS.includes(initialConfirm) ? initialConfirm : null);
-  const [reason, setReason] = useState("");
+  // With the user's own reason for rejecting, the card opens on that step, filled in.
+  const asked = props.reason && !receipt && props.actions.includes("reject") ? "reject" : initialConfirm;
+  const [confirming, setConfirming] = useState<RecordActionCode | null>(asked && CONFIRMED_RECORD_ACTIONS.includes(asked) ? asked : null);
+  const [reason, setReason] = useState(asked === "reject" ? props.reason || "" : "");
   const [busy, setBusy] = useState(false);
   // Set at once on a click, so a second click before the card redraws takes nothing.
   const busyRef = useRef(false);
@@ -190,7 +218,7 @@ export function RecordActionsPart({ props, language, onNavigate, receipt = null,
       setReason("");
       const nextSteps = outcome.status === "done" ? [...steps.filter((step) => step.actionId !== outcome.step.actionId), outcome.step] : steps;
       const nextSourced = sourced || (outcome.status === "done" && SOURCING.includes(action)) || (outcome.status === "changed" && outcome.code === "DOWNSTREAM_OBJECT_ALREADY_EXISTS");
-      if (outcome.status === "changed") setChanged(true);
+      if (outcome.status === "changed") { setChanged(true); setRecord(outcome.now); }
       setState(outcome.record);
       setSteps(nextSteps);
       setSourced(nextSourced);

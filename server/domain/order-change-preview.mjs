@@ -1,5 +1,7 @@
+import { linesTheDateIsFor } from './asked-record-steps.mjs'
 import { CUSTOMER_NAMESPACE, customerCreditStatus } from './master-data-commands.mjs'
-import { isPurchaseOrderLineRemoved } from './open-purchase-order.mjs'
+import { isPurchaseOrderLineClosed, isPurchaseOrderLineRemoved } from './open-purchase-order.mjs'
+import { currentPromisedDay } from './purchase-order-promise-dates.mjs'
 import { REVISABLE_PURCHASE_ORDER_STATUSES, planPurchaseOrderRevision, PurchaseOrderRevisionError } from './purchase-order-revision.mjs'
 import { receivingDecimalUnits } from './receiving-transaction-policy.mjs'
 import { currentSalesOrderLines, planSalesOrderRevision, SalesOrderRevisionError } from './sales-order-revision.mjs'
@@ -85,6 +87,23 @@ async function findOrder(client, tenantId, number) {
   return null
 }
 
+// Which lines a new promised date moves: those the user named, never those they
+// say keep their date ("the cakestand is on time, the rest..."), else on a later
+// date the lines promised before it, else all of them. A line promised for
+// later than a delay is not pulled forward (review of 2026-12-31: a line due
+// in March took January 8 with the late one); the card shows it unticked.
+function promisedLines({ due, order, promisedDate, wanted, words }) {
+  const said = wanted.length ? { only: new Set(wanted.map((row) => fold(row.sku))) } : linesTheDateIsFor(words, due.map((line) => ({ sku: line.sku, name: line.itemName })), order.supplierName)
+  const named = (line) => Boolean(said?.only?.has(fold(line.sku)))
+  const stays = (line) => Boolean(said?.stay?.has(fold(line.sku)))
+  const rows = due.map((line) => ({ lineId: line.id, sku: text(line.sku), name: text(line.itemName), from: currentPromisedDay(line, order), named: named(line), stays: stays(line) }))
+  const open = rows.filter((row) => row.from !== promisedDate)
+  const before = (row) => !row.from || row.from < promisedDate
+  const free = open.filter((row) => !row.stays)
+  const moves = rows.some((row) => row.named) ? (row) => row.named : free.some(before) ? before : () => true
+  return open.map((row) => ({ lineId: row.lineId, sku: row.sku, name: row.name, from: row.from, moves: !row.stays && moves(row) }))
+}
+
 // A change asked for in words, worked out against the order as it is now:
 // { order: number, lines: [{ sku, quantity?, unitPrice? }], promisedDate? }.
 // A quantity of 0 removes the line; a SKU the order does not have is a new
@@ -93,7 +112,13 @@ async function findOrder(client, tenantId, number) {
 // promisedDate, approval }, each line { lineId, itemId, sku, name, unit,
 // quantity: { from, to }, unitPrice: { from, to } | null }: no "from" on a new
 // line, no "to" on a removed one. Throws OrderChangePreviewError.
-export async function previewOrderChange(client, { tenantId, order: asked, lines: wanted = [], promisedDate, mayChange = () => true, today = new Date().toISOString().slice(0, 10) }) {
+//
+// A purchase order's promised date is a revision of its own, with its reason
+// (revisePromisedDates), so it is asked for alone. promisedDate.lines are the
+// lines still to come that do not have that date yet, each with whether it
+// moves (promisedLines below); version is the order's, for the save. words is
+// what the user asked, where a line may be named.
+export async function previewOrderChange(client, { tenantId, order: asked, lines: wanted = [], promisedDate, words = '', mayChange = () => true, today = new Date().toISOString().slice(0, 10) }) {
   const found = await findOrder(client, tenantId, asked)
   if (!found) refuse('ORDER_NOT_FOUND', `No purchase order or sales order has the number ${text(asked)}.`)
   const { type, order, number } = found
@@ -103,9 +128,21 @@ export async function previewOrderChange(client, { tenantId, order: asked, lines
     if (['draft', 'pending_approval'].includes(order.status)) refuse('ORDER_IS_DRAFT', `${number} is not approved yet: a draft is edited on its page.`)
     if (!REVISABLE_PURCHASE_ORDER_STATUSES.includes(order.status)) refuse('ORDER_CLOSED', `${number} can no longer change; its status is ${order.status.replace(/_/g, ' ')}.`)
     if (order.metadata?.pendingRevision) refuse('CHANGE_WAITING', `A change to ${number} already waits for approval. It is approved, rejected or withdrawn on the order's page first.`)
-    if (promisedDate) refuse('DATE_ELSEWHERE', 'The promised date of a purchase order is changed on its page with "Change promised date".')
+    if (promisedDate) {
+      if (wanted.some((line) => line.quantity !== undefined || line.unitPrice !== undefined)) refuse('DATE_ALONE', `A purchase order's promised date is saved apart from its quantities: show one card with promisedDate only for ${number}, and another for its lines.`)
+      const due = found.lines.filter((line) => !isPurchaseOrderLineClosed(line) && receivingDecimalUnits(line.receivedQuantity || 0) < receivingDecimalUnits(line.orderedQuantity || 0))
+      if (!due.length) refuse('NOTHING_TO_COME', `Nothing is still to come on ${number}, so it has no promised date to change.`)
+      const strange = wanted.filter((line) => !due.some((row) => fold(row.sku) === fold(line.sku)))
+      if (strange.length) refuse('SKU_NOT_TO_COME', `${strange.map((line) => line.sku).join(', ')} is not still to come on ${number}. Its lines still to come: ${due.slice(0, 10).map((line) => line.sku).join(', ')}.`)
+      const rows = promisedLines({ due, order, promisedDate, wanted, words })
+      const moving = rows.filter((row) => row.moves)
+      if (!moving.length) refuse('DATE_UNCHANGED', `${number} is already promised for ${promisedDate}.`)
+      return { type, order, number, lines: [], promisedDate: { from: moving.map((row) => row.from).filter(Boolean).sort()[0] || null, to: promisedDate, version: Number(order.version ?? 0), lines: rows }, approval: false }
+    }
   }
 
+  // A sales order has one promised date: a line named beside it changes nothing.
+  if (promisedDate) wanted = wanted.filter((line) => line.quantity !== undefined || line.unitPrice !== undefined)
   const bySku = new Map()
   for (const line of found.lines) bySku.set(fold(line.sku), [...(bySku.get(fold(line.sku)) || []), line])
   const twice = wanted.find((line) => (bySku.get(fold(line.sku)) || []).length > 1)

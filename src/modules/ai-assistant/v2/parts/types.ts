@@ -173,6 +173,8 @@ export type ActionRecord = {
   lines: { sku: string | null; name: string; quantity: number | null; unit: string | null }[];
   lineCount: number;
   amount?: MoneyCell;
+  // The day a request needs its items by.
+  neededBy?: string;
 };
 export type RecordPath = { recommendation: "direct_po" | "rfq"; reasons: string[] };
 export type RecordActionsProps = {
@@ -183,7 +185,11 @@ export type RecordActionsProps = {
   actions: RecordActionCode[];
   path?: RecordPath;
   poBlocked?: "lines_incomplete";
+  // What the user said a rejection is for: the card opens on it.
+  reason?: string;
 };
+// One step on several records of one type, taken together (record_batch).
+export type RecordBatchProps = { cardId: string; source?: string; action: RecordActionCode; records: ActionRecord[]; rejectable?: boolean; reason?: string };
 // What a card's clicks did: each step taken, with the records it created,
 // and the record as it now stands. type and id say which record, for the
 // next question's report.
@@ -201,11 +207,15 @@ export type ReorderPointsReceipt = { saved: ReorderPointSaved[] };
 // The order change card (order_change): what the user asked to change on an
 // order. A line without quantity.from is new, one without quantity.to removed.
 export type OrderChangeLine = { lineId: string | null; itemId: string | null; sku: string; name: string; unit: string | null; quantity: { from: number | null; to: number | null }; unitPrice: { from: number | null; to: number } | null };
-export type OrderChangeProps = { cardId: string; ref: PartRef; party: string | null; currency: string; lines: OrderChangeLine[]; promisedDate: { from: string | null; to: string } | null; approval: boolean; reason: string | null };
+// A purchase order line still to come, and whether the new date moves it.
+export type PromisedLine = { lineId: string; sku: string; name: string; from: string | null; moves: boolean };
+export type OrderChangeProps = { cardId: string; ref: PartRef; party: string | null; currency: string; lines: OrderChangeLine[]; promisedDate: { from: string | null; to: string; version?: number; lines?: PromisedLine[] } | null; approval: boolean; reason: string | null };
 // What the user saved from it: waits when the change needs an approval first.
-export type OrderChangeReceipt = { type: "purchase_order" | "sales_order"; id: string; waits: boolean; steps: { actionId: string; action: "change_order" }[] };
+export type OrderChangeReceipt = { type: "purchase_order" | "sales_order"; id: string; waits: boolean; steps: { actionId: string; action: "change_order" }[]; dates?: { date: string; lines: PromisedLine[] } };
 // The receipts of the cards whose steps the server checks by their audit row.
-export type CardReceipt = RecordActionReceipt | OrderChangeReceipt;
+// What a card of several records did: a receipt for each it took the step on.
+export type RecordBatchReceipt = { batch: RecordActionReceipt[] };
+export type CardReceipt = RecordActionReceipt | OrderChangeReceipt | RecordBatchReceipt;
 
 // The invitation card (rfq_invitations): what an RFQ asks for and the
 // suppliers asked who have not quoted.
@@ -231,7 +241,7 @@ export type InvoiceActionsProps = { ref: PartRef; steps: InvoiceStepCode[] };
 
 // The sales order card (sales_order_actions), in the same way.
 export type SalesOrderStepCode = "confirm" | "reserve" | "ship" | "post";
-export type SalesOrderActionsProps = { ref: PartRef; steps: SalesOrderStepCode[] };
+export type SalesOrderActionsProps = { ref: PartRef; steps: SalesOrderStepCode[]; more?: { ref: PartRef; steps: SalesOrderStepCode[] }[] };
 
 // What one row of a setup card came to: the record it created (an item also
 // with its supplier link, when it has a supplier), or why it failed.

@@ -4,7 +4,7 @@ import { aiSkillScenario } from './test-fixtures/ai-skill-scenario.mjs'
 import { loadAiSkillContext } from './ai-skill-context.mjs'
 import { readAiSkillFacts } from './ai-skill-readers.mjs'
 import { AI_READ_TOOL_COLUMNS, runAiReadTool } from './ai-read-tool-runner.mjs'
-import { AI_ASSISTANT_V2_UI_TOOLS, aiUiColumnCode, aiUiSourceHandles, aiUiToolsFor, namesAnItem } from './ai-assistant-v2-ui-tools.mjs'
+import { AI_ASSISTANT_V2_UI_TOOLS, aiUiColumnCode, aiUiSourceHandles, aiUiToolsFor, namesAnItem, namesSupplier, ordersAll, saidReason } from './ai-assistant-v2-ui-tools.mjs'
 import { AI_SKILL_SIGNAL_SEVERITY } from './ai-skill-signals.mjs'
 import { safeParsePartProps } from '../../shared/assistant-protocol.mjs'
 import { PURCHASE_SUGGESTION_SOURCES } from '../../shared/purchase-suggestion.mjs'
@@ -387,6 +387,85 @@ test('suggest_purchase_request ticks a named item and keeps the user\'s own valu
   await unnamed.call('toolu_lines', 'suggest_purchase_lines', { skus: ['LDM-001'] })
   const plain = assertPart(unnamed.build('suggest_purchase_request', { source: 'toolu_lines', from: 'user_named', lines: [{ sku: 'LDM-001', quantity: 150 }] }), 'pr_form')
   assert.deepEqual([plain.lines.length, plain.suggested[0].checked, plain.suggested[0].suggestedQuantity.value], [0, false, 100])
+})
+
+test('every item due from a supplier the user named is on the form, ticked, with what the user changed', async () => {
+  const ask = async (question, input = {}) => {
+    const { ctx, call, build } = await workspace()
+    ctx.question = question
+    await call('toolu_lines', 'suggest_purchase_lines', { supplier: 'Acme' })
+    return build('suggest_purchase_request', { source: 'toolu_lines', from: 'user_named', ...input })
+  }
+  const all = assertPart(await ask('Order everything that is due from Acme'), 'pr_form')
+  assert.deepEqual([all.suggested.length, all.lines.map((row) => [row.item.sku, row.checked, row.suggestedQuantity.value])], [0, [['LDM-001', true, 100]]])
+  const changed = assertPart(await ask('Acme 该补的都下了，LDM-001 要 150 个', { lines: [{ sku: 'LDM-001', quantity: 150 }] }), 'pr_form')
+  assert.deepEqual(changed.lines[0].suggestedQuantity, { value: 150, source: 'user_named' })
+  // A quantity the user did not type leaves the server's.
+  assert.equal(assertPart(await ask('Order everything due from Acme', { lines: [{ sku: 'LDM-001', quantity: 175 }] }), 'pr_form').lines[0].suggestedQuantity.value, 100)
+  // A supplier the model chose, not the user, ticks nothing.
+  assertError(await ask('Order what we need'), 'invalid_input')
+  assert.ok(namesSupplier('Globex 该补的都下了', 'Globex Party Supplies') && namesSupplier('all from the supplier of the 21xxx codes', 'Supplier of 21xxx codes (assumed)'))
+  assert.ok(!namesSupplier('order the party supplies', 'Globex Party Supplies') && !namesSupplier('from the 22xxx supplier', 'Supplier of 21xxx codes (assumed)'))
+})
+
+// 2026-12-31: the model listed the due items itself and passed them as
+// suggestions; "order everything" still means every one of that supplier's.
+test('"order everything" from a named supplier ticks the items the model listed itself, when all are that supplier\'s', async () => {
+  const ask = async (question, skus = ['LDM-001']) => {
+    const { ctx, call, build } = await workspace()
+    ctx.question = question
+    await call('toolu_lines', 'suggest_purchase_lines', { skus })
+    return assertPart(build('suggest_purchase_request', { source: 'toolu_lines', from: 'suggestions' }), 'pr_form')
+  }
+  assert.deepEqual((await ask('Order everything that is due from Acme')).lines.map((row) => [row.item.sku, row.checked, row.suggestedQuantity.value]), [['LDM-001', true, 100]])
+  // A question about them, another supplier or none, orders nothing.
+  for (const question of ['What is due from Acme?', 'Order everything that is due from Globex', 'Order everything that is due', 'Acme 该补的都下了吗']) assert.deepEqual((await ask(question)).lines, [], question)
+  assert.deepEqual(['把 Acme 该补的都下单', 'Acme 缺的全订上', 'Reorder all the Acme items'].map(ordersAll), [true, true, true])
+  assert.deepEqual(['都有哪些要补？', 'Which orders are all late?', 'Order 50 of LDM-001'].map(ordersAll), [false, false, false])
+})
+
+// Review 2026-12-31: "everything except the controllers" ticked the controllers.
+test('an item the user leaves out of "order everything" is in the form and not ticked', async () => {
+  const ask = async (question, input) => {
+    const { ctx, call, build } = await workspace()
+    ctx.question = question
+    ctx.userNamedSkus = /LDM-001/.test(question) ? ['LDM-001'] : []
+    await call('toolu_lines', 'suggest_purchase_lines', input.from === 'user_named' ? { supplier: 'Acme' } : { skus: ['LDM-001'] })
+    // The workspace's items by the words of their names, as the database finds them.
+    const names = ['Flow Controller', 'Temperature Sensor']
+    ctx.prisma = { item: { findFirst: async ({ where }) => { assert.ok(where.tenantId); return names.some((name) => where.OR[1].AND.every((row) => name.toLowerCase().includes(row.name.contains))) ? { id: 'ITEM' } : null } } }
+    return build('suggest_purchase_request', { source: 'toolu_lines', ...input })
+  }
+  for (const from of ['user_named', 'suggestions']) {
+    for (const question of ['Order everything from Acme except the flow controllers', 'Order everything from Acme but not LDM-001', 'Order everything due from Acme, skip LDM-001', '除了 LDM-001，Acme 该补的都下单', 'Acme 该补的都下单，LDM-001 不要']) {
+      const built = await ask(question, { from })
+      const props = assertPart(built, 'pr_form')
+      assert.deepEqual([props.lines.length, props.suggested.map((row) => [row.item.sku, row.checked])], [0, [['LDM-001', false]]], `${from}: ${question}`)
+      assert.match(built.note, /^Not ticked, as the user left it out: LDM-001\./)
+    }
+  }
+  // Something no item answers to: nothing is ticked on a guess.
+  assertError(await ask('Order everything from Acme except the teapots', { from: 'user_named' }), 'invalid_input')
+  assert.deepEqual(assertPart(await ask('Order everything from Acme except the teapots', { from: 'suggestions' }), 'pr_form').lines, [])
+  // One of two not found is said, and nothing is ticked on a guess.
+  assert.match((await ask('Order everything from Acme except the teapots', { from: 'suggestions' })).note, /^Nothing is ticked: no item of this list answers to what the user leaves out \(teapot\)/)
+  // A shortage leaves nothing out.
+  assert.equal(assertPart(await ask('Order everything from Acme, we have no flow controllers left', { from: 'suggestions' }), 'pr_form').lines.length, 1)
+  // An item that is not due is not in the form anyway: the rest stays theirs.
+  assert.deepEqual(assertPart(await ask('Order everything from Acme except the temperature sensors', { from: 'suggestions' }), 'pr_form').lines.map((row) => row.item.sku), ['LDM-001'])
+  // No exclusion: as before.
+  assert.equal(assertPart(await ask('Order everything from Acme, no need to ask me again', { from: 'suggestions' }), 'pr_form').lines.length, 1)
+})
+
+test('the reason the user gave for rejecting is read from their own words, and nothing else is', () => {
+  assert.equal(saidReason("Reject the request for the Paper Chain Kit 50's Christmas, we have enough"), 'we have enough')
+  assert.equal(saidReason('Reject PR-0231 because the price is wrong'), 'the price is wrong')
+  assert.equal(saidReason('驳回 PR-0231，库存还够'), '库存还够')
+  assert.equal(saidReason('把 PR-0231 拒了，因为价格太高'), '价格太高')
+  for (const question of ['Reject PR-0231', 'Reject PR-0231, please', 'Reject PR-0231, and approve PR-0234', 'Reject PR-0231, then show me the rest', '驳回 PR-0231，再批准 PR-0234', 'Approve PR-0231, we need it']) assert.equal(saidReason(question), '', question)
+  // Review 2026-12-31: not on one the user approves, keeps, or did not name.
+  for (const question of ["Don't reject PR-0231, we have enough", '别驳回 PR-0231，库存还够', '不要拒绝 PR-0231，因为库存还够', 'Approve PR-0231 and reject PR-0234, we have enough', 'Reject PR-0234, we have enough', 'PR-0231 批准，PR-0234 驳回，库存还够']) assert.equal(saidReason(question, ['PR-0231']), '', question)
+  for (const question of ['Approve PR-0234 and reject PR-0231, we have enough', 'Reject 0231, we have enough', 'Reject the request for LDM-002, we have enough']) assert.equal(saidReason(question, ['PR-0231']), 'we have enough', question)
 })
 
 // The solver's decision goes into the form as the server's suggestion: the
@@ -977,6 +1056,72 @@ test('the record card steps follow the commands\' own status rules', () => {
   assert.deepEqual(recordActionsNow({ type: 'purchase_request', status: 'approved', allowed: ['create_po'], poBlocked: 'lines_incomplete' }), [])
 })
 
+// Whole jobs 2026-12-31: "approve them all" came as one card and a list to do elsewhere.
+test('several records of one type come in one card with the step they share; the others are named', async () => {
+  const requests = { 'PR-0231': storedRequest('PR-0231', 'submitted', { requiredDate: new Date('2027-01-06T12:00:00Z') }), 'PR-0234': storedRequest('PR-0234', 'approved'), 'PR-0241': storedRequest('PR-0241', 'submitted') }
+  const admin = await recordCard({ requests, orders: {} })
+  const offer = (id, more, over = {}) => tool('offer_record_actions').build({ source: 'list_purchase_requests#1', ref: { type: 'purchase_request', id }, more, ...over }, admin.ctx)
+  const built = await offer('PR-0231', ['PR-0241', 'PR-0234'])
+  const props = assertPart(built, 'record_batch')
+  assert.equal(props.action, 'approve')
+  assert.deepEqual(props.records.map((record) => [record.ref.id, record.status]), [['PR-0231', 'submitted'], ['PR-0241', 'submitted']])
+  // Who may approve may also turn one down; the day each is needed comes along.
+  assert.equal(props.rejectable, true)
+  assert.deepEqual(props.records.map((record) => record.neededBy), ['2027-01-06', undefined])
+  assert.match(built.note, /^Not in the card, say so: PR-0234 is approved, so its next step is another one\.$/)
+  // One left that admits it: its own card.
+  requests['PR-0241'].status = 'converted'
+  const single = await offer('PR-0234', ['PR-0241'])
+  assert.deepEqual(assertPart(single, 'record_actions').actions, ['create_po'])
+  assert.match(single.note, /PR-0241 is converted/)
+  assert.doesNotMatch(single.note, /do not show a card/)
+  // A record no result holds is refused, as the one record is.
+  assertError(await offer('PR-0231', ['PR-9999']), 'foreign_ref')
+  // The reason goes with a rejection only.
+  assert.equal(assertPart(await offer('PR-0231', [], { reason: 'we have enough' }), 'record_actions').reason, 'we have enough')
+  assert.ok(!('reason' in assertPart(await offer('PR-0234', [], { reason: 'we have enough' }), 'record_actions')))
+  // The model's reason opens nothing on a request the user approves or keeps.
+  for (const question of ['Approve PR-0231, we have enough budget', "Don't reject PR-0231, we have enough"]) {
+    admin.ctx.question = question
+    assert.ok(!('reason' in assertPart(await offer('PR-0231', [], { reason: 'we have enough' }), 'record_actions')), question)
+  }
+})
+
+// Review 2026-12-31: the batch took its step from its first record, and
+// "reject these" showed a card that approves.
+test('a card of several takes the step the user asked for, whichever record comes first', async () => {
+  const requests = Object.fromEntries([['PR-0231', 'submitted'], ['PR-0241', 'submitted'], ['PR-0234', 'approved'], ['PR-0235', 'approved'], ['PR-0236', 'approved']].map(([id, status]) => [id, storedRequest(id, status)]))
+  const { ctx } = await recordCard({ requests, orders: {} })
+  const offer = (question, [id, ...more], over = {}) => { ctx.question = question; return tool('offer_record_actions').build({ source: 'list_purchase_requests#1', ref: { type: 'purchase_request', id }, more, ...over }, ctx) }
+  const all = ['PR-0234', 'PR-0231', 'PR-0241', 'PR-0235', 'PR-0236']
+  const card = async (...args) => { const built = await offer(...args); const props = assertPart(built, 'record_batch'); return [props.action, props.records.map((record) => record.ref.id), props.reason, built.note] }
+  assert.deepEqual((await card('Approve everything that is waiting for me', all)).slice(0, 2), ['approve', ['PR-0231', 'PR-0241']])
+  assert.deepEqual((await card('把批准的申请都转成采购订单', ['PR-0231', ...all.filter((id) => id !== 'PR-0231')])).slice(0, 2), ['create_po', ['PR-0234', 'PR-0235', 'PR-0236']])
+  // None named: the step most of them are at.
+  assert.equal((await card('Show me these requests', ['PR-0231', 'PR-0234', 'PR-0235', 'PR-0236', 'PR-0241']))[0], 'create_po')
+  // Rejecting is the card's step, with the user's reason.
+  assert.deepEqual(await card('Reject these, we have enough', ['PR-0231', 'PR-0241']), ['reject', ['PR-0231', 'PR-0241'], 'we have enough', undefined])
+  assert.deepEqual((await card('这两张都驳回，库存还够', ['PR-0231', 'PR-0241'])).slice(0, 3), ['reject', ['PR-0231', 'PR-0241'], '库存还够'])
+  assert.deepEqual((await card('Reject these', ['PR-0231', 'PR-0241'])).slice(0, 3), ['reject', ['PR-0231', 'PR-0241'], undefined])
+  assert.equal((await card('We have enough of them', ['PR-0231', 'PR-0241'], { reason: 'we have enough' }))[0], 'reject')
+  // Both, and not which is which: each line has its own Reject.
+  assert.equal((await card('Let me approve or reject these', ['PR-0231', 'PR-0241']))[0], 'approve')
+  assert.deepEqual((await card('Approve PR-0231 and PR-0241, reject PR-0250', ['PR-0231', 'PR-0241'])).slice(0, 3), ['approve', ['PR-0231', 'PR-0241'], undefined])
+  // Which is which is said (second review): each record gets its own step.
+  const apart = await offer('Approve PR-0231 and reject PR-0241', ['PR-0231', 'PR-0241'])
+  assert.deepEqual(assertPart(apart, 'record_actions').record.ref.id, 'PR-0231')
+  assert.match(apart.note, /PR-0241 is to be rejected: call offer_record_actions for it too/)
+  assert.deepEqual((await card('Reject the two for the sensors, we have enough, and approve the rest', ['PR-0231', 'PR-0241'], { reason: 'we have enough' })).slice(0, 3), ['reject', ['PR-0231', 'PR-0241'], 'we have enough'])
+  assert.deepEqual((await card('Turn these two requests down, we have enough', ['PR-0231', 'PR-0241'], { reason: 'we have enough' })).slice(0, 3), ['reject', ['PR-0231', 'PR-0241'], 'we have enough'])
+  assert.deepEqual((await card('Don’t reject these two, we still need them', ['PR-0231', 'PR-0241'], { reason: 'we still need them' })).slice(0, 3), ['approve', ['PR-0231', 'PR-0241'], undefined])
+  // Never the opposite of a rejection: approved ones cannot be rejected.
+  assertError(await offer('Reject these two, we have enough', ['PR-0234', 'PR-0235']), 'cannot_reject')
+  // None can take it: the card says it offers another step.
+  const other = await card('Approve these', ['PR-0234', 'PR-0235'])
+  assert.equal(other[0], 'create_po')
+  assert.match(other[3], /^None of these can take the step the user asked for/)
+})
+
 // Design audit L1-01 (batch A7): an RFQ cannot yet become a purchase order, so
 // the card never offers or recommends one, whatever the request's amount or
 // suppliers, and an older card that still lists it does not draw it.
@@ -1471,14 +1616,39 @@ test('the order change card holds what the user asked to change, against the ord
   assert.deepEqual([sold.ref.type, sold.party, sold.currency, sold.approval, sold.promisedDate, sold.reason], ['sales_order', 'Globex', 'EUR', false, { from: '2027-01-10', to: '2027-01-20' }, null])
 })
 
+test('a purchase order\'s new promised date is a card of its own, for its lines still to come', async () => {
+  const day = (value) => ({ metadata: { promisedDate: value } })
+  const base = { itemId: 'I-1', itemName: 'Item', unit: 'pcs', orderedQuantity: '40', unitPrice: '5', amount: '200' }
+  const lines = [{ ...base, id: 'L-1', sku: 'LDM-001', receivedQuantity: '10', ...day('2026-12-26') }, { ...base, id: 'L-2', sku: 'LDM-002', receivedQuantity: '40', ...day('2026-12-26') }, { ...base, id: 'L-3', sku: 'LDM-003', receivedQuantity: '0', ...day('2026-12-28') }, { ...base, id: 'L-4', sku: 'LDM-004', receivedQuantity: '0', closedAt: '2026-12-20', ...day('2026-12-20') }]
+  const card = async (input, order = { lines }) => (await changeCard({ userText: 'Acme says January 8: the ship was late', input, order })).built
+  const props = assertPart(await card({ promisedDate: '2027-01-08', reason: 'the ship was late' }), 'order_change')
+  assert.deepEqual([props.lines, props.promisedDate, props.approval, props.reason], [[], { from: '2026-12-26', to: '2027-01-08', version: 0, lines: [{ lineId: 'L-1', sku: 'LDM-001', name: 'Item', from: '2026-12-26', moves: true }, { lineId: 'L-3', sku: 'LDM-003', name: 'Item', from: '2026-12-28', moves: true }] }, false, 'the ship was late'])
+  // A line promised for later keeps its date, and the answer is told so.
+  const later = await card({ promisedDate: '2027-01-08' }, { lines: [lines[0], { ...lines[2], ...day('2027-03-15') }] })
+  assert.deepEqual(assertPart(later, 'order_change').promisedDate.lines.map((line) => line.moves), [true, false])
+  assert.match(later.note, /keep their date \(the user may tick them there too\): LDM-003 \(2027-03-15\)\./)
+  for (const [input, order, why] of [
+    [{ promisedDate: '2027-01-08', lines: [{ sku: 'LDM-001', quantity: 8 }] }, { lines }, /saved apart from its quantities/],
+    [{ promisedDate: '2026-12-28' }, { lines: [lines[2]] }, /already promised for 2026-12-28/],
+    [{ promisedDate: '2027-01-08' }, { lines: [lines[1]] }, /Nothing is still to come/],
+    [{ promisedDate: '2027-01-08' }, { lines, status: 'draft' }, /not approved yet/],
+  ]) {
+    const refused = await card(input, order)
+    assertError(refused, 'cannot_change')
+    assert.match(refused.error.message, why)
+  }
+})
+
 test('the order change card takes only values the user typed or calculate gave, and explains what cannot change', async () => {
   const lines = (quantity, extra = {}) => ({ lines: [{ sku: 'LDM-001', quantity, ...extra }] })
   const made = await changeCard({ userText: 'Order 10 more LDM-001', input: lines(50) })
   assertError(made.built, 'not_typed')
-  made.ws.ctx.results.set('tu_calc', { tool: 'calculate', output: { result: 50, unit: 'pcs' } })
+  made.ws.ctx.results.set('tu_calc', { tool: 'calculate', output: { results: [{ label: 'New quantity', operation: 'difference', result: 50 }] } })
   assert.equal(assertPart(await made.ws.build('suggest_order_change', { order: 'PO-202612-0003', ...lines(50) }), 'order_change').lines[0].quantity.to, 50)
   const typed = (input, extra = {}) => changeCard({ userText: 'LDM-001 40 50 5 0 -5 2 lines', input, ...extra }).then(({ built }) => built)
   assertError(await typed(lines(50, { unitPrice: 4.75 })), 'not_typed')
+  // The price as the order has it changes nothing, so it needs no words (2026-12-31).
+  assert.equal(assertPart((await changeCard({ userText: 'LDM-001 on PO-202612-0003 to 50', input: lines(50, { unitPrice: 5 }) })).built, 'order_change').lines[0].unitPrice, null)
   for (const input of [{ lines: [{ sku: 'LDM-001' }] }, lines(-5), { lines: [{ sku: 'LDM-001', quantity: 5 }, { sku: 'ldm-001', quantity: 50 }] }, { lines: [{ sku: '', quantity: 5 }] }, { lines: Array.from({ length: 11 }, (_, index) => ({ sku: `S-${index}`, quantity: 5 })) }, { ...lines(50), promisedDate: '2027-02-30' }]) assertError(await typed(input), 'invalid_input')
   // What the save would refuse is said, not offered: unchanged, no change at all, a draft, no such order.
   for (const [input, order] of [[lines(40)], [{ lines: [] }], [lines(50), { status: 'draft' }], [{ order: 'PO-404', ...lines(50) }]]) assertError(await typed(input, { order }), 'cannot_change')

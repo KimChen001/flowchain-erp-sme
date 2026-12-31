@@ -1063,6 +1063,9 @@ const zh = {
   "ai.v2.form.source.today": "今天（没有记录提前期）",
   "ai.v2.form.source.item_default": "物料默认仓库",
   "ai.v2.form.covered": "已申请：",
+  "ai.v2.form.edit": "编辑",
+  "ai.v2.form.editLine": "编辑 {sku}",
+  "ai.v2.form.quantityOf": "{sku} 的数量",
   "ai.v2.form.orderAnyway": "仍要采购",
   "ai.v2.form.addAll": "全部加入",
   "ai.v2.form.quantity": "数量",
@@ -1070,6 +1073,7 @@ const zh = {
   "ai.v2.form.pickSupplier": "请选择供应商",
   "ai.v2.form.preferred": "{name}（首选）",
   "ai.v2.form.needBy": "需求日期",
+  "ai.v2.form.needByDay": "{date} 前要到",
   "ai.v2.form.leadTime": "提前期 {days} 天",
   "ai.v2.form.shortWeek": "{date} 当周库存将不足",
   "ai.v2.form.price": "预计单价",
@@ -1518,6 +1522,14 @@ const zh = {
   "ai.v2.change.removed": "移除（原 {quantity}）",
   "ai.v2.change.added": "新增 {quantity}",
   "ai.v2.change.promised": "承诺交期",
+  "ai.v2.change.dateNow": "原 {date}",
+  "ai.v2.change.dateAll": "还没到的 {count} 行都改",
+  "ai.v2.change.dateChoose": "只改几行",
+  "ai.v2.change.dateMoved": "这张订单刚被改过，上面是现在的日期，请核对后再保存。",
+  "ai.v2.change.dateNoLines": "这张订单已经没有待到货的行了。",
+  "ai.v2.change.reason": "原因",
+  "ai.v2.change.dateReason": "供应商告知了新的到货日期",
+  "ai.v2.change.saveDate": "保存修改",
   "ai.v2.change.approval": "保存后需要审批",
   "ai.v2.change.open": "核对并保存",
   "ai.v2.change.saved": "已修改",
@@ -1536,6 +1548,27 @@ const zh = {
   "ai.v2.point.changed": "该物料在卡片显示后已有变动，已更新为当前值，请核对后再保存。",
   "ai.v2.point.invalid": "请输入大于 0 的数字。",
   "ai.v2.point.level": "补货目标库存 {level} 不高于新的再订货点；在物料上调高之前，补货清单会改用假设的目标库存。",
+  "ai.v2.batch.title.purchase_request.submit": "提交审批",
+  "ai.v2.batch.title.purchase_request.approve": "待你审批的采购申请",
+  "ai.v2.batch.title.purchase_request.create_po": "可以转成采购订单的申请",
+  "ai.v2.batch.title.purchase_request.reject": "要驳回的采购申请",
+  "ai.v2.batch.title.purchase_order.approve": "待你审批的采购订单",
+  "ai.v2.batch.title.purchase_order.issue": "可以标记为已下达的采购订单",
+  "ai.v2.batch.button.submit": "提交 {count} 张审批",
+  "ai.v2.batch.button.approve": "批准 {count} 张",
+  "ai.v2.batch.button.create_po": "把 {count} 张转成采购订单",
+  "ai.v2.batch.button.issue": "把 {count} 张标记为已下达",
+  "ai.v2.batch.button.reject": "驳回 {count} 张",
+  "ai.v2.batch.confirm.approve": "批准勾选的 {count} 张{total}？",
+  "ai.v2.batch.confirm.reject": "驳回勾选的 {count} 张？各申请人都会看到这个原因。",
+  "ai.v2.batch.changed": "卡片显示后这张单有变动，已更新为现在的内容。核对后再勾选。",
+  "ai.v2.batch.confirm.create_po": "把勾选的 {count} 张申请转成采购订单{total}？",
+  "ai.v2.batch.confirm.issue": "把勾选的 {count} 张标记为已下达？FlowChain 只记录下达，采购订单需由你发给供应商。",
+  "ai.v2.batch.total": "，共 {amount}",
+  "ai.v2.batch.include": "包含 {record}",
+  "ai.v2.batch.rejectOne": "驳回 {record}",
+  "ai.v2.batch.working": "正在处理第 {done} 张，共 {count} 张…",
+  "ai.v2.batch.none": "先勾选至少一张",
   "ai.v2.actions.back": "返回",
   "ai.v2.actions.working": "处理中…",
   "ai.v2.actions.reasonLabel": "驳回原因（申请人可见）",
@@ -2613,6 +2646,9 @@ const en: Record<keyof typeof zh, string> = {
   "ai.v2.form.source.today": "Today (no lead time recorded)",
   "ai.v2.form.source.item_default": "Item default",
   "ai.v2.form.covered": "Already requested:",
+  "ai.v2.form.edit": "Edit",
+  "ai.v2.form.editLine": "Edit {sku}",
+  "ai.v2.form.quantityOf": "Quantity of {sku}",
   "ai.v2.form.orderAnyway": "Order anyway",
   "ai.v2.form.addAll": "Add all suggested",
   "ai.v2.form.quantity": "Quantity",
@@ -2620,6 +2656,7 @@ const en: Record<keyof typeof zh, string> = {
   "ai.v2.form.pickSupplier": "Choose a supplier",
   "ai.v2.form.preferred": "{name} (preferred)",
   "ai.v2.form.needBy": "Need by",
+  "ai.v2.form.needByDay": "needed by {date}",
   "ai.v2.form.leadTime": "Lead time {days} days",
   "ai.v2.form.shortWeek": "Stock runs short in week of {date}",
   "ai.v2.form.price": "Est. unit price",
@@ -3068,6 +3105,14 @@ const en: Record<keyof typeof zh, string> = {
   "ai.v2.change.removed": "Remove (was {quantity})",
   "ai.v2.change.added": "Add {quantity}",
   "ai.v2.change.promised": "Promised date",
+  "ai.v2.change.dateNow": "was {date}",
+  "ai.v2.change.dateAll": "All {count} lines still to come",
+  "ai.v2.change.dateChoose": "Choose lines",
+  "ai.v2.change.dateMoved": "The order has changed. These are its dates now: check them, then save.",
+  "ai.v2.change.dateNoLines": "Nothing on this order is still to come.",
+  "ai.v2.change.reason": "Reason",
+  "ai.v2.change.dateReason": "The supplier gave a new date",
+  "ai.v2.change.saveDate": "Save revision",
   "ai.v2.change.approval": "Needs approval once saved",
   "ai.v2.change.open": "Check and save",
   "ai.v2.change.saved": "Changed",
@@ -3086,6 +3131,27 @@ const en: Record<keyof typeof zh, string> = {
   "ai.v2.point.changed": "This item changed since the card was shown. It now shows the current value; check it, then save again.",
   "ai.v2.point.invalid": "Enter a number above 0.",
   "ai.v2.point.level": "The order-up-to level {level} is not above the new point. Until it is raised on the item, the Reorder list assumes one.",
+  "ai.v2.batch.title.purchase_request.submit": "Requests to submit",
+  "ai.v2.batch.title.purchase_request.approve": "Requests waiting for your approval",
+  "ai.v2.batch.title.purchase_request.create_po": "Requests ready to order",
+  "ai.v2.batch.title.purchase_request.reject": "Requests to reject",
+  "ai.v2.batch.title.purchase_order.approve": "Orders waiting for your approval",
+  "ai.v2.batch.title.purchase_order.issue": "Orders to mark as issued",
+  "ai.v2.batch.button.submit": "Submit {count} for approval",
+  "ai.v2.batch.button.approve": "Approve {count}",
+  "ai.v2.batch.button.create_po": "Turn {count} into purchase orders",
+  "ai.v2.batch.button.issue": "Mark {count} as issued",
+  "ai.v2.batch.button.reject": "Reject {count}",
+  "ai.v2.batch.confirm.approve": "Approve the {count} ticked{total}?",
+  "ai.v2.batch.confirm.reject": "Reject the {count} ticked? Each requester sees this reason.",
+  "ai.v2.batch.changed": "This one changed since the card was shown. It now shows the current details; check them, then tick it.",
+  "ai.v2.batch.confirm.create_po": "Turn the {count} ticked requests into purchase orders{total}?",
+  "ai.v2.batch.confirm.issue": "Mark the {count} ticked orders as issued? FlowChain records the issue; you send the POs to the suppliers.",
+  "ai.v2.batch.total": ", {amount} in total",
+  "ai.v2.batch.include": "Include {record}",
+  "ai.v2.batch.rejectOne": "Reject {record}",
+  "ai.v2.batch.working": "Working on {done} of {count}…",
+  "ai.v2.batch.none": "Tick at least one",
   "ai.v2.actions.back": "Back",
   "ai.v2.actions.working": "Working…",
   "ai.v2.actions.reasonLabel": "Reason for rejecting (the requester sees it)",
@@ -3238,6 +3304,11 @@ const fallback: I18nValue = {
 
 const I18nContext = createContext<I18nValue>(fallback);
 
+function routeLabelIn(language: SupportedLanguage, route: AppRouteDefinition, module = false) {
+  const key = routeKeys[module ? route.moduleId : route.id] || routeKeys[route.id];
+  return key ? translate(language, key) : workspaceCopy(module ? route.moduleLabel : route.label, language);
+}
+
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<LocalizationPayload>({
     languagePreference: null,
@@ -3295,16 +3366,25 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       localizationReady: ready,
       defaultLanguage: state.defaultLanguage,
       t,
-      routeLabel: (route, module = false) => {
-        const key = routeKeys[module ? route.moduleId : route.id] || routeKeys[route.id];
-        return key ? t(key) : workspaceCopy(module ? route.moduleLabel : route.label, state.effectiveLanguage);
-      },
+      routeLabel: (route, module) => routeLabelIn(state.effectiveLanguage, route, module),
       formatDateTime: value => new Intl.DateTimeFormat(state.locale, { dateStyle: "medium", timeStyle: "short", timeZone: state.timezone }).format(new Date(value)),
       formatNumber: value => new Intl.NumberFormat(state.locale).format(value),
       refresh,
       setGuestLanguage,
     };
   }, [refresh, setGuestLanguage, state, ready]);
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
+// Everything inside reads in this language: an answer given in Chinese under
+// an English interface, with the pages' own controls in its cards. Only the
+// words change; locale, currency and time zone stay the workspace's.
+export function LanguageScope({ language, children }: { language?: string; children: React.ReactNode }) {
+  const outer = useContext(I18nContext);
+  const own = language === "zh-CN" || language === "en-US" ? language : outer.language;
+  const value = useMemo<I18nValue>(() => (own === outer.language ? outer : {
+    ...outer, language: own, t: (key, variables = {}) => translate(own, key, variables), routeLabel: (route, module) => routeLabelIn(own, route, module),
+  }), [outer, own]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 

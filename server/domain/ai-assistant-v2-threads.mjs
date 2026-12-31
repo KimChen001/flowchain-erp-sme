@@ -45,8 +45,8 @@ export function createAssistantV2ThreadStore({ now = () => Date.now(), limits = 
     // The thread for this user's thread id: the stored one when it is still
     // fresh and was built under the same permissions, else a new empty one.
     // While an answer runs on a thread, a second request on it gets a
-    // detached copy that is never stored, so two answers never interleave in
-    // one transcript.
+    // detached copy of the turns before it that is never stored, so two
+    // answers never interleave in one transcript.
     //
     // `forms` holds the forms whose created request the server confirmed
     // (formId → { purchaseRequestId, status }), shared with a detached copy so
@@ -64,7 +64,7 @@ export function createAssistantV2ThreadStore({ now = () => Date.now(), limits = 
       }
       if (entry?.busy) {
         const stored = entry
-        const thread = { messages: [], results: new Map(), answers: stored.thread.answers }
+        const thread = { ...stored.thread, messages: stored.thread.messages.slice(0, stored.start), results: new Map(stored.thread.results), ...(stored.thread.offeredSkus ? { offeredSkus: new Set(stored.thread.offeredSkus) } : {}) }
         return {
           thread,
           forms: stored.forms,
@@ -84,6 +84,8 @@ export function createAssistantV2ThreadStore({ now = () => Date.now(), limits = 
       entry.busy = true
       entry.thread.messages.push(...entry.pendingNotes.splice(0))
       const start = entry.thread.messages.length
+      entry.start = start
+      let closed = false
       return {
         thread: entry.thread,
         forms: entry.forms,
@@ -94,8 +96,10 @@ export function createAssistantV2ThreadStore({ now = () => Date.now(), limits = 
         },
         // After the answer: the turn is counted when it added to the
         // transcript, and the oldest turns beyond the limit are dropped with
-        // the tool results they held.
+        // the tool results they held. Closing again does nothing.
         close() {
+          if (closed) return
+          closed = true
           entry.busy = false
           entry.usedAt = now()
           if (entry.thread.messages.length > start) entry.turnStarts.push(start)

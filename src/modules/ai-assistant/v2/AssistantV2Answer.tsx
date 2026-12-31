@@ -74,7 +74,7 @@ export function AssistantV2Answer({
   const partReceipts = Object.fromEntries(Object.entries(formIds).flatMap(([partId, formId]) => receipts[formId] ? [[partId, receipts[formId]]] : []));
   const setupFormIds = Object.fromEntries(parts.flatMap((part) => part.type === "ui" && part.component === "setup_form" ? [[part.id, formIdOf(part.props)]] : []));
   const partSetupReceipts = Object.fromEntries(Object.entries(setupFormIds).flatMap(([partId, formId]) => setupReceipts[formId] ? [[partId, setupReceipts[formId]]] : []));
-  const cardIds = Object.fromEntries(parts.flatMap((part) => part.type === "ui" && (part.component === "record_actions" || part.component === "order_change") ? [[part.id, formIdOf(part.props)]] : []));
+  const cardIds = Object.fromEntries(parts.flatMap((part) => part.type === "ui" && (part.component === "record_actions" || part.component === "record_batch" || part.component === "order_change") ? [[part.id, formIdOf(part.props)]] : []));
   const partActionReceipts = Object.fromEntries(Object.entries(cardIds).flatMap(([partId, cardId]) => actionReceipts[cardId] ? [[partId, actionReceipts[cardId]]] : []));
   const pointCardIds = Object.fromEntries(parts.flatMap((part) => part.type === "ui" && part.component === "reorder_points" ? [[part.id, formIdOf(part.props)]] : []));
   const partPointReceipts = Object.fromEntries(Object.entries(pointCardIds).flatMap(([partId, cardId]) => pointReceipts[cardId] ? [[partId, pointReceipts[cardId]]] : []));

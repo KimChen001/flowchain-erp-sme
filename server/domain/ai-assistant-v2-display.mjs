@@ -91,11 +91,16 @@ export function aiV2Formats({ locale = 'en-US', timezone = 'America/New_York', u
 
 // The keys that hold an amount or a quantity in the data tools' results (as
 // the table builder reads them, ai-assistant-v2-ui-tools.mjs).
-const MONEY_KEYS = new Set(['amount', 'outstandingAmount', 'paidAmount', 'originalAmount', 'totalValue', 'difference', 'variance', 'unitPrice', 'referencePrice', 'spend', 'committed', 'amountNow', 'amountBefore', 'amountChange', 'unitPriceNow', 'unitPriceBefore', 'priceEffect', 'quantityEffect'])
+const MONEY_KEYS = new Set(['amount', 'outstandingAmount', 'paidAmount', 'originalAmount', 'totalValue', 'difference', 'variance', 'unitPrice', 'referencePrice', 'spend', 'committed', 'amountNow', 'amountBefore', 'amountChange', 'unitPriceNow', 'unitPriceBefore', 'priceEffect', 'quantityEffect', 'receivedFromCustomers', 'paidToSuppliers', 'net'])
+// Amounts the ledger reads give as decimal strings ("79738.2400"): an aging
+// split's buckets and total (2026-12-31: with no display string beside it,
+// £79,738.24 was written with a dollar sign).
+const MONEY_TEXT_KEYS = new Set([...MONEY_KEYS, 'current', '1_30', '31_60', '61_90', '90_plus', 'total'])
+const DECIMAL_TEXT = /^-?\d+\.\d+$/
 const QUANTITY_KEYS = new Set([
   'ordered', 'received', 'remaining', 'onHand', 'reserved', 'available', 'openSalesDemand', 'incomingOnPurchaseOrders', 'availableToPromise', 'shortage',
   'safetyStock', 'reorderPoint', 'incoming', 'demand', 'endAvailable', 'quantity', 'rejected', 'stillToReceive', 'withoutTheseLines', 'additionalShortfall',
-  'position', 'shortfall', 'minimumOrderQuantity', 'requestQuantity', 'orderedQuantity', 'needs', 'notShippedOrReserved', 'open', 'quantityNow', 'quantityBefore',
+  'position', 'shortfall', 'minimumOrderQuantity', 'requestQuantity', 'orderedQuantity', 'needs', 'notShippedOrReserved', 'availableNow', 'leftAfterReserving', 'open', 'quantityNow', 'quantityBefore',
 ])
 const SKIP_KEYS = new Set(['ref', 'asOf', 'source'])
 const currencyOf = (value) => (/^[A-Z]{3}$/.test(text(value)) ? text(value) : null)
@@ -118,6 +123,7 @@ export function aiV2DisplayStrings(result, formats) {
       if (SKIP_KEYS.has(key) || /(?:Text|Label)$/.test(key) || `${key}Text` in value) continue
       let shown = null
       if (typeof entry === 'string' && (ISO_DAY.test(entry) || ISO_TIME.test(entry))) shown = formats.day(entry)
+      else if (typeof entry === 'string' && currency && MONEY_TEXT_KEYS.has(key) && DECIMAL_TEXT.test(entry)) shown = formats.money(Number(entry), currency)
       else if (isNumber(entry)) {
         if (MONEY_KEYS.has(key) && currency) shown = formats.money(entry, currency)
         // { value, currency } (an estimated price) is an amount; the value of a

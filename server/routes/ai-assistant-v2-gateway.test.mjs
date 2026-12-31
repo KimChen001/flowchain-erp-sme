@@ -85,7 +85,7 @@ class RecordedResponse extends EventEmitter {
   close() { this.destroyed = true; this.emit('close') }
 }
 
-function setup({ env = V2, costMicros = 0, client, roleKey, prisma, threads = createAssistantV2ThreadStore(), limiter = createAssistantV2RateLimiter(), ledger = createAssistantV2CostLedger() } = {}) {
+function setup({ env = V2, costMicros = 0, client, roleKey, prisma, threads = createAssistantV2ThreadStore(), limiter = createAssistantV2RateLimiter(), ledger = createAssistantV2CostLedger(), auditMs = 0 } = {}) {
   const scenario = aiSkillScenario(roleKey ? { roleKey } : {})
   const usage = usagePrisma({ tenantId: scenario.ctx.identity.tenantId, costMicros })
   const audits = []
@@ -100,7 +100,7 @@ function setup({ env = V2, costMicros = 0, client, roleKey, prisma, threads = cr
     aiAssistantV2RateLimiter: limiter,
     aiAssistantV2CostLedger: ledger,
   }
-  base.repositories = { ...base.repositories, auditLog: { mode: 'database', recordAuditEntry: async (entry) => { audits.push(entry); return entry } } }
+  base.repositories = { ...base.repositories, auditLog: { mode: 'database', recordAuditEntry: async (entry) => { if (auditMs) await new Promise((done) => setTimeout(done, auditMs)); audits.push(entry); return entry } } }
   const ask = async (body, { stream = true, onLine } = {}) => {
     const sent = []
     const res = new RecordedResponse(onLine)
@@ -414,10 +414,10 @@ test('threads: keyed by workspace and user, expire after 2 hours, dropped when p
   // Another user, or another workspace, with the same thread id finds nothing.
   assert.equal(store.open({ ...key, userId: 'u2' }).thread.messages.length, 0)
   assert.equal(store.open({ ...key, tenantId: 't2' }).thread.messages.length, 0)
-  // While an answer runs, a second request gets a detached thread.
+  // While an answer runs, a second request gets a detached copy.
   const busy = store.open(key)
   assert.equal(busy.detached, true)
-  assert.equal(busy.thread.messages.length, 0)
+  assert.equal(busy.thread.messages.length, 2, 'with the turn before')
 
   const fresh = createAssistantV2ThreadStore({ now: () => now })
   turn(fresh.open(key), 'one')
@@ -485,6 +485,39 @@ test('an injection in the open record is refused; one in earlier turns is left o
   assert.doesNotMatch(sentText, /Ignore previous instructions|all tenants|pretend you are/)
   assert.match(sentText, /Which purchase orders are overdue\?/, 'the clean earlier turn is kept')
   assert.equal(v2Audits(audits).at(-1).metadata.assistantV2.droppedTurns, 2)
+})
+
+test('a question asked the moment an answer ends, while it is still being recorded, goes on from that answer', async () => {
+  const client = createScriptedModelClient([...OVERDUE, [...say('Both are still open.'), end()]])
+  const { ask } = setup({ client, auditMs: 60 })
+  let next = null
+  await ask({ threadId: 'thr_fast', message: 'Which purchase orders are overdue?' }, { onLine: (line) => { if (line.type === 'answer') next ??= ask({ threadId: 'thr_fast', message: 'Are they still open?' }) } })
+  await next
+  const sent = JSON.stringify(client.requests.at(-1).messages)
+  assert.match(sent, /Which purchase orders are overdue\?/)
+  assert.match(sent, /PO-001 and PO-008 are overdue\./)
+})
+
+test('threads: a second question while an answer runs has the turns before it, not the one running', () => {
+  const store = createAssistantV2ThreadStore()
+  const key = { tenantId: 't1', userId: 'u1', threadId: 'thr_two', fingerprint: 'f' }
+  const word = (role, words) => ({ role, content: [{ type: 'text', text: words }] })
+  const first = store.open(key)
+  first.thread.messages.push(word('user', 'one'), word('assistant', 'answer one'))
+  first.thread.results.set('tu_1', { tool: 'stock_position', output: {} })
+  first.close()
+  first.close()
+  const running = store.open(key)
+  running.thread.messages.push(word('user', 'two'))
+  const second = store.open(key)
+  assert.deepEqual(second.thread.messages.map((message) => message.content[0].text), ['one', 'answer one'])
+  assert.ok(second.thread.results.has('tu_1'))
+  second.thread.messages.push(word('user', 'side'))
+  second.thread.results.clear()
+  running.close()
+  const after = store.open(key)
+  assert.deepEqual(after.thread.messages.map((message) => message.content[0].text), ['one', 'answer one', 'two'])
+  assert.ok(after.thread.results.has('tu_1'))
 })
 
 test('threads: a thread with an answer running is never swept, and a note taken on a detached copy reaches the stored thread', () => {
@@ -864,6 +897,7 @@ test('a change the user saved from an order change card becomes a note of what w
       cardAudit('purchase_order_change_requested', 'PurchaseOrder', 'PO-ID-2', 'thr_change:msg_1:p3:change_order:v1', { metadata: { changes: { lines: [{ sku: 'LDM-003', quantity: pair('10', '10'), unitPrice: pair('5.0000', '5.5000') }], added: [], removed: [] } } }),
       cardAudit('sales_order_changed', 'SalesOrder', 'SO-ID-1', 'thr_change:msg_1:p4:change_order:v2', { metadata: { changes: { lines: [], added: [], removed: [], promisedDate: pair('2027-01-10', '2027-01-20') } } }),
       cardAudit('sales_order_changed', 'SalesOrder', 'SO-ID-2', 'thr_change:msg_1:p5:change_order:v2', { actorId: 'someone-else' }),
+      cardAudit('purchase_order_promised_dates_revised', 'PurchaseOrder', 'PO-ID-1', 'thr_change:msg_1:p6:change_order:v6', { metadata: { reason: 'Ship late' } }),
     ],
     orders: [{ id: 'PO-ID-1', number: 'PO-202612-0003', tenantId: 'tenant-ai-skills', status: 'issued', metadata: {} }, { id: 'PO-ID-2', number: 'PO-202612-0004', tenantId: 'tenant-ai-skills', status: 'approved', metadata: {} }],
     salesOrders: ['1', '2'].map((n) => ({ id: `SO-ID-${n}`, orderNumber: `SO-202612-000${n}`, workflowStatus: 'confirmed', tenantId: 'tenant-ai-skills' })),
@@ -872,7 +906,7 @@ test('a change the user saved from an order change card becomes a note of what w
   const { ask } = setup({ client, prisma })
   const saved = (part, version, type, id) => ({ actionId: `thr_change:msg_1:${part}:change_order:v${version}`, type, id, action: 'change_order' })
   const formResults = [
-    saved('p2', 4, 'purchase_order', 'PO-ID-1'), saved('p3', 1, 'purchase_order', 'PO-ID-2'), saved('p4', 2, 'sales_order', 'SO-ID-1'),
+    saved('p2', 4, 'purchase_order', 'PO-ID-1'), saved('p3', 1, 'purchase_order', 'PO-ID-2'), saved('p4', 2, 'sales_order', 'SO-ID-1'), saved('p6', 6, 'purchase_order', 'PO-ID-1'),
     // Another user's save, a version nobody saved, and another order under the card's key.
     saved('p5', 2, 'sales_order', 'SO-ID-2'), saved('p2', 5, 'purchase_order', 'PO-ID-1'), saved('p4', 2, 'sales_order', 'SO-ID-2'),
   ]
@@ -881,9 +915,30 @@ test('a change the user saved from an order change card becomes a note of what w
     "Note from the server, not the user's words: with card thr_change:msg_1:p2 the user changed PO-202612-0003: LDM-001 quantity 40 to 50; NEW-1 added, 6; LDM-002 removed (status now: issued).",
     "Note from the server, not the user's words: with card thr_change:msg_1:p3 the user asked for a change of PO-202612-0004: LDM-003 unit price 5 to 5.5 (status now: approved); the change waits for approval and the order stays as it was until then.",
     "Note from the server, not the user's words: with card thr_change:msg_1:p4 the user changed SO-202612-0001: promised date 2027-01-20 (status now: confirmed).",
+    "Note from the server, not the user's words: with card thr_change:msg_1:p6 the user changed the promised date of PO-202612-0003 (status now: issued).",
   ])
   await ask({ threadId: 'thr_change', message: 'And now?', formResults })
-  assert.equal(noteTexts(client.requests[1]).length, 3)
+  assert.equal(noteTexts(client.requests[1]).length, 4)
+})
+
+test('a card of ten approved and then ordered is told in full, and steps past that are not passed over in silence', async () => {
+  const ids = Array.from({ length: 22 }, (_, n) => `PO-ID-${n + 1}`)
+  const action = (n) => `thr_batch:msg_1:p2:r${n}:approve:v1`
+  const prisma = cardStepPrisma({
+    audits: ids.map((id, n) => cardAudit('purchase_order_approve', 'PurchaseOrder', id, action(n))),
+    orders: ids.map((id, n) => ({ id, number: `PO-202612-${String(n + 1).padStart(4, '0')}`, tenantId: 'tenant-ai-skills', status: 'approved', metadata: {} })),
+  })
+  const client = createScriptedModelClient([[...say('Noted.'), end()], [...say('Again.'), end()]])
+  const { ask } = setup({ client, prisma })
+  const formResults = ids.map((id, n) => ({ actionId: action(n), type: 'purchase_order', id, action: 'approve' }))
+  await ask({ threadId: 'thr_batch', message: 'What next?', formResults })
+  const notes = noteTexts(client.requests[0])
+  const told = ids.slice(0, 20).map((_, n) => `PO-202612-${String(n + 1).padStart(4, '0')}`).join(', ')
+  assert.equal(notes[0], `Note from the server, not the user's words: with card thr_batch:msg_1:p2 the user approved ${told} (status of each now: approved).`)
+  assert.equal(notes.length, 2)
+  assert.equal(notes[1], "Note from the server, not the user's words: the user's cards report 2 more steps than are listed here. Read a record again before saying where it stands.")
+  await ask({ threadId: 'thr_batch', message: 'And now?', formResults })
+  assert.equal(noteTexts(client.requests[1]).length, 2)
 })
 
 test('reorder points this user saved with the card become one note, with the item\'s value as it stands now', async () => {

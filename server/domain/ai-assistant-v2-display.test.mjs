@@ -38,6 +38,14 @@ test('a result gets display strings beside its dates, amounts and large quantiti
   assert.equal('amountText' in aiV2DisplayStrings({ rows: [{ amount: 5 }] }, formats).rows[0], false)
 })
 
+test('an amount given as a decimal string gets its display string too, a quantity does not', () => {
+  const shown = aiV2DisplayStrings({ aging: [{ currency: 'GBP', current: '79738.2400', '1_30': '0.0000', total: '79738.2400', count: 554 }], latest: { currency: 'GBP', unitPrice: 6.38, orderedQuantity: '58.0000' }, total: 1 }, formats)
+  assert.equal(shown.aging[0].currentText, '£79,738.24')
+  assert.equal(shown.aging[0].totalText, '£79,738.24')
+  assert.equal(shown.latest.orderedQuantityText, undefined)
+  assert.equal(shown.totalText, undefined)
+})
+
 test('the text tidier rewrites dates, amounts, quantities and shortened record numbers', () => {
   const { tidy } = aiV2TextTidier({ language: 'en-US', formats, records, units: () => ['ft'] })
   assert.equal(tidy('Due 2026-11-01; Amount: 5,000 USD; $79,692.50 USD in all; USD 2,500 more.'), 'Due Nov 1, 2026; Amount: $5,000; $79,692.50 in all; $2,500 more.')

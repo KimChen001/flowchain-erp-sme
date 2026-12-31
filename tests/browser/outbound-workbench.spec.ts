@@ -742,7 +742,7 @@ test("an order is confirmed, reserved, put on a shipment and posted from its car
   const held = await send(`${orderPath}/hold`, { expectedOrderVersion: (await read()).order.version, idempotencyKey: "browser-card-hold" });
   await send(`${orderPath}/resume`, { expectedOrderVersion: held.order.version, idempotencyKey: "browser-card-resume" });
   await card.getByTestId("ai-v2-sales-reserve").click();
-  await expect(card.getByTestId("ai-v2-sales-reserve-panel")).toContainText(/The order has changed|订单已发生变化/);
+  await expect(card.getByTestId("ai-v2-sales-reserve-panel")).toContainText("The order has just changed. Check it and try again.");
   expect((await read()).reservations).toHaveLength(0);
   await shot("3-changed-elsewhere");
   await card.getByTestId("ai-v2-sales-reserve-confirm").click();

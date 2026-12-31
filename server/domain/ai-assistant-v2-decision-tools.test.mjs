@@ -86,7 +86,10 @@ test('show_decisions shows the waiting items of a decision_items result as cards
 
 test('the decisions part carries keys of the drafted kinds only', () => {
   assert.equal(safeParsePartProps('decisions', { keys: ['purchase_order_overdue:UCI-PO-00331'], more: 2 }).success, true)
-  assert.equal(safeParsePartProps('decisions', { keys: ['bill_exception:B-1'] }).success, false)
+  // A held supplier invoice has its prepared step on Today too (2026-12-31:
+  // its card never showed in the chat).
+  assert.equal(safeParsePartProps('decisions', { keys: ['bill_exception:B-1'] }).success, true)
+  assert.equal(safeParsePartProps('decisions', { keys: ['bill_to_match:B-1'] }).success, false)
   assert.equal(safeParsePartProps('decisions', { keys: [] }).success, false)
   assert.equal(safeParsePartProps('decisions', { keys: Array.from({ length: 6 }, (_, i) => `reorder_now:I-${i}`) }).success, false)
 })
@@ -123,6 +126,13 @@ test('counts cover every waiting item, not only the rows listed', () => {
   assert.equal(result.waitingTotal, 15)
   assert.deepEqual(result.waitingByKind, { bill_exception: 14, purchase_order_overdue: 1 })
   assert.deepEqual(result.heldInvoices, { total: 14, withDifference: { price: 13, quantity: 2 }, byCause: { invoice_price: 13, not_yet_received: 2 }, priceAboveOrder: 12 })
+  // The ones past the rows by key, so their cards can be shown; an item to
+  // reorder is in the reorder list instead.
+  assert.equal(result.alsoWaiting.length, 10)
+  assert.equal(result.alsoWaiting.at(-1).key, 'purchase_order_overdue:PO-1')
+  assert.deepEqual(showDecisions.build({ source: 'toolu_1', keys: ['purchase_order_overdue:PO-1'] }, ctxWith(result)).props, { source: 'toolu_1', keys: ['purchase_order_overdue:PO-1'], more: 14 })
+  assert.deepEqual(showDecisions.build({ source: 'toolu_1' }, ctxWith(result)).props.keys, result.waiting.map((row) => row.key))
+  assert.equal(decisionItemsResult({ available: true, waiting: [waiting.at(-1), { key: 'reorder_now:I-1', row: { kind: 'reorder_now', recordId: 'I-1', label: 'I-1' }, draft: null }] }, { limit: 1 }).alsoWaiting, undefined)
   // Without held invoices there is no invoice count.
   assert.equal(decisionItemsResult({ available: true, waiting: waiting.slice(-1) }).heldInvoices, undefined)
 })

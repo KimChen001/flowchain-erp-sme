@@ -313,7 +313,8 @@ for (const testCase of cases) {
       const expect = needsWorkspace(testCase.expect)
         ? withResolvedMentions(testCase.expect, await (await fetch(`${base}/api/purchase-orders`, { headers: session.auth })).json().catch(() => []), { today: String(args.today || DAY_IN_LONDON.format(new Date())) })
         : testCase.expect
-      score = scoreAnswer(last, expect, { language: testCase.expect?.language || testCase.language, answers })
+      const orders = testCase.expect?.chases ? await (await fetch(`${base}/api/purchase-orders`, { headers: session.auth })).json().catch(() => []) : []
+      score = scoreAnswer(last, expect, { language: testCase.expect?.language || testCase.language, answers, orders, today: String(args.today || DAY_IN_LONDON.format(new Date())) })
     } catch (error) {
       score = { pass: false, checks: [{ name: 'scored', ok: false, detail: error.message }] }
     }

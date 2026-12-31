@@ -205,6 +205,19 @@ test('suggest_purchase_lines raises the gap to the minimum order and fills suppl
   assert.deepEqual((await cancelled.run('suggest_purchase_lines')).result.rows[0].suggestedQuantity, { value: 102, source: 'reorder_gap' })
 })
 
+test('suggest_purchase_lines gives every item due from one supplier, by a part of its name', async () => {
+  const { run } = await v2({ change: highReorderPoint })
+  const result = (await run('suggest_purchase_lines', { supplier: 'acme' })).result
+  assert.deepEqual(result.forSupplier, { id: 'SUP-001', name: 'Acme Components' })
+  assert.deepEqual([result.from, result.rows.map((row) => row.item.sku), result.more], ['suggestions', ['LDM-001'], 0])
+  // A supplier nothing is due from: said, with those that have items due.
+  const none = await run('suggest_purchase_lines', { supplier: 'Northwind' })
+  assert.deepEqual([none.ok, none.error], [false, 'nothing_due_from_supplier'])
+  assert.match(JSON.stringify(none), /Suppliers with items due: Acme Components/)
+  // Named items stay the ones named.
+  assert.equal((await run('suggest_purchase_lines', { skus: ['LDM-001'], supplier: 'acme' })).result.forSupplier, undefined)
+})
+
 // LDM-001 ships 50 a day on 18 days of September: 900 over the 90-day window,
 // 10 a day. Lead time 12 days.
 const shipping = (data) => {
@@ -300,7 +313,7 @@ test('reorder_list counts and dates every row, narrows to a window and pages wit
   const context = await loadAiSkillContext({ ...scenario.ctx, aiReadServices: { reorderList } })
   const run = async (args) => (await runAiReadTool('reorder_list', args, { facts: await readAiSkillFacts(context), context })).result
   const first = await run({ limit: 10 })
-  assert.deepEqual(first.counts, { orderNow: 1, dueWithin7Days: 8, dueWithin30Days: 30, noOrderByDate: 0, raisedToMinimum: 0 })
+  assert.deepEqual(first.counts, { orderNow: 1, dueWithin7Days: 8, dueWithin30Days: 30, laterWithin7Days: 7, laterWithin30Days: 29, noOrderByDate: 0, raisedToMinimum: 0 })
   assert.deepEqual(first.orderByRange, { earliest: today, latest: addCalendarDays(today, 29) })
   assert.deepEqual([first.total, first.shownFrom, first.shownTo, first.more], [30, 1, 10, 20])
   // The next page.

@@ -1,4 +1,4 @@
-import { CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, ORDER_CHANGE_ROWS, RECORD_ACTION_TYPES, RECORD_EMPHASES, REORDER_POINT_ROWS, RFQ_INVITATION_LINES, RFQ_INVITATION_SUPPLIERS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
+import { BATCH_RECORD_ACTIONS, CHART_KINDS, CHOICE_PROMPTS, DECISION_CARDS_MAX, NEW_SUPPLIER_LINK, ORDER_CHANGE_ROWS, PR_FORM_LINES, RECORD_ACTION_TYPES, RECORD_BATCH_MAX, RECORD_EMPHASES, REORDER_POINT_ROWS, RFQ_INVITATION_LINES, RFQ_INVITATION_SUPPLIERS, SETUP_FORM_ROWS, SETUP_STEP_IDS, refSchema, safeParsePartProps } from '../../shared/assistant-protocol.mjs'
 import { RECORD_ACTION_RULES, recordActionsNow } from '../../shared/assistant-record-actions.mjs'
 import { PURCHASE_SUGGESTION_SOURCES, suggestNeedByDate } from '../../shared/purchase-suggestion.mjs'
 import { can } from '../auth/authorization-service.mjs'
@@ -8,6 +8,7 @@ import { PURCHASE_ORDER_STATUS, PURCHASE_REQUEST_STATUS, RFQ_STATUS } from './pr
 import { RFQ_SUPPLIER_PARTICIPATION_STATUS, normalizeProcurementAuthorityStatus } from './procurement-status-authority.mjs'
 import { AI_READ_TOOL_COLUMNS } from './ai-read-tool-runner.mjs'
 import { aiSkillVisibility } from './ai-skill-registry.mjs'
+import { askedSteps, asksToReject, leftOutItems, saysNotToReject } from './asked-record-steps.mjs'
 import { checkAiModelFirstGrounding } from './ai-model-first-grounding.mjs'
 import { aiSkillUnitLabel } from './ai-skill-copy.mjs'
 import { itemStockUnit } from './item-stock-unit.mjs'
@@ -673,7 +674,7 @@ const QUANTITY_SOURCE = Object.freeze({
 })
 const SUPPLIER_SOURCE = Object.freeze({ preferred_supplier: 'preferred', only_approved_supplier: 'only_approved' })
 const canDraft = (actor) => aiSkillVisibility(actor).canDraft
-const MAX_FORM_LINES = 8
+const MAX_FORM_LINES = PR_FORM_LINES
 
 function suggestedQuantity(row) {
   const { value, source } = isObject(row.suggestedQuantity) ? row.suggestedQuantity : {}
@@ -875,9 +876,53 @@ export function namesAnItem(question) {
   return String(question || '').replace(ORDER_WORDS_EN, ' ').replace(ORDER_WORDS_ZH, ' ').replace(/[\s\p{P}\p{S}\d]+/gu, '').length > 0
 }
 
+// "Order everything that is due from Acme", "Acme 该补的都下单": every item the
+// result lists for that supplier is what the user asked for. Asking whether it
+// was done is no such order.
+const ORDER_ALL = /\b(?:order|reorder|restock|request|buy)\s+(?:me\s+)?(?:everything|all|every)\b|(?:该补|要补|该订|要订|到期|缺)的?[^。？?！!\n]{0,6}(?:都|全)|(?:都|全部)(?:下单|下了|订了|补了|买了|补上|订上)/i
+export const ordersAll = (question) => ORDER_ALL.test(said(question)) && !/[?？]|吗/.test(said(question))
+// The user's own words for why, when the model left the reason out of the
+// card: what follows a comma or "because", when it reads as a reason and not
+// as another thing to do (2026-12-31: "Reject the request for the Paper Chain
+// Kit, we have enough" opened with no reason).
+const WHY = /(?:[,;，；。—]|\b(?=because|since\b)|(?=因为))\s*((?:because|since|as|we|it|they|this|that|the|there|i|not|no|too|already|wrong|duplicate)\b[^.!?\n]{4,200}|(?:因为|我们|仓库|库存|已经|不|太|这|价格|数量|重复|还有|够)[^。！？!?，,\n]{1,100})/iu
+// Not one from a question that approves the record, says not to reject it, or
+// names other records only (asksToReject).
+export function saidReason(question, labels = []) {
+  const words = String(question ?? '').normalize('NFKC')
+  if (!asksToReject(words, labels)) return ''
+  return text(words.match(WHY)?.[1]).replace(/^(?:because|since|as)\s+|^因为\s*/iu, '')
+}
+// Whether the question names the supplier: its whole name, or a word of it
+// that is not a common one ("Globex" for Globex Party Supplies, "21xxx" for
+// Supplier of 21xxx codes).
+const COMMON_SUPPLIER_WORDS = new Set(['supplier', 'suppliers', 'supply', 'supplies', 'company', 'limited', 'group', 'trading', 'goods', 'products', 'codes', 'home', 'party', 'assumed', 'the', 'and', 'for', 'inc', 'ltd', 'llc'])
+export function namesSupplier(question, name) {
+  const asked = said(question)
+  const full = said(name)
+  if (!asked || !full) return false
+  if (asked.includes(full)) return true
+  return full.split(/[^\p{L}\p{N}]+/u).some((word) => (/[^\x00-\x7f]/.test(word) ? word.length >= 2 : word.length >= 3) && !COMMON_SUPPLIER_WORDS.has(word) && asked.includes(word))
+}
+
+// Of the things the user leaves out that no item of the result answers to,
+// those that are no other item of this workspace either. The others are not
+// due, so the rest of the list is still all the user's.
+async function leftOutUnknown(ctx, things, listed) {
+  const said = things.slice(0, 5)
+  try {
+    const found = await Promise.all(said.map((words) => ctx.prisma.item.findFirst({
+      where: { tenantId: ctx.tenantId, sku: { notIn: array(listed).filter(Boolean) }, OR: [{ sku: { in: words, mode: 'insensitive' } }, { AND: words.slice(0, 5).map((word) => ({ name: { contains: word, mode: 'insensitive' } })) }] }, select: { id: true },
+    })))
+    return said.filter((_words, index) => !found[index]).map((words) => words.join(' '))
+  } catch {
+    return said.map((words) => words.join(' '))
+  }
+}
+
 const suggestPurchaseRequest = defineUiTool({
   name: 'suggest_purchase_request',
-  description: 'Show the in-chat purchase request form from a suggest_purchase_lines result (source). from user_named: the items the user named in this question, listed in lines. from agreed: the items the user agreed to, named or proposed earlier in this conversation, listed in lines, or no lines for every item of the latest form. from suggestions: the suggested items (all, or those listed in lines), for the user to choose. Quantity, supplier and need-by date in a line are used only for an item the user named or agreed to, and only when the user gave or changed them; otherwise the server fills every value. A line may also carry an item\'s quantity from the latest optimize_order_plan decision, which the form shows as the best plan\'s: after that tool, pass each item\'s decided quantity. A quantity the user named below the item\'s minimum order (minimumOrderQuantity of its suggest_purchase_lines row, the preferred supplier\'s) starts at the minimum, and the form shows what they asked for: say so in one sentence. With another supplier the user named, their quantity stays. The result lists each line as the form shows it; describe those quantities. Named and agreed items are ticked (unless open orders already cover them); the user ticks the rest and creates the draft with their own click.',
+  description: 'Show the in-chat purchase request form from a suggest_purchase_lines result (source). from user_named: the items the user named in this question, listed in lines; for a result with forSupplier, all its items, with only the ones the user changed in lines. from agreed: the items the user agreed to, named or proposed earlier in this conversation, listed in lines, or no lines for every item of the latest form. from suggestions: the suggested items (all, or those listed in lines), for the user to choose. Quantity, supplier and need-by date in a line are used only for an item the user named or agreed to, and only when the user gave or changed them; otherwise the server fills every value. A line may also carry an item\'s quantity from the latest optimize_order_plan decision, which the form shows as the best plan\'s: after that tool, pass each item\'s decided quantity. A quantity the user named below the item\'s minimum order (minimumOrderQuantity) starts at the minimum, and the form shows what they asked for: say so in one sentence. With another supplier the user named, their quantity stays. The result lists each line as the form shows it; describe those quantities. Named and agreed items are ticked.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -914,7 +959,26 @@ const suggestPurchaseRequest = defineUiTool({
     if (source.tool !== 'suggest_purchase_lines') return fail('wrong_source', `suggest_purchase_request takes a suggest_purchase_lines result; ${input.source} is ${source.tool}. Call suggest_purchase_lines for the items first, then suggest_purchase_request with its result as source. No form is shown until then.`)
     const { output } = source
     const lines = array(input.lines)
-    if (input.from === 'user_named' && !lines.length) return fail('invalid_input', 'from user_named needs the named items in lines.')
+    // Every item due from one supplier the user named: the server listed them
+    // (forSupplier), so all of them are the user's, ticked, and a line only
+    // carries what the user changed on one. The supplier is in the user's own
+    // words, never one the model chose.
+    // The same when the model listed them itself and every one is that
+    // supplier's (2026-12-31: the ten lines of "order everything that is due"
+    // came unticked).
+    // What the user leaves out ("everything except the doormats") is in the
+    // form, not ticked; one no item answers to is for the user to choose.
+    const everything = (input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name)) || ordersAll(ctx.question) || (input.from === 'agreed' && !lines.length)
+    const leftOut = everything ? leftOutItems(ctx.question, array(output.rows).map((row) => ({ sku: row.item?.sku, name: row.item?.name }))) : { any: false, skus: new Set(), things: [] }
+    // A thing no item of the list answers to: an item that is not due, or one
+    // said in other words, which the form must not guess.
+    if (leftOut.things.length && ctx.leftOutUnknown === undefined && ctx.prisma && ctx.tenantId) {
+      return leftOutUnknown(ctx, leftOut.things, array(output.rows).map((row) => row.item?.sku)).then((unknown) => suggestPurchaseRequest.build(input, { ...ctx, leftOutUnknown: unknown }))
+    }
+    const unknownThings = leftOut.things.length ? ctx.leftOutUnknown ?? leftOut.things.map((words) => words.join(' ')) : []
+    const wholeSupplier = !unknownThings.length && ((input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name))
+      || (input.from !== 'agreed' && ordersAll(ctx.question) && array(output.rows).length > 0 && array(output.rows).every((row) => namesSupplier(ctx.question, row.supplier?.name))))
+    if (input.from === 'user_named' && !lines.length && !wholeSupplier) return fail('invalid_input', unknownThings.length ? 'The user leaves something out that no item of this result names: pass from suggestions, so the user ticks the items, and say which one you could not find.' : 'from user_named needs the named items in lines.')
     // from agreed (decision V2-4 as revised on 2026-11-04): the items the
     // user said yes to. Each listed one was named in this conversation or
     // offered on an earlier form; no lines means every item of the latest form.
@@ -932,7 +996,7 @@ const suggestPurchaseRequest = defineUiTool({
     const unknown = lines.filter((line) => !bySku.has(fold(line.sku))).map((line) => line.sku)
     if (unknown.length) return fail('foreign_sku', `${unknown.join(', ')} is not in the result of ${input.source} (${rows.map((row) => row.item.sku).join(', ') || 'no rows'}). Call suggest_purchase_lines with those SKUs first.`)
     const linesBySku = new Map(lines.map((line) => [fold(line.sku), line]))
-    const chosen = lines.length ? [...new Set(lines.map((line) => bySku.get(fold(line.sku))))] : agreed ? rows.filter((row) => agreed.has(fold(row.item?.sku))) : rows
+    const chosen = wholeSupplier ? rows.filter((row) => !row.covered || linesBySku.has(fold(row.item?.sku))) : lines.length ? [...new Set(lines.map((line) => bySku.get(fold(line.sku))))] : agreed ? rows.filter((row) => agreed.has(fold(row.item?.sku))) : rows
     if (agreed && !lines.length && !chosen.length) return fail('foreign_sku', `The latest form's items (${[...agreed].join(', ')}) are not in the result of ${input.source}. Call suggest_purchase_lines with those SKUs first.`)
     // An item that is not active cannot be requested; the answer says why.
     const requestable = chosen.filter((row) => row.suggestedQuantity?.source !== PURCHASE_SUGGESTION_SOURCES.itemInactive)
@@ -976,8 +1040,11 @@ const suggestPurchaseRequest = defineUiTool({
     }
     const entries = requestable.map((row) => {
       const line = linesBySku.get(fold(row.item.sku))
-      if (agreed) return { row, isNamed: agreed.has(fold(row.item.sku)), line }
+      if (agreed && !leftOut.skus.has(fold(row.item.sku))) return { row, isNamed: agreed.has(fold(row.item.sku)) && !unknownThings.length, line }
+      if (leftOut.skus.has(fold(row.item.sku)) && !(isNumber(line?.quantity) && typedNumbers.has(line.quantity))) return { row, isNamed: false, line: undefined }
       if (userNamed.has(fold(row.item.sku))) return { row, isNamed: true, line }
+      // A quantity the user did not type leaves the server's.
+      if (wholeSupplier) return { row, isNamed: true, line: line && isNumber(line.quantity) && !typedNumbers.has(line.quantity) ? { ...line, quantity: undefined } : line }
       // A line of the latest form at a quantity the user typed earlier in
       // this conversation stays theirs when they add to the form (2026-11-11
       // on Flash: "add 150 of 84879 too" after "Order 100 cakestands" showed
@@ -1007,7 +1074,13 @@ const suggestPurchaseRequest = defineUiTool({
       }
       const added = [...named, ...suggested].filter((row) => row.supplier?.link).map((row) => refOf({ type: 'supplier', id: row.supplier.id, label: row.supplier.name.slice(0, 120) }))
       const refs = [...requestable.flatMap((row) => [refOf(row.ref), ...array(row.covered?.by).map((entry) => refOf(entry.ref))]), ...added]
-      return part('pr_form', props, refs)
+      const built = part('pr_form', props, refs)
+      const out = suggested.filter((row) => leftOut.skus.has(fold(row.item.sku))).map((row) => row.item.sku)
+      const note = [
+        ...(out.length ? [`Not ticked, as the user left it out: ${out.join(', ')}. Say so.`] : []),
+        ...(unknownThings.length ? [`Nothing is ticked: no item of this list answers to what the user leaves out (${unknownThings.join(', ')}). Say so and ask the user to tick the items.`] : []),
+      ].join(' ')
+      return built.error || !note ? built : { ...built, note }
     }
     // The workspace's suppliers are read only when the user named one that the
     // result does not list as approved for its item.
@@ -1075,11 +1148,11 @@ const showDecisions = defineUiTool({
     if (source.tool !== 'decision_items') return fail('wrong_source', `show_decisions takes a decision_items result; ${input.source} is ${source.tool}. Call decision_items first.`)
     const waiting = array(source.output.waiting)
     if (!waiting.length) return fail('nothing_waiting', 'Nothing is waiting for a decision in this result, so there are no cards to show. Say so in words.')
-    const known = new Map(waiting.map((row) => [text(row.key), row]))
+    const known = new Map([...waiting, ...array(source.output.alsoWaiting)].map((row) => [text(row.key), row]))
     const asked = array(input.keys).map(text)
     const unknown = asked.filter((key) => !known.has(key))
     if (unknown.length) return fail('unknown_key', `${unknown.join(', ')} is not a waiting item of ${input.source}. Pass keys exactly as the result gives them: ${[...known.keys()].slice(0, 10).join(', ')}.`)
-    const keys = asked.length ? [...new Set(asked)] : [...known.keys()].slice(0, DECISION_CARDS_MAX)
+    const keys = asked.length ? [...new Set(asked)] : waiting.slice(0, DECISION_CARDS_MAX).map((row) => text(row.key))
     const total = Number.isInteger(source.output.waitingTotal) ? source.output.waitingTotal : waiting.length
     const refs = keys.map((key) => known.get(key)?.ref).filter(Boolean).map((ref) => refOf(ref))
     return part('decisions', { source: source.id, keys, more: Math.max(0, total - keys.length) }, refs)
@@ -1098,6 +1171,10 @@ const said = (value) => text(value).normalize('NFKC').toLowerCase().replace(/\s+
 const CURRENCY_SIGNS = Object.freeze([[/US\$|\$/, ['USD']], [/€/, ['EUR']], [/£/, ['GBP']], [/¥|￥/, ['CNY', 'JPY']], [/元|人民币|RMB/i, ['CNY']], [/円/, ['JPY']]])
 const KNOWN_CURRENCIES = new Set(Intl.supportedValuesOf('currency'))
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+// What this answer's calculate calls gave, one figure or several a call
+// (2026-12-31: a new quantity from a call of several was refused as made up).
+const calculatedIn = (results) => results.filter((entry) => entry?.tool === 'calculate').flatMap(({ output }) => [output?.result, ...array(output?.results).map((row) => row?.result)])
 
 // Whether a value the model passed is in what the user wrote: a text as
 // written (any case or spacing), a number written with or without thousands
@@ -1653,14 +1730,128 @@ const OWN_CARDS = Object.freeze({
   sales_order: { show: salesOrderActions, may: () => true },
 })
 
+// One purchase request or order as stored, with the steps this user may take on
+// it now; or why there is none, worded for the model.
+async function recordOffer(ctx, ref) {
+  const { actor } = ctx
+  let stored
+  try {
+    stored = await storedActionRecord(ctx, ref)
+  } catch {
+    return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
+  }
+  if (!stored) return fail('record_unavailable', `${ref.label} is not a record of this workspace the user can act on. Say so; do not show a card.`)
+  const { row, downstream } = stored
+  const type = ref.type
+  const status = fold(row.status)
+  if (!isCode(status)) return fail('record_unavailable', `${ref.label} has no status the card can read; link it instead.`)
+  const amountsVisible = Boolean(aiSkillVisibility(actor).amounts.purchase_order_amounts)
+  const requester = type === 'purchase_request' && text(row.requester) === actorUserId(actor)
+  // Approve and Reject are not offered on the user's own request or order
+  // while someone else may approve it: the approval would refuse them
+  // (design audit C4; self-approval.mjs).
+  const holds = (permission) => allowedTo(actor, permission)
+  const ownRecord = holds(RECORD_STEP_PERMISSIONS[type].approve) && !mayApprove(await approverStanding(ctx.prisma, { tenantId: ctx.tenantId, userId: actorUserId(actor) }, holds, [type]), type, approvalAuthorIds(type, row))
+  // Every step the user's role permits here, whatever the status: the card
+  // offers again from these after each click.
+  const steps = Object.entries(RECORD_STEP_PERMISSIONS[type])
+    .filter(([step, permission]) => allowedTo(actor, permission) && (step !== 'submit' || requester) && !(downstream && step === 'create_po') && !(ownRecord && (step === 'approve' || step === 'reject')))
+    .map(([step]) => step)
+  const lines = array(row.lines)
+  const sourcing = type === 'purchase_request' && steps.includes('create_po')
+  // What createPurchaseOrdersFromPurchaseRequest refuses (DIRECT_PO_NOT_ALLOWED).
+  const poBlocked = sourcing && (!lines.length || lines.some((line) => ['supplierId', 'currency', 'targetWarehouseId'].some((field) => !text(metaOf(line)[field])))) ? 'lines_incomplete' : null
+  const actions = recordActionsNow({ type, status, allowed: steps, poBlocked })
+  if (!actions.length) return nothingToOffer(type, status, ref.label, { steps: Object.keys(RECORD_STEP_PERMISSIONS[type]).filter((step) => allowedTo(actor, RECORD_STEP_PERMISSIONS[type][step])), downstream, poBlocked, ownRecord })
+  const suppliers = [...new Set([text(row.supplierName), ...lines.map((line) => text(metaOf(line).supplierSnapshot?.supplierName))].filter(Boolean))].slice(0, 3).map((name) => name.slice(0, 200))
+  const amount = decimalOf(row.amount)
+  const currency = currencyCode(text(row.currency).toUpperCase())
+  const version = type === 'purchase_order' ? Number(row.version ?? 0) : Number(metaOf(row).version ?? 0)
+  const neededBy = [row.requiredDate, ...lines.map((line) => metaOf(line).requiredDate ?? metaOf(line).requiredByDate)].map(dayOf).filter(isDay).sort()[0]
+  const record = {
+    ref,
+    type,
+    status,
+    version: Number.isInteger(version) && version >= 0 ? version : 0,
+    suppliers,
+    lines: lines.slice(0, RECORD_LINES_SHOWN).map((line) => ({
+      sku: text(line.sku).slice(0, 120) || null,
+      name: text(line.itemName).slice(0, 200),
+      quantity: decimalOf(type === 'purchase_order' ? line.orderedQuantity : line.quantity),
+      unit: text(line.unit).slice(0, 20) || null,
+    })),
+    lineCount: lines.length,
+    ...(amountsVisible && amount !== null && currency ? { amount: { amount, currency } } : {}),
+    ...(type === 'purchase_request' && neededBy ? { neededBy } : {}),
+  }
+  return { record, allowed: steps, actions, ...(poBlocked ? { poBlocked } : {}) }
+}
+
+// Several records of one type in one card ("approve them all"): the step the
+// user asked for, or, when the question names none, the one most of them admit,
+// on every one that admits it. Those that do not are named to the model with
+// why, and are not in the card. Sales orders
+// keep their own cards, one below the other; an invoice or an RFQ is one at a
+// time, since each holds more than a click.
+// What a refusal says of the record, without what it tells the model to do.
+const whyNot = ({ error }) => text(error.message).split(/(?<=\.)\s+/).filter((sentence) => !/^(?:Say|Give)\b|do not show a card/.test(sentence)).join(' ') || text(error.message)
+
+async function severalRecords(ctx, source, refs, reason) {
+  const [{ type }] = refs
+  const leftOut = (failed) => (failed.length ? { note: `Not in the card, say so: ${failed.map((row) => row.why).join(' ')}` } : {})
+  if (type === 'sales_order') {
+    const built = []
+    for (const ref of refs) built.push({ ref, made: await salesOrderActions(ctx, ref) })
+    const shown = built.filter((row) => !row.made.error)
+    if (!shown.length) return built[0].made
+    const [first, ...more] = shown.map((row) => row.made.props)
+    return { ...part('sales_order_actions', { ...first, ...(more.length ? { more } : {}) }, shown.flatMap((row) => row.made.refs)), ...leftOut(built.filter((row) => row.made.error).map((row) => ({ why: whyNot(row.made) }))) }
+  }
+  if (OWN_CARDS[type]) return fail('one_at_a_time', 'Each of these has a card of its own: call offer_record_actions once for each, without more.')
+  const rows = []
+  for (const ref of refs) rows.push({ ref, offered: await recordOffer(ctx, ref) })
+  const open = rows.filter((row) => !row.offered.error)
+  const admits = (action) => open.filter((row) => row.offered.actions.includes(action)).length
+  const labels = refs.map((ref) => ref.label)
+  // A reason the model passes answers "why?" after a rejection was asked for.
+  const said = askedSteps(ctx.question, labels)
+  const givesReason = Boolean(text(reason)) && !saysNotToReject(ctx.question)
+  const asked = said.length || !givesReason ? said : ['reject']
+  // Asked for both and not which is which: with a reason these are the ones to
+  // reject, without one the approval card, where each line has its own Reject.
+  const others = asked.filter((action) => action !== 'reject')
+  const step = (givesReason ? ['reject', ...others] : [...others, 'reject']).find((action) => asked.includes(action) && admits(action))
+    || BATCH_RECORD_ACTIONS.filter((action) => action !== 'reject' && admits(action)).sort((a, b) => admits(b) - admits(a))[0]
+  if (!step) return rows[0].offered
+  // Never the opposite of a rejection asked for.
+  if (asked.length === 1 && asked[0] === 'reject' && step !== 'reject') return fail('cannot_reject', `${labels.join(', ')}: none of these can be rejected (${type === 'purchase_order' ? 'a purchase order has no Reject here; its author changes it or it is not issued' : 'only a request waiting for approval can'}). Say so and link them; do not show a card.`)
+  // Asked for one record, another step ("approve PR-1 and reject PR-2").
+  const otherwise = (row) => { const theirs = askedSteps(ctx.question, [row.ref.label]); return asked.length > 1 && theirs.length === 1 && theirs[0] !== step ? theirs[0] : null }
+  // Another step than the one asked for is said, never slipped in.
+  const instead = asked.length && !asked.includes(step) ? 'None of these can take the step the user asked for; the card offers the one they are at. Say so. ' : ''
+  const ready = open.filter((row) => row.offered.actions.includes(step) && !otherwise(row))
+  if (!ready.length) return rows[0].offered
+  const failed = rows.filter((row) => !ready.includes(row)).map((row) => ({ why: row.offered.error ? whyNot(row.offered) : otherwise(row) ? `${row.ref.label} is to be ${otherwise(row) === 'reject' ? 'rejected' : 'handled by another step'}: call offer_record_actions for it too.` : `${row.ref.label} is ${row.offered.record.status.replace(/_/g, ' ')}, so its next step is another one.` }))
+  const cardId = `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`
+  const why = step === 'reject' ? (text(reason) || saidReason(ctx.question, labels)).slice(0, 500) : ''
+  const built = ready.length === 1
+    ? part('record_actions', { cardId, source: source.id, ...ready[0].offered, ...(why ? { reason: why } : {}) }, [ready[0].ref])
+    : part('record_batch', { cardId, source: source.id, action: step, ...(why ? { reason: why } : {}), records: ready.map((row) => row.offered.record), ...(step === 'approve' && ready.every((row) => row.offered.actions.includes('reject')) ? { rejectable: true } : {}) }, ready.map((row) => row.ref))
+  if (built.error) return built
+  const note = `${instead}${leftOut(failed).note || ''}`.trim()
+  return { ...built, ...(note ? { note } : {}) }
+}
+
 const offerRecordActions = defineUiTool({
   name: 'offer_record_actions',
-  description: 'Show a card with the steps this user may take now on one purchase request, purchase order, sales order, supplier or customer invoice from a data tool result of this answer (source and its ref). For an RFQ: its invitation to copy, its quotes and its order.',
+  description: 'Show a card with the steps this user may take now on a purchase request, purchase order, sales order, supplier or customer invoice, or an RFQ (its invitation to copy, quotes and order). For several ("approve them all"), one call with the others in more.',
   inputSchema: {
     type: 'object',
     properties: {
-      source: { ...sourceParam, description: 'The source of a data tool result of this answer that holds the record, for example list_purchase_requests#1.' },
+      source: { ...sourceParam, description: 'This answer\'s data result that holds it: list_purchase_requests#1.' },
       ref: refParam,
+      more: { type: 'array', maxItems: RECORD_BATCH_MAX - 1, items: { type: 'string' }, description: 'Ids of the others, same type and source' },
+      reason: { type: 'string', description: 'The user\'s reason to reject' },
     },
     required: ['source', 'ref'],
     additionalProperties: false,
@@ -1679,64 +1870,21 @@ const offerRecordActions = defineUiTool({
     if (found.error) return found
     const [{ ref }] = found.picked
     if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
+    const others = [...new Set(array(input.more).map(text))].filter((id) => id && id !== ref.id)
+    if (others.length) {
+      const more = pickRefs(source, others.map((id) => ({ type: ref.type, id })), input.source)
+      if (more.error) return more
+      return severalRecords(ctx, source, [ref, ...more.picked.map((holder) => holder.ref)], input.reason)
+    }
     if (card) return card.show(ctx, ref)
-    let stored
-    try {
-      stored = await storedActionRecord(ctx, ref)
-    } catch {
-      return fail('record_unavailable', `${ref.label} cannot be read just now; link it and say the user can act on its page.`)
-    }
-    if (!stored) return fail('record_unavailable', `${ref.label} is not a record of this workspace the user can act on. Say so; do not show a card.`)
-    const { row, downstream } = stored
-    const type = ref.type
-    const status = fold(row.status)
-    if (!isCode(status)) return fail('record_unavailable', `${ref.label} has no status the card can read; link it instead.`)
-    const amountsVisible = Boolean(aiSkillVisibility(actor).amounts.purchase_order_amounts)
-    const requester = type === 'purchase_request' && text(row.requester) === actorUserId(actor)
-    // Approve and Reject are not offered on the user's own request or order
-    // while someone else may approve it: the approval would refuse them
-    // (design audit C4; self-approval.mjs).
-    const holds = (permission) => allowedTo(actor, permission)
-    const ownRecord = holds(RECORD_STEP_PERMISSIONS[type].approve) && !mayApprove(await approverStanding(ctx.prisma, { tenantId: ctx.tenantId, userId: actorUserId(actor) }, holds, [type]), type, approvalAuthorIds(type, row))
-    // Every step the user's role permits here, whatever the status: the card
-    // offers again from these after each click.
-    const steps = Object.entries(RECORD_STEP_PERMISSIONS[type])
-      .filter(([step, permission]) => allowedTo(actor, permission) && (step !== 'submit' || requester) && !(downstream && step === 'create_po') && !(ownRecord && (step === 'approve' || step === 'reject')))
-      .map(([step]) => step)
-    const lines = array(row.lines)
-    const sourcing = type === 'purchase_request' && steps.includes('create_po')
-    // What createPurchaseOrdersFromPurchaseRequest refuses (DIRECT_PO_NOT_ALLOWED).
-    const poBlocked = sourcing && (!lines.length || lines.some((line) => ['supplierId', 'currency', 'targetWarehouseId'].some((field) => !text(metaOf(line)[field])))) ? 'lines_incomplete' : null
-    const actions = recordActionsNow({ type, status, allowed: steps, poBlocked })
-    if (!actions.length) return nothingToOffer(type, status, ref.label, { steps: Object.keys(RECORD_STEP_PERMISSIONS[type]).filter((step) => allowedTo(actor, RECORD_STEP_PERMISSIONS[type][step])), downstream, poBlocked, ownRecord })
-    const suppliers = [...new Set([text(row.supplierName), ...lines.map((line) => text(metaOf(line).supplierSnapshot?.supplierName))].filter(Boolean))].slice(0, 3).map((name) => name.slice(0, 200))
-    const amount = decimalOf(row.amount)
-    const currency = currencyCode(text(row.currency).toUpperCase())
-    const version = type === 'purchase_order' ? Number(row.version ?? 0) : Number(metaOf(row).version ?? 0)
-    const record = {
-      ref,
-      type,
-      status,
-      version: Number.isInteger(version) && version >= 0 ? version : 0,
-      suppliers,
-      lines: lines.slice(0, RECORD_LINES_SHOWN).map((line) => ({
-        sku: text(line.sku).slice(0, 120) || null,
-        name: text(line.itemName).slice(0, 200),
-        quantity: decimalOf(type === 'purchase_order' ? line.orderedQuantity : line.quantity),
-        unit: text(line.unit).slice(0, 20) || null,
-      })),
-      lineCount: lines.length,
-      ...(amountsVisible && amount !== null && currency ? { amount: { amount, currency } } : {}),
-    }
-    const props = {
-      cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`,
-      source: source.id,
-      record,
-      allowed: steps,
-      actions,
-      ...(poBlocked ? { poBlocked } : {}),
-    }
-    return part('record_actions', props, [ref])
+    const offered = await recordOffer(ctx, ref)
+    if (offered.error) return offered
+    // The card opens on the rejection only when that is what was asked: a
+    // reason the model passes on a request the user approves opens nothing.
+    const asked = askedSteps(ctx.question, [ref.label])
+    const rejects = offered.actions.includes('reject') && (asked.length ? asksToReject(ctx.question, [ref.label]) : !saysNotToReject(ctx.question))
+    const reason = rejects ? (text(input.reason) || saidReason(ctx.question, [ref.label])).slice(0, 500) : ''
+    return part('record_actions', { cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`, source: source.id, ...offered, ...(reason ? { reason } : {}) }, [ref])
   },
 })
 
@@ -1782,7 +1930,7 @@ const suggestReorderPoints = defineUiTool({
     const results = ctx.results instanceof Map ? [...ctx.results.values()] : []
     const listed = new Map(results.filter((entry) => entry?.tool === 'reorder_list').flatMap((entry) => [...array(entry.output?.noReorderPointItems), ...array(entry.output?.rows)]).map((row) => [fold(row?.sku), row]))
     const words = userWords(ctx.userText)
-    const calculated = new Set(results.filter((entry) => entry?.tool === 'calculate').map((entry) => positiveOf(entry.output?.result)))
+    const calculated = new Set(calculatedIn(results).map(positiveOf))
     const low = [...wanted.values()].filter(({ value }) => isNumber(value) && value <= 0)
     if (low.length) return fail('invalid_input', `${low.map((item) => text(item.sku)).join(', ')}: a reorder point set here is above 0. Say so and ask for the value; do not show a card.`)
     const made = [...wanted].filter(([sku, { value }]) => isNumber(value) && !words.number(value) && !calculated.has(value) && ![listed.get(sku)?.suggestedReorderPoint, listed.get(sku)?.forecastReorderPoint].some((suggested) => positiveOf(suggested) === value))
@@ -1821,13 +1969,13 @@ const mayChangeOrder = (actor, type) => allowedTo(actor, ORDER_CHANGE_PERMISSION
 const mayChangeOrders = (actor) => Object.keys(ORDER_CHANGE_PERMISSIONS).some((type) => mayChangeOrder(actor, type))
 const suggestOrderChange = defineUiTool({
   name: 'suggest_order_change',
-  description: 'Show a card with a change to an approved purchase order or a confirmed sales order (改订单): new quantities, prices or lines, which the user checks and saves.',
+  description: 'Show a card with a change to an approved purchase order or a confirmed sales order (改订单): new quantities, prices or lines, or a new promised date, which the user checks and saves.',
   inputSchema: {
     type: 'object',
     properties: {
       order: { type: 'string' },
       lines: { type: 'array', items: { type: 'object', properties: { sku: { type: 'string' }, quantity: { type: 'number', description: 'New total; 0 removes the line' }, unitPrice: { type: 'number' } }, required: ['sku'], additionalProperties: false } },
-      promisedDate: { type: 'string', description: 'Sales orders only, YYYY-MM-DD' },
+      promisedDate: { type: 'string', description: 'YYYY-MM-DD; on a PO only SKUs go in lines' },
       reason: { type: 'string', description: 'Only as the user gave it' },
     },
     required: ['order'],
@@ -1840,36 +1988,42 @@ const suggestOrderChange = defineUiTool({
     const lines = array(input.lines).map((line) => ({ ...line, sku: text(line.sku) }))
     const promisedDate = text(input.promisedDate) || undefined
     if (lines.length > ORDER_CHANGE_ROWS || lines.some((line) => !line.sku) || new Set(lines.map((line) => fold(line.sku))).size !== lines.length) return fail('invalid_input', `Pass each SKU once, up to ${ORDER_CHANGE_ROWS} of them.`)
-    if (lines.some((line) => !isNumber(line.quantity) && !isNumber(line.unitPrice))) return fail('invalid_input', 'Pass the new quantity or unit price of each line. If the user did not say it, ask for it; do not show a card.')
+    if (!promisedDate && lines.some((line) => !isNumber(line.quantity) && !isNumber(line.unitPrice))) return fail('invalid_input', 'Pass the new quantity or unit price of each line. If the user did not say it, ask for it; do not show a card.')
     if (lines.some((line) => line.quantity < 0 || line.unitPrice < 0)) return fail('invalid_input', 'A quantity or price is never negative. Pass the new total, from calculate when the user gave a difference.')
     if (promisedDate && !isDay(promisedDate)) return fail('invalid_input', 'promisedDate must be a real day, YYYY-MM-DD.')
     const words = userWords(ctx.userText)
-    const calculated = new Set((ctx.results instanceof Map ? [...ctx.results.values()] : []).filter((entry) => entry?.tool === 'calculate').map((entry) => decimalOf(entry.output?.result)))
-    const made = lines.flatMap(({ sku, quantity, unitPrice }) => [quantity || undefined, unitPrice].filter((value) => isNumber(value) && !words.number(value) && !calculated.has(value)).map((value) => `${value} for ${sku}`))
-    if (made.length) return fail('not_typed', `${made.join(', ')}: not a value the user typed or a calculate result. Use calculate for a difference ("10 more"), or ask the user; never choose one.`)
+    const calculated = new Set(calculatedIn(ctx.results instanceof Map ? [...ctx.results.values()] : []).map(decimalOf))
     if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order" in the ⋯ menu.')
     let change
     try {
-      change = await previewOrderChange(ctx.prisma, { tenantId: ctx.tenantId, order: input.order, lines, promisedDate, mayChange: (type) => mayChangeOrder(actor, type) })
+      change = await previewOrderChange(ctx.prisma, { tenantId: ctx.tenantId, order: input.order, lines, promisedDate, words: ctx.question, mayChange: (type) => mayChangeOrder(actor, type) })
     } catch (error) {
       if (error instanceof OrderChangePreviewError) return fail('cannot_change', `${error.message} Tell the user that in plain words; do not show a card.`)
       return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order" in the ⋯ menu.')
     }
     const pair = (value) => (value ? { from: decimalOf(value.from), to: decimalOf(value.to) } : null)
+    // Only what would change is checked: a value passed as the order has it
+    // (its own price beside a new quantity, 2026-12-31) changes nothing.
+    const made = change.lines.flatMap((line) => [pair(line.quantity)?.to || null, pair(line.unitPrice)?.to ?? null].filter((value) => value !== null && !words.number(value) && !calculated.has(value)).map((value) => `${value} for ${text(line.sku) || text(line.name)}`))
+    if (made.length) return fail('not_typed', `${made.join(', ')}: not a value the user typed or a calculate result. Use calculate for a difference ("10 more"), or ask the user; never choose one.`)
     const purchase = change.type === 'purchase_order'
     if (!purchase && !capabilityForEnvironment('sales-order-lifecycle', ctx.env || process.env)?.enabled) return fail('cannot_change', 'Changing sales orders is switched off in this workspace. Say so; do not show a card.')
     if (purchase && change.lines.some((line) => line.unitPrice) && !aiSkillVisibility(actor).amounts.purchase_order_amounts) return fail('not_allowed', 'This user\'s role cannot see purchase prices, so it cannot change them. Say so.')
     const ref = { type: change.type, id: change.order.id, label: change.number.slice(0, 200) }
-    return part('order_change', {
+    // Lines the new date leaves as they are, for the answer to say.
+    const stay = array(change.promisedDate?.lines).filter((line) => !line.moves)
+    const built = part('order_change', {
       cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`,
       ref,
       party: text(purchase ? change.order.supplierName : change.order.customerName).slice(0, 200) || null,
       currency: currencyCode(text(change.order.currency).toUpperCase()) || ctx.workspaceCurrency,
       lines: change.lines.map((line) => ({ lineId: line.lineId, itemId: line.itemId, sku: (text(line.sku) || text(line.name)).slice(0, 120), name: text(line.name).slice(0, 200), unit: text(line.unit).slice(0, 20) || null, quantity: pair(line.quantity), unitPrice: pair(line.unitPrice) })),
-      promisedDate: change.promisedDate,
+      promisedDate: change.promisedDate ? { ...change.promisedDate, ...(change.promisedDate.lines ? { lines: change.promisedDate.lines.map((line) => ({ ...line, sku: line.sku.slice(0, 120), name: line.name.slice(0, 200) })) } : {}) } : null,
       approval: change.approval,
       reason: text(input.reason) && words.text(input.reason) ? text(input.reason).slice(0, 500) : null,
     }, [ref])
+    if (built.error || !stay.length) return built
+    return { ...built, note: `Not ticked on the card, so say they keep their date (the user may tick them there too): ${stay.slice(0, 10).map((line) => `${line.sku} (${line.from || 'no date'})`).join(', ')}${stay.length > 10 ? ` and ${stay.length - 10} more` : ''}.` }
   },
 })
 

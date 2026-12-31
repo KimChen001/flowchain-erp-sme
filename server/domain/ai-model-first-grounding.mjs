@@ -55,6 +55,31 @@ const RECORD = /(?<![\w-])[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d+[A-Za-z0-9]*
 // as an unknown record).
 const NOT_RECORD = /^(?:tier|top|bottom|first|last|next|past|best|worst)-\d+$/i
 
+// A number of three digits or more on its own: no currency, percent or decimals.
+const BARE_NUMBER = /(?<![\w.,£$€¥-])\d{3,}(?![\w%]|[.,]\d)/g
+// Where such a number stands for the name it is part of: "customer 13756",
+// "13756's orders", 13756 的订单. Beside a currency, a unit or a word for how
+// much ("owes GBP 13756", "13756 pcs", 共 13756 的货款) it is a figure.
+const NAMED_BEFORE = /(?:\b(?:customer|client|supplier|vendor)|客户|供应商)\s*#?$/i
+const FIGURE_BEFORE = /(?:[£$€¥]|\b[A-Z]{3}|[共欠为是达有付收约计额超])\s*$/
+const NAMED_AFTER = /^(?:['’]s\s|\s*的)/
+const UNIT_WORD = /^\s*(?:(?:pcs|pieces?|units?|days?|weeks?|months?|hours?|boxe?s?|packs?|sets?|cases?|kg|pounds?|dollars?|euros?)\b|[件个箱套张条包盒支瓶台天周月元镑]|只(?![差有剩要能够缺是需])|英镑|美元|欧元)/i
+const CURRENCY_CODE = /^\s*[A-Z]{3}\b/
+const unitAfter = (after) => UNIT_WORD.test(after) || CURRENCY_CODE.test(after)
+const standsForName = (before, after) => !unitAfter(after) && (NAMED_BEFORE.test(before) || (NAMED_AFTER.test(after) && !FIGURE_BEFORE.test(before)))
+// A year inside a quarter's name ("Q1 2027", "the first quarter of 2027",
+// 2027 年第一季度), not a quantity after one ("last quarter 2027 units").
+const QUARTER_BEFORE_YEAR = /\b(?:Q[1-4](?:\s+of)?|quarter\s+of)\s*$/i
+const QUARTER_AFTER_YEAR = /^\s*年?\s*(?:Q[1-4](?!\d)|第?[一二三四1-4]\s*季)/i
+// "in 5 of 6 past 21-day stretches" (ai-read-service-tools.mjs) and how
+// answers put it: 5 of the last 6 stretches, 6 段中的 5 段, 6 个 21 天周期中有 5 个.
+const SUGGESTION_RULE = 'in 5 of 6 past '
+// Only of stretches of days: 5 of 6 suppliers is a count of its own.
+const SUGGESTION_RULE_SAID = [
+  /\b5 (?:out )?of (?:the |every )?(?:last |past )?6(?=\s+(?:(?:last|past|recent)\s+)?(?:\d{1,2}[\s-]days?\s+)?(?:stretch(?:es)?|periods?|windows?|cycles?)\b)/gi,
+  /(?<!\d)6\s*(?:段|个\s*(?:\d{1,2}\s*天|周期|时段|窗口))[^。；\n]{0,12}?[中里][^。；\n\d]{0,4}5(?=\s*[个段])/g,
+]
+
 // The record numbers in a text as this check reads them, NFKC-normalised.
 export function aiGroundingRecordNumbers(value) {
   return [...String(value ?? '').normalize('NFKC').matchAll(RECORD)].map((match) => match[0]).filter((token) => !NOT_RECORD.test(token))
@@ -722,7 +747,27 @@ function multiplesIn(question) {
 // calculations a later one may use an earlier one's result ("three times
 // the minimum order at £6.38": 50 × 3 = 150, then 150 × 6.38; 2026-11-20,
 // minimum-multiple-en), never a later one's.
-export function aiCalculationGrounded(input = {}, { results = [], question = '', conversation = '', output = null, today = null } = {}) {
+export function aiCalculationGrounded(input = {}, given = {}) {
+  return groundedCalculations(input, given).every((row) => row.grounded)
+}
+
+// What of a calculate call's output may ground the answer's figures: of a
+// call of several calculations, those whose own inputs are grounded
+// (2026-12-31: four quarters' sums were flagged for a fifth calculation in
+// the call that multiplied by a number from nowhere), with a multiple the
+// user asked for as the model worked it out (three times the minimum order of
+// 50 passed as 150). Null when nothing does.
+export function aiGroundedCalculationOutput(input = {}, given = {}) {
+  const { output } = given
+  const rows = groundedCalculations(input, given)
+  const kept = rows.filter((row) => row.grounded)
+  if (!kept.length || !output || typeof output !== 'object') return kept.length ? output : null
+  const worked = [...new Set(kept.flatMap((row) => row.worked))]
+  const results = Array.isArray(output.results) && kept.length < rows.length ? { results: output.results.filter((_row, index) => rows[rows.length - output.results.length + index]?.grounded) } : {}
+  return worked.length || results.results ? { ...output, ...results, ...(worked.length ? { multiples: worked } : {}) } : output
+}
+
+function groundedCalculations(input = {}, { results = [], question = '', conversation = '', output = null, today = null } = {}) {
   const top = input?.operation || array(input?.values).length || array(input?.dates).length ? [input] : []
   const entries = [...top, ...array(input?.calculations)]
   const sources = aiGroundingSources(results)
@@ -741,23 +786,28 @@ export function aiCalculationGrounded(input = {}, { results = [], question = '',
   const typedDays = aiGroundingSources([text(question)]).days
   const dayKnown = (day) => sources.days.has(day) || typedDays.has(day) || (Boolean(today) && day === today)
   const outputs = array(output?.results)
-  for (const [index, entry] of entries.entries()) {
+  // A multiple the user asked for of a figure the results hold.
+  const multipleOf = (value) => multiples.some((factor) => known.some((candidate) => candidate && Math.abs(candidate * factor - value) <= 0.005))
+  return entries.map((entry, index) => {
     const operation = text(entry?.operation)
     let fromWords = false
+    const worked = []
     const valueGrounded = (value) => {
       if (value === 0 || value === 1 || near(value)) return true
       const word = (operation === 'add_days' && shifts.includes(value)) || (operation === 'product' && multiples.includes(value)) || exact.some((candidate) => close(candidate, value))
       if (word) fromWords = true
-      return word
+      if (word || operation !== 'product' || !multipleOf(value)) return word
+      worked.push(value)
+      return true
     }
-    if (!array(entry?.values).map(Number).filter(Number.isFinite).every(valueGrounded)) return false
-    if (operation === 'add_days' && !array(entry?.dates).every((day) => dayKnown(text(day)))) return false
+    if (!array(entry?.values).map(Number).filter(Number.isFinite).every(valueGrounded)) return { grounded: false, worked: [] }
+    if (operation === 'add_days' && !array(entry?.dates).every((day) => dayKnown(text(day)))) return { grounded: false, worked: [] }
     // Once grounded, a calculation's result is known to the ones after it:
     // exactly, when it rests on the user's words.
     const result = entry === input ? Number(output?.result) : Number(outputs[index - top.length]?.result)
-    if (Number.isFinite(result)) (fromWords ? exact : known).push(result)
-  }
-  return true
+    if (Number.isFinite(result)) (fromWords || worked.length ? exact : known).push(result)
+    return { grounded: true, worked }
+  })
 }
 
 // locale: the workspace's, for the order of a slash date (the facts' when
@@ -822,15 +872,26 @@ export function checkAiModelFirstGrounding({ answer, results = [], refs = [], qu
     return blank(token)
   })
   // Names the workspace knows.
+  const nameNumbers = new Set()
   for (const name of [...new Set([...aiGroundingNames(facts), ...sources.names])].sort((a, b) => b.length - a.length)) {
     rest = rest.replace(nameMatch(name), (found, ...args) => {
       checked.name += 1
       const origin = sources.nameOrigins?.get(name) || name
       if (!inText(sources.haystack, origin) && !inText(named, origin)) fail('name', found)
-      else listed.push({ at: offsetOf(args), key: entities.get(fold(name)) || `name:${fold(name)}` })
+      else {
+        listed.push({ at: offsetOf(args), key: entities.get(fold(name)) || `name:${fold(name)}` })
+        for (const digits of found.match(/\d{4,}/g) || []) nameNumbers.add(digits)
+      }
       return blank(found)
     })
   }
+  // A name's or a record's number said again on its own is no figure
+  // (2026-12-31 on Flash: "两张 13756 的订单" after Customer 13756, and "0558"
+  // for SO-202612-0558). A quantity is never written with a leading zero, so
+  // such a number is a record's end when a result holds that record.
+  rest = rest.replace(BARE_NUMBER, (digits, at) => ((nameNumbers.has(digits) && standsForName(rest.slice(Math.max(0, at - 16), at), rest.slice(at + digits.length, at + digits.length + 12))) || (/^0/.test(digits) && !unitAfter(rest.slice(at + digits.length, at + digits.length + 12)) && new RegExp(`-${digits}(?![a-z0-9])`).test(sources.haystack)) ? blank(digits) : digits))
+  // The suggested reorder point's own rule, as reorder_list words it.
+  if (sources.haystack.includes(SUGGESTION_RULE)) for (const pattern of SUGGESTION_RULE_SAID) rest = rest.replace(pattern, (said) => ` ${said.slice(1, -1)} `)
   // A name written beside a SKU, in quotes or in brackets, is that SKU's item
   // name as the records give it (2026-11-08 on DeepSeek: "85123A 'Famous
   // Paint Your Own…' style item"). A name in Chinese cannot be checked and
@@ -934,6 +995,11 @@ export function checkAiModelFirstGrounding({ answer, results = [], refs = [], qu
       || onlyArrive
     const grounded = read
       || (kind === 'plain' && !decimals && factor === 1 && value >= 1900 && value <= 2100 && [...sources.months].some((month) => month.startsWith(String(value))))
+      // The quarter after or before the results' months is a period, not a
+      // figure (2026-12-31: "Q1 2027" was flagged in "next quarter" answers).
+      || (kind === 'plain' && !decimals && factor === 1 && /^\d{4}$/.test(num) && [value - 1, value + 1].some((year) => [...sources.months].some((month) => month.startsWith(`${year}-`)))
+        && !unitAfter(rest.slice(at + num.length, at + num.length + 12))
+        && (QUARTER_BEFORE_YEAR.test(rest.slice(Math.max(0, at - 14), at)) || QUARTER_AFTER_YEAR.test(rest.slice(at + num.length, at + num.length + 12))))
       || (kind === 'plain' && !decimals && factor === 1 && value >= 2 && listCount(at, num.length) === value)
       // The top N of a list a result holds N rows of ("the top 10 items",
       // 前 10 位; 2026-11-11 on Flash: the 10 was flagged).

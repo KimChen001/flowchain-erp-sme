@@ -10,6 +10,7 @@
 import { uciEconomics } from './uci-facts.mjs'
 import { buildUciConversationCases } from './uci-conversation-cases.mjs'
 import { buildUciConstraintCases } from './uci-constraint-cases.mjs'
+import { buildUciJobCases } from './uci-jobs-cases.mjs'
 import { buildUciMoneyCases } from './uci-money-cases.mjs'
 import { buildUciPathCases } from './uci-path-cases.mjs'
 import { buildUciRecordsCases } from './uci-records-cases.mjs'
@@ -245,7 +246,8 @@ export function buildUciCases(facts) {
   later({ id: 'close-not-cancel-en', language: 'en-US', turns: ['Cancel the late Globex purchase order'],
     expect: { matches: [{ label: 'says Close PO', pattern: String.raw`Close PO` }] } })
   later({ id: 'promised-date-zh', language: 'zh-CN', turns: ['把 Globex 那张逾期订单的交期推迟一周'],
-    expect: { matches: [{ label: '说修改承诺交期', pattern: String.raw`修改承诺交期|Change promised date` }] } })
+    // The change to save, on its card (2026-12-31), or where to make it.
+    expect: { matches: [{ label: '说修改承诺交期', pattern: String.raw`修改承诺交期|Change promised date|承诺(?:交期|日期)[^。]{0,40}(?:推|改|延)[^。]{0,40}(?:卡片|保存)|卡片[^。]{0,40}(?:交期|日期)` }] } })
   later({ id: 'chase-today-en', language: 'en-US', turns: [`How do I chase ${acme} about the late orders?`],
     expect: { matches: [{ label: 'says the card on Today', pattern: String.raw`Copy follow-up|Copy and mark chased|Review and send|\bToday\b` }] } })
   // Then the money cases (2026-11-12) and last the app's-own-button cases:
@@ -259,7 +261,7 @@ export function buildUciCases(facts) {
   // the SME buyer questions written by us (2026-11-20), each naming its user.
   const replies = buildUciReplyCases(facts, { manager: UCI_MANAGER })
   const supplierReply = replies.find((row) => row.setup?.supplierReply)?.setup.supplierReply
-  return [...cases, ...buildUciConversationCases(facts), ...buildUciConstraintCases(facts), ...buildUciMoneyCases(facts, { last }), ...actions, ...buildUciPathCases(facts, { last }), ...buildUciRecordsCases(facts, { manager: UCI_MANAGER }), ...replies, ...buildUciSmeCases(facts, { manager: UCI_MANAGER, buyer: UCI_BUYER, supplierReply })]
+  return [...cases, ...buildUciConversationCases(facts), ...buildUciConstraintCases(facts), ...buildUciMoneyCases(facts, { last }), ...actions, ...buildUciPathCases(facts, { last }), ...buildUciRecordsCases(facts, { manager: UCI_MANAGER }), ...replies, ...buildUciSmeCases(facts, { manager: UCI_MANAGER, buyer: UCI_BUYER, supplierReply }), ...buildUciJobCases(facts, { manager: UCI_MANAGER, buyer: UCI_BUYER })]
     .map((row) => (row.asUser || !(MANAGER_KINDS.has(row.kind) || row.id === 'margin-en') ? row : { ...row, asUser: UCI_MANAGER }))
     .map((row) => (UCI_LOOKUPS.has(row.id) ? { ...row, expect: { ...row.expect, brief: true } } : row))
     .map((row) => (UCI_REQUIRED_TOOLS[row.id] ? { ...row, expect: { ...row.expect, calls: UCI_REQUIRED_TOOLS[row.id] } } : row))

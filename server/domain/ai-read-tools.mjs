@@ -275,6 +275,19 @@ const stockPosition = defineAiTool({
   },
 })
 
+// What a sales order still needs reserved, over its lines.
+const toReserve = (row) => array(row.lines).reduce((total, line) => total + (Number(line.open) || 0), 0)
+// What reserving a line would leave of its item, worked out here (2026-12-31:
+// left to compare four items itself, the answer said all four would fall below
+// their safety stock; one would). Nothing for a line with no stock figure.
+function afterReserving(facts, line) {
+  const open = Number(line.open) || 0
+  const stock = open > 0 ? array(facts.inventory?.rows).find((row) => fold(row.sku) === fold(line.sku)) : null
+  if (!stock || stock.available === null || stock.available === undefined) return {}
+  const left = Math.max(0, Number((stock.available - open).toFixed(4)))
+  return { availableNow: stock.available, leftAfterReserving: left, ...(stock.safetyStock === null || stock.safetyStock === undefined ? {} : { belowSafetyStockAfterReserving: left < stock.safetyStock }) }
+}
+
 const listSalesOrders = defineAiTool({
   name: 'list_sales_orders',
   description: 'Open sales orders that still need stock: customer, the day promised to the customer, and per SKU the quantity not yet shipped or reserved. Soonest promised first.',
@@ -293,11 +306,15 @@ const listSalesOrders = defineAiTool({
       asOf: facts.asOf,
       // Every open order still to ship some of its lines (2026-11-20: a
       // reserved line read "0 not yet shipped or reserved" as nothing to ship).
-      note: 'Open sales orders still to ship. Per line: stillToShip (ordered less shipped), reserved (of it), notShippedOrReserved (still to reserve).',
+      // toReserve (2026-12-31): asked which orders had stock to reserve, the
+      // answer added the lines up wrong and named another set each time.
+      note: 'Open sales orders still to ship. Per line: stillToShip (ordered less shipped), reserved (of it), notShippedOrReserved (still to reserve). toReserve: the order\'s total still to reserve; 0 when all of it is reserved. availableNow, leftAfterReserving, belowSafetyStockAfterReserving: the item\'s stock before and after reserving that line alone.',
       ...(facts.salesOrdersNotRead ? { partial: { ordersNotRead: facts.salesOrdersNotRead } } : {}),
+      ordersToReserve: rows.filter((row) => toReserve(row) > 0).length,
       ...aiToolList(rows.map((row) => ({
         orderNumber: row.number, customer: row.customer, promisedDate: row.promisedDate, status: row.status || null,
-        lines: array(row.lines).map((line) => ({ sku: line.sku, stillToShip: line.toShip ?? line.open, reserved: line.reserved ?? 0, notShippedOrReserved: line.open })),
+        toReserve: toReserve(row),
+        lines: array(row.lines).map((line) => ({ sku: line.sku, stillToShip: line.toShip ?? line.open, reserved: line.reserved ?? 0, notShippedOrReserved: line.open, ...afterReserving(facts, line) })),
         ref: aiToolRef('sales_order', row.id, row.number),
       })), args.limit),
     }

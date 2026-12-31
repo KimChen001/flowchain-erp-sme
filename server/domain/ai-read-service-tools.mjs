@@ -190,7 +190,8 @@ const reorderList = defineAiTool({
       ...primitives(row, ['sku', 'itemName', 'name', 'unit', 'orderByDate', 'orderNow', 'daysUntilOrderBy', 'onHand', 'reserved', 'incoming', 'requested', 'backorders', 'position', 'reorderPoint', 'shortfall']),
       // The level requestQuantity orders up to and where it comes from
       // (recorded on the item, or assumed: reorder point plus a week of demand).
-      orderUpTo: row.orderUpTo?.level ?? null,
+      // One decimal, as the page shows it.
+      orderUpTo: typeof row.orderUpTo?.level === 'number' ? Math.round(row.orderUpTo.level * 10) / 10 : row.orderUpTo?.level ?? null,
       orderUpToSource: row.orderUpTo?.source ?? null,
       lotSize: row.lotSize ?? null,
       // The open purchase requests already asking for the item, by number, for
@@ -241,6 +242,9 @@ const reorderList = defineAiTool({
       orderNow: everyRow.filter((row) => row.orderNow === true).length,
       dueWithin7Days: everyRow.filter((row) => within(row, 7)).length,
       dueWithin30Days: everyRow.filter((row) => within(row, 30)).length,
+      // Without the ones to order now: "57 now, another 85 within 7 days".
+      laterWithin7Days: everyRow.filter((row) => row.orderNow !== true && within(row, 7)).length,
+      laterWithin30Days: everyRow.filter((row) => row.orderNow !== true && within(row, 30)).length,
       noOrderByDate: everyRow.filter((row) => !row.orderByDate).length,
       raisedToMinimum: everyRow.filter((row) => Boolean(row.purchaseRequest?.raisedToMinimum)).length,
     }

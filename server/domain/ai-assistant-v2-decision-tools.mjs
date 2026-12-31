@@ -79,6 +79,12 @@ function rowOf(entry) {
   }
 }
 
+const ALSO_WAITING = 20
+const alsoWaiting = (entries) => entries.filter((entry) => entry.row?.kind !== 'reorder_now').slice(0, ALSO_WAITING).map((entry) => {
+  const { key, kind, label, name, overdueDays, ref } = rowOf(entry)
+  return { key, kind, label, name, overdueDays, ref }
+})
+
 // The tool's result from the Today decisions (todayDecisions).
 const addDays = (day, days) => {
   const date = new Date(`${day}T00:00:00Z`)
@@ -138,6 +144,10 @@ export function decisionItemsResult(decisions, { include = 'waiting', limit = 10
     ...(Array.isArray(workRows) && include !== 'set_aside' ? approvalsOf(workRows, take) : {}),
     ...(include !== 'set_aside' ? {
       waiting: waiting.slice(0, take).map((entry) => ({ ...rowOf(entry), returned: entry.returned === true, prepared: preparedOf(entry.draft, today) })),
+      // Orders, requests and invoices past those rows, by key, so their cards
+      // can be shown too (2026-12-31: of a supplier's two late orders only
+      // the listed one was chased). Items to reorder have the reorder list.
+      ...(alsoWaiting(waiting.slice(take)).length ? { alsoWaiting: alsoWaiting(waiting.slice(take)) } : {}),
     } : {}),
     ...(include !== 'waiting' ? {
       setAside: setAside.slice(0, take).map((entry) => ({

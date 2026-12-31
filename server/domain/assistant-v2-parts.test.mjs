@@ -22,6 +22,10 @@ async function loadClient() {
     import { renderToStaticMarkup } from 'react-dom/server'
     import { AnswerParts } from './src/modules/ai-assistant/v2/parts/AnswerParts.tsx'
     import { StreamingText } from './src/modules/ai-assistant/v2/parts/StreamingText.tsx'
+    import { RecordBatchPart, batchTotal } from './src/modules/ai-assistant/v2/parts/RecordBatchPart.tsx'
+    export { withoutCardRepeats } from './src/modules/ai-assistant/v2/parts/AnswerParts.tsx'
+    export { batchTotal }
+    export const recordBatch = (props) => renderToStaticMarkup(createElement(RecordBatchPart, { onNavigate: navigate, ...props }))
     import { PurchaseRequestFormPart, addedFormRow, createFormRequest, draftRequestBody, initialFormLines, newSupplierLinkBody, newSupplierOption, supplierNamesLinked } from './src/modules/ai-assistant/v2/parts/PurchaseRequestFormPart.tsx'
     const navigate = () => {}
     export const text = (props) => renderToStaticMarkup(createElement(StreamingText, { onNavigate: navigate, ...props }))
@@ -32,15 +36,15 @@ async function loadClient() {
     export const steps = (props) => renderToStaticMarkup(createElement(SetupStepsPart, { onNavigate: navigate, ...props }))
     export const setupCard = (props) => renderToStaticMarkup(createElement(SetupRecordsPart, { partId: 'p3', onNavigate: navigate, ...props }))
     export { addedFormRow, createFormRequest, draftRequestBody, initialFormLines, newSupplierLinkBody, newSupplierOption, supplierNamesLinked, createSetupRecords, initialSetupDrafts, itemBody, itemIssues, itemSupplierBody, setupCreatedRecords, supplierBody, supplierIssues }
-    import { RecordActionsPart, cardActions, recordActionErrorText, runRecordAction } from './src/modules/ai-assistant/v2/parts/RecordActionsPart.tsx'
+    import { RecordActionsPart, cardActions, recordActionErrorText, recordNow, runRecordAction } from './src/modules/ai-assistant/v2/parts/RecordActionsPart.tsx'
     export const recordCard = (props) => renderToStaticMarkup(createElement(RecordActionsPart, { onNavigate: navigate, ...props }))
-    export { cardActions, recordActionErrorText, runRecordAction }
+    export { cardActions, recordActionErrorText, recordNow, runRecordAction }
     import { ReorderPointsPart, saveReorderPoint } from './src/modules/ai-assistant/v2/parts/ReorderPointsPart.tsx'
     export const pointCard = (props) => renderToStaticMarkup(createElement(ReorderPointsPart, { onNavigate: navigate, ...props }))
     export { saveReorderPoint }
-    import { OrderChangePart, orderChangeActionId, orderChangeStart } from './src/modules/ai-assistant/v2/parts/OrderChangePart.tsx'
+    import { OrderChangePart, orderChangeActionId, orderChangeStart, promisedLinesNow, savePromisedDate, tickedStill } from './src/modules/ai-assistant/v2/parts/OrderChangePart.tsx'
     export const changeCard = (props) => renderToStaticMarkup(createElement(OrderChangePart, { onNavigate: navigate, ...props }))
-    export { orderChangeActionId, orderChangeStart }
+    export { orderChangeActionId, orderChangeStart, promisedLinesNow, savePromisedDate, tickedStill }
     import { StaticRouter } from 'react-router'
     import InvoiceActionsCard from './src/modules/ai-assistant/v2/parts/InvoiceActionsCard.tsx'
     import CustomerInvoiceActionsCard from './src/modules/ai-assistant/v2/parts/CustomerInvoiceActionsCard.tsx'
@@ -146,7 +150,7 @@ test('the protocol accepts the design example and every event type, and lists th
     assert.ok(result.success, `${line.slice(0, 60)}: ${result.success ? '' : JSON.stringify(result.error.issues)}`)
   }
   assert.deepEqual([...STREAM_EVENT_TYPES], ['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions', 'rfq_actions'])
+  assert.deepEqual([...UI_COMPONENTS], ['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'record_batch', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions', 'rfq_actions'])
   const envelope = { v: 2, seq: 3 }
   for (const event of [
     { ...envelope, type: 'flag', partId: 'p1', spans: [{ text: '600', kind: 'number', reason: 'not_in_tool_results' }] },
@@ -316,6 +320,29 @@ test('the form ticks nothing for the user, and a covered row needs "Order anyway
   assert.match(ticked('zh-CN', 'tote'), />数量（tote）</)
   assert.match(client.form({ props: formProps(), language: 'zh-CN' }), /建议 600 件/)
   assert.doesNotMatch(markup, /Submit for approval|data-testid="ai-v2-pr-submit"/)
+})
+
+test('a form of many ticked lines shows one row each, and opens a line that keeps Create off', async () => {
+  const client = await loadClient()
+  const named = (n, over = {}) => row({ item: item(`itm_${n}`, `SKU-2${n}`, `Item ${n}`), checked: true, suggestedQuantity: { value: n, source: 'user_named' }, ...over })
+  const many = client.form({ props: formProps({ suggested: [], lines: [named(11), named(12), named(13), named(14, { estimatedUnitPrice: { value: null, currency: null, source: 'missing' } })] }) })
+  assert.equal(count(many, /data-testid="ai-v2-pr-brief"/g), 3)
+  assert.equal(count(many, /data-testid="ai-v2-pr-line-fields"/g), 1)
+  assert.equal(count(many, /data-field="quantity"/g), 4)
+  assert.match(many, /aria-label="Quantity of SKU-211"[^>]*value="11"/)
+  assert.match(many, /aria-label="Edit SKU-211"/)
+  // One supplier and one date are said once, above the lines (2026-12-31:
+  // ten lines repeated them); lines that differ each say their own.
+  assert.match(many, /data-testid="ai-v2-pr-shared"[^>]*>Acme Packaging · needed by Nov 20, 2026</)
+  assert.match(many, /data-testid="ai-v2-pr-brief"[^>]*><span>\$0\.42</)
+  const mixed = client.form({ props: formProps({ suggested: [], lines: [named(11), named(12), named(13), named(14, { needByDate: { ...row({}).needByDate, value: '2026-12-02' } })] }) })
+  assert.match(mixed, /data-testid="ai-v2-pr-shared"[^>]*>Acme Packaging</)
+  assert.match(mixed, /<span>Nov 20, 2026 · \$0\.42</)
+  assert.match(mixed, /<span>Dec 2, 2026 · \$0\.42</)
+  // Three lines keep every field in view.
+  const few = client.form({ props: formProps({ suggested: [], lines: [named(11), named(12), named(13)] }) })
+  assert.equal(count(few, /data-testid="ai-v2-pr-brief"/g), 0)
+  assert.equal(count(few, /data-testid="ai-v2-pr-line-fields"/g), 3)
 })
 
 test('a named item arrives ticked; a missing price, a masked price or an unclear supplier turn create off', async () => {
@@ -960,6 +987,100 @@ test('the record card passes the protocol, and never offers a step the user is n
   assert.ok(!safeParsePartProps('record_actions', cardProps({ path: { recommendation: 'manual_review', reasons: [] } })).success)
 })
 
+test('a card of several records takes one step on those ticked, after one confirming question with their total', async () => {
+  const client = await loadClient()
+  const two = [cardRecord(), cardRecord({ ref: ref('purchase_request', 'PR-0240'), version: 1, amount: { amount: 19.6, currency: 'USD' } })]
+  const props = (over = {}) => ({ cardId: CARD, source: 'toolu_01', action: 'approve', records: two, ...over })
+  assert.ok(safeParsePartProps('record_batch', props()).success)
+  assert.ok(!safeParsePartProps('record_batch', props({ action: 'create_rfq' })).success)
+  assert.ok(!safeParsePartProps('record_batch', props({ records: [two[0]] })).success)
+  assert.ok(!safeParsePartProps('record_batch', props({ records: [two[0], two[0]] })).success)
+  assert.ok(!safeParsePartProps('record_batch', props({ records: [two[0], cardRecord({ ref: ref('purchase_order', 'PO-1'), type: 'purchase_order' })] })).success)
+
+  const idle = client.recordBatch({ props: props(), language: 'en-US' })
+  assert.equal(count(idle, /data-testid="ai-v2-batch-row"/g), 2)
+  assert.equal(count(idle, /type="checkbox"[^>]*checked=""/g), 2)
+  assert.match(idle, /Requests waiting for your approval/)
+  assert.match(idle, /data-testid="ai-v2-batch-button"[^>]*>Approve 2</)
+  assert.doesNotMatch(idle, /ai-v2-batch-confirm"/)
+  assert.match(client.recordBatch({ props: props(), language: 'en-US', initialConfirm: true }), /Approve the 2 ticked, [^<]*1,219\.60 in total\?/)
+  const zh = client.recordBatch({ props: props({ action: 'create_po' }), language: 'zh-CN' })
+  assert.match(zh, /把 2 张转成采购订单/)
+  // What it is for by name, with its quantity in the card's language (2026-12-31: "22086 20 pcs").
+  assert.match(idle, />LDM-002 Temperature Sensor<\/span>/)
+  assert.match(idle, /data-testid="ai-v2-batch-details"[^>]*>300 pcs · Northstar Electronics · /)
+  assert.match(zh, /data-testid="ai-v2-batch-details"[^>]*>300 件 · Northstar Electronics · /)
+  assert.match(client.recordBatch({ props: props({ records: [two[0], cardRecord({ ref: ref('purchase_request', 'PR-0240'), lineCount: 3 })] }), language: 'en-US' }), />3 lines<\/span>/)
+  // No total across currencies, or when this role sees no amounts.
+  assert.equal(client.batchTotal([two[0], cardRecord({ amount: { amount: 5, currency: 'EUR' } })]), null)
+  assert.equal(client.batchTotal([two[0], cardRecord({ amount: undefined })]), null)
+
+  // What it did stays on its line, with the order it made; the rest can still go.
+  const receipt = { batch: [{ type: 'purchase_request', id: 'PR-0231', status: 'converted', version: 4, steps: [{ actionId: `${CARD}:r0:create_po:v3`, action: 'create_po', created: [ref('purchase_order', 'PO-0301')] }] }] }
+  const after = client.answer({ parts: [ui('p2', 'record_batch', props({ action: 'create_po' }), two.map((record) => record.ref))], language: 'en-US', actionReceipts: { p2: receipt } })
+  assert.match(after, /data-record="PR-0231" data-done="true"[^]*data-business-id="PO-0301"/)
+  assert.match(after, /data-testid="ai-v2-batch-button"[^>]*>Turn 1 into purchase orders</)
+})
+
+test('each request of an approval card can be turned down on its own line', async () => {
+  const client = await loadClient()
+  const two = [cardRecord({ neededBy: '2027-01-06' }), cardRecord({ ref: ref('purchase_request', 'PR-0240') })]
+  const props = (over = {}) => ({ cardId: CARD, source: 'toolu_01', action: 'approve', records: two, rejectable: true, ...over })
+  assert.ok(safeParsePartProps('record_batch', props()).success)
+  assert.ok(!safeParsePartProps('record_batch', props({ action: 'create_po' })).success, 'only a request waiting for approval is rejected')
+  const card = client.recordBatch({ props: props(), language: 'zh-CN' })
+  assert.equal(count(card, /data-testid="ai-v2-batch-reject"/g), 2)
+  assert.match(card, /aria-label="驳回 PR-0231"[^>]*>驳回</)
+  assert.match(card, /2027年1月6日 前要到|2027.*前要到/)
+  assert.equal(count(client.recordBatch({ props: props({ rejectable: undefined }), language: 'en-US' }), /data-testid="ai-v2-batch-reject"/g), 0)
+  // One turned down says so on its line; the other can still be approved.
+  const receipt = { batch: [{ type: 'purchase_request', id: 'PR-0231', status: 'rejected', version: 4, steps: [{ actionId: `${CARD}:r0:reject:v3`, action: 'reject', created: [] }] }] }
+  const after = client.recordBatch({ props: props(), language: 'en-US', receipt })
+  assert.match(after, /data-record="PR-0231" data-done="true"[^]*data-testid="ai-v2-batch-done"[^>]*>You rejected it\./)
+  assert.equal(count(after, /data-testid="ai-v2-batch-reject"/g), 1)
+  assert.match(after, /data-testid="ai-v2-batch-button"[^>]*>Approve 1</)
+})
+
+test('a table of the very records an action card holds is left out, unless the text points to it', async () => {
+  const client = await loadClient()
+  const refs = [ref('purchase_request', 'PR-0231'), ref('purchase_request', 'PR-0240')]
+  const table = (rows, over = {}) => ui('p1', 'table', { columns: [{ code: 'purchase_request', kind: 'ref' }], rows: rows.map((value) => ({ purchase_request: value })), total: rows.length, more: false, ...over }, rows)
+  const card = ui('p2', 'record_batch', { cardId: CARD, action: 'approve', records: refs.map((value) => cardRecord({ ref: value })) }, refs)
+  const say = (text) => ({ type: 'text', id: 't1', text, flags: [] })
+  const shown = (parts) => client.withoutCardRepeats(parts).map((part) => part.id)
+  assert.deepEqual(shown([say('Two are waiting for you.'), table(refs), card]), ['t1', 'p2'])
+  assert.deepEqual(shown([card, table(refs.slice(0, 1))]), ['p2'])
+  // A record the card does not hold, more rows than shown, or text that names the table: it stays.
+  assert.deepEqual(shown([table([...refs, ref('purchase_request', 'PR-0250')]), card]), ['p1', 'p2'])
+  assert.deepEqual(shown([table(refs, { more: true }), card]), ['p1', 'p2'])
+  assert.deepEqual(shown([say('The table lists both.'), table(refs), card]), ['t1', 'p1', 'p2'])
+  assert.deepEqual(shown([say('Two are waiting.'), table(refs)]), ['t1', 'p1'])
+  // Decision cards name their record in the key.
+  assert.deepEqual(shown([table([ref('purchase_order', 'PO-1')]), ui('p2', 'decisions', { keys: ['purchase_order_overdue:PO-1'] })]), ['p2'])
+  // A held invoice with a card to decide it on is not a decision card too.
+  const invoice = ui('p3', 'invoice_actions', { ref: ref('supplier_invoice', 'INV-1'), steps: ['resolve'] })
+  const decisions = (keys) => ui('p2', 'decisions', { source: 'decision_items#1', keys, more: 3 })
+  assert.deepEqual(shown([decisions(['bill_exception:INV-1']), invoice]), ['p3'])
+  assert.deepEqual(client.withoutCardRepeats([decisions(['bill_exception:INV-1', 'purchase_order_overdue:PO-1']), invoice])[0].props.keys, ['purchase_order_overdue:PO-1'])
+  // A late order's new date and the message to its supplier are two jobs.
+  const change = ui('p3', 'order_change', { cardId: CARD, ref: ref('purchase_order', 'PO-1'), rows: [] })
+  assert.deepEqual(shown([decisions(['purchase_order_overdue:PO-1']), change]), ['p2', 'p3'])
+  // A reopened answer keeps it: its card no longer acts.
+  const parts = [table(refs), card]
+  assert.doesNotMatch(client.answer({ parts, language: 'en-US' }), /data-component="table"/)
+  assert.match(client.answer({ parts, language: 'en-US', inactive: true }), /data-component="table"/)
+})
+
+test('a rejection with the user\'s own reason opens on its confirming question, filled in', async () => {
+  const client = await loadClient()
+  const props = cardProps({ reason: 'we have enough' })
+  assert.ok(safeParsePartProps('record_actions', props).success)
+  const markup = client.recordCard({ props, language: 'en-US' })
+  assert.match(markup, /data-testid="ai-v2-record-confirm" data-action="reject"/)
+  assert.match(markup, /<textarea[^>]*>we have enough<\/textarea>/)
+  assert.doesNotMatch(markup, /data-testid="ai-v2-record-confirm-button"[^>]*disabled=""/)
+})
+
 test('the record card shows each step as a button, and a step past submitting asks a second, inline Confirm that says what will happen', async () => {
   const client = await loadClient()
   const idle = client.recordCard({ props: cardProps(), language: 'en-US' })
@@ -992,7 +1113,7 @@ test('the record card shows each step as a button, and a step past submitting as
   assert.deepEqual(buttons(client.recordCard({ props: draft, language: 'en-US', initialConfirm: 'submit' })), ['submit:Submit for approval'])
   // Chinese follows the answer.
   const zh = client.recordCard({ props: cardProps(), language: 'zh-CN', initialConfirm: 'approve' })
-  assert.match(zh, /批准 PR-0231（LDM-002 300 pcs，供应商 Northstar Electronics）？[^]*确认批准/)
+  assert.match(zh, /批准 PR-0231（LDM-002 300 件，供应商 Northstar Electronics）？[^]*确认批准/)
 })
 
 test('a step posts its route with the record\'s version and the card\'s key; a replay or a conflict reads the record again; an error is worded by its code', async () => {
@@ -1027,7 +1148,7 @@ test('a step posts its route with the record\'s version and the card\'s key; a r
   assert.deepEqual([replay.status, replay.record, gets.at(-1)], ['done', { status: 'converted', version: 5 }, '/api/procurement/requests/PR-0231'])
   // Changed since the card was shown: read again, nothing taken.
   const changed = await run('approve', { status: 'submitted', version: 3 }, Object.assign(new Error('changed'), { code: 'VERSION_CONFLICT', status: 409 }))
-  assert.deepEqual(changed, { status: 'changed', record: { status: 'converted', version: 5 }, code: 'VERSION_CONFLICT' })
+  assert.deepEqual(changed, { status: 'changed', record: { status: 'converted', version: 5 }, now: { ...record, status: 'converted', version: 5 }, code: 'VERSION_CONFLICT' })
   // Any other error is worded from its code, never the server's message.
   const denied = await run('approve', { status: 'submitted', version: 3 }, Object.assign(new Error('Keine Berechtigung'), { code: 'AUTHORIZATION_PERMISSION_DENIED', status: 403 }))
   assert.deepEqual(denied, { status: 'failed', code: 'AUTHORIZATION_PERMISSION_DENIED' })
@@ -1036,6 +1157,42 @@ test('a step posts its route with the record\'s version and the card\'s key; a r
   assert.equal(client.recordActionErrorText('REJECT_REASON_REQUIRED', 'en-US'), 'Enter a reason to reject.')
   assert.equal(client.recordActionErrorText('SOMETHING_NEW', 'en-US'), 'This step did not work. Try again, or open the record.')
   assert.equal(client.recordActionErrorText('', 'en-US'), 'This step did not work. Try again, or open the record.')
+})
+
+// Review 2026-12-31: after someone changed a record, its line kept the old
+// quantity and amount, ticked, and the next click approved the new ones.
+test('a record someone changed is shown with what it holds now', async () => {
+  const client = await loadClient()
+  const record = cardRecord({ neededBy: '2027-01-06' })
+  // As GET /api/procurement/requests/:id gives it.
+  const request = client.recordNow(record, {
+    status: 'submitted', version: 4, defaultCurrency: 'USD', totalAmount: 2000, requiredDate: '2027-01-09',
+    lines: [{ sku: 'LDM-002', itemName: 'Temperature Sensor', quantity: 500, unit: 'pcs', needByDate: '2027-01-09', supplierSnapshot: { supplierName: 'Northstar Electronics' } }],
+  })
+  assert.deepEqual([request.version, request.lines[0].quantity, request.amount, request.neededBy, request.lineCount], [4, 500, { amount: 2000, currency: 'USD' }, '2027-01-09', 1])
+  assert.match(client.recordBatch({ props: { cardId: CARD, action: 'approve', records: [request, cardRecord({ ref: ref('purchase_request', 'PR-0240') })] }, language: 'en-US' }), /data-record="PR-0231"[^]*500 pcs[^<]*2,000\.00/)
+  // As GET /api/procurement/orders/:id gives it; an amount the card did not show stays out.
+  const order = client.recordNow(cardRecord({ ref: ref('purchase_order', 'PO-009'), type: 'purchase_order', status: 'approved', amount: undefined }), {
+    status: 'approved', version: 5, currency: 'GBP', totalAmount: '19.6000', supplierSnapshot: { supplierName: 'Summit Packaging' }, lines: [{ sku: '22951', itemName: 'Cake Cases', orderedQuantity: '70.0000', quantity: '70.0000', unit: 'pcs' }],
+  })
+  assert.deepEqual([order.suppliers, order.lines, order.amount], [['Summit Packaging'], [{ sku: '22951', name: 'Cake Cases', quantity: 70, unit: 'pcs' }], undefined])
+})
+
+test('rejecting several has one reason, the user\'s own, and never an approve button', async () => {
+  const client = await loadClient()
+  const two = [cardRecord(), cardRecord({ ref: ref('purchase_request', 'PR-0240') })]
+  const props = (over = {}) => ({ cardId: CARD, source: 'toolu_01', action: 'reject', records: two, reason: 'we have enough', ...over })
+  assert.ok(safeParsePartProps('record_batch', props()).success)
+  assert.ok(!safeParsePartProps('record_batch', props({ action: 'approve' })).success, 'a reason goes with a rejection')
+  const card = client.recordBatch({ props: props(), language: 'en-US' })
+  assert.match(card, /Requests to reject/)
+  assert.match(card, /data-testid="ai-v2-batch-reason-all"[^>]*value="we have enough"/)
+  assert.match(card, /data-testid="ai-v2-batch-button"[^>]*>Reject 2</)
+  assert.doesNotMatch(card, /Approve/)
+  // No reason yet: the button waits for one.
+  assert.match(client.recordBatch({ props: props({ reason: undefined }), language: 'en-US' }), /data-testid="ai-v2-batch-button"[^>]*disabled=""/)
+  const asking = client.recordBatch({ props: props(), language: 'zh-CN', initialConfirm: true })
+  assert.match(asking, /驳回勾选的 2 张？各申请人都会看到这个原因。[^]*确认驳回/)
 })
 
 test('after a step the card offers what the new status allows, and shows what it did when the answer is shown again', async () => {
@@ -1309,6 +1466,9 @@ test('the sales order card shows what each next step takes, and only the steps t
   assert.match(loading, /data-testid="ai-v2-sales-order-actions" data-business-id="SO-1"/)
   assert.match(loading, /SO-1001/)
   assert.match(client.answer({ parts: [ui('p2', 'sales_order_actions', props, [props.ref])], language: 'en-US', inactive: true }), /ai-v2-inactive-card/)
+  // In a Chinese answer the card is Chinese under an English interface too
+  // (2026-12-31: the answer said to click 预留 and the button read Reserve).
+  assert.match(client.answer({ parts: [ui('p2', 'sales_order_actions', props, [props.ref])], language: 'zh-CN' }), /data-testid="ai-v2-sales-order-actions"[^>]*lang="zh-CN"[^]*销售订单/)
 
   const line = (n, over = {}) => ({ id: `L${n}`, sku: `SKU-${n}`, unit: 'pcs', orderedQuantity: '10.0000', unitPrice: '2.5000', remainingToReserve: '10.0000', ...over })
   const stock = (n, available) => ({ salesOrderLineId: `L${n}`, balances: [{ id: `B${n}`, warehouseId: 'Main', location: 'A-01', availableQuantity: available, selectable: true }] })
@@ -1404,6 +1564,53 @@ test('the order change card shows each line before and after with one button, in
   }
   const answer = client.answer({ parts: [ui('p2', 'order_change', props, [props.ref])], language: 'en-US' })
   assert.match(answer, /data-part-id="p2" data-component="order_change"[^]*data-testid="ai-v2-order-change"/)
+})
+
+test('a purchase order\'s new promised date is saved in the card, with its reason, on its lines still to come', async () => {
+  const client = await loadClient()
+  const promised = (lineId, sku, from, moves = true) => ({ lineId, sku, name: `Item ${sku}`, from, moves })
+  const props = changeProps({ lines: [], promisedDate: { from: '2026-12-26', to: '2027-01-08', version: 7, lines: [promised('L-1', 'LDM-001', '2026-12-26'), promised('L-3', 'LDM-003', '2026-12-26')] } })
+  assert.ok(safeParsePartProps('order_change', props).success)
+  const en = client.changeCard({ props, language: 'en-US' })
+  assert.match(en, /Promised date · was Dec 26, 2026/)
+  assert.match(en, /data-testid="ai-v2-order-date-all"[^>]*>All 2 lines still to come</)
+  assert.match(en, /data-testid="ai-v2-order-date-choose"[^>]*>Choose lines</)
+  // Lines on different dates are listed, those that move ticked.
+  const apart = { ...props, promisedDate: { ...props.promisedDate, lines: [promised('L-1', 'LDM-001', '2026-12-26'), promised('L-2', 'LDM-002', '2027-03-15', false)] } }
+  const listed = client.changeCard({ props: apart, language: 'en-US' })
+  assert.deepEqual([...listed.matchAll(/data-testid="ai-v2-order-date-line"[^>]*data-item="([^"]*)"[^]*?<input type="checkbox"([^>]*)>[^]*?tabular-nums"[^>]*>([^<]*)</g)].map((match) => [match[1], /checked/.test(match[2]), match[3]]), [['LDM-001', true, 'Dec 26, 2026'], ['LDM-002', false, 'Mar 15, 2027']])
+  assert.doesNotMatch(listed, /ai-v2-order-date-all|was Dec 26/)
+  // Read again after a colleague's change: a line with a newer date is not ticked.
+  const before = [promised('L-1', 'LDM-001', '2026-12-26'), promised('L-2', 'LDM-002', '2026-12-26'), promised('L-3', 'LDM-003', '2027-03-15', false)]
+  assert.deepEqual([...client.tickedStill(new Set(['L-1', 'L-2']), before, [promised('L-1', 'LDM-001', '2027-02-20'), before[1], before[2]])], ['L-2'])
+  // Saved, the card says which lines moved and to when, as the user left them.
+  const one = client.changeCard({ props: apart, language: 'en-US', receipt: { type: 'purchase_order', id: 'PO-ID-1', waits: false, steps: [], dates: { date: '2027-01-09', lines: [promised('L-2', 'LDM-002', '2027-03-15')] } } })
+  assert.match(one, /data-testid="ai-v2-order-change-date"[^]*LDM-002[^]*Mar 15, 2027[^]*Jan 9, 2027/)
+  assert.doesNotMatch(one, /LDM-001/)
+  assert.match(en, /data-testid="ai-v2-order-date"[^>]*value="2027-01-08"/)
+  assert.match(en, /data-testid="ai-v2-order-date-reason"[^>]*value="The supplier gave a new date"/)
+  assert.match(en, />Save revision</)
+  assert.doesNotMatch(en, /ai-v2-order-change-open/)
+  assert.doesNotMatch(en, CJK)
+  const zh = client.changeCard({ props: { ...props, reason: '船晚到' }, language: 'zh-CN' })
+  assert.match(zh, /value="船晚到"/)
+  assert.match(zh, />保存修改</)
+  const calls = []
+  // Against the version the card shows, never one read just before the save:
+  // a date a colleague changed meanwhile was replaced unseen (2026-12-31).
+  const receipt = await client.savePromisedDate({ props, version: 7, lineIds: ['L-1', 'L-3'], date: '2027-01-09', reason: 'Ship late', call: async (url, body) => { calls.push([url, body]); return {} } })
+  const actionId = 'thr_7f2c:msg_19:p2:change_order:v7'
+  assert.deepEqual(calls, [
+    ['/api/procurement/orders/PO-ID-1/promised-dates', { expectedVersion: 7, lines: [{ purchaseOrderLineId: 'L-1', promisedDate: '2027-01-09' }, { purchaseOrderLineId: 'L-3', promisedDate: '2027-01-09' }], reason: 'Ship late', idempotencyKey: `ai-action:${actionId}` }],
+  ])
+  assert.deepEqual(receipt, { type: 'purchase_order', id: 'PO-ID-1', waits: false, steps: [{ actionId, action: 'change_order' }] })
+  const saved = client.changeCard({ props, language: 'en-US', receipt })
+  assert.match(saved, /Dec 26, 2026 → Jan 8, 2027[^]*Changed/)
+  assert.doesNotMatch(saved, /ai-v2-order-date-form/)
+  assert.match(client.changeCard({ props: { ...apart, promisedDate: { ...apart.promisedDate, lines: apart.promisedDate.lines.map((line) => ({ ...line, moves: true })) } }, language: 'en-US', receipt }), /LDM-001[^]*Dec 26, 2026 → Jan 8, 2027[^]*LDM-002[^]*Mar 15, 2027 → Jan 8, 2027/)
+  // Refused because the order moved: the card's lines as they are now.
+  assert.deepEqual(client.promisedLinesNow([...props.promisedDate.lines, promised('L-4', 'LDM-004', '2026-12-26'), promised('L-5', 'LDM-005', '2026-12-26')], { version: 8, lines: [{ id: 'L-1', promisedDate: '2027-02-20', remainingQuantity: '30.0000' }, { id: 'L-3', promisedDate: '2026-12-26', remainingQuantity: '0.0000' }, { id: 'L-4', promisedDate: '2026-12-26', remainingQuantity: '5', closedAt: '2026-12-30T00:00:00Z' }] }),
+    [{ ...promised('L-1', 'LDM-001', '2027-02-20') }])
 })
 
 test('the change window starts with the card\'s lines, and the save is named by the card and the version', async () => {

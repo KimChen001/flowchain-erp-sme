@@ -14,7 +14,7 @@ export const PROTOCOL_VERSION = 2
 export const PART_SCHEMA_VERSION = 1
 
 export const STREAM_EVENT_TYPES = Object.freeze(['start', 'progress', 'tool', 'text_delta', 'ui', 'flag', 'replace', 'notice', 'error', 'answer'])
-export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions', 'rfq_actions'])
+export const UI_COMPONENTS = Object.freeze(['table', 'records', 'chart', 'kpis', 'choices', 'pr_form', 'followups', 'citations', 'setup_steps', 'setup_form', 'record_actions', 'record_batch', 'decisions', 'reorder_points', 'rfq_invitations', 'order_change', 'invoice_actions', 'sales_order_actions', 'rfq_actions'])
 export const ANSWER_LANGUAGES = Object.freeze(['en-US', 'zh-CN'])
 export const PROGRESS_STEPS = Object.freeze(['reading', 'writing', 'checking'])
 export const TOOL_STATES = Object.freeze(['running', 'done', 'error'])
@@ -155,11 +155,13 @@ export const prFormRowSchema = z.object({
   checked: z.boolean(),
 })
 
+// The most items one request form holds: all that is due from one supplier.
+export const PR_FORM_LINES = 20
 const prFormProps = z.object({
   formId: z.string().min(1).max(160),
   source: id.optional(),
-  suggested: z.array(prFormRowSchema).max(8),
-  lines: z.array(prFormRowSchema).max(8),
+  suggested: z.array(prFormRowSchema).max(PR_FORM_LINES),
+  lines: z.array(prFormRowSchema).max(PR_FORM_LINES),
   canCreate: z.boolean(),
   departmentId: id.optional(),
   // The user may add approved suppliers to items (master_data.item.manage):
@@ -258,33 +260,54 @@ export const RECORD_ACTION_CODES = Object.freeze(['submit', 'approve', 'reject',
 export const PATH_RECOMMENDATIONS = Object.freeze(['direct_po', 'rfq'])
 export const PATH_REASONS = Object.freeze(['direct_po_ok', 'supplier_not_selected', 'price_missing', 'amount_over_rfq_threshold', 'new_or_high_risk'])
 export const PO_BLOCKS = Object.freeze(['lines_incomplete'])
+const actionRecord = z.object({
+  ref: refSchema,
+  type: z.enum(RECORD_ACTION_TYPES),
+  status: code,
+  version: z.number().int().nonnegative(),
+  suppliers: z.array(label).max(3),
+  lines: z.array(z.object({ sku: z.string().min(1).max(120).nullable(), name: z.string().max(200), quantity: amount.nullable(), unit: z.string().max(20).nullable() })).max(3),
+  lineCount: z.number().int().nonnegative(),
+  amount: money.optional(),
+  // The day a request needs its items by.
+  neededBy: day.optional(),
+})
+// reason: what the user said a rejection is for; the card opens on it.
 const recordActionsProps = z.object({
   cardId: z.string().min(1).max(160),
   source: id.optional(),
-  record: z.object({
-    ref: refSchema,
-    type: z.enum(RECORD_ACTION_TYPES),
-    status: code,
-    version: z.number().int().nonnegative(),
-    suppliers: z.array(label).max(3),
-    lines: z.array(z.object({ sku: z.string().min(1).max(120).nullable(), name: z.string().max(200), quantity: amount.nullable(), unit: z.string().max(20).nullable() })).max(3),
-    lineCount: z.number().int().nonnegative(),
-    amount: money.optional(),
-  }),
+  record: actionRecord,
+  reason: z.string().min(1).max(500).optional(),
   allowed: z.array(z.enum(RECORD_ACTION_CODES)).min(1).max(RECORD_ACTION_CODES.length),
   actions: z.array(z.enum(RECORD_ACTION_CODES)).min(1).max(RECORD_ACTION_CODES.length),
   path: z.object({ recommendation: z.enum(PATH_RECOMMENDATIONS), reasons: z.array(z.enum(PATH_REASONS)).max(PATH_REASONS.length) }).optional(),
   poBlocked: z.enum(PO_BLOCKS).optional(),
 }).refine((props) => props.actions.every((action) => props.allowed.includes(action)), { message: 'an action the user is not allowed', path: ['actions'] })
 
+// One step on several records of one type (offer_record_actions with more):
+// each as the record card has it, ticked, and one button that takes the step
+// on those still ticked, one after another. On an approval card each line has
+// its own Reject, with its reason (rejectable); when the user asked to reject
+// them, that is the card's step, with one reason for all (reason, theirs).
+export const RECORD_BATCH_MAX = 10
+export const BATCH_RECORD_ACTIONS = Object.freeze(['submit', 'approve', 'create_po', 'issue', 'reject'])
+const recordBatchProps = z.object({
+  cardId: z.string().min(1).max(160),
+  source: id.optional(),
+  action: z.enum(BATCH_RECORD_ACTIONS),
+  records: z.array(actionRecord).min(2).max(RECORD_BATCH_MAX),
+  rejectable: z.boolean().optional(),
+  reason: z.string().min(1).max(500).optional(),
+}).refine((props) => !props.rejectable || props.action === 'approve', { message: 'rejectable goes with approve', path: ['rejectable'] }).refine((props) => !props.reason || props.action === 'reject', { message: 'a reason goes with reject', path: ['reason'] }).refine((props) => new Set(props.records.map((record) => record.ref.id)).size === props.records.length && new Set(props.records.map((record) => record.type)).size === 1, { message: 'a record twice, or of another type', path: ['records'] })
+
 // Today's decision cards in the chat (docs/drafted-decisions-design.md §4.8):
 // the keys of the items a decision_items result showed ("kind:recordId"). The
 // card reads each item's draft from Today itself, so the prepared step, its
 // buttons and the supplier's address for a follow-up never pass through the
 // model; an item no longer waiting shows how it was settled.
-export const DECISION_CARD_KINDS = Object.freeze(['reorder_now', 'purchase_order_overdue', 'purchase_request_to_convert'])
+export const DECISION_CARD_KINDS = Object.freeze(['reorder_now', 'purchase_order_overdue', 'purchase_request_to_convert', 'bill_exception'])
 export const DECISION_CARDS_MAX = 5
-const decisionKey = z.string().regex(/^(reorder_now|purchase_order_overdue|purchase_request_to_convert):[^\s:][^\s]{0,159}$/)
+const decisionKey = z.string().regex(new RegExp(`^(${DECISION_CARD_KINDS.join('|')}):[^\\s:][^\\s]{0,159}$`))
 const decisionsProps = z.object({
   source: id.optional(),
   keys: z.array(decisionKey).min(1).max(DECISION_CARDS_MAX),
@@ -357,7 +380,14 @@ const orderChangeProps = z.object({
     quantity: z.object({ from: amount.nullable(), to: amount.nullable() }),
     unitPrice: z.object({ from: amount.nullable(), to: amount }).nullable(),
   }).refine((line) => (line.lineId === null) === (line.quantity.from === null) && Boolean(line.itemId) === (line.lineId === null) && (line.quantity.from !== null || line.quantity.to !== null), { message: 'a new line has an item, any other its line', path: ['lineId'] })).max(ORDER_CHANGE_ROWS),
-  promisedDate: z.object({ from: day.nullable(), to: day }).nullable(),
+  // On a purchase order, the lines still to come without that date yet, those
+  // that take it ticked (moves), and the order's version the card was made on.
+  promisedDate: z.object({
+    from: day.nullable(),
+    to: day,
+    version: z.number().int().min(0).optional(),
+    lines: z.array(z.object({ lineId: id, sku: z.string().max(120), name: z.string().max(200), from: day.nullable(), moves: z.boolean() })).min(1).max(200).optional(),
+  }).nullable(),
   // The change waits for approval once it is saved (a purchase order made bigger).
   approval: z.boolean(),
   // Why, when the user said so; the window asks for it otherwise.
@@ -376,10 +406,9 @@ const invoiceActionsProps = z.object({
 
 // The sales order card, in the same way.
 export const SALES_ORDER_STEP_CODES = Object.freeze(['confirm', 'reserve', 'ship', 'post'])
-const salesOrderActionsProps = z.object({
-  ref: refSchema,
-  steps: z.array(z.enum(SALES_ORDER_STEP_CODES)).min(1).max(SALES_ORDER_STEP_CODES.length),
-})
+// more: further orders asked for with it, each with its own card below.
+const salesOrderCard = { ref: refSchema, steps: z.array(z.enum(SALES_ORDER_STEP_CODES)).min(1).max(SALES_ORDER_STEP_CODES.length) }
+const salesOrderActionsProps = z.object({ ...salesOrderCard, more: z.array(z.object(salesOrderCard)).min(1).max(RECORD_BATCH_MAX - 1).optional() })
 
 export const partPropsSchemas = Object.freeze({
   table: tableProps,
@@ -393,6 +422,7 @@ export const partPropsSchemas = Object.freeze({
   setup_steps: setupStepsProps,
   setup_form: setupFormProps,
   record_actions: recordActionsProps,
+  record_batch: recordBatchProps,
   decisions: decisionsProps,
   reorder_points: reorderPointsProps,
   rfq_invitations: rfqInvitationsProps,
