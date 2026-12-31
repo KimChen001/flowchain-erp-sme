@@ -49,8 +49,10 @@ const normal = (label) => String(label ?? '').normalize('NFKC').toLowerCase()
 // The ⋯ button itself is named by its dots (nothing is left of them) or by
 // the name a screen reader says, More / 更多.
 const KNOWN = new Set(['', 'More', '更多', ...ASSISTANT_APP_BUTTONS.flatMap((group) => buttonsOf(group).flat())].map(normal))
+// Labels that hold a count, compared without it.
+const COUNTED = new Set()
 const known = (label) => {
-  if (KNOWN.has(normal(label))) return true
+  if (KNOWN.has(normal(label)) || (/\d/.test(label) && COUNTED.has(normal(label).replace(/\d+/g, '')))) return true
   // Both labels given together: 修改承诺交期（Change promised date）, Close PO / 关闭采购订单,
   // or the menu and the button in it: ⋯ › Close PO.
   const parts = String(label).normalize('NFKC').split(/[()（）/›>→]/u).map((part) => part.trim()).filter(Boolean)
@@ -59,8 +61,24 @@ const known = (label) => {
 
 // Buttons a card draws that the prompt leaves out, to keep it short: an answer
 // may still name them.
-const CARD_BUTTONS = [['Copy reminder', '复制催报价邮件'], ['Copy payment reminder', '复制催款邮件']]
+// (2026-12-31: Reserve on the sales order card was flagged as a button the app
+// does not have, and answers in Chinese called it by its English name).
+export const SALES_STEP_BUTTONS = Object.freeze({ confirm: ['Confirm order', '确认订单'], reserve: ['Reserve', '预留'], ship: ['Create shipment', '创建发货单'], post: ['Post shipment', '过账发货'] })
+export const CARD_BUTTONS = Object.freeze([
+  ['Copy reminder', '复制催报价邮件'], ['Copy payment reminder', '复制催款邮件'],
+  ...Object.values(SALES_STEP_BUTTONS),
+  ['Open RFQ', '开启询价单'], ['Record quote', '录入报价'], ['Record award', '记录授标'],
+  ['Confirm approval', '确认批准'], ['Confirm rejection', '确认驳回'], ['Confirm: mark as issued', '确认标记为已下达'],
+  ['Open full form', '打开完整表单'], ['Add all suggested', '全部加入'], ['Order anyway', '仍要采购'],
+])
+export const COUNTED_CARD_BUTTONS = Object.freeze([
+  ['Create {count} records', '创建 {count} 条记录'], ['Submit {count} for approval', '提交 {count} 张审批'], ['Approve {count}', '批准 {count} 张'],
+  ['Turn {count} into purchase orders', '把 {count} 张转成采购订单'], ['Mark {count} as issued', '把 {count} 张标记为已下达'],
+])
 for (const label of CARD_BUTTONS.flat()) KNOWN.add(normal(label))
+for (const label of COUNTED_CARD_BUTTONS.flat()) COUNTED.add(normal(label.replace('{count}', '')))
+// What a sales order card's steps read on their buttons, in a language.
+export const salesStepButtons = (steps, language) => steps.flatMap((step) => (SALES_STEP_BUTTONS[step] ? [SALES_STEP_BUTTONS[step][/^zh/i.test(String(language)) ? 1 : 0]] : []))
 
 // Where a text names a button: after click, press, tap or hit (点击, 按下,
 // 点 after 再, 然后, 请 and the like; 按 alone is "by", as in 按“到期日”排序)

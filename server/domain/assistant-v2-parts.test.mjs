@@ -330,7 +330,14 @@ test('a form of many ticked lines shows one row each, and opens a line that keep
   assert.equal(count(many, /data-field="quantity"/g), 4)
   assert.match(many, /aria-label="Quantity of SKU-211"[^>]*value="11"/)
   assert.match(many, /aria-label="Edit SKU-211"/)
-  assert.match(many, /Acme Packaging · Nov 20, 2026 · \$0\.42/)
+  // One supplier and one date are said once, above the lines (2026-12-31:
+  // ten lines repeated them); lines that differ each say their own.
+  assert.match(many, /data-testid="ai-v2-pr-shared"[^>]*>Acme Packaging · needed by Nov 20, 2026</)
+  assert.match(many, /data-testid="ai-v2-pr-brief"[^>]*><span>\$0\.42</)
+  const mixed = client.form({ props: formProps({ suggested: [], lines: [named(11), named(12), named(13), named(14, { needByDate: { ...row({}).needByDate, value: '2026-12-02' } })] }) })
+  assert.match(mixed, /data-testid="ai-v2-pr-shared"[^>]*>Acme Packaging</)
+  assert.match(mixed, /<span>Nov 20, 2026 · \$0\.42</)
+  assert.match(mixed, /<span>Dec 2, 2026 · \$0\.42</)
   // Three lines keep every field in view.
   const few = client.form({ props: formProps({ suggested: [], lines: [named(11), named(12), named(13)] }) })
   assert.equal(count(few, /data-testid="ai-v2-pr-brief"/g), 0)

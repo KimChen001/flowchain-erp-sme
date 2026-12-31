@@ -875,6 +875,21 @@ export function namesAnItem(question) {
   return String(question || '').replace(ORDER_WORDS_EN, ' ').replace(ORDER_WORDS_ZH, ' ').replace(/[\s\p{P}\p{S}\d]+/gu, '').length > 0
 }
 
+// "Order everything that is due from Acme", "Acme 该补的都下单": every item the
+// result lists for that supplier is what the user asked for. Asking whether it
+// was done is no such order.
+const ORDER_ALL = /\b(?:order|reorder|restock|request|buy)\s+(?:me\s+)?(?:everything|all|every)\b|(?:该补|要补|该订|要订|到期|缺)的?[^。？?！!\n]{0,6}(?:都|全)|(?:都|全部)(?:下单|下了|订了|补了|买了|补上|订上)/i
+export const ordersAll = (question) => ORDER_ALL.test(said(question)) && !/[?？]|吗/.test(said(question))
+// The user's own words for why, when the model left the reason out of the
+// card: what follows a comma or "because", when it reads as a reason and not
+// as another thing to do (2026-12-31: "Reject the request for the Paper Chain
+// Kit, we have enough" opened with no reason).
+const WHY = /(?:[,;，；。—]|\b(?=because|since\b)|(?=因为))\s*((?:because|since|as|we|it|they|this|that|the|there|i|not|no|too|already|wrong|duplicate)\b[^.!?\n]{4,200}|(?:因为|我们|仓库|库存|已经|不|太|这|价格|数量|重复|还有|够)[^。！？!?，,\n]{1,100})/iu
+export function saidReason(question) {
+  const words = String(question ?? '').normalize('NFKC')
+  if (!/\breject|\bdecline|\bturn (?:it |this )?down|拒|驳回|退回|否掉/i.test(words)) return ''
+  return text(words.match(WHY)?.[1]).replace(/^(?:because|since|as)\s+|^因为\s*/iu, '')
+}
 // Whether the question names the supplier: its whole name, or a word of it
 // that is not a common one ("Globex" for Globex Party Supplies, "21xxx" for
 // Supplier of 21xxx codes).
@@ -930,7 +945,11 @@ const suggestPurchaseRequest = defineUiTool({
     // (forSupplier), so all of them are the user's, ticked, and a line only
     // carries what the user changed on one. The supplier is in the user's own
     // words, never one the model chose.
-    const wholeSupplier = input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name)
+    // The same when the model listed them itself and every one is that
+    // supplier's (2026-12-31: the ten lines of "order everything that is due"
+    // came unticked).
+    const wholeSupplier = (input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name))
+      || (input.from !== 'agreed' && ordersAll(ctx.question) && array(output.rows).length > 0 && array(output.rows).every((row) => namesSupplier(ctx.question, row.supplier?.name)))
     if (input.from === 'user_named' && !lines.length && !wholeSupplier) return fail('invalid_input', 'from user_named needs the named items in lines.')
     // from agreed (decision V2-4 as revised on 2026-11-04): the items the
     // user said yes to. Each listed one was named in this conversation or
@@ -1802,7 +1821,7 @@ const offerRecordActions = defineUiTool({
     if (card) return card.show(ctx, ref)
     const offered = await recordOffer(ctx, ref)
     if (offered.error) return offered
-    const reason = offered.actions.includes('reject') ? text(input.reason).slice(0, 500) : ''
+    const reason = offered.actions.includes('reject') ? (text(input.reason) || saidReason(ctx.question)).slice(0, 500) : ''
     return part('record_actions', { cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`, source: source.id, ...offered, ...(reason ? { reason } : {}) }, [ref])
   },
 })

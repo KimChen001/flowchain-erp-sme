@@ -82,7 +82,7 @@ function PromisedDateForm({ props, copy, call, onSaved }: { props: OrderChangePr
   };
   return (
     <div className="space-y-2.5" data-testid="ai-v2-order-date-form">
-      <div className="grid gap-x-3 gap-y-2 sm:grid-cols-[10rem_1fr]">
+      <div className="grid items-end gap-x-3 gap-y-2 sm:grid-cols-[10rem_1fr]">
         <label className="flex min-w-0 flex-col gap-1">
           <span className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.change.promised")}{props.promisedDate?.from ? ` · ${copy.t("ai.v2.change.dateNow", { date: copy.day(props.promisedDate.from) })}` : ""}</span>
           <input type="date" data-testid="ai-v2-order-date" value={date} disabled={busy} onChange={(event) => setDate(event.target.value)} className="min-h-9 w-full rounded-lg px-2 py-1.5 text-[13px] tabular-nums" style={field} />

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { ASSISTANT_APP_BUTTONS, assistantAppButtonsLine, buttonsOf, unknownAppButtons } from './ai-assistant-v2-app-buttons.mjs'
+import { ASSISTANT_APP_BUTTONS, CARD_BUTTONS, COUNTED_CARD_BUTTONS, SALES_STEP_BUTTONS, assistantAppButtonsLine, buttonsOf, salesStepButtons, unknownAppButtons } from './ai-assistant-v2-app-buttons.mjs'
 import { RECORD_ACTION_RULES } from '../../shared/assistant-record-actions.mjs'
 
 // 2026-11-12: answers sent users to a "cancel action" an issued order does not
@@ -24,6 +24,13 @@ test('a button an answer names is checked against the buttons the app has', () =
   // 按 alone is "by"; 点 counts after 然后, 再 and the like.
   assert.deepEqual(unknownAppButtons('按“逾期天数”排序，这是重点“关注”的一张。'), [])
   assert.deepEqual(unknownAppButtons('然后点“提交审批”，再点“催货”。'), ['催货'])
+})
+
+// 2026-12-31: Reserve, on the sales order card the answer showed, was flagged.
+test('the buttons cards draw that the prompt leaves out are known, with any count', () => {
+  for (const text of ['Click **Reserve** on each order.', '点击“预留”，再点“创建发货单”。', 'Then click **Post shipment**.', 'Click **Approve 2**, then "Confirm approval".', '点击“批准 2 张”，再点“把 3 张转成采购订单”。', 'Click **Create 3 records**.']) assert.deepEqual(unknownAppButtons(text), [], text)
+  assert.deepEqual(unknownAppButtons('点击“锁库存”，或点击“批准 2 个月”。'), ['锁库存', '批准 2 个月'])
+  assert.deepEqual([salesStepButtons(['reserve', 'ship'], 'zh-CN'), salesStepButtons(['reserve'], 'en-US')], [['预留', '创建发货单'], ['Reserve']])
 })
 
 const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
@@ -101,4 +108,13 @@ test('the record card offers no RFQ, and the three-way match buttons of a suppli
   assert.deepEqual(invoice, [['Match', '匹配'], ['Match again', '重新匹配'], ['Approve difference', '批准差异'], ['Reject difference', '驳回差异'], ['Accept at received quantity', '按实收数量接受']])
   assert.deepEqual(unknownAppButtons('Wait for the goods and click **Match again**, or click **Accept at received quantity**.'), [])
   assert.deepEqual(unknownAppButtons('请点击“按实收数量接受”，或收货后点“重新匹配”。'), [])
+})
+
+test('the card buttons the prompt leaves out are labels of the app\'s copy', () => {
+  const { pair, keys } = i18nCopy()
+  const labels = new Set(keys('ai.v2.').map((key) => pair(key).join(' / ')))
+  // The payment reminder's is on its own card (PaymentReminder.tsx).
+  labels.add(quoted('src/modules/finance/PaymentReminder.tsx').filter((label) => /reminder$|邮件$/.test(label)).slice(0, 2).join(' / '))
+  for (const button of [...CARD_BUTTONS, ...COUNTED_CARD_BUTTONS]) assert.ok(labels.has(button.join(' / ')), button.join(' / '))
+  for (const [step, button] of Object.entries(SALES_STEP_BUTTONS)) assert.deepEqual(button, pair(`ai.v2.sales.${step}`))
 })

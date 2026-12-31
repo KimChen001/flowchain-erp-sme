@@ -4,7 +4,7 @@ import { aiSkillScenario } from './test-fixtures/ai-skill-scenario.mjs'
 import { loadAiSkillContext } from './ai-skill-context.mjs'
 import { readAiSkillFacts } from './ai-skill-readers.mjs'
 import { AI_READ_TOOL_COLUMNS, runAiReadTool } from './ai-read-tool-runner.mjs'
-import { AI_ASSISTANT_V2_UI_TOOLS, aiUiColumnCode, aiUiSourceHandles, aiUiToolsFor, namesAnItem, namesSupplier } from './ai-assistant-v2-ui-tools.mjs'
+import { AI_ASSISTANT_V2_UI_TOOLS, aiUiColumnCode, aiUiSourceHandles, aiUiToolsFor, namesAnItem, namesSupplier, ordersAll, saidReason } from './ai-assistant-v2-ui-tools.mjs'
 import { AI_SKILL_SIGNAL_SEVERITY } from './ai-skill-signals.mjs'
 import { safeParsePartProps } from '../../shared/assistant-protocol.mjs'
 import { PURCHASE_SUGGESTION_SOURCES } from '../../shared/purchase-suggestion.mjs'
@@ -406,6 +406,30 @@ test('every item due from a supplier the user named is on the form, ticked, with
   assertError(await ask('Order what we need'), 'invalid_input')
   assert.ok(namesSupplier('Globex 该补的都下了', 'Globex Party Supplies') && namesSupplier('all from the supplier of the 21xxx codes', 'Supplier of 21xxx codes (assumed)'))
   assert.ok(!namesSupplier('order the party supplies', 'Globex Party Supplies') && !namesSupplier('from the 22xxx supplier', 'Supplier of 21xxx codes (assumed)'))
+})
+
+// 2026-12-31: the model listed the due items itself and passed them as
+// suggestions; "order everything" still means every one of that supplier's.
+test('"order everything" from a named supplier ticks the items the model listed itself, when all are that supplier\'s', async () => {
+  const ask = async (question, skus = ['LDM-001']) => {
+    const { ctx, call, build } = await workspace()
+    ctx.question = question
+    await call('toolu_lines', 'suggest_purchase_lines', { skus })
+    return assertPart(build('suggest_purchase_request', { source: 'toolu_lines', from: 'suggestions' }), 'pr_form')
+  }
+  assert.deepEqual((await ask('Order everything that is due from Acme')).lines.map((row) => [row.item.sku, row.checked, row.suggestedQuantity.value]), [['LDM-001', true, 100]])
+  // A question about them, another supplier or none, orders nothing.
+  for (const question of ['What is due from Acme?', 'Order everything that is due from Globex', 'Order everything that is due', 'Acme 该补的都下了吗']) assert.deepEqual((await ask(question)).lines, [], question)
+  assert.deepEqual(['把 Acme 该补的都下单', 'Acme 缺的全订上', 'Reorder all the Acme items'].map(ordersAll), [true, true, true])
+  assert.deepEqual(['都有哪些要补？', 'Which orders are all late?', 'Order 50 of LDM-001'].map(ordersAll), [false, false, false])
+})
+
+test('the reason the user gave for rejecting is read from their own words, and nothing else is', () => {
+  assert.equal(saidReason("Reject the request for the Paper Chain Kit 50's Christmas, we have enough"), 'we have enough')
+  assert.equal(saidReason('Reject PR-0231 because the price is wrong'), 'the price is wrong')
+  assert.equal(saidReason('驳回 PR-0231，库存还够'), '库存还够')
+  assert.equal(saidReason('把 PR-0231 拒了，因为价格太高'), '价格太高')
+  for (const question of ['Reject PR-0231', 'Reject PR-0231, please', 'Reject PR-0231, and approve PR-0234', 'Reject PR-0231, then show me the rest', '驳回 PR-0231，再批准 PR-0234', 'Approve PR-0231, we need it']) assert.equal(saidReason(question), '', question)
 })
 
 // The solver's decision goes into the form as the server's suggestion: the

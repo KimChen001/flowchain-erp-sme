@@ -606,6 +606,14 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
     );
   }
 
+  // A line that keeps Create off, or one raised to the minimum order, always
+  // shows its fields.
+  const isBrief = (line: FormLine) => lines.length > FULL_LINES && line.checked && !opened[line.key] && !line.picking && optionOf(line)?.link !== "new" && line.row.suggestedQuantity.source !== "user_named_raised_to_moq" && !blockOf(line);
+  // The supplier and the date every one-row line has are said once, above them.
+  const briefs = lines.filter(isBrief);
+  const sameFor = (read: (line: FormLine) => string | undefined) => (briefs.length > 1 && briefs.every((line) => read(line) === read(briefs[0])) ? read(briefs[0]) || "" : "");
+  const sharedSupplier = sameFor((line) => optionOf(line)?.name);
+  const sharedDate = sameFor((line) => line.needByDate);
   // With nothing ticked the button says what to do first (2026-11-05: it read
   // "Create draft request (0 lines)").
   const createLabel = busy ? copy.t("ai.v2.form.working") : !ticked.length ? copy.t("ai.v2.form.createNone") : ticked.length === 1 ? copy.t("ai.v2.form.createOne") : copy.t("ai.v2.form.create", { count: ticked.length });
@@ -615,6 +623,7 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
         <h4 className="text-[14px] font-semibold" style={{ color: A.label }}>{copy.t("ai.v2.form.title")}</h4>
         {canAddAll ? <button type="button" data-testid="ai-v2-pr-add-all" onClick={() => setLines((current) => current.map((line) => line.origin === "suggested" && !line.row.covered ? { ...line, checked: true } : line))} className={linkClass} style={{ color: A.blue }}>{copy.t("ai.v2.form.addAll")}</button> : null}
       </div>
+      {sharedSupplier || sharedDate ? <p data-testid="ai-v2-pr-shared" style={{ color: A.sub }}>{[sharedSupplier, sharedDate ? copy.t("ai.v2.form.needByDay", { date: copy.day(sharedDate) }) : ""].filter(Boolean).join(" · ")}</p> : null}
       {props.suggested.length ? <p style={{ color: A.sub }}>{copy.t("ai.v2.form.suggested")} · {copy.t("ai.v2.form.tickHint")}</p> : null}
       <ul className="divide-y divide-slate-100">
         {lines.map((line) => {
@@ -657,9 +666,7 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
             line.origin === "suggested" && row.suggestedQuantity.value !== null ? copy.t("ai.v2.form.suggestedQuantity", { value: `${copy.number(row.suggestedQuantity.value)}${unit ? ` ${unitFor(row.suggestedQuantity.value)}` : ""}` }) : "",
             row.orderByDate ? copy.t("ai.v2.form.orderBy", { date: copy.day(row.orderByDate) }) : "",
           ].filter(Boolean);
-          // A line that keeps Create off, or one raised to the minimum order,
-          // always shows its fields.
-          const brief = lines.length > FULL_LINES && line.checked && !opened[line.key] && !line.picking && !fresh && row.suggestedQuantity.source !== "user_named_raised_to_moq" && !blockOf(line);
+          const brief = isBrief(line);
           const shortSoon = Boolean(row.needByDate.shortWeekOf) && line.needByDate > String(row.needByDate.shortWeekOf);
           return (
             <li key={line.key} data-testid="ai-v2-pr-row" data-origin={line.origin} data-checked={line.checked ? "true" : "false"} data-covered={row.covered ? "true" : "false"} className="space-y-2 py-3 first:pt-0 last:pb-0">
@@ -672,7 +679,7 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
                   </div>
                   {brief ? (
                     <p data-testid="ai-v2-pr-brief" className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12px]" style={{ color: A.sub }}>
-                      <span>{[chosen?.name, copy.day(line.needByDate), price.value !== null ? copy.value(price.value, "money", price.currency) : ""].filter(Boolean).join(" · ")}</span>
+                      <span>{[sharedSupplier ? "" : chosen?.name, sharedDate ? "" : copy.day(line.needByDate), price.value !== null ? copy.value(price.value, "money", price.currency) : ""].filter(Boolean).join(" · ")}</span>
                       <button type="button" data-testid="ai-v2-pr-edit" onClick={() => setOpened((current) => ({ ...current, [line.key]: true }))} aria-label={copy.t("ai.v2.form.editLine", { sku: row.item.sku })} className="font-medium hover:underline max-sm:min-h-9" style={{ color: A.blue }}>{copy.t("ai.v2.form.edit")}</button>
                     </p>
                   ) : facts.length ? <p className="mt-0.5 text-[12px]" style={{ color: A.sub }}>{facts.join(" · ")}</p> : null}

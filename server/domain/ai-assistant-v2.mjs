@@ -18,7 +18,7 @@ import { aiUiSourceHandles, aiUiTableColumns } from './ai-assistant-v2-ui-tools.
 import { aboutReport } from './ai-assistant-v2-about-report.mjs'
 import { openPageFigures, openPageNotes, openPageTurn } from './ai-assistant-v2-open-page.mjs'
 import { openPageData } from './ai-assistant-v2-open-page-data.mjs'
-import { assistantAppButtonsLine, unknownAppButtons } from './ai-assistant-v2-app-buttons.mjs'
+import { assistantAppButtonsLine, salesStepButtons, unknownAppButtons } from './ai-assistant-v2-app-buttons.mjs'
 
 // The assistant v2 loop (docs/ai-assistant-v2-design.md §3.3, §3.6, §3.7,
 // §3.9, §3.11), adapted from the earlier model-first loop. Behind
@@ -1321,7 +1321,7 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
       if (event.component === 'pr_form') rememberForm(event.props)
       const estimate = event.component === 'pr_form' ? aiFormEstimate(event.props) : null
       if (estimate) results.push(estimate)
-      return { ok: true, event, result: { shown: event.component, partId: event.partId, ...(event.component === 'pr_form' ? { lines: formLinesOf(event.props), ...(estimate ? { tickedTotal: formats.money(estimate.estimatedTotal, estimate.currency) } : {}) } : {}), ...(['invoice_actions', 'sales_order_actions', 'rfq_actions'].includes(event.component) ? { steps: [...event.props.steps, ...(event.props.invitation ? ['invite'] : [])] } : {}), ...(event.component === 'order_change' ? { needsApproval: event.props.approval } : {}), ...(event.component === 'record_batch' ? { step: event.props.action, records: event.props.records.map((record) => record.ref.label) } : {}), ...(built.note ? { note: built.note } : {}) } }
+      return { ok: true, event, result: { shown: event.component, partId: event.partId, ...(event.component === 'pr_form' ? { lines: formLinesOf(event.props), ...(estimate ? { tickedTotal: formats.money(estimate.estimatedTotal, estimate.currency) } : {}) } : {}), ...(['invoice_actions', 'sales_order_actions', 'rfq_actions'].includes(event.component) ? { steps: [...event.props.steps, ...(event.props.invitation ? ['invite'] : [])] } : {}), ...(event.component === 'sales_order_actions' ? { buttons: salesStepButtons(event.props.steps, language) } : {}), ...(event.component === 'order_change' ? { needsApproval: event.props.approval } : {}), ...(event.component === 'record_batch' ? { step: event.props.action, records: event.props.records.map((record) => record.ref.label) } : {}), ...(built.note ? { note: built.note } : {}) } }
     }
 
     // Every tool_use of an assistant message gets a result in the next user
