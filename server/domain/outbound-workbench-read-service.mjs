@@ -656,12 +656,13 @@ async function orderInvoicing(prisma, actor, order, visibleShipments) {
           shipmentLineId: true,
           quantity: true,
           customerInvoice: {
-            select: { id: true, invoiceNumber: true, status: true, shipmentId: true, receivableObligation: { select: OBLIGATION_STATE_SELECT } },
+            select: { id: true, invoiceNumber: true, status: true, shipmentId: true, receivableObligation: { select: { ...OBLIGATION_STATE_SELECT, outstandingAmount: true, dueDate: true } } },
           },
         },
       }) })
     : [];
   const holding = new Set(SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES);
+  const amountsVisible = permission(actor, "finance.amounts.read");
   const byOrderLine = new Map(),
     byShipmentLine = new Map(),
     invoices = new Map();
@@ -676,6 +677,10 @@ async function orderInvoicing(prisma, actor, order, visibleShipments) {
         // Once issued, where its payment stands (to_be_paid,
         // partially_settled, settled), as the invoice pages show it.
         paymentStatus: customerInvoicePaymentStatus(invoice.status, obligationPaymentState(invoice.receivableObligation)),
+        // What is still owed on it and by when; the amount only for a role
+        // that may see finance amounts.
+        outstandingAmount: amountsVisible && invoice.receivableObligation?.outstandingAmount != null ? String(invoice.receivableObligation.outstandingAmount) : null,
+        dueDate: invoice.receivableObligation?.dueDate ? new Date(invoice.receivableObligation.dueDate).toISOString().slice(0, 10) : null,
         shipmentId: invoice.shipmentId,
       });
     if (!holding.has(invoice.status)) continue;

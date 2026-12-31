@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { SALES_ORDER_STAGES, salesOrderStage, salesOrderStageHint } from '../../src/modules/sales/salesOrderStatus.ts'
+import { SALES_ORDER_STAGES, daysLateText, owedOn, salesOrderDaysLate, salesOrderStage, salesOrderStageHint } from '../../src/modules/sales/salesOrderStatus.ts'
 import { outboundOrderStatuses } from './outbound-transaction-policy.mjs'
 import { salesOrderStageWhere } from './sales-order-stage.mjs'
 import { createSalesOrderReadService } from './sales-order-workbench-service.mjs'
@@ -116,4 +116,33 @@ test('every address that opens the order list on a status names one the list has
     .flatMap((file) => [...read(file).matchAll(/(?:\/app\/sales\/orders\?|filter: ")status=(\w+)/g)].map((match) => match[1]))
   assert.ok(links.length >= 6, String(links))
   for (const status of links) assert.ok(salesOrderStageWhere(status), status)
+})
+
+test('an order with goods still to ship says how late it is, by the rule Today uses', () => {
+  const late = (statuses, promisedDate, today = '2026-12-31') => salesOrderDaysLate({ ...statuses, promisedDate }, today)
+  const ready = order('confirmed', 'fully_reserved', 'not_fulfilled')
+  // Promised dates are calendar days stored at 00:00 or 12:00 UTC.
+  assert.equal(late(ready, '2026-12-22T12:00:00.000Z'), 9)
+  assert.equal(late(order('confirmed', 'fully_reserved', 'partially_fulfilled'), '2026-12-30T00:00:00.000Z'), 1)
+  // Due today is not late; no date, no workspace day yet: nothing to say.
+  assert.equal(late(ready, '2026-12-31T12:00:00.000Z'), 0)
+  assert.equal(late(ready, null), 0)
+  assert.equal(late(ready, '2026-12-22', ''), 0)
+  // Shipped, draft, on hold, closed and cancelled orders wait on no shipment.
+  for (const statuses of [order('confirmed', 'not_reserved', 'fully_fulfilled'), order('draft', 'not_reserved', 'not_fulfilled'), order('on_hold', 'fully_reserved', 'not_fulfilled'), order('closed', 'not_reserved', 'partially_fulfilled'), order('cancelled', 'not_reserved', 'not_fulfilled')]) assert.equal(late(statuses, '2026-12-22'), 0)
+  assert.deepEqual([daysLateText(1), daysLateText(9)], [['1 day late', '逾期 1 天'], ['9 days late', '逾期 9 天']])
+  // Both the list and the order page say it.
+  const source = read('src/modules/sales/OutboundWorkbench.tsx')
+  assert.match(source, /testId=\{`sales-order-late-\$\{row\.id\}`\}/)
+  assert.match(source, /testId="sales-order-late"/)
+})
+
+test('what the customer owes on an order: the open amounts, and the first day due', () => {
+  assert.deepEqual(owedOn([{ outstandingAmount: '10.10', dueDate: '2027-01-20' }, { outstandingAmount: '20.20', dueDate: '2027-01-10' }]), { amount: 30.3, due: '2027-01-10', more: true })
+  assert.deepEqual(owedOn([{ outstandingAmount: '10', dueDate: '2027-01-20' }]), { amount: 10, due: '2027-01-20', more: false })
+  // One amount this reader may not see: no total, the day still.
+  assert.deepEqual(owedOn([{ outstandingAmount: null, dueDate: '2027-01-20' }, { outstandingAmount: '10', dueDate: null }]), { amount: null, due: '2027-01-20', more: false })
+  assert.deepEqual(owedOn([]), { amount: null, due: null, more: false })
+  // The server leaves the amount out for a role without finance amounts.
+  assert.match(read('server/domain/outbound-workbench-read-service.mjs'), /outstandingAmount: amountsVisible && invoice\.receivableObligation\?\.outstandingAmount != null/)
 })
