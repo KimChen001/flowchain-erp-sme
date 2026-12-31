@@ -3288,6 +3288,11 @@ const fallback: I18nValue = {
 
 const I18nContext = createContext<I18nValue>(fallback);
 
+function routeLabelIn(language: SupportedLanguage, route: AppRouteDefinition, module = false) {
+  const key = routeKeys[module ? route.moduleId : route.id] || routeKeys[route.id];
+  return key ? translate(language, key) : workspaceCopy(module ? route.moduleLabel : route.label, language);
+}
+
 export function I18nProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<LocalizationPayload>({
     languagePreference: null,
@@ -3345,16 +3350,25 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
       localizationReady: ready,
       defaultLanguage: state.defaultLanguage,
       t,
-      routeLabel: (route, module = false) => {
-        const key = routeKeys[module ? route.moduleId : route.id] || routeKeys[route.id];
-        return key ? t(key) : workspaceCopy(module ? route.moduleLabel : route.label, state.effectiveLanguage);
-      },
+      routeLabel: (route, module) => routeLabelIn(state.effectiveLanguage, route, module),
       formatDateTime: value => new Intl.DateTimeFormat(state.locale, { dateStyle: "medium", timeStyle: "short", timeZone: state.timezone }).format(new Date(value)),
       formatNumber: value => new Intl.NumberFormat(state.locale).format(value),
       refresh,
       setGuestLanguage,
     };
   }, [refresh, setGuestLanguage, state, ready]);
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
+// Everything inside reads in this language: an answer given in Chinese under
+// an English interface, with the pages' own controls in its cards. Only the
+// words change; locale, currency and time zone stay the workspace's.
+export function LanguageScope({ language, children }: { language?: string; children: React.ReactNode }) {
+  const outer = useContext(I18nContext);
+  const own = language === "zh-CN" || language === "en-US" ? language : outer.language;
+  const value = useMemo<I18nValue>(() => (own === outer.language ? outer : {
+    ...outer, language: own, t: (key, variables = {}) => translate(own, key, variables), routeLabel: (route, module) => routeLabelIn(own, route, module),
+  }), [outer, own]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 

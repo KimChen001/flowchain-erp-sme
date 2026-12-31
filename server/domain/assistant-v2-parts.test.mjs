@@ -1427,6 +1427,9 @@ test('the sales order card shows what each next step takes, and only the steps t
   assert.match(loading, /data-testid="ai-v2-sales-order-actions" data-business-id="SO-1"/)
   assert.match(loading, /SO-1001/)
   assert.match(client.answer({ parts: [ui('p2', 'sales_order_actions', props, [props.ref])], language: 'en-US', inactive: true }), /ai-v2-inactive-card/)
+  // In a Chinese answer the card is Chinese under an English interface too
+  // (2026-12-31: the answer said to click 预留 and the button read Reserve).
+  assert.match(client.answer({ parts: [ui('p2', 'sales_order_actions', props, [props.ref])], language: 'zh-CN' }), /data-testid="ai-v2-sales-order-actions"[^>]*lang="zh-CN"[^]*销售订单/)
 
   const line = (n, over = {}) => ({ id: `L${n}`, sku: `SKU-${n}`, unit: 'pcs', orderedQuantity: '10.0000', unitPrice: '2.5000', remainingToReserve: '10.0000', ...over })
   const stock = (n, available) => ({ salesOrderLineId: `L${n}`, balances: [{ id: `B${n}`, warehouseId: 'Main', location: 'A-01', availableQuantity: available, selectable: true }] })

@@ -62,16 +62,17 @@ async function quotedRfq(request: APIRequestContext, headers: Record<string, str
 type Steps = { steps: string[]; later: string[]; suppliers: { id: string; name: string }[] };
 const QUOTED: Steps = { steps: ["award", "quote"], later: ["order"], suppliers: [{ id: SUPPLIERS[2], name: "Third Supplier" }] };
 
-async function openCard(page: Page, rfq: { id: string; number: string }, path: string, { steps, later, suppliers } = QUOTED) {
+async function openCard(page: Page, rfq: { id: string; number: string }, path: string, { steps, later, suppliers } = QUOTED, language: "en-US" | "zh-CN" = "en-US") {
+  // The card reads in the answer's language, whatever the interface's.
   const ref = { type: "rfq", id: rfq.id, label: rfq.number };
   const invitation = { title: "Load cells for spring", dueDate: null, lines: [{ label: "Load cell", quantity: 100, unit: "pcs", needBy: "2030-02-15" }], suppliers };
   const ui = { component: "rfq_actions", schemaVersion: 1, props: { ref, steps, later, invitation }, refs: [ref] };
   const text = `The next step on ${rfq.number} is in the card below.`;
   const events = [
-    { type: "start", threadId: "thr_rfq", messageId: "msg_rfq", model: "stub", language: "en-US" },
+    { type: "start", threadId: "thr_rfq", messageId: "msg_rfq", model: "stub", language },
     { type: "text_delta", partId: "p1", text },
     { type: "ui", partId: "p2", ...ui },
-    { type: "answer", status: 200, body: { answerSource: "assistant_v2", language: "en-US", conclusion: { title: "", summary: "" }, parts: [{ id: "p1", type: "text", text }, { id: "p2", type: "ui", ...ui }] } },
+    { type: "answer", status: 200, body: { answerSource: "assistant_v2", language, conclusion: { title: "", summary: "" }, parts: [{ id: "p1", type: "text", text }, { id: "p2", type: "ui", ...ui }] } },
   ];
   await page.route("**/api/ai-runtime/readiness", (route) => route.fulfill({ json: { assistantV2: true, setup: null } }));
   await page.route("**/api/ai-runtime/respond", (route) => route.fulfill({ status: 200, contentType: "application/x-ndjson", body: `${events.map((event, seq) => JSON.stringify({ v: 2, seq, ...event })).join("\n")}\n` }));
@@ -187,7 +188,7 @@ test("the RFQ card fits a phone, and a quote changed meanwhile is shown again, n
   await page.setViewportSize({ width: 390, height: 844 });
   const headers = await login(page, request, "zh-CN");
   const rfq = await quotedRfq(request, headers);
-  const card = await openCard(page, rfq, "/app/procurement/rfq");
+  const card = await openCard(page, rfq, "/app/procurement/rfq", QUOTED, "zh-CN");
   await expect(card.getByTestId("ai-v2-rfq-quote")).toHaveCount(2);
   await expect(card.getByTestId("ai-v2-rfq-waiting")).toContainText("尚未报价");
   await card.getByTestId("ai-v2-rfq-quote").first().click();
@@ -222,7 +223,7 @@ for (const [language, size] of [["en-US", { width: 1366, height: 768 }], ["zh-CN
     const rfq = await draftRfq(request, headers);
     const names = new Map<string, string>((await documentOf(request, headers, rfq.id)).suppliers.knownParticipants.map((row: { supplierId: string; supplierName: string }) => [row.supplierId, row.supplierName]));
     const suppliers = SUPPLIERS.map((id) => ({ id, name: names.get(id) || id }));
-    const card = await openCard(page, rfq, `/app/procurement/rfq/${rfq.id}`, { steps: ["open"], later: ["quote", "award", "order"], suppliers });
+    const card = await openCard(page, rfq, `/app/procurement/rfq/${rfq.id}`, { steps: ["open"], later: ["quote", "award", "order"], suppliers }, language);
 
     await expect(card.getByTestId("ai-v2-rfq-open-step")).toContainText("100");
     await expect(card.getByTestId("ai-v2-rfq-quote-record")).toHaveCount(0);

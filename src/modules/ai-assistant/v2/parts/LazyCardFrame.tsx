@@ -5,8 +5,8 @@ import { RefChip, cardStyle, usePartCopy, type Navigate } from "./partKit";
 import type { PartRef } from "./types";
 
 // A card made of a page's own controls (a supplier invoice's, a sales order's)
-// loads on its own and reads in the interface language, like Today's decision
-// cards. Until it has loaded, it names its record.
+// loads on its own and reads in the answer's language (LanguageScope around the
+// answer). Until it has loaded, it names its record.
 export function LazyCardFrame({ testId, title, record, onNavigate, children }: { testId: string; title: TranslationKey; record: PartRef; onNavigate?: Navigate; children: ReactNode }) {
   const copy = usePartCopy();
   return (

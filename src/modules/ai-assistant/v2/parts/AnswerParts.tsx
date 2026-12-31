@@ -7,6 +7,7 @@ import { FollowupChips } from "./FollowupChips";
 import { InvoiceActionsPart } from "./InvoiceActionsPart";
 import { KpiTilesPart } from "./KpiTilesPart";
 import { A } from "../../../../components/ui";
+import { LanguageScope } from "../../../../i18n/I18n";
 import { usePartCopy, type Navigate } from "./partKit";
 import { OrderChangePart } from "./OrderChangePart";
 import { PurchaseRequestFormPart } from "./PurchaseRequestFormPart";
@@ -232,7 +233,9 @@ export function AnswerParts({ parts, refs = [], latest = true, ...context }: Omi
         if (!render) return null;
         const parsed = safeParsePartProps(part.component, part.props);
         if (!parsed.success) return null;
-        return <div key={part.id} data-part-id={part.id} data-component={part.component}>{render(part, parsed.data as never, full)}</div>;
+        // Cards made of a page's own controls read in the answer's language too:
+        // it said to click 预留 on a button that read Reserve (2026-12-31).
+        return <div key={part.id} data-part-id={part.id} data-component={part.component}><LanguageScope language={context.language}>{render(part, parsed.data as never, full)}</LanguageScope></div>;
       })}
     </div>
   );

@@ -100,7 +100,7 @@ const DECIMAL_TEXT = /^-?\d+\.\d+$/
 const QUANTITY_KEYS = new Set([
   'ordered', 'received', 'remaining', 'onHand', 'reserved', 'available', 'openSalesDemand', 'incomingOnPurchaseOrders', 'availableToPromise', 'shortage',
   'safetyStock', 'reorderPoint', 'incoming', 'demand', 'endAvailable', 'quantity', 'rejected', 'stillToReceive', 'withoutTheseLines', 'additionalShortfall',
-  'position', 'shortfall', 'minimumOrderQuantity', 'requestQuantity', 'orderedQuantity', 'needs', 'notShippedOrReserved', 'open', 'quantityNow', 'quantityBefore',
+  'position', 'shortfall', 'minimumOrderQuantity', 'requestQuantity', 'orderedQuantity', 'needs', 'notShippedOrReserved', 'availableNow', 'leftAfterReserving', 'open', 'quantityNow', 'quantityBefore',
 ])
 const SKIP_KEYS = new Set(['ref', 'asOf', 'source'])
 const currencyOf = (value) => (/^[A-Z]{3}$/.test(text(value)) ? text(value) : null)
