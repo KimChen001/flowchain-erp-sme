@@ -400,8 +400,13 @@ test("ticked rows open one purchase request with a line each, and their suggesti
     await route.fulfill({ response, json: { ...json, effectivePermissions: [...(json.effectivePermissions || []), "master_data.item.manage"] } });
   });
   const writes: { method: string; body: unknown }[] = [];
+  let refused = false;
   await page.route("**/api/master-data/items/ITEM-A", async (route) => {
     const request = route.request();
+    if (request.method() === "PATCH" && !refused) {
+      refused = true;
+      return route.fulfill({ status: 409, json: { error: { code: "VERSION_CONFLICT", message: "stale" } } });
+    }
     if (request.method() === "GET") return route.fulfill({ json: { item: { itemId: "ITEM-A", sku: "RL-A", reorderPoint: 30, version: 3 } } });
     writes.push({ method: request.method(), body: request.postDataJSON() });
     return route.fulfill({ json: { item: { itemId: "ITEM-A", sku: "RL-A", reorderPoint: 45, version: 4 } } });
@@ -411,10 +416,24 @@ test("ticked rows open one purchase request with a line each, and their suggesti
   await page.getByTestId("reorder-select-RL-C").check();
   await expect(page.getByTestId("reorder-batch-adopt")).toHaveText("Adopt suggested reorder points (1)");
   await page.getByTestId("reorder-batch-adopt").click();
-  await expect(page.getByTestId("reorder-adopt-rows")).toContainText("RL-A: 30 pcs → 45 pcs");
+  const adoptRow = page.getByTestId("reorder-adopt-row-RL-A");
+  await expect(adoptRow).toContainText("30 → 45 pcs");
+  await expect(adoptRow).toContainText("+50%");
   await expect(page.getByTestId("reorder-adopt-row-RL-C")).toHaveCount(0);
   expect(writes).toEqual([]);
-  await page.getByTestId("reorder-adopt-confirm").click();
+  // A row can be left out; with none left there is nothing to set.
+  const adopt = page.getByTestId("reorder-adopt-confirm");
+  await adoptRow.getByRole("checkbox").uncheck();
+  await expect(adopt).toBeDisabled();
+  await adoptRow.getByRole("checkbox").check();
+  await expect(adopt).toHaveText("Set 1 reorder point");
+  // One that could not be set stays, says why, and can be tried again.
+  await adopt.click();
+  await expect(page.getByTestId("reorder-adopt-failure-RL-A")).toBeVisible();
+  await expect(page.getByTestId("reorder-list-saved")).toHaveCount(0);
+  expect(writes).toEqual([]);
+  await adopt.click();
+  await expect(page.getByTestId("reorder-adopt-dialog")).toHaveCount(0);
   await expect(page.getByTestId("reorder-list-saved")).toContainText("Set 1 reorder point to the suggestion.");
   expect(writes).toEqual([{ method: "PATCH", body: { reorderPoint: 45, baseUnit: "pcs", expectedVersion: 3 } }]);
 });
