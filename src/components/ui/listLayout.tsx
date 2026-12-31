@@ -369,9 +369,8 @@ export function RowPopover({ summary, summaryClassName, panelClassName, closeOnC
     };
     place();
     // A sticky cell holds the menu in its own stacking context, so the cell
-    // itself is raised: above the rows below it, and above the floating AI
-    // assistant button (z-40, later in the page), which would otherwise cover
-    // the menu's last items when the row is near the bottom of the window.
+    // itself is raised above the rows below it, which would otherwise cover
+    // the menu's last items.
     const cell = details.closest("td, th") as HTMLElement | null;
     const zIndex = cell?.style.zIndex ?? "";
     if (cell) cell.style.zIndex = "50";

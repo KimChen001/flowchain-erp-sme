@@ -53,13 +53,13 @@ test('R198 AI insight panel is embedded and not a standalone left navigation mod
   assert.doesNotMatch(routes, /label:\s*["']AI Assistant["']/)
   assert.doesNotMatch(routes, /label:\s*["']AI Command Center["']/)
   assert.doesNotMatch(routes, /label:\s*["']Ask AI["']/)
-  // The assistant opens from its floating button only (round 8): the sidebar
+  // The assistant opens from its button in the top bar only (round 8): the sidebar
   // has no second entry to it.
   assert.doesNotMatch(app, /\{t\("nav\.ai"\)\}/)
-  assert.match(app, /<AiPanel\s+moduleId=\{activeModule\}/)
+  assert.match(app, /<AiPanel\s+launcherSlot=\{assistantSlot\}\s+moduleId=\{activeModule\}/)
   assert.match(floating, /data-testid="ai-assistant-root"/)
   assert.match(floating, /data-testid="ai-assistant-toggle"/)
-  assert.match(floating, /export default function FloatingAiAssistant/)
+  assert.match(floating, /export default function AiAssistant/)
 })
 
 test('R200 business modules remain navigable and provider keys are not introduced', () => {

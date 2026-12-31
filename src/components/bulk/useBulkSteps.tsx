@@ -214,12 +214,12 @@ export function useBulkSteps<T>({ rows, pageRows, idOf, lineOf, stepOf, noun, mo
   };
 
   // Comes up at the foot of the window with the first box ticked, so it is in
-  // sight wherever in the list the box is; clear of the assistant's button.
-  // Below zero: the page keeps 80 to 96 px free under its content.
+  // sight wherever in the list the box is. Below zero: the page keeps 24 px
+  // free under its content.
   const bar = (extra?: (ticked: T[]) => ReactNode) => {
     const steps = STEPS.map((step) => ({ step, chosen: ticked.filter((row) => stepOf(row) === step) })).filter(({ chosen }) => chosen.length > 0);
     return (
-      <div className="pointer-events-none sticky -bottom-[76px] z-30 flex justify-center pl-3 pr-[72px] sm:pr-40">
+      <div className="pointer-events-none sticky -bottom-4 z-30 flex justify-center px-3">
         <Reveal open={ticked.length > 0 || Boolean(running)}>
           <div className="pointer-events-auto relative my-2 flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 overflow-hidden rounded-2xl bg-slate-900 py-2 pl-4 pr-2 text-[13px] text-white" data-testid={`${testId}-bar`} role="status">
             {running ? (

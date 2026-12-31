@@ -3,6 +3,7 @@ import { TodayDecisionCards } from "../overview/DecisionCards";
 import { useDialogFocus } from "../../components/ui/useDialogFocus";
 import { translate, useI18n } from "../../i18n/I18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ArrowLeft, BookOpen, CalendarClock, Clock3, FilePlus2, History, ListChecks, Maximize2, MessageSquareText, Minimize2, MoreHorizontal, Send, Square, SquarePen, Sparkles, Truck, Upload, X, type LucideIcon } from "lucide-react";
 import { QUESTION_LIMITS } from "../../../shared/assistant-protocol.mjs";
 import type { CanonicalFocusTarget } from "../../lib/evidenceLinks";
@@ -172,7 +173,8 @@ function cleanActiveContext(context?: ActiveContext | null) {
   };
 }
 
-export default function FloatingAiAssistant({
+export default function AiAssistant({
+  launcherSlot = null,
   moduleId,
   activeContext,
   openSignal,
@@ -184,6 +186,8 @@ export default function FloatingAiAssistant({
   onNavigate,
   onClearAbout,
 }: {
+  // The place in the top bar where the button that opens the assistant goes.
+  launcherSlot?: HTMLElement | null;
   moduleId: string;
   activeContext?: ActiveContext | null;
   openSignal?: number;
@@ -810,23 +814,25 @@ export default function FloatingAiAssistant({
         </aside>
       )}
 
-      {/* The launcher only while the assistant is closed: open, it covers nothing.
-          On a phone it is a 48 px round icon, so it hides less of the page;
-          its name is still read out. The main area's bottom padding (pb-20,
-          FlowChainApp) keeps the end of every page clear of it. */}
-      {!open && (
+      {/* The launcher, in the top bar and only while the assistant is closed.
+          It floated over the bottom right corner until 2026-12-31 and covered
+          whatever button a page had there ("Record payment", "Save revision").
+          Below 768 px it is an icon; its name is still read out. */}
+      {!open && launcherSlot ? createPortal(
         <button
           ref={restoreButtonRef}
+          type="button"
           onClick={restoreAssistant}
           data-testid="ai-assistant-toggle"
-          className="fixed bottom-3 right-3 z-40 flex h-12 w-12 items-center justify-center rounded-full text-sm font-semibold text-white shadow-xl transition-shadow hover:shadow-2xl sm:bottom-5 sm:right-5 sm:w-auto sm:justify-start sm:gap-2 sm:pl-4 sm:pr-5"
-          style={{ background: A.blue }}
+          className="flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors hover:brightness-95 md:h-8 md:w-auto md:px-3"
+          style={{ background: "#EFF4FF", color: A.blue }}
           aria-label={language === "zh-CN" ? "展开 AI 助手" : "Open AI assistant"}
         >
-          <Sparkles size={20} aria-hidden className="sm:h-[17px] sm:w-[17px]" />
-          <span className="sr-only sm:not-sr-only">{language === "zh-CN" ? "AI 助手" : "AI assistant"}</span>
-        </button>
-      )}
+          <Sparkles size={16} aria-hidden className="shrink-0" />
+          <span className="sr-only md:not-sr-only md:whitespace-nowrap">{language === "zh-CN" ? "AI 助手" : "AI assistant"}</span>
+        </button>,
+        launcherSlot,
+      ) : null}
     </div>
   );
 }

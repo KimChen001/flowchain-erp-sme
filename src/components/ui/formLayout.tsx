@@ -53,9 +53,8 @@ import { useFormGuard } from "../navigation/UnsavedChangesProvider";
 //    person just clicked; after a refusal with field messages it says
 //    "Check the highlighted fields."
 // 5. Actions. One FormActionBar at the end of the form, stuck to the bottom
-//    of the page's scroll area. The app's main area already keeps its bottom
-//    padding clear of the assistant button, so the bar sits just above that
-//    button with no offset of its own, and the form adds no bottom padding
+//    of the page's scroll area, above the main area's own bottom padding:
+//    the bar has no offset of its own, and the form adds no bottom padding
 //    either. The strip under a stuck bar takes the page colour, so the form
 //    does not show through below it (src/styles/forms.css). Buttons sit on
 //    the right in a fixed order: Cancel · Save draft · Submit, the primary

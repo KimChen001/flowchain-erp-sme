@@ -17,11 +17,17 @@ test('a one-step trail is not shown, and a list page keeps its trail off a phone
   assert.match(crumb, /route\.pageType === "detail" \? "" : "max-sm:hidden"/)
 })
 
-test('the assistant has one entry, its floating button', async () => {
+test('the assistant has one entry, its button in the top bar', async () => {
   const app = await read('src/app/FlowChainApp.tsx')
   assert.doesNotMatch(app, /\{t\("nav\.ai"\)\}/)
   const panel = await read('src/modules/ai-assistant/Panel.tsx')
   assert.match(panel, /data-testid="ai-assistant-toggle"/)
+  // It lay over the bottom right corner until 2026-12-31, on top of
+  // "Record payment" and whatever else a page had there.
+  assert.match(panel, /createPortal\([\s\S]*ai-assistant-toggle[\s\S]*launcherSlot,\s+\)/)
+  assert.doesNotMatch(panel, /fixed bottom-/)
+  const header = app.slice(app.indexOf('<header'), app.indexOf('</header>'))
+  assert.match(header, /<div ref=\{setAssistantSlot\} className="contents" \/>/)
 })
 
 test('the public data note takes no room on a page: the header opens it in a dialog', async () => {

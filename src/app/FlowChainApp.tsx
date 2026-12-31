@@ -350,6 +350,8 @@ export default function FlowChainApp() {
     document.addEventListener("keydown", close);
     return () => document.removeEventListener("keydown", close);
   }, [profileOpen]);
+  // Where the assistant puts its button: in the top bar, over no page.
+  const [assistantSlot, setAssistantSlot] = useState<HTMLElement | null>(null);
   // Below 1024 px the navigation opens as a drawer from the header.
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const mobileNavRef = useRef<HTMLDivElement | null>(null);
@@ -1252,7 +1254,7 @@ export default function FlowChainApp() {
       >
         {renderNavigation("sidebar")}
       </aside>
-      {/* Beside the header, not in it: the header is a layer of its own, under the assistant's button. */}
+      {/* Beside the header, not in it: the header is a layer of its own, under the assistant's panel. */}
       <SearchPanel
         open={searchOpen}
         onClose={closeSearch}
@@ -1339,6 +1341,7 @@ export default function FlowChainApp() {
               <span className="hidden min-w-0 flex-1 truncate text-left sm:block">{t("top.search")}</span>
               <kbd className="hidden shrink-0 font-sans text-[11px] xl:block" aria-hidden="true">{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}</kbd>
             </button>
+            <div ref={setAssistantSlot} className="contents" />
             {/* No notification bell: one that is always disabled only distracts (design audit L6-15); Today lists what needs attention. */}
             <div className="relative">
               <button
@@ -1411,10 +1414,8 @@ export default function FlowChainApp() {
 
         {/* Content */}
         <div className="flex-1 flex overflow-hidden">
-          {/* Bottom room for the floating AI assistant button, so the last
-              row's actions can scroll clear of it. */}
           <main
-            className="flex-1 overflow-auto p-3 pb-20 sm:p-6 sm:pb-24"
+            className="flex-1 overflow-auto p-3 pb-6 sm:p-6"
             data-testid="app-main"
             ref={mainRef}
           >
@@ -1591,6 +1592,7 @@ export default function FlowChainApp() {
         {/* The panel's links answer "may this reader open it?" as the page's do. */}
         <RouteAvailabilityProvider value={canOpenRoute}>
           <AiPanel
+            launcherSlot={assistantSlot}
             moduleId={activeModule}
             activeContext={aiActiveContext || routeRecordContext}
             openSignal={aiOpenSignal}

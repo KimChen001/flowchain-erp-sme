@@ -635,7 +635,7 @@ the language it prints in. Firefox and Safari print no page numbers.
 
 ### Opening it
 
-- Open it with the **AI assistant** button at the bottom right of every page. It is one assistant for the whole workspace, whichever page you are on.
+- Open it with the **AI assistant** button in the bar at the top of every page. It is one assistant for the whole workspace, whichever page you are on.
 - On a wide screen it docks on the right and the page narrows; **Expand assistant** and **Collapse assistant** change its width. On a narrow screen it opens over the page, and on a phone it fills the screen. The × minimizes it, and **New conversation** starts again.
 - **Conversation history** opens an earlier conversation, or deletes one. They are kept for 90 days after they were last used, and only you can open them.
 - It knows the record of the page you are on, and uses it only when the question points to it ("this PO").

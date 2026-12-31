@@ -1,6 +1,5 @@
 /* The form action bar (FormActionBar in src/components/ui/formLayout.tsx)
-   sticks above the bottom padding that keeps the page clear of the assistant
-   button. While it is stuck, the form would show again in that strip under
+   sticks above the page's own bottom padding. While it is stuck, the form would show again in that strip under
    the bar, so the strip takes the page's colour. Only while stuck: with the
    form scrolled to its end, whatever follows the bar stays visible. A browser
    without scroll-state queries simply shows the strip as before.
@@ -16,22 +15,17 @@
     top: 100%;
     left: -1px;
     right: -1px;
-    /* Main's own bottom padding (pb-20 sm:pb-24): any taller and the page
+    /* Main's own bottom padding (24 px at every width): any taller and the page
        could scroll past its end. The shadow covers the last pixels and the
        cards' edges, and adds nothing to scroll. */
-    height: 5rem;
+    height: 1.5rem;
     background: var(--form-action-bar-page);
     box-shadow: 0 4px 0 3px var(--form-action-bar-page);
   }
 }
-@media (min-width: 640px) {
-  .form-action-bar::after {
-    height: 6rem;
-  }
-}
 /* Tabbing to a field scrolls it clear of the bar and the strip. */
 main:has(.form-action-bar) {
-  scroll-padding-bottom: 11rem;
+  scroll-padding-bottom: 6.5rem;
 }
 /* A dialog scrolls on its own and has no such strip. */
 [role="dialog"] .form-action-bar::after {

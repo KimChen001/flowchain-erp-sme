@@ -138,11 +138,11 @@ test('Today is named as the sidebar names it, and /app/today opens it', () => {
   assert.match(app, /routerNavigate\(`\/app\/overview\/risks\$\{location\.search\}\$\{location\.hash\}`, \{ replace: true \}\)/)
 })
 
-test('the assistant button is a 48 px round icon on a phone, still named', () => {
+test('the assistant button is an icon in the top bar on a phone, still named', () => {
   const panel = read('src/modules/ai-assistant/Panel.tsx')
   const button = panel.slice(panel.indexOf('data-testid="ai-assistant-toggle"') - 200, panel.indexOf('data-testid="ai-assistant-toggle"') + 900)
-  assert.match(button, /h-12 w-12 items-center justify-center rounded-full/)
-  assert.match(button, /sm:w-auto/)
+  assert.match(button, /flex h-9 w-9 shrink-0 items-center justify-center/)
+  assert.match(button, /md:w-auto/)
   assert.match(button, /aria-label=\{language === "zh-CN" \? "展开 AI 助手" : "Open AI assistant"\}/)
-  assert.match(button, /<span className="sr-only sm:not-sr-only">/)
+  assert.match(button, /<span className="sr-only md:not-sr-only/)
 })
