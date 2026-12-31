@@ -29,6 +29,12 @@ test("a sales order is placed for a customer from Customers, with two lines, and
     }),
   );
 
+  // What each item was last sold at (sales-last-price.test.mjs tests the read);
+  // which orders exist here depends on the specs that ran before this one.
+  await page.route("**/api/sales/last-prices?**", (route) => {
+    const itemIds = (new URL(route.request().url()).searchParams.get("itemIds") || "").split(",");
+    return route.fulfill({ json: { prices: Object.fromEntries(itemIds.map((id) => [id, { unitPrice: "5.0000", quantity: "4.0000", unit: "EA", orderId: "SO-EARLIER", orderNumber: "SO-202609-0007", day: "2026-09-28", sameCustomer: true }])) } });
+  });
   await page.goto("/app/sales/orders/new");
   const create = page.getByTestId("create-sales-order");
   await expect(page.getByTestId("sales-order-entry")).toBeVisible();
@@ -69,7 +75,13 @@ test("a sales order is placed for a customer from Customers, with two lines, and
   await page.getByTestId("sales-order-add-line").click();
   await pickFirstItem(page, "Item, line 2");
   await page.getByLabel("Quantity, line 2").fill("1");
+  // The price is filled in from the last sale of the item, and the line names
+  // that order; what was typed on line 1 stays.
+  await expect(page.getByLabel("Unit price, line 2")).toHaveValue("5");
+  await expect(page.getByTestId("sales-order-line-last-price-2")).toHaveText(/^Last price for this customer: \$5\.00 for 4 .+ · SO-202609-0007 · Sep 28, 2026$/);
+  await expect(page.getByLabel("Unit price, line 1")).toHaveValue("12.50");
   // A line without a price could never be invoiced, so the save stops there.
+  await page.getByLabel("Unit price, line 2").fill("");
   await create.click();
   await expect(page.getByLabel("Unit price, line 2")).toHaveAccessibleDescription("Enter a unit price. Use 0 for free goods.");
   await expect(page.getByLabel("Unit price, line 2")).toBeFocused();
