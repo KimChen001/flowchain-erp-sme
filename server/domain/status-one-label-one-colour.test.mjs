@@ -44,7 +44,8 @@ const SNAPSHOT = {
   below_safety_stock: ['warning', 'Below safety stock', '低于安全库存'],
   below_reorder_point: ['warning', 'Below reorder point', '低于再订货点'],
   ok: ['success', 'In stock', '库存正常'],
-  shortage_risk: ['danger', 'Shortage risk', '缺货风险'],
+  // A sales order not all reserved yet; stock may cover it (2026-12-31).
+  shortage_risk: ['warning', 'To reserve', '待预留'],
   high: ['danger', 'High', '高'],
   medium: ['warning', 'Medium', '中'],
   low: ['success', 'Low', '低'],

@@ -107,7 +107,7 @@ export const operationsEnglish: Record<string, string> = {
   '是否影响发票匹配': 'Invoice matching impact', '关联 Invoice Line': 'Linked invoice line', '行级备注': 'Line notes',
   '当前 PO 尚未读取到 Invoice Line。': 'No invoice lines for this PO.', '行级风险': 'Line risk',
   '行级解释': 'Line-level explanation', '已收数量': 'Received quantity', '单价差异': 'Unit price variance',
-  '需补货': 'Replenishment needed', '缺货风险': 'Shortage risk', '高风险': 'High risk',
+  '需补货': 'Replenishment needed', '缺货风险': 'Shortage risk', '待预留': 'To reserve', '高风险': 'High risk',
   '订单数量尚未被库存预留或履约记录覆盖，存在交付缺口。': 'Order quantities are not fully covered by reservations or fulfillment records; a delivery shortage remains.',
   '订单已暂停，需要复核交付条件和后续处理。': 'The order is on hold. Review delivery conditions and next steps.',
   '当前订单、预留和履约记录未显示交付缺口。': 'Current order, reservation, and fulfillment records show no delivery shortage.',

@@ -78,7 +78,10 @@ const statusCodes: Record<string, [string, string]> = {
   fully_fulfilled: ["Fulfilled", "已履约"],
   fulfilled: ["Fulfilled", "已履约"],
   delivered: ["Delivered", "已交付"],
-  shortage_risk: ["Shortage risk", "缺货风险"],
+  // A sales order with nothing shipped and not all of it reserved, whether or
+  // not stock covers it (db-sales-order-read-repository.mjs): said as the item
+  // page says it.
+  shortage_risk: ["To reserve", "待预留"],
   out_of_stock: ["Out of stock", "缺货"],
   below_safety_stock: ["Below safety stock", "低于安全库存"],
   below_reorder_point: ["Below reorder point", "低于再订货点"],
