@@ -173,6 +173,8 @@ export type ActionRecord = {
   lines: { sku: string | null; name: string; quantity: number | null; unit: string | null }[];
   lineCount: number;
   amount?: MoneyCell;
+  // The day a request needs its items by.
+  neededBy?: string;
 };
 export type RecordPath = { recommendation: "direct_po" | "rfq"; reasons: string[] };
 export type RecordActionsProps = {
@@ -187,7 +189,7 @@ export type RecordActionsProps = {
   reason?: string;
 };
 // One step on several records of one type, taken together (record_batch).
-export type RecordBatchProps = { cardId: string; source?: string; action: RecordActionCode; records: ActionRecord[] };
+export type RecordBatchProps = { cardId: string; source?: string; action: RecordActionCode; records: ActionRecord[]; rejectable?: boolean };
 // What a card's clicks did: each step taken, with the records it created,
 // and the record as it now stands. type and id say which record, for the
 // next question's report.

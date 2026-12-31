@@ -1022,13 +1022,16 @@ test('the record card steps follow the commands\' own status rules', () => {
 
 // Whole jobs 2026-12-31: "approve them all" came as one card and a list to do elsewhere.
 test('several records of one type come in one card with the step they share; the others are named', async () => {
-  const requests = { 'PR-0231': storedRequest('PR-0231', 'submitted'), 'PR-0234': storedRequest('PR-0234', 'approved'), 'PR-0241': storedRequest('PR-0241', 'submitted') }
+  const requests = { 'PR-0231': storedRequest('PR-0231', 'submitted', { requiredDate: new Date('2027-01-06T12:00:00Z') }), 'PR-0234': storedRequest('PR-0234', 'approved'), 'PR-0241': storedRequest('PR-0241', 'submitted') }
   const admin = await recordCard({ requests, orders: {} })
   const offer = (id, more, over = {}) => tool('offer_record_actions').build({ source: 'list_purchase_requests#1', ref: { type: 'purchase_request', id }, more, ...over }, admin.ctx)
   const built = await offer('PR-0231', ['PR-0241', 'PR-0234'])
   const props = assertPart(built, 'record_batch')
   assert.equal(props.action, 'approve')
   assert.deepEqual(props.records.map((record) => [record.ref.id, record.status]), [['PR-0231', 'submitted'], ['PR-0241', 'submitted']])
+  // Who may approve may also turn one down; the day each is needed comes along.
+  assert.equal(props.rejectable, true)
+  assert.deepEqual(props.records.map((record) => record.neededBy), ['2027-01-06', undefined])
   assert.match(built.note, /^Not in the card, say so: PR-0234 is approved, so its next step is another one\.$/)
   // One left that admits it: its own card.
   requests['PR-0241'].status = 'converted'

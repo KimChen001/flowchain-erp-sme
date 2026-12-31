@@ -269,6 +269,8 @@ const actionRecord = z.object({
   lines: z.array(z.object({ sku: z.string().min(1).max(120).nullable(), name: z.string().max(200), quantity: amount.nullable(), unit: z.string().max(20).nullable() })).max(3),
   lineCount: z.number().int().nonnegative(),
   amount: money.optional(),
+  // The day a request needs its items by.
+  neededBy: day.optional(),
 })
 // reason: what the user said a rejection is for; the card opens on it.
 const recordActionsProps = z.object({
@@ -285,7 +287,9 @@ const recordActionsProps = z.object({
 // One step on several records of one type (offer_record_actions with more):
 // each as the record card has it, ticked, and one button that takes the step
 // on those still ticked, one after another. Rejecting needs a reason of its
-// own, so it is never here.
+// own, so it is never the shared step: with rejectable each line has its own
+// Reject, with its reason (2026-12-31: answers said a request could be
+// rejected here, and the card could only approve).
 export const RECORD_BATCH_MAX = 10
 export const BATCH_RECORD_ACTIONS = Object.freeze(['submit', 'approve', 'create_po', 'issue'])
 const recordBatchProps = z.object({
@@ -293,7 +297,8 @@ const recordBatchProps = z.object({
   source: id.optional(),
   action: z.enum(BATCH_RECORD_ACTIONS),
   records: z.array(actionRecord).min(2).max(RECORD_BATCH_MAX),
-}).refine((props) => new Set(props.records.map((record) => record.ref.id)).size === props.records.length && new Set(props.records.map((record) => record.type)).size === 1, { message: 'a record twice, or of another type', path: ['records'] })
+  rejectable: z.boolean().optional(),
+}).refine((props) => !props.rejectable || props.action === 'approve', { message: 'rejectable goes with approve', path: ['rejectable'] }).refine((props) => new Set(props.records.map((record) => record.ref.id)).size === props.records.length && new Set(props.records.map((record) => record.type)).size === 1, { message: 'a record twice, or of another type', path: ['records'] })
 
 // Today's decision cards in the chat (docs/drafted-decisions-design.md §4.8):
 // the keys of the items a decision_items result showed ("kind:recordId"). The

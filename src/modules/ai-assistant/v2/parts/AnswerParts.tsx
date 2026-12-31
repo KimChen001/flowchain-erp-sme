@@ -155,6 +155,35 @@ export function withoutRepeats(parts: AnswerPart[]): AnswerPart[] {
   });
 }
 
+// The records an action card holds, by id: the ones its buttons act on.
+function cardRecordIds(part: AnswerPart): string[] {
+  if (part.type !== "ui") return [];
+  const props = part.props as { record?: { ref?: PartRef }; records?: { ref?: PartRef }[]; ref?: PartRef; more?: { ref?: PartRef }[]; keys?: string[] };
+  const ids = (rows: ({ ref?: PartRef } | undefined)[] = []) => rows.flatMap((row) => (row?.ref?.id ? [row.ref.id] : []));
+  if (part.component === "record_actions") return ids([props.record]);
+  if (part.component === "record_batch") return ids(props.records);
+  if (part.component === "sales_order_actions") return ids([props, ...(props.more || [])]);
+  // A decision's key is its kind and its record: purchase_order_overdue:PO-1.
+  if (part.component === "decisions") return (props.keys || []).map((key) => key.slice(key.indexOf(":") + 1));
+  return [];
+}
+const NAMES_TABLE = /\btables?\b|\blist(?:ed)?\s+(?:above|below)\b|表格|[上下]表|表[中里]|列表|清单如下/i;
+
+// An answer's parts without a table or list of the very records its action
+// card shows and acts on (2026-12-31: two requests to approve came as a list
+// and again as the card under it). It stays when the text points to it.
+export function withoutCardRepeats(parts: AnswerPart[]): AnswerPart[] {
+  const held = new Set(parts.flatMap(cardRecordIds));
+  if (!held.size || parts.some((part) => part.type === "text" && NAMES_TABLE.test(part.text))) return parts;
+  return parts.filter((part) => {
+    if (part.type !== "ui" || (part.component !== "table" && part.component !== "records")) return true;
+    const props = part.props as { columns?: { code: string; kind: string }[]; rows?: Record<string, unknown>[]; more?: boolean; cards?: { ref?: PartRef }[] };
+    const subject = props.columns?.find((column) => column.kind === "ref")?.code;
+    const ids = part.component === "records" ? (props.cards || []).map((card) => card.ref?.id) : subject && !props.more ? (props.rows || []).map((row) => (row[subject] as PartRef | null)?.id) : [];
+    return !ids.length || !ids.every((id) => id && held.has(id));
+  });
+}
+
 // An answer's parts in the order they streamed, its first text above the
 // first table, chart or form, and the follow-up chips last. Text is chipped
 // only for the records the server named in this answer (the thread's refs,
@@ -165,7 +194,9 @@ export function AnswerParts({ parts, refs = [], latest = true, ...context }: Omi
   const known = [...refs, ...parts.flatMap((part) => part.refs || [])];
   const full: Context = { ...context, refs: known, latest };
   const chips = parts.filter((part) => part.type === "ui" && part.component === "followups").slice(-1);
-  const ordered = [...withoutRepeats(textFirst(parts.filter((part) => !(part.type === "ui" && part.component === "followups")))), ...chips];
+  // A reopened answer keeps the table, since its card no longer acts.
+  const main = withoutRepeats(textFirst(parts.filter((part) => !(part.type === "ui" && part.component === "followups"))));
+  const ordered = [...(context.inactive ? main : withoutCardRepeats(main)), ...chips];
   const asking = parts.some((part) => part.type === "ui" && part.component === "choices");
   return (
     <div data-testid="ai-v2-answer" className="space-y-3">

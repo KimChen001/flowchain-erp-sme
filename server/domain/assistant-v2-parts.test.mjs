@@ -23,6 +23,7 @@ async function loadClient() {
     import { AnswerParts } from './src/modules/ai-assistant/v2/parts/AnswerParts.tsx'
     import { StreamingText } from './src/modules/ai-assistant/v2/parts/StreamingText.tsx'
     import { RecordBatchPart, batchTotal } from './src/modules/ai-assistant/v2/parts/RecordBatchPart.tsx'
+    export { withoutCardRepeats } from './src/modules/ai-assistant/v2/parts/AnswerParts.tsx'
     export { batchTotal }
     export const recordBatch = (props) => renderToStaticMarkup(createElement(RecordBatchPart, { onNavigate: navigate, ...props }))
     import { PurchaseRequestFormPart, addedFormRow, createFormRequest, draftRequestBody, initialFormLines, newSupplierLinkBody, newSupplierOption, supplierNamesLinked } from './src/modules/ai-assistant/v2/parts/PurchaseRequestFormPart.tsx'
@@ -1019,6 +1020,47 @@ test('a card of several records takes one step on those ticked, after one confir
   const after = client.answer({ parts: [ui('p2', 'record_batch', props({ action: 'create_po' }), two.map((record) => record.ref))], language: 'en-US', actionReceipts: { p2: receipt } })
   assert.match(after, /data-record="PR-0231" data-done="true"[^]*data-business-id="PO-0301"/)
   assert.match(after, /data-testid="ai-v2-batch-button"[^>]*>Turn 1 into purchase orders</)
+})
+
+test('each request of an approval card can be turned down on its own line', async () => {
+  const client = await loadClient()
+  const two = [cardRecord({ neededBy: '2027-01-06' }), cardRecord({ ref: ref('purchase_request', 'PR-0240') })]
+  const props = (over = {}) => ({ cardId: CARD, source: 'toolu_01', action: 'approve', records: two, rejectable: true, ...over })
+  assert.ok(safeParsePartProps('record_batch', props()).success)
+  assert.ok(!safeParsePartProps('record_batch', props({ action: 'create_po' })).success, 'only a request waiting for approval is rejected')
+  const card = client.recordBatch({ props: props(), language: 'zh-CN' })
+  assert.equal(count(card, /data-testid="ai-v2-batch-reject"/g), 2)
+  assert.match(card, /aria-label="驳回 PR-0231"[^>]*>驳回</)
+  assert.match(card, /2027年1月6日 前要到|2027.*前要到/)
+  assert.equal(count(client.recordBatch({ props: props({ rejectable: undefined }), language: 'en-US' }), /data-testid="ai-v2-batch-reject"/g), 0)
+  // One turned down says so on its line; the other can still be approved.
+  const receipt = { batch: [{ type: 'purchase_request', id: 'PR-0231', status: 'rejected', version: 4, steps: [{ actionId: `${CARD}:r0:reject:v3`, action: 'reject', created: [] }] }] }
+  const after = client.recordBatch({ props: props(), language: 'en-US', receipt })
+  assert.match(after, /data-record="PR-0231" data-done="true"[^]*data-testid="ai-v2-batch-done"[^>]*>You rejected it\./)
+  assert.equal(count(after, /data-testid="ai-v2-batch-reject"/g), 1)
+  assert.match(after, /data-testid="ai-v2-batch-button"[^>]*>Approve 1</)
+})
+
+test('a table of the very records an action card holds is left out, unless the text points to it', async () => {
+  const client = await loadClient()
+  const refs = [ref('purchase_request', 'PR-0231'), ref('purchase_request', 'PR-0240')]
+  const table = (rows, over = {}) => ui('p1', 'table', { columns: [{ code: 'purchase_request', kind: 'ref' }], rows: rows.map((value) => ({ purchase_request: value })), total: rows.length, more: false, ...over }, rows)
+  const card = ui('p2', 'record_batch', { cardId: CARD, action: 'approve', records: refs.map((value) => cardRecord({ ref: value })) }, refs)
+  const say = (text) => ({ type: 'text', id: 't1', text, flags: [] })
+  const shown = (parts) => client.withoutCardRepeats(parts).map((part) => part.id)
+  assert.deepEqual(shown([say('Two are waiting for you.'), table(refs), card]), ['t1', 'p2'])
+  assert.deepEqual(shown([card, table(refs.slice(0, 1))]), ['p2'])
+  // A record the card does not hold, more rows than shown, or text that names the table: it stays.
+  assert.deepEqual(shown([table([...refs, ref('purchase_request', 'PR-0250')]), card]), ['p1', 'p2'])
+  assert.deepEqual(shown([table(refs, { more: true }), card]), ['p1', 'p2'])
+  assert.deepEqual(shown([say('The table lists both.'), table(refs), card]), ['t1', 'p1', 'p2'])
+  assert.deepEqual(shown([say('Two are waiting.'), table(refs)]), ['t1', 'p1'])
+  // Decision cards name their record in the key.
+  assert.deepEqual(shown([table([ref('purchase_order', 'PO-1')]), ui('p2', 'decisions', { keys: ['purchase_order_overdue:PO-1'] })]), ['p2'])
+  // A reopened answer keeps it: its card no longer acts.
+  const parts = [table(refs), card]
+  assert.doesNotMatch(client.answer({ parts, language: 'en-US' }), /data-component="table"/)
+  assert.match(client.answer({ parts, language: 'en-US', inactive: true }), /data-component="table"/)
 })
 
 test('a rejection with the user\'s own reason opens on its confirming question, filled in', async () => {

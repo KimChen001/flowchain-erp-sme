@@ -1732,6 +1732,7 @@ async function recordOffer(ctx, ref) {
   const amount = decimalOf(row.amount)
   const currency = currencyCode(text(row.currency).toUpperCase())
   const version = type === 'purchase_order' ? Number(row.version ?? 0) : Number(metaOf(row).version ?? 0)
+  const neededBy = [row.requiredDate, ...lines.map((line) => metaOf(line).requiredDate ?? metaOf(line).requiredByDate)].map(dayOf).filter(isDay).sort()[0]
   const record = {
     ref,
     type,
@@ -1746,6 +1747,7 @@ async function recordOffer(ctx, ref) {
     })),
     lineCount: lines.length,
     ...(amountsVisible && amount !== null && currency ? { amount: { amount, currency } } : {}),
+    ...(type === 'purchase_request' && neededBy ? { neededBy } : {}),
   }
   return { record, allowed: steps, actions, ...(poBlocked ? { poBlocked } : {}) }
 }
@@ -1780,7 +1782,7 @@ async function severalRecords(ctx, source, refs) {
   const cardId = `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`
   const built = ready.length === 1
     ? part('record_actions', { cardId, source: source.id, ...ready[0].offered }, [ready[0].ref])
-    : part('record_batch', { cardId, source: source.id, action: step, records: ready.map((row) => row.offered.record) }, ready.map((row) => row.ref))
+    : part('record_batch', { cardId, source: source.id, action: step, records: ready.map((row) => row.offered.record), ...(step === 'approve' && ready.every((row) => row.offered.actions.includes('reject')) ? { rejectable: true } : {}) }, ready.map((row) => row.ref))
   return built.error ? built : { ...built, ...leftOut(failed) }
 }
 
