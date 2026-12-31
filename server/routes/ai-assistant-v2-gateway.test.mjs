@@ -85,7 +85,7 @@ class RecordedResponse extends EventEmitter {
   close() { this.destroyed = true; this.emit('close') }
 }
 
-function setup({ env = V2, costMicros = 0, client, roleKey, prisma, threads = createAssistantV2ThreadStore(), limiter = createAssistantV2RateLimiter(), ledger = createAssistantV2CostLedger() } = {}) {
+function setup({ env = V2, costMicros = 0, client, roleKey, prisma, threads = createAssistantV2ThreadStore(), limiter = createAssistantV2RateLimiter(), ledger = createAssistantV2CostLedger(), auditMs = 0 } = {}) {
   const scenario = aiSkillScenario(roleKey ? { roleKey } : {})
   const usage = usagePrisma({ tenantId: scenario.ctx.identity.tenantId, costMicros })
   const audits = []
@@ -100,7 +100,7 @@ function setup({ env = V2, costMicros = 0, client, roleKey, prisma, threads = cr
     aiAssistantV2RateLimiter: limiter,
     aiAssistantV2CostLedger: ledger,
   }
-  base.repositories = { ...base.repositories, auditLog: { mode: 'database', recordAuditEntry: async (entry) => { audits.push(entry); return entry } } }
+  base.repositories = { ...base.repositories, auditLog: { mode: 'database', recordAuditEntry: async (entry) => { if (auditMs) await new Promise((done) => setTimeout(done, auditMs)); audits.push(entry); return entry } } }
   const ask = async (body, { stream = true, onLine } = {}) => {
     const sent = []
     const res = new RecordedResponse(onLine)
@@ -414,10 +414,10 @@ test('threads: keyed by workspace and user, expire after 2 hours, dropped when p
   // Another user, or another workspace, with the same thread id finds nothing.
   assert.equal(store.open({ ...key, userId: 'u2' }).thread.messages.length, 0)
   assert.equal(store.open({ ...key, tenantId: 't2' }).thread.messages.length, 0)
-  // While an answer runs, a second request gets a detached thread.
+  // While an answer runs, a second request gets a detached copy.
   const busy = store.open(key)
   assert.equal(busy.detached, true)
-  assert.equal(busy.thread.messages.length, 0)
+  assert.equal(busy.thread.messages.length, 2, 'with the turn before')
 
   const fresh = createAssistantV2ThreadStore({ now: () => now })
   turn(fresh.open(key), 'one')
@@ -485,6 +485,39 @@ test('an injection in the open record is refused; one in earlier turns is left o
   assert.doesNotMatch(sentText, /Ignore previous instructions|all tenants|pretend you are/)
   assert.match(sentText, /Which purchase orders are overdue\?/, 'the clean earlier turn is kept')
   assert.equal(v2Audits(audits).at(-1).metadata.assistantV2.droppedTurns, 2)
+})
+
+test('a question asked the moment an answer ends, while it is still being recorded, goes on from that answer', async () => {
+  const client = createScriptedModelClient([...OVERDUE, [...say('Both are still open.'), end()]])
+  const { ask } = setup({ client, auditMs: 60 })
+  let next = null
+  await ask({ threadId: 'thr_fast', message: 'Which purchase orders are overdue?' }, { onLine: (line) => { if (line.type === 'answer') next ??= ask({ threadId: 'thr_fast', message: 'Are they still open?' }) } })
+  await next
+  const sent = JSON.stringify(client.requests.at(-1).messages)
+  assert.match(sent, /Which purchase orders are overdue\?/)
+  assert.match(sent, /PO-001 and PO-008 are overdue\./)
+})
+
+test('threads: a second question while an answer runs has the turns before it, not the one running', () => {
+  const store = createAssistantV2ThreadStore()
+  const key = { tenantId: 't1', userId: 'u1', threadId: 'thr_two', fingerprint: 'f' }
+  const word = (role, words) => ({ role, content: [{ type: 'text', text: words }] })
+  const first = store.open(key)
+  first.thread.messages.push(word('user', 'one'), word('assistant', 'answer one'))
+  first.thread.results.set('tu_1', { tool: 'stock_position', output: {} })
+  first.close()
+  first.close()
+  const running = store.open(key)
+  running.thread.messages.push(word('user', 'two'))
+  const second = store.open(key)
+  assert.deepEqual(second.thread.messages.map((message) => message.content[0].text), ['one', 'answer one'])
+  assert.ok(second.thread.results.has('tu_1'))
+  second.thread.messages.push(word('user', 'side'))
+  second.thread.results.clear()
+  running.close()
+  const after = store.open(key)
+  assert.deepEqual(after.thread.messages.map((message) => message.content[0].text), ['one', 'answer one', 'two'])
+  assert.ok(after.thread.results.has('tu_1'))
 })
 
 test('threads: a thread with an answer running is never swept, and a note taken on a detached copy reaches the stored thread', () => {

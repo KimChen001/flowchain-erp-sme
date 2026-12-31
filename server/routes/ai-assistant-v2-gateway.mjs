@@ -533,6 +533,10 @@ export async function answerWithAssistantV2(ctx, body, { client, started = Date.
       if (!(error instanceof AssistantModelError)) throw error
       return await handBack('unavailable', { status: 'fallback', reason: 'provider_error', ...(error.audit || {}) })
     }
+    // The client has the answer: a question asked at once, while its audit row
+    // and the saved conversation are still written, goes on from this turn
+    // (2026-12-31: "and in October?" was answered as a first question).
+    session.close()
     await audit(result.body, { status: gone ? 'cancelled' : backstop ? 'timeout' : 'answered', formNotes: notes, droppedTurns, ...result.audit })
     if (gone) return { handled: true }
     if (backstop) {
