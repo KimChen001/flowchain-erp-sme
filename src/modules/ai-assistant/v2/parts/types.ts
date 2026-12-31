@@ -189,7 +189,7 @@ export type RecordActionsProps = {
   reason?: string;
 };
 // One step on several records of one type, taken together (record_batch).
-export type RecordBatchProps = { cardId: string; source?: string; action: RecordActionCode; records: ActionRecord[]; rejectable?: boolean };
+export type RecordBatchProps = { cardId: string; source?: string; action: RecordActionCode; records: ActionRecord[]; rejectable?: boolean; reason?: string };
 // What a card's clicks did: each step taken, with the records it created,
 // and the record as it now stands. type and id say which record, for the
 // next question's report.

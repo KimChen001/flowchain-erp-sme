@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
 import { firstRowsByKind, groupsByKind, reorderRequestHref, rowsPerKind } from '../../src/modules/overview/todayRows.ts'
 
 const read = (file) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
@@ -145,4 +146,40 @@ test('the assistant button is a 48 px round icon on a phone, still named', () =>
   assert.match(button, /sm:w-auto/)
   assert.match(button, /aria-label=\{language === "zh-CN" \? "展开 AI 助手" : "Open AI assistant"\}/)
   assert.match(button, /<span className="sr-only sm:not-sr-only">/)
+})
+
+// Review 2026-12-31: a request approved while Today was still reading joined
+// that read, which had started before the approval, and Today stayed behind.
+test('after a change Today reads again when a read was already on its way', async () => {
+  const page = read('src/modules/overview/Page.tsx')
+  const source = page.match(/let overviewRequest:[^]*?\nfunction requestOverview\([^]*?\n\}\n/)[0]
+  const started = []
+  const apiJson = () => new Promise((resolve) => started.push(resolve))
+  const request = new Function('apiJson', `${stripTypeScriptTypes(source)}\nreturn requestOverview`)(apiJson)
+  const answers = []
+  const note = (name) => (value) => answers.push([name, value])
+  const first = request().then(note('first'))
+  const again = [request(true).then(note('change 1')), request(true).then(note('change 2'))]
+  assert.equal(started.length, 1)
+  started[0]('before')
+  await first
+  await new Promise((resolve) => setTimeout(resolve))
+  // Both changes share one second read.
+  assert.equal(started.length, 2)
+  started[1]('after')
+  await Promise.all(again)
+  assert.deepEqual(answers, [['first', 'before'], ['change 1', 'after'], ['change 2', 'after']])
+  // Nothing on its way: a change reads at once.
+  void request(true)
+  assert.equal(started.length, 3)
+})
+
+// The same review: an order page left on "Loading purchase order…", or
+// replaced by the error card, by a read the user did not ask for.
+test('an open order rereads quietly after a change in the assistant, once for several', () => {
+  const page = read('src/modules/purchasing/Page.tsx')
+  assert.match(page, /window\.setTimeout\(\(\) => \{ readWorkbench\(true\); \}, 400\)/)
+  assert.ok(page.includes('if (quiet || !current()) return;'), 'a quiet read that fails changes nothing')
+  assert.ok(page.includes('reads.current.address === canonicalDetailId && ticket > reads.current.drawn'), 'an answer for another order, or an older one, is dropped')
+  assert.ok(page.includes('const loadWorkbench = React.useCallback(() => readWorkbench(false), [readWorkbench]);'))
 })

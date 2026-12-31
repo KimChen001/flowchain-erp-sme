@@ -8,6 +8,7 @@ import { PURCHASE_ORDER_STATUS, PURCHASE_REQUEST_STATUS, RFQ_STATUS } from './pr
 import { RFQ_SUPPLIER_PARTICIPATION_STATUS, normalizeProcurementAuthorityStatus } from './procurement-status-authority.mjs'
 import { AI_READ_TOOL_COLUMNS } from './ai-read-tool-runner.mjs'
 import { aiSkillVisibility } from './ai-skill-registry.mjs'
+import { askedSteps, asksToReject, leftOutItems, saysNotToReject } from './asked-record-steps.mjs'
 import { checkAiModelFirstGrounding } from './ai-model-first-grounding.mjs'
 import { aiSkillUnitLabel } from './ai-skill-copy.mjs'
 import { itemStockUnit } from './item-stock-unit.mjs'
@@ -885,9 +886,11 @@ export const ordersAll = (question) => ORDER_ALL.test(said(question)) && !/[?？
 // as another thing to do (2026-12-31: "Reject the request for the Paper Chain
 // Kit, we have enough" opened with no reason).
 const WHY = /(?:[,;，；。—]|\b(?=because|since\b)|(?=因为))\s*((?:because|since|as|we|it|they|this|that|the|there|i|not|no|too|already|wrong|duplicate)\b[^.!?\n]{4,200}|(?:因为|我们|仓库|库存|已经|不|太|这|价格|数量|重复|还有|够)[^。！？!?，,\n]{1,100})/iu
-export function saidReason(question) {
+// Not one from a question that approves the record, says not to reject it, or
+// names other records only (asksToReject).
+export function saidReason(question, labels = []) {
   const words = String(question ?? '').normalize('NFKC')
-  if (!/\breject|\bdecline|\bturn (?:it |this )?down|拒|驳回|退回|否掉/i.test(words)) return ''
+  if (!asksToReject(words, labels)) return ''
   return text(words.match(WHY)?.[1]).replace(/^(?:because|since|as)\s+|^因为\s*/iu, '')
 }
 // Whether the question names the supplier: its whole name, or a word of it
@@ -948,9 +951,12 @@ const suggestPurchaseRequest = defineUiTool({
     // The same when the model listed them itself and every one is that
     // supplier's (2026-12-31: the ten lines of "order everything that is due"
     // came unticked).
-    const wholeSupplier = (input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name))
-      || (input.from !== 'agreed' && ordersAll(ctx.question) && array(output.rows).length > 0 && array(output.rows).every((row) => namesSupplier(ctx.question, row.supplier?.name)))
-    if (input.from === 'user_named' && !lines.length && !wholeSupplier) return fail('invalid_input', 'from user_named needs the named items in lines.')
+    // What the user leaves out ("everything except the doormats") is in the
+    // form, not ticked; one no item answers to is for the user to choose.
+    const leftOut = input.from === 'agreed' ? { any: false, skus: new Set() } : leftOutItems(ctx.question, array(output.rows).map((row) => ({ sku: row.item?.sku, name: row.item?.name })))
+    const wholeSupplier = !(leftOut.any && !leftOut.skus.size) && ((input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name))
+      || (input.from !== 'agreed' && ordersAll(ctx.question) && array(output.rows).length > 0 && array(output.rows).every((row) => namesSupplier(ctx.question, row.supplier?.name))))
+    if (input.from === 'user_named' && !lines.length && !wholeSupplier) return fail('invalid_input', leftOut.any ? 'The user leaves something out that no item of this result names: pass from suggestions, so the user ticks the items, and say which one you could not find.' : 'from user_named needs the named items in lines.')
     // from agreed (decision V2-4 as revised on 2026-11-04): the items the
     // user said yes to. Each listed one was named in this conversation or
     // offered on an earlier form; no lines means every item of the latest form.
@@ -1013,6 +1019,7 @@ const suggestPurchaseRequest = defineUiTool({
     const entries = requestable.map((row) => {
       const line = linesBySku.get(fold(row.item.sku))
       if (agreed) return { row, isNamed: agreed.has(fold(row.item.sku)), line }
+      if (leftOut.skus.has(fold(row.item.sku)) && !(isNumber(line?.quantity) && typedNumbers.has(line.quantity))) return { row, isNamed: false, line: undefined }
       if (userNamed.has(fold(row.item.sku))) return { row, isNamed: true, line }
       // A quantity the user did not type leaves the server's.
       if (wholeSupplier) return { row, isNamed: true, line: line && isNumber(line.quantity) && !typedNumbers.has(line.quantity) ? { ...line, quantity: undefined } : line }
@@ -1045,7 +1052,9 @@ const suggestPurchaseRequest = defineUiTool({
       }
       const added = [...named, ...suggested].filter((row) => row.supplier?.link).map((row) => refOf({ type: 'supplier', id: row.supplier.id, label: row.supplier.name.slice(0, 120) }))
       const refs = [...requestable.flatMap((row) => [refOf(row.ref), ...array(row.covered?.by).map((entry) => refOf(entry.ref))]), ...added]
-      return part('pr_form', props, refs)
+      const built = part('pr_form', props, refs)
+      const out = suggested.filter((row) => leftOut.skus.has(fold(row.item.sku))).map((row) => row.item.sku)
+      return built.error || !out.length ? built : { ...built, note: `Not ticked, as the user left it out: ${out.join(', ')}. Say so.` }
     }
     // The workspace's suppliers are read only when the user named one that the
     // result does not list as approved for its item.
@@ -1752,15 +1761,16 @@ async function recordOffer(ctx, ref) {
   return { record, allowed: steps, actions, ...(poBlocked ? { poBlocked } : {}) }
 }
 
-// Several records of one type in one card ("approve them all"): the step that
-// comes next for the first of them, on every one that admits it. Those that do
-// not are named to the model with why, and are not in the card. Sales orders
+// Several records of one type in one card ("approve them all"): the step the
+// user asked for, or, when the question names none, the one most of them admit,
+// on every one that admits it. Those that do not are named to the model with
+// why, and are not in the card. Sales orders
 // keep their own cards, one below the other; an invoice or an RFQ is one at a
 // time, since each holds more than a click.
 // What a refusal says of the record, without what it tells the model to do.
 const whyNot = ({ error }) => text(error.message).split(/(?<=\.)\s+/).filter((sentence) => !/^(?:Say|Give)\b|do not show a card/.test(sentence)).join(' ') || text(error.message)
 
-async function severalRecords(ctx, source, refs) {
+async function severalRecords(ctx, source, refs, reason) {
   const [{ type }] = refs
   const leftOut = (failed) => (failed.length ? { note: `Not in the card, say so: ${failed.map((row) => row.why).join(' ')}` } : {})
   if (type === 'sales_order') {
@@ -1775,15 +1785,28 @@ async function severalRecords(ctx, source, refs) {
   const rows = []
   for (const ref of refs) rows.push({ ref, offered: await recordOffer(ctx, ref) })
   const open = rows.filter((row) => !row.offered.error)
-  const step = open.flatMap((row) => row.offered.actions).find((action) => BATCH_RECORD_ACTIONS.includes(action))
+  const admits = (action) => open.filter((row) => row.offered.actions.includes(action)).length
+  const labels = refs.map((ref) => ref.label)
+  // A reason the model passes answers "why?" after a rejection was asked for.
+  const said = askedSteps(ctx.question, labels)
+  const asked = said.length || !text(reason) || saysNotToReject(ctx.question) ? said : ['reject']
+  // Asked for both and not which is which: the approval card, where each line
+  // has its own Reject.
+  const step = [...asked.filter((action) => action !== 'reject'), 'reject'].find((action) => asked.includes(action) && admits(action))
+    || BATCH_RECORD_ACTIONS.filter((action) => action !== 'reject' && admits(action)).sort((a, b) => admits(b) - admits(a))[0]
   if (!step) return rows[0].offered
+  // Another step than the one asked for is said, never slipped in.
+  const instead = asked.length && !asked.includes(step) ? 'None of these can take the step the user asked for; the card offers the one they are at. Say so. ' : ''
   const ready = open.filter((row) => row.offered.actions.includes(step))
   const failed = rows.filter((row) => !ready.includes(row)).map((row) => ({ why: row.offered.error ? whyNot(row.offered) : `${row.ref.label} is ${row.offered.record.status.replace(/_/g, ' ')}, so its next step is another one.` }))
   const cardId = `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`
+  const why = step === 'reject' ? (text(reason) || saidReason(ctx.question, labels)).slice(0, 500) : ''
   const built = ready.length === 1
-    ? part('record_actions', { cardId, source: source.id, ...ready[0].offered }, [ready[0].ref])
-    : part('record_batch', { cardId, source: source.id, action: step, records: ready.map((row) => row.offered.record), ...(step === 'approve' && ready.every((row) => row.offered.actions.includes('reject')) ? { rejectable: true } : {}) }, ready.map((row) => row.ref))
-  return built.error ? built : { ...built, ...leftOut(failed) }
+    ? part('record_actions', { cardId, source: source.id, ...ready[0].offered, ...(why ? { reason: why } : {}) }, [ready[0].ref])
+    : part('record_batch', { cardId, source: source.id, action: step, ...(why ? { reason: why } : {}), records: ready.map((row) => row.offered.record), ...(step === 'approve' && ready.every((row) => row.offered.actions.includes('reject')) ? { rejectable: true } : {}) }, ready.map((row) => row.ref))
+  if (built.error) return built
+  const note = `${instead}${leftOut(failed).note || ''}`.trim()
+  return { ...built, ...(note ? { note } : {}) }
 }
 
 const offerRecordActions = defineUiTool({
@@ -1818,12 +1841,16 @@ const offerRecordActions = defineUiTool({
     if (others.length) {
       const more = pickRefs(source, others.map((id) => ({ type: ref.type, id })), input.source)
       if (more.error) return more
-      return severalRecords(ctx, source, [ref, ...more.picked.map((holder) => holder.ref)])
+      return severalRecords(ctx, source, [ref, ...more.picked.map((holder) => holder.ref)], input.reason)
     }
     if (card) return card.show(ctx, ref)
     const offered = await recordOffer(ctx, ref)
     if (offered.error) return offered
-    const reason = offered.actions.includes('reject') ? (text(input.reason) || saidReason(ctx.question)).slice(0, 500) : ''
+    // The card opens on the rejection only when that is what was asked: a
+    // reason the model passes on a request the user approves opens nothing.
+    const asked = askedSteps(ctx.question, [ref.label])
+    const rejects = offered.actions.includes('reject') && (asked.length ? asksToReject(ctx.question, [ref.label]) : !saysNotToReject(ctx.question))
+    const reason = rejects ? (text(input.reason) || saidReason(ctx.question, [ref.label])).slice(0, 500) : ''
     return part('record_actions', { cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`, source: source.id, ...offered, ...(reason ? { reason } : {}) }, [ref])
   },
 })

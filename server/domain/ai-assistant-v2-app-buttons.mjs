@@ -71,7 +71,7 @@ export const CARD_BUTTONS = Object.freeze([
   ['Confirm approval', '确认批准'], ['Confirm rejection', '确认驳回'], ['Confirm: mark as issued', '确认标记为已下达'],
   ['Open full form', '打开完整表单'], ['Add all suggested', '全部加入'], ['Order anyway', '仍要采购'],
 ])
-const BATCH_BUTTONS = Object.freeze({ submit: ['Submit {count} for approval', '提交 {count} 张审批'], approve: ['Approve {count}', '批准 {count} 张'], create_po: ['Turn {count} into purchase orders', '把 {count} 张转成采购订单'], issue: ['Mark {count} as issued', '把 {count} 张标记为已下达'] })
+const BATCH_BUTTONS = Object.freeze({ submit: ['Submit {count} for approval', '提交 {count} 张审批'], approve: ['Approve {count}', '批准 {count} 张'], create_po: ['Turn {count} into purchase orders', '把 {count} 张转成采购订单'], issue: ['Mark {count} as issued', '把 {count} 张标记为已下达'], reject: ['Reject {count}', '驳回 {count} 张'] })
 export const COUNTED_CARD_BUTTONS = Object.freeze([['Create {count} records', '创建 {count} 条记录'], ...Object.values(BATCH_BUTTONS)])
 for (const label of CARD_BUTTONS.flat()) KNOWN.add(normal(label))
 for (const label of COUNTED_CARD_BUTTONS.flat()) COUNTED.add(normal(label.replace('{count}', '')))

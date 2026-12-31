@@ -90,7 +90,11 @@ const GROUP_ROWS = 10;
 // draws it again: the second waits for the answer the first asked for
 // instead of asking again (two at once made each take twice as long).
 let overviewRequest: Promise<HomeOverview> | null = null;
-function requestOverview() {
+// After a change (afterChange) an answer already on its way may not hold it,
+// so Today reads once more when that one is in; several changes share the
+// second read.
+function requestOverview(afterChange = false): Promise<HomeOverview> {
+  if (afterChange && overviewRequest) return overviewRequest.then(() => requestOverview(), () => requestOverview());
   if (!overviewRequest) overviewRequest = apiJson<HomeOverview>("/api/home/overview").finally(() => { overviewRequest = null; });
   return overviewRequest;
 }
@@ -182,7 +186,7 @@ function RuntimeHomepage() {
   const load = async (quiet = false) => {
     if (!quiet) setState("loading");
     try {
-      const next = await requestOverview();
+      const next = await requestOverview(quiet);
       if (!mounted.current) return;
       setOverview(next);
       setState("loaded");

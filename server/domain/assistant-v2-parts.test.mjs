@@ -36,9 +36,9 @@ async function loadClient() {
     export const steps = (props) => renderToStaticMarkup(createElement(SetupStepsPart, { onNavigate: navigate, ...props }))
     export const setupCard = (props) => renderToStaticMarkup(createElement(SetupRecordsPart, { partId: 'p3', onNavigate: navigate, ...props }))
     export { addedFormRow, createFormRequest, draftRequestBody, initialFormLines, newSupplierLinkBody, newSupplierOption, supplierNamesLinked, createSetupRecords, initialSetupDrafts, itemBody, itemIssues, itemSupplierBody, setupCreatedRecords, supplierBody, supplierIssues }
-    import { RecordActionsPart, cardActions, recordActionErrorText, runRecordAction } from './src/modules/ai-assistant/v2/parts/RecordActionsPart.tsx'
+    import { RecordActionsPart, cardActions, recordActionErrorText, recordNow, runRecordAction } from './src/modules/ai-assistant/v2/parts/RecordActionsPart.tsx'
     export const recordCard = (props) => renderToStaticMarkup(createElement(RecordActionsPart, { onNavigate: navigate, ...props }))
-    export { cardActions, recordActionErrorText, runRecordAction }
+    export { cardActions, recordActionErrorText, recordNow, runRecordAction }
     import { ReorderPointsPart, saveReorderPoint } from './src/modules/ai-assistant/v2/parts/ReorderPointsPart.tsx'
     export const pointCard = (props) => renderToStaticMarkup(createElement(ReorderPointsPart, { onNavigate: navigate, ...props }))
     export { saveReorderPoint }
@@ -992,7 +992,7 @@ test('a card of several records takes one step on those ticked, after one confir
   const two = [cardRecord(), cardRecord({ ref: ref('purchase_request', 'PR-0240'), version: 1, amount: { amount: 19.6, currency: 'USD' } })]
   const props = (over = {}) => ({ cardId: CARD, source: 'toolu_01', action: 'approve', records: two, ...over })
   assert.ok(safeParsePartProps('record_batch', props()).success)
-  assert.ok(!safeParsePartProps('record_batch', props({ action: 'reject' })).success, 'a rejection has a reason of its own')
+  assert.ok(!safeParsePartProps('record_batch', props({ action: 'create_rfq' })).success)
   assert.ok(!safeParsePartProps('record_batch', props({ records: [two[0]] })).success)
   assert.ok(!safeParsePartProps('record_batch', props({ records: [two[0], two[0]] })).success)
   assert.ok(!safeParsePartProps('record_batch', props({ records: [two[0], cardRecord({ ref: ref('purchase_order', 'PO-1'), type: 'purchase_order' })] })).success)
@@ -1145,7 +1145,7 @@ test('a step posts its route with the record\'s version and the card\'s key; a r
   assert.deepEqual([replay.status, replay.record, gets.at(-1)], ['done', { status: 'converted', version: 5 }, '/api/procurement/requests/PR-0231'])
   // Changed since the card was shown: read again, nothing taken.
   const changed = await run('approve', { status: 'submitted', version: 3 }, Object.assign(new Error('changed'), { code: 'VERSION_CONFLICT', status: 409 }))
-  assert.deepEqual(changed, { status: 'changed', record: { status: 'converted', version: 5 }, code: 'VERSION_CONFLICT' })
+  assert.deepEqual(changed, { status: 'changed', record: { status: 'converted', version: 5 }, now: { ...record, status: 'converted', version: 5 }, code: 'VERSION_CONFLICT' })
   // Any other error is worded from its code, never the server's message.
   const denied = await run('approve', { status: 'submitted', version: 3 }, Object.assign(new Error('Keine Berechtigung'), { code: 'AUTHORIZATION_PERMISSION_DENIED', status: 403 }))
   assert.deepEqual(denied, { status: 'failed', code: 'AUTHORIZATION_PERMISSION_DENIED' })
@@ -1154,6 +1154,42 @@ test('a step posts its route with the record\'s version and the card\'s key; a r
   assert.equal(client.recordActionErrorText('REJECT_REASON_REQUIRED', 'en-US'), 'Enter a reason to reject.')
   assert.equal(client.recordActionErrorText('SOMETHING_NEW', 'en-US'), 'This step did not work. Try again, or open the record.')
   assert.equal(client.recordActionErrorText('', 'en-US'), 'This step did not work. Try again, or open the record.')
+})
+
+// Review 2026-12-31: after someone changed a record, its line kept the old
+// quantity and amount, ticked, and the next click approved the new ones.
+test('a record someone changed is shown with what it holds now', async () => {
+  const client = await loadClient()
+  const record = cardRecord({ neededBy: '2027-01-06' })
+  // As GET /api/procurement/requests/:id gives it.
+  const request = client.recordNow(record, {
+    status: 'submitted', version: 4, defaultCurrency: 'USD', totalAmount: 2000, requiredDate: '2027-01-09',
+    lines: [{ sku: 'LDM-002', itemName: 'Temperature Sensor', quantity: 500, unit: 'pcs', needByDate: '2027-01-09', supplierSnapshot: { supplierName: 'Northstar Electronics' } }],
+  })
+  assert.deepEqual([request.version, request.lines[0].quantity, request.amount, request.neededBy, request.lineCount], [4, 500, { amount: 2000, currency: 'USD' }, '2027-01-09', 1])
+  assert.match(client.recordBatch({ props: { cardId: CARD, action: 'approve', records: [request, cardRecord({ ref: ref('purchase_request', 'PR-0240') })] }, language: 'en-US' }), /data-record="PR-0231"[^]*500 pcs[^<]*2,000\.00/)
+  // As GET /api/procurement/orders/:id gives it; an amount the card did not show stays out.
+  const order = client.recordNow(cardRecord({ ref: ref('purchase_order', 'PO-009'), type: 'purchase_order', status: 'approved', amount: undefined }), {
+    status: 'approved', version: 5, currency: 'GBP', totalAmount: '19.6000', supplierSnapshot: { supplierName: 'Summit Packaging' }, lines: [{ sku: '22951', itemName: 'Cake Cases', orderedQuantity: '70.0000', quantity: '70.0000', unit: 'pcs' }],
+  })
+  assert.deepEqual([order.suppliers, order.lines, order.amount], [['Summit Packaging'], [{ sku: '22951', name: 'Cake Cases', quantity: 70, unit: 'pcs' }], undefined])
+})
+
+test('rejecting several has one reason, the user\'s own, and never an approve button', async () => {
+  const client = await loadClient()
+  const two = [cardRecord(), cardRecord({ ref: ref('purchase_request', 'PR-0240') })]
+  const props = (over = {}) => ({ cardId: CARD, source: 'toolu_01', action: 'reject', records: two, reason: 'we have enough', ...over })
+  assert.ok(safeParsePartProps('record_batch', props()).success)
+  assert.ok(!safeParsePartProps('record_batch', props({ action: 'approve' })).success, 'a reason goes with a rejection')
+  const card = client.recordBatch({ props: props(), language: 'en-US' })
+  assert.match(card, /Requests to reject/)
+  assert.match(card, /data-testid="ai-v2-batch-reason-all"[^>]*value="we have enough"/)
+  assert.match(card, /data-testid="ai-v2-batch-button"[^>]*>Reject 2</)
+  assert.doesNotMatch(card, /Approve/)
+  // No reason yet: the button waits for one.
+  assert.match(client.recordBatch({ props: props({ reason: undefined }), language: 'en-US' }), /data-testid="ai-v2-batch-button"[^>]*disabled=""/)
+  const asking = client.recordBatch({ props: props(), language: 'zh-CN', initialConfirm: true })
+  assert.match(asking, /驳回勾选的 2 张？各申请人都会看到这个原因。[^]*确认驳回/)
 })
 
 test('after a step the card offers what the new status allows, and shows what it did when the answer is shown again', async () => {

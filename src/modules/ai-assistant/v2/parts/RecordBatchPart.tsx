@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { CONFIRMED_RECORD_ACTIONS } from "../../../../../shared/assistant-record-actions.mjs";
+import { CONFIRMED_RECORD_ACTIONS, REASON_RECORD_ACTIONS } from "../../../../../shared/assistant-record-actions.mjs";
 import { A } from "../../../../components/ui";
 import type { TranslationKey } from "../../../../i18n/I18n";
 import { unitLabel } from "../../../../i18n/unitLabels";
@@ -16,6 +16,7 @@ import type { ActionRecord, PartRef, RecordActionCode, RecordActionReceipt, Reco
 // key, so one that fails says why on its line and the others stand.
 
 type RowState = { ticked: boolean; version: number; error: string };
+type Rejecting = { id: string; reason: string };
 
 // The amount of the ticked records, when every one shows one in one currency.
 export function batchTotal(records: ActionRecord[]) {
@@ -51,12 +52,17 @@ export function RecordBatchPart({ props, language, onNavigate, receipt = null, o
   initialConfirm?: boolean;
 }) {
   const copy = usePartCopy(language);
-  const { action, records } = props;
+  const { action } = props;
+  // As the card was made; a record someone changed since is shown as it is now.
+  const [records, setRecords] = useState(props.records);
+  // One reason for all, when rejecting them is the card's step.
+  const needsReason = REASON_RECORD_ACTIONS.includes(action);
+  const [reason, setReason] = useState(props.reason || "");
   const [states, setStates] = useState<Record<string, RowState>>(() => Object.fromEntries(records.map((record) => [record.ref.id, { ticked: true, version: record.version, error: "" }])));
   const [done, setDone] = useState<RecordActionReceipt[]>(receipt?.batch || []);
   const [confirming, setConfirming] = useState(initialConfirm);
   // The record whose Reject was clicked, and the reason being written.
-  const [rejecting, setRejecting] = useState<{ id: string; reason: string } | null>(null);
+  const [rejecting, setRejecting] = useState<Rejecting | null>(null);
   // Which of the ticked records is being worked on.
   const [progress, setProgress] = useState<{ at: number; of: number } | null>(null);
   // Set at once on a click, so a second click before the card redraws takes nothing.
@@ -64,11 +70,13 @@ export function RecordBatchPart({ props, language, onNavigate, receipt = null, o
   const busy = progress !== null;
   const doneOf = (id: string) => done.find((row) => row.id === id);
   const update = (id: string, next: Partial<RowState>) => setStates((current) => ({ ...current, [id]: { ...current[id], ...next } }));
+  // Moved on by someone else: the card's step no longer fits it.
+  const movedOn = (record: ActionRecord) => record.status !== props.records.find((row) => row.ref.id === record.ref.id)?.status;
   const chosen = records.filter((record) => !doneOf(record.ref.id) && states[record.ref.id].ticked);
   const total = batchTotal(chosen);
 
   // The card's step on the ticked records, or Reject on one of them.
-  const take = async (taken: ActionRecord[], step: RecordActionCode = action, reason = "") => {
+  const take = async (taken: ActionRecord[], step: RecordActionCode = action, why = "") => {
     if (busyRef.current || !taken.length) return;
     busyRef.current = true;
     setConfirming(false);
@@ -78,14 +86,17 @@ export function RecordBatchPart({ props, language, onNavigate, receipt = null, o
         const { id } = record.ref;
         setProgress({ at: index + 1, of: taken.length });
         update(id, { error: "" });
-        const outcome = await runRecordAction({ record, cardId: `${props.cardId}:r${records.indexOf(record)}`, state: { status: record.status, version: states[id].version }, action: step, reason, post, get });
+        const outcome = await runRecordAction({ record, cardId: `${props.cardId}:r${records.indexOf(record)}`, state: { status: record.status, version: states[id].version }, action: step, reason: why, post, get });
         if (outcome.status === "done") {
           all = [...all, { type: record.type, id, status: outcome.record.status, version: outcome.record.version, steps: [outcome.step] }];
           setDone(all);
           onReceipt?.({ batch: all });
           if (step === "reject") setRejecting(null);
         } else if (outcome.status === "changed") {
-          update(id, { version: outcome.record.version, ticked: outcome.record.status === record.status, error: outcome.record.status === record.status ? copy.t("ai.v2.actions.changed") : recordActionErrorText(outcome.code, copy.language) });
+          // Shown as it is now and not ticked: the user looks before it goes.
+          setRecords((current) => current.map((row) => (row.ref.id === id ? outcome.now : row)));
+          update(id, { version: outcome.record.version, ticked: false, error: outcome.record.status === record.status ? copy.t("ai.v2.batch.changed") : recordActionErrorText(outcome.code, copy.language) });
+          setRejecting(null);
         } else update(id, { error: recordActionErrorText(outcome.code, copy.language) });
       }
     } finally {
@@ -107,7 +118,7 @@ export function RecordBatchPart({ props, language, onNavigate, receipt = null, o
           const created: PartRef[] = taken?.steps.flatMap((step) => step.created) || [];
           return (
             <li key={id} data-testid="ai-v2-batch-row" data-record={number} data-done={taken ? "true" : "false"} className="flex items-start gap-2">
-              <input type="checkbox" className="mt-1 shrink-0" checked={Boolean(taken) || state.ticked} disabled={busy || Boolean(taken)} aria-label={copy.t("ai.v2.batch.include", { record: number })} onChange={(event) => update(id, { ticked: event.target.checked })} />
+              <input type="checkbox" className="mt-1 shrink-0" checked={Boolean(taken) || state.ticked} disabled={busy || Boolean(taken) || movedOn(record)} aria-label={copy.t("ai.v2.batch.include", { record: number })} onChange={(event) => update(id, { ticked: event.target.checked })} />
               <div className="min-w-0 flex-1">
                 <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                   <RefChip value={record.ref} onNavigate={onNavigate} />
@@ -134,16 +145,22 @@ export function RecordBatchPart({ props, language, onNavigate, receipt = null, o
                   </div>
                 ) : null}
               </div>
-              {props.rejectable && !taken && rejecting?.id !== id ? <button type="button" data-testid="ai-v2-batch-reject" disabled={busy} onClick={() => { setConfirming(false); setRejecting({ id, reason: "" }); }} aria-label={copy.t("ai.v2.batch.rejectOne", { record: number })} className="shrink-0 text-[13px] font-medium hover:underline disabled:opacity-50 max-sm:min-h-9" style={{ color: A.blue }}>{copy.t(`ai.v2.actions.button.${record.type}.reject` as TranslationKey)}</button> : null}
+              {props.rejectable && !taken && !movedOn(record) && rejecting?.id !== id ? <button type="button" data-testid="ai-v2-batch-reject" disabled={busy} onClick={() => { setConfirming(false); setRejecting({ id, reason: "" }); }} aria-label={copy.t("ai.v2.batch.rejectOne", { record: number })} className="shrink-0 text-[13px] font-medium hover:underline disabled:opacity-50 max-sm:min-h-9" style={{ color: A.blue }}>{copy.t(`ai.v2.actions.button.${record.type}.reject` as TranslationKey)}</button> : null}
             </li>
           );
         })}
       </ul>
+      {needsReason && records.some((record) => !doneOf(record.ref.id)) ? (
+        <label className="block space-y-0.5">
+          <span className="block text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.actions.reasonLabel")}</span>
+          <input type="text" data-testid="ai-v2-batch-reason-all" value={reason} maxLength={500} disabled={busy} onChange={(event) => setReason(event.target.value)} className="min-h-9 w-full rounded-lg px-2 py-1.5 text-[13px]" style={{ border: `1px solid ${A.gray4}`, background: A.white, color: A.label }} />
+        </label>
+      ) : null}
       {confirming && chosen.length ? (
         <div data-testid="ai-v2-batch-confirm" className="space-y-2">
           <p style={{ color: A.label }}>{copy.t(`ai.v2.batch.confirm.${action}` as TranslationKey, { count, total: total ? copy.t("ai.v2.batch.total", { amount: copy.money(total.amount, total.currency) }) : "" })}</p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <button type="button" data-testid="ai-v2-batch-confirm-button" data-primary="true" onClick={() => void take(chosen)} className="inline-flex min-h-9 items-center rounded-lg px-3 py-2 text-[13px] font-semibold text-white" style={{ background: A.blue }}>{copy.t(`ai.v2.actions.confirmButton.${action}` as TranslationKey)}</button>
+            <button type="button" data-testid="ai-v2-batch-confirm-button" data-primary="true" disabled={needsReason && !reason.trim()} onClick={() => void take(chosen, action, needsReason ? reason : "")} className="inline-flex min-h-9 items-center rounded-lg px-3 py-2 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" style={{ background: needsReason ? toneStyle("danger").color : A.blue }}>{copy.t(`ai.v2.actions.confirmButton.${action}` as TranslationKey)}</button>
             <button type="button" onClick={() => setConfirming(false)} className="text-[13px] font-medium hover:underline max-sm:min-h-9" style={{ color: A.blue }}>{copy.t("ai.v2.actions.back")}</button>
           </div>
         </div>
@@ -152,10 +169,10 @@ export function RecordBatchPart({ props, language, onNavigate, receipt = null, o
           type="button"
           data-testid="ai-v2-batch-button"
           data-primary="true"
-          disabled={busy || !chosen.length || rejecting !== null}
+          disabled={busy || !chosen.length || rejecting !== null || (needsReason && !reason.trim())}
           onClick={() => { if (CONFIRMED_RECORD_ACTIONS.includes(action)) setConfirming(true); else void take(chosen); }}
           className="inline-flex min-h-9 items-center rounded-lg px-3 py-2 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-          style={{ background: A.blue }}
+          style={{ background: needsReason ? toneStyle("danger").color : A.blue }}
         >
           {progress ? copy.t("ai.v2.batch.working", { done: copy.number(progress.at), count: copy.number(progress.of) }) : label}
         </button>

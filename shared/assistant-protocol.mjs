@@ -286,19 +286,19 @@ const recordActionsProps = z.object({
 
 // One step on several records of one type (offer_record_actions with more):
 // each as the record card has it, ticked, and one button that takes the step
-// on those still ticked, one after another. Rejecting needs a reason of its
-// own, so it is never the shared step: with rejectable each line has its own
-// Reject, with its reason (2026-12-31: answers said a request could be
-// rejected here, and the card could only approve).
+// on those still ticked, one after another. On an approval card each line has
+// its own Reject, with its reason (rejectable); when the user asked to reject
+// them, that is the card's step, with one reason for all (reason, theirs).
 export const RECORD_BATCH_MAX = 10
-export const BATCH_RECORD_ACTIONS = Object.freeze(['submit', 'approve', 'create_po', 'issue'])
+export const BATCH_RECORD_ACTIONS = Object.freeze(['submit', 'approve', 'create_po', 'issue', 'reject'])
 const recordBatchProps = z.object({
   cardId: z.string().min(1).max(160),
   source: id.optional(),
   action: z.enum(BATCH_RECORD_ACTIONS),
   records: z.array(actionRecord).min(2).max(RECORD_BATCH_MAX),
   rejectable: z.boolean().optional(),
-}).refine((props) => !props.rejectable || props.action === 'approve', { message: 'rejectable goes with approve', path: ['rejectable'] }).refine((props) => new Set(props.records.map((record) => record.ref.id)).size === props.records.length && new Set(props.records.map((record) => record.type)).size === 1, { message: 'a record twice, or of another type', path: ['records'] })
+  reason: z.string().min(1).max(500).optional(),
+}).refine((props) => !props.rejectable || props.action === 'approve', { message: 'rejectable goes with approve', path: ['rejectable'] }).refine((props) => !props.reason || props.action === 'reject', { message: 'a reason goes with reject', path: ['reason'] }).refine((props) => new Set(props.records.map((record) => record.ref.id)).size === props.records.length && new Set(props.records.map((record) => record.type)).size === 1, { message: 'a record twice, or of another type', path: ['records'] })
 
 // Today's decision cards in the chat (docs/drafted-decisions-design.md §4.8):
 // the keys of the items a decision_items result showed ("kind:recordId"). The
