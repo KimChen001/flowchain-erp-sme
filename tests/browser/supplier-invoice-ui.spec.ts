@@ -108,7 +108,7 @@ test("an approval is reversed with a reason, then given again or the invoice can
   const payable = page.getByTestId("supplier-invoice-payable");
   await expect(payable).toContainText("AP-UI-INV-UNDO");
   const status = page.getByTestId("supplier-invoice-status");
-  await expect(status).toContainText(/To pay|待付款/);
+  await expect(status).toContainText(/Overdue|已逾期/);
 
   const shot = async (name: string) => {
     if (process.env.FLOWCHAIN_SHOTS) await page.screenshot({ path: `${process.env.FLOWCHAIN_SHOTS}/${name}.png`, fullPage: true });
@@ -131,7 +131,7 @@ test("an approval is reversed with a reason, then given again or the invoice can
   await expect(page.getByTestId("payable-hold")).toHaveCount(0);
 
   await run(page, "invoice-approve");
-  await expect(status).toContainText(/To pay|待付款/);
+  await expect(status).toContainText(/Overdue|已逾期/);
   await expect(payable).toContainText("AP-UI-INV-UNDO");
   await expect(page.getByTestId("supplier-invoice-payable-cancelled")).toHaveCount(0);
 
@@ -205,8 +205,10 @@ test("a price difference is one difference, approved with one note", async ({ pa
   await expect(page.getByTestId("supplier-invoice-payable")).toBeVisible();
   // Settled, the differences are a record below the lines.
   expect(await above()).toBe(false);
-  // Approved, nothing paid yet: the invoice reads "To pay".
-  await expect(page.getByTestId("supplier-invoice-status")).toContainText(/To pay|待付款/);
+  // Due 2026-11-01 and not paid: overdue, as the list calls it, and how late.
+  await expect(page.getByTestId("supplier-invoice-status")).toContainText(/Overdue|已逾期/);
+  await expect(page.getByTestId("supplier-invoice-days-late")).toHaveText(/^([\d,]+ days late|逾期 [\d,]+ 天)$/);
+  await expect(page.getByTestId("supplier-invoice-payable-status")).toHaveCount(0);
   await expect(page.getByTestId("supplier-invoice-pay")).toBeVisible();
 });
 

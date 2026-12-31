@@ -17,7 +17,7 @@ import { unitLabel } from "../../i18n/unitLabels";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { formatCalendarDay, formatDateTimeInTimeZone } from "../../lib/format";
-import { Notice, StatusChip, TwoStepAction, field, message, shownBillStatus, shownPayableStatus } from "./FinanceControls";
+import { DaysLate, Notice, StatusChip, TwoStepAction, field, isPastDue, message, pastDueReads, shownBillStatus, shownPayableStatus } from "./FinanceControls";
 import { CreateInvoiceCredit, InvoiceCredits, fullyCredited, useMayCreateCredit } from "./CreditScreens";
 import { PaymentRecords } from "./PaymentRecords";
 import { addCalendarDays } from "../../lib/prefill";
@@ -1155,7 +1155,7 @@ function ReasonedStep({ previewUrl, runUrl, version, label, tone, testId, title,
 }
 
 export function SupplierInvoiceDetail() {
-  const { t, locale, language, formatNumber } = useI18n();
+  const { t, locale, language, formatNumber, workspaceToday } = useI18n();
   const say = (english: string, chinese: string) => (language === "en-US" ? english : chinese);
   const id = decodeURIComponent(window.location.pathname.split("/").filter(Boolean).at(-1) || "");
   // Opened from the payables list (?returnTo=/app/finance/payables…): the
@@ -1250,8 +1250,11 @@ export function SupplierInvoiceDetail() {
   // server's paymentStatus, else read from the payable shown below.
   const paymentStatus = data.paymentStatus ?? (payable && ["settled", "partially_settled"].includes(payable.status) ? payable.status : null);
   const shownStatus = shownBillStatus({ ...data, paymentStatus });
-  const headerStatus = fullyCredited(payable) ? "credited" : shownStatus;
-  const payableStatus = !payable || fullyCredited(payable) ? "credited" : shownPayableStatus(payable.status);
+  // Past its due day and not paid in full, by the list's rule, so that an
+  // invoice the list calls overdue is overdue here too.
+  const pastDue = !fullyCredited(payable) && (shownStatus === "to_pay" || shownStatus === "partially_settled") && isPastDue(data.dueDate, workspaceToday);
+  const headerStatus = fullyCredited(payable) ? "credited" : pastDueReads(shownStatus, pastDue);
+  const payableStatus = !payable || fullyCredited(payable) ? "credited" : pastDueReads(shownPayableStatus(payable.status), pastDue);
   // Without tax there is no column of zeros.
   const taxed = (data.lines || []).some((line: any) => Number(line.enteredTaxAmount || 0) !== 0);
   // When the invoice has no step of its own left, the payable's is the next one.
@@ -1337,7 +1340,7 @@ export function SupplierInvoiceDetail() {
         <dl className={`mt-4 grid grid-cols-2 gap-x-4 gap-y-3 ${matched ? "sm:grid-cols-4" : "sm:grid-cols-3"}`} data-testid="supplier-invoice-facts">
           <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{say("Total", "合计")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-total-fact">{money(data.totalAmount, data.currency, locale)}</dd></div>
           <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.invoiceDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-date">{formatCalendarDay(data.invoiceDate, locale)}</dd></div>
-          <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.dueDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-due-date">{formatCalendarDay(data.dueDate, locale)}</dd></div>
+          <div><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.dueDate")}</dt><dd className={`${FACT_VALUE} tabular-nums`} style={{ color: A.label }} data-testid="supplier-invoice-due-date">{formatCalendarDay(data.dueDate, locale)}</dd>{pastDue && <dd><DaysLate dueDate={data.dueDate} today={workspaceToday} testId="supplier-invoice-days-late" /></dd>}</div>
           {matched && <div data-testid="supplier-invoice-match"><dt className={FACT_LABEL} style={{ color: A.gray2 }}>{t("finance.threeWayMatch")}</dt><dd className={FACT_VALUE}>{data.relatedPoId ? matchLink(say("Matched", "已匹配")) : say("Matched", "已匹配")}</dd></div>}
         </dl>
         {/* Without the match to read, the recorded difference in one line. */}

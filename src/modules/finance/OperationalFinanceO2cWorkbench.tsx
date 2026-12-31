@@ -13,7 +13,7 @@ import { refusalText } from "../../lib/refusalText";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { CreateInvoiceCredit, InvoiceCredits, NoCreditsYet, creditPath, fullyCredited, useMayCreateCredit } from "./CreditScreens";
 import { creditReasonText } from "./creditReasons";
-import { StatusChip, TwoStepAction, isPastDue, pastDueReads, shownCustomerInvoiceStatus, useFinanceStatusLabel } from "./FinanceControls";
+import { DaysLate, StatusChip, TwoStepAction, isPastDue, pastDueReads, shownCustomerInvoiceStatus, useFinanceStatusLabel } from "./FinanceControls";
 import { CopyPaymentReminder } from "./PaymentReminder";
 import { PaymentRecords } from "./PaymentRecords";
 import { ReceivablesAgingPage } from "./ReceivablesAgingPage";
@@ -1276,7 +1276,8 @@ function InvoiceDetail() {
   const today = workspaceToday;
   const pastDue = Boolean(receivable) && receivablePastDue(receivable, today);
   const lines: any[] = data.lines || [];
-  // Without tax there is no column of zeros: the totals under the lines say it.
+  // Without tax there is no column of zeros and no total under the lines: the
+  // header has it.
   const taxed = lines.some((line) => Number(line.enteredTaxAmount || 0) !== 0);
   const number = String(data.invoiceNumber || "");
   // Issued: where its payment stands (To be paid, Partly paid, Paid) in place
@@ -1289,6 +1290,12 @@ function InvoiceDetail() {
   // With no step of its own left, the invoice points to the receivable's:
   // recording the payment. Once paid or credited in full its status says so.
   const nextOnReceivable = !steps.length && receivableActions.includes("record_payment");
+  const hasStep = steps.length > 0 || nextOnReceivable;
+  const documentLink = (className: string) => (
+    <Link data-testid="customer-invoice-open-document" to={`/app/sales/invoices/${encodeURIComponent(data.id)}/document`} className={className}>
+      <FileText size={13} />{t("documents.openInvoice")}
+    </Link>
+  );
   const mayCredit = mayCreateCredit && Boolean(receivable) && !["cancelled", "settled"].includes(receivable.status);
   // A step done says so in a toast, then the page reloads.
   const done = (key: "toastSubmitted" | "toastApproved" | "toastIssued") => () => { toast.success(say(key, { number })); load(); };
@@ -1354,20 +1361,24 @@ function InvoiceDetail() {
             {headerStatuses.map((status) => <StatusChip key={status} status={status} />)}
           </div>
         </div>
-        {/* The invoice's next step is the one blue button; beside it the document
-            to send. What undoes or corrects the invoice is behind the dots. */}
+        {/* Who and what it bills, in one line, as on a supplier invoice. */}
+        <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="customer-invoice-sources">
+          {data.customerId && data.customerName ? <BusinessEntityLink entityType="customer" entityId={data.customerId}>{data.customerName}</BusinessEntityLink> : data.customerName || "—"}
+          {" · "}<span className="whitespace-nowrap">{say("salesOrder")} <OrderLink id={data.salesOrderId} number={data.salesOrderNumber} /></span>
+          {data.shipmentId && <>{" · "}<span className="whitespace-nowrap">{say("shipment")} <Link className="font-semibold text-blue-600 hover:underline" to={`/app/sales/shipments/${encodeURIComponent(data.shipmentId)}${back()}`}>{data.shipmentNumber || data.shipmentId}</Link></span></>}
+        </p>
+        {/* The invoice's next step is the one blue button. The document to send,
+            once no step is left, takes its place; until then it is behind the dots
+            with what undoes or corrects the invoice, as on a purchase order. */}
         <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2 empty:hidden" data-testid="customer-invoice-actions">
             {steps.includes("submit") && <TwoStepAction label={t("finance.action.submit")} testId="customer-invoice-submit" oneStep previewUrl={`${base}/submit-preview`} runUrl={`${base}/submit`} payload={version} onDone={done("toastSubmitted")} />}
             {steps.includes("approve") && <TwoStepAction label={t("finance.action.approve")} testId="customer-invoice-approve" oneStep previewUrl={`${base}/approve-preview`} runUrl={`${base}/approve`} payload={version} onDone={done("toastApproved")} />}
             {steps.includes("issue") && <TwoStepAction label={t("finance.action.issue")} testId="customer-invoice-issue" oneStep previewUrl={`${base}/issue-preview`} runUrl={`${base}/issue`} payload={version} onDone={done("toastIssued")} />}
             {nextOnReceivable && <button type="button" onClick={goToPayment} className={listButtonClass.primary} data-testid="customer-invoice-pay">{t("finance.action.record_receivable_payment")}</button>}
-            {canOpenDocument && (
-              <Link data-testid="customer-invoice-open-document" to={`/app/sales/invoices/${encodeURIComponent(data.id)}/document`} className={listButtonClass.secondary}>
-                <FileText size={13} />{t("documents.openInvoice")}
-              </Link>
-            )}
+            {canOpenDocument && !hasStep && documentLink(listButtonClass.secondary)}
             {data.pastDue && <CopyPaymentReminder pastDue={data.pastDue} customerName={data.customerName} currency={data.currency} className={listButtonClass.secondary} testId="customer-invoice-remind" />}
-            {(mayCredit || actions.includes("cancel")) && <RowMenu label={say("more")} testId="customer-invoice-more">
+            {(mayCredit || actions.includes("cancel") || (canOpenDocument && hasStep)) && <RowMenu label={say("more")} testId="customer-invoice-more">
+              {canOpenDocument && hasStep && documentLink(rowMenuItemClass)}
               {mayCredit && <CreateInvoiceCredit kind="customer" invoiceId={data.id} />}
               {actions.includes("cancel") && (
                 <button type="button" data-testid="customer-invoice-cancel" className={`${rowMenuItemClass} text-red-700`} onClick={() => void cancel()}>
@@ -1377,38 +1388,19 @@ function InvoiceDetail() {
             </RowMenu>}
         </div>
         {actionError && <div className="mt-3"><Notice testId="customer-invoice-action-error">{actionError}</Notice></div>}
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3 lg:grid-cols-6" data-testid="customer-invoice-sources">
-          <div className="min-w-0">
-            <dt className={fact} style={{ color: A.gray2 }}>{say("customer")}</dt>
-            <dd className="mt-0.5 font-medium break-words" style={{ color: A.label }}>
-              {data.customerId && data.customerName
-                ? <BusinessEntityLink entityType="customer" entityId={data.customerId}>{data.customerName}</BusinessEntityLink>
-                : data.customerName || "—"}
-            </dd>
+        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3" data-testid="customer-invoice-facts">
+          <div>
+            <dt className={fact} style={{ color: A.gray2 }}>{say("total")}</dt>
+            <dd className="mt-1 font-semibold tabular-nums" style={{ color: A.label }} data-testid="customer-invoice-total-fact">{money(data.totalAmount, data.currency, locale)}</dd>
           </div>
           <div>
             <dt className={fact} style={{ color: A.gray2 }}>{say("invoiceDate")}</dt>
-            <dd className="mt-0.5 font-medium tabular-nums" style={{ color: A.label }} data-testid="customer-invoice-date">{formatCalendarDay(data.invoiceDate, locale)}</dd>
+            <dd className="mt-1 font-semibold tabular-nums" style={{ color: A.label }} data-testid="customer-invoice-date">{formatCalendarDay(data.invoiceDate, locale)}</dd>
           </div>
           <div>
             <dt className={fact} style={{ color: A.gray2 }}>{say("dueDate")}</dt>
-            <dd className="mt-0.5 font-medium tabular-nums" style={{ color: pastDue ? PAST_DUE_COLOR : A.label }} data-testid="customer-invoice-due-date">{formatCalendarDay(data.dueDate, locale)}</dd>
-          </div>
-          <div>
-            <dt className={fact} style={{ color: A.gray2 }}>{say("total")}</dt>
-            <dd className="mt-0.5 font-semibold tabular-nums" style={{ color: A.label }}>{money(data.totalAmount, data.currency, locale)}</dd>
-          </div>
-          <div>
-            <dt className={fact} style={{ color: A.gray2 }}>{say("salesOrder")}</dt>
-            <dd className="mt-0.5 font-medium"><OrderLink id={data.salesOrderId} number={data.salesOrderNumber} /></dd>
-          </div>
-          <div>
-            <dt className={fact} style={{ color: A.gray2 }}>{say("shipment")}</dt>
-            <dd className="mt-0.5 font-medium">
-              {data.shipmentId
-                ? <Link className="font-semibold text-blue-600 hover:underline" to={`/app/sales/shipments/${encodeURIComponent(data.shipmentId)}${back()}`}>{data.shipmentNumber || data.shipmentId}</Link>
-                : "—"}
-            </dd>
+            <dd className="mt-1 font-semibold tabular-nums" style={{ color: pastDue ? PAST_DUE_COLOR : A.label }} data-testid="customer-invoice-due-date">{formatCalendarDay(data.dueDate, locale)}</dd>
+            {pastDue && <dd><DaysLate dueDate={data.dueDate} today={today} testId="customer-invoice-days-late" /></dd>}
           </div>
         </dl>
       </Card>
@@ -1416,7 +1408,7 @@ function InvoiceDetail() {
       {/* The lines read as a table on wide screens and as one card per line on
           phones (listTableCardsRef): the item first, the amount last, as on a
           supplier invoice.
-          The subtotal, tax and total follow, in the invoice's currency. */}
+          With tax, the subtotal, tax and total follow. */}
       <Card className="overflow-hidden" data-testid="customer-invoice-lines">
         <h3 className="sr-only">{t("finance.lines")}</h3>
         <div className={tableScrollClass} ref={listTableCardsRef}>
@@ -1445,14 +1437,14 @@ function InvoiceDetail() {
             </tbody>
           </table>
         </div>
-        <dl className="ml-auto grid w-full max-w-xs grid-cols-[1fr_auto] gap-x-6 gap-y-1 border-t border-slate-100 px-4 py-3 text-sm max-sm:max-w-none" data-testid="customer-invoice-totals">
+        {(taxed || Number(data.enteredTaxAmount || 0) !== 0) && <dl className="ml-auto grid w-full max-w-xs grid-cols-[1fr_auto] gap-x-6 gap-y-1 border-t border-slate-100 px-4 py-3 text-sm max-sm:max-w-none" data-testid="customer-invoice-totals">
           <dt style={{ color: A.sub }}>{say("subtotal")}</dt>
           <dd className="text-right tabular-nums" data-testid="customer-invoice-subtotal">{money(data.subtotalAmount, data.currency, locale)}</dd>
           <dt style={{ color: A.sub }}>{say("tax")}</dt>
           <dd className="text-right tabular-nums" data-testid="customer-invoice-tax">{money(data.enteredTaxAmount, data.currency, locale)}</dd>
           <dt className="border-t pt-1 font-semibold" style={{ color: A.label, borderColor: A.border }}>{say("totalIn", { currency: data.currency })}</dt>
           <dd className="border-t pt-1 text-right font-semibold tabular-nums" style={{ color: A.label, borderColor: A.border }} data-testid="customer-invoice-total">{money(data.totalAmount, data.currency, locale)}</dd>
-        </dl>
+        </dl>}
       </Card>
 
       <FoldList data-testid="customer-invoice-records">

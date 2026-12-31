@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { PDFParse } from "pdf-parse";
+import { invoiceMenuAction } from "./invoice-page";
 
 // The customer invoice document on the operational finance scenario: an
 // invoice drafted from the posted USD shipment (10 x FIN-BROWSER at 12.50 USD,
@@ -72,7 +73,7 @@ test("an invoice is checked as a document when approved and printed alone once i
   await run(page, "customer-invoice-approve");
 
   // Approved: the document opens to be checked, says not to send it, and cannot be printed.
-  await page.getByTestId("customer-invoice-open-document").click();
+  await invoiceMenuAction(page, "customer-invoice-open-document");
   await expect(page).toHaveURL(/\/app\/sales\/invoices\/[0-9a-f-]{36}\/document$/);
   await expect(page.getByTestId("business-document-blocked")).toHaveText("Not issued — do not send.");
   await expect(page.getByTestId("business-document-print")).toBeDisabled();
@@ -87,7 +88,7 @@ test("an invoice is checked as a document when approved and printed alone once i
   // Issued: the document is one to send.
   await page.goto(invoiceUrl);
   await run(page, "customer-invoice-issue");
-  await page.getByTestId("customer-invoice-open-document").click();
+  await invoiceMenuAction(page, "customer-invoice-open-document");
   await expect(page).toHaveURL(/\/document$/);
   const sheet = page.getByTestId("business-document-sheet");
   await expect(sheet).toBeVisible();

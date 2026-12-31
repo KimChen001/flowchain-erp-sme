@@ -70,6 +70,13 @@ export const shownPayableStatus = (status: unknown) => (status === "approved" ? 
 // its due day, in place of "To pay" / "To be paid", not beside it.
 export const pastDueReads = (status: string, pastDue: boolean) => (pastDue && (status === "to_pay" || status === "to_be_paid") ? "overdue" : status);
 export const isPastDue = (dueDate: unknown, today: string) => Boolean(dueDate) && String(dueDate).slice(0, 10) < today;
+// How late, under the due date of an invoice's page: "3 days late".
+export function DaysLate({ dueDate, today, testId }: { dueDate: unknown; today: string; testId?: string }) {
+  const { language, formatNumber } = useI18n();
+  if (!isPastDue(dueDate, today)) return null;
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${String(dueDate).slice(0, 10)}T00:00:00Z`)) / 86_400_000);
+  return <span className="mt-0.5 block text-[11px] font-medium text-red-700" data-testid={testId}>{language === "en-US" ? (days === 1 ? "1 day late" : `${formatNumber(days)} days late`) : `逾期 ${formatNumber(days)} 天`}</span>;
+}
 
 // The status a customer invoice shows. Once issued, where its payment stands
 // (to_be_paid, partially_settled, settled): the server's paymentStatus, else

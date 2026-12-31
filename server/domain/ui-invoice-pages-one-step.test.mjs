@@ -9,9 +9,11 @@ const between = (source, from, to) => source.slice(source.indexOf(from), source.
 
 test('an invoice\'s next step is in the header row, and what corrects or undoes it is in the menu', () => {
   const customerRow = between(customer, 'data-testid="customer-invoice-actions"', 'testId="customer-invoice-more"')
-  for (const id of ['customer-invoice-submit', 'customer-invoice-approve', 'customer-invoice-issue', 'customer-invoice-pay', 'customer-invoice-open-document', 'customer-invoice-remind']) assert.ok(customerRow.includes(id), id)
+  for (const id of ['customer-invoice-submit', 'customer-invoice-approve', 'customer-invoice-issue', 'customer-invoice-pay', 'customer-invoice-remind']) assert.ok(customerRow.includes(id), id)
+  // The document takes the place of the next step once there is none.
+  assert.match(customerRow, /canOpenDocument && !hasStep && documentLink\(listButtonClass\.secondary\)/)
   const customerMenu = between(customer, 'testId="customer-invoice-more"', '</RowMenu>')
-  for (const part of ['<CreateInvoiceCredit kind="customer"', 'customer-invoice-cancel']) assert.ok(customerMenu.includes(part), part)
+  for (const part of ['canOpenDocument && hasStep && documentLink(rowMenuItemClass)', '<CreateInvoiceCredit kind="customer"', 'customer-invoice-cancel']) assert.ok(customerMenu.includes(part), part)
 
   const supplierRow = between(supplier, 'data-testid="supplier-invoice-actions"', 'testId="supplier-invoice-more"')
   for (const id of ['invoice-submit', 'invoice-match', 'invoice-approve', 'supplier-invoice-pay']) assert.ok(supplierRow.includes(id), id)
@@ -28,4 +30,11 @@ test('payments, credit notes and history are lines of one card, with one Record 
     assert.ok(list.includes('<PaymentRecords') && list.includes('<InvoiceCredits'), id)
   }
   assert.doesNotMatch(read('src/modules/finance/PaymentRecords.tsx'), /data-testid="payment-record"/)
+})
+
+test('an invoice past its due day says so on its page, by the rule of its list, and how late', () => {
+  assert.match(supplier, /const pastDue = !fullyCredited\(payable\) && \(shownStatus === "to_pay" \|\| shownStatus === "partially_settled"\) && isPastDue\(data\.dueDate, workspaceToday\)/)
+  assert.match(supplier, /pastDueReads\(shownStatus, pastDue\)/)
+  assert.match(supplier, /<DaysLate dueDate=\{data\.dueDate\} today=\{workspaceToday\} testId="supplier-invoice-days-late" \/>/)
+  assert.match(customer, /<DaysLate dueDate=\{data\.dueDate\} today=\{today\} testId="customer-invoice-days-late" \/>/)
 })

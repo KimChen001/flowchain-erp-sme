@@ -54,7 +54,8 @@ test("a bill to pay is paid in two parts and a wrong payment is voided", async (
   await page.goto("/app/procurement/bills/new?po=finance-browser-po");
   await expect(page.getByTestId("supplier-invoice-receipt")).toHaveValue("finance-browser-grn");
   await page.getByTestId("supplier-invoice-number").fill("UI-PAY-BILL");
-  await page.getByTestId("supplier-invoice-due").fill("2026-11-01");
+  // Due in a month: not paid, and not overdue.
+  await page.getByTestId("supplier-invoice-due").fill(new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10));
   await expect(page.getByTestId("supplier-invoice-create")).toBeEnabled();
   await page.getByTestId("supplier-invoice-create").click();
   await expect(page).toHaveURL(/\/app\/procurement\/bills\/[0-9a-f-]{36}$/);
