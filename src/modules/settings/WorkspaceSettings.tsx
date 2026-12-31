@@ -5,6 +5,7 @@ import { apiJson } from "../../lib/api-client";
 import { keepTyped } from "../../lib/keepTyped";
 import { apiErrorText } from "../../lib/apiErrorText";
 import { A, Card, Field } from "../../components/ui";
+import { SwitchRow } from "../../components/ui/SwitchRow";
 import { LinkList } from "../../components/ui/LinkList";
 import { isTranslationKey, useI18n } from "../../i18n/I18n";
 import AuthorizationWorkbench from "./AuthorizationWorkbench";
@@ -144,6 +145,8 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   const loadedUsers = useRef<User[]>([]);
   const [notice, setNotice] = useState("");
   const [profileState, setProfileState] = useState<SaveState>("saved");
+  const [emailsMoving, setEmailsMoving] = useState<boolean | null>(null);
+  const [emailsProblem, setEmailsProblem] = useState("");
   const [workspaceState, setWorkspaceState] = useState<SaveState>("saved");
   const [scopeUserId, setScopeUserId] = useState("");
   const [accessState, setAccessState] = useState<"idle" | "saving" | "success">("idle");
@@ -247,6 +250,19 @@ export default function WorkspaceSettings({ view }: { view: string }) {
       setProfileState("failure");
     }
   }
+  // The switch takes effect as it is moved. It sends the profile as it was last
+  // saved with only this changed (the server clears what is left out), and what
+  // is typed in the fields above stays there, still unsaved.
+  async function switchApprovalEmails(on: boolean) {
+    if (!savedProfile || profileState === "saving") return;
+    setEmailsMoving(on); setEmailsProblem("");
+    try {
+      const next = await apiJson<Profile>("/api/me/profile", { method: "PATCH", body: JSON.stringify({ ...savedProfile, approvalEmailsEnabled: on }) });
+      setProfile(now => now && keepTyped(next, now, savedProfile)); setSavedProfile(next);
+    } catch (error) {
+      setEmailsProblem(failText(error, "settings.saveFailed"));
+    } finally { setEmailsMoving(null); }
+  }
   async function saveWorkspace() {
     if (!workspace) return;
     setWorkspaceState("saving");
@@ -274,8 +290,8 @@ export default function WorkspaceSettings({ view }: { view: string }) {
 
   if (!profile || !workspace) return <Card className="p-6">{notice || <LoadingLines lines={6} label={t("settings.loading")} />}</Card>;
   const languageOptions = [
-    { value: "en-US", label: `${t("settings.english")} — en-US` },
-    { value: "zh-CN", label: `${t("settings.chinese")} — zh-CN` },
+    { value: "en-US", label: t("settings.english") },
+    { value: "zh-CN", label: t("settings.chinese") },
   ];
   // A timezone by its name and city ("US Eastern Time — New York"); the value stays the stored id.
   const timezoneOptions = workspace.options.timezones.map(value => {
@@ -284,9 +300,9 @@ export default function WorkspaceSettings({ view }: { view: string }) {
   });
   const currencyOptions = workspace.options.currencies.map(value => ({ value, label: `${value} — ${currencyLabels[value]?.[language === "en-US" ? "en" : "zh"] || value}` }));
   const localeOptions = [
-    { value: "zh-CN", label: "简体中文（中国）— zh-CN" },
-    { value: "en-US", label: "English (United States) — en-US" },
-    { value: "en-GB", label: "English (United Kingdom) — en-GB" },
+    { value: "zh-CN", label: "简体中文（中国）" },
+    { value: "en-US", label: "English (United States)" },
+    { value: "en-GB", label: "English (United Kingdom)" },
   ].filter(option => !workspace.options.locales.length || workspace.options.locales.includes(option.value));
   // Someone who reads or grants warehouse access is sent every warehouse, but
   // their own default warehouse must still be one they can read.
@@ -359,7 +375,6 @@ export default function WorkspaceSettings({ view }: { view: string }) {
       <Field label={t("settings.role")}><input data-testid="profile-roles" className={`${field} !bg-slate-50`} value={assignedRoles.map(roleName).join(", ") || t("settings.none")} readOnly /></Field>
       <Field label={t("settings.interfaceLanguage")}><select aria-label={t("settings.interfaceLanguage")} className={field} value={profile.languagePreference || ""} onChange={event => setProfile({ ...profile, languagePreference: (event.target.value || null) as Profile["languagePreference"] })}><option value="">{t("settings.followWorkspace")}</option>{languageOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field>
       <Field label={t("settings.defaultWarehouse")}><select aria-label={t("settings.defaultWarehouse")} className={field} value={profile.defaultWarehouseId || ""} onChange={event => setProfile({ ...profile, defaultWarehouseId: event.target.value })}><option value="">{t("settings.none")}</option>{warehouses.filter(item => item.status === "active" && ownWarehouseIds.has(item.id)).map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></Field>
-      <label className="flex items-start gap-2 text-sm sm:col-span-2"><input data-testid="profile-approval-emails" type="checkbox" className="mt-1" checked={profile.approvalEmailsEnabled !== false} onChange={event => setProfile({ ...profile, approvalEmailsEnabled: event.target.checked })} /><span>{t("settings.approvalEmails")}<span className="block text-xs text-slate-500">{t("settings.approvalEmailsHint")}</span></span></label>
     </div>}
 
     {view === "company" && <div className="grid gap-4 sm:grid-cols-2">
@@ -382,11 +397,18 @@ export default function WorkspaceSettings({ view }: { view: string }) {
 
     {/* Under the fields, so they stay where they are when the buttons appear. */}
     <div className="mt-5 flex flex-wrap items-start justify-end gap-3 empty:hidden">
-      {view === "profile" && <SaveActions state={profileState} onCancel={() => setProfile(savedProfile)} onSave={saveProfile} />}
+      {view === "profile" && <SaveActions state={emailsMoving !== null && profileState !== "saved" ? "saving" : profileState} onCancel={() => setProfile(savedProfile)} onSave={saveProfile} />}
       {view === "company" && canEditWorkspace && <SaveActions state={workspaceState} onCancel={() => setWorkspace(savedWorkspace)} onSave={saveWorkspace} confirm={companyToConfirm ? language === "en-US" ? "Confirm details" : "确认资料" : undefined} />}
     </div>
   </Card>;
   // The letterhead and document templates sit with the company they print.
   if (view === "company") return <div className="space-y-5">{settingsCard}<DocumentTemplateSettings canEdit={canEditWorkspace} /></div>;
+  if (view === "profile") return <div className="space-y-5">
+    {settingsCard}
+    <Card><ul className="py-1">
+      <SwitchRow testId="profile-approval-emails" title={t("settings.approvalEmails")} under={t("settings.approvalEmailsHint")}
+        on={emailsMoving ?? savedProfile?.approvalEmailsEnabled !== false} busy={emailsMoving !== null || profileState === "saving"} problem={emailsProblem} onChange={on => void switchApprovalEmails(on)} />
+    </ul></Card>
+  </div>;
   return settingsCard;
 }

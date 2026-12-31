@@ -98,8 +98,8 @@ export function DocumentShell({
                 value={language}
                 onChange={(event) => onLanguageChange(event.target.value === "zh-CN" ? "zh-CN" : "en-US")}
               >
-                <option value="en-US">{t("settings.english")} — en-US</option>
-                <option value="zh-CN">{t("settings.chinese")} — zh-CN</option>
+                <option value="en-US">{t("settings.english")}</option>
+                <option value="zh-CN">{t("settings.chinese")}</option>
               </select>
             </label>
             <span className="max-w-[260px] text-xs" data-testid="business-document-language-hint" style={{ color: A.sub }}>{t("documents.languageHint")}</span>

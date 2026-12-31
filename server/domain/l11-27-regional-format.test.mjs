@@ -25,7 +25,7 @@ test('en-GB is a regional format the server, the database and the settings page 
   const allowed = latest.match(/ADD CONSTRAINT "Tenant_locale_supported_check"\s+CHECK \("locale" IN \(([^)]*)\)\)/)[1].match(/'([^']+)'/g).map((value) => value.slice(1, -1))
   assert.deepEqual(allowed.sort(), [...SUPPORTED_LOCALES].sort())
   const settings = read('src/modules/settings/WorkspaceSettings.tsx')
-  assert.match(settings, /\{ value: "en-GB", label: "English \(United Kingdom\) — en-GB" \}/)
+  assert.match(settings, /\{ value: "en-GB", label: "English \(United Kingdom\)" \}/)
   assert.match(read('src/i18n/I18n.tsx'), /export type SupportedLocale = "zh-CN" \| "en-US" \| "en-GB";/)
 })
 
