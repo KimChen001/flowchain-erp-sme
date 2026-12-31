@@ -339,6 +339,15 @@ export function createInventoryOperationsReadService({
         operate &&
         transfer.workflowStatus === "ready" &&
         transfer.postingStatus === "unposted",
+      // Whoever may do both steps posts a draft with one button; both are
+      // still recorded.
+      canPostDraft:
+        enabled &&
+        permission(actor, "inventory.transfer.create") &&
+        permission(actor, "inventory.transfer.post") &&
+        operate &&
+        transfer.workflowStatus === "draft" &&
+        transfer.postingStatus === "unposted",
       canReverse:
         enabled &&
         permission(actor, "inventory.transfer.reverse") &&
@@ -901,6 +910,13 @@ export function createInventoryOperationsReadService({
         permission(actor, "inventory.adjustment.post") &&
         operate &&
         adjustment.workflowStatus === "ready" &&
+        adjustment.postingStatus === "unposted",
+      canPostDraft:
+        enabled &&
+        permission(actor, "inventory.adjustment.approve") &&
+        permission(actor, "inventory.adjustment.post") &&
+        operate &&
+        adjustment.workflowStatus === "draft" &&
         adjustment.postingStatus === "unposted",
       canReverse:
         enabled &&

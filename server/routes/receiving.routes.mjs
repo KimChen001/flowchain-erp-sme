@@ -56,7 +56,7 @@ async function handleFormalReceivingRead(ctx) {
       const operation = String(ctx.url.searchParams.get('operation') || '')
       const capabilityId = operation === 'reverse' ? 'receiving-reversal' : 'receiving-posting'
       if (!capabilityForEnvironment(capabilityId, env)?.enabled) { sendCapabilityUnavailable(ctx, capabilityId); return true }
-      result = await service.getReceivingImpactPreview({ receivingDocumentId: decodeURIComponent(preview[1]), operation }, identity)
+      result = await service.getReceivingImpactPreview({ receivingDocumentId: decodeURIComponent(preview[1]), operation, ...(ctx.url.searchParams.get('fromDraft') === 'true' ? { fromDraft: true } : {}) }, identity)
     }
     if (evidence) result = await service.getReceivingEvidenceTimeline({ receivingDocumentId: decodeURIComponent(evidence[1]) }, identity)
     if (links) result = await service.getReceivingSmartLinks({ receivingDocumentId: decodeURIComponent(links[1]) }, identity)

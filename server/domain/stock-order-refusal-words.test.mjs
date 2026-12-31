@@ -36,7 +36,7 @@ test('every reason a transfer, count or adjustment is refused has a sentence', (
 
 test('when someone else was first, the document is read again and typed counts stay', () => {
   const page = read('src/modules/inventory/InventoryOperationsWorkbench.tsx')
-  assert.match(page, /if \(isConflict\(reasonValue\)\) await load\(\);\s*setError\(errorText\(reasonValue, "操作失败"\)\)/)
+  assert.match(page, /if \(ready \|\| isConflict\(reasonValue\)\) await load\(\);\s*setError\(errorText\(reasonValue, "操作失败"\)\)/)
   assert.match(page, /isConflict\(reasonValue\)\s*\? await load\(Object\.fromEntries\(changedCounts\.map/)
 })
 

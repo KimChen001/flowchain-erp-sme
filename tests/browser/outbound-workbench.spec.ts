@@ -433,6 +433,7 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
     "Creates a shipment for 2 ea of OUT-BROWSER-SKU from 华东成品仓 / A-01. Stock does not change until the shipment is posted.",
   );
   await expect(page.getByTestId("confirm-outbound-action")).toHaveText("Create shipment draft");
+  await expect(page.getByTestId("confirm-outbound-action-post")).toHaveText("Create and post");
   await page.getByTestId("confirm-outbound-action").click();
   await expect(draft).toHaveCount(0);
 
@@ -626,8 +627,19 @@ test("reserve all and ship all make one shipment for a two-line order, listed un
   await page.getByTestId("open-ship-all").click();
   await expect(page.getByTestId("bulk-plan").getByRole("listitem")).toHaveCount(2);
   await expect(page.getByTestId("confirm-ship-all")).toBeEnabled();
-  await page.getByTestId("confirm-ship-all").click();
-  const number = await createdShipmentNumber(page);
+  // Whoever may post it creates and posts it in one go: the shipment opens
+  // with what the posting changes. Cancel leaves it to be posted later, and a
+  // reload does not ask again.
+  await page.getByTestId("confirm-ship-all-post").click();
+  await expect(page.getByTestId("shipment-workbench")).toBeVisible();
+  await expect(page.getByTestId("confirm-shipment-action")).toBeEnabled();
+  const number = (await page.getByTestId("shipment-workbench").getByRole("heading", { level: 1 }).innerText()).trim();
+  expect(number).toMatch(/^DN-\d{6}-\d{4,}$/);
+  await page.getByRole("dialog").getByRole("button", { name: /^(Cancel|取消)$/ }).click();
+  await page.reload();
+  await expect(page.getByTestId("open-post")).toBeVisible();
+  await expect(page.getByTestId("confirm-shipment-action")).toHaveCount(0);
+  await page.getByTestId("back-to-shipments").click();
   // One shipment for the order, not one for each line.
   await expect(page.locator('#shipments a[href*="/app/sales/shipments/"]')).toHaveCount(1);
   await expect(page.getByTestId("open-ship-all")).toHaveCount(0);

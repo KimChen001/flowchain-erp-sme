@@ -87,13 +87,16 @@ export async function handleInventoryOperationsRoute(ctx) {
       req.method === "POST" &&
       url.pathname === "/api/inventory/adjustments"
     ) {
-      const result = await command.createAdjustment(await ctx.readBody(req), ctx);
+      const { postingNow, ...input } = (await ctx.readBody(req)) || {};
+      const result = await command.createAdjustment(input, ctx);
       send(res, 201, result);
-      // A new adjustment waits for someone to ready it (its approval).
-      notifyApprovalWaiting(ctx, result, {
-        documentType: "inventory_adjustment",
-        documentId: result?.entityId,
-      });
+      // A new adjustment waits for someone to ready it (its approval), unless
+      // the person who saved it goes on to post it.
+      if (postingNow !== true)
+        notifyApprovalWaiting(ctx, result, {
+          documentType: "inventory_adjustment",
+          documentId: result?.entityId,
+        });
       return true;
     }
 
@@ -162,6 +165,7 @@ export async function handleInventoryOperationsRoute(ctx) {
                 prisma,
                 tenantId: ctx.identity?.tenantId,
                 transferId: id,
+                fromDraft: body?.fromDraft === true,
               })
             : operation === "reverse"
               ? await buildStockTransferReversalPlan({
@@ -215,6 +219,7 @@ export async function handleInventoryOperationsRoute(ctx) {
                 prisma,
                 tenantId: ctx.identity?.tenantId,
                 adjustmentId: id,
+                fromDraft: body?.fromDraft === true,
               })
             : operation === "reverse"
               ? await buildInventoryAdjustmentReversalPlan({

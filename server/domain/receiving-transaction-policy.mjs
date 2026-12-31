@@ -136,7 +136,9 @@ function receivingUnitPlan({ item, line, poLine }) {
   return { unit: stockUnit || receivingText(line.unit || poLine.unit) || null, issue: issueFound }
 }
 
-export async function buildReceivingPostingPlan({ prisma, tenantId, receivingDocument, purchaseOrder }) {
+// `fromDraft` answers what posting would do for whoever may submit and post in
+// one go. Only a preview asks so: the posting itself still needs a submitted one.
+export async function buildReceivingPostingPlan({ prisma, tenantId, receivingDocument, purchaseOrder, fromDraft = false }) {
   const blockingIssues = []
   const warnings = []
   const quantityPlans = []
@@ -145,7 +147,7 @@ export async function buildReceivingPostingPlan({ prisma, tenantId, receivingDoc
 
   if (receivingDocument.postingStatus !== 'unposted') blockingIssues.push(issue('RECEIVING_ALREADY_POSTED', 'Receiving document is not unposted.'))
   if (!receivingDocument.lines.length) blockingIssues.push(issue('RECEIVING_VALIDATION_FAILED', 'Receiving document has no lines.'))
-  if (!isReceivingWorkflowPostable(receivingDocument.workflowStatus)) blockingIssues.push(issue('RECEIVING_VALIDATION_FAILED', `Workflow status ${receivingDocument.workflowStatus} does not allow posting.`))
+  if (!isReceivingWorkflowPostable(receivingDocument.workflowStatus) && !(fromDraft && receivingDocument.workflowStatus === 'draft')) blockingIssues.push(issue('RECEIVING_VALIDATION_FAILED', `Workflow status ${receivingDocument.workflowStatus} does not allow posting.`))
   if (!isPurchaseOrderReceivable(purchaseOrder.status)) blockingIssues.push(issue('RECEIVING_VALIDATION_FAILED', `Purchase order status ${purchaseOrder.status} does not allow receiving.`))
 
   for (const line of receivingDocument.lines) {

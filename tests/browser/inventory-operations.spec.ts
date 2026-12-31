@@ -76,7 +76,19 @@ test("inventory operations workbench closes transfer, count, and adjustment thro
   await page.getByLabel("调拨数量 2").fill("1.0000");
   await page.getByLabel("目标仓库 2").selectOption("inventory-browser-b");
   await page.getByLabel("目标库位 2").selectOption("B-01");
-  await page.getByTestId("create-transfer").click();
+  // Whoever may post it saves and posts in one go: the document opens with
+  // what the posting changes. Cancel leaves it a draft, and a reload does not
+  // ask again.
+  await expect(page.getByTestId("create-transfer")).toHaveText("保存草稿");
+  await expect(page.getByTestId("create-transfer-post")).toHaveText("保存并过账");
+  await page.getByTestId("create-transfer-post").click();
+  await expect(page.getByTestId("inventory-operation-confirm").getByTestId("inventory-operation-stock-change-row")).toHaveCount(2);
+  await shoot(page, "transfer-save-and-post", ["c", "b"]);
+  await page.getByTestId("inventory-operation-confirm-cancel").click();
+  await expect(page.getByTestId("inventory-operation-facts")).toContainText("草稿");
+  await page.reload();
+  await expect(page.getByTestId("operation-post")).toBeVisible();
+  await expect(page.getByTestId("inventory-operation-confirm")).toHaveCount(0);
   await expect(page.getByTestId("inventory-transfer-workbench")).toBeVisible();
   await expect(
     page.getByTestId("inventory-transfer-workbench").locator("h1"),
@@ -84,7 +96,6 @@ test("inventory operations workbench closes transfer, count, and adjustment thro
   const transferUrl = page.url();
   // Nothing has moved yet, so there is nothing to reconcile.
   await expect(page.getByTestId("inventory-reconciliation")).toHaveCount(0);
-  await page.getByTestId("operation-ready").click();
   // Posting is one step: the dialog shows each stock record before → after.
   await page.getByTestId("operation-post").click();
   const postDialog = page.getByTestId("inventory-operation-confirm");
@@ -254,7 +265,12 @@ test("inventory operations workbench closes transfer, count, and adjustment thro
   await expect(page.getByLabel("操作原因")).toHaveCount(0);
   await expect(page.getByTestId("inventory-reconciliation")).toHaveCount(0);
   await shoot(page, "adjustment-draft");
+  // Someone else may post it: only marking it ready is in the menu.
+  await page.getByTestId("operation-more").locator("summary").click();
   await page.getByTestId("operation-ready").click();
+  await expect(page.getByTestId("inventory-operation-facts")).not.toContainText("草稿");
+  await page.getByTestId("operation-more").locator("summary").click();
+  await expect(page.getByTestId("operation-ready")).toHaveCount(0);
   await page.getByTestId("operation-post").click();
   await expect(
     page.getByTestId("inventory-operation-confirm").getByTestId("inventory-operation-stock-change-row"),
@@ -300,10 +316,8 @@ test("inventory operations workbench closes transfer, count, and adjustment thro
   await page.getByLabel("调整库位 1").fill("OPEN-01");
   await expect(page.getByTestId("adjustment-line-existing-1")).toHaveCount(0);
   await page.getByLabel("调整数量 1").fill("5.0000");
-  await page.getByTestId("create-adjustment").click();
+  await page.getByTestId("create-adjustment-post").click();
   await expect(page.getByTestId("adjustment-line-new-record")).toBeVisible();
-  await page.getByTestId("operation-ready").click();
-  await page.getByTestId("operation-post").click();
   // A location with no stock record starts from 0 and is marked as new.
   await expect(
     page.getByTestId("inventory-operation-confirm").getByTestId("inventory-operation-stock-change-row"),

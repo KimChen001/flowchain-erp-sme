@@ -6,6 +6,7 @@ import { ApiError, apiJson } from "../../lib/api-client";
 import { countsAfterRead } from "./countEntry";
 import { A, Card, Field, FoldCard, FoldList, inputStyle, useConfirm } from "../../components/ui";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
+import { POST_ON_ARRIVAL, usePostOnArrival } from "../../components/navigation/postOnArrival";
 import { useCameFrom } from "../../components/navigation/returnTo";
 import { listAddress } from "../../components/navigation/usePlaceMemory";
 import { OverviewFieldGrid } from "../../components/document/DocumentShell";
@@ -19,6 +20,7 @@ import { listTableCardsRef, tableBodyTextClass, tableLinkClass, tableScrollClass
 import { createSecureClientMutationId } from "../../lib/client-id";
 import { worthFiltering } from "../../lib/worthFiltering";
 
+import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useInventoryOperationsCopy } from "./inventoryOperationsCopy";
 import { formatDateTimeInTimeZone, formatQuantity } from "../../lib/format";
@@ -483,11 +485,13 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
     [lines, setLines] = useState<TransferLine[]>([blankTransferLine(onlyWarehouse)]),
     // A save was refused: the messages show, and go as each field is fixed.
     [checked, setChecked] = useState(false),
-    [saving, setSaving] = useState(false),
+    [saving, setSaving] = useState<"" | "draft" | "post">(""),
     [error, setError] = useState(""),
     // The kept locations of each target warehouse, read once it is chosen.
     [bins, setBins] = useState<Record<string, Bin[]>>({}),
     binsAsked = useRef(new Set<string>());
+  const permissions = usePermissionSet();
+  const mayPost = Boolean(permissions?.has("inventory.transfer.create") && permissions.has("inventory.transfer.post"));
   const targetWarehouses = [...new Set(lines.map((line) => line.destinationWarehouseId).filter(Boolean))].join("|");
   useEffect(() => {
     for (const warehouseId of targetWarehouses.split("|").filter(Boolean)) {
@@ -563,7 +567,7 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
     }
     return [...known.values()].sort((a, b) => a.value.localeCompare(b.value));
   };
-  const submit = async () => {
+  const submit = async (postNow = false) => {
     if (saving) return;
     setChecked(true);
     setError("");
@@ -571,7 +575,7 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
       focusFirstInvalid(formRef.current);
       return;
     }
-    setSaving(true);
+    setSaving(postNow ? "post" : "draft");
     try {
       const data = await apiJson<any>("/api/inventory/transfers", {
         method: "POST",
@@ -591,14 +595,16 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
           })),
         }),
       });
-      toast.success(say(`Transfer ${data.transfer.transferNumber} saved as a draft.`, `调拨单 ${data.transfer.transferNumber} 已保存为草稿。`));
+      if (!postNow) toast.success(say(`Transfer ${data.transfer.transferNumber} saved as a draft.`, `调拨单 ${data.transfer.transferNumber} 已保存为草稿。`));
+      // Its page then shows what the posting changes, and asks.
       navigate(
         `/app/inventory/transfers/${encodeURIComponent(data.transfer.id)}`,
+        postNow ? POST_ON_ARRIVAL : undefined,
       );
     } catch (reason) {
       setError(errorText(reason, "创建失败"));
     } finally {
-      setSaving(false);
+      setSaving("");
     }
   };
   const warehouseOptions = operateWarehouses.map((row) => (
@@ -775,7 +781,13 @@ function TransferCreate({ entry }: { entry: Entry; refresh: () => void }) {
       </FormSection>
       <FormActionBar
         onCancel={() => navigate("/app/inventory/transfers")}
-        submit={{ label: copy("保存草稿"), onClick: () => void submit(), busy: saving, disabled: !enabled(entry), testId: "create-transfer" }}
+        // Whoever may post it saves and posts in one go; the draft stays beside it.
+        {...(mayPost
+          ? {
+              draft: { label: copy("保存草稿"), onClick: () => void submit(), busy: saving === "draft", disabled: !enabled(entry), testId: "create-transfer" },
+              submit: { label: say("Save and post", "保存并过账"), onClick: () => void submit(true), busy: saving === "post", disabled: !enabled(entry), testId: "create-transfer-post" },
+            }
+          : { submit: { label: copy("保存草稿"), onClick: () => void submit(), busy: Boolean(saving), disabled: !enabled(entry), testId: "create-transfer" } })}
         message={formMessage(Object.keys(shown).length > 0, [], error, formCopy("checkFields"))}
         messageTestId="transfer-create-errors"
       />
@@ -993,8 +1005,10 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
     // The server's refusals that name a field, until that line changes.
     [serverIssues, setServerIssues] = useState<Issues>({}),
     [focusRequest, setFocusRequest] = useState(0),
-    [saving, setSaving] = useState(false),
+    [saving, setSaving] = useState<"" | "draft" | "post">(""),
     [error, setError] = useState("");
+  const permissions = usePermissionSet();
+  const mayPost = Boolean(permissions?.has("inventory.adjustment.approve") && permissions.has("inventory.adjustment.post"));
   const issues = adjustmentIssues(reasonCode, notes, lines, say);
   const shown: Issues = checked ? { ...issues, ...serverIssues } : {};
   // After a refusal that names a field, once its message is drawn.
@@ -1051,7 +1065,7 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
     const matched = newLines.filter(({ line }) => existingRecord(line));
     return (matched.length ? matched : newLines).map(({ index }) => `lines.${index}.location`);
   };
-  const submit = async () => {
+  const submit = async (postNow = false) => {
     if (saving) return;
     setChecked(true);
     setError("");
@@ -1060,7 +1074,7 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
       focusFirstInvalid(formRef.current);
       return;
     }
-    setSaving(true);
+    setSaving(postNow ? "post" : "draft");
     try {
       const data = await apiJson<any>("/api/inventory/adjustments", {
         method: "POST",
@@ -1068,6 +1082,8 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
           reasonCode,
           notes,
           idempotencyKey: key("adjust-create"),
+          // Its approvers are not written to about one that is posted next.
+          ...(postNow ? { postingNow: true } : {}),
           lines: lines.map((line) =>
             line.mode === "new"
               ? {
@@ -1083,9 +1099,10 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
           ),
         }),
       });
-      toast.success(say(`Adjustment ${data.adjustment.adjustmentNumber} saved as a draft.`, `调整单 ${data.adjustment.adjustmentNumber} 已保存为草稿。`));
+      if (!postNow) toast.success(say(`Adjustment ${data.adjustment.adjustmentNumber} saved as a draft.`, `调整单 ${data.adjustment.adjustmentNumber} 已保存为草稿。`));
       navigate(
         `/app/inventory/adjustments/${encodeURIComponent(data.adjustment.id)}`,
+        postNow ? POST_ON_ARRIVAL : undefined,
       );
     } catch (reason) {
       const message = errorText(reason, "创建失败");
@@ -1098,7 +1115,7 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
         setError(message);
       }
     } finally {
-      setSaving(false);
+      setSaving("");
     }
   };
   return (
@@ -1325,7 +1342,13 @@ function AdjustmentCreate({ entry }: { entry: Entry; refresh: () => void }) {
       </FormSection>
       <FormActionBar
         onCancel={() => navigate("/app/inventory/adjustments")}
-        submit={{ label: copy("保存草稿"), onClick: () => void submit(), busy: saving, disabled: !enabled(entry), testId: "create-adjustment" }}
+        // Whoever may post it saves and posts in one go; the draft stays beside it.
+        {...(mayPost
+          ? {
+              draft: { label: copy("保存草稿"), onClick: () => void submit(), busy: saving === "draft", disabled: !enabled(entry), testId: "create-adjustment" },
+              submit: { label: say("Save and post", "保存并过账"), onClick: () => void submit(true), busy: saving === "post", disabled: !enabled(entry), testId: "create-adjustment-post" },
+            }
+          : { submit: { label: copy("保存草稿"), onClick: () => void submit(), busy: Boolean(saving), disabled: !enabled(entry), testId: "create-adjustment" } })}
         message={formMessage(Object.keys(shown).length > 0, [], error, formCopy("checkFields"))}
         messageTestId="adjustment-create-errors"
       />
@@ -1455,20 +1478,25 @@ function OperationDetail({
       reverse: say(`${title} reversed. Stock is back as before.`, `${title} 已冲销，库存已恢复。`),
       cancel: say(`${title} cancelled.`, `${title} 已取消。`),
     })[action] || say("Done.", "已完成。");
-  const run = async (action: string, reason?: string, at = version) => {
+  const send = (action: string, reason?: string, at = version) =>
+    apiJson<any>(config.url.replace("/workbench", `/${action}`), {
+      method: "POST",
+      body: JSON.stringify(actionBody(action, reason, at)),
+    });
+  const run = async (action: string, reason?: string, at = version, { ready = false } = {}) => {
     setBusy(action);
     setError("");
     try {
-      await apiJson<any>(config.url.replace("/workbench", `/${action}`), {
-        method: "POST",
-        body: JSON.stringify(actionBody(action, reason, at)),
-      });
+      // A draft posted with one button is marked ready first: both steps are
+      // recorded, as when they are done one by one.
+      if (ready) at = (await send("ready", undefined, at))[config.doc].version;
+      await send(action, reason, at);
       toast.success(done(action));
       await load();
       refresh();
     } catch (reasonValue) {
       // Someone else was first: the page shows where the document stands now.
-      if (isConflict(reasonValue)) await load();
+      if (ready || isConflict(reasonValue)) await load();
       setError(errorText(reasonValue, "操作失败"));
     } finally {
       setBusy("");
@@ -1519,9 +1547,9 @@ function OperationDetail({
       </ul>
     );
   };
-  const readPlan = async (action: string) => {
+  const readPlan = async (action: string, body: Record<string, unknown> = {}) => {
     try {
-      return await apiJson<Plan>(config.url.replace("/workbench", `/${action}-preview`), { method: "POST", body: JSON.stringify({}) });
+      return await apiJson<Plan>(config.url.replace("/workbench", `/${action}-preview`), { method: "POST", body: JSON.stringify(body) });
     } catch (reasonValue) {
       setError(errorText(reasonValue, "预览失败"));
       return null;
@@ -1530,9 +1558,10 @@ function OperationDetail({
   // Posting is one step: the button reads the server's plan, the dialog shows
   // the stock each line changes, and Post confirms it.
   const post = async () => {
+    const fromDraft = Boolean(data?.availableActions?.canPostDraft);
     setBusy("post");
     setError("");
-    const plan = await readPlan("post");
+    const plan = await readPlan("post", fromDraft ? { fromDraft: true } : {});
     setBusy("");
     if (!plan) return;
     if (!plan.allowed) {
@@ -1551,8 +1580,10 @@ function OperationDetail({
       confirmLabel: say("Post", "过账"),
       testId: "inventory-operation-confirm",
     });
-    if (confirmed) await run("post");
+    if (confirmed) await run("post", undefined, version, { ready: fromDraft });
   };
+  // "Save and post" on the form brings the person here to look and confirm.
+  usePostOnArrival(Boolean(data?.availableActions?.canPost || data?.availableActions?.canPostDraft), () => void post());
   const reverse = async () => {
     setBusy("reverse");
     setError("");
@@ -1748,13 +1779,16 @@ function OperationDetail({
     </button>
   );
   // A document waits for one step at a time, so there is one blue button.
-  const next = actions.canPost ? actionButton("post", say("Post", "过账"), () => void post(), "operation-post")
+  const next = actions.canPost || actions.canPostDraft ? actionButton("post", say("Post", "过账"), () => void post(), "operation-post")
     : actions.canReview ? actionButton("review", say("Mark reviewed", "标记已复核"), () => void run("review"), "count-review")
       : actions.canSubmit ? actionButton("submit", say("Submit for review", "提交复核"), () => void submit(), "count-submit")
         : actions.canReady ? actionButton("ready", copy("Mark ready"), () => void run("ready"), "operation-ready")
           : null;
-  const dots = actions.canReverse || actions.canCancel ? (
+  // Someone else may post it: then it is only marked ready.
+  const onlyReady = Boolean(actions.canPostDraft && actions.canReady);
+  const dots = actions.canReverse || actions.canCancel || onlyReady ? (
     <RowMenu label={say("More", "更多")} testId="operation-more">
+      {onlyReady && <button type="button" className={rowMenuItemClass} disabled={Boolean(busy)} data-testid="operation-ready" onClick={() => void run("ready")}>{copy("Mark ready")}</button>}
       {actions.canReverse && <button type="button" className={`${rowMenuItemClass} text-red-700`} disabled={Boolean(busy)} data-testid="operation-reverse" onClick={() => void reverse()}>{say(`Reverse ${noun}`, `冲销${noun}`)}</button>}
       {actions.canCancel && <button type="button" className={`${rowMenuItemClass} text-red-700`} disabled={Boolean(busy)} data-testid="operation-cancel" onClick={() => void cancel()}>{say(`Cancel ${noun}`, `取消${noun}`)}</button>}
     </RowMenu>
