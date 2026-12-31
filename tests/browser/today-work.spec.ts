@@ -365,7 +365,7 @@ test("a late order's page opens its follow-up in place, copies it, and takes it 
 
 // With supplier email on, one click on the order's page sends the message in
 // view to the address on record; another address is a step of its own. The
-// test server keeps mail in its local outbox.
+// test server keeps mail in its local outbox, and the page says so.
 test("a late order's follow-up is emailed with one click to the supplier's address on record", async ({ page }) => {
   const headers = await signIn(page);
   const review = (await (await page.request.get("/api/settings-runtime", { headers })).json()).review;
@@ -392,7 +392,7 @@ test("a late order's follow-up is emailed with one click to the supplier's addre
     await panel.getByTestId("decision-send-address").getByRole("button", { name: "Cancel" }).click();
 
     await send.click();
-    await expect(page.getByTestId("record-decision-settled")).toContainText("Emailed on");
+    await expect(page.getByTestId("record-decision-settled")).toContainText("Saved to the local outbox on");
     expect(sent).toHaveLength(1);
     expect(sent[0].to.toLowerCase()).toBe(address);
     expect(sent[0].recipientNotOnRecord).toBe(false);
@@ -401,8 +401,8 @@ test("a late order's follow-up is emailed with one click to the supplier's addre
     // The same message again on the same day is not sent twice, and says so.
     await page.getByTestId("record-decision-again").click();
     await panel.getByTestId("decision-send").click();
-    await expect(panel).toContainText("so it was not sent twice");
-    await expect(page.getByTestId("record-decision-settled")).toContainText("Emailed on");
+    await expect(panel).toContainText("already in the local outbox. Nothing was sent.");
+    await expect(page.getByTestId("record-decision-settled")).toContainText("Saved to the local outbox on");
 
     // Once a day: another message is refused, in words, and nothing is lost.
     await page.getByTestId("record-decision-again").click();

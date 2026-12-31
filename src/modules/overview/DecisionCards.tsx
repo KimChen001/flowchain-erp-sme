@@ -336,7 +336,7 @@ export function DecisionCard({ entry, email, grouped = false, startOpen = false,
               const refusal = error instanceof ApiError ? followUpSendErrorText(error.code, error.details?.[0], t.language) : null;
               throw refusal ? new CardMessage(refusal) : error;
             });
-          if (result?.repeated) return t("alreadySent", { to: mail.to });
+          if (result?.repeated) return result.outbox ? t("alreadyInOutbox") : t("alreadySent", { to: mail.to });
           return result?.outbox ? t(onPage ? "sentOutboxOnPage" : "sentOutbox") : t(onPage ? "sentEmailOnPage" : "sentEmail", { to: mail.to });
         })} />
           : draft?.type === "send_purchase_order" ? <SendOrderBody draft={draft} row={row} day={day} aside={aside} {...view} />
@@ -779,7 +779,7 @@ export function useAsideStatus(entries: SetAsideEntry[], day: (value: string) =>
     switch (entry.decision) {
       case "not_now": return t("aside_not_now", { date: entry.returnOn ? day(entry.returnOn) : "—" });
       case "not_needed": return t("aside_not_needed", { reason: entry.reasonCode ? t(`reason_${entry.reasonCode}` as DecisionCopyKey) : "—" }) + (entry.note ? ` (${entry.note})` : "");
-      case "chased": return t(entry.row.kind === "bill_exception" ? "aside_contacted" : entry.note === "email" ? "aside_emailed" : "aside_chased", { date: entry.decidedOn ? day(entry.decidedOn) : "—" });
+      case "chased": return t(entry.row.kind === "bill_exception" ? "aside_contacted" : entry.note === "email" ? "aside_emailed" : entry.note === "email_outbox" ? "aside_outbox" : "aside_chased", { date: entry.decidedOn ? day(entry.decidedOn) : "—" });
       case "accepted": return t("aside_accepted", { document: documents(entry) });
       default: return t("aside_covered", { document: documents(entry) });
     }

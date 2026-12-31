@@ -54,11 +54,12 @@ export async function sendSupplierFollowUp({ prisma, tenantId, actor, row, draft
   const idempotency = createHash('sha256').update(JSON.stringify([key, email.to, email.subject, email.body])).digest('hex')
   const sent = await sentToday(prisma, tenantId, { now, today, timeZone })
   const repeat = sent.find((entry) => entry.metadata?.idempotency === idempotency)
-  // The supplier has it, so an item opened again since is chased again.
-  const markChased = () => repository.decide(tenantId, actor.user.id, row, { ...parseDecision({ option: 'chased' }, { kind: row.kind, today }), note: 'email' }, { now, today }).catch((error) => {
+  // It was sent already, so an item opened again since is chased again. A
+  // message kept in the local outbox is never recorded as emailed.
+  const markChased = (provider) => repository.decide(tenantId, actor.user.id, row, { ...parseDecision({ option: 'chased' }, { kind: row.kind, today }), note: provider === 'outbox' ? 'email_outbox' : 'email' }, { now, today }).catch((error) => {
     if (error?.code !== 'DECISION_ALREADY_MADE') throw error
   })
-  if (repeat) await markChased()
+  if (repeat) await markChased(repeat.metadata.provider)
   if (repeat) return { repeated: true, provider: repeat.metadata.provider, messageId: repeat.metadata.messageId, outbox: repeat.metadata.provider === 'outbox' }
   const live = await repository.findLive(tenantId, key)
   if (live && live.state !== 'open') throw fail(409, 'DECISION_ALREADY_MADE', 'Someone has already decided on this. Reload Today to see who.')
@@ -79,6 +80,6 @@ export async function sendSupplierFollowUp({ prisma, tenantId, actor, row, draft
     metadata: { to: email.to, recipientOnRecord: content.recipientOnRecord, replyTo: replyTo || null, subject: email.subject, body: email.body, provider, messageId: result?.messageId || null, idempotency, decisionItemId: live?.id || null },
   } })
   // The item is chased now; a decision someone took in the meantime stands.
-  await markChased()
+  await markChased(provider)
   return { repeated: false, provider, messageId: result?.messageId || null, outbox: provider === 'outbox' }
 }
