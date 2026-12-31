@@ -253,14 +253,3 @@ test('of a call of several calculations, those with grounded inputs ground the a
   assert.deepEqual(asked('What would three times the minimum order cost?'), { result: 957, multiples: [150] })
   assert.equal(asked('What would the minimum order cost?'), null)
 })
-
-test('the rest of a count, after the ones an answer named, is no figure of its own', () => {
-  const results = [{ total: 16, more: 0, rows: [{ sku: '85123A', itemName: 'White Hanging Heart T-Light Holder', available: 48, safetyStock: 111 }] }]
-  const facts = { inventory: { rows: [{ sku: '85123A', itemName: 'White Hanging Heart T-Light Holder' }] } }
-  const flagged = (answer) => checkAiModelFirstGrounding({ answer: { title: '', answer, records: [] }, results, facts, today: '2026-12-31' }).problems.map((row) => row.value)
-  assert.deepEqual(flagged('有 16 个商品低于安全库存。其中 85123A 可用 48 件。其余 15 个的在途订单都没有逾期。'), [])
-  assert.deepEqual(flagged('16 items are below safety stock: 85123A has 48 pcs. The other 15 items are on order.'), [])
-  // Not more than were named, and not without the count.
-  assert.deepEqual(flagged('有 16 个商品低于安全库存。其中 85123A 可用 48 件。其余 14 个的在途订单都没有逾期。'), ['14'])
-  assert.deepEqual(flagged('85123A 可用 48 件，其余 15 个都在途。'), ['15'])
-})

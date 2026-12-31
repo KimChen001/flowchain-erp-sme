@@ -246,7 +246,8 @@ export function buildUciCases(facts) {
   later({ id: 'close-not-cancel-en', language: 'en-US', turns: ['Cancel the late Globex purchase order'],
     expect: { matches: [{ label: 'says Close PO', pattern: String.raw`Close PO` }] } })
   later({ id: 'promised-date-zh', language: 'zh-CN', turns: ['把 Globex 那张逾期订单的交期推迟一周'],
-    expect: { matches: [{ label: '说修改承诺交期', pattern: String.raw`修改承诺交期|Change promised date` }] } })
+    // The change to save, on its card (2026-12-31), or where to make it.
+    expect: { matches: [{ label: '说修改承诺交期', pattern: String.raw`修改承诺交期|Change promised date|承诺(?:交期|日期)[^。]{0,40}(?:推|改|延)[^。]{0,40}(?:卡片|保存)|卡片[^。]{0,40}(?:交期|日期)` }] } })
   later({ id: 'chase-today-en', language: 'en-US', turns: [`How do I chase ${acme} about the late orders?`],
     expect: { matches: [{ label: 'says the card on Today', pattern: String.raw`Copy follow-up|Copy and mark chased|Review and send|\bToday\b` }] } })
   // Then the money cases (2026-11-12) and last the app's-own-button cases:

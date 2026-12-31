@@ -7,7 +7,7 @@ import { createScriptedModelClient } from './ai-assistant-v2-model/scripted.mjs'
 import { createChatCompletionsModelClient } from './ai-assistant-v2-model/chat-completions.mjs'
 import { AssistantModelError } from './ai-assistant-v2-model/model-error.mjs'
 import { aiSkillText } from './ai-skill-copy.mjs'
-import { ASSISTANT_V2_LIMITS, ASSISTANT_V2_SYSTEM, answerAssistantV2 } from './ai-assistant-v2.mjs'
+import { ASSISTANT_V2_LIMITS, ASSISTANT_V2_SYSTEM, aiFormEstimate, answerAssistantV2 } from './ai-assistant-v2.mjs'
 import { AI_ASSISTANT_V2_UI_TOOLS } from './ai-assistant-v2-ui-tools.mjs'
 import { AI_ASSISTANT_V2_TOOLS } from './ai-assistant-v2-data-tools.mjs'
 import { AI_READ_TOOLS } from './ai-read-tools.mjs'
@@ -1481,6 +1481,13 @@ test('text sending the user to a page for a step they asked for gets one more ro
   }
 })
 
+// 2026-12-31: an answer added a form's lines up itself.
+test('a form\'s total is what its ticked lines come to, and there is none when a price or the currency is open', () => {
+  const line = (value, unitPrice, currency = 'GBP', checked = true) => ({ checked, suggestedQuantity: { value }, estimatedUnitPrice: { value: unitPrice, currency } })
+  assert.deepEqual(aiFormEstimate({ lines: [line(120, 0.55), line(3, 1.1)], suggested: [line(500, 9, 'GBP', false)] }), { estimatedTotal: 69.3, currency: 'GBP' })
+  for (const lines of [[], [line(10, 1, 'GBP', false)], [line(10, null)], [line(10, 1), line(10, 1, 'USD')], [line(10, 1, null)]]) assert.equal(aiFormEstimate({ lines }), null)
+})
+
 // 2026-11-11: the text said 78 pcs while the form held 60. The model reads
 // back each line as the form shows it.
 test('a shown form tells the model each line\'s quantity, where it came from and whether it is ticked', async () => {
@@ -1494,6 +1501,8 @@ test('a shown form tells the model each line\'s quantity, where it came from and
   const shown = JSON.parse(results.map((block) => (typeof block.content === 'string' ? block.content : block.content.map((part) => part.text).join(''))).join(''))
   assert.deepEqual(shown.lines, [...form.lines, ...form.suggested].map((row) => ({ sku: row.item.sku, quantity: row.suggestedQuantity.value, source: row.suggestedQuantity.source, supplier: row.supplier?.name ?? null, ticked: row.checked })))
   assert.deepEqual(shown.lines[0], { sku: 'LDM-001', quantity: 30, source: 'user_named', supplier: form.lines[0].supplier.name, ticked: false })
+  // No line is ticked, so there is no total to say.
+  assert.equal(shown.tickedTotal, undefined)
   assert.ok(shown.lines[0].supplier)
 })
 
@@ -1710,7 +1719,7 @@ test('a note of the user\'s step in a record card backs "you approved PR-001"; w
 })
 
 test('the prompt offers the record card for the steps it takes, and keeps every other step in the app', () => {
-  assert.match(ASSISTANT_V2_SYSTEM, /with a card from offer_record_actions: submit a draft purchase request for approval, approve or reject a submitted one, turn an approved one into a purchase order, approve a purchase order or mark it issued, submit, match or approve a supplier invoice and review its differences, submit, approve or issue a customer invoice, confirm, reserve \(锁库存\) or ship a sales order, open an RFQ, record its quotes, award it and order from it\./)
+  assert.match(ASSISTANT_V2_SYSTEM, /with a card from offer_record_actions: submit a draft purchase request for approval, approve or reject a submitted one, turn an approved one into a purchase order, approve a purchase order or mark it issued, submit, match or approve a supplier invoice and review its differences, submit, approve or issue a customer invoice, confirm, reserve \(预留, 锁库存\) or ship a sales order, open an RFQ, record its quotes, award it and order from it\./)
   assert.match(ASSISTANT_V2_SYSTEM, /When the user asks for one of these, or an answer leads to one as the next step \("PR-0231 is approved and ready to order"\), read the record with a data tool, then call offer_record_actions/)
   assert.match(ASSISTANT_V2_SYSTEM, /An RFQ's invitation is copied from its card for the user to send/)
   assert.match(ASSISTANT_V2_SYSTEM, /Paying, sending or emailing, cancelling, withdrawing, deleting and every other step: explain that the user does it themselves in the app/)

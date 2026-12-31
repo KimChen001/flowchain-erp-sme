@@ -567,11 +567,6 @@ function workedOut(figure, operands) {
   return false
 }
 
-// The rest of a count the answer gave, after the ones it named ("16 items …
-// 85123A … 其余 15 个"; 2026-12-31).
-const REST_BEFORE = /(?:其余|剩下|剩余|另外|其他)(?:的|还有)?\s*$|\b(?:the other|the remaining|the rest,?|another)\s*$/i
-const restOf = (before, value, operands, named) => REST_BEFORE.test(before) && named > 0 && operands.some((row) => Number.isInteger(row.value) && row.value > value && row.value - value <= named)
-
 // The item names the records give each SKU: the facts' stock rows and every
 // result row holding a SKU and a name.
 function itemNamesBySku(facts, results) {
@@ -990,7 +985,6 @@ export function checkAiModelFirstGrounding({ answer, results = [], refs = [], qu
       // 前 10 位; 2026-11-11 on Flash: the 10 was flagged).
       || (kind === 'plain' && !decimals && factor === 1 && value >= 2 && TOP_BEFORE.test(rest.slice(Math.max(0, at - 16), at)) && listSizesOf(results).has(value))
       // A step of the answer's own numbered list ("steps 1 and 2", 第 2 步).
-      || (kind === 'plain' && !decimals && factor === 1 && value >= 1 && restOf(rest.slice(Math.max(0, at - 16), at), value, operands, new Set(listed.filter((row) => row.at < at).map((row) => row.key)).size))
       || (kind === 'plain' && !decimals && factor === 1 && value >= 1 && value <= listItems && (STEP_BEFORE.test(rest.slice(Math.max(0, at - 24), at)) || /^\s*步/.test(rest.slice(at + num.length, at + num.length + 3))))
     const figure = { label: match[0].trim(), value, tolerance, kind, decimals, group: kind === 'money' ? `money:${(currencies || []).join('/')}` : kind }
     if (read) operands.push(figure)
