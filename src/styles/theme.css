@@ -510,10 +510,10 @@ th { text-wrap-style: balance; }
 /* Every line has the same step, so it is words until the line is pointed at. */
 .fc-stock-line .fc-task-act > a { background: transparent; }
 @container (min-width: 540px) {
-  .fc-task-line.fc-stock-line { grid-template-columns: 18px minmax(0, 1fr) 148px auto 32px; grid-template-areas: "dot text bar act more" ". due bar act more"; row-gap: 0; }
+  .fc-task-line.fc-stock-line { grid-template-columns: 18px minmax(0, 1fr) 164px auto 32px; grid-template-areas: "dot text bar act more" ". due bar act more"; row-gap: 0; }
 }
 @container (min-width: 820px) {
-  .fc-task-line.fc-stock-line { grid-template-columns: 18px minmax(0, 1fr) 168px 92px auto 32px; grid-template-areas: "dot text bar due act more"; }
+  .fc-task-line.fc-stock-line { grid-template-columns: 18px minmax(0, 1fr) 184px 92px auto 32px; grid-template-areas: "dot text bar due act more"; }
 }
 /* A supplier's figures, one to a line (supplierPerformance.tsx): a rate has a
    thin bar where there is room, and what is behind a figure opens under it. */

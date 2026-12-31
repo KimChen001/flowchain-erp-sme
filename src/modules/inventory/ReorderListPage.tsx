@@ -405,8 +405,9 @@ function PositionBar({ row, t }: { row: ReorderRow; t: Copy }) {
         </motion.div>
         <span className="absolute -top-[3px] h-3 w-0.5 rounded-full" style={{ left: `calc(${mark}% - ${mark > 50 ? 2 : 0}px)`, background: "#475569" }} />
       </div>
-      <div className="mt-0.5 truncate text-[11px] leading-[14px] tabular-nums" style={{ color: A.sub }}>
-        {[t("onHandNow", { value: withUnit(row.onHand, row.unit, t.language) }), row.incoming > 0 ? t("onOrderNow", { value: formatQuantity(row.incoming) }) : ""].filter(Boolean).join(" · ")}
+      <div className="mt-0.5 text-[11px] leading-[14px] tabular-nums" style={{ color: A.sub }}>
+        <span className="whitespace-nowrap">{t("onHandNow", { value: withUnit(row.onHand, row.unit, t.language) })}{row.incoming > 0 && " ·"}</span>
+        {row.incoming > 0 && <> <span className="whitespace-nowrap">{t("onOrderNow", { value: formatQuantity(row.incoming) })}</span></>}
       </div>
     </div>
   );
@@ -826,7 +827,7 @@ export default function ReorderListPage() {
                         >
                           <input type="checkbox" className="fc-stock-tick" checked={selected.has(row.itemId)} onChange={(event) => toggle([row.itemId], event.target.checked)} aria-label={t("selectRow", { sku: row.sku })} data-testid={`reorder-select-${row.sku}`} />
                           <div className="fc-task-text">
-                            <div className="truncate text-[13px] font-semibold leading-5" title={row.itemName}>{row.itemName || row.sku}</div>
+                            <div className="line-clamp-2 text-[13px] font-semibold leading-5 max-sm:line-clamp-none" title={row.itemName}>{row.itemName || row.sku}</div>
                             <div className="truncate text-[12px] leading-[18px]" style={{ color: A.sub }}>{row.sku}{supplier ? ` · ${supplier.name}` : ""}</div>
                             {row.flags.length > 0 && (
                               <ul className={`mt-0.5 space-y-0.5 ${small}`} data-testid="reorder-flags">
