@@ -26,3 +26,10 @@ test('the list searches every item, and gives no single quantity for several', (
   assert.match(page, /under=\{row\.items \? \[tr\("severalItems"\)/)
   assert.match(page, /\[tr\("quantity"\)\]: row\.items \? "" : /)
 })
+
+test("an open RFQ that closes within the week says how many days are left, a passed one how late it is", () => {
+  const list = readFileSync(new URL("../../src/modules/procurement/RfqListPage.tsx", import.meta.url), "utf8");
+  assert.match(list, /if \(!dueSoon\(row\)\) return "";/);
+  assert.match(list, /daysBetween\(today, String\(row\.dueDate\)\.slice\(0, 10\)\)/);
+  assert.match(list, /data-testid="rfq-days-left"/);
+});
