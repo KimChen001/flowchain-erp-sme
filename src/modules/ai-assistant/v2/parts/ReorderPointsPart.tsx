@@ -152,7 +152,8 @@ export function ReorderPointsPart({ props, language, onNavigate, receipt = null,
                   style={{ border: `1px solid ${A.gray4}`, background: A.white, color: A.label }}
                 />
                 {unit ? <span>{unit}</span> : null}
-                {row.suggested !== null ? <span data-testid="ai-v2-reorder-point-suggested" className="whitespace-nowrap">{copy.t("ai.v2.point.suggested", { value: copy.number(row.suggested) })}</span> : null}
+                {/* Said once the field holds another number; until then the field says it. */}
+                {row.suggested !== null && positive(state.text) !== row.suggested ? <span data-testid="ai-v2-reorder-point-suggested" className="whitespace-nowrap">{copy.t("ai.v2.point.suggested", { value: copy.number(row.suggested) })}</span> : null}
               </div>
             )}
             {row.orderUpTo && (done ? done.to : positive(state.text) ?? 0) >= row.orderUpTo ? <p data-testid="ai-v2-reorder-point-level" className="text-[12px]" style={{ color: toneStyle("warning").color }}>{copy.t("ai.v2.point.level", { level: quantity(row.orderUpTo, unit) })}</p> : null}

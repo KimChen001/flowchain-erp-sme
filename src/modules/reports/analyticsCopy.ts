@@ -30,7 +30,7 @@ const chinese: Record<string, string> = {
   'Ranking size': '排行榜显示数量', 'Move up': '上移', 'Move down': '下移', 'Restore default layout': '恢复默认布局',
   'Current filtered scope': '当前筛选范围', 'Calculation': '口径说明', 'Date field': '时间字段', 'Version': '版本',
   'Dashboard filtered': '已筛选当前看板', 'Filter removed': '已取消筛选', 'Kept after refresh': '刷新页面后仍会保留', 'Keep at least one chart visible': '至少保留一个可见图表',
-  'Name this view': '保存当前视图名称', 'View saved': '视图已保存', 'Could not save view': '保存视图失败', 'Please try again': '请重试',
+  'View name': '视图名称', 'View saved': '视图已保存', 'Could not save view': '保存视图失败', 'Please try again': '请重试',
   'Workbook exported': '看板工作簿已导出', 'Could not export workbook': '导出失败',
   'Single currency': '单一币种', 'Filtered currency': '已筛选币种', 'Currency code': '币种代码', 'Currency name': '币种显示名称',
   'Currency aggregation': '币种汇总状态', 'FX converted': '是否已汇率折算', 'Yes': '是', 'No': '否',
@@ -185,7 +185,7 @@ const chinese: Record<string, string> = {
   // Visual cards, insights and date ranges.
   'Ask about this': '问问这项数据',
   'Chart options': '图表选项', 'Enlarge': '放大查看', 'Show data': '查看数据', 'Show chart': '查看图表', 'Download image': '下载图片', 'Download CSV': '下载 CSV',
-  'Select a row to filter the dashboard.': '点击行可筛选当前看板。', 'Select an item to open it.': '点击物料可打开它。', 'Chart image downloaded': '图表图片已下载', 'Chart data downloaded': '图表数据已下载', 'Could not download the chart': '图表下载失败',
+  'Chart image downloaded': '图表图片已下载', 'Chart data downloaded': '图表数据已下载', 'Could not download the chart': '图表下载失败',
   'Select the chart to filter this dashboard': '点击图形可筛选当前看板', 'View business details': '查看业务明细',
   'Monthly trend': '月度趋势',
   'Other': '其他',

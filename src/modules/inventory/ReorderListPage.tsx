@@ -325,9 +325,11 @@ function SuggestedReorderPoint({ row, forecast, t, canSet, followsRule, onSet }:
   const differs = (value: number | null) => value !== null && value > 0 && value !== row.reorderPoint;
   const why = t("suggestionWhy", { days: suggestion.coverDays ?? 0 });
   const detail = t("suggestionDetail", { lead: suggestion.leadTimeDays ?? 0, review: suggestion.reviewDays, days: suggestion.coverDays ?? 0, windows: suggestion.windowCount, rank: suggestion.rank, history: suggestion.historyDays });
+  // One that is already the recorded point is not said again.
+  const same = suggestion.suggestedReorderPoint === row.reorderPoint;
   return (
     <>
-      <div
+      {!same && <div
         className={`whitespace-nowrap text-[12px] leading-[18px] ${suggestion.recordedBelow ? "font-semibold" : "font-medium"}`}
         style={{ color: suggestion.recordedBelow ? A.orange : A.sub }}
         data-testid="reorder-suggestion"
@@ -335,8 +337,8 @@ function SuggestedReorderPoint({ row, forecast, t, canSet, followsRule, onSet }:
       >
         {t("suggested", { value: withUnit(suggestion.suggestedReorderPoint, row.unit, t.language) })}
         {suggestion.recordedBelow && <span className="sr-only" data-testid="reorder-below-suggestion">{` (${t("belowSuggestion")})`}</span>}
-      </div>
-      {!followsRule && <div className={small} style={{ color: A.sub }}>{why}</div>}
+      </div>}
+      {!same && !followsRule && <div className={small} style={{ color: A.sub }}>{why}</div>}
       {forecast && modelValue !== null && (
         <div
           className="whitespace-nowrap text-[12px] font-medium leading-[18px]"
@@ -394,13 +396,20 @@ function SetReorderPointDialog({ row, forecast, t, onClose, onSaved }: { row: Re
   const suggestion = row.reorderPointSuggestion as Suggestion;
   const modelValue = forecastValue(forecast);
   const [value, setValue] = useState(String(suggestion.suggestedReorderPoint ?? ""));
-  // With a model forecast the person picks which suggestion fills the field (or types another number).
-  const choices = modelValue === null || suggestion.suggestedReorderPoint === null
-    ? []
-    : [
-        { key: "dialogUseSuggested" as const, amount: suggestion.suggestedReorderPoint, testId: "reorder-set-point-use-suggested" },
-        { key: "dialogUseForecast" as const, amount: modelValue, testId: "reorder-set-point-use-forecast" },
-      ];
+  // Picking a figure fills the field; another number can be typed over it.
+  // How each is worked out is on hover, and the assistant explains it.
+  const choices = [
+    ...(suggestion.suggestedReorderPoint === null ? [] : [{
+      name: t("dialogSuggested"), amount: suggestion.suggestedReorderPoint, testId: "reorder-set-point-use-suggested",
+      under: t("dialogBasis", { days: suggestion.coverDays ?? 0, history: suggestion.historyDays }),
+      title: t("suggestionDetail", { lead: suggestion.leadTimeDays ?? 0, review: suggestion.reviewDays, days: suggestion.coverDays ?? 0, windows: suggestion.windowCount, rank: suggestion.rank, history: suggestion.historyDays }),
+    }]),
+    ...(forecast && modelValue !== null ? [{
+      name: t("dialogForecast"), amount: modelValue, testId: "reorder-set-point-use-forecast",
+      under: t("dialogBasis", { days: forecast.coverDays ?? 0, history: (forecast.coverDays ?? 0) * forecast.periods }),
+      title: t("forecastTooltip", { days: forecast.coverDays ?? 0, periods: forecast.periods }),
+    }] : []),
+  ];
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const save = async () => {
@@ -431,41 +440,39 @@ function SetReorderPointDialog({ row, forecast, t, onClose, onSaved }: { row: Re
       footer={
         <>
           <button type="button" onClick={onClose} className={listButtonClass.outline}>{t("dialogCancel")}</button>
-          <button type="button" onClick={save} disabled={saving} data-testid="reorder-set-point-confirm" className={listButtonClass.primary}>
+          <button type="button" onClick={save} disabled={saving || Number(value) === row.reorderPoint} data-testid="reorder-set-point-confirm" className={listButtonClass.primary}>
             {saving ? t("dialogSaving") : t("dialogConfirm")}
           </button>
         </>
       }
     >
-      <div className="space-y-3 text-xs leading-5" data-testid="reorder-set-point-dialog">
-        <p>{row.reorderPoint > 0 ? t("dialogCurrent", { value: withUnit(row.reorderPoint, row.unit, t.language) }) : t("dialogCurrentNone")}</p>
-        <p>{t("dialogSuggested", { value: withUnit(suggestion.suggestedReorderPoint, row.unit, t.language), days: suggestion.coverDays ?? 0, lead: suggestion.leadTimeDays ?? 0, review: suggestion.reviewDays, history: suggestion.historyDays })}</p>
-        {forecast && modelValue !== null && (
-          <p data-testid="reorder-set-point-forecast">{t("dialogForecast", { value: withUnit(modelValue, row.unit, t.language), days: forecast.coverDays ?? 0, periods: forecast.periods })}</p>
-        )}
-        {choices.length > 0 && (
-          <div className="flex flex-wrap gap-2">
-            {choices.map((choice) => (
-              <button
-                key={choice.key}
-                type="button"
-                onClick={() => setValue(String(choice.amount))}
-                aria-pressed={value === String(choice.amount)}
-                data-testid={choice.testId}
-                className="rounded-md border px-2.5 py-1 text-xs font-medium"
-                style={{ borderColor: value === String(choice.amount) ? A.blue : A.border, color: value === String(choice.amount) ? A.blue : undefined }}
-              >
-                {t(choice.key, { value: withUnit(choice.amount, row.unit, t.language) })}
-              </button>
-            ))}
-          </div>
-        )}
+      <div className="space-y-4" data-testid="reorder-set-point-dialog">
+        <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border" style={{ borderColor: A.border }}>
+          <li className="flex items-center justify-between gap-4 px-3.5 py-2.5 text-[13px]">
+            <span style={{ color: A.sub }}>{t("dialogCurrent")}</span>
+            <span className="tabular-nums" style={{ color: A.sub }}>{row.reorderPoint > 0 ? withUnit(row.reorderPoint, row.unit, t.language) : t("dialogCurrentNone")}</span>
+          </li>
+          {choices.map((choice) => {
+            const chosen = value.trim() !== "" && Number(value) === choice.amount;
+            return (
+              <li key={choice.testId}>
+                <button type="button" title={choice.title} aria-pressed={chosen} data-testid={choice.testId} onClick={() => { setValue(String(choice.amount)); setError(""); }}
+                  className={`flex w-full items-center justify-between gap-4 px-3.5 py-2.5 text-left text-[13px] outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${chosen ? "bg-blue-50" : "hover:bg-slate-50"}`}>
+                  <span className="min-w-0">
+                    <span className="block font-medium" style={{ color: A.label }}>{choice.name}</span>
+                    <span className="block text-xs" style={{ color: A.sub }}>{choice.under}</span>
+                  </span>
+                  <span className="shrink-0 text-base font-semibold tabular-nums transition-colors duration-200" style={{ color: chosen ? A.blue : A.label }}>{withUnit(choice.amount, row.unit, t.language)}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
         <label className="block">
-          <span className="font-semibold">{t("dialogField", { unit: unitLabel(row.unit, t.language) })}</span>
-          <input type="number" min="0" step="any" value={value} onChange={(event) => setValue(event.target.value)} className="mt-1" style={inputStyle} data-testid="reorder-set-point-value" />
+          <span className="text-[13px] font-medium">{t("dialogField", { unit: unitLabel(row.unit, t.language) })}</span>
+          <input type="number" min="0" step="any" value={value} onChange={(event) => setValue(event.target.value)} className="mt-1.5" style={inputStyle} data-testid="reorder-set-point-value" />
         </label>
-        <p style={{ color: A.sub }}>{t("dialogNote")}</p>
-        {error && <p role="alert" style={{ color: A.red }}>{error}</p>}
+        {error && <p role="alert" className="text-xs" style={{ color: A.red }}>{error}</p>}
       </div>
     </Modal>
   );

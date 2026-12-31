@@ -1074,7 +1074,11 @@ test('the reorder point card shows the recorded and suggested values with one Sa
   const one = client.pointCard({ props: pointProps(), language: 'en-US' })
   assert.match(one, /Now 285</)
   assert.match(one, /data-testid="ai-v2-reorder-point-value"[^>]*aria-label="New reorder point of LDM-001 \(pcs\)"[^>]*value="310"/)
-  assert.match(one, /data-testid="ai-v2-reorder-point-suggested"[^>]*>Suggested 310</)
+  // The field starts at the suggestion, which is then not said beside it; with
+  // another number in the field it is.
+  assert.doesNotMatch(one, /ai-v2-reorder-point-suggested/)
+  const typed = client.pointCard({ props: pointProps([pointRow({ value: 400 })]), language: 'en-US' })
+  assert.match(typed, /data-testid="ai-v2-reorder-point-suggested"[^>]*>Suggested 310</)
   assert.match(one, /data-testid="ai-v2-reorder-points-save"[^>]*>Save reorder point</)
   assert.doesNotMatch(one, /type="checkbox"/)
   // Several items: each with its own tick, one Save for all that would change.
@@ -1082,7 +1086,7 @@ test('the reorder point card shows the recorded and suggested values with one Sa
   const many = client.pointCard({ props: two, language: 'en-US' })
   assert.equal(count(many, /type="checkbox"/g), 2)
   assert.match(many, /Not set</)
-  const zh = client.pointCard({ props: pointProps(), language: 'zh-CN' })
+  const zh = client.pointCard({ props: pointProps([pointRow({ value: 400 })]), language: 'zh-CN' })
   assert.match(zh, /当前 285</)
   assert.match(zh, /建议 310</)
   assert.match(zh, />保存再订货点</)
