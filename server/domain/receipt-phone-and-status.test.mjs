@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { receiptPromisedDay } from './receiving-workbench-query-service.mjs'
 
 // The receipt form and the receipt page on a phone, and what a posted
 // receipt says about itself. The browser specs check the rendered pages.
@@ -66,4 +67,20 @@ test('the receipt page shows the rejection reason, turns its lines into cards on
   assert.ok(at('receiving-submit-draft') < at('receiving-print-sheet'))
   assert.ok(at('{operation === "post" && actionButton}') < at('receiving-print-sheet'))
   assert.match(page, /data-testid="receiving-ready-note"/)
+})
+
+test('a receipt is held against the earliest promised day of the order lines on it', () => {
+  const po = {
+    expectedDate: new Date('2026-12-20T12:00:00Z'),
+    lines: [
+      { id: 'a', metadata: { promisedDate: '2026-12-18' } },
+      { id: 'b', metadata: null },
+      { id: 'c', metadata: { promisedDate: '2026-12-01' } },
+    ],
+  }
+  const receipt = (...ids) => ({ lines: ids.map((id) => ({ purchaseOrderLineId: id })) })
+  assert.equal(receiptPromisedDay(receipt('a', 'b'), po), '2026-12-18')
+  // A line without its own day has the order's; one not on the receipt does not count.
+  assert.equal(receiptPromisedDay(receipt('b'), po), '2026-12-20')
+  assert.equal(receiptPromisedDay(receipt('b'), { ...po, expectedDate: null }), null)
 })

@@ -9,7 +9,7 @@ import { refusalText } from "../../lib/refusalText";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { A, Card, FoldCard, FoldList, Modal, useConfirm } from "../../components/ui";
-import { OverviewFieldGrid } from "../../components/document/DocumentShell";
+import { OverviewFieldGrid, type OverviewField } from "../../components/document/DocumentShell";
 import { RowMenu, StatusChip, listButtonClass, rowMenuItemClass, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { tableBodyTextClass, listTableCardsRef, tableScrollClass, tdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { createSecureClientMutationId } from "../../lib/client-id";
@@ -23,6 +23,8 @@ import { ReturnAction } from "../../components/business/ReturnAction";
 import PrintLayoutEditor from "../print-layout/PrintLayoutEditor";
 import { adaptReceivingDetailSheet } from "../print-layout/printDataAdapters";
 import { formatCalendarDay, formatDecimal, formatInstantDay } from "../business-documents/documentFormat";
+import { instantDayInTimeZone } from "../../lib/format";
+import { daysBetween } from "../procurement/workQueue";
 import { DocumentNumber } from "../../lib/documentNumbers";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
@@ -31,7 +33,7 @@ import { ItemCell } from "../../components/business/ItemCell";
 
 type Capability = { enabled?: boolean; maturity?: string };
 type Detail = {
-  receivingDocument: { id: string; documentNumber: string; workflowStatus: string; postingStatus: string; qualityStatus: string; version: number; arrivedAt?: string | null; postedAt?: string | null; postedById?: string | null; reversedAt?: string | null; reversedById?: string | null; reversalReason?: string | null; receiver?: string | null; supplier?: { name?: string }; warehouse?: { id?: string; name?: string; code?: string } | null; importedHistory?: boolean };
+  receivingDocument: { id: string; documentNumber: string; workflowStatus: string; postingStatus: string; qualityStatus: string; version: number; arrivedAt?: string | null; promisedDay?: string | null; postedAt?: string | null; postedById?: string | null; reversedAt?: string | null; reversedById?: string | null; reversalReason?: string | null; receiver?: string | null; supplier?: { name?: string }; warehouse?: { id?: string; name?: string; code?: string } | null; importedHistory?: boolean };
   // number: the order's document number (shown); id: its internal id (links).
   purchaseOrder: { id: string; number?: string; workflowStatus: string; fulfillmentStatus: string };
   lines: Array<{ id: string; poLineId: string; sku: string; itemName: string; orderedQuantity: string; previouslyReceivedQuantity: string; documentAcceptedQuantity: string; currentlyAppliedQuantity: string; acceptedQuantity: string; rejectedQuantity: string; rejectionReason?: string | null; remainingReceivableQuantity: string; unit?: string; warehouse?: { id?: string; name?: string; code?: string } | null; location?: string; lotSerialCapability: { postingAvailable: boolean; message: string } }>;
@@ -132,13 +134,13 @@ const MOVEMENT_COPY: Record<string, Pair> = {
 
 // Receipt audit actions; {doc} is the receipt number.
 const AUDIT_COPY: Record<string, Pair> = {
-  receiving_draft_created: ["Receipt draft {doc} created", "收货草稿 {doc} 已创建"],
-  receiving_draft_revised: ["Receipt draft {doc} revised", "收货草稿 {doc} 已修改"],
+  receiving_draft_created: ["Receipt draft created", "收货草稿已创建"],
+  receiving_draft_revised: ["Receipt draft revised", "收货草稿已修改"],
   // "Submitted", as the form's Save and submit button says: posting is its own step.
-  receiving_submitted: ["Receipt {doc} submitted", "收货单 {doc} 已提交"],
-  receiving_cancelled: ["Receipt {doc} cancelled", "收货单 {doc} 已取消"],
-  receiving_posted: ["Receipt {doc} posted to inventory", "收货单 {doc} 已过账入库"],
-  receiving_reversed: ["Receipt {doc} reversed", "收货单 {doc} 已冲销"],
+  receiving_submitted: ["Receipt submitted", "收货单已提交"],
+  receiving_cancelled: ["Receipt cancelled", "收货单已取消"],
+  receiving_posted: ["Receipt posted to inventory", "收货单已过账入库"],
+  receiving_reversed: ["Receipt reversed", "收货单已冲销"],
 };
 
 // The receipt page's cards, drawn as Card draws them (rounded-xl, the light
@@ -368,7 +370,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   // does not know keeps the server's label.
   const eventLabel = (event: TimelineEvent) => {
     const data = record(event.data);
-    if (event.event === "receiving_created") return say(`Receipt ${documentNumber} created`, `收货单 ${documentNumber} 已创建`);
+    if (event.event === "receiving_created") return say("Receipt created", "收货单已创建");
     if (event.event === "inventory_movement_created") {
       const [kind, sku, quantity, ...rest] = event.label.split(" · ");
       const pair = MOVEMENT_COPY[kind];
@@ -386,7 +388,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     if (event.event === "purchase_order_workflow_changed") return say(`PO status: ${statusText(text(data.before))} → ${statusText(text(data.after))}`, `采购订单状态：${statusText(text(data.before))} → ${statusText(text(data.after))}`);
     if (event.event === "purchase_order_fulfillment_changed") return say(`PO fulfillment: ${statusText(text(data.before))} → ${statusText(text(data.after))}`, `订单履约：${statusText(text(data.before))} → ${statusText(text(data.after))}`);
     if (event.type === "audit" && AUDIT_COPY[event.event]) {
-      const summary = sayPair(AUDIT_COPY[event.event]).replace("{doc}", documentNumber);
+      const summary = sayPair(AUDIT_COPY[event.event]);
       const recordedReason = text(data.reason).trim();
       return recordedReason ? `${summary}${say(": ", "：")}${recordedReason}` : summary;
     }
@@ -438,35 +440,47 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   // U-17): the posting status once posted or reversed, else the workflow,
   // which says "Draft" or "Ready to post".
   const headerStatus = settled ? grn.postingStatus : grn.workflowStatus;
-  const facts: Array<[string, React.ReactNode]> = [
-    [say("PO fulfillment", "订单履约"), statusText(detail.purchaseOrder.fulfillmentStatus)],
-    [say("Warehouse", "仓库"), grn.warehouse?.name || (grn.importedHistory ? "—" : unavailable)],
-    [say("Receiver", "收货人"), grn.receiver || "—"],
-    [say("Accepted", "合格"), qty(detail.postingSummary.acceptedQuantity)],
-    ...(/[1-9]/.test(String(detail.postingSummary.rejectedQuantity ?? "")) ? [[say("Rejected", "拒收"), qty(detail.postingSummary.rejectedQuantity)]] as Array<[string, React.ReactNode]> : []),
-    // An imported receipt has the day it arrived, and no time or posting of its own.
-    ...(grn.importedHistory ? [[say("Received on", "收货日期"), grn.arrivedAt ? formatCalendarDay(String(grn.arrivedAt).slice(0, 10), locale) : "—"]] as Array<[string, React.ReactNode]> : [[say("Arrived", "到货时间"), stamp(grn.arrivedAt)],
-    [grn.postingStatus === "reversed" ? say("Reversed", "冲销时间") : say("Posted", "过账时间"), stamp(grn.reversedAt || grn.postedAt)]] as Array<[string, React.ReactNode]>),
-  ];
-  const reconciliationEntries = reconciliation?.entries || [];
-  const allBalancesMatch = reconciliation?.status === "matched" && reconciliationEntries.length > 0 && reconciliationEntries.every((entry) => entry.status === "matched");
-  // The lines' warehouse column shows only when a line is stored somewhere
-  // other than the receipt's warehouse, which the header already names.
-  const warehouseKey = (warehouse?: { id?: string; name?: string; code?: string } | null) => warehouse ? warehouse.id || warehouse.code || warehouse.name || "" : "";
-  const showLineWarehouse = detail.lines.some((line) => warehouseKey(line.warehouse) !== warehouseKey(grn.warehouse));
   // Columns that would hold the same nothing on every line are left out:
-  // received before, rejected, and a posted quantity equal to the accepted one.
+  // received before, rejected, nothing left open, and a posted quantity equal
+  // to the accepted one.
   const some = (value: unknown) => /[1-9]/.test(String(value ?? ""));
   const showBefore = detail.lines.some((line) => some(line.previouslyReceivedQuantity));
   const showRejected = detail.lines.some((line) => some(line.rejectedQuantity));
   const showPosted = grn.postingStatus === "posted" && detail.lines.some((line) => Number(line.currentlyAppliedQuantity || 0) !== Number(line.documentAcceptedQuantity || 0));
+  const showOpen = detail.lines.some((line) => some(line.remainingReceivableQuantity));
+  // The lines' warehouse column shows only when a line is stored somewhere
+  // other than the receipt's warehouse, which the header already names. One
+  // location for every line stands beside that warehouse, not on each line.
+  const warehouseKey = (warehouse?: { id?: string; name?: string; code?: string } | null) => warehouse ? warehouse.id || warehouse.code || warehouse.name || "" : "";
+  const showLineWarehouse = detail.lines.some((line) => warehouseKey(line.warehouse) !== warehouseKey(grn.warehouse));
+  const locations = [...new Set(detail.lines.map((line) => (line.location || "").trim()))];
+  const oneLocation = !showLineWarehouse && grn.warehouse?.name && locations.length === 1 ? locations[0] : "";
+  const showLocation = !oneLocation && locations.some(Boolean);
+  // An imported receipt has the day it arrived, and no time or posting of its own.
+  const arrivedDay = grn.importedHistory ? String(grn.arrivedAt || "").slice(0, 10) : instantDayInTimeZone(grn.arrivedAt, timezone);
+  const arrived = grn.importedHistory ? (arrivedDay ? formatCalendarDay(arrivedDay, locale) : "") : arrivedDay ? stamp(grn.arrivedAt) : "";
+  const daysLate = arrivedDay && grn.promisedDay ? Math.max(0, daysBetween(grn.promisedDay, arrivedDay)) : 0;
+  const settledAt = grn.importedHistory || !(grn.reversedAt || grn.postedAt) ? "" : stamp(grn.reversedAt || grn.postedAt);
+  // What the lines say is not added up here, and the posting time is left out
+  // when it is the time the goods arrived.
+  const facts: OverviewField[] = [
+    { label: say("Warehouse", "仓库"), value: grn.warehouse?.name ? [grn.warehouse.name, oneLocation].filter(Boolean).join(" / ") : grn.importedHistory ? "—" : unavailable, testId: "receipt-warehouse" },
+    { label: say("Receiver", "收货人"), value: grn.receiver || "—" },
+    ...(arrived || !settledAt ? [{
+      label: grn.importedHistory ? say("Received on", "收货日期") : say("Arrived", "到货时间"), value: arrived || "—", testId: "receipt-arrived",
+      helper: daysLate > 0 ? <span className="font-medium text-red-700" data-testid="receipt-late">{say(daysLate === 1 ? "1 day late" : `${daysLate} days late`, `逾期 ${daysLate} 天`)}</span> : undefined,
+    }] : []),
+    ...(settledAt && (grn.postingStatus === "reversed" || settledAt !== arrived) ? [{ label: grn.postingStatus === "reversed" ? say("Reversed", "冲销时间") : say("Posted", "过账时间"), value: settledAt, testId: "receipt-settled" }] : []),
+  ];
+  const reconciliationEntries = reconciliation?.entries || [];
+  const allBalancesMatch = reconciliation?.status === "matched" && reconciliationEntries.length > 0 && reconciliationEntries.every((entry) => entry.status === "matched");
   // A posted receipt counts only the receipts posted before it, and what was
   // still open right after it; one not posted (or reversed) shows everything
   // posted so far and what is open now (receiptLineProgress on the server).
   const lineColumns: Array<[string, boolean]> = [
     [say("Item", "物料"), false], [say("Ordered", "订购"), true], ...(showBefore ? [[say("Received before", "此前已收"), true] as [string, boolean]] : []),
     [say("Accepted", "本单合格"), true], ...(showPosted ? [[say("Posted qty", "已过账数量"), true] as [string, boolean]] : []), ...(showRejected ? [[say("Rejected", "拒收"), true] as [string, boolean]] : []),
-    [grn.postingStatus === "posted" ? say("Open after", "本单后未收") : say("Open", "未收"), true], ...(showLineWarehouse ? [[say("Warehouse", "仓库"), false] as [string, boolean]] : []), [say("Location", "库位"), false],
+    ...(showOpen ? [[grn.postingStatus === "posted" ? say("Open after", "本单后未收") : say("Open", "未收"), true] as [string, boolean]] : []), ...(showLineWarehouse ? [[say("Warehouse", "仓库"), false] as [string, boolean]] : []), ...(showLocation ? [[say("Location", "库位"), false] as [string, boolean]] : []),
   ];
   // One imported with its order moved no stock, and one not posted has not
   // yet: neither has a balance to check.
@@ -528,13 +542,13 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700" role="alert" title={errorCode}>{error}</div>}
     <section className={`${CARD} fc-record-head p-5`} style={cardStyle}>
       <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{grn.documentNumber}</h1><StatusChip label={statusText(headerStatus)} tone={statusToneOf(headerStatus)} testId="receipt-status" />{!hasButton && menu && <span className="ml-auto">{menu}</span>}</div>
-      <p className="mt-1 text-xs" style={{ color: A.sub }}>{grn.supplier?.name || say("Unknown supplier", "未知供应商")} · {say("Purchase order", "采购订单")} <a className="font-semibold text-blue-600 hover:underline" href={`/app/procurement/orders/${encodeURIComponent(detail.purchaseOrder.id)}`}><DocumentNumber type="purchase_order" id={detail.purchaseOrder.id} number={detail.purchaseOrder.number} /></a></p>
+      <p className="mt-1 text-xs" style={{ color: A.sub }}>{grn.supplier?.name || say("Unknown supplier", "未知供应商")} · <span className="inline-block">{say("Purchase order", "采购订单")} <a className="whitespace-nowrap font-semibold text-blue-600 hover:underline" href={`/app/procurement/orders/${encodeURIComponent(detail.purchaseOrder.id)}`}><DocumentNumber type="purchase_order" id={detail.purchaseOrder.id} number={detail.purchaseOrder.number} /></a>{detail.purchaseOrder.fulfillmentStatus !== "not_received" && <span className="whitespace-nowrap" data-testid="receipt-order-fulfillment"> · {statusText(detail.purchaseOrder.fulfillmentStatus)}</span>}</span></p>
       {hasButton && <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2" data-testid="receiving-actions">{buttons}{menu}</div>}
       {detail.availableActions.canSubmit && <p className={NOTE}>{draftCopy("draftNote")}</p>}
       {operation === "post" && canOfferAction && capability?.enabled && !detail.availableActions.canSubmit && <p className={NOTE} data-testid="receiving-ready-note">{draftCopy("readyNote")}</p>}
       {grn.importedHistory && <p className={NOTE} data-testid="receiving-imported-note">{say("Imported with its purchase order: received before this workspace started, so it adds nothing to stock.", "随采购订单导入：这批货在启用本工作区之前已收，不增加库存。")}</p>}
       {!capability?.enabled && <p className={NOTE}>{say("Read-only. Receipt posting is turned off for this workspace; an administrator can turn it on.", "只读。当前工作区未开启收货过账，可由管理员开启。")}</p>}
-      <OverviewFieldGrid className="mt-5" fields={facts.map(([label, value]) => ({ label, value }))} />
+      <OverviewFieldGrid className="mt-5" fields={facts} testId="receipt-facts" />
     </section>
 
     <section className={`overflow-hidden ${CARD}`} style={cardStyle}>
@@ -553,9 +567,9 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
             {qty(line.rejectedQuantity)}
             {line.rejectionReason && /[1-9]/.test(line.rejectedQuantity || "") ? <div className="ml-auto mt-0.5 max-w-[240px] whitespace-normal text-xs font-normal max-sm:ml-0" style={{ color: A.sub }} data-testid="receiving-line-rejection-reason">{say("Reason: ", "原因：")}{line.rejectionReason}</div> : null}
           </td>}
-          <td className={tdNumericRightClass}>{qty(line.remainingReceivableQuantity)}</td>
+          {showOpen && <td className={tdNumericRightClass}>{qty(line.remainingReceivableQuantity)}</td>}
           {showLineWarehouse && <td className={`${tdClass} min-w-[140px]`}>{line.warehouse?.name || line.warehouse?.code || unavailable}</td>}
-          <td className={tdNowrapClass}>{line.location || "—"}</td>
+          {showLocation && <td className={tdNowrapClass}>{line.location || "—"}</td>}
         </tr>)}</tbody>
       </table></div>
     </section>

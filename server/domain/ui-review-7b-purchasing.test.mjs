@@ -141,8 +141,9 @@ test('finding 8: posting, submitting and issuing say what was done, by number, a
   assert.match(receipt, /toast\.success\(message, \{ action: \{ label: draftCopy\("receiveRest"\), onClick: \(\) => navigate\(receiveRestPath\(next\)\) \} \}\)/)
   assert.match(receipt, /data-testid="receiving-receive-rest"/)
   assert.match(receipt, /next\.purchaseOrder\.fulfillmentStatus === "partially_received"/)
-  // The timeline says submitted, as the form's Save and submit does.
-  assert.match(receipt, /receiving_submitted: \["Receipt \{doc\} submitted", "收货单 \{doc\} 已提交"\]/)
+  // The timeline says submitted, as the form's Save and submit does; the
+  // number is the page's name.
+  assert.match(receipt, /receiving_submitted: \["Receipt submitted", "收货单已提交"\]/)
   assert.doesNotMatch(receipt, /已提交过账"/)
   assert.match(form, /doneSubmit: \["Submitted \{doc\}", "已提交 \{doc\}"\]/)
 })

@@ -10,10 +10,20 @@ test('receiving workbench exposes explicit loading, capability, conflict, post, 
   }
 })
 
-test('receiving workbench keeps the detail page compact: totals among the facts, no repeated warehouse, matched reconciliation folded', () => {
-  // The totals are facts of the header, without a second posting status.
-  assert.match(source, /\[say\("Accepted", "合格"\), qty\(detail\.postingSummary\.acceptedQuantity\)\]/)
+test('receiving workbench keeps the detail page compact: no totals above the lines, no repeated warehouse, matched reconciliation folded', () => {
+  // The lines say what was accepted and rejected; the header adds up nothing
+  // and has no second posting status.
+  assert.doesNotMatch(source, /detail\.postingSummary/)
   assert.doesNotMatch(source, /"Posting status"/)
+  // The posting time shows only when it is not the time the goods arrived.
+  assert.match(source, /settledAt && \(grn\.postingStatus === "reversed" \|\| settledAt !== arrived\)/)
+  // Goods that came after the promised day say so under the day they came.
+  assert.match(source, /daysBetween\(grn\.promisedDay, arrivedDay\)/)
+  assert.match(source, /data-testid="receipt-late"/)
+  // One location for every line stands in the header, and a column of zeros
+  // left open is not drawn.
+  assert.match(source, /const showLocation = !oneLocation && locations\.some\(Boolean\);/)
+  assert.match(source, /const showOpen = detail\.lines\.some\(\(line\) => some\(line\.remainingReceivableQuantity\)\);/)
   // The lines' warehouse column shows only when a line differs from the receipt's warehouse.
   assert.match(source, /\.\.\.\(showLineWarehouse \? \[\[say\("Warehouse", "仓库"\), false\]/)
   // Every balance matching is one line that opens, closed at first, and the

@@ -463,6 +463,21 @@ test("reserve, delivery draft and post shipment read in English with warehouse n
   await expect(page.getByTestId("shipment-status")).toContainText("Posted");
   await expect(page.getByTestId("shipment-date")).toContainText("Posted");
   await expect(page.getByTestId("shipment-workbench")).not.toContainText("Reversed —");
+  // Goods that left after the promised day say so under the day they left.
+  await expect(page.getByTestId("shipment-late")).toHaveCount(0);
+  const lateShipment = "**/api/sales/shipments/*/workbench";
+  await page.route(lateShipment, async (route) => {
+    const response = await route.fetch();
+    const detail = await response.json();
+    detail.shipment.postedAt = "2026-12-10T12:00:00.000Z";
+    detail.salesOrder.promisedDate = "2026-12-07T12:00:00.000Z";
+    await route.fulfill({ response, json: detail });
+  });
+  await page.reload();
+  await expect(page.getByTestId("shipment-late")).toHaveText("3 days late");
+  await page.unroute(lateShipment);
+  await page.reload();
+  await expect(page.getByTestId("shipment-late")).toHaveCount(0);
   // Reversing is an undo: a red line of the menu, never the main action.
   await expect(page.getByTestId("open-reverse")).toBeHidden();
   await page.getByTestId("shipment-more").locator("summary").click();

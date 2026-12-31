@@ -21,10 +21,13 @@ test('a 40-line receive sheet prints every line across pages', async ({ page, re
     const detail = await response.json()
     const line = detail.lines[0]
     detail.lines = Array.from({ length: 40 }, (_, index) => ({ ...line, id: `${line.id}-print-${index + 1}`, sku: sku(index + 1), itemName: `Printed line ${index + 1}` }))
+    // Promised two days before the goods came.
+    Object.assign(detail.receivingDocument, { arrivedAt: '2026-12-10T12:00:00.000Z', promisedDay: '2026-12-08' })
     await route.fulfill({ response, json: detail })
   })
 
   await page.goto('/app/procurement/receiving/browser-grn')
+  await expect(page.getByTestId('receipt-late')).toHaveText('2 days late')
   await receiptMenuAction(page, 'receiving-print-sheet')
   const editor = page.getByTestId('print-layout-editor')
   await expect(editor).toContainText(sku(40))
@@ -120,7 +123,7 @@ test('receiving workbench posts and reverses through real PostgreSQL APIs', asyn
   await expect(page.getByTestId('receiving-workbench')).toBeVisible()
   await expect(page.getByText('Reversed', { exact: true }).first()).toBeVisible()
   // Its one line names what was last done, not the last stock line written.
-  await expect(page.getByTestId('receiving-evidence')).toContainText(/Receipt GRN-BROWSER-001 reversed/)
+  await expect(page.getByTestId('receiving-evidence')).toContainText('Receipt reversed')
   await page.getByTestId('receiving-evidence-toggle').click()
   await expect(page.getByText(/Receipt reversal/)).toBeVisible()
 
