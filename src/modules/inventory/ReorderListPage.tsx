@@ -225,72 +225,90 @@ const adoptable = (row: ReorderRow) => {
   return value !== null && value > 0 && value !== row.reorderPoint;
 };
 
-// Confirm, then set each selected item's reorder point to its suggestion,
-// one item update after another (PATCH /api/master-data/items/:id, versioned
-// and audited), as the single "Set reorder point" does (#263: nothing changes
-// before the person confirms). A recorded order-up-to level the new point
-// reaches is said, since the list then assumes a level (design audit C3).
+// How far the suggestion is from the recorded point, as a share of it; null
+// when none is recorded.
+const pointChange = (row: ReorderRow) => (row.reorderPoint > 0 ? ((row.reorderPointSuggestion?.suggestedReorderPoint as number) - row.reorderPoint) / row.reorderPoint : null);
+
+// Confirm, then set each ticked item's reorder point to its suggestion, one
+// item update after another (PATCH /api/master-data/items/:id, versioned and
+// audited), as the single "Set reorder point" does (#263: nothing changes
+// before the person confirms). The largest changes come first, since those are
+// the ones to look at, and any row can be left out. What could not be set
+// stays, with its reason, to be tried again. A recorded order-up-to level the
+// new point reaches is said, since the list then assumes a level (design audit C3).
 function AdoptSuggestionsDialog({ rows, t, onClose, onDone }: { rows: ReorderRow[]; t: Copy; onClose: () => void; onDone: (count: number) => void }) {
-  const [done, setDone] = useState<number | null>(null);
-  const [failures, setFailures] = useState<{ sku: string; message: string }[]>([]);
-  const running = done !== null && done < rows.length;
+  const { locale } = useI18n();
+  const [left, setLeft] = useState(() => [...rows].sort((a, b) => Math.abs(pointChange(b) ?? 0) - Math.abs(pointChange(a) ?? 0)));
+  const [skipped, setSkipped] = useState<Set<string>>(new Set());
+  const [failures, setFailures] = useState<Record<string, string>>({});
+  const [progress, setProgress] = useState<number | null>(null);
+  const running = progress !== null;
+  const chosen = left.filter((row) => !skipped.has(row.itemId));
+  const percent = (share: number) => new Intl.NumberFormat(locale || "en-US", { style: "percent", maximumFractionDigits: 0, signDisplay: "exceptZero" }).format(share);
   const save = async () => {
-    const failed: { sku: string; message: string }[] = [];
-    let saved = 0;
-    for (const [index, row] of rows.entries()) {
-      setDone(index);
+    const failed: Record<string, string> = {};
+    setFailures({});
+    for (const [index, row] of chosen.entries()) {
+      setProgress(index + 1);
       const value = row.reorderPointSuggestion?.suggestedReorderPoint as number;
       try {
         const path = `/api/master-data/items/${encodeURIComponent(row.itemId)}`;
         const { item } = await apiJson<{ item: { version?: number } }>(path);
         await apiJson(path, { method: "PATCH", body: JSON.stringify({ reorderPoint: value, baseUnit: row.unit, expectedVersion: item?.version ?? 1 }) });
-        saved += 1;
       } catch (cause) {
-        failed.push({ sku: row.sku, message: apiErrorText(cause, t.language, ["Could not be saved.", "保存失败。"]) });
+        failed[row.itemId] = apiErrorText(cause, t.language, ["Could not be saved.", "保存失败。"]);
       }
     }
-    setDone(rows.length);
+    setProgress(null);
+    const saved = chosen.filter((row) => !failed[row.itemId]);
+    if (saved.length) onDone(saved.length);
+    if (saved.length === chosen.length) { onClose(); return; }
     setFailures(failed);
-    if (!failed.length) onDone(saved);
-    else if (saved) onDone(saved);
+    setLeft(left.filter((row) => !saved.includes(row)));
   };
   return (
     <Modal
       open
       onClose={running ? () => {} : onClose}
-      width={520}
-      title={t.count("adoptTitle", rows.length)}
+      width={560}
+      title={t("adoptTitle")}
       footer={
         <>
-          <button type="button" onClick={onClose} disabled={running} className={listButtonClass.outline}>{failures.length ? t("close") : t("dialogCancel")}</button>
-          {!failures.length && (
-            <button type="button" onClick={save} disabled={running} data-testid="reorder-adopt-confirm" className={listButtonClass.primary}>
-              {running ? t("adoptProgress", { done: (done ?? 0) + 1, n: rows.length }) : t.count("adoptConfirm", rows.length)}
-            </button>
-          )}
+          <button type="button" onClick={onClose} disabled={running} className={listButtonClass.outline}>{t("dialogCancel")}</button>
+          <button type="button" onClick={save} disabled={running || !chosen.length} data-testid="reorder-adopt-confirm" className={`${listButtonClass.primary} tabular-nums`}>
+            {running ? t("adoptProgress", { done: progress, n: chosen.length }) : t.count("adoptConfirm", chosen.length)}
+          </button>
         </>
       }
     >
-      <div className="space-y-3 text-xs leading-5" data-testid="reorder-adopt-dialog">
-        <p>{t("adoptIntro")}</p>
-        <ul className="max-h-64 space-y-1 overflow-y-auto" data-testid="reorder-adopt-rows">
-          {rows.map((row) => {
+      <div data-testid="reorder-adopt-dialog">
+        <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border" style={{ borderColor: A.border }} data-testid="reorder-adopt-rows">
+          {left.map((row) => {
             const value = row.reorderPointSuggestion?.suggestedReorderPoint as number;
             const level = row.orderUpTo?.source === "recorded" ? row.orderUpTo.level : null;
+            const change = pointChange(row);
+            const on = !skipped.has(row.itemId);
+            const failure = failures[row.itemId];
             return (
               <li key={row.itemId} data-testid={`reorder-adopt-row-${row.sku}`}>
-                <span className="font-semibold">{t("adoptRow", { sku: row.sku, current: withUnit(row.reorderPoint, row.unit, t.language), suggested: withUnit(value, row.unit, t.language) })}</span>
-                {level !== null && level <= value && <div style={{ color: A.orange }} data-testid={`reorder-adopt-level-${row.sku}`}>{t("adoptLevelNote", { level: withUnit(level, row.unit, t.language) })}</div>}
+                <label className="flex cursor-pointer items-center gap-3 px-3.5 py-2.5 text-[13px] transition-colors duration-200 hover:bg-slate-50">
+                  <input type="checkbox" className="shrink-0" checked={on} disabled={running} aria-label={t("adoptInclude", { sku: row.sku })}
+                    onChange={() => setSkipped((current) => { const next = new Set(current); if (!next.delete(row.itemId)) next.add(row.itemId); return next; })} />
+                  <span className={`min-w-0 flex-1 transition-opacity duration-200 ${on ? "" : "opacity-50"}`}>
+                    <span className="block truncate font-medium" style={{ color: A.label }} title={row.itemName}>{row.itemName || row.sku}</span>
+                    <span className="block text-xs" style={{ color: A.sub }}>{row.sku}</span>
+                    {level !== null && level <= value && <span className="block text-xs" style={{ color: A.orange }} data-testid={`reorder-adopt-level-${row.sku}`}>{t("adoptLevelNote", { level: withUnit(level, row.unit, t.language) })}</span>}
+                    {failure && <span role="alert" className="block text-xs" style={{ color: A.red }} data-testid={`reorder-adopt-failure-${row.sku}`}>{failure}</span>}
+                  </span>
+                  <span className={`shrink-0 text-right tabular-nums transition-opacity duration-200 ${on ? "" : "opacity-50"}`}>
+                    <span className="block" style={{ color: A.sub }}>{change === null ? t("dialogCurrentNone") : formatQuantity(row.reorderPoint)} → <span className="font-semibold" style={{ color: A.label }}>{withUnit(value, row.unit, t.language)}</span></span>
+                    {change !== null && <span className="block text-xs" style={{ color: A.sub }}>{percent(change)}</span>}
+                  </span>
+                </label>
               </li>
             );
           })}
         </ul>
-        {failures.length > 0 && (
-          <div role="alert" style={{ color: A.red }} data-testid="reorder-adopt-failures">
-            <p>{t.count("adoptFailures", failures.length)}</p>
-            <ul>{failures.map((failure) => <li key={failure.sku}>{failure.sku}: {failure.message}</li>)}</ul>
-          </div>
-        )}
       </div>
     </Modal>
   );
@@ -941,7 +959,6 @@ export default function ReorderListPage() {
           onClose={() => setAdopting(null)}
           onDone={(count) => {
             setSaved(t.count("adoptedNotice", count));
-            if (count === adopting.length) setAdopting(null);
             load();
           }}
         />

@@ -57,3 +57,18 @@ test('orange marks what is due now and what was left out of the count, and nothi
   // Fifty lines with the same step: words, a button once the line is pointed at.
   assert.match(theme, /\.fc-stock-line \.fc-task-act > a \{ background: transparent; \}/)
 })
+
+// The dialog once listed bare codes ("22151: 483 pcs → 67 pcs") in list order,
+// all or nothing, and what failed could only be closed.
+test('adopting suggestions names each item, puts the largest change first and lets a row be left out', () => {
+  const dialog = page.slice(page.indexOf('function AdoptSuggestionsDialog('), page.indexOf('\n}\n', page.indexOf('function AdoptSuggestionsDialog(')))
+  assert.match(dialog, /\.sort\(\(a, b\) => Math\.abs\(pointChange\(b\) \?\? 0\) - Math\.abs\(pointChange\(a\) \?\? 0\)\)/)
+  assert.match(dialog, /\{row\.itemName \|\| row\.sku\}/)
+  assert.match(dialog, /type="checkbox"/)
+  assert.match(dialog, /disabled=\{running \|\| !chosen\.length\}/)
+  // What could not be set stays in the list, with its reason beside it.
+  assert.match(dialog, /setLeft\(left\.filter\(\(row\) => !saved\.includes\(row\)\)\)/)
+  assert.match(dialog, /reorder-adopt-failure-/)
+  // The rows say what changes; no paragraph explains it.
+  assert.doesNotMatch(dialog, /<p[ >]|adoptIntro/)
+})

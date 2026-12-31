@@ -539,7 +539,7 @@ from the return instead (section 6).
 - **TimesFM.** When the workspace runs the local forecast service, a **TimesFM {value}** line under the suggestion gives the same quantity forecast by TimesFM 2.5, an open time-series model run on the same computer, from up to two years of shipments. The set dialog then has it as a second figure to pick. Without the service there is no TimesFM line.
 - **Several rows at once.** Tick rows (or the rows on a page):
   - **Create one purchase request ({n} lines)** opens one prefilled request with a line per row, up to 50 lines.
-  - **Adopt suggested reorder points ({n})** lists each change, then sets each item's reorder point to its suggestion (never the TimesFM figure) as audited item updates.
+  - **Adopt suggested reorder points ({n})** lists each change with the largest first; untick any to leave out. It then sets each item's reorder point to its suggestion (never the TimesFM figure) as audited item updates.
 - **Ordering.** Nothing is ordered automatically: **Create purchase request** opens a prefilled request to check and submit.
 
 **Returns** (**Inventory › Returns**; also **Purchasing › Supplier returns** and
