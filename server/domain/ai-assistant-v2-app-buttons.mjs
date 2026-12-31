@@ -24,8 +24,8 @@ export const ASSISTANT_APP_BUTTONS = Object.freeze([
     // Drawn only once the three dots beside the main button are opened, so an
     // answer has to say so.
     inMenu: [['Change order', '修改订单'], ['Cancel PO', '取消采购订单'], ['Close PO', '关闭采购订单']] },
-  { where: 'the receiving form', buttons: [['Save draft', '保存草稿'], ['Save and submit', '保存并提交'], ['Save and post', '保存并过账']] },
-  { where: 'a decision card on Today', buttons: [['Review and create the request', '核对并创建申请'], ['Copy follow-up', '复制催货信息'], ['Review and send', '核对并发送'], ['Create the purchase orders', '生成采购订单'], ['Open the request', '打开申请'], ['Copy message', '复制给供应商的信息'], ['Open the invoice', '打开发票'], ['Check the receipt', '核对收货'], ['Not now', '以后再说'], ['Not needed', '不需要'], ['Reopen', '重新打开']] },
+  { where: 'the receiving form', buttons: [['Save and post', '保存并过账'], ['Save and submit', '保存并提交']] },
+  { where: 'a decision card on Today', buttons: [['Review and create the request', '核对并创建申请'], ['Copy follow-up', '复制催货信息'], ['Review and send', '核对并发送'], ['Create the purchase orders', '生成采购订单'], ['Open the request', '打开申请'], ['Copy message', '复制给供应商的信息'], ['Open the invoice', '打开发票'], ['Check the receipt', '核对收货']] },
   // The three-way match on a supplier invoice's page: Match (Match again once
   // it held the invoice), and each held difference approved, rejected or, for
   // a quantity, accepted at the received quantity (design audit B2).
@@ -71,6 +71,12 @@ const NAMED = [
   new RegExp(String.raw`(?:点击|点一下|按下|(?<=^|[再并请就先后以接你和或、，,\s])点)\s*${QUOTED}`, 'gu'),
   new RegExp(String.raw`${QUOTED}\s*(?:button|按钮|操作)`, 'giu'),
 ]
+
+// Plain labels these places also draw that the prompt leaves out: an answer
+// may still name them. What the fixed prompt gains, a follow-up question loses
+// in earlier turns (ai-assistant-v2-gateway.test.mjs).
+const UNLISTED = [['Save draft', '保存草稿'], ['Not now', '以后再说'], ['Not needed', '不需要'], ['Reopen', '重新打开']]
+for (const label of UNLISTED.flat()) KNOWN.add(normal(label))
 
 // The button names in a text that the app does not have, each once, as
 // written.
