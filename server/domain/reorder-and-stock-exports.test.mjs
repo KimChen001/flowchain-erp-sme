@@ -13,11 +13,11 @@ test('the reorder list exports the rows its search and supplier filter show, wit
   // rows is the filtered, ranked list (search and supplier), not the page drawn.
   assert.match(page, /const rows = useMemo\(\(\) => \{\s*const all = list\?\.rows \|\| \[\];/)
   assert.match(page, /<span data-testid="reorder-list-export"><ExportButton onClick=\{exportRows\} \/><\/span>/)
-  for (const column of ['colOrderBy', 'exportDaysLeft', 'orderNow', 'exportSku', 'colItem', 'exportUnit', 'colOnHand', 'colReserved', 'colIncoming', 'colRequested', 'colBackorders', 'colPosition', 'colReorderPoint', 'colDemand', 'colShortfall', 'exportSuggested', 'colSupplier']) {
+  for (const column of ['colOrderBy', 'exportDaysLeft', 'orderNow', 'exportSku', 'colItem', 'exportUnit', 'exportStockDays', 'colOnHand', 'colReserved', 'colIncoming', 'colRequested', 'colBackorders', 'colPosition', 'colReorderPoint', 'colDemand', 'colShortfall', 'exportSuggested', 'colSupplier']) {
     assert.ok(page.includes(`[t("${column}")]:`), column)
   }
   const copy = read('src/modules/inventory/reorderListCopy.ts')
-  for (const [key, english, chinese] of [['exportUnit', 'Unit', '单位'], ['exportSuggested', 'Suggested order quantity', '建议订货量'], ['exportDaysLeft', 'Days until order-by date', '距下单日天数']]) {
+  for (const [key, english, chinese] of [['exportUnit', 'Unit', '单位'], ['exportSuggested', 'Suggested order quantity', '建议订货量'], ['exportDaysLeft', 'Days until order-by date', '距下单日天数'], ['exportStockDays', 'Days of stock', '还能卖的天数']]) {
     assert.ok(copy.includes(`${key}: "${english}",`), key)
     assert.ok(copy.includes(`${key}: "${chinese}",`), key)
   }

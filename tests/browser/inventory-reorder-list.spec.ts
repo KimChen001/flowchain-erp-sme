@@ -96,9 +96,10 @@ test("the reorder list ranks by order-by date and prints every input, in English
   await expect(page.getByTestId("reorder-group-now")).toHaveText("Order now1");
   await expect(page.getByTestId("reorder-group-later")).toHaveText("Order later2");
   await expect(c.getByTestId("reorder-order-by")).toHaveCount(0);
-  // The bar reads the position against the reorder point.
-  await expect(c.getByTestId("reorder-position")).toContainText("5 pcs");
-  await expect(c.getByTestId("reorder-position")).toContainText("15 pcs short");
+  // How long the stock lasts, and what is on hand; the bar's title reads the
+  // position against the reorder point.
+  await expect(c.getByTestId("reorder-days-of-stock")).toHaveText("Too few sales to say");
+  await expect(c.getByTestId("reorder-position")).toContainText("5 pcs on hand");
   await expect(c.getByTestId("reorder-position")).toHaveAttribute("title", "Stock position 5 pcs, reorder point 20 pcs");
   await expect(page.getByTestId("reorder-list-count")).toHaveText("3 items");
   // One line each: a row without notes stays under 64 px. Its figures are not drawn until it is opened.
@@ -112,7 +113,8 @@ test("the reorder list ranks by order-by date and prints every input, in English
   const a = page.getByTestId("reorder-row-RL-A");
   await expect(a.getByTestId("reorder-order-by")).toContainText("Nov 11, 2026");
   await expect(a.getByTestId("reorder-order-by")).toContainText("in 37 days");
-  await expect(a.getByTestId("reorder-position")).toContainText("30 pcs above");
+  // 100 free at 0.8 a day; the 30 on their way are not in the days.
+  await expect(a.getByTestId("reorder-days-of-stock")).toHaveText("125 days of stock");
   // The line itself opens the row, and the one opened before closes.
   await a.getByText("Valve", { exact: true }).click();
   await expect(a.getByTestId("reorder-stock")).toBeVisible();
@@ -138,7 +140,7 @@ test("the reorder list ranks by order-by date and prints every input, in English
   await expect(d.getByTestId("reorder-flags")).toContainText("Purchase unit differs (CASE); enter the quantity in the stock unit");
   // A late line in the list's own year reads without the year.
   await expect(d.getByTestId("reorder-flags")).toContainText("Counts PO-0038, was due Oct 1");
-  await expect(d).toContainText("405 pcs");
+  await expect(d).toContainText("400 pcs on hand · 5 on order");
   // The suggested reorder point beside the recorded one: 9 on 8 days in a
   // row, 10 days' lead time + 7 = 17-day stretches, the 75th of 90 holds 45.
   // The row follows the rule above the table, so why it is 45 is in the
@@ -452,7 +454,8 @@ test("the reorder list is available in Chinese and says when nothing needs order
   // The workspace locale here is zh-CN, so the day reads in Chinese; units
   // show their Chinese label.
   await expect(page.getByTestId("reorder-row-RL-D").getByTestId("reorder-flags")).toContainText("已计入 PO-0038，应于 10月1日 到货，已逾期");
-  await expect(page.getByTestId("reorder-row-RL-C").getByTestId("reorder-position")).toContainText("缺 15 件");
+  await expect(page.getByTestId("reorder-row-RL-C").getByTestId("reorder-days-of-stock")).toHaveText("销量太少，算不出天数");
+  await expect(page.getByTestId("reorder-row-RL-C").getByTestId("reorder-position")).toContainText("在手 5 件");
   await openRow(page, "RL-A");
   await expect(page.getByTestId("reorder-row-RL-A").getByTestId("reorder-suggestion")).toContainText("建议 45 件");
   await expect(page.getByTestId("reorder-row-RL-A").getByTestId("reorder-suggestion")).toHaveAttribute("title", /^过去每 6 段中有 5 段够用 17 天的需求。提前期 10 天/);

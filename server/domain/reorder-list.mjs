@@ -52,8 +52,14 @@ import { DEFAULT_TENANT_TIMEZONE, instantCalendarDay } from './tenant-calendar-d
 //                    one is recorded there (more than 0), marked as the item's
 //                    (design audit L3-08).
 //
-// Rows rank by order-by day, then SKU. No scores, and quantities are never
-// added across items.
+//   days of stock    whole days the stock free to sell today (on hand less
+//                    reserved) lasts at the daily demand with nothing
+//                    arriving; 0 when none is free, not known without daily
+//                    demand. The position counts orders on their way, late
+//                    ones too, so it can look healthy with an empty shelf.
+//
+// Rows rank by order-by day, then days of stock (the fewest first, not known
+// last), then SKU. No scores, and quantities are never added across items.
 
 export const DEMAND_WINDOW_DAYS = 90
 export const MIN_SHIPMENT_DAYS = 8
@@ -165,6 +171,14 @@ export function orderByDay({ positionUnits, reorderPointUnits, shippedUnits, tod
   if (!shippedUnits) return null
   const days = Math.floor(((positionUnits - reorderPointUnits) * DEMAND_WINDOW_DAYS) / shippedUnits)
   return { orderByDate: addCalendarDays(today, days), orderNow: false, daysUntilOrderBy: days }
+}
+
+// Whole days the stock free to sell lasts at the shipped rate with nothing
+// arriving, worked out as orderByDay does; null when the rate is not known.
+export function daysOfStock({ onHand, reserved, shippedUnits }) {
+  const freeUnits = toUnits(onHand) - toUnits(reserved)
+  if (freeUnits <= 0) return 0
+  return shippedUnits ? Math.floor((freeUnits * DEMAND_WINDOW_DAYS) / shippedUnits) : null
 }
 
 // The (s, S) sizing of one item with a recorded reorder point, shared by the
@@ -333,6 +347,7 @@ function judgeItem({ item, allocation, demand, reorderPoint, stockUnit, today, s
       orderByDate: result.orderByDate,
       orderNow: result.orderNow,
       daysUntilOrderBy: result.daysUntilOrderBy,
+      daysOfStock: daysOfStock({ onHand, reserved, shippedUnits: demand.shippedUnits }),
       onHand,
       reserved,
       incoming: fromUnits(incomingUnits),
@@ -440,7 +455,11 @@ export function buildReorderList({ allocationRows = [], items = [], shipmentLine
     else if (judged.aboveReorderPointWithoutHistory) aboveReorderPointWithoutHistory += 1
   }
   const bySku = (a, b) => a.sku.localeCompare(b.sku, 'en')
-  listed.sort((a, b) => (a.orderByDate < b.orderByDate ? -1 : a.orderByDate > b.orderByDate ? 1 : bySku(a, b)))
+  // Items due the same day (every one to order now is due today): the one that
+  // runs out first comes first.
+  const stockLeft = (row) => row.daysOfStock ?? Infinity
+  const byStockLeft = (a, b) => (stockLeft(a) === stockLeft(b) ? 0 : stockLeft(a) - stockLeft(b))
+  listed.sort((a, b) => (a.orderByDate < b.orderByDate ? -1 : a.orderByDate > b.orderByDate ? 1 : byStockLeft(a, b) || bySku(a, b)))
   notJudged.sort(bySku)
   noReorderPointItems.sort(bySku)
 

@@ -36,16 +36,18 @@ test('an opened row prints every input the date is worked out from', () => {
   for (const id of ['reorder-stock', 'reorder-point', 'reorder-demand', 'reorder-supplier', 'reorder-quantity', '`reorder-class-', '`reorder-order-up-to-', '`reorder-order-minimum-']) assert.ok(facts.includes(id), id)
   assert.match(page, /\[\["colOnHand", row\.onHand\], \["colReserved", row\.reserved\], \["colIncoming", row\.incoming\], \["colRequested", row\.requested \?\? 0\], \["colBackorders", row\.backorders \?\? 0\], \["colPosition", row\.position\]\]/)
   assert.match(facts, /<SuggestedReorderPoint /)
+  assert.match(facts, /key === "colIncoming" && nextDue && .*data-testid="reorder-next-due"/)
 })
 
-test('the bar says in words how far the position is from the reorder point, in both languages', () => {
-  const bar = between('function PositionBar', 'function Fact')
-  for (const key of ['positionOfPoint', 'shortBy', 'aboveBy', 'atPoint']) {
-    assert.ok(bar.includes(`"${key}"`), key)
+test('a line says how long the stock lasts and what is on hand and on order; an opened row how far the position is from the reorder point', () => {
+  const words = between('function stockDaysText', 'function Fact')
+  for (const key of ['stockDays', 'stockUnderOneDay', 'stockNone', 'stockDaysUnknown', 'onHandNow', 'onOrderNow', 'positionOfPoint', 'shortBy', 'aboveBy', 'atPoint']) {
+    assert.ok(words.includes(`"${key}"`), key)
     assert.equal(copy.match(new RegExp(`\\b${key}: "`, 'g'))?.length, 2, key)
   }
+  assert.match(between('<Reveal open={open}>', '</Reveal>'), /data-testid="reorder-from-point"[^>]*>\{fromPoint\(row, t\)\}/)
   // The drawing itself is left out for a screen reader.
-  assert.match(bar, /aria-hidden="true"/)
+  assert.match(between('function PositionBar', 'function Fact'), /aria-hidden="true"/)
 })
 
 test('orange marks what is due now and what was left out of the count, and nothing else on a line', () => {
