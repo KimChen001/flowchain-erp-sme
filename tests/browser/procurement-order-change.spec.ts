@@ -101,7 +101,7 @@ test('an issued order is changed, approved, sent to the supplier and changed aga
   await desk.getByTestId('confirm-dialog-confirm').click()
   await expect(desk.getByText('Marked Rev 1 of PO-202612-0097 as sent')).toBeVisible()
   await expect(desk.getByTestId('po-revision-sent')).toHaveCount(0)
-  await expect(desk.getByTestId('po-next-action')).not.toContainText('Rev 1')
+  await expect(desk.getByTestId('po-next-action')).toHaveCount(0)
 
   // A smaller order needs no approval.
   await page.reload()

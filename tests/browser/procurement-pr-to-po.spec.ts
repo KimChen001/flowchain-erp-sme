@@ -104,10 +104,9 @@ test('a manager takes a purchase request to an issued purchase order in the brow
   expect(po.currency).toBe('USD')
 
   await page.goto(`/app/procurement/orders/${encodeURIComponent(po.id)}`)
-  const issuedField = page.locator('div.min-w-0', { has: page.getByText('Issue date', { exact: true }) }).last()
-  // Not issued yet, so it says so rather than "not recorded".
-  await expect(issuedField).toContainText('Not issued yet')
-  await expect(issuedField).not.toContainText('Issue date not recorded')
+  // Not issued yet, so the step line says so rather than "not recorded".
+  await expect(page.getByTestId('po-progress')).toContainText('Not issued yet')
+  await expect(page.getByText('Issue date not recorded')).toHaveCount(0)
   // The PO's own line is not its own history.
   if (firstAttempt) await expect(page.locator('[data-testid^="po-line-price-history-"]').first()).toContainText('No earlier purchase orders for this item')
   await expect(page.getByTestId('po-action-submit')).toHaveCount(0)
@@ -121,7 +120,8 @@ test('a manager takes a purchase request to an issued purchase order in the brow
   await expect(page.getByTestId('po-action-close')).toHaveText('Close PO')
   await page.keyboard.press('Escape')
   // The issue date in the workspace date format (en-US: "Nov 4, 2026").
-  await expect(issuedField).toContainText(/[A-Z][a-z]{2} \d{1,2}, \d{4}/)
+  await expect(page.getByTestId('po-progress')).not.toContainText('Not issued yet')
+  await expect(page.getByTestId('po-progress')).toContainText(/[A-Z][a-z]{2} \d{1,2}, \d{4}/)
 
   const issued = await api(`/api/procurement/orders/${encodeURIComponent(po.id)}`)
   expect(issued.status).toBe('issued')

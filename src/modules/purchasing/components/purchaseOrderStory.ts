@@ -22,6 +22,7 @@ export type StoryInvoice = {
   payment?: StoryPayment | null;
   // Older records mark a paid invoice with a flag instead of a payable.
   paid?: boolean;
+  dueDate?: string | null;
 };
 
 export type VarianceState = "none" | "open" | "approved" | "rejected";
@@ -85,6 +86,21 @@ export function paymentSummary(invoices: StoryInvoice[], order?: OrderPayment): 
   return { ...summary, state, ordered: order.ordered, notInvoiced: order.notInvoiced };
 }
 
+function isFullyPaid({ status, amount, openAmount }: StoryPayment) {
+  return status === "settled" || (openAmount !== null && openAmount !== undefined && openAmount < CENT && amount !== null && amount !== undefined && amount > 0);
+}
+
+// The day the first unpaid invoice of the order is due, and whether another is
+// due on a later day. Null when nothing is owed or no due date is recorded.
+export function paymentDue(invoices: StoryInvoice[]): { day: string; more: boolean } | null {
+  const days = invoices
+    .filter((invoice) => !isCancelledInvoice(invoice) && !invoice.paid && invoice.payment && !PAYABLE_DONE.has(invoice.payment.status) && !isFullyPaid(invoice.payment))
+    .map((invoice) => String(invoice.dueDate || "").slice(0, 10))
+    .filter(Boolean)
+    .sort();
+  return days.length ? { day: days[0], more: days[days.length - 1] !== days[0] } : null;
+}
+
 function invoicePaymentSummary(invoices: StoryInvoice[]): PaymentSummary {
   const active = invoices.filter((invoice) => !isCancelledInvoice(invoice));
   const approvedUnread = active.filter((invoice) => invoice.workflowStatus === "approved" && invoice.payment === undefined && !invoice.paid);
@@ -112,7 +128,7 @@ function invoicePaymentSummary(invoices: StoryInvoice[]): PaymentSummary {
       paid += amount - openAmount;
       open += openAmount;
     }
-    const fullyPaid = payment.status === "settled" || (openAmount !== null && openAmount !== undefined && openAmount < CENT && amount !== null && amount !== undefined && amount > 0);
+    const fullyPaid = isFullyPaid(payment);
     const somePaid = payment.status === "partially_settled" || fullyPaid || (amount !== null && amount !== undefined && openAmount !== null && openAmount !== undefined && amount - openAmount >= CENT);
     if (!fullyPaid) settled = false;
     if (somePaid) anyPaid = true;
@@ -147,6 +163,19 @@ export function notInvoicedOf(lines: StoryLine[], closed = false): Remaining | n
   return remainingOf(lines, (line) => (closed || line.closed ? line.accepted : line.ordered) - (line.earlier || 0) - line.invoiced);
 }
 
+// What is still to arrive: nothing on a closed line. Null when nothing is.
+export function toReceiveOf(lines: StoryLine[]): Remaining | null {
+  return remainingOf(lines, (line) => (line.closed ? 0 : line.ordered - line.accepted));
+}
+
+// "220 pcs to come", or how many lines when their units differ.
+export function toComeText(remaining: Remaining, words: StoryWords): string {
+  const pick = (pair: [string, string]) => (words.language === "en-US" ? pair[0] : pair[1]);
+  return remaining.quantity === null
+    ? pick([`${words.number(remaining.lines)} lines to come`, `还差 ${words.number(remaining.lines)} 行`])
+    : pick([`${words.quantity(remaining.quantity, remaining.unit)} to come`, `还差 ${words.quantity(remaining.quantity, remaining.unit)}`]);
+}
+
 export type NextAction =
   | { kind: "review_quantity_variance" }
   | { kind: "review_invoice_variance" }
@@ -174,7 +203,7 @@ export function nextOpenAction({ receivable, lines, invoices, invoiceLinesKnown 
   const open = states.filter((entry) => entry.state === "open");
   if (open.length) return open.some((entry) => entry.invoice.quantityVariance) ? { kind: "review_quantity_variance" } : { kind: "review_invoice_variance" };
   if (states.some((entry) => entry.state === "rejected")) return { kind: "variance_rejected" };
-  const toReceive = receivable ? remainingOf(lines, (line) => (line.closed ? 0 : line.ordered - line.accepted)) : null;
+  const toReceive = receivable ? toReceiveOf(lines) : null;
   if (toReceive) return { kind: "receive", started: lines.some((line) => line.accepted > EPSILON), remaining: toReceive };
   const workflow = new Set(active.map((invoice) => invoice.workflowStatus || ""));
   if (workflow.has("draft")) return { kind: "submit_invoice" };
@@ -254,29 +283,21 @@ export function paymentStateLabel(state: PaymentState, language: string) {
   return pairs[state][language === "en-US" ? 0 : 1];
 }
 
-// The amounts under the payment stage. An order not fully invoiced says what
-// is paid of what was ordered and what is not invoiced yet ("£31.50 paid of
-// £46.20 ordered · 40 pcs not invoiced"); brief leaves the not-invoiced part
-// out (the progress steps, where the invoice step already says it) and says
-// "Partly paid" there.
-export function paymentAmountsText(summary: PaymentSummary, words: StoryWords, { brief = false }: { brief?: boolean } = {}): string {
+// The amounts under the payment stage: what is paid and what is still owed.
+// With every invoice paid and part of the order not invoiced yet, what is paid
+// of what was ordered ("£31.50 of £46.20 paid"); the invoice stage beside it
+// says that some is not invoiced.
+export function paymentAmountsText(summary: PaymentSummary, words: StoryWords): string {
   const pick = (pair: [string, string]) => (words.language === "en-US" ? pair[0] : pair[1]);
   if (summary.state === "none" || summary.paid === null || summary.open === null) return "";
   const paid = words.money(summary.paid);
   const open = words.money(summary.open);
-  const left = summary.notInvoiced;
-  const notInvoiced = !left || brief ? ""
-    : left.quantity === null
-      ? pick([` · ${words.number(left.lines)} lines not invoiced`, ` · ${words.number(left.lines)} 行未开票`])
-      : pick([` · ${words.quantity(left.quantity, left.unit)} not invoiced`, ` · ${words.quantity(left.quantity, left.unit)}未开票`]);
   if (summary.state === "paid") return pick([`${paid} paid`, `已付 ${paid}`]);
-  if (summary.state === "outstanding") return `${pick([`${open} outstanding`, `未付 ${open}`])}${notInvoiced}`;
-  // Every invoice paid, part of the order not invoiced: paid of what was
-  // ordered; in brief, the state alone, which fits a phone's progress step.
-  if (left && summary.open < CENT && brief) return paymentStateLabel(summary.state, words.language);
-  if (left && summary.open < CENT && summary.ordered !== null && summary.ordered !== undefined) {
+  if (summary.state === "outstanding") return pick([`${open} outstanding`, `未付 ${open}`]);
+  if (summary.notInvoiced && summary.open < CENT) {
+    if (summary.ordered === null || summary.ordered === undefined) return "";
     const ordered = words.money(summary.ordered);
-    return `${pick([`${paid} paid of ${ordered} ordered`, `已付 ${paid} / 订单 ${ordered}`])}${notInvoiced}`;
+    return pick([`${paid} of ${ordered} paid`, `已付 ${paid} / ${ordered}`]);
   }
-  return `${pick([`${paid} paid · ${open} outstanding`, `已付 ${paid} · 未付 ${open}`])}${notInvoiced}`;
+  return pick([`${paid} paid · ${open} outstanding`, `已付 ${paid} · 未付 ${open}`]);
 }

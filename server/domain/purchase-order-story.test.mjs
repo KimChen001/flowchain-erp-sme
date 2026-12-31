@@ -8,8 +8,11 @@ import {
   nextOpenAction,
   notInvoicedOf,
   paymentAmountsText,
+  paymentDue,
   paymentStateLabel,
   paymentSummary,
+  toComeText,
+  toReceiveOf,
 } from '../../src/modules/purchasing/components/purchaseOrderStory.ts'
 
 // What a purchase order still waits on once the supplier has it (UI review
@@ -81,19 +84,14 @@ test('the order reads paid only once all of it is invoiced and paid (round 7b, f
   assert.equal(partly.state, 'partly_paid')
   assert.equal(paymentStateLabel(partly.state, 'en-US'), 'Partly paid')
   assert.equal(paymentStateLabel(partly.state, 'zh-CN'), '部分付款')
-  assert.equal(paymentAmountsText(partly, words('en-US', '£')), '£31.50 paid of £46.20 ordered · 40 pcs not invoiced')
-  assert.equal(paymentAmountsText(partly, words('zh-CN', '£')), '已付 £31.50 / 订单 £46.20 · 40 件未开票')
-  // The progress steps leave the not-invoiced part to the invoice step and say the state.
-  assert.equal(paymentAmountsText(partly, words('en-US', '£'), { brief: true }), 'Partly paid')
-  assert.equal(paymentAmountsText(partly, words('zh-CN', '£'), { brief: true }), '部分付款')
+  assert.equal(paymentAmountsText(partly, words('en-US', '£')), '£31.50 of £46.20 paid')
+  assert.equal(paymentAmountsText(partly, words('zh-CN', '£')), '已付 £31.50 / £46.20')
   // Amounts hidden: the state alone.
   assert.equal(paymentAmountsText(paymentSummary([{ ...settled, payment: { status: 'settled', amount: null, openAmount: null } }], { ordered: null, notInvoiced: left }), words()), '')
-  // Some of the invoices still open: what is paid, outstanding and not invoiced.
+  // Some of the invoices still open: what is paid and outstanding.
   const open = paymentSummary([invoiceA, invoiceB], { ordered: 98, notInvoiced: notInvoicedOf([line(48, 24, 24)]) })
   assert.equal(open.state, 'partly_paid')
-  assert.equal(paymentAmountsText(open, words()), '$39.20 paid · $9.80 outstanding · 24 pcs not invoiced')
-  // Lines in different units are counted as lines.
-  assert.equal(paymentAmountsText(paymentSummary([settled], { ordered: 46.2, notInvoiced: notInvoicedOf([line(5, 5, 0, 'box'), line(3, 3, 1)]) }), words('en-US', '£')), '£31.50 paid of £46.20 ordered · 2 lines not invoiced')
+  assert.equal(paymentAmountsText(open, words()), '$39.20 paid · $9.80 outstanding')
   // The whole order invoiced and paid: paid.
   const whole = paymentSummary([settled], { ordered: 31.5, notInvoiced: notInvoicedOf([line(75, 75, 75)]) })
   assert.equal(whole.state, 'paid')
@@ -103,6 +101,21 @@ test('the order reads paid only once all of it is invoiced and paid (round 7b, f
   assert.deepEqual(notInvoicedOf([line(110, 70, 70)]), { quantity: 40, unit: 'pcs', lines: 1 })
   // Nothing approved yet: nothing to pay, whatever is not invoiced.
   assert.equal(paymentSummary([{ hasVariance: false, workflowStatus: 'submitted', payment: null }], { ordered: 46.2, notInvoiced: left }).state, 'none')
+})
+
+test('the step line says how much is still to come, and by when to pay', () => {
+  // One unit: a total; different units: how many lines. A closed line is done.
+  assert.equal(toComeText(toReceiveOf([line(330, 110, 110)]), words()), '220 pcs to come')
+  assert.equal(toComeText(toReceiveOf([line(330, 110, 110)]), words('zh-CN', '£')), '还差 220 件')
+  assert.equal(toComeText(toReceiveOf([line(5, 1, 0, 'box'), line(3, 0, 0)]), words()), '2 lines to come')
+  assert.equal(toReceiveOf([{ ...line(24, 10, 0), closed: true }]), null)
+  // The first unpaid invoice's day; paid and cancelled ones do not count.
+  const unpaid = (dueDate, extra = {}) => ({ hasVariance: false, workflowStatus: 'approved', dueDate, payment: { status: 'open', amount: 10, openAmount: 10 }, ...extra })
+  assert.deepEqual(paymentDue([unpaid('2026-12-20T00:00:00.000Z')]), { day: '2026-12-20', more: false })
+  assert.deepEqual(paymentDue([unpaid('2027-01-04'), unpaid('2026-12-20')]), { day: '2026-12-20', more: true })
+  assert.deepEqual(paymentDue([unpaid('2026-12-01', { payment: { status: 'settled', amount: 10, openAmount: 0 } }), unpaid('2026-12-02', { workflowStatus: 'cancelled' }), unpaid('2026-12-20')]), { day: '2026-12-20', more: false })
+  assert.equal(paymentDue([unpaid(null)]), null)
+  assert.equal(paymentDue([{ hasVariance: false, workflowStatus: 'submitted', dueDate: '2026-12-20', payment: null }]), null)
 })
 
 test('the next action follows what is left, in the order the work happens', () => {

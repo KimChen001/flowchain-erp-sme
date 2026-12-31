@@ -40,8 +40,10 @@ test('an order line says only what is its own', () => {
   assert.match(change, /comparison\.status === "compared" && Number\(comparison\.percent\) === 0\)\) return null/)
   // What can be done to one line is behind its dots.
   assert.match(read('src/modules/purchasing/components/PurchaseOrderLineClose.tsx'), /<RowMenu [\s\S]{0,300}po-line-close-/)
-  // "Receive" is the blue button; the sentence under it said the same.
-  assert.match(page, /const buttonSaysIt = \(next\.kind === "receive" && !next\.started && receivable\)/)
+  // "Receive" is the blue button; the sentence under it said the same, and the
+  // step line says how much is still to come.
+  assert.match(page, /const buttonSaysIt = \(next\.kind === "receive" && \(next\.started \|\| receivable\)\)/)
+  assert.match(page, /helper: toCome \? toComeText\(toCome, words\) : receipt/)
 })
 
 test('the records behind a document are the lines of one kind of list', () => {

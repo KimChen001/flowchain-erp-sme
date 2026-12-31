@@ -111,7 +111,7 @@ test('finding 1, 4, 6, 7, 11: the PO says paid of the whole order, offers no inv
   const actions = read('src/modules/purchasing/components/PurchaseOrderWorkflowActions.tsx')
   // 1: the payment stage knows the order's amount and what is not invoiced.
   assert.match(page, /return paymentSummary\(invoices\.map\(storyInvoice\), \{ ordered: poAmount\(po\), notInvoiced: notInvoicedOnPo\(po, facts\) \}\)/)
-  assert.match(page, /paymentAmountsText\(payment, words, \{ brief: true \}\)/)
+  assert.match(page, /paymentAmountsText\(payment, words\) \|\| paymentStateLabel\(payment\.state, words\.language\)/)
   // 4: hidden in the header and the row menu once every line is invoiced.
   assert.match(page, /entryRules\.canRecordBill\(selectedPO\.status\) && !selectedPOFullyInvoiced \? \[\{ testId: "record-bill"/)
   assert.match(page, /entryRules\.canRecordBill\(order\.status\) && !fullyInvoiced\(order, facts\) && <button/)
