@@ -669,7 +669,7 @@ export function PurchaseRequestFormPart({ props, partId, threadId, messageId, la
           const brief = isBrief(line);
           const shortSoon = Boolean(row.needByDate.shortWeekOf) && line.needByDate > String(row.needByDate.shortWeekOf);
           return (
-            <li key={line.key} data-testid="ai-v2-pr-row" data-origin={line.origin} data-checked={line.checked ? "true" : "false"} data-covered={row.covered ? "true" : "false"} className="space-y-2 py-3 first:pt-0 last:pb-0">
+            <li key={line.key} data-testid="ai-v2-pr-row" data-origin={line.origin} data-checked={line.checked ? "true" : "false"} data-covered={row.covered ? "true" : "false"} className={`space-y-2 ${brief ? "py-2" : "py-3"} first:pt-0 last:pb-0`}>
               <div className="flex items-start gap-2">
                 <input type="checkbox" data-testid="ai-v2-pr-tick" checked={line.checked} disabled={covered} onChange={(event) => update(line.key, { checked: event.target.checked })} aria-label={copy.t("ai.v2.form.select", { sku: row.item.sku })} className="mt-1 h-4 w-4 shrink-0" />
                 <div className="min-w-0 flex-1">

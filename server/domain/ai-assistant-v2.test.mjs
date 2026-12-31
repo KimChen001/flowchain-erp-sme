@@ -1503,6 +1503,8 @@ test('a shown form tells the model each line\'s quantity, where it came from and
   assert.deepEqual(shown.lines[0], { sku: 'LDM-001', quantity: 30, source: 'user_named', supplier: form.lines[0].supplier.name, ticked: false })
   // No line is ticked, so there is no total to say.
   assert.equal(shown.tickedTotal, undefined)
+  // Two lines may be said in the text; the lines of a long form are left to it.
+  assert.equal(shown.say, undefined)
   assert.ok(shown.lines[0].supplier)
 })
 

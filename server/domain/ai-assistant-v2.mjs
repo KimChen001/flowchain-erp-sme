@@ -249,6 +249,10 @@ export function aiFormEstimate(props) {
   if (!ticked.length || amounts.includes(null) || currencies.size !== 1 || currencies.has(null)) return null
   return { estimatedTotal: Math.round(amounts.reduce((sum, value) => sum + value, 0) * 100) / 100, currency: [...currencies][0] }
 }
+// With this many lines, the text leaves them to the form (2026-12-31: a
+// paragraph read out ten lines the form below it showed).
+const LINES_LEFT_TO_FORM = 4
+const FORM_SAYS_LINES = 'The form shows every line with its quantity, supplier and date: do not list them in the text. Say how many lines, the total and what was left out. Its button makes a draft; sending it for approval is a second click.'
 const POINTS_TO_NO_CARD = 'The text tells the user to click in a form or card, but none is shown in this answer: the user sees nothing to click. Call the tool that shows it now (offer_record_actions for a step on a request, order or supplier invoice, suggest_purchase_request with a suggest_purchase_lines result for an order); otherwise add one sentence saying where the user does it in the app. Do not write the answer again.'
 const DISPLAY_OFF = 'No display tool is available for the rest of this answer.'
 const displayOffNote = (names) => `No display tool (${names.join(', ')}) is available for the rest of this answer. Answer in prose from the results, and do not mention displays, tools or errors to the user.`
@@ -1321,7 +1325,7 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
       if (event.component === 'pr_form') rememberForm(event.props)
       const estimate = event.component === 'pr_form' ? aiFormEstimate(event.props) : null
       if (estimate) results.push(estimate)
-      return { ok: true, event, result: { shown: event.component, partId: event.partId, ...(event.component === 'pr_form' ? { lines: formLinesOf(event.props), ...(estimate ? { tickedTotal: formats.money(estimate.estimatedTotal, estimate.currency) } : {}) } : {}), ...(['invoice_actions', 'sales_order_actions', 'rfq_actions'].includes(event.component) ? { steps: [...event.props.steps, ...(event.props.invitation ? ['invite'] : [])] } : {}), ...(event.component === 'sales_order_actions' ? { buttons: salesStepButtons(event.props.steps, language) } : {}), ...(event.component === 'order_change' ? { needsApproval: event.props.approval } : {}), ...(event.component === 'record_batch' ? { step: event.props.action, records: event.props.records.map((record) => record.ref.label) } : {}), ...(built.note ? { note: built.note } : {}) } }
+      return { ok: true, event, result: { shown: event.component, partId: event.partId, ...(event.component === 'pr_form' ? { lines: formLinesOf(event.props), ...(estimate ? { tickedTotal: formats.money(estimate.estimatedTotal, estimate.currency) } : {}), ...(formLinesOf(event.props).length >= LINES_LEFT_TO_FORM ? { say: FORM_SAYS_LINES } : {}) } : {}), ...(['invoice_actions', 'sales_order_actions', 'rfq_actions'].includes(event.component) ? { steps: [...event.props.steps, ...(event.props.invitation ? ['invite'] : [])] } : {}), ...(event.component === 'sales_order_actions' ? { buttons: salesStepButtons(event.props.steps, language) } : {}), ...(event.component === 'order_change' ? { needsApproval: event.props.approval } : {}), ...(event.component === 'record_batch' ? { step: event.props.action, records: event.props.records.map((record) => record.ref.label) } : {}), ...(built.note ? { note: built.note } : {}) } }
     }
 
     // Every tool_use of an assistant message gets a result in the next user
