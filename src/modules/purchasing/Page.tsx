@@ -88,7 +88,7 @@ import { BackToListLink } from "../procurement/BackToListLink";
 import { procurementErrorCode, procurementErrorText } from "../procurement/procurementErrors";
 import { PurchaseOrderReceiveAction, PurchaseOrderWorkflowActions, poSecondaryButtonClass, receiveOrderPath, recordBillPath, usePurchaseOrderEntryRules } from "./components/PurchaseOrderWorkflowActions";
 import { usePurchaseOrderChange } from "./components/PurchaseOrderChange";
-import { ORDER_CHANGED_EVENT } from "./orderChanged";
+import { ORDER_CHANGED_EVENT, WORK_CHANGED_EVENT } from "./orderChanged";
 import { PurchaseOrderRevisionHistory, PurchaseOrderRevisionSent, PurchaseOrderWaitingChange, useOrderRevisions } from "./components/PurchaseOrderRevisions";
 import { PurchaseOrderDraftEdit } from "./components/PurchaseOrderDraftEdit";
 import { PurchaseOrderPromiseDates } from "./components/PurchaseOrderPromiseDates";
@@ -1230,7 +1230,11 @@ export default function PurchasingOrdersPage({
   useEffect(() => {
     const reread = () => { loadWorkbench(); };
     window.addEventListener(ORDER_CHANGED_EVENT, reread);
-    return () => window.removeEventListener(ORDER_CHANGED_EVENT, reread);
+    window.addEventListener(WORK_CHANGED_EVENT, reread);
+    return () => {
+      window.removeEventListener(ORDER_CHANGED_EVENT, reread);
+      window.removeEventListener(WORK_CHANGED_EVENT, reread);
+    };
   }, [loadWorkbench]);
 
   useEffect(() => {

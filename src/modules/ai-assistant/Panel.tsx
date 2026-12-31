@@ -17,6 +17,7 @@ import { aboutReportContext, aboutReportStarters, type AboutReport } from "./v2/
 import { emptyAssistantV2Message, finishAssistantV2Message, foldAssistantV2Event, type AssistantV2Message } from "./v2/foldEvents";
 import type { PrReceipt, CardReceipt, ReorderPointsReceipt, SetupReceipt } from "./v2/parts/types";
 import { setupCreatedRecords } from "./v2/parts/SetupRecordsPart";
+import { WORK_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { assistantV2Failure, newThreadId, streamAssistantV2, type AssistantV2FormResult } from "./v2/streamClient";
 import { previousTurnsOf } from "./v2/previousTurns";
 import { NOTICES_WITHOUT_ANSWERS, NoAssistantLinks } from "./v2/NoAssistantLinks";
@@ -513,6 +514,7 @@ export default function FloatingAiAssistant({
       pendingFormResultsRef.current = [...pendingFormResultsRef.current, { formId, purchaseRequestId: receipt.id, ...(receipt.addedSupplierLinks?.length ? { addedSupplierLinks: receipt.addedSupplierLinks } : {}) }];
     }
     setFormReceipts((current) => ({ ...current, [formId]: receipt }));
+    window.dispatchEvent(new Event(WORK_CHANGED_EVENT));
   }
 
   // A setup card's records, each reported once, with the next question.
@@ -530,6 +532,7 @@ export default function FloatingAiAssistant({
     for (const step of fresh) reportedActionsRef.current.add(step.actionId);
     if (fresh.length) pendingFormResultsRef.current = [...pendingFormResultsRef.current, ...fresh];
     setActionReceipts((current) => ({ ...current, [cardId]: receipt }));
+    if (fresh.length) window.dispatchEvent(new Event(WORK_CHANGED_EVENT));
   }
 
   // Each reorder point saved in a card, reported once, with the next question.

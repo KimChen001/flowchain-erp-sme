@@ -12,6 +12,8 @@ import { formatDateTimeInTimeZone, formatLocaleAmount, formatQuantity, instantDa
 import { unitLabel } from "../../i18n/unitLabels";
 import { documentStatusLabel } from "../../i18n/statusLabels";
 import { reorderListText } from "../inventory/reorderListCopy";
+import { REORDER_POINT_SAVED_EVENT } from "../inventory/reorderPointSaved";
+import { ORDER_CHANGED_EVENT, RFQ_CHANGED_EVENT, WORK_CHANGED_EVENT } from "../purchasing/orderChanged";
 import { useTodayCopy, type TodayCopyKey } from "./todayCopy";
 import { groupsByKind, reorderRequestHref, type ReorderRequest, todayKindCount, todayLinkTarget, todayRowKey, todayRows, todayTileCounts } from "./todayRows";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
@@ -185,7 +187,8 @@ function RuntimeHomepage() {
       setOverview(next);
       setState("loaded");
     } catch {
-      if (!mounted.current) return;
+      // A quiet reload that fails leaves the rows as they were.
+      if (!mounted.current || quiet) return;
       setOverview(null);
       setState("error");
     }
@@ -194,6 +197,18 @@ function RuntimeHomepage() {
     mounted.current = true;
     void load();
     return () => { mounted.current = false; };
+  }, []);
+  // A step taken in the assistant beside the page shows here too; several in
+  // a row (approve all) read once.
+  useEffect(() => {
+    let timer = 0;
+    const reread = () => { window.clearTimeout(timer); timer = window.setTimeout(() => void load(true), 400); };
+    const events = [WORK_CHANGED_EVENT, ORDER_CHANGED_EVENT, RFQ_CHANGED_EVENT, REORDER_POINT_SAVED_EVENT];
+    for (const name of events) window.addEventListener(name, reread);
+    return () => {
+      window.clearTimeout(timer);
+      for (const name of events) window.removeEventListener(name, reread);
+    };
   }, []);
   const decisions = overview?.decisions?.available ? overview.decisions : null;
   const waiting = decisions?.waiting || [];
