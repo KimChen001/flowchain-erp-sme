@@ -905,6 +905,20 @@ export function namesSupplier(question, name) {
   return full.split(/[^\p{L}\p{N}]+/u).some((word) => (/[^\x00-\x7f]/.test(word) ? word.length >= 2 : word.length >= 3) && !COMMON_SUPPLIER_WORDS.has(word) && asked.includes(word))
 }
 
+// Whether something the user leaves out is an item of this workspace that the
+// result does not list: it is not due, and the others are still all theirs.
+async function leftOutNotDue(ctx, things) {
+  try {
+    const tenantId = ctx.tenantId
+    const found = await Promise.all(things.slice(0, 5).map((words) => ctx.prisma.item.findFirst({
+      where: { tenantId, OR: [{ sku: { in: words, mode: 'insensitive' } }, { AND: words.slice(0, 5).map((word) => ({ name: { contains: word, mode: 'insensitive' } })) }] }, select: { id: true },
+    })))
+    return found.some(Boolean)
+  } catch {
+    return false
+  }
+}
+
 const suggestPurchaseRequest = defineUiTool({
   name: 'suggest_purchase_request',
   description: 'Show the in-chat purchase request form from a suggest_purchase_lines result (source). from user_named: the items the user named in this question, listed in lines; for a result with forSupplier, all its items, with only the ones the user changed in lines. from agreed: the items the user agreed to, named or proposed earlier in this conversation, listed in lines, or no lines for every item of the latest form. from suggestions: the suggested items (all, or those listed in lines), for the user to choose. Quantity, supplier and need-by date in a line are used only for an item the user named or agreed to, and only when the user gave or changed them; otherwise the server fills every value. A line may also carry an item\'s quantity from the latest optimize_order_plan decision, which the form shows as the best plan\'s: after that tool, pass each item\'s decided quantity. A quantity the user named below the item\'s minimum order (minimumOrderQuantity) starts at the minimum, and the form shows what they asked for: say so in one sentence. With another supplier the user named, their quantity stays. The result lists each line as the form shows it; describe those quantities. Named and agreed items are ticked.',
@@ -954,7 +968,10 @@ const suggestPurchaseRequest = defineUiTool({
     // What the user leaves out ("everything except the doormats") is in the
     // form, not ticked; one no item answers to is for the user to choose.
     const leftOut = input.from === 'agreed' ? { any: false, skus: new Set() } : leftOutItems(ctx.question, array(output.rows).map((row) => ({ sku: row.item?.sku, name: row.item?.name })))
-    const wholeSupplier = !(leftOut.any && !leftOut.skus.size) && ((input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name))
+    if (leftOut.any && !leftOut.skus.size && leftOut.things.length && ctx.leftOutNotDue === undefined && ctx.prisma && ctx.tenantId) {
+      return leftOutNotDue(ctx, leftOut.things).then((notDue) => suggestPurchaseRequest.build(input, { ...ctx, leftOutNotDue: notDue }))
+    }
+    const wholeSupplier = !(leftOut.any && !leftOut.skus.size && !ctx.leftOutNotDue) && ((input.from === 'user_named' && isObject(output.forSupplier) && namesSupplier(ctx.question, output.forSupplier.name))
       || (input.from !== 'agreed' && ordersAll(ctx.question) && array(output.rows).length > 0 && array(output.rows).every((row) => namesSupplier(ctx.question, row.supplier?.name))))
     if (input.from === 'user_named' && !lines.length && !wholeSupplier) return fail('invalid_input', leftOut.any ? 'The user leaves something out that no item of this result names: pass from suggestions, so the user ticks the items, and say which one you could not find.' : 'from user_named needs the named items in lines.')
     // from agreed (decision V2-4 as revised on 2026-11-04): the items the

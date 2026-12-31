@@ -431,6 +431,9 @@ test('an item the user leaves out of "order everything" is in the form and not t
     ctx.question = question
     ctx.userNamedSkus = /LDM-001/.test(question) ? ['LDM-001'] : []
     await call('toolu_lines', 'suggest_purchase_lines', input.from === 'user_named' ? { supplier: 'Acme' } : { skus: ['LDM-001'] })
+    // The workspace's items by the words of their names, as the database finds them.
+    const names = ['Flow Controller', 'Temperature Sensor']
+    ctx.prisma = { item: { findFirst: async ({ where }) => { assert.ok(where.tenantId); return names.some((name) => where.OR[1].AND.every((row) => name.toLowerCase().includes(row.name.contains))) ? { id: 'ITEM' } : null } } }
     return build('suggest_purchase_request', { source: 'toolu_lines', ...input })
   }
   for (const from of ['user_named', 'suggestions']) {
@@ -444,6 +447,8 @@ test('an item the user leaves out of "order everything" is in the form and not t
   // Something no item answers to: nothing is ticked on a guess.
   assertError(await ask('Order everything from Acme except the teapots', { from: 'user_named' }), 'invalid_input')
   assert.deepEqual(assertPart(await ask('Order everything from Acme except the teapots', { from: 'suggestions' }), 'pr_form').lines, [])
+  // An item that is not due is not in the form anyway: the rest stays theirs.
+  assert.deepEqual(assertPart(await ask('Order everything from Acme except the temperature sensors', { from: 'suggestions' }), 'pr_form').lines.map((row) => row.item.sku), ['LDM-001'])
   // No exclusion: as before.
   assert.equal(assertPart(await ask('Order everything from Acme, no need to ask me again', { from: 'suggestions' }), 'pr_form').lines.length, 1)
 })

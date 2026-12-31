@@ -77,9 +77,10 @@ const wordsOf = (value) => fold(value).split(/[^\p{L}\p{N}]+/u).filter((word) =>
 // The items ({ sku, name }) a text names, by SKU or by words of the name: one
 // thing at a time ("the doormats and the red bag"), each the items that answer
 // to it best, two of its words before one. Folded SKUs.
+const THINGS = /[,，、。；;]|\b(?:and|or)\b|[和或跟]|以及/iu
 export function itemsNamedIn(words, items) {
   const skus = new Set()
-  for (const thing of fold(words).split(/[,，、。；;]|\b(?:and|or)\b|[和或跟]|以及/u)) {
+  for (const thing of fold(words).split(THINGS)) {
     const said = new Set(wordsOf(thing))
     const scored = items.map(({ sku, name }) => ({ code: fold(sku), score: fold(sku) && codeIn(thing, fold(sku)) ? 100 : new Set(wordsOf(name).filter((word) => (/[^\x00-\x7f]/.test(word) ? thing.includes(word) : said.has(word)))).size })).filter((row) => row.score > 0)
     const least = Math.min(2, Math.max(0, ...scored.map((row) => row.score)))
@@ -96,9 +97,10 @@ export function leftOutWords(question) {
 
 // The items ({ sku, name }) the question leaves out: by SKU, or by a word of
 // the name. any says it leaves something out, matched or not: an exclusion no
-// item answers to is one the form cannot apply by itself.
+// item answers to is one the form cannot apply by itself, unless it is an item
+// that is not in this list (things: its words, one list for each thing said).
 export function leftOutItems(question, items) {
   const parts = leftOutWords(question)
-  if (!parts.length) return { any: false, skus: new Set() }
-  return { any: true, skus: new Set(parts.flatMap((part) => [...itemsNamedIn(part, items)])) }
+  if (!parts.length) return { any: false, skus: new Set(), things: [] }
+  return { any: true, things: parts.flatMap((part) => part.split(THINGS)).map(wordsOf).filter((words) => words.length), skus: new Set(parts.flatMap((part) => [...itemsNamedIn(part, items)])) }
 }
