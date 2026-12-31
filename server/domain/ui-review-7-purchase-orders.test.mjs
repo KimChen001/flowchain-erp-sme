@@ -18,8 +18,11 @@ test('finding 1: the PO reads its invoices to the end, with a payment stage and 
   assert.match(page, /"差异已批准": "Variance approved"/)
   // Five stages, the fifth the payment.
   assert.match(page, /\{ label: "付款", done: invoiced && payment\.state === "paid", helper: paymentNote \}/)
-  // The overview has a Payment field and the next action from nextOpenAction.
-  assert.match(page, /label: say\("Payment", "付款"\), value: <StatusChip label=\{paymentStateLabel\(payment\.state, language\)\}/)
+  // The payment is on the step line only; the next action is from nextOpenAction.
+  assert.doesNotMatch(page, /po-payment-status/)
+  // So is the day it was issued; created is a field only when it is another day.
+  assert.match(page, /helper: placed \? day\(issuedDay \|\| po\.orderDate \|\| po\.created\) : notIssued/)
+  assert.match(page, /issuedDay && day\(selectedPO\.created\) === day\(issuedDay\) \? \[\]/)
   assert.match(page, /return nextOpenAction\(\{/)
   assert.doesNotMatch(page, /nextStepForPo/)
 })

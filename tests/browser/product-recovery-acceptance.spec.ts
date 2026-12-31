@@ -123,10 +123,9 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   await expect(page.getByTestId("po-next-action")).toHaveCount(0);
   await expect(page.getByTestId("po-line-cards")).toContainText("40 件");
   await expect(page.getByTestId("po-line-cards")).not.toContainText(/未收货|待收货/);
-  // Said once, on the step line; the overview shows payment once there is some.
+  // Said once, on the step line.
   await expect(page.getByText("暂无应付", { exact: true })).toHaveCount(1);
   await expect(page.getByTestId("po-progress")).toContainText("暂无应付");
-  await expect(page.getByTestId("po-payment-status")).toHaveCount(0);
   await capture(page, "03-po-002-detail");
   // One step stands out; the document waits behind the dots.
   await expect(page.getByTestId("po-open-document")).toBeHidden();
@@ -137,7 +136,7 @@ test("authoritative Product Recovery pages remain useful and truthful", async ({
   // An approved invoice with no payment recorded: the payment says so, once.
   await page.goto("/app/procurement/orders/LOCAL-DEMO-PO-003");
   await expect(page.getByTestId("po-next-action")).toHaveCount(0);
-  await expect(page.getByTestId("po-payment-status")).toHaveText("待付款");
+  await expect(page.getByTestId("po-progress").getByText(/^(未付 |待付款)/)).toHaveCount(1);
   await expect(page.getByTestId("po-progress")).toContainText("全部收货");
   // Nothing in the match needs anyone, so it is one line until it is opened.
   await expect(page.getByTestId("po-match-lines-fold")).toContainText("已匹配");

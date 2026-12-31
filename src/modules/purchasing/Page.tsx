@@ -22,6 +22,7 @@ import { exportRowsToCsv } from "../../lib/data-export";
 import { BusinessEntityLink } from "../../components/business/BusinessEntityLink";
 import { ItemCell } from "../../components/business/ItemCell";
 import { formatCalendarDay, formatCurrencyAmount, instantDayInTimeZone, todayInTimeZone } from "../../lib/format";
+import { daysBetween } from "../procurement/workQueue";
 import { typography } from "../../components/ui/typography";
 import { DateRangeFilter, LinkedFilter } from "../../components/ui/listFilters";
 import { usePriceHistoryCopy } from "../procurement/priceHistoryCopy";
@@ -101,8 +102,11 @@ import {
   nextOpenAction,
   notInvoicedOf,
   paymentAmountsText,
+  paymentDue,
   paymentStateLabel,
   paymentSummary,
+  toComeText,
+  toReceiveOf,
   type NextAction,
   type StoryExceptions,
   type StoryInvoice,
@@ -502,6 +506,7 @@ function storyInvoice(invoice: SupplierInvoice): StoryInvoice {
     // null: read, no payable; undefined: the read does not say (the PO list).
     payment: extras.payment,
     paid: Boolean(invoice.paid),
+    dueDate: invoice.dueDate,
   };
 }
 const varianceStateOf = (invoice: SupplierInvoice): VarianceState => invoiceVarianceState(storyInvoice(invoice));
@@ -684,14 +689,12 @@ function storyWords(language: string, formatNumber: (value: number) => string, c
   };
 }
 
-const PAYMENT_TONES: Record<string, StatusTone> = { none: "neutral", unknown: "neutral", outstanding: "warning", partly_paid: "info", paid: "success" };
-
 // The order's five stages in plain words, with exactly one marked current: the
 // first stage not finished. A stage is finished only once the one before it is
 // (a match or payment of part of the order is not the order's); its note still
 // says how far it got. A stage with a problem (a receipt exception, a variance
 // to decide) shows as a warning instead.
-function poTimeline(po: PurchaseOrder, facts: ProcurementRuntimeFacts, day: (value?: string | null) => string, words: StoryWords): TimelineStep[] {
+function poTimeline(po: PurchaseOrder, facts: ProcurementRuntimeFacts, day: (value?: string | null) => string, words: StoryWords, { issuedDay, notIssued, today }: { issuedDay?: string; notIssued: string; today: string }): TimelineStep[] {
   const code = purchaseOrderStatusCode(po.status);
   const receipt = receivedStatus(po, facts);
   const invoice = invoiceStatus(po, facts);
@@ -702,12 +705,22 @@ function poTimeline(po: PurchaseOrder, facts: ProcurementRuntimeFacts, day: (val
   const invoiced = invoice === "已开票";
   const settledMatch = ["已匹配", "差异已批准", "无需匹配"].includes(match);
   const waitingMatch = ["缺少发票", "缺少收货", "尚无可匹配", "待匹配"].includes(match);
-  // Brief: the invoice step beside it already says what is not invoiced.
-  const paymentNote = paymentAmountsText(payment, words, { brief: true }) || paymentStateLabel(payment.state, words.language);
+  const english = words.language === "en-US";
+  // Part of it arrived: how much is still to come. The status beside the
+  // number already says "Partially received".
+  const toCome = receipt === "部分收货" ? toReceiveOf(storyLines(po, facts)) : null;
+  // What is owed, and by when; red only once that day has passed.
+  const due = paymentDue(activeInvoicesForPo(po.po, facts).map(storyInvoice));
+  const daysLate = due && today ? daysBetween(due.day, today) : 0;
+  const paymentNote = <>
+    {paymentAmountsText(payment, words) || paymentStateLabel(payment.state, words.language)}
+    {due && (daysLate > 0
+      ? <span className="block font-medium text-red-700" data-testid="po-payment-due">{english ? (daysLate === 1 ? "1 day late" : `${words.number(daysLate)} days late`) : `逾期 ${words.number(daysLate)} 天`}</span>
+      : <span className="block" data-testid="po-payment-due">{english ? (due.more ? "First due " : "Due ") : due.more ? "最早到期 " : "到期 "}{day(due.day)}</span>)}
+  </>;
   const steps: Array<{ label: string; done: boolean; warning?: boolean; helper: React.ReactNode }> = [
-    // Not placed yet: the overview's next action says what it waits on.
-    { label: "下单", done: placed, helper: placed ? day(po.orderDate || po.created) : null },
-    { label: "收货", done: received, warning: receipt === "异常处理", helper: receipt },
+    { label: "下单", done: placed, helper: placed ? day(issuedDay || po.orderDate || po.created) : notIssued },
+    { label: "收货", done: received, warning: receipt === "异常处理", helper: toCome ? toComeText(toCome, words) : receipt },
     // "开票" / "Invoice": short enough for one line on a phone with five steps.
     { label: "开票", done: invoiced, warning: invoice === "发票差异", helper: invoice },
     { label: "三单匹配", done: invoiced && settledMatch, warning: !settledMatch && !waitingMatch, helper: match },
@@ -1484,7 +1497,7 @@ export default function PurchasingOrdersPage({
     const stillOpen = openOrderIds ? openOrderIds.has(selectedPO.po) : delayRisk.openQty > 0;
     const chasedOnToday = todayChasesOrder(purchaseOrderStatusCode(selectedPO.status), stillOpen, dueOf(selectedPO) ? String(dueOf(selectedPO)) : null, workspaceToday);
     // Late to arrive: said under the expected arrival. How much is still to
-    // come is the next action beside it.
+    // come is on the step line, under receiving.
     const lateBy = daysPastDue(selectedPO);
     const delayNote = <span className="block font-medium text-red-700" data-testid="po-late-note">{lateBy > 0
       ? say(lateBy === 1 ? "1 day late" : `${formatNumber(lateBy)} days late`, `逾期 ${formatNumber(lateBy)} 天`)
@@ -1539,24 +1552,24 @@ export default function PurchasingOrdersPage({
     // One line under the buttons: what to do next, unless the status, the
     // blue button, the waiting change or the payment says it already.
     const next = nextActionForPo(selectedPO, facts);
-    const buttonSaysIt = (next.kind === "receive" && !next.started && receivable) || (next.kind === "invoice_rest" && stepsShown.some((step) => step.testId === "record-bill"));
+    const buttonSaysIt = (next.kind === "receive" && (next.started || receivable)) || (next.kind === "invoice_rest" && stepsShown.some((step) => step.testId === "record-bill"));
     const nextAction = buttonSaysIt || ["submit", "awaiting_approval", "cancelled", "change_waiting", "pay"].includes(next.kind) ? "" : poActionText(next, orderWords);
-    const payment = paymentOf(selectedPO, facts);
+    const issuedDay = instantDayInTimeZone(selectedPO.issuedAt, timezone);
     const overviewFields: OverviewField[] = [
       // The supplier stands under the number.
       { label: copy("采购负责人"), value: selectedPO.owner },
-      ...(selectedPO.importedNumber ? [{ label: say("Earlier number", "原单号"), value: selectedPO.importedNumber }, { label: say("Order date", "下单日期"), value: day(selectedPO.orderDate) }, { label: say("Imported", "导入日期"), value: day(selectedPO.created) }] : [{ label: copy("创建日期"), value: day(selectedPO.created) }]),
-      ...(selectedPO.importedNumber && !selectedPO.issuedAt ? [] : [{ label: issued.label, value: day(issued.value) }]),
+      ...(selectedPO.importedNumber ? [{ label: say("Earlier number", "原单号"), value: selectedPO.importedNumber }, { label: say("Order date", "下单日期"), value: day(selectedPO.orderDate) }, { label: say("Imported", "导入日期"), value: day(selectedPO.created) }] : issuedDay && day(selectedPO.created) === day(issuedDay) ? [] : [{ label: copy("创建日期"), value: day(selectedPO.created) }]),
+      // The day it was issued, or that it is not yet, is on the step line
+      // ("Order placed"); here only why an order past that step has no day.
+      ...(selectedPO.importedNumber || issuedDay || NOT_ISSUED_PO_STATUSES.has(purchaseOrderStatusCode(selectedPO.status)) ? [] : [{ label: issued.label, value: day(issued.value) }]),
       // A late order says so here, not in a field of its own (owner 12/26).
       // The follow-up to the supplier is drafted on Today; a late order's page
       // opens it there (product review 2026-11-20).
       { label: copy("预计到货"), value: day(selectedPO.eta), helper: !delayed ? undefined : chasedOnToday ? <>{delayNote}{" "}<Link to={`/app/overview/risks#purchase_order_overdue:${encodeURIComponent(selectedPO.po)}`} className="font-medium text-blue-600 hover:underline max-sm:inline-flex max-sm:min-h-9 max-sm:items-center" data-testid="po-late-follow-up">{say("Follow up with the supplier on Today", "在今日页催办供应商")}</Link></> : delayNote },
       { label: copy("目标仓库"), value: poLines[0]?.warehouse || warehouseName(selectedPO.warehouseId) || copy("目标仓库待补齐") },
       { label: copy("订单金额"), value: fmt(poAmount(selectedPO)) },
-      // How far receiving, invoicing and matching got is on the step line below,
-      // in the same words. Payment is here once there is something to pay:
-      // paid, partly paid or outstanding, with the amounts.
-      ...(payment.state === "none" ? [] : [{ label: say("Payment", "付款"), value: <StatusChip label={paymentStateLabel(payment.state, language)} tone={PAYMENT_TONES[payment.state]} testId="po-payment-status" />, helper: paymentAmountsText(payment, orderWords) || undefined }]),
+      // How far receiving, invoicing, matching and payment got is on the step
+      // line below, and only there.
       ...(relatedLinks.length ? [{ label: say("From", "来源单据"), value: <span className="flex flex-wrap gap-x-3 gap-y-1">{relatedLinks.map((link) => <button key={link.key} type="button" aria-label={link.label} onClick={link.onClick} className={relatedLinkClass}>{link.number}</button>)}</span> }] : []),
     ];
     const lineLabel = poLineLabel;
@@ -1735,7 +1748,7 @@ export default function PurchasingOrdersPage({
       >
         <PurchaseOrderWaitingChange order={orderRevisions} number={selectedPONumber} onChanged={loadWorkbench} />
 
-        <PoProgress steps={poTimeline(selectedPO, facts, day, orderWords)} />
+        <PoProgress steps={poTimeline(selectedPO, facts, day, orderWords, { issuedDay, notIssued: priceCopy("notIssued"), today })} />
 
         <div>
           {/* The columns say what they are, so the name is for a screen reader. */}

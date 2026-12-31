@@ -50,7 +50,8 @@ test('what is left of one order line is closed while the other line stays open',
   // The last line still to come is ended with Close PO, so it offers nothing here.
   await expect(lines.filter({ hasText: 'Browser Liner' })).toContainText('Not received')
   await expect(page.locator('[data-testid^="po-line-more-"]')).toHaveCount(0)
-  await expect(page.getByText('Receive the remaining 5 ea')).toBeVisible()
+  await expect(page.getByTestId('po-progress')).toContainText('5 ea to come')
+  await expect(page.getByTestId('po-next-action')).toHaveCount(0)
   await shot('line-close-after')
   const saved = await order()
   expect([saved.status, saved.lines.map((row: { sku: string; remainingQuantity: string }) => [row.sku, Number(row.remainingQuantity)]).sort()]).toEqual(['partially_received', [['BROWSER-LINER', 5], ['BROWSER-SKU', 0]]])
