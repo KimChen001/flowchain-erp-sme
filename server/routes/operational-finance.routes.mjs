@@ -689,15 +689,18 @@ export async function handleOperationalFinanceRoute(ctx) {
           "cancel-preview": "previewCancelCustomerInvoice",
           cancel: "cancelCustomerInvoice",
         };
-        ctx.send(
-          ctx.res,
-          200,
-          await o2cCommand[methods[action]](
-            invoiceId,
-            await ctx.readBody(ctx.req),
-            ctx,
-          ),
+        const result = await o2cCommand[methods[action]](
+          invoiceId,
+          await ctx.readBody(ctx.req),
+          ctx,
         );
+        ctx.send(ctx.res, 200, result);
+        // A submitted invoice waits for approval: its approvers are emailed.
+        if (action === "submit")
+          notifyApprovalWaiting(ctx, result, {
+            documentType: "customer_invoice",
+            documentId: result?.entityId,
+          });
         return true;
       }
     }

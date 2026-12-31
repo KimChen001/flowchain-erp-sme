@@ -24,8 +24,9 @@ import { requestDaysLate, requestNeedBy } from '../../shared/request-late.mjs'
 //                     by a match exception past its due date counts as
 //                     overdue (design audit L2-01): it is owed and no payable
 //                     reminds anyone of it.
-//   invoices          customer invoices approved and not yet issued (the
-//                     finance landing's "awaiting issue").
+//   invoices          customer invoices submitted and waiting for approval,
+//                     and those approved and not yet issued (the finance
+//                     landing's "awaiting issue").
 //   receivables       money still owed after the due date (the finance
 //                     landing's overdue rule, by calendar day).
 //   payables          money we still owe after the due date, held or not (the
@@ -34,6 +35,8 @@ import { requestDaysLate, requestNeedBy } from '../../shared/request-late.mjs'
 //   sales orders      confirmed orders with quantity still to reserve or ship.
 //   purchasing        purchase requests to approve or convert, purchase orders
 //                     to approve and draft purchase orders to review.
+//   returns           customer and supplier returns submitted and waiting
+//                     for approval.
 //   contracts         the shown state of each contract
 //                     (shared/contract-status.mjs): notice due by its last day
 //                     to give notice, ending by its end date, and past its end
@@ -64,7 +67,9 @@ export const TODAY_WORK_KINDS = Object.freeze([
   'bill_to_approve',
   'bill_to_match',
   'bill_awaiting_receipt',
+  'customer_invoice_to_approve',
   'customer_invoice_to_issue',
+  'return_to_approve',
   'purchase_order_to_approve',
   'purchase_order_change_to_approve',
   'purchase_request_to_approve',
@@ -266,18 +271,37 @@ function billWork(supplierInvoices, timeZone, today) {
   })
 }
 
+const CUSTOMER_INVOICE_WORK_KIND = Object.freeze({ submitted: 'customer_invoice_to_approve', approved: 'customer_invoice_to_issue' })
 function customerInvoiceWork(customerInvoices, timeZone) {
   return array(customerInvoices)
-    .filter((invoice) => text(invoice.status) === 'approved')
+    .filter((invoice) => Object.hasOwn(CUSTOMER_INVOICE_WORK_KIND, text(invoice.status)))
     .map((invoice) => {
       const id = text(invoice.id)
-      return row('customer_invoice_to_issue', 'customer_invoice', id, {
+      return row(CUSTOMER_INVOICE_WORK_KIND[text(invoice.status)], 'customer_invoice', id, {
         label: text(invoice.invoiceNumber) || id,
         name: text(invoice.customerName) || null,
         href: `/app/sales/invoices/${encode(id)}`,
         date: calendarDay(invoice.invoiceDate) || instantCalendarDay(invoice.createdAt, timeZone) || null,
         dateKind: 'invoice',
         detail: { amount: quantity(invoice.totalAmount), currency: text(invoice.currency) || null },
+      })
+    })
+}
+
+// A submitted return waits for its approval, the longest waiting first: a
+// return has no due date, so the day it was submitted orders it.
+function returnWork(returns, timeZone) {
+  return array(returns)
+    .filter((entry) => text(entry.status) === 'submitted')
+    .map((entry) => {
+      const id = text(entry.id)
+      return row('return_to_approve', 'return_request', id, {
+        label: text(entry.requestNumber) || id,
+        name: text(entry.partnerName) || null,
+        href: `/app/inventory/returns/requests/${encode(id)}`,
+        date: instantCalendarDay(entry.submittedAt, timeZone) || null,
+        dateKind: 'submitted',
+        detail: { returnType: text(entry.returnType) || null },
       })
     })
 }
@@ -505,11 +529,13 @@ export const APPROVAL_ROW_PERMISSIONS = Object.freeze({
   purchase_order_to_approve: 'procurement.purchase_order.approve',
   purchase_order_change_to_approve: 'procurement.purchase_order.approve',
   bill_to_approve: 'finance.supplier_invoice.approve',
+  customer_invoice_to_approve: 'finance.customer_invoice.approve',
+  return_to_approve: 'returns.authorization.approve',
 })
 
 // An approval row goes to someone who may give the approval (design audit
 // L11-12): a reader with the permission, and not who raised or submitted the
-// request, order or bill unless no one else may approve it, as the approval
+// request, order, invoice or return unless no one else may approve it, as the approval
 // itself rules (self-approval.mjs). approver = { userId, permissionCodes:
 // Set, soleApprover: Set of the permissions only this reader holds }; without
 // one (no database) every row stays. authorsOf(recordId, kind) gives the
@@ -532,6 +558,8 @@ export function buildTodayWork(sources = {}, { now = new Date(), timeZone = DEFA
     purchase_order_to_approve: authorsBy(sources.purchaseOrders),
     purchase_order_change_to_approve: new Map(array(sources.purchaseOrders).map((po) => [text(po.id), array(po.changeAuthorIds)])),
     bill_to_approve: authorsBy(sources.supplierInvoices),
+    customer_invoice_to_approve: authorsBy(sources.customerInvoices),
+    return_to_approve: authorsBy(sources.returns),
   }
   const authorsOf = (id, kind) => authors[kind]?.get(text(id)) || []
   const reportOrders = sources.reportPurchaseOrders ?? sources.purchaseOrders
@@ -546,6 +574,7 @@ export function buildTodayWork(sources = {}, { now = new Date(), timeZone = DEFA
     ...reorderWork(sources.reorder, stockSignalBySku(signals)),
     ...billWork(sources.supplierInvoices, timeZone, today),
     ...customerInvoiceWork(sources.customerInvoices, timeZone),
+    ...returnWork(sources.returns, timeZone),
     ...receivableWork(sources.receivables, today),
     ...payableWork(sources.payables, today),
     ...salesOrderWork(sources.salesOrders, today),

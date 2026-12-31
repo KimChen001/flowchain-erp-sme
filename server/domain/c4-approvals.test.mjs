@@ -104,7 +104,7 @@ test('Today shows an approval row only to someone who may give it (L11-12)', () 
   assert.equal(rowForApprover({ ...request, recordId: 'PR-2' }, approver(['procurement.purchase_request.approve']), requesterOf), true)
   // Other rows are not approvals.
   assert.equal(rowForApprover({ kind: 'purchase_request_to_convert', recordId: 'PR-1' }, approver([]), requesterOf), true)
-  assert.deepEqual(Object.keys(APPROVAL_ROW_PERMISSIONS).sort(), ['bill_to_approve', 'purchase_order_change_to_approve', 'purchase_order_to_approve', 'purchase_request_to_approve'])
+  assert.deepEqual(Object.keys(APPROVAL_ROW_PERMISSIONS).sort(), ['bill_to_approve', 'customer_invoice_to_approve', 'purchase_order_change_to_approve', 'purchase_order_to_approve', 'purchase_request_to_approve', 'return_to_approve'])
 
   const sources = { purchaseRequests: [
     { id: 'PR-1', number: 'PR-1', status: 'submitted', requesterId: 'U1', lines: [] },
@@ -115,6 +115,31 @@ test('Today shows an approval row only to someone who may give it (L11-12)', () 
   assert.deepEqual(kinds(buildTodayWork(sources, { now })), ['PR-1', 'PR-2'])
   assert.deepEqual(kinds(buildTodayWork(sources, { now, approver: approver(['procurement.purchase_request.approve']) })), ['PR-2'])
   assert.deepEqual(kinds(buildTodayWork(sources, { now, approver: approver([]) })), [])
+  // A submitted customer invoice and a submitted return follow the same rule;
+  // an approved invoice waits to be issued, for anyone who reads it.
+  const others = {
+    customerInvoices: [
+      { id: 'CI-1', invoiceNumber: 'CI-1', status: 'submitted', approvalAuthorIds: ['U1'], invoiceDate: '2026-11-10' },
+      { id: 'CI-2', invoiceNumber: 'CI-2', status: 'submitted', approvalAuthorIds: ['U2'], invoiceDate: '2026-11-11', customerName: 'Bay Stores', totalAmount: '40', currency: 'USD' },
+      { id: 'CI-3', invoiceNumber: 'CI-3', status: 'approved', approvalAuthorIds: ['U1'], invoiceDate: '2026-11-12' },
+      { id: 'CI-4', invoiceNumber: 'CI-4', status: 'issued', approvalAuthorIds: ['U2'], invoiceDate: '2026-11-12' },
+    ],
+    returns: [
+      { id: 'RET-1', requestNumber: 'RR-1', status: 'submitted', returnType: 'customer_return', approvalAuthorIds: ['U1'], submittedAt: '2026-11-12T15:00:00Z' },
+      // 22:00 on Nov 12 in New York.
+      { id: 'RET-2', requestNumber: 'RR-2', status: 'submitted', returnType: 'supplier_return', partnerName: 'Harbor Supply', approvalAuthorIds: ['U2'], submittedAt: '2026-11-13T03:00:00Z' },
+      { id: 'RET-3', requestNumber: 'RR-3', status: 'authorized', returnType: 'supplier_return', approvalAuthorIds: ['U2'], submittedAt: '2026-11-13T03:00:00Z' },
+    ],
+  }
+  const listed = (codes, sole) => buildTodayWork(others, { now, timeZone: 'America/New_York', approver: approver(codes, sole) }).all
+  const both = ['finance.customer_invoice.approve', 'returns.authorization.approve']
+  assert.deepEqual(listed([]).map((row) => row.id), ['customer_invoice_to_issue:CI-3'])
+  assert.deepEqual(listed(both).map((row) => row.id), ['customer_invoice_to_approve:CI-2', 'customer_invoice_to_issue:CI-3', 'return_to_approve:RET-2'])
+  assert.deepEqual(listed(both, both).map((row) => row.recordId), ['CI-1', 'CI-2', 'CI-3', 'RET-1', 'RET-2'])
+  const [invoice, , goods] = listed(both)
+  assert.deepEqual([invoice.href, invoice.name, invoice.detail], ['/app/sales/invoices/CI-2', 'Bay Stores', { amount: 40, currency: 'USD' }])
+  assert.deepEqual([goods.entityType, goods.label, goods.name, goods.href, goods.date, goods.dateKind, goods.overdueDays], ['return_request', 'RR-2', 'Harbor Supply', '/app/inventory/returns/requests/RET-2', '2026-11-12', 'submitted', 0])
+
   // The read service resolves the reader's approvals with the same count.
   const service = read('server/services/today-read-service.mjs')
   assert.match(service, /todayWorkOf\(context, read\.sources, \{ now, timeZone, approver: await todayApprover\(ctx\) \}\)/)

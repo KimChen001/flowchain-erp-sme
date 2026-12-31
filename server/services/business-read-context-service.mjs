@@ -260,6 +260,7 @@ export function todayWorkOf(context, sources = {}, { now = new Date(), timeZone 
     customerInvoices: sources.customerInvoices,
     receivables: sources.receivables,
     payables: sources.payables,
+    returns: sources.returns,
     contracts: sources.contracts,
   }, { now, timeZone, approver })
 }

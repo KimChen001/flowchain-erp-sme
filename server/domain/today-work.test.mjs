@@ -372,7 +372,7 @@ function fakeDatabase({ warehouses = [{ id: 'WH-1' }] } = {}) {
     shipmentLine: { findMany: async () => [] },
     runtimeRecord: { findMany: async () => [], count: async () => 1 },
     supplier: { findMany: async () => [], count: async () => 2 },
-    customerInvoice: { findMany: async ({ where }) => financeInvoices.filter((row) => !where.status || row.status === where.status) },
+    customerInvoice: { findMany: async ({ where }) => financeInvoices.filter((row) => !where.status || where.status.in.includes(row.status)) },
     receivableObligation: {
       findMany: async ({ where }) => obligations.filter((row) => row.dueDate < where.dueDate.lt && where.status.in.includes(row.status) && Number(row.outstandingAmount) > where.outstandingAmount.gt),
     },

@@ -148,7 +148,7 @@ and date formats, the time zone, and recorded names and numbers stay as they are
 default warehouse.
 
 **Approval emails.** FlowChain emails the people who may approve something when:
-- a purchase request or purchase order is submitted;
+- a purchase request, purchase order, customer invoice or return is submitted;
 - a supplier invoice becomes ready to approve;
 - an inventory adjustment is created.
 
@@ -319,6 +319,10 @@ for you to do: open the draft, compare the quotes (every supplier asked has
 answered, or the reply date has passed), create the order after the award, or
 chase an RFQ whose reply date passed without a quote. While suppliers still have
 time to answer, it is not listed.
+
+What waits for an approval (a purchase request or order, a change to an order,
+a supplier or customer invoice, a return) is listed for the people who may give
+it, not for whoever submitted it.
 
 **1. Purchase request.**
 - **Purchasing › Purchase requests › New purchase request**. For each line enter:

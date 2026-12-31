@@ -1,3 +1,4 @@
+import { capabilityForEnvironment } from './capability-registry.mjs'
 import { contractsEnabled } from './contract-policy.mjs'
 import { readContractWork } from './contract-read-service.mjs'
 import { firstRunSetupOptions, readFirstRunSetupCounts } from './first-run-setup.mjs'
@@ -6,6 +7,7 @@ import { overduePayableWhere } from './operational-finance-read-service.mjs'
 import { OBLIGATION_STATE_SELECT, obligationPaymentState } from './obligation-status-policy.mjs'
 import { allocationTruncatedSubjects, createReorderListReadService } from './reorder-list-read-service.mjs'
 import { buildRuntimeInventoryAllocation } from './runtime-inventory-allocation-read-model.mjs'
+import { approvalAuthorIds } from './self-approval.mjs'
 import { billNextStep } from './today-work.mjs'
 import { getPrismaClient } from '../persistence/prisma-client.mjs'
 import { procurementDocumentNumber } from '../../shared/document-numbering.mjs'
@@ -180,11 +182,12 @@ export async function readTodayWorkSources(ctx, { access, rawContext, now, today
   }
   if (home.customerInvoices) {
     reads.push(attempt('customer_invoices', async () => {
-      const [awaitingIssue, recent] = await Promise.all([
-        prisma.customerInvoice.findMany({ where: { tenantId, status: 'approved' }, select: CUSTOMER_INVOICE_SELECT, orderBy: [{ invoiceDate: 'asc' }, { id: 'asc' }], take: FINANCE_LIMIT + 1 }),
+      const [waiting, recent] = await Promise.all([
+        // Submitted: to approve. Approved: to issue.
+        prisma.customerInvoice.findMany({ where: { tenantId, status: { in: ['submitted', 'approved'] } }, select: { ...CUSTOMER_INVOICE_SELECT, submittedById: true }, orderBy: [{ invoiceDate: 'asc' }, { id: 'asc' }], take: FINANCE_LIMIT + 1 }),
         prisma.customerInvoice.findMany({ where: { tenantId }, select: CUSTOMER_INVOICE_SELECT, orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }], take: FINANCE_LIMIT }),
       ])
-      sources.customerInvoices = truncated(awaitingIssue, 'customer_invoices').map((row) => customerInvoiceRow(row, access))
+      sources.customerInvoices = truncated(waiting, 'customer_invoices').map((row) => ({ ...customerInvoiceRow(row, access), approvalAuthorIds: approvalAuthorIds('customer_invoice', row) }))
       sources.recentCustomerInvoices = recent.map((row) => customerInvoiceRow(row, access))
     }))
   }
@@ -239,6 +242,26 @@ export async function readTodayWorkSources(ctx, { access, rawContext, now, today
         currency: row.currency,
         status: row.status,
       }))
+    }))
+  }
+  // Submitted returns, for the people who may approve them. A return's
+  // approver reads every warehouse its goods are in, as the approval asks
+  // (return-governance-command-service.mjs).
+  if (home.returns && capabilityForEnvironment('return-authorization', ctx.env || process.env)?.enabled) {
+    reads.push(attempt('returns', async () => {
+      const rows = await prisma.returnRequest.findMany({
+        where: { tenantId, workflowStatus: 'submitted' },
+        select: { id: true, requestNumber: true, returnType: true, partnerNameSnapshot: true, workflowStatus: true, submittedAt: true, requestedById: true, submittedById: true, lines: { select: { sourceWarehouseIds: true } } },
+        orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
+        take: FINANCE_LIMIT + 1,
+      })
+      const readable = access.warehouseIds ? new Set(access.warehouseIds) : null
+      sources.returns = truncated(rows, 'returns')
+        .filter((row) => !readable || row.lines.every((line) => (Array.isArray(line.sourceWarehouseIds) ? line.sourceWarehouseIds : []).every((id) => readable.has(id))))
+        .map((row) => ({
+          id: row.id, requestNumber: row.requestNumber, returnType: row.returnType, partnerName: row.partnerNameSnapshot ?? null,
+          status: row.workflowStatus, submittedAt: iso(row.submittedAt), approvalAuthorIds: approvalAuthorIds('return_authorization', row),
+        }))
     }))
   }
   // Which RFQs with quotes are already awarded, and to whom: the RFQ's own row

@@ -135,6 +135,7 @@ test.before(async () => {
     FLOWCHAIN_PUBLIC_BASE_URL: 'https://flowchain.test',
     FLOWCHAIN_ENABLE_DB_OPERATIONAL_FINANCE: 'true',
     FLOWCHAIN_ENABLE_DB_INVENTORY_OPERATIONS: 'true',
+    FLOWCHAIN_ENABLE_DB_RETURNS_QUARANTINE: 'true',
     // The test runner turns approval emails off for every other suite.
     FLOWCHAIN_APPROVAL_EMAILS: 'on',
   })
@@ -299,6 +300,55 @@ test('a new adjustment goes only to approvers who may operate its warehouse', as
   assert.equal(replay.result.status, 201, describe(replay.result))
   assert.equal(replay.result.body.idempotentReplay, true)
   assert.deepEqual(replay.messages, [])
+})
+
+test('a submitted return and a submitted customer invoice are announced to their approvers, who also find them on Today', async () => {
+  const waitingOnToday = async (token) => {
+    const today = await api(token, 'GET', '/api/home/overview')
+    assert.equal(today.status, 200, describe(today))
+    return today.body.workItems.filter((row) => ['return_to_approve', 'customer_invoice_to_approve'].includes(row.kind))
+  }
+  const approverToken = await login(users.approverEn)
+  assert.deepEqual(await waitingOnToday(approverToken), [])
+
+  await prisma.purchaseOrder.create({ data: { id: 'po-ae-return', tenantId: tenantA, status: 'issued', supplierId: supplier, supplierName: 'Approval Supply Co.', currency: 'USD', lines: { create: { id: 'po-ae-return-L1', itemId: item.id, sku: item.sku, itemName: item.name, orderedQuantity: '10', receivedQuantity: '10', unit: 'EA' } } } })
+  await prisma.receivingDocument.create({ data: { id: 'grn-ae-return', tenantId: tenantA, documentNumber: 'GRN-AE-R', poId: 'po-ae-return', supplierId: supplier, supplierName: 'Approval Supply Co.', workflowStatus: 'approved', postingStatus: 'posted', postedAt: new Date(), postedById: users.submitter.id, warehouseId: warehouse, currency: 'USD', lines: { create: { id: 'grn-ae-return-L1', purchaseOrderLineId: 'po-ae-return-L1', itemId: item.id, sku: item.sku, itemName: item.name, acceptedQty: '10', rejectedQty: '0', unit: 'EA', warehouseId: warehouse, location: 'A-01', locationKey: 'a-01' } } } })
+  const created = await emailsAfter(() => api(tokens.submitter, 'POST', '/api/returns/requests', { idempotencyKey: 'ae-return', returnType: 'supplier_return', contextDocumentType: 'ReceivingDocument', contextDocumentId: 'grn-ae-return', reasonCode: 'damaged', lines: [{ sourceDocumentLineId: 'grn-ae-return-L1', requestedQuantity: '2' }] }), 0)
+  assert.equal(created.result.status, 201, describe(created.result))
+  const returnId = created.result.body.entityId
+  const { requestNumber, version } = await prisma.returnRequest.findUnique({ where: { id: returnId } })
+  const submitReturn = () => api(tokens.submitter, 'POST', `/api/returns/requests/${returnId}/submit`, { expectedVersion: version, idempotencyKey: 'ae-return-submit' })
+  const sent = await emailsAfter(submitReturn, 1)
+  assert.equal(sent.result.status, 200, describe(sent.result))
+  // Reading the warehouse is enough to approve a return.
+  assert.deepEqual(byRecipient(sent.messages).map((message) => [message.to, message.subject]), [
+    [users.approverEn.email, `Return ${requestNumber} is waiting for approval`],
+    [users.approverZh.email, `退货单 ${requestNumber} 等待审批`],
+  ], await deliveryReport(returnId))
+  for (const message of sent.messages) assertOnlyTypeNumberAndLink(message, `https://flowchain.test/app/inventory/returns/requests/${returnId}`, ['Approval Supply', 'GRN-AE-R', item.sku])
+  assert.deepEqual((await emailsAfter(submitReturn, 0)).messages, [], 'a replay sends nothing')
+
+  await prisma.salesOrder.create({ data: { id: 'so-ae', tenantId: tenantA, orderNumber: 'SO-AE-1', customerId: 'ae-customer', customerName: 'Bay Stores', workflowStatus: 'confirmed', fulfillmentStatus: 'fully_fulfilled', currency: 'USD', lines: { create: { id: 'so-ae-L1', itemId: item.id, sku: item.sku, itemName: item.name, orderedQuantity: '4', fulfilledQuantity: '4', unit: 'EA', unitPrice: '10.0000' } } } })
+  await prisma.shipmentDocument.create({ data: { id: 'shp-ae', tenantId: tenantA, shipmentNumber: 'SHP-AE-1', salesOrderId: 'so-ae', workflowStatus: 'ready', postingStatus: 'posted', postedAt: new Date(), postedById: users.submitter.id, lines: { create: { id: 'shp-ae-L1', salesOrderLineId: 'so-ae-L1', itemId: item.id, sku: item.sku, requestedQuantity: '4', postedQuantity: '4', unit: 'EA' } } } })
+  const invoice = await emailsAfter(() => api(tokens.submitter, 'POST', '/api/finance/customer-invoices', { idempotencyKey: 'ae-ci', salesOrderId: 'so-ae', shipmentId: 'shp-ae', invoiceDate: '2026-09-01', dueDate: '2026-10-01', currency: 'USD', lines: [{ salesOrderLineId: 'so-ae-L1', shipmentLineId: 'shp-ae-L1', quantity: '4', unitPrice: '10.0000', lineAmount: '40.0000', enteredTaxAmount: '0' }] }), 0)
+  assert.equal(invoice.result.status, 201, describe(invoice.result))
+  const invoiceId = invoice.result.body.entityId
+  const { invoiceNumber } = await prisma.customerInvoice.findUnique({ where: { id: invoiceId } })
+  const submitted = await emailsAfter(() => api(tokens.submitter, 'POST', `/api/finance/customer-invoices/${invoiceId}/submit`, { expectedVersion: 0, idempotencyKey: 'ae-ci-submit' }), 1)
+  assert.equal(submitted.result.status, 200, describe(submitted.result))
+  assert.deepEqual(byRecipient(submitted.messages).map((message) => [message.to, message.subject]), [
+    [users.approverEn.email, `Customer invoice ${invoiceNumber} is waiting for approval`],
+    [users.approverZh.email, `销售发票 ${invoiceNumber} 等待审批`],
+    [users.finance.email, `Customer invoice ${invoiceNumber} is waiting for approval`],
+  ], await deliveryReport(invoiceId))
+  for (const message of submitted.messages) assertOnlyTypeNumberAndLink(message, `https://flowchain.test/app/sales/invoices/${invoiceId}`, ['40.00', 'Bay Stores', 'SHP-AE-1'])
+
+  // Today lists both for someone who may approve them, not for who sent them.
+  assert.deepEqual((await waitingOnToday(approverToken)).map((row) => [row.kind, row.label, row.name, row.href]), [
+    ['customer_invoice_to_approve', invoiceNumber, 'Bay Stores', `/app/sales/invoices/${invoiceId}`],
+    ['return_to_approve', requestNumber, 'Approval Supply Co.', `/app/inventory/returns/requests/${returnId}`],
+  ])
+  assert.deepEqual(await waitingOnToday(tokens.submitter), [])
 })
 
 test('with the kill switch nothing is sent; with a failing provider the command still succeeds and only a log line says so', async () => {

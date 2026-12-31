@@ -30,8 +30,8 @@ checked the first time you do it.
 > configured (see the table in step 2).
 >
 > **Approval emails.** The same provider and sender also tell approvers when
-> a purchase request, purchase order, bill or inventory adjustment is waiting
-> for them. The email gives only the document type, its number and a link;
+> a purchase request, purchase order, bill, customer invoice, return or
+> inventory adjustment is waiting for them. The email gives only the document type, its number and a link;
 > it approves nothing. Every user receives them unless they turn them off in
 > System Administration > My Profile, so tell users before the first deploy.
 > To turn them off for the whole service, add `FLOWCHAIN_APPROVAL_EMAILS` =

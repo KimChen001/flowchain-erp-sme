@@ -76,7 +76,9 @@ export const DECISION_KIND_AREA = Object.freeze({
   bill_to_approve: 'bills',
   bill_to_match: 'bills',
   bill_awaiting_receipt: 'bills',
+  customer_invoice_to_approve: 'customer_invoices',
   customer_invoice_to_issue: 'customer_invoices',
+  return_to_approve: 'returns',
   receivable_overdue: 'receivables',
   payable_overdue: 'payables',
   sales_order_to_reserve: 'sales_orders',
@@ -105,7 +107,8 @@ const SOURCE_AREAS = Object.freeze({
   receivables: ['receivables'],
   payables: ['payables'],
   contracts: ['contracts'],
-  database: ['inventory', 'customer_invoices', 'receivables', 'payables', 'contracts'],
+  returns: ['returns'],
+  database: ['inventory', 'customer_invoices', 'receivables', 'payables', 'contracts', 'returns'],
 })
 
 const text = (value) => String(value ?? '').trim()

@@ -78,6 +78,28 @@ const DOCUMENTS = Object.freeze({
       return { id: row.id, number: text(row.invoiceNumber) || row.id, warehouseIds: [] };
     },
   },
+  customer_invoice: {
+    permission: "finance.customer_invoice.approve",
+    capability: "customer-invoice",
+    path: (id) => `/app/sales/invoices/${encodeURIComponent(id)}`,
+    async load(prisma, { tenantId, documentId }) {
+      const row = documentId ? await prisma.customerInvoice.findFirst({ where: { id: documentId, tenantId }, select: { id: true, status: true, invoiceNumber: true } }) : null;
+      return row?.status === "submitted" ? { id: row.id, number: text(row.invoiceNumber) || row.id, warehouseIds: [] } : null;
+    },
+  },
+  // A return's approvers also read every warehouse its goods are in, as its
+  // approve command asks.
+  return_request: {
+    permission: "returns.authorization.approve",
+    capability: "return-authorization",
+    warehouseAccess: ["read", "operate"],
+    path: (id) => `/app/inventory/returns/requests/${encodeURIComponent(id)}`,
+    async load(prisma, { tenantId, documentId }) {
+      const row = documentId ? await prisma.returnRequest.findFirst({ where: { id: documentId, tenantId }, select: { id: true, requestNumber: true, workflowStatus: true, lines: { select: { sourceWarehouseIds: true } } } }) : null;
+      if (row?.workflowStatus !== "submitted") return null;
+      return { id: row.id, number: text(row.requestNumber) || row.id, warehouseIds: unique(row.lines.flatMap((line) => (Array.isArray(line.sourceWarehouseIds) ? line.sourceWarehouseIds : []))) };
+    },
+  },
   // An adjustment has no submit step: readying it is the approval, so it
   // waits from the moment it is created. Its approvers also need operate
   // access to every warehouse on its lines.
@@ -98,8 +120,9 @@ export const APPROVAL_NOTICE_DOCUMENT_TYPES = Object.freeze(Object.keys(DOCUMENT
 // Active users of the tenant who chose approval emails, other than the person
 // whose action started the wait, holding the permission through an active
 // assignment of an active role (as resolveAuthorizationContext reads it),
-// with operate access to every listed warehouse, and with a usable address.
-export async function findApprovalRecipients(prisma, { tenantId, permissionCode, excludeUserId = null, warehouseIds = [] }) {
+// with one of `warehouseAccess` to every listed warehouse, and with a usable
+// address.
+export async function findApprovalRecipients(prisma, { tenantId, permissionCode, excludeUserId = null, warehouseIds = [], warehouseAccess = ["operate"] }) {
   const warehouses = unique(warehouseIds);
   const users = await prisma.user.findMany({
     where: {
@@ -114,8 +137,8 @@ export async function findApprovalRecipients(prisma, { tenantId, permissionCode,
   });
   return users
     .filter((user) => {
-      const operate = new Set((user.warehouseScopes || []).filter((scope) => scope.accessLevel === "operate").map((scope) => scope.warehouseId));
-      return warehouses.every((warehouseId) => operate.has(warehouseId));
+      const reachable = new Set((user.warehouseScopes || []).filter((scope) => warehouseAccess.includes(scope.accessLevel)).map((scope) => scope.warehouseId));
+      return warehouses.every((warehouseId) => reachable.has(warehouseId));
     })
     .filter((user) => normalizeSignInEmail(user.email))
     .map(({ id, email, languagePreference }) => ({ id, email, languagePreference }));
@@ -145,7 +168,7 @@ export function createApprovalNotifier({ env = process.env, prismaFactory = getP
       log("warn", { event: "approval_email_skipped", reason: "public_base_url_missing", documentType, documentId: document.id });
       return { status: "skipped", reason: "public_base_url_missing", documentId: document.id };
     }
-    const recipients = await findApprovalRecipients(prisma, { tenantId, permissionCode: spec.permission, excludeUserId: actorId, warehouseIds: document.warehouseIds });
+    const recipients = await findApprovalRecipients(prisma, { tenantId, permissionCode: spec.permission, excludeUserId: actorId, warehouseIds: document.warehouseIds, warehouseAccess: spec.warehouseAccess });
     if (!recipients.length) return { status: "skipped", reason: "no_recipients", documentId: document.id };
     const tenant = await prisma.tenant.findUnique({ where: { id: tenantId }, select: { defaultLanguage: true } });
     const link = `${baseUrl}${spec.path(document.id)}`;
