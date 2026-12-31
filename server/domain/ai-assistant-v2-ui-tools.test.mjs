@@ -1546,7 +1546,11 @@ test('a purchase order\'s new promised date is a card of its own, for its lines 
   const lines = [{ ...base, id: 'L-1', sku: 'LDM-001', receivedQuantity: '10', ...day('2026-12-26') }, { ...base, id: 'L-2', sku: 'LDM-002', receivedQuantity: '40', ...day('2026-12-26') }, { ...base, id: 'L-3', sku: 'LDM-003', receivedQuantity: '0', ...day('2026-12-28') }, { ...base, id: 'L-4', sku: 'LDM-004', receivedQuantity: '0', closedAt: '2026-12-20', ...day('2026-12-20') }]
   const card = async (input, order = { lines }) => (await changeCard({ userText: 'Acme says January 8: the ship was late', input, order })).built
   const props = assertPart(await card({ promisedDate: '2027-01-08', reason: 'the ship was late' }), 'order_change')
-  assert.deepEqual([props.lines, props.promisedDate, props.approval, props.reason], [[], { from: '2026-12-26', to: '2027-01-08', lineIds: ['L-1', 'L-3'] }, false, 'the ship was late'])
+  assert.deepEqual([props.lines, props.promisedDate, props.approval, props.reason], [[], { from: '2026-12-26', to: '2027-01-08', version: 0, lines: [{ lineId: 'L-1', sku: 'LDM-001', name: 'Item', from: '2026-12-26', moves: true }, { lineId: 'L-3', sku: 'LDM-003', name: 'Item', from: '2026-12-28', moves: true }] }, false, 'the ship was late'])
+  // A line promised for later keeps its date, and the answer is told so.
+  const later = await card({ promisedDate: '2027-01-08' }, { lines: [lines[0], { ...lines[2], ...day('2027-03-15') }] })
+  assert.deepEqual(assertPart(later, 'order_change').promisedDate.lines.map((line) => line.moves), [true, false])
+  assert.match(later.note, /keep their date: LDM-003 \(2027-03-15\)\./)
   for (const [input, order, why] of [
     [{ promisedDate: '2027-01-08', lines: [{ sku: 'LDM-001', quantity: 8 }] }, { lines }, /saved apart from its quantities/],
     [{ promisedDate: '2026-12-28' }, { lines: [lines[2]] }, /already promised for 2026-12-28/],

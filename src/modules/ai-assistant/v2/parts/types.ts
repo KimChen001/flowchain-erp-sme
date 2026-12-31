@@ -207,7 +207,9 @@ export type ReorderPointsReceipt = { saved: ReorderPointSaved[] };
 // The order change card (order_change): what the user asked to change on an
 // order. A line without quantity.from is new, one without quantity.to removed.
 export type OrderChangeLine = { lineId: string | null; itemId: string | null; sku: string; name: string; unit: string | null; quantity: { from: number | null; to: number | null }; unitPrice: { from: number | null; to: number } | null };
-export type OrderChangeProps = { cardId: string; ref: PartRef; party: string | null; currency: string; lines: OrderChangeLine[]; promisedDate: { from: string | null; to: string; lineIds?: string[] } | null; approval: boolean; reason: string | null };
+// A purchase order line still to come, and whether the new date moves it.
+export type PromisedLine = { lineId: string; sku: string; name: string; from: string | null; moves: boolean };
+export type OrderChangeProps = { cardId: string; ref: PartRef; party: string | null; currency: string; lines: OrderChangeLine[]; promisedDate: { from: string | null; to: string; version?: number; lines?: PromisedLine[] } | null; approval: boolean; reason: string | null };
 // What the user saved from it: waits when the change needs an approval first.
 export type OrderChangeReceipt = { type: "purchase_order" | "sales_order"; id: string; waits: boolean; steps: { actionId: string; action: "change_order" }[] };
 // The receipts of the cards whose steps the server checks by their audit row.

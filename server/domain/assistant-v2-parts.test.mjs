@@ -42,9 +42,9 @@ async function loadClient() {
     import { ReorderPointsPart, saveReorderPoint } from './src/modules/ai-assistant/v2/parts/ReorderPointsPart.tsx'
     export const pointCard = (props) => renderToStaticMarkup(createElement(ReorderPointsPart, { onNavigate: navigate, ...props }))
     export { saveReorderPoint }
-    import { OrderChangePart, orderChangeActionId, orderChangeStart, savePromisedDate } from './src/modules/ai-assistant/v2/parts/OrderChangePart.tsx'
+    import { OrderChangePart, orderChangeActionId, orderChangeStart, promisedLinesNow, savePromisedDate } from './src/modules/ai-assistant/v2/parts/OrderChangePart.tsx'
     export const changeCard = (props) => renderToStaticMarkup(createElement(OrderChangePart, { onNavigate: navigate, ...props }))
-    export { orderChangeActionId, orderChangeStart, savePromisedDate }
+    export { orderChangeActionId, orderChangeStart, promisedLinesNow, savePromisedDate }
     import { StaticRouter } from 'react-router'
     import InvoiceActionsCard from './src/modules/ai-assistant/v2/parts/InvoiceActionsCard.tsx'
     import CustomerInvoiceActionsCard from './src/modules/ai-assistant/v2/parts/CustomerInvoiceActionsCard.tsx'
@@ -1529,10 +1529,17 @@ test('the order change card shows each line before and after with one button, in
 
 test('a purchase order\'s new promised date is saved in the card, with its reason, on its lines still to come', async () => {
   const client = await loadClient()
-  const props = changeProps({ lines: [], promisedDate: { from: '2026-12-26', to: '2027-01-08', lineIds: ['L-1', 'L-3'] } })
+  const promised = (lineId, sku, from, moves = true) => ({ lineId, sku, name: `Item ${sku}`, from, moves })
+  const props = changeProps({ lines: [], promisedDate: { from: '2026-12-26', to: '2027-01-08', version: 7, lines: [promised('L-1', 'LDM-001', '2026-12-26'), promised('L-3', 'LDM-003', '2026-12-26')] } })
   assert.ok(safeParsePartProps('order_change', props).success)
   const en = client.changeCard({ props, language: 'en-US' })
   assert.match(en, /Promised date · was Dec 26, 2026/)
+  assert.match(en, /data-testid="ai-v2-order-date-all"[^>]*>All 2 lines still to come</)
+  // Lines on different dates are listed, those that move ticked.
+  const apart = { ...props, promisedDate: { ...props.promisedDate, lines: [promised('L-1', 'LDM-001', '2026-12-26'), promised('L-2', 'LDM-002', '2027-03-15', false)] } }
+  const listed = client.changeCard({ props: apart, language: 'en-US' })
+  assert.deepEqual([...listed.matchAll(/data-testid="ai-v2-order-date-line"[^>]*data-item="([^"]*)"[^]*?<input type="checkbox"([^>]*)>[^]*?tabular-nums"[^>]*>([^<]*)</g)].map((match) => [match[1], /checked/.test(match[2]), match[3]]), [['LDM-001', true, 'Dec 26, 2026'], ['LDM-002', false, 'Mar 15, 2027']])
+  assert.doesNotMatch(listed, /ai-v2-order-date-all|was Dec 26/)
   assert.match(en, /data-testid="ai-v2-order-date"[^>]*value="2027-01-08"/)
   assert.match(en, /data-testid="ai-v2-order-date-reason"[^>]*value="The supplier gave a new date"/)
   assert.match(en, />Save revision</)
@@ -1542,16 +1549,21 @@ test('a purchase order\'s new promised date is saved in the card, with its reaso
   assert.match(zh, /value="船晚到"/)
   assert.match(zh, />保存修改</)
   const calls = []
-  const receipt = await client.savePromisedDate({ props, date: '2027-01-09', reason: 'Ship late', call: async (url, body) => { calls.push([url, body]); return { version: 7 } } })
+  // Against the version the card shows, never one read just before the save:
+  // a date a colleague changed meanwhile was replaced unseen (2026-12-31).
+  const receipt = await client.savePromisedDate({ props, version: 7, lineIds: ['L-1', 'L-3'], date: '2027-01-09', reason: 'Ship late', call: async (url, body) => { calls.push([url, body]); return {} } })
   const actionId = 'thr_7f2c:msg_19:p2:change_order:v7'
   assert.deepEqual(calls, [
-    ['/api/procurement/orders/PO-ID-1', undefined],
     ['/api/procurement/orders/PO-ID-1/promised-dates', { expectedVersion: 7, lines: [{ purchaseOrderLineId: 'L-1', promisedDate: '2027-01-09' }, { purchaseOrderLineId: 'L-3', promisedDate: '2027-01-09' }], reason: 'Ship late', idempotencyKey: `ai-action:${actionId}` }],
   ])
   assert.deepEqual(receipt, { type: 'purchase_order', id: 'PO-ID-1', waits: false, steps: [{ actionId, action: 'change_order' }] })
   const saved = client.changeCard({ props, language: 'en-US', receipt })
   assert.match(saved, /Dec 26, 2026 → Jan 8, 2027[^]*Changed/)
   assert.doesNotMatch(saved, /ai-v2-order-date-form/)
+  assert.match(client.changeCard({ props: { ...apart, promisedDate: { ...apart.promisedDate, lines: apart.promisedDate.lines.map((line) => ({ ...line, moves: true })) } }, language: 'en-US', receipt }), /LDM-001[^]*Dec 26, 2026 → Jan 8, 2027[^]*LDM-002[^]*Mar 15, 2027 → Jan 8, 2027/)
+  // Refused because the order moved: the card's lines as they are now.
+  assert.deepEqual(client.promisedLinesNow([...props.promisedDate.lines, promised('L-4', 'LDM-004', '2026-12-26'), promised('L-5', 'LDM-005', '2026-12-26')], { version: 8, lines: [{ id: 'L-1', promisedDate: '2027-02-20', remainingQuantity: '30.0000' }, { id: 'L-3', promisedDate: '2026-12-26', remainingQuantity: '0.0000' }, { id: 'L-4', promisedDate: '2026-12-26', remainingQuantity: '5', closedAt: '2026-12-30T00:00:00Z' }] }),
+    [{ ...promised('L-1', 'LDM-001', '2027-02-20') }])
 })
 
 test('the change window starts with the card\'s lines, and the save is named by the card and the version', async () => {

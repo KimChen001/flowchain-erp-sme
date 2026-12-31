@@ -380,8 +380,14 @@ const orderChangeProps = z.object({
     quantity: z.object({ from: amount.nullable(), to: amount.nullable() }),
     unitPrice: z.object({ from: amount.nullable(), to: amount }).nullable(),
   }).refine((line) => (line.lineId === null) === (line.quantity.from === null) && Boolean(line.itemId) === (line.lineId === null) && (line.quantity.from !== null || line.quantity.to !== null), { message: 'a new line has an item, any other its line', path: ['lineId'] })).max(ORDER_CHANGE_ROWS),
-  // lineIds: the purchase order lines still to come, which take the date.
-  promisedDate: z.object({ from: day.nullable(), to: day, lineIds: z.array(id).min(1).max(200).optional() }).nullable(),
+  // On a purchase order, the lines still to come without that date yet, those
+  // that take it ticked (moves), and the order's version the card was made on.
+  promisedDate: z.object({
+    from: day.nullable(),
+    to: day,
+    version: z.number().int().min(0).optional(),
+    lines: z.array(z.object({ lineId: id, sku: z.string().max(120), name: z.string().max(200), from: day.nullable(), moves: z.boolean() })).min(1).max(200).optional(),
+  }).nullable(),
   // The change waits for approval once it is saved (a purchase order made bigger).
   approval: z.boolean(),
   // Why, when the user said so; the window asks for it otherwise.

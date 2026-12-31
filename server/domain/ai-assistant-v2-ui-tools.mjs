@@ -1928,7 +1928,7 @@ const suggestOrderChange = defineUiTool({
     const lines = array(input.lines).map((line) => ({ ...line, sku: text(line.sku) }))
     const promisedDate = text(input.promisedDate) || undefined
     if (lines.length > ORDER_CHANGE_ROWS || lines.some((line) => !line.sku) || new Set(lines.map((line) => fold(line.sku))).size !== lines.length) return fail('invalid_input', `Pass each SKU once, up to ${ORDER_CHANGE_ROWS} of them.`)
-    if (lines.some((line) => !isNumber(line.quantity) && !isNumber(line.unitPrice))) return fail('invalid_input', 'Pass the new quantity or unit price of each line. If the user did not say it, ask for it; do not show a card.')
+    if (!promisedDate && lines.some((line) => !isNumber(line.quantity) && !isNumber(line.unitPrice))) return fail('invalid_input', 'Pass the new quantity or unit price of each line. If the user did not say it, ask for it; do not show a card.')
     if (lines.some((line) => line.quantity < 0 || line.unitPrice < 0)) return fail('invalid_input', 'A quantity or price is never negative. Pass the new total, from calculate when the user gave a difference.')
     if (promisedDate && !isDay(promisedDate)) return fail('invalid_input', 'promisedDate must be a real day, YYYY-MM-DD.')
     const words = userWords(ctx.userText)
@@ -1936,7 +1936,7 @@ const suggestOrderChange = defineUiTool({
     if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order" in the ⋯ menu.')
     let change
     try {
-      change = await previewOrderChange(ctx.prisma, { tenantId: ctx.tenantId, order: input.order, lines, promisedDate, mayChange: (type) => mayChangeOrder(actor, type) })
+      change = await previewOrderChange(ctx.prisma, { tenantId: ctx.tenantId, order: input.order, lines, promisedDate, words: ctx.question, mayChange: (type) => mayChangeOrder(actor, type) })
     } catch (error) {
       if (error instanceof OrderChangePreviewError) return fail('cannot_change', `${error.message} Tell the user that in plain words; do not show a card.`)
       return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order" in the ⋯ menu.')
@@ -1950,16 +1950,20 @@ const suggestOrderChange = defineUiTool({
     if (!purchase && !capabilityForEnvironment('sales-order-lifecycle', ctx.env || process.env)?.enabled) return fail('cannot_change', 'Changing sales orders is switched off in this workspace. Say so; do not show a card.')
     if (purchase && change.lines.some((line) => line.unitPrice) && !aiSkillVisibility(actor).amounts.purchase_order_amounts) return fail('not_allowed', 'This user\'s role cannot see purchase prices, so it cannot change them. Say so.')
     const ref = { type: change.type, id: change.order.id, label: change.number.slice(0, 200) }
-    return part('order_change', {
+    // Lines the new date leaves as they are, for the answer to say.
+    const stay = array(change.promisedDate?.lines).filter((line) => !line.moves)
+    const built = part('order_change', {
       cardId: `${ctx.threadId}:${ctx.messageId}:${ctx.partId}`,
       ref,
       party: text(purchase ? change.order.supplierName : change.order.customerName).slice(0, 200) || null,
       currency: currencyCode(text(change.order.currency).toUpperCase()) || ctx.workspaceCurrency,
       lines: change.lines.map((line) => ({ lineId: line.lineId, itemId: line.itemId, sku: (text(line.sku) || text(line.name)).slice(0, 120), name: text(line.name).slice(0, 200), unit: text(line.unit).slice(0, 20) || null, quantity: pair(line.quantity), unitPrice: pair(line.unitPrice) })),
-      promisedDate: change.promisedDate,
+      promisedDate: change.promisedDate ? { ...change.promisedDate, ...(change.promisedDate.lines ? { lines: change.promisedDate.lines.map((line) => ({ ...line, sku: line.sku.slice(0, 120), name: line.name.slice(0, 200) })) } : {}) } : null,
       approval: change.approval,
       reason: text(input.reason) && words.text(input.reason) ? text(input.reason).slice(0, 500) : null,
     }, [ref])
+    if (built.error || !stay.length) return built
+    return { ...built, note: `Not ticked on the card, so say they keep their date: ${stay.slice(0, 10).map((line) => `${line.sku} (${line.from || 'no date'})`).join(', ')}${stay.length > 10 ? ` and ${stay.length - 10} more` : ''}.` }
   },
 })
 

@@ -86,6 +86,24 @@ async function findOrder(client, tenantId, number) {
   return null
 }
 
+// Which lines a new promised date moves: those the user named, else on a later
+// date the lines promised before it, else all of them. A line promised for
+// later than a delay is not pulled forward (review of 2026-12-31: a line due
+// in March took January 8 with the late one); the card shows it unticked.
+function promisedLines({ due, order, promisedDate, wanted, words }) {
+  const said = fold(String(words ?? '').normalize('NFKC'))
+  const named = (line) => {
+    const sku = fold(line.sku)
+    if (wanted.some((row) => fold(row.sku) === sku)) return true
+    return Boolean(sku) && new RegExp(`(?<![\\w-])${sku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(said)
+  }
+  const rows = due.map((line) => ({ lineId: line.id, sku: text(line.sku), name: text(line.itemName), from: currentPromisedDay(line, order), named: named(line) }))
+  const open = rows.filter((row) => row.from !== promisedDate)
+  const before = (row) => !row.from || row.from < promisedDate
+  const moves = rows.some((row) => row.named) ? (row) => row.named : open.some(before) ? before : () => true
+  return open.map(({ named: _named, ...row }) => ({ ...row, moves: moves({ ...row, named: _named }) }))
+}
+
 // A change asked for in words, worked out against the order as it is now:
 // { order: number, lines: [{ sku, quantity?, unitPrice? }], promisedDate? }.
 // A quantity of 0 removes the line; a SKU the order does not have is a new
@@ -96,9 +114,11 @@ async function findOrder(client, tenantId, number) {
 // line, no "to" on a removed one. Throws OrderChangePreviewError.
 //
 // A purchase order's promised date is a revision of its own, with its reason
-// (revisePromisedDates), so it is asked for alone: every line with something
-// still to come takes the new date (promisedDate.lineIds).
-export async function previewOrderChange(client, { tenantId, order: asked, lines: wanted = [], promisedDate, mayChange = () => true, today = new Date().toISOString().slice(0, 10) }) {
+// (revisePromisedDates), so it is asked for alone. promisedDate.lines are the
+// lines still to come that do not have that date yet, each with whether it
+// moves (promisedLines below); version is the order's, for the save. words is
+// what the user asked, where a line may be named.
+export async function previewOrderChange(client, { tenantId, order: asked, lines: wanted = [], promisedDate, words = '', mayChange = () => true, today = new Date().toISOString().slice(0, 10) }) {
   const found = await findOrder(client, tenantId, asked)
   if (!found) refuse('ORDER_NOT_FOUND', `No purchase order or sales order has the number ${text(asked)}.`)
   const { type, order, number } = found
@@ -109,16 +129,20 @@ export async function previewOrderChange(client, { tenantId, order: asked, lines
     if (!REVISABLE_PURCHASE_ORDER_STATUSES.includes(order.status)) refuse('ORDER_CLOSED', `${number} can no longer change; its status is ${order.status.replace(/_/g, ' ')}.`)
     if (order.metadata?.pendingRevision) refuse('CHANGE_WAITING', `A change to ${number} already waits for approval. It is approved, rejected or withdrawn on the order's page first.`)
     if (promisedDate) {
-      if (wanted.length) refuse('DATE_ALONE', `A purchase order's promised date is saved apart from its quantities: show one card with promisedDate only for ${number}, and another for its lines.`)
+      if (wanted.some((line) => line.quantity !== undefined || line.unitPrice !== undefined)) refuse('DATE_ALONE', `A purchase order's promised date is saved apart from its quantities: show one card with promisedDate only for ${number}, and another for its lines.`)
       const due = found.lines.filter((line) => !isPurchaseOrderLineClosed(line) && receivingDecimalUnits(line.receivedQuantity || 0) < receivingDecimalUnits(line.orderedQuantity || 0))
       if (!due.length) refuse('NOTHING_TO_COME', `Nothing is still to come on ${number}, so it has no promised date to change.`)
-      const dates = due.map((line) => currentPromisedDay(line, order))
-      const moved = due.filter((line, index) => dates[index] !== promisedDate)
-      if (!moved.length) refuse('DATE_UNCHANGED', `${number} is already promised for ${promisedDate}.`)
-      return { type, order, number, lines: [], promisedDate: { from: dates.filter(Boolean).sort()[0] || null, to: promisedDate, lineIds: moved.map((line) => line.id) }, approval: false }
+      const strange = wanted.filter((line) => !due.some((row) => fold(row.sku) === fold(line.sku)))
+      if (strange.length) refuse('SKU_NOT_TO_COME', `${strange.map((line) => line.sku).join(', ')} is not still to come on ${number}. Its lines still to come: ${due.slice(0, 10).map((line) => line.sku).join(', ')}.`)
+      const rows = promisedLines({ due, order, promisedDate, wanted, words })
+      const moving = rows.filter((row) => row.moves)
+      if (!moving.length) refuse('DATE_UNCHANGED', `${number} is already promised for ${promisedDate}.`)
+      return { type, order, number, lines: [], promisedDate: { from: moving.map((row) => row.from).filter(Boolean).sort()[0] || null, to: promisedDate, version: Number(order.version ?? 0), lines: rows }, approval: false }
     }
   }
 
+  // A sales order has one promised date: a line named beside it changes nothing.
+  if (promisedDate) wanted = wanted.filter((line) => line.quantity !== undefined || line.unitPrice !== undefined)
   const bySku = new Map()
   for (const line of found.lines) bySku.set(fold(line.sku), [...(bySku.get(fold(line.sku)) || []), line])
   const twice = wanted.find((line) => (bySku.get(fold(line.sku)) || []).length > 1)

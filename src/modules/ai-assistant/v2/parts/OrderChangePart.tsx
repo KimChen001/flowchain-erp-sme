@@ -5,9 +5,9 @@ import { apiJson } from "../../../../lib/api-client";
 import { formatLocaleAmount } from "../../../../lib/format";
 import type { OrderChangeStart } from "../../../purchasing/draftOrderForm";
 import { ORDER_CHANGED_EVENT } from "../../../purchasing/orderChanged";
-import { procurementErrorText } from "../../../procurement/procurementErrors";
+import { procurementErrorCode, procurementErrorText } from "../../../procurement/procurementErrors";
 import { RefChip, cardStyle, toneStyle, usePartCopy, type Navigate, type PartCopy } from "./partKit";
-import type { OrderChangeLine, OrderChangeProps, OrderChangeReceipt } from "./types";
+import type { OrderChangeLine, OrderChangeProps, OrderChangeReceipt, PromisedLine } from "./types";
 
 // The order change card (suggest_order_change): what the user asked to change,
 // against the order as it is. Its button opens the order's own "Change order"
@@ -45,46 +45,86 @@ function lineText(line: OrderChangeLine, currency: string, copy: PartCopy) {
   ].filter(Boolean).join(" · ");
 }
 
-type PurchaseOrderRead = { version: number };
+type PurchaseOrderRead = { version: number; lines?: { id: string; sku?: string | null; itemName?: string | null; promisedDate?: string | null; closedAt?: string | null; remainingQuantity?: string | null }[] };
 type Call = (url: string, body?: unknown) => Promise<unknown>;
 const callApi: Call = (url, body) => (body === undefined ? apiJson(url) : apiJson(url, { method: "POST", body: JSON.stringify(body) }));
 
-/** Saves a purchase order's new promised date on its lines still to come,
- * through the route its page uses, against the order as it is now. */
-export async function savePromisedDate({ props, date, reason, call }: { props: OrderChangeProps; date: string; reason: string; call: Call }): Promise<OrderChangeReceipt> {
-  const url = `/api/procurement/orders/${encodeURIComponent(props.ref.id)}`;
-  const { version } = (await call(url)) as PurchaseOrderRead;
+const orderUrl = (props: OrderChangeProps) => `/api/procurement/orders/${encodeURIComponent(props.ref.id)}`;
+
+/** Saves a purchase order's new promised date on the ticked lines, through the
+ * route its page uses, against the version the card shows: a date someone
+ * changed meanwhile is refused, never replaced. Sent again with the same
+ * content, it is the same save. */
+export async function savePromisedDate({ props, version, lineIds, date, reason, call }: { props: OrderChangeProps; version: number; lineIds: string[]; date: string; reason: string; call: Call }): Promise<OrderChangeReceipt> {
   const actionId = orderChangeActionId(props.cardId, version);
-  await call(`${url}/promised-dates`, { expectedVersion: version, lines: (props.promisedDate?.lineIds || []).map((purchaseOrderLineId) => ({ purchaseOrderLineId, promisedDate: date })), reason, idempotencyKey: `ai-action:${actionId}` });
+  await call(`${orderUrl(props)}/promised-dates`, { expectedVersion: version, lines: lineIds.map((purchaseOrderLineId) => ({ purchaseOrderLineId, promisedDate: date })), reason, idempotencyKey: `ai-action:${actionId}` });
   return { type: "purchase_order", id: props.ref.id, waits: false, steps: [{ actionId, action: "change_order" }] };
 }
 
-// A purchase order's promised date is saved in the card: the date the user
-// gave and why, both theirs to change before the click.
-function PromisedDateForm({ props, copy, call, onSaved }: { props: OrderChangeProps; copy: PartCopy; call: Call; onSaved: (receipt: OrderChangeReceipt, date: string) => void }) {
+/** The card's lines as the order has them now, after someone changed it: the
+ * dates of today, and no line that has arrived or was closed. */
+export function promisedLinesNow(shown: PromisedLine[], order: PurchaseOrderRead): PromisedLine[] {
+  const now = new Map((order.lines || []).map((line) => [line.id, line]));
+  return shown.flatMap((line) => {
+    const row = now.get(line.lineId);
+    return !row || row.closedAt || Number(row.remainingQuantity ?? 1) <= 0 ? [] : [{ ...line, from: row.promisedDate || null }];
+  });
+}
+// The refusals that mean the order is no longer as the card shows it.
+const ORDER_MOVED = /^(?:SYNC_VERSION_CONFLICT|PURCHASE_ORDER_WORKFLOW_CONFLICT|IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD|PROMISED_DATE_UNCHANGED|PURCHASE_ORDER_LINE_NOT_FOUND)\b/;
+
+type SavedDates = { date: string; lines: PromisedLine[] };
+
+// A purchase order's promised date is saved in the card: the lines it moves,
+// the date the user gave and why, all theirs to change before the click.
+function PromisedDateForm({ props, copy, call, onSaved }: { props: OrderChangeProps; copy: PartCopy; call: Call; onSaved: (receipt: OrderChangeReceipt, saved: SavedDates) => void }) {
+  const [order, setOrder] = useState({ version: props.promisedDate?.version ?? 0, lines: props.promisedDate?.lines || [] });
+  const [ticked, setTicked] = useState(() => new Set(order.lines.filter((line) => line.moves).map((line) => line.lineId)));
+  const moving = order.lines.filter((line) => ticked.has(line.lineId));
+  // Every line on one date and all of them moving: said in one line.
+  const [together, setTogether] = useState(() => order.lines.every((line) => line.moves && line.from === order.lines[0].from));
   const [date, setDate] = useState(props.promisedDate?.to || "");
   const [reason, setReason] = useState(props.reason || copy.t("ai.v2.change.dateReason"));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const ready = /^\d{4}-\d{2}-\d{2}$/.test(date) && Boolean(reason.trim());
+  const ready = /^\d{4}-\d{2}-\d{2}$/.test(date) && Boolean(reason.trim()) && moving.length > 0;
   const field = { border: `1px solid ${A.gray4}`, background: A.white, color: A.label };
   const save = async () => {
     if (busy || !ready) return;
     setBusy(true);
     setError("");
     try {
-      onSaved(await savePromisedDate({ props, date, reason: reason.trim(), call }), date);
+      onSaved(await savePromisedDate({ props, version: order.version, lineIds: moving.map((line) => line.lineId), date, reason: reason.trim(), call }), { date, lines: moving });
     } catch (failure) {
-      setError(procurementErrorText(failure, copy.language, ["The promised date could not be changed. Try again.", "承诺交期修改失败，请重试。"]));
+      const fresh = ORDER_MOVED.test(procurementErrorCode(failure) || "") ? ((await call(orderUrl(props)).catch(() => null)) as PurchaseOrderRead | null) : null;
+      if (fresh) {
+        const lines = promisedLinesNow(order.lines, fresh);
+        setOrder({ version: fresh.version, lines });
+        setTogether(false);
+        setError(copy.t(lines.length ? "ai.v2.change.dateMoved" : "ai.v2.change.dateNoLines"));
+      } else setError(procurementErrorText(failure, copy.language, ["The promised date could not be changed. Try again.", "承诺交期修改失败，请重试。"]));
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="space-y-2.5" data-testid="ai-v2-order-date-form">
+      {together ? (order.lines.length > 1 ? <p data-testid="ai-v2-order-date-all" style={{ color: A.label }}>{copy.t("ai.v2.change.dateAll", { count: order.lines.length })}</p> : null) : (
+        <ul className="space-y-1.5">
+          {order.lines.map((line) => (
+            <li key={line.lineId} data-testid="ai-v2-order-date-line" data-item={line.sku}>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-0.5" checked={ticked.has(line.lineId)} disabled={busy} onChange={(event) => { const next = new Set(ticked); if (event.target.checked) next.add(line.lineId); else next.delete(line.lineId); setTicked(next); }} />
+                <span className="min-w-0 flex-1 truncate" style={{ color: A.label }} title={line.name}>{[line.sku, line.name].filter(Boolean).join(" · ")}</span>
+                <span className="shrink-0 tabular-nums" style={{ color: A.sub }}>{line.from ? copy.day(line.from) : "—"}</span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="grid items-end gap-x-3 gap-y-2 sm:grid-cols-[10rem_1fr]">
         <label className="flex min-w-0 flex-col gap-1">
-          <span className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.change.promised")}{props.promisedDate?.from ? ` · ${copy.t("ai.v2.change.dateNow", { date: copy.day(props.promisedDate.from) })}` : ""}</span>
+          <span className="text-[12px]" style={{ color: A.sub }}>{copy.t("ai.v2.change.promised")}{together && order.lines[0]?.from ? ` · ${copy.t("ai.v2.change.dateNow", { date: copy.day(order.lines[0].from) })}` : ""}</span>
           <input type="date" data-testid="ai-v2-order-date" value={date} disabled={busy} onChange={(event) => setDate(event.target.value)} className="min-h-9 w-full rounded-lg px-2 py-1.5 text-[13px] tabular-nums" style={field} />
         </label>
         <label className="flex min-w-0 flex-col gap-1">
@@ -111,9 +151,11 @@ export function OrderChangePart({ props, language, onNavigate, receipt = null, o
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<OrderChangeReceipt | null>(receipt);
   const type = props.ref.type as OrderChangeReceipt["type"];
-  const byDate = type === "purchase_order" && Boolean(props.promisedDate?.lineIds?.length);
-  // The date as saved, which the user may have changed in the card.
-  const [savedDate, setSavedDate] = useState("");
+  const byDate = type === "purchase_order" && Boolean(props.promisedDate?.lines?.length);
+  // The date and lines as saved, which the user may have changed in the card.
+  const [savedDates, setSavedDates] = useState<SavedDates | null>(null);
+  const moved = savedDates?.lines || props.promisedDate?.lines?.filter((line) => line.moves) || [];
+  const oneDate = moved.every((line) => line.from === moved[0].from);
   const changedElsewhere = () => window.dispatchEvent(new Event(ORDER_CHANGED_EVENT));
   return (
     <section data-testid="ai-v2-order-change" data-card-id={props.cardId} data-saved={saved ? "true" : "false"} lang={copy.language} className="space-y-2 rounded-xl p-3 text-[13px]" style={cardStyle}>
@@ -129,12 +171,12 @@ export function OrderChangePart({ props, language, onNavigate, receipt = null, o
             <span className="tabular-nums" style={{ color: A.label }}>{lineText(line, props.currency, copy)}</span>
           </li>
         ))}
-        {props.promisedDate && (!byDate || saved) ? (
-          <li data-testid="ai-v2-order-change-date">
-            <span className="block" style={{ color: A.sub }}>{copy.t("ai.v2.change.promised")}</span>
-            <span className="tabular-nums" style={{ color: A.label }}>{props.promisedDate.from ? copy.day(props.promisedDate.from) : "—"} → {copy.day(savedDate || props.promisedDate.to)}</span>
+        {props.promisedDate && (!byDate || saved) ? (byDate && !oneDate ? moved : [{ lineId: "", sku: "", name: "", from: (byDate ? moved[0]?.from : null) ?? props.promisedDate.from }]).map((line) => (
+          <li key={line.lineId} data-testid="ai-v2-order-change-date">
+            <span className="block truncate" style={{ color: A.sub }} title={line.name}>{[line.sku, line.name].filter(Boolean).join(" · ") || copy.t("ai.v2.change.promised")}</span>
+            <span className="tabular-nums" style={{ color: A.label }}>{line.from ? copy.day(line.from) : "—"} → {copy.day(savedDates?.date || props.promisedDate?.to || "")}</span>
           </li>
-        ) : null}
+        )) : null}
       </ul>
       {saved ? (
         <p data-testid="ai-v2-order-change-saved" style={{ color: toneStyle(saved.waits ? "warning" : "success").color }}>{copy.t(saved.waits ? "ai.v2.change.waits" : "ai.v2.change.saved")}</p>
@@ -143,8 +185,8 @@ export function OrderChangePart({ props, language, onNavigate, receipt = null, o
           props={props}
           copy={copy}
           call={call}
-          onSaved={(done, date) => {
-            setSavedDate(date);
+          onSaved={(done, dates) => {
+            setSavedDates(dates);
             setSaved(done);
             onReceipt?.(done);
             changedElsewhere();
