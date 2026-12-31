@@ -362,7 +362,7 @@ test('the UCI figures with purchase requests, orders still being filled and revi
   assert.deepEqual(byId['requests-rejected-en'].expect.mentions, [{ label: 'H1', any: ['H1', 'Hero Lamp'] }])
   assert.deepEqual(byId['requests-draft-zh'].expect, { mentions: [{ label: 'P1', any: ['P1', 'Pending Sign'] }], numbers: [{ label: '草稿张数', value: 1 }] })
   assert.deepEqual(byId['open-sales-en'].expect, { numbers: [{ label: 'orders still to ship', value: 1 }], mentions: [{ label: 'Customer c1 (United Kingdom)', any: ['c1'] }] })
-  assert.deepEqual(byId['reviewed-differences-en'].expect, { numbers: [{ label: 'reviewed', value: 1 }], mentions: [{ label: 'INV-A-0003', any: ['INV-A-0003'] }] })
+  assert.deepEqual(byId['reviewed-differences-en'].expect, { numbers: [{ label: 'reviewed', value: 1 }], mentions: [{ label: 'the latest', any: ['INV-A-0003'] }] })
   assert.deepEqual(byId['tier-one-en'].expect.mentions, [{ label: 'Acme Home Goods', any: ['Acme Home Goods'] }])
   assert.deepEqual(byId['chain-held-invoice-zh'].expect.mentions, [{ label: 'INV-G-0001', any: ['INV-G-0001'] }])
   assert.deepEqual(byId['chain-held-invoice-zh'].expect.matches.map((entry) => entry.label), ['说到价格高于订单'])

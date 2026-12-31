@@ -5,7 +5,7 @@ import { readAiSkillFacts } from './ai-skill-readers.mjs'
 import { AI_SKILL_COPY, AI_SKILL_LANGUAGES, aiSkillLanguage, aiSkillQuestionLanguageSignal, aiSkillText, aiSkillUnitLabel } from './ai-skill-copy.mjs'
 import { validateAiToolArgs } from './ai-read-tool-contract.mjs'
 import { aiReadToolDefinitions, aiReadToolRefs, runAiReadTool } from './ai-read-tool-runner.mjs'
-import { aiCalculationGrounded, aiGroundingRecordNumbers, aiGroundingSources, checkAiModelFirstGrounding } from './ai-model-first-grounding.mjs'
+import { aiGroundedCalculationOutput, aiGroundingRecordNumbers, aiGroundingSources, checkAiModelFirstGrounding } from './ai-model-first-grounding.mjs'
 import { assistantV2PartBrief } from './ai-assistant-v2-feedback.mjs'
 import { aiAnswerAssistantActionClaims, aiAnswerRecordStates } from './ai-answer-claims.mjs'
 import { AI_V2_HAN, aiV2CodeLabels, aiV2DisplayStrings, aiV2Formats, aiV2TextTidier, aiV2UserTypedDate } from './ai-assistant-v2-display.mjs'
@@ -1560,13 +1560,13 @@ export async function answerAssistantV2(ctx, body = {}, { emit = null, signal = 
         // A calculation whose inputs come from no result or the user's words
         // is shown to the model but is no source for the answer's figures
         // (design audit 2026-11-15, L5-03).
-        const source = outcome.ok && (call.name !== 'calculate' || aiCalculationGrounded(call.input, { results: [...results, ...earlierResults], question: userText, conversation, output: outcome.result, today: context.today }))
+        const source = !outcome.ok ? null : call.name !== 'calculate' ? outcome.result : aiGroundedCalculationOutput(call.input, { results: [...results, ...earlierResults], question: userText, conversation, output: outcome.result, today: context.today })
         if (outcome.ok && !source) stats.replaces.push('ungrounded_calculation')
         if (outcome.ok) answerResults.set(call.id, { tool: call.name, output: outcome.result })
         if (source) {
-          thread.results.set(call.id, { tool: call.name, output: outcome.result })
+          thread.results.set(call.id, { tool: call.name, output: source })
           known = null
-          results.push(outcome.result)
+          results.push(source)
           for (const ref of aiReadToolRefs(outcome.result)) if (!refs.some((row) => row.type === ref.type && row.id === ref.id)) refs.push(ref)
         }
         send({ type: 'tool', id: call.id, name: asCode(call.name, 'unknown_tool'), state: outcome.ok ? 'done' : 'error', ...(outcome.ok && rowCount(outcome.result) !== undefined ? { rows: rowCount(outcome.result) } : {}) })

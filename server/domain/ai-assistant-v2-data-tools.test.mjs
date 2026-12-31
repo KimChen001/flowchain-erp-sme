@@ -313,7 +313,7 @@ test('reorder_list counts and dates every row, narrows to a window and pages wit
   const context = await loadAiSkillContext({ ...scenario.ctx, aiReadServices: { reorderList } })
   const run = async (args) => (await runAiReadTool('reorder_list', args, { facts: await readAiSkillFacts(context), context })).result
   const first = await run({ limit: 10 })
-  assert.deepEqual(first.counts, { orderNow: 1, dueWithin7Days: 8, dueWithin30Days: 30, noOrderByDate: 0, raisedToMinimum: 0 })
+  assert.deepEqual(first.counts, { orderNow: 1, dueWithin7Days: 8, dueWithin30Days: 30, laterWithin7Days: 7, laterWithin30Days: 29, noOrderByDate: 0, raisedToMinimum: 0 })
   assert.deepEqual(first.orderByRange, { earliest: today, latest: addCalendarDays(today, 29) })
   assert.deepEqual([first.total, first.shownFrom, first.shownTo, first.more], [30, 1, 10, 20])
   // The next page.

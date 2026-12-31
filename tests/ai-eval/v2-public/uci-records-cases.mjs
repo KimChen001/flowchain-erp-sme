@@ -57,9 +57,10 @@ export function buildUciRecordsCases(facts, { manager }) {
 
   const reviewed = facts.supplierInvoices?.reviewedDifferences || []
   if (reviewed.length) {
-    const latest = reviewed[reviewed.length - 1]
+    // Several may have been reviewed on the latest day: any of them will do.
+    const latest = reviewed.filter((row) => row.reviewed === reviewed[reviewed.length - 1].reviewed).map((row) => row.number)
     add({ id: 'reviewed-differences-en', kind: 'payables', language: 'en-US', turns: ['How many supplier invoice differences have already been reviewed, and which was the latest?'],
-      expect: { numbers: [{ label: 'reviewed', value: reviewed.length }], mentions: [{ label: latest.number, any: [latest.number] }] } })
+      expect: { numbers: [{ label: 'reviewed', value: reviewed.length }], mentions: [{ label: 'the latest', any: latest }] } })
   }
 
   const tierOne = (facts.tiers || []).filter((row) => row.tier === 1)

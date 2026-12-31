@@ -567,6 +567,11 @@ function workedOut(figure, operands) {
   return false
 }
 
+// The rest of a count the answer gave, after the ones it named ("16 items …
+// 85123A … 其余 15 个"; 2026-12-31).
+const REST_BEFORE = /(?:其余|剩下|剩余|另外|其他)(?:的|还有)?\s*$|\b(?:the other|the remaining|the rest,?|another)\s*$/i
+const restOf = (before, value, operands, named) => REST_BEFORE.test(before) && named > 0 && operands.some((row) => Number.isInteger(row.value) && row.value > value && row.value - value <= named)
+
 // The item names the records give each SKU: the facts' stock rows and every
 // result row holding a SKU and a name.
 function itemNamesBySku(facts, results) {
@@ -732,7 +737,27 @@ function multiplesIn(question) {
 // calculations a later one may use an earlier one's result ("three times
 // the minimum order at £6.38": 50 × 3 = 150, then 150 × 6.38; 2026-11-20,
 // minimum-multiple-en), never a later one's.
-export function aiCalculationGrounded(input = {}, { results = [], question = '', conversation = '', output = null, today = null } = {}) {
+export function aiCalculationGrounded(input = {}, given = {}) {
+  return groundedCalculations(input, given).every((row) => row.grounded)
+}
+
+// What of a calculate call's output may ground the answer's figures: of a
+// call of several calculations, those whose own inputs are grounded
+// (2026-12-31: four quarters' sums were flagged for a fifth calculation in
+// the call that multiplied by a number from nowhere), with a multiple the
+// user asked for as the model worked it out (three times the minimum order of
+// 50 passed as 150). Null when nothing does.
+export function aiGroundedCalculationOutput(input = {}, given = {}) {
+  const { output } = given
+  const rows = groundedCalculations(input, given)
+  const kept = rows.filter((row) => row.grounded)
+  if (!kept.length || !output || typeof output !== 'object') return kept.length ? output : null
+  const worked = [...new Set(kept.flatMap((row) => row.worked))]
+  const results = Array.isArray(output.results) && kept.length < rows.length ? { results: output.results.filter((_row, index) => rows[rows.length - output.results.length + index]?.grounded) } : {}
+  return worked.length || results.results ? { ...output, ...results, ...(worked.length ? { multiples: worked } : {}) } : output
+}
+
+function groundedCalculations(input = {}, { results = [], question = '', conversation = '', output = null, today = null } = {}) {
   const top = input?.operation || array(input?.values).length || array(input?.dates).length ? [input] : []
   const entries = [...top, ...array(input?.calculations)]
   const sources = aiGroundingSources(results)
@@ -751,23 +776,28 @@ export function aiCalculationGrounded(input = {}, { results = [], question = '',
   const typedDays = aiGroundingSources([text(question)]).days
   const dayKnown = (day) => sources.days.has(day) || typedDays.has(day) || (Boolean(today) && day === today)
   const outputs = array(output?.results)
-  for (const [index, entry] of entries.entries()) {
+  // A multiple the user asked for of a figure the results hold.
+  const multipleOf = (value) => multiples.some((factor) => known.some((candidate) => candidate && Math.abs(candidate * factor - value) <= 0.005))
+  return entries.map((entry, index) => {
     const operation = text(entry?.operation)
     let fromWords = false
+    const worked = []
     const valueGrounded = (value) => {
       if (value === 0 || value === 1 || near(value)) return true
       const word = (operation === 'add_days' && shifts.includes(value)) || (operation === 'product' && multiples.includes(value)) || exact.some((candidate) => close(candidate, value))
       if (word) fromWords = true
-      return word
+      if (word || operation !== 'product' || !multipleOf(value)) return word
+      worked.push(value)
+      return true
     }
-    if (!array(entry?.values).map(Number).filter(Number.isFinite).every(valueGrounded)) return false
-    if (operation === 'add_days' && !array(entry?.dates).every((day) => dayKnown(text(day)))) return false
+    if (!array(entry?.values).map(Number).filter(Number.isFinite).every(valueGrounded)) return { grounded: false, worked: [] }
+    if (operation === 'add_days' && !array(entry?.dates).every((day) => dayKnown(text(day)))) return { grounded: false, worked: [] }
     // Once grounded, a calculation's result is known to the ones after it:
     // exactly, when it rests on the user's words.
     const result = entry === input ? Number(output?.result) : Number(outputs[index - top.length]?.result)
-    if (Number.isFinite(result)) (fromWords ? exact : known).push(result)
-  }
-  return true
+    if (Number.isFinite(result)) (fromWords || worked.length ? exact : known).push(result)
+    return { grounded: true, worked }
+  })
 }
 
 // locale: the workspace's, for the order of a slash date (the facts' when
@@ -960,6 +990,7 @@ export function checkAiModelFirstGrounding({ answer, results = [], refs = [], qu
       // 前 10 位; 2026-11-11 on Flash: the 10 was flagged).
       || (kind === 'plain' && !decimals && factor === 1 && value >= 2 && TOP_BEFORE.test(rest.slice(Math.max(0, at - 16), at)) && listSizesOf(results).has(value))
       // A step of the answer's own numbered list ("steps 1 and 2", 第 2 步).
+      || (kind === 'plain' && !decimals && factor === 1 && value >= 1 && restOf(rest.slice(Math.max(0, at - 16), at), value, operands, new Set(listed.filter((row) => row.at < at).map((row) => row.key)).size))
       || (kind === 'plain' && !decimals && factor === 1 && value >= 1 && value <= listItems && (STEP_BEFORE.test(rest.slice(Math.max(0, at - 24), at)) || /^\s*步/.test(rest.slice(at + num.length, at + num.length + 3))))
     const figure = { label: match[0].trim(), value, tolerance, kind, decimals, group: kind === 'money' ? `money:${(currencies || []).join('/')}` : kind }
     if (read) operands.push(figure)
