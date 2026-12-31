@@ -22,9 +22,10 @@ import { ABC_CLASSES, chosenClass, demandClasses, rowsOfClass, type DemandClasse
 
 // The items to reorder, ranked by the day each one's stock position is
 // expected to reach its recorded reorder point (GET /api/inventory/reorder-list,
-// server/domain/reorder-list.mjs). A row is one line, the stock position as a
-// bar against the reorder point, and opens to every input so a person can
-// check the date. One action opens a prefilled purchase request; nothing is
+// server/domain/reorder-list.mjs); of those due the same day, the one that
+// runs out first. A row is one line: how many days the stock on the shelf
+// lasts, and the stock position as a bar against the reorder point. It opens
+// to every input so a person can check the date. One action opens a prefilled purchase request; nothing is
 // ordered from here. Beside the recorded reorder point each row shows a
 // suggested one (server/domain/reorder-point-suggestion.mjs); a person with
 // item rights may set it on the item after confirming, and nothing else
@@ -69,9 +70,12 @@ type ReorderRow = {
   orderByDate: string;
   orderNow: boolean;
   daysUntilOrderBy: number;
+  // Whole days the free stock lasts with nothing arriving; null: demand not known.
+  daysOfStock?: number | null;
   onHand: number;
   reserved: number;
   incoming: number;
+  incomingLines?: { dueDay: string | null; late: boolean }[];
   // On order but not committed, and asked for: pending purchase orders and
   // open purchase requests; and backorders (design audit C2).
   requested?: number;
@@ -376,24 +380,42 @@ function SuggestedReorderPoint({ row, forecast, t, canSet, followsRule, onSet }:
   );
 }
 
-// The stock position against the reorder point: the bar fills to the position,
-// the mark is the reorder point.
+// How long the free stock lasts, in words.
+function stockDaysText(row: ReorderRow, t: Copy) {
+  if (row.onHand - row.reserved <= 0) return t("stockNone");
+  if (row.daysOfStock === null || row.daysOfStock === undefined) return t("stockDaysUnknown");
+  return row.daysOfStock === 0 ? t("stockUnderOneDay") : t.count("stockDays", row.daysOfStock);
+}
+
+// The stock position against the reorder point: the solid part of the bar is
+// what is free on the shelf, the light part what is still to come, and the
+// mark is the reorder point.
 function PositionBar({ row, t }: { row: ReorderRow; t: Copy }) {
   const top = Math.max(row.position, row.reorderPoint, 1);
   const filled = Math.max(0, (row.position / top) * 100);
+  const onShelf = Math.min(filled, Math.max(0, ((row.onHand - row.reserved - (row.backorders ?? 0)) / top) * 100));
   const mark = Math.max(0, Math.min(100, (row.reorderPoint / top) * 100));
   return (
     <div className="fc-stock-bar" data-testid="reorder-position" title={t("positionOfPoint", { position: withUnit(row.position, row.unit, t.language), point: withUnit(row.reorderPoint, row.unit, t.language) })}>
-      <div className="flex items-baseline justify-between gap-2 whitespace-nowrap tabular-nums">
-        <span className="text-xs font-semibold">{withUnit(row.position, row.unit, t.language)}</span>
-        <span className={small} style={{ color: A.sub }}>{row.shortfall > 0 ? t("shortBy", { value: withUnit(row.shortfall, row.unit, t.language) }) : row.position > row.reorderPoint ? t("aboveBy", { value: withUnit(oneDecimal(row.position - row.reorderPoint), row.unit, t.language) }) : t("atPoint")}</span>
-      </div>
-      <div className="relative mt-1 h-1.5 rounded-full" style={{ background: "#e8edf3" }} aria-hidden="true">
-        <motion.div className="h-full origin-left rounded-full" style={{ width: `${filled}%`, background: row.orderNow ? A.orange : A.blue }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }} />
+      <div className="truncate text-xs font-semibold leading-[17px] tabular-nums" data-testid="reorder-days-of-stock" title={t("stockDaysTitle")}>{stockDaysText(row, t)}</div>
+      <div className="relative mt-[3px] h-1.5 rounded-full" style={{ background: "#e8edf3", color: row.orderNow ? A.orange : A.blue }} aria-hidden="true">
+        <motion.div className="relative h-full origin-left overflow-hidden rounded-full" style={{ width: `${filled}%` }} initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }}>
+          <span className="absolute inset-0 bg-current opacity-35" />
+          <span className="absolute inset-y-0 left-0 bg-current" style={{ width: `${filled > 0 ? (onShelf / filled) * 100 : 0}%` }} />
+        </motion.div>
         <span className="absolute -top-[3px] h-3 w-0.5 rounded-full" style={{ left: `calc(${mark}% - ${mark > 50 ? 2 : 0}px)`, background: "#475569" }} />
+      </div>
+      <div className="mt-0.5 truncate text-[11px] leading-[14px] tabular-nums" style={{ color: A.sub }}>
+        {[t("onHandNow", { value: withUnit(row.onHand, row.unit, t.language) }), row.incoming > 0 ? t("onOrderNow", { value: formatQuantity(row.incoming) }) : ""].filter(Boolean).join(" · ")}
       </div>
     </div>
   );
+}
+
+// How far the position is from the reorder point, in words.
+function fromPoint(row: ReorderRow, t: Copy) {
+  if (row.shortfall > 0) return t("shortBy", { value: withUnit(row.shortfall, row.unit, t.language) });
+  return row.position > row.reorderPoint ? t("aboveBy", { value: withUnit(oneDecimal(row.position - row.reorderPoint), row.unit, t.language) }) : t("atPoint");
 }
 
 // One figure of an opened row: its name over what is recorded.
@@ -587,6 +609,7 @@ export default function ReorderListPage() {
     ...(classes?.classed ? { [t("exportClass")]: classes.byItem.get(row.itemId)?.abc ?? "" } : {}),
     ...(classes ? { [t("exportPattern")]: patternText(row.itemId) } : {}),
     [t("exportUnit")]: row.unit,
+    [t("exportStockDays")]: row.daysOfStock ?? "",
     [t("colOnHand")]: row.onHand,
     [t("colReserved")]: row.reserved,
     [t("colIncoming")]: row.incoming,
@@ -647,6 +670,7 @@ export default function ReorderListPage() {
     <>
       <p>{t("rule", { window: list.rule.windowDays, min: list.rule.minShipmentDays })}</p>
       <p data-testid="reorder-list-horizon">{t("horizon")}</p>
+      <p>{t("stockDaysRule")}</p>
       <p>{t("units")}</p>
       {list.rows.some((row) => row.orderUpTo) && (
         <p data-testid="reorder-list-order-up-to-rule">{t("orderUpToRule", { days: list.rows.find((row) => row.orderUpTo)?.orderUpTo?.reviewDays ?? 7 })}</p>
@@ -780,6 +804,8 @@ export default function ReorderListPage() {
                     const moq = supplier && (supplier.minimumOrderQuantity === null
                       ? t("moqNotRecorded")
                       : t(supplier.moqUnit ? "moq" : "moqNoUnit", { n: formatQuantity(supplier.minimumOrderQuantity), unit: unitLabel(supplier.moqUnit, t.language, supplier.minimumOrderQuantity) }));
+                    // When the next delivery is promised; a late line is said on the row itself.
+                    const nextDue = (row.incomingLines || []).filter((line) => line.dueDay && !line.late).map((line) => line.dueDay as string).sort()[0];
                     const open = opened === row.itemId;
                     const turn = () => setOpened(open ? "" : row.itemId);
                     return (
@@ -828,7 +854,7 @@ export default function ReorderListPage() {
                         <Reveal open={open}>
                           <dl className="fc-stock-facts grid grid-cols-2 gap-x-4 gap-y-3 pb-4 pr-3 pt-1 sm:grid-cols-[repeat(auto-fill,minmax(118px,1fr))]" data-testid="reorder-stock">
                             {stock.map(([key, value]) => (
-                              <Fact key={key} name={t(key)}><span className={`whitespace-nowrap${key === "colPosition" ? " font-semibold" : ""}`}>{withUnit(value, row.unit, t.language)}</span></Fact>
+                              <Fact key={key} name={t(key)}><span className={`whitespace-nowrap${key === "colPosition" ? " font-semibold" : ""}`}>{withUnit(value, row.unit, t.language)}</span>{key === "colPosition" && <div className={`${small} whitespace-nowrap`} style={{ color: A.sub }} data-testid="reorder-from-point">{fromPoint(row, t)}</div>}{key === "colIncoming" && nextDue && <div className={`${small} whitespace-nowrap`} style={{ color: A.sub }} data-testid="reorder-next-due">{t("nextDue", { day: formatShortDay(nextDue, list.today, locale) })}</div>}</Fact>
                             ))}
                             {row.orderNow && <Fact name={t("colOrderBy")}>{formatDay(row.orderByDate, locale)}</Fact>}
                             {/* Recorded, then suggested. */}

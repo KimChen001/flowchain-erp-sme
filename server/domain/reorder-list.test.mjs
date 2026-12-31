@@ -172,13 +172,29 @@ test('incomplete stock is not judged', () => {
   assert.deepEqual(list.notJudged.map((row) => [row.sku, row.reason]), [['NOBAL', 'stock_incomplete'], ['NOREM', 'stock_incomplete'], ['NORES', 'stock_incomplete']])
 })
 
-test('ties on the order-by day rank by SKU, never by a score', () => {
+test('ties on the order-by day rank by days of stock, then by SKU, never by a score', () => {
   const list = build({
     items: [item('b-200'), item('A-100'), item('a-050')],
     allocationRows: [allocation('b-200', { onHand: 5 }), allocation('A-100', { onHand: 0 }), allocation('a-050', { onHand: 19 })],
   })
-  assert.deepEqual(list.rows.map((row) => row.sku), ['a-050', 'A-100', 'b-200'])
+  // Nothing left of A-100; how long the other two last is not known.
+  assert.deepEqual(list.rows.map((row) => [row.sku, row.daysOfStock]), [['A-100', 0], ['a-050', null], ['b-200', null]])
   assert.ok(list.rows.every((row) => !('score' in row)))
+})
+
+test('days of stock count what is free on the shelf, not what is on its way, and the item that runs out first comes first', () => {
+  // 4 a day each. A: 6 on hand and 10 late on order, position 16 of 20. B: 18
+  // on hand, 3 of them reserved. C: everything on hand is reserved.
+  const list = build({
+    items: [item('B'), item('A'), item('C')],
+    allocationRows: [
+      allocation('A', { onHand: 6, incomingLines: [incoming('PO-LATE', 10, '2026-10-01')] }),
+      allocation('B', { onHand: 18, reserved: 3 }),
+      allocation('C', { onHand: 9, reserved: 9, incomingLines: [incoming('PO-FAR', 19, '2026-11-30')] }),
+    ],
+    shipmentLines: [...shipments('A', 8, 45), ...shipments('B', 8, 45), ...shipments('C', 8, 45)],
+  })
+  assert.deepEqual(list.rows.map((row) => [row.sku, row.orderNow, row.daysOfStock]), [['C', true, 0], ['A', true, 1], ['B', true, 3]])
 })
 
 test('every open purchase order line counts as incoming whatever its due day; late lines and lines with no due day are flagged', () => {
