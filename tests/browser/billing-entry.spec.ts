@@ -316,8 +316,9 @@ test("a draft customer invoice is cancelled with a reason and its shipment is fr
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: new RegExp(`Draft ${invoiceNumber} created|已创建草稿 ${invoiceNumber}`) })).toBeVisible();
   // The page's facts: the invoice date, the totals, the customer.
   await expect(page.getByTestId("customer-invoice-date")).not.toHaveText("—");
-  await expect(page.getByTestId("customer-invoice-totals")).toContainText(/Subtotal|小计/);
-  await expect(page.getByTestId("customer-invoice-total")).toContainText("100");
+  // Without tax the total is said once, in the header.
+  await expect(page.getByTestId("customer-invoice-total-fact")).toContainText("100");
+  await expect(page.getByTestId("customer-invoice-totals")).toHaveCount(0);
 
   // While it is a draft, its goods are not offered for a second draft.
   // (Checked through the form's data, so the draft page stays open.)

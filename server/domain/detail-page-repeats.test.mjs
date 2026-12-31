@@ -20,7 +20,8 @@ test('an invoice says its payment state once, and a tax column only with tax', (
     assert.match(source, /\{taxed && <th /)
     assert.match(source, /\{taxed && <td /)
   }
-  // The invoice's own totals still name the tax, also when it is zero.
+  // The totals under the lines only with tax: without it the header has the total.
+  assert.match(customer, /\{\(taxed \|\| Number\(data\.enteredTaxAmount \|\| 0\) !== 0\) && <dl [^\n]*data-testid="customer-invoice-totals"/)
   assert.match(customer, /data-testid="customer-invoice-tax"/)
 })
 

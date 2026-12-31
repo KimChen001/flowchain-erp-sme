@@ -438,6 +438,7 @@ test("operational finance closes P2P, O2C, credit, aging, role, evidence, and cu
   await expect(page.getByTestId("customer-invoice-receivable")).toBeVisible();
   await expect(page.getByTestId("customer-invoice-receivable-status")).toHaveCount(0);
   await expect(page.getByTestId("customer-invoice-due-date")).toHaveCSS("color", "rgb(185, 28, 28)");
+  await expect(page.getByTestId("customer-invoice-days-late")).toHaveText(/^([\d,]+ days late|逾期 [\d,]+ 天)$/);
 
   await page.goto("/app/finance/overview");
   await expect(page.getByTestId("operational-finance-landing")).toBeVisible();
