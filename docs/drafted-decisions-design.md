@@ -141,7 +141,7 @@ open ──► decided ──► resolved
   - two of them use a command already on `main`;
   - none of them approves or pays.
 - **Chasing a supplier:**
-  - FlowChain sends the email itself, after the person confirms the text and then the address (§4.11).
+  - FlowChain sends the email itself, on the person's click with the message and the address in view (§4.11).
   - This is the "supplier email" step that decision 4 of 2026-10-05 kept apart, with its own permission, mail channel and rate limit.
   - Until a workspace turns it on, the card offers "Copy the message" instead.
 - **Every other Today kind** keeps its row as now and gains only "Not now" and "Not needed". Kinds join one at a time later (§8, step 6).
@@ -154,7 +154,7 @@ open ──► decided ──► resolved
 | Draft | Prefill requests and orders; write follow-up text | — | — |
 | Create | — | A draft purchase request; the purchase orders from an approved request, approved with it (D3) unless the workspace turns that off | Submit or approve a request; issue a purchase order to a supplier |
 | Record | — | A new promised date with its reason; a decision with its reason | Change master data, settings or permissions |
-| Outside the workspace | — | A follow-up email to a supplier, after two confirmations: the text, then the address (§4.11) | Email customers; pay; post; delete |
+| Outside the workspace | — | A follow-up email to a supplier, on a person's click with the message and the address in view (§4.11) | Email customers; pay; post; delete |
 
 - **Permissions:** each click runs as the person, through the existing route and its permission check. Someone without the permission sees the item but not the button.
 - **Amounts:** no amount threshold exists on `main` (#229, O4). Approval stays by role, after Submit, as today.
@@ -294,7 +294,7 @@ On 2026-11-11 the owner asked that FlowChain write the chase, let the person che
 | --- | --- |
 | Permission | A new code, `procurement.supplier_message.send`, given to the buyer and administrator roles |
 | Workspace switch | Off until an administrator turns supplier email on. It can be turned on only once a mail provider and a verified sending domain are configured |
-| Two confirmations | The text, then the address. Nothing is sent from a single click, from "go ahead" in chat, or by a #229 rule |
+| One click, by a person | Changed by the owner on 2026-12-31 (it was two confirmations, the text and then the address): with the message in view, one click sends it to the supplier's address on record, which the button names. Another address, or none on record, is a step of its own. Nothing is sent from "go ahead" in chat, or by a #229 rule |
 | Rate limits | One email per order per day; 20 per workspace per day |
 | Content | Order number, items, quantities and dates only: no prices, no other suppliers, no internal notes |
 | Double sends | An idempotency key from the item and the message text, so a retry sends once |
@@ -338,7 +338,7 @@ The inbox works with AI off. The model adds explanations and editing by chat, at
 ## 7. What this does not do
 
 - It does not act alone. L4 stays as #229 A8 left it.
-- It sends nothing to a supplier without the person's two confirmations, and nothing to customers.
+- It sends nothing to a supplier without a person's click on the message in view (§4.11), and nothing to customers.
 - It adds no channel (chat apps, push). Email waits for the #229 digest (A7).
 - It does not score or rank by importance. The order is by date.
 - It does not replace the record pages. Each card opens its record.
@@ -378,7 +378,7 @@ Sizes are rough, in working days.
 | DD-6 | How items are raised | On read in v1; hourly on the #229 runner in v2 |
 | DD-7 | What is recorded | Codes, ids and dates, plus an optional short note. Research use only on the public-data workspaces unless COUHES approves |
 | DD-8 | Timing | After the five assistant PRs merge. Steps 1–2 in December, steps 2b–4 in January |
-| DD-9 | Supplier email guards. The direction is the owner's (2026-11-11): FlowChain sends after the text and then the address are confirmed | The defaults in §4.11: own permission; off per workspace until a provider and domain are set; reply-to the person; one email per order per day and 20 per workspace per day; no prices; outbox only on public-data and local workspaces |
+| DD-9 | Supplier email guards. The direction is the owner's (2026-11-11): FlowChain sends after the text and then the address are confirmed; one click since 2026-12-31 (§4.11) | The defaults in §4.11: own permission; off per workspace until a provider and domain are set; reply-to the person; one email per order per day and 20 per workspace per day; no prices; outbox only on public-data and local workspaces |
 
 **DD-3 reworded 2026-11-17** (design audit L11-05; owner: 按建议做). The approved wording said one click creates "draft documents" and never approves, but converting an approved request makes approved purchase orders under D3. D3 stays; DD-3 now says what it does, and the card shows the status and each line before the second click.
 

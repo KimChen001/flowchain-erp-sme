@@ -195,7 +195,7 @@ const definitions = [
   ["procurement.rfq_response.revise", "procurement", "rfq_response", "revise", "high"],
   ["procurement.rfq_award.create", "procurement", "rfq_award", "create", "high"],
   // Emailing a supplier from FlowChain: a follow-up on an overdue order, sent
-  // only after the person confirms the text and then the address
+  // only by a person, with the message and the address in view
   // (docs/drafted-decisions-design.md §4.11).
   ["procurement.supplier_message.send", "procurement", "supplier_message", "send", "high"],
   ["mobile.sync.use", "mobile", "sync", "use", "high"],

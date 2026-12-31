@@ -34,7 +34,7 @@ export const operationalSettingsSeed = {
     // goes through PO approval as before.
     approvedRequestApprovesPurchaseOrder: true,
     // Off by default: Today may email a follow-up on an overdue order to its
-    // supplier, after the person confirms the text and then the address, only
+    // supplier, sent by a person with the text and the address in view, only
     // once an administrator turns this on (docs/drafted-decisions-design.md §4.11).
     supplierFollowUpEmail: false,
     // Three-way match tolerances (owner decision 2026-11-17, design audit B2):

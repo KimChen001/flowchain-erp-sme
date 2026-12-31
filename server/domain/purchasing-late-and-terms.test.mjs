@@ -77,10 +77,12 @@ test('overdue is open and due before the workspace day; Today chases only issued
   assert.equal(todayChasesOrder('issued', false, '2026-11-01', '2026-11-20'), false)
 })
 
-test("a late order's page points to the follow-up drafted on Today, by that rule, with a real link", () => {
+test("a late order's page opens the follow-up drafted on Today where it stands, by that rule", () => {
   const page = read('src/modules/purchasing/Page.tsx')
   assert.match(page, /const chasedOnToday = todayChasesOrder\(purchaseOrderStatusCode\(selectedPO\.status\), stillOpen, dueOf\(selectedPO\) \? String\(dueOf\(selectedPO\)\) : null, workspaceToday\);/)
-  assert.match(page, /helper: !delayed \? undefined : chasedOnToday \? <>\{delayNote\}\{" "\}<Link to=\{`\/app\/overview\/risks#purchase_order_overdue:\$\{encodeURIComponent\(selectedPO\.po\)\}`\} [^>]*data-testid="po-late-follow-up">\{say\("Follow up with the supplier on Today", "在今日页催办供应商"\)\}<\/Link><\/> : delayNote/)
+  assert.match(page, /helper: !delayed \? undefined : chasedOnToday \? <>\{delayNote\}\{" "\}<button type="button" aria-expanded=[^\n]*data-testid="po-late-follow-up">\{say\("Follow up with the supplier", "催供应商"\)\}<\/button><\/> : delayNote/)
+  // The same item, card and routes as on Today.
+  assert.match(page, /\{chasedOnToday && followingUp === selectedPO\.po && [^\n]*\n\s*<RecordDecision decisionKey=\{`purchase_order_overdue:\$\{selectedPO\.po\}`\}/)
   // Also when the order was opened by its address, without the list's open orders.
   assert.match(page, /const stillOpen = openOrderIds \? openOrderIds\.has\(selectedPO\.po\) : delayRisk\.openQty > 0;/)
   // Under the expected arrival, not a field of its own.

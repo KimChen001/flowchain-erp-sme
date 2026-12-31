@@ -14,14 +14,14 @@ import { runAiReadTool } from './ai-read-tool-runner.mjs'
 const link = { id: 'ITEM-001::SUP-001', payload: { itemId: 'ITEM-001', supplierId: 'SUP-001', preferred: true, active: true, approved: true, leadTimeDays: 12, minimumOrderQuantity: 100, referencePrice: 95, currency: 'USD' } }
 const decided = (kind, recordId, decision, extra = {}) => ({ kind, recordId, state: 'decided', activeKey: `${kind}:${recordId}`, decision, snapshot: { decidedOn: '2026-09-28' }, ...extra })
 
-async function setUp({ decisions = [] } = {}) {
+async function setUp({ decisions = [], services = {} } = {}) {
   const scenario = aiSkillScenario({ supplierLinks: [link] })
   // LDM-001 below its reorder point; an approved request waiting to become an order.
   scenario.data.items[0].reorderPoint = 200
   scenario.data.balances[0].reorderPoint = 200
   scenario.data.purchaseRequests.push({ id: 'PR-003', pr: 'PR-003', status: 'approved', priority: 'medium', requiredDate: '2026-10-10T12:00:00Z', totalAmount: 900, currency: 'USD', lines: [{ id: 'PRL-003', sku: 'LDM-002', itemId: 'ITEM-002', quantity: 10, unit: 'pcs' }], createdAt: '2026-09-25T12:00:00Z', updatedAt: '2026-09-27T12:00:00Z' })
   scenario.data.decisionItems = decisions
-  const context = await loadAiSkillContext(scenario.ctx)
+  const context = await loadAiSkillContext({ ...scenario.ctx, aiReadServices: { ...scenario.ctx.aiReadServices, ...services } })
   const facts = await readAiSkillFacts(context, { openPurchaseRequests: true })
   const run = async (name, args = {}) => {
     const output = await runAiReadTool(name, args, { facts, context })
@@ -74,4 +74,19 @@ test('decision_history finds a supplier invoice by its number', async () => {
   const history = await run('decision_history', { record: 'INV-001' })
   assert.deepEqual(history.record.ref, { type: 'supplier_invoice', id: 'INV-001', label: 'INV-001' })
   assert.deepEqual(history.items.map((row) => [row.kind, row.decision]), [['bill_exception', 'chased']])
+})
+
+// Without a mail provider a follow-up is only kept in the local outbox: the
+// assistant never tells the user it was emailed.
+test('decision_history tells an emailed follow-up from one kept in the local outbox', async () => {
+  const at = (date, provider) => ({ createdAt: new Date(`${date}T12:00:00Z`), metadata: { provider } })
+  const historyOf = async (emails) => {
+    const { run } = await setUp({ services: { decisionHistory: { read: async () => ({ items: [], emails }) } } })
+    return run('decision_history', { record: 'PO-001' })
+  }
+  const kept = await historyOf([at('2026-09-29', 'outbox')])
+  assert.deepEqual([kept.emailedOn, kept.savedToLocalOutboxNotSentOn], [[], ['2026-09-29']])
+  const both = await historyOf([at('2026-09-29', 'resend'), at('2026-09-28', 'outbox')])
+  assert.deepEqual([both.emailedOn, both.savedToLocalOutboxNotSentOn], [['2026-09-29'], ['2026-09-28']])
+  assert.equal('savedToLocalOutboxNotSentOn' in await historyOf([at('2026-09-29', 'resend')]), false)
 })

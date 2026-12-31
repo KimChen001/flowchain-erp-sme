@@ -216,7 +216,7 @@ function prismaHistory(prisma) {
         take: 10,
       })
       const emails = entityType === 'purchase_order'
-        ? await prisma.auditLog.findMany({ where: { tenantId, entityType: 'purchase_order', entityId: recordId, action: 'supplier_follow_up_sent' }, select: { createdAt: true }, orderBy: { createdAt: 'desc' }, take: 10 })
+        ? await prisma.auditLog.findMany({ where: { tenantId, entityType: 'purchase_order', entityId: recordId, action: 'supplier_follow_up_sent' }, select: { createdAt: true, metadata: true }, orderBy: { createdAt: 'desc' }, take: 10 })
         : []
       return { items, emails }
     },
@@ -240,6 +240,9 @@ export const decisionHistoryTool = defineAiTool({
     const store = context.routeContext?.aiReadServices?.decisionHistory || prismaHistory(context.prisma)
     if (!store) return { error: 'decisions_unavailable' }
     const { items, emails } = await store.read({ tenantId: context.tenantId, recordId: String(record.recordId), entityType: record.entityType })
+    // Without a mail provider a follow-up only reaches the local outbox.
+    const daysOf = (rows) => [...new Set(rows.map((row) => day(row.createdAt)))]
+    const kept = emails.filter((row) => row.metadata?.provider === 'outbox')
     return {
       record: { label: record.label, ref: aiToolRef(record.entityType, record.recordId, record.label) },
       items: items.map((item) => ({
@@ -248,7 +251,8 @@ export const decisionHistoryTool = defineAiTool({
         decidedOn: item.snapshot?.decidedOn || day(item.decidedAt), decidedBy: item.decidedBy?.name || null, returnOn: item.returnOn || null,
         endedOn: day(item.resolvedAt),
       })),
-      emailedOn: [...new Set(emails.map((row) => day(row.createdAt)))],
+      emailedOn: daysOf(emails.filter((row) => !kept.includes(row))),
+      ...(kept.length ? { savedToLocalOutboxNotSentOn: daysOf(kept) } : {}),
     }
   },
 })

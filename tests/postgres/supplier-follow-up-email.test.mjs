@@ -136,17 +136,26 @@ test('a follow-up is emailed only when turned on and confirmed, recorded on the 
     assert.equal(audit[0].metadata.body, email.body)
     assert.equal(audit[0].metadata.recipientOnRecord, true)
 
-    // 5. The card is chased by email.
+    // 5. The card is chased, and says the message was only kept here.
     home = await today()
     const aside = home.decisions.setAside.find((entry) => entry.key === key)
     assert.equal(aside.decision, 'chased')
-    assert.equal(aside.note, 'email')
+    assert.equal(aside.note, 'email_outbox')
 
     // 6. A retry of the same email sends nothing new.
     const retry = await send()
     assert.equal(retry.status, 200)
     assert.equal(retry.payload.repeated, true)
     assert.equal((await readOutbox(outboxPath)).length, 1)
+
+    // Also after a reopen; the item is chased again, since the supplier has it.
+    assert.equal((await request(port, 'POST', '/api/decision-items/reopen', { headers, body: { key } })).status, 200)
+    const same = await send()
+    assert.equal(same.payload.repeated, true)
+    assert.equal((await readOutbox(outboxPath)).length, 1)
+    const asideAgain = (await request(port, 'GET', '/api/home/overview', { headers })).payload.decisions.setAside
+    const chasedAgain = asideAgain.find((entry) => entry.key === key)
+    assert.deepEqual([chasedAgain?.decision, chasedAgain?.note], ['chased', 'email_outbox'])
 
     // 7. After a reopen, a second email to the same order the same day is refused.
     assert.equal((await request(port, 'POST', '/api/decision-items/reopen', { headers, body: { key } })).status, 200)
