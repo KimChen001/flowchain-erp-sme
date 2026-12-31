@@ -237,6 +237,7 @@ export const returnsCodeLabels: Record<string, [string, string]> = {
   wrong_item: ["Wrong item", "发错货"],
   quality: ["Quality problem", "质量问题"],
   over_delivery: ["More than ordered", "多发货"],
+  not_needed: ["No longer needed", "不再需要"],
   other: ["Other", "其他"],
   // What the supplier owes for returned goods
   credit: ["A credit for the goods", "货款贷项"],

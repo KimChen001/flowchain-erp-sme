@@ -253,3 +253,36 @@ test('the reason is on record, and a role without credit notes cannot give one',
   const { creditMemo, lines } = await done('operations', `${memos}/preview`, reasoned(data, 'price_error', [{ amount: '4' }]))
   assert.deepEqual([creditMemo.totalAmount, creditMemo.enteredTaxAmount, lines[0].enteredTaxAmount], [null, null, null])
 })
+
+test('an invoice names the returns of its goods that are still on their way, until the goods have moved', async () => {
+  const waiting = async (kind, id, key) => (await start(kind, id, key)).openReturns.map((row) => [row.returnNumber, row.lines.map((line) => [line.sku, Number(line.quantity)])])
+  const ask = (suffix, { source, line, type = 'ShipmentDocument', status = 'submitted', quantity = '2', resolution = 'credit' }) => prisma.returnRequest.create({ data: {
+    id: `CR-RR-${suffix}`, tenantId, requestNumber: `CR-RR-${suffix}`, returnType: type === 'ShipmentDocument' ? 'customer_return' : 'supplier_return', resolution, partnerId: 'CR-CUS', partnerNameSnapshot: 'Bay Retail',
+    sourceDocumentType: type, sourceDocumentId: source, reasonCode: 'not_needed', workflowStatus: status, requestedById: users.admin.id,
+    lines: { create: { id: `CR-RRL-${suffix}`, sourceDocumentType: type, sourceDocumentId: source, sourceDocumentLineId: line, sourceQuantity: '4', itemId: 'CR-ITEM', sku: 'CR-SKU', itemName: 'Valve', unit: 'EA', requestedQuantity: quantity, reasonCode: 'not_needed' } },
+  } })
+  const sale = await issuedSale('P')
+  assert.deepEqual(await waiting('customer', sale), [])
+  await ask('P1', { source: 'CR-SHIP-P', line: 'CR-SHIPL-P' })
+  // Not asked for yet, refused, taken back.
+  for (const [suffix, status] of [['P2', 'draft'], ['P3', 'rejected'], ['P4', 'cancelled']]) await ask(suffix, { source: 'CR-SHIP-P', line: 'CR-SHIPL-P', status })
+  assert.deepEqual(await waiting('customer', sale), [['CR-RR-P1', [['CR-SKU', 2]]]])
+  assert.equal((await call('buyer', 'GET', `/api/finance/credit-entry?customerInvoice=${sale}`)).status, 403)
+
+  // One of the two is received: that one can be credited, the other is still on its way.
+  await prisma.returnRequest.update({ where: { id: 'CR-RR-P1' }, data: { workflowStatus: 'partially_executed' } })
+  await prisma.returnAuthorization.create({ data: { id: 'CR-RA-P1', tenantId, authorizationNumber: 'CR-RA-P1', returnRequestId: 'CR-RR-P1', workflowStatus: 'partially_executed', lines: { create: { id: 'CR-RAL-P1', returnRequestLineId: 'CR-RRL-P1', authorizedQuantity: '2', dispositionRoute: 'receive_to_quarantine' } } } })
+  await prisma.returnPostingDocument.create({ data: { id: 'CR-RP-P1', tenantId, postingNumber: 'CR-RP-P1', returnAuthorizationId: 'CR-RA-P1', postingType: 'customer_return_receipt', workflowStatus: 'ready', postingStatus: 'posted', warehouseId: 'CR-WH', readyAt: new Date(), readyById: users.admin.id, postedAt: new Date(), postedById: users.admin.id, lines: { create: { id: 'CR-RPL-P1', returnAuthorizationLineId: 'CR-RAL-P1', itemId: 'CR-ITEM', sku: 'CR-SKU', itemName: 'Valve', unit: 'EA', quantity: '1', warehouseId: 'CR-WH', location: 'A-01', locationKey: 'a-01', inventoryBalanceId: 'CR-BAL' } } } })
+  assert.deepEqual(await waiting('customer', sale), [['CR-RR-P1', [['CR-SKU', 1]]]])
+  assert.deepEqual((await start('customer', sale)).returns.map((row) => [row.returnNumber, Number(row.lines[0].creditableQuantity)]), [['CR-RR-P1', 1]])
+  // The rest will not come: nothing is on its way any more.
+  await prisma.returnAuthorizationLine.update({ where: { id: 'CR-RAL-P1' }, data: { closedQuantity: '1' } })
+  assert.deepEqual(await waiting('customer', sale), [])
+
+  // Goods the supplier replaces are not credited, so they are not named.
+  await receipt('Q')
+  const bill = await approvedBill('Q')
+  await ask('Q1', { source: 'CR-GRN-Q', line: 'CR-GRNL-Q', type: 'ReceivingDocument', resolution: 'replacement' })
+  await ask('Q2', { source: 'CR-GRN-Q', line: 'CR-GRNL-Q', type: 'ReceivingDocument', status: 'authorized', quantity: '3' })
+  assert.deepEqual(await waiting('supplier', bill), [['CR-RR-Q2', [['CR-SKU', 3]]]])
+})

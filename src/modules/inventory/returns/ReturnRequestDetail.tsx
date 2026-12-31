@@ -8,7 +8,7 @@ import { useReturnQuery } from "../../../components/navigation/returnTo";
 import { FormSection, formGridClass } from "../../../components/ui/formLayout";
 import { listButtonClass, rowMenuItemClass } from "../../../components/ui/listLayout";
 import { apiJson } from "../../../lib/api-client";
-import { ReturnCredits, creditSide } from "../../finance/CreditScreens";
+import { ReturnCreditLater, ReturnCredits, creditSide } from "../../finance/CreditScreens";
 import { WaitingForApproval } from "../../../components/approval/WaitingForApproval";
 import { useWarehouseNames } from "../../../lib/useWarehouseNames";
 import { useReturnsCopy } from "../returnsCopy";
@@ -95,6 +95,8 @@ export default function ReturnRequestDetail({ id }: { id: string }) {
   const showLimit = Boolean(draft);
   // The goods that went back: what a credit note is made from.
   const creditable = authorizations.flatMap((row: any) => row.postings || []).filter((posting: any) => posting.postingStatus === "posted" && creditSide[posting.postingType]);
+  // None has yet, and some still will. Replacement goods are not credited.
+  const creditLater = !creditable.length && ["draft", "submitted", "authorized"].includes(request.workflowStatus) && request.resolution !== "replacement";
   return (
     <div className="space-y-4" data-testid="return-request-workbench">
       <BackLink to={`/app/inventory/returns/requests?returnType=${request.returnType}`}>{copy("Back to returns")}</BackLink>
@@ -155,6 +157,7 @@ export default function ReturnRequestDetail({ id }: { id: string }) {
       {data.executableAuthorizationId && <ReturnExecution key={`${data.executableAuthorizationId}-${authorizations.length}-${request.version}`} authorizationId={data.executableAuthorizationId} onDone={refresh} />}
 
       <FoldList>
+        {creditLater && <ReturnCreditLater kind={supplier ? "supplier" : "customer"} />}
         {creditable.map((posting: any) => <ReturnCredits key={posting.id} kind={creditSide[posting.postingType]!} postingId={posting.id} />)}
         {authorizations.length > 0 && (
           <FoldCard title={copy("Approvals and stock movements")} data-testid="return-history" line={(

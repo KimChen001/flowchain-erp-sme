@@ -23,7 +23,7 @@ export type Capability = { enabled?: boolean; reason?: string };
 type Copy = ReturnType<typeof useReturnsCopy>;
 
 // Why goods go back. A reason typed before this list is shown as recorded.
-export const RETURN_REASONS = ["damaged", "wrong_item", "quality", "over_delivery", "other"];
+export const RETURN_REASONS = ["damaged", "wrong_item", "quality", "over_delivery", "not_needed", "other"];
 
 export const returnRequestPath = (id: string) => `/app/inventory/returns/requests/${encodeURIComponent(id)}`;
 export const returnAuthorizationPath = (id: string) => `/app/inventory/returns/authorizations/${encodeURIComponent(id)}`;
