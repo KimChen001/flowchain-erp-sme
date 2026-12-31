@@ -14,6 +14,7 @@ import {
 } from './receiving-transaction-policy.mjs'
 import { assertWarehouseAccess, hasWarehouseAccess, resolveProvisionedActor } from './pilot-identity.mjs'
 import { isPurchaseOrderLineClosed } from './open-purchase-order.mjs'
+import { currentPromisedDay } from './purchase-order-promise-dates.mjs'
 import { assertAuthorized, can } from '../auth/authorization-service.mjs'
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from './procurement-status-authority.mjs'
 import { lessReleasedGoods } from './return-quantity-ledger.mjs'
@@ -144,6 +145,13 @@ export function receiptLineProgress({ posted, closed = false, ordered, currentRe
   return { previous, remaining: ordered - previous - documentAccepted }
 }
 
+// The day these goods were promised for: the earliest expected day among the
+// order lines on the receipt, so the page can say when they came late.
+export function receiptPromisedDay(grn, po) {
+  const onReceipt = new Set(grn.lines.map((line) => line.purchaseOrderLineId).filter(Boolean))
+  return po.lines.filter((line) => onReceipt.has(line.id)).map((line) => currentPromisedDay(line, po)).filter(Boolean).sort()[0] || null
+}
+
 function detailModel(aggregate, capabilities = {}, availableActions = {}) {
   const { receivingDocument: grn, purchaseOrder: po, warehouses, supplier, otherReceipts = [] } = aggregate
   const accepted = acceptedAroundByPoLine(grn, otherReceipts)
@@ -190,7 +198,7 @@ function detailModel(aggregate, capabilities = {}, availableActions = {}) {
     receivingDocument: {
       id: grn.id, documentNumber: grn.documentNumber || grn.id, workflowStatus: grn.workflowStatus,
       postingStatus: grn.postingStatus, qualityStatus: grn.status, version: grn.version,
-      arrivedAt: iso(grn.arrivedAt), postedAt: iso(grn.postedAt), postedById: grn.postedById,
+      arrivedAt: iso(grn.arrivedAt), promisedDay: receiptPromisedDay(grn, po), postedAt: iso(grn.postedAt), postedById: grn.postedById,
       reversedAt: iso(grn.reversedAt), reversedById: grn.reversedById, reversalReason: grn.reversalReason,
       receiver: grn.receiver, supplier: supplier ? { id: supplier.id, code: supplier.code, name: supplier.name } : { id: grn.supplierId, name: grn.supplierName || po.supplierName || 'Unknown' },
       warehouse: warehouses.get(grn.warehouseId) || null, currency: grn.currency,

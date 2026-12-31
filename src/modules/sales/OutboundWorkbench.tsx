@@ -3332,7 +3332,7 @@ function ShipmentDetail({ id }: { id: string }) {
   const stamp = useStamp();
   const warehouseName = useWarehouseNames();
   const place = usePlace();
-  const { language } = useI18n();
+  const { language, timezone } = useI18n();
   const [data, setData] = useState<ShipmentWorkbench | null>(null),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true),
@@ -3485,6 +3485,8 @@ function ShipmentDetail({ id }: { id: string }) {
     : data.shipment.postedAt
       ? { label: say("Posted", "过账时间"), value: stamp(data.shipment.postedAt) }
       : { label: say("Created", "创建时间"), value: data.shipment.createdAt ? stamp(data.shipment.createdAt) : "—" };
+  // Goods that left after the day the order was promised for.
+  const lateBy = posted && data.shipment.postedAt ? daysPast(data.salesOrder.promisedDate, instantDayInTimeZone(data.shipment.postedAt, timezone)) : 0;
   const warehouses = [...new Set(data.allocations.map((row) => place(row.warehouseId, row.location)))];
   // How much of the posted goods customer invoices bill, for a reader who
   // may read customer invoices.
@@ -3591,7 +3593,8 @@ function ShipmentDetail({ id }: { id: string }) {
           <h1 className="fc-page-title">{data.shipment.shipmentNumber}</h1>
           <div className="flex flex-wrap items-center gap-2" data-testid="shipment-status">
             <Badge value={shipmentStatus(data.shipment)} />
-            {invoicing && (
+            {/* Invoiced in full is said by the invoice named below. */}
+            {invoicing && !(invoicing === "invoiced" && invoices?.length) && (
               <span data-testid="shipment-invoicing-chip">
                 <StatusChip label={say(...INVOICING_STATES[invoicing].label)} tone={INVOICING_STATES[invoicing].tone} />
               </span>
@@ -3626,7 +3629,7 @@ function ShipmentDetail({ id }: { id: string }) {
           <HeaderFact label={say("Ships from", "发货仓库")} testId="shipment-warehouse">
             {warehouses.length ? warehouses.join(", ") : "—"}
           </HeaderFact>
-          <HeaderFact label={dateFact.label} testId="shipment-date">
+          <HeaderFact label={dateFact.label} testId="shipment-date" note={lateBy > 0 && <LateText days={lateBy} testId="shipment-late" />}>
             {dateFact.value}
           </HeaderFact>
           {invoices && invoices.length > 0 && (
