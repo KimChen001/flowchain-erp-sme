@@ -219,12 +219,12 @@ const linesWithoutForm = (stats, offered) => offered && stats.calls.some((row) =
 // 草稿申请」" with no card or form shown, the call never made), or says a form
 // was filled in ("I've filled in a purchase request form … then click
 // **Create draft request**" after optimize_order_plan, no form called).
-const CARD_POINTER = /\b(?:in|on|from|with|using|through) the (?:card|form)\b|\b(?:card|form) (?:below|above)\b|\bclick\s+[*_"'“「]*(?:Create draft request|Approve|Reject|Submit|Issue)\b|\bI(?:'ve| have)\s+(?:just\s+|also\s+)?(?:filled in|filled out|put together|prepared|drafted|set up)\b[^.\n]{0,60}\bform\b|表单(?:里|中|上)|在表单|卡片(?:里|中|上)|点击\s*[*「“"]*(?:创建草稿申请|审批|批准|驳回|提交|下达)|(?:填好|填了|已填写?)[^。\n]{0,20}(?:申请单|表单)/i
+const CARD_POINTER = /\b(?:in|on|from|with|using|through) the (?:card|form)\b|\bthe (?:card|form) (?:has|shows|lets|holds)\b|\b(?:card|form) (?:below|above)\b|\bclick\s+[*_"'“「]*(?:Create draft request|Approve|Reject|Submit|Issue)\b|\bI(?:'ve| have)\s+(?:just\s+|also\s+)?(?:filled in|filled out|put together|prepared|drafted|set up)\b[^.\n]{0,60}\bform\b|表单(?:里|中|上)|在表单|卡片(?:里|中|上)|点击\s*[*「“"]*(?:创建草稿申请|审批|批准|驳回|提交|下达)|(?:填好|填了|已填写?)[^。\n]{0,20}(?:申请单|表单)/i
 // Text that sends the user to a page for a step they asked for here
 // (2026-12-31 on Flash: "都拿出来让我锁" answered with "锁库由你在各自的销售订单
 // 页面操作", offer_record_actions never called): the step asked for, and the
 // page named for doing it.
-const STEP_ASKED = /批准|审批|让我批|驳回|锁|预留|发货|提交|下达|转成|开票|授标|\b(?:approve|reject|reserve|ship|submit|issue|convert|confirm|match|award)\b/i
+const STEP_ASKED = /处理|批准|审批|让我批|驳回|锁|预留|发货|提交|下达|转成|开票|授标|\b(?:approve|reject|reserve|ship|submit|issue|convert|confirm|match|award|handle|resolve|deal with)\b/i
 const SENT_TO_PAGE = /(?:页面|详情|详情页)[^。\n]{0,16}(?:操作|锁|预留|发货|提交|批|驳回|下达|处理|完成)|\b(?:on|from|in|open) (?:its|the|their|each|that)(?: own)?(?: [\w-]+){0,3} pages?\b/i
 const STEP_IS_HERE = 'The text sends the user to a page for a step they asked for in this chat. If offer_record_actions takes that step on those records, call it now (the others in more) and add one sentence saying what the card does; do not write the answer again. If it does not, write nothing more.'
 // What a form shows, line by line, for the answer to describe (2026-11-11: the

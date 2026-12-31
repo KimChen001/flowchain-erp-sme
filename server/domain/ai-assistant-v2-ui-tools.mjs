@@ -1094,11 +1094,11 @@ const showDecisions = defineUiTool({
     if (source.tool !== 'decision_items') return fail('wrong_source', `show_decisions takes a decision_items result; ${input.source} is ${source.tool}. Call decision_items first.`)
     const waiting = array(source.output.waiting)
     if (!waiting.length) return fail('nothing_waiting', 'Nothing is waiting for a decision in this result, so there are no cards to show. Say so in words.')
-    const known = new Map(waiting.map((row) => [text(row.key), row]))
+    const known = new Map([...waiting, ...array(source.output.alsoWaiting)].map((row) => [text(row.key), row]))
     const asked = array(input.keys).map(text)
     const unknown = asked.filter((key) => !known.has(key))
     if (unknown.length) return fail('unknown_key', `${unknown.join(', ')} is not a waiting item of ${input.source}. Pass keys exactly as the result gives them: ${[...known.keys()].slice(0, 10).join(', ')}.`)
-    const keys = asked.length ? [...new Set(asked)] : [...known.keys()].slice(0, DECISION_CARDS_MAX)
+    const keys = asked.length ? [...new Set(asked)] : waiting.slice(0, DECISION_CARDS_MAX).map((row) => text(row.key))
     const total = Number.isInteger(source.output.waitingTotal) ? source.output.waitingTotal : waiting.length
     const refs = keys.map((key) => known.get(key)?.ref).filter(Boolean).map((ref) => refOf(ref))
     return part('decisions', { source: source.id, keys, more: Math.max(0, total - keys.length) }, refs)
@@ -1117,6 +1117,10 @@ const said = (value) => text(value).normalize('NFKC').toLowerCase().replace(/\s+
 const CURRENCY_SIGNS = Object.freeze([[/US\$|\$/, ['USD']], [/€/, ['EUR']], [/£/, ['GBP']], [/¥|￥/, ['CNY', 'JPY']], [/元|人民币|RMB/i, ['CNY']], [/円/, ['JPY']]])
 const KNOWN_CURRENCIES = new Set(Intl.supportedValuesOf('currency'))
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+// What this answer's calculate calls gave, one figure or several a call
+// (2026-12-31: a new quantity from a call of several was refused as made up).
+const calculatedIn = (results) => results.filter((entry) => entry?.tool === 'calculate').flatMap(({ output }) => [output?.result, ...array(output?.results).map((row) => row?.result)])
 
 // Whether a value the model passed is in what the user wrote: a text as
 // written (any case or spacing), a number written with or without thousands
@@ -1845,7 +1849,7 @@ const suggestReorderPoints = defineUiTool({
     const results = ctx.results instanceof Map ? [...ctx.results.values()] : []
     const listed = new Map(results.filter((entry) => entry?.tool === 'reorder_list').flatMap((entry) => [...array(entry.output?.noReorderPointItems), ...array(entry.output?.rows)]).map((row) => [fold(row?.sku), row]))
     const words = userWords(ctx.userText)
-    const calculated = new Set(results.filter((entry) => entry?.tool === 'calculate').map((entry) => positiveOf(entry.output?.result)))
+    const calculated = new Set(calculatedIn(results).map(positiveOf))
     const low = [...wanted.values()].filter(({ value }) => isNumber(value) && value <= 0)
     if (low.length) return fail('invalid_input', `${low.map((item) => text(item.sku)).join(', ')}: a reorder point set here is above 0. Say so and ask for the value; do not show a card.`)
     const made = [...wanted].filter(([sku, { value }]) => isNumber(value) && !words.number(value) && !calculated.has(value) && ![listed.get(sku)?.suggestedReorderPoint, listed.get(sku)?.forecastReorderPoint].some((suggested) => positiveOf(suggested) === value))
@@ -1907,7 +1911,7 @@ const suggestOrderChange = defineUiTool({
     if (lines.some((line) => line.quantity < 0 || line.unitPrice < 0)) return fail('invalid_input', 'A quantity or price is never negative. Pass the new total, from calculate when the user gave a difference.')
     if (promisedDate && !isDay(promisedDate)) return fail('invalid_input', 'promisedDate must be a real day, YYYY-MM-DD.')
     const words = userWords(ctx.userText)
-    const calculated = new Set((ctx.results instanceof Map ? [...ctx.results.values()] : []).filter((entry) => entry?.tool === 'calculate').map((entry) => decimalOf(entry.output?.result)))
+    const calculated = new Set(calculatedIn(ctx.results instanceof Map ? [...ctx.results.values()] : []).map(decimalOf))
     if (!ctx.prisma || !ctx.tenantId) return fail('record_unavailable', 'The order cannot be read just now; say the user can change it on its page with "Change order" in the ⋯ menu.')
     let change
     try {

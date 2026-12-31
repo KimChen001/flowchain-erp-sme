@@ -1536,7 +1536,7 @@ test('the order change card takes only values the user typed or calculate gave, 
   const lines = (quantity, extra = {}) => ({ lines: [{ sku: 'LDM-001', quantity, ...extra }] })
   const made = await changeCard({ userText: 'Order 10 more LDM-001', input: lines(50) })
   assertError(made.built, 'not_typed')
-  made.ws.ctx.results.set('tu_calc', { tool: 'calculate', output: { result: 50, unit: 'pcs' } })
+  made.ws.ctx.results.set('tu_calc', { tool: 'calculate', output: { results: [{ label: 'New quantity', operation: 'difference', result: 50 }] } })
   assert.equal(assertPart(await made.ws.build('suggest_order_change', { order: 'PO-202612-0003', ...lines(50) }), 'order_change').lines[0].quantity.to, 50)
   const typed = (input, extra = {}) => changeCard({ userText: 'LDM-001 40 50 5 0 -5 2 lines', input, ...extra }).then(({ built }) => built)
   assertError(await typed(lines(50, { unitPrice: 4.75 })), 'not_typed')

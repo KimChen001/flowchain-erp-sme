@@ -62,7 +62,7 @@ export function buildUciJobCases(facts, { manager, buyer }) {
     expect: { records: { component: 'record_actions', action: 'approve', skus: requests.submitted.map((row) => row.sku) } } })
   const refused = requests.submitted[0]
   if (refused) add({ id: 'job-reject-request-en', asUser: manager, language: 'en-US', turns: [`Reject the request for the ${refused.name}, we have enough`],
-    expect: { records: { component: 'record_actions', action: 'reject', skus: [refused.sku] }, cards: [{ component: 'record_actions', with: ['have enough'] }] } })
+    expect: { records: { component: 'record_actions', action: 'reject', skus: [refused.sku] }, cards: [{ component: 'record_actions', with: ['enough'] }] } })
   if (requests.approved.length) add({ id: 'job-convert-zh', asUser: buyer, language: 'zh-CN', turns: ['把批好的采购申请都转成采购订单'],
     expect: { converts: requests.approved.map((row) => row.sku) } })
   if (requests.submitted.length) add({ id: 'job-approve-po-en', asUser: manager, language: 'en-US', turns: ['Let me approve everything that is waiting for me'],

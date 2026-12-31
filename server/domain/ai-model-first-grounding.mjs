@@ -55,6 +55,16 @@ const RECORD = /(?<![\w-])[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*-\d+[A-Za-z0-9]*
 // as an unknown record).
 const NOT_RECORD = /^(?:tier|top|bottom|first|last|next|past|best|worst)-\d+$/i
 
+// A number of three digits or more on its own: no currency, percent or decimals.
+const BARE_NUMBER = /(?<![\w.,£$€¥-])\d{3,}(?![\w%]|[.,]\d)/g
+// "in 5 of 6 past 21-day stretches" (ai-read-service-tools.mjs) and how
+// answers put it: 5 of the last 6 stretches, 6 段中的 5 段, 6 个 21 天周期中有 5 个.
+const SUGGESTION_RULE = 'in 5 of 6 past '
+const SUGGESTION_RULE_SAID = [
+  /\b5 (?:out )?of (?:the |every )?(?:last |past )?6\b/gi,
+  /(?<!\d)6\s*[个段次][^。；\n]{0,16}[中里][^。；\n\d]{0,4}5(?=\s*[个段次])/g,
+]
+
 // The record numbers in a text as this check reads them, NFKC-normalised.
 export function aiGroundingRecordNumbers(value) {
   return [...String(value ?? '').normalize('NFKC').matchAll(RECORD)].map((match) => match[0]).filter((token) => !NOT_RECORD.test(token))
@@ -822,15 +832,26 @@ export function checkAiModelFirstGrounding({ answer, results = [], refs = [], qu
     return blank(token)
   })
   // Names the workspace knows.
+  const nameNumbers = new Set()
   for (const name of [...new Set([...aiGroundingNames(facts), ...sources.names])].sort((a, b) => b.length - a.length)) {
     rest = rest.replace(nameMatch(name), (found, ...args) => {
       checked.name += 1
       const origin = sources.nameOrigins?.get(name) || name
       if (!inText(sources.haystack, origin) && !inText(named, origin)) fail('name', found)
-      else listed.push({ at: offsetOf(args), key: entities.get(fold(name)) || `name:${fold(name)}` })
+      else {
+        listed.push({ at: offsetOf(args), key: entities.get(fold(name)) || `name:${fold(name)}` })
+        for (const digits of found.match(/\d{4,}/g) || []) nameNumbers.add(digits)
+      }
       return blank(found)
     })
   }
+  // A name's or a record's number said again on its own is no figure
+  // (2026-12-31 on Flash: "两张 13756 的订单" after Customer 13756, and "0558"
+  // for SO-202612-0558). A quantity is never written with a leading zero, so
+  // such a number is a record's end when a result holds that record.
+  rest = rest.replace(BARE_NUMBER, (digits) => (nameNumbers.has(digits) || (/^0/.test(digits) && new RegExp(`-${digits}(?![a-z0-9])`).test(sources.haystack)) ? blank(digits) : digits))
+  // The suggested reorder point's own rule, as reorder_list words it.
+  if (sources.haystack.includes(SUGGESTION_RULE)) for (const pattern of SUGGESTION_RULE_SAID) rest = rest.replace(pattern, (said) => ` ${said.slice(1, -1)} `)
   // A name written beside a SKU, in quotes or in brackets, is that SKU's item
   // name as the records give it (2026-11-08 on DeepSeek: "85123A 'Famous
   // Paint Your Own…' style item"). A name in Chinese cannot be checked and

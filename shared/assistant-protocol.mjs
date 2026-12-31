@@ -300,9 +300,9 @@ const recordBatchProps = z.object({
 // card reads each item's draft from Today itself, so the prepared step, its
 // buttons and the supplier's address for a follow-up never pass through the
 // model; an item no longer waiting shows how it was settled.
-export const DECISION_CARD_KINDS = Object.freeze(['reorder_now', 'purchase_order_overdue', 'purchase_request_to_convert'])
+export const DECISION_CARD_KINDS = Object.freeze(['reorder_now', 'purchase_order_overdue', 'purchase_request_to_convert', 'bill_exception'])
 export const DECISION_CARDS_MAX = 5
-const decisionKey = z.string().regex(/^(reorder_now|purchase_order_overdue|purchase_request_to_convert):[^\s:][^\s]{0,159}$/)
+const decisionKey = z.string().regex(new RegExp(`^(${DECISION_CARD_KINDS.join('|')}):[^\\s:][^\\s]{0,159}$`))
 const decisionsProps = z.object({
   source: id.optional(),
   keys: z.array(decisionKey).min(1).max(DECISION_CARDS_MAX),

@@ -570,3 +570,26 @@ test('counts and months the results do not state stay flagged (#432 review)', ()
   const prices = [{ sku: '85123A', latest: { orderNumber: 'PO-202611-0009', unitPrice: 1.48 }, earlier: [{ orderNumber: 'PO-202610-0028', unitPrice: 1.48 }, { orderNumber: 'PO-202610-0026', unitPrice: 1.48 }] }]
   assert.deepEqual(flags('价格记录只有 3 笔，都是 £1.48。', prices), ['3'])
 })
+
+// 2026-12-31 on Flash, the whole jobs: a customer's or a record's number said
+// again on its own, and the suggested reorder point's rule, were flagged.
+test('a name\'s or record\'s number said again on its own is no figure', () => {
+  const results = [{ rows: [
+    { orderNumber: 'SO-202612-0557', customer: 'Customer 13756 (United Kingdom)', toReserve: 68, ref: { type: 'sales_order', id: 'SO-1', label: 'SO-202612-0557' } },
+    { orderNumber: 'SO-202612-0558', customer: 'Customer 13756 (United Kingdom)', toReserve: 148, ref: { type: 'sales_order', id: 'SO-2', label: 'SO-202612-0558' } },
+  ] }]
+  assert.deepEqual(kinds(check('SO-202612-0557 和 0558 都是 Customer 13756 的，两张 13756 的订单分别差 68 件和 148 件。', results)), [])
+  // Not a number no record ends with, a customer never named, or an amount.
+  assert.deepEqual(kinds(check('SO-202612-0557 and 0559 wait.', results)), ['number:0559'])
+  assert.deepEqual(kinds(check('13756 units are short on SO-202612-0557.', results)), ['number:13756'])
+  assert.deepEqual(kinds(check('Customer 13756 owes £13756.', results)), ['number:£13756'])
+})
+
+test('the suggested reorder point\'s rule, 5 of 6 past stretches, is read from the list', () => {
+  const list = [{ rows: [{ sku: '23308', reorderPoint: 286, suggestedReorderPoint: 388, suggestion: { basis: 'Enough for the next 21 days (lead time 14 + 7 review days) in 5 of 6 past 21-day stretches of the last 90 days of shipments.', coverDays: 21, historyDays: 90 } }] }]
+  for (const said of ['Enough for 21 days in 5 of the last 6 stretches.', '在过去 6 段中的 5 段够用。', '6 个 21 天周期中有 5 个能覆盖。', '过去 6 段 21 天里，有 5 段够用。']) assert.deepEqual(kinds(check(said, list)), [], said)
+  // The figures between them are still read, and so is any other 5 or 6.
+  assert.deepEqual(kinds(check('6 个 30 天周期中有 5 个能覆盖。', list)), ['number:30 天'])
+  assert.deepEqual(kinds(check('5 of 6 suppliers are late.', [{ total: 9 }])), ['number:5', 'number:6'])
+  assert.deepEqual(kinds(check('其中 5 个物料缺货。', list)), ['number:5'])
+})

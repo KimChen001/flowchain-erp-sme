@@ -275,6 +275,9 @@ const stockPosition = defineAiTool({
   },
 })
 
+// What a sales order still needs reserved, over its lines.
+const toReserve = (row) => array(row.lines).reduce((total, line) => total + (Number(line.open) || 0), 0)
+
 const listSalesOrders = defineAiTool({
   name: 'list_sales_orders',
   description: 'Open sales orders that still need stock: customer, the day promised to the customer, and per SKU the quantity not yet shipped or reserved. Soonest promised first.',
@@ -297,9 +300,10 @@ const listSalesOrders = defineAiTool({
       // answer added the lines up wrong and named another set each time.
       note: 'Open sales orders still to ship. Per line: stillToShip (ordered less shipped), reserved (of it), notShippedOrReserved (still to reserve). toReserve: the order\'s total still to reserve; 0 when all of it is reserved.',
       ...(facts.salesOrdersNotRead ? { partial: { ordersNotRead: facts.salesOrdersNotRead } } : {}),
+      ordersToReserve: rows.filter((row) => toReserve(row) > 0).length,
       ...aiToolList(rows.map((row) => ({
         orderNumber: row.number, customer: row.customer, promisedDate: row.promisedDate, status: row.status || null,
-        toReserve: array(row.lines).reduce((total, line) => total + (Number(line.open) || 0), 0),
+        toReserve: toReserve(row),
         lines: array(row.lines).map((line) => ({ sku: line.sku, stillToShip: line.toShip ?? line.open, reserved: line.reserved ?? 0, notShippedOrReserved: line.open })),
         ref: aiToolRef('sales_order', row.id, row.number),
       })), args.limit),
