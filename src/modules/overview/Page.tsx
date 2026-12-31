@@ -283,9 +283,9 @@ function RuntimeHomepage() {
         case "bill_to_match": return [t("billToMatch"), amount, supplier];
         case "bill_to_approve": return [t("billToApprove"), item.overdueDays > 0 ? t.count("pastDue", item.overdueDays) : null, amount, supplier];
         case "bill_exception": return [t("billException"), item.overdueDays > 0 ? t.count("pastDue", item.overdueDays) : null, amount, supplier];
-        case "customer_invoice_to_approve": return [t("awaitingApproval"), amount, customer];
+        case "customer_invoice_to_approve": return [amount, customer];
         case "customer_invoice_to_issue": return [t("issueToCustomer"), amount, customer];
-        case "return_to_approve": return [t("awaitingApproval"), d.returnType === "supplier_return" ? supplier : customer];
+        case "return_to_approve": return [d.returnType === "supplier_return" ? supplier : customer];
         case "receivable_overdue": return [d.outstanding === null || d.outstanding === undefined ? t("owedHidden") : t("owed", { amount: money(d.outstanding, d.currency) }), d.disputed ? t("disputed") : null, customer];
         case "payable_overdue": return [d.outstanding === null || d.outstanding === undefined ? t("owedHidden") : t("owed", { amount: money(d.outstanding, d.currency) }), d.held ? t("paymentHeld") : null, supplier];
         case "sales_order_to_reserve": return [d.quantity === null || d.quantity === undefined ? t.count("linesToReserve", Number(d.lines) || 0) : t("toReserve", { qty: quantity(d.quantity, d.unit) }), customer];
