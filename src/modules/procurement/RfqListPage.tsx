@@ -13,6 +13,7 @@ import { exportRowsToCsv } from "../../lib/data-export";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { formatCalendarDay, todayInTimeZone } from "../../lib/format";
+import { daysBetween } from "./workQueue";
 import type { ProcurementDocument } from "./procurementTypes";
 import { usePermissionSet } from "../../lib/usePermissionSet";
 import { CREATE_RFQ_PERMISSION, NewRfqDialog } from "./NewRfqDialog";
@@ -46,6 +47,12 @@ const COPY = {
   complete: ["All quotes in", "报价已收齐"],
   completeNote: ["Every invited supplier has responded", "所有受邀供应商均已回复"],
   dueSoon: ["Due in 7 days", "7 天内截止"],
+  // Under the due date of an open RFQ that closes within the week, or has.
+  dueToday: ["Today", "今天截止"],
+  leftOne: ["1 day left", "还剩 1 天"],
+  left: ["{n} days left", "还剩 {n} 天"],
+  lateOne: ["1 day late", "逾期 1 天"],
+  late: ["{n} days late", "逾期 {n} 天"],
   dueSoonNote: ["Open RFQs closing within a week", "一周内截止的未结询价单"],
   searchTitle: ["RFQ search", "询价单查询"],
   searchSubtitle: ["Search requests for quotation by number, subject, item, status and due date.", "按询价单号、主题、物料、状态和截止日期查询询价单。"],
@@ -124,6 +131,14 @@ export function RfqListPage() {
   const quotesIn = (row: ProcurementDocument) => (row.supplierCount ?? 0) > 0 && (row.respondedSupplierCount ?? 0) >= (row.supplierCount ?? 0);
   const dueSoon = (row: ProcurementDocument) => isOpen(row) && Boolean(inAWeek) && Boolean(row.dueDate) && String(row.dueDate) <= inAWeek;
   const overdue = (row: ProcurementDocument) => isOpen(row) && Boolean(row.dueDate) && String(row.dueDate) < today;
+  const daysLeft = (row: ProcurementDocument) => {
+    if (!dueSoon(row)) return "";
+    const days = daysBetween(today, String(row.dueDate).slice(0, 10));
+    if (!Number.isFinite(days)) return "";
+    if (!days) return tr("dueToday");
+    const count = Math.abs(days);
+    return tr(days > 0 ? (count === 1 ? "leftOne" : "left") : count === 1 ? "lateOne" : "late").replace("{n}", String(count));
+  };
   const quantityOf = (row: ProcurementDocument) => row.quantity !== null && row.quantity !== undefined && Number.isFinite(Number(row.quantity)) ? `${formatNumber(Number(row.quantity))} ${unitLabel(row.unit, language, Number(row.quantity))}`.trim() : "";
   // An RFQ for more than one item names them all (items); the row says how many.
   const itemNamesOf = (row: ProcurementDocument) => (row.items || [row]).map((item) => item.itemName || item.sku || "").filter(Boolean).join("; ");
@@ -246,7 +261,7 @@ export function RfqListPage() {
                       <StatusChip label={`${responded} / ${row.supplierCount ?? 0}`} tone={quotesIn(row) ? "success" : responded > 0 ? "info" : "neutral"} />
                       {responded > 0 && <div className="mt-0.5"><Link to={`/app/procurement/rfq/${encodeURIComponent(row.id || "")}/comparison`} className="text-xs font-medium text-blue-600 hover:underline">{tr("compare")}</Link></div>}
                     </td>
-                    <td className={tdNowrapClass} style={{ color: overdue(row) ? STATUS_TONE_COLORS.danger.color : A.sub }}>{row.dueDate ? formatCalendarDay(row.dueDate, locale) : "—"}</td>
+                    <td className={tdNowrapClass} style={{ color: overdue(row) ? STATUS_TONE_COLORS.danger.color : A.sub }}>{row.dueDate ? formatCalendarDay(row.dueDate, locale) : "—"}{daysLeft(row) && <div className="text-[11px]" data-testid="rfq-days-left">{daysLeft(row)}</div>}</td>
                     <td className={tdNowrapClass}><StatusChip label={statusLabel(row.status)} tone={statusToneOf(row.status)} /></td>
                   </tr>
                 );

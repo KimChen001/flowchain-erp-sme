@@ -176,6 +176,31 @@ test("encoded empty RFQ remains a valid authoritative record with subsection emp
   expect(runtimeIssues).toEqual([]);
 });
 
+test("the RFQ list says how many days are left before a due date this week, and how late a passed one is", async ({ page, request }) => {
+  await login(page, request);
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  let due = day(4);
+  await page.route("**/api/procurement/documents?type=rfq", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const rows = Array.isArray(body) ? body : body.documents ?? body.records ?? body.items;
+    for (const row of rows) if (row.id === RFQ_ID) row.dueDate = due;
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/app/procurement/rfq");
+  const row = page.getByRole("row").filter({ has: page.getByTestId(`rfq-id-link-${RFQ_ID}`) });
+  // The workspace's day can be one off the test machine's.
+  await expect(row.getByTestId("rfq-days-left")).toHaveText(/^还剩 [345] 天$/);
+  due = day(-3);
+  await page.reload();
+  await expect(row.getByTestId("rfq-days-left")).toHaveText(/^逾期 [234] 天$/);
+  // Further off than a week, the date alone says enough.
+  due = day(20);
+  await page.reload();
+  await expect(row).toBeVisible();
+  await expect(row.getByTestId("rfq-days-left")).toHaveCount(0);
+});
+
 test("a supplier asked before a reply date that has passed is reminded, not invited again", async ({ page, request }) => {
   await login(page, request);
   const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString();
