@@ -286,6 +286,7 @@ export function NewRfqDialog({ request = null, onClose }: {
   return (
     <Modal
       open
+      form={showForm && !busy}
       onClose={busy ? () => undefined : onClose}
       title={request ? fill(tr("titleFor"), { number: request.number || request.id }) : tr("titleNew")}
       subtitle={tr("subtitle")}

@@ -183,6 +183,7 @@ export function PurchaseOrderChangeDialog({ poId, number, start, keyFor, onClose
   return (
     <Modal
       open
+      form={!busy}
       onClose={close}
       title={tr("title", { po: number })}
       width={680}

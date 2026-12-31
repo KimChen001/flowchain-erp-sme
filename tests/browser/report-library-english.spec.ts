@@ -33,7 +33,12 @@ test('report library and every available builder subject are English', async ({ 
   // The field says what is missing, next to it.
   await expect(dialog.getByText('Enter a report name', { exact: true })).toBeVisible();
   await expect(dialog.getByLabel('Report name', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  // A subject was picked, so leaving asks first, in the same dialog.
   await page.keyboard.press('Escape');
+  const question = dialog.getByTestId('dialog-leave-question');
+  await expect(question).toContainText('What you entered here will be lost.');
+  await expect(question).not.toContainText(/[\u3400-\u9fff]/);
+  await question.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await expect(dialog).toHaveCount(0);
 });
 

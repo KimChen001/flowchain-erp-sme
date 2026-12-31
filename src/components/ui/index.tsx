@@ -449,9 +449,16 @@ export function ModalFooter({ children }: { children: React.ReactNode }) {
   return slot ? createPortal(children, slot) : null;
 }
 
-export function Modal({ open, onClose, title, subtitle, width = 560, children, footer }: {
+const dialogFooterClass = "px-6 py-4 flex flex-wrap items-center justify-end gap-2 empty:hidden [&_button]:whitespace-nowrap [&_button]:min-h-9 [&_button]:px-4 max-sm:px-4 max-sm:[&_button]:px-3 [&[hidden]]:hidden";
+const dialogFooterStyle: React.CSSProperties = { borderTop: "0.5px solid rgba(0,0,0,0.06)", background: A.gray6 };
+
+// `form`: the dialog is filled in. Once something is typed, the ways out that
+// are easy to hit by accident (Escape, a click outside, ×) ask first, in the
+// dialog's own footer: never a second dialog on top. Cancel closes at once, as
+// it says. Pass false while it saves.
+export function Modal({ open, onClose, title, subtitle, width = 560, children, footer, form = false }: {
   open: boolean; onClose: () => void; title: string; subtitle?: string;
-  width?: number; children: React.ReactNode; footer?: React.ReactNode;
+  width?: number; children: React.ReactNode; footer?: React.ReactNode; form?: boolean;
 }) {
   const copy = useWorkspaceCopy();
   const dialog = useRef<HTMLDivElement>(null);
@@ -459,13 +466,27 @@ export function Modal({ open, onClose, title, subtitle, width = 560, children, f
   const titleId = useId();
   // A real dialog: named by its title, focus moves in and stays, Escape
   // closes it and focus returns to the opener (useDialogFocus).
-  useDialogFocus(open, dialog, onClose);
+  const typed = useRef(false);
+  const field = useRef<HTMLElement | null>(null);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => { if (!open) { typed.current = false; setAsking(false); } }, [open]);
+  const dismiss = () => {
+    if (!form || !typed.current) { onClose(); return; }
+    const focused = document.activeElement;
+    if (!asking) field.current = focused instanceof HTMLElement && dialog.current?.contains(focused) ? focused : null;
+    setAsking(true);
+  };
+  const keep = () => {
+    setAsking(false);
+    requestAnimationFrame(() => (field.current || dialog.current)?.focus({ preventScroll: true }));
+  };
+  useDialogFocus(open, dialog, () => (asking ? keep() : dismiss()));
   if (!open) return null;
   return (
     <div className="fc-overlay-enter fixed inset-0 z-50 flex items-center justify-center p-6"
       style={{ background: "rgba(0,0,0,0.32)", backdropFilter: "blur(10px)" }}
-      onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
+      onClick={dismiss}>
+      <div onClick={(e) => e.stopPropagation()} onInput={() => { typed.current = true; setAsking(false); }} ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}
         className="fc-dialog-enter bg-white rounded-2xl flex flex-col max-h-[88vh] overflow-hidden outline-none"
         style={{ width: `min(${width}px, calc(100vw - 32px))`, boxShadow: "0 24px 60px rgba(0,0,0,0.24), 0 0 0 0.5px rgba(0,0,0,0.08)" }}>
         <div className="px-6 pt-5 pb-4 flex items-start justify-between" style={{ borderBottom: "0.5px solid rgba(0,0,0,0.06)" }}>
@@ -473,15 +494,21 @@ export function Modal({ open, onClose, title, subtitle, width = 560, children, f
             <h2 id={titleId} className="fc-modal-title" style={{ color: A.label }}>{copy(title)}</h2>
             {subtitle && <p className="fc-page-subtitle mt-0.5" style={{ color: A.sub }}>{subtitle}</p>}
           </div>
-          <button aria-label={copy("关闭")} onClick={onClose} className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-gray-100 transition-colors max-sm:h-9 max-sm:w-9"
+          <button aria-label={copy("关闭")} onClick={dismiss} className="w-7 h-7 rounded-lg flex items-center justify-center hover:bg-gray-100 transition-colors max-sm:h-9 max-sm:w-9"
             style={{ color: A.gray1 }}>
             <X size={15} />
           </button>
         </div>
         <div className="fc-body flex-1 overflow-auto px-6 py-5"><ModalFooterSlot.Provider value={slot}>{children}</ModalFooterSlot.Provider></div>
         {/* One size for every dialog's buttons, as in the confirmation dialog. */}
-        <div ref={setSlot} className="px-6 py-4 flex flex-wrap items-center justify-end gap-2 empty:hidden [&_button]:whitespace-nowrap [&_button]:min-h-9 [&_button]:px-4 max-sm:px-4 max-sm:[&_button]:px-3"
-          style={{ borderTop: "0.5px solid rgba(0,0,0,0.06)", background: A.gray6 }}>{footer}</div>
+        <div ref={setSlot} hidden={asking} className={dialogFooterClass} style={dialogFooterStyle}>{footer}</div>
+        {asking && (
+          <div role="alertdialog" aria-label={copy("这里填写的内容将会丢失。")} data-testid="dialog-leave-question" className={`${dialogFooterClass} fc-overlay-enter`} style={dialogFooterStyle}>
+            <p className="mr-auto text-[13px] font-medium max-sm:basis-full" style={{ color: A.label }}>{copy("这里填写的内容将会丢失。")}</p>
+            <button type="button" autoFocus className="fc-action-button fc-action-secondary" onClick={keep}>{copy("继续编辑")}</button>
+            <button type="button" className="fc-action-button fc-action-danger" onClick={onClose}>{copy("放弃修改")}</button>
+          </div>
+        )}
       </div>
     </div>
   );

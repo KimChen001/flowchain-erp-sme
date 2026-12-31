@@ -65,7 +65,7 @@ export function ReportBuilder({ catalog, onClose, onCreated }: { catalog: Report
   );
 
   return (
-    <Modal open onClose={onClose} title={t("新建报表")} width={620} footer={<>
+    <Modal open form={!saving} onClose={onClose} title={t("新建报表")} width={620} footer={<>
       <button type="button" className={listButtonClass.outline} onClick={onClose}>{t("取消")}</button>
       <button type="button" className={listButtonClass.primary} disabled={saving} onClick={() => void create()}>{t("创建报表")}</button>
     </>}>

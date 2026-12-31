@@ -424,6 +424,7 @@ function SetReorderPointDialog({ row, forecast, t, onClose, onSaved }: { row: Re
   return (
     <Modal
       open
+      form={!saving}
       onClose={onClose}
       width={480}
       title={t("dialogTitle", { sku: row.sku })}
