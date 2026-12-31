@@ -1,3 +1,4 @@
+import { itemsNamedIn } from './asked-record-steps.mjs'
 import { CUSTOMER_NAMESPACE, customerCreditStatus } from './master-data-commands.mjs'
 import { isPurchaseOrderLineClosed, isPurchaseOrderLineRemoved } from './open-purchase-order.mjs'
 import { currentPromisedDay } from './purchase-order-promise-dates.mjs'
@@ -90,13 +91,10 @@ async function findOrder(client, tenantId, number) {
 // date the lines promised before it, else all of them. A line promised for
 // later than a delay is not pulled forward (review of 2026-12-31: a line due
 // in March took January 8 with the late one); the card shows it unticked.
+const WHOLE_ORDER = /\b(?:whole|entire|everything|all)\b|整[张单]|全部|所有|都/iu
 function promisedLines({ due, order, promisedDate, wanted, words }) {
-  const said = fold(String(words ?? '').normalize('NFKC'))
-  const named = (line) => {
-    const sku = fold(line.sku)
-    if (wanted.some((row) => fold(row.sku) === sku)) return true
-    return Boolean(sku) && new RegExp(`(?<![\\w-])${sku.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`).test(said)
-  }
+  const said = !wanted.length && WHOLE_ORDER.test(words) ? new Set() : itemsNamedIn(words, due.map((line) => ({ sku: line.sku, name: line.itemName })))
+  const named = (line) => (wanted.length ? wanted.some((row) => fold(row.sku) === fold(line.sku)) : said.has(fold(line.sku)))
   const rows = due.map((line) => ({ lineId: line.id, sku: text(line.sku), name: text(line.itemName), from: currentPromisedDay(line, order), named: named(line) }))
   const open = rows.filter((row) => row.from !== promisedDate)
   const before = (row) => !row.from || row.from < promisedDate

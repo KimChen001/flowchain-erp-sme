@@ -74,6 +74,13 @@ test('a new promised date moves the lines the user named, or those promised befo
   // Named in the question, or passed as a line without a quantity.
   assert.deepEqual(await moves({ promisedDate: '2027-01-08', words: 'ldm-001 on this PO now comes January 8' }), { 'L-1': true, 'L-2': false, 'L-3': false })
   assert.deepEqual(await moves({ promisedDate: '2027-01-08', lines: [{ sku: 'LDM-0012' }] }), { 'L-1': false, 'L-2': true, 'L-3': false })
+  // By the words of its name (2026-12-31: "the charlotte bag comes January 8"
+  // moved all three lines); the whole order is the whole order.
+  const named = [purchase({ lines: [{ ...poLine('L-1', '20724', day('2027-01-04')), itemName: 'Red Retrospot Charlotte Bag' }, { ...poLine('L-2', '20727', day('2027-01-04')), itemName: 'Lunch Bag Black Skull' }] })]
+  const named2 = async (words) => (await preview({ promisedDate: '2027-01-08', words }, { purchases: named })).promisedDate.lines.map((line) => line.moves)
+  assert.deepEqual(await named2('The charlotte bag on this order will only arrive on 8 January'), [true, false])
+  assert.deepEqual(await named2('This order will arrive on 8 January, please record it'), [true, true])
+  assert.deepEqual(await named2('The whole order, charlotte bag included, comes 8 January'), [true, true])
   // Earlier than all of them: the whole order comes sooner.
   assert.deepEqual(await moves({ promisedDate: '2026-12-24' }), { 'L-1': true, 'L-2': true, 'L-3': true })
   await refused('DATE_UNCHANGED', { promisedDate: '2026-12-26', words: 'LDM-001 comes on December 26' }, { purchases })

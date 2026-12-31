@@ -1574,6 +1574,7 @@ test('a purchase order\'s new promised date is saved in the card, with its reaso
   const en = client.changeCard({ props, language: 'en-US' })
   assert.match(en, /Promised date · was Dec 26, 2026/)
   assert.match(en, /data-testid="ai-v2-order-date-all"[^>]*>All 2 lines still to come</)
+  assert.match(en, /data-testid="ai-v2-order-date-choose"[^>]*>Choose lines</)
   // Lines on different dates are listed, those that move ticked.
   const apart = { ...props, promisedDate: { ...props.promisedDate, lines: [promised('L-1', 'LDM-001', '2026-12-26'), promised('L-2', 'LDM-002', '2027-03-15', false)] } }
   const listed = client.changeCard({ props: apart, language: 'en-US' })

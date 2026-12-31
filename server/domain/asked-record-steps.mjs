@@ -70,10 +70,23 @@ export const saysNotToReject = (question) => /\breject|\bdeclin|\bturn(?:ing)?\b
 // ("蛋糕架不要").
 const LEFT_OUT_EN = /\b(?:except(?:\s+for)?|excluding|exclude|but\s+(?:not|no)|other\s+than|apart\s+from|aside\s+from|besides|without|minus|skip|leave\s+out|leaving\s+out|not\s+the|no(?!\s+(?:need|hurry|rush|problem|later|longer|more|less|fewer|matter|one)\b)|(?:don'?t|do\s+not)\s+(?:order|buy|include|need|want(?![^.;!?\n]*\bto\b)))\s+([^.;!?\n]+)/giu
 const LEFT_OUT_ZH = /除了?|除外|以外|之外|(?<![分特级类个])别(?!忘|断|缺|晚)|不要(?!忘|断|缺|晚|超|等)|不用(?!等|问|管|急|再|了)|不需要|不订|不买|不补|不下|不含|不包括|排除|跳过|去掉|剔除/u
-const COMMON_ITEM_WORDS = new Set(['the', 'and', 'for', 'with', 'set', 'pack', 'size', 'item', 'items', 'order', 'orders', 'everything', 'anything', 'else', 'from', 'that', 'this', 'due', 'all'])
+const COMMON_ITEM_WORDS = new Set(['the', 'and', 'for', 'with', 'set', 'pack', 'size', 'item', 'items', 'order', 'orders', 'everything', 'anything', 'else', 'from', 'that', 'this', 'due', 'all', 'supplier', 'please', 'record', 'note', 'date', 'new', 'late', 'line', 'lines', 'only', 'day', 'will', 'our'])
 const singular = (word) => (word.length > 4 ? word.replace(/ies$/, 'y').replace(/(?<=s|x|ch|sh)es$|(?<!s)s$/, '') : word)
 const wordsOf = (value) => fold(value).split(/[^\p{L}\p{N}]+/u).filter((word) => word.length >= 3 && !COMMON_ITEM_WORDS.has(word)).map(singular)
 
+// The items ({ sku, name }) a text names, by SKU or by words of the name: one
+// thing at a time ("the doormats and the red bag"), each the items that answer
+// to it best, two of its words before one. Folded SKUs.
+export function itemsNamedIn(words, items) {
+  const skus = new Set()
+  for (const thing of fold(words).split(/[,，、。；;]|\b(?:and|or)\b|[和或跟]|以及/u)) {
+    const said = new Set(wordsOf(thing))
+    const scored = items.map(({ sku, name }) => ({ code: fold(sku), score: fold(sku) && codeIn(thing, fold(sku)) ? 100 : new Set(wordsOf(name).filter((word) => (/[^\x00-\x7f]/.test(word) ? thing.includes(word) : said.has(word)))).size })).filter((row) => row.score > 0)
+    const least = Math.min(2, Math.max(0, ...scored.map((row) => row.score)))
+    for (const row of scored) if (row.score >= least) skus.add(row.code)
+  }
+  return skus
+}
 const codeIn = (words, code) => { const at = words.indexOf(code); return at >= 0 && !/[a-z0-9]/.test(words[at - 1] || '') && !/[a-z0-9]/.test(words[at + code.length] || '') }
 
 export function leftOutWords(question) {
@@ -87,14 +100,5 @@ export function leftOutWords(question) {
 export function leftOutItems(question, items) {
   const parts = leftOutWords(question)
   if (!parts.length) return { any: false, skus: new Set() }
-  const skus = new Set()
-  // One thing at a time ("the doormats and the red bag"), each the items that
-  // answer to it best: two of its words before one.
-  for (const thing of parts.flatMap((part) => fold(part).split(/[,，、]|\b(?:and|or)\b|[和或跟]|以及/u))) {
-    const words = new Set(wordsOf(thing))
-    const scored = items.map(({ sku, name }) => ({ code: fold(sku), score: fold(sku) && codeIn(thing, fold(sku)) ? 100 : new Set(wordsOf(name).filter((word) => (/[^\x00-\x7f]/.test(word) ? thing.includes(word) : words.has(word)))).size })).filter((row) => row.score > 0)
-    const least = Math.min(2, Math.max(0, ...scored.map((row) => row.score)))
-    for (const row of scored) if (row.score >= least) skus.add(row.code)
-  }
-  return { any: true, skus }
+  return { any: true, skus: new Set(parts.flatMap((part) => [...itemsNamedIn(part, items)])) }
 }

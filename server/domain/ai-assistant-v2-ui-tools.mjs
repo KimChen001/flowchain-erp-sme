@@ -1942,7 +1942,7 @@ const suggestOrderChange = defineUiTool({
     properties: {
       order: { type: 'string' },
       lines: { type: 'array', items: { type: 'object', properties: { sku: { type: 'string' }, quantity: { type: 'number', description: 'New total; 0 removes the line' }, unitPrice: { type: 'number' } }, required: ['sku'], additionalProperties: false } },
-      promisedDate: { type: 'string', description: 'YYYY-MM-DD; on a purchase order without lines' },
+      promisedDate: { type: 'string', description: 'YYYY-MM-DD; on a PO only SKUs go in lines' },
       reason: { type: 'string', description: 'Only as the user gave it' },
     },
     required: ['order'],

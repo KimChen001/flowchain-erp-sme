@@ -109,7 +109,12 @@ function PromisedDateForm({ props, copy, call, onSaved }: { props: OrderChangePr
   };
   return (
     <div className="space-y-2.5" data-testid="ai-v2-order-date-form">
-      {together ? (order.lines.length > 1 ? <p data-testid="ai-v2-order-date-all" style={{ color: A.label }}>{copy.t("ai.v2.change.dateAll", { count: order.lines.length })}</p> : null) : (
+      {together ? (order.lines.length > 1 ? (
+        <p data-testid="ai-v2-order-date-all" className="flex flex-wrap items-center gap-x-3" style={{ color: A.label }}>
+          {copy.t("ai.v2.change.dateAll", { count: order.lines.length })}
+          <button type="button" data-testid="ai-v2-order-date-choose" disabled={busy} onClick={() => setTogether(false)} className="font-medium hover:underline disabled:opacity-50 max-sm:min-h-9" style={{ color: A.blue }}>{copy.t("ai.v2.change.dateChoose")}</button>
+        </p>
+      ) : null) : (
         <ul className="space-y-1.5">
           {order.lines.map((line) => (
             <li key={line.lineId} data-testid="ai-v2-order-date-line" data-item={line.sku}>
