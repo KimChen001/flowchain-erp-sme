@@ -1,7 +1,8 @@
 // The business documents FlowChain prepares for a person to print or save as
 // PDF and send themselves: the purchase order and the customer invoice.
-// FlowChain never sends them; issuing a PO or an invoice only records that
-// someone did.
+// FlowChain emails a purchase order only when a person sends it from the
+// order's page (server/services/purchase-order-email-service.mjs); marking a PO
+// or an invoice issued only records that someone sent it.
 //
 // Pure, so the server and the page share it. The server reads the records;
 // this builds the document from what is recorded:

@@ -82,6 +82,17 @@ try {
     { id: 'browser-change-1', itemId: 'browser-crate', sku: 'BROWSER-CRATE', itemName: 'Browser Crate', orderedQuantity: '10', receivedQuantity: '4', unit: 'EA', unitPrice: '10', amount: '100' },
     { id: 'browser-change-2', sku: 'BROWSER-STRAP', itemName: 'Browser Strap', orderedQuantity: '5', receivedQuantity: '0', unit: 'EA', unitPrice: '10', amount: '50' },
   ] } } })
+  // An approved order to email: its supplier has an address on record. Ada
+  // turns supplier email on and may do nothing else: a second person who could
+  // approve would change who approves in the other tests.
+  await prisma.user.create({ data: { id: 'browser-settings', tenantId, email: 'ada@example.com', name: 'Ada', role: 'viewer', rolesAssignedAt: new Date() } })
+  await prisma.tenantRole.create({ data: { id: 'browser-settings-role', tenantId, roleKey: 'browser-settings', name: 'Settings', permissions: { create: ['settings.workspace.read', 'settings.review_policy.read', 'settings.review_policy.manage'].map((permissionCode) => ({ id: `browser-${permissionCode}`, permissionCode })) } } })
+  await prisma.userRoleAssignment.create({ data: { id: 'browser-settings-assignment', tenantId, userId: 'browser-settings', roleId: 'browser-settings-role' } })
+  await prisma.supplier.create({ data: { id: 'browser-mail-supplier', tenantId, code: 'SUP-MAIL', name: 'Harbor Mail Supply', status: 'active', metadata: { defaultCurrency: 'USD', email: 'orders@harbor-mail.test', contactName: 'Dana Ruiz' } } })
+  await prisma.purchaseOrder.create({ data: { id: 'browser-email-po', number: 'PO-202612-0096', tenantId, status: 'approved', receivingBaseStatus: 'approved', supplierId: 'browser-mail-supplier', supplierName: 'Harbor Mail Supply', currency: 'USD', amount: '150', expectedDate: new Date('2027-01-20T12:00:00Z'), metadata: { targetWarehouseId: 'browser-warehouse' }, lines: { create: [
+    { id: 'browser-email-1', itemId: 'browser-crate', sku: 'BROWSER-CRATE', itemName: 'Browser Crate', orderedQuantity: '10', receivedQuantity: '0', unit: 'EA', unitPrice: '10', amount: '100' },
+    { id: 'browser-email-2', sku: 'BROWSER-STRAP', itemName: 'Browser Strap', orderedQuantity: '5', receivedQuantity: '0', unit: 'EA', unitPrice: '10', amount: '50' },
+  ] } } })
   // Two items to order now, one of them without a price, for the standing instruction that drafts them.
   const { saveItemSupplier } = await import('../server/domain/master-data-commands.mjs')
   for (const [id, sku, name, referencePrice] of [['browser-tape', 'BROWSER-TAPE', 'Browser Tape', 4], ['browser-film', 'BROWSER-FILM', 'Browser Film', null]]) {

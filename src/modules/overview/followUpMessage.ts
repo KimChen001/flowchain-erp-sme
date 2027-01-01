@@ -90,6 +90,8 @@ const SEND_REFUSALS: Record<string, readonly [english: string, chinese: string]>
   SUPPLIER_EMAIL_ORDER_LIMIT: ["This order was already followed up by email today.", "这张订单今天已经发过催货邮件。"],
   SUPPLIER_EMAIL_WORKSPACE_LIMIT: ["This workspace has sent today's 20 supplier emails. Try again tomorrow.", "本工作区今天已发满 20 封供应商邮件，请明天再试。"],
   SUPPLIER_EMAIL_NO_PROVIDER: ["No mail provider is set up for this server.", "这台服务器没有配置发信服务。"],
+  SUPPLIER_EMAIL_FAILED: ["The email could not be sent. Nothing was changed; try again in a moment.", "邮件没有发出，也没有改动任何内容，请稍后重试。"],
+  SUPPLIER_EMAIL_IN_PROGRESS: ["This is already being sent. Wait a moment and reload.", "正在发送，请稍候再刷新。"],
   SUPPLIER_EMAIL_NOT_ALLOWED: ["Your role cannot email suppliers. Ask an administrator.", "你的角色不能给供应商发邮件，请联系管理员。"],
 };
 

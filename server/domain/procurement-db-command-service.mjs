@@ -263,7 +263,10 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
     }
   }
 
-  async function executeAction(id, action, input = {}, context) {
+  // sent.transmissionStatus: how the supplier got an order that is issued, from
+  // a caller on the server that sent it (purchase-order-email-service.mjs);
+  // never read from the request.
+  async function executeAction(id, action, input = {}, context, sent = {}) {
     const command = PURCHASE_ORDER_COMMANDS[action];
     if (!command) fail("PURCHASE_ORDER_ACTION_UNSUPPORTED", `Unsupported purchase order action: ${action}.`, 400);
     const permission = command.permission;
@@ -306,11 +309,12 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
         const timeline = [...(Array.isArray(row.metadata?.approvalTimeline) ? row.metadata.approvalTimeline : []), { action, actorId: actor.user.id, at: serial(now()), reason: text(input.reason) || null }];
         // Receiving restores receivingBaseStatus when a receipt is reversed.
         const receivingBaseStatus = [APPROVED, ISSUED].includes(nextStatus) ? nextStatus : row.receivingBaseStatus;
-        // FlowChain records the issue; the buyer sends the PO to the supplier.
+        // FlowChain records the issue. The buyer sent the PO to the supplier, or
+        // FlowChain emailed it on their click.
         // The issue date is written once (a trigger refuses a change), and
         // metadata keeps the same instant.
         const issuedAt = action === "issue" ? row.issuedAt || now() : null;
-        const issued = action === "issue" ? { transmissionStatus: "issued_outside_flowchain", issuedAt: serial(issuedAt), issuedById: actor.user.id } : {};
+        const issued = action === "issue" ? { transmissionStatus: sent.transmissionStatus || "issued_outside_flowchain", issuedAt: serial(issuedAt), issuedById: actor.user.id } : {};
         if (action === "issue") {
           const supplier = row.supplierId ? await tx.supplier.findFirst({ where: { id: row.supplierId, tenantId: actor.tenantId }, select: { status: true } }) : null;
           if (supplier && String(supplier.status || "active").toLowerCase() !== "active") fail("SUPPLIER_NOT_ACTIVE", "This purchase order's supplier is not active. Activate the supplier before issuing the order.", 409, { entityId: row.id, supplierId: row.supplierId, supplierStatus: supplier.status });
@@ -601,8 +605,8 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
     });
   }
 
-  // The buyer sent the supplier the order as it is now (OC5): FlowChain sends
-  // nothing itself. Marks every change not yet sent.
+  // The supplier was sent the order as it is now (OC5), by the buyer or by
+  // FlowChain's email on their click. Marks every change not yet sent.
   async function markRevisionSent(id, input = {}, context) {
     const permission = "procurement.purchase_order.revise";
     await actorFor(await db(), context, permission);
@@ -631,7 +635,7 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
     markPurchaseOrderRevisionSent: markRevisionSent,
     submitPurchaseOrder: (id, input, context) => executeAction(id, "submit", input, context),
     approvePurchaseOrder: (id, input, context) => executeAction(id, "approve", input, context),
-    issuePurchaseOrder: (id, input, context) => executeAction(id, "issue", input, context),
+    issuePurchaseOrder: (id, input, context, sent) => executeAction(id, "issue", input, context, sent),
     cancelPurchaseOrder: (id, input, context) => executeAction(id, "cancel", input, context),
     closePurchaseOrder: (id, input, context) => executeAction(id, "close", input, context),
     rejectPurchaseOrder: (id, input, context) => executeAction(id, "reject", input, context),

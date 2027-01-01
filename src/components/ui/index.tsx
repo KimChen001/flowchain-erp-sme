@@ -98,6 +98,7 @@ const AUDIT_ACTION_LABELS: Record<string, [string, string]> = {
   purchase_order_change_withdrawn: ["Change withdrawn", "已撤回变更"],
   purchase_order_revision_sent: ["Revision sent to the supplier", "修订版已发给供应商"],
   purchase_order_issue: ["Issued to the supplier", "已下达给供应商"],
+  purchase_order_emailed: ["Emailed to the supplier", "已用邮件发给供应商"],
   purchase_order_cancel: ["Cancelled", "已取消"],
   purchase_order_close: ["Closed", "已关闭"],
   purchase_order_promised_dates_revised: ["Promised dates revised", "已修改承诺交期"],

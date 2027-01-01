@@ -258,3 +258,22 @@ declare module '../../../shared/request-late.mjs' {
   export function requestNeedBy(request: RequestDays | null | undefined): string;
   export function requestDaysLate(request: RequestDays | null | undefined, today: string): number;
 }
+
+declare module '../../../shared/business-document-copy.mjs' {
+  export type DocumentCopyKey = 'purchaseOrder' | 'poNumber' | 'earlierNumber' | 'orderDate' | 'revision' | 'revisionNumber' | 'revisionChanges' | 'lineChanged' | 'lineAdded' | 'approvedOn' | 'issueDate' | 'expectedDelivery' | 'currency' | 'supplier' | 'supplierCode' | 'contact' | 'phone' | 'email' | 'taxId' | 'shipTo' | 'lineNo' | 'sku' | 'supplierSku' | 'description' | 'quantity' | 'unit' | 'unitPrice' | 'amount' | 'requestedDate' | 'promisedDate' | 'total' | 'terms' | 'signature' | 'signatureDate' | 'invoice' | 'billTo' | 'customerCode' | 'paymentTerms' | 'invoiceNumber' | 'invoiceDate' | 'dueDate' | 'salesOrder' | 'shipment' | 'tax' | 'lineTotal' | 'subtotal' | 'amountPaid' | 'creditsApplied' | 'balanceDue' | 'paymentInstructions';
+  export function documentCopy(language: string): (key: DocumentCopyKey, variables?: Record<string, string>) => string;
+}
+declare module '../../../shared/business-document-format.mjs' {
+  export function formatDecimal(value: string | null | undefined, locale: string, minimumFractionDigits?: number): string;
+  export function currencyFractionDigits(currency: string | null | undefined): number;
+  export function formatAmount(value: string | null | undefined, currency: string | null | undefined, locale: string): string;
+  export function formatCalendarDay(day: string | null | undefined, locale: string): string;
+  export function formatDayOrInstant(value: { day: string | null; instant: string | null } | null | undefined, locale: string, timeZone: string): string;
+  export function formatInstantDay(value: string | null | undefined, locale: string, timeZone: string): string;
+}
+declare module '../../../shared/order-change-sentences.mjs' {
+  export function changeSentences(
+    changes: import('../modules/purchasing/orderChangeForm').RecordedChanges,
+    words: import('../modules/purchasing/orderChangeForm').ChangeWords,
+  ): Array<{ key: string; lineId: string | null; item: string; text: string }>;
+}

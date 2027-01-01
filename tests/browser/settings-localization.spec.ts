@@ -175,5 +175,5 @@ test("the numbering, assistant and review pages are translated into Chinese", as
   const tolerances = page.getByTestId("settings-review-tolerances");
   await expect(tolerances).toContainText("发票匹配容差");
   await expect(page.getByLabel("单价（%）", { exact: true })).toBeEnabled();
-  await expect(page.getByRole("switch", { name: "给逾期订单的供应商发催货邮件", exact: true })).not.toBeChecked();
+  await expect(page.getByRole("switch", { name: "给供应商发邮件", exact: true })).not.toBeChecked();
 });

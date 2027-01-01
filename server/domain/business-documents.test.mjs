@@ -187,9 +187,9 @@ test('the read service reads the stored supplier, links, warehouse and settings 
   await assert.rejects(createPurchaseOrderDocumentReadService({ prisma }).readPurchaseOrderDocument({ tenantId: '', order: order(), access: {} }), (error) => error.status === 403)
 })
 
-// FlowChain prepares the document; a person sends it. The page has no way to
-// send anything, says so, and Issue still only records the issue.
-test('the document page sends nothing and says FlowChain does not send it', async () => {
+// The document page only shows the document. It has no way to send anything and
+// says so; an order is emailed from its own page (purchase-order-email.test.mjs).
+test('the document page sends nothing and says so', async () => {
   const { readFileSync, readdirSync } = await import('node:fs')
   const folder = new URL('../../src/modules/business-documents/', import.meta.url)
   const sources = readdirSync(folder).map((name) => [name, readFileSync(new URL(name, folder), 'utf8')])
@@ -198,7 +198,7 @@ test('the document page sends nothing and says FlowChain does not send it', asyn
     assert.doesNotMatch(source, /mailto:|sendMail|\/api\/[^"'`]*(mail|send|email)|method:\s*["'](POST|PUT|PATCH|DELETE)["']/i, name)
   }
   const i18n = readFileSync(new URL('../../src/i18n/I18n.tsx', import.meta.url), 'utf8')
-  assert.match(i18n, /"documents\.sendNote": "FlowChain does not send this document\. Print or save it and send it yourself\."/)
+  assert.match(i18n, /"documents\.sendNote": "This page does not send the document\. Print or save it to send it yourself\."/)
   assert.match(sources.find(([name]) => name === 'DocumentShell.tsx')[1], /t\("documents\.sendNote"\)/)
   const order = readFileSync(new URL('../../src/modules/purchasing/Page.tsx', import.meta.url), 'utf8')
   assert.match(order, /Send the PO to the supplier, then mark it issued/)

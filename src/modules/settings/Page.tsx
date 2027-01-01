@@ -40,7 +40,7 @@ const AUDIT_ACTIONS: Record<string, [string, string]> = {
   automation_rule_switched_on: ['Standing instruction switched on', '已开启定时任务'], automation_rule_switched_off: ['Standing instruction switched off', '已关闭定时任务'],
   automation_run_done: ['Standing instruction ran', '定时任务已运行'], automation_run_failed: ['Standing instruction did not finish', '定时任务没有完成'], automation_run_skipped: ['Standing instruction paused', '定时任务已暂停'],
   purchase_request_created: ['Purchase request created', '已创建采购申请'], purchase_request_updated: ['Purchase request updated', '已更新采购申请'],
-  purchase_order_approve: ['Purchase order approved', '已批准采购订单'], purchase_order_issue: ['Purchase order issued', '已下达采购订单'],
+  purchase_order_approve: ['Purchase order approved', '已批准采购订单'], purchase_order_issue: ['Purchase order issued', '已下达采购订单'], purchase_order_emailed: ['Purchase order emailed to the supplier', '已用邮件将采购订单发给供应商'],
   purchase_order_promised_dates_revised: ['Promised dates revised', '已修改承诺交期'],
   purchase_order_draft_edited: ['Draft edited', '已修改草稿'],
   purchase_order_line_closed: ['Line remainder closed', '已关闭行剩余数量'],

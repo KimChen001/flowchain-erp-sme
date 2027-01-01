@@ -95,6 +95,7 @@ export function PurchaseOrderWorkflowActions({
   version,
   canApprove = false,
   onChanged,
+  email = null,
   children = null,
   menu = null,
 }: {
@@ -108,6 +109,11 @@ export function PurchaseOrderWorkflowActions({
   // never meets a button the approval would refuse (design audit C4).
   canApprove?: boolean;
   onChanged: () => void;
+  // Emailing the order to the supplier, where this person may
+  // (PurchaseOrderEmail.tsx): it takes the place of Mark as issued, which then
+  // waits in the menu for an order sent some other way. "reading" until the
+  // server says, so that neither button turns into the other under a click.
+  email?: ReactNode | "reading";
   // Shown after the step that moves the order on.
   children?: ReactNode;
   // Lines of the menu, before the ones that end the order.
@@ -158,6 +164,7 @@ export function PurchaseOrderWorkflowActions({
     }
   };
 
+  const waits = (action: WorkflowAction) => MENU_ACTIONS.has(action) || (action === "issue" && Boolean(email));
   const button = (action: WorkflowAction) => (
     <button
       key={action}
@@ -165,18 +172,19 @@ export function PurchaseOrderWorkflowActions({
       data-testid={`po-action-${action}`}
       disabled={Boolean(busy)}
       onClick={() => void run(action)}
-      className={MENU_ACTIONS.has(action) ? `${rowMenuItemClass}${DANGER_ACTIONS.has(action) ? " text-red-700" : ""}` : PRIMARY_ACTIONS.has(action) ? listButtonClass.primary : DANGER_ACTIONS.has(action) ? listButtonClass.danger : poSecondaryButtonClass}
+      className={waits(action) ? `${rowMenuItemClass}${DANGER_ACTIONS.has(action) ? " text-red-700" : ""}` : PRIMARY_ACTIONS.has(action) ? listButtonClass.primary : DANGER_ACTIONS.has(action) ? listButtonClass.danger : poSecondaryButtonClass}
     >
       {tr(action)}
     </button>
   );
 
-  const inMenu = actions.filter((action) => MENU_ACTIONS.has(action));
+  const inMenu = actions.filter((action) => waits(action) && !(action === "issue" && email === "reading"));
   return (
     <div data-testid="po-workflow-actions" className="flex flex-wrap items-center gap-2 empty:hidden">
-      {actions.filter((action) => PRIMARY_ACTIONS.has(action)).map(button)}
+      {actions.filter((action) => PRIMARY_ACTIONS.has(action) && !waits(action)).map(button)}
+      {email === "reading" ? null : email}
       {children}
-      {actions.filter((action) => !PRIMARY_ACTIONS.has(action) && !MENU_ACTIONS.has(action)).map(button)}
+      {actions.filter((action) => !PRIMARY_ACTIONS.has(action) && !waits(action)).map(button)}
       {(menu || inMenu.length > 0) && <RowMenu label={tr("more")} testId="po-more">{menu}{inMenu.map(button)}</RowMenu>}
       {confirmDialog.element}
     </div>
