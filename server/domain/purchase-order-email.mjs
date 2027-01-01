@@ -2,6 +2,7 @@ import { documentCopy } from '../../shared/business-document-copy.mjs'
 import { formatAmount, formatCalendarDay, formatDecimal, formatInstantDay } from '../../shared/business-document-format.mjs'
 import { changeSentences } from '../../shared/order-change-sentences.mjs'
 import { escapeHtml } from '../mail/sign-in-email.mjs'
+import { letterFacts, letterPage, letterTable, letterText } from '../mail/supplier-letter.mjs'
 
 // A purchase order emailed to its supplier by the person who sends it
 // (docs/drafted-decisions-design.md §4.12). The person may change the subject
@@ -22,7 +23,7 @@ export function orderEmailStep(order) {
   const status = text(order?.status)
   const meta = order?.metadata || {}
   if (status === 'approved') return 'issue'
-  if (['issued', 'partially_received'].includes(status) && Number(meta.revisionNumber) > 0 && meta.revisionSent !== true) return 'revision'
+  if (['issued', 'partially_received', 'fully_received'].includes(status) && Number(meta.revisionNumber) > 0 && meta.revisionSent !== true) return 'revision'
   return null
 }
 
@@ -141,33 +142,20 @@ export function purchaseOrderEmail({ document, message, language = 'en-US', loca
     ...(order.footer ? ['', order.footer] : []),
   ].join('\n')
 
-  const lang = language === 'zh-CN' ? 'zh-CN' : 'en-US'
-  const paragraphs = (value) => escapeHtml(value).replace(/\n/g, '<br>')
-  const cell = 'padding:8px 10px;border-bottom:1px solid #e5e5ea;vertical-align:top;'
-  const side = (column) => (column.number ? 'text-align:right;white-space:nowrap;' : 'text-align:left;')
-  const html = `<!doctype html>
-<html lang="${lang}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(`${order.title} ${text(document.number)}`)}</title></head>
-<body style="margin:0;padding:24px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:14px;line-height:1.5;color:#1d1d1f;">
-<div style="max-width:760px;">
-<p style="margin:0 0 24px;">${paragraphs(message)}</p>
-<h1 style="margin:0 0 4px;padding-top:20px;border-top:1px solid #d2d2d7;font-size:20px;line-height:1.3;">${escapeHtml(order.title)}</h1>
-<p style="margin:0 0 16px;">${order.buyer.map((line, index) => (index ? escapeHtml(line) : `<strong>${escapeHtml(line)}</strong>`)).join('<br>')}</p>
-<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px;border-collapse:collapse;font-size:14px;">
-${order.facts.map(([label, value]) => `<tr><td style="padding:2px 16px 2px 0;color:#6e6e73;vertical-align:top;">${escapeHtml(label)}</td><td style="padding:2px 0;">${escapeHtml(value)}</td></tr>`).join('\n')}
-</table>
-${order.changes.map((change) => `<p style="margin:0 0 4px;font-weight:600;">${escapeHtml(change.title)}</p>\n<ul style="margin:0 0 16px;padding-left:20px;">${change.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`).join('\n')}
-<div style="overflow-x:auto;"><table cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font-size:13px;">
-<thead><tr>${order.columns.map((column) => `<th style="${cell}${side(column)}color:#6e6e73;font-weight:600;">${escapeHtml(column.label)}</th>`).join('')}</tr></thead>
-<tbody>
-${document.lines.map((line) => `<tr>${order.columns.map((column) => `<td style="${cell}${side(column)}">${escapeHtml(order.shown(column.of(line)))}</td>`).join('')}</tr>`).join('\n')}
-</tbody>
-</table></div>
-${order.totals.map(([label, value]) => `<p style="margin:12px 10px 0;text-align:right;font-weight:600;">${escapeHtml(label)}: ${escapeHtml(value)}</p>`).join('\n')}
-${order.terms ? `<p style="margin:24px 0 4px;font-weight:600;">${escapeHtml(order.terms.title)}</p>\n<p style="margin:0;">${paragraphs(order.terms.text)}</p>` : ''}
-${order.footer ? `<p style="margin:24px 0 0;color:#6e6e73;">${paragraphs(order.footer)}</p>` : ''}
-</div>
-</body>
-</html>`
+  const html = letterPage({
+    language,
+    title: `${order.title} ${text(document.number)}`,
+    heading: order.title,
+    message,
+    body: [
+      `<p style="margin:0 0 16px;">${order.buyer.map((line, index) => (index ? escapeHtml(line) : `<strong>${escapeHtml(line)}</strong>`)).join('<br>')}</p>`,
+      letterFacts(order.facts),
+      ...order.changes.map((change) => `<p style="margin:0 0 4px;font-weight:600;">${escapeHtml(change.title)}</p>\n<ul style="margin:0 0 16px;padding-left:20px;">${change.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>`),
+      letterTable(order.columns.map((column) => ({ ...column, of: (line) => order.shown(column.of(line)) })), document.lines),
+      ...order.totals.map(([label, value]) => `<p style="margin:12px 10px 0;text-align:right;font-weight:600;">${escapeHtml(label)}: ${escapeHtml(value)}</p>`),
+      order.terms ? `<p style="margin:24px 0 4px;font-weight:600;">${escapeHtml(order.terms.title)}</p>\n<p style="margin:0;">${letterText(order.terms.text)}</p>` : '',
+      order.footer ? `<p style="margin:24px 0 0;color:#6e6e73;">${letterText(order.footer)}</p>` : '',
+    ].join('\n'),
+  })
   return { text: plain, html }
 }

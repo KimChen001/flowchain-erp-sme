@@ -20,6 +20,7 @@ import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { RecordBillAction, useMayRecordBill } from "../../components/business/BillingEntryActions";
 import { ReturnAction } from "../../components/business/ReturnAction";
+import { RejectedGoods } from "./RejectedGoods";
 import PrintLayoutEditor from "../print-layout/PrintLayoutEditor";
 import { adaptReceivingDetailSheet } from "../print-layout/printDataAdapters";
 import { formatCalendarDay, formatDecimal, formatInstantDay } from "../business-documents/documentFormat";
@@ -141,6 +142,8 @@ const AUDIT_COPY: Record<string, Pair> = {
   receiving_cancelled: ["Receipt cancelled", "收货单已取消"],
   receiving_posted: ["Receipt posted to inventory", "收货单已过账入库"],
   receiving_reversed: ["Receipt reversed", "收货单已冲销"],
+  rejected_goods_replacement_asked: ["Supplier asked to replace the rejected goods", "已请供应商补发拒收的货"],
+  rejected_goods_taken_off_order: ["Rejected goods taken off the order", "拒收的货已从订单上减掉"],
 };
 
 // The receipt page's cards, drawn as Card draws them (rounded-xl, the light
@@ -572,6 +575,8 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
           {showLocation && <td className={tdNowrapClass}>{line.location || "—"}</td>}
         </tr>)}</tbody>
       </table></div>
+      {/* What happens with the goods it turned away. */}
+      {showRejected && grn.postingStatus === "posted" && !grn.importedHistory && <RejectedGoods receiptId={docId} receiptNumber={documentNumber} onChanged={() => void refresh()} />}
     </section>
 
     <FoldList>

@@ -11,6 +11,8 @@ import { DOCUMENT_NUMBER_LOOKUP_LIMIT } from "../repositories/db-procurement-rea
 import { resolveProvisionedActor } from "../domain/pilot-identity.mjs";
 import { databaseClient } from "../domain/today-work-read-service.mjs";
 import { readPurchaseOrderEmail, sendPurchaseOrderEmail } from "../services/purchase-order-email-service.mjs";
+import { createReceivingWorkbenchQueryService } from "../domain/receiving-workbench-query-service.mjs";
+import { askForReplacement, readRejectedGoods, takeRejectedGoodsOffOrder } from "../services/rejected-goods-service.mjs";
 // Purchase request commands write PostgreSQL directly. Permissions come from
 // the signed-in actor's role grants inside the service, not from role names.
 const requestCommands = (ctx) => ctx.repositories?.procurementRequests
@@ -107,6 +109,16 @@ async function orderToEmail(ctx, id) {
   return { prisma, tenantId, actor, order, document, env: ctx.env || process.env };
 }
 
+// A receipt's rejected goods, with the order and supplier they are about: the
+// receipt's own access rules first, then the order's.
+async function rejectedGoods(ctx, receivingDocumentId) {
+  const prisma = await databaseClient(ctx);
+  const goods = await createReceivingWorkbenchQueryService({ prisma }).getRejectedGoods({ receivingDocumentId }, { identity: ctx.identity });
+  const about = await orderToEmail(ctx, goods.purchaseOrder.id);
+  const workspace = await prisma.tenant.findUnique({ where: { id: about.tenantId }, select: { locale: true, timezone: true } });
+  return { ...about, goods, locale: workspace?.locale || undefined, timezone: workspace?.timezone || undefined };
+}
+
 export async function handleProcurementWorkflowRoute(ctx) {
   const { req, res, url, send } = ctx;
   if (!url.pathname.startsWith("/api/procurement/")) return false;
@@ -198,6 +210,18 @@ export async function handleProcurementWorkflowRoute(ctx) {
       const sending = await orderToEmail(ctx, decodeURIComponent(orderEmail[1]));
       const workspace = await sending.prisma.tenant.findUnique({ where: { id: sending.tenantId }, select: { locale: true, timezone: true } });
       return sendPurchaseOrderEmail({ ...sending, orders: purchaseOrderCommands(ctx), context: ctx, input, mailer: ctx.mailer, locale: workspace?.locale || undefined, timezone: workspace?.timezone || undefined });
+    });
+  // Goods a receipt turned away: what waits for them, a letter that asks the
+  // supplier to replace them, or the order without them.
+  const rejected = url.pathname.match(/^\/api\/procurement\/receiving\/([^/]+)\/rejected-goods(?:\/(ask|take-off))?$/);
+  if (rejected && req.method === (rejected[2] ? "POST" : "GET"))
+    return respond(ctx, 200, async () => {
+      const input = rejected[2] ? await commandBody(ctx) : null;
+      const about = await rejectedGoods(ctx, decodeURIComponent(rejected[1]));
+      if (!rejected[2]) return readRejectedGoods(about);
+      return rejected[2] === "ask"
+        ? askForReplacement({ ...about, input, mailer: ctx.mailer })
+        : takeRejectedGoodsOffOrder({ goods: about.goods, orders: purchaseOrderCommands(ctx), context: ctx, input });
     });
   // The printable PO a person sends: read exactly as the detail above (same
   // permission, tenant and price masking), then built from what is recorded.

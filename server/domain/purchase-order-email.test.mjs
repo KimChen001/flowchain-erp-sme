@@ -79,11 +79,11 @@ test('only an approved order, or a version the supplier was not sent, can be sen
   const step = (status, metadata = {}) => orderEmailStep({ status, metadata })
   assert.equal(step('approved'), 'issue')
   assert.equal(step('approved', { revisionNumber: 1, revisionSent: false }), 'issue')
-  for (const status of ['issued', 'partially_received']) {
+  for (const status of ['issued', 'partially_received', 'fully_received']) {
     assert.equal(step(status), null)
     assert.equal(step(status, { revisionNumber: 2, revisionSent: false }), 'revision')
     assert.equal(step(status, { revisionNumber: 2, revisionSent: true }), null)
   }
-  for (const status of ['draft', 'pending_approval', 'fully_received', 'closed', 'cancelled']) assert.equal(step(status, { revisionNumber: 1, revisionSent: false }), null, status)
+  for (const status of ['draft', 'pending_approval', 'closed', 'cancelled']) assert.equal(step(status, { revisionNumber: 1, revisionSent: false }), null, status)
   assert.equal(orderEmailStep(null), null)
 })

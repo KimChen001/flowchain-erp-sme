@@ -14,6 +14,7 @@ import {
 } from './receiving-transaction-policy.mjs'
 import { assertWarehouseAccess, hasWarehouseAccess, resolveProvisionedActor } from './pilot-identity.mjs'
 import { isPurchaseOrderLineClosed } from './open-purchase-order.mjs'
+import { REJECTED_TAKEN_OFF_ACTION, REPLACEMENT_ASKED_ACTION, rejectedGoodsOf } from './rejected-goods.mjs'
 import { currentPromisedDay } from './purchase-order-promise-dates.mjs'
 import { assertAuthorized, can } from '../auth/authorization-service.mjs'
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from './procurement-status-authority.mjs'
@@ -274,6 +275,19 @@ export function createReceivingWorkbenchQueryService({ prisma, capabilities = {}
     })
   }
 
+  // The receipt with its order and what was done about the goods it turned
+  // away (rejected-goods.mjs), for someone who may see the receipt.
+  async function getRejectedGoods({ receivingDocumentId }, context) {
+    const scope = tenantScope(context)
+    const { aggregate, actor } = await authorizedAggregate(scope, receivingDocumentId)
+    const { receivingDocument, purchaseOrder } = aggregate
+    const audits = await prisma.auditLog.findMany({
+      where: { tenantId: scope.tenantId, entityType: 'ReceivingDocument', entityId: receivingDocument.id, action: { in: [REPLACEMENT_ASKED_ACTION, REJECTED_TAKEN_OFF_ACTION] } },
+      orderBy: { createdAt: 'asc' }, include: { actor: { select: { name: true } } },
+    })
+    return { actor, receivingDocument, purchaseOrder, audits, lines: rejectedGoodsOf({ receivingDocument, purchaseOrder, audits }) }
+  }
+
   async function getReceivingImpactPreview({ receivingDocumentId, operation }, context) {
     const scope = tenantScope(context)
     const { aggregate } = await authorizedAggregate(scope, receivingDocumentId)
@@ -383,5 +397,5 @@ export function createReceivingWorkbenchQueryService({ prisma, capabilities = {}
     return { purchaseOrder: { id: po.id, number: procurementDocumentNumber(po), workflowStatus: workflowStatusOf(po), fulfillmentStatus: fulfillmentStatus(po.lines) }, receiptsCount: receipts.length, postedReceiptsCount: receipts.filter((row) => row.postingStatus === 'posted').length, reversedReceiptsCount: receipts.filter((row) => row.postingStatus === 'reversed').length, movementCount, receivedQuantitySummary: receivingDecimalString(po.lines.reduce((sum, line) => sum + receivingDecimalUnits(line.receivedQuantity), ZERO)) }
   }
 
-  return { getReceivingDetail, getReceivingImpactPreview, getReceivingEvidenceTimeline, getReceivingSmartLinks, getReceivingReconciliation, getPurchaseOrderReceivingSummary }
+  return { getReceivingDetail, getRejectedGoods, getReceivingImpactPreview, getReceivingEvidenceTimeline, getReceivingSmartLinks, getReceivingReconciliation, getPurchaseOrderReceivingSummary }
 }

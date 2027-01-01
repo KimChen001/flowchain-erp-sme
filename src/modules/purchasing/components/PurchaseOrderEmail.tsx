@@ -4,10 +4,11 @@ import { ApiError, apiJson } from "../../../lib/api-client";
 import { formatCurrencyAmount } from "../../../lib/format";
 import { usePermissionSet } from "../../../lib/usePermissionSet";
 import { useI18n } from "../../../i18n/I18n";
-import { A, Field, Modal, inputStyle } from "../../../components/ui";
-import { listButtonClass, rowActionClass } from "../../../components/ui/listLayout";
+import { A, Modal } from "../../../components/ui";
+import { listButtonClass } from "../../../components/ui/listLayout";
 import { followUpSendErrorText } from "../../overview/followUpMessage";
 import { procurementErrorText, type ErrorPair } from "../../procurement/procurementErrors";
+import { SupplierLetterFields, isEmailAddress, isOnRecord, letterLanguage, type LetterDraft, type LetterLanguage } from "./SupplierLetterFields";
 
 // "Send to supplier" on an approved order, or on one with a version the
 // supplier was not sent: everything is filled in, and one click emails it and
@@ -17,20 +18,15 @@ import { procurementErrorText, type ErrorPair } from "../../procurement/procurem
 // supplier email on and this person may send; everyone else keeps the steps
 // that record a send made some other way.
 
-type MailLanguage = "en-US" | "zh-CN";
-type Draft = { subject: string; message: string };
 export type OrderEmail = {
   canSend: true; outbox: boolean; version: number; revisionNumber: number | null; to: string | null; supplierName: string | null;
-  lineCount: number; total: { amount: string | null; currency: string | null } | null; language: string; drafts: Record<MailLanguage, Draft>;
+  lineCount: number; total: { amount: string | null; currency: string | null } | null; language: string; drafts: Record<LetterLanguage, LetterDraft>;
 };
 type Sent = { marked: boolean; to: string; outbox: boolean; revisionNumber: number | null };
 
 const COPY: Record<string, [string, string]> = {
   send: ["Send to supplier", "发送给供应商"], sendRev: ["Send Rev {n} to supplier", "发送第 {n} 版给供应商"],
   title: ["Send {po} to {supplier}", "把 {po} 发给 {supplier}"],
-  to: ["To", "收件人"], subject: ["Subject", "主题"], message: ["Message", "正文"], language: ["Language", "语言"],
-  noAddress: ["No email is recorded for this supplier.", "该供应商没有记录邮箱。"],
-  notOnRecord: ["This is not the supplier's email on record. It is used for this email only.", "这不是供应商档案里的邮箱，只用于这一封邮件。"],
   attachedOne: ["The order goes under the message: 1 line, {total}.", "订单内容附在正文下面：1 行，{total}。"],
   attached: ["The order goes under the message: {n} lines, {total}.", "订单内容附在正文下面：{n} 行，{total}。"],
   view: ["See the order", "查看订单"],
@@ -53,7 +49,6 @@ const ERRORS: Record<string, ErrorPair> = {
 };
 // The page shows an order that has moved on.
 const STALE_CODES = new Set(["SYNC_VERSION_CONFLICT", "PURCHASE_ORDER_WORKFLOW_CONFLICT", "PURCHASE_ORDER_ALREADY_SENT"]);
-const EMAIL = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
 
 /** What the dialog starts with; null when this order cannot be sent from here; "reading" until the server says. */
 export function useOrderEmail(poId: string, version: number | undefined, toSend: boolean): OrderEmail | "reading" | null {
@@ -81,8 +76,8 @@ export function PurchaseOrderEmailAction({ poId, number, email, onChanged }: { p
   // dialog must not change what is about to be sent.
   const [opened, setOpened] = useState<OrderEmail | null>(null);
   const [to, setTo] = useState("");
-  const [mailLanguage, setMailLanguage] = useState<MailLanguage>("en-US");
-  const [drafts, setDrafts] = useState<Record<MailLanguage, Draft> | null>(null);
+  const [mailLanguage, setMailLanguage] = useState<LetterLanguage>("en-US");
+  const [drafts, setDrafts] = useState<Record<LetterLanguage, LetterDraft> | null>(null);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
   const n = String(email.revisionNumber || "");
@@ -90,17 +85,17 @@ export function PurchaseOrderEmailAction({ poId, number, email, onChanged }: { p
   const open = () => {
     setOpened(email);
     setTo(email.to || "");
-    setMailLanguage(email.language === "zh-CN" ? "zh-CN" : "en-US");
+    setMailLanguage(letterLanguage(email.language));
     setDrafts(email.drafts);
     setFailure("");
   };
   const close = () => { if (!busy) setOpened(null); };
-  const change = (patch: Partial<Draft>) => { setFailure(""); setDrafts((all) => all && { ...all, [mailLanguage]: { ...all[mailLanguage], ...patch } }); };
+  const change = (patch: Partial<LetterDraft>) => { setFailure(""); setDrafts((all) => all && { ...all, [mailLanguage]: { ...all[mailLanguage], ...patch } }); };
 
   const draft = drafts?.[mailLanguage];
   const address = to.trim();
-  const notOnRecord = address.toLowerCase() !== (opened?.to || "").trim().toLowerCase();
-  const ready = EMAIL.test(address) && Boolean(draft?.subject.trim() && draft.message.trim());
+  const notOnRecord = !isOnRecord(address, opened?.to || null);
+  const ready = isEmailAddress(address) && Boolean(draft?.subject.trim() && draft.message.trim());
 
   const send = async () => {
     if (!opened || !draft || !ready || busy) return;
@@ -148,25 +143,14 @@ export function PurchaseOrderEmailAction({ poId, number, email, onChanged }: { p
           </>}
         >
           <div className="space-y-4" data-testid="po-email-form">
-            <div>
-              <Field label={tr("to")}>
-                <input type="email" value={to} onChange={(event) => { setFailure(""); setTo(event.target.value); }} style={inputStyle} data-testid="po-email-to" />
-              </Field>
-              {!opened.to && !address ? <p className="mt-1 text-xs" style={{ color: A.sub }}>{tr("noAddress")}</p>
-                : address && notOnRecord ? <p className="mt-1 text-xs text-amber-700" data-testid="po-email-not-on-record">{tr("notOnRecord")}</p> : null}
-            </div>
-            <div className="flex items-center gap-2 text-xs" style={{ color: A.sub }}>
-              <span>{tr("language")}</span>
-              {(["en-US", "zh-CN"] as const).map((code) => (
-                <button key={code} type="button" aria-pressed={mailLanguage === code} onClick={() => setMailLanguage(code)} className={mailLanguage === code ? rowActionClass.primary : rowActionClass.neutral}>{code === "en-US" ? "English" : "中文"}</button>
-              ))}
-            </div>
-            <Field label={tr("subject")}>
-              <input value={draft.subject} maxLength={200} onChange={(event) => change({ subject: event.target.value })} style={inputStyle} data-testid="po-email-subject" />
-            </Field>
-            <Field label={tr("message")}>
-              <textarea value={draft.message} maxLength={5000} rows={8} onChange={(event) => change({ message: event.target.value })} style={{ ...inputStyle, height: "auto", resize: "vertical" }} data-testid="po-email-message" />
-            </Field>
+            <SupplierLetterFields
+              testId="po-email"
+              recipient={{ to, onRecord: opened.to, onChange: (value) => { setFailure(""); setTo(value); } }}
+              language={mailLanguage}
+              onLanguage={setMailLanguage}
+              draft={draft}
+              onDraft={change}
+            />
             <p className="text-xs leading-5" style={{ color: A.sub }}>
               <span data-testid="po-email-order">{tr(opened.lineCount === 1 ? "attachedOne" : "attached", { n: String(opened.lineCount), total })}</span>{" "}
               <a href={`/app/procurement/orders/${encodeURIComponent(poId)}/document`} target="_blank" rel="noreferrer" className="font-medium text-blue-600 hover:underline">{tr("view")}</a>

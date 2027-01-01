@@ -524,7 +524,9 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
   // Asks for a change to an approved or issued order. One that raises it
   // waits for approval and leaves the order as it is; any other applies at
   // once (decisions OC1 and OC2). Prices need the permission to see them.
-  async function revisePurchaseOrder(id, input = {}, context) {
+  // within: what a caller on the server records in the same transaction, once
+  // the change is made (rejected-goods-service.mjs); never read from a request.
+  async function revisePurchaseOrder(id, input = {}, context, { within = null } = {}) {
     const permission = "procurement.purchase_order.revise";
     await actorFor(await db(), context, permission);
     if (!text(input.idempotencyKey)) fail("IDEMPOTENCY_KEY_REQUIRED", "idempotencyKey is required.", 422);
@@ -556,6 +558,7 @@ export function createDbProcurementCommandService({ prisma, env = process.env, i
           return { action: "purchase_order_change_requested", summary: `request_change purchase order ${row.id}.`, metadata, result: { revisionId, revisionStatus: "pending", revisionNumber: null } };
         }
         const { number } = await applyRevision(tx, actor, row, { id: revisionId, changes: plan.changes, amount: plan.amount, reason, record: ({ number, at }) => tx.purchaseOrderRevision.create({ data: { ...asked, status: "applied", number, requestedAt: at, effectiveAt: at } }) });
+        if (within) await within(tx, { actor, revisionId, revisionNumber: number });
         return { action: "purchase_order_revised", summary: `revise purchase order ${row.id}.`, metadata: { ...metadata, revisionNumber: number }, result: { revisionId, revisionStatus: "applied", revisionNumber: number } };
       },
     });
