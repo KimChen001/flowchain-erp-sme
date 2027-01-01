@@ -164,7 +164,9 @@ test("a manager records a draft, activates it and adds the signed file; Ending s
   await expect(todayList).toBeVisible();
   // Today's work is one line per kind (owner 11/13); open the contracts' line.
   const contractGroup = todayList.locator('[data-testid="today-work-group"][data-kind="contract_ending"]');
-  await contractGroup.getByTestId("today-work-group-toggle").click();
+  // The only kind there is stands open from the start; clicking would close it.
+  const contractToggle = contractGroup.getByTestId("today-work-group-toggle");
+  if (await contractToggle.getAttribute("aria-expanded") === "false") await contractToggle.click();
   const showAll = page.getByTestId("today-work-group-all");
   if (await showAll.count()) await showAll.click();
   const todayRow = page.locator('[data-testid="today-work-item"][data-kind="contract_ending"]').filter({ hasText: number });

@@ -80,6 +80,29 @@ test('Today reads the payables past their due date by the payables list rule, fo
   assert.equal((await read({})).sources.payables, undefined)
 })
 
+// Twenty everyday jobs (2026-12-31): a submitted return or customer invoice
+// waited for an approval no list showed its approvers.
+test('Today reads the submitted returns whose warehouses the reader sees, and the submitted customer invoices, with their authors', async () => {
+  const goods = (id, warehouses, extra = {}) => ({
+    id, tenantId: TENANT, requestNumber: `RR-${id}`, returnType: 'customer_return', partnerNameSnapshot: 'Bay Stores', workflowStatus: 'submitted', submittedAt: new Date('2026-11-10T15:00:00Z'),
+    requestedById: 'U-RAISED', submittedById: 'U-SENT', lines: [{ sourceWarehouseIds: warehouses }], ...extra,
+  })
+  const returns = [goods('LATER', ['WH-1'], { submittedAt: new Date('2026-11-12T15:00:00Z') }), goods('FIRST', ['WH-1']), goods('TWO', ['WH-1', 'WH-2']), goods('DRAFT', ['WH-1'], { workflowStatus: 'draft' }), goods('OTHER', ['WH-1'], { tenantId: 'another-tenant' })]
+  const invoice = (id, status) => ({ id, tenantId: TENANT, invoiceNumber: id, customerNameSnapshot: 'Bay Stores', invoiceDate: new Date('2026-11-01T00:00:00Z'), totalAmount: '40', currency: 'USD', status, submittedById: 'U-SENT', createdAt: new Date('2026-11-01T00:00:00Z'), updatedAt: new Date('2026-11-01T00:00:00Z'), receivableObligation: null })
+  const invoices = ['draft', 'submitted', 'approved', 'issued'].map((status) => invoice(`CI-${status}`, status))
+  const read = async ({ home = { returns: true, customerInvoices: true }, warehouseIds = null, env = { FLOWCHAIN_ENABLE_DB_RETURNS_QUARANTINE: 'true', DATABASE_URL: 'postgresql://unused' } } = {}) => (await readTodayWorkSources(
+    { identity: { tenantId: TENANT }, env, homeOverviewPrisma: { returnRequest: inMemoryModel(returns), customerInvoice: inMemoryModel(invoices) } },
+    { access: { home, warehouseIds, collections: {}, amounts: true, partner: true }, rawContext: {}, now: new Date('2026-11-14T15:00:00Z'), today: '2026-11-14', timeZone: 'America/New_York' },
+  )).sources
+  const everything = await read()
+  assert.deepEqual(everything.returns.map((row) => row.id), ['FIRST', 'TWO', 'LATER'])
+  assert.deepEqual(everything.returns[0], { id: 'FIRST', requestNumber: 'RR-FIRST', returnType: 'customer_return', partnerName: 'Bay Stores', status: 'submitted', submittedAt: '2026-11-10T15:00:00.000Z', approvalAuthorIds: ['U-RAISED', 'U-SENT'] })
+  assert.deepEqual(everything.customerInvoices.map((row) => [row.id, row.approvalAuthorIds]), [['CI-approved', ['U-SENT']], ['CI-submitted', ['U-SENT']]])
+  assert.deepEqual((await read({ warehouseIds: ['WH-1'] })).returns.map((row) => row.id), ['FIRST', 'LATER'])
+  assert.equal((await read({ home: {} })).returns, undefined)
+  assert.equal((await read({ env: {} })).returns, undefined, 'returns are switched off')
+})
+
 // Design audit 2026-11-15 (V-C-03): past 100 held invoices the newest were
 // read, so the oldest cards Today shows first had no prepared step, and
 // nothing said so.

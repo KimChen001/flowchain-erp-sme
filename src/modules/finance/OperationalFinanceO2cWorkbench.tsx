@@ -40,6 +40,7 @@ import { ItemCell } from "../../components/business/ItemCell";
 // approved (to check before issuing).
 const documentStatuses: readonly string[] = [...PREVIEW_CUSTOMER_INVOICE_STATUSES, ...PRINTABLE_CUSTOMER_INVOICE_STATUSES];
 import { formatCalendarDay, formatDateTimeInTimeZone, formatQuantity, todayInTimeZone } from "../../lib/format";
+import { WaitingForApproval } from "../../components/approval/WaitingForApproval";
 import { LoadingLines, LoadingList, LoadingRecord } from "../../components/ui/loading";
 
 type Capability = { enabled?: boolean; maturity?: string; reason?: string };
@@ -263,7 +264,7 @@ const LIST_COPY = {
   // Not yet raised from these pages (design audit L2-02), so the empty list
   // does not promise one.
   openReturns: ["Customer returns", "客户退货"],
-  emptyCreditsDetail: ["Open a posted customer return to create one.", "打开已过账的客户退货单即可新建。"],
+  emptyCreditsDetail: ["Make one from a customer return once the goods are back, or from an invoice.", "货收回后从客户退货单新建，或从发票新建。"],
   loadFailed: ["Could not load this finance page. Try again.", "财务页面加载失败，请重试。"],
   invoiceFailed: ["Could not create the invoice. Check the shipment and lines, then try again.", "无法创建发票，请检查发货单和明细后重试。"],
   // The list's open status, in the words the invoice uses for it.
@@ -1367,6 +1368,7 @@ function InvoiceDetail() {
           {" · "}<span className="whitespace-nowrap">{say("salesOrder")} <OrderLink id={data.salesOrderId} number={data.salesOrderNumber} /></span>
           {data.shipmentId && <>{" · "}<span className="whitespace-nowrap">{say("shipment")} <Link className="font-semibold text-blue-600 hover:underline" to={`/app/sales/shipments/${encodeURIComponent(data.shipmentId)}${back()}`}>{data.shipmentNumber || data.shipmentId}</Link></span></>}
         </p>
+        {data.status === "submitted" && !steps.includes("approve") && <WaitingForApproval type="customer_invoice" id={data.id} refreshKey={data.version} />}
         {/* The invoice's next step is the one blue button. The document to send,
             once no step is left, takes its place; until then it is behind the dots
             with what undoes or corrects the invoice, as on a purchase order. */}

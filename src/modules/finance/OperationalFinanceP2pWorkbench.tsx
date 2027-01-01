@@ -270,7 +270,7 @@ const LIST_COPY = {
   emptyPayable: ["No payables yet", "暂无应付款"],
   emptyPayableDetail: ["A payable is recorded when a supplier invoice is approved, and stays here until it is paid in full.", "采购发票批准后会生成应付款，并在全额付款前一直显示在这里。"],
   emptyCredit: ["No supplier credit notes yet", "暂无供应商贷项通知单"],
-  emptyCreditDetail: ["Open a posted supplier return to create one.", "打开已过账的供应商退货单即可新建。"],
+  emptyCreditDetail: ["Record one from a supplier return once the goods have gone back, or from an invoice.", "货退出后从供应商退货单登记，或从发票登记。"],
   openReturns: ["Supplier returns", "供应商退货"],
   emptyMatch: ["No match exceptions", "暂无匹配异常"],
   emptyMatchDetail: ["Price or quantity differences found when a supplier invoice is matched to its purchase order and receipt appear here.", "采购发票与采购订单、收货核对时发现的价格或数量差异会显示在这里。"],

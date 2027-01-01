@@ -113,20 +113,21 @@ test("a bill that arrives before the goods is recorded and waits for its receipt
 
 test("the form does not show under its own buttons, and Tab stops clear of them", async ({ page }) => {
   await signIn(page, "manager@example.com");
-  for (const size of [{ width: 1280, height: 720 }, { width: 375, height: 812 }]) {
+  // Both windows are lower than the form, so the bar is stuck in each.
+  for (const size of [{ width: 1280, height: 560 }, { width: 375, height: 812 }]) {
     await page.setViewportSize(size);
     await page.goto("/app/procurement/bills/new?po=finance-browser-po-awaiting");
     const bar = page.locator(".form-action-bar");
     await expect(bar).toBeVisible();
     await expect(page.getByTestId("supplier-invoice-supplier")).toHaveValue("finance-browser-supplier");
-    // While the bar is stuck, only the bar, its strip and the assistant's button are there.
+    // While the bar is stuck, only the bar and its strip are there.
     await expect.poll(() => bar.evaluate((el) => {
       const box = el.getBoundingClientRect();
       const showing = new Set<string>();
       for (let y = box.top + 14; y < window.innerHeight - 6; y += 4) {
         for (let x = box.left + 14; x < box.right - 14; x += 20) {
           const top = document.elementFromPoint(x, y);
-          if (top && !el.contains(top) && !top.closest("button.fixed")) showing.add(top.tagName);
+          if (top && !el.contains(top)) showing.add(top.tagName);
         }
       }
       return [...showing];
@@ -149,7 +150,8 @@ test("the form does not show under its own buttons, and Tab stops clear of them"
 
 test("the account menu opens over a list's column names", async ({ page }) => {
   await signIn(page, "manager@example.com");
-  await page.setViewportSize({ width: 1280, height: 420 });
+  // Low enough for the short list to scroll its column names up to the menu.
+  await page.setViewportSize({ width: 1280, height: 260 });
   await page.goto("/app/procurement/bills");
   const heading = page.locator("table[data-list-cards] thead th").first();
   await expect(heading).toBeVisible();

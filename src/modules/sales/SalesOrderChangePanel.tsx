@@ -10,6 +10,7 @@ import { createSecureClientMutationId } from "../../lib/client-id";
 import { formatLocaleAmount } from "../../lib/format";
 import { startedLines, typed, type OrderChangeStart } from "../purchasing/draftOrderForm";
 import { ItemPicker } from "./ItemPicker";
+import { LastPriceNote, useFilledPrices } from "./lastPrices";
 import { changeRequest, lineAmount, lineProblems, newLineProblems, nothingLeftToShip, orderFields, orderTotal, refusalText, releasedByChange, type LineFields, type LineProblem, type NewLine, type OrderLine } from "./orderChange";
 import { quantityWithUnit } from "./salesOrderFacts";
 
@@ -28,7 +29,7 @@ const PROBLEMS: Record<LineProblem, [string, string]> = {
 // start and keyFor are the assistant's (OrderChangeWindow): what the dialog
 // opens with, and the save's idempotency key.
 export function SalesOrderChangePanel({ order: opened, lines: openedLines, start, keyFor, errorText, onClose, onSaved, onStale }: {
-  order: { id: string; orderNumber: string; version: number; currency: string; promisedDate?: string | null };
+  order: { id: string; orderNumber: string; version: number; customerId?: string | null; currency: string; promisedDate?: string | null };
   lines: OrderLine[];
   start?: OrderChangeStart;
   keyFor?: (version: number) => string;
@@ -65,6 +66,13 @@ export function SalesOrderChangePanel({ order: opened, lines: openedLines, start
   const touch = () => { setMessage(""); setRefused(null); setOwnKey(createSecureClientMutationId("outbound")); };
   const change = (id: string, patch: Partial<LineFields>) => { touch(); setFields((all) => ({ ...all, lines: { ...all.lines, [id]: { ...all.lines[id], ...patch } } })); };
   const changeNew = (key: string, patch: Partial<NewLine>) => { touch(); setFields((all) => ({ ...all, added: all.added.map((line) => (line.key === key ? { ...line, ...patch } : line)) })); };
+  // A new line's price, from this customer's last one (lastPrices.tsx).
+  const lastPriceOf = useFilledPrices({
+    customerId: order.customerId || "",
+    currency: order.currency,
+    lines: fields.added.map((line) => ({ key: line.key, itemId: line.item?.id || "", unitPrice: line.unitPrice })),
+    onFill: (prices) => { touch(); setFields((all) => ({ ...all, added: all.added.map((line) => (line.key in prices ? { ...line, unitPrice: prices[line.key] } : line)) })); },
+  });
   const addLine = () => { touch(); count.current += 1; const key = `new-${count.current}`; setFields((all) => ({ ...all, added: [...all.added, { key, item: null, quantity: "", unitPrice: "" }] })); };
   const close = () => { if (!busy) onClose(); };
 
@@ -172,6 +180,7 @@ export function SalesOrderChangePanel({ order: opened, lines: openedLines, start
                   <input inputMode="decimal" value={line.unitPrice} onChange={(event) => changeNew(line.key, { unitPrice: event.target.value })} style={inputStyle} data-testid="so-change-new-price" />
                 </Field>
               </div>
+              {line.item && <p className="mt-2 text-xs empty:hidden"><LastPriceNote last={lastPriceOf(line.item.id)} currency={order.currency} testId="so-change-last-price" /></p>}
               {refusal(line.key)}
             </fieldset>
           );

@@ -121,12 +121,21 @@ test("a customer credit note starts from the return, is numbered by FlowChain, a
   const returnPath = new URL(specialist.url()).pathname;
   await raised.close();
 
-  await page.goto(returnPath);
+  // Until the goods are back, the invoice and the form for another credit both
+  // say that these goods are credited from the return.
+  await page.goto(`/app/sales/invoices/${invoice.id}`);
+  await expect(page.getByTestId("return-not-moved")).toContainText(`${SKU} 2`);
+  await page.goto(`/app/finance/customer-credit-notes/new?invoice=${invoice.id}`);
+  await expect(page.getByTestId("credit-on-return")).toContainText("退货的货物从退货单贷记，不在这里");
+  await page.getByTestId("credit-on-return").getByRole("link").click();
+  await expect(page).toHaveURL(new RegExp(`${returnPath}$`));
   await expect(page.getByTestId("return-credits")).toHaveCount(0);
+  await expect(page.getByTestId("return-credit-later")).toContainText("货收回后，在这里就已开票的部分给客户开贷项通知单。");
   await page.getByTestId("approve-return").click();
   await page.getByTestId("carry-out-return").click();
   await page.getByTestId("return-execution-confirm").click();
   await expect(page.getByTestId("return-status")).toHaveText("已完成");
+  await expect(page.getByTestId("return-credit-later")).toHaveCount(0);
   await shot(page, "zh-return-offer");
   await page.getByTestId("return-credits").getByTestId("create-credit").click();
 

@@ -411,7 +411,7 @@ test("a change to a purchase order asked for in the chat is checked and saved in
   }
 });
 
-test("a change to a sales order asked for in the chat asks for the price of its new line, then applies", async ({ page }) => {
+test("a change to a sales order asked for in the chat prices its new line from the last sale, then applies", async ({ page }) => {
   const session = await signIn(page);
   type Line = { sku: string; orderedQuantity: number | string };
   const lines = async () => Object.fromEntries((await apiJson<{ lines: Line[] }>(page.request, session, "/api/sales/orders/LOCAL-DEMO-SO-001/workbench")).lines.map((line) => [line.sku, Number(line.orderedQuantity)]));
@@ -428,11 +428,17 @@ test("a change to a sales order asked for in the chat asks for the price of its 
   const dialog = page.getByRole("dialog", { name: "Change LOCAL-DEMO-SO-001" });
   await expect(dialog.getByTestId("so-change-quantity-TST-001")).toHaveValue("40");
   await expect(dialog.getByTestId("so-change-new-quantity")).toHaveValue("20");
-  // No new total while the new line has no price.
-  await expect(dialog.getByTestId("so-change-total")).toHaveText("Order total$6,300.00 →—");
+  // The chat named no price: the new line takes the item's last one, and says
+  // which order it comes from.
+  await expect(dialog.getByTestId("so-change-new-price")).toHaveValue("21");
+  await expect(dialog.getByTestId("so-change-last-price")).toContainText("$21.00 for ");
+  await expect(dialog.getByTestId("so-change-total")).toHaveText("Order total$6,300.00 →$7,620.00");
   await shot(page, "chat-change-window-phone");
   // On a phone the window covers the chat, and nothing is cut off.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  // Cleared, it is asked for; what the person types stands.
+  await dialog.getByTestId("so-change-new-price").fill("");
+  await expect(dialog.getByTestId("so-change-total")).toHaveText("Order total$6,300.00 →—");
   await dialog.getByTestId("so-change-save").click();
   await expect(dialog.getByTestId("so-change-new-price")).toBeFocused();
   await dialog.getByTestId("so-change-new-price").fill("30");

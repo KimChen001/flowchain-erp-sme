@@ -108,7 +108,7 @@ export function ReturnList({ kind, only }: { kind: Kind; only?: ReturnKind }) {
       {/* Without a request there is nothing authorized or posted either. */}
       {!only && !(nothingYet && kind === "requests") && <ReturnTabs current={`/app/inventory/returns/${kind}`} />}
       <ReadOnly capabilities={data?.capabilities} />
-      {nothingYet ? <NothingYet title={copy("No returns yet")} detail={kind === "requests" ? copy("Start one from a posted receipt or shipment.") : undefined}>{newReturn}</NothingYet> : <>
+      {nothingYet ? <NothingYet title={copy(kind === "requests" ? "No returns yet" : kind === "authorizations" ? "No approved returns yet" : "No goods returned yet")} detail={kind === "requests" ? copy("Start one from a posted receipt or shipment.") : undefined}>{newReturn}</NothingYet> : <>
       <ListSearchCard
         title={searchTitle}
         activeFilters={[params.get(statusKey), !only && params.get("returnType")].filter(Boolean).length}

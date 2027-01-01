@@ -148,7 +148,7 @@ and date formats, the time zone, and recorded names and numbers stay as they are
 default warehouse.
 
 **Approval emails.** FlowChain emails the people who may approve something when:
-- a purchase request or purchase order is submitted;
+- a purchase request, purchase order, customer invoice or return is submitted;
 - a supplier invoice becomes ready to approve;
 - an inventory adjustment is created.
 
@@ -319,6 +319,10 @@ for you to do: open the draft, compare the quotes (every supplier asked has
 answered, or the reply date has passed), create the order after the award, or
 chase an RFQ whose reply date passed without a quote. While suppliers still have
 time to answer, it is not listed.
+
+What waits for an approval (a purchase request or order, a change to an order,
+a supplier or customer invoice, a return) is listed for the people who may give
+it, not for whoever submitted it.
 
 **1. Purchase request.**
 - **Purchasing › Purchase requests › New purchase request**. For each line enter:
@@ -560,7 +564,8 @@ approval of its own, then moves them to available stock.
 
 **Credit note for a return.** Once the goods have gone back and they are on an
 approved invoice, the return page and the invoice page both offer **Create
-credit note**:
+credit note**. When the goods are on a customer invoice that still waits for
+approval, the return page names it: approve it first, then credit the return:
 1. The lines are the returned goods, at the price they were invoiced at with their share of the invoiced tax. Credit less by changing the **Credit quantity**.
 2. For a supplier return enter the number on the supplier's credit note. FlowChain numbers a customer credit note itself.
 3. **Save draft**, then **Approve** (section 10). Approving takes the credit off what is owed on the invoice; no money moves. A draft can be cancelled with a reason, and the goods can then be credited again.
@@ -635,7 +640,7 @@ the language it prints in. Firefox and Safari print no page numbers.
 
 ### Opening it
 
-- Open it with the **AI assistant** button at the bottom right of every page. It is one assistant for the whole workspace, whichever page you are on.
+- Open it with the **AI assistant** button in the bar at the top of every page. It is one assistant for the whole workspace, whichever page you are on.
 - On a wide screen it docks on the right and the page narrows; **Expand assistant** and **Collapse assistant** change its width. On a narrow screen it opens over the page, and on a phone it fills the screen. The × minimizes it, and **New conversation** starts again.
 - **Conversation history** opens an earlier conversation, or deletes one. They are kept for 90 days after they were last used, and only you can open them.
 - It knows the record of the page you are on, and uses it only when the question points to it ("this PO").

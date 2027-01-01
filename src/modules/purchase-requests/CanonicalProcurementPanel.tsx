@@ -31,7 +31,7 @@ import { copyToRequestPath } from "./copyToRequest";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdClass, tdIdClass, tdNameClass, tdNowrapClass, tdNumericClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 import { ExportButton, ListCard, ListSearchCard, ListStateRow, NothingYet, PrimaryButton, RecordCell, RefreshButton, ResetButton, RowMenu, StatusChip, listButtonClass, listHeadRowStyle, listRowClass, listRowStyle, listTableCardsRef, rowMenuCellClass, rowMenuItemClass, statusToneOf, RetryButton } from "../../components/ui/listLayout";
 import { ActionableMetricCard } from "../../components/cards/ActionableMetricCard";
-import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy } from "../../components/ui/formLayout";
+import { FormActionBar, FormHeader, FormLineCard, FormSection, focusFirstInvalid, formGridClass, useFormCopy, showNewFormLine } from "../../components/ui/formLayout";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { exportRowsToCsv } from "../../lib/data-export";
 import { createClientTemporaryId } from "../../lib/client-id";
@@ -47,6 +47,7 @@ import { openRfqFor } from "../procurement/newRfq";
 import { requestDaysLate, requestNeedBy } from "../../../shared/request-late.mjs";
 import { procurementApi } from "../procurement/procurementApi";
 import type { ProcurementDocument } from "../procurement/procurementTypes";
+import { WaitingForApproval } from "../../components/approval/WaitingForApproval";
 import { usePlaceState } from "../../components/navigation/usePlaceMemory";
 
 // Fallback sentences for a failed request; a known error code or HTTP status
@@ -354,6 +355,8 @@ const COPY = {
   requestDetails: ["Request details", "申请信息"],
   lines: ["Purchase lines", "采购行"],
   lineAmount: ["Line amount", "行金额"],
+  keepsDate: ["Line {n} keeps {date}", "第 {n} 行仍为 {date}"],
+  keepDates: ["{n} lines keep their own date", "{n} 行保留各自的日期"],
   preferred: ["Preferred", "首选"],
   edit: ["Edit", "编辑"],
   submitForApproval: ["Submit for approval", "提交审批"],
@@ -405,6 +408,8 @@ const COPY = {
   more: ["More", "更多"],
   copyToNew: ["Copy to new request", "复制为新申请"],
   // L1-31: the item field's label in both languages.
+  suppliedOnly: ["Only items from {supplier}", "只列出 {supplier} 供应的物料"],
+  suppliedNone: ["No items are linked to {supplier} yet. Add them under Supplied items on its page.", "{supplier} 还没有关联的物料，请先在供应商页的“可供应物料”里添加。"],
   findItem: ["Search by SKU or name", "按 SKU 或名称搜索"],
   chooseItem: ["Choose an item", "选择物料"],
   inCatalog: ["Catalog item", "目录物料"],
@@ -458,6 +463,11 @@ export default function CanonicalProcurementPanel({
   const [itemSuppliers, setItemSuppliers] = useState<
     Record<string, SupplierOption[]>
   >({});
+  // A line can start from its supplier ("what do we buy from them?"): the
+  // supplier is chosen before the item, and the item list then holds only what
+  // that supplier supplies. The lines started so, and each supplier's items.
+  const [fromSupplier, setFromSupplier] = useState<string[]>([]);
+  const [suppliedItems, setSuppliedItems] = useState<Record<string, string[]>>({});
   const [departmentId, setDepartmentId] = useState("operations"),
     [currency, setCurrency] = useState(""),
     [workspaceCurrency, setWorkspaceCurrency] = useState(""),
@@ -707,6 +717,16 @@ export default function CanonicalProcurementPanel({
       return;
     }
     const requestedItem = searchParams.get("itemId") || searchParams.get("sku");
+    // "New purchase request" on a supplier's page: the first line starts from it.
+    const requestedSupplier = searchParams.get("supplierId");
+    if (!requestedItem && requestedSupplier && suppliers.some((row) => row.id === requestedSupplier)) {
+      prefilled.current = handoff;
+      const line = { ...makeLine(defaultDate), supplierId: requestedSupplier };
+      setLines([line]);
+      setFromSupplier([line.lineId]);
+      void readSuppliedItems(requestedSupplier);
+      return;
+    }
     if (!requestedItem) return;
     const item = items.find(
       (row) =>
@@ -747,7 +767,7 @@ export default function CanonicalProcurementPanel({
         setPrefills([{ origin: plan.origin, intent: plan.intent, lineId: line.lineId, ...supplierMinimumPrefill(plan.fields, searchParams), supplierChoices: plan.supplierChoices }]);
       })
       .catch((error) => toast.error(errorText(error, SOURCES_FAILED)));
-  }, [items, loaded, searchParams, location.key]);
+  }, [items, suppliers, loaded, searchParams, location.key]);
   const prefillChip = (line: Line, field: PrefillLineField) => {
     const entry = prefillOf(line);
     return entry ? (
@@ -799,14 +819,28 @@ export default function CanonicalProcurementPanel({
     const entry = prefillOf(line)?.fields.needByDate;
     return entry?.source === "record" && entry.value === line.needByDate;
   };
+  // What a supplier supplies, by item id: the approved links on its page and
+  // the items that name it as their preferred supplier.
+  const readSuppliedItems = async (supplierId: string) => {
+    if (suppliedItems[supplierId]) return;
+    try {
+      const { relationships } = await request<{ relationships: { itemId: string; active: boolean; approved: boolean }[] }>(`/api/master-data/suppliers/${encodeURIComponent(supplierId)}/items`);
+      setSuppliedItems((current) => ({ ...current, [supplierId]: relationships.filter((row) => row.active && row.approved).map((row) => row.itemId) }));
+    } catch (error) {
+      toast.error(errorText(error, SOURCES_FAILED));
+    }
+  };
+  // The supplier a catalog line was started from, while it still has one.
+  const startedFrom = (line: Line) => (line.sourceType === "catalog_item" && fromSupplier.includes(line.lineId) ? line.supplierId : "");
   const selectItem = async (index: number, value: string) => {
     const item = items.find((row) => (row.itemId || row.id) === value);
+    const kept = lines[index] ? startedFrom(lines[index]) : "";
     clearOverrideIssues(index);
     if (!item)
       return patchLine(index, {
         itemId: "",
         sku: "",
-        supplierId: "",
+        supplierId: kept,
         itemNameSnapshot: "",
         unitSnapshot: "",
         specificationSnapshot: "",
@@ -817,7 +851,7 @@ export default function CanonicalProcurementPanel({
       sourceType: "catalog_item",
       itemId,
       sku: item.sku,
-      supplierId: "",
+      supplierId: kept,
       itemNameSnapshot: item.itemName || item.name || "",
       unitSnapshot: requestLineUnit(item),
       specificationSnapshot: item.specification || "",
@@ -833,7 +867,10 @@ export default function CanonicalProcurementPanel({
     // Only one preferred source is filled in; when master data marks more
     // than one, the person picks (the same rule as the handoff prefill).
     const preferredSources = result.suppliers.filter((s) => s.preferred);
-    const preferred = preferredSources.length === 1 ? preferredSources[0] : undefined;
+    // A supplier chosen before the item stays, when it is one of its sources.
+    const chosen = result.suppliers.find((s) => s.id === kept);
+    const preferred = chosen || (preferredSources.length === 1 ? preferredSources[0] : undefined);
+    if (kept && !preferred) patchLine(index, { supplierId: "" });
     if (preferred) {
       patchLine(index, {
         supplierId: preferred.id,
@@ -846,7 +883,8 @@ export default function CanonicalProcurementPanel({
     }
   };
   const supplierOptions = (line: Line): SupplierOption[] =>
-    line.sourceType === "non_catalog_item"
+    // With no item yet, any supplier: the item list then follows it.
+    line.sourceType === "non_catalog_item" || !line.itemId
       ? suppliers
       : itemSuppliers[line.itemId || ""] || [];
   // A catalog line whose supplier is not the item's preferred one, while one
@@ -885,6 +923,11 @@ export default function CanonicalProcurementPanel({
     patchLine(index, { supplierId, supplierOverride: null });
     clearOverrideIssues(index);
     const line = lines[index];
+    if (line?.sourceType === "catalog_item" && !line.itemId) {
+      setFromSupplier((current) => [...current.filter((lineId) => lineId !== line.lineId), ...(supplierId ? [line.lineId] : [])]);
+      if (supplierId) void readSuppliedItems(supplierId);
+      return;
+    }
     applyLeadTime(index, (itemSuppliers[line?.itemId || ""] || []).find((supplier) => supplier.id === supplierId));
   };
   const overrideIssues = (index: number) =>
@@ -896,6 +939,34 @@ export default function CanonicalProcurementPanel({
     () => items.map((item) => ({ value: item.itemId || item.id || "", label: item.sku || "", detail: item.itemName || item.name || "", chosen: [item.sku, item.itemName || item.name].filter(Boolean).join(" · ") })),
     [items],
   );
+  const suppliedOptions = useMemo(() => {
+    const preferring = (supplierId: string) => items.filter((item) => item.defaultSupplierId === supplierId).map((item) => item.itemId || item.id || "");
+    return new Map(Object.entries(suppliedItems).map(([supplierId, itemIds]) => {
+      const supplied = new Set([...itemIds, ...preferring(supplierId)]);
+      return [supplierId, itemOptions.filter((option) => supplied.has(option.value))];
+    }));
+  }, [suppliedItems, items, itemOptions]);
+  // What the line's item field offers, and the note under it.
+  const itemChoice = (line: Line) => {
+    const supplierId = startedFrom(line), supplied = supplierId ? suppliedOptions.get(supplierId) : undefined;
+    const name = suppliers.find((row) => row.id === supplierId)?.name || supplierId;
+    return supplied
+      ? { options: supplied, note: tr(supplied.length ? "suppliedOnly" : "suppliedNone").replace("{supplier}", name) }
+      : { options: itemOptions, note: "" };
+  };
+  // The next line starts from the same supplier when the last one did.
+  const addLine = () => {
+    const last = lines[lines.length - 1], supplierId = last ? startedFrom(last) : "";
+    const line = { ...makeLine(defaultDate), supplierId };
+    if (supplierId) setFromSupplier((current) => [...current, line.lineId]);
+    setLines([...lines, line]);
+    showNewFormLine(formRef.current);
+  };
+  // The lines the default date does not reach, said under it.
+  const ownDates = defaultDate ? lines.flatMap((line, index) => (line.needByDate && line.needByDate !== defaultDate ? [{ n: index + 1, date: line.needByDate }] : [])) : [];
+  const ownDatesText = !ownDates.length ? "" : ownDates.length === 1 && lines.length > 1
+    ? tr("keepsDate").replace("{n}", String(ownDates[0].n)).replace("{date}", dayText(ownDates[0].date))
+    : ownDates.length === 1 ? "" : tr("keepDates").replace("{n}", String(ownDates.length));
   const total = useMemo(
     () =>
       lines.reduce(
@@ -911,6 +982,7 @@ export default function CanonicalProcurementPanel({
   const reset = () => {
     setEditing(null);
     setPrefills([]);
+    setFromSupplier([]);
     // A new form starts afresh, not with what the last request had.
     dateChosen.current = false;
     setDepartmentId("operations");
@@ -994,6 +1066,8 @@ export default function CanonicalProcurementPanel({
           expectedVersion: pr.version,
         });
       closeForm();
+      // The list from its top, where the new request is.
+      window.scrollTo({ top: 0 });
       await load();
       toast.success(copy(submit ? "采购申请已提交" : "采购申请草稿已保存"));
     } catch (error: unknown) {
@@ -1414,6 +1488,7 @@ export default function CanonicalProcurementPanel({
           status={statusLabel(selected.status)}
           statusTone={statusToneOf(selected.status)}
           subtitle={<span data-testid="pr-detail-meta">{[labelled(tr("requester"), requesterOf(selected)), selected.createdAt ? labelled(tr("createdOn"), dayText(selected.createdAt)) : "", selected.source === "automation" ? tr("byInstruction") : ""].filter(Boolean).map((part, index) => <Fragment key={part}>{index ? " · " : ""}<span className="whitespace-nowrap">{part}</span></Fragment>)}</span>}
+          note={selected.status === "submitted" && !selected.canApprove && <WaitingForApproval type="purchase_request" id={selected.id} refreshKey={selected.version} />}
           actions={detailActions.length > 0 || canRequestQuotes || openRfq || copyPath ? (
             <div className="flex flex-wrap items-center gap-2" data-testid="pr-detail-actions">
               {/* The main step, then Request quotes, then the rest. */}
@@ -1706,7 +1781,7 @@ export default function CanonicalProcurementPanel({
               {orderedCurrencyCodes(workspaceCurrency, currencies.map((option) => option.id), currency).map((code) => <option key={code} value={code}>{code}</option>)}
             </select>
           </Field>
-          <Field label={copy("默认需求日期")} error={fieldError("defaultNeedByDate")}>
+          <Field label={copy("默认需求日期")} error={fieldError("defaultNeedByDate")} hint={ownDatesText || undefined}>
             <input
               aria-label={copy("默认需求日期")}
               type="date"
@@ -1771,13 +1846,13 @@ export default function CanonicalProcurementPanel({
                         placeholder={tr("findItem")}
                         empty={tr("chooseItem")}
                         value={line.itemId || ""}
-                        options={itemOptions}
+                        options={itemChoice(line).options}
                         // An item no longer purchasable still shows on the request that has it.
                         current={line.itemId ? { value: line.itemId, label: line.sku || "", detail: line.itemNameSnapshot, chosen: [line.sku, line.itemNameSnapshot].filter(Boolean).join(" · ") } : null}
                         onChange={(option) => void selectItem(index, option?.value || "")}
                         required
                         error={lineError(index, "itemId") || lineError(index, "itemNameSnapshot") || undefined}
-                        hint={line.specificationSnapshot || undefined}
+                        hint={line.specificationSnapshot || itemChoice(line).note || undefined}
                       />
                       {prefillChip(line, "itemId")}
                     </>
@@ -1971,7 +2046,7 @@ export default function CanonicalProcurementPanel({
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
-            onClick={() => setLines([...lines, makeLine(defaultDate)])}
+            onClick={addLine}
             className={listButtonClass.secondary}
           >
             <Plus size={13} />{copy("新增采购行")}</button>

@@ -42,6 +42,7 @@ const COPY = {
     sourcePayables: "payables",
     sourcePurchaseOrders: "purchase orders",
     sourceContracts: "contracts",
+    sourceReturns: "returns",
     sourceRfqAwards: "RFQ awards",
     sourceSetup: "setup steps",
     sourceDatabase: "stock to reorder, customer invoices, receivables and payables",
@@ -54,7 +55,9 @@ const COPY = {
     kind_bill_to_approve: "Supplier invoice ready to approve",
     kind_bill_to_match: "Supplier invoice ready to match",
     kind_bill_awaiting_receipt: "Supplier invoice waiting for its receipt",
+    kind_customer_invoice_to_approve: "Customer invoice awaiting approval",
     kind_customer_invoice_to_issue: "Customer invoice approved, not issued",
+    kind_return_to_approve: "Return awaiting approval",
     kind_receivable_overdue: "Receivable overdue",
     kind_payable_overdue: "Payable overdue",
     kind_sales_order_to_reserve: "Sales order to reserve",
@@ -83,6 +86,7 @@ const COPY = {
     promisedToday: "Promised today",
     promisedOn: "Promised {date}",
     neededBy: "Needed by {date}",
+    submittedOn: "Submitted {date}",
     noticeBy: "Give notice by {date}",
     noticeToday: "Last day to give notice",
     endsOn: "Ends {date}",
@@ -211,6 +215,7 @@ const COPY = {
     sourcePayables: "应付款",
     sourcePurchaseOrders: "采购订单",
     sourceContracts: "合同",
+    sourceReturns: "退货",
     sourceRfqAwards: "询价单授标",
     sourceSetup: "设置步骤",
     sourceDatabase: "需补货物料、销售发票、应收款和应付款",
@@ -223,7 +228,9 @@ const COPY = {
     kind_bill_to_approve: "采购发票待审批",
     kind_bill_to_match: "采购发票待匹配",
     kind_bill_awaiting_receipt: "采购发票待关联收货",
+    kind_customer_invoice_to_approve: "销售发票待审批",
     kind_customer_invoice_to_issue: "销售发票已批准未开出",
+    kind_return_to_approve: "退货待审批",
     kind_receivable_overdue: "应收款逾期",
     kind_payable_overdue: "应付款逾期",
     kind_sales_order_to_reserve: "销售订单待预留",
@@ -252,6 +259,7 @@ const COPY = {
     promisedToday: "承诺今天交付",
     promisedOn: "承诺交期 {date}",
     neededBy: "需求日期 {date}",
+    submittedOn: "{date} 提交",
     noticeBy: "请在 {date} 前发出通知",
     noticeToday: "今天是通知截止日",
     endsOn: "{date} 到期",
@@ -380,7 +388,7 @@ export function formatTodayDay(day: string, locale: string) {
 export type TodayDated = {
   kind: string;
   date: string | null;
-  dateKind: "due" | "order_by" | "invoice" | "promised" | "required" | "notice_by" | "ends" | "terminates" | "ended";
+  dateKind: "due" | "order_by" | "invoice" | "submitted" | "promised" | "required" | "notice_by" | "ends" | "terminates" | "ended";
   overdueDays: number;
 };
 export function todayDateText(language: string, locale: string, item: TodayDated, today: string) {
@@ -393,6 +401,7 @@ export function todayDateText(language: string, locale: string, item: TodayDated
   if (item.dateKind === "required") return item.overdueDays > 0 ? todayCount(language, "lateDays", item.overdueDays) : t("neededBy", { date: day(item.date) });
   if (item.dateKind === "notice_by") return item.date === today ? t("noticeToday") : t("noticeBy", { date: day(item.date) });
   if (item.dateKind === "ends") return item.date === today ? t("endsToday") : t("endsOn", { date: day(item.date) });
+  if (item.dateKind === "submitted") return t("submittedOn", { date: day(item.date) });
   if (item.dateKind === "terminates") return t("terminatesOn", { date: day(item.date) });
   if (item.dateKind === "ended") return todayCount(language, "endedDays", item.overdueDays);
   return t("invoiceOn", { date: day(item.date) });

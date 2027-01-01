@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { backfillTenantAuthorization } from '../../server/auth/authorization-backfill.mjs'
 import { handleOperationalFinanceRoute } from '../../server/routes/operational-finance.routes.mjs'
-import { approveBill, approvedBill, call, codeOf, done, entry, env, issuedSale, memos, notes, postedReturn, prisma, receipt, submittedBill, tenantId } from './credit-fixture.mjs'
+import { approveBill, approvedBill, call, codeOf, done, entry, env, issuedSale, memos, notes, postedReturn, prisma, receipt, sales, submittedBill, submittedSale, tenantId } from './credit-fixture.mjs'
 
 // Credit notes started from a posted return (order changes and reverse flows
 // design 4.3), through the finance routes against PostgreSQL:
@@ -96,6 +96,17 @@ test('a return that cannot be credited says why', async () => {
   await receipt('N')
   await postedReturn('N')
   assert.deepEqual([(await entry('CR-RP-N')).body.issue, (await entry('CR-RP-N')).body.invoices], ['not_invoiced', []])
+  assert.deepEqual((await entry('CR-RP-N')).body.waitingInvoices, [])
+  // Goods on a customer invoice that only waits for its approval: it is named,
+  // and once approved the return can be credited.
+  const waiting = await submittedSale('W')
+  await postedReturn('W', { customer: true })
+  const held = (await entry('CR-RP-W')).body
+  assert.deepEqual([held.issue, held.waitingInvoices.map((row) => row.id)], ['not_invoiced', [waiting]])
+  assert.match(held.waitingInvoices[0].number, /^CI-/)
+  await done('finance', `${sales}/${waiting}/approve`, { expectedVersion: 1, idempotencyKey: 'cr-sale-approve-W' })
+  const open = (await entry('CR-RP-W')).body
+  assert.deepEqual([open.issue, open.waitingInvoices, open.invoices.map((row) => row.id)], [null, [], [waiting]])
   await receipt('C')
   await approvedBill('C')
   await postedReturn('C', { resolution: 'replacement' })

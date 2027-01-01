@@ -6,7 +6,7 @@ import { escapeHtml } from "./sign-in-email.mjs";
 // rejecting happens in FlowChain, by a person. US English unless the
 // recipient's language is zh-CN.
 export const APPROVAL_WAITING_TAG = "approval-waiting";
-export const APPROVAL_DOCUMENT_TYPES = Object.freeze(["purchase_request", "purchase_order", "purchase_order_change", "supplier_invoice", "inventory_adjustment"]);
+export const APPROVAL_DOCUMENT_TYPES = Object.freeze(["purchase_request", "purchase_order", "purchase_order_change", "supplier_invoice", "customer_invoice", "return_request", "inventory_adjustment"]);
 
 const COPY = {
   "en-US": {
@@ -15,6 +15,8 @@ const COPY = {
       purchase_order: "Purchase order",
       purchase_order_change: "A change to purchase order",
       supplier_invoice: "Supplier invoice",
+      customer_invoice: "Customer invoice",
+      return_request: "Return",
       inventory_adjustment: "Inventory adjustment",
     },
     subject: (type, number) => `${type} ${number} is waiting for approval`,
@@ -31,6 +33,8 @@ const COPY = {
       purchase_order: "采购订单",
       purchase_order_change: "采购订单变更",
       supplier_invoice: "采购发票",
+      customer_invoice: "销售发票",
+      return_request: "退货单",
       inventory_adjustment: "库存调整",
     },
     subject: (type, number) => `${type} ${number} 等待审批`,

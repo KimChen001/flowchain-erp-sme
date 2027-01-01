@@ -52,6 +52,7 @@ import { poDelayedRisk } from "../../domain/contextual-ai";
 import { invoiceLineVariance } from "../../domain/invoices/lineVariance";
 import { earlierReceivedQuantity } from "../../domain/receiving/earlierReceived";
 import { grnLinesOf } from "../../domain/receiving/helpers";
+import { WaitingForApproval } from "../../components/approval/WaitingForApproval";
 import { lineRemaining, lineStatusLabel, poLinesOf, poTotals, toNumber } from "../../domain/purchasing/helpers";
 import type { WorkflowContext } from "../../lib/workflowContext";
 import type { ActiveContext } from "../ai-assistant/Panel";
@@ -1726,7 +1727,10 @@ export default function PurchasingOrdersPage({
         status={selectedPO.status}
         statusTone={poStatusToneOf(selectedPO.status)}
         subtitle={selectedPO.supplier}
-        note={nextAction && <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="po-next-action">{nextAction}</p>}
+        note={<>
+          {nextAction && <p className="mt-1 text-xs" style={{ color: A.sub }} data-testid="po-next-action">{nextAction}</p>}
+          {String(selectedPO.status) === "pending_approval" && selectedPO.canApprove !== true && <WaitingForApproval type="purchase_order" id={selectedPO.po} refreshKey={selectedPO.version} />}
+        </>}
         actions={<div data-testid="po-header-actions">
           {/* The step that moves the order on is the one blue button; what can
               wait is behind the dots. */}

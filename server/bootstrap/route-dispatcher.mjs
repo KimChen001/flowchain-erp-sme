@@ -34,6 +34,7 @@ import { handlePurchaseOrdersRoute } from "../routes/purchase-orders.routes.mjs"
 import { handlePurchaseRequestsRoute } from "../routes/purchase-requests.routes.mjs";
 import { handleReceivingRoute } from "../routes/receiving.routes.mjs";
 import { handleReportViewsRoute } from "../routes/report-views.routes.mjs";
+import { handleApprovalWaitingRoute } from "../routes/approval-waiting.routes.mjs";
 import { handleDecisionItemsRoute } from "../routes/decision-items.routes.mjs";
 import { handleAutomationRulesRoute } from "../routes/automation-rules.routes.mjs";
 import { handleRecordNotesRoute } from "../routes/record-notes.routes.mjs";
@@ -67,6 +68,7 @@ const orderedRouteHandlers = Object.freeze([
   handleSopRoute,
   handleContextRoute,
   handleBusinessReadContextRoute,
+  handleApprovalWaitingRoute,
   handleDecisionItemsRoute,
   handleAutomationRulesRoute,
   handleRecordNotesRoute,

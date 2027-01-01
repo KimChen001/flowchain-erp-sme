@@ -129,16 +129,16 @@ const capabilities = { 'receivable-obligation': { enabled: true }, 'customer-inv
 const o2c = (prisma) => createOperationalFinanceO2cReadService({ prisma, capabilities, now: () => NOW })
 const numbers = (result) => result.items.map((row) => row.customerInvoiceNumber)
 
-test('the receivables page lists overdue first, then the rest owed, then paid, each newest first, paged across all of them', async () => {
+test('the receivables page lists overdue first, then the rest owed with the next to fall due first, then paid, paged across all of them', async () => {
   const prisma = fakePrisma()
   const first = await o2c(prisma).listReceivables({ sort: 'attention', pageSize: '4' }, { identity })
   assert.equal(first.total, 35)
   // Overdue (owed and due before 2026-11-10): newest due first. The disputed
   // one is owed but not overdue by the server's rule, so it comes with the
-  // rest owed.
-  assert.deepEqual(numbers(first), ['CI-O1', 'CI-O2', 'CI-N1', 'CI-N2'])
+  // rest owed: there the next to fall due comes first.
+  assert.deepEqual(numbers(first), ['CI-O1', 'CI-O2', 'CI-D1', 'CI-N2'])
   const second = await o2c(prisma).listReceivables({ sort: 'attention', pageSize: '4', page: '2' }, { identity })
-  assert.deepEqual(numbers(second).slice(0, 2), ['CI-D1', 'CI-P27'])
+  assert.deepEqual(numbers(second).slice(0, 2), ['CI-N1', 'CI-P27'])
   // Every record once, in order, across the pages.
   const seen = []
   for (let page = 1; page <= 9; page += 1) seen.push(...numbers(await o2c(prisma).listReceivables({ sort: 'attention', pageSize: '4', page: String(page) }, { identity })))
@@ -205,13 +205,13 @@ test('the customer invoice cards count every invoice; past due is an issued invo
 test('payables page like receivables: overdue first, true total, cards over every payable, search by number or supplier', async () => {
   const read = createOperationalFinanceReadService({ prisma: fakePrisma(), capabilities, now: () => NOW })
   const result = await read.listPayables({ sort: 'attention', pageSize: '50' }, { identity })
-  assert.deepEqual(result.items.map((row) => row.obligationNumber), ['AP-LATE', 'AP-SOON', 'AP-HELD', 'AP-PAID'])
+  assert.deepEqual(result.items.map((row) => row.obligationNumber), ['AP-LATE', 'AP-HELD', 'AP-SOON', 'AP-PAID'])
   assert.equal(result.total, 4)
   assert.deepEqual(result.counts, { outstanding: 3, overdue: 1, held: 1, settled: 1 })
   assert.deepEqual((await read.listPayables({ status: 'outstanding' }, { identity })).items.map((row) => row.obligationNumber).sort(), ['AP-HELD', 'AP-LATE', 'AP-SOON'])
   assert.deepEqual((await read.listPayables({ status: 'overdue' }, { identity })).items.map((row) => row.obligationNumber), ['AP-LATE'])
   assert.deepEqual((await read.listPayables({ search: 'sup-inv-2' }, { identity })).items.map((row) => row.obligationNumber), ['AP-LATE'])
-  assert.deepEqual((await read.listPayables({ sort: 'attention', search: 'acme' }, { identity })).items.map((row) => row.obligationNumber), ['AP-SOON', 'AP-HELD', 'AP-PAID'])
+  assert.deepEqual((await read.listPayables({ sort: 'attention', search: 'acme' }, { identity })).items.map((row) => row.obligationNumber), ['AP-HELD', 'AP-SOON', 'AP-PAID'])
   // A paid payable offers no payment.
   assert.deepEqual(result.items.find((row) => row.obligationNumber === 'AP-PAID').availableActions, [])
 })
@@ -329,8 +329,10 @@ test('pagedInGroups pages across groups without overlap', async () => {
   const rows = Array.from({ length: 7 }, (_, index) => ({ id: `R${index}`, group: index % 3, dueDate: day(`2026-01-0${index + 1}`), createdAt: day('2026-01-01') }))
   const calls = []
   const records = model(rows, calls, 'rows')
-  const groups = [{ group: 2 }, { group: 0 }, { group: 1 }]
-  const page = async (skip) => (await pagedInGroups(records, { where: {}, groups, orderBy: [{ dueDate: 'desc' }, { id: 'desc' }], skip, take: 3 })).rows.map((row) => row.id)
-  assert.deepEqual([...(await page(0)), ...(await page(3)), ...(await page(6))], ['R5', 'R2', 'R6', 'R3', 'R0', 'R4', 'R1'])
-  assert.equal((await pagedInGroups(records, { where: {}, groups, orderBy: [{ id: 'asc' }], skip: 0, take: 3 })).total, 7)
+  // Each group in its own order: the second one the other way round.
+  const newest = [{ dueDate: 'desc' }, { id: 'desc' }]
+  const groups = [{ where: { group: 2 }, orderBy: newest }, { where: { group: 0 }, orderBy: [{ dueDate: 'asc' }, { id: 'asc' }] }, { where: { group: 1 }, orderBy: newest }]
+  const page = async (skip) => (await pagedInGroups(records, { where: {}, groups, skip, take: 3 })).rows.map((row) => row.id)
+  assert.deepEqual([...(await page(0)), ...(await page(3)), ...(await page(6))], ['R5', 'R2', 'R0', 'R3', 'R6', 'R4', 'R1'])
+  assert.equal((await pagedInGroups(records, { where: {}, groups, skip: 0, take: 3 })).total, 7)
 })

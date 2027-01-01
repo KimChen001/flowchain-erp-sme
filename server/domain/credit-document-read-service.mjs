@@ -7,6 +7,7 @@ import { resolveProvisionedActor } from "./pilot-identity.mjs";
 import { RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES } from "./procurement-status-authority.mjs";
 import { SHIPMENT_HOLDING_CUSTOMER_INVOICE_STATUSES } from "./outbound-transaction-policy.mjs";
 import { CREDIT_HOLDING_STATUSES, creditedQuantities, lineCreditRest } from "./return-credit-rules.mjs";
+import { openReturns } from "./return-open-lines.mjs";
 import { lessReleasedGoods, returnedSourceQuantities } from "./return-quantity-ledger.mjs";
 
 // What the credit note pages read (order changes and reverse flows design
@@ -144,6 +145,7 @@ export function createCreditDocumentReadService({ prisma, capabilities = {} } = 
       amountsVisible: who.amounts,
       credits: credits.map((row) => creditSummary(row, side, who)),
       invoices: [],
+      waitingInvoices: [],
       issue: null,
     };
     if (posting.postingStatus !== "posted" || posting.reversedAt) return { ...base, issue: posting.reversedAt ? "return_reversed" : "return_not_posted" };
@@ -159,7 +161,17 @@ export function createCreditDocumentReadService({ prisma, capabilities = {} } = 
           orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         })
       : [];
-    if (!invoices.length) return { ...base, issue: "not_invoiced" };
+    if (!invoices.length) {
+      // On an invoice that only waits for its approval: the page names it.
+      const waiting = sources.length && side.waitingInvoiceStatuses.length
+        ? await prisma[side.invoiceModel].findMany({
+            where: { tenantId, status: { in: [...side.waitingInvoiceStatuses] }, lines: { some: { [side.sourceLine]: { in: sources } } } },
+            select: { id: true, invoiceNumber: true },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          })
+        : [];
+      return { ...base, issue: "not_invoiced", waitingInvoices: waiting.map((row) => ({ id: row.id, number: row.invoiceNumber || row.id })) };
+    }
     const prior = await prisma[side.creditLineModel].findMany({
       where: {
         [side.creditRelation]: { tenantId, status: { in: [...CREDIT_HOLDING_STATUSES] } },
@@ -223,9 +235,10 @@ export function createCreditDocumentReadService({ prisma, capabilities = {} } = 
   }
 
   // What can still be credited on an invoice: its lines, with what is left on
-  // each for a credit without a return, and the posted returns of its goods
-  // that have something to credit. `issue` says why there is nothing to credit
-  // without a return.
+  // each for a credit without a return, the posted returns of its goods that
+  // have something to credit, and the returns whose goods have not moved yet:
+  // those are credited from the return, later. `issue` says why there is
+  // nothing to credit without a return.
   async function invoiceCreditEntry(kind, invoiceId, context) {
     const side = SIDES[kind];
     const who = await reader(context, kind);
@@ -254,6 +267,7 @@ export function createCreditDocumentReadService({ prisma, capabilities = {} } = 
       if (lines.length)
         returns.push({ returnPostingId: posting.id, returnNumber: entry.returnRequest.number, postedAt: entry.posting.postedAt, lines: lines.map(({ sku, itemName, unit, creditableQuantity }) => ({ sku, itemName, unit, creditableQuantity })) });
     }
+    const waiting = canCreate ? await openReturns({ prisma, tenantId, sourceDocumentType: side.sourceDocumentType, sourceLineIds: sources }) : [];
     const open = await invoiceCreditLines({ prisma, tenantId, kind, invoice });
     const obligation = standingObligation(invoice[side.obligation]);
     const issue = !obligation
@@ -285,6 +299,7 @@ export function createCreditDocumentReadService({ prisma, capabilities = {} } = 
         leftOutQuantity: financeFixed(leftOut.quantity),
       })),
       returns,
+      openReturns: waiting,
     };
   }
 

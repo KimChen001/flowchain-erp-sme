@@ -31,20 +31,33 @@ function legacyRolesHolding(permissionCode) {
 // assignments; and, when the approval itself checks warehouses (a return's),
 // read access to each of them. Approval emails and addresses play no part.
 export async function otherApproverCount(client, { tenantId, actorId, permissionCode, warehouseIds = [] }) {
+  return client.user.count({ where: approverWhere({ tenantId, permissionCode, warehouseIds, id: { not: text(actorId) } }) });
+}
+
+function approverWhere({ tenantId, permissionCode, warehouseIds, id }) {
   const legacyRoles = legacyRolesHolding(permissionCode);
   const warehouses = [...new Set(warehouseIds.map(text).filter(Boolean))];
-  return client.user.count({
-    where: {
-      tenantId,
-      status: "active",
-      id: { not: text(actorId) },
-      OR: [
-        { roleAssignments: { some: { status: "active", role: { status: "active", permissions: { some: { permissionCode } } } } } },
-        ...(legacyRoles.length ? [{ rolesAssignedAt: null, roleAssignments: { none: {} }, role: { in: legacyRoles } }] : []),
-      ],
-      ...(warehouses.length ? { AND: warehouses.map((warehouseId) => ({ warehouseScopes: { some: { warehouseId, accessLevel: { in: ["read", "operate"] } } } })) } : {}),
-    },
-  });
+  return {
+    tenantId,
+    status: "active",
+    id,
+    OR: [
+      { roleAssignments: { some: { status: "active", role: { status: "active", permissions: { some: { permissionCode } } } } } },
+      ...(legacyRoles.length ? [{ rolesAssignedAt: null, roleAssignments: { none: {} }, role: { in: legacyRoles } }] : []),
+    ],
+    ...(warehouses.length ? { AND: warehouses.map((warehouseId) => ({ warehouseScopes: { some: { warehouseId, accessLevel: { in: ["read", "operate"] } } } })) } : {}),
+  };
+}
+
+// The people who may approve a document, by the same rule: its authors left
+// out, the first few by name and how many there are.
+export async function approversOf(client, { tenantId, permissionCode, authorIds = [], warehouseIds = [], take = 3 }) {
+  const where = approverWhere({ tenantId, permissionCode, warehouseIds, id: { notIn: [...new Set(authorIds.map(text).filter(Boolean))] } });
+  const [rows, total] = await Promise.all([
+    client.user.findMany({ where, select: { name: true }, orderBy: [{ name: "asc" }, { id: "asc" }], take }),
+    client.user.count({ where }),
+  ]);
+  return { names: rows.map((row) => text(row.name)).filter(Boolean), total };
 }
 
 // The authors of a document are the people who raised or submitted it. A

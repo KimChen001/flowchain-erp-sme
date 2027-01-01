@@ -40,11 +40,10 @@ test('the form standard sits beside the shared UI and covers sections, fields, r
   assert.match(css, /@container scroll-state\(stuck: bottom\) \{\s+\.form-action-bar::after/)
   assert.match(css, /\[role="dialog"\] \.form-action-bar::after \{\s+display: none;/)
   const app = read('src/app/FlowChainApp.tsx')
-  assert.match(app, /<main\s+className="[^"]*pb-20 sm:p-6 sm:pb-24"/)
+  assert.match(app, /<main\s+className="[^"]*pb-6 sm:p-6"/)
   // The strip is as tall as that padding, and a field reached with Tab stops clear of both.
-  assert.match(css, /height: 5rem;/)
-  assert.match(css, /@media \(min-width: 640px\) \{\s+\.form-action-bar::after \{\s+height: 6rem;/)
-  assert.match(css, /main:has\(\.form-action-bar\) \{\s+scroll-padding-bottom: 11rem;/)
+  assert.match(css, /height: 1\.5rem;/)
+  assert.match(css, /main:has\(\.form-action-bar\) \{\s+scroll-padding-bottom: 6\.5rem;/)
   // The top bar's menus open over a table's sticky header (z 31).
   assert.match(app, /<header\s+className="relative z-\[35\] /)
   for (const file of FORMS) assert.doesNotMatch(read(file), /ref=\{formRef\} className="[^"]*\bpb-/, `${file} adds no bottom padding of its own`)

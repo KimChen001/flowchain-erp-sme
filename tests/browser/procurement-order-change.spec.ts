@@ -40,8 +40,9 @@ test('an issued order is changed, approved, sent to the supplier and changed aga
   await dialog.getByTestId('po-change-add').click()
   await dialog.getByTestId('po-change-save').click()
   await expect(crate).toHaveAccessibleDescription('At least 4: that much was received.')
-  await expect(crate).toBeFocused()
   await expect(dialog.getByTestId('po-change-reason')).toHaveAccessibleDescription('Say why the order changes.')
+  // The reason stands first, so it is the first one to put right.
+  await expect(dialog.getByTestId('po-change-reason')).toBeFocused()
   await crate.fill('12')
   await dialog.getByRole('combobox', { name: 'Item' }).fill('lid')
   await dialog.getByRole('option', { name: /BROWSER-LID/ }).click()

@@ -135,17 +135,15 @@ test('a supplier\'s invoices read as the invoice list reads them: To pay, Partly
   assert.equal(billPaymentStatus('submitted', 'approved'), null)
 })
 
-test('a metric card is its number and name at every width, and a form keeps the assistant\'s corner free (W-05, W-06)', () => {
+test('a metric card is its number and name at every width, and a form\'s bar stays in sight (W-05, W-06)', () => {
   const card = read('src/components/cards/ActionableMetricCard.tsx')
   // No icon, arrow or line of explanation (owner 12/26); what the number
   // counts is on hover and read out in the card's label.
   assert.doesNotMatch(card, /ArrowUpRight|fc-caption/)
   assert.match(card, /title=\{copy\(description\)\}/)
   assert.match(card, /aria-label=\{`\$\{copy\(label\)\}: \$\{value\}, \$\{copy\(description\)\}`\}/)
-  // The assistant's button is 48 px, 12 px from the corner (Panel.tsx).
-  assert.match(read('src/modules/ai-assistant/Panel.tsx'), /fixed bottom-3 right-3 z-40 flex h-12 w-12/)
-  // The page ends 80 px above the window's edge, so the bar stands clear of that corner by itself.
-  assert.match(read('src/app/FlowChainApp.tsx'), /<main\s+className="[^"]*pb-20/)
+  // Nothing floats over the page's corner since the assistant's button is in the top bar.
+  assert.match(read('src/app/FlowChainApp.tsx'), /<main\s+className="[^"]*pb-6 sm:p-6"/)
   assert.match(read('src/components/ui/formLayout.tsx'), /form-action-bar sticky bottom-0 z-\[32\]/)
 })
 

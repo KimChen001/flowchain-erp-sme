@@ -53,9 +53,8 @@ import { useFormGuard } from "../navigation/UnsavedChangesProvider";
 //    person just clicked; after a refusal with field messages it says
 //    "Check the highlighted fields."
 // 5. Actions. One FormActionBar at the end of the form, stuck to the bottom
-//    of the page's scroll area. The app's main area already keeps its bottom
-//    padding clear of the assistant button, so the bar sits just above that
-//    button with no offset of its own, and the form adds no bottom padding
+//    of the page's scroll area, above the main area's own bottom padding:
+//    the bar has no offset of its own, and the form adds no bottom padding
 //    either. The strip under a stuck bar takes the page colour, so the form
 //    does not show through below it (src/styles/forms.css). Buttons sit on
 //    the right in a fixed order: Cancel · Save draft · Submit, the primary
@@ -117,14 +116,31 @@ export const invalidProps = (errorId: string, error?: string | null) =>
 // After a refused save: focus the first field with a message, inside `root`
 // (the form) when given, and bring it to the middle of the window so the
 // action bar does not cover it. Runs after React has drawn the messages.
-export function focusFirstInvalid(root?: HTMLElement | null) {
+// The next frame can come before the messages are drawn (a slow machine), so it
+// looks again for a few frames.
+export function focusFirstInvalid(root?: HTMLElement | null, frames = 20) {
   requestAnimationFrame(() => {
     const scope: ParentNode = root || document;
     const field = scope.querySelector<HTMLElement>('[aria-invalid="true"]');
-    if (!field) return;
+    if (!field) {
+      if (frames > 1) focusFirstInvalid(root, frames - 1);
+      return;
+    }
     field.focus({ preventScroll: true });
     field.scrollIntoView({ block: "center" });
   });
+}
+
+// After "Add line": bring the new last line into sight, above the action bar,
+// with the cursor in its first field.
+export function showNewFormLine(root?: HTMLElement | null) {
+  // Two frames: React draws the line in the first.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const line = [...(root || document).querySelectorAll<HTMLElement>("[data-form-line]")].at(-1);
+    if (!line) return;
+    line.querySelector<HTMLElement>("input, select, textarea")?.focus({ preventScroll: true });
+    line.scrollIntoView({ block: "center" });
+  }));
 }
 
 // Leave out `title` when the page's h1 already names the form ("New sales
@@ -214,7 +230,7 @@ export function FormLineCard({ label, only = false, aside, remove, children, tes
 }) {
   return (
     // Lines are parted by a hairline: a card inside the section's card is a box in a box.
-    <div className="border-t border-slate-100 pt-4 first:border-t-0 first:pt-0" data-testid={testId}>
+    <div className="border-t border-slate-100 pt-4 first:border-t-0 first:pt-0" data-testid={testId} data-form-line="">
       {only ? <span className="sr-only">{label}</span> : <div className="mb-2 flex min-h-7 items-center gap-3">
         <span className="text-[13px] font-semibold" style={{ color: A.label }}>{label}</span>
         {aside && <span className="ml-auto text-xs tabular-nums" style={{ color: A.sub }}>{aside}</span>}

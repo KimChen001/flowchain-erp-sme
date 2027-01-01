@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { A, Card, Field, FoldShell, inputStyle, useConfirm, useFoldTitleClass } from "../../components/ui";
@@ -35,6 +35,8 @@ type EntryLine = { invoiceLineId: string; returnPostingLineId: string; sku: stri
 type Entry = {
   kind: CreditKind; posting: { id: string; number: string }; returnRequest: { id: string; number: string }; partnerName: string | null; canCreate: boolean;
   credits: CreditSummary[]; invoices: Array<{ id: string; number: string; status: string; currency: string; owed: Owed; lines: EntryLine[] }>;
+  /** With "not_invoiced": the invoices the goods are on that still wait for approval. */
+  waitingInvoices?: Array<{ id: string; number: string }>;
   issue: null | "return_reversed" | "return_not_posted" | "replacement" | "not_invoiced" | "left_out" | "fully_credited";
 };
 type Issue = { code?: string; message?: string };
@@ -93,6 +95,21 @@ const issueCopy: Record<NonNullable<Entry["issue"]>, readonly [string, string]> 
   fully_credited: ["Everything on this return is already credited.", "该退货已全部开具贷项。"],
 };
 
+// Why a return has nothing to credit. Goods on an invoice that only waits for
+// its approval name it, since approving it is what comes first.
+function EntryIssue({ entry }: { entry: Entry }) {
+  const { say } = useCreditText();
+  if (!entry.issue) return null;
+  const waiting = entry.issue === "not_invoiced" ? entry.waitingInvoices || [] : [];
+  if (!waiting.length) return <>{say(...issueCopy[entry.issue])}</>;
+  const numbers = waiting.map((row, index) => <Fragment key={row.id}>{index > 0 && say(", ", "、")}<Link className={`${linkClass} tabular-nums`} to={invoicePath(entry.kind, row.id)}>{row.number}</Link></Fragment>);
+  return (
+    <span data-testid="credit-waits-for-invoice">
+      {say("The returned goods are on ", "退回的货物在发票 ")}{numbers}{say(", not approved yet. Once it is, they can be credited here.", " 上，该发票还没有批准。批准后可在这里贷记。")}
+    </span>
+  );
+}
+
 const useEntry = (postingId: string) => {
   const [data, setData] = useState<Entry | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -103,6 +120,27 @@ const useEntry = (postingId: string) => {
   useEffect(load, [load]);
   return { data, error, load };
 };
+
+// On a return page while its goods have not moved: how the money follows them.
+// The credit note itself is made in this same place once they have.
+export function ReturnCreditLater({ kind }: { kind: CreditKind }) {
+  const { say } = useCreditText();
+  const titleClass = useFoldTitleClass();
+  const mayCreate = useMayCreateCredit(kind);
+  const line = kind === "customer"
+    ? mayCreate
+      ? say("Once the goods are back, credit the customer here for what was invoiced.", "货收回后，在这里就已开票的部分给客户开贷项通知单。")
+      : say("Once the goods are back, finance credits the customer from this return for what was invoiced.", "货收回后，由财务从这张退货单就已开票的部分给客户开贷项通知单。")
+    : mayCreate
+      ? say("Once the goods have gone back, record the supplier's credit note here for what was invoiced.", "货退出后，在这里就已开票的部分登记供应商的贷项通知单。")
+      : say("Once the goods have gone back, finance records the supplier's credit note from this return for what was invoiced.", "货退出后，由财务从这张退货单就已开票的部分登记供应商的贷项通知单。");
+  return (
+    <FoldShell className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5" data-testid="return-credit-later">
+      <h2 className={titleClass} style={{ color: A.label }}>{say("Credit note", "贷项通知单")}</h2>
+      <p className="min-w-0 flex-1 text-xs leading-5" style={{ color: A.sub }}>{line}</p>
+    </FoldShell>
+  );
+}
 
 // On a return page: the credit notes of a posted return, and the way to make
 // one. Nothing is shown to a role without credit notes, or when there is
@@ -117,7 +155,7 @@ function PostingCredits({ postingId }: { postingId: string }) {
   const titleClass = useFoldTitleClass();
   if (!data) return null;
   const canCreate = data.canCreate && !data.issue;
-  const note = data.issue === "not_invoiced" || data.issue === "left_out" ? say(...issueCopy[data.issue]) : "";
+  const note = data.issue === "not_invoiced" || data.issue === "left_out";
   if (!data.credits.length && !canCreate && !(note && data.canCreate)) return null;
   return (
     <FoldShell className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5" data-testid="return-credits">
@@ -133,13 +171,19 @@ function PostingCredits({ postingId }: { postingId: string }) {
           ))}
         </ul>
       )}
-      {!data.credits.length && note && <p className="text-xs leading-5" style={{ color: A.sub }}>{note}</p>}
+      {!data.credits.length && note && <p className="text-xs leading-5" style={{ color: A.sub }}><EntryIssue entry={data} /></p>}
       {canCreate && <Link className={`${listButtonClass.primary} ml-auto !no-underline`} to={newCreditPath(data.kind, postingId)} data-testid="create-credit">{say("Create credit note", "新建贷项通知单")}</Link>}
     </FoldShell>
   );
 }
 
 type OpenReturn = { returnPostingId: string; returnNumber: string; lines: Array<{ sku: string; unit: string; creditableQuantity: string }> };
+// A return whose goods have not moved yet: credited from the return, later.
+type WaitingReturn = { returnRequestId: string; returnNumber: string; lines: Array<{ sku: string; unit: string; quantity: string }> };
+
+function ReturnNumber({ id, number }: { id: string; number: string }) {
+  return usePermissionSet()?.has("returns.request.read") ? <Link className={`${linkClass} tabular-nums`} to={returnRequestPath(id)}>{number}</Link> : <span className="tabular-nums">{number}</span>;
+}
 
 // On an invoice page: the credit notes taken off it, and its returned goods
 // that have none yet. Finance works from the invoice and may not open returns.
@@ -148,15 +192,17 @@ export function InvoiceCredits({ kind, invoiceId, credits }: { kind: CreditKind;
   const mayCreate = useMayCreateCredit(kind);
   const titleClass = useFoldTitleClass();
   const [returns, setReturns] = useState<OpenReturn[]>([]);
+  const [waiting, setWaiting] = useState<WaitingReturn[]>([]);
   useEffect(() => {
     setReturns([]);
+    setWaiting([]);
     if (!mayCreate) return undefined;
     let stale = false;
     // The invoice page stands without this; a failed read only hides the offer.
-    void apiJson<{ returns: OpenReturn[] }>(`/api/finance/credit-entry?${kind}Invoice=${encodeURIComponent(invoiceId)}`).then((next) => { if (!stale) setReturns(next.returns); }).catch(() => undefined);
+    void apiJson<{ returns: OpenReturn[]; openReturns: WaitingReturn[] }>(`/api/finance/credit-entry?${kind}Invoice=${encodeURIComponent(invoiceId)}`).then((next) => { if (!stale) { setReturns(next.returns); setWaiting(next.openReturns); } }).catch(() => undefined);
     return () => { stale = true; };
   }, [kind, invoiceId, mayCreate]);
-  if (!credits.length && !returns.length) return null;
+  if (!credits.length && !returns.length && !waiting.length) return null;
   return (
     <FoldShell className="gap-4 px-5 py-3.5 sm:flex" data-testid="invoice-credits">
       <h2 className={titleClass} style={{ color: A.label }}>{say("Credit notes", "贷项通知单")}</h2>
@@ -173,6 +219,13 @@ export function InvoiceCredits({ kind, invoiceId, credits }: { kind: CreditKind;
           <li key={row.returnPostingId} className="flex flex-wrap items-center gap-2" data-testid="return-to-credit">
             <span>{say(`Returned on ${row.returnNumber}, not credited: `, `${row.returnNumber} 已退货，尚未贷记：`)}{row.lines.map((line) => `${line.sku} ${quantity(line.creditableQuantity, line.unit)}`).join(say(", ", "，"))}</span>
             <Link className={`${listButtonClass.secondary} ml-auto !no-underline`} to={newCreditPath(kind, row.returnPostingId, invoiceId)} data-testid="create-credit">{say("Create credit note", "新建贷项通知单")}</Link>
+          </li>
+        ))}
+        {waiting.map((row) => (
+          <li key={row.returnRequestId} data-testid="return-not-moved">
+            {say("Return ", "退货单 ")}<ReturnNumber id={row.returnRequestId} number={row.returnNumber} />{" · "}
+            {row.lines.map((line) => `${line.sku} ${quantity(line.quantity, line.unit)}`).join(say(", ", "，"))}{" · "}
+            <span style={{ color: A.sub }}>{kind === "customer" ? say("credited from the return once the goods are back", "货收回后从退货单贷记") : say("credited from the return once the goods have gone back", "货退出后从退货单贷记")}</span>
           </li>
         ))}
       </ul>
@@ -235,7 +288,7 @@ function CreditStart({ kind, children }: { kind: CreditKind; children: React.Rea
   );
 }
 
-function CreditNotPossible({ reason, back }: { reason: string; back: { number: string; path: string } }) {
+function CreditNotPossible({ reason, back }: { reason: ReactNode; back: { number: string; path: string } }) {
   const { say } = useCreditText();
   return (
     <Card className="space-y-3 p-8 text-center text-sm" data-testid="credit-not-possible">
@@ -331,7 +384,7 @@ function NewReturnCredit({ kind, postingId }: { kind: CreditKind; postingId: str
   if (error) return <LoadFailed error={error} retry={load} />;
   if (!data) return <LoadingRecord />;
   if (data.issue || !data.canCreate)
-    return <CreditNotPossible reason={say(...(data.issue ? issueCopy[data.issue] : noRole))} back={{ number: data.returnRequest.number, path: returnRequestPath(data.returnRequest.id) }} />;
+    return <CreditNotPossible reason={data.issue ? <EntryIssue entry={data} /> : say(...noRole)} back={{ number: data.returnRequest.number, path: returnRequestPath(data.returnRequest.id) }} />;
   return <ReturnCreditForm key={data.posting.id} entry={data} />;
 }
 
@@ -447,7 +500,7 @@ function ReturnCreditForm({ entry }: { entry: Entry }) {
 type InvoiceLine = { invoiceLineId: string; sku: string; itemName: string; unit: string; invoicedQuantity: string; invoicedAmount: string | null; unitPrice: string | null; creditableQuantity: string; creditableAmount: string | null; creditableTax: string | null; leftOutQuantity: string };
 type InvoiceEntry = {
   kind: CreditKind; invoice: { id: string; number: string; status: string; currency: string; owed: Owed }; partnerName: string | null; canCreate: boolean;
-  issue: null | "not_open" | "fully_credited" | "nothing_owed"; lines: InvoiceLine[]; returns: OpenReturn[];
+  issue: null | "not_open" | "fully_credited" | "nothing_owed"; lines: InvoiceLine[]; returns: OpenReturn[]; openReturns: WaitingReturn[];
 };
 const invoiceIssueCopy: Record<NonNullable<InvoiceEntry["issue"]>, Record<CreditKind, readonly [string, string]>> = {
   not_open: {
@@ -549,9 +602,23 @@ function ReasonCreditForm({ entry }: { entry: InvoiceEntry }) {
   };
 
   const head = (label: string, right = false) => <th className={right ? thRightClass : thClass} style={{ color: A.gray1 }}>{label}</th>;
+  // Goods of this invoice that are on a return get their credit from it: one
+  // given here as well would be a second one for the same goods.
+  const onReturn = [
+    ...entry.returns.map((row) => ({ key: row.returnPostingId, goods: row.lines.map((line) => `${line.sku} ${quantity(line.creditableQuantity, line.unit)}`), then: <Link className={linkClass} to={newCreditPath(kind, row.returnPostingId, invoice.id)} data-testid="credit-return-instead">{say(`Credit ${row.returnNumber} instead`, `改为贷记 ${row.returnNumber}`)}</Link> })),
+    ...entry.openReturns.map((row) => ({ key: row.returnRequestId, goods: row.lines.map((line) => `${line.sku} ${quantity(line.quantity, line.unit)}`), then: <ReturnNumber id={row.returnRequestId} number={row.returnNumber} /> })),
+  ];
   return (
     <div className="space-y-4" ref={form} data-testid="new-credit">
       <FormHeader back={{ label: say(`Back to ${invoice.number}`, `返回 ${invoice.number}`), onClick: () => navigate(back) }}>
+        {onReturn.length > 0 && (
+          <div className="mt-3 text-sm" data-testid="credit-on-return">
+            <Notice>
+              {say("Returned goods are credited from their return, not here: ", "退货的货物从退货单贷记，不在这里：")}
+              {onReturn.map((row, index) => <span key={row.key}>{index > 0 && say("; ", "；")}{row.goods.join(say(", ", "，"))} ({row.then})</span>)}
+            </Notice>
+          </div>
+        )}
         <div className={`mt-4 ${formGridClass}`}>
           <Field label={supplier ? say("Supplier", "供应商") : say("Customer", "客户")}><p className="py-2 text-sm font-medium" data-testid="credit-partner">{entry.partnerName || "—"}</p></Field>
           <Field label={say("Invoice", "发票")}><p className="py-2 text-sm font-medium" data-testid="credit-invoice"><Link className={linkClass} to={back}>{invoice.number}</Link></p></Field>

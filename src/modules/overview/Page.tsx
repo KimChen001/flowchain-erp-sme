@@ -28,7 +28,7 @@ import { useTodayRowFormat } from "./todayRowFormat";
 type Navigate = (moduleId: string, focus?: { entityType: string; entityId: string } | null, options?: any) => void;
 type WorkKind =
   | "purchase_order_overdue" | "purchase_order_due" | "reorder_now" | "bill_exception" | "bill_to_approve" | "bill_to_match"
-  | "bill_awaiting_receipt" | "customer_invoice_to_issue" | "receivable_overdue" | "payable_overdue" | "sales_order_to_reserve" | "sales_order_to_ship"
+  | "bill_awaiting_receipt" | "customer_invoice_to_approve" | "customer_invoice_to_issue" | "return_to_approve" | "receivable_overdue" | "payable_overdue" | "sales_order_to_reserve" | "sales_order_to_ship"
   | "purchase_order_to_approve" | "purchase_order_change_to_approve" | "purchase_request_to_approve" | "purchase_request_to_convert" | "draft_purchase_order"
   | "rfq_to_order" | "rfq_to_award" | "rfq_without_quotes" | "rfq_to_open"
   | "contract_notice_due" | "contract_ending" | "contract_past_end";
@@ -37,7 +37,7 @@ const KIND_LISTS: Record<WorkKind, string> = {
   purchase_order_overdue: "/app/procurement/orders?overdue=true", purchase_order_due: "/app/procurement/orders?status=open", purchase_order_to_approve: "/app/procurement/orders?status=pending_approval",
   purchase_order_change_to_approve: "/app/procurement/orders", draft_purchase_order: "/app/procurement/orders?status=draft", reorder_now: "/app/inventory/reorder",
   bill_exception: "/app/procurement/bills?status=exception", bill_to_approve: "/app/procurement/bills?status=matched", bill_to_match: "/app/procurement/bills?status=submitted", bill_awaiting_receipt: "/app/procurement/bills",
-  customer_invoice_to_issue: "/app/sales/invoices?status=approved", receivable_overdue: "/app/finance/receivables?status=overdue", payable_overdue: "/app/finance/payables?status=overdue",
+  customer_invoice_to_approve: "/app/sales/invoices?status=submitted", customer_invoice_to_issue: "/app/sales/invoices?status=approved", return_to_approve: "/app/inventory/returns/requests?workflowStatus=submitted", receivable_overdue: "/app/finance/receivables?status=overdue", payable_overdue: "/app/finance/payables?status=overdue",
   sales_order_to_reserve: "/app/sales/orders?status=unshipped", sales_order_to_ship: "/app/sales/orders?status=unshipped",
   purchase_request_to_approve: "/app/procurement/requests?status=submitted", purchase_request_to_convert: "/app/procurement/requests?status=approved",
   rfq_to_order: "/app/procurement/rfq?status=collecting_quotes", rfq_to_award: "/app/procurement/rfq?status=collecting_quotes", rfq_without_quotes: "/app/procurement/rfq?status=open", rfq_to_open: "/app/procurement/rfq?status=draft",
@@ -53,7 +53,7 @@ type WorkItem = {
   href: string;
   actionHref: string | null;
   date: string | null;
-  dateKind: "due" | "order_by" | "invoice" | "promised" | "required" | "notice_by" | "ends" | "terminates" | "ended";
+  dateKind: "due" | "order_by" | "invoice" | "submitted" | "promised" | "required" | "notice_by" | "ends" | "terminates" | "ended";
   overdueDays: number;
   detail: Record<string, any>;
 };
@@ -111,6 +111,7 @@ const SOURCE_KEYS: Record<string, TodayCopyKey> = {
   setup_counts: "sourceSetup",
   database: "sourceDatabase",
   contracts: "sourceContracts",
+  returns: "sourceReturns",
   rfq_awards: "sourceRfqAwards",
 };
 const LINK = "fc-entity-link font-semibold text-blue-600 underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
@@ -282,7 +283,9 @@ function RuntimeHomepage() {
         case "bill_to_match": return [t("billToMatch"), amount, supplier];
         case "bill_to_approve": return [t("billToApprove"), item.overdueDays > 0 ? t.count("pastDue", item.overdueDays) : null, amount, supplier];
         case "bill_exception": return [t("billException"), item.overdueDays > 0 ? t.count("pastDue", item.overdueDays) : null, amount, supplier];
+        case "customer_invoice_to_approve": return [amount, customer];
         case "customer_invoice_to_issue": return [t("issueToCustomer"), amount, customer];
+        case "return_to_approve": return [d.returnType === "supplier_return" ? supplier : customer];
         case "receivable_overdue": return [d.outstanding === null || d.outstanding === undefined ? t("owedHidden") : t("owed", { amount: money(d.outstanding, d.currency) }), d.disputed ? t("disputed") : null, customer];
         case "payable_overdue": return [d.outstanding === null || d.outstanding === undefined ? t("owedHidden") : t("owed", { amount: money(d.outstanding, d.currency) }), d.held ? t("paymentHeld") : null, supplier];
         case "sales_order_to_reserve": return [d.quantity === null || d.quantity === undefined ? t.count("linesToReserve", Number(d.lines) || 0) : t("toReserve", { qty: quantity(d.quantity, d.unit) }), customer];
@@ -312,8 +315,8 @@ function RuntimeHomepage() {
   const unavailable = (overview?.limitations || []).filter((code) => code.startsWith("today_source_unavailable:")).map((code) => code.slice("today_source_unavailable:".length));
   if (overview?.limitations?.includes("today_database_sources_unavailable")) unavailable.push("database");
   if (unavailable.length) notes.push(t("notChecked", { sources: [...new Set(unavailable)].map((code) => (SOURCE_KEYS[code] ? t(SOURCE_KEYS[code]) : code)).join(", ") }));
-  const truncated = (overview?.limitations || []).filter((code) => /^truncated:(customer_invoices|receivables|payables|contracts)$/.test(code));
-  if (truncated.length) notes.push(t("truncated", { subjects: truncated.map((code) => t(code.endsWith("contracts") ? "sourceContracts" : code.endsWith("payables") ? "sourcePayables" : code.endsWith("receivables") ? "sourceReceivables" : "sourceCustomerInvoices")).join(", ") }));
+  const truncated = (overview?.limitations || []).filter((code) => /^truncated:(customer_invoices|receivables|payables|contracts|returns)$/.test(code));
+  if (truncated.length) notes.push(t("truncated", { subjects: truncated.map((code) => t(code.endsWith("returns") ? "sourceReturns" : code.endsWith("contracts") ? "sourceContracts" : code.endsWith("payables") ? "sourcePayables" : code.endsWith("receivables") ? "sourceReceivables" : "sourceCustomerInvoices")).join(", ") }));
   if (overview?.limitations?.includes("truncated:invoice_exceptions")) notes.push(t("heldInvoicesTruncated"));
 
   const tiles = [

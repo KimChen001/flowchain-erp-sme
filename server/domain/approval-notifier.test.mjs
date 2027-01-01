@@ -8,6 +8,7 @@ const env = {
   FLOWCHAIN_PUBLIC_BASE_URL: "https://flowchain.test",
   FLOWCHAIN_ENABLE_DB_OPERATIONAL_FINANCE: "true",
   FLOWCHAIN_ENABLE_DB_INVENTORY_OPERATIONS: "true",
+  FLOWCHAIN_ENABLE_DB_RETURNS_QUARANTINE: "true",
 };
 
 const approver = (id, overrides = {}) => ({ id, email: `${id}@example.com`, languagePreference: null, warehouseScopes: [], ...overrides });
@@ -23,6 +24,8 @@ function stubPrisma({ documents = {}, users = [], exceptions = [], tenant = { de
     purchaseRequest: byId(documents.purchaseRequest),
     purchaseOrder: byId(documents.purchaseOrder),
     supplierInvoice: byId(documents.supplierInvoice),
+    customerInvoice: byId(documents.customerInvoice),
+    returnRequest: byId(documents.returnRequest),
     inventoryAdjustmentDocument: byId(documents.inventoryAdjustmentDocument),
     financeMatchException: {
       findFirst: async ({ where }) => exceptions.find((row) => row.id === where.id) || null,
@@ -193,6 +196,36 @@ test("an adjustment goes only to approvers with operate access to every warehous
 
   const direct = await findApprovalRecipients(prisma, { tenantId, permissionCode: "inventory.adjustment.approve", warehouseIds: ["wh-1"] });
   assert.deepEqual(direct.map((user) => user.id), ["u-both", "u-one", "u-read"]);
+});
+
+test("a submitted return goes to approvers who read every warehouse its goods are in; a submitted customer invoice to its approvers", async () => {
+  const scopes = (...levels) => levels.map((accessLevel, index) => ({ warehouseId: `wh-${index + 1}`, accessLevel }));
+  const prisma = stubPrisma({
+    documents: {
+      returnRequest: [
+        { id: "ret-1", tenantId, requestNumber: "RR-202612-0003", workflowStatus: "submitted", lines: [{ sourceWarehouseIds: ["wh-1"] }, { sourceWarehouseIds: ["wh-2", "wh-1"] }] },
+        { id: "ret-2", tenantId, requestNumber: "RR-202612-0004", workflowStatus: "authorized", lines: [] },
+      ],
+      customerInvoice: [
+        { id: "ci-1", tenantId, invoiceNumber: "CI-202612-0008", status: "submitted" },
+        { id: "ci-2", tenantId, invoiceNumber: "CI-202612-0009", status: "approved" },
+      ],
+    },
+    users: [
+      approver("u-both", { permissions: ["returns.authorization.approve"], warehouseScopes: scopes("read", "operate") }),
+      approver("u-one", { permissions: ["returns.authorization.approve"], warehouseScopes: scopes("operate") }),
+      approver("u-finance", { permissions: ["finance.customer_invoice.approve"] }),
+    ],
+  });
+  const { service, mailer } = notifier({ prisma });
+  const send = (documentType, documentId) => service.documentWaiting({ identity: submitter, documentType, documentId }).delivery;
+  assert.deepEqual((await send("return_request", "ret-1")).recipientUserIds, ["u-both"]);
+  assert.deepEqual((await send("customer_invoice", "ci-1")).recipientUserIds, ["u-finance"]);
+  assert.deepEqual(mailer.sent.map((message) => message.subject), ["Return RR-202612-0003 is waiting for approval", "Customer invoice CI-202612-0008 is waiting for approval"]);
+  assert.ok(mailer.sent[0].text.includes("https://flowchain.test/app/inventory/returns/requests/ret-1"));
+  assert.ok(mailer.sent[1].text.includes("https://flowchain.test/app/sales/invoices/ci-1"));
+  assert.equal((await send("return_request", "ret-2")).reason, "not_waiting");
+  assert.equal((await send("customer_invoice", "ci-2")).reason, "not_waiting");
 });
 
 test("a bill is waiting when matched, or when no open or rejected match exception is left", async () => {

@@ -26,6 +26,7 @@ import {
 } from "../domain/quarantine-release-command-service.mjs";
 import { createQuarantineReleaseReadService } from "../domain/quarantine-release-read-service.mjs";
 import { PilotIdentityError } from "../domain/pilot-identity.mjs";
+import { notifyApprovalWaiting } from "../notifications/approval-notifier.mjs";
 import { getPrismaClient } from "../persistence/prisma-client.mjs";
 
 const query = (url) => Object.fromEntries(url.searchParams.entries());
@@ -255,11 +256,10 @@ export async function handleReturnsRoute(ctx) {
       }
       if (ctx.req.method === "POST" && action === "submit") {
         if (!ensureCapability(ctx, "return-request")) return true;
-        ctx.send(
-          ctx.res,
-          200,
-          await command.submitRequest(requestId, body, ctx),
-        );
+        const result = await command.submitRequest(requestId, body, ctx);
+        ctx.send(ctx.res, 200, result);
+        // A submitted return waits for approval: its approvers are emailed.
+        notifyApprovalWaiting(ctx, result, { documentType: "return_request", documentId: result?.entityId });
         return true;
       }
       if (ctx.req.method === "POST" && action === "cancel-preview") {

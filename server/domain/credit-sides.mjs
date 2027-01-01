@@ -15,6 +15,7 @@ export const CREDIT_SIDES = Object.freeze({
     invoiceModel: "supplierInvoice",
     sourceLine: "receivingLineId",
     invoiceStatuses: RECEIPT_HOLDING_SUPPLIER_INVOICE_STATUSES,
+    waitingInvoiceStatuses: [],
     obligation: "payableObligation",
     creditModel: "supplierCreditMemo",
     creditLineModel: "supplierCreditMemoLine",
@@ -36,6 +37,8 @@ export const CREDIT_SIDES = Object.freeze({
     invoiceModel: "customerInvoice",
     sourceLine: "shipmentLineId",
     invoiceStatuses: CREDITABLE_CUSTOMER_INVOICE_STATUSES,
+    // Submitted: creditable once it is approved.
+    waitingInvoiceStatuses: ["submitted"],
     obligation: "receivableObligation",
     creditModel: "customerCreditNote",
     creditLineModel: "customerCreditNoteLine",

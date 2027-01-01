@@ -307,9 +307,8 @@ button, input, select, textarea { font-family: var(--fc-font-family); font-size:
 @keyframes fc-drawer-left-in { from { opacity: 0.6; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
 [data-testid="mobile-navigation"].fc-drawer-enter { animation-name: fc-drawer-left-in; }
 
-/* Keyboard focus that scrolls the page keeps clear of the floating AI
-   assistant button in the bottom right corner. */
-[data-testid="app-main"] { scroll-padding-bottom: 96px; }
+/* Keyboard focus that scrolls the page keeps clear of the window's edge. */
+[data-testid="app-main"] { scroll-padding-bottom: 24px; }
 
 /* Long list tables from a tablet up: the table's scroll box is at most a
    window tall and its header row stays in view while the rows scroll, so a
