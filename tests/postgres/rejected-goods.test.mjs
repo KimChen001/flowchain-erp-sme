@@ -33,7 +33,7 @@ test('rejected goods are replaced by the supplier or taken off the order', async
     await prisma.warehouse.create({ data: { id: 'WH-R', tenantId, code: 'WH-R', name: 'Main R', status: 'active' } })
     for (const [name, accessLevel] of [['manager', 'operate'], ['clerk', 'operate'], ['viewer', 'read']]) await prisma.userWarehouseScope.create({ data: { id: `scope-${name}`, tenantId, userId: `${tenantId}-${name}`, warehouseId: 'WH-R', accessLevel } })
     await prisma.supplier.create({ data: { id: 'SUP-R', tenantId, code: 'SUP-R', name: 'Supplier R', status: 'active', metadata: { email: 'orders-r@example.com', contactName: 'Pat R' } } })
-    for (const sku of ['A', 'B']) await prisma.item.create({ data: { id: `ITEM-${sku}`, tenantId, sku: `SKU-${sku}`, name: `Item ${sku}`, unit: 'EA', status: 'active' } })
+    for (const sku of ['A', 'B']) await prisma.item.create({ data: { id: `ITEM-R-${sku}`, tenantId, sku: `SKU-${sku}`, name: `Item ${sku}`, unit: 'EA', status: 'active' } })
 
     // An issued order, and a posted receipt of it that turned some goods away.
     const receive = async (id, lines, { orderLines = lines } = {}) => {
@@ -41,7 +41,7 @@ test('rejected goods are replaced by the supplier or taken off the order', async
         const amount = orderLines.reduce((sum, line) => sum + line.ordered * 2, 0)
         await prisma.purchaseOrder.create({ data: {
           id, tenantId, supplierId: 'SUP-R', supplierName: 'Supplier R', status: 'issued', receivingBaseStatus: 'issued', issuedAt: new Date('2026-12-20T12:00:00Z'), currency: 'USD', amount: String(amount), expectedDate: new Date('2027-01-20T12:00:00Z'),
-          lines: { create: orderLines.map((line) => ({ id: `${id}-${line.sku}`, itemId: `ITEM-${line.sku}`, sku: `SKU-${line.sku}`, itemName: `Item ${line.sku}`, orderedQuantity: String(line.ordered), receivedQuantity: '0', unit: 'EA', unitPrice: '2', amount: String(line.ordered * 2) })) },
+          lines: { create: orderLines.map((line) => ({ id: `${id}-${line.sku}`, itemId: `ITEM-R-${line.sku}`, sku: `SKU-${line.sku}`, itemName: `Item ${line.sku}`, orderedQuantity: String(line.ordered), receivedQuantity: '0', unit: 'EA', unitPrice: '2', amount: String(line.ordered * 2) })) },
         } })
       }
       const call = (path, body) => request(port, 'POST', path, { headers: manager, body: { idempotencyKey: `${id}-${path}-${Math.random()}`, ...body } })
