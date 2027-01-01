@@ -1346,6 +1346,7 @@ const EVENTS: Record<string, [string, string]> = {
   submitted: ["Submitted", "已提交"],
   reviewed: ["Reviewed", "已复核"],
   posted: ["Posted", "已过账"],
+  changed: ["Count changed on the item page", "在物料页改数量"],
   reversed: ["Reversed", "已冲销"],
   cancelled: ["Cancelled", "已取消"],
 };

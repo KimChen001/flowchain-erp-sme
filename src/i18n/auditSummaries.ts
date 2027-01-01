@@ -146,6 +146,7 @@ const RULES: Array<[RegExp, string | null, string]> = [
   [/^Backfilled (\d+) legacy user role assignments\.$/, null, "已补录 $1 条旧版角色分配。"],
   [/^User profile and language preference updated\.$/, null, "已更新个人资料和语言偏好。"],
   [/^Company, workspace, locale, language, timezone, or base currency settings updated\.$/, null, "已更新公司、工作区、区域、语言、时区或本位币设置。"],
+  [/^Count of (.+) changed from (\S+) to (\S+) by (\S+)\.$/, null, "$1 的数量由 $2 改为 $3，见 $4。"],
   [/^Created purchase request (\S+)\.$/, null, "已创建采购申请 $1。"],
   [/^Updated purchase request (\S+)\.$/, null, "已更新采购申请 $1。"],
   [/^Created RFQ (\S+) from purchase request (\S+)\.$/, null, "已根据采购申请 $2 创建询价单 $1。"],

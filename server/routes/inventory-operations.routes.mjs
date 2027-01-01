@@ -38,7 +38,8 @@ export async function handleInventoryOperationsRoute(ctx) {
     !url.pathname.startsWith("/api/inventory/operations") &&
     !url.pathname.startsWith("/api/inventory/transfers") &&
     !url.pathname.startsWith("/api/inventory/counts") &&
-    !url.pathname.startsWith("/api/inventory/adjustments")
+    !url.pathname.startsWith("/api/inventory/adjustments") &&
+    url.pathname !== "/api/inventory/stock-counts"
   )
     return false;
   const env = ctx.env || process.env;
@@ -77,6 +78,22 @@ export async function handleInventoryOperationsRoute(ctx) {
     }
     if (req.method === "POST" && url.pathname === "/api/inventory/counts") {
       send(res, 201, await command.createCount(await ctx.readBody(req), ctx));
+      return true;
+    }
+    // The count of one stock record, changed from the item's page.
+    if (req.method === "GET" && url.pathname === "/api/inventory/stock-counts") {
+      send(res, 200, await read.stockCounts(query(url), ctx));
+      return true;
+    }
+    if (req.method === "POST" && url.pathname === "/api/inventory/stock-counts") {
+      const result = await command.changeStockCount(await ctx.readBody(req), ctx);
+      send(res, 201, result);
+      // Someone who may not post it left it for its approval.
+      if (!result.posted)
+        notifyApprovalWaiting(ctx, result, {
+          documentType: "inventory_adjustment",
+          documentId: result.entityId,
+        });
       return true;
     }
     if (req.method === "GET" && url.pathname === "/api/inventory/adjustments") {

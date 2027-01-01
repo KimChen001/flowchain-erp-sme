@@ -92,7 +92,7 @@ test('the customer page shows its orders, invoices and balance, offers a new ord
 
 test('the item page shows stock per warehouse, recent movements and orders still to ship, with filtered links (finding 31)', () => {
   const items = read('src/modules/master-data/ItemMasterWorkbench.tsx')
-  assert.match(items, /<ItemStockAndOrders itemId=\{selected\.itemId\} sku=\{selected\.sku\} baseUnit=\{selected\.baseUnit\} \/>/)
+  assert.match(items, /<ItemStockAndOrders itemId=\{selected\.itemId\} sku=\{selected\.sku\} baseUnit=\{selected\.baseUnit\} itemName=\{selected\.itemName\} \/>/)
   const panel = read('src/modules/master-data/ItemStockAndOrders.tsx')
   assert.match(panel, /`\/api\/inventory\/balances\?sku=\$\{key\}&page=\$\{page\}&pageSize=200`/)
   // The movements are one card, on the item's page and on the warehouse's.

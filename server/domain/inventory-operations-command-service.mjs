@@ -3,7 +3,7 @@ import {
   assertWarehouseAccess,
   resolveProvisionedActor,
 } from "./pilot-identity.mjs";
-import { assertAuthorized } from "../auth/authorization-service.mjs";
+import { assertAuthorized, can } from "../auth/authorization-service.mjs";
 import { allocateDocumentNumber } from "./document-numbering.mjs";
 import {
   buildCycleCountPostingPlan,
@@ -55,7 +55,13 @@ const commandPermissions = Object.freeze({
   cancel_inventory_adjustment: "inventory.adjustment.create",
   post_inventory_adjustment: "inventory.adjustment.post",
   reverse_inventory_adjustment: "inventory.adjustment.reverse",
+  change_stock_count: "inventory.adjustment.create",
 });
+// Marks a context whose command runs as a step of another one, inside its
+// transaction (changeStockCount). A symbol, so no request can set it.
+const STEP_OF = Symbol("step of a command");
+// A quantity as it is typed: 0 or more, as fine as stock is kept.
+const COUNTED_QUANTITY = /^\d{1,14}(?:\.\d{1,4})?$/;
 const reasonCodes = new Set([
   "damage",
   "shrinkage",
@@ -265,6 +271,32 @@ function audit({
   };
 }
 
+const plain = (value) => fixed(value).replace(/\.?0+$/, "");
+// Who changes a count at once; anyone else's waits for them.
+export const mayPostAdjustments = (actor) =>
+  ["inventory.adjustment.approve", "inventory.adjustment.post"].every((permission) =>
+    can({ actor, permission, tenantId: actor.tenantId }),
+  );
+
+// The adjustments of these stock records that are saved and not posted yet:
+// the newest per record, by record id.
+export async function waitingAdjustments(client, tenantId, balanceIds) {
+  const lines = await client.inventoryAdjustmentLine.findMany({
+    where: {
+      inventoryBalanceId: { in: balanceIds },
+      adjustment: { tenantId, postingStatus: "unposted", workflowStatus: { in: ["draft", "ready"] } },
+    },
+    include: { adjustment: { select: { id: true, adjustmentNumber: true } } },
+    orderBy: { adjustment: { createdAt: "asc" } },
+  });
+  return new Map(
+    lines.map((line) => [
+      line.inventoryBalanceId,
+      { id: line.adjustment.id, adjustmentNumber: line.adjustment.adjustmentNumber, quantity: fixed(units(line.adjustmentQuantity)) },
+    ]),
+  );
+}
+
 function commandResult(entityType, entityId, extra = {}) {
   return { entityType, entityId, ...extra };
 }
@@ -283,6 +315,13 @@ export function createInventoryOperationsCommandService({
   // documents saved at once conflict and the later one takes the next number.
   async function execute(commandType, input, context, work, { attempts = 1 } = {}) {
     assertEnabled(env);
+    // A step of a command under way: its transaction, and still this step's
+    // own permission.
+    if (context?.[STEP_OF]) {
+      const { tx, actor } = context[STEP_OF];
+      assertAuthorized({ actor, permission: commandPermissions[commandType], tenantId: actor.tenantId });
+      return work(tx, actor, input);
+    }
     const identity = context?.identity || context;
     if (!identity?.authenticated || !text(identity.tenantId))
       fail("AUTHENTICATION_REQUIRED", "Authentication is required.", 401);
@@ -2322,7 +2361,83 @@ export function createInventoryOperationsCommandService({
     );
   }
 
+  // One stock record put right to what was counted, from the item's page. It
+  // is an adjustment for the difference, made here so that nobody works out a
+  // signed number, and all in one transaction: posted at once by someone who
+  // may approve and post adjustments, else left for someone who may.
+  //   - expectedOnHand is what the person was shown. Stock that moved since is
+  //     refused, because the count may be from before or after it moved.
+  //   - An adjustment of the same record that still waits is refused too: the
+  //     same difference would be taken twice.
+  async function changeStockCount(input, context) {
+    return execute(
+      "change_stock_count",
+      input,
+      context,
+      async (tx, actor, payload) => {
+        const counted = text(payload.countedQuantity);
+        if (!COUNTED_QUANTITY.test(counted))
+          fail("STOCK_COUNT_INVALID", "Enter the counted quantity, 0 or more.", 422);
+        await lockBalanceIds(tx, actor.tenantId, [payload.balanceId]);
+        const balance = await tx.inventoryBalance.findFirst({
+          where: { id: text(payload.balanceId), tenantId: actor.tenantId },
+        });
+        if (!balance) fail("STOCK_COUNT_NOT_FOUND", "The stock record was not found.", 404);
+        assertWarehouseAccess(actor, [balance.warehouseId], "operate");
+        const before = units(balance.onHandQuantity);
+        const after = units(counted);
+        if (text(payload.expectedOnHand) === "" || units(payload.expectedOnHand) !== before)
+          fail("STOCK_COUNT_STOCK_MOVED", "This stock moved after the page was opened. Look at it again before changing the count.", 409);
+        if (after === before)
+          fail("STOCK_COUNT_SAME", "The count is what is recorded already.", 422);
+        if (after < units(balance.reservedQuantity))
+          fail("STOCK_COUNT_BELOW_RESERVED", "The count is below what is reserved for orders.", 409);
+        const waiting = await waitingAdjustments(tx, actor.tenantId, [balance.id]);
+        if (waiting.size)
+          fail("STOCK_COUNT_WAITING", "An adjustment of this stock is waiting already.", 409);
+        const step = { [STEP_OF]: { tx, actor } };
+        const key = payload.idempotencyKey;
+        const { adjustment: created } = await createAdjustment(
+          {
+            reasonCode: payload.reasonCode,
+            notes: payload.notes,
+            lines: [{ inventoryBalanceId: balance.id, adjustmentQuantity: fixed(after - before) }],
+            idempotencyKey: key,
+          },
+          step,
+        );
+        const posts = mayPostAdjustments(actor);
+        if (posts) {
+          const { adjustment: ready } = await readyAdjustment(created.id, { expectedAdjustmentVersion: created.version, idempotencyKey: key, adjustmentId: created.id }, step);
+          await postAdjustment(created.id, { expectedAdjustmentVersion: ready.version, idempotencyKey: key, adjustmentId: created.id }, step);
+        }
+        await tx.auditLog.create({
+          data: audit({
+            idFactory,
+            actor,
+            action: "stock_count_changed",
+            entityType: "InventoryAdjustmentDocument",
+            entityId: created.id,
+            summary: `Count of ${balance.sku} changed from ${plain(before)} to ${plain(after)} by ${created.adjustmentNumber}.`,
+            commandType: "change_stock_count",
+            idempotencyKey: key,
+            metadata: { balanceId: balance.id, onHandBefore: fixed(before), countedQuantity: fixed(after), posted: posts },
+          }),
+        });
+        return commandResult("InventoryAdjustmentDocument", created.id, {
+          adjustmentNumber: created.adjustmentNumber,
+          posted: posts,
+          onHandBefore: fixed(before),
+          countedQuantity: fixed(after),
+          unit: balance.unit,
+        });
+      },
+      { attempts: 5 },
+    );
+  }
+
   return {
+    changeStockCount,
     createTransfer,
     reviseTransfer,
     readyTransfer,

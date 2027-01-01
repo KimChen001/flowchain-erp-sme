@@ -56,6 +56,7 @@ const AUDIT_ACTIONS: Record<string, [string, string]> = {
   customer_invoice_created: ['Customer invoice created', '已创建销售发票'],
   inventory_adjustment_created: ['Inventory adjustment created', '已创建库存调整单'], inventory_adjustment_ready: ['Inventory adjustment ready', '库存调整单已就绪'],
   inventory_adjustment_posted: ['Inventory adjustment posted', '库存调整单已过账'], inventory_adjustment_reversed: ['Inventory adjustment reversed', '库存调整单已冲销'],
+  stock_count_changed: ['Stock count changed', '库存数量已更改'],
   stock_transfer_created: ['Stock transfer created', '已创建库存调拨'], stock_transfer_posted: ['Stock transfer posted', '库存调拨已过账'],
   cycle_count_created: ['Cycle count created', '已创建循环盘点'], cycle_count_posted: ['Cycle count posted', '循环盘点已过账'],
   create_sales_order_draft: ['Sales order draft created', '销售订单草稿已创建'], revise_sales_order_draft: ['Sales order draft revised', '销售订单草稿已修改'],

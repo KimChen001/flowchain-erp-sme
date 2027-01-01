@@ -48,6 +48,9 @@ test('document events read in both languages with their numbers and reasons', ()
   assert.equal(auditSummaryText({ summary: 'Receiving GRN-202611-0004 posted to inventory.' }, 'en-US'), 'Receipt GRN-202611-0004 posted to inventory.')
   assert.equal(auditSummaryText({ summary: 'Receiving GRN-202611-0004 posted to inventory.' }, 'zh-CN'), '收货单 GRN-202611-0004 已过账入库。')
   assert.equal(auditSummaryText({ summary: 'Created purchase request PR-202611-0003.' }, 'zh-CN'), '已创建采购申请 PR-202611-0003。')
+  const counted = { action: 'stock_count_changed', summary: 'Count of BOLT M8 changed from 120 to 115.5 by ADJ-202701-0001.' }
+  assert.equal(auditSummaryText(counted, 'en-US'), counted.summary)
+  assert.equal(auditSummaryText(counted, 'zh-CN'), 'BOLT M8 的数量由 120 改为 115.5，见 ADJ-202701-0001。')
   assert.equal(auditSummaryText({ action: 'purchase_order_approve', summary: 'approve purchase order PO-202611-0001.' }, 'en-US'), 'Approved purchase order PO-202611-0001.')
   assert.equal(auditSummaryText({ action: 'purchase_order_issue', summary: 'issue purchase order PO-202611-0001.' }, 'zh-CN'), '已下达采购订单 PO-202611-0001。')
   const imported = { action: 'purchase_order_imported', summary: 'Purchase order PO-202611-0001 imported as an open order; its earlier number is 4500 A/12.' }

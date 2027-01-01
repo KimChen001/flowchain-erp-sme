@@ -846,6 +846,125 @@ if (!realPostgres) {
     );
   });
 
+  // "Change count" on an item's page: the counted quantity of one stock
+  // record, typed as it was counted.
+  const stockOf = async (id) => {
+    const row = await prisma.inventoryBalance.findUnique({ where: { id } });
+    return [row.onHandQuantity, row.reservedQuantity, row.availableQuantity].map(String);
+  };
+  const refusedWith = (code) => (error) => error.code === code;
+
+  test("a changed count posts an adjustment for the difference at once, once, and is undone like one", async () => {
+    const ids = await seed(),
+      service = createInventoryOperationsCommandService({ prisma, env }),
+      manager = identity(ids.tenantId, ids.managerId);
+    const change = { balanceId: ids.balanceA, expectedOnHand: "10.0000", countedQuantity: "7.5", reasonCode: "damage", idempotencyKey: "count-1" };
+    const saved = await service.changeStockCount(change, manager);
+    assert.deepEqual([saved.posted, saved.onHandBefore, saved.countedQuantity], [true, "10.0000", "7.5000"]);
+    assert.deepEqual(await stockOf(ids.balanceA), ["7.5", "2", "5.5"]);
+    assert.deepEqual(await stockOf(ids.balanceB), ["5", "0", "5"]);
+
+    const document = await prisma.inventoryAdjustmentDocument.findUnique({ where: { id: saved.entityId }, include: { lines: true } });
+    assert.deepEqual([document.adjustmentNumber, document.reasonCode, document.postingStatus], [saved.adjustmentNumber, "damage", "posted"]);
+    assert.deepEqual(document.lines.map((line) => String(line.adjustmentQuantity)), ["-2.5"]);
+    const movements = await prisma.inventoryMovement.findMany({ where: { tenantId: ids.tenantId } });
+    assert.deepEqual(movements.map((movement) => [String(movement.adjustmentQty), String(movement.quantityOut)]), [["-2.5", "2.5"]]);
+    const history = await prisma.auditLog.findMany({ where: { tenantId: ids.tenantId, entityId: saved.entityId } });
+    const line = history.find((entry) => entry.action === "stock_count_changed");
+    assert.equal(line.summary, `Count of ${ids.sku} changed from 10 to 7.5 by ${saved.adjustmentNumber}.`);
+    assert.equal(line.actorId, ids.managerId);
+
+    // Sent again after a lost answer: the same change, made once.
+    const again = await service.changeStockCount(change, manager);
+    assert.equal(again.entityId, saved.entityId);
+    assert.deepEqual(await stockOf(ids.balanceA), ["7.5", "2", "5.5"]);
+    assert.equal(await prisma.inventoryAdjustmentDocument.count({ where: { tenantId: ids.tenantId } }), 1);
+
+    await service.reverseAdjustment(saved.entityId, { expectedAdjustmentVersion: document.version, idempotencyKey: "count-undo", reason: "Counted the wrong shelf" }, manager);
+    assert.deepEqual(await stockOf(ids.balanceA), ["10", "2", "8"]);
+  });
+
+  test("someone who may not post leaves the count for someone who may", async () => {
+    const ids = await seed(),
+      service = createInventoryOperationsCommandService({ prisma, env }),
+      read = createInventoryOperationsReadService({ prisma, capabilities }),
+      specialist = identity(ids.tenantId, ids.specialistId, "business-specialist"),
+      manager = identity(ids.tenantId, ids.managerId);
+    assert.equal((await read.stockCounts({ sku: ids.sku }, specialist)).posts, false);
+    const asked = await service.changeStockCount(
+      { balanceId: ids.balanceA, expectedOnHand: "10", countedQuantity: "12", reasonCode: "found_stock", idempotencyKey: "count-ask" },
+      specialist,
+    );
+    assert.equal(asked.posted, false);
+    assert.deepEqual(await stockOf(ids.balanceA), ["10", "2", "8"]);
+    assert.equal(await prisma.inventoryMovement.count({ where: { tenantId: ids.tenantId } }), 0);
+
+    // The item page names it, and the same difference is not taken twice.
+    const seen = await read.stockCounts({ sku: ids.sku }, manager);
+    assert.equal(seen.posts, true);
+    assert.deepEqual(seen.records.map((row) => [row.id, row.waiting?.adjustmentNumber ?? null]), [[ids.balanceA, asked.adjustmentNumber], [ids.balanceB, null]]);
+    await assert.rejects(
+      service.changeStockCount({ balanceId: ids.balanceA, expectedOnHand: "10", countedQuantity: "12", reasonCode: "found_stock", idempotencyKey: "count-twice" }, manager),
+      refusedWith("STOCK_COUNT_WAITING"),
+    );
+    const draft = await prisma.inventoryAdjustmentDocument.findUnique({ where: { id: asked.entityId } });
+    const ready = draft.workflowStatus === "ready"
+      ? { adjustment: draft }
+      : await service.readyAdjustment(asked.entityId, { expectedAdjustmentVersion: draft.version, idempotencyKey: "count-ready" }, manager);
+    await service.postAdjustment(asked.entityId, { expectedAdjustmentVersion: ready.adjustment.version, idempotencyKey: "count-post" }, manager);
+    assert.deepEqual(await stockOf(ids.balanceA), ["12", "2", "10"]);
+    assert.equal((await read.stockCounts({ sku: ids.sku }, manager)).records[0].waiting, null);
+  });
+
+  test("a count is refused when it would be wrong, and then nothing is saved", async () => {
+    const ids = await seed(),
+      other = await seed(),
+      service = createInventoryOperationsCommandService({ prisma, env }),
+      read = createInventoryOperationsReadService({ prisma, capabilities }),
+      manager = identity(ids.tenantId, ids.managerId),
+      viewer = identity(ids.tenantId, ids.viewerId, "viewer");
+    const base = { balanceId: ids.balanceA, expectedOnHand: "10", countedQuantity: "9", reasonCode: "shrinkage" };
+    const cases = [
+      ["STOCK_COUNT_STOCK_MOVED", { expectedOnHand: "11" }],
+      ["STOCK_COUNT_STOCK_MOVED", { expectedOnHand: undefined }],
+      ["STOCK_COUNT_SAME", { countedQuantity: "10.0" }],
+      ["STOCK_COUNT_BELOW_RESERVED", { countedQuantity: "1.5" }],
+      ["STOCK_COUNT_INVALID", { countedQuantity: "-1" }],
+      ["STOCK_COUNT_INVALID", { countedQuantity: "" }],
+      ["STOCK_COUNT_NOT_FOUND", { balanceId: other.balanceA }],
+      ["STOCK_COUNT_NOT_FOUND", { balanceId: "no-such-record" }],
+    ];
+    for (const [index, [code, change]] of cases.entries())
+      await assert.rejects(service.changeStockCount({ ...base, ...change, idempotencyKey: `count-no-${index}` }, manager), refusedWith(code), `${code} ${JSON.stringify(change)}`);
+    await assert.rejects(service.changeStockCount({ ...base, reasonCode: "because", idempotencyKey: "count-no-reason" }, manager));
+    await assert.rejects(service.changeStockCount({ ...base, idempotencyKey: "count-viewer" }, viewer), refusedWith("AUTHORIZATION_PERMISSION_DENIED"));
+    await assert.rejects(read.stockCounts({ sku: ids.sku }, viewer), (error) => error.status === 403);
+
+    // A warehouse the person only reads.
+    await prisma.userWarehouseScope.updateMany({ where: { tenantId: ids.tenantId, userId: ids.managerId, warehouseId: ids.warehouseB }, data: { accessLevel: "read" } });
+    await assert.rejects(service.changeStockCount({ ...base, balanceId: ids.balanceB, expectedOnHand: "5", countedQuantity: "4", idempotencyKey: "count-read-only" }, manager));
+    assert.deepEqual((await read.stockCounts({ sku: ids.sku }, manager)).records.map((row) => row.canOperate), [true, false]);
+
+    assert.deepEqual(await stockOf(ids.balanceA), ["10", "2", "8"]);
+    assert.deepEqual(await stockOf(ids.balanceB), ["5", "0", "5"]);
+    assert.equal(await prisma.inventoryAdjustmentDocument.count({ where: { tenantId: ids.tenantId } }), 0);
+  });
+
+  test("two people who count the same stock at once: one is recorded, the other is told it moved", async () => {
+    const ids = await seed(),
+      service = createInventoryOperationsCommandService({ prisma, env }),
+      manager = identity(ids.tenantId, ids.managerId);
+    const outcomes = await Promise.allSettled(
+      ["8", "6"].map((countedQuantity) =>
+        service.changeStockCount({ balanceId: ids.balanceA, expectedOnHand: "10", countedQuantity, reasonCode: "shrinkage", idempotencyKey: `count-at-once-${countedQuantity}` }, manager),
+      ),
+    );
+    const made = outcomes.filter((outcome) => outcome.status === "fulfilled");
+    assert.equal(made.length, 1);
+    assert.equal(outcomes.find((outcome) => outcome.status === "rejected").reason.code, "STOCK_COUNT_STOCK_MOVED");
+    assert.equal(Number((await stockOf(ids.balanceA))[0]), Number(made[0].value.countedQuantity));
+  });
+
   test("governed adjustment posts, enforces roles and reserved inventory, then reverses", async () => {
     const ids = await seed(),
       service = createInventoryOperationsCommandService({ prisma, env });

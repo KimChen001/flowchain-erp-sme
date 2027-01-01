@@ -420,7 +420,7 @@ export default function ItemMasterWorkbench({
         </p>}
       </Card>
       {/* Its stock per warehouse, latest movements and orders still to ship. */}
-      <ItemStockAndOrders itemId={selected.itemId} sku={selected.sku} baseUnit={selected.baseUnit} />
+      <ItemStockAndOrders itemId={selected.itemId} sku={selected.sku} baseUnit={selected.baseUnit} itemName={selected.itemName} />
       </div>
     );
   // Laid out like the other list pages (purchase orders, sales orders):

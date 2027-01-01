@@ -4,6 +4,7 @@ import {
   inventoryOperationDecimalString as fixed,
   inventoryOperationDecimalUnits as units,
 } from "./inventory-operations-policy.mjs";
+import { mayPostAdjustments, waitingAdjustments } from "./inventory-operations-command-service.mjs";
 
 const text = (value) => String(value ?? "").trim();
 const iso = (value) => (value ? new Date(value).toISOString() : null);
@@ -846,6 +847,35 @@ export function createInventoryOperationsReadService({
     };
   }
 
+  // An item's stock records as the count of each can be changed: what is
+  // recorded now, and the adjustment that waits for one already.
+  async function stockCounts(query, context) {
+    const actor = await resolveProvisionedActor(
+      prisma,
+      context?.identity || context,
+    );
+    if (!permission(actor, "inventory.adjustment.create"))
+      throw new InventoryOperationsReadError("PERMISSION_DENIED", "Your role cannot change stock.", 403);
+    const rows = await prisma.inventoryBalance.findMany({
+      where: { tenantId: actor.tenantId, sku: text(query.sku), ...scopeWhere(actor) },
+      orderBy: [{ warehouseId: "asc" }, { locationKey: "asc" }],
+    });
+    const waiting = await waitingAdjustments(prisma, actor.tenantId, rows.map((row) => row.id));
+    return {
+      posts: mayPostAdjustments(actor),
+      records: rows.map((row) => ({
+        id: row.id,
+        warehouseId: row.warehouseId,
+        location: row.location || "",
+        onHandQuantity: fixed(units(row.onHandQuantity)),
+        reservedQuantity: fixed(units(row.reservedQuantity)),
+        unit: row.unit,
+        canOperate: Boolean(canOperate(actor, row.warehouseId)),
+        waiting: waiting.get(row.id) || null,
+      })),
+    };
+  }
+
   async function adjustmentWorkbench(id, context) {
     const actor = await resolveProvisionedActor(
       prisma,
@@ -1025,6 +1055,7 @@ export function createInventoryOperationsReadService({
     listCountSessions,
     countWorkbench,
     listAdjustments,
+    stockCounts,
     adjustmentWorkbench,
   };
 }
