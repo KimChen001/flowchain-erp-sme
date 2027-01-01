@@ -17,6 +17,7 @@ import { useWarehouseNames } from "../../lib/useWarehouseNames";
 import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
+import { usePostOnArrival } from "../../components/navigation/postOnArrival";
 import { statusCodeLabel } from "../../i18n/statusLabels";
 import { RecordBillAction, useMayRecordBill } from "../../components/business/BillingEntryActions";
 import { ReturnAction } from "../../components/business/ReturnAction";
@@ -39,7 +40,7 @@ type Detail = {
   lines: Array<{ id: string; poLineId: string; sku: string; itemName: string; orderedQuantity: string; previouslyReceivedQuantity: string; documentAcceptedQuantity: string; currentlyAppliedQuantity: string; acceptedQuantity: string; rejectedQuantity: string; rejectionReason?: string | null; remainingReceivableQuantity: string; unit?: string; warehouse?: { id?: string; name?: string; code?: string } | null; location?: string; lotSerialCapability: { postingAvailable: boolean; message: string } }>;
   postingSummary: { acceptedQuantity: string; rejectedQuantity: string; lineCount: number };
   capabilities: { posting?: Capability; reversal?: Capability };
-  availableActions: { canEditDraft?: boolean; canSubmit?: boolean; canCancel?: boolean; canPost: boolean; canReverse: boolean; canViewReversal: boolean; canRecordInvoice?: boolean; primaryAction: "post" | "reverse" | "view_reversal" | null; blockingReasonCodes: string[] };
+  availableActions: { canEditDraft?: boolean; canSubmit?: boolean; canPostDraft?: boolean; canCancel?: boolean; canPost: boolean; canReverse: boolean; canViewReversal: boolean; canRecordInvoice?: boolean; primaryAction: "post" | "reverse" | "view_reversal" | null; blockingReasonCodes: string[] };
   limitations: string[];
 };
 type Preview = { operation: "post" | "reverse"; allowed: boolean; blockingIssues: Array<{ code: string; message: string }>; warnings: Array<{ code: string; message: string }>; inventoryImpacts: Array<Record<string, string>>; purchaseOrderImpacts: Array<Record<string, string>>; statusImpact: Record<string, string>; factsToCreate: { inventoryMovementCount: number; auditEventCount: number; commandExecutionCount: number }; limitations: string[] };
@@ -57,6 +58,7 @@ const DRAFT_COPY: Record<string, Pair> = {
   submitting: ["Submitting…", "正在提交…"],
   submitFailed: ["The receipt could not be submitted.", "收货单提交失败。"],
   draftNote: ["This receipt is a draft. Submit it to post it to inventory.", "该收货单为草稿，提交后方可过账入库。"],
+  draftPostNote: ["This receipt is a draft. Post it to add the accepted quantity to stock.", "该收货单为草稿。过账后，合格数量才会计入库存。"],
   // Submitted, not yet posted: the next step is Post receipt, first among the actions.
   readyNote: ["Submitted, not posted yet. Post the receipt to add the accepted quantity to stock.", "已提交，尚未过账。过账后，合格数量才会计入库存。"],
   cancelReceipt: ["Cancel receipt", "取消收货单"],
@@ -257,7 +259,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   const operation = detail?.availableActions.primaryAction === "reverse" ? "reverse" : "post";
   const capability = operation === "post" ? detail?.capabilities.posting : detail?.capabilities.reversal;
   const reversalBlocked = preview?.operation === "reverse" && !preview.allowed;
-  const canOfferAction = detail?.availableActions.primaryAction === "post" || detail?.availableActions.primaryAction === "reverse";
+  const canOfferAction = Boolean(detail?.availableActions.canPostDraft) || detail?.availableActions.primaryAction === "post" || detail?.availableActions.primaryAction === "reverse";
 
   async function submitDraft() {
     if (!detail) return;
@@ -296,18 +298,28 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
     } finally { setSaving(false); }
   }
 
+  // A draft is posted with one button by whoever may do both steps: it is
+  // submitted when the posting is confirmed, so Cancel leaves it a draft.
+  const postsDraft = Boolean(detail?.availableActions.canPostDraft);
   async function openPreview(nextOperation: "post" | "reverse") {
     setError(""); setReason(""); setActionKey(newKey());
-    try { setPreview(await apiJson<Preview>(`/api/procurement/receiving/${encodeURIComponent(docId)}/impact-preview?operation=${nextOperation}`)); }
+    try { setPreview(await apiJson<Preview>(`/api/procurement/receiving/${encodeURIComponent(docId)}/impact-preview?operation=${nextOperation}${nextOperation === "post" && postsDraft ? "&fromDraft=true" : ""}`)); }
     catch (nextError) { setError(errorMessage(nextError, language, ["The posting review could not be opened.", "无法打开过账复核。"])); setErrorCode(procurementErrorCode(nextError)); }
   }
 
   async function confirm() {
     if (!detail || !preview || !actionKey || (preview.operation === "reverse" && !reason.trim())) return;
     setSaving(true); setError("");
+    let expectedVersion = detail.receivingDocument.version;
+    let submittedNow = false;
     try {
+      if (preview.operation === "post" && postsDraft) {
+        const submitted = await apiJson<{ receivingDocument: { version: number } }>(`/api/procurement/receiving/${encodeURIComponent(docId)}/submit`, { method: "POST", body: JSON.stringify({ idempotencyKey: newKey(), expectedVersion }) });
+        expectedVersion = submitted.receivingDocument.version;
+        submittedNow = true;
+      }
       await apiJson(`/api/procurement/receiving/${encodeURIComponent(docId)}/${preview.operation}`, {
-        method: "POST", body: JSON.stringify(preview.operation === "post" ? { idempotencyKey: actionKey, expectedVersion: detail.receivingDocument.version } : { idempotencyKey: actionKey, reason: reason.trim() }),
+        method: "POST", body: JSON.stringify(preview.operation === "post" ? { idempotencyKey: actionKey, expectedVersion } : { idempotencyKey: actionKey, reason: reason.trim() }),
       });
       const done = preview.operation;
       setPreview(null);
@@ -318,11 +330,14 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
       if (done === "post" && next && restToReceive(next)) toast.success(message, { action: { label: draftCopy("receiveRest"), onClick: () => navigate(receiveRestPath(next)) } });
       else toast.success(message);
     } catch (nextError) {
+      // The page is read again first: reading it clears the message.
+      if (submittedNow || (nextError instanceof ApiError && nextError.status === 409)) { setPreview(null); await refresh(); }
       setError(errorMessage(nextError, language, ["The receiving action could not be completed.", "收货操作未完成。"]));
       setErrorCode(procurementErrorCode(nextError));
-      if (nextError instanceof ApiError && nextError.status === 409) { setPreview(null); await refresh(); }
     } finally { setSaving(false); }
   }
+  // "Save and post" on the form brings the person here to look and confirm.
+  usePostOnArrival(Boolean(detail && (postsDraft || detail.availableActions.primaryAction === "post")), () => void openPreview("post"));
 
   if (loading) return <LoadingRecord back={<BackToListLink list="receiving" />} label={say("Loading receipt…", "正在读取收货单…")} testId="receiving-loading" />;
   if (!detail) return <div className="space-y-3"><BackToListLink list="receiving" /><Card className="py-16 text-center" data-testid="receiving-error" title={errorCode}><div className="text-sm font-semibold" style={{ color: A.label }}>{error || say("This receipt is unavailable.", "该收货单暂时无法查看。")}</div><RetryButton onClick={() => void refresh()} label={say("Retry", "重试")} /></Card></div>;
@@ -521,7 +536,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   const canRecordInvoice = mayRecordBill && detail.availableActions.canRecordInvoice;
   const hasButton = Boolean(detail.availableActions.canSubmit || detail.availableActions.canEditDraft || (operation === "post" && canOfferAction) || rest || canRecordInvoice);
   const buttons = <>
-    {detail.availableActions.canSubmit && <button data-testid="receiving-submit-draft" disabled={saving} onClick={() => void submitDraft()} className={HEADER_BUTTON.primary}>{saving ? draftCopy("submitting") : draftCopy("submitDraft")}</button>}
+    {detail.availableActions.canSubmit && !postsDraft && <button data-testid="receiving-submit-draft" disabled={saving} onClick={() => void submitDraft()} className={HEADER_BUTTON.primary}>{saving ? draftCopy("submitting") : draftCopy("submitDraft")}</button>}
     {operation === "post" && actionButton}
     {detail.availableActions.canEditDraft && <a data-testid="receiving-edit-draft" href={`/app/procurement/receiving/${encodeURIComponent(docId)}/edit`} className={HEADER_BUTTON.secondary}>{draftCopy("editDraft")}</a>}
     {rest && <button type="button" data-testid="receiving-receive-rest" onClick={() => navigate(receiveRestPath(detail))} className={HEADER_BUTTON.primary}>{draftCopy("receiveRest")}</button>}
@@ -532,6 +547,8 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
   // is no button; cancelling or reversing the receipt comes last, in red.
   const menu = <RowMenu label={say("More", "更多")} testId="receiving-more">
     <button data-testid="receiving-print-sheet" aria-label={say(`Print receive sheet ${grn.documentNumber}`, `打印入库单 ${grn.documentNumber}`)} onClick={() => setPrinting(true)} className={rowMenuItemClass}><Printer size={13} />{say("Print receive sheet", "打印入库单")}</button>
+    {/* Someone else may post it: then it is only submitted. */}
+    {postsDraft && detail.availableActions.canSubmit && <button data-testid="receiving-submit-draft" disabled={saving} onClick={() => void submitDraft()} className={rowMenuItemClass}>{draftCopy("submitDraft")}</button>}
     {detail.availableActions.canViewReversal && <button onClick={() => { const link = links.find((item) => item.label === 'Reversal'); if (link?.enabled) onNavigate?.(link.targetRouteId, { entityType: link.targetType, entityId: link.targetId || receivingDocumentId }, { source: 'receiving-smart-link' }); }} className={rowMenuItemClass}>{say("View reversal", "查看冲销")}</button>}
     {grn.postingStatus === 'posted' && <ReturnAction receiptId={grn.id} />}
     {detail.availableActions.canCancel && <button data-testid="receiving-cancel" disabled={saving} onClick={() => void cancelReceipt()} className={`${rowMenuItemClass} text-red-700`}>{draftCopy("cancelReceipt")}</button>}
@@ -544,7 +561,7 @@ export default function ReceivingPostingWorkbench({ receivingDocumentId, onNavig
       <div className="flex flex-wrap items-center gap-2"><h1 className="fc-page-title">{grn.documentNumber}</h1><StatusChip label={statusText(headerStatus)} tone={statusToneOf(headerStatus)} testId="receipt-status" />{!hasButton && menu && <span className="ml-auto">{menu}</span>}</div>
       <p className="mt-1 text-xs" style={{ color: A.sub }}>{grn.supplier?.name || say("Unknown supplier", "未知供应商")} · <span className="inline-block">{say("Purchase order", "采购订单")} <a className="whitespace-nowrap font-semibold text-blue-600 hover:underline" href={`/app/procurement/orders/${encodeURIComponent(detail.purchaseOrder.id)}`}><DocumentNumber type="purchase_order" id={detail.purchaseOrder.id} number={detail.purchaseOrder.number} /></a>{detail.purchaseOrder.fulfillmentStatus !== "not_received" && <span className="whitespace-nowrap" data-testid="receipt-order-fulfillment"> · {statusText(detail.purchaseOrder.fulfillmentStatus)}</span>}</span></p>
       {hasButton && <div className="fc-record-actions mt-3 flex flex-wrap items-center gap-2" data-testid="receiving-actions">{buttons}{menu}</div>}
-      {detail.availableActions.canSubmit && <p className={NOTE}>{draftCopy("draftNote")}</p>}
+      {detail.availableActions.canSubmit && <p className={NOTE}>{draftCopy(postsDraft ? "draftPostNote" : "draftNote")}</p>}
       {operation === "post" && canOfferAction && capability?.enabled && !detail.availableActions.canSubmit && <p className={NOTE} data-testid="receiving-ready-note">{draftCopy("readyNote")}</p>}
       {grn.importedHistory && <p className={NOTE} data-testid="receiving-imported-note">{say("Imported with its purchase order: received before this workspace started, so it adds nothing to stock.", "随采购订单导入：这批货在启用本工作区之前已收，不增加库存。")}</p>}
       {!capability?.enabled && <p className={NOTE}>{say("Read-only. Receipt posting is turned off for this workspace; an administrator can turn it on.", "只读。当前工作区未开启收货过账，可由管理员开启。")}</p>}

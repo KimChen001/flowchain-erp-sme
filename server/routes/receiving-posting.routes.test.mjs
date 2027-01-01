@@ -49,6 +49,10 @@ test('database workbench GET routes use server identity and preview remains a re
   await handleReceivingRoute(preview.ctx)
   assert.equal(preview.response.status, 200)
   assert.deepEqual(captured.input, { receivingDocumentId: 'GRN-1', operation: 'post' })
+  // "Save and post" asks what posting a draft would do, before it is submitted.
+  const fromDraft = route({ method: 'GET', path: '/api/procurement/receiving/GRN-1/impact-preview?operation=post&fromDraft=true', queryService })
+  await handleReceivingRoute(fromDraft.ctx)
+  assert.deepEqual(captured.input, { receivingDocumentId: 'GRN-1', operation: 'post', fromDraft: true })
   const reconciliation = route({ method: 'GET', path: '/api/procurement/receiving/GRN-1/reconciliation', queryService })
   await handleReceivingRoute(reconciliation.ctx)
   assert.equal(reconciliation.response.status, 200)

@@ -42,8 +42,10 @@ test('a receipt line asks for what it needs: the reason only once something is r
   assert.doesNotMatch(form, /acceptedHint|locationStocked/)
 })
 
-test('the form says Save and submit: submitting does not post', () => {
+test('the form says Save and submit: submitting does not post; whoever may post saves and posts', () => {
   assert.match(form, /saveSubmit: \["Save and submit", "保存并提交"\]/)
+  assert.match(form, /savePost: \["Save and post", "保存并过账"\]/)
+  assert.match(form, /submit=\{mayPost\s*\? \{ label: tr\("savePost"\)[^\n]*\n\s*: \{ label: tr\("saveSubmit"\)/)
   assert.doesNotMatch(form, /Save and submit for posting|保存并提交过账/)
 })
 

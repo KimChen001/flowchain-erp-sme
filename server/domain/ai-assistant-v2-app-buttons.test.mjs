@@ -73,6 +73,11 @@ test('the prompt lists every button with both labels, and each label is on the s
   }
 })
 
+test('plain labels the prompt leaves out are still known, and the receiving form names its two ways to go on', () => {
+  assert.deepEqual(unknownAppButtons('Click **Save draft**, then on Today click **Not needed** or **Reopen**. 点击“以后再说”。'), [])
+  assert.match(assistantAppButtonsLine(), /the receiving form: Save and post \/ 保存并过账, Save and submit \/ 保存并提交;/)
+})
+
 // Answers said "click Close PO" for a button that is not on the page until its
 // three dots are opened.
 test('the buttons in the ⋯ menu of an order are told apart, and naming the menu is no unknown button', () => {

@@ -10,6 +10,8 @@ import { Reveal } from "../../components/motion/Motion";
 import { useI18n } from "../../i18n/I18n";
 import { ApiError, apiJson } from "../../lib/api-client";
 import { createSecureClientMutationId } from "../../lib/client-id";
+import { usePermissionSet } from "../../lib/usePermissionSet";
+import { POST_ON_ARRIVAL } from "../../components/navigation/postOnArrival";
 import { dateTimeInputInTimeZone, dateTimeInputToIso } from "../../lib/format";
 import { receivingApi, type ReceivableLine, type ReceivablePurchaseOrder, type ReceiptInput, type ReceivingWarehouse } from "./receivingApi";
 import { PrefillSourceChip } from "../../components/prefill/PrefillSource";
@@ -53,6 +55,8 @@ const COPY: Record<string, [string, string]> = {
   saveDraft: ["Save draft", "保存草稿"],
   // Submitting does not post: the receipt page then offers Post receipt.
   saveSubmit: ["Save and submit", "保存并提交"],
+  // For whoever may also post: the receipt page opens with what posting changes, and asks.
+  savePost: ["Save and post", "保存并过账"],
   // After saving, with the receipt's number ({doc}).
   doneSubmit: ["Submitted {doc}", "已提交 {doc}"],
   doneDraft: ["Saved draft {doc}", "已保存草稿 {doc}"],
@@ -138,7 +142,8 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
   const [serverError, setServerError] = useState("");
   // The failed request's code, in the message's tooltip for support.
   const [serverErrorCode, setServerErrorCode] = useState<string | undefined>();
-  const [saving, setSaving] = useState<"" | "draft" | "submit">("");
+  const [saving, setSaving] = useState<"" | "draft" | "submit" | "post">("");
+  const mayPost = Boolean(usePermissionSet()?.has("receiving.post"));
   // One key per form: a resend after a lost response replays the same receipt.
   const [createKey] = useState(() => createSecureClientMutationId("receipt"));
   // What a new receipt was prefilled with, and from where (docs/ai-prefill-autocomplete-design.md, J4).
@@ -256,7 +261,7 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
     return byCode[error.code || ""] || `${tr("failed")} ${procurementErrorText(error, language, ["Try again in a moment.", "请稍后重试。"])}`;
   };
 
-  async function save(submit: boolean) {
+  async function save(then: "draft" | "submit" | "post") {
     setChecked(true);
     if (validation.count || !po) {
       focusFirstInvalid(formRef.current);
@@ -275,7 +280,7 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
         location: lines[line.id].location.trim(),
       })),
     };
-    setSaving(submit ? "submit" : "draft");
+    setSaving(then);
     try {
       const id = draft?.id || createdId;
       // A new receipt says which prefilled values were kept: codes only.
@@ -297,10 +302,11 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
         : await receivingApi.create(po.id, suggestionTrail ? { ...input, suggestionTrail } : input, createKey);
       setCreatedId(saved.entityId);
       setDraft({ ...(draft || { warehouse: null, arrivedAt: null }), ...saved.receivingDocument });
-      if (submit) await receivingApi.submit(saved.entityId, saved.receivingDocument.version, createSecureClientMutationId("receipt-submit"));
+      if (then === "submit") await receivingApi.submit(saved.entityId, saved.receivingDocument.version, createSecureClientMutationId("receipt-submit"));
       // "Submitted GRN-…" / "Saved draft GRN-…": the number the receipt now has.
-      toast.success(tr(submit ? "doneSubmit" : "doneDraft").replace("{doc}", saved.receivingDocument.documentNumber || saved.entityId));
-      navigate(`/app/procurement/receiving/${encodeURIComponent(saved.entityId)}`);
+      if (then !== "post") toast.success(tr(then === "submit" ? "doneSubmit" : "doneDraft").replace("{doc}", saved.receivingDocument.documentNumber || saved.entityId));
+      // It stays a draft until the posting is confirmed there, so Cancel leaves it open to edit.
+      navigate(`/app/procurement/receiving/${encodeURIComponent(saved.entityId)}`, then === "post" ? POST_ON_ARRIVAL : undefined);
     } catch (error) {
       setServerError(serverMessage(error));
       setServerErrorCode(procurementErrorCode(error));
@@ -499,8 +505,10 @@ function ReceivingFormBody({ mode, purchaseOrderId = "", receiptId = "" }: Recei
 
       <FormActionBar
         onCancel={() => navigate(-1)}
-        draft={{ label: tr("saveDraft"), onClick: () => { setServerError(""); void save(false); }, busy: saving === "draft", disabled: !po.receivable, testId: "receiving-form-save" }}
-        submit={{ label: tr("saveSubmit"), onClick: () => { setServerError(""); void save(true); }, busy: saving === "submit", disabled: !po.receivable, testId: "receiving-form-submit" }}
+        draft={{ label: tr("saveDraft"), onClick: () => { setServerError(""); void save("draft"); }, busy: saving === "draft", disabled: !po.receivable, testId: "receiving-form-save" }}
+        submit={mayPost
+          ? { label: tr("savePost"), onClick: () => { setServerError(""); void save("post"); }, busy: saving === "post", disabled: !po.receivable, testId: "receiving-form-post" }
+          : { label: tr("saveSubmit"), onClick: () => { setServerError(""); void save("submit"); }, busy: saving === "submit", disabled: !po.receivable, testId: "receiving-form-submit" }}
         message={message}
         messageTestId="receiving-form-errors"
       />

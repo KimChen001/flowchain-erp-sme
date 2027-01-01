@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import { useDetailCrumb } from "../../components/navigation/detailCrumb";
 import { useRouteAvailability } from "../../app/routeAvailability";
 import { ReturnAction, useMayReturn } from "../../components/business/ReturnAction";
+import { POST_ON_ARRIVAL, usePostOnArrival } from "../../components/navigation/postOnArrival";
 import { useReturnQuery } from "../../components/navigation/returnTo";
 import { BackToListLink } from "../procurement/BackToListLink";
 import { usePermissionSet } from "../../lib/usePermissionSet";
@@ -1648,6 +1649,8 @@ function OrderEntry() {
 function OrderDetail({ id }: { id: string }) {
   const navigate = useNavigate(),
     mayInvoice = useMayInvoice(),
+    // Whoever may post a shipment creates and posts it in one go.
+    mayPostShipment = Boolean(usePermissionSet()?.has("shipment.post")),
     back = useReturnQuery();
   // A shipment opened from here goes back to this order.
   const shipmentPath = (shipmentId: string) => `/app/sales/shipments/${encodeURIComponent(shipmentId)}${back()}`;
@@ -1733,6 +1736,12 @@ function OrderDetail({ id }: { id: string }) {
         row.id === selectedReservationId &&
         row.allocatableQuantity !== "0.0000",
     );
+  // The lines with something still to reserve or to ship; one whose figure
+  // this person may not read stays.
+  const linesToDo = (forIntent: string) => (data?.lines || []).filter((line) => {
+    const left = forIntent === "shipment" ? line.remainingToFulfill : line.remainingToReserve;
+    return left == null || hasQuantity(left);
+  });
   function start(next: string) {
     setIntent(next);
     setCreatedShipmentNumber("");
@@ -1758,9 +1767,10 @@ function OrderDetail({ id }: { id: string }) {
         .then(setEditEntry)
         .catch((e) => setError(message(e)));
     }
-    // With only one order line, or one reservation to release, it is chosen.
-    if ((next === "reserve" || next === "shipment") && data?.lines.length === 1)
-      chooseLine(data.lines[0].id, next);
+    // With only one line left to do, or one reservation to release, it is chosen.
+    const left = linesToDo(next);
+    if ((next === "reserve" || next === "shipment") && left.length === 1)
+      chooseLine(left[0].id, next);
     if (next === "release" && data) {
       const open = data.reservations.filter((row) => hasQuantity(row.allocatableQuantity));
       if (open.length === 1) chooseReservation(open[0].id);
@@ -2005,8 +2015,9 @@ function OrderDetail({ id }: { id: string }) {
     refused = live.current && live.preview?.allowed === false,
     dialogError = error || (live.problem ? message(live.problem) : "");
   // One click: the server is asked what will happen unless it has just said so,
-  // and the action runs when it allows it.
-  async function execute() {
+  // and the action runs when it allows it. A shipment to post at once opens on
+  // its own page with what the posting changes.
+  async function execute(postNext = false) {
     if (!data || inFlight.current) return;
     const issue = dialogIssues();
     setFieldIssue(issue);
@@ -2028,13 +2039,19 @@ function OrderDetail({ id }: { id: string }) {
         idempotencyKey: intentKey,
         expectedOrderVersion: data.order.version,
       };
-      const result = await apiJson<{ shipment?: { shipmentNumber?: string } }>(
+      const result = await apiJson<{ shipment?: { id?: string; shipmentNumber?: string } }>(
         `/api/sales/orders/${encodeURIComponent(id)}/${asking.save}`,
         {
           method: "POST",
           body: JSON.stringify(body),
         },
       );
+      if (postNext && result?.shipment?.id) {
+        // What was chosen here is saved: the window closes, so leaving asks nothing.
+        setIntent("");
+        navigate(shipmentPath(result.shipment.id), POST_ON_ARRIVAL);
+        return;
+      }
       const shipmentNumber = asking.save === "shipments" ? result?.shipment?.shipmentNumber || "" : "";
       setCreatedShipmentNumber(shipmentNumber);
       const sku = dialogLine()?.sku || "";
@@ -2084,7 +2101,7 @@ function OrderDetail({ id }: { id: string }) {
     canReserve: Boolean(data.availableActions.canReserve) && openToReserve && !shippedInFull,
     canHold: Boolean(data.availableActions.canHold) && !shippedInFull,
   };
-  const lineOptions = data.lines,
+  const lineOptions = linesToDo(intent),
     reservationOptions = data.reservations.filter(
       (row) =>
         (!selectedLineId || row.salesOrderLineId === selectedLineId) &&
@@ -2863,12 +2880,18 @@ function OrderDetail({ id }: { id: string }) {
                   {say("Cancel", "取消")}
                 </Button>
                 <Button
+                  tone={intent === "ship_all" && mayPostShipment ? "secondary" : undefined}
                   testId={intent === "ship_all" ? "confirm-ship-all" : "confirm-reserve-all"}
                   disabled={refused || saving}
                   onClick={() => void execute()}
                 >
                   {saving ? copy("处理中…") : intent === "ship_all" ? say("Create shipment", "创建发货单") : say("Reserve", "确认预留")}
                 </Button>
+                {intent === "ship_all" && mayPostShipment && (
+                  <Button testId="confirm-ship-all-post" disabled={refused || saving} onClick={() => void execute(true)}>
+                    {say("Create and post", "创建并过账")}
+                  </Button>
+                )}
               </ModalFooter>
             </div>
           ) : intent === "edit" ? (
@@ -3034,6 +3057,7 @@ function OrderDetail({ id }: { id: string }) {
                   {say("Cancel", "取消")}
                 </Button>
                 <Button
+                  tone={intent === "shipment" && mayPostShipment ? "secondary" : undefined}
                   testId="confirm-outbound-action"
                   disabled={refused || saving}
                   onClick={() => void execute()}
@@ -3046,6 +3070,11 @@ function OrderDetail({ id }: { id: string }) {
                         ? say("Release", "确认释放")
                         : say("Create shipment draft", "创建发货草稿")}
                 </Button>
+                {intent === "shipment" && mayPostShipment && (
+                  <Button testId="confirm-outbound-action-post" disabled={refused || saving} onClick={() => void execute(true)}>
+                    {say("Create and post", "创建并过账")}
+                  </Button>
+                )}
               </ModalFooter>
             </>
           )}
@@ -3380,6 +3409,8 @@ function ShipmentDetail({ id }: { id: string }) {
     setReasonIssue("");
     setError("");
   }
+  // "Create and post" on the order brings the person here to look and confirm.
+  usePostOnArrival(Boolean(data?.availableActions.canPost), () => start("post"));
   const live = useLivePreview<Preview>(data && intent && [id, data.shipment.version, intent], () =>
     apiJson(`/api/sales/shipments/${encodeURIComponent(id)}/${intent}-preview`, {
       method: "POST",

@@ -54,10 +54,13 @@ test('a manager receives an issued purchase order on the desktop and posts the r
   await form.getByLabel('Location BROWSER-SKU').fill('B-02')
   await form.getByTestId('receiving-form-save').click()
 
-  // The draft opens in the receiving workbench; edit it, then submit.
+  // The draft opens in the receiving workbench; edit it, then post it.
   await expect(page.getByTestId('receiving-workbench')).toBeVisible()
   await expect(page.getByText('Draft', { exact: true }).first()).toBeVisible()
-  await expect(page.getByTestId('receiving-submit-draft')).toBeVisible()
+  // Whoever may post it does so from the draft; submitting it for someone
+  // else to post is in the menu.
+  await expect(page.getByTestId('receiving-primary-action')).toHaveText('Post receipt')
+  await expect(page.getByTestId('receiving-submit-draft')).toBeHidden()
   await page.getByTestId('receiving-edit-draft').click()
   await expect(page.getByTestId('receiving-form')).toBeVisible()
   // Editing a saved receipt shows its saved values, with no prefill labels.
@@ -65,14 +68,18 @@ test('a manager receives an issued purchase order on the desktop and posts the r
   await expect(page.getByLabel('Accepted BROWSER-SKU')).toHaveValue('4')
   await expect(page.getByLabel('Rejection reason BROWSER-SKU')).toHaveValue('Carton crushed in transit')
   await page.getByLabel('Accepted BROWSER-SKU').fill('5')
-  // Submitting does not post: the button says so, and the receipt page then
-  // puts Post receipt first.
-  await expect(page.getByTestId('receiving-form-submit')).toHaveText('Save and submit')
-  await page.getByTestId('receiving-form-submit').click()
-
+  // Saving and posting is one go: the receipt opens with what the posting
+  // changes. Cancel leaves it a draft that can still be edited, and a reload
+  // does not ask again.
+  await expect(page.getByTestId('receiving-form-post')).toHaveText('Save and post')
+  await page.getByTestId('receiving-form-post').click()
+  await expect(page.getByTestId('balance-impact')).toContainText('0 → 5')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByTestId('receiving-edit-draft')).toBeVisible()
+  await page.reload()
   await expect(page.getByTestId('receiving-workbench')).toBeVisible()
-  await expect(page.getByText('Ready to post', { exact: true }).first()).toBeVisible()
-  await expect(page.getByTestId('receiving-ready-note')).toContainText('Post the receipt to add the accepted quantity to stock')
+  await expect(page.getByTestId('impact-preview')).toHaveCount(0)
+  await expect(page.getByText('Draft', { exact: true }).first()).toBeVisible()
   // The rejected quantity shows its recorded reason.
   await expect(page.getByTestId('receiving-line-rejection-reason')).toHaveText('Reason: Carton crushed in transit')
   await page.getByTestId('receiving-primary-action').click()
@@ -117,6 +124,11 @@ test('a manager receives an issued purchase order on the desktop and posts the r
   // then the PO is closed and offers no more receiving.
   const stray = await (await request.post('/api/procurement/receiving', { headers: { Authorization: `Bearer ${session.token}` }, data: { poId: 'browser-receive-po', warehouseId: 'browser-warehouse', idempotencyKey: `stray-${Date.now()}`, lines: [{ purchaseOrderLineId: po.lines[0].id, acceptedQuantity: '1', location: 'B-02' }] } })).json()
   await page.goto(`/app/procurement/receiving/${stray.entityId}`)
+  // Submitted only: the page says it is not posted yet and puts Post receipt first.
+  await receiptMenuAction(page, 'receiving-submit-draft')
+  await expect(page.getByText('Ready to post', { exact: true }).first()).toBeVisible()
+  await expect(page.getByTestId('receiving-ready-note')).toContainText('Post the receipt to add the accepted quantity to stock')
+  await expect(page.getByTestId('receiving-primary-action')).toHaveText('Post receipt')
   await receiptMenuAction(page, 'receiving-cancel')
   await page.getByTestId('confirm-dialog-field').fill('Started by mistake')
   await page.getByTestId('confirm-dialog-confirm').click()

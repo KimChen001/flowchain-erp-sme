@@ -952,6 +952,23 @@ if (!realPostgres) {
       },
       ctx,
     );
+    // Whoever may ready and post does both from the draft's page.
+    const reader = createInventoryOperationsReadService({ prisma, capabilities });
+    const actionsNow = async () =>
+      (await reader.adjustmentWorkbench(created.adjustment.id, ctx)).availableActions;
+    assert.deepEqual(
+      (({ canReady, canPost, canPostDraft }) => [canReady, canPost, canPostDraft])(await actionsNow()),
+      [true, false, true],
+    );
+    // The draft itself cannot be posted, only a ready one.
+    await assert.rejects(
+      service.postAdjustment(
+        created.adjustment.id,
+        { expectedAdjustmentVersion: created.adjustment.version, idempotencyKey: "adjust-aggregate-post-draft" },
+        ctx,
+      ),
+      (error) => error.code === "ADJUSTMENT_INVALID_STATE" || error.status === 409,
+    );
     const ready = await service.readyAdjustment(
       created.adjustment.id,
       {
@@ -959,6 +976,10 @@ if (!realPostgres) {
         idempotencyKey: "adjust-aggregate-ready",
       },
       ctx,
+    );
+    assert.deepEqual(
+      (({ canReady, canPost, canPostDraft }) => [canReady, canPost, canPostDraft])(await actionsNow()),
+      [false, true, false],
     );
     const preview = await buildInventoryAdjustmentPostingPlan({
       prisma,

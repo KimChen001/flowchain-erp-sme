@@ -29,10 +29,17 @@ test('the inventory create forms use the sections and one action bar of the stan
     assert.doesNotMatch(body, /<FormHeader/, name)
     assert.equal(body.split('<FormActionBar').length, 2, `${name} has one action bar`)
     assert.ok(body.lastIndexOf('</FormSection>') < body.indexOf('<FormActionBar'), `${name}: the bar comes after the sections`)
-    // Save is the bar's one (primary) action, after Cancel. It is disabled
-    // only while inventory operations are off, never for a missing field.
-    assert.ok(body.includes(`disabled: !enabled(entry), testId: "${save}" }}`), `${name}: Save is disabled only by the capability`)
-    assert.doesNotMatch(body, /draft=\{\{/, `${name} has one save action`)
+    // Saving is disabled only while inventory operations are off, never for a
+    // missing field.
+    assert.ok(body.includes(`disabled: !enabled(entry), testId: "${save}" }`), `${name}: Save is disabled only by the capability`)
+    // A count is only saved here: someone has to count first. The other two
+    // can be posted at once by whoever may, with the draft beside it.
+    if (name === 'CountCreate') assert.doesNotMatch(body, /draft=\{\{|draft: \{/, `${name} has one save action`)
+    else {
+      assert.match(body, /\{\.\.\.\(mayPost\s*\? \{\s*draft: \{ label: copy\("保存草稿"\)[^\n]*\n\s*submit: \{ label: say\("Save and post", "保存并过账"\), onClick: \(\) => void submit\(true\)/, name)
+      assert.match(body, /: \{ submit: \{ label: copy\("保存草稿"\), onClick: \(\) => void submit\(\)/, `${name}: without the right to post, Save draft is the one action`)
+      assert.match(body, /postNow \? POST_ON_ARRIVAL : undefined/, name)
+    }
     assert.doesNotMatch(body, /disabled=\{/, `${name} disables no control`)
     // The old single-card layout and its buttons are gone.
     assert.doesNotMatch(body, /className=\{(button|secondary)\}|CancelLink|<Card /, name)

@@ -32,6 +32,15 @@ test('database receiving workbench query service is tenant-scoped, read-only, an
       }
       await prisma.receivingDocument.update({ where: { id: scenario.receivingDocumentId }, data: { workflowStatus: 'draft' } })
       assert.equal((await service.getReceivingDetail({ receivingDocumentId: scenario.receivingDocumentId }, { identity: scenario.actor })).availableActions.canPost, false)
+      // Whoever may submit and post does both from the draft; the preview says
+      // what posting it would do only when asked that way.
+      const asDraft = await service.getReceivingDetail({ receivingDocumentId: scenario.receivingDocumentId }, { identity: scenario.actor })
+      assert.deepEqual([asDraft.availableActions.canSubmit, asDraft.availableActions.canPostDraft, asDraft.availableActions.primaryAction], [true, true, null])
+      assert.equal((await service.getReceivingDetail({ receivingDocumentId: scenario.receivingDocumentId }, { identity: { ...scenario.actor, role: 'viewer' } })).availableActions.canPostDraft, false)
+      assert.equal((await service.getReceivingImpactPreview({ receivingDocumentId: scenario.receivingDocumentId, operation: 'post' }, { identity: scenario.actor })).allowed, false)
+      const draftPreview = await service.getReceivingImpactPreview({ receivingDocumentId: scenario.receivingDocumentId, operation: 'post', fromDraft: true }, { identity: scenario.actor })
+      assert.equal(draftPreview.allowed, true)
+      assert.equal(draftPreview.inventoryImpacts[0].onHandDelta, '4.0000')
       await prisma.receivingDocument.update({ where: { id: scenario.receivingDocumentId }, data: { workflowStatus: 'approved' } })
       assert.equal(detail.lines[0].lotSerialCapability.postingAvailable, false)
 

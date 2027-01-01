@@ -17,7 +17,7 @@ test('no sales action asks for a Preview click before it can run', () => {
 test('the action runs only on what the server allows now', () => {
   for (const [name, source] of [['order', orderPage], ['shipment', shipmentPage]]) {
     // The answer to what the dialog holds is read before anything is saved.
-    const execute = source.slice(source.indexOf('async function execute()'))
+    const execute = source.slice(source.indexOf('async function execute('))
     const read = execute.indexOf('await live.read()'), refused = execute.indexOf('if (!plan?.allowed) return;'), save = execute.indexOf('idempotencyKey: intentKey')
     assert.ok(read > 0 && read < refused && refused < save, name)
     // A double click sends it once.

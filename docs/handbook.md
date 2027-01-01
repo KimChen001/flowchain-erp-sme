@@ -252,7 +252,7 @@ had payment terms keeps its own.
 
 **Opening stock** is not added to stock straight away:
 1. The import creates draft adjustments (ADJ-YYYYMM-NNNN): one per warehouse for every 200 rows. The results link to them.
-2. A person checks each in **Inventory › Inventory operations › Inventory adjustments**: **Mark ready**, then **Post**, which shows each line's stock before and after and asks once more.
+2. A person checks each in **Inventory › Inventory operations › Inventory adjustments**: **Post** shows each line's stock before and after and asks once more. If your role may only approve, choose **Mark ready**; someone who may post does the rest.
 
 Only then does the quantity appear in the inventory balances. No cost is recorded.
 
@@ -384,8 +384,8 @@ assistant does not offer it:
 **5. Receiving.**
 1. On the order choose **Receive**.
 2. Enter the **Receiving warehouse** and the **Arrival time**. Every line with something open is ticked, its **Accepted** quantity at what is still open. Untick what did not come (the box in the header does all lines at once), enter any **Rejected** quantity with its **Rejection reason**, and check the **Location**. A rejected quantity comes off the accepted one until you type your own.
-3. Choose **Save and submit**. A draft receipt offers **Edit draft**, **Submit for posting** and **Cancel receipt**.
-4. On the receipt choose **Post receipt**, then **Confirm posting**. Only accepted quantities become stock, and a partial delivery leaves the rest open.
+3. Choose **Save and post**. The receipt opens with the stock before and after: choose **Confirm posting**. Only accepted quantities become stock, and a partial delivery leaves the rest open. **Cancel** leaves the receipt a draft, with **Post receipt** and **Edit draft**.
+4. If your role may not post, choose **Save and submit** instead; someone who may then opens the receipt and chooses **Post receipt**. A draft can also be handed over with **⋯ › Submit for posting**, or dropped with **⋯ › Cancel receipt**.
 
 After posting:
 - **⋯ › Reverse receipt** then **Confirm reversal** undoes a posted receipt, unless a supplier invoice already claims it or a return is based on it.
@@ -475,7 +475,7 @@ it. **Reservations**, **Inventory movements** and **Timeline** open in place.
 - **Release reservation**, under **⋯**, gives the stock back.
 
 **3. Ship.**
-- **Ship all reserved** drafts one shipment, with one DN number, for everything reserved. **Create shipment draft** drafts one line. The order's button then opens that shipment.
+- **Ship all reserved** drafts one shipment, with one DN number, for everything reserved. **Create shipment draft** drafts one line. **Create and post** in either window opens the shipment and asks to post it at once. Otherwise the order's button then opens that shipment.
 - **Post shipment**, on the shipment's page, takes the quantity out of stock.
 - **Reverse shipment**, under **⋯**, undoes it with a reason, unless a customer invoice holds it or a return is based on it.
 - **Customer return**, under **⋯** on a posted shipment, takes goods back (section 6, Returns).

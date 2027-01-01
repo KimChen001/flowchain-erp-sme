@@ -299,6 +299,11 @@ test('a new adjustment goes only to approvers who may operate its warehouse', as
   assert.equal(replay.result.status, 201, describe(replay.result))
   assert.equal(replay.result.body.idempotentReplay, true)
   assert.deepEqual(replay.messages, [])
+
+  // One its maker goes on to post ("Save and post") waits for nobody.
+  const posting = await emailsAfter(() => api(tokens.submitter, 'POST', '/api/inventory/adjustments', { idempotencyKey: 'ae-adj-2', reasonCode: 'found_stock', postingNow: true, lines: [{ itemId: item.id, warehouseId: warehouse, location: 'A-01', adjustmentQuantity: '1' }] }), 0)
+  assert.equal(posting.result.status, 201, describe(posting.result))
+  assert.deepEqual(posting.messages, [])
 })
 
 test('with the kill switch nothing is sent; with a failing provider the command still succeeds and only a log line says so', async () => {

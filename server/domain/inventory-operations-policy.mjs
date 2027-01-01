@@ -290,10 +290,13 @@ function validAdjustmentOriginal({ movement, adjustment, line }) {
   );
 }
 
+// `fromDraft` answers what posting would do for whoever may ready and post in
+// one go. Only a preview asks so: the posting itself still needs a ready one.
 export async function buildStockTransferPostingPlan({
   prisma,
   tenantId,
   transferId,
+  fromDraft = false,
 }) {
   const transfer = await prisma.stockTransferDocument.findFirst({
     where: { id: text(transferId), tenantId },
@@ -305,7 +308,7 @@ export async function buildStockTransferPostingPlan({
     ]);
   const blockingIssues = [];
   if (
-    transfer.workflowStatus !== "ready" ||
+    !(transfer.workflowStatus === "ready" || (fromDraft && transfer.workflowStatus === "draft")) ||
     transfer.postingStatus !== "unposted"
   )
     blockingIssues.push(
@@ -887,10 +890,12 @@ export async function buildCycleCountPostingPlan({
   );
 }
 
+// `fromDraft`: as for a transfer.
 export async function buildInventoryAdjustmentPostingPlan({
   prisma,
   tenantId,
   adjustmentId,
+  fromDraft = false,
 }) {
   const adjustment = await prisma.inventoryAdjustmentDocument.findFirst({
     where: { id: text(adjustmentId), tenantId },
@@ -902,7 +907,8 @@ export async function buildInventoryAdjustmentPostingPlan({
     ]);
   const blockingIssues = [];
   const postable =
-    adjustment.workflowStatus === "ready" &&
+    (adjustment.workflowStatus === "ready" ||
+      (fromDraft && adjustment.workflowStatus === "draft")) &&
     adjustment.postingStatus === "unposted";
   if (!postable)
     blockingIssues.push(

@@ -144,6 +144,36 @@ test("a transfer to a location with no stock record plans a new zero record", as
   assert.equal(inbound.createsBalance, true);
 });
 
+test("a draft shows what posting would do only when asked as one, and can be posted only once ready", async () => {
+  const destination = { warehouseId: "wh-b", location: "NEW-BIN", locationKey: "new-bin" };
+  const transfer = { ...transferTo(destination), workflowStatus: "draft" };
+  const ask = (over = {}, more = {}) =>
+    buildStockTransferPostingPlan({
+      prisma: fakePrisma({ balances: [balance()], transfer: { ...transfer, ...over } }),
+      tenantId,
+      transferId: "transfer-1",
+      ...more,
+    });
+  assert.deepEqual((await ask()).blockingIssues.map((row) => row.code), ["INVENTORY_OPERATION_INVALID_STATE"]);
+  const plan = await ask({}, { fromDraft: true });
+  assert.equal(plan.allowed, true);
+  assert.deepEqual(plan.balanceImpacts.map((row) => [row.onHandBefore, row.onHandAfter]).sort(), [["0.0000", "4.0000"], ["10.0000", "6.0000"]]);
+  // Neither a cancelled nor a posted one.
+  assert.equal((await ask({ workflowStatus: "cancelled" }, { fromDraft: true })).allowed, false);
+  assert.equal((await ask({ postingStatus: "posted" }, { fromDraft: true })).allowed, false);
+
+  const adjust = (over = {}, more = {}) =>
+    buildInventoryAdjustmentPostingPlan({
+      prisma: fakePrisma({ adjustment: { ...adjustmentWith("found_stock", [{ adjustmentQuantity: "2" }]), workflowStatus: "draft", ...over } }),
+      tenantId,
+      adjustmentId: "adjustment-1",
+      ...more,
+    });
+  assert.deepEqual((await adjust()).blockingIssues.map((row) => row.code), ["ADJUSTMENT_INVALID_STATE"]);
+  assert.equal((await adjust({}, { fromDraft: true })).allowed, true);
+  assert.equal((await adjust({ workflowStatus: "cancelled" }, { fromDraft: true })).allowed, false);
+});
+
 test("a transfer still needs a source stock record", async () => {
   const plan = await buildStockTransferPostingPlan({
     prisma: fakePrisma({

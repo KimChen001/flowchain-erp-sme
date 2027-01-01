@@ -263,6 +263,9 @@ export function createReceivingWorkbenchQueryService({ prisma, capabilities = {}
     return detailModel({ ...aggregate, otherReceipts }, capabilities, {
       canEditDraft: draftOpen,
       canSubmit: draftOpen,
+      // Whoever may do both steps posts a draft with one button; both are
+      // still recorded.
+      canPostDraft: draftOpen && can({ actor, permission: 'receiving.post', tenantId: actor.tenantId }),
       canCancel,
       canPost: operation === 'post' && allowed,
       canReverse: operation === 'reverse' && allowed,
@@ -274,13 +277,13 @@ export function createReceivingWorkbenchQueryService({ prisma, capabilities = {}
     })
   }
 
-  async function getReceivingImpactPreview({ receivingDocumentId, operation }, context) {
+  async function getReceivingImpactPreview({ receivingDocumentId, operation, fromDraft = false }, context) {
     const scope = tenantScope(context)
     const { aggregate } = await authorizedAggregate(scope, receivingDocumentId)
     const { receivingDocument: grn, purchaseOrder: po } = aggregate
     if (!['post', 'reverse'].includes(operation)) fail('RECEIVING_VALIDATION_FAILED', 'operation must be post or reverse.')
     const policy = operation === 'post'
-      ? await buildReceivingPostingPlan({ prisma, tenantId: scope.tenantId, receivingDocument: grn, purchaseOrder: po })
+      ? await buildReceivingPostingPlan({ prisma, tenantId: scope.tenantId, receivingDocument: grn, purchaseOrder: po, fromDraft })
       : await buildReceivingReversalPlan({ prisma, tenantId: scope.tenantId, receivingDocument: grn, purchaseOrder: po })
     const { quantityPlans: _quantityPlans, originalMovements: _originalMovements, ...preview } = policy
     return preview

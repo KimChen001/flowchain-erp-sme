@@ -25,10 +25,11 @@ test('an inventory document has no prefilled reason box; cancel and reverse ask 
 test('posting is one step that shows the stock change before → after (finding 23)', () => {
   const post = detail.slice(detail.indexOf('const post = async () => {'), detail.indexOf('const reverse = async () => {'))
   // The server's preview runs inside the step; a refusal is said in words.
-  assert.match(post, /const plan = await readPlan\("post"\);/)
+  assert.match(post, /const plan = await readPlan\("post", fromDraft \? \{ fromDraft: true \} : \{\}\);/)
   assert.match(post, /if \(!plan\.allowed\) \{\s*await load\(\);\s*setError\(planText\(plan\)\);/)
   assert.match(post, /dialog\.confirm\(\{[\s\S]*\{stockChange\(plan\)\}[\s\S]*confirmLabel: say\("Post", "过账"\)/)
-  assert.match(post, /if \(confirmed\) await run\("post"\);/)
+  // A draft is marked ready only once its posting is confirmed.
+  assert.match(post, /if \(confirmed\) await run\("post", undefined, version, \{ ready: fromDraft \}\);/)
   // Each stock record's on-hand quantity before and after, from the plan.
   assert.match(detail, /before: quantityText\(impact\.onHandBefore, unit\),\s*after: quantityText\(impact\.onHandAfter, unit\),/)
   // The old preview panel and its separate Confirm are gone.
