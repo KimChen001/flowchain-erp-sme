@@ -275,6 +275,18 @@ export function createReceivingWorkbenchQueryService({ prisma, capabilities = {}
     })
   }
 
+  async function getReceivingImpactPreview({ receivingDocumentId, operation }, context) {
+    const scope = tenantScope(context)
+    const { aggregate } = await authorizedAggregate(scope, receivingDocumentId)
+    const { receivingDocument: grn, purchaseOrder: po } = aggregate
+    if (!['post', 'reverse'].includes(operation)) fail('RECEIVING_VALIDATION_FAILED', 'operation must be post or reverse.')
+    const policy = operation === 'post'
+      ? await buildReceivingPostingPlan({ prisma, tenantId: scope.tenantId, receivingDocument: grn, purchaseOrder: po })
+      : await buildReceivingReversalPlan({ prisma, tenantId: scope.tenantId, receivingDocument: grn, purchaseOrder: po })
+    const { quantityPlans: _quantityPlans, originalMovements: _originalMovements, ...preview } = policy
+    return preview
+  }
+
   // The receipt with its order and what was done about the goods it turned
   // away (rejected-goods.mjs), for someone who may see the receipt.
   async function getRejectedGoods({ receivingDocumentId }, context) {
@@ -286,18 +298,6 @@ export function createReceivingWorkbenchQueryService({ prisma, capabilities = {}
       orderBy: { createdAt: 'asc' }, include: { actor: { select: { name: true } } },
     })
     return { actor, receivingDocument, purchaseOrder, audits, lines: rejectedGoodsOf({ receivingDocument, purchaseOrder, audits }) }
-  }
-
-  async function getReceivingImpactPreview({ receivingDocumentId, operation }, context) {
-    const scope = tenantScope(context)
-    const { aggregate } = await authorizedAggregate(scope, receivingDocumentId)
-    const { receivingDocument: grn, purchaseOrder: po } = aggregate
-    if (!['post', 'reverse'].includes(operation)) fail('RECEIVING_VALIDATION_FAILED', 'operation must be post or reverse.')
-    const policy = operation === 'post'
-      ? await buildReceivingPostingPlan({ prisma, tenantId: scope.tenantId, receivingDocument: grn, purchaseOrder: po })
-      : await buildReceivingReversalPlan({ prisma, tenantId: scope.tenantId, receivingDocument: grn, purchaseOrder: po })
-    const { quantityPlans: _quantityPlans, originalMovements: _originalMovements, ...preview } = policy
-    return preview
   }
 
   async function getReceivingEvidenceTimeline({ receivingDocumentId }, context) {

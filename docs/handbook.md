@@ -389,6 +389,10 @@ With **Email suppliers** on (section 3), the order offers **Send to supplier** i
 3. Choose **Save and submit**. A draft receipt offers **Edit draft**, **Submit for posting** and **Cancel receipt**.
 4. On the receipt choose **Post receipt**, then **Confirm posting**. Only accepted quantities become stock, and a partial delivery leaves the rest open.
 
+When goods were rejected, the posted receipt says that the order still waits for them and asks what happens with them:
+- **Ask for replacements** opens an email to the supplier, filled in with the order, the items, the quantities and the reasons. It is sent with one click where **Email suppliers** is on (section 3), at most once a day for a receipt; otherwise you copy it into your own email. The order does not change: it goes on waiting, and replacements are received on it like any delivery.
+- **Not needed** takes exactly the rejected quantity off the order, for anyone who may edit orders. It is a change to the order with its own number (Rev 1), which you then send to the supplier. When nothing else is on the order, close it with **Close PO** instead. Reversing the receipt later does not put the quantity back on the order.
+
 After posting:
 - **⋯ › Reverse receipt** then **Confirm reversal** undoes a posted receipt, unless a supplier invoice already claims it or a return is based on it.
 - **⋯ › Return to supplier** sends goods back (section 6, Returns).

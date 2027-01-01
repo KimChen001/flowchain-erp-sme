@@ -52,6 +52,15 @@ export function rejectedGoodsOf({ receivingDocument, purchaseOrder, audits = [] 
 
 export const isWaitedFor = (line) => units(line.waitingQuantity) > 0n
 
+// Whether the order holds anything besides what it waits for here: goods that
+// were received, or others still to come. Without them, taking these off would
+// leave an empty order; it is closed instead.
+export function orderHasMore(purchaseOrder, lines) {
+  const here = new Map()
+  for (const line of lines) here.set(line.purchaseOrderLineId, (here.get(line.purchaseOrderLineId) || 0n) + units(line.waitingQuantity))
+  return (purchaseOrder.lines || []).some((line) => units(line.receivedQuantity) > 0n || openLineUnits(line) > (here.get(line.id) || 0n))
+}
+
 // The change to the order that takes these lines off it: each order line goes
 // down by what it waits for, and one that nothing arrived on is removed.
 export function takeOffOrderChange(purchaseOrder, lines) {

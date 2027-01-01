@@ -36,7 +36,7 @@
     "test:db:supplier-tiers": "node scripts/run-postgres-test-files.mjs tests/postgres/supplier-tiers.test.mjs",
     "test:db:automation-rules": "node scripts/run-postgres-test-files.mjs tests/postgres/automation-rules.test.mjs",
     "test:db:record-notes": "node scripts/run-postgres-test-files.mjs tests/postgres/record-notes.test.mjs",
-    "test:db:decision-items": "node scripts/run-postgres-test-files.mjs tests/postgres/decision-items.test.mjs tests/postgres/supplier-follow-up-email.test.mjs tests/postgres/purchase-order-email.test.mjs",
+    "test:db:decision-items": "node scripts/run-postgres-test-files.mjs tests/postgres/decision-items.test.mjs tests/postgres/supplier-follow-up-email.test.mjs tests/postgres/purchase-order-email.test.mjs tests/postgres/rejected-goods.test.mjs",
     "test:db:supplier-replies": "node scripts/run-postgres-test-files.mjs tests/postgres/supplier-replies.test.mjs tests/postgres/supplier-reply-stock.test.mjs",
     "test:db:supplier-insights": "node scripts/run-postgres-test-files.mjs tests/postgres/supplier-insights.test.mjs",
     "test:db:item-supplier-links": "node scripts/run-postgres-test-files.mjs tests/postgres/item-supplier-links.test.mjs",

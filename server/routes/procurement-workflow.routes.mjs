@@ -8,6 +8,7 @@ import { PROCUREMENT_PATH_POLICY, recommendProcurementPath } from "../domain/pro
 import { notifyApprovalWaiting } from "../notifications/approval-notifier.mjs";
 import { createPurchaseOrderDocumentReadService } from "../domain/purchase-order-document-read-service.mjs";
 import { DOCUMENT_NUMBER_LOOKUP_LIMIT } from "../repositories/db-procurement-read-repository.mjs";
+import { can } from "../auth/authorization-service.mjs";
 import { resolveProvisionedActor } from "../domain/pilot-identity.mjs";
 import { databaseClient } from "../domain/today-work-read-service.mjs";
 import { readPurchaseOrderEmail, sendPurchaseOrderEmail } from "../services/purchase-order-email-service.mjs";
@@ -111,9 +112,13 @@ async function orderToEmail(ctx, id) {
 
 // A receipt's rejected goods, with the order and supplier they are about: the
 // receipt's own access rules first, then the order's.
-async function rejectedGoods(ctx, receivingDocumentId) {
+async function rejectedGoods(ctx, receivingDocumentId, { asks }) {
   const prisma = await databaseClient(ctx);
   const goods = await createReceivingWorkbenchQueryService({ prisma }).getRejectedGoods({ receivingDocumentId }, { identity: ctx.identity });
+  // Someone who receives goods and may not open orders is told what the order
+  // waits for, and no more.
+  const tenantId = goods.actor.tenantId;
+  if (asks && !can({ actor: goods.actor, permission: "procurement.purchase_order.read", tenantId })) return { prisma, tenantId, goods };
   const about = await orderToEmail(ctx, goods.purchaseOrder.id);
   const workspace = await prisma.tenant.findUnique({ where: { id: about.tenantId }, select: { locale: true, timezone: true } });
   return { ...about, goods, locale: workspace?.locale || undefined, timezone: workspace?.timezone || undefined };
@@ -217,7 +222,7 @@ export async function handleProcurementWorkflowRoute(ctx) {
   if (rejected && req.method === (rejected[2] ? "POST" : "GET"))
     return respond(ctx, 200, async () => {
       const input = rejected[2] ? await commandBody(ctx) : null;
-      const about = await rejectedGoods(ctx, decodeURIComponent(rejected[1]));
+      const about = await rejectedGoods(ctx, decodeURIComponent(rejected[1]), { asks: !rejected[2] });
       if (!rejected[2]) return readRejectedGoods(about);
       return rejected[2] === "ask"
         ? askForReplacement({ ...about, input, mailer: ctx.mailer })

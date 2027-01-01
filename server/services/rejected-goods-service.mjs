@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { can } from '../auth/authorization-service.mjs'
 import { DOCUMENT_LANGUAGES } from '../../shared/business-documents.mjs'
-import { REJECTED_TAKEN_OFF_ACTION, REPLACEMENT_ASKED_ACTION, isWaitedFor, takeOffOrderChange } from '../domain/rejected-goods.mjs'
+import { procurementDocumentNumber } from '../../shared/document-numbering.mjs'
+import { REJECTED_TAKEN_OFF_ACTION, REPLACEMENT_ASKED_ACTION, isWaitedFor, orderHasMore, takeOffOrderChange } from '../domain/rejected-goods.mjs'
 import { REPLACEMENT_EMAILS_PER_WORKSPACE_PER_DAY, replacementDrafts, replacementEmail, replacementListText } from '../domain/rejected-goods-email.mjs'
 import { SUPPLIER_EMAIL_PERMISSION, parseFollowUpEmail, supplierEmailDelivery } from '../domain/supplier-follow-up-email.mjs'
 import { tenantCalendarDay } from '../domain/tenant-calendar-day.mjs'
@@ -55,21 +56,22 @@ const NOT_WAITING = [409, 'REJECTED_GOODS_NOT_WAITED_FOR', 'The order no longer 
 const lastAsked = (goods) => goods.audits.filter((row) => row.action === REPLACEMENT_ASKED_ACTION).at(-1) || null
 
 // The receipt's question, with what each answer starts from.
-export async function readRejectedGoods({ prisma, tenantId, goods, order, document, env = process.env, now = new Date(), locale = 'en-US', timezone = 'UTC' }) {
+export async function readRejectedGoods({ prisma, tenantId, goods, order = null, document = null, env = process.env, now = new Date(), locale = 'en-US', timezone = 'UTC' }) {
   const { actor } = goods
   const waiting = goods.lines.some(isWaitedFor)
   const asked = lastAsked(goods)
   const askedToday = Boolean(asked) && tenantCalendarDay(asked.createdAt, timezone) === tenantCalendarDay(now, timezone)
   const answer = {
-    orderId: order.id,
-    orderNumber: document.number,
+    orderId: goods.purchaseOrder.id,
+    orderNumber: procurementDocumentNumber(goods.purchaseOrder),
     orderVersion: goods.purchaseOrder.version,
+    orderHasMore: orderHasMore(goods.purchaseOrder, goods.lines),
     lines: goods.lines,
     asked: asked ? { at: new Date(asked.createdAt).toISOString(), to: asked.metadata?.to || null, by: asked.actor?.name || null, outbox: asked.metadata?.provider === 'outbox' } : null,
-    canTakeOff: waiting && can({ actor, permission: REVISE, tenantId }),
+    canTakeOff: waiting && Boolean(order) && can({ actor, permission: REVISE, tenantId }),
     letter: null,
   }
-  if (!waiting || askedToday || !WRITES_ABOUT_RECEIPTS.some((permission) => can({ actor, permission, tenantId }))) return answer
+  if (!waiting || !document || askedToday || !WRITES_ABOUT_RECEIPTS.some((permission) => can({ actor, permission, tenantId }))) return answer
   const facts = letterFacts({ goods, order, document, timezone })
   const refusal = await emailRefusal({ prisma, tenantId, actor, env })
   return {

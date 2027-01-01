@@ -22,7 +22,7 @@ type Line = {
   rejectedQuantity: string; waitingQuantity: string; takenOffQuantity: string; orderedQuantity: string;
 };
 type Letter = { sends: boolean; outbox: boolean; to: string | null; supplierName: string | null; language: string; drafts: Record<LetterLanguage, LetterDraft>; listed: Record<LetterLanguage, string> };
-type Goods = { orderId: string; orderNumber: string; orderVersion: number; lines: Line[]; asked: { at: string; to: string | null; by: string | null; outbox: boolean } | null; canTakeOff: boolean; letter: Letter | null };
+type Goods = { orderId: string; orderNumber: string; orderVersion: number; orderHasMore: boolean; lines: Line[]; asked: { at: string; to: string | null; by: string | null; outbox: boolean } | null; canTakeOff: boolean; letter: Letter | null };
 
 const COPY: Record<string, [string, string]> = {
   question: ["{what} rejected. What happens with them?", "拒收的 {what}怎么办？"],
@@ -44,6 +44,7 @@ const COPY: Record<string, [string, string]> = {
   copyFailed: ["It could not be copied. Select the text and copy it.", "没有复制成功，请选中文字手动复制。"],
   offTitle: ["Take them off {po}?", "从 {po} 上减掉？"],
   offNote: ["The order no longer waits for them. Next, send the supplier the new version of the order.", "订单不再等这部分货。接着把新版订单发给供应商。"],
+  offEmpty: ["Nothing else is on {po}. To stop waiting for these, close the order: Close PO, under ⋯ on its page.", "{po} 上没有别的货了。不要的话就关闭订单：打开订单，在 ⋯ 里选“关闭采购订单”。"],
   offConfirm: ["Take off the order", "从订单减掉"], saving: ["Saving…", "正在保存…"],
   offDone: ["{what} taken off {po}", "已从 {po} 减掉 {what}"], openOrder: ["Open {po}", "打开 {po}"],
   offReason: ["Rejected on {receipt}, not wanted any more", "{receipt} 拒收，不再需要"],
@@ -51,6 +52,7 @@ const COPY: Record<string, [string, string]> = {
 };
 const ERRORS: Record<string, ErrorPair> = {
   REPLACEMENT_EMAIL_LIMIT: ["This workspace has sent 50 of these emails today. Try again tomorrow.", "本工作区今天已发出 50 封补发邮件，请明天再试。"],
+  PURCHASE_ORDER_LINE_REQUIRED: ["Nothing else is on this order. Close the order instead.", "这张订单上没有别的货了，请直接关闭订单。"],
   SUPPLIER_NOT_ACTIVE: ["This supplier is not active. Activate it before emailing it.", "该供应商未启用，请先启用再发邮件。"],
 };
 const STALE_CODES = new Set(["SYNC_VERSION_CONFLICT", "PURCHASE_ORDER_WORKFLOW_CONFLICT", "REJECTED_GOODS_NOT_WAITED_FOR"]);
@@ -149,7 +151,9 @@ export function RejectedGoods({ receiptId, receiptNumber, onChanged }: { receipt
     }
   };
 
+  const openOrder = () => navigate(`/app/procurement/orders/${encodeURIComponent(goods.orderId)}`);
   const off = waiting.filter((line) => chosen.has(line.receivingLineId));
+  const empties = !goods.orderHasMore && off.length === waiting.length;
   const takeOff = async () => {
     if (!off.length || busy) return;
     setBusy(true);
@@ -165,7 +169,7 @@ export function RejectedGoods({ receiptId, receiptNumber, onChanged }: { receipt
         }),
       });
       toast.success(tr("offDone", { po: goods.orderNumber, what: what(off, (line) => line.waitingQuantity) }), {
-        action: { label: tr("openOrder", { po: goods.orderNumber }), onClick: () => navigate(`/app/procurement/orders/${encodeURIComponent(goods.orderId)}`) },
+        action: { label: tr("openOrder", { po: goods.orderNumber }), onClick: openOrder },
       });
       setOpen(null);
       onChanged();
@@ -229,7 +233,9 @@ export function RejectedGoods({ receiptId, receiptNumber, onChanged }: { receipt
           footer={<>
             {failure && <p className="mr-auto text-xs text-red-700" role="alert" data-testid="rejected-off-failure">{failure}</p>}
             <button type="button" onClick={close} disabled={busy} className={listButtonClass.outline}>{tr("cancel")}</button>
-            <button type="button" onClick={() => void takeOff()} disabled={busy || !off.length} data-testid="rejected-off-confirm" className={listButtonClass.primary}>{busy ? tr("saving") : tr("offConfirm")}</button>
+            {empties
+              ? <button type="button" onClick={openOrder} data-testid="rejected-off-order" className={listButtonClass.primary}>{tr("openOrder", { po: goods.orderNumber })}</button>
+              : <button type="button" onClick={() => void takeOff()} disabled={busy || !off.length} data-testid="rejected-off-confirm" className={listButtonClass.primary}>{busy ? tr("saving") : tr("offConfirm")}</button>}
           </>}
         >
           <div className="space-y-4" data-testid="rejected-off-form">
@@ -249,7 +255,7 @@ export function RejectedGoods({ receiptId, receiptNumber, onChanged }: { receipt
                 );
               })}
             </ul>
-            <p className="text-sm leading-6" style={{ color: A.sub }}>{tr("offNote")}</p>
+            <p className="text-sm leading-6" style={{ color: A.sub }} data-testid="rejected-off-note">{tr(empties ? "offEmpty" : "offNote", { po: goods.orderNumber })}</p>
           </div>
         </Modal>
       )}
