@@ -27,8 +27,8 @@ type Goods = { orderId: string; orderNumber: string; orderVersion: number; order
 const COPY: Record<string, [string, string]> = {
   question: ["{what} rejected. What happens with them?", "拒收的 {what}怎么办？"],
   waits: ["{what} rejected. {po} still waits for them.", "拒收了 {what}，{po} 还在等这部分货。"],
-  asked: ["Asked {to} on {day} to replace {what}. {po} waits for them.", "已在 {day}请 {to} 补发 {what}，{po} 还在等这部分货。"],
-  askedOutbox: ["The request to replace {what} was saved to the local outbox on {day}, not sent. {po} waits for them.", "{day}已把 {what}的补发请求存到本地发件箱（未发出），{po} 还在等这部分货。"],
+  asked: ["Asked {to} on {day} to replace {what}. {po} waits for them.", "已在 {day} 请 {to} 补发 {what}，{po} 还在等这部分货。"],
+  askedOutbox: ["The request to replace {what} was saved to the local outbox on {day}, not sent. {po} waits for them.", "{day} 已把 {what}的补发请求存到本地发件箱（未发出），{po} 还在等这部分货。"],
   takenOff: ["{what} taken off {po}.", "已从 {po} 减掉 {what}。"],
   items: ["{n} items", "{n} 种货"],
   ask: ["Ask for replacements", "让供应商补发"], askAgain: ["Ask again", "再催一次"], takeOff: ["Not needed", "不要了"],
@@ -241,7 +241,7 @@ export function RejectedGoods({ receiptId, receiptNumber, onChanged }: { receipt
           <div className="space-y-4" data-testid="rejected-off-form">
             <ul className="space-y-3">
               {waiting.map((line) => {
-                const change = <span className="whitespace-nowrap font-semibold tabular-nums">{formatQuantity(line.orderedQuantity)} → {amount(after(line), line.unit)}</span>;
+                const change = <span className="whitespace-nowrap text-sm font-semibold tabular-nums">{formatQuantity(line.orderedQuantity)} → {amount(after(line), line.unit)}</span>;
                 const name = <span className="min-w-0 flex-1 text-sm">{line.itemName || line.sku}{line.reason ? <span className="block text-xs" style={{ color: A.sub }}>{line.reason}</span> : null}</span>;
                 return (
                   <li key={line.receivingLineId} data-testid="rejected-off-line">
