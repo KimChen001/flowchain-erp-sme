@@ -633,8 +633,9 @@ function paymentOf(po: PurchaseOrder, facts: ProcurementRuntimeFacts) {
   return paymentSummary(invoices.map(storyInvoice), { ordered: poAmount(po), notInvoiced: notInvoicedOnPo(po, facts) });
 }
 
-// The version of an order still being delivered that the supplier was not sent.
-const unsentRevision = (po: PurchaseOrder) => Boolean(po.revisionNumber) && po.revisionSent === false && ["issued", "partially_received"].includes(purchaseOrderStatusCode(po.status));
+// The version of an order the supplier has that it was not sent. One with
+// everything received counts: its last change may have taken goods off it.
+const unsentRevision = (po: PurchaseOrder) => Boolean(po.revisionNumber) && po.revisionSent === false && ["issued", "partially_received", "fully_received"].includes(purchaseOrderStatusCode(po.status));
 
 // The next action, from what is left. Before the supplier has the order it
 // waits on its approver or on being issued; after that, see nextOpenAction.

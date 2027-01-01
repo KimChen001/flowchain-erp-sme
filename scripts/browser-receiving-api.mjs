@@ -93,6 +93,11 @@ try {
     { id: 'browser-email-1', itemId: 'browser-crate', sku: 'BROWSER-CRATE', itemName: 'Browser Crate', orderedQuantity: '10', receivedQuantity: '0', unit: 'EA', unitPrice: '10', amount: '100' },
     { id: 'browser-email-2', sku: 'BROWSER-STRAP', itemName: 'Browser Strap', orderedQuantity: '5', receivedQuantity: '0', unit: 'EA', unitPrice: '10', amount: '50' },
   ] } } })
+  // An issued order of the same supplier, whose delivery has rejected goods.
+  await prisma.purchaseOrder.create({ data: { id: 'browser-reject-po', number: 'PO-202612-0095', tenantId, status: 'issued', receivingBaseStatus: 'issued', issuedAt: new Date('2026-12-01T15:00:00Z'), supplierId: 'browser-mail-supplier', supplierName: 'Harbor Mail Supply', currency: 'USD', amount: '150', expectedDate: new Date('2027-01-20T12:00:00Z'), metadata: { targetWarehouseId: 'browser-warehouse' }, lines: { create: [
+    { id: 'browser-reject-1', itemId: 'browser-crate', sku: 'BROWSER-CRATE', itemName: 'Browser Crate', orderedQuantity: '10', receivedQuantity: '0', unit: 'EA', unitPrice: '10', amount: '100' },
+    { id: 'browser-reject-2', itemId: 'browser-lid', sku: 'BROWSER-LID', itemName: 'Browser Lid', orderedQuantity: '5', receivedQuantity: '0', unit: 'EA', unitPrice: '10', amount: '50' },
+  ] } } })
   // Two items to order now, one of them without a price, for the standing instruction that drafts them.
   const { saveItemSupplier } = await import('../server/domain/master-data-commands.mjs')
   for (const [id, sku, name, referencePrice] of [['browser-tape', 'BROWSER-TAPE', 'Browser Tape', 4], ['browser-film', 'BROWSER-FILM', 'Browser Film', null]]) {

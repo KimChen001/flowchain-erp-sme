@@ -50,6 +50,7 @@ const AUDIT_ACTIONS: Record<string, [string, string]> = {
   purchase_order_imported: ['Open purchase order imported', '已导入未完成的采购订单'],
   purchase_order_history_removed: ['Imported order history removed', '已移除导入的历史采购订单'],
   sales_order_imported: ['Past sales order imported', '已导入历史销售订单'], sales_order_history_removed: ['Imported order history removed', '已移除导入的历史销售订单'],
+  rejected_goods_replacement_asked: ['Supplier asked to replace rejected goods', '已请供应商补发拒收的货'], rejected_goods_taken_off_order: ['Rejected goods taken off the order', '拒收的货已从订单上减掉'],
   receiving_posted: ['Receipt posted', '收货单已过账'], receiving_reversed: ['Receipt reversed', '收货单已冲销'],
   supplier_invoice_created: ['Supplier invoice created', '已创建采购发票'], supplier_invoice_submitted: ['Supplier invoice submitted', '已提交采购发票'],
   supplier_invoice_matched: ['Supplier invoice matched', '采购发票已匹配'], supplier_invoice_approved: ['Supplier invoice approved', '已批准采购发票'],
