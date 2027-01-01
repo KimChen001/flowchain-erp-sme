@@ -517,6 +517,11 @@ from the return instead (section 6).
 ## 6. Inventory and the reorder list
 
 - **Inventory balances** shows, per item, warehouse and location: **On hand**, **Reserved**, **Available**, **Safety stock** and the reorder point. Available = on hand − reserved.
+- **Change count** puts one stock record right. It is on the item's page (**Master data › Items**), beside each warehouse under its stock:
+  - Type what was counted and choose why it differs. The page shows the difference, such as "120 → 115, 5 fewer".
+  - **Save** posts an inventory adjustment for the difference at once. Someone who may not post adjustments sees **Send for approval** instead, and the count stays as it was until a manager posts it.
+  - To undo it, open the adjustment and choose **Reverse**.
+  - It is refused when the stock moved after the page was opened, when the count is below what is reserved for orders, and while another adjustment of the same stock still waits.
 - **Inventory movements** lists every posted change with its **Source document**.
 - **Inventory operations** holds three kinds of draft document, each checked with a preview and posted by a person. The next step is the blue button under the number; **Reverse** and **Cancel** are behind **⋯**:
   - **Inventory transfers** move stock between locations or warehouses. A posted transfer can be reversed.

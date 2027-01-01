@@ -331,3 +331,79 @@ test("inventory operations workbench closes transfer, count, and adjustment thro
   );
   expect(hidden.status()).toBe(404);
 });
+
+// "改数量" on the item's page: type what was counted, say why, save. The
+// stock the other test left is read first, so the two run in any order.
+test("a counted quantity is changed from the item page, and someone who may not post asks for it", async ({
+  page,
+  request,
+  browser,
+}) => {
+  const counts = async (who: any) => {
+    const response = await request.get("/api/inventory/stock-counts?sku=INV-BROWSER-SKU", {
+      headers: { Authorization: `Bearer ${who.token}` },
+    });
+    expect(response.ok()).toBeTruthy();
+    const answer = await response.json();
+    return { posts: answer.posts, record: answer.records.find((row: any) => row.id === "inventory-browser-balance-b") };
+  };
+  const open = async (target: any) => {
+    await target.goto("/app/master-data/items/INV-BROWSER-SKU");
+    await target.getByTestId("item-stock-row").filter({ hasText: "华南仓" }).getByTestId("stock-count-open").click();
+    await expect(target.getByTestId("stock-count-form")).toBeVisible();
+    // The other test may have left a second location in this warehouse.
+    if (await target.getByTestId("stock-count-location").isVisible())
+      await target.getByTestId("stock-count-location").selectOption("inventory-browser-balance-b");
+  };
+  const kim = await login(request, "kim@example.com");
+  const before = Number((await counts(kim)).record.onHandQuantity);
+
+  await session(page, kim);
+  await open(page);
+  await expect(page.getByTestId("stock-count-typed")).toBeVisible();
+  await expect(page.getByTestId("stock-count-save")).toBeDisabled();
+  await page.getByTestId("stock-count-typed").fill(String(before));
+  await expect(page.getByTestId("stock-count-same")).toBeVisible();
+  await page.getByTestId("stock-count-typed").fill(String(before + 4));
+  await expect(page.getByTestId("stock-count-preview")).toContainText("多 4");
+  // Only what can explain more is offered.
+  await expect(page.getByTestId("stock-count-reason-damage")).toHaveCount(0);
+  await expect(page.getByTestId("stock-count-save")).toBeDisabled();
+  await page.getByTestId("stock-count-reason-found_stock").click();
+  await shoot(page, "stock-count");
+  await page.getByTestId("stock-count-save").click();
+  await expect(page.getByTestId("stock-count-form")).toHaveCount(0);
+  await expect.poll(async () => Number((await counts(kim)).record.onHandQuantity)).toBe(before + 4);
+  await page.getByRole("button", { name: /^打开 ADJ-/ }).click();
+  await expect(page).toHaveURL(/\/app\/inventory\/adjustments\/[^/]+$/);
+
+  // A specialist's count waits, and the item page says what it waits for.
+  const specialist = await login(request, "specialist@example.com");
+  expect((await counts(specialist)).posts).toBe(false);
+  const context = await browser.newContext({ baseURL: new URL(page.url()).origin });
+  const theirs = await context.newPage();
+  await session(theirs, specialist);
+  await open(theirs);
+  await theirs.getByTestId("stock-count-typed").fill(String(before + 3));
+  await theirs.getByTestId("stock-count-reason-damage").click();
+  await expect(theirs.getByTestId("stock-count-save")).toHaveText("提交审批");
+  await theirs.getByTestId("stock-count-save").click();
+  await expect(theirs.getByTestId("stock-count-form")).toHaveCount(0);
+  const asked = (await counts(specialist)).record;
+  expect(Number(asked.onHandQuantity)).toBe(before + 4);
+  expect(asked.waiting.adjustmentNumber).toMatch(/^ADJ-\d{6}-\d{4,}$/);
+  await open(theirs);
+  await expect(theirs.getByTestId("stock-count-blocked")).toContainText(asked.waiting.adjustmentNumber);
+  await expect(theirs.getByTestId("stock-count-save")).toHaveCount(0);
+  await context.close();
+
+  // A viewer sees the stock and no way to change it.
+  const viewer = await login(request, "viewer@example.com");
+  const readOnly = await browser.newContext({ baseURL: new URL(page.url()).origin });
+  const seen = await readOnly.newPage();
+  await session(seen, viewer);
+  await seen.goto("/app/master-data/items/INV-BROWSER-SKU");
+  await expect(seen.getByTestId("item-stock-row").first()).toBeVisible();
+  await expect(seen.getByTestId("stock-count-open")).toHaveCount(0);
+  await readOnly.close();
+});

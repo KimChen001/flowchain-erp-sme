@@ -9,6 +9,7 @@ import { useI18n } from "../../i18n/I18n";
 import { unitLabel } from "../../i18n/unitLabels";
 import { A } from "../../components/ui";
 import { RecentMovements } from "../../components/business/RecentMovements";
+import { StockCountChange } from "../inventory/StockCountChange";
 import { ListCard, ListStateRow, StatusChip, listHeadRowStyle, listRowClass, listRowStyle, statusToneOf } from "../../components/ui/listLayout";
 import { tableBodyTextClass, tableLinkClass, tableScrollClass, tdIdClass, tdNowrapClass, tdNumericRightClass, thClass, thRightClass } from "../../components/ui/workbenchTable";
 
@@ -71,7 +72,7 @@ const fixed = (value: bigint) => {
   return `${value < 0n ? "-" : ""}${size / 10000n}.${String(size % 10000n).padStart(4, "0")}`;
 };
 
-export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; sku: string; baseUnit?: string }) {
+export function ItemStockAndOrders({ itemId, sku, baseUnit, itemName }: { itemId: string; sku: string; baseUnit?: string; itemName?: string }) {
   const { language, locale } = useI18n();
   const text = (key: keyof typeof COPY) => COPY[key][language === "en-US" ? 0 : 1];
   const say = (english: string, chinese: string) => (language === "en-US" ? english : chinese);
@@ -81,6 +82,8 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
   const [stock, setStock] = useState<Load<Balance>>({ state: "loading", rows: [] });
   const [orders, setOrders] = useState<Load<SalesOrder>>({ state: "loading", rows: [] });
   const canReadOrders = Boolean(permissions?.has("sales_order.read"));
+  // A count changed here is read again, and so are the movements.
+  const [countChanges, setCountChanges] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -98,7 +101,7 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
       .then((rows) => { if (alive) setStock({ state: "ready", rows }); })
       .catch(() => { if (alive) setStock({ state: "error", rows: [] }); });
     return () => { alive = false; };
-  }, [sku]);
+  }, [sku, countChanges]);
 
   useEffect(() => {
     if (!permissions) return;
@@ -165,10 +168,11 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
               <tr style={listHeadRowStyle}>
                 <th className={thClass} style={{ color: A.gray1 }}>{text("warehouse")}</th>
                 {[text("onHand"), text("reserved"), text("available")].map((label) => <th key={label} className={thRightClass} style={{ color: A.gray1 }}>{label}</th>)}
+                <th className="w-px" />
               </tr>
             </thead>
             <tbody>
-              {stateRow(4, stock)}
+              {stateRow(5, stock)}
               {byWarehouse.map(([warehouseId, group], index) => (
                 <tr key={warehouseId} className={listRowClass} style={listRowStyle(index, byWarehouse.length)} data-testid="item-stock-row">
                   <td className={tdIdClass}>
@@ -179,13 +183,16 @@ export function ItemStockAndOrders({ itemId, sku, baseUnit }: { itemId: string; 
                   <td className={tdNumericRightClass}>{quantityText(group.onHand, group.unit)}</td>
                   <td className={tdNumericRightClass}>{quantityText(group.reserved, group.unit)}</td>
                   <td className={tdNumericRightClass}><strong>{quantityText(group.available, group.unit)}</strong></td>
+                  <td className="py-1 pl-4 pr-3">
+                    <StockCountChange sku={sku} itemName={itemName} warehouseId={warehouseId} warehouseName={warehouseName(warehouseId) || warehouseId} onChanged={() => setCountChanges((count) => count + 1)} />
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>}
       </ListCard>
-      <RecentMovements by="sku" value={sku} baseUnit={baseUnit} testId="item-movements" />
+      <RecentMovements by="sku" value={sku} baseUnit={baseUnit} testId="item-movements" key={countChanges} />
       {/* No order waits for it: no card says so. */}
       {(orders.state === "error" || orders.rows.length > 0) && (
         <ListCard

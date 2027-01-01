@@ -24,7 +24,7 @@ function bothLanguages(words) {
 
 test('every reason a transfer, count or adjustment is refused has a sentence', () => {
   bothLanguages(STOCK_REFUSALS)
-  const codes = codesIn(/["']((?:TRANSFER|COUNT|ADJUSTMENT|INVENTORY)_[A-Z_]+)["']/g,
+  const codes = codesIn(/["']((?:TRANSFER|COUNT|ADJUSTMENT|INVENTORY|STOCK_COUNT)_[A-Z_]+)["']/g,
     'server/domain/inventory-operations-command-service.mjs', 'server/domain/inventory-operations-policy.mjs')
   assert.ok(codes.length > 20)
   assert.deepEqual(wordsMissing(codes, (code) => STOCK_REFUSALS[code]), [])
