@@ -178,6 +178,35 @@ try {
       status: "available",
     },
   });
+  // Stock of its own for the test that ships one line from its window, so the
+  // others keep the quantities they count on.
+  await prisma.item.create({
+    data: {
+      id: "outbound-window-item",
+      tenantId,
+      sku: "WINDOW-SHIP-SKU",
+      name: "窗口发货物料",
+      unit: "EA",
+    },
+  });
+  await prisma.inventoryBalance.create({
+    data: {
+      id: "outbound-window-balance",
+      tenantId,
+      itemId: "outbound-window-item",
+      sku: "WINDOW-SHIP-SKU",
+      itemName: "窗口发货物料",
+      warehouseId: "outbound-browser-warehouse",
+      warehouseKey: "outbound-browser-warehouse",
+      location: "A-01",
+      locationKey: "a-01",
+      onHandQuantity: "3",
+      reservedQuantity: "0",
+      availableQuantity: "3",
+      unit: "EA",
+      status: "available",
+    },
+  });
   await prisma.inventoryMovement.create({
     data: {
       id: "outbound-browser-opening",

@@ -686,8 +686,8 @@ test("a shipment for one line, changed in its window, is created and opens to be
       currency: "USD",
       idempotencyKey: "browser-ship-one-create",
       lines: [
-        { itemId: "outbound-browser-item", quantity: "1", unitPrice: "5" },
-        { itemId: "outbound-browser-item", quantity: "2", unitPrice: "6" },
+        { itemId: "outbound-window-item", quantity: "1", unitPrice: "5" },
+        { itemId: "outbound-window-item", quantity: "2", unitPrice: "6" },
       ],
     },
   });
