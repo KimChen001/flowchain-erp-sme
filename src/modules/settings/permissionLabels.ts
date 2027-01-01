@@ -109,7 +109,7 @@ const RESOURCES: Record<string, Pair> = {
   "procurement/purchase_request": ["purchase requests", "采购申请"],
   "procurement/rfq_response": ["RFQ responses", "询价回复"],
   "procurement/rfq_award": ["RFQ awards", "询价授标"],
-  "procurement/supplier_message": ["follow-up emails to suppliers", "给供应商的催货邮件"],
+  "procurement/supplier_message": ["emails to suppliers", "给供应商的邮件"],
   "mobile/sync": ["mobile sync", "移动端同步"],
   "mobile/tasks": ["mobile tasks", "移动端任务"],
   "mobile/procurement_approval": ["purchase approvals on mobile", "移动端采购审批"],

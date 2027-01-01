@@ -28,7 +28,7 @@ const COPY: Record<string, [string, string]> = {
   rejectTitle: ["Reject this change?", "驳回该变更？"], rejectBody: ["The order stays as it is.", "订单保持不变。"], rejectReason: ["Why is it rejected?", "驳回原因"],
   withdrawTitle: ["Withdraw this change?", "撤回该变更？"], goBack: ["Go back", "返回"],
   sent: ["Mark Rev {n} as sent", "标记第 {n} 版已发送"], sentTitle: ["Mark Rev {n} as sent?", "将第 {n} 版标记为已发送？"],
-  sentBody: ["FlowChain sends nothing itself. Print or save the PO document, send it to the supplier, then confirm here.", "FlowChain 不会自动发送。请先打印或另存采购订单文件并发给供应商，再在此确认。"],
+  sentBody: ["This sends nothing. Print or save the PO document, send it to the supplier yourself, then confirm here.", "这一步不会发送任何内容。请先打印或另存采购订单文件并自行发给供应商，再在此确认。"],
   sentDone: ["Marked Rev {n} of {po} as sent", "已将 {po} 第 {n} 版标记为已发送"],
   history: ["Order revisions", "订单修订"], rev: ["Rev {n}", "第 {n} 版"],
   statusRejected: ["Rejected", "已驳回"], statusWithdrawn: ["Withdrawn", "已撤回"], statusSent: ["Sent to the supplier", "已发给供应商"], statusUnsent: ["Not sent yet", "尚未发送"],

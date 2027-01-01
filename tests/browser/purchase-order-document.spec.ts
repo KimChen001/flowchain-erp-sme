@@ -52,7 +52,7 @@ test("an approved PO opens as a document to print or save, which prints alone an
   await expect(sheet).toBeVisible();
   await expect(page.getByTestId("po-document-title")).toHaveText("Purchase Order");
   await expect(page.getByTestId("po-document-supplier")).toContainText("Supplier");
-  await expect(page.getByTestId("business-document-send-note")).toContainText("FlowChain does not send this document.");
+  await expect(page.getByTestId("business-document-send-note")).toContainText("This page does not send the document.");
   await expect(page.getByTestId("business-document-print")).toBeEnabled();
   await expect(page.getByTestId("business-document-blocked")).toHaveCount(0);
 

@@ -94,7 +94,7 @@ test("an invoice is checked as a document when approved and printed alone once i
   await expect(sheet).toBeVisible();
   await expect(page.getByTestId("business-document-blocked")).toHaveCount(0);
   await expect(page.getByTestId("business-document-print")).toBeEnabled();
-  await expect(page.getByTestId("business-document-send-note")).toContainText("FlowChain does not send this document.");
+  await expect(page.getByTestId("business-document-send-note")).toContainText("This page does not send the document.");
 
   const english = await figures(page);
   expect(english).toMatchObject({ number: invoiceNumber, currency: "USD", sku: "FIN-BROWSER", quantity: "10", unitPrice: "12.50", amount: "125.00", subtotal: "125.00", tax: "0.00", total: "125.00", balance: "125.00" });

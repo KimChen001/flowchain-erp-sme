@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { parseDecision } from '../domain/decision-items.mjs'
-import { SUPPLIER_EMAIL_AUDIT_ACTION, SUPPLIER_EMAIL_LIMITS, checkFollowUpContent, parseFollowUpEmail, supplierEmailDelivery } from '../domain/supplier-follow-up-email.mjs'
+import { SUPPLIER_EMAIL_AUDIT_ACTION, SUPPLIER_EMAIL_LIMITS, checkFollowUpContent, parseFollowUpEmail } from '../domain/supplier-follow-up-email.mjs'
 import { tenantCalendarDay } from '../domain/tenant-calendar-day.mjs'
 import { mergeOperationalSettings } from '../domain/workspace-settings-contract.mjs'
-import { createOutboxMailer, defaultOutboxPath } from '../mail/outbox-mailer.mjs'
 import { createDecisionItemRepository } from '../repositories/decision-item-repository.mjs'
+import { supplierEmailSender } from './supplier-email-delivery.mjs'
 
 // Sends the follow-up on an overdue purchase order to its supplier, after the
 // person confirmed the text and the address (docs/drafted-decisions-design.md
@@ -66,20 +66,16 @@ export async function sendSupplierFollowUp({ prisma, tenantId, actor, row, draft
   if (sent.filter((entry) => entry.entityId === String(row.recordId)).length >= SUPPLIER_EMAIL_LIMITS.perOrderPerDay) throw fail(429, 'SUPPLIER_EMAIL_ORDER_LIMIT', 'This order was already followed up by email today.')
   if (sent.length >= SUPPLIER_EMAIL_LIMITS.perWorkspacePerDay) throw fail(429, 'SUPPLIER_EMAIL_WORKSPACE_LIMIT', `This workspace has sent ${SUPPLIER_EMAIL_LIMITS.perWorkspacePerDay} supplier emails today. Try again tomorrow.`)
 
-  const delivery = supplierEmailDelivery(env)
-  if (delivery === 'none') throw fail(503, 'SUPPLIER_EMAIL_NO_PROVIDER', 'No mail provider is set up for this server.')
-  const sender = delivery === 'outbox' ? createOutboxMailer({ path: defaultOutboxPath(env) }) : mailer
-  if (!sender) throw fail(503, 'SUPPLIER_EMAIL_NO_PROVIDER', 'No mail provider is set up for this server.')
+  const send = supplierEmailSender({ env, mailer })
   const replyTo = String(actor.user?.email || '').trim() || undefined
-  const result = await sender.send({ to: email.to, subject: email.subject, text: email.body, replyTo, tag: 'supplier-follow-up' })
-  const provider = result?.provider || delivery
+  const { provider, messageId } = await send({ to: email.to, subject: email.subject, text: email.body, replyTo, tag: 'supplier-follow-up' })
 
   await prisma.auditLog.create({ data: {
     id: randomUUID(), tenantId, source: 'today', module: 'procurement', action: SUPPLIER_EMAIL_AUDIT_ACTION, entityType: 'purchase_order', entityId: String(row.recordId), actorId: actor.user.id,
     summary: provider === 'outbox' ? `Follow-up to ${email.to} saved to the local outbox` : `Follow-up emailed to ${email.to}`,
-    metadata: { to: email.to, recipientOnRecord: content.recipientOnRecord, replyTo: replyTo || null, subject: email.subject, body: email.body, provider, messageId: result?.messageId || null, idempotency, decisionItemId: live?.id || null },
+    metadata: { to: email.to, recipientOnRecord: content.recipientOnRecord, replyTo: replyTo || null, subject: email.subject, body: email.body, provider, messageId, idempotency, decisionItemId: live?.id || null },
   } })
   // The item is chased now; a decision someone took in the meantime stands.
   await markChased(provider)
-  return { repeated: false, provider, messageId: result?.messageId || null, outbox: provider === 'outbox' }
+  return { repeated: false, provider, messageId, outbox: provider === 'outbox' }
 }

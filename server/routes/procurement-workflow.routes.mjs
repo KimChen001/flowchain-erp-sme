@@ -8,6 +8,9 @@ import { PROCUREMENT_PATH_POLICY, recommendProcurementPath } from "../domain/pro
 import { notifyApprovalWaiting } from "../notifications/approval-notifier.mjs";
 import { createPurchaseOrderDocumentReadService } from "../domain/purchase-order-document-read-service.mjs";
 import { DOCUMENT_NUMBER_LOOKUP_LIMIT } from "../repositories/db-procurement-read-repository.mjs";
+import { resolveProvisionedActor } from "../domain/pilot-identity.mjs";
+import { databaseClient } from "../domain/today-work-read-service.mjs";
+import { readPurchaseOrderEmail, sendPurchaseOrderEmail } from "../services/purchase-order-email-service.mjs";
 // Purchase request commands write PostgreSQL directly. Permissions come from
 // the signed-in actor's role grants inside the service, not from role names.
 const requestCommands = (ctx) => ctx.repositories?.procurementRequests
@@ -92,6 +95,18 @@ async function withRevisionStanding(ctx, order) {
   return { ...order, canApproveRevision: mayApprove(standing, "purchase_order", [waiting.requestedById]), canWithdrawRevision: Boolean(standing?.userId) && standing.userId === waiting.requestedById };
 }
 
+// An order with what an email about it needs: who asks, the order as they may
+// read it, and the document built from it (the one they can print).
+async function orderToEmail(ctx, id) {
+  const access = await procurementReadAccess(ctx);
+  const prisma = await databaseClient(ctx);
+  const actor = await resolveProvisionedActor(prisma, ctx.identity);
+  const tenantId = actor.tenantId;
+  const order = await purchaseOrderCommands(ctx).readPurchaseOrder(id, ctx, { includePrices: access.prices, includePartner: true });
+  const document = await purchaseOrderDocuments(ctx).readPurchaseOrderDocument({ tenantId, order, access });
+  return { prisma, tenantId, actor, order, document, env: ctx.env || process.env };
+}
+
 export async function handleProcurementWorkflowRoute(ctx) {
   const { req, res, url, send } = ctx;
   if (!url.pathname.startsWith("/api/procurement/")) return false;
@@ -171,6 +186,19 @@ export async function handleProcurementWorkflowRoute(ctx) {
       return result;
     });
   }
+  // The order emailed to its supplier. GET says whether this person may send it
+  // now and what the dialog starts with; POST sends it and marks the order
+  // issued, or its newest version sent.
+  const orderEmail = url.pathname.match(/^\/api\/procurement\/orders\/([^/]+)\/email$/);
+  if (req.method === "GET" && orderEmail)
+    return respond(ctx, 200, async () => readPurchaseOrderEmail(await orderToEmail(ctx, decodeURIComponent(orderEmail[1]))));
+  if (req.method === "POST" && orderEmail)
+    return respond(ctx, 200, async () => {
+      const input = (await ctx.readBody(ctx.req)) || {};
+      const sending = await orderToEmail(ctx, decodeURIComponent(orderEmail[1]));
+      const workspace = await sending.prisma.tenant.findUnique({ where: { id: sending.tenantId }, select: { locale: true, timezone: true } });
+      return sendPurchaseOrderEmail({ ...sending, orders: purchaseOrderCommands(ctx), context: ctx, input, mailer: ctx.mailer, locale: workspace?.locale || undefined, timezone: workspace?.timezone || undefined });
+    });
   // The printable PO a person sends: read exactly as the detail above (same
   // permission, tenant and price masking), then built from what is recorded.
   // Without prices the document comes back marked not printable.

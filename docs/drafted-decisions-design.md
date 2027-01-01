@@ -309,6 +309,19 @@ On 2026-11-11 the owner asked that FlowChain write the chase, let the person che
 - the permission code;
 - the workspace setting.
 
+### 4.12 Sending the purchase order itself
+
+The owner asked for it on 2026-12-31. The same switch, permission, provider, outbox rule and reply address as §4.11, with these differences:
+
+| Guard | For a purchase order |
+| --- | --- |
+| Where | The order's own page: an approved order, or one with a version the supplier was not sent. Never from chat, a rule or a list |
+| Content | The person may change the address, the subject and the message. The order under the message is built on the server from the document the person can print, prices included, so the sender needs the permission to see prices |
+| What it does | Emails the order, then marks it issued (or its version sent) with the order's own command. What that command would refuse is checked before the email goes |
+| Double sends | One email per version of an order. A retry finishes what the first try began and sends nothing |
+| Rate limit | 100 per workspace per day |
+| If the order cannot be marked after the email went | The page says the email went and to mark the order by hand |
+
 ## 5. Data model sketch
 
 - **`DecisionItem`** holds:

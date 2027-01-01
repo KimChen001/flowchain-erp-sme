@@ -109,6 +109,8 @@ const PO_ACTIONS: Record<string, Pair> = {
   reject_change: ["Rejected the change to purchase order {n}.", "已驳回采购订单 {n} 的变更。"],
   withdraw_change: ["Withdrew the change to purchase order {n}.", "已撤回采购订单 {n} 的变更。"],
   send_change: ["Marked the changed purchase order {n} as sent to the supplier.", "已将变更后的采购订单 {n} 标记为已发给供应商。"],
+  send_email: ["Emailed purchase order {n} to the supplier.", "已用邮件将采购订单 {n} 发给供应商。"],
+  save_email: ["Saved the email with purchase order {n} to the local outbox; it was not sent.", "采购订单 {n} 的邮件已存到本地发件箱，未发出。"],
   issue: ["Issued purchase order {n}.", "已下达采购订单 {n}。"], cancel: ["Cancelled purchase order {n}.", "已取消采购订单 {n}。"], close: ["Closed purchase order {n}.", "已关闭采购订单 {n}。"],
 };
 

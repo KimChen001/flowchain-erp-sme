@@ -92,6 +92,7 @@ import { ORDER_CHANGED_EVENT } from "./orderChanged";
 import { PurchaseOrderRevisionHistory, PurchaseOrderRevisionSent, PurchaseOrderWaitingChange, useOrderRevisions } from "./components/PurchaseOrderRevisions";
 import { PurchaseOrderDraftEdit } from "./components/PurchaseOrderDraftEdit";
 import { PurchaseOrderPromiseDates } from "./components/PurchaseOrderPromiseDates";
+import { PurchaseOrderEmailAction, useOrderEmail } from "./components/PurchaseOrderEmail";
 import { PurchaseOrderLineClose, closableLineIds } from "./components/PurchaseOrderLineClose";
 import { SupplierReplies } from "./supplierReply/SupplierReplies";
 import { statusCodeLabel } from "../../i18n/statusLabels";
@@ -1346,6 +1347,7 @@ export default function PurchasingOrdersPage({
   // A fully invoiced order offers no supplier invoice entry.
   const selectedPOFullyInvoiced = selectedPO ? fullyInvoiced(selectedPO, facts) : false;
   const orderRevisions = useOrderRevisions(selectedPO?.po || "", selectedPO?.version, Boolean(selectedPO?.revisionCount || selectedPO?.pendingChange));
+  const orderEmail = useOrderEmail(selectedPO?.po || "", selectedPO?.version, Boolean(selectedPO) && (purchaseOrderStatusCode(selectedPO?.status || "") === "approved" || unsentRevision(selectedPO!)));
   const orderChange = usePurchaseOrderChange({ poId: selectedPO?.po || "", number: selectedPONumber, status: purchaseOrderStatusCode(selectedPO?.status || ""), changePending: Boolean(selectedPO?.pendingChange), onChanged: loadWorkbench });
   // Which rows of the list may offer Receive and Record supplier invoice.
   // Open orders whose expected arrival is before today in the workspace's timezone.
@@ -1557,7 +1559,7 @@ export default function PurchasingOrdersPage({
     // One line under the buttons: what to do next, unless the status, the
     // blue button, the waiting change or the payment says it already.
     const next = nextActionForPo(selectedPO, facts);
-    const buttonSaysIt = (next.kind === "receive" && (next.started || receivable)) || (next.kind === "invoice_rest" && stepsShown.some((step) => step.testId === "record-bill"));
+    const buttonSaysIt = (next.kind === "receive" && (next.started || receivable)) || (Boolean(orderEmail) && (next.kind === "issue" || next.kind === "send_revision")) || (next.kind === "invoice_rest" && stepsShown.some((step) => step.testId === "record-bill"));
     const nextAction = buttonSaysIt || ["submit", "awaiting_approval", "cancelled", "change_waiting", "pay"].includes(next.kind) ? "" : poActionText(next, orderWords);
     const issuedDay = instantDayInTimeZone(selectedPO.issuedAt, timezone);
     const overviewFields: OverviewField[] = [
@@ -1737,7 +1739,7 @@ export default function PurchasingOrdersPage({
               wait is behind the dots. */}
           <div className="flex flex-wrap items-center gap-2 min-[700px]:justify-end">
             <PurchaseOrderReceiveAction poId={selectedPO.po} status={selectedPO.status} />
-            <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} menu={orderChange.item || stepsInMenu.length > 0 ? <>
+            <PurchaseOrderWorkflowActions poId={selectedPO.po} number={selectedPONumber} status={selectedPO.status} version={selectedPO.version} canApprove={selectedPO.canApprove === true} onChanged={loadWorkbench} email={orderEmail === null ? null : typeof orderEmail === "string" ? orderEmail : <PurchaseOrderEmailAction poId={selectedPO.po} number={selectedPONumber} email={orderEmail} onChanged={loadWorkbench} />} menu={orderChange.item || stepsInMenu.length > 0 ? <>
               {orderChange.item}
               {stepsInMenu.map((step) => <button key={step.testId} type="button" data-testid={step.testId} onClick={() => routerNavigate(step.to)} className={rowMenuItemClass}>{step.label}</button>)}
             </> : null}>

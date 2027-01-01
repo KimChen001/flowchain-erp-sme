@@ -33,9 +33,10 @@ export const operationalSettingsSeed = {
     // (owner decision D3, 2026-10-07). Off: such a PO starts as a draft and
     // goes through PO approval as before.
     approvedRequestApprovesPurchaseOrder: true,
-    // Off by default: Today may email a follow-up on an overdue order to its
-    // supplier, sent by a person with the text and the address in view, only
-    // once an administrator turns this on (docs/drafted-decisions-design.md §4.11).
+    // Off by default: a purchase order, or a follow-up on an overdue one, may
+    // be emailed to its supplier by a person with the text and the address in
+    // view, only once an administrator turns this on
+    // (docs/drafted-decisions-design.md §4.11, §4.12).
     supplierFollowUpEmail: false,
     // Three-way match tolerances (owner decision 2026-11-17, design audit B2):
     // a line's price difference passes within the larger of 2% of the line

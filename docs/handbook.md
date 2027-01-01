@@ -8,9 +8,9 @@ every assumption labelled, and holds no company's own records.
 The rules have not changed:
 - FlowChain prepares documents and figures, and a person approves, sends and pays.
 - It never moves money. It sends nothing to a supplier or a customer, with one
-  exception that is off by default: the follow-up email on an overdue purchase
-  order, sent only after a person confirms its text and then its address
-  (section 4).
+  exception that is off by default: a purchase order, or the follow-up on an
+  overdue one, emailed to the supplier when a person sends it with the message
+  and the address in view (section 4).
 - The assistant changes a record only when a person clicks a button for it.
 
 This handbook follows the order in which you meet the product. It replaces the
@@ -189,7 +189,7 @@ QC-01 "Quality check".
 **Review policies.** Two switches, which take effect as they are moved, and the
 tolerances, which are saved with **Save**:
 - **Approve purchase orders with their request**, on in a new workspace. On: an order made from an approved purchase request is created approved and can be issued right away; the request's approval is recorded on the order. Off: it is created as a draft and needs its own submit and approval.
-- **Email suppliers about late orders**, off in a new workspace. On: someone with the permission reads the message and sends it with one click to the address on the supplier's record, which the button names; another address is typed in a step of its own. Replies go to the sender's own email, the email is recorded on the order and shows no prices, and there is at most one per order per day and 20 per workspace per day. Without a mail provider, emails go to the local outbox and are not sent. Off: Today offers the text to copy and FlowChain sends no email.
+- **Email suppliers**, off in a new workspace. On: someone with the permission reads the message and sends it with one click to the address on the supplier's record, which the button names; another address can be typed for that one email. Replies go to the sender's own email, and the email is recorded on the order. It covers purchase orders (section 4, step 4; each version once, at most 100 per workspace per day) and follow-ups on late ones (no prices, at most one per order per day and 20 per workspace per day). Without a mail provider, emails go to the local outbox and are not sent. Off: Today offers the text to copy and FlowChain sends no email.
 - The **Invoice matching tolerances** used by the three-way match (section 4). A new workspace starts with a quantity tolerance of 0, a unit price tolerance of 2 % and a line amount tolerance of 1 currency unit. A workspace that saved its own values keeps them.
 
 **Users & roles**, **Warehouses & access** and **AI assistant**: see sections 10 and 8.
@@ -349,7 +349,7 @@ time to answer, it is not listed.
   - A change that makes the order bigger (a higher quantity, a new line or a higher total) waits for approval, and the dialog says so. Until then the order stays as it is and receiving goes on. The waiting change is shown at the top of the order's page and on Today: someone who may approve orders chooses **Approve change** or **Reject change** (asks why), and whoever asked can **Withdraw change**. Nobody approves their own change, unless no one else may.
   - Any other change takes effect when it is saved.
   - A quantity cannot go below what was received or invoiced. The price of a line already on a supplier invoice cannot change: lower the line to the invoiced quantity and add a line at the new price. Goods already received keep the price they were received at.
-  - Each change that takes effect gets a number (Rev 1, Rev 2) and is listed under **Order revisions**. The PO document prints the number and marks what changed. FlowChain does not send it: send the document to the supplier, then choose **Mark Rev 1 as sent**.
+  - Each change that takes effect gets a number (Rev 1, Rev 2) and is listed under **Order revisions**. The PO document prints the number and marks what changed. **Send Rev 1 to supplier** emails it, where supplier email is on; otherwise send the document to the supplier yourself, then choose **Mark Rev 1 as sent**.
 - Whoever edited an order cannot approve it, unless no one else may (section 10).
 - Other order actions are **Reject** and, under **⋯**, **Cancel PO** and **Close PO**, each asking why. Close PO ends an order whose remaining quantity will not come.
 - When only one line will not be finished and others are still coming, choose **Close remainder** under that line's status on an issued order. It asks why and takes the same permission as Close PO. The line shows what was closed and the reason, nothing more can be received on it, and the order is fully received once its other lines are. It waits for a receipt still being prepared for that line, and for an invoice difference on it still to review. The last line still to come is closed with Close PO.
@@ -379,7 +379,9 @@ assistant does not offer it:
 **4. Issue.**
 1. On the approved order choose **Open PO document**, then **Print or save as PDF**. **Document language** changes the language of one print.
 2. Send the document to the supplier yourself.
-3. Choose **Mark as issued**. This records that you sent it; FlowChain does not send it.
+3. Choose **Mark as issued**. This records that you sent it and sends nothing.
+
+With **Email suppliers** on (section 3), the order offers **Send to supplier** instead: the address, the subject and the message are filled in, and the order goes under the message as it would print. **Send to** the supplier's address emails it and marks the order issued. **Mark as issued** is then under **⋯**, for an order sent some other way. Without a mail provider the email goes to the local outbox and is not sent.
 
 **5. Receiving.**
 1. On the order choose **Receive**.
@@ -872,8 +874,8 @@ administrator gives each person **Read** or **Operate** access per warehouse, or
 ## 11. Known limits
 
 **What FlowChain does not do:**
-- It does not send documents to suppliers or customers. Documents are printed or saved as PDF in your browser, and you send them. The **Print templates** list under Master data previews layouts; it does not save them.
-- It sends three kinds of email only: the sign-in link, approval emails, and the overdue-order follow-up to a supplier, which is off by default and sent only after a person confirms it.
+- Apart from a purchase order emailed to its supplier (section 4, step 4), it does not send documents to suppliers or customers. Documents are printed or saved as PDF in your browser, and you send them. The **Print templates** list under Master data previews layouts; it does not save them.
+- It sends three kinds of email only: the sign-in link, approval emails, and email to a supplier (a purchase order, or the follow-up on an overdue one), which is off by default and sent only when a person sends it.
 - It is not an accounting system: no general ledger, tax filing, bank connection or payment execution.
 
 **Removed:**

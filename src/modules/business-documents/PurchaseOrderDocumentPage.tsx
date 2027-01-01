@@ -19,8 +19,8 @@ const dash = (value: string | null | undefined) => (value === null || value === 
 
 // The purchase order as the document a person prints or saves as PDF and
 // sends to the supplier. Everything on it is what the PO and master data
-// record; a missing value prints "—". FlowChain prepares it and stops there:
-// marking the PO issued stays a separate step on the PO page.
+// record; a missing value prints "—". The PO page can email the same document
+// to the supplier (PurchaseOrderEmail.tsx); printing it marks nothing.
 function PurchaseOrderSheet({ doc, language }: { doc: PurchaseOrderDocument; language: DocumentLanguage }) {
   const { locale, timezone } = useI18n();
   const c = documentCopy(language);
